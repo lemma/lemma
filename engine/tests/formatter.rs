@@ -26,6 +26,100 @@ fn format_and_extract_rule_expr(source: &str) -> String {
 // Expression precedence tests
 // =============================================================================
 
+/// Comparisons do not chain, so a comparison operand of a comparison keeps its
+/// parentheses, and the formatted rule parses and formats to itself again.
+fn assert_comparison_operand_kept(rule: &str) {
+    let src = format!("spec test data a: boolean data b: boolean data n: number rule x: {rule}");
+    let formatted = format_source(&src, lemma::SourceType::Volatile).unwrap();
+    assert_eq!(format_and_extract_rule_expr(&src), rule);
+    let again = format_source(&formatted, lemma::SourceType::Volatile)
+        .expect("formatted source parses again");
+    assert_eq!(again, formatted);
+}
+
+#[test]
+fn comparison_operand_of_is_veto_keeps_parens() {
+    assert_comparison_operand_kept("(a is b) is veto");
+}
+
+#[test]
+fn comparison_operand_of_is_not_veto_keeps_parens() {
+    assert_comparison_operand_kept("(a is b) is not veto");
+}
+
+#[test]
+fn comparison_left_of_comparison_keeps_parens() {
+    assert_comparison_operand_kept("(n > 1) is a");
+}
+
+#[test]
+fn comparison_right_of_comparison_keeps_parens() {
+    assert_comparison_operand_kept("a is (b is true)");
+}
+
+#[test]
+fn comparison_inside_and_under_is_veto_keeps_parens() {
+    assert_comparison_operand_kept("a and (b is not a) is veto");
+}
+
+/// `as` converts a term of a product after its powers: a conversion under `^` keeps
+/// its parentheses, and the formatted rule parses again.
+#[test]
+fn conversion_under_power_keeps_parens() {
+    assert_comparison_operand_kept("(n as number) ^ 2");
+}
+
+#[test]
+fn conversion_of_a_power_is_bare() {
+    assert_comparison_operand_kept("n ^ 2 as number");
+}
+
+#[test]
+fn conversion_as_power_exponent_keeps_parens() {
+    assert_comparison_operand_kept("2 ^ (n as number)");
+}
+
+#[test]
+fn conversion_of_a_product_keeps_parens() {
+    assert_comparison_operand_kept("(n * n) as number");
+}
+
+/// A text literal has no escapes: a backslash in it formats as written, again and
+/// again.
+#[test]
+fn text_with_backslashes_formats_as_written() {
+    let src = r#"spec test data path: "a\b\\c" rule x: path"#;
+    let formatted = format_source(src, lemma::SourceType::Volatile).unwrap();
+    assert!(formatted.contains(r#"data path: "a\b\\c""#), "{formatted}");
+    let again = format_source(&formatted, lemma::SourceType::Volatile).unwrap();
+    assert_eq!(again, formatted);
+}
+
+/// A bare `not` takes one operand: a `not` operand another operand follows keeps its
+/// parentheses, on one line and when the chain wraps.
+#[test]
+fn not_operand_in_the_middle_of_a_chain_keeps_call_form() {
+    assert_comparison_operand_kept("a and not(b) and a");
+}
+
+#[test]
+fn not_operand_last_in_a_chain_is_bare() {
+    assert_comparison_operand_kept("a and not b");
+}
+
+#[test]
+fn not_operand_in_the_middle_of_a_wrapped_chain_keeps_call_form() {
+    let src = "spec test data first_condition_is_met: boolean data second_condition_is_met: boolean data third_condition_is_met: boolean rule x: first_condition_is_met and not(second_condition_is_met) and third_condition_is_met";
+    let formatted = format_source(src, lemma::SourceType::Volatile).unwrap();
+    assert!(
+        formatted.contains("not(second_condition_is_met)"),
+        "{formatted}"
+    );
+    let again = format_source(&formatted, lemma::SourceType::Volatile)
+        .expect("formatted source parses again");
+    assert_eq!(again, formatted);
+}
+
 #[test]
 fn precedence_add_inside_multiply_preserves_parens() {
     let src = "spec test data a: 1 data b: 2 data c: 3 rule x: (a + b) * c";
@@ -215,7 +309,7 @@ rule unit_cost:
     let formatted = format_source(source, lemma::SourceType::Volatile).unwrap();
     assert!(
         formatted.contains(
-            "  own_cost\n  + (components -> sum(components.quantity * components.unit_cost))"
+            "  own_cost + (components\n    -> sum(components.quantity * components.unit_cost))"
         ),
         "{formatted}"
     );
@@ -945,5 +1039,101 @@ rule top_salary:
             .lines()
             .any(|line| line.contains("staff -> sort salary desc -> first")),
         "{formatted}"
+    );
+}
+
+#[test]
+fn round_trip_uses_global_forms() {
+    let source = r#"spec article
+
+uses global scales
+
+uses global kilo: scales 2026-01-01
+  -> with pack_weight: 1 kilogram
+
+uses global rate: @iso/rates eur
+"#;
+    let formatted = format_source(source, lemma::SourceType::Volatile).unwrap();
+    for line in [
+        "uses global scales",
+        "uses global kilo: scales 2026-01-01",
+        "  -> with pack_weight: 1 kilogram",
+        "uses global rate: @iso/rates eur",
+    ] {
+        assert!(
+            formatted
+                .lines()
+                .any(|formatted_line| formatted_line == line),
+            "missing `{line}` in:\n{formatted}"
+        );
+    }
+    let reformatted = format_source(&formatted, lemma::SourceType::Volatile).unwrap();
+    assert_eq!(
+        formatted, reformatted,
+        "uses global layout is not idempotent"
+    );
+}
+
+/// `eur/pallet/week` divides by both `pallet` and `week`. The formatted source must
+/// still say so: 2 week at 1 eur per pallet per week is 2 eur per pallet.
+#[test]
+fn format_keeps_every_denominator_of_a_compound_unit() {
+    let source = r#"spec storage
+
+uses lemma units
+
+data money: measure
+  -> unit eur: 1
+
+data weight: units.mass
+  -> unit pallet: 100 kilogram
+
+data price: measure
+  -> unit eur_per_pallet: eur/pallet
+
+data weekly_price: measure
+  -> unit eur_per_pallet_per_week: eur/pallet/units.week
+
+rule storage_cost:
+  (2 units.week * 1 eur_per_pallet_per_week) as eur_per_pallet
+"#;
+    let formatted = format_source(source, lemma::SourceType::Volatile).expect("format");
+    let mut engine = lemma::Engine::new();
+    engine
+        .load([(lemma::SourceType::Volatile, formatted.clone())])
+        .unwrap_or_else(|errors| panic!("formatted source must load: {errors:?}\n{formatted}"));
+    let now = lemma::DateTimeValue::now();
+    let response = engine
+        .evaluate(None, "storage", Some(&now), Default::default(), None, false)
+        .expect("evaluate");
+    let result = response.results["storage_cost"]
+        .result
+        .as_ref()
+        .expect("value");
+    assert_eq!(
+        result.measure.as_ref().expect("measure map")["eur_per_pallet"].to_string(),
+        "2"
+    );
+}
+
+/// A unit may start with a negative exponent. A leading `/` is not an expression, so
+/// the formatted source must keep the exponent and still load.
+#[test]
+fn format_keeps_a_leading_negative_unit_exponent_loadable() {
+    let source = r#"spec schedule
+
+uses lemma units
+
+data frequency: measure
+  -> unit per_week: units.week^-1
+"#;
+    let formatted = format_source(source, lemma::SourceType::Volatile).expect("format");
+    let mut engine = lemma::Engine::new();
+    engine
+        .load([(lemma::SourceType::Volatile, formatted.clone())])
+        .unwrap_or_else(|errors| panic!("formatted source must load: {errors:?}\n{formatted}"));
+    assert_eq!(
+        format_source(&formatted, lemma::SourceType::Volatile).expect("reformat"),
+        formatted
     );
 }

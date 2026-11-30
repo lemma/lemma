@@ -23,6 +23,8 @@ serde_json = "1"
 [dependencies.lemma]
 package = "lemma-engine"
 path = ".."
+# Every evaluation a fuzz input reaches is checked against the planning call graph.
+features = ["call-graph-check"]
 
 [[bin]]
 name = "fuzz_parser"

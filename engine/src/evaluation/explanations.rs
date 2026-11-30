@@ -9,7 +9,7 @@
 use crate::computation::rational::RationalInteger;
 use crate::computation::{OperationResult, VetoType};
 use crate::planning::explanation::{ExplainedRule, ExplainedRuleId};
-use crate::planning::semantics::{LemmaType, RulePath};
+use crate::planning::semantics::{LemmaType, RulePath, APPENDED_ROW_LABEL};
 use crate::planning::unit_family::FamilyUnitCatalog;
 use crate::result_value::{
     rule_result_value_failure_message, rule_result_value_from_literal, RuleResultValue,
@@ -150,6 +150,7 @@ pub fn format_explanation(explanation: &Explanation) -> String {
     state.push_rule_contents(
         &result_line,
         &explanation.body,
+        &explanation.body,
         &explanation.causes,
         &explanation.children,
         String::new(),
@@ -284,6 +285,7 @@ impl<'a> FormatState<'a> {
         &mut self,
         result_line: &str,
         body: &'a str,
+        shown_body: &'a str,
         causes: &'a [Cause],
         children: &'a [ExplanationNode],
         indent: String,
@@ -309,7 +311,7 @@ impl<'a> FormatState<'a> {
             self.stack.push(Work::Line {
                 indent: indent.clone(),
                 connector: Connector::Last,
-                text: body.to_string(),
+                text: shown_body.to_string(),
             });
         } else if !children.is_empty() {
             self.stack.push(Work::Nodes {
@@ -370,6 +372,7 @@ impl<'a> FormatState<'a> {
                     self.push_rule_contents(
                         &result_line,
                         rule.body.as_str(),
+                        body_for_display(rule),
                         rule.causes.as_slice(),
                         rule.children.as_slice(),
                         indent,
@@ -521,15 +524,12 @@ impl<'a> FormatState<'a> {
     ) {
         match node {
             ExplanationNode::RuleRef { id, name, result } => {
-                let result_str = result
-                    .result
-                    .as_deref()
-                    .expect("BUG: ExplanationNode::RuleRef.result.result not filled by eval");
+                let result_str = display_result(result);
                 if self.expanded.insert(*id) {
                     self.push_line(&indent, connector, &format!("{name}: {result_str}"));
                     self.stack.push(Work::RuleBody {
                         id: *id,
-                        result_line: result_str.to_string(),
+                        result_line: result_str.clone(),
                         indent: Self::child_indent(&indent, connector),
                     });
                 } else {
@@ -672,10 +672,7 @@ impl<'a> FormatState<'a> {
                     && tree_fields.len() == 1
                 {
                     if let ExplanationNode::RuleRef { id, name, result } = tree_fields[0] {
-                        let result_str = result
-                            .result
-                            .as_deref()
-                            .expect("BUG: RuleRef.result.result not filled by eval");
+                        let result_str = display_result(result);
                         let prefix = if *appended {
                             format!("appended {number}.")
                         } else {
@@ -690,7 +687,7 @@ impl<'a> FormatState<'a> {
                             );
                             self.stack.push(Work::RuleBody {
                                 id: *id,
-                                result_line: result_str.to_string(),
+                                result_line: result_str.clone(),
                                 indent: child_indent,
                             });
                         } else {
@@ -721,6 +718,53 @@ impl<'a> FormatState<'a> {
                 unreachable!("BUG: Filter nodes are flattened in Siblings::new");
             }
         }
+    }
+}
+
+/// Number of rows when `value` is a list of inline `-> with` rows. Such a row has no name
+/// beyond its position, so enumerating them says nothing. A row named by its instance
+/// path, and every value-list item (which also carries a typed field), is left alone.
+fn instance_list_len(value: &RuleResultValue) -> Option<usize> {
+    let rows = value.list.as_deref().filter(|rows| !rows.is_empty())?;
+    rows.iter()
+        .all(|row| {
+            row.result
+                .as_deref()
+                .is_some_and(|text| text.starts_with(APPENDED_ROW_LABEL))
+                && row.number.is_none()
+                && row.boolean.is_none()
+                && row.text.is_none()
+                && row.measure.is_none()
+                && row.ratio.is_none()
+                && row.date.is_none()
+                && row.time.is_none()
+                && row.calendar.is_none()
+                && row.range.is_none()
+        })
+        .then_some(rows.len())
+}
+
+/// Result line of a rule reference. A list of instance rows is counted, not enumerated.
+fn display_result(value: &RuleResultValue) -> String {
+    match instance_list_len(value) {
+        Some(1) => "list of 1 row".to_string(),
+        Some(count) => format!("list of {count} rows"),
+        None => value
+            .result
+            .clone()
+            .expect("BUG: ExplanationNode::RuleRef.result.result not filled by eval"),
+    }
+}
+
+/// Body of a rule as the tree prints it. A list definition stops before its `-> with` rows.
+fn body_for_display(rule: &ExplainedRule) -> &str {
+    let body = rule.body.as_str();
+    if instance_list_len(&rule.result).is_none() {
+        return body;
+    }
+    match body.find(" -> with ") {
+        Some(end) => &body[..end],
+        None => body,
     }
 }
 

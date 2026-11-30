@@ -12,7 +12,7 @@ use crate::parsing::ast::{
 };
 use crate::parsing::{parse, ParseResult};
 use crate::{Error, ResourceLimits};
-use expression::{display_broken, display_filled, Syntax};
+use expression::{display_wrapped, Syntax};
 
 /// Soft line length limit for prose (`unless`, expression soft-breaks, comma-value lists).
 /// Aligned instance-row tables may exceed this so each `-> with` stays on one padded line.
@@ -162,7 +162,9 @@ fn data_value_has_arrow_constraints(value: &DataValue) -> bool {
                 || !list.option_rows.is_empty()
         }
         DataValue::Definition { constraints, .. } => data_constraints_nonempty(constraints),
-        DataValue::Import { .. } | DataValue::ImportList { .. } => false,
+        DataValue::Import { .. } | DataValue::ImportList { .. } | DataValue::OwnRows { .. } => {
+            false
+        }
     }
 }
 
@@ -251,7 +253,7 @@ fn data_value_rhs_for_spec_body(
             out
         }
         DataValue::Definition { .. } => format!("{}", AsLemmaSource(value)),
-        DataValue::Import { .. } | DataValue::ImportList { .. } => {
+        DataValue::Import { .. } | DataValue::ImportList { .. } | DataValue::OwnRows { .. } => {
             unreachable!("BUG: data row right-hand side requested for an import")
         }
     }
@@ -370,14 +372,21 @@ fn emit_data_row_group(rows: &[&LemmaData], line_prefix: &str, max_cols: usize, 
 
 fn format_import_header(data: &LemmaData) -> String {
     let alias = &data.reference.name;
-    let DataValue::Import { spec_ref, .. } = &data.value else {
-        unreachable!("BUG: format_import_header called on non-Import data")
+    let (spec_ref, global) = match &data.value {
+        DataValue::Import {
+            spec_ref, global, ..
+        } => (spec_ref, *global),
+        DataValue::OwnRows { spec_ref, .. } => (spec_ref, false),
+        DataValue::ImportList { .. } | DataValue::Definition { .. } => {
+            unreachable!("BUG: format_import_header called on non-Import data")
+        }
     };
+    let keyword = if global { "uses global" } else { "uses" };
     let spec_name = &spec_ref.name;
     if alias == spec_name {
-        format!("uses {spec_ref}")
+        format!("{keyword} {spec_ref}")
     } else {
-        format!("uses {alias}: {spec_ref}")
+        format!("{keyword} {alias}: {spec_ref}")
     }
 }
 
@@ -545,13 +554,16 @@ fn format_instance_row_line(
 
 fn format_uses_block(data: &LemmaData, line_prefix: &str, max_cols: usize) -> String {
     let mut out = format_import_header(data);
-    let DataValue::Import {
-        bindings,
-        effective_ref,
-        ..
-    } = &data.value
-    else {
-        unreachable!("BUG: format_uses_block called on non-Import data");
+    let (bindings, effective_ref) = match &data.value {
+        DataValue::Import {
+            bindings,
+            effective_ref,
+            ..
+        } => (bindings, effective_ref.as_ref()),
+        DataValue::OwnRows { bindings, .. } => (bindings, None),
+        DataValue::ImportList { .. } | DataValue::Definition { .. } => {
+            unreachable!("BUG: format_uses_block called on non-Import data")
+        }
     };
     if let Some(reference) = effective_ref {
         out.push('\n');
@@ -596,7 +608,7 @@ fn format_sorted_data(data: &[LemmaData], out: &mut String, line_prefix: &str, m
     let mut imports: Vec<&LemmaData> = Vec::new();
 
     for data in data {
-        if data.value.uses_spec_ref().is_some() {
+        if data.value.uses_spec_ref().is_some() || matches!(data.value, DataValue::OwnRows { .. }) {
             imports.push(data);
         } else {
             regular.push(data);
@@ -639,7 +651,7 @@ const UNLESS_LINE_PREFIX: &str = "  unless ";
 /// flat line), every clause on the rule uses split `then` at a fixed 4-space indent.
 fn format_rule(rule: &LemmaRule, max_cols: usize) -> String {
     let expr_indent = "  ";
-    let body = format_expr_wrapped(&rule.expression, max_cols, expr_indent);
+    let body = format_expr_wrapped(&rule.expression, expr_indent.len(), max_cols, expr_indent);
     let mut out = String::new();
     out.push_str("rule ");
     out.push_str(&rule.name);
@@ -647,16 +659,20 @@ fn format_rule(rule: &LemmaRule, max_cols: usize) -> String {
     out.push_str(expr_indent);
     out.push_str(&body);
 
+    const SPLIT_THEN_INDENT_SPACES: usize = 4;
     let pl = UNLESS_LINE_PREFIX.len();
     let naive_single_len = |cond: &str, res: &str| pl + cond.len() + 6 + res.len();
     let aligned_single_len = |res: &str, max_end: usize| max_end + 6 + res.len();
-    let unless_condition_budget = max_cols.saturating_sub(pl);
 
     let mut clauses: Vec<(String, String)> = Vec::new();
     for unless_clause in &rule.unless_clauses {
-        let condition =
-            format_expr_wrapped(&unless_clause.condition, unless_condition_budget, "    ");
-        let result = format_expr_wrapped(&unless_clause.result, max_cols, "    ");
+        let condition = format_expr_wrapped(&unless_clause.condition, pl, max_cols, "    ");
+        let result = format_expr_wrapped(
+            &unless_clause.result,
+            SPLIT_THEN_INDENT_SPACES + "then ".len(),
+            max_cols,
+            "    ",
+        );
         clauses.push((condition, result));
     }
 
@@ -667,8 +683,6 @@ fn format_rule(rule: &LemmaRule, max_cols: usize) -> String {
     };
 
     let any_split = clauses.iter().any(|(c, r)| clause_needs_split_then(c, r));
-
-    const SPLIT_THEN_INDENT_SPACES: usize = 4;
 
     let mut singles: Vec<usize> = if any_split {
         Vec::new()
@@ -716,22 +730,12 @@ fn format_rule(rule: &LemmaRule, max_cols: usize) -> String {
 // Expression wrapping (soft line breaking at max_cols)
 // =============================================================================
 
-/// The expression on one line when it fits `max_cols`. A chain or conjunction that does
-/// not fit keeps its operator sequence and breaks at the last term that fits, with the
-/// operator at the start of the next line. Other expressions stay on one line.
+/// The expression within `max_cols` columns, wrapped at operators ([`display_wrapped`]).
 /// A sealed-catalog spine (`base`, optional `-> key`, then aligned `-> with` field rows)
 /// prints as a multi-line padded table instead.
-fn format_expr_wrapped(expr: &Expression, max_cols: usize, indent: &str) -> String {
-    if let Some(catalog) = format_list_catalog_table(expr, indent) {
-        return catalog;
-    }
-    let flat = Syntax(expr.root()).to_string();
-    if flat.len() <= max_cols {
-        flat
-    } else {
-        display_filled(expr.root(), max_cols, indent)
-            .unwrap_or_else(|| display_broken(expr.root(), indent))
-    }
+fn format_expr_wrapped(expr: &Expression, column: usize, max_cols: usize, indent: &str) -> String {
+    format_list_catalog_table(expr, indent)
+        .unwrap_or_else(|| display_wrapped(expr.root(), column, max_cols, indent.len()))
 }
 
 /// `base -> key? -> with field: … -> with …` when every `-> with` shares field order:
@@ -832,10 +836,19 @@ mod tests {
         assert_eq!(fmt_value(&v), "\"light\"");
     }
 
+    /// A text literal has no escapes, so parsed text never holds a `"`.
     #[test]
-    fn test_format_value_text_escapes_quotes() {
+    #[should_panic(expected = "BUG: parsed Lemma text cannot hold a double quote")]
+    fn test_format_value_text_with_a_quote_is_a_bug() {
         let v = Value::Text("say \"hello\"".to_string());
-        assert_eq!(fmt_value(&v), "\"say \\\"hello\\\"\"");
+        let text = fmt_value(&v);
+        unreachable!("formatted a text holding a quote: {text}");
+    }
+
+    #[test]
+    fn test_format_value_text_writes_backslashes_as_they_are() {
+        let v = Value::Text("a\\b".to_string());
+        assert_eq!(fmt_value(&v), "\"a\\b\"");
     }
 
     #[test]
@@ -1576,7 +1589,7 @@ rule total: first_amount + second_amount + third_amount + fourth_amount + fifth_
     }
 
     #[test]
-    fn test_format_broken_chain_keeps_nested_chain_operand_flat() {
+    fn test_format_broken_chain_respects_the_width() {
         let source = r#"spec test
 data base_amount_value: number
 data first_amount: number
@@ -1590,13 +1603,179 @@ rule total: base_amount_value * (first_amount + second_amount + third_amount) + 
             format_source(source, crate::parsing::source::SourceType::Volatile).unwrap();
         assert!(
             formatted.contains(
-                "rule total:\n  base_amount_value * (first_amount + second_amount + third_amount)\n  + other_amount_value\n"
+                "rule total:\n  base_amount_value\n    * (first_amount + second_amount + third_amount)\n  + other_amount_value\n"
             ),
-            "only the root chain breaks, got:\n{formatted}"
+            "a nested chain breaks when its line is too long, got:\n{formatted}"
         );
         let twice =
             format_source(&formatted, crate::parsing::source::SourceType::Volatile).unwrap();
         assert_eq!(formatted, twice);
+    }
+
+    const ORDER: &str = r#"spec order_line
+data purchase_cost: number
+data discount_percentage: ratio
+data handling_percentage: ratio
+
+spec order
+uses order_line
+data order_lines: order_line list
+data contract_percentage: ratio
+"#;
+
+    /// Formats `rules` below [`ORDER`]. The result must be stable.
+    fn format_order(rules: &str) -> String {
+        let format = |source: &str| {
+            format_source(source, crate::parsing::source::SourceType::Volatile)
+                .expect("order must parse")
+        };
+        let formatted = format(&format!("{ORDER}\n{rules}"));
+        assert_eq!(formatted, format(&formatted), "formatting must be stable");
+        for line in formatted.lines() {
+            assert!(line.len() <= MAX_COLS, "line is too long: {line}");
+            assert_eq!(line, line.trim_end(), "trailing space: {line:?}");
+        }
+        formatted
+    }
+
+    #[test]
+    fn test_format_long_list_command_starts_a_line_and_breaks_in_its_argument() {
+        let formatted = format_order(
+            "rule total: order_lines -> sum(order_lines.purchase_cost / (100% - order_lines.discount_percentage - contract_percentage - order_lines.handling_percentage))\n",
+        );
+        let expected = "rule total:
+  order_lines
+    -> sum(order_lines.purchase_cost / (100%
+      - order_lines.discount_percentage
+      - contract_percentage
+      - order_lines.handling_percentage))
+";
+        assert!(formatted.ends_with(expected), "got:\n{formatted}");
+    }
+
+    #[test]
+    fn test_format_list_command_that_fits_is_one_line() {
+        let formatted =
+            format_order("rule total: order_lines\n  -> sum\n  order_lines.purchase_cost\n");
+        let expected = "rule total:
+  order_lines -> sum order_lines.purchase_cost
+";
+        assert!(formatted.ends_with(expected), "got:\n{formatted}");
+    }
+
+    #[test]
+    fn test_format_list_command_that_fits_on_its_own_line_does_not_break() {
+        let formatted =
+            format_order("rule total: order_lines -> sum(purchase_cost * discount_percentage)\n");
+        let expected = "rule total:
+  order_lines
+    -> sum(purchase_cost * discount_percentage)
+";
+        assert!(formatted.ends_with(expected), "got:\n{formatted}");
+    }
+
+    #[test]
+    fn test_format_long_list_commands_wrap_when_needed() {
+        let formatted = format_order(
+            "rule cheapest: order_lines -> where(discount_percentage > 10%) -> sort purchase_cost asc -> first\n",
+        );
+        let expected = "rule cheapest:
+  order_lines -> where discount_percentage > 10%
+    -> sort purchase_cost asc -> first
+";
+        assert!(formatted.ends_with(expected), "got:\n{formatted}");
+    }
+
+    #[test]
+    fn test_format_long_list_command_argument_keeps_terms_that_fit_whole() {
+        let formatted = format_order(
+            "rule total: order_lines -> sum(purchase_cost * discount_percentage + purchase_cost * handling_percentage + purchase_cost * contract_percentage)\n",
+        );
+        let expected = "rule total:
+  order_lines
+    -> sum(purchase_cost * discount_percentage
+      + purchase_cost * handling_percentage
+      + purchase_cost * contract_percentage)
+";
+        assert!(formatted.ends_with(expected), "got:\n{formatted}");
+    }
+
+    #[test]
+    fn test_format_long_list_command_breaks_at_and() {
+        let formatted = format_order(
+            "rule costly: order_lines -> where(discount_percentage > 10% and handling_percentage > 10% and contract_percentage > 10%)\n",
+        );
+        let expected = "rule costly:
+  order_lines
+    -> where(discount_percentage > 10%
+      and handling_percentage > 10%
+      and contract_percentage > 10%)
+";
+        assert!(formatted.ends_with(expected), "got:\n{formatted}");
+    }
+
+    #[test]
+    fn test_format_long_parenthesized_operand_breaks_inside() {
+        let formatted = format_order(
+            "rule total: contract_percentage * (purchase_cost + purchase_cost + purchase_cost + purchase_cost + purchase_cost) + purchase_cost\n",
+        );
+        let expected = "rule total:
+  contract_percentage * (purchase_cost + purchase_cost
+    + purchase_cost + purchase_cost + purchase_cost)
+  + purchase_cost
+";
+        assert!(formatted.ends_with(expected), "got:\n{formatted}");
+    }
+
+    #[test]
+    fn test_format_long_list_command_in_parentheses_breaks_inside() {
+        let formatted = format_order(
+            "rule total: (order_lines -> sum(order_lines.purchase_cost * order_lines.discount_percentage)) / purchase_cost\n",
+        );
+        let expected = "rule total:
+  (order_lines
+    -> sum(order_lines.purchase_cost
+      * order_lines.discount_percentage))
+  / purchase_cost
+";
+        assert!(formatted.ends_with(expected), "got:\n{formatted}");
+    }
+
+    #[test]
+    fn test_format_long_comparison_breaks_at_its_operator() {
+        let formatted = format_order(
+            "rule costly: order_lines.purchase_cost + contract_percentage >= order_lines.handling_percentage\n",
+        );
+        let expected = "rule costly:
+  order_lines.purchase_cost + contract_percentage
+  >= order_lines.handling_percentage
+";
+        assert!(formatted.ends_with(expected), "got:\n{formatted}");
+    }
+
+    #[test]
+    fn test_format_rule_body_counts_its_indent() {
+        let formatted =
+            format_order("rule total: contract_percentage + purchase_cost + purchase_costs + 1\n");
+        let expected = "rule total:
+  contract_percentage + purchase_cost + purchase_costs
+  + 1
+";
+        assert!(formatted.ends_with(expected), "got:\n{formatted}");
+    }
+
+    #[test]
+    fn test_format_long_list_command_in_unless() {
+        let formatted = format_order(
+            "rule accepted: yes\n  unless order_lines -> any(discount_percentage > contract_percentage) then no\n",
+        );
+        let expected = "rule accepted:
+  yes
+  unless order_lines
+      -> any discount_percentage > contract_percentage
+    then no
+";
+        assert!(formatted.ends_with(expected), "got:\n{formatted}");
     }
 
     #[test]

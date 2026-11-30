@@ -34,7 +34,7 @@ fn request_error_kind_string(kind: RequestErrorKind) -> &'static str {
     }
 }
 
-/// `EngineErrorSource` projection: same fields as the WASM/JS/Java/TS `source` shape
+/// `EngineErrorSource` projection: same fields as the WASM/JS/TS `source` shape
 /// (`attribute`, `line`, `column`, `length`), keyed by atoms for Elixir map access.
 fn encode_source<'a>(env: Env<'a>, source: &Source) -> NifResult<Term<'a>> {
     let mut map = rustler::types::map::map_new(env);

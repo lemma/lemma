@@ -109,10 +109,10 @@ Full TypeScript types are bundled (see `lemma.d.ts`).
 **Lists:**
 
 - Evaluation data takes an array for a list: strings for a value list (`{ fares: ['89 eur', '120 eur'] }`), objects keyed by row data names for an instance list (`{ staff: [{ name: 'Ada', salary: '9000 eur' }] }`). The array replaces every source row.
-- A list-valued result has `list`, a `RuleResultValue[]`. A row-valued result has `row` (`RowReference`: `spec`, `effective`, `instance` such as `staff.2`, `index`).
+- A list-valued result has `list`, a `RuleResultValue[]`. A row written in the spec comes back as `spec` (`SpecResult`), like a `uses` instance. A row from evaluation data or appended by a rule has `row` (`RowReference`: `spec`, `effective`, `instance` such as `staff.2`, `index`).
 - `index` points into `response.rows`, where each referenced row appears once with its `data` and `rules`. `rows` is absent when no result reaches a row.
 - `SpecResult.path` lists each `uses` hop. Show `x-lemma-type` has `kind: 'list'` with `element` and `key` (`'numbered'` or `{ fields: [...] }`); the property is `type: 'array'` with `items` (an element literal schema, or a `$ref` into `Show.$defs`). An instance list with source rows has an `x-lemma-value` whose `list` items, in row order, carry only `fields`, the fields the row sets (no `result` on the list or its rows).
-- Evaluation data for a slot bound by `uses -> with` (literal or reference) is a request error (sealed). List inputs accept a whole-array replace and/or dotted `list.N.field` keys matching ask keys.
+- Evaluation data for a slot bound by `uses -> with` (literal or reference) is a request error (sealed). List inputs accept a whole-array replace and/or dotted `list.N.field` keys matching ask keys, for fields no row writes.
 
 ## Install from LemmaBase
 

@@ -20,7 +20,9 @@ use crate::computation::{OperationResult, VetoType};
 use crate::engine::write_effective_window;
 use crate::limits::ResourceLimits;
 use crate::literals::Value;
-use crate::parsing::ast::{canonical_logical_name, DateTimeValue, EffectiveDate, LemmaSpec};
+use crate::parsing::ast::{
+    canonical_logical_name, ConversionTypeKind, DateTimeValue, EffectiveDate, LemmaSpec,
+};
 use crate::parsing::source::{Source, SourceType};
 use crate::planning::graph::Graph;
 use crate::planning::graph::ResolvedSpecTypes;
@@ -31,16 +33,17 @@ use crate::planning::normalize::{
 };
 use crate::planning::semantics::{
     lemma_type_with_display_binding, option_detail_line, primitive_number_arc, primitive_ratio_arc,
-    value_kind_matches_spec, BoundValueKind, ComparisonComputation, DataDefinition, DataPath,
-    LemmaType, LiteralValue, PathSegment, ReferenceEnd, ReferenceTarget, RowBinding, RowEnd,
-    RowInstance, RulePath, SpecIdentity, TypeSpecification, TypedLiteral, ValueKind,
+    value_kind_matches_spec, ArithmeticComputation, BoundValueKind, ComparisonComputation,
+    DataDefinition, DataPath, GlobalKey, InstanceKey, LemmaType, LiteralValue, PathSegment,
+    ReferenceEnd, ReferenceTarget, RowBinding, RowEnd, RowInstance, RulePath, ScaleTarget,
+    SemanticConversionTarget, SpecIdentity, TypeSpecification, TypedLiteral, ValueKind,
 };
 use crate::planning::show_expression::{project_depends_on_rules, show_branches_from, ShowScope};
 use crate::planning::spec_set::LemmaSpecSet;
 use crate::planning::spec_value::{RowFieldRead, SpecCandidates};
 use crate::planning::typing::MeasureScope;
 use crate::planning::unit_family::FamilyUnitCatalog;
-use crate::planning::unit_index::UnitIndex;
+use crate::planning::unit_index::{RowsUnit, UnitIndex};
 use crate::result_value::{
     rule_result_value_failure_message, type_scoped_result_value_from_literal, RuleResultValue,
 };
@@ -106,7 +109,7 @@ pub struct ExecutionPlan {
     /// Main-spec types from planning. [`ResolvedSpecTypes::unit_index`] is expression-scope
     /// units (local types plus direct `uses` imports). Rule-result unit maps use
     /// [`Self::family_units`]; Show data inputs stay declared-only.
-    pub resolved_types: ResolvedSpecTypes,
+    pub resolved_types: Arc<ResolvedSpecTypes>,
 
     /// Precomputed measure/ratio family unit expansion for rule results and show rule schemas.
     pub(crate) family_units: Arc<FamilyUnitCatalog>,
@@ -183,6 +186,18 @@ pub struct ExecutionPlan {
     /// evaluation data (and option rows) are checked and evaluated against them.
     pub(crate) row_templates: BTreeMap<SpecIdentity, Arc<ExecutionPlan>>,
 
+    /// Every global this plan reaches ([`DataDefinition::Import::global`]) → its one spec
+    /// body. A plan holding this one as a template adds these to its own globals.
+    pub(crate) globals: IndexMap<GlobalKey, SpecIdentity>,
+    /// The writes this plan makes through paths ([`crate::planning::fill`]).
+    pub(crate) writes: crate::planning::fill::Writes,
+    /// The writes through paths of this plan and of every plan of a spec it holds, by
+    /// spec: what evaluation looks a field up in ([`crate::evaluation::lookup::field`]).
+    pub(crate) writes_by_spec: Arc<crate::planning::fill::WritesIndex>,
+    /// This plan's spec, shared with each request that looks a field up in
+    /// [`Self::writes_by_spec`].
+    pub(crate) writes_root: Arc<SpecIdentity>,
+
     /// This plan's own spec. Rows of its self-lists read this plan as their template.
     pub(crate) identity: SpecIdentity,
 
@@ -218,6 +233,12 @@ pub struct ExecutionPlan {
     /// stored value: an options check, or a stored `UnscaledMeasure` to settle.
     pub(crate) walk_settled_leaves: Vec<NormalFormId>,
 
+    /// The plan's call graph ([`crate::planning::graph::Graph::call_graph_export`]): the
+    /// starts evaluation may make between pieces, which the `call-graph-check` feature
+    /// checks every start against.
+    #[cfg(feature = "call-graph-check")]
+    pub(crate) call_graph: CallGraph,
+
     /// Per [`Self::normal_forms`] cell: the [`RuleIndex`] of the rule a `rule_ref`
     /// cell reads, `None` for every other cell.
     pub(crate) rule_ref_indexes: Vec<Option<RuleIndex>>,
@@ -226,9 +247,10 @@ pub struct ExecutionPlan {
     /// slot and land in the value table through this.
     pub(crate) data_slot_leaves: Vec<NormalFormId>,
 
-    /// Scale targets of dynamic units on this plan's data-slot types (this plan's
-    /// coordinates). Row scopes force these before a leaf body.
-    pub(crate) data_slot_scale_targets: Vec<ReferenceTarget>,
+    /// Per [`Self::data`] slot: the scale targets of the dynamic units on that slot's
+    /// type (this plan's coordinates). A read of the slot needs exactly these, and
+    /// planning orders and cycle-checks the same edges.
+    pub(crate) slot_scale_targets: Vec<Vec<ScaleTarget>>,
 }
 
 /// Plan-time prefill/suggestion for one data path (show cache).
@@ -262,7 +284,7 @@ pub struct ExecutableRule {
     /// Scale targets of every dynamic unit this rule's nodes hold or write, in this
     /// plan's coordinates. Evaluated before the rule body; topological order puts
     /// local scale rules first.
-    pub scale_dependencies: Vec<ReferenceTarget>,
+    pub scale_dependencies: Vec<ScaleTarget>,
 }
 
 impl ExecutableRule {
@@ -276,6 +298,45 @@ impl ExecutableRule {
 /// unwind to a rule without cloning its [`RulePath`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct RuleIndex(usize);
+
+/// The starts evaluation may make between pieces of a plan, by site: the pieces each
+/// piece can start, and the longest chain of nested starts.
+#[cfg(feature = "call-graph-check")]
+#[derive(Clone, Default)]
+pub(crate) struct CallGraph {
+    pub(crate) callees: HashMap<CallSite, Vec<CallSite>>,
+    pub(crate) depth: usize,
+}
+
+/// Sites name rows by address, which differs between two plannings of one spec: a plan's
+/// debug form shows the graph's size and bound only.
+#[cfg(feature = "call-graph-check")]
+impl std::fmt::Debug for CallGraph {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CallGraph")
+            .field("edges", &self.callees.values().map(Vec::len).sum::<usize>())
+            .field("depth", &self.depth)
+            .finish()
+    }
+}
+
+/// A piece of evaluation: a rule of the plan, run in its context, or a read of an end on
+/// a row, its context named by the addresses of its rows, outermost first.
+#[cfg(feature = "call-graph-check")]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum CallSite {
+    Rule(RulePath),
+    Read(Vec<usize>, RowEnd),
+}
+
+/// What resolving a reference target in its owner's context evaluates first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TargetForce {
+    /// The rule the target ends at.
+    Rule(RuleIndex),
+    /// The member cell of a target read through `uses` hops (`i.x`).
+    Member(NormalFormId),
+}
 
 impl RuleIndex {
     pub(crate) fn index(self) -> usize {
@@ -316,7 +377,7 @@ fn assert_list_elements_determined(root: &LemmaType) {
 /// result does not depend on what else the interner holds.
 pub(crate) fn build_execution_plan(
     graph: &Graph<'_>,
-    resolved_types: ResolvedSpecTypes,
+    resolved_types: Arc<ResolvedSpecTypes>,
     effective: &EffectiveDate,
     limits: &ResourceLimits,
     interner: &mut NormalFormInterner,
@@ -489,9 +550,21 @@ pub(crate) fn build_execution_plan(
             }
         },
     );
+    for (_, write) in graph.writes.iter() {
+        if let RowBinding::Deferred { target } = &write.binding {
+            if !reference_target_segments(target).is_empty()
+                && !member_target_paths.contains(&target)
+            {
+                member_target_paths.push(target);
+            }
+        }
+    }
     let mut owned_scale_member_targets: Vec<ReferenceTarget> = Vec::new();
-    let mut push_uses_scale_member = |target: &ReferenceTarget| {
-        if reference_target_segments(target).is_empty() {
+    let mut push_uses_scale_member = |scale: &ScaleTarget| {
+        let target = &scale.target;
+        if !scale.owner.is(&graph.instance_lists.self_identity)
+            || reference_target_segments(target).is_empty()
+        {
             return;
         }
         if !first_hop_is_uses_import(&data, target) {
@@ -609,6 +682,22 @@ pub(crate) fn build_execution_plan(
         data_leaf: IndexMap::new(),
         member_targets,
         row_templates: graph.instance_lists.templates.clone(),
+        globals: graph.globals.clone(),
+        writes: graph.writes.clone(),
+        writes_root: Arc::new(graph.instance_lists.self_identity.clone()),
+        writes_by_spec: Arc::new(crate::planning::fill::WritesIndex::new(
+            std::iter::once((graph.instance_lists.self_identity.clone(), &graph.writes))
+                .chain(
+                    graph
+                        .instance_lists
+                        .templates
+                        .iter()
+                        .map(|(identity, template)| (identity.clone(), &template.writes)),
+                )
+                .filter(|(_, writes)| !writes.is_empty())
+                .map(|(identity, writes)| (identity, writes.clone()))
+                .collect(),
+        )),
         identity: graph.instance_lists.self_identity.clone(),
         own_spec,
         edges,
@@ -622,11 +711,13 @@ pub(crate) fn build_execution_plan(
         row_mask: Vec::new(),
         initial_values: Vec::new(),
         walk_settled_leaves: Vec::new(),
+        #[cfg(feature = "call-graph-check")]
+        call_graph: graph.call_graph_export(),
         rule_ref_indexes: Vec::new(),
         data_slot_leaves: Vec::new(),
-        data_slot_scale_targets: Vec::new(),
+        slot_scale_targets: Vec::new(),
     };
-    plan.data_slot_scale_targets = data_slot_scale_targets(&plan.data);
+    plan.slot_scale_targets = slot_scale_targets(&plan.data, &plan.identity);
 
     let mut plan_errors = validate_literal_data_against_types(&plan);
     if let Err(error) = validate_unit_conversion_targets(&plan) {
@@ -660,9 +751,12 @@ pub(crate) fn build_execution_plan(
         plan.build_show_needed_by(show_order, show_edges, show_imports, &bits_by_rule);
     plan.fill_row_field_needs(&bits_by_rule);
     plan.row_mask = build_row_mask(&plan.normal_forms).map_err(|error| vec![error])?;
+    check_rows_unit_conversions(&plan)?;
+    mark_row_unit_cells(&mut plan);
     plan.self_row_rules = self_row_rules(&plan);
     plan.populate_evaluation_tables();
     validate_option_rules(&plan)?;
+    crate::planning::program::check_program(&plan);
     Ok(plan)
 }
 
@@ -688,21 +782,26 @@ fn first_hop_is_uses_import(
     )
 }
 
-/// Dynamic scale targets declared on this plan's data-slot types, in slot order.
-fn data_slot_scale_targets(data: &IndexMap<DataPath, DataDefinition>) -> Vec<ReferenceTarget> {
-    let mut seen = BTreeSet::new();
-    let mut out = Vec::new();
-    for definition in data.values() {
-        let Some(lemma_type) = definition.schema_type() else {
-            continue;
-        };
-        for target in lemma_type.dynamic_scale_targets() {
-            if seen.insert(target.clone()) {
-                out.push(target);
+/// Per data slot, in slot order: the dynamic scale targets of the spec `identity`
+/// declared on its type, each once. Units of a list's rows are sized by their rows.
+fn slot_scale_targets(
+    data: &IndexMap<DataPath, DataDefinition>,
+    identity: &SpecIdentity,
+) -> Vec<Vec<ScaleTarget>> {
+    data.values()
+        .map(|definition| {
+            let Some(lemma_type) = definition.schema_type() else {
+                return Vec::new();
+            };
+            let mut targets: Vec<ScaleTarget> = Vec::new();
+            for target in lemma_type.dynamic_scale_targets() {
+                if target.owner.is(identity) && !targets.contains(&target) {
+                    targets.push(target);
+                }
             }
-        }
-    }
-    out
+            targets
+        })
+        .collect()
 }
 
 /// `i.j.x` as a member read on the plan's import slot `i`: the expression a member
@@ -907,14 +1006,12 @@ fn member_levels<'p, 'a>(
         let Some(DataDefinition::Import { row, .. }) = template.data.get(&slot) else {
             panic!("BUG: member hop '{slot}' is not a `uses` slot");
         };
-        let row: &RowInstance = match chain
+        if let Some(other) = chain
             .last()
             .and_then(|level| level.row.get_binding(template, &slot))
         {
-            Some(RowBinding::Instance(written)) => written,
-            Some(other) => panic!("BUG: `uses` slot '{slot}' bound to {other:?}"),
-            None => row,
-        };
+            panic!("BUG: `uses` slot '{slot}' bound to {other:?}");
+        }
         chain.push(MemberLevel {
             segment: PathSegment::import(&slot.data, &row.identity),
             row,
@@ -1008,10 +1105,10 @@ fn mark_row_end_needs(
                         }
                         None => panic!("BUG: member data '{path}' absent from its template"),
                     },
-                    Some(RowBinding::Deferred { target, hops }) => {
+                    Some(RowBinding::Deferred { target }) => {
                         let frame = chain
                             .len()
-                            .checked_sub(1 + *hops as usize)
+                            .checked_sub(1)
                             .expect("BUG: a `uses` binding hops above the row spec");
                         let target = target.clone();
                         chain.truncate(frame);
@@ -1020,9 +1117,7 @@ fn mark_row_end_needs(
                             ReferenceTarget::Rule(rule) => MemberNeed::Rule(chain, rule),
                         });
                     }
-                    Some(
-                        RowBinding::Bound(_) | RowBinding::Rows { .. } | RowBinding::Instance(_),
-                    ) => {}
+                    Some(RowBinding::Bound(_)) => {}
                 }
             }
             MemberNeed::Rule(chain, rule) => {
@@ -1158,7 +1253,165 @@ fn self_row_rules(plan: &ExecutionPlan) -> Vec<RulePath> {
         .collect()
 }
 
+/// The instances the global slots of one request read ([`ExecutionPlan::import_key`]).
+#[derive(Debug)]
+pub(crate) struct RequestGlobals {
+    /// The root plan's one instance per global, fed by evaluation data.
+    roots: HashMap<GlobalKey, Arc<RowInstance>>,
+}
+
+impl RequestGlobals {
+    /// The instance of global `key` a global slot read anywhere lands on: the root plan's
+    /// one instance, which holds every write on the global.
+    pub(crate) fn instance(&self, key: &GlobalKey) -> InstanceKey {
+        let row = self.roots.get(key).unwrap_or_else(|| {
+            panic!("BUG: request reaches global '{key}' its root plan does not hold")
+        });
+        InstanceKey::new(Arc::clone(row), None)
+    }
+}
+
 impl ExecutionPlan {
+    /// Whether `target` is a cell of this plan: local data or a local rule, or a member
+    /// read through `uses` hops that the plan registers.
+    pub(crate) fn holds_scale_target(&self, scale: &ScaleTarget) -> bool {
+        if !scale.owner.is(&self.identity) {
+            return false;
+        }
+        let target = &scale.target;
+        if self.member_targets.contains_key(target) {
+            return true;
+        }
+        match target {
+            ReferenceTarget::Data(path) => self.data_leaf.contains_key(path),
+            ReferenceTarget::Rule(path) => self.rules.contains_key(path),
+        }
+    }
+
+    /// Scale targets of the dynamic units cell `id` writes itself: those of its literal,
+    /// or of the unit it converts to, or converts a number from.
+    pub(crate) fn written_scale_targets(&self, id: NormalFormId) -> Vec<ScaleTarget> {
+        use crate::planning::normalize::{LeafKind, NormalFormKind};
+        let factors_of = |lemma_type: &LemmaType, unit: &str| {
+            lemma_type
+                .unit_scale_factors(unit)
+                .iter()
+                .map(|(target, _)| target.clone())
+                .collect()
+        };
+        match &self.normal_form(id).kind {
+            NormalFormKind::Leaf(LeafKind::Literal(literal)) => {
+                crate::planning::graph::scale_targets_of_unscaled(
+                    &literal.value,
+                    self.result_type(id),
+                )
+            }
+            NormalFormKind::UnitConversion(
+                _,
+                SemanticConversionTarget::Unit {
+                    unit_name,
+                    owning_type,
+                },
+            ) => factors_of(owning_type, unit_name),
+            NormalFormKind::UnitConversion(
+                inner,
+                SemanticConversionTarget::Type(ConversionTypeKind::Number),
+            ) => {
+                let source = self.result_type(*inner);
+                if !source.is_measure() {
+                    return Vec::new();
+                }
+                match source.measure_runtime_signature().first() {
+                    Some((unit, _)) => factors_of(source, unit),
+                    None => Vec::new(),
+                }
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Scale targets a read of data `path` of this plan needs: the dynamic units of its
+    /// type ([`Self::slot_scale_targets`]).
+    pub(crate) fn data_scale_targets(&self, path: &DataPath) -> &[ScaleTarget] {
+        let slot = self
+            .data
+            .get_index_of(path)
+            .unwrap_or_else(|| panic!("BUG: data '{path}' is not a slot of '{}'", self.spec_name));
+        &self.slot_scale_targets[slot]
+    }
+
+    /// What resolving `target` in this plan's context evaluates first: the member cell
+    /// of a target read through `uses` hops (`i.x`), the rule a target ends at, or
+    /// nothing for data that resolves as is.
+    pub(crate) fn target_force(&self, target: &ReferenceTarget) -> Option<TargetForce> {
+        if let Some(&cell) = self.member_targets.get(target) {
+            return Some(TargetForce::Member(cell));
+        }
+        let rule = match target {
+            ReferenceTarget::Rule(rule) => rule,
+            ReferenceTarget::Data(path) => match self.reference_ends.get(path) {
+                Some(ReferenceEnd::Rule(rule)) => rule,
+                Some(ReferenceEnd::Promptable(_)) | None => return None,
+            },
+        };
+        Some(TargetForce::Rule(self.rule_index(rule)))
+    }
+
+    /// Slots of this template a read of `end` on one of its rows touches: the end's own
+    /// reads (a data end that references a rule reads as that rule), and the reads of
+    /// the local scale targets the read forces before its body runs. Member scale targets
+    /// (`j.rate`) read their own row.
+    pub(crate) fn row_read_slots(&self, end: &RowEnd) -> Vec<DataPath> {
+        let mut slots: Vec<DataPath> = Vec::new();
+        let push = |slot: DataPath, slots: &mut Vec<DataPath>| {
+            if !slots.contains(&slot) {
+                slots.push(slot);
+            }
+        };
+        let rule = match end {
+            RowEnd::Rule(rule) => Some(rule),
+            RowEnd::Data(path) => match self.reference_ends.get(path) {
+                Some(ReferenceEnd::Rule(rule)) => Some(rule),
+                Some(ReferenceEnd::Promptable(_)) | None => None,
+            },
+        };
+        let scale_targets: &[ScaleTarget] = match (rule, end) {
+            (Some(rule), _) => {
+                for read in self.row_end_reads(&RowEnd::Rule(rule.clone())) {
+                    push(read.slot, &mut slots);
+                }
+                &self
+                    .rules
+                    .get(rule)
+                    .expect("BUG: row read rule missing from its template")
+                    .scale_dependencies
+            }
+            (None, RowEnd::Data(path)) => {
+                push(path.clone(), &mut slots);
+                self.data_scale_targets(path)
+            }
+            (None, RowEnd::Rule(_)) => unreachable!("BUG: a rule end reads as its rule"),
+        };
+        for scale in scale_targets {
+            if !scale.owner.is(&self.identity) {
+                continue;
+            }
+            let end = match &scale.target {
+                ReferenceTarget::Data(path) if path.segments.is_empty() => {
+                    RowEnd::Data(path.clone())
+                }
+                ReferenceTarget::Rule(rule) if rule.segments.is_empty() => {
+                    RowEnd::Rule(rule.clone())
+                }
+                ReferenceTarget::Data(_) | ReferenceTarget::Rule(_) => continue,
+            };
+            for read in self.row_end_reads(&end) {
+                push(read.slot, &mut slots);
+            }
+        }
+        slots
+    }
+
     /// Template plan rows of `identity` read: this plan for its own self-lists.
     pub(crate) fn row_template(&self, identity: &SpecIdentity) -> &ExecutionPlan {
         if *identity == self.identity {
@@ -1169,38 +1422,67 @@ impl ExecutionPlan {
             .unwrap_or_else(|| panic!("BUG: rows of '{identity}' without a template plan"))
     }
 
-    /// Row of this plan's `uses` slot `slot` as read on `row` of this plan (`None` for
-    /// the plan's own context): the nested row the holder bound over it, else the
-    /// plan's own import row.
-    ///
-    /// `dynamic_rows` supplies the body chosen for a `uses … -> effective` slot of this
-    /// plan (keyed by the slot path). Nested `RowBinding::Instance` hops ignore it.
-    /// Pass `None` when no dynamic imports are in play (or only nested instance hops).
+    /// The import row of this plan's `uses` slot `slot`. `selected` is the body evaluation
+    /// selected for a `uses … -> effective` slot; `None` for any other slot.
     pub(crate) fn import_row<'a>(
         &'a self,
-        row: Option<&'a RowInstance>,
         slot: &DataPath,
-        dynamic_rows: Option<&'a HashMap<DataPath, Arc<RowInstance>>>,
+        selected: Option<&'a Arc<RowInstance>>,
     ) -> &'a Arc<RowInstance> {
-        let (index, _, definition) = self
+        let definition = self
             .data
-            .get_full(slot)
+            .get(slot)
             .unwrap_or_else(|| panic!("BUG: `uses` slot '{slot}' is not data of its plan"));
-        if let Some(RowBinding::Instance(nested)) = row.and_then(|row| row.bindings[index].as_ref())
-        {
-            return nested;
-        }
         let DataDefinition::Import { row, pin, .. } = definition else {
             panic!("BUG: data '{slot}' read as a `uses` slot is not an import");
         };
         if pin.is_some() {
-            return dynamic_rows
-                .and_then(|rows| rows.get(slot))
-                .unwrap_or_else(|| {
-                    panic!("BUG: dynamic import '{slot}' hop without a selected body")
-                });
+            return selected.unwrap_or_else(|| {
+                panic!("BUG: dynamic import '{slot}' hop without a selected body")
+            });
         }
         row
+    }
+
+    /// The instance a read of `uses` slot `slot` of this plan lands on, as read on
+    /// `holder` (`None` for the plan's own context). A global slot reads the request's one
+    /// instance of that global ([`RequestGlobals::instance`]). `selected` is the body
+    /// evaluation selected for a `-> effective` slot on `holder`.
+    pub(crate) fn import_key(
+        &self,
+        holder: Option<&InstanceKey>,
+        slot: &DataPath,
+        selected: Option<&Arc<RowInstance>>,
+        globals: &RequestGlobals,
+    ) -> InstanceKey {
+        if let Some(DataDefinition::Import {
+            global: Some(key), ..
+        }) = self.data.get(slot)
+        {
+            return globals.instance(key);
+        }
+        InstanceKey::new(Arc::clone(self.import_row(slot, selected)), holder.cloned())
+    }
+
+    /// The instances the global slots of a request of this plan read: the rows of its
+    /// `global.x` slots.
+    pub(crate) fn request_globals(&self) -> RequestGlobals {
+        RequestGlobals {
+            roots: self
+                .data
+                .iter()
+                .filter_map(|(path, definition)| match definition {
+                    DataDefinition::Import {
+                        global: Some(key),
+                        row,
+                        ..
+                    } if crate::planning::semantics::is_global_slot_name(&path.data) => {
+                        Some((key.clone(), Arc::clone(row)))
+                    }
+                    _ => None,
+                })
+                .collect(),
+        }
     }
 
     /// Select the candidate body of a dynamic import active at `at`.
@@ -1297,6 +1579,502 @@ impl ExecutionPlan {
             DataDefinition::Import { .. } => None,
         }
         .filter(|target| !self.data[*target].is_bound())
+    }
+}
+
+/// Which row sizes a value. Two values of one row carry equal factors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RowOfValue {
+    /// The current row of the list command at this level.
+    Current(u32),
+    /// The row reached from what `base` yields through the `uses` hops `path`.
+    Member {
+        base: NormalFormId,
+        path: Vec<String>,
+    },
+    /// The row the branches of this cell pick: they read different rows.
+    Picked(NormalFormId),
+}
+
+/// Whether the values of a cell carry the unit factors of a row
+/// ([`BoundValueKind::instance_factors`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Carried {
+    /// The cell is never a value.
+    Never,
+    /// A value of the cell may carry no factors.
+    Nothing,
+    /// Every value of the cell carries the factors of one row.
+    Row(RowOfValue),
+}
+
+impl Carried {
+    /// Factors two operands agree on: those of the row both come from.
+    fn agreed(self, other: Carried) -> Carried {
+        if self == other {
+            self
+        } else {
+            Carried::Nothing
+        }
+    }
+}
+
+/// [`Carried`] of the value of `left op right`, a value of type `result`, as
+/// [`crate::computation::arithmetic_operation`] passes factors on.
+fn carried_through(
+    op: ArithmeticComputation,
+    result: &LemmaType,
+    (left, left_type): (Carried, &LemmaType),
+    (right, right_type): (Carried, &LemmaType),
+) -> Carried {
+    if left == Carried::Never || right == Carried::Never {
+        return Carried::Never;
+    }
+    if !result.is_measure() || left_type.is_calendar_like() || right_type.is_calendar_like() {
+        return Carried::Nothing;
+    }
+    match (left_type.is_measure(), right_type.is_measure()) {
+        (true, true) => match op {
+            ArithmeticComputation::Add | ArithmeticComputation::Subtract => left.agreed(right),
+            _ if left_type.same_measure_family(right_type) => left.agreed(right),
+            _ => Carried::Nothing,
+        },
+        (true, false) => left,
+        (false, true)
+            if matches!(op, ArithmeticComputation::Multiply)
+                && (left_type.is_number() || left_type.is_ratio()) =>
+        {
+            right
+        }
+        (false, _) => Carried::Nothing,
+    }
+}
+
+/// The cells [`carried_by`] reads for cell `id`.
+fn carried_operands(plan: &ExecutionPlan, id: NormalFormId) -> Vec<NormalFormId> {
+    use crate::planning::normalize::{LeafKind, NormalFormKind, NormalFormListOp};
+
+    let rule_root = |rule: &RulePath| {
+        plan.rules
+            .get(rule)
+            .unwrap_or_else(|| panic!("BUG: read rule '{rule}' missing from plan"))
+            .normal_form
+    };
+    // A rule read is the value of the rule.
+    if let Some(rule) = &plan.normal_form(id).rule_ref {
+        return vec![rule_root(rule)];
+    }
+    match &plan.normal_form(id).kind {
+        NormalFormKind::Sum(terms) | NormalFormKind::Product(terms) => {
+            terms.iter().map(|term| term.operand).collect()
+        }
+        NormalFormKind::Subtract(left, right)
+        | NormalFormKind::Divide(left, right)
+        | NormalFormKind::Power(left, right) => vec![*left, *right],
+        NormalFormKind::UnitConversion(inner, _) => vec![*inner],
+        NormalFormKind::Piecewise(arms) => arms.iter().map(|(_, body)| *body).collect(),
+        // The scrutinee, then every region body.
+        kind @ NormalFormKind::OrderedDispatch { .. } => {
+            let mut children = Vec::new();
+            kind.for_each_child(|child| children.push(child));
+            children.split_off(1)
+        }
+        NormalFormKind::ListCommand {
+            op: NormalFormListOp::Avg,
+            args,
+            row_level: Some(_),
+            ..
+        } => args.clone(),
+        NormalFormKind::Leaf(LeafKind::DataPath(path)) => match plan.reference_ends.get(path) {
+            Some(ReferenceEnd::Rule(rule)) => vec![rule_root(rule)],
+            Some(ReferenceEnd::Promptable(end)) => plan
+                .member_targets
+                .get(&ReferenceTarget::Data(end.clone()))
+                .copied()
+                .into_iter()
+                .collect(),
+            None => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
+}
+
+/// [`Carried`] of cell `id`, `known` holding that of its [`carried_operands`].
+fn carried_by(
+    plan: &ExecutionPlan,
+    id: NormalFormId,
+    known: &HashMap<NormalFormId, Carried>,
+) -> Carried {
+    use crate::planning::normalize::{NormalFormKind, NormalFormListOp};
+
+    let of = |cell: NormalFormId| known[&cell].clone();
+    let typed = |cell: NormalFormId| (of(cell), plan.result_type(cell).as_ref());
+    let result = plan.result_type(id).as_ref();
+    if plan.normal_form(id).rule_ref.is_some() {
+        return of(carried_operands(plan, id)[0]);
+    }
+    let read_of = |row: RowOfValue| {
+        if result.is_measure() || result.is_measure_range() {
+            Carried::Row(row)
+        } else {
+            Carried::Nothing
+        }
+    };
+    match &plan.normal_form(id).kind {
+        NormalFormKind::Veto(_) => Carried::Never,
+        NormalFormKind::RowField { level, .. } => read_of(RowOfValue::Current(*level)),
+        NormalFormKind::SpecMember { base, path, .. } => read_of(RowOfValue::Member {
+            base: *base,
+            path: path.clone(),
+        }),
+        kind @ (NormalFormKind::Sum(terms) | NormalFormKind::Product(terms)) => {
+            let (direct, inverse) = match kind {
+                NormalFormKind::Sum(_) => {
+                    (ArithmeticComputation::Add, ArithmeticComputation::Subtract)
+                }
+                _ => (
+                    ArithmeticComputation::Multiply,
+                    ArithmeticComputation::Divide,
+                ),
+            };
+            let fold_types = &plan.normal_form(id).fold_types;
+            let mut carried = of(terms[0].operand);
+            for (index, term) in terms.iter().enumerate().skip(1) {
+                let op = if term.inverse { &inverse } else { &direct };
+                carried = carried_through(
+                    op.clone(),
+                    &fold_types[index],
+                    (carried, &fold_types[index - 1]),
+                    typed(term.operand),
+                );
+            }
+            carried
+        }
+        NormalFormKind::Subtract(left, right) => carried_through(
+            ArithmeticComputation::Subtract,
+            result,
+            typed(*left),
+            typed(*right),
+        ),
+        NormalFormKind::Divide(left, right) => carried_through(
+            ArithmeticComputation::Divide,
+            result,
+            typed(*left),
+            typed(*right),
+        ),
+        NormalFormKind::Power(left, right) => carried_through(
+            ArithmeticComputation::Power,
+            result,
+            typed(*left),
+            typed(*right),
+        ),
+        // A cast of a measure keeps its factors; every other cast starts without.
+        NormalFormKind::UnitConversion(inner, target) => {
+            let carried = of(*inner);
+            let keeps = matches!(target, SemanticConversionTarget::Unit { .. })
+                && plan.result_type(*inner).is_measure()
+                && result.is_measure();
+            if keeps || carried == Carried::Never {
+                carried
+            } else {
+                Carried::Nothing
+            }
+        }
+        NormalFormKind::Piecewise(_) | NormalFormKind::OrderedDispatch { .. } => {
+            carried_operands(plan, id)
+                .into_iter()
+                .map(of)
+                .filter(|branch| *branch != Carried::Never)
+                .reduce(|first, next| match (&first, &next) {
+                    (Carried::Row(_), Carried::Row(_)) if first != next => {
+                        Carried::Row(RowOfValue::Picked(id))
+                    }
+                    _ => first.agreed(next),
+                })
+                .unwrap_or(Carried::Never)
+        }
+        // The average of what reads no row of its command: every row gives that value.
+        NormalFormKind::ListCommand {
+            op: NormalFormListOp::Avg,
+            args,
+            row_level: Some(level),
+            ..
+        } => match args.as_slice() {
+            [arg] if plan.row_mask[arg.index()] & (1 << level) == 0 => of(*arg),
+            _ => Carried::Nothing,
+        },
+        // A reference is the value of the rule or member it ends at.
+        NormalFormKind::Leaf(_) => match carried_operands(plan, id).as_slice() {
+            [end] => of(*end),
+            _ => Carried::Nothing,
+        },
+        _ => Carried::Nothing,
+    }
+}
+
+/// [`Carried`] of cell `root`, added to `known` with every cell it is read from.
+fn carried_factors(
+    plan: &ExecutionPlan,
+    root: NormalFormId,
+    known: &mut HashMap<NormalFormId, Carried>,
+) -> Carried {
+    let mut stack: Vec<(NormalFormId, bool)> = vec![(root, false)];
+    while let Some((id, operands_done)) = stack.pop() {
+        if known.contains_key(&id) {
+            continue;
+        }
+        if operands_done {
+            let carried = carried_by(plan, id, known);
+            known.insert(id, carried);
+            continue;
+        }
+        stack.push((id, true));
+        stack.extend(
+            carried_operands(plan, id)
+                .into_iter()
+                .filter(|operand| !known.contains_key(operand))
+                .map(|operand| (operand, false)),
+        );
+    }
+    known[&root].clone()
+}
+
+/// A conversion into or out of a unit sized by a row takes that size from the converted
+/// value, read from one row, or from a row of an enclosing list command. A conversion
+/// with neither names no row, and is a planning error.
+fn check_rows_unit_conversions(plan: &ExecutionPlan) -> Result<(), Vec<Error>> {
+    use crate::planning::normalize::NormalFormKind;
+
+    let mut errors = Vec::new();
+    let mut known: HashMap<NormalFormId, Carried> = HashMap::new();
+    let mut reported: HashSet<NormalFormId> = HashSet::new();
+    // Cells with the row specs of the list commands around them.
+    let mut seen: HashSet<(NormalFormId, BTreeSet<&SpecIdentity>)> = HashSet::new();
+    for (rule_path, rule) in &plan.rules {
+        let mut stack = vec![(rule.normal_form, BTreeSet::new())];
+        while let Some((id, rows)) = stack.pop() {
+            if !seen.insert((id, rows.clone())) {
+                continue;
+            }
+            let cell = plan.normal_form(id);
+            // A rule read is the rule's own work, checked from its root: no row of its
+            // reader is around it.
+            if cell.rule_ref.is_some() {
+                continue;
+            }
+            if let NormalFormKind::UnitConversion(inner, target) = &cell.kind {
+                let outside: Vec<ScaleTarget> = plan
+                    .written_scale_targets(id)
+                    .into_iter()
+                    .filter(|scale| !plan.holds_scale_target(scale))
+                    .collect();
+                if !outside.is_empty() {
+                    let (unit, owning_type) = scaled_unit(plan, *inner, target);
+                    let rows_units = plan
+                        .resolved_types
+                        .unit_index
+                        .rows_units_of(unit.as_str(), owning_type);
+                    // The row specs of the lists the unit is of; none for a unit of the
+                    // rows of a nested list, which has no name in this spec.
+                    let unit_rows: Vec<&SpecIdentity> = rows_units
+                        .iter()
+                        .filter_map(|rows_unit| {
+                            plan.instance_lists
+                                .get(&DataPath::local(rows_unit.list.clone()))
+                        })
+                        .map(|source| &source.identity)
+                        .collect();
+                    let in_rows = outside.iter().all(|scale| {
+                        rows.iter()
+                            .filter(|identity| unit_rows.is_empty() || unit_rows.contains(identity))
+                            .any(|identity| plan.row_template(identity).holds_scale_target(scale))
+                    });
+                    // Every instance of a global sizes its unit alike, so no row is
+                    // needed: without a factor such a conversion vetoes.
+                    let sized_by_a_row = outside
+                        .iter()
+                        .any(|scale| !sized_by_global(plan, &unit_rows, &scale.target));
+                    if sized_by_a_row
+                        && !in_rows
+                        && carried_factors(plan, *inner, &mut known) == Carried::Nothing
+                        && reported.insert(id)
+                    {
+                        errors.push(Error::validation(
+                            rows_unit_conversion_message(
+                                target,
+                                &unit,
+                                owning_type,
+                                rows_units.first(),
+                            ),
+                            cell.source.clone(),
+                            Some(format!("see rule '{rule_path}'")),
+                        ));
+                    }
+                }
+            }
+            match &cell.kind {
+                NormalFormKind::ListCommand {
+                    list,
+                    args,
+                    row_level: Some(_),
+                    ..
+                } => {
+                    let mut inner_rows = rows.clone();
+                    // A value predicate has a row level over the values of a value list.
+                    if let TypeSpecification::List { element, .. } =
+                        &plan.result_type(*list).specifications
+                    {
+                        if let TypeSpecification::Spec { spec } = &element.specifications {
+                            inner_rows.insert(spec);
+                        }
+                    }
+                    stack.push((*list, rows));
+                    stack.extend(args.iter().map(|arg| (*arg, inner_rows.clone())));
+                }
+                kind => kind.for_each_child(|child| stack.push((child, rows.clone()))),
+            }
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// Whether the rows of `unit_rows` read scale `target` through a `uses global` of
+/// their spec.
+fn sized_by_global(
+    plan: &ExecutionPlan,
+    unit_rows: &[&SpecIdentity],
+    target: &ReferenceTarget,
+) -> bool {
+    let Some(hop) = reference_target_segments(target).first() else {
+        return false;
+    };
+    let alias = DataPath::local(hop.uses.to_string());
+    unit_rows.iter().any(|identity| {
+        matches!(
+            plan.row_template(identity).data.get(&alias),
+            Some(DataDefinition::Import {
+                global: Some(_),
+                ..
+            })
+        )
+    })
+}
+
+/// The unit whose scales the conversion of cell `inner` to `target` reads, and the type
+/// declaring it there: the target's, or for `as number` the source's.
+fn scaled_unit<'a>(
+    plan: &'a ExecutionPlan,
+    inner: NormalFormId,
+    target: &'a SemanticConversionTarget,
+) -> (String, &'a LemmaType) {
+    match target {
+        SemanticConversionTarget::Unit {
+            unit_name,
+            owning_type,
+        } => (unit_name.clone(), owning_type.as_ref()),
+        SemanticConversionTarget::Type(ConversionTypeKind::Number) => {
+            let source = plan.result_type(inner).as_ref();
+            let (unit, _) = source
+                .measure_runtime_signature()
+                .into_iter()
+                .next()
+                .expect("BUG: `as number` reading a scale counts in a unit of its source");
+            (unit, source)
+        }
+        SemanticConversionTarget::Type(kind) => {
+            unreachable!("BUG: a conversion to {kind:?} reads no unit scale")
+        }
+    }
+}
+
+/// Why a conversion to `target`, reading the scales of `unit` of `owning_type`, names
+/// no row to take them from. `rows_unit` is `None` for a unit of the rows of a nested
+/// list.
+fn rows_unit_conversion_message(
+    target: &SemanticConversionTarget,
+    unit: &str,
+    owning_type: &LemmaType,
+    rows_unit: Option<&RowsUnit>,
+) -> String {
+    match (rows_unit, target) {
+        (Some(rows_unit), SemanticConversionTarget::Unit { .. }) => {
+            rows_unit.converts_no_row_value()
+        }
+        (Some(rows_unit), SemanticConversionTarget::Type(_)) => rows_unit.counts_no_row_value(),
+        (None, _) => format!(
+            "Unit '{unit}' of `{}` is sized by the rows of a list, and the converted value names no single row to take its size from. Convert a value read from one row, or convert in the argument of a command over the rows.",
+            owning_type.name()
+        ),
+    }
+}
+
+/// In the arguments of a list command, a literal or conversion written in a unit sized by
+/// the row reads the row though it reads none of its fields: every cell on the way to it
+/// takes the command's level in [`ExecutionPlan::row_mask`].
+fn mark_row_unit_cells(plan: &mut ExecutionPlan) {
+    use crate::planning::normalize::NormalFormKind;
+
+    let mut marks: Vec<(usize, u32)> = Vec::new();
+    for cell in &plan.normal_forms {
+        let NormalFormKind::ListCommand {
+            list,
+            args,
+            row_level: Some(level),
+            ..
+        } = &cell.kind
+        else {
+            continue;
+        };
+        let TypeSpecification::List { element, .. } = &plan.result_type(*list).specifications
+        else {
+            panic!("BUG: a row command reads a list");
+        };
+        // A value predicate has a row level over the values of a value list.
+        let TypeSpecification::Spec { spec } = &element.specifications else {
+            continue;
+        };
+        let rows = plan.row_template(spec);
+        // Whether each cell of the arguments names a unit of the rows, children first.
+        let mut names: HashMap<NormalFormId, bool> = HashMap::new();
+        let mut stack: Vec<(NormalFormId, bool)> = args.iter().map(|arg| (*arg, false)).collect();
+        while let Some((id, children_done)) = stack.pop() {
+            if names.contains_key(&id) {
+                continue;
+            }
+            // A rule read in an argument is the rule's own work.
+            if plan.normal_form(id).rule_ref.is_some() {
+                names.insert(id, false);
+                continue;
+            }
+            let kind = &plan.normal_form(id).kind;
+            if !children_done {
+                stack.push((id, true));
+                kind.for_each_child(|child| {
+                    if !names.contains_key(&child) {
+                        stack.push((child, false));
+                    }
+                });
+                continue;
+            }
+            let mut named = plan
+                .written_scale_targets(id)
+                .iter()
+                .any(|target| !plan.holds_scale_target(target) && rows.holds_scale_target(target));
+            kind.for_each_child(|child| named |= names[&child]);
+            names.insert(id, named);
+            if named {
+                marks.push((id.index(), *level));
+            }
+        }
+    }
+    for (index, level) in marks {
+        plan.row_mask[index] |= 1u32
+            .checked_shl(level)
+            .expect("BUG: row masks bound the levels of a plan");
     }
 }
 
@@ -1592,9 +2370,50 @@ pub(crate) fn show_instance_list_value(
         .get(&source.identity)
         .expect("BUG: list with spec-written rows has a row template");
     let mut items = Vec::with_capacity(source.store.rows.len());
-    for row in &source.store.rows {
+    for (index, row) in source.store.rows.iter().enumerate() {
+        // A copy shows the fields of what it copies (rule 4).
+        let copied = plan
+            .writes
+            .copy_of(&[path.data.clone(), (index + 1).to_string()], row);
+        let mut fields =
+            show_written_row_fields(copied.map_or(row.as_ref(), AsRef::as_ref), template);
+        // What the plan writes through the row (`-> with item.price: 3`).
+        let at = [path.data.clone(), (index + 1).to_string()];
+        for (instance, write) in plan.writes.iter() {
+            let Some(below) = instance.strip_prefix(at.as_slice()) else {
+                continue;
+            };
+            let key: String = below
+                .iter()
+                .map(String::as_str)
+                .chain(std::iter::once(write.field.data.as_str()))
+                .collect::<Vec<_>>()
+                .join(".");
+            let value = match &write.binding {
+                RowBinding::Bound(OperationResult::Value(bound)) => {
+                    let schema = plan
+                        .row_template(&write.spec)
+                        .data
+                        .get(&write.field)
+                        .and_then(DataDefinition::resolved_type_arc)
+                        .expect("BUG: a written field has a resolved type");
+                    show_bound_result_value(bound, schema, &key, ShowBoundRole::Value)
+                }
+                RowBinding::Bound(OperationResult::Veto(_)) => {
+                    unreachable!("BUG: a written literal is never a Veto")
+                }
+                RowBinding::Deferred { target } => RuleResultValue {
+                    reference: Some(match target {
+                        ReferenceTarget::Data(target) => target.input_key(),
+                        ReferenceTarget::Rule(target) => target.input_key(),
+                    }),
+                    ..Default::default()
+                },
+            };
+            fields.insert(key, value);
+        }
         items.push(RuleResultValue {
-            fields: Some(show_written_row_fields(plan, row, template)),
+            fields: Some(fields),
             ..Default::default()
         });
     }
@@ -1604,49 +2423,22 @@ pub(crate) fn show_instance_list_value(
     })
 }
 
-/// Fields a spec-written row binds, keyed by their path under the row. A nested `uses`
-/// instance the row writes through (`-> with item.price: 3 eur`) shows the fields it
-/// writes there, not those the row spec's own `uses` already binds.
+/// Fields a spec-written row binds, keyed by their path under the row.
 fn show_written_row_fields(
-    plan: &ExecutionPlan,
     row: &RowInstance,
     template: &ExecutionPlan,
 ) -> IndexMap<String, RuleResultValue> {
-    struct Level<'r> {
-        row: &'r RowInstance,
-        base: Option<&'r RowInstance>,
-        template: &'r ExecutionPlan,
-        prefix: String,
-        next: usize,
-    }
     let mut fields = IndexMap::new();
-    let mut levels: Vec<Level<'_>> = vec![Level {
-        row,
-        base: None,
-        template,
-        prefix: String::new(),
-        next: 0,
-    }];
-    while let Some(level) = levels.last_mut() {
-        let slot = level.next;
-        let Some((field_path, definition)) = level.template.data.get_index(slot) else {
-            levels.pop();
+    for (slot, binding) in row.bindings.iter().enumerate() {
+        let Some(binding) = binding else {
             continue;
         };
-        level.next += 1;
-        let binding = level.row.bindings[slot].as_ref();
-        let base_binding = level.base.and_then(|base| base.bindings[slot].as_ref());
-        let copied = match (binding, base_binding) {
-            (Some(binding), Some(base)) => binding.is_copy_of(base),
-            (None, _) => true,
-            (Some(_), None) => false,
-        };
-        if copied {
-            continue;
-        }
-        let key = format!("{}{}", level.prefix, field_path.input_key());
-        let value = match binding.expect("BUG: unbound slots are skipped above") {
-            RowBinding::Rows { .. } => continue,
+        let (field_path, definition) = template
+            .data
+            .get_index(slot)
+            .expect("BUG: row binding slot is template data");
+        let key = field_path.input_key();
+        let value = match binding {
             RowBinding::Bound(OperationResult::Value(bound)) => {
                 let schema = definition
                     .resolved_type_arc()
@@ -1656,27 +2448,13 @@ fn show_written_row_fields(
             RowBinding::Bound(OperationResult::Veto(_)) => {
                 unreachable!("BUG: stored row literal binding is never a Veto")
             }
-            RowBinding::Deferred { target, .. } => RuleResultValue {
+            RowBinding::Deferred { target } => RuleResultValue {
                 reference: Some(match target {
                     ReferenceTarget::Data(target) => target.input_key(),
                     ReferenceTarget::Rule(target) => target.input_key(),
                 }),
                 ..Default::default()
             },
-            RowBinding::Instance(nested) => {
-                let DataDefinition::Import { row: base, .. } = definition else {
-                    panic!("BUG: nested instance binding on non-`uses` slot '{field_path}'");
-                };
-                let nested_template = plan.row_template(&nested.identity);
-                levels.push(Level {
-                    row: nested,
-                    base: Some(base),
-                    template: nested_template,
-                    prefix: format!("{key}."),
-                    next: 0,
-                });
-                continue;
-            }
         };
         fields.insert(key, value);
     }
@@ -1700,6 +2478,82 @@ pub struct ShowData {
     /// Show.rules keys that transitively need this data after normalize.
     /// Show.data only includes slots where this is non-empty.
     pub needed_by_rules: Vec<String>,
+    /// For an instance list whose `uses` writes on every row: those fields (rule 2), which
+    /// are no inputs of its rows.
+    pub list_writes: Option<ListWrites>,
+}
+
+/// The fields the `uses` an instance list names writes on every row of it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ListWrites {
+    /// The list: the spec declaring it and its name there. Unique among lists.
+    pub list: String,
+    /// Input keys of the fields, from the row. Evaluation data cannot supply them.
+    pub fields: std::collections::BTreeSet<String>,
+}
+
+/// What list `path` of `plan` writes on every row; `None` when it writes nothing.
+pub(crate) fn show_list_writes(plan: &ExecutionPlan, path: &DataPath) -> Option<ListWrites> {
+    let source = plan
+        .instance_lists
+        .get(path)
+        .expect("BUG: instance list data without a source");
+    let written = source.row_writes.as_ref()?;
+    let template = if source.identity == plan.identity {
+        plan
+    } else {
+        plan.row_template(&source.identity)
+    };
+    // The list is data of `plan` itself, so the `uses` it names has no holder above it.
+    let uses = crate::planning::semantics::InstanceKey::new(Arc::clone(written), None);
+    let writes = &plan.writes_by_spec;
+    // The row's own fields, then the fields of instances inside it (`b.d`), as Show
+    // lists them and as evaluation data for a row names them.
+    let own = template
+        .data
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, definition))| !matches!(definition, DataDefinition::Import { .. }))
+        .filter(|&(slot, _)| {
+            crate::evaluation::lookup::list_writes_field(
+                &uses,
+                None,
+                template,
+                slot,
+                writes,
+                &plan.identity,
+            )
+        })
+        .map(|(_, (path, _))| path.input_key());
+    let inside = template
+        .show_import_data
+        .keys()
+        .map(DataPath::input_key)
+        .filter(|key| {
+            crate::evaluation::evaluate_data::list_writes_row_key(
+                template,
+                &uses,
+                key,
+                writes,
+                &plan.identity,
+            )
+        });
+    let fields: std::collections::BTreeSet<String> = own.chain(inside).collect();
+    if fields.is_empty() {
+        return None;
+    }
+    Some(ListWrites {
+        list: format!("{}.{}", plan.identity, path.input_key()),
+        fields,
+    })
+}
+
+impl ShowData {
+    /// Whether this is data of a global: given once at the top, never in a row.
+    #[must_use]
+    pub fn is_global(&self) -> bool {
+        crate::planning::semantics::reads_global(&self.path)
+    }
 }
 
 /// Consumer [`Engine::show`] result: local offered types, inputs rules need,
@@ -2208,8 +3062,8 @@ impl ExecutionPlan {
                     bits: &mut bits,
                     bits_by_rule: &bits_by_rule,
                 };
-                for target in &rule.scale_dependencies {
-                    needs.mark_scale_target(&mut stack, target);
+                for scale in &rule.scale_dependencies {
+                    needs.mark_scale_target(&mut stack, &scale.target);
                 }
             }
             while let Some(id) = stack.pop() {
@@ -2767,13 +3621,11 @@ impl ExecutionPlan {
                 .data_leaf
                 .get(target_path)
                 .expect("BUG: reference target missing from data_leaf");
+            let copied = values[target_leaf.index()].clone();
             values[leaf.index()] =
-                match &values[target_leaf.index()] {
+                match &copied {
                     None => None,
                     Some(OperationResult::Veto(veto)) => Some(OperationResult::Veto(veto.clone())),
-                    Some(OperationResult::Value(value)) if value.value.has_unscaled_measure() => {
-                        Some(OperationResult::from_bound(value.clone()))
-                    }
                     Some(OperationResult::Value(value)) => Some(match validate_value_against_type(
                         resolved_type.as_ref(),
                         &value.to_literal(),
@@ -2943,13 +3795,12 @@ fn conjunctive_winner_body(
 ///
 /// Control liveness is derived from `values` (the evaluation value table), matching
 /// the evaluator's own decisions:
-/// - [`NormalFormKind::Logical`]: an absorbing operand decides the connective and is
-///   the only live operand. Otherwise every operand not settled at the identity is live.
-/// - [`NormalFormKind::Piecewise`]: arms decided from filled condition slots, high to
-///   low. An unfilled or vetoed condition before a winner is found means no decision:
-///   every arm stays live.
-/// - [`NormalFormKind::OrderedDispatch`]: only the region for the scrutinee slot. An
-///   unfilled scrutinee means every origin arm stays live.
+/// - A cell that has its value or its veto: nothing under it.
+/// - [`NormalFormKind::Piecewise`]: the arms [`open_arms`] reaches.
+/// - [`NormalFormKind::OrderedDispatch`]: only the region for the scrutinee slot. Without
+///   a scrutinee value, the rule the table was built from.
+///
+/// [`open_arms`]: crate::evaluation::branch_semantics::open_arms
 ///
 /// Every cell the evaluator visits owns its slot, including rule reference cells
 /// (they hold the referenced rule's value).
@@ -2964,86 +3815,133 @@ pub(crate) fn reachable_data_paths(
     root: NormalFormId,
     values: &[Option<OperationResult>],
 ) -> Vec<ReachableInput> {
+    let mut inputs = ReachableInputs::default();
+    live_walk(plan, root, values, |id| inputs.visit(plan, id));
+    inputs.out
+}
+
+/// [`reachable_data_paths`] and whether [`unsettled_live_work`] is not empty, in one
+/// walk: both use the same liveness over the same `values`.
+pub(crate) fn reachable_data_paths_and_unsettled(
+    plan: &ExecutionPlan,
+    root: NormalFormId,
+    values: &[Option<OperationResult>],
+) -> (Vec<ReachableInput>, bool) {
+    let mut inputs = ReachableInputs::default();
+    let mut unsettled = false;
+    live_walk(plan, root, values, |id| {
+        inputs.visit(plan, id);
+        unsettled = unsettled || unsettled_work_at(plan, values, id).is_some();
+    });
+    (inputs.out, unsettled)
+}
+
+/// Accumulator of [`reachable_data_paths`].
+#[derive(Default)]
+struct ReachableInputs {
+    out: Vec<ReachableInput>,
+    seen_paths: HashSet<DataPath>,
+}
+
+impl ReachableInputs {
+    fn visit(&mut self, plan: &ExecutionPlan, id: NormalFormId) {
+        use crate::planning::normalize::LeafKind;
+        use crate::planning::normalize::NormalFormKind;
+
+        // A reference to a rule has that rule's inputs, visited on the rule itself.
+        if plan.normal_form(id).rule_ref.is_some() {
+            return;
+        }
+        match &plan.normal_form(id).kind {
+            NormalFormKind::Leaf(LeafKind::DataPath(path)) => {
+                if !matches!(plan.reference_ends.get(path), Some(ReferenceEnd::Rule(_)))
+                    && self.seen_paths.insert(path.clone())
+                {
+                    self.out.push(ReachableInput::Data(path.clone()));
+                }
+            }
+            NormalFormKind::ListCommand {
+                row_level: Some(_), ..
+            }
+            | NormalFormKind::SpecMember { .. } => self.out.push(ReachableInput::RowReads(id)),
+            _ => {}
+        }
+    }
+}
+
+/// Live work under `root` on `plan` that `values` does not hold yet, in evaluation
+/// order: the cells and rules whose values decide which inputs of `root` are live.
+/// Same liveness as [`reachable_data_paths`]. Data leaves (an unbound input stays
+/// unfilled), literals, and cells that read a list row (never stored) are not work.
+/// A data slot bound to a rule is that rule's value.
+pub(crate) fn unsettled_live_work(
+    plan: &ExecutionPlan,
+    root: NormalFormId,
+    values: &[Option<OperationResult>],
+) -> Vec<LiveWork> {
+    let mut out = Vec::new();
+    live_walk(plan, root, values, |id| {
+        out.extend(unsettled_work_at(plan, values, id));
+    });
+    out
+}
+
+/// The live work cell `id` is when `values` does not hold it yet (see
+/// [`unsettled_live_work`]).
+fn unsettled_work_at(
+    plan: &ExecutionPlan,
+    values: &[Option<OperationResult>],
+    id: NormalFormId,
+) -> Option<LiveWork> {
+    use crate::planning::normalize::LeafKind;
+    use crate::planning::normalize::NormalFormKind;
+
+    let filled = values.get(id.index()).is_some_and(Option::is_some);
+    if filled || plan.row_mask[id.index()] != 0 {
+        return None;
+    }
+    if plan.normal_form(id).rule_ref.is_some() {
+        return Some(LiveWork::Cell(id));
+    }
+    match &plan.normal_form(id).kind {
+        NormalFormKind::Leaf(LeafKind::DataPath(path)) => match plan.reference_ends.get(path) {
+            Some(ReferenceEnd::Rule(rule)) => Some(LiveWork::Rule(plan.rule_index(rule))),
+            _ => None,
+        },
+        NormalFormKind::Leaf(_) | NormalFormKind::RowField { .. } => None,
+        _ => Some(LiveWork::Cell(id)),
+    }
+}
+
+/// Live work [`unsettled_live_work`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LiveWork {
+    Cell(NormalFormId),
+    Rule(RuleIndex),
+}
+
+/// Visits every cell live under `root` once, in evaluation order (see
+/// [`reachable_data_paths`] for the liveness rules).
+fn live_walk(
+    plan: &ExecutionPlan,
+    root: NormalFormId,
+    values: &[Option<OperationResult>],
+    mut visit: impl FnMut(NormalFormId),
+) {
     use crate::computation::OperationResult;
-    use crate::evaluation::branch_semantics::{
-        condition_outcome, piecewise_decision, BranchOutcome, PiecewiseDecision,
-    };
+    use crate::evaluation::branch_semantics::{condition_outcome, open_arms, BranchOutcome};
     use crate::planning::normalize::LeafKind;
     use crate::planning::normalize::NormalFormKind;
     use crate::planning::ordered_dispatch::region_of_scrutinee;
 
+    fn slot(values: &[Option<OperationResult>], id: NormalFormId) -> Option<&OperationResult> {
+        values.get(id.index()).and_then(|slot| slot.as_ref())
+    }
+
     fn slot_outcome(values: &[Option<OperationResult>], id: NormalFormId) -> Option<BranchOutcome> {
-        values
-            .get(id.index())
-            .and_then(|slot| slot.as_ref())
-            .map(condition_outcome)
+        slot(values, id).map(condition_outcome)
     }
 
-    /// Piecewise pre-image of a dispatch cell.
-    ///
-    /// A cell that borrows a rule's Kind (`rule_ref`) records no `origin` of its
-    /// own, and the rule it names can itself be a bare reference to a further
-    /// rule (`rule alias: country`), so the fold can sit any number of
-    /// references away. Every hop moves to a rule earlier in topological order,
-    /// so the chain is shorter than the rule table.
-    fn dispatch_origin(plan: &ExecutionPlan, cell: &NormalForm) -> NormalFormId {
-        let mut current = cell;
-        for _ in 0..=plan.rules.len() {
-            if let Some(origin) = current.origin {
-                return origin;
-            }
-            let ref_path = current.rule_ref.as_ref().unwrap_or_else(|| {
-                panic!("BUG: OrderedDispatch without origin must carry rule_ref")
-            });
-            let body = plan
-                .rules
-                .get(ref_path)
-                .unwrap_or_else(|| {
-                    panic!("BUG: rule reference '{ref_path}' missing from plan.rules")
-                })
-                .normal_form;
-            current = plan.normal_form(body);
-        }
-        panic!("BUG: rule reference chain over a dispatch cell does not terminate");
-    }
-
-    /// Piecewise children the evaluator visits under `decision`, in evaluation
-    /// order: `cond_n, body_n, …, cond_1, body_1, default`.
-    fn live_piecewise_children(
-        arms: &[(NormalFormId, NormalFormId)],
-        decision: PiecewiseDecision,
-    ) -> Vec<NormalFormId> {
-        let mut live = Vec::new();
-        match decision {
-            PiecewiseDecision::Taken { arm } => {
-                for (condition, _) in arms.iter().skip(arm + 1).rev() {
-                    live.push(*condition);
-                }
-                live.push(arms[arm].0);
-                live.push(arms[arm].1);
-            }
-            PiecewiseDecision::Default => {
-                for (condition, _) in arms.iter().skip(1).rev() {
-                    live.push(*condition);
-                }
-                live.push(arms[0].1);
-            }
-            PiecewiseDecision::Undecided { arm } => {
-                for (condition, _) in arms.iter().skip(arm + 1).rev() {
-                    live.push(*condition);
-                }
-                for (condition, body) in arms.iter().take(arm + 1).skip(1).rev() {
-                    live.push(*condition);
-                    live.push(*body);
-                }
-                live.push(arms[0].1);
-            }
-        }
-        live
-    }
-
-    let mut out = Vec::new();
-    let mut seen_paths = HashSet::new();
     let mut visited = HashSet::new();
     let mut stack = vec![root];
 
@@ -3051,7 +3949,16 @@ pub(crate) fn reachable_data_paths(
         if !visited.insert(id) {
             continue;
         }
+        visit(id);
+        // A cell that has its value or its veto needs nothing more.
+        if slot(values, id).is_some_and(|result| !result.is_missing_data()) {
+            continue;
+        }
         let nf = plan.normal_form(id);
+        if let Some(rule) = &nf.rule_ref {
+            stack.push(plan.rule_at(plan.rule_index(rule)).normal_form);
+            continue;
+        }
         let live: Vec<NormalFormId> = match &nf.kind {
             // A slot bound to a rule has that rule's inputs.
             NormalFormKind::Leaf(LeafKind::DataPath(path)) => match plan.reference_ends.get(path) {
@@ -3063,89 +3970,40 @@ pub(crate) fn reachable_data_paths(
                         })
                         .normal_form,
                 ],
-                Some(ReferenceEnd::Promptable(_)) | None => {
-                    if seen_paths.insert(path.clone()) {
-                        out.push(ReachableInput::Data(path.clone()));
-                    }
-                    Vec::new()
-                }
+                Some(ReferenceEnd::Promptable(_)) | None => Vec::new(),
             },
             NormalFormKind::RowField { .. } => Vec::new(),
             NormalFormKind::Leaf(LeafKind::RowValue { .. }) => Vec::new(),
-            NormalFormKind::ListCommand { row_level, .. } => {
-                if row_level.is_some() {
-                    out.push(ReachableInput::RowReads(id));
-                }
-                nf.kind.children()
-            }
-            NormalFormKind::Logical(connective, children) => {
-                let absorbing = connective.absorbing_operand();
-                match children.iter().copied().find(|&child| {
-                    matches!(
-                        (absorbing, slot_outcome(values, child)),
-                        (true, Some(BranchOutcome::Taken)) | (false, Some(BranchOutcome::NotTaken))
-                    )
-                }) {
-                    Some(decider) => vec![decider],
-                    None => children
-                        .iter()
-                        .copied()
-                        .filter(|&child| {
-                            !matches!(
-                                (absorbing, slot_outcome(values, child)),
-                                (true, Some(BranchOutcome::NotTaken))
-                                    | (false, Some(BranchOutcome::Taken))
-                            )
-                        })
-                        .collect(),
-                }
-            }
+            NormalFormKind::ListCommand { .. } => nf.kind.children(),
             NormalFormKind::Piecewise(arms) => {
-                let decision =
-                    piecewise_decision(arms.len(), |arm| slot_outcome(values, arms[arm].0));
-                live_piecewise_children(arms, decision)
+                open_arms(arms.len(), |arm| slot_outcome(values, arms[arm].0))
+                    .into_iter()
+                    .flat_map(|open| {
+                        let (condition, body) = arms[open.arm];
+                        let read = if open.arm == 0 { None } else { Some(condition) };
+                        read.into_iter().chain(open.body.then_some(body))
+                    })
+                    .collect()
             }
             NormalFormKind::OrderedDispatch {
                 scrutinee,
                 boundaries,
                 regions,
-            } => {
-                let origin_id = dispatch_origin(plan, nf);
-                let NormalFormKind::Piecewise(arms) = &plan.normal_form(origin_id).kind else {
-                    panic!("BUG: OrderedDispatch origin must be Piecewise");
-                };
-                visited.insert(origin_id);
-
-                match values.get(scrutinee.index()).and_then(|slot| slot.as_ref()) {
-                    Some(OperationResult::Value(literal)) => {
-                        match region_of_scrutinee(boundaries, &literal.value) {
-                            Ok(region) => vec![*scrutinee, regions[region].cell()],
-                            Err(_) => vec![*scrutinee],
-                        }
-                    }
-                    // Definitive veto settles the rule; gated bodies cannot un-veto.
-                    Some(result) if !result.is_missing_data() => vec![*scrutinee],
-                    // Open scrutinee (unbound DataPath leave-None, or expression
-                    // MissingData stored on the cell): keep every origin arm live.
-                    None | Some(_) => {
-                        let mut live = vec![*scrutinee];
-                        live.extend(live_piecewise_children(
-                            arms,
-                            PiecewiseDecision::Undecided {
-                                arm: arms.len() - 1,
-                            },
-                        ));
-                        live
+            } => match slot(values, *scrutinee) {
+                Some(OperationResult::Value(literal)) => {
+                    match region_of_scrutinee(boundaries, &literal.value) {
+                        Ok(region) => vec![*scrutinee, regions[region].cell()],
+                        Err(_) => vec![*scrutinee],
                     }
                 }
-            }
-            NormalFormKind::SpecMember { base, .. } => {
-                out.push(ReachableInput::RowReads(id));
-                vec![*base]
-            }
+                // Without a scrutinee value the table decides nothing: the rule does.
+                _ => vec![nf.dispatched_rule()],
+            },
+            NormalFormKind::SpecMember { base, .. } => vec![*base],
             NormalFormKind::Leaf(LeafKind::Literal(_))
             | NormalFormKind::Now
             | NormalFormKind::Veto(_)
+            | NormalFormKind::Logical(_, _)
             | NormalFormKind::Sum(_)
             | NormalFormKind::Product(_)
             | NormalFormKind::Subtract(_, _)
@@ -3169,7 +4027,6 @@ pub(crate) fn reachable_data_paths(
         };
         stack.extend(live.into_iter().rev());
     }
-    out
 }
 
 /// One input [`reachable_data_paths`] found, in evaluation order.
@@ -3334,7 +4191,10 @@ fn validate_scalar_against_type(
                     continue;
                 };
                 let bound_unit_def = units.get(bound_unit.as_str())?;
-                let canonical_bound = if let Some(factor) = bound_unit_def.literal_factor() {
+                // 0 is 0 in every unit of the family: it needs no scale.
+                let canonical_bound = if bound_magnitude.numer_is_zero() {
+                    bound_magnitude.clone()
+                } else if let Some(factor) = bound_unit_def.literal_factor() {
                     checked_mul(bound_magnitude, factor).map_err(|failure| {
                         format!("{label}: unit conversion overflow: {failure}")
                     })?
@@ -4075,8 +4935,10 @@ mod tests {
             .data
             .get_index_of(&DataPath::local("base_price".into()))
             .expect("`base_price` is data of the imported template");
-        let updated_value = evaluate_data.row_overrides.fields[&instance][&slot]
-            .value()
+        let updated_value = evaluate_data
+            .supplied
+            .get(&instance, slot)
+            .and_then(OperationResult::value)
             .expect("bound value");
         match &updated_value.value {
             crate::planning::semantics::ValueKind::Number(n) => {
@@ -4130,7 +4992,7 @@ mod tests {
             rules: IndexMap::new(),
             data_reference_order: Vec::new(),
             meta: IndexMap::new(),
-            resolved_types: ResolvedSpecTypes::default(),
+            resolved_types: Arc::default(),
             family_units: Arc::new(FamilyUnitCatalog::default()),
             signature_index: IndexMap::new(),
             effective: EffectiveDate::Origin,
@@ -4149,6 +5011,15 @@ mod tests {
             data_leaf: IndexMap::new(),
             member_targets: IndexMap::new(),
             row_templates: std::collections::BTreeMap::new(),
+            globals: IndexMap::new(),
+            writes: crate::planning::fill::Writes::default(),
+            writes_by_spec: Arc::default(),
+            writes_root: Arc::new(SpecIdentity {
+                repository: None,
+                spec: "test".to_string(),
+                effective: EffectiveDate::Origin,
+                slice: EffectiveDate::Origin,
+            }),
             own_spec: Arc::new(LemmaSpec::new("test".to_string())),
             edges: Vec::new(),
             identity: SpecIdentity {
@@ -4163,9 +5034,11 @@ mod tests {
             row_mask: Vec::new(),
             initial_values: Vec::new(),
             walk_settled_leaves: Vec::new(),
+            #[cfg(feature = "call-graph-check")]
+            call_graph: CallGraph::default(),
             rule_ref_indexes: Vec::new(),
             data_slot_leaves: Vec::new(),
-            data_slot_scale_targets: Vec::new(),
+            slot_scale_targets: Vec::new(),
         };
 
         let values = input_data(&[("x", "11")]);
@@ -4235,7 +5108,7 @@ mod tests {
             rules: IndexMap::new(),
             data_reference_order: Vec::new(),
             meta: IndexMap::new(),
-            resolved_types: ResolvedSpecTypes::default(),
+            resolved_types: Arc::default(),
             family_units: Arc::new(FamilyUnitCatalog::default()),
             signature_index: IndexMap::new(),
             effective: EffectiveDate::Origin,
@@ -4254,6 +5127,15 @@ mod tests {
             data_leaf: IndexMap::new(),
             member_targets: IndexMap::new(),
             row_templates: std::collections::BTreeMap::new(),
+            globals: IndexMap::new(),
+            writes: crate::planning::fill::Writes::default(),
+            writes_by_spec: Arc::default(),
+            writes_root: Arc::new(SpecIdentity {
+                repository: None,
+                spec: "test".to_string(),
+                effective: EffectiveDate::Origin,
+                slice: EffectiveDate::Origin,
+            }),
             own_spec: Arc::new(LemmaSpec::new("test".to_string())),
             edges: Vec::new(),
             identity: SpecIdentity {
@@ -4268,9 +5150,11 @@ mod tests {
             row_mask: Vec::new(),
             initial_values: Vec::new(),
             walk_settled_leaves: Vec::new(),
+            #[cfg(feature = "call-graph-check")]
+            call_graph: CallGraph::default(),
             rule_ref_indexes: Vec::new(),
             data_slot_leaves: Vec::new(),
-            data_slot_scale_targets: Vec::new(),
+            slot_scale_targets: Vec::new(),
         };
 
         let values = input_data(&[("tier", "platinum")]);
@@ -4296,7 +5180,7 @@ mod tests {
             rules: IndexMap::new(),
             data_reference_order: Vec::new(),
             meta: IndexMap::new(),
-            resolved_types: ResolvedSpecTypes::default(),
+            resolved_types: Arc::default(),
             family_units: Arc::new(FamilyUnitCatalog::default()),
             signature_index: IndexMap::new(),
             effective,
@@ -4315,6 +5199,15 @@ mod tests {
             data_leaf: IndexMap::new(),
             member_targets: IndexMap::new(),
             row_templates: std::collections::BTreeMap::new(),
+            globals: IndexMap::new(),
+            writes: crate::planning::fill::Writes::default(),
+            writes_by_spec: Arc::default(),
+            writes_root: Arc::new(SpecIdentity {
+                repository: None,
+                spec: "test".to_string(),
+                effective: EffectiveDate::Origin,
+                slice: EffectiveDate::Origin,
+            }),
             own_spec: Arc::new(LemmaSpec::new("test".to_string())),
             edges: Vec::new(),
             identity: SpecIdentity {
@@ -4329,9 +5222,11 @@ mod tests {
             row_mask: Vec::new(),
             initial_values: Vec::new(),
             walk_settled_leaves: Vec::new(),
+            #[cfg(feature = "call-graph-check")]
+            call_graph: CallGraph::default(),
             rule_ref_indexes: Vec::new(),
             data_slot_leaves: Vec::new(),
-            data_slot_scale_targets: Vec::new(),
+            slot_scale_targets: Vec::new(),
         }
     }
 
@@ -5205,8 +6100,8 @@ rule total: wh.total_logistics_per_ce
             plan.resolved_types
                 .unit_index
                 .unique_owner("week")
-                .is_none(),
-            "consumer unit_index must not contain week"
+                .is_some(),
+            "week is in scope once, through a type the used spec declares"
         );
         let now = DateTimeValue::now();
         let response = engine
@@ -5490,19 +6385,43 @@ uses m: mid
     #[test]
     fn dotted_key_resolves_through_import_templates() {
         let (_, plan) = nested_import_plan();
-        let (template, definition, _, field) =
-            crate::evaluation::evaluate_data::row_field_definition(&plan, "m.nested.x")
-                .expect("`m.nested.x` names data of the leaf template");
+        let fields = crate::evaluation::evaluate_data::row_field_definitions(
+            &plan,
+            &plan.request_globals(),
+            "m.nested.x",
+            Vec::new(),
+        );
+        assert_eq!(
+            fields.len(),
+            1,
+            "`m.nested.x` names data of the leaf template"
+        );
+        let (template, definition, _, field) = &fields[0];
         assert_eq!(template.spec_name, "leaf");
         assert_eq!(field.data, "x");
         assert!(matches!(
             definition,
             DataDefinition::Value { .. } | DataDefinition::TypeDeclaration { .. }
         ));
-        assert!(crate::evaluation::evaluate_data::row_field_definition(&plan, "m.x").is_none());
-        let (template, definition, _, _) =
-            crate::evaluation::evaluate_data::row_field_definition(&plan, "m.nested")
-                .expect("`m.nested` names the `uses` slot of the mid template");
+        assert!(crate::evaluation::evaluate_data::row_field_definitions(
+            &plan,
+            &plan.request_globals(),
+            "m.x",
+            Vec::new()
+        )
+        .is_empty());
+        let fields = crate::evaluation::evaluate_data::row_field_definitions(
+            &plan,
+            &plan.request_globals(),
+            "m.nested",
+            Vec::new(),
+        );
+        assert_eq!(
+            fields.len(),
+            1,
+            "`m.nested` names the `uses` slot of the mid template"
+        );
+        let (template, definition, _, _) = &fields[0];
         assert_eq!(template.spec_name, "mid");
         assert!(matches!(definition, DataDefinition::Import { .. }));
     }

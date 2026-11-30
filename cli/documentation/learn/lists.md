@@ -75,12 +75,12 @@ rule top_bonus:
   top_earner.bonus
 ```
 
-- Write `uses employee` for one sealed import, or `data staff: employee list` for a caller-owned list. A sealed catalog is a list-valued rule. Instance-list conditions are ordinary boolean expressions: `staff -> where(bonus > 500 eur or salary < 3_000 eur)`.
+- Write `uses employee` for one named instance, or `data staff: employee list` for a caller-owned list. A sealed catalog is a list-valued rule. Instance-list conditions are ordinary boolean expressions: `staff -> where(bonus > 500 eur or salary < 3_000 eur)`.
 - `bonus` runs once per row. Each row reads only its own Data.
 - In a command argument, both the row's names (`bonus`, `salary`) and the enclosing Spec's names are in scope. A name that exists in both places must be qualified with the list name, as in `staff.salary`.
 - `top_earner` is a single row. Read its members with a dot, as you would on a `uses` instance.
 - A row member can itself be a `uses` instance. The returned value stays bound to that row, so `(lines -> first).item` returns a row value such as `lines.1.item`, and its Data and Rules can be read with another dot.
-- Type position names the row field through the `uses` alias (`data ordered: menu_item.drink`) or through a caller-owned list (`data ordered: menu.drink`). A rule named `menu` is not a type path.
+- Type position names the row field through the `uses` alias (`data ordered: menu_item.drink`) or through a caller-owned list (`data ordered: menu.drink`). A rule named `menu` is not a type path. When data of the row sizes a unit of the type, `data` names it through the `uses` alias only (see [Qualifying units](../reference/readme.md#qualifying-units)).
 
 An imported instance can seal one of its list slots from other named instances:
 
@@ -257,6 +257,41 @@ List commands are written after `->` in Rules. A command takes its argument bare
 
 If any row vetoes inside `sum`, `avg`, `product`, `min`, `max`, `any`, `all`, `where` or `sort`, the command vetoes with the first such row's reason. `count` never vetoes because of a row.
 
+## What a list dictates to its rows
+
+The `-> with` under a `uses` also binds the rows of a list that names it. Every row reads the value of the Spec that holds the list:
+
+```lemma
+spec order_line
+
+data vat_rate: ratio
+data price:    number
+
+rule vat:
+  price * vat_rate
+
+
+spec order
+
+uses order_line
+  -> with vat_rate: vat_rate
+
+data vat_rate: ratio
+data lines:    order_line list
+
+rule vat_total:
+  lines -> sum lines.vat
+```
+
+- The value is a literal, data or Rule of the Spec that holds the list, as for any `uses` binding. It holds for rows evaluation data supplies, for rows written in the Spec, for rows a consumer puts in (`uses order -> with lines: ten, twenty`), and for rows a Rule writes or a list reference gives.
+- The field is sealed: a row of evaluation data that supplies it is a request error, and a written row or a row a consumer puts in that sets it is a planning error. Show lists it as no field of the rows.
+- A missing value is asked of the Spec that holds the list, once (`vat_rate`), not per row.
+- With several `uses` of one Spec, the bindings of the alias the list names apply: `uses low: order_line -> with ...` and `data lines: low list`.
+- It holds at every level: a row dictates to the rows of its own lists.
+- A `-> key` field cannot be dictated. A row a Rule writes (`lines -> with price: 5`, `order_line list -> with price: 5`) takes the bindings too; setting such a field on it is a planning error.
+- Rows of a list a list reference gives (`uses order -> with lines: other.lines`) are copies of the rows they are given: each holds what its row holds, and takes the bindings. A field both write is a planning error.
+- A Rule that reads the rows cannot feed what the rows are given: that is a circular dependency.
+
 ## A list of its own rows
 
 A Spec may hold a list of its own rows. The depth then comes from evaluation data, and evaluation runs bottom-up:
@@ -272,23 +307,24 @@ data quantity: number
 data own_cost: money
 
 rule unit_cost:
-  own_cost
-  + (components -> sum(components.quantity * components.unit_cost))
+  own_cost + (components
+    -> sum(components.quantity * components.unit_cost))
 ```
 
 - Only `data x: own_spec list` inside that Spec may refer to the Spec itself. A self-list has no source rows; its rows come only from evaluation data.
-- Values flow up only. A row never reads its parent.
+- A row never reads its parent. A parent dictates what its rows read: `uses part -> with ...` inside `spec part` binds its own rows, at every level (see [What a list dictates to its rows](#what-a-list-dictates-to-its-rows)). It is no instance to read: `part.unit_cost` inside `spec part` is an error.
 - Pin the row Spec when the body must stay fixed: `uses part 2024-01-01` then `data components: part list`.
 
 ## Evaluation data
 
-A data list is one input. You may replace every row with one JSON array, or patch individual unbound fields with dotted keys that match ask keys (`staff.2.salary`).
+A data list is one input. You may replace every row with one JSON array, or supply individual fields no row writes with dotted keys that match ask keys (`staff.2.salary`). In a value list the cell is a row (`fares.2`).
 
 On a numbered list, array order becomes Lemma rows `1` to `n`: the first element is `staff.1`, not a 0-based host index. Ask keys, MissingData, `find`, and request errors such as `list item 2 is null` use those Lemma numbers. Keep the JSON array; do not send an object keyed by `"1"`, `"2"`, ….
 
 - Value list: an array of literal strings, `{"fares": ["89 eur", "120 eur"]}`.
 - Instance list: an array of objects, keyed by the row Spec's Data names: `{"staff": [{"name": "Linus", "salary": "7000 eur"}]}`.
-- Dotted patch: `{"staff.2.salary": "8000 eur"}` fills that cell when the list already has a row (from source defaults or a prior whole-list bind). Sending both the whole list key and a dotted key for the same list in one request is an error.
+- Dotted patch: `{"staff.2.salary": "8000 eur"}` supplies a field that row does not write. A field a row writes is written once, and a dotted key for it is a request error; replace the whole list instead. Sending both the whole list key and a dotted key for the same list in one request is an error, also inside one row object.
+- Value list patch: `{"fares.2": "95 eur"}` replaces row 2 of the rows the Spec writes and keeps the others. Rows are numbered from 1. A key that names no row (`fares.4` of three rows, `fares.last`) is a request error, and so is a key into a list bound by `uses -> with`. A bad value vetoes the list, and two keys for one row (`fares.1`, `fares.01`) are a request error.
 - `[]` is an explicit empty list.
 - A `null` item is a request error. A `null` field inside a row object leaves that field unsupplied, so it is reported as missing data with its row number.
 
@@ -301,7 +337,7 @@ echo '{"staff": [{"name": "Linus", "salary": "7000 eur"}, {"name": "Ada", "salar
 
 ## Results
 
-A Rule that returns a list has a `list` field with one entry per row. A Rule that returns a row, including a `uses` instance projected from a row, has a `row` reference: the row Spec, its effective date, the instance path (`staff.2` or `lines.1.item`) and an `index`. `instance` is the Lemma path (1-based where it names a numbered row). `index` is a 0-based offset into the response's `rows` array, which holds each referenced row once, with its Data and Rule results — not the Lemma row number:
+A Rule that returns a list has a `list` field with one entry per row. A Rule that returns a row returns its instance. A row written in the Spec is an instance like a `uses` instance and comes back as `spec`, with its path, Data and Rule results inline; for the `payroll` above, `top_earner` is a `spec` result. A row from evaluation data or one a Rule appends, including a `uses` instance projected from such a row, has a `row` reference: the row Spec, its effective date, the instance path (`staff.2` or `lines.1.item`) and an `index`. `instance` is the Lemma path (1-based where it names a numbered row). `index` is a 0-based offset into the response's `rows` array, which holds each referenced row once, with its Data and Rule results — not the Lemma row number. With `staff` supplied as evaluation data:
 
 ```json
 {
@@ -316,14 +352,14 @@ A Rule that returns a list has a `list` field with one entry per row. A Rule tha
     {
       "spec": "employee",
       "effective": "",
-      "data": { "name": { "result": { "result": "Ada", "text": "Ada" } } },
-      "rules": { "bonus": { "result": { "result": "900 eur", "measure": { "eur": "900" } } } }
+      "data": { "name": { "result": { "result": "Grace", "text": "Grace" } } },
+      "rules": { "bonus": { "result": { "result": "950 eur", "measure": { "eur": "950" } } } }
     }
   ]
 }
 ```
 
-`lemma show --json` describes a list as a JSON array. The `items` of an instance list refer to the row schema in `$defs`. With source rows, `default` is the evaluation data those rows stand for, and `x-lemma-value` holds the fields each row sets, in row order:
+`lemma show --json` describes a list as a JSON array. The `items` of an instance list refer to the row schema in `$defs`. With source rows, `default` is the evaluation data those rows stand for, and `x-lemma-value` holds the fields each row sets, in row order (abridged to `drink`):
 
 ```json
 "menu": {
@@ -341,6 +377,14 @@ A Rule that returns a list has a `list` field with one entry per row. A Rule tha
 ```
 
 A row field bound to enclosing data (`income: income`) has no value before a run, so that list has no `default` and no `x-lemma-value`.
+
+## Named instances in a list
+
+`-> with ada` fills a row from the instance `ada`. A value bound or supplied on `ada` is the row's value too, and a value the row needs that nothing gives is asked as `ada.salary`. Evaluation data for the row's own key (`staff.1.salary`) replaces a value supplied for `ada`, or a default, for that row only; a value written on `ada` is copied as written and cannot be supplied again. A row put in from an instance that writes a field the list's `uses` also writes is a planning error.
+
+## Filling one row
+
+A spec that uses another can fill a field of one row that spec writes, by the row's number: `uses order -> with lines.2.price: 4 eur`. The field and the list are then sealed. See [Setting data on an imported spec](../reference/readme.md#setting-data-on-an-imported-spec-uses-block).
 
 ## List or named instances
 

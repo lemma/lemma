@@ -311,24 +311,7 @@ fn residual_first_conjunction_folded_and_unfolded_agree() {
             let response = run(&engine, "order", inputs);
             let result = rule_result(&response, "r");
             let context = format!("{form} {inputs:?}");
-            match (form, expected) {
-                // The unfolded piecewise keeps lower-priority arms live while an
-                // undecided arm is unknown, so its missing list may add data.
-                ("unfolded", Outcome::Missing(names)) => {
-                    assert!(
-                        result.vetoed,
-                        "{context}: expected missing data, got {result:?}"
-                    );
-                    for name in names {
-                        assert!(
-                            result.missing_data().iter().any(|actual| actual == name),
-                            "{context}: missing list {:?} does not include {name}",
-                            result.missing_data()
-                        );
-                    }
-                }
-                _ => assert_outcome(result, expected, &context),
-            }
+            assert_outcome(result, expected, &context);
         }
     }
 }
@@ -506,4 +489,390 @@ rule backward: {} or {}
             );
         }
     }
+}
+
+// =============================================================================
+// An `unless` decided in planning that leaves only a veto
+// =============================================================================
+
+/// `r` of spec `decided` with declarations `body` is the veto `closed` for `inputs`, and
+/// needs no data.
+fn assert_always_closed(body: &str, inputs: &[(&str, &str)]) {
+    let engine = load(&format!("spec decided\n{body}\n"));
+    for given in [inputs, &[]] {
+        let response = run(&engine, "decided", given);
+        let result = rule_result(&response, "r");
+        assert!(result.vetoed, "{body}\nmust veto, given {given:?}");
+        assert_eq!(result.veto_reason.as_deref(), Some("closed"), "{body}");
+        assert!(
+            result.missing_data().is_empty(),
+            "{body}\nthe decided branch reads no data, got {:?}",
+            result.missing_data()
+        );
+    }
+}
+
+#[test]
+fn always_true_unless_with_a_veto_over_data_is_the_veto() {
+    assert_always_closed(
+        "data x: number\nrule r: x\n  unless 2 > 1 then veto \"closed\"",
+        &[("x", "3")],
+    );
+}
+
+#[test]
+fn literal_true_unless_with_a_veto_is_the_veto() {
+    assert_always_closed(
+        "data x: number\nrule r: x\n  unless true then veto \"closed\"",
+        &[("x", "3")],
+    );
+}
+
+#[test]
+fn always_true_unless_with_a_veto_over_a_literal_is_the_veto() {
+    assert_always_closed("rule r: 5\n  unless 2 > 1 then veto \"closed\"", &[]);
+}
+
+#[test]
+fn always_true_unless_with_a_veto_over_text_is_the_veto() {
+    assert_always_closed(
+        "data name: text\nrule r: name\n  unless 2 > 1 then veto \"closed\"",
+        &[("name", "Ada")],
+    );
+}
+
+#[test]
+fn always_true_unless_with_a_veto_after_a_live_unless_is_the_veto() {
+    assert_always_closed(
+        "data x: number\ndata y: number\nrule r: x\n  unless y > 1 then 4\n  unless 2 > 1 then veto \"closed\"",
+        &[("x", "3"), ("y", "2")],
+    );
+}
+
+#[test]
+fn default_veto_under_an_always_false_unless_is_the_veto() {
+    assert_always_closed(
+        "data x: number\nrule r: veto \"closed\"\n  unless 1 > 2 then x",
+        &[("x", "3")],
+    );
+}
+
+#[test]
+fn always_true_veto_before_a_live_veto_is_a_veto() {
+    let engine = load(
+        r#"
+spec decided
+data x: number
+data y: number
+rule r: x
+  unless 2 > 1 then veto "closed"
+  unless y > 1 then veto "full"
+"#,
+    );
+    for (y, reason) in [("0", "closed"), ("2", "full")] {
+        let response = run(&engine, "decided", &[("x", "3"), ("y", y)]);
+        let result = rule_result(&response, "r");
+        assert_eq!(result.veto_reason.as_deref(), Some(reason), "y = {y}");
+    }
+    let missing = run(&engine, "decided", &[("x", "3")]);
+    assert_eq!(rule_result(&missing, "r").missing_data(), ["y"]);
+}
+
+#[test]
+fn default_veto_before_a_live_veto_is_a_veto() {
+    let engine = load(
+        r#"
+spec decided
+data x: number
+data y: number
+rule r: veto "closed"
+  unless 1 > 2 then x
+  unless y > 1 then veto "full"
+"#,
+    );
+    for (y, reason) in [("0", "closed"), ("2", "full")] {
+        let response = run(&engine, "decided", &[("y", y)]);
+        let result = rule_result(&response, "r");
+        assert_eq!(result.veto_reason.as_deref(), Some(reason), "y = {y}");
+    }
+}
+
+#[test]
+fn the_last_of_two_always_true_vetoes_is_the_veto() {
+    assert_always_closed(
+        "data x: number\nrule r: x\n  unless 2 > 1 then veto \"full\"\n  unless 3 > 2 then veto \"closed\"",
+        &[("x", "3")],
+    );
+}
+
+#[test]
+fn always_true_unless_with_a_vetoing_rule_is_the_veto() {
+    assert_always_closed(
+        "data x: number\nrule blocked: veto \"closed\"\nrule r: x\n  unless 2 > 1 then blocked",
+        &[("x", "3")],
+    );
+}
+
+#[test]
+fn default_vetoing_rule_under_an_always_false_unless_is_the_veto() {
+    assert_always_closed(
+        "data x: number\nrule blocked: veto \"closed\"\nrule r: blocked\n  unless 1 > 2 then x",
+        &[("x", "3")],
+    );
+}
+
+#[test]
+fn always_true_unless_with_a_veto_over_a_measure_is_the_veto() {
+    assert_always_closed(
+        "data distance: measure\n  -> unit meter: 1\ndata x: distance\nrule r: x\n  unless 2 > 1 then veto \"closed\"",
+        &[("x", "3 meter")],
+    );
+}
+
+#[test]
+fn always_true_unless_with_a_veto_over_a_list_is_the_veto() {
+    assert_always_closed(
+        "data xs: number list\nrule r: xs\n  unless 2 > 1 then veto \"closed\"",
+        &[],
+    );
+}
+
+#[test]
+fn arithmetic_on_a_rule_decided_to_a_veto_is_the_veto() {
+    assert_always_closed(
+        "data x: number\nrule decided_veto: x\n  unless 2 > 1 then veto \"closed\"\nrule r: decided_veto + 1",
+        &[("x", "3")],
+    );
+}
+
+#[test]
+fn comparing_a_rule_decided_to_a_veto_is_the_veto() {
+    assert_always_closed(
+        "data x: number\nrule decided_veto: x\n  unless 2 > 1 then veto \"closed\"\nrule r: decided_veto > 1",
+        &[("x", "3")],
+    );
+}
+
+#[test]
+fn explaining_a_rule_decided_to_a_veto_gives_the_veto() {
+    let engine = load(
+        r#"
+spec decided
+data x: number
+data y: number
+rule r: x
+  unless 2 > 1 then veto "closed"
+rule s: r + 1
+rule t: x
+  unless 2 > 1 then veto "closed"
+  unless y > 1 then veto "full"
+"#,
+    );
+    let now = DateTimeValue::now();
+    for inputs in [&[("x", "3"), ("y", "0")][..], &[("y", "2")][..], &[][..]] {
+        let data: IndexMap<String, EvaluateDataValue> = inputs
+            .iter()
+            .map(|(name, value)| (name.to_string(), (*value).into()))
+            .collect();
+        let response = engine
+            .evaluate(None, "decided", Some(&now), data, None, true)
+            .expect("evaluation must succeed");
+        for name in ["r", "s"] {
+            let result = rule_result(&response, name);
+            assert_eq!(result.veto_reason.as_deref(), Some("closed"), "{name}");
+        }
+    }
+}
+
+/// The same decision through a rule: the outcome the folded forms must have.
+#[test]
+fn always_true_unless_with_a_veto_through_a_rule_is_the_veto() {
+    assert_always_closed(
+        "data x: number\nrule always: 2 > 1\nrule r: x\n  unless always then veto \"closed\"",
+        &[("x", "3")],
+    );
+}
+
+/// A live `unless` after the decided veto still wins when it matches.
+#[test]
+fn live_unless_after_an_always_true_veto_still_decides() {
+    let engine = load(
+        r#"
+spec decided
+data x: number
+data y: number
+rule r: x
+  unless 2 > 1 then veto "closed"
+  unless y > 1 then 4
+"#,
+    );
+    let matched = run(&engine, "decided", &[("x", "3"), ("y", "2")]);
+    assert_eq!(rule_result(&matched, "r").result(), Some("4"));
+    let unmatched = run(&engine, "decided", &[("x", "3"), ("y", "0")]);
+    assert_eq!(
+        rule_result(&unmatched, "r").veto_reason.as_deref(),
+        Some("closed")
+    );
+}
+
+// =============================================================================
+// Arithmetic that folds away over an `unless`
+// =============================================================================
+
+/// `r`, declared as `folded` over `base`, has the outcome of `base` whatever part of
+/// `inputs` is given: the same value, or the same missing data.
+fn assert_reads_as_base(base: &str, folded: &str, inputs: &[(&str, &str)]) {
+    let engine = load(&format!(
+        "spec folding\ndata x: number\ndata y: number\ndata name: text\nrule base: x\n{base}\n{folded}\n"
+    ));
+    for subset in 0..(1usize << inputs.len()) {
+        let given: Vec<(&str, &str)> = inputs
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| subset & (1 << index) != 0)
+            .map(|(_, input)| *input)
+            .collect();
+        let response = run(&engine, "folding", &given);
+        let plain = rule_result(&response, "base");
+        let result = rule_result(&response, "r");
+        let context = format!("{folded}, given {given:?}");
+        assert_eq!(result.result(), plain.result(), "{context}");
+        assert_eq!(result.missing_data(), plain.missing_data(), "{context}");
+        assert_eq!(result.veto_reason, plain.veto_reason, "{context}");
+        assert_eq!(
+            result.missing_data().is_empty(),
+            result.result().is_some(),
+            "{context}"
+        );
+    }
+}
+
+const THRESHOLD: &str = "  unless y > 1 then 1";
+/// `y` picks the default, so `x` is needed.
+const BELOW: &[(&str, &str)] = &[("x", "5"), ("y", "0")];
+
+#[test]
+fn adding_zero_to_an_unless_misses_the_same_data() {
+    assert_reads_as_base(THRESHOLD, "rule r: base + 0", BELOW);
+}
+
+#[test]
+fn subtracting_zero_from_an_unless_misses_the_same_data() {
+    assert_reads_as_base(THRESHOLD, "rule r: base - 0", BELOW);
+}
+
+#[test]
+fn multiplying_an_unless_by_one_misses_the_same_data() {
+    assert_reads_as_base(THRESHOLD, "rule r: base * 1", BELOW);
+}
+
+#[test]
+fn adding_zero_twice_to_an_unless_misses_the_same_data() {
+    assert_reads_as_base(THRESHOLD, "rule once: base + 0\nrule r: once + 0", BELOW);
+}
+
+#[test]
+fn adding_zero_to_a_three_way_unless_misses_the_same_data() {
+    assert_reads_as_base(
+        "  unless y > 1 then 1\n  unless y > 5 then 2",
+        "rule r: base + 0",
+        BELOW,
+    );
+}
+
+#[test]
+fn adding_zero_to_an_unless_on_text_misses_the_same_data() {
+    assert_reads_as_base(
+        "  unless name is \"Ada\" then 1",
+        "rule r: base + 0",
+        &[("x", "5"), ("name", "Grace")],
+    );
+}
+
+#[test]
+fn negating_an_unless_twice_misses_the_same_data() {
+    assert_reads_as_base(THRESHOLD, "rule r: -(-base)", BELOW);
+}
+
+#[test]
+fn raising_an_unless_to_the_first_power_misses_the_same_data() {
+    assert_reads_as_base(THRESHOLD, "rule r: base ^ 1", BELOW);
+}
+
+#[test]
+fn dividing_an_unless_by_one_misses_the_same_data() {
+    assert_reads_as_base(THRESHOLD, "rule r: base / 1", BELOW);
+}
+
+#[test]
+fn adding_zero_to_an_alias_of_an_unless_misses_the_same_data() {
+    assert_reads_as_base(THRESHOLD, "rule alias: base\nrule r: alias + 0", BELOW);
+}
+
+#[test]
+fn a_larger_sum_over_a_folded_unless_names_what_both_miss() {
+    let engine = load(
+        r#"
+spec folding
+data x: number
+data y: number
+data z: number
+rule base: x
+  unless y > 1 then 1
+rule r: (base + 0) + z
+"#,
+    );
+    let response = run(&engine, "folding", &[("y", "0")]);
+    assert_eq!(rule_result(&response, "r").missing_data(), ["x", "z"]);
+}
+
+/// `z` sits in a branch planning drops: it is never read, so never missing.
+#[test]
+fn an_always_false_unless_over_an_unless_misses_the_same_data() {
+    assert_reads_as_base(
+        THRESHOLD,
+        "data z: number\nrule r: base\n  unless 1 > 2 then z",
+        BELOW,
+    );
+}
+
+#[test]
+fn an_always_true_unless_to_an_unless_misses_the_same_data() {
+    assert_reads_as_base(
+        THRESHOLD,
+        "data z: number\nrule r: z\n  unless 2 > 1 then base",
+        BELOW,
+    );
+}
+
+#[test]
+fn an_always_false_unless_over_a_folded_unless_misses_the_same_data() {
+    assert_reads_as_base(
+        THRESHOLD,
+        "data z: number\nrule r: (base + 0)\n  unless 1 > 2 then z",
+        BELOW,
+    );
+}
+
+/// A matching `unless` needs no default: `x` is not missing.
+#[test]
+fn adding_zero_to_a_matching_unless_needs_no_default() {
+    let engine = load(
+        r#"
+spec folding
+data x: number
+data y: number
+rule base: x
+  unless y > 1 then 1
+rule r: base + 0
+"#,
+    );
+    let response = run(&engine, "folding", &[("y", "2")]);
+    assert_eq!(rule_result(&response, "r").result(), Some("1"));
+}
+
+/// A reference folds nothing: the outcome the folded forms must have.
+#[test]
+fn a_reference_to_an_unless_misses_the_same_data() {
+    assert_reads_as_base(THRESHOLD, "rule r: base", BELOW);
 }

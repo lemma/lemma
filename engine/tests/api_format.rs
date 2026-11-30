@@ -132,6 +132,7 @@ fn wrap_suggestion_in_show_json(
             value: None,
             suggestion: Some(value),
             needed_by_rules: Vec::new(),
+            list_writes: None,
         },
     );
     let show = Show {

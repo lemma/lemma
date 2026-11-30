@@ -12,10 +12,12 @@
 pub mod discovery;
 pub mod execution_plan;
 pub mod explanation;
+pub(crate) mod fill;
 pub mod graph;
 pub mod instance_list;
 pub mod normalize;
 pub mod ordered_dispatch;
+pub(crate) mod program;
 pub mod semantics;
 pub mod show_expression;
 pub mod spec_set;
@@ -2299,5 +2301,182 @@ rule r: v
             after[1], before[1],
             "mid slice's effective_to moved to the new version, so it must be rebuilt"
         );
+    }
+
+    /// Every template of every spec version in `engine`, planned in one pass when `shared`,
+    /// else each in a pass of its own. Returns each template's plan (or errors) in
+    /// planning order, and how many spec type resolutions ran.
+    fn plan_every_template(engine: &crate::Engine, shared: bool) -> (Vec<String>, usize) {
+        let limits = crate::limits::ResourceLimits::default();
+        let mut shared_pass = super::instance_list::PassInterners::default();
+        let mut outcomes = Vec::new();
+        let mut resolutions = 0;
+        for (repository, _, spec_set) in super::spec_sets_in_order(&engine.context) {
+            for spec in spec_set.iter_specs() {
+                let starts = shared_pass
+                    .slices
+                    .of(&engine.context, repository, spec, &limits)
+                    .expect("slices of a loaded spec")
+                    .starts()
+                    .to_vec();
+                for at in starts {
+                    let mut own_pass = super::instance_list::PassInterners::default();
+                    let pass = if shared {
+                        &mut shared_pass
+                    } else {
+                        &mut own_pass
+                    };
+                    let outcome = super::get_or_build_template(
+                        &engine.context,
+                        repository,
+                        spec,
+                        &at,
+                        &limits,
+                        pass,
+                    );
+                    outcomes.push(format!("{} {at:?}: {outcome:?}", spec.name));
+                    if !shared {
+                        resolutions += own_pass.spec_types.resolutions;
+                    }
+                }
+            }
+        }
+        if shared {
+            resolutions = shared_pass.spec_types.resolutions;
+        }
+        (outcomes, resolutions)
+    }
+
+    fn loaded(files: &[(&str, &str)]) -> crate::Engine {
+        let mut engine = crate::Engine::new();
+        engine
+            .load(files.iter().map(|(name, code)| {
+                (
+                    crate::parsing::source::SourceType::Path(Arc::new(std::path::PathBuf::from(
+                        name,
+                    ))),
+                    code.to_string(),
+                )
+            }))
+            .unwrap_or_else(|errors| panic!("workspace loads: {errors:?}"));
+        engine
+    }
+
+    /// A pass resolves each slice of each version once, however many templates reach it.
+    #[test]
+    fn spec_types_resolve_once_per_pass() {
+        let engine = loaded(&[(
+            "diamond.lemma",
+            r#"
+spec leaf
+data amount: number
+
+spec left
+uses l: leaf
+
+spec right
+uses l: leaf
+
+spec whole
+uses a: left
+uses b: right
+"#,
+        )]);
+        let (_, shared) = plan_every_template(&engine, true);
+        let (_, separate) = plan_every_template(&engine, false);
+        // The standard library's `units` is a template of its own, reached by nothing here.
+        assert_eq!(
+            shared,
+            4 + 1,
+            "leaf, left, right, whole and units resolve once each"
+        );
+        assert_eq!(
+            separate,
+            1 + 2 + 2 + 4 + 1,
+            "a pass per template resolves its closure"
+        );
+    }
+
+    /// Plans built in one pass equal plans built each in a pass of its own: sharing
+    /// resolved spec types across templates changes nothing a plan holds.
+    #[test]
+    fn shared_spec_types_plan_like_separate_passes() {
+        let mut workspaces: Vec<Vec<(String, String)>> = Vec::new();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for dir in [
+            "../cli/tests/integrations/examples",
+            "documentation/examples",
+            "benches/specs",
+            "tests/fixtures/explain",
+        ] {
+            let mut entries: Vec<_> = std::fs::read_dir(root.join(dir))
+                .expect("example directory")
+                .map(|entry| entry.expect("directory entry").path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "lemma"))
+                // Reads `@iso/countries`, a repository installed from a registry.
+                .filter(|path| !path.ends_with("12_registry_references.lemma"))
+                .collect();
+            entries.sort();
+            for path in entries {
+                let code = std::fs::read_to_string(&path).expect("example source");
+                workspaces.push(vec![(path.display().to_string(), code)]);
+            }
+        }
+        workspaces.push(vec![(
+            "temporal_globals_lists.lemma".to_string(),
+            r#"
+spec scales
+data factor: number
+
+spec rates
+data per_unit: number
+data money: measure
+  -> unit eur: 1
+  -> unit usd: per_unit
+
+spec rates 2026-01-01
+data per_unit: number
+data money: measure
+  -> unit eur: 1
+  -> unit usd: per_unit
+
+spec component
+uses global scales
+uses r: rates
+data price: r.money
+rule scaled: price * scales.factor
+
+spec article
+uses global scales -> with factor: 3
+uses c: component
+uses pinned: component 2025-03-01
+data parts: c list
+rule total: c.scaled
+rule part_count: parts -> count
+"#
+            .to_string(),
+        )]);
+        for files in &workspaces {
+            let files: Vec<(&str, &str)> = files
+                .iter()
+                .map(|(name, code)| (name.as_str(), code.as_str()))
+                .collect();
+            let engine = loaded(&files);
+            let (shared, _) = plan_every_template(&engine, true);
+            let (separate, _) = plan_every_template(&engine, false);
+            assert_eq!(
+                shared.len(),
+                separate.len(),
+                "{}: template count",
+                files[0].0
+            );
+            for (left, right) in shared.iter().zip(&separate) {
+                assert_eq!(
+                    left, right,
+                    "{}: a template planned differently",
+                    files[0].0
+                );
+            }
+        }
     }
 }

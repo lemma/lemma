@@ -9,23 +9,23 @@ use crate::parsing::ast::{
 use crate::parsing::source::Source;
 use crate::planning::discovery;
 use crate::planning::execution_plan::{self, ExecutionPlan};
+use crate::planning::fill;
 use crate::planning::instance_list::{
     self, InstanceListSource, InstanceLists, KeyIndex, RowHop, RowStore, RowTemplate, StoreKeyField,
 };
 use crate::planning::normalize::{LeafKind, NormalFormId, NormalFormKind, NormalFormListOp};
 use crate::planning::semantics::{
-    self, bound_value_kind_from_raw_suggestion, combine_decompositions,
-    conversion_target_to_semantic, lift_range_endpoint, number_with_unit_to_value_kind,
-    parser_value_to_value_kind, primitive_boolean_arc, primitive_date_arc, primitive_number_arc,
-    primitive_ratio_arc, primitive_text_arc, primitive_time_arc,
-    range_type_specification_from_endpoints, scale_decomposition, typed_literal_from_parsed,
-    value_to_semantic, ArithmeticComputation, BaseMeasureVector, BoundValueKind,
-    ComparisonComputation, DataDefinition, DataOrigin, DataPath, Expression, ExpressionKind,
-    ImportEffectivePin, KeyField, LemmaType, ListKey, ListOp, ListPredKind, ListReduce,
-    LiteralValue, PathSegment, RawSuggestion, ReferenceEnd, ReferenceTarget, RowBinding, RowEnd,
-    RowInstance, RowOrigin, RulePath, SemanticConversionTarget, SpecIdentity, SpecInstance,
-    SpecVersionKey, TypeExtends, TypeOptions, TypeSpecification, TypedLiteral, UnitTokenResolver,
-    ValueKind, SPEC_LIST_HAS_NO_OPTIONS,
+    self, bound_value_kind_from_raw_suggestion, combine_decompositions, lift_range_endpoint,
+    number_with_unit_to_value_kind, parser_value_to_value_kind, primitive_boolean_arc,
+    primitive_date_arc, primitive_number_arc, primitive_ratio_arc, primitive_text_arc,
+    primitive_time_arc, range_type_specification_from_endpoints, scale_decomposition,
+    typed_literal_from_parsed, value_to_semantic, ArithmeticComputation, BaseMeasureVector,
+    BoundValueKind, ComparisonComputation, DataDefinition, DataOrigin, DataPath, Expression,
+    ExpressionKind, GlobalKey, ImportEffectivePin, KeyField, LemmaType, ListKey, ListOp,
+    ListPredKind, ListReduce, LiteralValue, PathSegment, RawSuggestion, ReferenceEnd,
+    ReferenceTarget, RowBinding, RowEnd, RowInstance, RowOrigin, RulePath, ScaleTarget,
+    SemanticConversionTarget, SpecIdentity, SpecInstance, SpecVersionKey, TypeExtends, TypeOptions,
+    TypeSpecification, TypedLiteral, UnitTokenResolver, ValueKind, SPEC_LIST_HAS_NO_OPTIONS,
 };
 use crate::planning::spec_value::{RowFieldRead, RulePresence, SpecCandidates};
 pub use crate::planning::types::ResolvedSpecTypes;
@@ -40,6 +40,7 @@ use crate::planning::typing::{
     refine_list_key_type, resolve_anonymous_measure, result_is_veto_type, step_rounding_type,
     unit_conversion_type, ListCommandResultKind, MeasureScope,
 };
+use crate::planning::unit_index::RowsUnit;
 use crate::planning::unit_index::UnitIndex;
 use crate::Error;
 
@@ -52,10 +53,11 @@ pub(crate) use crate::planning::typing::{
 };
 use crate::string_distance::closest_name;
 use ast::DataValue as ParsedDataValue;
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// One `uses` import after its dependency body (or bodies) have been planned.
@@ -82,16 +84,13 @@ impl PlannedImport {
             }
         }
     }
-
-    fn is_dynamic(&self) -> bool {
-        matches!(self, PlannedImport::Dynamic { .. })
-    }
 }
 
 /// Memo of inferred expression types per expression table (one table per rule).
-/// The memo does not include `computed_rule_types` or `resolved_types`, so an entry is valid
-/// only while those are unchanged. Every change to either must be followed by `clear()`:
-/// after phase 4 merges rule-target constraints into `resolved_types`, and when
+/// The memo does not include `computed_rule_types` or the graph's reference data, so an entry
+/// is valid only while those are unchanged. Every change to either must be followed by
+/// `clear()`: after phase 4 merges rule-target constraints into the graph's reference data
+/// (`resolve_rule_reference_types`; the resolved spec types are shared and never change), and when
 /// `ensure_seed` replaces a recursive rule's undetermined placeholder with its seed.
 #[derive(Default)]
 struct InferExpressionTypeCache {
@@ -147,89 +146,214 @@ type DataBindings = IndexMap<Vec<String>, (BindingValue, Source)>;
 /// is carried through so the nested spec's planning does not need the outer
 /// spec's scope to interpret the reference.
 ///
-/// An instance-list slot may be sealed by [`Self::InstanceAliases`] (bare local `uses`
-/// copies) or by [`Self::Reference`] (one list-typed data or rule wire, same as a
-/// scalar `-> with y: p.doubled`).
+/// An instance-list slot may be sealed by [`Self::Reference`] (one list-typed data or rule
+/// wire, same as a scalar `-> with y: p.doubled`).
 #[derive(Debug, Clone)]
 pub(crate) enum BindingValue {
     /// Literal RHS (parsed as a `Value`). Applied as a plain value to the bound data.
     Literal(ast::Value),
     /// Reference RHS pre-resolved to a concrete reference target.
     Reference { target: ReferenceTarget },
-    /// `-> with items: ada, kim` on a `uses`: the named `uses` instances of the spec that
-    /// wrote the binding, in order. Resolved to [`Self::InstanceRows`] by that spec.
-    InstanceAliases(Vec<ast::Reference>),
-    /// Rows that replace an instance-list slot of an imported spec: one copy per alias.
-    InstanceRows(Vec<RowCopy>),
+    /// `-> with items: ada, kim`: the list's rows are copies of these `uses` of the
+    /// writing spec, in order (rule 4; [`GraphBuilder::fill_lists`]).
+    Copies(Vec<ast::Reference>),
 }
 
-/// A row written in a data list: the bindings its local instance is planned with.
-///
-/// `-> with ada` copies every binding of `uses ada`; `-> with name: "x"` binds the
-/// written fields. Keys are relative to the row spec.
-#[derive(Debug, Clone)]
-pub(crate) struct RowCopy {
-    /// Spec of the copied instance (the alias's spec, or the list's row spec for a field row).
-    identity: SpecIdentity,
-    /// `ada` for `-> with ada`; `row 2` for a field row.
-    name: String,
-    bindings: DataBindings,
-    source: Source,
+/// Identity of a row reached from the plan being built, for visited sets: a row
+/// planning holds, a row written inline, by the command writing it and the rows its
+/// fields hold, or the rows of a spec evaluation data supplies.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum RowKey {
+    Planned(*const RowInstance),
+    /// A row written inline, by its number in [`Graph::inline_rows`].
+    Inline(usize),
+    Request(Arc<SpecIdentity>, Option<*const RowInstance>),
 }
 
-/// Identity of a row reached from the plan being built, for visited sets.
-type RowKey = *const RowInstance;
+/// A row a read can land on: one planning holds, one a `-> with field: value` command
+/// writes when it runs ([`RowOrigin::Inline`]), or one of this spec that evaluation data
+/// supplies, which stands for all of them and holds what its list's `uses` writes on
+/// every row ([`InstanceListSource::row_writes`]).
+#[derive(Clone)]
+enum RowRef<'s> {
+    Planned(&'s RowInstance),
+    Inline(Rc<InlineRow<'s>>),
+    Request {
+        identity: Arc<SpecIdentity>,
+        writes: Option<&'s RowInstance>,
+    },
+}
+
+/// A row a `-> with field: value` command writes: its spec, the command (the address
+/// of its expression or cell), and the rows each written field's value yields, by data
+/// slot of the row spec's template. A field the command does not write is unset.
+struct InlineRow<'s> {
+    identity: Arc<SpecIdentity>,
+    fields: Vec<(usize, Vec<Located<'s>>)>,
+    /// The row's number in [`Graph::inline_rows`]: rows made by the same command that
+    /// hold the same rows have the same number.
+    number: usize,
+}
+
+/// What names a row written inline: the command's site, and the rows each written field
+/// holds.
+type InlineKey = (usize, Vec<(usize, Vec<LocatedKey>)>);
+
+/// What a row holds in a data slot: a planned binding, the rows an inline row's written
+/// field yields, or nothing.
+enum Slot<'r, 's> {
+    Bound(&'s RowBinding),
+    Written(&'r [Located<'s>]),
+    Unset,
+}
+
+impl<'s> RowRef<'s> {
+    fn identity(&self) -> &Arc<SpecIdentity> {
+        match self {
+            RowRef::Planned(row) => &row.identity,
+            RowRef::Inline(row) => &row.identity,
+            RowRef::Request { identity, .. } => identity,
+        }
+    }
+
+    fn planned(&self) -> Option<&'s RowInstance> {
+        match self {
+            RowRef::Planned(row) => Some(row),
+            RowRef::Inline(_) | RowRef::Request { .. } => None,
+        }
+    }
+
+    fn is(&self, row: &RowInstance) -> bool {
+        self.planned()
+            .is_some_and(|planned| std::ptr::eq(planned, row))
+    }
+
+    fn key(&self) -> RowKey {
+        match self {
+            RowRef::Planned(row) => RowKey::Planned(*row as *const RowInstance),
+            RowRef::Inline(row) => RowKey::Inline(row.number),
+            RowRef::Request { identity, writes } => RowKey::Request(
+                Arc::clone(identity),
+                writes.map(|row| row as *const RowInstance),
+            ),
+        }
+    }
+
+    /// What the row holds in slot `path` of its template `template`.
+    fn slot<'r>(&'r self, template: &ExecutionPlan, path: &DataPath) -> Slot<'r, 's> {
+        match self {
+            RowRef::Planned(row) => match row.get_binding(template, path) {
+                Some(binding) => Slot::Bound(binding),
+                None => Slot::Unset,
+            },
+            RowRef::Inline(row) => {
+                let index = template
+                    .data
+                    .get_index_of(path)
+                    .expect("BUG: an inline row's slot is data of its template");
+                match row.fields.iter().find(|(slot, _)| *slot == index) {
+                    Some((_, rows)) => Slot::Written(rows),
+                    None => Slot::Unset,
+                }
+            }
+            RowRef::Request { .. } => match self.binding(template, path) {
+                Some(binding) => Slot::Bound(binding),
+                None => Slot::Unset,
+            },
+        }
+    }
+
+    /// The planned binding of slot `path`: of a row planning holds, or what its list
+    /// writes on a row evaluation data supplies. An inline row binds none.
+    fn binding(&self, template: &ExecutionPlan, path: &DataPath) -> Option<&'s RowBinding> {
+        match self {
+            RowRef::Planned(row) => row.get_binding(template, path),
+            RowRef::Request { writes, .. } => (*writes)?.get_binding(template, path),
+            RowRef::Inline(_) => None,
+        }
+    }
+}
 
 /// A row reached from the plan being built: `context` holds the rows whose contexts
 /// enclose it, outermost first. The last is the row owning it; empty when this plan
 /// owns it.
 #[derive(Clone)]
 struct Located<'s> {
-    row: &'s RowInstance,
-    context: Vec<&'s RowInstance>,
+    row: RowRef<'s>,
+    context: Vec<RowRef<'s>>,
 }
+
+/// Identity of a [`Located`]: its rows.
+pub(crate) type LocatedKey = Vec<RowKey>;
 
 impl<'s> Located<'s> {
     fn root(row: &'s RowInstance) -> Self {
-        Self {
-            row,
-            context: Vec::new(),
-        }
+        Self::new(row, Vec::new())
+    }
+
+    fn new(row: &'s RowInstance, context: Vec<RowRef<'s>>) -> Self {
+        Self::at(RowRef::Planned(row), context)
+    }
+
+    fn at(row: RowRef<'s>, context: Vec<RowRef<'s>>) -> Self {
+        Self { row, context }
     }
 
     /// Context of the rows this row owns.
-    fn inside(&self) -> Vec<&'s RowInstance> {
+    fn inside(&self) -> Vec<RowRef<'s>> {
         let mut context = self.context.clone();
-        context.push(self.row);
+        context.push(self.row.clone());
         context
     }
 
-    /// Context of the rows owned by the scope a binding written `hops` instances
-    /// above this row names ([`InstanceKey::scope`]).
-    fn context_at(&self, hops: u32) -> Vec<&'s RowInstance> {
-        let hops = usize::try_from(hops).expect("BUG: hops fit usize");
-        let len = self.context.len();
-        assert!(
-            hops <= len,
-            "BUG: a binding hops above the plan being built"
-        );
-        self.context[..len - hops].to_vec()
-    }
-
-    /// The row a binding written `hops` instances above this row resolves in; `None`
-    /// for the plan being built.
-    fn scope(&self, hops: u32) -> Option<Located<'s>> {
-        let mut context = self.context_at(hops);
+    /// The row holding this row, where a binding of it resolves; `None` for the plan
+    /// being built.
+    fn owner(&self) -> Option<Located<'s>> {
+        let mut context = self.context.clone();
         let row = context.pop()?;
-        Some(Located { row, context })
+        Some(Located::at(row, context))
     }
 
-    fn key(&self) -> Vec<RowKey> {
+    fn rows_key(&self) -> Vec<RowKey> {
         self.context
             .iter()
             .chain(std::iter::once(&self.row))
-            .map(|row| *row as RowKey)
+            .map(RowRef::key)
             .collect()
+    }
+
+    fn key(&self) -> LocatedKey {
+        self.rows_key()
+    }
+
+    /// This row of the plan being built, read in row `own` of that plan's spec: the row
+    /// `own` holds there. A global's instance is outside every row, and a row of `own`'s
+    /// spec inside `own` is `own`.
+    fn within(self, own: &Located<'s>) -> Located<'s> {
+        let mut rows = self.context.clone();
+        rows.push(self.row.clone());
+        if rows.iter().any(is_global_instance) {
+            return self;
+        }
+        if let Some(depth) = rows.iter().position(|row| row.key() == own.row.key()) {
+            rows.drain(..=depth);
+        }
+        match rows.pop() {
+            Some(row) => {
+                let mut context = own.inside();
+                context.extend(rows);
+                Located { row, context }
+            }
+            None => own.clone(),
+        }
+    }
+
+    /// Whether this row, or a row enclosing it, is one evaluation data supplies.
+    fn in_request(&self) -> bool {
+        self.context
+            .iter()
+            .chain(std::iter::once(&self.row))
+            .any(|row| matches!(row, RowRef::Request { .. }))
     }
 
     /// Hops naming this row from the plan being built, when it and every row enclosing
@@ -238,32 +362,53 @@ impl<'s> Located<'s> {
         self.context
             .iter()
             .chain(std::iter::once(&self.row))
-            .map(|row| match &row.origin {
-                RowOrigin::Import { alias } => Some(PathSegment::import(alias, &row.identity)),
-                RowOrigin::Numbered { .. }
-                | RowOrigin::Written { .. }
-                | RowOrigin::Inline { .. } => None,
+            .map(|row| match row.planned().map(|row| &row.origin) {
+                Some(RowOrigin::Import { alias }) => {
+                    Some(PathSegment::import(alias, row.identity()))
+                }
+                Some(
+                    RowOrigin::Numbered { .. }
+                    | RowOrigin::Written { .. }
+                    | RowOrigin::Inline { .. },
+                )
+                | None => None,
             })
             .collect()
     }
 }
 
 /// A read of `end` landing on row `at`.
+#[derive(Clone)]
 struct ForcedRead<'s> {
     at: Located<'s>,
     end: RowEnd,
 }
 
-/// How [`Graph::template_rule_reads`] treats rule references.
+/// Which reads [`Graph::template_rule_reads`] reports.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RuleWalk {
-    /// Walk the referenced rule's reads in the same context.
+    /// The reads evaluation makes: on rows, and of the row's own data, whose options
+    /// rule, reference end and scales evaluation runs in the row.
+    Evaluate,
+    /// The reads evaluation makes on rows.
     Follow,
-    /// Read the referenced rule, and read data slots too.
+    /// Show's reads: data slots of the row too, and the options rules they read.
     Show,
 }
 
+/// What processing one read opens and the rules of the plan it lands on
+/// ([`Graph::forced_step`]).
+struct ForcedStep<'s> {
+    reads: Vec<ForcedRead<'s>>,
+    landed: BTreeSet<RulePath>,
+}
+
+/// The step of every read the walks of a plan processed, by row and end: a read is
+/// processed once however many walks reach it.
+type ForcedSteps<'s> = HashMap<(LocatedKey, RowEnd), ForcedStep<'s>>;
+
 /// Where a reference target lands: on this plan's own `end`, or as a read on a row.
+#[derive(Clone)]
 enum Landing<'s> {
     Plan(RowEnd),
     Row(ForcedRead<'s>),
@@ -288,13 +433,53 @@ pub(crate) struct ShowImports {
     pub(crate) rules: BTreeMap<RulePath, (SpecIdentity, RulePath)>,
 }
 
-type ScopeKey = Vec<Vec<Vec<RowKey>>>;
+type ScopeKey = Vec<Vec<LocatedKey>>;
 
 fn scope_key(scope: &[Vec<Located<'_>>]) -> ScopeKey {
     scope
         .iter()
         .map(|rows| rows.iter().map(Located::key).collect())
         .collect()
+}
+
+/// Whether the list cell `list` of `template` can reach a keyed `find` without its
+/// index: a command that drops it (`where`, `sort`, `top`, `with`) lies between the
+/// find and the stored list or `-> key` that indexed it, or the list comes from a
+/// source whose index planning cannot see.
+pub(crate) fn normal_index_dropped(template: &ExecutionPlan, list: NormalFormId) -> bool {
+    let mut current = list;
+    let mut dropped = false;
+    loop {
+        match &template.normal_form(current).kind {
+            NormalFormKind::ListCommand {
+                op: NormalFormListOp::Key { .. },
+                ..
+            } => return dropped,
+            NormalFormKind::ListCommand {
+                list,
+                op:
+                    NormalFormListOp::Predicate { .. }
+                    | NormalFormListOp::Sort { .. }
+                    | NormalFormListOp::Top
+                    | NormalFormListOp::With
+                    | NormalFormListOp::WithRow { .. },
+                ..
+            } => {
+                dropped = true;
+                current = *list;
+            }
+            // A stored list carries its store's index.
+            NormalFormKind::Leaf(LeafKind::DataPath(_)) => return dropped,
+            // Any other list (a rule's value, a member read, a choice between lists) may
+            // arrive without an index: the find may scan.
+            _ => return true,
+        }
+    }
+}
+
+/// Whether `row` is a global's instance; a row written inline is none.
+fn is_global_instance(row: &RowRef<'_>) -> bool {
+    row.planned().is_some_and(semantics::is_global_instance_row)
 }
 
 /// Rows the list command at row level `level` iterates.
@@ -325,6 +510,20 @@ pub(crate) struct Graph<'a> {
     /// Filled by [`Self::link_spec_values`].
     pub(crate) rule_candidates: HashMap<RulePath, SpecCandidates>,
     pub(crate) instance_lists: InstanceLists,
+    /// Every global this plan reaches, with the one spec body it names.
+    pub(crate) globals: IndexMap<GlobalKey, SpecIdentity>,
+    /// The writes this plan makes through paths.
+    pub(crate) writes: fill::Writes,
+    /// The rows this plan or a plan of an instance it holds writes on, copies, fills or
+    /// rekeys ([`Self::above_at`]).
+    written_rows: fill::RowSets,
+    /// The written rows of lists whose `uses` writes on every row, by address: only these
+    /// take a list write ([`Self::field_at`]).
+    list_written_rows: HashSet<usize>,
+    /// Every copy row this plan or a plan it holds records, by address: the number of path
+    /// parts from the recording plan to the row, and the row it copies
+    /// ([`Self::copied_at`]).
+    copy_rows: HashMap<usize, (usize, Arc<RowInstance>)>,
     /// The rules of this plan and every `uses` import rule they reach, with their reads.
     /// Filled by [`Self::sort_show_rules`].
     pub(crate) show_imports: ShowImports,
@@ -332,6 +531,95 @@ pub(crate) struct Graph<'a> {
     pub(crate) show_edges: BTreeMap<RulePath, BTreeSet<RulePath>>,
     /// Show rules in dependency order: ready rules in path order, first ready first.
     pub(crate) show_order: Vec<RulePath>,
+    /// Starts of one piece of evaluation by another through rows ([`CallNode`]), as
+    /// [`Self::forced_rules`] walks them. With the rule dependencies they form the call
+    /// graph [`Self::check_call_graph`] checks.
+    call_edges: IndexSet<CallEdge>,
+    /// Every row written inline the walks met, numbered: a row's key is its number, not
+    /// the keys of every row it holds.
+    inline_rows: std::cell::RefCell<HashMap<InlineKey, usize>>,
+}
+
+/// Rules the expression `id` of `table` reads where it yields rows: the positions
+/// [`Graph::expression_rows`] takes rows from (member bases, list command lists and
+/// appended rows, piecewise bodies).
+fn result_rule_reads(table: &ExprTable<ExpressionKind>, id: ExprId) -> Vec<RulePath> {
+    let mut reads = Vec::new();
+    let mut stack = vec![id];
+    let mut seen: HashSet<ExprId> = HashSet::new();
+    while let Some(at) = stack.pop() {
+        if !seen.insert(at) {
+            continue;
+        }
+        match table.kind(at) {
+            ExpressionKind::RulePath(rule) => reads.push(rule.clone()),
+            ExpressionKind::SpecMember { base, .. } => stack.push(*base),
+            ExpressionKind::ListCommand {
+                list,
+                op: ListOp::With { rows },
+                ..
+            } => {
+                stack.push(*list);
+                stack.extend(rows.iter().copied());
+            }
+            ExpressionKind::ListCommand { list, .. } => stack.push(*list),
+            ExpressionKind::Piecewise(arms) => stack.extend(arms.iter().map(|(_, body)| *body)),
+            _ => {}
+        }
+    }
+    reads
+}
+
+/// A question [`Graph::yielded_rows`] answers: the rows a cell of `template` yields in
+/// the context of row `at` (`scope`: index of the enclosing list commands' rows), or
+/// the rows a read of `end` on row `at` yields.
+#[derive(Clone)]
+enum RowsTask<'s> {
+    Cell {
+        template: &'s ExecutionPlan,
+        at: Located<'s>,
+        cell: NormalFormId,
+        scope: usize,
+    },
+    End {
+        at: Located<'s>,
+        end: RowEnd,
+    },
+}
+
+/// Identity of a [`RowsTask`].
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum RowsTaskKey {
+    Cell(*const ExecutionPlan, LocatedKey, NormalFormId, usize),
+    End(LocatedKey, RowEnd),
+}
+
+impl RowsTask<'_> {
+    fn key(&self) -> RowsTaskKey {
+        match self {
+            RowsTask::Cell {
+                template,
+                at,
+                cell,
+                scope,
+            } => RowsTaskKey::Cell(*template, at.key(), *cell, *scope),
+            RowsTask::End { at, end } => RowsTaskKey::End(at.key(), end.clone()),
+        }
+    }
+}
+
+/// A start of one piece of evaluation by another: the caller, then the started piece.
+type CallEdge = (CallNode, CallNode);
+
+/// A piece of evaluation one piece can start: a rule of the plan being built, run in its
+/// context, or a read of `end` on a row, run in that row's context.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum CallNode {
+    Rule(RulePath),
+    Read(LocatedKey, RowEnd),
+    /// A read made outside the plan's rules: by a consumer of this plan's rows, or of
+    /// rows nested in them ([`Graph::entry_reads`]).
+    Entry,
 }
 
 impl<'a> Graph<'a> {
@@ -990,6 +1278,7 @@ impl<'a> Graph<'a> {
             rules: &self.rules,
             dropped_rules: &self.dropped_rules,
             computed_rule_types,
+            writes: &self.writes,
         };
         check_stored_row_reference_types(&graph, &mut errors);
         if errors.is_empty() {
@@ -1106,8 +1395,9 @@ impl<'a> Graph<'a> {
     /// - [`RuleNode::scale_targets`]: the scale targets of every dynamic unit a
     ///   typed node of the rule holds or writes.
     /// - A `depends_on_rules` edge from each rule to every local rule that is one of
-    ///   its scale targets, so the scale is evaluated before the rule. Uses-qualified
-    ///   targets are member cells, evaluated in the rule's walk, and need no edge.
+    ///   its scale targets, so the scale is evaluated before the rule. A uses-qualified
+    ///   target (`i.x`) is a member cell read on its instance's row: the rules that read
+    ///   forces through the row's deferred bindings are edges too.
     fn plan_unit_scales(
         &mut self,
         resolved_types: &ResolvedTypesMap,
@@ -1117,15 +1407,15 @@ impl<'a> Graph<'a> {
         find_types_by_spec(resolved_types, self.main_spec)
             .expect("BUG: main spec types present when planning unit scales");
 
-        let mut targets_by_rule: Vec<(RulePath, Vec<ReferenceTarget>)> = Vec::new();
+        let mut targets_by_rule: Vec<(RulePath, Vec<ScaleTarget>)> = Vec::new();
         for (rule_path, rule_node) in &self.rules {
             let expression = rule_node.expression.root();
             infer_expression_type(expression, self, inferred_types, resolved_types, cache);
             let key = expression.table as *const ExprTable<ExpressionKind> as usize;
             let node_types = &cache.tables[&key];
-            let mut targets: Vec<ReferenceTarget> = Vec::new();
-            let mut seen: BTreeSet<ReferenceTarget> = BTreeSet::new();
-            let mut push_target = |target: ReferenceTarget| {
+            let mut targets: Vec<ScaleTarget> = Vec::new();
+            let mut seen: BTreeSet<ScaleTarget> = BTreeSet::new();
+            let mut push_target = |target: ScaleTarget| {
                 if seen.insert(target.clone()) {
                     targets.push(target);
                 }
@@ -1181,13 +1471,42 @@ impl<'a> Graph<'a> {
             targets_by_rule.push((rule_path.clone(), targets));
         }
 
-        for (rule_path, targets) in targets_by_rule {
+        // A scale target read through `uses` hops (`i.x`) reads a row: its field's
+        // deferred binding forces its target, as any row read does.
+        let rule_rows = HashMap::new();
+        let mut steps = ForcedSteps::new();
+        let forced_by_scales: Vec<(BTreeSet<RulePath>, Vec<CallEdge>)> = targets_by_rule
+            .iter()
+            .map(|(rule_path, targets)| {
+                let mut reads = Vec::new();
+                let mut edges = BTreeSet::new();
+                for scale in targets.iter().filter(|scale| {
+                    !crate::planning::execution_plan::reference_target_segments(&scale.target)
+                        .is_empty()
+                }) {
+                    self.target_read(None, &scale.target, &mut reads, &mut edges);
+                }
+                let (forced, calls) = self.forced_rules(
+                    &CallNode::Rule(rule_path.clone()),
+                    reads,
+                    &rule_rows,
+                    &mut steps,
+                );
+                edges.extend(forced);
+                (edges, calls)
+            })
+            .collect();
+        for ((rule_path, targets), (forced, calls)) in
+            targets_by_rule.into_iter().zip(forced_by_scales)
+        {
+            self.call_edges.extend(calls);
             let rule_node = self
                 .rules
                 .get_mut(&rule_path)
                 .expect("BUG: rule from unit-scale planning missing in graph");
-            for target in &targets {
-                let local_rule = match target {
+            rule_node.depends_on_rules.extend(forced);
+            for scale in &targets {
+                let local_rule = match &scale.target {
                     ReferenceTarget::Rule(path) if path.segments.is_empty() => Some(path.clone()),
                     ReferenceTarget::Data(path) if path.segments.is_empty() => {
                         match self.reference_ends.get(path) {
@@ -1318,7 +1637,12 @@ impl<'a> Graph<'a> {
                 })
                 .expect("BUG: spec with a measure type has a source location");
             for unit in units.iter() {
-                for (target, _) in unit.resolved_scale_factors() {
+                for (scale, _) in unit.resolved_scale_factors() {
+                    // The spec that owns the target checks its type.
+                    if !scale.owner.is(&self.instance_lists.self_identity) {
+                        continue;
+                    }
+                    let target = &scale.target;
                     // Conversion of this rule already failed and recorded an error.
                     // It has no inferred type; the missing-and-not-dropped case stays a bug.
                     if let ReferenceTarget::Rule(path) = target {
@@ -1355,12 +1679,30 @@ impl<'a> Graph<'a> {
     /// final topological sort, which reports the cycle.
     fn add_stored_row_dependency_edges(&mut self) {
         let mut updates: Vec<(RulePath, BTreeSet<RulePath>)> = Vec::new();
+        let mut call_edges: Vec<CallEdge> = Vec::new();
+        let rule_rows = self.rule_rows();
+        let mut steps = ForcedSteps::new();
         for (rule_path, rule_node) in &self.rules {
-            let edges = self.forced_rules(self.rule_row_reads(rule_node));
+            let mut inline_forced = BTreeSet::new();
+            let reads = self.rule_row_reads(rule_node, &rule_rows, &mut inline_forced);
+            let (mut edges, calls) = self.forced_rules(
+                &CallNode::Rule(rule_path.clone()),
+                reads,
+                &rule_rows,
+                &mut steps,
+            );
+            edges.extend(inline_forced);
+            call_edges.extend(calls);
             if !edges.is_empty() {
                 updates.push((rule_path.clone(), edges));
             }
         }
+        // Reads a consumer of this plan's rows makes on the rows this plan wired start
+        // this plan's pieces through those wires; no rule of this plan waits on them.
+        let (_, calls) =
+            self.forced_rules(&CallNode::Entry, self.entry_reads(), &rule_rows, &mut steps);
+        call_edges.extend(calls);
+        self.call_edges.extend(call_edges);
         for (rule_path, edges) in updates {
             self.rules
                 .get_mut(&rule_path)
@@ -1370,9 +1712,201 @@ impl<'a> Graph<'a> {
         }
     }
 
+    /// Rows each rule of this plan can yield: the rows its result expressions yield
+    /// ([`Self::expression_rows`]), a rule read in them yielding its own. Rules are
+    /// resolved after the rules their results read, without native recursion; spec values
+    /// are acyclic once [`Self::link_spec_values`] succeeded.
+    fn rule_rows<'s>(&'s self) -> HashMap<RulePath, Vec<Located<'s>>> {
+        let mut rows: HashMap<RulePath, Vec<Located<'s>>> = HashMap::new();
+        let mut stack: Vec<(RulePath, bool)> = self
+            .rules
+            .keys()
+            .rev()
+            .map(|rule| (rule.clone(), false))
+            .collect();
+        let mut open: HashSet<RulePath> = HashSet::new();
+        while let Some((rule, ready)) = stack.pop() {
+            if rows.contains_key(&rule) {
+                continue;
+            }
+            let rule_node = &self.rules[&rule];
+            let table = &rule_node.expression.table;
+            if !ready {
+                assert!(
+                    open.insert(rule.clone()),
+                    "BUG: rule '{rule}' yields its own rows after spec values were linked"
+                );
+                stack.push((rule.clone(), true));
+                for (_, result) in &rule_node.branches {
+                    for read in result_rule_reads(table, *result) {
+                        if self.rules.contains_key(&read) && !rows.contains_key(&read) {
+                            stack.push((read, false));
+                        }
+                    }
+                }
+                continue;
+            }
+            let yielded: Vec<Located<'s>> = rule_node
+                .branches
+                .iter()
+                .flat_map(|(_, result)| self.expression_rows(table, *result, &[], &rows))
+                .collect();
+            open.remove(&rule);
+            rows.insert(rule, yielded);
+        }
+        rows
+    }
+
+    /// The targets of the deferred bindings that context `writer` (`None` for this plan)
+    /// owns on `row` and on the rows its bindings hold, read as [`Self::target_read`]
+    /// reads them: rules of this plan go to `forced`, reads on rows to `reads`. A command
+    /// writing a row inline in `writer` resolves them first.
+    fn owned_deferred_reads<'s>(
+        &'s self,
+        row: Located<'s>,
+        writer: Option<&Located<'s>>,
+        reads: &mut Vec<ForcedRead<'s>>,
+        forced: &mut BTreeSet<RulePath>,
+    ) {
+        let writer_key = writer.map(Located::key);
+        let mut pending = vec![row];
+        let mut seen: HashSet<LocatedKey> = HashSet::new();
+        while let Some(at) = pending.pop() {
+            if !seen.insert(at.key()) {
+                continue;
+            }
+            // A row written inline in a field value resolved its own deferred bindings
+            // when its command wrote it.
+            let Some(row) = at.row.planned() else {
+                continue;
+            };
+            if self.is_own(&at.row) {
+                for binding in row.bindings.iter().flatten() {
+                    if let RowBinding::Deferred { target } = binding {
+                        if at.owner().map(|owner| owner.key()) == writer_key {
+                            self.target_read(writer.cloned(), target, reads, forced);
+                        }
+                    }
+                }
+                continue;
+            }
+            // Every field as evaluation looks it up: written on the row, above it, by its
+            // list, or on what it copies.
+            let template = self.template_of(&at.row);
+            if !self.has_looked_up_fields(&at) {
+                for binding in row.bindings.iter().flatten() {
+                    if let RowBinding::Deferred { target } = binding {
+                        if at.owner().map(|owner| owner.key()) == writer_key {
+                            self.target_read(writer.cloned(), target, reads, forced);
+                        }
+                    }
+                }
+                continue;
+            }
+            for path in template.data.keys() {
+                if let Some((RowBinding::Deferred { target }, reads_in)) =
+                    self.field_copied_at(&at, template, path)
+                {
+                    if reads_in.as_ref().map(Located::key) == writer_key {
+                        self.target_read(writer.cloned(), target, reads, forced);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Reads from outside this plan's rules: a consumer of its rows, and the response
+    /// that publishes one, read every rule of the rows this plan wired (its `uses` rows,
+    /// its stored list rows, the rows it nested in them) and of the instances under them,
+    /// and every slot this plan bound to a reference resolving here.
+    fn entry_reads(&self) -> Vec<ForcedRead<'_>> {
+        let mut pending: Vec<Located<'_>> = Vec::new();
+        for definition in self.data.values() {
+            if let DataDefinition::Import { row, .. } = definition {
+                pending.push(Located::root(row));
+            }
+        }
+        for source in self.instance_lists.sources.values() {
+            pending.extend(source.store.shape_rows().map(|row| Located::root(row)));
+        }
+        let mut reads = Vec::new();
+        let mut seen: HashSet<LocatedKey> = HashSet::new();
+        while let Some(at) = pending.pop() {
+            if !seen.insert(at.key()) {
+                continue;
+            }
+            let template = self.template_of(&at.row);
+            reads.extend(
+                template
+                    .rules
+                    .keys()
+                    .filter(|rule| rule.segments.is_empty())
+                    .map(|rule| ForcedRead {
+                        at: at.clone(),
+                        end: RowEnd::Rule(rule.clone()),
+                    }),
+            );
+            for (path, definition) in &template.data {
+                if matches!(definition, DataDefinition::Import { .. }) {
+                    pending.extend(
+                        self.import_hops(at.clone(), path)
+                            .into_iter()
+                            .filter(|held| held.row.planned().is_some()),
+                    );
+                }
+                // Rows this plan puts in a list of the instance (`-> with items: a, b`).
+                if matches!(definition, DataDefinition::InstanceList { .. }) {
+                    if let Some(rows) = self.list_at(&at, path) {
+                        let owner = at.inside();
+                        pending
+                            .extend(rows.rows.iter().map(|row| Located::new(row, owner.clone())));
+                    }
+                }
+            }
+            // A field whose reference, as evaluation looks it up, resolves in this plan.
+            if self.has_looked_up_fields(&at) {
+                for path in template.data.keys() {
+                    if let Some((RowBinding::Deferred { .. }, None)) =
+                        self.field_copied_at(&at, template, path)
+                    {
+                        reads.push(ForcedRead {
+                            at: at.clone(),
+                            end: RowEnd::Data(path.clone()),
+                        });
+                    }
+                }
+            } else if at.context.is_empty() {
+                let row = at
+                    .row
+                    .planned()
+                    .expect("BUG: the rows a plan wires are planned rows");
+                for (slot, binding) in row.bindings.iter().enumerate() {
+                    if let Some(RowBinding::Deferred { .. }) = binding {
+                        let (path, _) = template
+                            .data
+                            .get_index(slot)
+                            .expect("BUG: row binding slot is template data");
+                        reads.push(ForcedRead {
+                            at: at.clone(),
+                            end: RowEnd::Data(path.clone()),
+                        });
+                    }
+                }
+            }
+        }
+        reads
+    }
+
     /// Reads rule `rule_node` of this plan makes on rows: row fields of the lists its
-    /// commands iterate, and members of the rows its expressions yield.
-    fn rule_row_reads<'s>(&'s self, rule_node: &RuleNode<'_>) -> Vec<ForcedRead<'s>> {
+    /// commands iterate, and members of the rows its expressions yield (`rule_rows`: the
+    /// rows each rule yields, [`Self::rule_rows`]). Rules of this plan that rows the rule
+    /// writes inline force when written go to `inline_forced`.
+    fn rule_row_reads<'s>(
+        &'s self,
+        rule_node: &'s RuleNode<'_>,
+        rule_rows: &HashMap<RulePath, Vec<Located<'s>>>,
+        inline_forced: &mut BTreeSet<RulePath>,
+    ) -> Vec<ForcedRead<'s>> {
         let table = &rule_node.expression.table;
         let mut reads: Vec<ForcedRead<'s>> = Vec::new();
         // `scope` holds the rows each enclosing list command iterates, by row
@@ -1412,7 +1946,7 @@ impl<'a> Graph<'a> {
                                 *level == depth,
                                 "BUG: list command row level {level} but converted at scope depth {depth}"
                             );
-                        inner.push(self.expression_rows(table, *list, &scope));
+                        inner.push(self.expression_rows(table, *list, &scope, rule_rows));
                     }
                     match op {
                         ListOp::Reduce {
@@ -1428,22 +1962,55 @@ impl<'a> Graph<'a> {
                             for key in keys {
                                 stack.push((*key, scope.clone()));
                             }
+                            // A keyed find over rows without an index scans their key
+                            // fields, as it does over a stored list whose rows leave a key
+                            // field unset: run data may supply it, and the index does not
+                            // hold the run-data keys.
+                            let (fields, dropped) =
+                                self.find_key_fields(table, *list, &scope, rule_rows);
+                            let rows = self.expression_rows(table, *list, &scope, rule_rows);
+                            if dropped || self.key_unset(&rows, &fields) {
+                                for row in &rows {
+                                    reads.extend(self.key_field_reads(row, &fields));
+                                }
+                            }
+                        }
+                        // A key scan reads every row's key fields.
+                        ListOp::Key { fields } => {
+                            for row in self.expression_rows(table, *list, &scope, rule_rows) {
+                                reads.extend(self.key_field_reads(&row, fields));
+                            }
                         }
                         ListOp::Top { n } => stack.push((*n, scope.clone())),
                         ListOp::With { rows } => {
                             for row in rows {
                                 stack.push((*row, scope.clone()));
                             }
+                            reads.extend(
+                                self.appended_key_reads(table, *list, rows, &scope, rule_rows),
+                            );
                         }
                         ListOp::WithRow { fields, .. } => {
+                            reads.extend(self.appended_key_reads(
+                                table,
+                                *list,
+                                &[],
+                                &scope,
+                                rule_rows,
+                            ));
                             for (_, value) in fields {
                                 stack.push((*value, scope.clone()));
+                                // A row written inline holds the field values' rows: the
+                                // deferred bindings this plan owns in them resolve when
+                                // the row is written.
+                                for row in self.expression_rows(table, *value, &scope, rule_rows) {
+                                    self.owned_deferred_reads(row, None, &mut reads, inline_forced);
+                                }
                             }
                         }
                         ListOp::First
                         | ListOp::Last
                         | ListOp::Count
-                        | ListOp::Key { .. }
                         | ListOp::Reduce { argument: None, .. }
                         | ListOp::Sort { argument: None, .. } => {}
                     }
@@ -1451,49 +2018,563 @@ impl<'a> Graph<'a> {
                 ExpressionKind::SpecMember {
                     base, path, name, ..
                 } => {
-                    for row in self.expression_rows(table, *base, &scope) {
-                        if let Some(read) = self.member_read(row, path, name) {
-                            reads.push(read);
-                        }
+                    for row in self.expression_rows(table, *base, &scope, rule_rows) {
+                        reads.extend(self.member_read(row, path, name));
                     }
                     stack.push((*base, scope.clone()));
                 }
-                kind => kind.for_each_child(|child| stack.push((child, scope.clone()))),
+                kind => {
+                    self.row_unit_reads(kind, &scope, &mut reads, inline_forced);
+                    kind.for_each_child(|child| stack.push((child, scope.clone())));
+                }
             }
         }
         reads
     }
 
-    /// Rules of this plan the reads `reads` force, following every read they open.
-    fn forced_rules<'s>(&'s self, mut reads: Vec<ForcedRead<'s>>) -> BTreeSet<RulePath> {
-        let mut edges: BTreeSet<RulePath> = BTreeSet::new();
-        let mut visited: HashSet<(Vec<RowKey>, RowEnd)> = HashSet::new();
-        while let Some(read) = reads.pop() {
-            if !visited.insert((read.at.key(), read.end.clone())) {
+    /// The reads a literal or `as` target `kind` written in a unit of the rows of `scope`
+    /// makes: the scales of that unit on the innermost rows that hold them.
+    fn row_unit_reads<'s>(
+        &'s self,
+        kind: &ExpressionKind,
+        scope: &[Vec<Located<'s>>],
+        reads: &mut Vec<ForcedRead<'s>>,
+        forced: &mut BTreeSet<RulePath>,
+    ) {
+        let targets: Vec<ScaleTarget> = match kind {
+            ExpressionKind::Literal(literal) => {
+                scale_targets_of_unscaled(&literal.value, literal.lemma_type.as_ref())
+            }
+            ExpressionKind::UnitConversion(
+                _,
+                SemanticConversionTarget::Unit {
+                    unit_name,
+                    owning_type,
+                },
+            ) => owning_type
+                .unit_scale_factors(unit_name)
+                .iter()
+                .map(|(target, _)| target.clone())
+                .collect(),
+            _ => return,
+        };
+        for scale in &targets {
+            if scale_target_resolvable_in_graph(self, scale) {
                 continue;
             }
-            let row = read.at.row;
-            let template = self.template_of_row(row);
-            let slots: Vec<DataPath> = match &read.end {
-                RowEnd::Data(path) => vec![path.clone()],
-                RowEnd::Rule(_) => template
-                    .row_end_reads(&read.end)
-                    .into_iter()
-                    .map(|field_read| field_read.slot)
-                    .collect(),
-            };
-            for slot in &slots {
-                if let Some(RowBinding::Deferred { target, hops }) = row.get_binding(template, slot)
-                {
-                    let owner = read.at.scope(*hops);
-                    self.target_read(owner, target, &mut reads, &mut edges);
+            let target = &scale.target;
+            let holds = |at: &Located<'s>| {
+                if !scale.owner.is(at.row.identity()) {
+                    return false;
                 }
-            }
-            if let RowEnd::Rule(rule) = &read.end {
-                self.template_rule_reads(template, rule, &read.at, &mut reads, RuleWalk::Follow);
+                let data = self.data_of(&at.row);
+                match target {
+                    ReferenceTarget::Data(path) => match path.segments.first() {
+                        Some(hop) => data.contains_key(&DataPath::local(hop.uses.to_string())),
+                        None => data.contains_key(path),
+                    },
+                    ReferenceTarget::Rule(path) => match path.segments.first() {
+                        Some(hop) => data.contains_key(&DataPath::local(hop.uses.to_string())),
+                        None if self.is_own(&at.row) => self.rules.contains_key(path),
+                        None => self.template_of(&at.row).rules.contains_key(path),
+                    },
+                }
+            };
+            let Some(rows) = scope.iter().rev().find(|rows| rows.iter().any(holds)) else {
+                continue;
+            };
+            for at in rows.iter().filter(|at| holds(at)) {
+                self.target_read(Some(at.clone()), target, reads, forced);
             }
         }
-        edges
+    }
+
+    /// Key reads a `-> with` command appending rows to keyed `list` makes: the keys of
+    /// every row of the list and of the rows `appended`, which are checked against them.
+    fn appended_key_reads<'s>(
+        &'s self,
+        table: &'s ExprTable<ExpressionKind>,
+        list: ExprId,
+        appended: &[ExprId],
+        scope: &[Vec<Located<'s>>],
+        rule_rows: &HashMap<RulePath, Vec<Located<'s>>>,
+    ) -> Vec<ForcedRead<'s>> {
+        let (fields, _) = self.find_key_fields(table, list, scope, rule_rows);
+        if fields.is_empty() {
+            return Vec::new();
+        }
+        std::iter::once(&list)
+            .chain(appended)
+            .flat_map(|rows| self.expression_rows(table, *rows, scope, rule_rows))
+            .flat_map(|row| self.key_field_reads(&row, &fields))
+            .collect()
+    }
+
+    /// Whether a planned row of `rows` leaves a key field of `fields` unset: run data
+    /// may supply it. Run data supplies no field of a row written inline.
+    fn key_unset(&self, rows: &[Located<'_>], fields: &[DataPath]) -> bool {
+        rows.iter().any(|at| {
+            let Some(row) = at.row.planned() else {
+                return false;
+            };
+            let template = self.template_of_row(row);
+            fields.iter().any(|field| {
+                template.data.contains_key(field) && row.get_binding(template, field).is_none()
+            })
+        })
+    }
+
+    /// Reads of the key fields `fields` on `row`. A key field that is not data of the
+    /// row's spec reads nothing here: it is the `-> key` planning error.
+    fn key_field_reads<'s>(
+        &'s self,
+        row: &Located<'s>,
+        fields: &[DataPath],
+    ) -> Vec<ForcedRead<'s>> {
+        let data = self.data_of(&row.row);
+        fields
+            .iter()
+            .filter(|field| data.contains_key(*field))
+            .map(|field| ForcedRead {
+                at: row.clone(),
+                end: RowEnd::Data(field.clone()),
+            })
+            .collect()
+    }
+
+    /// Key fields of a keyed `find` over `list` in a rule of this plan, and whether the
+    /// find may meet a list without an index: the keys of every list `list` can be (the
+    /// nearest `-> key` along the commands that keep its rows, or the declared key of an
+    /// instance list, of this plan or of a row reached through `uses`), following rules
+    /// and their `unless` arms. The index is dropped when a `where`, `sort`, `top` or
+    /// `with` lies between, and none is assumed for a list read on a row: its holder may
+    /// bind the list. A stored list carries its store's index and `-> key` builds one, so
+    /// a find straight over either probes the index. Empty for a numbered list.
+    fn find_key_fields<'s>(
+        &'s self,
+        table: &'s ExprTable<ExpressionKind>,
+        list: ExprId,
+        scope: &[Vec<Located<'s>>],
+        rule_rows: &HashMap<RulePath, Vec<Located<'s>>>,
+    ) -> (Vec<DataPath>, bool) {
+        let declared = |key: &ListKey| match key {
+            ListKey::Fields(fields) => fields.iter().map(|field| field.path.clone()).collect(),
+            ListKey::Numbered => Vec::new(),
+        };
+        let mut fields: Vec<DataPath> = Vec::new();
+        let mut dropped = false;
+        let mut followed: HashSet<RulePath> = HashSet::new();
+        let mut own_rules: Vec<RulePath> = Vec::new();
+        let mut pending = vec![(table, list, scope)];
+        while let Some((table, current, scope)) = pending.pop() {
+            let found: Vec<DataPath> = match table.kind(current) {
+                ExpressionKind::ListCommand {
+                    op: ListOp::Key { fields },
+                    ..
+                } => fields.clone(),
+                ExpressionKind::ListCommand {
+                    list,
+                    op:
+                        ListOp::Predicate { .. }
+                        | ListOp::Sort { .. }
+                        | ListOp::Top { .. }
+                        | ListOp::With { .. }
+                        | ListOp::WithRow { .. },
+                    ..
+                } => {
+                    dropped = true;
+                    pending.push((table, *list, scope));
+                    continue;
+                }
+                ExpressionKind::DataPath(path) => self
+                    .instance_lists
+                    .sources
+                    .get(path)
+                    .map_or_else(Vec::new, |source| declared(&source.key)),
+                ExpressionKind::SpecMember {
+                    base, path, name, ..
+                } => {
+                    dropped = true;
+                    let mut found = Vec::new();
+                    for row in self.expression_rows(table, *base, scope, rule_rows) {
+                        for read in self.member_read(row, path, name) {
+                            match &read.end {
+                                // A rule of this plan: its expressions say the list.
+                                RowEnd::Rule(rule) if self.is_own(&read.at.row) => {
+                                    own_rules.push(rule.clone());
+                                }
+                                _ => found.extend(self.member_list_key_fields(&read)),
+                            }
+                        }
+                    }
+                    found
+                }
+                ExpressionKind::RulePath(path) => {
+                    own_rules.push(path.clone());
+                    Vec::new()
+                }
+                ExpressionKind::Piecewise(arms) => {
+                    pending.extend(arms.iter().map(|(_, result)| (table, *result, scope)));
+                    continue;
+                }
+                _ => continue,
+            };
+            for field in found {
+                if !fields.contains(&field) {
+                    fields.push(field);
+                }
+            }
+            for path in own_rules.drain(..) {
+                let Some(rule) = self.rules.get(&path) else {
+                    continue;
+                };
+                if followed.insert(path) {
+                    for (_, result) in &rule.branches {
+                        pending.push((&rule.expression.table, *result, &[]));
+                    }
+                }
+            }
+        }
+        (fields, dropped)
+    }
+
+    /// Key fields of the list a member read ends on, when it ends on a keyed list: data
+    /// of the row, or a rule of another spec.
+    fn member_list_key_fields(&self, read: &ForcedRead<'_>) -> Vec<DataPath> {
+        let key = match &read.end {
+            RowEnd::Data(path) if self.is_own(&read.at.row) => self
+                .instance_lists
+                .sources
+                .get(path)
+                .map(|source| &source.key),
+            RowEnd::Data(path) => self
+                .template_of(&read.at.row)
+                .instance_lists
+                .get(path)
+                .map(|source| &source.key),
+            RowEnd::Rule(rule) => self
+                .template_of(&read.at.row)
+                .rules
+                .get(rule)
+                .and_then(|rule| match &rule.rule_type.specifications {
+                    TypeSpecification::List { key, .. } => Some(key),
+                    _ => None,
+                }),
+        };
+        match key {
+            Some(ListKey::Fields(fields)) => {
+                fields.iter().map(|field| field.path.clone()).collect()
+            }
+            Some(ListKey::Numbered) | None => Vec::new(),
+        }
+    }
+
+    /// Rules of this plan the reads `reads` force, following every read they open, and
+    /// the starts each read makes ([`CallNode`]): `from` starts `reads`. `steps` holds
+    /// what each read processed before opens and lands on.
+    fn forced_rules<'s>(
+        &'s self,
+        from: &CallNode,
+        reads: Vec<ForcedRead<'s>>,
+        rule_rows: &HashMap<RulePath, Vec<Located<'s>>>,
+        steps: &mut ForcedSteps<'s>,
+    ) -> (BTreeSet<RulePath>, Vec<CallEdge>) {
+        let mut edges: BTreeSet<RulePath> = BTreeSet::new();
+        let mut calls: Vec<CallEdge> = Vec::new();
+        let mut visited: HashSet<(LocatedKey, RowEnd)> = HashSet::new();
+        let mut passed: HashSet<(CallNode, LocatedKey, RowEnd)> = HashSet::new();
+        let mut pending: Vec<(CallNode, ForcedRead<'s>)> =
+            reads.into_iter().map(|read| (from.clone(), read)).collect();
+        while let Some((caller, read)) = pending.pop() {
+            // A row evaluation data supplies is no piece of this plan: what it starts
+            // outside itself, the piece that reads it starts. Rows in rows are bounded by
+            // the rows the request holds.
+            let node = if read.at.in_request() {
+                if !passed.insert((caller.clone(), read.at.key(), read.end.clone())) {
+                    continue;
+                }
+                caller
+            } else {
+                let node = CallNode::Read(read.at.key(), read.end.clone());
+                calls.push((caller, node.clone()));
+                if !visited.insert((read.at.key(), read.end.clone())) {
+                    continue;
+                }
+                node
+            };
+            let key = (read.at.key(), read.end.clone());
+            if !steps.contains_key(&key) {
+                let step = self.forced_step(&read, rule_rows);
+                steps.insert(key.clone(), step);
+            }
+            let step = &steps[&key];
+            for rule in &step.landed {
+                calls.push((node.clone(), CallNode::Rule(rule.clone())));
+            }
+            edges.extend(step.landed.iter().cloned());
+            pending.extend(
+                step.reads
+                    .iter()
+                    .map(|opened| (node.clone(), opened.clone())),
+            );
+        }
+        (edges, calls)
+    }
+
+    /// What processing `read` opens and the rules of this plan it lands on, as
+    /// [`Self::forced_rules`] follows it. It depends on the read only, so every walk of a
+    /// plan shares it ([`ForcedSteps`]).
+    fn forced_step<'s>(
+        &'s self,
+        read: &ForcedRead<'s>,
+        rule_rows: &HashMap<RulePath, Vec<Located<'s>>>,
+    ) -> ForcedStep<'s> {
+        let mut reads: Vec<ForcedRead<'s>> = Vec::new();
+        let mut landed: BTreeSet<RulePath> = BTreeSet::new();
+        for landing in self.pin_landing(&read.at) {
+            match landing {
+                Landing::Row(pin_read) => reads.push(pin_read),
+                Landing::Plan(RowEnd::Rule(rule)) => {
+                    landed.insert(rule);
+                }
+                Landing::Plan(RowEnd::Data(_)) => {}
+            }
+        }
+        let row = &read.at.row;
+        if self.is_own(row) {
+            if let Some((owner, target)) = self.own_row_reads(read, rule_rows, &mut reads) {
+                self.target_read(owner, target, &mut reads, &mut landed);
+            }
+            return ForcedStep { reads, landed };
+        }
+        let template = self.template_of(row);
+        let written = match &read.end {
+            RowEnd::Data(path) => matches!(row.slot(template, path), Slot::Written(_)),
+            RowEnd::Rule(_) => false,
+        };
+        // A field a row written inline holds is the value its command wrote, read as
+        // the writing plan planned it.
+        if let (RowEnd::Data(path), false) = (&read.end, written) {
+            // A read of the slot needs the scales of its type, as evaluation forces
+            // them ([`ExecutionPlan::data_scale_targets`]).
+            for scale in template.data_scale_targets(path) {
+                self.target_read(
+                    Some(read.at.clone()),
+                    &scale.target,
+                    &mut reads,
+                    &mut landed,
+                );
+            }
+            // An options rule of the slot runs in the row before the slot is read.
+            if let Some(options) = template.options_rule_of(path) {
+                reads.push(ForcedRead {
+                    at: read.at.clone(),
+                    end: RowEnd::Rule(options),
+                });
+            }
+            // A slot the row does not bind, whose reference ends at a rule of the
+            // row's spec, reads that rule in the row.
+            if matches!(row.slot(template, path), Slot::Unset)
+                && self.field_at(&read.at, template, path).is_none()
+            {
+                if let Some(ReferenceEnd::Rule(rule)) = template.reference_ends.get(path) {
+                    reads.push(ForcedRead {
+                        at: read.at.clone(),
+                        end: RowEnd::Rule(rule.clone()),
+                    });
+                }
+            }
+        }
+        let slots: Vec<DataPath> = match &read.end {
+            RowEnd::Data(path) => vec![path.clone()],
+            RowEnd::Rule(_) => template
+                .row_end_reads(&read.end)
+                .into_iter()
+                .map(|field_read| field_read.slot)
+                .collect(),
+        };
+        for slot in &slots {
+            if let Some((RowBinding::Deferred { target }, reads_in)) =
+                self.field_copied_at(&read.at, template, slot)
+            {
+                // Rule 6: a value its data's type bounds at other than 0 is checked
+                // with that data's sizes before it is copied.
+                if let (Some(at), ReferenceTarget::Data(source)) = (&reads_in, target) {
+                    if !self.is_own(&at.row) && source.segments.is_empty() {
+                        let owner = self.template_of(&at.row);
+                        let bounded = owner
+                            .data
+                            .get(source)
+                            .and_then(DataDefinition::schema_type)
+                            .is_some_and(fill::bounded_at_other_than_zero);
+                        if bounded {
+                            for scale in owner.data_scale_targets(source) {
+                                self.target_read(
+                                    Some(at.clone()),
+                                    &scale.target,
+                                    &mut reads,
+                                    &mut landed,
+                                );
+                            }
+                        }
+                    }
+                }
+                self.target_read(reads_in, target, &mut reads, &mut landed);
+            }
+        }
+        if let RowEnd::Rule(rule) = &read.end {
+            self.template_rule_reads(template, rule, &read.at, &mut reads, RuleWalk::Evaluate);
+            // The rule's scales are forced in the row before its body runs.
+            let scales = &template
+                .rules
+                .get(rule)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "BUG: row rule '{rule}' missing from template plan '{}'",
+                        template.spec_name
+                    )
+                })
+                .scale_dependencies;
+            for scale in scales {
+                self.target_read(
+                    Some(read.at.clone()),
+                    &scale.target,
+                    &mut reads,
+                    &mut landed,
+                );
+            }
+        }
+        ForcedStep { reads, landed }
+    }
+
+    /// The call graph of this plan: each piece of evaluation (a rule of this plan, a
+    /// read of an end on a row) with the pieces it can start, those a rule depends on
+    /// and those [`Self::forced_rules`] found through rows. Its nodes and edges, in a
+    /// fixed order.
+    fn call_graph(&self) -> (IndexSet<CallNode>, Vec<Vec<usize>>) {
+        let mut nodes: IndexSet<CallNode> = IndexSet::new();
+        let mut edges: Vec<(usize, usize)> = Vec::new();
+        for (path, rule) in &self.rules {
+            let (from, _) = nodes.insert_full(CallNode::Rule(path.clone()));
+            for dependency in &rule.depends_on_rules {
+                let (to, _) = nodes.insert_full(CallNode::Rule(dependency.clone()));
+                edges.push((from, to));
+            }
+        }
+        for (from, to) in &self.call_edges {
+            let (from, _) = nodes.insert_full(from.clone());
+            let (to, _) = nodes.insert_full(to.clone());
+            edges.push((from, to));
+        }
+        let mut children: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+        for (from, to) in edges {
+            if !children[from].contains(&to) {
+                children[from].push(to);
+            }
+        }
+        (nodes, children)
+    }
+
+    /// The call graph by site, for the `call-graph-check` feature to check evaluation's
+    /// starts against. A read on a row written inline, or on a row it holds,
+    /// has no site: evaluation makes that row when the command runs, and checks the
+    /// starts inside it against its template's graph. Its callers start, through it,
+    /// what it starts outside it.
+    #[cfg(feature = "call-graph-check")]
+    pub(crate) fn call_graph_export(&self) -> execution_plan::CallGraph {
+        let (nodes, children) = self.call_graph();
+        let site = |node: &CallNode| match node {
+            CallNode::Rule(path) => Some(execution_plan::CallSite::Rule(path.clone())),
+            CallNode::Read(rows, end) => rows
+                .iter()
+                .map(|row| match row {
+                    RowKey::Planned(row) => Some(*row as usize),
+                    RowKey::Inline(..) | RowKey::Request(..) => None,
+                })
+                .collect::<Option<Vec<usize>>>()
+                .map(|rows| execution_plan::CallSite::Read(rows, end.clone())),
+            CallNode::Entry => None,
+        };
+        let sites: Vec<Option<execution_plan::CallSite>> = nodes.iter().map(site).collect();
+        let mut callees: HashMap<execution_plan::CallSite, Vec<execution_plan::CallSite>> =
+            HashMap::new();
+        for index in 0..nodes.len() {
+            // The entry is no piece: what it starts, a start from outside the plan does.
+            let Some(caller) = &sites[index] else {
+                continue;
+            };
+            let out = callees.entry(caller.clone()).or_default();
+            let mut pending: Vec<usize> = children[index].clone();
+            let mut seen: HashSet<usize> = HashSet::new();
+            while let Some(callee) = pending.pop() {
+                if !seen.insert(callee) {
+                    continue;
+                }
+                match &sites[callee] {
+                    Some(callee) => {
+                        if !out.contains(callee) {
+                            out.push(callee.clone());
+                        }
+                    }
+                    None => {
+                        assert!(
+                            !matches!(nodes.get_index(callee), Some(CallNode::Entry)),
+                            "BUG: nothing starts the entry"
+                        );
+                        pending.extend(children[callee].iter().copied());
+                    }
+                }
+            }
+        }
+        execution_plan::CallGraph {
+            callees,
+            depth: self.check_call_graph(),
+        }
+    }
+
+    /// Check that no piece of evaluation can start itself, directly or through other
+    /// pieces, and return the longest chain of nested starts: evaluation nests at most
+    /// that many pieces. The rule-level sort and the forced-edge checks report every
+    /// cycle a spec can write, so a cycle here is a missed planning edge.
+    fn check_call_graph(&self) -> usize {
+        let (nodes, children) = self.call_graph();
+        // Depth-first, without native recursion: `depth[n]` is the longest chain from
+        // `n`, filled after its children; `on_path` holds the nodes being expanded.
+        let mut depth: Vec<Option<usize>> = vec![None; nodes.len()];
+        let mut on_path: Vec<bool> = vec![false; nodes.len()];
+        let mut longest = 0;
+        for start in 0..nodes.len() {
+            if depth[start].is_some() {
+                continue;
+            }
+            let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
+            on_path[start] = true;
+            while let Some(&mut (node, ref mut next)) = stack.last_mut() {
+                if let Some(&child) = children[node].get(*next) {
+                    *next += 1;
+                    assert!(
+                        !on_path[child],
+                        "BUG: planning accepted a cycle of evaluation starts through {:?}",
+                        nodes.get_index(child).expect("BUG: a call node is indexed")
+                    );
+                    if depth[child].is_none() {
+                        on_path[child] = true;
+                        stack.push((child, 0));
+                    }
+                    continue;
+                }
+                let below = children[node]
+                    .iter()
+                    .map(|&child| depth[child].expect("BUG: a child finishes before its caller"))
+                    .max()
+                    .unwrap_or(0);
+                depth[node] = Some(below + 1);
+                longest = longest.max(below + 1);
+                on_path[node] = false;
+                stack.pop();
+            }
+        }
+        longest
     }
 
     /// The Show graph through `uses` imports: every import rule the rules of this plan
@@ -1505,27 +2586,32 @@ impl<'a> Graph<'a> {
     fn reached_imports(&self) -> ShowImports {
         let mut out = ShowImports::default();
         let mut pending: Vec<(Located<'_>, RulePath)> = Vec::new();
+        let rule_rows = self.rule_rows();
         for (rule_path, rule_node) in &self.rules {
-            let mut reads = self.rule_row_reads(rule_node);
+            let mut inline_forced = BTreeSet::new();
+            let mut reads = self.rule_row_reads(rule_node, &rule_rows, &mut inline_forced);
             self.scale_target_show_reads(None, &rule_node.scale_targets, &mut reads);
-            let (edges, data) = self.show_reads(reads, &mut pending, &mut out);
+            let (mut edges, data) = self.show_reads(reads, &rule_rows, &mut pending, &mut out);
+            edges.extend(inline_forced);
             out.edges.insert(rule_path.clone(), edges);
             out.data_reads.insert(rule_path.clone(), data);
         }
+        // One Show rule path can name several bodies (`uses … -> effective` candidates):
+        // each body is walked once and its reads merge into that path.
+        let mut walked: HashSet<(RulePath, LocatedKey)> = HashSet::new();
         while let Some((at, rule)) = pending.pop() {
             let path = RulePath::new(
                 at.import_segments()
                     .expect("BUG: a pending Show rule sits on a `uses` import chain"),
                 rule.rule.clone(),
             );
-            if out.rules.contains_key(&path) {
+            if !walked.insert((path.clone(), at.key())) {
                 continue;
             }
-            let template = self.template_of_row(at.row);
-            out.rules.insert(
-                path.clone(),
-                (at.row.identity.as_ref().clone(), rule.clone()),
-            );
+            let template = self.template_of(&at.row);
+            out.rules
+                .entry(path.clone())
+                .or_insert_with(|| (at.row.identity().as_ref().clone(), rule.clone()));
             let mut reads = Vec::new();
             self.template_rule_reads(template, &rule, &at, &mut reads, RuleWalk::Show);
             let scale_targets = &template
@@ -1539,8 +2625,11 @@ impl<'a> Graph<'a> {
                 })
                 .scale_dependencies;
             self.scale_target_show_reads(Some(at.clone()), scale_targets, &mut reads);
-            let (mut edges, data) = self.show_reads(reads, &mut pending, &mut out);
-            out.need_edges.insert(path.clone(), edges.clone());
+            let (mut edges, data) = self.show_reads(reads, &rule_rows, &mut pending, &mut out);
+            out.need_edges
+                .entry(path.clone())
+                .or_default()
+                .extend(edges.iter().cloned());
             let show_rule = template.show_rules.get(&rule).unwrap_or_else(|| {
                 panic!(
                     "BUG: rule '{rule}' missing from Show of template '{}'",
@@ -1549,8 +2638,8 @@ impl<'a> Graph<'a> {
             });
             let mut reads = Vec::new();
             for dependency in &show_rule.depends_on_rules {
-                let at = if dependency.segments.is_empty() {
-                    at.clone()
+                let rows = if dependency.segments.is_empty() {
+                    vec![at.clone()]
                 } else {
                     let aliases: Vec<String> = dependency
                         .segments
@@ -1559,18 +2648,98 @@ impl<'a> Graph<'a> {
                         .collect();
                     self.locate_instance(Some(at.clone()), &aliases)
                 };
-                reads.push(ForcedRead {
-                    at,
-                    end: RowEnd::Rule(RulePath::new(Vec::new(), dependency.rule.clone())),
-                });
+                for at in rows {
+                    reads.push(ForcedRead {
+                        at,
+                        end: RowEnd::Rule(RulePath::new(Vec::new(), dependency.rule.clone())),
+                    });
+                }
             }
-            let (written, written_data) = self.show_reads(reads, &mut pending, &mut out);
+            let (written, written_data) =
+                self.show_reads(reads, &rule_rows, &mut pending, &mut out);
             assert!(written_data.is_empty(), "BUG: a rule dependency read data");
             edges.extend(written);
-            out.edges.insert(path.clone(), edges);
-            out.data_reads.insert(path, data);
+            out.edges.entry(path.clone()).or_default().extend(edges);
+            out.data_reads.entry(path).or_default().extend(data);
         }
         out
+    }
+
+    /// The reads `read` opens on a row of this plan's spec that evaluation data supplies: a
+    /// rule of this plan, run in that row, or data of it. Returns what a data read ends at
+    /// when this spec writes the field on every row of the list (rule 2), with the row
+    /// that reads it.
+    fn own_row_reads<'s>(
+        &'s self,
+        read: &ForcedRead<'s>,
+        rule_rows: &HashMap<RulePath, Vec<Located<'s>>>,
+        reads: &mut Vec<ForcedRead<'s>>,
+    ) -> Option<(Option<Located<'s>>, &'s ReferenceTarget)> {
+        let rule = match &read.end {
+            RowEnd::Rule(rule) => rule,
+            RowEnd::Data(path) => {
+                let slot = self.data.get_index_of(path)?;
+                if let RowRef::Request {
+                    writes: Some(writes),
+                    ..
+                } = &read.at.row
+                {
+                    if let Some(RowBinding::Deferred { target }) = writes.bindings[slot].as_ref() {
+                        return Some((read.at.owner(), target));
+                    }
+                }
+                if let Some(DataDefinition::Reference { target, .. }) = self.data.get(path) {
+                    reads.extend(
+                        self.target_landing(Some(read.at.clone()), target)
+                            .into_iter()
+                            .filter_map(|landing| match landing {
+                                Landing::Row(read) => Some(read),
+                                Landing::Plan(_) => None,
+                            }),
+                    );
+                }
+                return None;
+            }
+        };
+        let rule_node = self.rules.get(rule)?;
+        // Data the rule reads on its own row: the spec can write it on every row.
+        reads.extend(
+            rule_node
+                .expression
+                .table
+                .nodes()
+                .filter_map(|node| match &node.kind {
+                    ExpressionKind::DataPath(path) if path.segments.is_empty() => {
+                        Some(ForcedRead {
+                            at: read.at.clone(),
+                            end: RowEnd::Data(path.clone()),
+                        })
+                    }
+                    _ => None,
+                }),
+        );
+        let mut rules = BTreeSet::new();
+        reads.extend(
+            self.rule_row_reads(rule_node, rule_rows, &mut rules)
+                .into_iter()
+                .map(|opened| ForcedRead {
+                    at: opened.at.within(&read.at),
+                    end: opened.end,
+                }),
+        );
+        self.scale_target_show_reads(Some(read.at.clone()), &rule_node.scale_targets, reads);
+        rules.extend(
+            rule_node
+                .depends_on_rules
+                .iter()
+                .filter(|dependency| dependency.segments.is_empty())
+                .cloned(),
+        );
+        reads.extend(rules.into_iter().map(|rule| ForcedRead {
+            at: read.at.clone(),
+            end: RowEnd::Rule(rule),
+        }));
+        None
     }
 
     /// Show edges and unfilled data reads of the reads `reads`. A rule read on a `uses`
@@ -1580,12 +2749,13 @@ impl<'a> Graph<'a> {
     fn show_reads<'s>(
         &'s self,
         mut reads: Vec<ForcedRead<'s>>,
+        rule_rows: &HashMap<RulePath, Vec<Located<'s>>>,
         pending: &mut Vec<(Located<'s>, RulePath)>,
         out: &mut ShowImports,
     ) -> (BTreeSet<RulePath>, BTreeSet<DataPath>) {
         let mut edges: BTreeSet<RulePath> = BTreeSet::new();
         let mut data: BTreeSet<DataPath> = BTreeSet::new();
-        let mut visited: HashSet<(Vec<RowKey>, RowEnd)> = HashSet::new();
+        let mut visited: HashSet<(LocatedKey, RowEnd)> = HashSet::new();
         let mut landings: Vec<Landing<'s>> = Vec::new();
         loop {
             while let Some(landing) = landings.pop() {
@@ -1605,11 +2775,11 @@ impl<'a> Graph<'a> {
                             match self.reference_ends.get(&path).unwrap_or_else(|| {
                                 panic!("BUG: reference '{path}' missing from reference_ends")
                             }) {
-                                ReferenceEnd::Rule(rule) => landings.push(
+                                ReferenceEnd::Rule(rule) => landings.extend(
                                     self.target_landing(None, &ReferenceTarget::Rule(rule.clone())),
                                 ),
                                 ReferenceEnd::Promptable(target) => {
-                                    landings.push(self.target_landing(
+                                    landings.extend(self.target_landing(
                                         None,
                                         &ReferenceTarget::Data(target.clone()),
                                     ))
@@ -1622,6 +2792,12 @@ impl<'a> Graph<'a> {
                                 data.insert(path);
                             }
                         }
+                        // Data the spec declares that planning dropped for an error it
+                        // reported: no read, as for a dropped rule.
+                        None if path.segments.is_empty()
+                            && self.main_spec.data.iter().any(|data| {
+                                data.reference.is_local() && data.reference.name == path.data
+                            }) => {}
                         None => panic!("BUG: Show read of data '{path}' missing from the plan"),
                     },
                 }
@@ -1632,8 +2808,27 @@ impl<'a> Graph<'a> {
             if !visited.insert((read.at.key(), read.end.clone())) {
                 continue;
             }
-            let row = read.at.row;
-            let template = self.template_of_row(row);
+            landings.extend(self.pin_landing(&read.at));
+            let row = read.at.row.clone();
+            if self.is_own(&row) {
+                if let RowEnd::Data(path) = &read.end {
+                    let scale_targets: Vec<ScaleTarget> = self
+                        .data
+                        .get(path)
+                        .and_then(DataDefinition::schema_type)
+                        .map(|lemma_type| lemma_type.dynamic_scale_targets())
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|scale| scale.owner.is(&self.instance_lists.self_identity))
+                        .collect();
+                    self.scale_target_show_reads(Some(read.at.clone()), &scale_targets, &mut reads);
+                }
+                if let Some((owner, target)) = self.own_row_reads(&read, rule_rows, &mut reads) {
+                    landings.extend(self.target_landing(owner, target));
+                }
+                continue;
+            }
+            let template = self.template_of(&row);
             let segments = read.at.import_segments();
             match (&read.end, segments) {
                 (RowEnd::Rule(rule), Some(segments)) => {
@@ -1641,13 +2836,28 @@ impl<'a> Graph<'a> {
                     pending.push((read.at, rule.clone()));
                 }
                 (RowEnd::Rule(rule), None) => {
-                    for field_read in template.row_end_reads(&read.end) {
-                        if let Some(RowBinding::Deferred { target, hops }) =
-                            row.get_binding(template, &field_read.slot)
-                        {
-                            landings.push(self.target_landing(read.at.scope(*hops), target));
-                        }
-                    }
+                    // The fields the rule reads, each as a read of the field itself: where
+                    // its binding ends, and the scales of its type.
+                    reads.extend(
+                        template
+                            .row_end_reads(&read.end)
+                            .into_iter()
+                            .map(|field_read| ForcedRead {
+                                at: read.at.clone(),
+                                end: RowEnd::Data(field_read.slot),
+                            }),
+                    );
+                    let scale_targets = &template
+                        .rules
+                        .get(rule)
+                        .unwrap_or_else(|| {
+                            panic!(
+                                "BUG: row rule '{rule}' missing from template plan '{}'",
+                                template.spec_name
+                            )
+                        })
+                        .scale_dependencies;
+                    self.scale_target_show_reads(Some(read.at.clone()), scale_targets, &mut reads);
                     self.template_rule_reads(
                         template,
                         rule,
@@ -1657,12 +2867,53 @@ impl<'a> Graph<'a> {
                     );
                 }
                 (RowEnd::Data(slot), segments) => {
-                    match row.get_binding(template, slot) {
-                        Some(RowBinding::Deferred { target, hops }) => {
-                            landings.push(self.target_landing(read.at.scope(*hops), target));
+                    let held = row.slot(template, slot);
+                    // A read of the slot needs the scales of its type, as evaluation
+                    // forces them ([`ExecutionPlan::data_scale_targets`]); a field written
+                    // inline is read as the writing plan planned it.
+                    if !matches!(held, Slot::Written(_)) {
+                        self.scale_target_show_reads(
+                            Some(read.at.clone()),
+                            template.data_scale_targets(slot),
+                            &mut reads,
+                        );
+                    }
+                    let above = match held {
+                        Slot::Unset => self.field_at(&read.at, template, slot),
+                        Slot::Bound(_) | Slot::Written(_) => None,
+                    };
+                    match (held, above) {
+                        (Slot::Bound(RowBinding::Deferred { target }), _) => {
+                            landings.extend(self.target_landing(read.at.owner(), target));
                         }
-                        Some(_) => {}
-                        None => {
+                        (Slot::Unset, Some((RowBinding::Deferred { target }, reads_in))) => {
+                            landings.extend(self.target_landing(reads_in, target));
+                        }
+                        (Slot::Bound(_) | Slot::Written(_), _) | (Slot::Unset, Some(_)) => {}
+                        // A list a plan fills with rows is no input.
+                        (Slot::Unset, None) if self.list_at(&read.at, slot).is_some() => {}
+                        (Slot::Unset, None) if self.copied_at(&read.at).is_some() => {
+                            match self.field_copied_at(&read.at, template, slot) {
+                                Some((RowBinding::Deferred { target }, reads_in)) => {
+                                    landings.extend(self.target_landing(reads_in, target));
+                                }
+                                Some((RowBinding::Bound(_), _)) => {}
+                                // Nothing holds it: it is an input of the instance the
+                                // row was first copied from.
+                                None => {
+                                    let mut source =
+                                        self.copied_at(&read.at).expect("BUG: checked above");
+                                    while let Some(next) = self.copied_at(&source) {
+                                        source = next;
+                                    }
+                                    landings.push(Landing::Row(ForcedRead {
+                                        at: source,
+                                        end: RowEnd::Data(slot.clone()),
+                                    }));
+                                }
+                            }
+                        }
+                        (Slot::Unset, None) => {
                             let Some(segments) = segments else {
                                 continue;
                             };
@@ -1676,8 +2927,9 @@ impl<'a> Graph<'a> {
                                         ReferenceTarget::Data(target.clone())
                                     }
                                 };
-                                    landings
-                                        .push(self.target_landing(Some(read.at.clone()), &target));
+                                    landings.extend(
+                                        self.target_landing(Some(read.at.clone()), &target),
+                                    );
                                 }
                                 Some(DataDefinition::Import { .. }) => {}
                                 Some(definition) => {
@@ -1687,7 +2939,7 @@ impl<'a> Graph<'a> {
                                             data: slot.data.clone(),
                                         };
                                         out.data
-                                            .insert(path.clone(), row.identity.as_ref().clone());
+                                            .insert(path.clone(), row.identity().as_ref().clone());
                                         data.insert(path);
                                     }
                                 }
@@ -1713,12 +2965,39 @@ impl<'a> Graph<'a> {
         reads: &mut Vec<ForcedRead<'s>>,
         edges: &mut BTreeSet<RulePath>,
     ) {
-        match self.target_landing(owner, target) {
-            Landing::Row(read) => reads.push(read),
-            Landing::Plan(RowEnd::Rule(rule)) => {
-                edges.insert(rule);
+        // The `uses` slots the target names on the way are read on each row they hop
+        // through.
+        let aliases: Vec<String> =
+            crate::planning::execution_plan::reference_target_segments(target)
+                .iter()
+                .map(|segment| segment.uses.to_string())
+                .collect();
+        if let Some((first, rest)) = aliases.split_first() {
+            let start = match owner.clone() {
+                Some(at) => {
+                    reads.push(ForcedRead {
+                        at: at.clone(),
+                        end: RowEnd::Data(DataPath::local(first.clone())),
+                    });
+                    self.import_hops(at, &DataPath::local(first.clone()))
+                }
+                None => self.plan_slot_rows(&DataPath::local(first.clone())),
+            };
+            let hops: Vec<RowEnd> = rest
+                .iter()
+                .map(|alias| RowEnd::Data(DataPath::local(alias.clone())))
+                .collect();
+            let (hop_reads, _) = self.hop_reads(start, &hops);
+            reads.extend(hop_reads);
+        }
+        for landing in self.target_landing(owner, target) {
+            match landing {
+                Landing::Row(read) => reads.push(read),
+                Landing::Plan(RowEnd::Rule(rule)) => {
+                    edges.insert(rule);
+                }
+                Landing::Plan(RowEnd::Data(_)) => {}
             }
-            Landing::Plan(RowEnd::Data(_)) => {}
         }
     }
 
@@ -1729,38 +3008,74 @@ impl<'a> Graph<'a> {
     fn scale_target_show_reads<'s>(
         &'s self,
         owner: Option<Located<'s>>,
-        targets: &[ReferenceTarget],
+        targets: &[ScaleTarget],
         reads: &mut Vec<ForcedRead<'s>>,
     ) {
-        for target in targets {
-            match self.target_landing(owner.clone(), target) {
-                Landing::Row(read) => reads.push(read),
-                Landing::Plan(RowEnd::Rule(rule)) => {
-                    if let Some(at) = owner.clone() {
-                        reads.push(ForcedRead {
-                            at,
-                            end: RowEnd::Rule(rule),
-                        });
+        for scale in targets {
+            for landing in self.target_landing(owner.clone(), &scale.target) {
+                match landing {
+                    Landing::Row(read) => reads.push(read),
+                    Landing::Plan(RowEnd::Rule(rule)) => {
+                        if let Some(at) = owner.clone() {
+                            reads.push(ForcedRead {
+                                at,
+                                end: RowEnd::Rule(rule),
+                            });
+                        }
                     }
-                }
-                Landing::Plan(RowEnd::Data(path)) => {
-                    if let Some(at) = owner.clone() {
-                        reads.push(ForcedRead {
-                            at,
-                            end: RowEnd::Data(path),
-                        });
+                    Landing::Plan(RowEnd::Data(path)) => {
+                        if let Some(at) = owner.clone() {
+                            reads.push(ForcedRead {
+                                at,
+                                end: RowEnd::Data(path),
+                            });
+                        }
                     }
                 }
             }
         }
     }
 
-    /// Where `target`, read in context `owner` (`None` for this plan), lands.
+    /// The reads of the `-> effective` pins that select row `at`: when `at` is a body of a
+    /// pinned slot, its pin, in the holder's context.
+    fn pin_landing<'s>(&'s self, at: &Located<'s>) -> Vec<Landing<'s>> {
+        let mut context = at.context.clone();
+        let holder = context.pop();
+        let data = match &holder {
+            Some(holder) => self.data_of(holder),
+            None => &self.data,
+        };
+        data.values()
+            .filter_map(|definition| match definition {
+                DataDefinition::Import {
+                    pin: Some(pin),
+                    candidates,
+                    global: None,
+                    ..
+                } if candidates.values().any(|body| at.row.is(body)) => Some(pin),
+                _ => None,
+            })
+            .map(|pin| {
+                let end = pin_end(pin);
+                match &holder {
+                    Some(row) => Landing::Row(ForcedRead {
+                        at: Located::at(row.clone(), context.clone()),
+                        end,
+                    }),
+                    None => Landing::Plan(end),
+                }
+            })
+            .collect()
+    }
+
+    /// Where `target`, read in context `owner` (`None` for this plan), lands: once, or
+    /// on every body of a `-> effective` slot on its path. A read of this plan's data
+    /// also lands where the sizes of that data's units are.
     fn target_landing<'s>(
         &'s self,
         owner: Option<Located<'s>>,
         target: &ReferenceTarget,
-    ) -> Landing<'s> {
+    ) -> Vec<Landing<'s>> {
         let (segments, end) = match target {
             ReferenceTarget::Rule(rule) => (
                 &rule.segments,
@@ -1782,21 +3097,87 @@ impl<'a> Graph<'a> {
                 segment.uses.to_string()
             })
             .collect();
-        let at = match (owner, aliases.is_empty()) {
-            (None, true) => return Landing::Plan(end),
-            (owner, _) if aliases.is_empty() => owner.expect("BUG: owner checked above"),
+        let rows = match (owner, aliases.is_empty()) {
+            (None, true) => return self.plan_landings(end),
+            (owner, _) if aliases.is_empty() => vec![owner.expect("BUG: owner checked above")],
             (owner, _) => self.locate_instance(owner, &aliases),
         };
-        Landing::Row(ForcedRead { at, end })
+        rows.into_iter()
+            .map(|at| {
+                Landing::Row(ForcedRead {
+                    at,
+                    end: end.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// A read of `end` of this plan. A read of data needs the sizes of the dynamic
+    /// units of its type, as a read of data on a row does: a binding that ends at data
+    /// sized by what the binding feeds is a cycle.
+    fn plan_landings<'s>(&'s self, end: RowEnd) -> Vec<Landing<'s>> {
+        let sizes: Vec<ScaleTarget> = match &end {
+            RowEnd::Data(path) => self
+                .data
+                .get(path)
+                .and_then(DataDefinition::schema_type)
+                .map(|lemma_type| lemma_type.dynamic_scale_targets())
+                .unwrap_or_default(),
+            RowEnd::Rule(_) => Vec::new(),
+        };
+        let mut landings = vec![Landing::Plan(end)];
+        for size in sizes {
+            if !size.owner.is(&self.instance_lists.self_identity) {
+                continue;
+            }
+            // A size is a number, so a read of it needs no further sizes.
+            match &size.target {
+                ReferenceTarget::Rule(rule) if rule.segments.is_empty() => {
+                    landings.push(Landing::Plan(RowEnd::Rule(rule.clone())));
+                }
+                ReferenceTarget::Data(path) if path.segments.is_empty() => {
+                    landings.push(Landing::Plan(match self.reference_ends.get(path) {
+                        Some(ReferenceEnd::Rule(rule)) => RowEnd::Rule(rule.clone()),
+                        Some(ReferenceEnd::Promptable(_)) | None => RowEnd::Data(path.clone()),
+                    }));
+                }
+                ReferenceTarget::Rule(RulePath { segments, rule }) => {
+                    let end = RowEnd::Rule(RulePath::new(Vec::new(), rule.clone()));
+                    landings.extend(self.hop_landings(segments, end));
+                }
+                ReferenceTarget::Data(DataPath { segments, data }) => {
+                    let end = RowEnd::Data(DataPath::local(data.clone()));
+                    landings.extend(self.hop_landings(segments, end));
+                }
+            }
+        }
+        landings
+    }
+
+    /// Reads of `end` on the instances `segments` hop to from this plan.
+    fn hop_landings<'s>(&'s self, segments: &[PathSegment], end: RowEnd) -> Vec<Landing<'s>> {
+        let aliases: Vec<String> = segments
+            .iter()
+            .map(|segment| segment.uses.to_string())
+            .collect();
+        self.locate_instance(None, &aliases)
+            .into_iter()
+            .map(|at| {
+                Landing::Row(ForcedRead {
+                    at,
+                    end: end.clone(),
+                })
+            })
+            .collect()
     }
 
     /// Reads landing on rows while `rule` of `template` evaluates in the context of
     /// row `at`: every [`NormalFormKind::RowField`] reads rows of the list command at
     /// its level, and a [`NormalFormKind::SpecMember`] reads the rows its base yields.
-    /// Rule-reference cells walk the referenced rule in the same context.
+    /// A rule-reference cell reads the referenced rule on `at`, which runs in the same
+    /// context.
     ///
-    /// [`RuleWalk::Show`] stops at rule references instead, reading the rule on `at`, and
-    /// also reads every data slot of `template` the rule reads on `at`: the direct reads
+    /// [`RuleWalk::Show`] also reads every data slot of `template` the rule reads on `at`: the direct reads
     /// of one Show rule.
     fn template_rule_reads<'s>(
         &'s self,
@@ -1806,16 +3187,11 @@ impl<'a> Graph<'a> {
         reads: &mut Vec<ForcedRead<'s>>,
         walk: RuleWalk,
     ) {
-        let mut rules: Vec<RulePath> = vec![rule.clone()];
-        let mut walked: BTreeSet<RulePath> = BTreeSet::new();
         let mut visited: HashSet<(NormalFormId, ScopeKey)> = HashSet::new();
-        while let Some(rule) = rules.pop() {
-            if !walked.insert(rule.clone()) {
-                continue;
-            }
+        {
             let root = template
                 .rules
-                .get(&rule)
+                .get(rule)
                 .unwrap_or_else(|| {
                     panic!(
                         "BUG: row rule '{rule}' missing from template plan '{}'",
@@ -1829,17 +3205,25 @@ impl<'a> Graph<'a> {
                     continue;
                 }
                 let nf = template.normal_form(id);
+                // A referenced rule runs in the row as its own read.
                 if let Some(target) = &nf.rule_ref {
-                    match walk {
-                        RuleWalk::Follow => rules.push(target.clone()),
-                        RuleWalk::Show => reads.push(ForcedRead {
-                            at: at.clone(),
-                            end: RowEnd::Rule(target.clone()),
-                        }),
-                    }
+                    reads.push(ForcedRead {
+                        at: at.clone(),
+                        end: RowEnd::Rule(target.clone()),
+                    });
                     continue;
                 }
                 match &nf.kind {
+                    NormalFormKind::Leaf(LeafKind::DataPath(path))
+                        if walk == RuleWalk::Evaluate =>
+                    {
+                        if !matches!(template.data.get(path), Some(DataDefinition::Import { .. })) {
+                            reads.push(ForcedRead {
+                                at: at.clone(),
+                                end: RowEnd::Data(path.clone()),
+                            });
+                        }
+                    }
                     NormalFormKind::Leaf(LeafKind::DataPath(path)) if walk == RuleWalk::Show => {
                         if !matches!(template.data.get(path), Some(DataDefinition::Import { .. })) {
                             reads.push(ForcedRead {
@@ -1867,26 +3251,34 @@ impl<'a> Graph<'a> {
                             .ends
                             .split_last()
                             .expect("BUG: a row read has a last end");
-                        for base_row in self.normal_cell_rows(template, *base, at, &scope) {
-                            let mut held = base_row;
-                            for hop in hops {
-                                let RowEnd::Data(slot) = hop else {
-                                    panic!("BUG: a row read hop is a `uses` slot, got {hop:?}");
-                                };
-                                held = self.import_hop(held, slot);
+                        // Reading through a `-> effective` slot of the row reads its pin.
+                        if let NormalFormKind::Leaf(LeafKind::DataPath(slot)) =
+                            &template.normal_form(*base).kind
+                        {
+                            if let Some(DataDefinition::Import { pin: Some(pin), .. }) =
+                                template.data.get(slot)
+                            {
+                                reads.push(ForcedRead {
+                                    at: at.clone(),
+                                    end: pin_end(pin),
+                                });
                             }
-                            reads.push(ForcedRead {
+                        }
+                        for base_row in self.normal_cell_rows(template, *base, at, &scope) {
+                            let (hop_reads, held) = self.hop_reads(vec![base_row], hops);
+                            reads.extend(hop_reads);
+                            reads.extend(held.into_iter().map(|held| ForcedRead {
                                 at: held,
                                 end: last.clone(),
-                            });
+                            }));
                         }
                         stack.push((*base, scope.clone()));
                     }
                     NormalFormKind::ListCommand {
                         list,
+                        op,
                         args,
                         row_level,
-                        ..
                     } => {
                         stack.push((*list, scope.clone()));
                         let mut inner = scope.clone();
@@ -1899,6 +3291,52 @@ impl<'a> Graph<'a> {
                             );
                             inner.push(self.normal_cell_rows(template, *list, at, &scope));
                         }
+                        // A key scan or a keyed find reads every row's key fields: the
+                        // instance the rule runs in may bind the list, which then has
+                        // no index. Rows appended to a keyed list are checked against
+                        // the keys of its rows.
+                        let key_fields: Vec<DataPath> = match op {
+                            NormalFormListOp::Key { fields } => fields.clone(),
+                            NormalFormListOp::Find
+                            | NormalFormListOp::With
+                            | NormalFormListOp::WithRow { .. } => {
+                                match &template.result_type(*list).specifications {
+                                    TypeSpecification::List {
+                                        key: ListKey::Fields(fields),
+                                        ..
+                                    } => fields.iter().map(|field| field.path.clone()).collect(),
+                                    _ => Vec::new(),
+                                }
+                            }
+                            _ => Vec::new(),
+                        };
+                        if !key_fields.is_empty() {
+                            let mut rows = self.normal_cell_rows(template, *list, at, &scope);
+                            // The appended rows' own keys are checked too.
+                            if let NormalFormListOp::With = op {
+                                for arg in args {
+                                    rows.extend(self.normal_cell_rows(template, *arg, at, &inner));
+                                }
+                            }
+                            for row in &rows {
+                                reads.extend(self.key_field_reads(row, &key_fields));
+                            }
+                        }
+                        // A row written inline holds the field values' rows: the deferred
+                        // bindings the row's context owns in them resolve when the row is
+                        // written, there.
+                        if let NormalFormListOp::WithRow { .. } = op {
+                            let mut forced = BTreeSet::new();
+                            for arg in args {
+                                for row in self.normal_cell_rows(template, *arg, at, &inner) {
+                                    self.owned_deferred_reads(row, Some(at), reads, &mut forced);
+                                }
+                            }
+                            assert!(
+                                forced.is_empty(),
+                                "BUG: a target read in a row's context lands on a rule of this plan"
+                            );
+                        }
                         for arg in args {
                             stack.push((*arg, inner.clone()));
                         }
@@ -1909,85 +3347,16 @@ impl<'a> Graph<'a> {
         }
     }
 
-    /// Rows the cell `id` of `template` can yield while it evaluates in the context of
-    /// row `at`, with `scope` the rows of the enclosing list commands. A single row
-    /// picked from a list (`first`, `find`) stands in for all of the list's rows.
-    fn normal_cell_rows<'s>(
-        &'s self,
-        template: &'s ExecutionPlan,
-        id: NormalFormId,
-        at: &Located<'s>,
-        scope: &[Vec<Located<'s>>],
-    ) -> Vec<Located<'s>> {
-        let mut memo: HashMap<NormalFormId, Vec<Located<'s>>> = HashMap::new();
-        let mut stack: Vec<(NormalFormId, bool)> = vec![(id, false)];
-        while let Some((cell, ready)) = stack.pop() {
-            if memo.contains_key(&cell) {
-                continue;
-            }
-            let nf = template.normal_form(cell);
-            let children: Vec<NormalFormId> = if nf.rule_ref.is_some() {
-                Vec::new()
-            } else {
-                match &nf.kind {
-                    NormalFormKind::SpecMember { base, .. } => vec![*base],
-                    NormalFormKind::ListCommand {
-                        list,
-                        op: NormalFormListOp::With,
-                        args,
-                        ..
-                    } => std::iter::once(*list).chain(args.iter().copied()).collect(),
-                    NormalFormKind::ListCommand { list, .. } => vec![*list],
-                    NormalFormKind::Piecewise(arms) => arms.iter().map(|(_, body)| *body).collect(),
-                    _ => Vec::new(),
-                }
-            };
-            if !ready {
-                stack.push((cell, true));
-                stack.extend(children.into_iter().map(|child| (child, false)));
-                continue;
-            }
-            let child_rows = |memo: &HashMap<NormalFormId, Vec<Located<'s>>>| -> Vec<Located<'s>> {
-                children
-                    .iter()
-                    .flat_map(|child| memo[child].iter().cloned())
-                    .collect()
-            };
-            let rows = match (&nf.rule_ref, &nf.kind) {
-                (Some(rule), _) => self.end_rows(at.clone(), &RowEnd::Rule(rule.clone())),
-                (None, NormalFormKind::Leaf(LeafKind::DataPath(path))) => {
-                    self.end_rows(at.clone(), &RowEnd::Data(path.clone()))
-                }
-                (None, NormalFormKind::Leaf(LeafKind::RowValue { level })) => {
-                    level_rows(scope, *level).to_vec()
-                }
-                (None, NormalFormKind::RowField { level, end, .. }) => level_rows(scope, *level)
-                    .iter()
-                    .flat_map(|row| self.end_rows(row.clone(), end))
-                    .collect(),
-                (None, NormalFormKind::SpecMember { row, .. }) => child_rows(&memo)
-                    .into_iter()
-                    .flat_map(|base| self.ends_rows(base, &row.ends))
-                    .collect(),
-                (None, NormalFormKind::ListCommand { .. } | NormalFormKind::Piecewise(_)) => {
-                    child_rows(&memo)
-                }
-                (None, _) => Vec::new(),
-            };
-            memo.insert(cell, rows);
-        }
-        memo.remove(&id)
-            .expect("BUG: the requested cell is resolved last")
-    }
-
     /// Rows the expression `id` of a rule of this plan can yield, with `scope` the
-    /// rows of the enclosing list commands. A single row picked from a list
-    /// (`first`, `find`) stands in for all of the list's rows.
+    /// rows of the enclosing list commands and `rule_rows` the rows of rules it reads.
+    /// A single row picked from a list (`first`, `find`) stands in for all of the
+    /// list's rows.
     fn expression_rows<'s>(
         &'s self,
         table: &ExprTable<ExpressionKind>,
         id: ExprId,
         scope: &[Vec<Located<'s>>],
+        rule_rows: &HashMap<RulePath, Vec<Located<'s>>>,
     ) -> Vec<Located<'s>> {
         let mut memo: HashMap<ExprId, Vec<Located<'s>>> = HashMap::new();
         let mut stack: Vec<(ExprId, bool)> = vec![(id, false)];
@@ -2002,6 +3371,13 @@ impl<'a> Graph<'a> {
                     op: ListOp::With { rows },
                     ..
                 } => std::iter::once(*list).chain(rows.iter().copied()).collect(),
+                ExpressionKind::ListCommand {
+                    list,
+                    op: ListOp::WithRow { fields, .. },
+                    ..
+                } => std::iter::once(*list)
+                    .chain(fields.iter().map(|(_, value)| *value))
+                    .collect(),
                 ExpressionKind::ListCommand { list, .. } => vec![*list],
                 ExpressionKind::Piecewise(arms) => arms.iter().map(|(_, body)| *body).collect(),
                 _ => Vec::new(),
@@ -2009,6 +3385,28 @@ impl<'a> Graph<'a> {
             if !ready {
                 stack.push((at, true));
                 stack.extend(children.into_iter().map(|child| (child, false)));
+                continue;
+            }
+            // The rows a written row's fields hold are its own: the command yields its
+            // list's rows and the row.
+            if let ExpressionKind::ListCommand {
+                list,
+                op: ListOp::WithRow { identity, fields },
+                ..
+            } = table.kind(at)
+            {
+                let mut rows = memo[list].clone();
+                rows.push(
+                    self.inline_row(
+                        Arc::new(identity.clone()),
+                        std::ptr::from_ref(table.kind(at)) as usize,
+                        Vec::new(),
+                        fields
+                            .iter()
+                            .map(|(path, value)| (path, memo[value].clone())),
+                    ),
+                );
+                memo.insert(at, rows);
                 continue;
             }
             let child_rows: Vec<Located<'s>> = children
@@ -2021,7 +3419,8 @@ impl<'a> Graph<'a> {
                     Some(candidates) => candidates
                         .instances
                         .iter()
-                        .map(|instance| self.locate_instance(None, instance))
+                        .flat_map(|instance| self.locate_instance(None, instance))
+                        .chain(rule_rows.get(rule).into_iter().flatten().cloned())
                         .collect(),
                     None => {
                         assert!(
@@ -2039,7 +3438,7 @@ impl<'a> Graph<'a> {
                 ExpressionKind::SpecMember { path, name, .. } => child_rows
                     .into_iter()
                     .flat_map(|base| {
-                        let ends = self.member_ends(base.row, path, name);
+                        let ends = self.member_ends(&base.row, path, name);
                         match ends {
                             Some(ends) => self.ends_rows(base, &ends),
                             None => Vec::new(),
@@ -2055,40 +3454,136 @@ impl<'a> Graph<'a> {
             .expect("BUG: the requested expression is resolved last")
     }
 
+    /// The row a `-> with field: value` command at `site` writes in context `context`:
+    /// a row of spec `identity` holding, in each written field, the rows its value
+    /// yields.
+    fn inline_row<'s, 'f>(
+        &'s self,
+        identity: Arc<SpecIdentity>,
+        site: usize,
+        context: Vec<RowRef<'s>>,
+        fields: impl Iterator<Item = (&'f DataPath, Vec<Located<'s>>)>,
+    ) -> Located<'s> {
+        let template = self.template_of_identity(&identity);
+        let fields = fields
+            .map(|(path, rows)| {
+                let slot = template
+                    .data
+                    .get_index_of(path)
+                    .expect("BUG: a written field is data of its row spec");
+                (slot, rows)
+            })
+            .collect::<Vec<(usize, Vec<Located<'s>>)>>();
+        let key: InlineKey = (
+            site,
+            fields
+                .iter()
+                .map(|(slot, rows)| (*slot, rows.iter().map(Located::key).collect()))
+                .collect(),
+        );
+        let number = {
+            let mut numbers = self.inline_rows.borrow_mut();
+            let next = numbers.len();
+            *numbers.entry(key).or_insert(next)
+        };
+        Located::at(
+            RowRef::Inline(Rc::new(InlineRow {
+                identity,
+                fields,
+                number,
+            })),
+            context,
+        )
+    }
+
     /// Rows data `path` of this plan holds: its `uses` instance, or the rows its list
     /// writes.
     fn plan_slot_rows(&self, path: &DataPath) -> Vec<Located<'_>> {
         match self.data.get(path) {
-            Some(DataDefinition::Import { row, .. }) => vec![Located::root(row)],
-            Some(DataDefinition::InstanceList { .. }) => self
-                .instance_lists
-                .sources
-                .get(path)
-                .expect("BUG: instance list data has a source")
-                .store
-                .shape_rows()
-                .map(|row| Located::root(row))
+            Some(DataDefinition::Import {
+                global: Some(key), ..
+            }) => self
+                .global_rows(key)
+                .into_iter()
+                .map(Located::root)
                 .collect(),
+            // `-> effective`: every body evaluation can select is read.
+            Some(DataDefinition::Import {
+                pin: Some(_),
+                candidates,
+                ..
+            }) => candidates.values().map(|row| Located::root(row)).collect(),
+            Some(DataDefinition::Import { row, .. }) => vec![Located::root(row)],
+            Some(definition @ DataDefinition::InstanceList { .. }) => {
+                let source = self
+                    .instance_lists
+                    .sources
+                    .get(path)
+                    .expect("BUG: instance list data has a source");
+                self.list_rows(definition, source, Vec::new())
+            }
             _ => Vec::new(),
+        }
+    }
+
+    /// Rows list data `definition`, read in `context`, holds: those its spec writes, and
+    /// when evaluation data can supply rows, one row standing for them.
+    fn list_rows<'s>(
+        &'s self,
+        definition: &DataDefinition,
+        source: &'s InstanceListSource,
+        context: Vec<RowRef<'s>>,
+    ) -> Vec<Located<'s>> {
+        let mut rows: Vec<Located<'s>> = source
+            .store
+            .shape_rows()
+            .map(|row| Located::new(row, context.clone()))
+            .collect();
+        if !definition.is_bound() {
+            rows.push(self.request_row(source, context));
+        }
+        rows
+    }
+
+    /// The row of list `source` evaluation data supplies in `context`. Inside another one
+    /// of the list it reads what that row reads, so it is that row: lists of a spec's own
+    /// rows end.
+    fn request_row<'s>(
+        &'s self,
+        source: &'s InstanceListSource,
+        context: Vec<RowRef<'s>>,
+    ) -> Located<'s> {
+        let row = RowRef::Request {
+            identity: Arc::new(source.identity.clone()),
+            writes: source.row_writes.as_deref(),
+        };
+        match context.iter().position(|outer| outer.key() == row.key()) {
+            Some(depth) => Located::at(context[depth].clone(), context[..depth].to_vec()),
+            None => Located::at(row, context),
         }
     }
 
     /// Ends `path.name` reads on a row of `row`'s spec; `None` when its spec has no
     /// such member (type checking reports it).
-    fn member_ends(&self, row: &RowInstance, path: &[String], name: &str) -> Option<Vec<RowEnd>> {
+    fn member_ends(&self, row: &RowRef<'_>, path: &[String], name: &str) -> Option<Vec<RowEnd>> {
         let parts: Vec<&str> = path
             .iter()
             .map(String::as_str)
             .chain(std::iter::once(name))
             .collect();
-        let template = self.template_of_row(row);
-        instance_list::row_end_chain(
-            &row.identity,
-            instance_list::RowEndView::Plan(template),
-            &self.instance_lists.templates,
-            &parts,
-        )
-        .map(|chain| chain.into_iter().map(|hop| hop.end).collect())
+        let own_rules: BTreeSet<RulePath>;
+        let view = match row {
+            row if self.is_own(row) => {
+                own_rules = self.rules.keys().cloned().collect();
+                instance_list::RowEndView::Root {
+                    data: &self.data,
+                    rules: &own_rules,
+                }
+            }
+            row => instance_list::RowEndView::Plan(self.template_of(row)),
+        };
+        instance_list::row_end_chain(row.identity(), view, &self.instance_lists.templates, &parts)
+            .map(|chain| chain.into_iter().map(|hop| hop.end).collect())
     }
 
     /// The read `path.name` makes on row `at`.
@@ -2097,177 +3592,747 @@ impl<'a> Graph<'a> {
         at: Located<'s>,
         path: &[String],
         name: &str,
-    ) -> Option<ForcedRead<'s>> {
-        let ends = self.member_ends(at.row, path, name)?;
+    ) -> Vec<ForcedRead<'s>> {
+        let Some(ends) = self.member_ends(&at.row, path, name) else {
+            return Vec::new();
+        };
         let (last, hops) = ends
             .split_last()
             .expect("BUG: a member chain has a last end");
-        let mut at = at;
-        for hop in hops {
-            let RowEnd::Data(slot) = hop else {
-                panic!("BUG: a member chain hop is a `uses` slot, got {hop:?}");
-            };
-            at = self.import_hop(at, slot);
-        }
-        Some(ForcedRead {
+        let (mut reads, held) = self.hop_reads(vec![at], hops);
+        reads.extend(held.into_iter().map(|at| ForcedRead {
             at,
             end: last.clone(),
-        })
+        }));
+        reads
+    }
+
+    /// The reads a chain of `uses` slot `hops` makes from `rows`, one per hop on each row
+    /// it reaches, and the rows the chain ends on.
+    fn hop_reads<'s>(
+        &'s self,
+        rows: Vec<Located<'s>>,
+        hops: &[RowEnd],
+    ) -> (Vec<ForcedRead<'s>>, Vec<Located<'s>>) {
+        let mut reads = Vec::new();
+        let mut rows = rows;
+        for hop in hops {
+            reads.extend(rows.iter().map(|at| ForcedRead {
+                at: at.clone(),
+                end: hop.clone(),
+            }));
+            rows = self.hops_rows(rows, std::slice::from_ref(hop));
+        }
+        (reads, rows)
     }
 
     /// Rows the chain `ends` yields on row `at`.
     fn ends_rows<'s>(&'s self, at: Located<'s>, ends: &[RowEnd]) -> Vec<Located<'s>> {
         let (last, hops) = ends.split_last().expect("BUG: a row read has a last end");
-        let mut at = at;
-        for hop in hops {
-            let RowEnd::Data(slot) = hop else {
-                panic!("BUG: a row read hop is a `uses` slot, got {hop:?}");
-            };
-            at = self.import_hop(at, slot);
-        }
-        self.end_rows(at, last)
+        self.hops_rows(vec![at], hops)
+            .into_iter()
+            .flat_map(|at| self.end_rows(at, last))
+            .collect()
+    }
+
+    /// Rows the cell `id` of `template` can yield while it evaluates in the context of
+    /// row `at`, with `scope` the rows of the enclosing list commands. A single row
+    /// picked from a list (`first`, `find`) stands in for all of the list's rows.
+    fn normal_cell_rows<'s>(
+        &'s self,
+        template: &'s ExecutionPlan,
+        id: NormalFormId,
+        at: &Located<'s>,
+        scope: &[Vec<Located<'s>>],
+    ) -> Vec<Located<'s>> {
+        self.yielded_rows(
+            RowsTask::Cell {
+                template,
+                at: at.clone(),
+                cell: id,
+                scope: 0,
+            },
+            scope.to_vec(),
+        )
     }
 
     /// Rows a read of `end` on row `at` yields: the instance of a `uses` slot, the
-    /// rows of a list field, or the instances a spec-valued rule of the row's spec
-    /// returns. A deferred list wire follows [`Self::target_landing`] iteratively
-    /// until sealed rows, a plan list, or rule candidates are reached.
+    /// rows of a list field, or the rows a rule of the row's spec returns (the instances
+    /// its candidates name, and the rows its body yields). A deferred list wire follows
+    /// [`Self::target_landing`] until sealed rows, a plan list, or rule candidates are
+    /// reached.
     fn end_rows<'s>(&'s self, at: Located<'s>, end: &RowEnd) -> Vec<Located<'s>> {
-        let mut at = at;
-        let mut end = end.clone();
-        loop {
-            let template = self.template_of_row(at.row);
-            match &end {
-                RowEnd::Rule(rule) => {
-                    break template
+        self.yielded_rows(
+            RowsTask::End {
+                at,
+                end: end.clone(),
+            },
+            Vec::new(),
+        )
+    }
+
+    /// Rows `first` yields, `scope` the rows of the list commands enclosing its cell.
+    /// Cells and ends depend on the rows of other cells and ends; each is resolved once,
+    /// after the ones it depends on, without native recursion. A task that depends on
+    /// itself would be a row a rule yields through its own rows, which planning rejects
+    /// before this walk.
+    fn yielded_rows<'s>(
+        &'s self,
+        first: RowsTask<'s>,
+        scope: Vec<Vec<Located<'s>>>,
+    ) -> Vec<Located<'s>> {
+        // Scopes by index: the caller's, and the empty scope of a rule body read on a row.
+        let scopes: Vec<Vec<Vec<Located<'s>>>> = vec![scope, Vec::new()];
+        const RULE_BODY: usize = 1;
+        let mut memo: HashMap<RowsTaskKey, Vec<Located<'s>>> = HashMap::new();
+        let mut direct: HashMap<RowsTaskKey, Vec<Located<'s>>> = HashMap::new();
+        let mut deps: HashMap<RowsTaskKey, Vec<RowsTask<'s>>> = HashMap::new();
+        let mut open: HashSet<RowsTaskKey> = HashSet::new();
+        let first_key = first.key();
+        // (task, stage): 0 gathers what it reads, 1 combines it; a member read reads its
+        // base first, then the ends it names on the base's rows (stage 2).
+        let mut stack: Vec<(RowsTask<'s>, u8)> = vec![(first, 0)];
+        while let Some((task, stage)) = stack.pop() {
+            let key = task.key();
+            if stage == 0 {
+                if memo.contains_key(&key) {
+                    continue;
+                }
+                assert!(
+                    open.insert(key.clone()),
+                    "BUG: the rows a cell or end yields depend on themselves"
+                );
+                let (rows, needs) = self.rows_task_reads(&task, &scopes, RULE_BODY);
+                direct.insert(key.clone(), rows);
+                deps.insert(key, needs.clone());
+                stack.push((task, 1));
+                stack.extend(needs.into_iter().rev().map(|need| (need, 0)));
+                continue;
+            }
+            let gathered: Vec<Located<'s>> = deps[&key]
+                .iter()
+                .flat_map(|need| memo[&need.key()].iter().cloned())
+                .collect();
+            if let (
+                1,
+                RowsTask::Cell {
+                    template, at, cell, ..
+                },
+            ) = (stage, &task)
+            {
+                let nf = template.normal_form(*cell);
+                // A written row's fields hold its own rows: the command yields its list's
+                // rows and the row.
+                if let (
+                    NormalFormKind::ListCommand {
+                        op: NormalFormListOp::WithRow { identity, fields },
+                        ..
+                    },
+                    None,
+                ) = (&nf.kind, &nf.rule_ref)
+                {
+                    let (list, values) = deps[&key]
+                        .split_first()
+                        .expect("BUG: a written row's command reads its list");
+                    let mut rows = memo[&list.key()].clone();
+                    rows.push(
+                        self.inline_row(
+                            Arc::clone(identity),
+                            std::ptr::from_ref(nf) as usize,
+                            at.inside(),
+                            fields
+                                .iter()
+                                .zip(values)
+                                .map(|(path, value)| (path, memo[&value.key()].clone())),
+                        ),
+                    );
+                    direct.remove(&key);
+                    open.remove(&key);
+                    memo.insert(key, rows);
+                    continue;
+                }
+                if let NormalFormKind::SpecMember { row, .. } = &template.normal_form(*cell).kind {
+                    if template.normal_form(*cell).rule_ref.is_none() {
+                        let (last, hops) = row
+                            .ends
+                            .split_last()
+                            .expect("BUG: a row read has a last end");
+                        let held: Vec<RowsTask<'s>> = self
+                            .hops_rows(gathered, hops)
+                            .into_iter()
+                            .map(|held| RowsTask::End {
+                                at: held,
+                                end: last.clone(),
+                            })
+                            .collect();
+                        deps.insert(key, held.clone());
+                        stack.push((task, 2));
+                        stack.extend(held.into_iter().rev().map(|need| (need, 0)));
+                        continue;
+                    }
+                }
+            }
+            let mut rows = direct.remove(&key).expect("BUG: a task gathered its reads");
+            rows.extend(gathered);
+            open.remove(&key);
+            memo.insert(key, rows);
+        }
+        memo.remove(&first_key)
+            .expect("BUG: the requested rows are resolved last")
+    }
+
+    /// What `task` reads: the rows it yields on its own, and the tasks whose rows it
+    /// yields too (for a member read, its base; the ends follow once the base is known).
+    fn rows_task_reads<'s>(
+        &'s self,
+        task: &RowsTask<'s>,
+        scopes: &[Vec<Vec<Located<'s>>>],
+        rule_body: usize,
+    ) -> (Vec<Located<'s>>, Vec<RowsTask<'s>>) {
+        match task {
+            RowsTask::Cell {
+                template,
+                at,
+                cell,
+                scope,
+            } => {
+                let nf = template.normal_form(*cell);
+                let child = |id: NormalFormId| RowsTask::Cell {
+                    template,
+                    at: at.clone(),
+                    cell: id,
+                    scope: *scope,
+                };
+                if let Some(rule) = &nf.rule_ref {
+                    return (
+                        Vec::new(),
+                        vec![RowsTask::End {
+                            at: at.clone(),
+                            end: RowEnd::Rule(rule.clone()),
+                        }],
+                    );
+                }
+                let needs = match &nf.kind {
+                    NormalFormKind::Leaf(LeafKind::DataPath(path)) => vec![RowsTask::End {
+                        at: at.clone(),
+                        end: RowEnd::Data(path.clone()),
+                    }],
+                    NormalFormKind::Leaf(LeafKind::RowValue { level }) => {
+                        return (level_rows(&scopes[*scope], *level).to_vec(), Vec::new());
+                    }
+                    NormalFormKind::RowField { level, end, .. } => {
+                        level_rows(&scopes[*scope], *level)
+                            .iter()
+                            .map(|row| RowsTask::End {
+                                at: row.clone(),
+                                end: end.clone(),
+                            })
+                            .collect()
+                    }
+                    NormalFormKind::SpecMember { base, .. } => vec![child(*base)],
+                    NormalFormKind::ListCommand {
+                        list,
+                        op: NormalFormListOp::With | NormalFormListOp::WithRow { .. },
+                        args,
+                        ..
+                    } => std::iter::once(*list)
+                        .chain(args.iter().copied())
+                        .map(child)
+                        .collect(),
+                    NormalFormKind::ListCommand { list, .. } => vec![child(*list)],
+                    NormalFormKind::Piecewise(arms) => {
+                        arms.iter().map(|(_, body)| child(*body)).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                (Vec::new(), needs)
+            }
+            RowsTask::End { at, end } if self.is_own(&at.row) => {
+                let rows = match end {
+                    RowEnd::Data(path) => self
+                        .plan_slot_rows(path)
+                        .into_iter()
+                        .map(|held| held.within(at))
+                        .collect(),
+                    RowEnd::Rule(rule) => self
                         .rule_candidates
                         .get(rule)
-                        .unwrap_or_else(|| {
+                        .into_iter()
+                        .flat_map(|candidates| &candidates.instances)
+                        .flat_map(|instance| self.locate_instance(Some(at.clone()), instance))
+                        .collect(),
+                };
+                (rows, Vec::new())
+            }
+            RowsTask::End { at, end } => {
+                let template = self.template_of(&at.row);
+                match end {
+                    RowEnd::Rule(rule) => {
+                        let executable = template.rules.get(rule).unwrap_or_else(|| {
                             panic!(
-                                "BUG: rule '{rule}' of '{}' has no candidate list",
+                                "BUG: row rule '{rule}' missing from template plan '{}'",
                                 template.spec_name
                             )
-                        })
-                        .instances
-                        .iter()
-                        .map(|instance| self.locate_instance(Some(at.clone()), instance))
-                        .collect();
-                }
-                RowEnd::Data(path) => match template.data.get(path) {
-                    Some(DataDefinition::Import { .. }) => {
-                        break vec![self.import_hop(at, path)];
+                        });
+                        let candidates = template
+                            .rule_candidates
+                            .get(rule)
+                            .unwrap_or_else(|| {
+                                panic!(
+                                    "BUG: rule '{rule}' of '{}' has no candidate list",
+                                    template.spec_name
+                                )
+                            })
+                            .instances
+                            .iter()
+                            .flat_map(|instance| self.locate_instance(Some(at.clone()), instance))
+                            .collect();
+                        (
+                            candidates,
+                            vec![RowsTask::Cell {
+                                template,
+                                at: at.clone(),
+                                cell: executable.normal_form,
+                                scope: rule_body,
+                            }],
+                        )
                     }
-                    Some(DataDefinition::InstanceList { .. }) => {
-                        match at.row.get_binding(template, path) {
-                            Some(RowBinding::Rows { rows, hops, .. }) => {
-                                let owner = at.context_at(*hops);
-                                break rows
-                                    .iter()
-                                    .map(|row| Located {
-                                        row,
-                                        context: owner.clone(),
-                                    })
-                                    .collect();
-                            }
-                            Some(RowBinding::Deferred { target, hops }) => {
-                                match self.target_landing(at.scope(*hops), target) {
-                                    Landing::Row(ForcedRead {
-                                        at: next,
-                                        end: next_end,
-                                    }) => {
-                                        at = next;
-                                        end = next_end;
-                                    }
-                                    Landing::Plan(RowEnd::Data(path)) => {
-                                        break self.plan_slot_rows(&path);
-                                    }
-                                    Landing::Plan(RowEnd::Rule(rule)) => {
-                                        break match self.rule_candidates.get(&rule) {
-                                            Some(candidates) => candidates
-                                                .instances
-                                                .iter()
-                                                .map(|instance| {
-                                                    self.locate_instance(None, instance)
-                                                })
-                                                .collect(),
-                                            None => {
-                                                assert!(
-                                                    self.dropped_rules.contains(&rule),
-                                                    "BUG: rule '{rule}' is linked but has no candidates"
-                                                );
-                                                Vec::new()
+                    RowEnd::Data(path) => match template.data.get(path) {
+                        Some(DataDefinition::Import { .. }) => {
+                            (self.import_hops(at.clone(), path), Vec::new())
+                        }
+                        Some(DataDefinition::InstanceList { .. }) => {
+                            // Rows a plan above fills the list with.
+                            let filled = match at.row.slot(template, path) {
+                                Slot::Unset => self.list_at(at, path),
+                                Slot::Bound(_) | Slot::Written(_) => None,
+                            };
+                            if let Some(rows) = filled {
+                                let owner = at.inside();
+                                (
+                                    rows.rows
+                                        .iter()
+                                        .map(|row| Located::new(row, owner.clone()))
+                                        .collect(),
+                                    Vec::new(),
+                                )
+                            } else {
+                                let held = match at.row.slot(template, path) {
+                                    Slot::Unset => match self.field_at(at, template, path) {
+                                        Some((binding, reads_in)) => {
+                                            Some((Slot::Bound(binding), reads_in))
+                                        }
+                                        None => Some((Slot::Unset, None)),
+                                    },
+                                    held => Some((held, at.owner())),
+                                };
+                                let (held, reads_in) = held.expect("BUG: a slot is held or unset");
+                                match held {
+                                    Slot::Written(rows) => (rows.to_vec(), Vec::new()),
+                                    Slot::Bound(RowBinding::Deferred { target }) => {
+                                        let mut rows = Vec::new();
+                                        let mut needs = Vec::new();
+                                        for landing in self.target_landing(reads_in, target) {
+                                            match landing {
+                                                Landing::Row(ForcedRead { at: next, end }) => {
+                                                    needs.push(RowsTask::End { at: next, end });
+                                                }
+                                                Landing::Plan(RowEnd::Data(path)) => {
+                                                    rows.extend(self.plan_slot_rows(&path));
+                                                }
+                                                Landing::Plan(RowEnd::Rule(rule)) => {
+                                                    match self.rule_candidates.get(&rule) {
+                                                    Some(candidates) => rows.extend(
+                                                        candidates.instances.iter().flat_map(
+                                                            |instance| {
+                                                                self.locate_instance(
+                                                                    None, instance,
+                                                                )
+                                                            },
+                                                        ),
+                                                    ),
+                                                    None => assert!(
+                                                        self.dropped_rules.contains(&rule),
+                                                        "BUG: rule '{rule}' is linked but has no candidates"
+                                                    ),
+                                                }
+                                                }
                                             }
-                                        };
+                                        }
+                                        (rows, needs)
+                                    }
+                                    Slot::Bound(RowBinding::Bound(_)) | Slot::Unset => {
+                                        let definition = template
+                                            .data
+                                            .get(path)
+                                            .expect("BUG: a list field is data of its template");
+                                        let source = template
+                                            .instance_lists
+                                            .get(path)
+                                            .expect("BUG: template instance list has a source");
+                                        (
+                                            self.list_rows(definition, source, at.inside()),
+                                            Vec::new(),
+                                        )
                                     }
                                 }
                             }
-                            Some(RowBinding::Bound(_)) | None => {
-                                let context = at.inside();
-                                break template
-                                    .instance_lists
-                                    .get(path)
-                                    .expect("BUG: template instance list has a source")
-                                    .store
-                                    .shape_rows()
-                                    .map(|row| Located {
-                                        row,
-                                        context: context.clone(),
-                                    })
-                                    .collect();
-                            }
-                            Some(binding) => {
-                                panic!("BUG: list field '{path}' holds {binding:?}")
-                            }
                         }
-                    }
-                    _ => break Vec::new(),
-                },
+                        _ => (Vec::new(), Vec::new()),
+                    },
+                }
             }
         }
     }
 
-    /// The instance in `uses` slot `slot` of row `at`: the nested row a consumer wrote,
-    /// or the row the row spec declares.
-    fn import_hop<'s>(&'s self, at: Located<'s>, slot: &DataPath) -> Located<'s> {
-        let template = self.template_of_row(at.row);
-        let row = match at.row.get_binding(template, slot) {
-            Some(RowBinding::Instance(row)) => row.as_ref(),
-            None => match template.data.get(slot) {
-                Some(DataDefinition::Import { row, .. }) => row.as_ref(),
+    /// The instances in `uses` slot `slot` of row `at`: the nested row a consumer wrote,
+    /// or the row the row spec declares; every body of a `-> effective` slot; for a
+    /// global, its one instance ([`Self::global_located`]).
+    fn import_hops<'s>(&'s self, at: Located<'s>, slot: &DataPath) -> Vec<Located<'s>> {
+        if self.is_own(&at.row) {
+            return self
+                .plan_slot_rows(slot)
+                .into_iter()
+                .map(|held| held.within(&at))
+                .collect();
+        }
+        let template = self.template_of(&at.row);
+        if let Some(DataDefinition::Import {
+            global: Some(key), ..
+        }) = template.data.get(slot)
+        {
+            return self.global_located(key);
+        }
+        let rows: Vec<&RowInstance> = match at.row.slot(template, slot) {
+            // A `uses` field written inline holds the instance its value yields.
+            Slot::Written(rows) => return rows.to_vec(),
+            Slot::Unset => match template.data.get(slot) {
+                Some(DataDefinition::Import {
+                    pin: Some(_),
+                    candidates,
+                    ..
+                }) => candidates.values().map(AsRef::as_ref).collect(),
+                Some(DataDefinition::Import { row, .. }) => vec![row.as_ref()],
                 other => panic!("BUG: `uses` hop '{slot}' is not a `uses` slot: {other:?}"),
             },
-            Some(binding) => panic!("BUG: `uses` slot '{slot}' holds {binding:?}"),
+            Slot::Bound(binding) => panic!("BUG: `uses` slot '{slot}' holds {binding:?}"),
         };
-        Located {
-            row,
-            context: at.inside(),
-        }
+        rows.into_iter()
+            .map(|row| Located::new(row, at.inside()))
+            .collect()
     }
 
-    /// The instance `aliases` names from context `from` (`None` for this plan).
-    fn locate_instance<'s>(&'s self, from: Option<Located<'s>>, aliases: &[String]) -> Located<'s> {
+    /// Every instance reached by stepping `hops` from each of `rows`.
+    fn hops_rows<'s>(&'s self, rows: Vec<Located<'s>>, hops: &[RowEnd]) -> Vec<Located<'s>> {
+        let mut rows = rows;
+        for hop in hops {
+            let RowEnd::Data(slot) = hop else {
+                panic!("BUG: a row read hop is a `uses` slot, got {hop:?}");
+            };
+            rows = rows
+                .into_iter()
+                .flat_map(|at| self.import_hops(at, slot))
+                .collect();
+        }
+        rows
+    }
+
+    /// The instance a global slot of `key` lands on, read anywhere: the global's one
+    /// instance, the row of this plan's `global.x` slot. Mirrors
+    /// [`crate::planning::execution_plan::RequestGlobals::instance`].
+    fn global_located<'s>(&'s self, key: &GlobalKey) -> Vec<Located<'s>> {
+        self.global_rows(key)
+            .into_iter()
+            .map(Located::root)
+            .collect()
+    }
+
+    /// The row of this plan's slot for global `key`: the instance every slot of that
+    /// global reads.
+    fn global_rows(&self, key: &GlobalKey) -> Vec<&RowInstance> {
+        self.data
+            .iter()
+            .find_map(|(path, definition)| match definition {
+                DataDefinition::Import {
+                    global: Some(slot_key),
+                    row,
+                    ..
+                } if slot_key == key && semantics::is_global_slot_name(&path.data) => {
+                    Some(vec![row.as_ref()])
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("BUG: plan reaches global '{key}' without its slot"))
+    }
+
+    /// The instances `aliases` names from context `from` (`None` for this plan): one, or
+    /// one per body of a `-> effective` slot on the way.
+    fn locate_instance<'s>(
+        &'s self,
+        from: Option<Located<'s>>,
+        aliases: &[String],
+    ) -> Vec<Located<'s>> {
         let (first, rest) = aliases
             .split_first()
             .expect("BUG: an instance has an alias");
         let first = DataPath::local(first.clone());
-        let mut at = match from {
-            Some(from) => self.import_hop(from, &first),
+        let start = match from {
+            Some(from) => self.import_hops(from, &first),
             None => match self.data.get(&first) {
-                Some(DataDefinition::Import { row, .. }) => Located::root(row),
+                Some(DataDefinition::Import { .. }) => self.plan_slot_rows(&first),
                 other => panic!("BUG: instance `{first}` is not a `uses` of the plan: {other:?}"),
             },
         };
-        for alias in rest {
-            at = self.import_hop(at, &DataPath::local(alias.clone()));
+        let hops: Vec<RowEnd> = rest
+            .iter()
+            .map(|alias| RowEnd::Data(DataPath::local(alias.clone())))
+            .collect();
+        self.hops_rows(start, &hops)
+    }
+
+    /// Data of the spec of `row`.
+    fn data_of(&self, row: &RowRef<'_>) -> &IndexMap<DataPath, DataDefinition> {
+        if self.is_own(row) {
+            return &self.data;
         }
-        at
+        &self.template_of(row).data
+    }
+
+    /// Whether `row` is of the spec being planned: its template is the plan being built.
+    fn is_own(&self, row: &RowRef<'_>) -> bool {
+        **row.identity() == self.instance_lists.self_identity
+    }
+
+    /// The binding of field `path` of the row at `at`, whose spec's plan is `template`,
+    /// as evaluation reads it ([`crate::evaluation::lookup::field`]): the row's own, else
+    /// what the nearest plan above writes through a path. With the row a reference of it
+    /// is read in (`None` for this plan).
+    fn field_at<'s>(
+        &'s self,
+        at: &Located<'s>,
+        template: &ExecutionPlan,
+        path: &DataPath,
+    ) -> Option<(&'s RowBinding, Option<Located<'s>>)> {
+        if let Some(found) = self.field_above(at, template, path) {
+            return Some(found);
+        }
+        // What is written on the `uses` the row's list names (rule 2), as written there.
+        let named = match &at.row {
+            RowRef::Request {
+                writes: Some(named),
+                ..
+            } => Some(*named),
+            RowRef::Planned(row) if !self.list_written_rows.contains(&fill::address(row)) => None,
+            RowRef::Planned(row) => match &row.origin {
+                RowOrigin::Written { instance, .. } => {
+                    let lists = match &at.owner() {
+                        Some(holder) if !self.is_own(&holder.row) => {
+                            &self.template_of(&holder.row).instance_lists
+                        }
+                        Some(_) | None => &self.instance_lists.sources,
+                    };
+                    instance
+                        .prefix
+                        .last()
+                        .and_then(|segment| lists.get(&DataPath::local(segment.uses.to_string())))
+                        .and_then(|source| source.row_writes.as_deref())
+                }
+                _ => None,
+            },
+            RowRef::Request { .. } | RowRef::Inline(_) => None,
+        };
+        let named = named?;
+        let context = at.owner().map(|holder| holder.inside()).unwrap_or_default();
+        self.field_above(&Located::new(named, context), template, path)
+    }
+
+    /// [`Self::field_at`] without what a row's list writes: the row's own binding, else
+    /// what the nearest plan above writes through a path.
+    fn field_above<'s>(
+        &'s self,
+        at: &Located<'s>,
+        template: &ExecutionPlan,
+        path: &DataPath,
+    ) -> Option<(&'s RowBinding, Option<Located<'s>>)> {
+        if let RowRef::Planned(row) = &at.row {
+            if let Some(binding) = row.get_binding(template, path) {
+                return Some((binding, at.owner()));
+            }
+        }
+        // No plan above writes on the row: nothing to find.
+        let row = at.row.planned()?;
+        if !self.above_at(at, |rows| rows.written.contains(&fill::address(row))) {
+            return None;
+        }
+        let mut names: Vec<String> = Vec::new();
+        let mut current = at.clone();
+        loop {
+            let row = current.row.planned()?;
+            let mut named = crate::evaluation::lookup::name_in_holder(&row.origin)?;
+            named.append(&mut names);
+            names = named;
+            let holder = current.owner();
+            let writes = match &holder {
+                Some(holder) if !self.is_own(&holder.row) => &self.template_of(&holder.row).writes,
+                Some(_) | None => &self.writes,
+            };
+            if let Some(binding) = writes.get(&names, path) {
+                return Some((binding, holder));
+            }
+            current = holder?;
+        }
+    }
+
+    /// Whether `test` holds for the rows this plan or a plan of an instance it holds is
+    /// on ([`Self::written_rows`]).
+    fn above_at(&self, _at: &Located<'_>, test: impl Fn(&fill::RowSets) -> bool) -> bool {
+        test(&self.written_rows)
+    }
+
+    /// Whether a field of the row at `at` can be bound otherwise than on the row itself:
+    /// written above it, by its list's `uses`, or on what it copies. Otherwise its own
+    /// bindings are all there is.
+    fn has_looked_up_fields(&self, at: &Located<'_>) -> bool {
+        let rows = &self.written_rows;
+        // What a `uses` a list names writes on its rows: its own bindings, or a write on
+        // it from above.
+        let writes_rows = |named: &RowInstance| {
+            named.bindings.iter().any(Option::is_some)
+                || rows.written.contains(&fill::address(named))
+        };
+        let at_row = |row: &RowRef<'_>| match row {
+            RowRef::Planned(row) => {
+                let address = fill::address(row);
+                rows.written.contains(&address) || rows.copies.contains(&address)
+            }
+            RowRef::Request { writes, .. } => writes.is_some_and(&writes_rows),
+            RowRef::Inline(_) => false,
+        };
+        if at_row(&at.row) || at.context.iter().any(at_row) {
+            return true;
+        }
+        // A written row of a list whose `uses` writes on every row.
+        let Some(RowOrigin::Written { instance, .. }) = at.row.planned().map(|row| &row.origin)
+        else {
+            return false;
+        };
+        let lists = match &at.owner() {
+            Some(holder) if !self.is_own(&holder.row) => {
+                &self.template_of(&holder.row).instance_lists
+            }
+            Some(_) | None => &self.instance_lists.sources,
+        };
+        instance
+            .prefix
+            .last()
+            .and_then(|segment| lists.get(&DataPath::local(segment.uses.to_string())))
+            .and_then(|source| source.row_writes.as_deref())
+            .is_some_and(writes_rows)
+    }
+
+    /// [`Self::field_at`], else what the instance the row at `at` is a copy of holds,
+    /// followed through copies of copies (rule 4).
+    fn field_copied_at<'s>(
+        &'s self,
+        at: &Located<'s>,
+        template: &ExecutionPlan,
+        path: &DataPath,
+    ) -> Option<(&'s RowBinding, Option<Located<'s>>)> {
+        if let Some(found) = self.field_at(at, template, path) {
+            return Some(found);
+        }
+        let mut current = self.copied_at(at)?;
+        loop {
+            if let Some(found) = self.field_at(&current, template, path) {
+                return Some(found);
+            }
+            current = self.copied_at(&current)?;
+        }
+    }
+
+    /// The rows a plan above `at` fills its list `list` with (`-> with items: a, b`), or
+    /// above the instance `at` is a copy of.
+    fn list_at<'s>(&'s self, at: &Located<'s>, list: &DataPath) -> Option<&'s Arc<RowStore>> {
+        let mut current = at.clone();
+        loop {
+            if let Some(rows) = self.list_above_at(&current, list) {
+                return Some(rows);
+            }
+            current = self.copied_at(&current)?;
+        }
+    }
+
+    /// [`Self::list_at`] without following copies.
+    fn list_above_at<'s>(&'s self, at: &Located<'s>, list: &DataPath) -> Option<&'s Arc<RowStore>> {
+        let row = at.row.planned()?;
+        if !self.above_at(at, |rows| rows.filled.contains(&fill::address(row))) {
+            return None;
+        }
+        let mut names: Vec<String> = Vec::new();
+        let mut current = at.clone();
+        loop {
+            let row = current.row.planned()?;
+            let mut named = crate::evaluation::lookup::name_in_holder(&row.origin)?;
+            named.append(&mut names);
+            names = named;
+            let holder = current.owner();
+            let writes: &'s fill::Writes = match &holder {
+                Some(holder) if !self.is_own(&holder.row) => &self.template_of(&holder.row).writes,
+                Some(_) | None => &self.writes,
+            };
+            if let Some(rows) = writes.list(&names, list) {
+                return Some(rows);
+            }
+            current = holder?;
+        }
+    }
+
+    /// The instance the row at `at` is a copy of ([`crate::evaluation::lookup::copy_source`]).
+    fn copied_at<'s>(&'s self, at: &Located<'s>) -> Option<Located<'s>> {
+        // The rows from the plan down to `at`, outermost first.
+        let chain: Vec<&RowRef<'s>> = at.context.iter().chain(std::iter::once(&at.row)).collect();
+        // The innermost copy on the chain: the row `at` is, or one it is inside.
+        for copy_at in (0..chain.len()).rev() {
+            let RowRef::Planned(copy) = chain[copy_at] else {
+                continue;
+            };
+            let Some((parts, source)) = self.copy_rows.get(&fill::address(copy)) else {
+                continue;
+            };
+            // The plan recording the copy holds the instance `parts` path parts up. A
+            // record that does not fit here is one of a copy further up.
+            let Some(level) = writer_level(&chain, copy_at, *parts) else {
+                continue;
+            };
+            let mut context: Vec<RowRef<'s>> =
+                chain[..level].iter().map(|row| (*row).clone()).collect();
+            if copy_at + 1 == chain.len() {
+                return Some(Located::new(source, context));
+            }
+            context.push(RowRef::Planned(source));
+            context.extend(
+                chain[copy_at + 1..chain.len() - 1]
+                    .iter()
+                    .map(|row| (*row).clone()),
+            );
+            return Some(Located::at(at.row.clone(), context));
+        }
+        None
     }
 
     /// Template plan of the spec of `row`.
     fn template_of_row(&self, row: &RowInstance) -> &ExecutionPlan {
+        self.template_of_identity(&row.identity)
+    }
+
+    fn template_of(&self, row: &RowRef<'_>) -> &ExecutionPlan {
+        self.template_of_identity(row.identity())
+    }
+
+    fn template_of_identity(&self, identity: &SpecIdentity) -> &ExecutionPlan {
         self.instance_lists
             .templates
-            .get(&row.identity)
+            .get(identity)
             .expect("BUG: rows are rows of a planned row spec")
     }
 
@@ -2435,6 +4500,8 @@ impl<'a> Graph<'a> {
             Row(Located<'s>, DataPath),
             Plan(DataPath),
         }
+        /// A step of a binding chain, the reads on it so far, and their names.
+        type BindingWalk<'s> = (Step<'s>, Vec<(LocatedKey, DataPath)>, Vec<String>);
         let mut errors = Vec::new();
         let mut reported: BTreeSet<Vec<String>> = BTreeSet::new();
         let mut rows: Vec<(Located<'_>, &Source)> = Vec::new();
@@ -2444,80 +4511,76 @@ impl<'a> Graph<'a> {
             }
         }
         while let Some((at, source)) = rows.pop() {
-            let template = self.template_of_row(at.row);
-            for (slot, binding) in at.row.bindings.iter().enumerate() {
-                match binding {
-                    Some(RowBinding::Instance(nested)) => rows.push((
-                        Located {
-                            row: nested,
-                            context: at.inside(),
-                        },
-                        source,
-                    )),
-                    Some(RowBinding::Deferred {
-                        target: ReferenceTarget::Data(_),
-                        ..
-                    }) => {
-                        let (path, _) = template
-                            .data
-                            .get_index(slot)
-                            .expect("BUG: row binding slot is data of its template");
-                        let mut chain: Vec<(Vec<RowKey>, DataPath)> = Vec::new();
-                        let mut names: Vec<String> = Vec::new();
-                        let mut step = Step::Row(at.clone(), path.clone());
-                        loop {
-                            let landing = match step {
-                                Step::Plan(path) => match self.data.get(&path) {
-                                    Some(DataDefinition::Reference {
-                                        target: target @ ReferenceTarget::Data(_),
-                                        ..
-                                    }) => self.target_landing(None, target),
-                                    _ => break,
-                                },
-                                Step::Row(at, slot) => {
-                                    let read = (at.key(), slot.clone());
-                                    if let Some(start) = chain.iter().position(|seen| *seen == read)
-                                    {
-                                        let mut cycle = names[start..].to_vec();
-                                        cycle.sort();
-                                        if reported.insert(cycle.clone()) {
-                                            errors.push(reference_error(
-                                                self.main_spec,
-                                                source,
-                                                format!(
-                                                    "Circular data reference ({})",
-                                                    cycle.join(", ")
-                                                ),
-                                            ));
-                                        }
-                                        break;
+            let template = self.template_of(&at.row);
+            let row = at
+                .row
+                .planned()
+                .expect("BUG: binding cycles walk `uses` rows, which are planned");
+            for (slot, binding) in row.bindings.iter().enumerate() {
+                if let Some(RowBinding::Deferred {
+                    target: ReferenceTarget::Data(_),
+                }) = binding
+                {
+                    let (path, _) = template
+                        .data
+                        .get_index(slot)
+                        .expect("BUG: row binding slot is data of its template");
+                    // Depth first over every landing: a `-> effective` slot on the way
+                    // reads each of its bodies. Each path carries its own chain.
+                    let mut walks: Vec<BindingWalk<'_>> =
+                        vec![(Step::Row(at.clone(), path.clone()), Vec::new(), Vec::new())];
+                    while let Some((step, mut chain, mut names)) = walks.pop() {
+                        let landings = match step {
+                            Step::Plan(path) => match self.data.get(&path) {
+                                Some(DataDefinition::Reference {
+                                    target: target @ ReferenceTarget::Data(_),
+                                    ..
+                                }) => self.target_landing(None, target),
+                                _ => continue,
+                            },
+                            Step::Row(at, slot) => {
+                                let read = (at.key(), slot.clone());
+                                if let Some(start) = chain.iter().position(|seen| *seen == read) {
+                                    let mut cycle = names[start..].to_vec();
+                                    cycle.sort();
+                                    if reported.insert(cycle.clone()) {
+                                        errors.push(reference_error(
+                                            self.main_spec,
+                                            source,
+                                            format!(
+                                                "Circular data reference ({})",
+                                                cycle.join(", ")
+                                            ),
+                                        ));
                                     }
-                                    let segments = at.import_segments().expect(
+                                    continue;
+                                }
+                                let segments = at.import_segments().expect(
                                         "BUG: binding cycles walk `uses` rows only: imports, their nested instances, and `uses` hops",
                                     );
-                                    names.push(
-                                        DataPath::new(segments, slot.data.clone()).input_key(),
-                                    );
-                                    chain.push(read);
-                                    let template = self.template_of_row(at.row);
-                                    match at.row.get_binding(template, &slot) {
-                                        Some(RowBinding::Deferred {
+                                names.push(DataPath::new(segments, slot.data.clone()).input_key());
+                                chain.push(read);
+                                let template = self.template_of(&at.row);
+                                match self.field_copied_at(&at, template, &slot) {
+                                    Some((
+                                        RowBinding::Deferred {
                                             target: target @ ReferenceTarget::Data(_),
-                                            hops,
-                                        }) => self.target_landing(at.scope(*hops), target),
-                                        Some(_) => break,
-                                        None => match template.reference_ends.get(&slot) {
-                                            Some(ReferenceEnd::Promptable(end)) => self
-                                                .target_landing(
-                                                    Some(at.clone()),
-                                                    &ReferenceTarget::Data(end.clone()),
-                                                ),
-                                            Some(ReferenceEnd::Rule(_)) | None => break,
                                         },
-                                    }
+                                        reads_in,
+                                    )) => self.target_landing(reads_in, target),
+                                    Some(_) => continue,
+                                    None => match template.reference_ends.get(&slot) {
+                                        Some(ReferenceEnd::Promptable(end)) => self.target_landing(
+                                            Some(at.clone()),
+                                            &ReferenceTarget::Data(end.clone()),
+                                        ),
+                                        Some(ReferenceEnd::Rule(_)) | None => continue,
+                                    },
                                 }
-                            };
-                            step = match landing {
+                            }
+                        };
+                        for landing in landings {
+                            let next = match landing {
                                 Landing::Row(ForcedRead {
                                     at,
                                     end: RowEnd::Data(slot),
@@ -2527,11 +4590,11 @@ impl<'a> Graph<'a> {
                                     end: RowEnd::Rule(_),
                                     ..
                                 })
-                                | Landing::Plan(RowEnd::Rule(_)) => break,
+                                | Landing::Plan(RowEnd::Rule(_)) => continue,
                             };
+                            walks.push((next, chain.clone(), names.clone()));
                         }
                     }
-                    Some(_) | None => {}
                 }
             }
         }
@@ -2977,11 +5040,14 @@ pub(crate) struct RuleNode<'a> {
     /// Scale targets of every dynamic unit a typed node of [`Self::expression`]
     /// holds or writes, in this plan's coordinates. Evaluated before the rule body.
     /// Filled by [`Graph::plan_unit_scales`].
-    pub scale_targets: Vec<ReferenceTarget>,
+    pub scale_targets: Vec<ScaleTarget>,
 
     /// Spec this rule belongs to (for type resolution during validation)
     pub spec: &'a LemmaSpec,
 }
+
+/// A written unit resolved: its bare name and the type declaring it.
+type ResolvedUnit = (String, Arc<LemmaType>);
 
 /// Pending rule-reference type merge: path, type, local suggest, local fill.
 type RuleReferenceUpdate = (
@@ -2999,6 +5065,8 @@ type GraphBuildOk<'a> = (
     Vec<Error>,
     ResolvedTypesMap<'a>,
     InstanceLists,
+    IndexMap<GlobalKey, SpecIdentity>,
+    fill::Writes,
 );
 
 struct GraphBuilder<'a, 'i> {
@@ -3021,6 +5089,40 @@ struct GraphBuilder<'a, 'i> {
     /// Local rules named on a self-list row while converting; marked [`RuleNode::recursive`]
     /// after every rule node exists.
     self_list_row_rules: BTreeSet<RulePath>,
+    /// Every global the plan reaches, with the one spec body it names
+    /// ([`Self::add_global_slots`]).
+    globals: IndexMap<GlobalKey, SpecIdentity>,
+    /// The writes the planned spec makes through paths ([`Self::write_paths`]).
+    writes: fill::Writes,
+    /// Lists of instances this spec fills with copies, planned once every `uses` of the
+    /// spec is ([`Self::fill_lists`]).
+    pending_fills: Vec<PendingFill>,
+    /// Writes of this spec on a global through a `uses global` slot (rule 7).
+    global_writes: Vec<(GlobalKey, Vec<String>, BindingValue, Source)>,
+    /// Lists of instances bound to a list reference, checked once this spec's lists are
+    /// planned ([`Self::reject_rows_written_twice`]).
+    passed_lists: Vec<PassedList>,
+}
+
+/// List `list` of an instance, bound to the list `target` names: the row its `uses`
+/// writes on every row of it, and the rows' spec.
+struct PassedList {
+    row_writes: Option<Arc<RowInstance>>,
+    row_template: Option<SpecIdentity>,
+    list: String,
+    target: ReferenceTarget,
+    source: Source,
+}
+
+/// `-> with <key>: <aliases>` on the instance at `at`, of plan `template`:
+/// the list `key` names is filled with copies of the `uses` `aliases` name.
+struct PendingFill {
+    at: Vec<String>,
+    template: Arc<ExecutionPlan>,
+    row: Arc<RowInstance>,
+    key: Vec<String>,
+    aliases: Vec<ast::Reference>,
+    source: Source,
 }
 
 struct RuleExpressionConversion<'a, 'b> {
@@ -3496,13 +5598,13 @@ struct StoredRowKindCheckGraph<'a> {
     rules: &'a BTreeMap<RulePath, RuleNode<'a>>,
     dropped_rules: &'a BTreeSet<RulePath>,
     computed_rule_types: &'a HashMap<RulePath, Arc<LemmaType>>,
+    writes: &'a fill::Writes,
 }
 
-/// A row whose reference bindings resolve in the plan being built: `depth` instances
-/// below that plan, named `prefix` for messages, with `source` the place that wrote it.
+/// A row whose reference bindings resolve in the plan being built, named `prefix` for
+/// messages, with `source` the place that wrote it.
 pub(crate) struct OwnedRow<'r> {
     pub row: &'r RowInstance,
-    pub depth: u32,
     pub prefix: Vec<String>,
     pub source: &'r Source,
 }
@@ -3520,68 +5622,97 @@ pub(crate) fn for_each_owned_reference<'r>(
         if let DataDefinition::Import { row, source, .. } = definition {
             pending.push(OwnedRow {
                 row,
-                depth: 0,
                 prefix: vec![path.data.clone()],
                 source,
             });
         }
     }
-    for source in lists.sources.values() {
+    for (path, source) in &lists.sources {
         for row in &source.store.rows {
-            pending.push(written_owned_row(row, 0, &[]));
+            pending.push(written_owned_row(row));
+        }
+        // What the spec writes on its own rows (`uses x -> with` inside `spec x`).
+        if source.identity == lists.self_identity {
+            if let Some(row) = &source.row_writes {
+                if !pending
+                    .iter()
+                    .any(|owned| std::ptr::eq(owned.row, row.as_ref()))
+                {
+                    pending.push(OwnedRow {
+                        row,
+                        prefix: vec![path.data.clone()],
+                        source: data[path].source(),
+                    });
+                }
+            }
         }
     }
     pending.reverse();
     while let Some(owned) = pending.pop() {
-        let row = owned.row;
-        let mut nested_rows: Vec<OwnedRow<'r>> = Vec::new();
-        for (slot, binding) in row.bindings.iter().enumerate() {
-            match binding {
-                None | Some(RowBinding::Bound(_)) => {}
-                Some(RowBinding::Rows { rows, hops, .. }) => {
-                    let depth = owned
-                        .depth
-                        .checked_sub(*hops)
-                        .expect("BUG: list rows hop above the plan being built");
-                    for nested in rows {
-                        nested_rows.push(written_owned_row(nested, depth, &owned.prefix));
-                    }
-                }
-                Some(RowBinding::Instance(nested)) => {
-                    let RowOrigin::Import { alias } = &nested.origin else {
-                        unreachable!("BUG: a nested instance binding holds an import row");
-                    };
-                    let mut prefix = owned.prefix.clone();
-                    prefix.push(alias.to_string());
-                    nested_rows.push(OwnedRow {
-                        row: nested,
-                        depth: owned.depth + 1,
-                        prefix,
-                        source: owned.source,
-                    });
-                }
-                Some(RowBinding::Deferred { target, hops }) => {
-                    if *hops == owned.depth {
-                        f(&owned, slot, target);
-                    }
-                }
+        for (slot, binding) in owned.row.bindings.iter().enumerate() {
+            if let Some(RowBinding::Deferred { target }) = binding {
+                f(&owned, slot, target);
             }
         }
-        pending.extend(nested_rows.into_iter().rev());
     }
 }
 
 /// Kind-check the reference bindings the plan being built wrote against their template
-/// field types.
+/// field types: on its rows, and through paths.
 fn check_stored_row_reference_types(graph: &StoredRowKindCheckGraph, errors: &mut Vec<Error>) {
+    let check = |lhs: &Arc<LemmaType>,
+                 target: &ReferenceTarget,
+                 display_path: &DataPath,
+                 source: &Source,
+                 errors: &mut Vec<Error>| {
+        if lhs.is_undetermined() {
+            return;
+        }
+        let Some((target_type, kind_label)) =
+            reference_target_type(graph, target, display_path, source, errors)
+        else {
+            return;
+        };
+        if let Some(msg) = reference_kind_mismatch_message(
+            lhs,
+            &target_type,
+            display_path,
+            &match target {
+                ReferenceTarget::Data(path) => path.to_string(),
+                ReferenceTarget::Rule(rule) => rule.to_string(),
+            },
+            kind_label,
+        ) {
+            errors.push(reference_error(graph.main_spec, source, msg));
+            return;
+        }
+        if let Some(unit) = fill::unit_not_held(lhs, &target_type) {
+            errors.push(reference_error(
+                graph.main_spec,
+                source,
+                format!(
+                    "unit `{unit}` of {kind_label} '{}' is not a unit of '{display_path}' ('{}'): a value is taken in the unit it is written in",
+                    match target {
+                        ReferenceTarget::Data(path) => path.to_string(),
+                        ReferenceTarget::Rule(rule) => rule.to_string(),
+                    },
+                    lhs.name(),
+                ),
+            ));
+        }
+    };
+    let template_data = |identity: &SpecIdentity| match graph.lists.templates.get(identity) {
+        Some(template) => &template.data,
+        None => {
+            assert!(
+                *identity == graph.lists.self_identity,
+                "BUG: written rows are rows of a planned row spec"
+            );
+            graph.data
+        }
+    };
     for_each_owned_reference(graph.data, graph.lists, |owned, slot, target| {
-        let template = graph
-            .lists
-            .templates
-            .get(&owned.row.identity)
-            .expect("BUG: written rows are rows of a planned row spec");
-        let (field_path, definition) = template
-            .data
+        let (field_path, definition) = template_data(&owned.row.identity)
             .get_index(slot)
             .expect("BUG: row slot is template data");
         let display_path = DataPath {
@@ -3597,40 +5728,39 @@ fn check_stored_row_reference_types(graph: &StoredRowKindCheckGraph, errors: &mu
         let lhs = definition
             .resolved_type_arc()
             .expect("BUG: row field is typed template data");
-        if lhs.is_undetermined() {
-            return;
-        }
-        let Some((target_type, kind_label)) =
-            reference_target_type(graph, target, &display_path, owned.source, errors)
-        else {
-            return;
-        };
-        if let Some(msg) = reference_kind_mismatch_message(
-            lhs,
-            &target_type,
-            &display_path,
-            &match target {
-                ReferenceTarget::Data(path) => path.to_string(),
-                ReferenceTarget::Rule(rule) => rule.to_string(),
-            },
-            kind_label,
-        ) {
-            errors.push(reference_error(graph.main_spec, owned.source, msg));
-        }
+        check(lhs, target, &display_path, owned.source, errors);
     });
+    for (instance, write) in graph.writes.iter() {
+        let RowBinding::Deferred { target } = &write.binding else {
+            continue;
+        };
+        let lhs = template_data(&write.spec)[&write.field]
+            .resolved_type_arc()
+            .expect("BUG: a written field is typed template data");
+        let display_path = DataPath {
+            segments: Vec::new(),
+            data: instance
+                .iter()
+                .map(String::as_str)
+                .chain(std::iter::once(write.field.data.as_str()))
+                .collect::<Vec<_>>()
+                .join("."),
+        };
+        check(lhs, target, &display_path, &write.source, errors);
+    }
 }
 
 /// A row written in a list, nested under the row named `holder`.
-fn written_owned_row<'r>(row: &'r RowInstance, depth: u32, holder: &[String]) -> OwnedRow<'r> {
-    let RowOrigin::Written { instance, source } = &row.origin else {
+fn written_owned_row(row: &RowInstance) -> OwnedRow<'_> {
+    let RowOrigin::Written {
+        instance, source, ..
+    } = &row.origin
+    else {
         unreachable!("BUG: stored rows are written rows");
     };
-    let mut prefix = holder.to_vec();
-    prefix.extend(instance.prefix.iter().map(PathSegment::input_key));
     OwnedRow {
         row,
-        depth,
-        prefix,
+        prefix: instance.prefix.iter().map(PathSegment::input_key).collect(),
         source,
     }
 }
@@ -3791,7 +5921,7 @@ impl<'a> Graph<'a> {
         effective: &EffectiveDate,
         limits: &'a ResourceLimits,
         interners: &mut instance_list::PassInterners,
-    ) -> Result<(Graph<'a>, ResolvedSpecTypes), Vec<Error>> {
+    ) -> Result<(Graph<'a>, Arc<ResolvedSpecTypes>), Vec<Error>> {
         let boundary_errors = validate_ast_source_locations(ordered_dependencies);
         if !boundary_errors.is_empty() {
             return Err(boundary_errors);
@@ -3823,22 +5953,30 @@ impl<'a> Graph<'a> {
             errors.extend(type_resolver.register_all(&node.repository, node.spec));
         }
 
-        let (data, rules, dropped_rules, graph_errors, local_types, instance_lists) =
-            match GraphBuilder::build(
-                context,
-                repository,
-                main_spec,
-                effective,
-                &type_resolver,
-                limits,
-                interners,
-            ) {
-                Ok(built) => built,
-                Err(build_errors) => {
-                    errors.extend(build_errors);
-                    return Err(errors);
-                }
-            };
+        let (
+            data,
+            rules,
+            dropped_rules,
+            graph_errors,
+            local_types,
+            instance_lists,
+            globals,
+            writes,
+        ) = match GraphBuilder::build(
+            context,
+            repository,
+            main_spec,
+            effective,
+            &type_resolver,
+            limits,
+            interners,
+        ) {
+            Ok(built) => built,
+            Err(build_errors) => {
+                errors.extend(build_errors);
+                return Err(errors);
+            }
+        };
 
         let mut graph = Graph {
             data,
@@ -3849,10 +5987,32 @@ impl<'a> Graph<'a> {
             reference_ends: IndexMap::new(),
             rule_candidates: HashMap::new(),
             main_spec,
+            written_rows: {
+                let mut rows = writes.rows().clone();
+                for template in instance_lists.templates.values() {
+                    rows.extend(&template.writes_by_spec.rows);
+                }
+                rows
+            },
+            list_written_rows: list_written_rows(&instance_lists, &writes),
+            copy_rows: writes
+                .copy_rows()
+                .map(|(address, parts, source)| (address, (parts, Arc::clone(source))))
+                .chain(instance_lists.templates.values().flat_map(|template| {
+                    template
+                        .writes_by_spec
+                        .copies()
+                        .map(|(address, (parts, source))| (*address, (*parts, Arc::clone(source))))
+                }))
+                .collect(),
             instance_lists,
+            globals,
+            writes,
             show_imports: ShowImports::default(),
             show_edges: BTreeMap::new(),
             show_order: Vec::new(),
+            call_edges: IndexSet::new(),
+            inline_rows: std::cell::RefCell::default(),
         };
 
         let validation_errors = match graph.validate(&local_types, limits) {
@@ -4042,6 +6202,7 @@ impl<'a> Graph<'a> {
         if !errors.is_empty() {
             return Err(errors);
         }
+        self.check_call_graph();
 
         // Phase 6: Apply (only on full success)
         apply_inferred_types(self, inferred_types);
@@ -4214,6 +6375,11 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
             )),
             interners,
             self_list_row_rules: BTreeSet::new(),
+            globals: IndexMap::new(),
+            writes: fill::Writes::default(),
+            pending_fills: Vec::new(),
+            global_writes: Vec::new(),
+            passed_lists: Vec::new(),
         };
 
         builder.build_spec(main_spec, repository, effective, type_resolver);
@@ -4231,6 +6397,8 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
             builder.errors,
             builder.local_types,
             builder.instance_lists,
+            builder.globals,
+            builder.writes,
         ))
     }
 
@@ -4244,7 +6412,16 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
         )
     }
 
+    /// The unit `unit_ref` written outside every list command.
     fn resolve_unit_ref(
+        &self,
+        current_spec: &LemmaSpec,
+        unit_ref: &str,
+    ) -> Result<(String, Arc<LemmaType>), String> {
+        self.resolve_unit_ref_in_scopes(current_spec, unit_ref, &[])
+    }
+
+    fn resolve_spec_unit_ref(
         &self,
         current_spec: &LemmaSpec,
         unit_ref: &str,
@@ -4260,14 +6437,36 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
             .resolve_with_named_types(unit_ref, &resolved.resolved)
     }
 
-    /// Unit tokens in a row-level list argument resolve against the row spec's unit
-    /// index first (the expression is per-row), then fall back to the enclosing spec.
+    /// The unit `unit_ref` a value is written in, under `row_scopes`. A unit of a list's
+    /// rows has a size only in a row of that list: elsewhere it is an error.
     fn resolve_unit_ref_in_scopes(
         &self,
         current_spec: &LemmaSpec,
         unit_ref: &str,
         row_scopes: &[RowScope],
     ) -> Result<(String, Arc<LemmaType>), String> {
+        let (resolved, outside_rows) = self.lookup_unit_ref(current_spec, unit_ref, row_scopes)?;
+        match outside_rows {
+            Some(unit) => Err(unit.names_no_row()),
+            None => Ok(resolved),
+        }
+    }
+
+    /// Unit tokens in a row-level list argument resolve against the row spec's unit
+    /// index first (the expression is per-row), then fall back to the enclosing spec.
+    /// With the unit, its [`RowsUnit`] when it is a unit of a list's rows and no row of
+    /// that list is in `row_scopes`.
+    fn lookup_unit_ref(
+        &self,
+        current_spec: &LemmaSpec,
+        unit_ref: &str,
+        row_scopes: &[RowScope],
+    ) -> Result<(ResolvedUnit, Option<RowsUnit>), String> {
+        let in_rows = |identity: &SpecIdentity| {
+            row_scopes.iter().any(|scope| {
+                matches!(scope, RowScope::Instance { identity: row, .. } if row == identity)
+            })
+        };
         for scope in row_scopes.iter().rev() {
             let RowScope::Instance { template, .. } = scope else {
                 continue;
@@ -4279,15 +6478,31 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                         .unit_index
                         .resolve_with_named_types(unit_ref, &plan.resolved_types.resolved)
                     {
-                        return Ok(resolved);
+                        let outside_rows = plan
+                            .resolved_types
+                            .unit_index
+                            .rows_unit(unit_ref)
+                            .filter(|unit| {
+                                plan.instance_lists
+                                    .get(&DataPath::local(unit.list.clone()))
+                                    .is_none_or(|source| !in_rows(&source.identity))
+                            });
+                        return Ok((resolved, outside_rows));
                     }
                 }
-                RowTemplate::Root => {
-                    return self.resolve_unit_ref(current_spec, unit_ref);
-                }
+                RowTemplate::Root => break,
             }
         }
-        self.resolve_unit_ref(current_spec, unit_ref)
+        let resolved = self.resolve_spec_unit_ref(current_spec, unit_ref)?;
+        let outside_rows = find_types_by_spec(&self.local_types, current_spec)
+            .and_then(|types| types.unit_index.rows_unit(unit_ref))
+            .filter(|unit| {
+                self.instance_lists
+                    .sources
+                    .get(&DataPath::local(unit.list.clone()))
+                    .is_none_or(|source| !in_rows(&source.identity))
+            });
+        Ok((resolved, outside_rows))
     }
 
     /// Build a measure/ratio [`ValueKind::Range`] with each endpoint typed and stamped with its
@@ -4441,7 +6656,10 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                 return None;
             }
             if let Some(data) = data {
-                if matches!(data.value, ParsedDataValue::Import { .. }) {
+                if matches!(
+                    data.value,
+                    ParsedDataValue::Import { .. } | ParsedDataValue::OwnRows { .. }
+                ) {
                     self.errors.push(self.engine_error(
                         format!(
                             "cannot supply spec instance '{}' as a value",
@@ -4558,6 +6776,58 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
             for binding in uses_bindings {
                 let binding_reference =
                     ast::prefix_reference(&import_row.reference.name, &binding.path);
+                // A write through a path: planned with the instance it names
+                // ([`Self::write_paths`]).
+                if !binding.path.segments.is_empty() {
+                    let value = match &binding.rhs {
+                        ast::UsesBindingRhs::Literal(value) => BindingValue::Literal(value.clone()),
+                        ast::UsesBindingRhs::References { targets }
+                            if targets.len() > 1
+                                || targets.iter().all(|target| {
+                                    target.segments.is_empty()
+                                        && spec.data.iter().any(|data| {
+                                            data.reference.is_local()
+                                                && data.reference.name == target.name
+                                                && matches!(
+                                                    data.value,
+                                                    ParsedDataValue::Import { .. }
+                                                )
+                                        })
+                                }) =>
+                        {
+                            BindingValue::Copies(targets.clone())
+                        }
+                        ast::UsesBindingRhs::References { targets } => {
+                            let [target] = targets.as_slice() else {
+                                unreachable!("BUG: several references are copies, above");
+                            };
+                            let Some(target) = self.resolve_reference_target_in_spec(
+                                target,
+                                &binding.source_location,
+                                spec,
+                                spec_repository,
+                                effective,
+                            ) else {
+                                continue;
+                            };
+                            BindingValue::Reference { target }
+                        }
+                    };
+                    let mut key = binding_reference.segments.clone();
+                    key.push(binding_reference.name.clone());
+                    if bindings.contains_key(&key) {
+                        errors.push(self.engine_error(
+                            format!(
+                                "'{}' is already filled by a `uses -> with`; a value is filled once",
+                                key.join(".")
+                            ),
+                            &binding.source_location,
+                        ));
+                        continue;
+                    }
+                    bindings.insert(key, (value, binding.source_location.clone()));
+                    continue;
+                }
                 let mut walk_spec = spec;
                 let mut walk_repository = Arc::clone(spec_repository);
                 let mut walk_effective = effective.clone();
@@ -4741,7 +7011,7 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                                 })
                         });
                         if all_local_uses {
-                            BindingValue::InstanceAliases(targets.clone())
+                            BindingValue::Copies(targets.clone())
                         } else {
                             let [target] = targets.as_slice() else {
                                 self.errors.push(Error::validation_with_context(
@@ -4804,7 +7074,7 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                 if let Some((_, existing_source)) = bindings.get(&binding_key) {
                     errors.push(self.engine_error(
                         format!(
-                            "Duplicate data binding for '{}' (previously bound at {}:{})",
+                            "'{}' is already filled by a `uses -> with`; a value is filled once (previously bound at {}:{})",
                             binding_key.join("."),
                             existing_source.source_type,
                             existing_source.span.line
@@ -4899,9 +7169,25 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
         {
             let is_instance =
                 self.is_data_instance_list(data, current_spec, current_repository, effective);
-            if list.is_some() && !is_instance {
+            if let (Some(body), false) = (list, is_instance) {
+                let reference = body.rows.iter().find_map(|row| match row {
+                    ast::InstanceListRow::Values { values, .. } => {
+                        values.iter().find_map(|value| match value {
+                            WithRhs::Reference { target } => Some(target.to_string()),
+                            WithRhs::Literal(_) => None,
+                        })
+                    }
+                    ast::InstanceListRow::Fields { .. } => None,
+                });
+                let message = match (&body.key, reference) {
+                    (None, Some(reference)) => format!(
+                        "a row of value list `{}` is a value (`-> with 2 eur`), not a reference: `{reference}`",
+                        data.reference.name
+                    ),
+                    _ => "value lists are numbered; `-> key` is for instance lists".to_string(),
+                };
                 self.errors.push(Error::validation_with_context(
-                    "value lists are numbered; `-> key` is for instance lists".to_string(),
+                    message,
                     Some(data.source_location.clone()),
                     None::<String>,
                     Some(self.main_spec),
@@ -5026,6 +7312,9 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
             ParsedDataValue::Import { .. } => {
                 unreachable!("BUG: `uses {data_path}` is added as an import row")
             }
+            ParsedDataValue::OwnRows { .. } => {
+                unreachable!("BUG: `uses` inside its own spec `{data_path}` is no data")
+            }
         }
     }
 
@@ -5038,7 +7327,6 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
         current_spec: &'a LemmaSpec,
         current_repository: &Arc<LemmaRepository>,
         effective: &EffectiveDate,
-        bindings: &DataBindings,
     ) {
         let data_path = DataPath::local(data.reference.name.clone());
         if self.is_duplicate_data(data, &data_path, current_spec) {
@@ -5110,6 +7398,17 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
             }
         };
 
+        let row_writes = discovery::data_instance_list_element(data).and_then(|alias| {
+            match self.data.get(&DataPath::local(alias.to_string())) {
+                Some(DataDefinition::Import {
+                    row,
+                    pin: None,
+                    global: None,
+                    ..
+                }) if *row.identity == identity => Some(Arc::clone(row)),
+                _ => None,
+            }
+        });
         let store = match &template {
             Some(template) => {
                 let row_identity = Arc::new(identity.clone());
@@ -5121,7 +7420,7 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                         spec: current_spec,
                         repository: current_repository,
                         effective,
-                        bindings,
+                        row_writes: row_writes.as_deref(),
                     },
                     list,
                 );
@@ -5186,8 +7485,49 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                 source,
             },
         );
-        let source = InstanceListSource::new(identity, key, store);
+        if let Some(row) = &row_writes {
+            self.reject_written_keys(row, &key, &data_path, &data.source_location);
+            self.writes.write_rows(data_path.clone(), Arc::clone(row));
+        }
+        let source = InstanceListSource::new(identity, key, store, row_writes);
         self.instance_lists.sources.insert(data_path, source);
+    }
+
+    /// `row` writes on every row of list `list`: none of the list's key fields, since
+    /// rows of a list differ in their key.
+    fn reject_written_keys(
+        &mut self,
+        row: &RowInstance,
+        key: &ListKey,
+        list: &DataPath,
+        source: &Source,
+    ) {
+        let ListKey::Fields(fields) = key else {
+            return;
+        };
+        let template_data = if *row.identity == self.instance_lists.self_identity {
+            &self.data
+        } else {
+            &self.template_of(&row.identity).data
+        };
+        let written: Vec<String> = fields
+            .iter()
+            .filter(|field| {
+                template_data
+                    .get_index_of(&field.path)
+                    .is_some_and(|slot| row.bindings[slot].is_some())
+            })
+            .map(|field| field.name.clone())
+            .collect();
+        for field in written {
+            self.errors.push(self.engine_error(
+                format!(
+                    "key field `{field}` of `{}` is written on every row by `uses {} -> with`; rows of a list differ in their key",
+                    list.data, row.origin
+                ),
+                source,
+            ));
+        }
     }
 
     fn reject_spec_option_rows(&mut self, list: &ast::InstanceListBody) {
@@ -5604,20 +7944,28 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
         if failed {
             return None;
         }
-        Some(self.binding_row(RowWrite {
-            identity: Arc::clone(site.identity),
-            template: Arc::clone(site.template),
-            origin: RowOrigin::Written {
-                instance: SpecInstance {
-                    prefix: prefix.clone(),
-                },
+        // A dotted field (`item.price`) is a write of this plan through the row.
+        let (own, paths): (DataBindings, DataBindings) =
+            bindings.into_iter().partition(|(key, _)| key.len() == 1);
+        let at = dotted_parts(&prefix);
+        let row = self.binding_row(
+            Arc::clone(site.identity),
+            site.template,
+            RowOrigin::Written {
+                instance: SpecInstance { prefix },
                 source: source.clone(),
+                copy_of: None,
             },
-            base: vec![None; site.template.data.len()],
-            bindings,
-            prefix,
-            hops: 0,
-        }))
+            &own,
+        );
+        let number = at.last().cloned().unwrap_or_default();
+        for slot in (0..row.bindings.len()).filter(|slot| row.bindings[*slot].is_some()) {
+            if let Some(message) = site.written_by_list(slot, &number) {
+                self.errors.push(self.engine_error(message, source));
+            }
+        }
+        self.write_paths(&at, site.template, &row, &paths);
+        Some(row)
     }
 
     /// `-> with ada`: a row written with every binding of `uses ada`.
@@ -5652,8 +8000,18 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                 return None;
             }
         };
-        let instance_identity = match self.data.get(&DataPath::local(target.name.clone())) {
-            Some(DataDefinition::Import { row, .. }) => Arc::clone(&row.identity),
+        let copied = match self.data.get(&DataPath::local(target.name.clone())) {
+            Some(DataDefinition::Import { pin: Some(_), .. }) => {
+                self.errors.push(self.engine_error(
+                    format!(
+                        "cannot seal `uses {}` into a list: it uses `-> effective`",
+                        target.name
+                    ),
+                    source,
+                ));
+                return None;
+            }
+            Some(DataDefinition::Import { row, .. }) => Arc::clone(row),
             Some(_) | None => {
                 self.errors.push(self.engine_error(
                     format!(
@@ -5665,55 +8023,40 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                 return None;
             }
         };
-        if instance_identity != *site.identity {
+        if copied.identity != *site.identity {
             self.errors.push(self.engine_error(
                 format!(
                     "`{}` is a `{}` instance; rows of `{list}` are `{}`",
-                    target.name, instance_identity, site.identity
+                    target.name, copied.identity, site.identity
                 ),
                 source,
             ));
             return None;
         }
-        Some(self.binding_row(RowWrite {
-            identity: instance_identity,
-            template: Arc::clone(site.template),
-            origin: RowOrigin::Written {
-                instance: SpecInstance {
-                    prefix: prefix.clone(),
-                },
-                source: source.clone(),
-            },
-            base: vec![None; site.template.data.len()],
-            bindings: bindings_under(site.bindings, &target.name),
-            prefix,
-            hops: 0,
-        }))
-    }
-
-    /// Row spec identity and template plan of the list at `path` in `template`.
-    fn nested_row_template(
-        &self,
-        template: &ExecutionPlan,
-        path: &DataPath,
-    ) -> (Arc<SpecIdentity>, Arc<ExecutionPlan>) {
-        let source = template
-            .instance_lists
-            .get(path)
-            .unwrap_or_else(|| panic!("BUG: list binding '{path}' is not a list on the row spec"));
-        let plan = match self.row_template_of(&source.identity) {
-            Some(RowTemplate::Plan(plan)) => plan,
-            Some(RowTemplate::Root) => {
-                panic!(
-                    "BUG: copied rows of the root spec need an import cycle, rejected at discovery"
-                )
+        // The row is a copy of `uses target` (rule 4): it holds nothing of its own. What
+        // it copies cannot write a field the list writes on every row.
+        let number = prefix
+            .last()
+            .and_then(|segment| segment.row)
+            .map(|n| n.to_string())
+            .unwrap_or_default();
+        for slot in (0..copied.bindings.len()).filter(|slot| copied.bindings[*slot].is_some()) {
+            if let Some(message) = site.written_by_list(slot, &number) {
+                self.errors.push(self.engine_error(message, source));
             }
-            None => panic!(
-                "BUG: row template of '{}' was planned before its consumers",
-                source.identity.spec
-            ),
-        };
-        (Arc::new(source.identity.clone()), plan)
+        }
+        let path = dotted_parts(&prefix);
+        let copy = Arc::new(RowInstance {
+            identity: Arc::clone(site.identity),
+            origin: RowOrigin::Written {
+                instance: SpecInstance { prefix },
+                source: source.clone(),
+                copy_of: None,
+            },
+            bindings: vec![None; site.template.data.len()].into(),
+        });
+        self.writes.copy(path, &copy, &target.name, copied);
+        Some(copy)
     }
 
     /// Store of `rows`. Key values of a keyed list are written values and unique;
@@ -5725,6 +8068,17 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
         source: &Source,
         template: &ExecutionPlan,
     ) -> Arc<RowStore> {
+        // A copy's key is the key of what it copies, read at evaluation: no index.
+        let has_copies = rows.iter().any(|row| match &row.origin {
+            RowOrigin::Written { instance, .. } => self
+                .writes
+                .copy_of(&dotted_parts(&instance.prefix), row)
+                .is_some(),
+            _ => false,
+        });
+        if has_copies {
+            return Arc::new(RowStore::unkeyed(rows));
+        }
         let Some(store_key) = self.row_store_key(&rows, key, source, template) else {
             return Arc::new(RowStore::unkeyed(rows));
         };
@@ -5772,9 +8126,6 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                     Some(RowBinding::Bound(OperationResult::Value(_))) => {}
                     Some(RowBinding::Bound(OperationResult::Veto(_))) => {
                         unreachable!("BUG: stored row literal binding is never a Veto")
-                    }
-                    Some(RowBinding::Rows { .. } | RowBinding::Instance(_)) => {
-                        unreachable!("BUG: key fields are values, never lists or instances")
                     }
                     Some(RowBinding::Deferred { target, .. }) => {
                         let target = match target {
@@ -6235,6 +8586,7 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                 ParsedDataValue::ImportList { .. } => {
                     panic!("BUG: uses list is rejected at parse and must not reach planning");
                 }
+                ParsedDataValue::OwnRows { .. } => {}
                 ParsedDataValue::Import {
                     spec_ref,
                     effective_ref: Some(_),
@@ -6311,7 +8663,13 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
         frame: &SpecTypesFrame<'a>,
         type_resolver: &TypeResolver<'a>,
     ) -> bool {
-        match type_resolver.resolve_and_validate(frame.spec, &frame.effective, &self.local_types) {
+        // One slice of one version resolves once per pass: every template reaching it
+        // shares the resolution (see `SpecTypesInterner`).
+        let identity = type_resolver.identity_at(&frame.repository, frame.spec, &frame.effective);
+        let local_types = &self.local_types;
+        match self.interners.spec_types.get_or_resolve(identity, || {
+            type_resolver.resolve_and_validate(frame.spec, &frame.effective, local_types)
+        }) {
             Ok(resolved_types) => {
                 self.local_types
                     .push((Arc::clone(&frame.repository), frame.spec, resolved_types));
@@ -6355,29 +8713,46 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                 imports.entry(data.reference.name.clone()).or_insert(import);
             }
         }
-        let bindings = self.resolve_instance_alias_bindings(bindings, spec, &imports);
 
         for data in &spec.data {
             if !data.reference.is_local()
+                || matches!(data.value, ParsedDataValue::OwnRows { .. })
                 || self.is_data_instance_list(data, spec, spec_repository, effective)
             {
                 continue;
             }
-            if matches!(data.value, ParsedDataValue::Import { .. }) {
+            if let ParsedDataValue::Import { global, .. } = &data.value {
                 if let Some(planned) = imports.get(&data.reference.name) {
-                    self.add_import(data, planned, &bindings, spec);
+                    // A `uses global` slot reads the one global instance; what it writes
+                    // is written there ([`Self::add_global_slots`]).
+                    if *global {
+                        let key = global_key(spec_repository, planned.primary_identity());
+                        self.add_import(data, planned, &IndexMap::new(), spec, Some(key));
+                    } else {
+                        self.add_import(data, planned, &bindings, spec, None);
+                    }
                 }
                 continue;
             }
             self.add_data(data, spec, spec_repository, effective);
         }
+        self.fill_lists();
         for data in &spec.data {
             if data.reference.is_local()
                 && self.is_data_instance_list(data, spec, spec_repository, effective)
             {
-                self.plan_instance_list(data, spec, spec_repository, effective, &bindings);
+                self.plan_instance_list(data, spec, spec_repository, effective);
             }
         }
+        if let Some(first) = spec.data.first() {
+            let source = first.source_location.clone();
+            self.reject_duplicate_copy_keys(None, &[], &source);
+        }
+        for passed in std::mem::take(&mut self.passed_lists) {
+            self.reject_rows_written_twice(passed);
+        }
+        self.add_global_slots(spec, spec_repository, &imports, &bindings);
+        self.write_own_rows(spec, spec_repository, effective);
 
         let data_map: HashMap<String, &LemmaData> = spec
             .data
@@ -6395,6 +8770,369 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                 effective,
             );
         }
+    }
+
+    /// `uses x -> with f: v` inside `spec x`: what `x` writes on every row of its lists
+    /// of its own rows (rule 2), typed against the plan being built.
+    fn write_own_rows(
+        &mut self,
+        spec: &'a LemmaSpec,
+        spec_repository: &Arc<LemmaRepository>,
+        effective: &EffectiveDate,
+    ) {
+        let Some((data, written)) = spec.data.iter().find_map(|data| match &data.value {
+            ParsedDataValue::OwnRows { bindings, .. } => Some((data, bindings)),
+            _ => None,
+        }) else {
+            return;
+        };
+        let mut bindings: Vec<Option<RowBinding>> = vec![None; self.data.len()];
+        for binding in written {
+            let field = DataPath::local(binding.path.name.clone());
+            let slot = match self.data.get_full(&field) {
+                Some((slot, _, definition))
+                    if binding.path.segments.is_empty()
+                        && !matches!(definition, DataDefinition::Import { .. }) =>
+                {
+                    slot
+                }
+                _ => {
+                    self.errors.push(self.engine_error(
+                        format!(
+                            "`uses {} -> with {}` inside `{}` writes on its own rows; `{}` is no data field of `{}`",
+                            data.reference.name, binding.path, spec.name, binding.path, spec.name
+                        ),
+                        &binding.source_location,
+                    ));
+                    continue;
+                }
+            };
+            if bindings[slot].is_some() {
+                self.errors.push(self.engine_error(
+                    format!(
+                        "'{}' is already filled by a `uses -> with`; a value is filled once",
+                        binding.path
+                    ),
+                    &binding.source_location,
+                ));
+                continue;
+            }
+            let value = match &binding.rhs {
+                ast::UsesBindingRhs::Literal(literal) => {
+                    let Some(field_type) = self.data[&field].resolved_type_arc().cloned() else {
+                        unreachable!("BUG: data `{field}` of the planned spec is untyped")
+                    };
+                    let types = find_types_by_spec(&self.local_types, spec)
+                        .expect("BUG: the planned spec's types are resolved before its data");
+                    match source_row_literal_in(
+                        literal,
+                        &field_type,
+                        &types.unit_index,
+                        &types.resolved,
+                    ) {
+                        Ok(bound) => RowBinding::Bound(OperationResult::from_bound(bound)),
+                        Err(message) => {
+                            self.errors
+                                .push(self.engine_error(message, &binding.source_location));
+                            continue;
+                        }
+                    }
+                }
+                ast::UsesBindingRhs::References { targets } => {
+                    let [target] = targets.as_slice() else {
+                        self.errors.push(self.engine_error(
+                            format!("`-> with {}` of own rows takes one reference", binding.path),
+                            &binding.source_location,
+                        ));
+                        continue;
+                    };
+                    let Some(target) = self.resolve_reference_target_in_spec(
+                        target,
+                        &binding.source_location,
+                        spec,
+                        spec_repository,
+                        effective,
+                    ) else {
+                        continue;
+                    };
+                    RowBinding::Deferred { target }
+                }
+            };
+            bindings[slot] = Some(value);
+        }
+        let row = Arc::new(RowInstance {
+            identity: Arc::new(self.instance_lists.self_identity.clone()),
+            origin: RowOrigin::Import {
+                alias: Arc::from(data.reference.name.as_str()),
+            },
+            bindings: bindings.into(),
+        });
+        let own_lists: Vec<(DataPath, ListKey)> = self
+            .instance_lists
+            .sources
+            .iter()
+            .filter(|(_, source)| source.identity == self.instance_lists.self_identity)
+            .map(|(path, source)| (path.clone(), source.key.clone()))
+            .collect();
+        for (path, key) in own_lists {
+            self.reject_written_keys(&row, &key, &path, &data.source_location);
+            self.writes.write_rows(path.clone(), Arc::clone(&row));
+            if let Some(source) = self.instance_lists.sources.get_mut(&path) {
+                source.row_writes = Some(Arc::clone(&row));
+            }
+        }
+    }
+
+    /// One `uses` slot per global this plan reaches (its own `uses global` slots and every
+    /// global of the templates it holds), named [`GlobalKey::alias_in`]. Every global
+    /// slot at any depth reads that slot's instance. One global names one spec body. The
+    /// global is filled by evaluation data only: `uses global x -> with` is not planned.
+    fn add_global_slots(
+        &mut self,
+        spec: &LemmaSpec,
+        spec_repository: &Arc<LemmaRepository>,
+        imports: &HashMap<String, PlannedImport>,
+        all_bindings: &DataBindings,
+    ) {
+        // Per global: its body, and the spec that names it first.
+        let mut globals: IndexMap<GlobalKey, (SpecIdentity, String)> = IndexMap::new();
+        // Per global: what this spec's own `uses global` slots write on it.
+        let mut own: IndexMap<GlobalKey, DataBindings> = IndexMap::new();
+        let mut versions: Vec<(String, Source)> = Vec::new();
+        let mut note = |globals: &mut IndexMap<GlobalKey, (SpecIdentity, String)>,
+                        key: GlobalKey,
+                        body: &SpecIdentity,
+                        declarer: String,
+                        source: &Source| {
+            match globals.get(&key) {
+                Some((existing, first)) if existing != body => versions.push((
+                    format!(
+                        "`uses global` of '{key}' names {existing} in {first} and {body} in {declarer}; one global is one spec version"
+                    ),
+                    source.clone(),
+                )),
+                Some(_) => {}
+                None => {
+                    globals.insert(key, (body.clone(), declarer));
+                }
+            }
+        };
+        for data in &spec.data {
+            let ParsedDataValue::Import {
+                global: true,
+                bindings,
+                ..
+            } = &data.value
+            else {
+                continue;
+            };
+            let Some(PlannedImport::Static { identity, .. }) = imports.get(&data.reference.name)
+            else {
+                continue;
+            };
+            let key = global_key(spec_repository, identity);
+            if !bindings.is_empty() {
+                let written = own.entry(key.clone()).or_default();
+                for (field, (value, source)) in bindings_under(all_bindings, &data.reference.name) {
+                    if written.contains_key(&field) {
+                        self.errors.push(self.engine_error(
+                            format!(
+                                "'{}' is already filled by a `uses -> with`; a value is filled once",
+                                field.join(".")
+                            ),
+                            &source,
+                        ));
+                        continue;
+                    }
+                    written.insert(field, (value, source));
+                }
+            }
+            note(
+                &mut globals,
+                key.clone(),
+                identity,
+                format!("'{}'", spec.name),
+                &data.source_location,
+            );
+        }
+        for (key, field, value, source) in std::mem::take(&mut self.global_writes) {
+            let written = own.entry(key).or_default();
+            if written.contains_key(&field) {
+                self.errors.push(self.engine_error(
+                    format!(
+                        "'{}' is already filled by a `uses -> with`; a value is filled once",
+                        field.join(".")
+                    ),
+                    &source,
+                ));
+                continue;
+            }
+            written.insert(field, (value, source));
+        }
+        if let Some(first) = spec.data.first() {
+            for template in self.instance_lists.templates.values() {
+                for (key, body) in &template.globals {
+                    note(
+                        &mut globals,
+                        key.clone(),
+                        body,
+                        format!("'{}'", template.identity),
+                        &first.source_location,
+                    );
+                }
+            }
+        }
+        for (message, source) in versions {
+            self.errors.push(self.engine_error(message, &source));
+        }
+        for (key, (body, _)) in globals {
+            let alias = key.alias_in(spec_repository.name.as_deref());
+            let template = Arc::clone(
+                self.instance_lists
+                    .templates
+                    .get(&body)
+                    .expect("BUG: a global's spec body is a recorded template"),
+            );
+            let identity = Arc::new(body.clone());
+            let origin = RowOrigin::Import {
+                alias: Arc::from(alias.as_str()),
+            };
+            let written = own.shift_remove(&key).unwrap_or_default();
+            let (plain, paths): (DataBindings, DataBindings) =
+                written.into_iter().partition(|(field, _)| field.len() == 1);
+            let row = self.binding_row(Arc::clone(&identity), &template, origin, &plain);
+            if !paths.is_empty() {
+                self.write_paths(std::slice::from_ref(&alias), &template, &row, &paths);
+            }
+            let row = self.with_held_writes(&key, &alias, row, spec);
+            self.globals.insert(key.clone(), body);
+            self.data.insert(
+                DataPath::local(alias),
+                DataDefinition::Import {
+                    row,
+                    pin: None,
+                    candidates: BTreeMap::new(),
+                    global: Some(key),
+                    source: spec
+                        .data
+                        .first()
+                        .expect("BUG: a plan that reaches a global has a `uses` row")
+                        .source_location
+                        .clone(),
+                },
+            );
+        }
+    }
+
+    /// `row`, the global row of `key` with this spec's own writes, with the writes of the
+    /// instances this plan holds (rule 7): what the plan of each `uses` writes on the
+    /// global, a reference read in that instance. A field written twice, also by two
+    /// instances of one spec, is a planning error, and so is a list whose rows write on it.
+    fn with_held_writes(
+        &mut self,
+        key: &GlobalKey,
+        alias: &str,
+        row: Arc<RowInstance>,
+        spec: &LemmaSpec,
+    ) -> Arc<RowInstance> {
+        let Some(source) = spec.data.first().map(|data| data.source_location.clone()) else {
+            return row;
+        };
+        let written_by = |template: &ExecutionPlan| -> Option<Arc<RowInstance>> {
+            template
+                .data
+                .iter()
+                .find_map(|(path, definition)| match definition {
+                    DataDefinition::Import {
+                        global: Some(written),
+                        row,
+                        ..
+                    } if written == key
+                        && semantics::is_global_slot_name(&path.data)
+                        && row.bindings.iter().any(Option::is_some) =>
+                    {
+                        Some(Arc::clone(row))
+                    }
+                    _ => None,
+                })
+        };
+        let mut held: Vec<(PathSegment, Arc<RowInstance>)> = Vec::new();
+        for (path, definition) in &self.data {
+            let DataDefinition::Import {
+                row: instance,
+                global: None,
+                ..
+            } = definition
+            else {
+                continue;
+            };
+            let Some(template) = self.instance_lists.templates.get(&instance.identity) else {
+                continue;
+            };
+            if let Some(global_row) = written_by(template) {
+                held.push((
+                    PathSegment::import(&path.data, &instance.identity),
+                    global_row,
+                ));
+            }
+        }
+        for (path, list) in &self.instance_lists.sources {
+            if list.identity == self.instance_lists.self_identity {
+                continue;
+            }
+            let writes = self
+                .instance_lists
+                .templates
+                .get(&list.identity)
+                .is_some_and(|template| written_by(template).is_some());
+            if writes {
+                self.errors.push(self.engine_error(
+                    format!(
+                        "'{alias}' is already filled by a `uses -> with`; a value is filled once: every row of `{}` writes on it",
+                        path.data
+                    ),
+                    &source,
+                ));
+            }
+        }
+        if held.is_empty() {
+            return row;
+        }
+        let template = Arc::clone(&self.instance_lists.templates[&*row.identity]);
+        let mut bindings = row.bindings.to_vec();
+        for (hop, global_row) in held {
+            for (slot, binding) in global_row.bindings.iter().enumerate() {
+                let Some(binding) = binding else {
+                    continue;
+                };
+                if bindings[slot].is_some() {
+                    let (field, _) = template
+                        .data
+                        .get_index(slot)
+                        .expect("BUG: a global row slot is data of its template");
+                    self.errors.push(self.engine_error(
+                        format!(
+                            "'{alias}.{}' is already filled by a `uses -> with`; a value is filled once",
+                            field.input_key()
+                        ),
+                        &source,
+                    ));
+                    continue;
+                }
+                // Written in the instance `hop` names: read there.
+                bindings[slot] = Some(match binding {
+                    RowBinding::Bound(value) => RowBinding::Bound(value.clone()),
+                    RowBinding::Deferred { target } => RowBinding::Deferred {
+                        target: prefix_target(target, &hop),
+                    },
+                });
+            }
+        }
+        Arc::new(RowInstance {
+            identity: Arc::clone(&row.identity),
+            origin: row.origin.clone(),
+            bindings: bindings.into(),
+        })
     }
 
     /// Every temporal body a `uses … -> effective` import can select, without requiring
@@ -6481,11 +9219,22 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
         let ParsedDataValue::Import {
             spec_ref,
             effective_ref,
+            global,
             ..
         } = &data.value
         else {
             unreachable!("BUG: plan_import on non-import data");
         };
+        if *global && effective_ref.is_some() {
+            self.errors.push(self.engine_error(
+                format!(
+                    "`uses global` takes no `-> effective`: every `uses global {}` of a repository names one spec version",
+                    spec_ref.name
+                ),
+                &data.source_location,
+            ));
+            return None;
+        }
         let Some(pin_ref) = effective_ref else {
             let (repository, imported) =
                 match self.resolve_spec_ref(spec_ref, effective, spec, spec_repository) {
@@ -6594,33 +9343,50 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
         planned: &PlannedImport,
         bindings: &DataBindings,
         spec: &LemmaSpec,
+        global: Option<GlobalKey>,
     ) {
         let alias = &data.reference.name;
         let data_path = DataPath::local(alias.clone());
         if self.is_duplicate_data(data, &data_path, spec) {
             return;
         }
-        let under = bindings_under(bindings, alias);
+        let all = bindings_under(bindings, alias);
+        let (copies, all): (DataBindings, DataBindings) = all
+            .into_iter()
+            .partition(|(_, (value, _))| matches!(value, BindingValue::Copies(_)));
+        let (under, paths): (DataBindings, DataBindings) =
+            all.into_iter().partition(|(key, _)| key.len() == 1);
         match planned {
             PlannedImport::Static { identity, template } => {
-                let prefix = vec![PathSegment::import(alias, identity)];
-                let row = self.binding_row(RowWrite {
-                    base: vec![None; template.data.len()],
-                    identity: Arc::clone(identity),
-                    template: Arc::clone(template),
-                    origin: RowOrigin::Import {
+                let row = self.binding_row(
+                    Arc::clone(identity),
+                    template,
+                    RowOrigin::Import {
                         alias: Arc::from(alias.as_str()),
                     },
-                    bindings: under,
-                    prefix,
-                    hops: 0,
-                });
+                    &under,
+                );
+                self.write_paths(std::slice::from_ref(alias), template, &row, &paths);
+                for (key, (value, source)) in copies {
+                    let BindingValue::Copies(aliases) = value else {
+                        unreachable!("BUG: partitioned above");
+                    };
+                    self.pending_fills.push(PendingFill {
+                        at: vec![alias.clone()],
+                        template: Arc::clone(template),
+                        row: Arc::clone(&row),
+                        key,
+                        aliases,
+                        source,
+                    });
+                }
                 self.data.insert(
                     data_path,
                     DataDefinition::Import {
                         row,
                         pin: None,
                         candidates: BTreeMap::new(),
+                        global,
                         source: data.source_location.clone(),
                     },
                 );
@@ -6634,30 +9400,15 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                 }
                 let mut candidate_rows = BTreeMap::new();
                 for (identity, template) in candidates {
-                    for binding in under.keys() {
-                        let slot = binding.last().expect("BUG: binding key is never empty");
-                        let path = DataPath::local(slot.clone());
-                        if !template.data.contains_key(&path)
-                            && !template
-                                .data
-                                .keys()
-                                .any(|data_path| data_path.input_key() == *slot)
-                        {
-                            // Binding paths may be multi-segment; binding_row reports missing slots.
-                        }
-                    }
-                    let prefix = vec![PathSegment::import(alias, identity)];
-                    let row = self.binding_row(RowWrite {
-                        base: vec![None; template.data.len()],
-                        identity: Arc::clone(identity),
-                        template: Arc::clone(template),
-                        origin: RowOrigin::Import {
+                    let row = self.binding_row(
+                        Arc::clone(identity),
+                        template,
+                        RowOrigin::Import {
                             alias: Arc::from(alias.as_str()),
                         },
-                        bindings: under.clone(),
-                        prefix,
-                        hops: 0,
-                    });
+                        &under,
+                    );
+                    self.write_paths(std::slice::from_ref(alias), template, &row, &paths);
                     candidate_rows.insert(identity.as_ref().clone(), row);
                 }
                 let row = Arc::clone(
@@ -6672,6 +9423,7 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                         row,
                         pin: Some(pin.clone()),
                         candidates: candidate_rows,
+                        global,
                         source: data.source_location.clone(),
                     },
                 );
@@ -6736,254 +9488,762 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
         ))
     }
 
-    /// The row `write` describes, with every row its bindings hold. A list binding's
-    /// copies are rows owned by the writing plan; a binding through a nested `uses`
-    /// (`-> with j.x: 2`) writes over that import's row, held as [`RowBinding::Instance`].
-    /// A binding that does not type is an error and leaves its slot as the base has it.
-    fn binding_row(&mut self, write: RowWrite) -> Arc<RowInstance> {
-        /// A list binding of template slot `slot`, filled by the rows of its copies.
-        struct PendingList {
-            slot: usize,
-            rows: Vec<Arc<RowInstance>>,
-            row_type: Arc<LemmaType>,
-            key: ListKey,
-            template: Arc<ExecutionPlan>,
-            source: Source,
-        }
-
-        struct Pending {
-            identity: Arc<SpecIdentity>,
-            origin: RowOrigin,
-            hops: u32,
-            bindings: Vec<Option<RowBinding>>,
-            lists: Vec<PendingList>,
-            /// Row and slot that holds this row.
-            parent: Option<(usize, usize)>,
-        }
-
-        let mut pending: Vec<Pending> = Vec::new();
-        let mut writes: Vec<(RowWrite, Option<(usize, usize)>)> = vec![(write, None)];
-        while let Some((write, parent)) = writes.pop() {
-            let row = pending.len();
-            let mut bindings = write.base;
-            let mut lists = Vec::new();
-            let mut nested: IndexMap<String, DataBindings> = IndexMap::new();
-            for (key, (value, source)) in &write.bindings {
-                let (name, rest) = key.split_first().expect("BUG: binding key is never empty");
-                let path = DataPath::local(name.clone());
-                let (slot, _, definition) =
-                    write.template.data.get_full(&path).unwrap_or_else(|| {
-                        panic!(
-                            "BUG: binding `{}` is not data of `{}`",
-                            key.join("."),
-                            write.template.identity.spec
-                        )
+    /// The row of `identity` with `bindings` written on its fields, each a literal or a
+    /// reference read in the spec that wrote it. A binding that does not type is an error
+    /// and leaves its field unset.
+    fn binding_row(
+        &mut self,
+        identity: Arc<SpecIdentity>,
+        template: &ExecutionPlan,
+        origin: RowOrigin,
+        bindings: &DataBindings,
+    ) -> Arc<RowInstance> {
+        let mut slots: Vec<Option<RowBinding>> = vec![None; template.data.len()];
+        for (key, (value, source)) in bindings {
+            let [name] = key.as_slice() else {
+                unreachable!(
+                    "BUG: binding `{}` writes through an instance",
+                    key.join(".")
+                )
+            };
+            let (slot, _, definition) = template
+                .data
+                .get_full(&DataPath::local(name.clone()))
+                .unwrap_or_else(|| {
+                    panic!(
+                        "BUG: binding `{name}` is not data of `{}`",
+                        template.identity.spec
+                    )
+                });
+            if matches!(definition, DataDefinition::Import { .. }) {
+                self.errors.push(self.engine_error(
+                    format!("cannot bind import alias '{name}' as a value"),
+                    source,
+                ));
+                continue;
+            }
+            match value {
+                BindingValue::Literal(literal) => {
+                    let field_type = definition
+                        .resolved_type_arc()
+                        .expect("BUG: a value slot of a template plan is typed");
+                    match source_row_literal(literal, field_type, template) {
+                        Ok(bound) => {
+                            slots[slot] =
+                                Some(RowBinding::Bound(OperationResult::from_bound(bound)));
+                        }
+                        Err(message) => self.errors.push(self.engine_error(message, source)),
+                    }
+                }
+                BindingValue::Reference { target } => {
+                    if matches!(definition, DataDefinition::InstanceList { .. }) {
+                        self.passed_lists.push(PassedList {
+                            row_writes: template
+                                .instance_lists
+                                .get(&DataPath::local(name.clone()))
+                                .and_then(|list| list.row_writes.clone()),
+                            row_template: template
+                                .instance_lists
+                                .get(&DataPath::local(name.clone()))
+                                .map(|list| list.identity.clone()),
+                            list: name.clone(),
+                            target: target.clone(),
+                            source: source.clone(),
+                        });
+                    }
+                    slots[slot] = Some(RowBinding::Deferred {
+                        target: target.clone(),
                     });
-                if !rest.is_empty() {
-                    assert!(
-                        matches!(definition, DataDefinition::Import { .. }),
-                        "BUG: binding `{}` steps through `{name}`, which is not a `uses`",
-                        key.join(".")
+                }
+                BindingValue::Copies(_) => {
+                    unreachable!("BUG: copies fill a list after the `uses` are planned")
+                }
+            }
+        }
+        Arc::new(RowInstance {
+            identity,
+            origin,
+            bindings: slots.into(),
+        })
+    }
+
+    /// The writes `paths` (keys relative to the instance at `at`, each a path and a
+    /// field) on the instances they name inside it; its row is `row` of plan `template`.
+    /// Each is this plan's ([`fill::Writes`]): a field a holder on the way writes is
+    /// written twice.
+    fn write_paths(
+        &mut self,
+        at: &[String],
+        template: &Arc<ExecutionPlan>,
+        row: &Arc<RowInstance>,
+        paths: &DataBindings,
+    ) {
+        let mut rekeyed: Vec<(Arc<ExecutionPlan>, Vec<String>, DataPath, Source)> = Vec::new();
+        let mut copy_keys: Vec<(Arc<ExecutionPlan>, Vec<String>, Source)> = Vec::new();
+        for (key, (value, source)) in paths {
+            let (field, path) = key.split_last().expect("BUG: a binding key is never empty");
+            let reached = {
+                let templates = &self.instance_lists.templates;
+
+                fill::reach(
+                    Arc::clone(template),
+                    Arc::clone(row),
+                    path,
+                    field,
+                    templates,
+                    (&self.writes, at),
+                )
+            };
+            let reached = match reached {
+                Ok(fill::Reach::Fields(reached)) => reached,
+                Ok(fill::Reach::Global { slot }) => {
+                    self.write_through_global(
+                        template,
+                        &path[..slot],
+                        &path[slot],
+                        &key[slot + 1..],
+                        value,
+                        source,
                     );
-                    nested
-                        .entry(name.clone())
-                        .or_default()
-                        .insert(rest.to_vec(), (value.clone(), source.clone()));
                     continue;
                 }
-                if matches!(definition, DataDefinition::Import { .. }) {
-                    let bound = write
-                        .prefix
-                        .iter()
-                        .map(PathSegment::input_key)
-                        .chain(std::iter::once(name.clone()))
-                        .collect::<Vec<_>>()
-                        .join(".");
+                Err(message) => {
                     self.errors.push(self.engine_error(
-                        format!("cannot bind import alias '{bound}' as a value"),
+                        format!("binding `{}.{}`: {message}", at.join("."), key.join(".")),
                         source,
                     ));
                     continue;
                 }
-                match value {
+            };
+            if let Some(message) = self.key_written_through_uses(template, path, field) {
+                self.errors.push(self.engine_error(message, source));
+                continue;
+            }
+            let mut binding = None;
+            let spec = reached
+                .first()
+                .map(|target| target.template.identity.clone());
+            let keys_list = reached.first().and_then(|target| target.keys_list.clone());
+            let target_rows: Vec<Arc<RowInstance>> = reached
+                .iter()
+                .map(|target| Arc::clone(&target.row))
+                .collect();
+            for target in reached {
+                if target.written {
+                    self.errors.push(self.engine_error(
+                        format!(
+                            "'{}.{}' is already filled by a `uses -> with`; a value is filled once",
+                            at.join("."),
+                            key.join(".")
+                        ),
+                        source,
+                    ));
+                    binding = None;
+                    break;
+                }
+                let definition = &target.template.data[&target.field];
+                let written = match value {
                     BindingValue::Literal(literal) => {
                         let field_type = definition
                             .resolved_type_arc()
                             .expect("BUG: a value slot of a template plan is typed");
-                        match source_row_literal(literal, field_type, &write.template) {
-                            Ok(bound) => {
-                                bindings[slot] =
-                                    Some(RowBinding::Bound(OperationResult::from_bound(bound)));
-                            }
+                        match source_row_literal(literal, field_type, &target.template) {
+                            Ok(bound) => RowBinding::Bound(OperationResult::from_bound(bound)),
                             Err(message) => {
                                 self.errors.push(self.engine_error(message, source));
+                                binding = None;
+                                break;
                             }
                         }
                     }
-                    BindingValue::Reference { target, .. } => {
-                        bindings[slot] = Some(RowBinding::Deferred {
-                            target: target.clone(),
-                            hops: write.hops,
-                        });
-                    }
-                    BindingValue::InstanceRows(copies) => {
-                        let (nested_identity, nested_template) =
-                            self.nested_row_template(&write.template, &path);
-                        let row_type = Arc::new(LemmaType::primitive(TypeSpecification::Spec {
-                            spec: nested_identity.as_ref().clone(),
-                        }));
-                        lists.push(PendingList {
-                            slot,
-                            rows: Vec::new(),
-                            row_type,
-                            key: write
-                                .template
-                                .instance_lists
-                                .get(&path)
-                                .expect(
-                                    "BUG: a list binding slot is an instance list of its template",
-                                )
-                                .key
-                                .clone(),
-                            template: Arc::clone(&nested_template),
-                            source: source.clone(),
-                        });
-                        let list_name: Arc<str> = Arc::from(name.as_str());
-                        let spec_name: Arc<str> = Arc::from(nested_identity.spec.as_str());
-                        let repository: Option<Arc<str>> =
-                            nested_identity.repository.as_deref().map(Arc::from);
-                        for (index, copy) in copies.iter().enumerate() {
-                            if copy.identity != *nested_identity {
-                                self.errors.push(self.engine_error(
-                                    format!(
-                                        "`{}` is a `{}` instance; rows of `{name}` are `{}`",
-                                        copy.name, copy.identity, nested_identity
-                                    ),
-                                    &copy.source,
-                                ));
-                                continue;
-                            }
-                            let segment = PathSegment::list_row_shared(
-                                &list_name,
-                                index + 1,
-                                &spec_name,
-                                repository.as_ref(),
-                            );
-                            let prefix: Vec<PathSegment> =
-                                write.prefix.iter().cloned().chain([segment]).collect();
-                            writes.push((
-                                RowWrite {
-                                    identity: Arc::clone(&nested_identity),
-                                    base: vec![None; nested_template.data.len()],
-                                    template: Arc::clone(&nested_template),
-                                    origin: RowOrigin::Written {
-                                        instance: SpecInstance {
-                                            prefix: prefix.clone(),
-                                        },
-                                        source: copy.source.clone(),
-                                    },
-                                    bindings: copy.bindings.clone(),
-                                    prefix,
-                                    hops: 0,
-                                },
-                                Some((row, slot)),
-                            ));
-                        }
-                    }
-                    BindingValue::InstanceAliases(_) => unreachable!(
-                        "BUG: instance aliases are resolved to rows before rows are built"
-                    ),
-                }
-            }
-            for (name, sub) in nested {
-                let path = DataPath::local(name.clone());
-                let (slot, _, definition) = write
-                    .template
-                    .data
-                    .get_full(&path)
-                    .expect("BUG: nested binding slot is template data");
-                let DataDefinition::Import {
-                    row: template_row, ..
-                } = definition
-                else {
-                    unreachable!("BUG: nested binding slot is a `uses`");
-                };
-                let base = match &bindings[slot] {
-                    Some(RowBinding::Instance(written)) => written.bindings.to_vec(),
-                    None => template_row.bindings.to_vec(),
-                    Some(other) => panic!("BUG: `uses` slot `{name}` holds {other:?}"),
-                };
-                let identity = Arc::clone(&template_row.identity);
-                let template = self.template_of(&identity);
-                let prefix: Vec<PathSegment> = write
-                    .prefix
-                    .iter()
-                    .cloned()
-                    .chain([PathSegment::import(&name, &identity)])
-                    .collect();
-                writes.push((
-                    RowWrite {
-                        identity,
-                        template,
-                        origin: template_row.origin.clone(),
-                        base,
-                        bindings: sub,
-                        prefix,
-                        hops: write.hops + 1,
+                    BindingValue::Reference { target } => RowBinding::Deferred {
+                        target: target.clone(),
                     },
-                    Some((row, slot)),
+                    BindingValue::Copies(_) => {
+                        unreachable!("BUG: copies fill a list after the `uses` are planned")
+                    }
+                };
+                binding.get_or_insert(written);
+            }
+            if let (Some(binding), Some(spec)) = (binding, spec) {
+                let instance: Vec<String> = at.iter().chain(path).cloned().collect();
+                // The written instance may be the source of copies in a keyed list of
+                // its holder.
+                if let Ok(holder) = fill::reach_instance(
+                    Arc::clone(template),
+                    &path[..path.len() - 1],
+                    &self.instance_lists.templates,
+                ) {
+                    copy_keys.push((
+                        holder,
+                        instance[..instance.len() - 1].to_vec(),
+                        source.clone(),
+                    ));
+                }
+                if let Some((holder, list, holder_row)) = keys_list {
+                    let holder_path = instance[..instance.len() - 2].to_vec();
+                    self.writes
+                        .rekey(holder_path.clone(), list.clone(), &holder_row);
+                    rekeyed.push((holder, holder_path, list, source.clone()));
+                }
+                self.writes.insert(
+                    instance,
+                    fill::Write {
+                        field: DataPath::local(field.clone()),
+                        binding,
+                        spec,
+                        source: source.clone(),
+                    },
+                    &target_rows,
+                );
+            }
+        }
+        for (holder, holder_path, list, source) in rekeyed {
+            self.reject_duplicate_written_keys(&holder, &holder_path, &list, &source);
+        }
+        for (holder, holder_path, source) in copy_keys {
+            self.reject_duplicate_copy_keys(Some(&holder), &holder_path, &source);
+        }
+    }
+
+    /// The rows of the list `passed.target` names become copies in a list whose `uses`
+    /// writes on every row (rules 2 and 4): a field both write is written twice, a
+    /// planning error. The rows are those a list of this plan holds, or those a rule of
+    /// a `uses` of it writes inline.
+    fn reject_rows_written_twice(&mut self, passed: PassedList) {
+        let (Some(written), Some(identity)) = (&passed.row_writes, &passed.row_template) else {
+            return;
+        };
+        let Some(row_template) = self.instance_lists.templates.get(identity).cloned() else {
+            return;
+        };
+        let fields: Vec<DataPath> = match &passed.target {
+            ReferenceTarget::Data(list) if list.segments.is_empty() => {
+                let Some(source) = self.instance_lists.sources.get(list) else {
+                    return;
+                };
+                source
+                    .store
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(index, row)| {
+                        let copied = self
+                            .writes
+                            .copy_of(&[list.data.clone(), (index + 1).to_string()], row)
+                            .cloned();
+                        let held: &RowInstance = match &copied {
+                            Some(copied) => copied,
+                            None => row,
+                        };
+                        held.bindings
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, binding)| binding.is_some())
+                            .filter_map(|(slot, _)| row_template.data.get_index(slot))
+                            .map(|(path, _)| path.clone())
+                            .collect::<Vec<_>>()
+                    })
+                    .collect()
+            }
+            ReferenceTarget::Rule(rule) => {
+                let [hop] = rule.segments.as_slice() else {
+                    return;
+                };
+                let Some(DataDefinition::Import { row, .. }) =
+                    self.data.get(&DataPath::local(hop.uses.to_string()))
+                else {
+                    return;
+                };
+                let Some(held) = self.instance_lists.templates.get(&row.identity) else {
+                    return;
+                };
+                held.rule_candidates
+                    .get(&RulePath::new(Vec::new(), rule.rule.clone()))
+                    .map(|candidates| {
+                        candidates
+                            .inline_rows
+                            .iter()
+                            .flat_map(|row| row.fields.iter().map(|(field, _)| field.clone()))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            }
+            ReferenceTarget::Data(_) => return,
+        };
+        for field in fields {
+            if written.get_binding(&row_template, &field).is_some() {
+                self.errors.push(self.engine_error(
+                    format!(
+                        "'{}.{}' is already filled by a `uses -> with`; a value is filled once: `uses {} -> with` writes it on every row",
+                        passed.list,
+                        field.input_key(),
+                        written.origin
+                    ),
+                    &passed.source,
+                ));
+                return;
+            }
+        }
+    }
+
+    /// Fills each list of [`Self::pending_fills`] with copies of the `uses` it names
+    /// (rule 4): a row per alias, holding nothing of its own. The rows are this plan's
+    /// ([`fill::Writes::fill_list`]). A copy that reaches itself is a planning error.
+    fn fill_lists(&mut self) {
+        let fills = std::mem::take(&mut self.pending_fills);
+        // Aliases whose own lists hold copies, for the cycle check.
+        let mut copies_of: Vec<(String, Vec<String>)> = Vec::new();
+        for fill in &fills {
+            if let [alias] = fill.at.as_slice() {
+                copies_of.push((
+                    alias.clone(),
+                    fill.aliases.iter().map(|a| a.name.clone()).collect(),
                 ));
             }
-            pending.push(Pending {
-                identity: write.identity,
-                origin: write.origin,
-                hops: write.hops,
-                bindings,
-                lists,
-                parent,
-            });
         }
+        for fill in fills {
+            let (list, path) = fill
+                .key
+                .split_last()
+                .expect("BUG: a binding key is never empty");
+            if let Some(cycle) = copy_cycle(&fill.at, &fill.aliases, &copies_of) {
+                self.errors.push(self.engine_error(
+                    format!(
+                        "Circular instance-list source wiring: {}",
+                        cycle.join(" -> ")
+                    ),
+                    &fill.source,
+                ));
+                continue;
+            }
+            let holder_rows: Vec<Arc<RowInstance>>;
+            let (reached, written) = {
+                let templates = &self.instance_lists.templates;
 
-        // Rows complete last to first: every row completes before the row holding it,
-        // and each list's rows arrive in order.
-        loop {
-            let row = pending.pop().expect("BUG: the written row is pending");
-            let mut bindings = row.bindings;
-            for list in row.lists {
-                let rows =
-                    match self.row_store_key(&list.rows, &list.key, &list.source, &list.template) {
-                        None => list.rows,
-                        Some(store_key) => match RowStore::keyed(list.rows, store_key) {
-                            Ok(store) => store.rows,
-                            Err((message, unkeyed)) => {
-                                self.errors.push(self.engine_error(message, &list.source));
-                                unkeyed.rows
-                            }
-                        },
-                    };
-                bindings[list.slot] = Some(RowBinding::Rows {
-                    rows,
-                    row_type: list.row_type,
-                    hops: row.hops,
-                });
-            }
-            let built = Arc::new(RowInstance {
-                identity: row.identity,
-                origin: row.origin,
-                bindings: bindings.into(),
-            });
-            let Some((holder, slot)) = row.parent else {
-                assert!(
-                    pending.is_empty(),
-                    "BUG: only the written row has no holder"
+                let reached_list = fill::reach(
+                    Arc::clone(&fill.template),
+                    Arc::clone(&fill.row),
+                    path,
+                    list,
+                    templates,
+                    (&self.writes, &fill.at),
                 );
-                return built;
+                let written = matches!(
+                    &reached_list,
+                    Ok(fill::Reach::Fields(fields)) if fields.iter().any(|field| field.written)
+                );
+                holder_rows = match reached_list {
+                    Ok(fill::Reach::Fields(fields)) => {
+                        fields.into_iter().map(|field| field.row).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                (
+                    fill::reach_instance(Arc::clone(&fill.template), path, templates),
+                    written,
+                )
             };
-            let holder = &mut pending[holder];
-            match holder.lists.iter_mut().find(|list| list.slot == slot) {
-                Some(list) => list.rows.push(built),
-                None => holder.bindings[slot] = Some(RowBinding::Instance(built)),
+            if written {
+                self.errors.push(self.engine_error(
+                    format!(
+                        "'{}.{}' is already filled by a `uses -> with`; a value is filled once",
+                        fill.at.join("."),
+                        fill.key.join(".")
+                    ),
+                    &fill.source,
+                ));
+                continue;
             }
+            let holder = match reached {
+                Ok(holder) => holder,
+                Err(message) => {
+                    self.errors.push(self.engine_error(
+                        format!(
+                            "binding `{}.{}`: {message}",
+                            fill.at.join("."),
+                            fill.key.join(".")
+                        ),
+                        &fill.source,
+                    ));
+                    continue;
+                }
+            };
+            let list_path = DataPath::local(list.clone());
+            let Some(source_list) = holder.instance_lists.get(&list_path) else {
+                self.errors.push(self.engine_error(
+                    format!("`{list}` is no instance list of `{}`", holder.identity.spec),
+                    &fill.source,
+                ));
+                continue;
+            };
+            let identity = Arc::new(source_list.identity.clone());
+            let row_template = self.template_of(&identity);
+            let list_name: Arc<str> = Arc::from(list.as_str());
+            let spec_name: Arc<str> = Arc::from(identity.spec.as_str());
+            let repository: Option<Arc<str>> = identity.repository.as_deref().map(Arc::from);
+            let at: Vec<String> = fill.at.iter().chain(path).cloned().collect();
+            let mut rows = Vec::with_capacity(fill.aliases.len());
+            let mut failed = false;
+            for (index, alias) in fill.aliases.iter().enumerate() {
+                let copied = match self.data.get(&DataPath::local(alias.name.clone())) {
+                    Some(DataDefinition::Import { pin: Some(_), .. }) => {
+                        self.errors.push(self.engine_error(
+                            format!(
+                                "cannot seal `uses {}` into a list: it uses `-> effective`",
+                                alias.name
+                            ),
+                            &fill.source,
+                        ));
+                        failed = true;
+                        continue;
+                    }
+                    Some(DataDefinition::Import { row, .. }) => Arc::clone(row),
+                    Some(_) | None => {
+                        self.errors.push(self.engine_error(
+                            format!(
+                                "binding `{}.{}` replaces instance list `{list}` with `{alias}`, which is not a `uses` instance of `{}`; list slots take `uses` aliases",
+                                fill.at.join("."),
+                                fill.key.join("."),
+                                self.main_spec.name
+                            ),
+                            &fill.source,
+                        ));
+                        failed = true;
+                        continue;
+                    }
+                };
+                if copied.identity != identity {
+                    self.errors.push(self.engine_error(
+                        format!(
+                            "`{}` is a `{}` instance; rows of `{list}` are `{}`",
+                            alias.name, copied.identity, identity
+                        ),
+                        &fill.source,
+                    ));
+                    failed = true;
+                    continue;
+                }
+                // What it copies cannot write a field the list writes on every row.
+                if let Some(written) = &source_list.row_writes {
+                    if let Some(slot) = (0..copied.bindings.len()).find(|slot| {
+                        copied.bindings[*slot].is_some() && written.bindings[*slot].is_some()
+                    }) {
+                        let (field, _) = row_template
+                            .data
+                            .get_index(slot)
+                            .expect("BUG: a row slot is data of its template");
+                        self.errors.push(self.engine_error(
+                            format!(
+                                "'{}.{list}.{}.{}' is already filled by a `uses -> with`; a value is filled once: `uses {} -> with` writes it on every row",
+                                at.join("."),
+                                index + 1,
+                                field.input_key(),
+                                written.origin
+                            ),
+                            &fill.source,
+                        ));
+                        failed = true;
+                        continue;
+                    }
+                }
+                let segment = PathSegment::list_row_shared(
+                    &list_name,
+                    index + 1,
+                    &spec_name,
+                    repository.as_ref(),
+                );
+                let row_path: Vec<String> = at
+                    .iter()
+                    .cloned()
+                    .chain([list.clone(), (index + 1).to_string()])
+                    .collect();
+                let copy = Arc::new(RowInstance {
+                    identity: Arc::clone(&identity),
+                    origin: RowOrigin::Written {
+                        instance: SpecInstance {
+                            prefix: vec![segment],
+                        },
+                        source: fill.source.clone(),
+                        copy_of: None,
+                    },
+                    bindings: vec![None; row_template.data.len()].into(),
+                });
+                self.writes.copy(row_path, &copy, &alias.name, copied);
+                rows.push(copy);
+            }
+            if failed {
+                continue;
+            }
+            // Copies of a keyed list differ in the key of what they copy.
+            if let ListKey::Fields(fields) = &source_list.key {
+                let mut seen: Vec<(Vec<Option<ValueKind>>, &str)> = Vec::new();
+                for alias in &fill.aliases {
+                    let Some(DataDefinition::Import { row: copied, .. }) =
+                        self.data.get(&DataPath::local(alias.name.clone()))
+                    else {
+                        continue;
+                    };
+                    let key: Vec<Option<ValueKind>> = fields
+                        .iter()
+                        .map(
+                            |field| match copied.get_binding(&row_template, &field.path) {
+                                Some(RowBinding::Bound(OperationResult::Value(bound))) => {
+                                    Some(bound.value.clone())
+                                }
+                                Some(_) => None,
+                                None => instance_list::default_of(&row_template.data, &field.path)
+                                    .map(|typed| typed.value),
+                            },
+                        )
+                        .collect();
+                    if key.iter().any(Option::is_none) {
+                        continue;
+                    }
+                    if let Some((_, first)) = seen.iter().find(|(seen_key, _)| *seen_key == key) {
+                        self.errors.push(self.engine_error(
+                            format!(
+                                "Duplicate key in `{list}`: `{first}` and `{}` have the same key",
+                                alias.name
+                            ),
+                            &fill.source,
+                        ));
+                        failed = true;
+                        break;
+                    }
+                    seen.push((key, alias.name.as_str()));
+                }
+                if failed {
+                    continue;
+                }
+            }
+            let store = Arc::new(RowStore::unkeyed(rows));
+            for holder_row in &holder_rows {
+                self.writes.fill_list(
+                    at.clone(),
+                    holder_row,
+                    list_path.clone(),
+                    Arc::clone(&store),
+                );
+            }
+        }
+    }
+
+    /// The error for writing `field` on the instance `path` names inside an instance of
+    /// `template`, when that instance is the `uses` a keyed list names and `field` one of
+    /// its key fields: what is written there is written on every row of the list, and
+    /// rows of a list differ in their key.
+    fn key_written_through_uses(
+        &self,
+        template: &Arc<ExecutionPlan>,
+        path: &[String],
+        field: &str,
+    ) -> Option<String> {
+        let (alias, above) = path.split_last()?;
+        let holder =
+            fill::reach_instance(Arc::clone(template), above, &self.instance_lists.templates)
+                .ok()?;
+        let Some(DataDefinition::Import { row, .. }) =
+            holder.data.get(&DataPath::local(alias.clone()))
+        else {
+            return None;
+        };
+        holder.instance_lists.iter().find_map(|(list, source)| {
+            let named = source.row_writes.as_ref()?;
+            if !Arc::ptr_eq(named, row) {
+                return None;
+            }
+            let ListKey::Fields(keys) = &source.key else {
+                return None;
+            };
+            keys.iter().any(|key| key.path.data == field).then(|| {
+                format!(
+                    "key field `{field}` of `{}` is written on every row by `uses {alias} -> with`; rows of a list differ in their key",
+                    list.data
+                )
+            })
+        })
+    }
+
+    /// A write through `uses global` slot `slot` of the instance `above` names inside an
+    /// instance of `template`: a write of `field` on the one global (rule 7), planned with
+    /// the global's row ([`Self::add_global_slots`]).
+    fn write_through_global(
+        &mut self,
+        template: &Arc<ExecutionPlan>,
+        above: &[String],
+        slot: &str,
+        field: &[String],
+        value: &BindingValue,
+        source: &Source,
+    ) {
+        let holder =
+            match fill::reach_instance(Arc::clone(template), above, &self.instance_lists.templates)
+            {
+                Ok(holder) => holder,
+                Err(message) => {
+                    self.errors.push(self.engine_error(message, source));
+                    return;
+                }
+            };
+        let Some(DataDefinition::Import {
+            global: Some(key), ..
+        }) = holder.data.get(&DataPath::local(slot.to_string()))
+        else {
+            unreachable!("BUG: a global write steps through a `uses global` slot");
+        };
+        self.global_writes
+            .push((key.clone(), field.to_vec(), value.clone(), source.clone()));
+    }
+
+    /// Rows of the keyed lists of a plan whose rows include copies (rule 4), with the same
+    /// key as this plan sees it: a planning error. A copy's key is its source's: what
+    /// this plan writes on the source (at `holder_path` + its alias), else what the source
+    /// holds, else the default. `holder` is the plan holding the lists (`None` for this
+    /// plan), at `holder_path` from this plan.
+    fn reject_duplicate_copy_keys(
+        &mut self,
+        holder: Option<&ExecutionPlan>,
+        holder_path: &[String],
+        source: &Source,
+    ) {
+        let (data, lists, writes) = match holder {
+            Some(holder) => (&holder.data, &holder.instance_lists, &holder.writes),
+            None => (&self.data, &self.instance_lists.sources, &self.writes),
+        };
+        let mut errors = Vec::new();
+        for (list, list_source) in lists {
+            let ListKey::Fields(fields) = &list_source.key else {
+                continue;
+            };
+            let Some(template) = self.instance_lists.templates.get(&list_source.identity) else {
+                continue;
+            };
+            let copies: Vec<(usize, &Arc<RowInstance>)> = list_source
+                .store
+                .rows
+                .iter()
+                .enumerate()
+                .filter_map(|(index, row)| {
+                    writes
+                        .copy_of(&[list.data.clone(), (index + 1).to_string()], row)
+                        .map(|copied| (index, copied))
+                })
+                .collect();
+            if copies.is_empty() {
+                continue;
+            }
+            let mut seen: Vec<(Vec<ValueKind>, String)> = Vec::new();
+            for (index, row) in list_source.store.rows.iter().enumerate() {
+                let copied = copies.iter().find(|(at, _)| *at == index).map(|(_, c)| *c);
+                let (named, at): (&RowInstance, Vec<String>) = match copied {
+                    Some(copied) => {
+                        let alias = data.iter().find_map(|(path, definition)| match definition {
+                            DataDefinition::Import { row, .. } if Arc::ptr_eq(row, copied) => {
+                                Some(path.data.clone())
+                            }
+                            _ => None,
+                        });
+                        let Some(alias) = alias else {
+                            continue;
+                        };
+                        (copied.as_ref(), vec![alias])
+                    }
+                    None => (
+                        row.as_ref(),
+                        vec![list.data.clone(), (index + 1).to_string()],
+                    ),
+                };
+                let path: Vec<String> = holder_path
+                    .iter()
+                    .cloned()
+                    .chain(at.iter().cloned())
+                    .collect();
+                let key: Option<Vec<ValueKind>> = fields
+                    .iter()
+                    .map(|field| {
+                        let written = self
+                            .writes
+                            .get(&path, &field.path)
+                            .or_else(|| named.get_binding(template, &field.path));
+                        match written {
+                            Some(RowBinding::Bound(OperationResult::Value(bound))) => {
+                                Some(bound.value.clone())
+                            }
+                            Some(_) => None,
+                            None => instance_list::default_of(&template.data, &field.path)
+                                .map(|typed| typed.value),
+                        }
+                    })
+                    .collect();
+                let Some(key) = key else {
+                    continue;
+                };
+                let name = at.join(".");
+                if let Some((_, first)) = seen.iter().find(|(seen_key, _)| *seen_key == key) {
+                    errors.push(format!(
+                        "Duplicate key in `{}`: `{first}` and `{name}` have the same key",
+                        list.data
+                    ));
+                    break;
+                }
+                seen.push((key, name));
+            }
+        }
+        for message in errors {
+            self.errors.push(self.engine_error(message, source));
+        }
+    }
+
+    /// Rows of list `list` of the instance at `holder_path` (whose plan is `holder`) with
+    /// the same key, as this plan writes their key fields: a planning error.
+    fn reject_duplicate_written_keys(
+        &mut self,
+        holder: &ExecutionPlan,
+        holder_path: &[String],
+        list: &DataPath,
+        source: &Source,
+    ) {
+        let list_source = &holder.instance_lists[list];
+        let ListKey::Fields(fields) = &list_source.key else {
+            return;
+        };
+        let template = self.template_of(&list_source.identity);
+        let mut seen: Vec<(Vec<OperationResult>, usize)> = Vec::new();
+        for (index, row) in list_source.store.rows.iter().enumerate() {
+            let instance: Vec<String> = holder_path
+                .iter()
+                .cloned()
+                .chain([list.data.clone(), (index + 1).to_string()])
+                .collect();
+            let key: Option<Vec<OperationResult>> = fields
+                .iter()
+                .map(|field| {
+                    let binding = self
+                        .writes
+                        .get(&instance, &field.path)
+                        .or_else(|| row.get_binding(&template, &field.path))?;
+                    match binding {
+                        RowBinding::Bound(value) => Some(value.clone()),
+                        RowBinding::Deferred { .. } => None,
+                    }
+                })
+                .collect();
+            let Some(key) = key else {
+                continue;
+            };
+            if let Some((_, first)) = seen.iter().find(|(seen_key, _)| *seen_key == key) {
+                self.errors.push(self.engine_error(
+                    format!(
+                        "Duplicate key in `{}`: rows {first} and {} have the same key",
+                        list.data,
+                        index + 1
+                    ),
+                    source,
+                ));
+                return;
+            }
+            seen.push((key, index + 1));
         }
     }
 
@@ -6999,150 +10259,6 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                     )
                 }),
         )
-    }
-
-    /// Replace every [`BindingValue::InstanceAliases`] by the row copies it names: one
-    /// per alias, each a `uses` instance of `spec` with all of that instance's bindings.
-    ///
-    /// A copied instance's own list bindings name aliases too (`root -> with children:
-    /// mid_node`, `mid_node -> with children: leaf`), so aliases are resolved in
-    /// dependency order and each copy takes the resolved bindings of its alias. An alias
-    /// that reaches itself is a planning error: no row can hold itself.
-    fn resolve_instance_alias_bindings(
-        &mut self,
-        bindings: DataBindings,
-        spec: &LemmaSpec,
-        imports: &HashMap<String, PlannedImport>,
-    ) -> DataBindings {
-        let mut resolved_aliases: HashMap<String, DataBindings> = HashMap::new();
-        let mut visiting: Vec<String> = Vec::new();
-        // `true` once the alias's dependencies are on the stack above it.
-        let mut stack: Vec<(String, bool)> = aliases_named(&bindings)
-            .into_iter()
-            .rev()
-            .map(|alias| (alias, false))
-            .collect();
-        while let Some((alias, entered)) = stack.last().cloned() {
-            if entered {
-                stack.pop();
-                visiting.pop();
-                let own = bindings_under(&bindings, &alias);
-                let resolved = self.resolve_alias_layer(own, spec, imports, &resolved_aliases);
-                resolved_aliases.insert(alias, resolved);
-                continue;
-            }
-            if resolved_aliases.contains_key(&alias) {
-                stack.pop();
-                continue;
-            }
-            if visiting.contains(&alias) {
-                let chain: Vec<&str> = visiting
-                    .iter()
-                    .skip_while(|seen| **seen != alias)
-                    .map(String::as_str)
-                    .chain(std::iter::once(alias.as_str()))
-                    .collect();
-                let source = alias_binding_source(&bindings, &alias)
-                    .expect("BUG: an alias on the resolution stack is named by a binding");
-                self.errors.push(self.engine_error(
-                    format!(
-                        "Circular instance-list source wiring: {}",
-                        chain.join(" -> ")
-                    ),
-                    &source,
-                ));
-                resolved_aliases.insert(alias, IndexMap::new());
-                stack.pop();
-                continue;
-            }
-            stack.last_mut().expect("BUG: stack top cloned above").1 = true;
-            visiting.push(alias.clone());
-            let dependencies = aliases_named(&bindings_under(&bindings, &alias));
-            for dependency in dependencies.into_iter().rev() {
-                if !resolved_aliases.contains_key(&dependency) {
-                    stack.push((dependency, false));
-                }
-            }
-        }
-        self.resolve_alias_layer(bindings, spec, imports, &resolved_aliases)
-    }
-
-    /// One binding map with its [`BindingValue::InstanceAliases`] replaced, each alias
-    /// taking its bindings from `resolved_aliases`.
-    fn resolve_alias_layer(
-        &mut self,
-        bindings: DataBindings,
-        spec: &LemmaSpec,
-        imports: &HashMap<String, PlannedImport>,
-        resolved_aliases: &HashMap<String, DataBindings>,
-    ) -> DataBindings {
-        let mut resolved: DataBindings = IndexMap::with_capacity(bindings.len());
-        for (key, (value, source)) in bindings {
-            let BindingValue::InstanceAliases(aliases) = &value else {
-                resolved.insert(key, (value, source));
-                continue;
-            };
-            let mut rows = Vec::with_capacity(aliases.len());
-            let mut failed = false;
-            for alias in aliases {
-                let is_local_import = alias.segments.is_empty()
-                    && spec.data.iter().any(|data| {
-                        data.reference.is_local()
-                            && data.reference.name == alias.name
-                            && matches!(data.value, ParsedDataValue::Import { .. })
-                    });
-                if !is_local_import {
-                    let slot = key.last().expect("BUG: binding key is never empty");
-                    self.errors.push(self.engine_error(
-                        format!(
-                            "binding `{}` replaces instance list `{slot}` with `{alias}`, which is not a `uses` instance of `{}`; list slots take `uses` aliases",
-                            key.join("."),
-                            spec.name
-                        ),
-                        &source,
-                    ));
-                    failed = true;
-                    continue;
-                }
-                let Some(planned) = imports.get(&alias.name) else {
-                    // The alias's import did not resolve: its error is recorded.
-                    failed = true;
-                    continue;
-                };
-                if planned.is_dynamic() {
-                    self.errors.push(self.engine_error(
-                        format!(
-                            "cannot seal `uses {}` into a list: it uses `-> effective`",
-                            alias.name
-                        ),
-                        &source,
-                    ));
-                    failed = true;
-                    continue;
-                }
-                let identity = planned.primary_identity();
-                let alias_bindings = resolved_aliases
-                    .get(&alias.name)
-                    .unwrap_or_else(|| {
-                        panic!(
-                            "BUG: alias `{}` named by a binding was not resolved",
-                            alias.name
-                        )
-                    })
-                    .clone();
-                rows.push(RowCopy {
-                    identity: identity.as_ref().clone(),
-                    name: alias.name.clone(),
-                    bindings: alias_bindings,
-                    source: source.clone(),
-                });
-            }
-            if failed {
-                continue;
-            }
-            resolved.insert(key, (BindingValue::InstanceRows(rows), source));
-        }
-        resolved
     }
 
     fn add_rule(
@@ -7426,6 +10542,102 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
         })));
     }
 
+    /// A row a rule writes (`-> with field: value`) is a row of a list of `identity`:
+    /// what the `uses` of `identity` in this spec writes on every row of such a list is
+    /// written on it (rule 2). A field the row also writes is written twice.
+    fn write_list_fields(
+        &mut self,
+        identity: &SpecIdentity,
+        build: &mut ListCommandBuild<'_>,
+        ctx: &mut RuleExpressionConversion<'a, '_>,
+    ) {
+        let Some((row, template)) = self.rows_writes_of(identity) else {
+            return;
+        };
+        for (slot, binding) in row.bindings.iter().enumerate() {
+            let Some(binding) = binding else {
+                continue;
+            };
+            let data = match &template {
+                Some(template) => &template.data,
+                None => &self.data,
+            };
+            let Some((path, definition)) = data.get_index(slot) else {
+                continue;
+            };
+            let (path, definition) = (path.clone(), definition.clone());
+            if build.fields.iter().any(|(field, _)| *field == path) {
+                self.errors.push(self.engine_error(
+                    format!(
+                        "'{}' is already filled by a `uses -> with`; a value is filled once: `uses {} -> with` writes it on every row",
+                        path.input_key(),
+                        row.origin
+                    ),
+                    &build.source,
+                ));
+                build.failed = true;
+                continue;
+            }
+            let kind = match binding {
+                RowBinding::Bound(OperationResult::Value(bound)) => {
+                    let Some(lemma_type) = definition.resolved_type_arc() else {
+                        continue;
+                    };
+                    ExpressionKind::Literal(Box::new(semantics::typed_literal_from_bound(
+                        bound, lemma_type,
+                    )))
+                }
+                RowBinding::Bound(OperationResult::Veto(_)) => continue,
+                RowBinding::Deferred {
+                    target: ReferenceTarget::Data(target),
+                } => ExpressionKind::DataPath(target.clone()),
+                RowBinding::Deferred {
+                    target: ReferenceTarget::Rule(target),
+                } => ExpressionKind::RulePath(target.clone()),
+            };
+            let value = ctx.push(kind, Some(build.source.clone()));
+            build.fields.push((path, value));
+        }
+    }
+
+    /// What this spec writes on every row of a list of `identity` (rule 2): the bindings
+    /// of its one `uses` of `identity`, or of `uses x -> with` inside `spec x` for its own
+    /// rows; with the rows' plan (`None` for this one). `None` when it writes nothing.
+    fn rows_writes_of(
+        &self,
+        identity: &SpecIdentity,
+    ) -> Option<(Arc<RowInstance>, Option<Arc<ExecutionPlan>>)> {
+        if *identity == self.instance_lists.self_identity {
+            let row = self
+                .instance_lists
+                .sources
+                .values()
+                .find(|source| source.identity == *identity)
+                .and_then(|source| source.row_writes.clone())?;
+            return Some((row, None));
+        }
+        let rows: Vec<&Arc<RowInstance>> = self
+            .data
+            .values()
+            .filter_map(|definition| match definition {
+                DataDefinition::Import {
+                    row,
+                    pin: None,
+                    global: None,
+                    ..
+                } if *row.identity == *identity && row.bindings.iter().any(Option::is_some) => {
+                    Some(row)
+                }
+                _ => None,
+            })
+            .collect();
+        let [row] = rows.as_slice() else {
+            return None;
+        };
+        let template = self.instance_lists.templates.get(identity)?;
+        Some((Arc::clone(row), Some(Arc::clone(template))))
+    }
+
     /// Converts the next argument of a list command, or builds the command once all are done.
     fn advance_list_command<'t>(
         &mut self,
@@ -7439,6 +10651,16 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
             let ast::ExpressionKind::ListCommand { command, .. } = node.kind() else {
                 unreachable!("BUG: list command frame holds a list command node")
             };
+            if let (
+                ast::ListCommand::With {
+                    rows: ast::ListWithRows::FieldPairs(_),
+                },
+                Some(RowScope::Instance { identity, .. }),
+            ) = (command, &build.row_scope)
+            {
+                let identity = identity.clone();
+                self.write_list_fields(&identity, &mut build, ctx);
+            }
             let op = self.finish_list_command(
                 command,
                 &build.row_scope,
@@ -7680,29 +10902,39 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                     .find(|(_, s, _)| discovery::same_loaded_spec(s, ctx.spec))
                     .map(|(_, _, t)| t);
                 let unit_index = resolved_spec_types.map(|dt| &dt.unit_index);
-                let resolved_map = resolved_spec_types.map(|dt| &dt.resolved);
-                let semantic_target =
-                    match conversion_target_to_semantic(target, unit_index, resolved_map) {
-                        Ok(t) => t,
-                        Err(msg) => {
-                            let full_msg = unit_index
-                                .map(|idx| {
-                                    let mut valid: Vec<&str> =
-                                        idx.keys().map(String::as_str).collect();
-                                    valid.sort_unstable();
-                                    format!("{} Valid units: {}", msg, valid.join(", "))
-                                })
-                                .unwrap_or(msg);
-                            self.errors.push(Error::validation_with_context(
-                                full_msg,
-                                expr.source().cloned(),
-                                None::<String>,
-                                Some(self.main_spec),
-                                None,
-                            ));
-                            return None;
-                        }
-                    };
+                // A unit target resolves like a unit literal: in a list's arguments the
+                // row's own units come first.
+                let semantic_target = match target {
+                    ast::ConversionTarget::Type(kind) => Ok(SemanticConversionTarget::Type(*kind)),
+                    // A unit of a list's rows names a target anywhere: the execution
+                    // plan checks that the converted value names the row that sizes it.
+                    ast::ConversionTarget::Unit { unit_name } => self
+                        .lookup_unit_ref(ctx.spec, unit_name, &ctx.row_scopes)
+                        .map(|((bare, owning_type), _)| SemanticConversionTarget::Unit {
+                            unit_name: bare,
+                            owning_type,
+                        }),
+                };
+                let semantic_target = match semantic_target {
+                    Ok(t) => t,
+                    Err(msg) => {
+                        let full_msg = unit_index
+                            .map(|idx| {
+                                let mut valid: Vec<&str> = idx.keys().map(String::as_str).collect();
+                                valid.sort_unstable();
+                                format!("{} Valid units: {}", msg, valid.join(", "))
+                            })
+                            .unwrap_or(msg);
+                        self.errors.push(Error::validation_with_context(
+                            full_msg,
+                            expr.source().cloned(),
+                            None::<String>,
+                            Some(self.main_spec),
+                            None,
+                        ));
+                        return None;
+                    }
+                };
 
                 Some(ctx.push(
                     ExpressionKind::UnitConversion(converted_value, semantic_target),
@@ -8750,54 +11982,177 @@ struct ListSite<'s, 'a> {
     /// Repository the declaring spec is loaded under.
     repository: &'s Arc<LemmaRepository>,
     effective: &'s EffectiveDate,
-    /// Bindings of the declaring spec, aliases resolved (relative keys).
-    bindings: &'s DataBindings,
+    /// What the `uses` the list names writes on every row of it.
+    row_writes: Option<&'s RowInstance>,
 }
 
-/// One row written by the plan being built: `bindings` (keys relative to the row)
-/// written over `base`, the slots the row has before them.
-struct RowWrite {
-    identity: Arc<SpecIdentity>,
-    template: Arc<ExecutionPlan>,
-    origin: RowOrigin,
-    base: Vec<Option<RowBinding>>,
-    bindings: DataBindings,
-    /// Hops naming the row from the writing plan (`i`, `staff.2`, `i.j`); rows of its
-    /// list bindings are named under it.
-    prefix: Vec<PathSegment>,
-    /// Instances between the row's owner and the writing plan.
-    hops: u32,
+impl ListSite<'_, '_> {
+    /// The field of `slot` the list writes on every row, as a second write by a row that
+    /// writes it too: the error message.
+    fn written_by_list(&self, slot: usize, row: &str) -> Option<String> {
+        let written = self.row_writes?;
+        written.bindings.get(slot)?.as_ref()?;
+        let (field, _) = self.template.data.get_index(slot)?;
+        Some(format!(
+            "'{}.{row}.{}' is already filled by a `uses -> with`; a value is filled once: `uses {} -> with` writes it on every row",
+            self.list_path.data,
+            field.input_key(),
+            written.origin
+        ))
+    }
 }
 
-/// Aliases named by the [`BindingValue::InstanceAliases`] values of `bindings`, in
-/// binding order, each once.
-fn aliases_named(bindings: &DataBindings) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
-    for (value, _) in bindings.values() {
-        let BindingValue::InstanceAliases(aliases) = value else {
-            continue;
+/// The read a `-> effective` pin makes.
+fn pin_end(pin: &ImportEffectivePin) -> RowEnd {
+    match pin {
+        ImportEffectivePin::Data(path) => RowEnd::Data(path.clone()),
+        ImportEffectivePin::Rule(rule) => RowEnd::Rule(rule.clone()),
+    }
+}
+
+/// The global `uses global` in `declaring` names for the spec body `identity`.
+fn global_key(declaring: &LemmaRepository, identity: &SpecIdentity) -> GlobalKey {
+    GlobalKey {
+        repository: declaring.name.as_deref().map(Arc::from),
+        spec: Arc::from(identity.spec.as_str()),
+    }
+}
+
+/// `target`, written in the plan of the instance `hop` names, as the plan holding that
+/// instance names it.
+fn prefix_target(target: &ReferenceTarget, hop: &PathSegment) -> ReferenceTarget {
+    let segments = |segments: &[PathSegment]| -> Vec<PathSegment> {
+        std::iter::once(hop.clone())
+            .chain(segments.iter().cloned())
+            .collect()
+    };
+    match target {
+        ReferenceTarget::Data(path) => ReferenceTarget::Data(DataPath {
+            segments: segments(&path.segments),
+            data: path.data.clone(),
+        }),
+        ReferenceTarget::Rule(path) => ReferenceTarget::Rule(RulePath {
+            segments: segments(&path.segments),
+            rule: path.rule.clone(),
+        }),
+    }
+}
+
+/// The position on `chain` of the outermost instance of a path of `parts` parts ending at
+/// the row at `copy_at`: the plan recording that path holds it. `None` when the path does
+/// not fit the chain.
+fn writer_level(chain: &[&RowRef<'_>], copy_at: usize, parts: usize) -> Option<usize> {
+    let mut remaining = parts;
+    let mut level = copy_at;
+    loop {
+        let RowRef::Planned(row) = chain[level] else {
+            return None;
         };
-        for alias in aliases {
-            if !names.contains(&alias.name) {
-                names.push(alias.name.clone());
+        remaining = remaining.checked_sub(name_parts(&row.origin)?)?;
+        if remaining == 0 {
+            return Some(level);
+        }
+        level = level.checked_sub(1)?;
+    }
+}
+
+/// How many path parts name an instance of row origin `origin` in its holder.
+fn name_parts(origin: &RowOrigin) -> Option<usize> {
+    match origin {
+        RowOrigin::Import { .. } => Some(1),
+        RowOrigin::Written { instance, .. } => Some(
+            instance
+                .prefix
+                .iter()
+                .map(|segment| 1 + usize::from(segment.row.is_some()))
+                .sum(),
+        ),
+        RowOrigin::Numbered { .. } | RowOrigin::Inline { .. } => None,
+    }
+}
+
+/// Addresses of the written rows of every list of a plan or of a plan it holds whose
+/// `uses` writes on every row: its own bindings, or a write on it from above. The rows
+/// of lists filled with copies are among them.
+fn list_written_rows(lists: &InstanceLists, writes: &fill::Writes) -> HashSet<usize> {
+    let mut rows = HashSet::new();
+    let mut written = writes.rows().written.clone();
+    for template in lists.templates.values() {
+        written.extend(&template.writes_by_spec.rows.written);
+    }
+    let writes_rows = |named: &RowInstance| {
+        named.bindings.iter().any(Option::is_some) || written.contains(&fill::address(named))
+    };
+    let sources = lists.sources.values().chain(
+        lists
+            .templates
+            .values()
+            .flat_map(|template| template.instance_lists.values()),
+    );
+    for source in sources {
+        if source.row_writes.as_deref().is_some_and(writes_rows) {
+            rows.extend(source.store.rows.iter().map(|row| fill::address(row)));
+        }
+    }
+    // Rows a plan fills a list of an instance with take that list's writes too.
+    let filled =
+        std::iter::once(writes).chain(lists.templates.values().map(|template| &template.writes));
+    for plan_writes in filled {
+        for (_, _, rows_of_list) in plan_writes.lists() {
+            rows.extend(rows_of_list.rows.iter().map(|row| fill::address(row)));
+        }
+    }
+    rows
+}
+
+/// The chain of copies from the instance at `at` back to itself, when the lists it
+/// fills with copies of `aliases` reach it: `copies_of` gives the aliases each `uses` of
+/// the plan fills its lists with.
+fn copy_cycle(
+    at: &[String],
+    aliases: &[ast::Reference],
+    copies_of: &[(String, Vec<String>)],
+) -> Option<Vec<String>> {
+    let [start] = at else {
+        return None;
+    };
+    let mut pending: Vec<Vec<String>> = aliases
+        .iter()
+        .map(|alias| vec![start.clone(), alias.name.clone()])
+        .collect();
+    while let Some(chain) = pending.pop() {
+        let last = chain.last().expect("BUG: a chain has a last alias");
+        if last == start {
+            return Some(chain);
+        }
+        if chain[..chain.len() - 1].contains(last) {
+            continue;
+        }
+        for (alias, copied) in copies_of {
+            if alias == last {
+                for next in copied {
+                    let mut longer = chain.clone();
+                    longer.push(next.clone());
+                    pending.push(longer);
+                }
             }
         }
     }
-    names
+    None
 }
 
-/// Source of the first binding whose [`BindingValue::InstanceAliases`] names `alias`.
-fn alias_binding_source(bindings: &DataBindings, alias: &str) -> Option<Source> {
-    bindings.values().find_map(|(value, source)| match value {
-        BindingValue::InstanceAliases(aliases) if aliases.iter().any(|a| a.name == alias) => {
-            Some(source.clone())
-        }
-        _ => None,
-    })
+/// The path parts naming the instance `prefix` names (`staff.2` is `["staff", "2"]`).
+fn dotted_parts(prefix: &[PathSegment]) -> Vec<String> {
+    prefix
+        .iter()
+        .flat_map(|segment| {
+            std::iter::once(segment.uses.to_string())
+                .chain(segment.row.map(|number| number.to_string()))
+        })
+        .collect()
 }
 
-/// Bindings under `alias` with the alias hop stripped: what the import `alias` and a
-/// copy of it are written with.
+/// The bindings of `bindings` under `alias`, keyed relative to it.
 fn bindings_under(bindings: &DataBindings, alias: &str) -> DataBindings {
     bindings
         .iter()
@@ -8860,7 +12215,11 @@ fn unit_tokens_for_spec<'b>(
 /// target that only exists inside a row template (list row factor), or a
 /// uses-qualified target whose first hop is a list name / nested element's import,
 /// is not forced here — the row context settles it.
-fn scale_target_resolvable_in_graph(graph: &Graph<'_>, target: &ReferenceTarget) -> bool {
+fn scale_target_resolvable_in_graph(graph: &Graph<'_>, scale: &ScaleTarget) -> bool {
+    if !scale.owner.is(&graph.instance_lists.self_identity) {
+        return false;
+    }
+    let target = &scale.target;
     let segments = match target {
         ReferenceTarget::Data(path) if path.segments.is_empty() => {
             return graph.data.contains_key(path);
@@ -8874,10 +12233,31 @@ fn scale_target_resolvable_in_graph(graph: &Graph<'_>, target: &ReferenceTarget)
     let Some(first) = segments.first() else {
         return false;
     };
-    matches!(
-        graph.data.get(&DataPath::local(first.uses.to_string())),
-        Some(DataDefinition::Import { .. })
-    )
+    let Some(DataDefinition::Import { row, .. }) =
+        graph.data.get(&DataPath::local(first.uses.to_string()))
+    else {
+        return false;
+    };
+    // Every further hop is a `uses` of the spec before it: a target whose hop is a
+    // `uses` of that spec's rows (`order.rates.x`, with `rates` used by the rows of a
+    // list of `order`) resolves in no instance this plan reaches, as in `order` itself.
+    let mut identity = &row.identity;
+    for segment in &segments[1..] {
+        if segment.row.is_some() {
+            return true;
+        }
+        let Some(template) = graph.instance_lists.templates.get(identity) else {
+            return true;
+        };
+        match template
+            .data
+            .get(&DataPath::local(segment.uses.to_string()))
+        {
+            Some(DataDefinition::Import { row, .. }) => identity = &row.identity,
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// Nodes of `unsorted` (those a topological sort left unordered) that lie on a cycle.
@@ -8908,7 +12288,10 @@ fn nodes_on_cycles<'k, K: Ord>(
 
 /// Scale targets of every unscaled measure in `value` of type `lemma_type`,
 /// including range endpoints and the items of a value list.
-fn scale_targets_of_unscaled(value: &ValueKind, lemma_type: &LemmaType) -> Vec<ReferenceTarget> {
+pub(crate) fn scale_targets_of_unscaled(
+    value: &ValueKind,
+    lemma_type: &LemmaType,
+) -> Vec<ScaleTarget> {
     let mut found = Vec::new();
     let mut pending: Vec<(&ValueKind, &LemmaType)> = vec![(value, lemma_type)];
     while let Some((value, lemma_type)) = pending.pop() {
@@ -8951,7 +12334,7 @@ fn find_types_by_spec<'b>(
     types
         .iter()
         .find(|(_, s, _)| discovery::same_loaded_spec(s, spec))
-        .map(|(_, _, t)| t)
+        .map(|(_, _, t)| t.as_ref())
 }
 
 /// The one measure scope of a plan: the main spec's resolved unit index and
@@ -9234,6 +12617,11 @@ fn infer_expression_type_uncached(
             .unwrap_or_else(|| Arc::new(LemmaType::undetermined_type())),
         ExpressionKind::RowValue { list, .. } => {
             let list_type = cached_expression_type(cache, expression.child(*list));
+            // A command over a value that is no list has no row type; checking the
+            // command reports it.
+            if !list_type.is_list() {
+                return Arc::new(LemmaType::undetermined_type());
+            }
             Arc::new(
                 list_element_type(&list_type, graph, resolved_types)
                     .as_ref()
@@ -9379,6 +12767,7 @@ fn reanchor_member_type_through_import(
     };
     LemmaType::reanchor_through_import_path(
         lemma_type,
+        &graph.instance_lists.self_identity,
         &base_path.data,
         row.identity.as_ref(),
         member_path,
@@ -11447,8 +14836,20 @@ fn check_instance_list_op(
                 }
             }
             if let ListKey::Fields(key_fields) = key {
+                let row_data = match &template {
+                    RowFields::Plan(plan) => &plan.data,
+                    RowFields::Root(graph) => &graph.data,
+                };
                 for key_field in key_fields {
                     let path = &key_field.path;
+                    // A key naming no data field of the row spec (a rule, a `uses`
+                    // instance, no member) is the `-> key` error; it has no default.
+                    if matches!(
+                        row_data.get(path),
+                        None | Some(DataDefinition::Import { .. })
+                    ) {
+                        continue;
+                    }
                     let written = fields.iter().any(|(written, _)| *written == *path);
                     if !written && template.default(path).is_none() {
                         checks.collect(Err(vec![typing.error(
@@ -11596,6 +14997,15 @@ fn check_instance_find(
     }
     let mut errors = Vec::new();
     for (key_expression, key_field) in keys.iter().zip(fields) {
+        let row_data = match &template {
+            RowFields::Plan(plan) => &plan.data,
+            RowFields::Root(graph) => &graph.data,
+        };
+        if !row_data.contains_key(&key_field.path) {
+            // A `-> key` field that is not data of the row spec (a rule) has no row data
+            // type; the `-> key` check reports it.
+            continue;
+        }
         let key_expression = node.child(*key_expression);
         let end = RowEnd::Data(key_field.path.clone());
         let field_type = template.end_type(&end, typing.inferred_types);
@@ -13470,7 +16880,7 @@ rule r: i.x
                 let types = resolver
                     .resolve_and_validate(spec, &EffectiveDate::Origin, local_types)
                     .unwrap_or_else(|e| panic!("resolve {} failed: {:?}", spec.name, e));
-                local_types.push((Arc::clone(repo), *spec, types));
+                local_types.push((Arc::clone(repo), *spec, Arc::new(types)));
             }
         }
 
@@ -13582,10 +16992,13 @@ rule r: i.x
         #[test]
         fn find_unique_ignores_polluted_resolved_map() {
             let (mut map, worker_spec, decomp, alpha_torque) = worker_torque_fixture();
-            map.iter_mut()
+            let worker_types = &mut map
+                .iter_mut()
                 .find(|(_, s, _)| discovery::same_loaded_spec(s, worker_spec))
                 .expect("worker must be in resolved map")
-                .2
+                .2;
+            Arc::get_mut(worker_types)
+                .expect("the fixture holds the only reference to its types")
                 .resolved = IndexMap::new();
 
             let unique = find_unique_measure_type_in_unit_index(

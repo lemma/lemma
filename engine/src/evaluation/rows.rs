@@ -8,23 +8,21 @@
 //! frame machine in [`super::tree`].
 
 use crate::computation::{OperationResult, VetoType};
-use crate::evaluation::{tree, EvaluationContext};
+use crate::evaluation::EvaluationContext;
+use crate::evaluation::RequestCaches;
 use crate::planning::execution_plan::{validate_value_against_type, ExecutionPlan};
 use crate::planning::semantics::{
     DataDefinition, DataPath, InstanceKey, LemmaType, RowEnd, RowOrigin, SpecValue, ValueKind,
 };
 use std::sync::Arc;
 
-/// Why `value` violates the type of row field `field` in the template; `None` when it
-/// does not.
-fn row_field_violation(
+/// `value` as a value of row field `field` of the template, or why it violates the
+/// field's type.
+fn row_field_value(
     template: &ExecutionPlan,
     field: &DataPath,
-    value: &OperationResult,
-) -> Option<String> {
-    let OperationResult::Value(bound) = value else {
-        return None;
-    };
+    value: OperationResult,
+) -> Result<OperationResult, String> {
     let definition = template
         .data
         .get(field)
@@ -32,13 +30,15 @@ fn row_field_violation(
     let field_type = definition
         .resolved_type_arc()
         .expect("BUG: row field must be typed data of the template");
-    validate_value_against_type(
-        field_type,
-        &bound.to_literal(),
-        &template.resolved_types.unit_index,
-        None,
-    )
-    .err()
+    if let OperationResult::Value(bound) = &value {
+        validate_value_against_type(
+            field_type,
+            &bound.to_literal(),
+            &template.resolved_types.unit_index,
+            None,
+        )?;
+    }
+    Ok(value.held_as(field_type))
 }
 
 /// `value` for row field `field`, vetoed when it violates the field's type in the template.
@@ -47,13 +47,12 @@ pub(crate) fn checked_row_field(
     field: &DataPath,
     value: OperationResult,
 ) -> OperationResult {
-    match row_field_violation(template, field, &value) {
-        None => value,
-        Some(message) => OperationResult::Veto(VetoType::computation(format!(
+    row_field_value(template, field, value).unwrap_or_else(|message| {
+        OperationResult::Veto(VetoType::computation(format!(
             "Field '{}' is invalid: {message}",
             field.input_key()
-        ))),
-    }
+        )))
+    })
 }
 
 /// `value` a deferred binding of field `field` of row `key` resolved to, vetoed when it
@@ -65,29 +64,14 @@ pub(crate) fn checked_deferred_field(
     field: &DataPath,
     value: OperationResult,
 ) -> OperationResult {
-    match row_field_violation(template, field, &value) {
-        None => value,
-        Some(message) => {
-            let name = key
-                .field_key(&field.input_key())
-                .unwrap_or_else(|| field.input_key());
-            OperationResult::Veto(VetoType::computation(format!(
-                "Reference '{name}' violates its declared constraint: {message}"
-            )))
-        }
-    }
-}
-
-/// The context `row` reads in: taken from `ctx` when already built, otherwise built
-/// bottom-up over its self-list rows. Return it to
-/// [`RequestCaches::row_contexts`](crate::evaluation::RequestCaches::row_contexts) once done.
-pub(crate) fn take_row_context(
-    key: &InstanceKey,
-    plan: &ExecutionPlan,
-    template: &ExecutionPlan,
-    ctx: &mut EvaluationContext,
-) -> EvaluationContext {
-    tree::build_row_context(key, plan, template, ctx)
+    row_field_value(template, field, value).unwrap_or_else(|message| {
+        let name = key
+            .field_key(&field.input_key())
+            .unwrap_or_else(|| field.input_key());
+        OperationResult::Veto(VetoType::computation(format!(
+            "Reference '{name}' violates its declared constraint: {message}"
+        )))
+    })
 }
 
 /// Rows of `key`'s own spec in its self-list fields the upcoming body reads
@@ -171,8 +155,15 @@ impl RowRead {
     }
 }
 
-pub(crate) fn row_key(row: &InstanceKey, key: &str) -> Option<String> {
-    row.field_key(key)
+/// Evaluation-data key missing field `data` of instance `row` of `template` is asked
+/// under; `None` when it has no path.
+/// A copy names missing data on the instance it was first copied from (rule 5).
+pub(crate) fn row_key(
+    row: &InstanceKey,
+    data: &DataPath,
+    caches: &RequestCaches,
+) -> Option<String> {
+    caches.first_copied(row).field_key(&data.input_key())
 }
 
 /// A row-context result as seen by the consumer: missing template data names the
@@ -183,7 +174,8 @@ pub(crate) fn from_row(
     template: &ExecutionPlan,
     ctx: &mut EvaluationContext,
 ) -> OperationResult {
-    match row_result(result, key, template) {
+    let caches = std::rc::Rc::clone(&ctx.caches);
+    match row_result(result, key, template, &caches) {
         OperationResult::Veto(VetoType::MissingRowData { key }) => {
             ctx.missing_row_keys.push(key.clone());
             OperationResult::Veto(VetoType::MissingRowData { key })
@@ -204,9 +196,10 @@ pub(crate) fn owner_result(
     result: OperationResult,
     owner: Option<&InstanceKey>,
     plan: &ExecutionPlan,
+    caches: &RequestCaches,
 ) -> OperationResult {
     match owner {
-        Some(owner) => row_result(result, owner, plan),
+        Some(owner) => row_result(result, owner, plan, caches),
         None => match result {
             OperationResult::Veto(VetoType::MissingData { data, .. }) => {
                 OperationResult::Veto(VetoType::MissingRowData {
@@ -229,6 +222,7 @@ pub(crate) fn row_result(
     result: OperationResult,
     key: &InstanceKey,
     template: &ExecutionPlan,
+    caches: &RequestCaches,
 ) -> OperationResult {
     let data = match result {
         OperationResult::Veto(VetoType::MissingData { data, .. })
@@ -238,6 +232,8 @@ pub(crate) fn row_result(
         }
         OperationResult::Value(_) | OperationResult::Veto(_) => return result,
     };
+    // A copy names missing data on the instance it was first copied from (rule 5).
+    let key = &*caches.first_copied(key);
     if let Some(mut segments) = key.segments() {
         segments.extend(data.segments);
         return OperationResult::Veto(VetoType::missing_data(
@@ -246,7 +242,7 @@ pub(crate) fn row_result(
         ));
     }
     let field = data.input_key();
-    match row_key(key, &field) {
+    match key.field_key(&field) {
         Some(key) => OperationResult::Veto(VetoType::MissingRowData { key }),
         None => OperationResult::Veto(VetoType::computation(format!(
             "Field '{field}' is not set on {key}."

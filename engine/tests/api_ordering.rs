@@ -213,7 +213,7 @@ fn load_errors_preserve_source_order() {
 
 #[test]
 fn invalid_data_values_report_deterministic_vetoes_not_errors() {
-    // Counterpart to the JNI HashMap in string_map_from_java: five keys, three invalid.
+    // Five keys, three invalid.
     // Per error-model.mdc, an invalid override is a Veto (data makes the rule impossible),
     // not an Error (which is reserved for invalid Lemma source) — matches
     // data_with_values_contract.rs's `override_wrong_primitive_kind_fails_with_related_data`

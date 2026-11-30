@@ -6,7 +6,7 @@
 use crate::literals::{MeasureUnits, RatioUnits};
 use crate::planning::semantics::{LemmaType, TypeFamily, TypeSpecification};
 use crate::planning::unit_index::UnitIndex;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 /// Precomputed units for one measure or ratio family in expression scope.
@@ -21,6 +21,9 @@ pub(crate) struct FamilyUnitEntry {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FamilyUnitCatalog {
     by_family: BTreeMap<TypeFamily, FamilyUnitEntry>,
+    /// Every ratio unit in scope, for a ratio result of the primitive `ratio` type
+    /// (ratio arithmetic). `None` when no ratio type in scope declares a unit.
+    scope_ratio: Option<FamilyUnitEntry>,
 }
 
 impl FamilyUnitCatalog {
@@ -87,10 +90,25 @@ impl FamilyUnitCatalog {
             }
         }
 
+        // Many owners share one type Arc (every route to an instance whose type has no
+        // dynamic unit, every unit of one type): each loop below keeps the first
+        // occurrence and a repeat changes nothing, so each pair and type is visited once.
+        let mut seen_pairs: HashSet<(*const LemmaType, &str)> = HashSet::new();
+        let owner_units: Vec<(&str, &Arc<LemmaType>)> = unit_index
+            .iter_owners()
+            .map(|(bare, owner)| (bare, owner.lemma_type()))
+            .filter(|(bare, lemma_type)| seen_pairs.insert((Arc::as_ptr(lemma_type), *bare)))
+            .collect();
+        let mut seen_types: HashSet<*const LemmaType> = HashSet::new();
+        let owner_types: Vec<&Arc<LemmaType>> = owner_units
+            .iter()
+            .map(|(_, lemma_type)| *lemma_type)
+            .filter(|lemma_type| seen_types.insert(Arc::as_ptr(lemma_type)))
+            .collect();
+
         let mut measure_scales: MeasureScales = BTreeMap::new();
         let mut ratio_scales: RatioScales = BTreeMap::new();
-        for (bare, owner) in unit_index.iter_owners() {
-            let lemma_type = owner.lemma_type();
+        for &(bare, lemma_type) in &owner_units {
             let Some(family) = lemma_type.unit_family() else {
                 continue;
             };
@@ -102,8 +120,7 @@ impl FamilyUnitCatalog {
                 &mut ratio_scales,
             );
         }
-        for (_, owner) in unit_index.iter_owners() {
-            let lemma_type = owner.lemma_type();
+        for &lemma_type in &owner_types {
             let Some(family) = lemma_type.unit_family() else {
                 continue;
             };
@@ -135,8 +152,7 @@ impl FamilyUnitCatalog {
         let mut measure: BTreeMap<TypeFamily, MeasureUnits> = BTreeMap::new();
         let mut ratio: BTreeMap<TypeFamily, RatioUnits> = BTreeMap::new();
         let mut seen: BTreeSet<(TypeFamily, String)> = BTreeSet::new();
-        for (bare, owner) in unit_index.iter_owners() {
-            let lemma_type = owner.lemma_type();
+        for &(bare, lemma_type) in &owner_units {
             let Some(family) = lemma_type.unit_family() else {
                 continue;
             };
@@ -163,8 +179,7 @@ impl FamilyUnitCatalog {
                 _ => unreachable!("BUG: unit family owner must be a measure or ratio type"),
             }
         }
-        for (_, owner) in unit_index.iter_owners() {
-            let lemma_type = owner.lemma_type();
+        for &lemma_type in &owner_types {
             let Some(family) = lemma_type.unit_family() else {
                 continue;
             };
@@ -191,6 +206,65 @@ impl FamilyUnitCatalog {
                 _ => unreachable!("BUG: unit family owner must be a measure or ratio type"),
             }
         }
+
+        // A ratio is a number in any ratio unit, so a ratio result reads in every
+        // ratio unit in scope. A name two types in scope give different factors
+        // reads under each instance's `alias.Type.unit` route instead.
+        let mut scope_factors: BTreeMap<
+            &str,
+            Option<&crate::computation::rational::RationalInteger>,
+        > = BTreeMap::new();
+        let mut scope_order: Vec<&crate::literals::RatioUnit> = Vec::new();
+        for units in ratio.values() {
+            for unit in units.iter() {
+                match scope_factors.entry(unit.name.as_str()) {
+                    Entry::Vacant(vacant) => {
+                        vacant.insert(Some(&unit.value));
+                        scope_order.push(unit);
+                    }
+                    Entry::Occupied(mut occupied) => {
+                        if occupied.get().is_some_and(|value| value != &unit.value) {
+                            occupied.insert(None);
+                        }
+                    }
+                }
+            }
+        }
+        let mut scope_units = RatioUnits::new();
+        for unit in scope_order {
+            if scope_factors
+                .get(unit.name.as_str())
+                .is_some_and(|value| value.is_some())
+            {
+                scope_units.push(unit.clone());
+                continue;
+            }
+            for (route, owner) in unit_index.instance_routes(&unit.name) {
+                let TypeSpecification::Ratio { units, .. } = &owner.lemma_type().specifications
+                else {
+                    continue;
+                };
+                let declared = units
+                    .get(&unit.name)
+                    .expect("BUG: an instance route names an owner declaring the unit");
+                let mut qualified = declared.clone();
+                qualified.name = route;
+                scope_units.push(qualified);
+            }
+        }
+        for units in ratio.values_mut() {
+            let own: BTreeSet<String> = units.iter().map(|unit| unit.name.clone()).collect();
+            for unit in scope_units.iter() {
+                if !own.contains(&unit.name) {
+                    units.push(unit.clone());
+                }
+            }
+        }
+        let scope_ratio = (!scope_units.is_empty()).then(|| FamilyUnitEntry {
+            family_bare_names: scope_units.iter().map(|unit| unit.name.clone()).collect(),
+            merged_measure_units: None,
+            merged_ratio_units: Some(scope_units),
+        });
 
         let mut by_family = BTreeMap::new();
         for (family, units) in measure {
@@ -219,17 +293,26 @@ impl FamilyUnitCatalog {
                 "BUG: a type family is either measure or ratio"
             );
         }
-        Self { by_family }
+        Self {
+            by_family,
+            scope_ratio,
+        }
     }
 
     /// Family entry for `lemma_type`; measure and ratio ranges share their element's family.
+    /// A ratio of the primitive `ratio` type takes every ratio unit in scope.
     #[must_use]
     pub(crate) fn entry_for_type(&self, lemma_type: &LemmaType) -> Option<&FamilyUnitEntry> {
         match &lemma_type.specifications {
-            TypeSpecification::Measure { .. }
-            | TypeSpecification::MeasureRange { .. }
-            | TypeSpecification::Ratio { .. }
-            | TypeSpecification::RatioRange { .. } => self.by_family.get(lemma_type.family()?),
+            TypeSpecification::Measure { .. } | TypeSpecification::MeasureRange { .. } => {
+                self.by_family.get(lemma_type.family()?)
+            }
+            TypeSpecification::Ratio { .. } | TypeSpecification::RatioRange { .. } => {
+                match lemma_type.family() {
+                    Some(family) => self.by_family.get(family),
+                    None => self.scope_ratio.as_ref(),
+                }
+            }
             _ => None,
         }
     }

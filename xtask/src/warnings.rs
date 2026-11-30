@@ -1,9 +1,8 @@
-//! Treat tool warnings as build failures (npm, Maven, etc.).
+//! Treat tool warnings as build failures (npm, cargo, etc.).
 
 pub fn line_is_warning(line: &str) -> bool {
     let trimmed = line.trim_start();
-    trimmed.starts_with("[WARNING]")
-        || trimmed.starts_with("WARNING")
+    trimmed.starts_with("WARNING")
         || trimmed.starts_with("Warning:")
         || trimmed.starts_with("warning:")
         || trimmed.starts_with("npm warn")
@@ -35,9 +34,6 @@ mod tests {
         ));
         assert!(line_is_warning("WARNING Something went wrong"));
         assert!(line_is_warning(
-            "Warning: Unable to auto-format lemma_dotnet.cs"
-        ));
-        assert!(line_is_warning(
             "warning: ignoring benchmark `apply` as `benches/apply.rs` is not included in the published package"
         ));
         assert!(line_is_warning("  npm warn indented"));
@@ -45,16 +41,6 @@ mod tests {
             " DONE  Packaged: /tmp/lemma-language-0.9.4.vsix"
         ));
         assert!(!line_is_warning("INFO  Files included in the VSIX:"));
-    }
-
-    #[test]
-    fn rejects_maven_warning_lines() {
-        assert!(line_is_warning(
-            "[WARNING] jackson-core-2.22.1.jar, lemma-engine-0.9.6.jar define overlapping resource: META-INF/MANIFEST.MF"
-        ));
-        assert!(line_is_warning(
-            "  [WARNING] Usually this is not harmful and you can skip these warnings,"
-        ));
     }
 
     #[test]

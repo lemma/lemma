@@ -1,0 +1,11 @@
+spec fares_spec
+
+data money: measure
+  -> unit eur: 1.00
+
+rule fares:
+  money list
+  -> with 89 eur, 120 eur
+
+rule total:
+  fares -> sum

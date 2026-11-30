@@ -290,12 +290,13 @@ data staff: employee list
   -> with ada, grace
 rule total:
   staff -> sum salary
+rule ada_pay:
+  ada.salary
 "#,
     );
-    assert_eq!(
-        value(&evaluate(&engine, "payroll", data(&[])), "total"),
-        "18500 eur"
-    );
+    let response = evaluate(&engine, "payroll", data(&[]));
+    assert_eq!(value(&response, "total"), "18500 eur");
+    assert_eq!(value(&response, "ada_pay"), "9000 eur");
 }
 
 #[test]
@@ -316,12 +317,9 @@ rule paid:
   (staff -> first).salary
 "#,
     );
-    // The row copied from `ada` has its own key; `ada.salary` is the instance's.
+    // The row reads `ada.salary`; its own key replaces that value for the row.
     let open = evaluate(&engine, "payroll", data(&[]));
-    assert_eq!(
-        missing_data(&open, "paid"),
-        vec!["staff.1.salary".to_string()]
-    );
+    assert_eq!(missing_data(&open, "paid"), vec!["ada.salary".to_string()]);
     let response = evaluate(
         &engine,
         "payroll",

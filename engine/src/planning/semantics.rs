@@ -45,9 +45,9 @@ use crate::computation::rational::{checked_div, rational_new, RationalInteger};
 use crate::computation::OperationResult;
 use crate::parsing::ast::Constraint;
 use crate::parsing::ast::{
-    BooleanValue, CalendarPeriodUnit, ChainStep, CommandArg, ConversionTarget, ConversionTypeKind,
-    DateCalendarKind, DateRelativeKind, DateTimeValue, LogicalConnective, PrimitiveKind, TimeValue,
-    TimezoneValue, TypeConstraintCommand,
+    BooleanValue, CalendarPeriodUnit, ChainStep, CommandArg, ConversionTypeKind, DateCalendarKind,
+    DateRelativeKind, DateTimeValue, LogicalConnective, PrimitiveKind, TimeValue, TimezoneValue,
+    TypeConstraintCommand,
 };
 use crate::planning::normalize::NormalFormId;
 use crate::planning::unit_index::UnitIndex;
@@ -1408,7 +1408,7 @@ fn range_element_declares_unit(lemma_type: &LemmaType, unit_name: &str) -> bool 
     unit_name_declared_on_type(&LemmaType::primitive(element), unit_name)
 }
 
-fn unit_name_declared_on_type(lemma_type: &LemmaType, unit_name: &str) -> bool {
+pub(crate) fn unit_name_declared_on_type(lemma_type: &LemmaType, unit_name: &str) -> bool {
     match &lemma_type.specifications {
         TypeSpecification::Measure { units, .. } => units.get(unit_name).is_ok(),
         TypeSpecification::Ratio { units, .. } => units.get(unit_name).is_ok(),
@@ -1651,7 +1651,7 @@ fn apply_measure_unit_factor(
     if let Some(existing) = units.0.iter().find(|u| u.name == unit_name) {
         let new_factor = crate::computation::rational::decimal_to_rational(value)
             .map_err(|failure| failure.to_string())?;
-        if existing.literal_factor() != Some(&new_factor)
+        if existing.declared_factor() != Some(&new_factor)
             || existing.derived_measure_factors != derived_measure_factors
         {
             return Err(format!(
@@ -2940,7 +2940,9 @@ impl TypeSpecification {
                                     segments == &reference.segments
                                         && target_name == &reference.name
                                 }
-                                UnitScale::Literal(_) | UnitScale::Reference { .. } => false,
+                                UnitScale::Literal(_)
+                                | UnitScale::Compound { .. }
+                                | UnitScale::Reference { .. } => false,
                             };
                             if !same {
                                 return Err(format!(
@@ -4221,7 +4223,68 @@ pub enum RawSuggestion {
 pub struct BoundValueKind {
     pub value: ValueKind,
     pub unit: Option<Arc<str>>,
-    pub instance_factors: Option<Arc<std::collections::BTreeMap<String, RationalInteger>>>,
+    pub instance_factors: Option<Arc<InstanceFactors>>,
+}
+
+/// The dynamic unit factors an instance settled, read as a map of unit to factor, and
+/// the units it could not settle, with why (missing data, or a veto such as a factor
+/// that is not greater than zero): a conversion into such a unit has that outcome.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct InstanceFactors {
+    factors: BTreeMap<String, RationalInteger>,
+    unsettled: BTreeMap<String, crate::computation::VetoType>,
+}
+
+impl InstanceFactors {
+    pub(crate) fn new(
+        factors: BTreeMap<String, RationalInteger>,
+        unsettled: BTreeMap<String, crate::computation::VetoType>,
+    ) -> Self {
+        Self { factors, unsettled }
+    }
+
+    /// Why the instance has no factor for `unit`, when it tried and failed.
+    pub(crate) fn unsettled(&self, unit: &str) -> Option<&crate::computation::VetoType> {
+        self.unsettled.get(unit)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.factors.is_empty() && self.unsettled.is_empty()
+    }
+
+    /// These factors read on top of `carried`: a unit this instance settles, or fails
+    /// to settle, takes its outcome; every other unit keeps what the value carried.
+    pub(crate) fn over(&self, carried: &Self) -> Self {
+        let mut factors = carried.factors.clone();
+        let mut unsettled = carried.unsettled.clone();
+        for (unit, factor) in &self.factors {
+            unsettled.remove(unit);
+            factors.insert(unit.clone(), factor.clone());
+        }
+        for (unit, veto) in &self.unsettled {
+            factors.remove(unit);
+            unsettled.insert(unit.clone(), veto.clone());
+        }
+        Self { factors, unsettled }
+    }
+
+    /// These factors with `unit` at `factor`: what a value converted into `unit` at
+    /// that factor carries.
+    pub(crate) fn with_factor(&self, unit: &str, factor: &RationalInteger) -> Self {
+        let mut factors = self.factors.clone();
+        factors.insert(unit.to_string(), factor.clone());
+        let mut unsettled = self.unsettled.clone();
+        unsettled.remove(unit);
+        Self { factors, unsettled }
+    }
+}
+
+impl std::ops::Deref for InstanceFactors {
+    type Target = BTreeMap<String, RationalInteger>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.factors
+    }
 }
 
 impl BoundValueKind {
@@ -4244,13 +4307,25 @@ impl BoundValueKind {
     pub fn with_instance_factors(
         value: ValueKind,
         unit: Option<Arc<str>>,
-        instance_factors: Option<Arc<std::collections::BTreeMap<String, RationalInteger>>>,
+        instance_factors: Option<Arc<InstanceFactors>>,
     ) -> Self {
         Self {
             value,
             unit,
             instance_factors,
         }
+    }
+
+    /// This value as a value of `holder`, the type of what holds it: a rule, a cell or a
+    /// slot of another instance. A unit `holder` does not declare is not carried on; the
+    /// magnitude is the same in every unit of the family.
+    pub(crate) fn held_as(mut self, holder: &LemmaType) -> Self {
+        if let (Some(units), Some(unit)) = (holder.measure_units_table(), &self.unit) {
+            if units.get(unit).is_err() {
+                self.unit = None;
+            }
+        }
+        self
     }
 
     pub fn to_literal(&self) -> LiteralValue {
@@ -4280,23 +4355,28 @@ impl BoundValueKind {
     /// (local / plan-scoped values rely on runtime scales, not a one-sided carry).
     #[must_use]
     pub fn agree_instance_factors(
-        left: Option<&Arc<std::collections::BTreeMap<String, RationalInteger>>>,
-        right: Option<&Arc<std::collections::BTreeMap<String, RationalInteger>>>,
-    ) -> Option<Arc<std::collections::BTreeMap<String, RationalInteger>>> {
+        left: Option<&Arc<InstanceFactors>>,
+        right: Option<&Arc<InstanceFactors>>,
+    ) -> Option<Arc<InstanceFactors>> {
         match (left, right) {
             (None, None) | (Some(_), None) | (None, Some(_)) => None,
             (Some(left), Some(right)) => {
-                let mut agreed = std::collections::BTreeMap::new();
+                let mut agreed = BTreeMap::new();
                 for (unit, factor) in left.iter() {
                     if right.get(unit) == Some(factor) {
                         agreed.insert(unit.clone(), factor.clone());
                     }
                 }
-                if agreed.is_empty() {
-                    None
-                } else {
-                    Some(Arc::new(agreed))
+                // A unit either side could not settle stays unsettled: the sum has no
+                // factor for it either.
+                let mut unsettled = left.unsettled.clone();
+                for (unit, veto) in &right.unsettled {
+                    unsettled
+                        .entry(unit.clone())
+                        .or_insert_with(|| veto.clone());
                 }
+                let agreed = InstanceFactors::new(agreed, unsettled);
+                (!agreed.is_empty()).then(|| Arc::new(agreed))
             }
         }
     }
@@ -4306,10 +4386,15 @@ impl BoundValueKind {
     #[must_use]
     pub fn binding_with_agreed_factors(
         unit: Option<Arc<str>>,
-        factors: &Option<Arc<std::collections::BTreeMap<String, RationalInteger>>>,
+        factors: &Option<Arc<InstanceFactors>>,
     ) -> Option<Arc<str>> {
         match (unit, factors) {
-            (Some(unit), Some(factors)) if factors.contains_key(unit.as_ref()) => Some(unit),
+            (Some(unit), Some(factors))
+                if factors.contains_key(unit.as_ref())
+                    || factors.unsettled(unit.as_ref()).is_some() =>
+            {
+                Some(unit)
+            }
             (Some(_), Some(_)) => None,
             (unit, None) => unit,
             (None, _) => None,
@@ -4665,6 +4750,37 @@ impl ListValue {
         self.index.as_ref()
     }
 
+    /// The same items, rows evaluation data supplies owned by `owner` (their list is a
+    /// list of `owner`).
+    pub(crate) fn owned_by(&self, owner: &InstanceKey) -> Self {
+        let ListItems::Values(items) = &self.items else {
+            return self.clone();
+        };
+        Self {
+            items: ListItems::Values(
+                items
+                    .iter()
+                    .map(|item| match &item.value {
+                        ValueKind::Spec(SpecValue::Row(key))
+                            if key.owner.is_none()
+                                && matches!(key.row.origin, RowOrigin::Numbered { .. }) =>
+                        {
+                            TypedLiteral {
+                                value: ValueKind::Spec(SpecValue::Row(InstanceKey::new(
+                                    Arc::clone(&key.row),
+                                    Some(owner.clone()),
+                                ))),
+                                lemma_type: Arc::clone(&item.lemma_type),
+                            }
+                        }
+                        _ => item.clone(),
+                    })
+                    .collect(),
+            ),
+            index: self.index.clone(),
+        }
+    }
+
     /// The same items without an index.
     pub(crate) fn unindexed(&self) -> Self {
         Self {
@@ -4929,6 +5045,83 @@ impl PathSegment {
     }
 }
 
+/// A global instance of an evaluation: the spec `spec` as `uses global` in repository
+/// `repository` (the declaring repository, `None` for the unnamed workspace) reads it.
+/// Every plan that reaches a global holds it as a `uses` slot named
+/// [`Self::alias_in`] (`global.x`, or `accounting global.x` for another repository).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GlobalKey {
+    pub repository: Option<Arc<str>>,
+    pub spec: Arc<str>,
+}
+
+/// Keyword prefix of a global instance's slot name.
+pub(crate) const GLOBAL_PREFIX: &str = "global.";
+
+impl GlobalKey {
+    /// Slot name of this global in a plan of repository `plan_repository`: `global.x` for
+    /// a global of that repository, `<repo> global.x` for one of another repository.
+    #[must_use]
+    pub fn alias_in(&self, plan_repository: Option<&str>) -> String {
+        if self.repository.as_deref() == plan_repository {
+            return format!("{GLOBAL_PREFIX}{}", self.spec);
+        }
+        let repository = self.repository.as_deref().expect(
+            "BUG: a named repository reaches no global of the unnamed workspace; it cannot name it",
+        );
+        format!("{repository} {GLOBAL_PREFIX}{}", self.spec)
+    }
+
+    /// The global a slot name of [`Self::alias_in`] names in a plan of `plan_repository`;
+    /// `None` for any other name.
+    #[must_use]
+    pub fn from_alias(alias: &str, plan_repository: Option<&str>) -> Option<Self> {
+        let (repository, rest) = match alias.split_once(' ') {
+            Some((repository, rest)) => (Some(repository), rest),
+            None => (plan_repository, alias),
+        };
+        let spec = rest.strip_prefix(GLOBAL_PREFIX)?;
+        if spec.is_empty() || spec.contains('.') || spec.contains(' ') {
+            return None;
+        }
+        Some(Self {
+            repository: repository.map(Arc::from),
+            spec: Arc::from(spec),
+        })
+    }
+}
+
+/// Whether a path through `segments` starts in a global.
+#[must_use]
+pub(crate) fn reads_global(segments: &[PathSegment]) -> bool {
+    segments
+        .first()
+        .is_some_and(|segment| is_global_slot_name(&segment.uses))
+}
+
+/// Whether `name` is the slot name of a global ([`GlobalKey::alias_in`]): no written
+/// name has one, since `global` is a keyword and names have no `.`.
+#[must_use]
+pub(crate) fn is_global_slot_name(name: &str) -> bool {
+    name.starts_with(GLOBAL_PREFIX) || name.contains(" global.")
+}
+
+/// Whether `row` is a global's one instance: the row of a `global.x` slot. Only the
+/// root plan's `global.x` rows are read as instances; every other plan's are redirected.
+#[must_use]
+pub(crate) fn is_global_instance_row(row: &RowInstance) -> bool {
+    matches!(&row.origin, RowOrigin::Import { alias } if is_global_slot_name(alias))
+}
+
+impl fmt::Display for GlobalKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.repository {
+            Some(repository) => write!(f, "{repository} {GLOBAL_PREFIX}{}", self.spec),
+            None => write!(f, "{GLOBAL_PREFIX}{}", self.spec),
+        }
+    }
+}
+
 /// The hops that name a spec instance, relative to the plan holding it: `uses` hops
 /// (`rack.low`), or a list hop with its row number (`staff.2`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -5005,34 +5198,6 @@ impl InstanceKey {
 
     pub fn owner(&self) -> Option<&InstanceKey> {
         self.owner.as_deref()
-    }
-
-    /// The context a binding written `hops` instances above this row resolves in:
-    /// the owner for `0`, the owner's owner for `1`, and so on.
-    pub(crate) fn scope(&self, hops: u32) -> Option<&InstanceKey> {
-        let mut scope = self.owner();
-        for _ in 0..hops {
-            scope = scope
-                .expect("BUG: a binding hops above the root scope")
-                .owner();
-        }
-        scope
-    }
-
-    /// This key read inside `owner`: its outermost row, owned by the root scope here,
-    /// is owned by `owner` instead.
-    pub(crate) fn under(&self, owner: &InstanceKey) -> InstanceKey {
-        let mut rows: Vec<&Arc<RowInstance>> = Vec::new();
-        let mut key = Some(self);
-        while let Some(current) = key {
-            rows.push(&current.row);
-            key = current.owner();
-        }
-        let mut rebased = owner.clone();
-        for row in rows.into_iter().rev() {
-            rebased = InstanceKey::new(Arc::clone(row), Some(rebased));
-        }
-        rebased
     }
 
     /// Origins naming this instance, innermost first, up to the first that is absolute.
@@ -5211,12 +5376,8 @@ impl std::hash::Hash for InstanceKey {
     }
 }
 
-/// A field of a [`RowInstance`].
-///
-/// `hops` on a reference or rows binding names the context it was written in: `0` is the
-/// instance that holds the row (the row key's owner), `1` the one above it, and so on.
-/// A consumer writing `-> with j.x: v` on `uses i` writes `x` of `i`'s nested `j` row
-/// one hop above the instance (`i`) that holds `j`.
+/// A field of a [`RowInstance`]: a value, or a reference read in the context that holds
+/// the row.
 #[derive(Debug, Clone)]
 pub enum RowBinding {
     Bound(OperationResult),
@@ -5225,73 +5386,7 @@ pub enum RowBinding {
     /// (`-> count`) without evaluating rules the read never reaches.
     Deferred {
         target: ReferenceTarget,
-        hops: u32,
     },
-    /// Rows of a list field written with the row (`-> with ada` copying a `uses`
-    /// instance whose list field is bound). Read as a list whose rows are owned by
-    /// the context `hops` names.
-    Rows {
-        rows: Vec<Arc<RowInstance>>,
-        row_type: Arc<LemmaType>,
-        hops: u32,
-    },
-    /// A nested `uses` slot whose fields a consumer wrote (`-> with j.x: v`): the nested
-    /// import row with those fields bound. Read as that row owned by the holding instance.
-    Instance(Arc<RowInstance>),
-}
-
-impl RowBinding {
-    /// Whether this binding is `other` copied: the same value, target, or rows.
-    pub(crate) fn is_copy_of(&self, other: &RowBinding) -> bool {
-        match (self, other) {
-            (RowBinding::Bound(a), RowBinding::Bound(b)) => a == b,
-            (
-                RowBinding::Deferred { target, hops },
-                RowBinding::Deferred {
-                    target: other_target,
-                    hops: other_hops,
-                },
-            ) => target == other_target && hops == other_hops,
-            (
-                RowBinding::Rows { rows, hops, .. },
-                RowBinding::Rows {
-                    rows: other_rows,
-                    hops: other_hops,
-                    ..
-                },
-            ) => {
-                hops == other_hops
-                    && rows.len() == other_rows.len()
-                    && rows
-                        .iter()
-                        .zip(other_rows)
-                        .all(|(row, other)| Arc::ptr_eq(row, other))
-            }
-            (RowBinding::Instance(row), RowBinding::Instance(other)) => Arc::ptr_eq(row, other),
-            _ => false,
-        }
-    }
-
-    /// Value of a [`Self::Rows`] binding whose rows are owned by `owner`.
-    pub(crate) fn rows_value(
-        rows: &[Arc<RowInstance>],
-        row_type: &Arc<LemmaType>,
-        owner: Option<&InstanceKey>,
-    ) -> OperationResult {
-        OperationResult::from_literal(LiteralValue {
-            value: ValueKind::List(
-                rows.iter()
-                    .map(|row| TypedLiteral {
-                        value: ValueKind::Spec(SpecValue::Row(InstanceKey::new(
-                            Arc::clone(row),
-                            owner.cloned(),
-                        ))),
-                        lemma_type: Arc::clone(row_type),
-                    })
-                    .collect(),
-            ),
-        })
-    }
 }
 
 /// A row instance: its spec, where it came from, and its bound fields.
@@ -5317,21 +5412,16 @@ impl RowInstance {
 
     /// Upper-bound byte size of the row's bound fields; see [`ValueKind::structural_byte_size`].
     pub fn structural_byte_size(&self) -> usize {
-        let mut size = 0;
-        let mut pending: Vec<&RowInstance> = vec![self];
-        while let Some(row) = pending.pop() {
-            for binding in row.bindings.iter().flatten() {
-                match binding {
-                    RowBinding::Bound(OperationResult::Value(bound)) => {
-                        size += bound.value.structural_byte_size();
-                    }
-                    RowBinding::Rows { rows, .. } => pending.extend(rows.iter().map(Arc::as_ref)),
-                    RowBinding::Instance(row) => pending.push(row),
-                    RowBinding::Bound(OperationResult::Veto(_)) | RowBinding::Deferred { .. } => {}
+        self.bindings
+            .iter()
+            .flatten()
+            .map(|binding| match binding {
+                RowBinding::Bound(OperationResult::Value(bound)) => {
+                    bound.value.structural_byte_size()
                 }
-            }
-        }
-        size
+                RowBinding::Bound(OperationResult::Veto(_)) | RowBinding::Deferred { .. } => 0,
+            })
+            .sum()
     }
 }
 
@@ -5351,6 +5441,9 @@ pub enum RowOrigin {
     Written {
         instance: SpecInstance,
         source: Source,
+        /// The row is a copy of this instance, made when a list reference gives the list
+        /// its rows (rule 4): what it does not hold is looked up there.
+        copy_of: Option<Box<InstanceKey>>,
     },
     /// The row of `uses alias`, named relative to the plan declaring it.
     Import { alias: Arc<str> },
@@ -5397,7 +5490,24 @@ impl RowOrigin {
     pub(crate) fn is_inline(&self) -> bool {
         matches!(self, RowOrigin::Inline { .. })
     }
+
+    /// Whether a request made the row: planning knows its template, not the row.
+    #[cfg(feature = "call-graph-check")]
+    pub(crate) fn is_request(&self) -> bool {
+        matches!(
+            self,
+            RowOrigin::Numbered { .. }
+                | RowOrigin::Inline { .. }
+                | RowOrigin::Written {
+                    copy_of: Some(_),
+                    ..
+                }
+        )
+    }
 }
+
+/// How an inline `-> with` row is named in results and explanations.
+pub(crate) const APPENDED_ROW_LABEL: &str = "appended row";
 
 impl fmt::Display for RowOrigin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -5407,7 +5517,9 @@ impl fmt::Display for RowOrigin {
             }
             RowOrigin::Written { instance, .. } => write!(f, "{instance}"),
             RowOrigin::Import { alias } => write!(f, "{alias}"),
-            RowOrigin::Inline { position, .. } => write!(f, "appended row {position}"),
+            RowOrigin::Inline { position, .. } => {
+                write!(f, "{APPENDED_ROW_LABEL} {position}")
+            }
         }
     }
 }
@@ -5461,6 +5573,13 @@ pub struct DataPath {
 }
 
 impl DataPath {
+    /// Whether this is data of a global: evaluation data gives it once, at the top, and no
+    /// row holds it.
+    #[must_use]
+    pub fn reads_global(&self) -> bool {
+        reads_global(&self.segments)
+    }
+
     /// Create a data path from segments and data name (matches AST DataReference shape)
     pub fn new(segments: Vec<PathSegment>, data: String) -> Self {
         Self { segments, data }
@@ -6299,12 +6418,14 @@ impl LemmaType {
     }
 
     /// Prefix dynamic scale references on `lemma_type` with the `uses` hops from
-    /// import `base_alias` through nested import names along `member_path`.
-    /// `nested_import` returns the identity of the import slot named `segment` on
-    /// the template of the current identity, or `None` when that hop is not an import.
+    /// import `base_alias` of spec `importer`, through nested import names along
+    /// `member_path`. `nested_import` returns the identity of the import slot named
+    /// `segment` on the template of the current identity, or `None` when that hop is
+    /// not an import.
     #[must_use]
     pub(crate) fn reanchor_through_import_path(
         lemma_type: Arc<LemmaType>,
+        importer: &SpecIdentity,
         base_alias: &str,
         base_identity: &SpecIdentity,
         member_path: &[String],
@@ -6320,45 +6441,78 @@ impl LemmaType {
             identity = next;
         }
         let mut out = lemma_type.as_ref().clone();
-        for hop in hops.into_iter().rev() {
-            out = out.with_scale_import_hop(&hop);
+        for index in (0..hops.len()).rev() {
+            let into = match index.checked_sub(1) {
+                Some(outer) => ScaleOwner::of_segment(&hops[outer]),
+                None => ScaleOwner::new(importer.repository.as_deref(), &importer.spec),
+            };
+            out = out.with_scale_import_hop(&hops[index], &into);
         }
         Arc::new(out)
     }
 
-    /// Clone with `segment` prefixed onto every dynamic unit scale reference: the
-    /// `uses` alias hop a type crossed when it entered another spec. The declaring
-    /// spec's coordinates stay on the type of the declaring spec itself; this clone
-    /// is the importing spec's instance view of the same type.
+    /// Clone as spec `into` reads it through the `uses` alias hop `segment`: every
+    /// dynamic unit scale reference written in the used spec gains the hop. The
+    /// declaring spec's coordinates stay on the type of the declaring spec itself;
+    /// this clone is the importing spec's instance view of the same type. A reference
+    /// of another spec, such as a unit of the used spec's rows, is left as it is.
     #[must_use]
-    pub(crate) fn with_scale_import_hop(&self, segment: &PathSegment) -> Self {
-        fn prefix_units(units: &mut MeasureUnits, segment: &PathSegment) {
+    pub(crate) fn with_scale_import_hop(&self, segment: &PathSegment, into: &ScaleOwner) -> Self {
+        self.with_scale_targets_mapped(&ScaleOwner::of_segment(segment), into, &|segments| {
+            segments.insert(0, segment.clone())
+        })
+    }
+
+    /// Clone with `map` applied to the hops of every dynamic unit scale reference
+    /// written in spec `from`, which becomes a reference written in spec `into`.
+    #[must_use]
+    pub(crate) fn with_scale_targets_mapped<F: Fn(&mut Vec<PathSegment>)>(
+        &self,
+        from: &ScaleOwner,
+        into: &ScaleOwner,
+        map: &F,
+    ) -> Self {
+        fn map_units<F: Fn(&mut Vec<PathSegment>)>(
+            units: &mut MeasureUnits,
+            from: &ScaleOwner,
+            into: &ScaleOwner,
+            map: &F,
+        ) {
             for unit in units.0.iter_mut() {
                 if let crate::literals::UnitScale::Reference { factors, .. } = &mut unit.scale {
-                    for (target, _) in factors.iter_mut() {
-                        match target {
-                            ReferenceTarget::Data(path) => path.segments.insert(0, segment.clone()),
-                            ReferenceTarget::Rule(rule) => rule.segments.insert(0, segment.clone()),
+                    for (scale, _) in factors.iter_mut() {
+                        if scale.owner != *from {
+                            continue;
                         }
+                        match &mut scale.target {
+                            ReferenceTarget::Data(path) => map(&mut path.segments),
+                            ReferenceTarget::Rule(rule) => map(&mut rule.segments),
+                        }
+                        scale.owner = into.clone();
                     }
                 }
             }
         }
-        fn prefix_specifications(specifications: &mut TypeSpecification, segment: &PathSegment) {
+        fn map_specifications<F: Fn(&mut Vec<PathSegment>)>(
+            specifications: &mut TypeSpecification,
+            from: &ScaleOwner,
+            into: &ScaleOwner,
+            map: &F,
+        ) {
             match specifications {
                 TypeSpecification::Measure { units, .. }
                 | TypeSpecification::MeasureRange { units, .. } => {
-                    prefix_units(units, segment);
+                    map_units(units, from, into, map);
                 }
                 TypeSpecification::List { element, .. } => {
-                    let prefixed = element.with_scale_import_hop(segment);
-                    *element = Arc::new(prefixed);
+                    let mapped = element.with_scale_targets_mapped(from, into, map);
+                    *element = Arc::new(mapped);
                 }
                 _ => {}
             }
         }
         let mut out = self.clone();
-        prefix_specifications(&mut out.specifications, segment);
+        map_specifications(&mut out.specifications, from, into, map);
         out
     }
 
@@ -6366,7 +6520,7 @@ impl LemmaType {
     /// Targets are in the coordinates of the spec that holds this type Arc
     /// (`uses` hops are already prefixed). Empty when the unit is not dynamic.
     #[must_use]
-    pub(crate) fn unit_scale_factors(&self, unit_name: &str) -> &[(ReferenceTarget, i32)] {
+    pub(crate) fn unit_scale_factors(&self, unit_name: &str) -> &[(ScaleTarget, i32)] {
         self.measure_units_table()
             .and_then(|units| units.get(unit_name).ok())
             .map(MeasureUnit::resolved_scale_factors)
@@ -6376,7 +6530,7 @@ impl LemmaType {
     /// Every scale target of every reference-scaled unit on this measure type,
     /// in declaration order (factors flattened per unit).
     #[must_use]
-    pub(crate) fn dynamic_scale_targets(&self) -> Vec<ReferenceTarget> {
+    pub(crate) fn dynamic_scale_targets(&self) -> Vec<ScaleTarget> {
         let Some(units) = self.measure_units_table() else {
             return Vec::new();
         };
@@ -8129,6 +8283,52 @@ impl fmt::Display for ReferenceTarget {
     }
 }
 
+/// A `number` data field or rule that sizes a dynamic unit.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ScaleTarget {
+    /// The data or rule, written in the coordinates of `owner`.
+    pub target: ReferenceTarget,
+    /// The spec whose names `target` is written in. Only a plan of that spec resolves
+    /// it: the same name elsewhere is another field. A unit of a list's rows keeps the
+    /// row spec as its owner wherever its type travels.
+    pub(crate) owner: ScaleOwner,
+}
+
+impl fmt::Display for ScaleTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.target)
+    }
+}
+
+/// A spec by repository and name, across its versions.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct ScaleOwner {
+    repository: Option<Arc<str>>,
+    spec: Arc<str>,
+}
+
+impl ScaleOwner {
+    pub(crate) fn new(repository: Option<&str>, spec: &str) -> Self {
+        Self {
+            repository: repository.map(Arc::from),
+            spec: Arc::from(spec),
+        }
+    }
+
+    /// The spec the `uses` hop or row `segment` resolves to.
+    fn of_segment(segment: &PathSegment) -> Self {
+        Self {
+            repository: segment.repository.clone(),
+            spec: Arc::clone(&segment.spec),
+        }
+    }
+
+    pub(crate) fn is(&self, identity: &SpecIdentity) -> bool {
+        self.repository.as_deref() == identity.repository.as_deref()
+            && self.spec.as_ref() == identity.spec.as_str()
+    }
+}
+
 /// Where a [`DataDefinition::Reference`] chain ends. Computed once per slice in
 /// [`crate::planning::graph::Graph::validate`] after `compute_data_reference_order`
 /// rejected cycles.
@@ -8192,6 +8392,11 @@ pub enum DataDefinition {
         pin: Option<ImportEffectivePin>,
         /// Bound rows keyed by identity when `pin` is set; empty for static imports.
         candidates: std::collections::BTreeMap<SpecIdentity, Arc<RowInstance>>,
+        /// `uses global`: the slot reads the evaluation's one instance of this global
+        /// ([`GlobalKey`]), held by the root plan's `global.x` slot. `row` names the body;
+        /// it is never read as the instance. A global slot has no `pin`. The `global.x`
+        /// slot's `row` holds every write on the global in the plan's instance tree.
+        global: Option<GlobalKey>,
         source: Source,
     },
     /// Instance list (`data x: spec list`). `resolved_type` is the list type.
@@ -8781,28 +8986,6 @@ pub(crate) fn compare_semantic_times(
         .then_with(|| left.minute.cmp(&right.minute))
         .then_with(|| left.second.cmp(&right.second))
         .then_with(|| left.microsecond.cmp(&right.microsecond))
-}
-
-/// Convert AST conversion target to semantic (planning boundary; evaluation/computation use only semantic).
-pub fn conversion_target_to_semantic(
-    ct: &ConversionTarget,
-    unit_index: Option<&crate::planning::unit_index::UnitIndex>,
-    resolved_types: Option<&IndexMap<String, Arc<LemmaType>>>,
-) -> Result<SemanticConversionTarget, String> {
-    match ct {
-        ConversionTarget::Type(kind) => Ok(SemanticConversionTarget::Type(*kind)),
-        ConversionTarget::Unit { unit_name } => {
-            let index = unit_index.ok_or_else(|| format!("Unknown unit '{unit_name}'."))?;
-            let (bare, owning_type) = match resolved_types {
-                Some(resolved) => index.resolve_with_named_types(unit_name, resolved)?,
-                None => index.resolve(unit_name)?,
-            };
-            Ok(SemanticConversionTarget::Unit {
-                unit_name: bare,
-                owning_type,
-            })
-        }
-    }
 }
 
 // -----------------------------------------------------------------------------

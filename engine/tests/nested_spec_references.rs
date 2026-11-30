@@ -720,10 +720,10 @@ rule yy: cc.y
     );
 }
 
-/// Consumer deep `with` overrides the template's own binding of that nested slot.
-/// Direct path and a template rule that reads the same slot both see the override.
+/// A value is filled once: a deep `with` on a nested slot the used spec binds itself
+/// is rejected.
 #[test]
-fn consumer_deep_binding_overrides_template_binding_on_every_read() {
+fn deep_binding_over_the_used_specs_binding_is_planning_error() {
     let mut engine = Engine::new();
     let specs = r#"
 spec leaf
@@ -740,20 +740,15 @@ uses i: mid
 rule direct: i.j.x
 rule via: i.mx
 "#;
-    engine
+    let errors = engine
         .load([(lemma::SourceType::Volatile, specs.to_string())])
-        .expect("load");
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "outer", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluate");
-    for rule in ["direct", "via"] {
-        assert_eq!(
-            response.get(rule).expect("rule result").result(),
-            Some("2"),
-            "{rule} must read outer's deep binding"
-        );
-    }
+        .expect_err("a filled value cannot be bound again");
+    let message = errors
+        .iter()
+        .map(|e| e.to_string())
+        .collect::<Vec<_>>()
+        .join("; ");
+    assert!(message.contains("'i.j.x' is already filled"), "{message}");
 }
 
 /// A `with` binding to an owner rule that reads the bound import rule is a cycle.

@@ -5,8 +5,6 @@ mod coverage;
 mod hex_standalone;
 mod llms;
 mod lsp;
-mod maven_natives;
-mod nuget_natives;
 mod recursion;
 mod schema;
 mod todo_check;
@@ -92,8 +90,6 @@ fn run_versions_verify() {
 
 const HEX_PACKAGE_DIR: &str = "engine/packages/hex";
 const NPM_WASM_DIR: &str = "engine/packages/npm";
-const MAVEN_PACKAGE_DIR: &str = "engine/packages/maven";
-const NUGET_PACKAGE_DIR: &str = "engine/packages/nuget";
 const FUZZ_PACKAGE_DIR: &str = "engine/fuzz";
 const FUZZ_TARGETS: &[&str] = &[
     "fuzz_parser",
@@ -114,6 +110,10 @@ const FUZZ_PARSER_SEEDS: &str = "seeds/fuzz_parser";
 const FUZZ_FIXTURE_SEEDS: &str = "seeds/fixtures";
 /// libFuzzer input cap. Real documents are under 8KiB; edits stay inside this.
 const FUZZ_MAX_LEN: &str = "-max_len=65536";
+/// Per-input time limit: an input that runs longer is reported as a timeout crash. The
+/// libFuzzer default (1200 s) is longer than a target's share of the budget, so a
+/// hanging input would spend it without a report.
+const FUZZ_TIMEOUT: &str = "-timeout=10";
 /// Skip catalogs that would dominate a campaign. `iso_countries.lemma` is about 775KiB.
 /// Directory list matches `FIXTURE_ROOTS` in `engine/fuzz/build.rs`.
 const FIXTURE_MAX_BYTES: u64 = 32 * 1024;
@@ -244,102 +244,11 @@ fn run_vscode_precommit() {
     }
 }
 
-fn run_maven_precommit() {
-    require_command(
-        "java",
-        "Install a JDK 26+ (https://adoptium.net/) for the Maven package tests.",
-    );
-    eprintln!("xtask: cargo build --release -p lemma_jni");
-    run(&["build", "--release", "-p", "lemma_jni"]);
-    let maven_dir = versions::workspace_root().join(MAVEN_PACKAGE_DIR);
-    let mvnw = maven_dir.join("mvnw");
-    eprintln!("xtask: maven ./mvnw -B verify");
-    let output = Command::new(&mvnw)
-        .args(["-B", "verify"])
-        .current_dir(&maven_dir)
-        .output()
-        .unwrap_or_else(|e| {
-            panic!(
-                "failed to run {} in {}: {e}",
-                mvnw.display(),
-                maven_dir.display()
-            )
-        });
-    let combined = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    print!("{combined}");
-    let label = "./mvnw -B verify";
-    if !output.status.success() {
-        exit_for_child_status(output.status, label);
-    }
-    if let Err(e) = warnings::reject_warnings_in_output(label, &combined) {
-        eprintln!("{e}");
-        std::process::exit(1);
-    }
-}
-
-fn require_uniffi_bindgen_cs() {
-    let output = Command::new("uniffi-bindgen-cs")
-        .arg("--version")
-        .output()
-        .unwrap_or_else(|e| {
-            panic!(
-                "uniffi-bindgen-cs not found on PATH. Install: cargo install uniffi-bindgen-cs --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag {} ({e})",
-                nuget_natives::UNIFFI_BINDGEN_CS_TAG
-            )
-        });
-    if !output.status.success() {
-        panic!(
-            "uniffi-bindgen-cs --version failed. Install: cargo install uniffi-bindgen-cs --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag {}",
-            nuget_natives::UNIFFI_BINDGEN_CS_TAG
-        );
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let line = stdout.lines().next().unwrap_or("").trim();
-    if !line.contains("0.11.0") {
-        panic!(
-            "uniffi-bindgen-cs version mismatch: got {line:?}, expected tag {}. Install: cargo install uniffi-bindgen-cs --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag {}",
-            nuget_natives::UNIFFI_BINDGEN_CS_TAG,
-            nuget_natives::UNIFFI_BINDGEN_CS_TAG
-        );
-    }
-}
-
-fn run_nuget_precommit() {
-    require_command(
-        "dotnet",
-        "Install the .NET 10 SDK (https://dotnet.microsoft.com/download) for the NuGet package tests, or use `nix develop`.",
-    );
-    require_uniffi_bindgen_cs();
-    let root = versions::workspace_root();
-    if let Err(e) = nuget_natives::run(&root) {
-        eprintln!("nuget-natives: {e}");
-        std::process::exit(1);
-    }
-    let nuget_dir = root.join(NUGET_PACKAGE_DIR);
-    eprintln!("xtask: dotnet test Lemmabase.Lemma.Engine.sln");
-    let status = Command::new("dotnet")
-        .args([
-            "test",
-            "Lemmabase.Lemma.Engine.sln",
-            "--nologo",
-            "--verbosity",
-            "minimal",
-        ])
-        .current_dir(&nuget_dir)
-        .status()
-        .unwrap_or_else(|e| panic!("failed to run dotnet test in {}: {e}", nuget_dir.display()));
-    if !status.success() {
-        std::process::exit(status.code().unwrap_or(1));
-    }
-}
-
+/// Checks the workspace and the Zed extension, a workspace with its own lockfile, against
+/// one config.
 fn run_deny_precommit() {
-    let config = versions::workspace_root().join(".cargo/deny.toml");
-    eprintln!("xtask: deny ({})", config.display());
+    let root = versions::workspace_root();
+    let config = root.join(".cargo/deny.toml");
     // Invoke the binary on PATH. `cargo deny` prefers $CARGO_HOME/bin (often
     // ~/.cargo/bin) over the flake's cargo-deny and can pick an older release.
     // cargo-deny 0.20+: `--config` is a top-level flag, not under `check`.
@@ -347,14 +256,34 @@ fn run_deny_precommit() {
         "cargo-deny",
         "Install cargo-deny 0.20+ or use `nix develop` (flake provides it).",
     );
-    let status = Command::new("cargo-deny")
-        .arg("--config")
-        .arg(&config)
-        .args(["check", "-D", "unmatched-skip", "-D", "unmatched-skip-root"])
-        .status()
-        .unwrap_or_else(|e| panic!("failed to run cargo-deny: {e}"));
-    if !status.success() {
-        exit_for_child_status(status, "cargo-deny check");
+    // The exceptions in the config are the workspace's: only there must each one match.
+    let workspace: &[&str] = &["-D", "unmatched-skip", "-D", "unmatched-skip-root"];
+    let zed: &[&str] = &[
+        "-A",
+        "unmatched-skip",
+        "-A",
+        "advisory-not-detected",
+        "-A",
+        "license-not-encountered",
+    ];
+    for (manifest, lints) in [
+        (root.join("Cargo.toml"), workspace),
+        (root.join(zed::EXTENSION_CARGO_REL), zed),
+    ] {
+        eprintln!("xtask: deny {} ({})", manifest.display(), config.display());
+        let status = Command::new("cargo-deny")
+            .arg("--locked")
+            .arg("--manifest-path")
+            .arg(&manifest)
+            .arg("--config")
+            .arg(&config)
+            .arg("check")
+            .args(lints)
+            .status()
+            .unwrap_or_else(|e| panic!("failed to run cargo-deny: {e}"));
+        if !status.success() {
+            exit_for_child_status(status, "cargo-deny check");
+        }
     }
 }
 
@@ -507,7 +436,7 @@ fn run_fuzz(budget_secs: u64, weighted: bool) {
     eprintln!("xtask: fuzz budget {budget_secs}s ({split}) via rustup run {nightly}");
     for (target, secs) in FUZZ_TARGETS.iter().zip(seconds.iter().copied()) {
         let max_total_time_arg = format!("-max_total_time={secs}");
-        eprintln!("xtask: fuzz {target} ({max_total_time_arg}, {dict_arg})");
+        eprintln!("xtask: fuzz {target} ({max_total_time_arg}, {dict_arg}, {FUZZ_TIMEOUT})");
         let mut cmd = Command::new("rustup");
         // The flake PATH lists stable `cargo` before nightly. `rustup run` selects
         // nightly for this process, but cargo-fuzz spawns `cargo` from PATH and would
@@ -531,9 +460,15 @@ fn run_fuzz(budget_secs: u64, weighted: bool) {
                 max_total_time_arg.as_str(),
                 dict_arg.as_str(),
                 FUZZ_MAX_LEN,
+                FUZZ_TIMEOUT,
             ]);
         } else {
-            cmd.args(["--", max_total_time_arg.as_str(), dict_arg.as_str()]);
+            cmd.args([
+                "--",
+                max_total_time_arg.as_str(),
+                dict_arg.as_str(),
+                FUZZ_TIMEOUT,
+            ]);
         }
         let status = cmd.current_dir(&fuzz_dir).status().unwrap_or_else(|e| {
             panic!(
@@ -688,14 +623,19 @@ fn precommit(flags: PrecommitFlags) {
         "--run-ignored",
         "all",
     ]);
+    eprintln!("xtask: nextest allocation count (without call-graph-check)");
+    run(&[
+        "nextest",
+        "run",
+        "-p",
+        "lemma-engine",
+        "--test",
+        "eval_allocations",
+    ]);
     eprintln!("xtask: cargo package --list (publishable crates)");
     run_publishable_package_gate();
     eprintln!("xtask: npm wasm package");
     run_npm_wasm_precommit();
-    eprintln!("xtask: maven package");
-    run_maven_precommit();
-    eprintln!("xtask: nuget package");
-    run_nuget_precommit();
     run_deny_precommit();
     if flags.run_coverage {
         eprintln!("xtask: coverage --check");
@@ -714,7 +654,7 @@ fn precommit(flags: PrecommitFlags) {
 
 fn usage() {
     eprintln!(
-        "usage:\n  cargo precommit [--coverage] [--fuzz] | cargo run -p xtask -- [precommit] [--coverage] [--fuzz]\n  cargo fuzzing [--seconds <n>] | cargo run -p xtask -- fuzzing [--seconds <n>]\n  cargo verify   | cargo run -p xtask -- versions-verify\n  cargo bump <version> | cargo run -p xtask -- versions-bump <version>\n  cargo changelog | cargo run -p xtask -- versions-diff [semver]\n  cargo lsp | cargo run -p xtask -- lsp [vsix|prepare|package|publish-marketplace|publish-openvsx|--help]\n  cargo run -p xtask -- zed <check|grammar-rev|verify-grammar-rev>\n  cargo run -p xtask -- hex-standalone\n  cargo benchmarks <engine|logistics|cli|all> | cargo run -p xtask -- benchmarks <engine|logistics|cli|all>\n  cargo coverage <engine|cli|all> [--check] | cargo run -p xtask -- coverage <engine|cli|all> [--check]\n  cargo run -p xtask -- schema [--check]\n  cargo run -p xtask -- llms\n  cargo run -p xtask -- maven-natives\n  cargo run -p xtask -- nuget-natives\n  cargo run -p xtask -- recursion-check\n  cargo run -p xtask -- todo-check\n\n  --coverage  after the gate, run coverage all --check (CI uses this)\n  --fuzz      after the gate, run engine/fuzz for 5 minutes total (split across targets; CI push uses this)\n  cargo fuzzing  run engine/fuzz only (default 1 hour total; fuzz_parser gets half, the other targets share the rest; optional --seconds <n>)"
+        "usage:\n  cargo precommit [--coverage] [--fuzz] | cargo run -p xtask -- [precommit] [--coverage] [--fuzz]\n  cargo fuzzing [--seconds <n>] | cargo run -p xtask -- fuzzing [--seconds <n>]\n  cargo verify   | cargo run -p xtask -- versions-verify\n  cargo bump <version> | cargo run -p xtask -- versions-bump <version>\n  cargo changelog | cargo run -p xtask -- versions-diff [semver]\n  cargo lsp | cargo run -p xtask -- lsp [vsix|prepare|package|publish-marketplace|publish-openvsx|--help]\n  cargo run -p xtask -- zed <check|grammar-rev|verify-grammar-rev>\n  cargo run -p xtask -- hex-standalone\n  cargo benchmarks <engine|logistics|cli|all> | cargo run -p xtask -- benchmarks <engine|logistics|cli|all>\n  cargo coverage <engine|cli|all> [--check] | cargo run -p xtask -- coverage <engine|cli|all> [--check]\n  cargo run -p xtask -- schema [--check]\n  cargo run -p xtask -- llms\n  cargo run -p xtask -- recursion-check\n  cargo run -p xtask -- todo-check\n\n  --coverage  after the gate, run coverage all --check (CI uses this)\n  --fuzz      after the gate, run engine/fuzz for 5 minutes total (split across targets; CI push uses this)\n  cargo fuzzing  run engine/fuzz only (default 1 hour total; fuzz_parser gets half, the other targets share the rest; optional --seconds <n>)"
     );
 }
 
@@ -845,30 +785,6 @@ fn main() {
             let root = versions::workspace_root();
             if let Err(e) = llms::run(&root) {
                 eprintln!("llms: {e}");
-                std::process::exit(1);
-            }
-        }
-        Some("maven-natives") => {
-            if args.next().is_some() {
-                eprintln!("maven-natives: takes no arguments");
-                usage();
-                std::process::exit(1);
-            }
-            let root = versions::workspace_root();
-            if let Err(e) = maven_natives::run(&root) {
-                eprintln!("maven-natives: {e}");
-                std::process::exit(1);
-            }
-        }
-        Some("nuget-natives") => {
-            if args.next().is_some() {
-                eprintln!("nuget-natives: takes no arguments");
-                usage();
-                std::process::exit(1);
-            }
-            let root = versions::workspace_root();
-            if let Err(e) = nuget_natives::run(&root) {
-                eprintln!("nuget-natives: {e}");
                 std::process::exit(1);
             }
         }

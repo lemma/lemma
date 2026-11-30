@@ -14,7 +14,7 @@ Numbers are produced by `cargo benchmarks cli`. Measures the `lemma` binary and 
 
 - Spawns `lemma server --path engine/documentation/examples` on `127.0.0.1:19877` once per Criterion group.
 - Each iteration: blocking `reqwest` POST with `application/x-www-form-urlencoded` body (coffee order, library fees, Dutch net salary) or GET for show-only retrieval.
-- Examples loaded from [`engine/documentation/examples`](https://github.com/lemma/lemma/tree/3dafad2b3901d133bc7f7f5d20ee1a2050079b0f/engine/documentation/examples).
+- Examples loaded from [`engine/documentation/examples`](https://github.com/lemma/lemma/tree/a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b/engine/documentation/examples).
 - Latency: Criterion (3s warmup, 10s measurement for evaluate group, 5s for show). Median and standard deviation reported.
 
 ### Engine profile (`engine_profile`)
@@ -27,8 +27,8 @@ Numbers are produced by `cargo benchmarks cli`. Measures the `lemma` binary and 
 ## Environment
 
 - Host: `Linux 7.2.15-1-omarchy x86_64`
-- Lemma git SHA: `3dafad2b3901d133bc7f7f5d20ee1a2050079b0f`
-- Generated (UTC): `2026-11-15T17:29:13Z`
+- Lemma git SHA: `a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b`
+- Generated (UTC): `2026-11-21T12:42:28Z`
 - Rustc:
 
 ```
@@ -45,17 +45,17 @@ LLVM version: 21.1.3
 
 | Case | Median | Std dev |
 |------|-------:|--------:|
-| POST `/coffee_order` | 169.60 us | 6.12 us |
-| POST `/library_fees` | 123.17 us | 8.62 us |
-| POST `/net_salary` | 247.99 us | 7.99 us |
-| GET `/net_salary` (show only) | 888.62 us | 24.41 us |
+| POST `/coffee_order` | 172.60 us | 10.26 us |
+| POST `/library_fees` | 138.77 us | 9.93 us |
+| POST `/net_salary` | 257.72 us | 13.63 us |
+| GET `/net_salary` (show only) | 865.40 us | 20.17 us |
 
 ## Engine profile latency (Dutch net salary)
 
 | Case | Median | Std dev |
 |------|-------:|--------:|
-| Full `Engine::evaluate` | 104.68 us | 1.07 us |
-| Single-rule evaluate (`periods_per_year`) | 9.32 us | 147 ns |
-| Envelope JSON serialize | 17.72 us | 318 ns |
-| Raw response JSON serialize | 12.37 us | 187 ns |
+| Full `Engine::evaluate` | 107.69 us | 3.16 us |
+| Single-rule evaluate (`periods_per_year`) | 9.97 us | 233 ns |
+| Envelope JSON serialize | 17.38 us | 435 ns |
+| Raw response JSON serialize | 11.74 us | 232 ns |
 

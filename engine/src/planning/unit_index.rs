@@ -1,6 +1,11 @@
 //! Expression-scope unit index: every declarer of each bare unit name in scope.
 //! Qualify with `Type.unit`, `alias.Type.unit`, nested import paths, or `alias.unit`
 //! when that import scope identifies the owner.
+//!
+//! Units of the rows of a list of a spec (`data lines: line list`) are named only
+//! qualified by the list (`lines.Type.unit`): a list imports no units, so a bare name
+//! never reaches them. In a list's arguments the row's own units come first (see the
+//! row scopes of the graph).
 
 use crate::planning::semantics::{
     primitive_ratio_arc, LemmaType, SpecVersionKey, TypeFamily, TypeSpecification,
@@ -116,6 +121,8 @@ pub enum UnitMergeConflict {
 #[derive(Debug, Clone, Default)]
 pub struct PlanningUnitIndex {
     by_bare: IndexMap<String, Vec<PlanningOwner>>,
+    /// Owners reached through a list of a spec, named only with the list prefix.
+    list_rows: IndexMap<String, Vec<PlanningOwner>>,
 }
 
 impl PlanningUnitIndex {
@@ -141,15 +148,13 @@ impl PlanningUnitIndex {
     }
 
     pub fn insert_owner(&mut self, bare: String, owner: PlanningOwner) {
-        let owners = self.by_bare.entry(bare).or_default();
-        if let Some(existing) = owners
-            .iter_mut()
-            .find(|existing| planning_owners_same_slot(existing, &owner))
-        {
-            *existing = owner;
-            return;
-        }
-        owners.push(owner);
+        insert_planning_owner(self.by_bare.entry(bare).or_default(), owner);
+    }
+
+    /// An owner the rows of a list of a spec declare, under the list's path: named only
+    /// as `list.Type.unit`, never by its bare name.
+    pub fn insert_list_row_owner(&mut self, bare: String, owner: PlanningOwner) {
+        insert_planning_owner(self.list_rows.entry(bare).or_default(), owner);
     }
 
     pub fn merge_measure_unit(
@@ -310,8 +315,14 @@ impl PlanningUnitIndex {
     ) -> Result<(String, &PlanningOwner), String> {
         let bare_key = unit_ref_bare(unit_ref);
         let owners = self.owners_for(&bare_key);
+        let list_rows = self
+            .list_rows
+            .get(&bare_key)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
         resolve_owners_for_ref(
             owners,
+            list_rows,
             unit_ref,
             |owner| owner.type_name(),
             |owner| owner.import_path(),
@@ -347,48 +358,58 @@ impl PlanningUnitIndex {
             .flat_map(|(bare, owners)| owners.into_iter().map(move |owner| (bare.clone(), owner)))
     }
 
+    /// The owner of `unit_name` bound against final `resolved`; `None` when its type does
+    /// not declare the unit.
+    fn bind_owner(
+        unit_name: &str,
+        owner: PlanningOwner,
+        resolved: &IndexMap<String, Arc<LemmaType>>,
+    ) -> Option<UnitOwner> {
+        match owner {
+            PlanningOwner::PrimitiveRatio => Some(UnitOwner::PrimitiveRatio),
+            PlanningOwner::Local { type_name } => {
+                let lemma_type = Arc::clone(
+                    resolved
+                        .get(&type_name)
+                        .expect("BUG: local unit owner missing from resolved"),
+                );
+                type_declares_unit(lemma_type.as_ref(), unit_name).then_some(UnitOwner::Named {
+                    import_path: Vec::new(),
+                    type_name,
+                    lemma_type,
+                })
+            }
+            PlanningOwner::Imported {
+                import_path,
+                type_name,
+                lemma_type,
+            } => type_declares_unit(lemma_type.as_ref(), unit_name).then_some(UnitOwner::Named {
+                import_path,
+                type_name,
+                lemma_type,
+            }),
+        }
+    }
+
     /// Attach local Arcs from final `resolved` and add missing family-root units.
     #[must_use]
     pub(crate) fn bind(
-        self,
+        mut self,
         resolved: &IndexMap<String, Arc<LemmaType>>,
         this_spec: &SpecVersionKey,
     ) -> UnitIndex {
         let mut bound = UnitIndex::new();
+        for (unit_name, owners) in std::mem::take(&mut self.list_rows) {
+            for owner in owners {
+                if let Some(bound_owner) = Self::bind_owner(&unit_name, owner, resolved) {
+                    bound.insert_list_row_owner(unit_name.clone(), bound_owner);
+                }
+            }
+        }
         for (unit_name, owner) in self.into_iter_owners() {
-            let bound_owner = match owner {
-                PlanningOwner::PrimitiveRatio => UnitOwner::PrimitiveRatio,
-                PlanningOwner::Local { type_name } => {
-                    let lemma_type = Arc::clone(
-                        resolved
-                            .get(&type_name)
-                            .expect("BUG: local unit owner missing from resolved"),
-                    );
-                    if !type_declares_unit(lemma_type.as_ref(), &unit_name) {
-                        continue;
-                    }
-                    UnitOwner::Named {
-                        import_path: Vec::new(),
-                        type_name,
-                        lemma_type,
-                    }
-                }
-                PlanningOwner::Imported {
-                    import_path,
-                    type_name,
-                    lemma_type,
-                } => {
-                    if !type_declares_unit(lemma_type.as_ref(), &unit_name) {
-                        continue;
-                    }
-                    UnitOwner::Named {
-                        import_path,
-                        type_name,
-                        lemma_type,
-                    }
-                }
-            };
-            bound.insert_owner(unit_name, bound_owner);
+            if let Some(bound_owner) = Self::bind_owner(&unit_name, owner, resolved) {
+                bound.insert_owner(unit_name, bound_owner);
+            }
         }
         for (type_name, lemma_type) in resolved {
             let TypeSpecification::Measure { units, .. } = &lemma_type.specifications else {
@@ -432,10 +453,99 @@ impl PlanningUnitIndex {
     }
 }
 
+/// Unit `bare` as written through `owner`: its import path, type and name.
+fn written_unit(owner: &UnitOwner, bare: &str) -> String {
+    owner
+        .import_path()
+        .iter()
+        .map(String::as_str)
+        .chain([owner.type_name(), bare])
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+/// A written unit of the rows of a list whose size is a row's ([`UnitIndex::rows_unit`]).
+#[derive(Debug, Clone)]
+pub(crate) struct RowsUnit {
+    /// The unit as written.
+    pub written: String,
+    /// The list whose rows declare it.
+    pub list: String,
+    /// The same unit of the instances in scope, as written (`line.money.gbp`).
+    pub instance_units: Vec<String>,
+}
+
+impl RowsUnit {
+    fn instance_advice(&self, prefix: &str) -> String {
+        if self.instance_units.is_empty() {
+            return String::new();
+        }
+        let written: Vec<String> = self
+            .instance_units
+            .iter()
+            .map(|unit| format!("`{prefix}{unit}`"))
+            .collect();
+        format!(
+            " Write {} for the unit of an instance.",
+            written.join(" or ")
+        )
+    }
+
+    /// Why a value cannot be written in this unit where no row of the list is in scope.
+    #[must_use]
+    pub(crate) fn names_no_row(&self) -> String {
+        format!(
+            "Unit '{written}' is the unit of the rows of `{list}`, and this names no row of `{list}`.{advice} A value in the unit of a row is written in the argument of a command over `{list}`, for example `{list} -> where(<field> > 1 {written})`.",
+            written = self.written,
+            list = self.list,
+            advice = self.instance_advice(""),
+        )
+    }
+
+    /// Why a value that names no single row of the list cannot be converted to this
+    /// unit.
+    #[must_use]
+    pub(crate) fn converts_no_row_value(&self) -> String {
+        format!(
+            "Unit '{written}' is the unit of the rows of `{list}`, and the value converted `as {written}` names no single row of `{list}` to take its size from.{advice} {from_a_row}",
+            written = self.written,
+            list = self.list,
+            advice = self.instance_advice("as "),
+            from_a_row = self.value_of_a_row_advice(),
+        )
+    }
+
+    /// Why `as number` cannot read, in this unit, a value that names no single row of
+    /// the list.
+    #[must_use]
+    pub(crate) fn counts_no_row_value(&self) -> String {
+        format!(
+            "Unit '{written}' is the unit of the rows of `{list}`, and `as number` counts in it a value that names no single row of `{list}` to take its size from.{advice} {from_a_row}",
+            written = self.written,
+            list = self.list,
+            advice = self.instance_advice("as "),
+            from_a_row = self.value_of_a_row_advice(),
+        )
+    }
+
+    fn value_of_a_row_advice(&self) -> String {
+        format!(
+            "Or convert a value read from one row, for example `({list} -> first).<field> as {written}`, or convert in the argument of a command over `{list}`. A `sum`, `min` or `max` over rows, `abs` or rounding of a value, and a value combined from different rows or with a value of no row name no single row.",
+            written = self.written,
+            list = self.list,
+        )
+    }
+}
+
 /// Expression-scope units after bind: every declarer per bare unit name.
 #[derive(Debug, Clone, Default)]
 pub struct UnitIndex {
     by_bare: IndexMap<String, Vec<UnitOwner>>,
+    /// Owners reached through a list of a spec, named only with the list prefix.
+    list_rows: IndexMap<String, Vec<UnitOwner>>,
+    /// Position in `by_bare[bare]` of the owner of each slot: an insert finds the owner
+    /// it replaces without scanning every route to the unit.
+    owner_positions: IndexMap<(String, OwnerSlotKey), usize>,
     /// First-seen owning type per `(import_path, type_name)` slot.
     distinct_types: IndexMap<(Vec<String>, String), Arc<LemmaType>>,
     /// Family root Arc: type whose `.name == family.name`, keyed by full [`TypeFamily`].
@@ -493,19 +603,38 @@ impl UnitIndex {
     pub fn insert_owner(&mut self, bare: String, owner: UnitOwner) {
         let slot = owner_slot(&owner);
         let lemma_type = Arc::clone(owner.lemma_type());
-        let owners = self.by_bare.entry(bare).or_default();
-        if let Some(existing) = owners
-            .iter_mut()
-            .find(|existing| bound_owners_same_slot(existing, &owner))
-        {
-            *existing = owner;
-            self.refresh_distinct_slot(slot, lemma_type);
-            return;
+        let owners = self.by_bare.entry(bare.clone()).or_default();
+        match self.owner_positions.entry((bare, owner_slot_key(&owner))) {
+            indexmap::map::Entry::Occupied(position) => {
+                let existing = &mut owners[*position.get()];
+                assert!(
+                    bound_owners_same_slot(existing, &owner),
+                    "BUG: an owner position names an owner of another slot"
+                );
+                *existing = owner;
+                self.refresh_distinct_slot(slot, lemma_type);
+                return;
+            }
+            indexmap::map::Entry::Vacant(position) => {
+                position.insert(owners.len());
+            }
         }
         owners.push(owner);
         if let indexmap::map::Entry::Vacant(entry) = self.distinct_types.entry(slot) {
             let stored = entry.insert(lemma_type);
             record_family_root(&mut self.family_roots, stored);
+        }
+    }
+
+    /// See [`PlanningUnitIndex::insert_list_row_owner`].
+    pub fn insert_list_row_owner(&mut self, bare: String, owner: UnitOwner) {
+        let owners = self.list_rows.entry(bare).or_default();
+        match owners
+            .iter_mut()
+            .find(|existing| bound_owners_same_slot(existing, &owner))
+        {
+            Some(existing) => *existing = owner,
+            None => owners.push(owner),
         }
     }
 
@@ -531,9 +660,95 @@ impl UnitIndex {
             .map(|(bare, owner)| (bare, Arc::clone(owner.lemma_type())))
     }
 
+    /// One `alias.Type.unit` route per instance that declares the bare unit `bare`,
+    /// with its owner, in route order. Empty when `bare` names at most one instance.
+    #[must_use]
+    pub fn instance_routes(&self, bare: &str) -> Vec<(String, &UnitOwner)> {
+        let candidates: Vec<&UnitOwner> = self.owners_for(bare).iter().collect();
+        let groups = group_equivalent_owners(&candidates, bare, &|owner: &UnitOwner| {
+            Arc::clone(owner.lemma_type())
+        });
+        if groups.len() < 2 {
+            return Vec::new();
+        }
+        let mut routes: Vec<(String, &UnitOwner)> = groups
+            .iter()
+            .map(|members| {
+                instance_route(
+                    members,
+                    bare,
+                    |owner: &UnitOwner| owner.type_name(),
+                    |owner: &UnitOwner| owner.import_path(),
+                )
+            })
+            .collect();
+        routes.sort_by(|a, b| a.0.cmp(&b.0));
+        routes
+    }
+
+    /// The list whose rows `unit_ref` names the unit of (`lines.Type.unit`), when that
+    /// unit has a scale: the scale is data or a rule of a row, so the unit has a size
+    /// only in a row of the list. With it, the same unit as the instances in scope that
+    /// declare it name it.
+    #[must_use]
+    pub(crate) fn rows_unit(&self, unit_ref: &str) -> Option<RowsUnit> {
+        let (bare, owner) = self.resolve_owner(unit_ref).ok()?;
+        let of_rows = self
+            .list_rows
+            .get(&bare)
+            .is_some_and(|owners| owners.iter().any(|listed| std::ptr::eq(listed, owner)));
+        if !of_rows || !owner.lemma_type().unit_is_dynamic(&bare) {
+            return None;
+        }
+        Some(self.describe_rows_unit(unit_ref.to_string(), &bare, owner))
+    }
+
+    /// Unit `bare` of `owning_type`, sized by the same scales, as a unit of the rows of
+    /// each list whose rows declare it so.
+    #[must_use]
+    pub(crate) fn rows_units_of(&self, bare: &str, owning_type: &LemmaType) -> Vec<RowsUnit> {
+        self.list_rows
+            .get(bare)
+            .into_iter()
+            .flatten()
+            .filter(|owner| {
+                owner.lemma_type().same_measure_family(owning_type)
+                    && owner.lemma_type().unit_scale_factors(bare)
+                        == owning_type.unit_scale_factors(bare)
+            })
+            .map(|owner| self.describe_rows_unit(written_unit(owner, bare), bare, owner))
+            .collect()
+    }
+
+    /// [`RowsUnit`] of unit `bare`, written `written`, of the list row owner `owner`.
+    fn describe_rows_unit(&self, written: String, bare: &str, owner: &UnitOwner) -> RowsUnit {
+        let list = owner
+            .import_path()
+            .first()
+            .expect("BUG: a row unit owner is reached through its list")
+            .clone();
+        let instance_units = self
+            .owners_for(bare)
+            .iter()
+            .filter(|instance| {
+                instance
+                    .lemma_type()
+                    .same_measure_family(owner.lemma_type())
+            })
+            .map(|instance| written_unit(instance, bare))
+            .collect();
+        RowsUnit {
+            written,
+            list,
+            instance_units,
+        }
+    }
+
     pub fn resolve_owner(&self, unit_ref: &str) -> Result<(String, &UnitOwner), String> {
+        let bare = unit_ref_bare(unit_ref);
         resolve_owners_for_ref(
-            self.owners_for(&unit_ref_bare(unit_ref)),
+            self.owners_for(&bare),
+            self.list_rows.get(&bare).map(Vec::as_slice).unwrap_or(&[]),
             unit_ref,
             |owner| owner.type_name(),
             |owner| owner.import_path(),
@@ -595,6 +810,18 @@ impl UnitIndex {
             _ => None,
         }
     }
+}
+
+/// `owner` into `owners`, replacing the owner of the same slot.
+fn insert_planning_owner(owners: &mut Vec<PlanningOwner>, owner: PlanningOwner) {
+    if let Some(existing) = owners
+        .iter_mut()
+        .find(|existing| planning_owners_same_slot(existing, &owner))
+    {
+        *existing = owner;
+        return;
+    }
+    owners.push(owner);
 }
 
 fn planning_named_owner(
@@ -701,6 +928,20 @@ fn bound_owners_same_slot(left: &UnitOwner, right: &UnitOwner) -> bool {
     }
 }
 
+/// Identity of a bound owner's slot, as [`bound_owners_same_slot`] compares it.
+type OwnerSlotKey = Option<(Vec<String>, String)>;
+
+fn owner_slot_key(owner: &UnitOwner) -> OwnerSlotKey {
+    match owner {
+        UnitOwner::PrimitiveRatio => None,
+        UnitOwner::Named {
+            import_path,
+            type_name,
+            ..
+        } => Some((import_path.clone(), type_name.clone())),
+    }
+}
+
 fn owner_slot(owner: &UnitOwner) -> (Vec<String>, String) {
     (owner.import_path().to_vec(), owner.type_name().to_string())
 }
@@ -748,39 +989,100 @@ enum UnitScalar {
     Ratio(crate::computation::rational::RationalInteger),
 }
 
-fn try_collapse_equivalent_owners<'a, O>(
+/// `candidates` grouped by the instance they name: two owners are one when their types
+/// share a root (one type, one measure family, or one ratio family) and give `bare` the
+/// same scale. Every route that reaches one instance lands in one group; an owner whose
+/// type does not declare `bare` is a group of its own. Groups keep candidate order.
+fn group_equivalent_owners<'a, O>(
     candidates: &[&'a O],
     bare: &str,
     lemma_type: &impl Fn(&O) -> Arc<LemmaType>,
-) -> Result<&'a O, ()> {
-    let first = *candidates
-        .first()
-        .expect("BUG: collapse requires non-empty candidates");
-    let first_type = lemma_type(first);
-    if !type_declares_unit(first_type.as_ref(), bare) {
-        return Err(());
-    }
-    let first_scalar = unit_scale_for_bare(first_type.as_ref(), bare).ok_or(())?;
-    for owner in candidates.iter().copied().skip(1) {
-        let other_type = lemma_type(owner);
-        let same_root = first_type.as_ref() == other_type.as_ref()
-            || first_type.same_measure_family(other_type.as_ref())
-            || (first_type.is_ratio()
-                && other_type.is_ratio()
-                && first_type.ratio_family().is_some()
-                && first_type.ratio_family() == other_type.ratio_family());
-        if !same_root {
-            return Err(());
+) -> Vec<Vec<&'a O>> {
+    let mut groups: Vec<(Arc<LemmaType>, Option<UnitScalar>, Vec<&'a O>)> = Vec::new();
+    for owner in candidates.iter().copied() {
+        let owner_type = lemma_type(owner);
+        let scale = type_declares_unit(owner_type.as_ref(), bare)
+            .then(|| unit_scale_for_bare(owner_type.as_ref(), bare))
+            .flatten();
+        let group = scale.as_ref().and_then(|scale| {
+            groups.iter_mut().find(|(group_type, group_scale, _)| {
+                let same_root = group_type.as_ref() == owner_type.as_ref()
+                    || group_type.same_measure_family(owner_type.as_ref())
+                    || (group_type.is_ratio()
+                        && owner_type.is_ratio()
+                        && group_type.ratio_family().is_some()
+                        && group_type.ratio_family() == owner_type.ratio_family());
+                same_root && group_scale.as_ref() == Some(scale)
+            })
+        });
+        match group {
+            Some((_, _, members)) => members.push(owner),
+            None => groups.push((owner_type, scale, vec![owner])),
         }
-        if unit_scale_for_bare(other_type.as_ref(), bare) != Some(first_scalar.clone()) {
-            return Err(());
-        }
     }
-    Ok(first)
+    groups.into_iter().map(|(_, _, members)| members).collect()
 }
 
+/// The one instance `candidates` name for unit `bare` (written `written`): its first
+/// owner. Several instances are ambiguous: the error lists one `alias.Type.unit` route
+/// per instance, the spec's own route if it has one, else the shortest.
+fn resolve_one_instance<'a, O>(
+    candidates: &[&'a O],
+    bare: String,
+    written: &str,
+    type_name: impl Fn(&O) -> &str + Copy,
+    import_path: impl Fn(&O) -> &[String] + Copy,
+    lemma_type: &impl Fn(&O) -> Arc<LemmaType>,
+) -> Result<(String, &'a O), String> {
+    let groups = group_equivalent_owners(candidates, &bare, lemma_type);
+    if let [only] = groups.as_slice() {
+        let first = *only.first().expect("BUG: an owner group has a member");
+        return Ok((bare, first));
+    }
+    let routes: BTreeSet<String> = groups
+        .iter()
+        .map(|members| instance_route(members, &bare, type_name, import_path).0)
+        .collect();
+    Err(format!(
+        "Unit '{written}' matches more than one type. Write one of: {}",
+        routes.into_iter().collect::<Vec<_>>().join(", ")
+    ))
+}
+
+/// The `alias.Type.unit` route naming one instance (`members`, one group of
+/// [`group_equivalent_owners`]): the spec's own route if it has one, else the shortest.
+fn instance_route<'a, O>(
+    members: &[&'a O],
+    bare: &str,
+    type_name: impl Fn(&O) -> &str + Copy,
+    import_path: impl Fn(&O) -> &[String] + Copy,
+) -> (String, &'a O) {
+    let route = members
+        .iter()
+        .copied()
+        .min_by(|a, b| {
+            let (a_path, b_path) = (import_path(a), import_path(b));
+            a_path
+                .len()
+                .cmp(&b_path.len())
+                .then_with(|| a_path.cmp(b_path))
+                .then_with(|| type_name(a).cmp(type_name(b)))
+        })
+        .expect("BUG: an owner group has a member");
+    let name = import_path(route)
+        .iter()
+        .map(String::as_str)
+        .chain([type_name(route), bare])
+        .collect::<Vec<_>>()
+        .join(".");
+    (name, route)
+}
+
+/// `list_rows` are owners named only qualified (see [`PlanningUnitIndex::list_rows`]):
+/// a bare `unit_ref` never reaches them.
 fn resolve_owners_for_ref<'a, O>(
     owners: &'a [O],
+    list_rows: &'a [O],
     unit_ref: &str,
     type_name: impl Fn(&O) -> &str + Copy,
     import_path: impl Fn(&O) -> &[String] + Copy,
@@ -816,40 +1118,26 @@ fn resolve_owners_for_ref<'a, O>(
             [only] => Ok((bare, only)),
             many => {
                 let refs: Vec<&O> = many.iter().collect();
-                if let Ok(only) = try_collapse_equivalent_owners(&refs, &bare, &lemma_type) {
-                    Ok((bare, only))
-                } else {
-                    Err(format!(
-                        "Unit '{bare}' matches more than one type. Write one of: {}",
-                        format_qualifier_list(many, &bare, type_name, import_path)
-                    ))
-                }
+                let written = bare.clone();
+                resolve_one_instance(&refs, bare, &written, type_name, import_path, &lemma_type)
             }
         };
     }
 
-    let mut matches = owners_matching_prefix(owners, prefix, type_name, import_path);
+    let candidates: Vec<&'a O> = owners.iter().chain(list_rows).collect();
+    let mut matches = owners_matching_prefix(&candidates, prefix, type_name, import_path);
     dedupe_owner_matches(&mut matches, type_name, import_path);
     match matches.as_slice() {
         [only] => Ok((bare, *only)),
         [] => Err(format!(
             "Unknown unit '{unit_ref}'. Declare it on a measure or ratio type, or import it with uses."
         )),
-        many => {
-            if let Ok(only) = try_collapse_equivalent_owners(many, &bare, &lemma_type) {
-                Ok((bare, only))
-            } else {
-                Err(format!(
-                    "Unit '{unit_ref}' matches more than one type. Write one of: {}",
-                    format_qualifier_list_from_refs(many, &bare, type_name, import_path)
-                ))
-            }
-        }
+        many => resolve_one_instance(many, bare, unit_ref, type_name, import_path, &lemma_type),
     }
 }
 
 fn owners_matching_prefix<'a, O>(
-    owners: &'a [O],
+    owners: &[&'a O],
     prefix: &[String],
     type_name: impl Fn(&O) -> &str + Copy,
     import_path: impl Fn(&O) -> &[String] + Copy,
@@ -858,6 +1146,7 @@ fn owners_matching_prefix<'a, O>(
         let want_type = &prefix[0];
         let local: Vec<&O> = owners
             .iter()
+            .copied()
             .filter(|owner| import_path(owner).is_empty() && type_name(owner) == want_type)
             .collect();
         if !local.is_empty() {
@@ -865,6 +1154,7 @@ fn owners_matching_prefix<'a, O>(
         }
         return owners
             .iter()
+            .copied()
             .filter(|owner| {
                 let path = import_path(owner);
                 !path.is_empty() && path[0] == *want_type
@@ -877,6 +1167,7 @@ fn owners_matching_prefix<'a, O>(
         let path_prefix = &prefix[..prefix.len() - 1];
         let exact: Vec<&O> = owners
             .iter()
+            .copied()
             .filter(|owner| import_path(owner) == path_prefix && type_name(owner) == type_segment)
             .collect();
         if !exact.is_empty() {
@@ -886,6 +1177,7 @@ fn owners_matching_prefix<'a, O>(
 
     owners
         .iter()
+        .copied()
         .filter(|owner| {
             let path = import_path(owner);
             path.len() >= prefix.len() && path[..prefix.len()] == prefix[..]
@@ -901,72 +1193,6 @@ fn dedupe_owner_matches<O>(
     let mut seen = BTreeSet::new();
     matches
         .retain(|owner| seen.insert((import_path(owner).to_vec(), type_name(owner).to_string())));
-}
-
-fn format_qualifier_list_from_refs<O>(
-    owners: &[&O],
-    bare: &str,
-    type_name: impl Fn(&O) -> &str,
-    import_path: impl Fn(&O) -> &[String],
-) -> String {
-    let mut paths = BTreeSet::new();
-    for owner in owners {
-        let path = import_path(owner);
-        let type_label = type_name(owner);
-        if path.is_empty() {
-            paths.insert(format!("{type_label}.{bare}"));
-        } else {
-            let full = path
-                .iter()
-                .chain(std::iter::once(&type_label.to_string()))
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(".");
-            paths.insert(format!("{full}.{bare}"));
-            let path_only_unique = owners
-                .iter()
-                .filter(|other| import_path(other) == path)
-                .count()
-                == 1;
-            if path_only_unique {
-                paths.insert(format!("{}.{bare}", path.join(".")));
-            }
-        }
-    }
-    paths.into_iter().collect::<Vec<_>>().join(", ")
-}
-
-fn format_qualifier_list<O>(
-    owners: &[O],
-    bare: &str,
-    type_name: impl Fn(&O) -> &str,
-    import_path: impl Fn(&O) -> &[String],
-) -> String {
-    let mut paths = BTreeSet::new();
-    for owner in owners {
-        let path = import_path(owner);
-        let type_label = type_name(owner);
-        if path.is_empty() {
-            paths.insert(format!("{type_label}.{bare}"));
-        } else {
-            let full = path
-                .iter()
-                .chain(std::iter::once(&type_label.to_string()))
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(".");
-            paths.insert(format!("{full}.{bare}"));
-            let path_only_unique = owners
-                .iter()
-                .filter(|other| import_path(other) == path)
-                .count()
-                == 1;
-            if path_only_unique {
-                paths.insert(format!("{}.{bare}", path.join(".")));
-            }
-        }
-    }
-    paths.into_iter().collect::<Vec<_>>().join(", ")
 }
 
 #[cfg(test)]
@@ -1485,9 +1711,12 @@ mod tests {
     fn reference_scale(name: &str) -> UnitScale {
         UnitScale::Reference {
             factors: vec![(
-                crate::planning::semantics::ReferenceTarget::Data(
-                    crate::planning::semantics::DataPath::local(name.to_string()),
-                ),
+                crate::planning::semantics::ScaleTarget {
+                    target: crate::planning::semantics::ReferenceTarget::Data(
+                        crate::planning::semantics::DataPath::local(name.to_string()),
+                    ),
+                    owner: crate::planning::semantics::ScaleOwner::new(None, "priced"),
+                },
                 1,
             )],
             coefficient: crate::computation::rational::rational_one(),
@@ -1618,18 +1847,25 @@ mod tests {
     #[test]
     fn two_imported_owners_of_one_dynamic_unit_stay_distinct() {
         let declared = measure_type_scale("money", "gbp", reference_scale("rate"));
-        let money_a = Arc::new(declared.with_scale_import_hop(&PathSegment {
-            uses: Arc::from("a"),
-            row: None,
-            repository: None,
-            spec: Arc::from("priced"),
-        }));
-        let money_b = Arc::new(declared.with_scale_import_hop(&PathSegment {
-            uses: Arc::from("b"),
-            row: None,
-            repository: None,
-            spec: Arc::from("priced"),
-        }));
+        let importer = crate::planning::semantics::ScaleOwner::new(None, "importer");
+        let money_a = Arc::new(declared.with_scale_import_hop(
+            &PathSegment {
+                uses: Arc::from("a"),
+                row: None,
+                repository: None,
+                spec: Arc::from("priced"),
+            },
+            &importer,
+        ));
+        let money_b = Arc::new(declared.with_scale_import_hop(
+            &PathSegment {
+                uses: Arc::from("b"),
+                row: None,
+                repository: None,
+                spec: Arc::from("priced"),
+            },
+            &importer,
+        ));
         let mut index = PlanningUnitIndex::new();
         index.insert_owner(
             "gbp".to_string(),

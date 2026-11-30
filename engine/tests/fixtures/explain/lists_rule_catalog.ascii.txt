@@ -1,0 +1,7 @@
+chosen_score: 30
+└─ (items -> find chosen).score
+   └─ items -> find chosen
+      ├─ items: list of 4 rows
+      │  └─ row list -> key name
+      ├─ chosen: Cy
+      └─ name: Cy, score: 30

@@ -14,9 +14,7 @@ const SCAN_ROOTS: &[&str] = &[
     "engine/src",
     "engine/lsp/src",
     "cli/src",
-    "engine/packages/maven/native/lemma_jni/src",
     "engine/packages/hex/native/lemma_hex/src",
-    "engine/packages/nuget/native/lemma_dotnet/src",
     "openapi/src",
 ];
 

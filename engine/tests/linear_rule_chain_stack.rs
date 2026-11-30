@@ -88,7 +88,7 @@ fn deep_chain_tip_r1_on_1mib_stack_succeeds() {
     assert_eq!(rule_number(&response, "r1"), Decimal::from(1));
 }
 
-/// Tip-only eval of r56 / r100 on a JNI-scale stack.
+/// Tip-only eval of r56 / r100 on a 1 MiB stack.
 #[test]
 fn deep_chain_tip_r56_and_r100_on_1mib_stack_succeeds() {
     let engine = load_deep(200);
@@ -100,7 +100,7 @@ fn deep_chain_tip_r56_and_r100_on_1mib_stack_succeeds() {
     assert_eq!(rule_number(&response_100, "r100"), Decimal::from(100));
 }
 
-/// Tip-only explain of r56 on a JNI-scale stack.
+/// Tip-only explain of r56 on a 1 MiB stack.
 #[test]
 fn deep_chain_tip_r56_explain_on_1mib_stack_succeeds() {
     let engine = load_deep(200);
@@ -150,7 +150,7 @@ fn load_linear_chain_5000_succeeds() {
     load_deep(5000);
 }
 
-/// Load of N=5000 on a JNI-scale stack (planning walks must not recurse).
+/// Load of N=5000 on a 1 MiB stack (planning walks must not recurse).
 #[test]
 fn load_linear_chain_5000_on_1mib_stack_succeeds() {
     let handle = std::thread::Builder::new()

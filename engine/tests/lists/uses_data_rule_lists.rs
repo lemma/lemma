@@ -580,7 +580,7 @@ spec cart
 uses item
   -> with ath: 1200
 data items: item list
-  -> with name: \"Ben\", score: 1500, bonus: 50, ath: 1200
+  -> with name: \"Ben\", score: 1500, bonus: 50
 rule winners:
   items -> where beat_ath -> count
 "
@@ -609,12 +609,12 @@ rule winners:
             list(vec![map(&[("name", lit("Ben")), ("score", lit("1500"))])]),
         )]),
     );
-    // The `uses item` literal seals `item.ath` only; a row's `ath` is its own key.
+    // The `uses item` literal holds for the rows of `item list`.
     assert_eq!(
         missing_sorted(&response, "winners"),
-        vec!["items.1.ath".to_string(), "items.1.bonus".to_string()]
+        vec!["items.1.bonus".to_string()]
     );
-    let with_ath = evaluate(
+    let with_ath = evaluate_err(
         &engine,
         "cart",
         data(&[(
@@ -626,10 +626,7 @@ rule winners:
             ])]),
         )]),
     );
-    assert_eq!(
-        missing_sorted(&with_ath, "winners"),
-        vec!["items.1.bonus".to_string()]
-    );
+    assert_request_err(&with_ath, "ath");
 }
 
 #[test]
@@ -650,7 +647,7 @@ rule n:
     let response = evaluate(&engine, "cart", data(&[]));
     assert_eq!(
         missing_sorted(&response, "winners"),
-        vec!["items.1.ath".to_string(), "items.1.bonus".to_string()]
+        vec!["items.1.bonus".to_string()]
     );
     let cleared = evaluate(&engine, "cart", data(&[("items", list(vec![]))]));
     assert_eq!(value(&cleared, "n"), "0");
@@ -674,12 +671,7 @@ rule winners:
     let response = evaluate(&engine, "cart", data(&[]));
     assert_eq!(
         missing_sorted(&response, "winners"),
-        vec![
-            "high.1.ath".to_string(),
-            "high.1.bonus".to_string(),
-            "low.1.ath".to_string(),
-            "low.1.bonus".to_string()
-        ]
+        vec!["high.1.bonus".to_string(), "low.1.bonus".to_string()]
     );
 }
 
@@ -803,24 +795,11 @@ rule later:
     assert_eq!(value(&response, "later"), "10");
 }
 
+/// What `uses item` writes is written on every row of an `item list`, also on the rows a
+/// rule writes: those rows take `bonus`, and setting it again is a planning error.
 #[test]
-fn downstream_reader_uses_sealed_uses_bonus() {
-    // The `uses item` literal seals `item.bonus` only; the built row sets its own.
+fn rule_built_rows_take_what_the_uses_writes() {
     let engine = load_ok(&format!(
-        "{ITEM}
-spec cart
-uses item
-  -> with bonus: 2
-rule built:
-  item list -> with score: 5, bonus: 3
-rule later:
-  built -> avg scaled
-"
-    ));
-    let response = evaluate(&engine, "cart", data(&[]));
-    assert!(missing_data(&response, "later").is_empty());
-    assert_eq!(value(&response, "later"), "15");
-    let err = load_planning_err(&format!(
         "{ITEM}
 spec cart
 uses item
@@ -831,10 +810,21 @@ rule later:
   built -> avg scaled
 "
     ));
-    assert_contains(
-        &err,
-        "`scaled` reads `bonus`, which a row appended with `-> with` does not set",
-    );
+    let response = evaluate(&engine, "cart", data(&[]));
+    assert!(missing_data(&response, "later").is_empty());
+    assert_eq!(value(&response, "later"), "10");
+    let err = load_planning_err(&format!(
+        "{ITEM}
+spec cart
+uses item
+  -> with bonus: 2
+rule built:
+  item list -> with score: 5, bonus: 3
+rule later:
+  built -> avg scaled
+"
+    ));
+    assert_contains(&err, "a value is filled once");
 }
 
 #[test]

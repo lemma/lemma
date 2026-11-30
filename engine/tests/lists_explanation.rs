@@ -118,3 +118,56 @@ fn catalog_key_json_is_list_command_key() {
     assert_eq!(key["stage"], "key name");
     assert_eq!(key["op"], "key");
 }
+
+const RULE_CATALOG: &str = include_str!("fixtures/explain/lists_rule_catalog.lemma");
+const RULE_CATALOG_SINGLE: &str = include_str!("fixtures/explain/lists_rule_catalog_single.lemma");
+const RULE_VALUE_LIST: &str = include_str!("fixtures/explain/lists_rule_value_list.lemma");
+
+#[test]
+fn rule_catalog_find_ascii() {
+    assert_eq!(
+        format_explanation(&explain_spec(RULE_CATALOG, "catalog", "chosen_score")),
+        include_str!("fixtures/explain/lists_rule_catalog.ascii.txt")
+    );
+}
+
+#[test]
+fn rule_catalog_with_one_row_ascii() {
+    assert_eq!(
+        format_explanation(&explain_spec(
+            RULE_CATALOG_SINGLE,
+            "catalog",
+            "chosen_score"
+        )),
+        include_str!("fixtures/explain/lists_rule_catalog_single.ascii.txt")
+    );
+}
+
+#[test]
+fn rule_value_list_keeps_its_values_ascii() {
+    assert_eq!(
+        format_explanation(&explain_spec(RULE_VALUE_LIST, "fares_spec", "total")),
+        include_str!("fixtures/explain/lists_rule_value_list.ascii.txt")
+    );
+}
+
+#[test]
+fn rule_catalog_json_keeps_the_full_definition() {
+    let explanation = explain_spec(RULE_CATALOG, "catalog", "chosen_score");
+    let json = serde_json::to_value(&explanation).expect("serialize");
+    let items = &json["rules"][0];
+    assert_eq!(items["name"], "items");
+    assert_eq!(
+        items["result"],
+        "appended row 1, appended row 2, appended row 3, appended row 4"
+    );
+    let body = items["body"].as_str().expect("body");
+    assert!(
+        body.contains("with name: Ada, score: 10, note: first"),
+        "{body}"
+    );
+    assert!(
+        body.contains("with name: Di, score: 40, note: fourth"),
+        "{body}"
+    );
+}

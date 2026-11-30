@@ -66,7 +66,7 @@ rule manager_bonus:
 
 ## Setting Data on an import (`uses` block)
 
-`uses` registers an import; it does not set runtime values on the dependency. Bind imported slots under the `uses` line with `-> with path: …` (path relative to the imported spec):
+Every `uses` is its own instance of the imported spec. `-> with path: …` under the `uses` line writes a value on that instance (path relative to the imported spec):
 
 ```lemma
 spec inner
@@ -91,9 +91,78 @@ rule r:
 
 The binding path must be relative to the imported spec (`x`, not `i.x`). Local slots use `data`.
 
-A slot bound to a value (`-> with x: 42`) is a default: evaluation data for `i.x` replaces it, and Show lists it with its value. A slot bound to data or a Rule (`-> with x: base`, `-> with x: src.total`) copies from that source by default: evaluation data for `i.x` overrides the link, and Show lists `i.x` (optional, documents the wire) plus the source when rules need it.
+A slot bound under `uses` is sealed. A value (`-> with x: 42`) fixes `i.x`; a data or Rule reference (`-> with x: base`, `-> with x: src.total`) copies from that source, as written: a value in a dynamic unit is its number and unit, sized by `i`'s type. Evaluation data for `i.x` is a request error: only data a `uses` leaves unbound can be supplied at evaluate. A value is filled once, so a spec further out cannot bind `i.x` again; that is a planning error. To let it, bind `x` to data of your own, which can hold a default. The bindings hold for the rows of a list that names the `uses` too (see [What a list dictates to its rows](lists.md#what-a-list-dictates-to-its-rows)).
 
 See [Setting data on an imported spec](../reference/readme.md#setting-data-on-an-imported-spec-uses-block).
+
+### Global instances
+
+Every `uses` line makes its own instance. When several specs each import the same spec for evaluation-wide data, such as exchange rates, write `uses global` instead: every `uses global` of that spec in one repository reads one instance per evaluation.
+
+```lemma
+spec rates
+
+data usd_per_eur: number
+  -> minimum 0
+
+rule eur_per_usd:
+  1 / usd_per_eur
+
+
+spec purchase
+
+uses global rates
+
+data price_usd: number
+
+rule price_eur:
+  price_usd * rates.eur_per_usd
+
+
+spec shipping
+
+uses global rates
+
+data freight_usd: number
+
+rule freight_eur:
+  freight_usd * rates.eur_per_usd
+
+
+spec order
+
+uses purchase
+  -> with price_usd: 1_200
+
+uses shipping
+  -> with freight_usd: 150
+
+rule cost_eur:
+  purchase.price_eur + shipping.freight_eur
+
+
+spec order_test
+
+uses global rates
+  -> with usd_per_eur: 1.25
+
+uses order
+
+rule cost_is_right:
+  order.cost_eur is 1_080
+```
+
+Evaluate `order` with `global.rates.usd_per_eur=1.25`: both imported specs read that one rate, and `cost_eur` is 1080. A field no spec writes comes from evaluation data, under `global.<spec>.<field>`; `purchase.rates.usd_per_eur` is a request error that names the global key.
+
+#### Writing a global
+
+`uses global rates -> with usd_per_eur: 1.25` writes `usd_per_eur` on the one instance: every `uses global rates` reads it, inside the writing spec and outside it. A path through a global slot writes on it too (`uses purchase -> with rates.usd_per_eur: 1.25`). Every spec can be the evaluated one, so a test spec pins the globals of everything it uses this way: `order_test` above writes the rate, and evaluating it needs no evaluation data (`cost_is_right` is true).
+
+- A value is written once. Two specs writing one field of a global are a planning error, and so is a spec that writes on a global and has more than one instance (two `uses` of it, or rows of a list of it), since each instance writes again. Different specs may write different fields.
+- Evaluation data for a field a spec writes is a request error (`global.rates.usd_per_eur` for `order_test`).
+- The global belongs to the repository whose specs write `uses global`. A library that writes `uses global rates` keeps its own instance, with data under `@owner/library global.rates.<field>`.
+- All `uses global rates` of one repository name one spec version, so a global has one instance. `uses global rates -> effective` is a planning error.
+- A unit sized by the global's data resolves without qualification.
 
 ## Temporal versions
 
@@ -293,19 +362,19 @@ Cycles across temporal rows (2026 → 2027 → 2026) are rejected as dependency 
 When Specs in the same project share a name, Repo blocks namespace them so they do not collide. Cross-repo targets use a repo qualifier on the Uses line:
 
 ```lemma
-repo accounting
-
-spec invoice
-
-data total: 1
-
-
 spec billing
 
 uses inv: accounting invoice
 
 rule out:
   inv.total
+
+
+repo accounting
+
+spec invoice
+
+data total: 1
 ```
 
 Cross-repo targets use a repo qualifier on the Uses line (`accounting invoice`). When you `evaluate` a Spec from the default repository, use its unqualified name; the CLI does not pick between two loaded Specs with the same name in different repos.

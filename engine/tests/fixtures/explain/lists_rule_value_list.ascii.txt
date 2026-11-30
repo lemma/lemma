@@ -1,0 +1,4 @@
+total: 209 eur
+└─ fares -> sum
+   └─ fares: 89 eur, 120 eur
+      └─ measure list -> with 89 eur, 120 eur

@@ -56,11 +56,11 @@ Pre-existing blockers that prevent correct completion of the assigned work follo
 
 Not a halt trigger: style nits with no correctness impact, missing docs the task did not touch, or speculative "might be nicer" refactors. If unsure whether it is a real bug, raise and halt; do not silently classify it as out of scope.
 
-### Warnings and errors from tests, clippy, and Java
+### Warnings and errors from tests, clippy, and tools
 
 **NEVER** suppress warnings or errors: no `_` prefixes, no `#[allow(...)]`, no `#[expect(...)]`, no quick fixes that hide the problem. Fix the cause completely or leave the warning visible.
 
-Precommit treats warnings as errors across Rust (`clippy -D warnings`), npm (`npm warn` / `WARNING` lines), and Maven (`[WARNING]` lines plus `maven-compiler-plugin` `-Werror` / `failOnWarning` and `maven-javadoc-plugin` `failOnWarnings` with `doclint` `all`).
+Precommit treats warnings as errors across Rust (`clippy -D warnings`, cargo `warning:` lines) and npm (`npm warn` / `WARNING` lines).
 
 ---
 
@@ -74,17 +74,19 @@ nix develop -c cargo nextest run --workspace
 nix develop -c cargo verify
 ```
 
-Enter `nix develop` once and run commands there. The shell provides Rust (from `rust-toolchain.toml`, wasm32 + linked nightly), rustup, cargo-nextest, cargo-deny, cargo-fuzz, cargo-llvm-cov, wasm-pack, tree-sitter CLI, `uniffi-bindgen-cs`, Node, Elixir/Hex/rebar3, JDK 26, .NET 10 SDK, Python, and git.
+Enter `nix develop` once and run commands there (or let direnv load `.envrc`). The shell provides Rust (from `rust-toolchain.toml`, wasm32 + linked nightly), rustup, cargo-nextest, cargo-deny, cargo-fuzz, cargo-llvm-cov, wasm-pack, tree-sitter CLI, samply, Node, Elixir/Hex/rebar3, Python, and git.
 
 **NEVER:**
 
-- Run `cargo`, `rustc`, `npm`, `mix`, `java`, `./mvnw`, `dotnet`, `wasm-pack`, `uniffi-bindgen-cs`, `cargo-deny`, or `cargo precommit` on the host PATH (mise, pacman, `~/.cargo/bin`, system JDK/.NET)
+- Run `cargo`, `rustc`, `npm`, `mix`, `wasm-pack`, `cargo-deny`, or `cargo precommit` on the host PATH (mise, pacman, `~/.cargo/bin`)
 - `cargo install` tools onto the host to "get unblocked"
 - Mix host and Nix binaries in one session
 
-If `nix` or the flake shell is missing, halt and raise that. Do not fall back to the host. First-run network for Hex, npm, Maven wrapper, or CSharpier caches is fine; a second toolchain is not.
+If `nix` or the flake shell is missing, halt and raise that. Do not fall back to the host. First-run network for Hex or npm caches is fine; a second toolchain is not.
 
 Release pull requests merge into `main` with a merge commit, never squash or rebase: the Zed extension pins its grammar to a commit SHA (`[grammars.lemma] rev`) that must stay an ancestor of `main` and the release tag.
+
+CI uses the same flake: Quality and the Linux publish jobs run their steps through `nix develop`. Release binary builds (CLI, NIF natives) stay on the runner toolchains, because a Nix-built Linux binary loads glibc from `/nix/store`. Do not add `setup-*` toolchain actions or version pins to workflows; change `flake.nix`.
 
 Optional local pre-push: contributors may `git config core.hooksPath .githooks` so every `git push` runs `nix develop -c cargo precommit` (`.githooks/pre-push`). Opt-in per clone; no skip env var. CI still owns `--coverage` / `--fuzz` (fuzz on PRs to `main`).
 
@@ -158,7 +160,7 @@ If you cannot finish an implementation completely, every unfinished path must ha
 
 ### 10. Use `cargo nextest run`, not `cargo test`
 
-Unit tests go in the same module as the code (to test private functions). Engine integration tests go in `engine/tests/`; CLI integration tests in `cli/tests/`. Hex ExUnit tests live in `engine/packages/hex/test/`. Always run with `cargo nextest run` (Rust tests only). Pull requests to `main` run `cargo precommit --coverage --fuzz`. Push to `main` runs `cargo precommit --coverage`. Local shortcut: `cargo precommit` (no coverage check, no fuzz). The gate: versions-verify, mix/hex, vscode npm ci + `npm audit --audit-level=low` + publish CLI smoke, Zed extension (`cargo run -p xtask -- zed check`: tree-sitter generate/test/fixture parse + wasm32-wasip2 build), fmt, recursion-check, clippy `--all-features`, nextest, `cargo package --list` of the four crates.io crates (`lemma-engine`, `lemma-lsp`, `lemma-openapi`, `lemma`; a `warning:` line fails the package step) for package-set hygiene without crates.io resolve (release bottom-up publish owns registry compile), npm WASM build+test+`typecheck:fixtures`, Maven `./mvnw -B verify` after `lemma_jni`, NuGet `dotnet test` after `lemma_dotnet` + UniFFI generate (CSharpier 1.3.0), cargo-deny. `--coverage` then runs coverage `--check`. `--fuzz` then runs `engine/fuzz` for 5 minutes total, split across targets (needs nightly + `cargo-fuzz`). Local long campaigns: `cargo fuzzing` (default 1 hour total; `cargo fuzzing --seconds <n>`). Run all of the above via `nix develop` (see **Toolchain: `nix develop` only**). JDK 26+ for Maven. .NET 10 SDK for NuGet. `uniffi-bindgen-cs` tag `v0.11.0+v0.31.0` (uniffi 0.31.0).
+Unit tests go in the same module as the code (to test private functions). Engine integration tests go in `engine/tests/`; CLI integration tests in `cli/tests/`. Hex ExUnit tests live in `engine/packages/hex/test/`. Always run with `cargo nextest run` (Rust tests only). Pull requests to `main` run `cargo precommit --coverage --fuzz`. Push to `main` runs `cargo precommit --coverage`. Local shortcut: `cargo precommit` (no coverage check, no fuzz). The gate: versions-verify, mix/hex, vscode npm ci + `npm audit --audit-level=low` + publish CLI smoke, Zed extension (`cargo run -p xtask -- zed check`: tree-sitter generate/test/fixture parse + wasm32-wasip2 build), fmt, recursion-check, clippy `--all-features`, nextest, `cargo package --list` of the four crates.io crates (`lemma-engine`, `lemma-lsp`, `lemma-openapi`, `lemma`; a `warning:` line fails the package step) for package-set hygiene without crates.io resolve (release bottom-up publish owns registry compile), npm WASM build+test+`typecheck:fixtures`, cargo-deny (the workspace and the Zed extension's own lockfile). `--coverage` then runs coverage `--check`. `--fuzz` then runs `engine/fuzz` for 5 minutes total, split across targets (needs nightly + `cargo-fuzz`). Local long campaigns: `cargo fuzzing` (default 1 hour total; `cargo fuzzing --seconds <n>`). Run all of the above via `nix develop` (see **Toolchain: `nix develop` only**).
 
 ### 11. Unrelated bugs: halt and raise, never ignore
 

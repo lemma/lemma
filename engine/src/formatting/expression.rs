@@ -7,7 +7,7 @@
 //! are decided here only.
 //!
 //! Printing never recurses into children: a node expands to a list of pieces, where
-//! child nodes are pieces too, and [`render`] drives them with an explicit stack.
+//! child nodes are pieces too, and [`walk`] drives them with an explicit stack.
 
 use crate::parsing::ast::{
     ArithmeticComputation, CalendarPeriodUnit, ComparisonComputation, DateCalendarKind,
@@ -99,10 +99,13 @@ pub(crate) struct Syntax<N>(pub N);
 /// Prints a command as Lemma syntax. `{:#}` prints it in call form.
 pub(crate) struct CommandSyntax<'v, 'a, N: SyntaxNode<'a>>(pub &'v CommandView<'a, N>);
 
-/// Operand position under a parent operator.
+/// Operand position under a parent operator. `Inner` is right of an operator with
+/// another operator after it (a middle operand of a chain): it binds as `Right`, and
+/// something follows it, as after `Left`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OperandSide {
     Left,
+    Inner,
     Right,
 }
 
@@ -120,7 +123,7 @@ pub fn arithmetic_precedence(op: &ArithmeticComputation) -> u8 {
         ArithmeticComputation::Multiply
         | ArithmeticComputation::Divide
         | ArithmeticComputation::Modulo => 7,
-        ArithmeticComputation::Power => 8,
+        ArithmeticComputation::Power => 9,
     }
 }
 
@@ -152,9 +155,13 @@ fn operand_needs_parentheses(
     if child_prec > parent_prec {
         return false;
     }
+    // Comparisons do not chain: `(a is b) is veto` keeps its parentheses on either side.
+    if parent_prec == COMPARISON_PRECEDENCE {
+        return true;
+    }
     match parent_assoc {
         None => false,
-        Some(Associativity::Left) => matches!(side, OperandSide::Right),
+        Some(Associativity::Left) => matches!(side, OperandSide::Inner | OperandSide::Right),
         Some(Associativity::Right) => matches!(side, OperandSide::Left),
     }
 }
@@ -164,7 +171,9 @@ fn operand_needs_parentheses(
 /// `...` binds tighter than prefix operators, so `lower 5...10` is `lower` of the
 /// range and prints without parentheses. A prefix that is itself a range endpoint
 /// prints in parentheses: `(lower start)...(upper start)`.
-/// Prefix operators bind tighter than `as` and arithmetic. `->` binds below arithmetic
+/// Prefix operators bind tighter than arithmetic and `as`. `as` applies to a term of a
+/// product after its powers: below `^`, above `*`, so `(2 as number) ^ 1` keeps its
+/// parentheses and `2 ^ 3 as number` converts the power. `->` binds below arithmetic
 /// and above comparison, so `a + b -> sum` applies `sum` to `a + b`.
 /// Parser climb in [`crate::parsing::parser::Parser`] must match this table.
 fn expression_precedence<'a, N: SyntaxNode<'a>>(node: N) -> u8 {
@@ -179,11 +188,11 @@ fn view_precedence<'a, N: SyntaxNode<'a>>(view: &SyntaxView<'a, N>) -> u8 {
         | SyntaxView::IsVeto(_)
         | SyntaxView::RangeContainment(..)
         | SyntaxView::DateRelative(..)
-        | SyntaxView::DateCalendar(..) => 4,
+        | SyntaxView::DateCalendar(..) => COMPARISON_PRECEDENCE,
         SyntaxView::ListCommand { .. } => PIPE_PRECEDENCE,
         SyntaxView::Chain { level, .. } => arithmetic_precedence(level),
         SyntaxView::Reciprocal(_) => arithmetic_precedence(&ArithmeticComputation::Multiply),
-        SyntaxView::UnitConversion(..) => 9,
+        SyntaxView::UnitConversion(..) => 8,
         SyntaxView::Prefix(..) => 10,
         SyntaxView::RangeLiteral(..)
         | SyntaxView::PastFutureRange(..)
@@ -203,6 +212,8 @@ fn connective_precedence(connective: LogicalConnective) -> u8 {
     }
 }
 
+/// Comparisons, `is veto`, `in` and date tests: one level, which does not chain.
+const COMPARISON_PRECEDENCE: u8 = 4;
 const PIPE_PRECEDENCE: u8 = 5;
 const OPERAND_PRECEDENCE: u8 = 11;
 
@@ -356,38 +367,63 @@ enum Piece<'a, N: SyntaxNode<'a>> {
     Owned(String),
     Shown(&'a dyn fmt::Display),
     Atom(N::Atom),
-    Node { node: N, alternate: bool },
+    Node {
+        node: N,
+        alternate: bool,
+    },
+    /// The operands and operators of one node, up to the matching `Leave`.
+    Enter,
+    Leave,
+    Break(Wrap),
 }
 
-/// `line_break` applies to the first node expanded (the root) only: its top-level
-/// `and` / arithmetic operators start a new line at that indent.
-fn render<'a, N: SyntaxNode<'a>>(
-    out: &mut impl Write,
+/// What happens to an operator whose operand is too long for any line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wrap {
+    /// It starts a line.
+    Starts,
+    /// It stays on the line when the start of its operand fits: `/ (100%`.
+    Stays,
+}
+
+/// One printed token: text, or a place between two operands.
+enum Token<'t> {
+    Text(fmt::Arguments<'t>),
+    Enter,
+    Leave,
+    Break(Wrap),
+}
+
+/// Emits the tokens of `pieces` in print order.
+fn walk<'a, N: SyntaxNode<'a>>(
     pieces: Vec<Piece<'a, N>>,
-    mut line_break: Option<&str>,
+    emit: &mut impl FnMut(Token<'_>) -> fmt::Result,
 ) -> fmt::Result {
     let mut stack: Vec<Piece<'a, N>> = pieces.into_iter().rev().collect();
     while let Some(piece) = stack.pop() {
         match piece {
-            Piece::Text(text) => out.write_str(text)?,
-            Piece::Owned(text) => out.write_str(&text)?,
-            Piece::Shown(shown) => write!(out, "{shown}")?,
-            Piece::Atom(atom) => write!(out, "{atom}")?,
+            Piece::Text(text) => emit(Token::Text(format_args!("{text}")))?,
+            Piece::Owned(text) => emit(Token::Text(format_args!("{text}")))?,
+            Piece::Shown(shown) => emit(Token::Text(format_args!("{shown}")))?,
+            Piece::Atom(atom) => emit(Token::Text(format_args!("{atom}")))?,
             Piece::Node { node, alternate } => {
-                let pieces = node_pieces(node, alternate, line_break.take());
-                stack.extend(pieces.into_iter().rev());
+                stack.extend(node_pieces(node, alternate).into_iter().rev());
             }
+            Piece::Enter => emit(Token::Enter)?,
+            Piece::Leave => emit(Token::Leave)?,
+            Piece::Break(wrap) => emit(Token::Break(wrap))?,
         }
     }
     Ok(())
 }
 
-/// Space before a chain operator, or a new line at `indent` when the chain is broken.
-fn separator<'a, N: SyntaxNode<'a>>(line_break: Option<&str>) -> Piece<'a, N> {
-    match line_break {
-        Some(indent) => Piece::Owned(format!("\n{indent}")),
-        None => Piece::Text(" "),
-    }
+/// `pieces` on one line.
+fn render<'a, N: SyntaxNode<'a>>(out: &mut impl Write, pieces: Vec<Piece<'a, N>>) -> fmt::Result {
+    walk(pieces, &mut |token| match token {
+        Token::Text(text) => out.write_fmt(text),
+        Token::Break(_) => out.write_str(" "),
+        Token::Enter | Token::Leave => Ok(()),
+    })
 }
 
 fn push_parenthesized<'a, N: SyntaxNode<'a>>(out: &mut Vec<Piece<'a, N>>, node: N) {
@@ -420,8 +456,10 @@ fn binary_operand<'a, N: SyntaxNode<'a>>(
         push_parenthesized(out, child);
         return;
     }
+    // An operand something follows ends in call form when it ends with a bare
+    // argument: `not(b) and c`, since `not b and c` does not parse.
     let call_form = match side {
-        OperandSide::Left => ends_with_bare_argument(child),
+        OperandSide::Left | OperandSide::Inner => ends_with_bare_argument(child),
         OperandSide::Right => {
             !matches!(child.view(), SyntaxView::Not(_)) && ends_with_bare_argument(child)
         }
@@ -488,13 +526,25 @@ fn comparison_pieces<'a, N: SyntaxNode<'a>>(
     op: Piece<'a, N>,
     right: N,
 ) -> Vec<Piece<'a, N>> {
-    let comparison_prec = 4;
-    let mut out = Vec::new();
-    binary_operand(&mut out, left, comparison_prec, OperandSide::Left, None);
-    out.push(Piece::Text(" "));
+    let mut out = vec![Piece::Enter];
+    binary_operand(
+        &mut out,
+        left,
+        COMPARISON_PRECEDENCE,
+        OperandSide::Left,
+        None,
+    );
+    out.push(Piece::Break(Wrap::Starts));
     out.push(op);
     out.push(Piece::Text(" "));
-    binary_operand(&mut out, right, comparison_prec, OperandSide::Right, None);
+    binary_operand(
+        &mut out,
+        right,
+        COMPARISON_PRECEDENCE,
+        OperandSide::Right,
+        None,
+    );
+    out.push(Piece::Leave);
     out
 }
 
@@ -508,7 +558,6 @@ pub(crate) fn display_comparison<'a, N: SyntaxNode<'a>>(
     render(
         &mut text,
         comparison_pieces(left, Piece::Owned(op.to_string()), right),
-        None,
     )
     .expect("BUG: writing to a String cannot fail");
     text
@@ -664,123 +713,160 @@ fn flatten_logical<'a, N: SyntaxNode<'a>>(
     flat
 }
 
-/// `node` with each top-level `and` / arithmetic operator starting a new line at `indent`.
-pub(crate) fn display_broken<'a, N: SyntaxNode<'a>>(node: N, indent: &str) -> String {
-    let mut text = String::new();
-    render(
-        &mut text,
+/// Text up to the next place between two operands.
+struct Segment {
+    /// The place before it: how many nodes are open there, and how it wraps.
+    /// `None` for the first segment.
+    place: Option<(usize, Wrap)>,
+    text: String,
+    /// Nodes that open (`true`) and close (`false`) in it, in order.
+    nodes: Vec<bool>,
+}
+
+fn segments<'a, N: SyntaxNode<'a>>(node: N) -> Vec<Segment> {
+    let mut segments = vec![Segment {
+        place: None,
+        text: String::new(),
+        nodes: Vec::new(),
+    }];
+    let mut depth = 0;
+    walk(
         vec![Piece::Node {
             node,
             alternate: false,
         }],
-        Some(indent),
+        &mut |token| {
+            let current = segments.last_mut().expect("BUG: segments start with one");
+            match token {
+                Token::Text(text) => return current.text.write_fmt(text),
+                Token::Enter => {
+                    depth += 1;
+                    current.nodes.push(true);
+                }
+                Token::Leave => {
+                    depth -= 1;
+                    current.nodes.push(false);
+                }
+                Token::Break(wrap) => segments.push(Segment {
+                    place: Some((depth, wrap)),
+                    text: String::new(),
+                    nodes: Vec::new(),
+                }),
+            }
+            Ok(())
+        },
     )
     .expect("BUG: writing to a String cannot fail");
-    text
+    segments
 }
 
-/// A chain or conjunction longer than `max_cols`, filled to the last term that fits.
-/// The operator starts the next line at `indent`. `None` when `node` is not a chain.
-pub(crate) fn display_filled<'a, N: SyntaxNode<'a>>(
-    node: N,
-    max_cols: usize,
-    indent: &str,
-) -> Option<String> {
-    match node.view() {
-        SyntaxView::Chain {
-            level,
-            operands,
-            ops,
-        } => {
-            let parent_prec = arithmetic_precedence(level);
-            let parent_assoc = Some(arithmetic_associativity(level));
-            let (operands, ops) = flatten_arithmetic(level, operands, ops);
-            Some(pack_terms(
-                max_cols,
-                indent,
-                parent_prec,
-                parent_assoc,
-                operands,
-                ops.into_iter().map(ToString::to_string),
-            ))
+/// Width of each segment with everything up to the next place of its own node or of one
+/// around it: an operator with its whole operand.
+fn operand_widths(segments: &[Segment]) -> Vec<usize> {
+    let mut widths = vec![0; segments.len()];
+    let mut later: Vec<usize> = Vec::new();
+    for (i, segment) in segments.iter().enumerate().rev() {
+        let depth = segment.place.map_or(0, |(depth, _)| depth);
+        let mut width = segment.text.len();
+        while let Some(&next) = later.last() {
+            let (next_depth, _) = segments[next]
+                .place
+                .expect("BUG: only the first segment has no place");
+            if next_depth <= depth {
+                break;
+            }
+            width += 1 + widths[next];
+            later.pop();
         }
-        SyntaxView::Logical {
-            connective,
-            operands,
-        } => {
-            let parent_prec = connective_precedence(connective);
-            let operands = flatten_logical(connective, operands);
-            let gaps = operands.len().saturating_sub(1);
-            let keyword = connective.keyword().to_string();
-            Some(pack_terms(
-                max_cols,
-                indent,
-                parent_prec,
-                Some(Associativity::Left),
-                operands,
-                std::iter::repeat_n(keyword, gaps),
-            ))
-        }
-        _ => None,
+        widths[i] = width;
+        later.push(i);
     }
+    widths
 }
 
-/// Operand text under a chain operator, including parentheses and call form.
-fn display_operand<'a, N: SyntaxNode<'a>>(
-    child: N,
-    parent_prec: u8,
-    side: OperandSide,
-    parent_assoc: Option<Associativity>,
-) -> String {
-    let mut pieces = Vec::new();
-    binary_operand(&mut pieces, child, parent_prec, side, parent_assoc);
-    let mut text = String::new();
-    render(&mut text, pieces, None).expect("BUG: writing to a String cannot fail");
-    text
-}
-
-fn pack_terms<'a, N: SyntaxNode<'a>>(
+/// `node` within `max_cols` columns. A line that would be longer wraps at an operator,
+/// also within parentheses. The first line starts at `column`. Operators of `node` itself
+/// start a line at `indent`, operators of a node in it two further than the line that node
+/// starts on.
+pub(crate) fn display_wrapped<'a, N: SyntaxNode<'a>>(
+    node: N,
+    column: usize,
     max_cols: usize,
-    indent: &str,
-    parent_prec: u8,
-    parent_assoc: Option<Associativity>,
-    operands: Vec<N>,
-    ops: impl Iterator<Item = String>,
+    indent: usize,
 ) -> String {
-    let mut ops = ops;
-    let mut lines = Vec::new();
-    let mut current = String::new();
-    for (i, operand) in operands.into_iter().enumerate() {
-        let side = if i == 0 {
-            OperandSide::Left
-        } else {
-            OperandSide::Right
-        };
-        let text = display_operand(operand, parent_prec, side, parent_assoc);
-        if i == 0 {
-            current = text;
-            continue;
+    let root_is_operator = match node.view() {
+        SyntaxView::Chain { .. }
+        | SyntaxView::Logical { .. }
+        | SyntaxView::Comparison(..)
+        | SyntaxView::RangeContainment(..) => true,
+        SyntaxView::Atom { .. }
+        | SyntaxView::ImplicitRowValue
+        | SyntaxView::UnitConversion(..)
+        | SyntaxView::Not(_)
+        | SyntaxView::IsVeto(_)
+        | SyntaxView::IsNotVeto(_)
+        | SyntaxView::Prefix(..)
+        | SyntaxView::DateRelative(..)
+        | SyntaxView::DateCalendar(..)
+        | SyntaxView::RangeLiteral(..)
+        | SyntaxView::PastFutureRange(..)
+        | SyntaxView::ListCommand { .. }
+        | SyntaxView::Member { .. }
+        | SyntaxView::Negate(_)
+        | SyntaxView::Reciprocal(_)
+        | SyntaxView::Piecewise(_) => false,
+    };
+    let segments = segments(node);
+    let widths = operand_widths(&segments);
+
+    let mut out = String::new();
+    let mut line_width = column;
+    let mut line_indent = indent;
+    let mut line_depth = 0;
+    let mut node_indents: Vec<usize> = Vec::new();
+    for (segment, operand_width) in segments.iter().zip(widths) {
+        if let Some((depth, wrap)) = segment.place {
+            let node_indent = *node_indents
+                .last()
+                .expect("BUG: a place between operands is in a node");
+            let fits = |width: usize| line_width + 1 + width <= max_cols;
+            let stays = match wrap {
+                Wrap::Starts => false,
+                Wrap::Stays => node_indent + operand_width > max_cols && fits(segment.text.len()),
+            };
+            // A line that starts deeper is the rest of an operand; this operator follows it.
+            if line_depth <= depth && (fits(operand_width) || stays) {
+                out.push(' ');
+                line_width += 1;
+            } else {
+                out.push('\n');
+                out.push_str(&" ".repeat(node_indent));
+                line_width = node_indent;
+                line_indent = node_indent;
+                line_depth = depth;
+            }
         }
-        let op = ops
-            .next()
-            .expect("BUG: chain has one operator per operand after the first");
-        let inline = format!(" {op} {text}");
-        if current.len() + inline.len() <= max_cols {
-            current.push_str(&inline);
-        } else {
-            lines.push(std::mem::take(&mut current));
-            current = format!("{op} {text}");
+        out.push_str(&segment.text);
+        line_width += segment.text.len();
+        for opens in &segment.nodes {
+            if *opens {
+                let is_root_operator = root_is_operator && node_indents.is_empty();
+                node_indents.push(if is_root_operator {
+                    indent
+                } else {
+                    line_indent + 2
+                });
+            } else {
+                node_indents
+                    .pop()
+                    .expect("BUG: a node closes after it opens");
+            }
         }
     }
-    lines.push(current);
-    lines.join(&format!("\n{indent}"))
+    out
 }
 
-fn node_pieces<'a, N: SyntaxNode<'a>>(
-    node: N,
-    alternate: bool,
-    line_break: Option<&str>,
-) -> Vec<Piece<'a, N>> {
+fn node_pieces<'a, N: SyntaxNode<'a>>(node: N, alternate: bool) -> Vec<Piece<'a, N>> {
     let view = node.view();
     let my_prec = view_precedence(&view);
     let mut out = Vec::new();
@@ -797,6 +883,7 @@ fn node_pieces<'a, N: SyntaxNode<'a>>(
             let (operands, ops) = flatten_arithmetic(level, operands, ops);
             let assoc = Some(arithmetic_associativity(level));
             let mut ops = ops.into_iter();
+            out.push(Piece::Enter);
             for (i, operand) in operands.into_iter().enumerate() {
                 let side = if i == 0 {
                     OperandSide::Left
@@ -804,13 +891,14 @@ fn node_pieces<'a, N: SyntaxNode<'a>>(
                     let op = ops
                         .next()
                         .expect("BUG: chain has one operator per operand after the first");
-                    out.push(separator(line_break));
+                    out.push(Piece::Break(Wrap::Stays));
                     out.push(Piece::Shown(op));
                     out.push(Piece::Text(" "));
                     OperandSide::Right
                 };
                 binary_operand(&mut out, operand, my_prec, side, assoc);
             }
+            out.push(Piece::Leave);
         }
         SyntaxView::Comparison(left, op, right) => {
             if matches!(left.view(), SyntaxView::ImplicitRowValue) {
@@ -827,7 +915,14 @@ fn node_pieces<'a, N: SyntaxNode<'a>>(
             out.push(Piece::Shown(target));
         }
         SyntaxView::IsNotVeto(operand) => {
-            binary_operand(&mut out, operand, my_prec, OperandSide::Left, None);
+            // `is not veto` is a comparison: its operand binds as one.
+            binary_operand(
+                &mut out,
+                operand,
+                COMPARISON_PRECEDENCE,
+                OperandSide::Left,
+                None,
+            );
             out.push(Piece::Text(" is not veto"));
         }
         SyntaxView::Not(operand) => {
@@ -843,17 +938,24 @@ fn node_pieces<'a, N: SyntaxNode<'a>>(
         } => {
             let operands = flatten_logical(connective, operands);
             let assoc = Some(Associativity::Left);
+            let last = operands.len() - 1;
+            out.push(Piece::Enter);
             for (i, operand) in operands.into_iter().enumerate() {
                 let side = if i == 0 {
                     OperandSide::Left
                 } else {
-                    out.push(separator(line_break));
+                    out.push(Piece::Break(Wrap::Starts));
                     out.push(Piece::Text(connective.keyword()));
                     out.push(Piece::Text(" "));
-                    OperandSide::Right
+                    if i == last {
+                        OperandSide::Right
+                    } else {
+                        OperandSide::Inner
+                    }
                 };
                 binary_operand(&mut out, operand, my_prec, side, assoc);
             }
+            out.push(Piece::Leave);
         }
         SyntaxView::Prefix(keyword, operand) => {
             prefix_operator(&mut out, Piece::Shown(keyword), operand, alternate);
@@ -886,22 +988,38 @@ fn node_pieces<'a, N: SyntaxNode<'a>>(
             if matches!(value.view(), SyntaxView::ImplicitRowValue) {
                 out.push(Piece::Text("in "));
             } else {
+                out.push(Piece::Enter);
                 binary_operand(&mut out, value, my_prec, OperandSide::Left, None);
-                out.push(Piece::Text(" in "));
+                out.push(Piece::Break(Wrap::Starts));
+                out.push(Piece::Text("in "));
             }
             binary_operand(&mut out, range, my_prec, OperandSide::Right, None);
+            if !matches!(value.view(), SyntaxView::ImplicitRowValue) {
+                out.push(Piece::Leave);
+            }
         }
         SyntaxView::ListCommand { list, command } => {
-            if expression_precedence(list) < my_prec {
-                push_parenthesized(&mut out, list);
+            let mut commands = vec![(command, alternate)];
+            let mut base = list;
+            while let SyntaxView::ListCommand { list, command } = base.view() {
+                commands.push((command, false));
+                base = list;
+            }
+            out.push(Piece::Enter);
+            if expression_precedence(base) < my_prec {
+                push_parenthesized(&mut out, base);
             } else {
                 out.push(Piece::Node {
-                    node: list,
+                    node: base,
                     alternate: false,
                 });
             }
-            out.push(Piece::Text(" -> "));
-            out.extend(command_pieces(&command, alternate));
+            for (command, alternate) in commands.iter().rev() {
+                out.push(Piece::Break(Wrap::Starts));
+                out.push(Piece::Text("-> "));
+                out.extend(command_pieces(command, *alternate));
+            }
+            out.push(Piece::Leave);
         }
         SyntaxView::Member {
             base,
@@ -1096,14 +1214,13 @@ impl<'a, N: SyntaxNode<'a>> fmt::Display for Syntax<N> {
                 node: self.0,
                 alternate: f.alternate(),
             }],
-            None,
         )
     }
 }
 
 impl<'a, N: SyntaxNode<'a>> fmt::Display for CommandSyntax<'_, 'a, N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        render(f, command_pieces(self.0, f.alternate()), None)
+        render(f, command_pieces(self.0, f.alternate()))
     }
 }
 
@@ -1270,7 +1387,7 @@ mod tests {
             product(vec![name("b"), name("c")]),
             name("d"),
         ]);
-        assert_eq!(display_broken(&tree, "  "), "a\n  + b * c\n  + d");
+        assert_eq!(display_wrapped(&tree, 2, 9, 2), "a\n  + b * c\n  + d");
     }
 
     #[test]
@@ -1281,8 +1398,8 @@ mod tests {
             sum(vec![name("d"), name("e")]),
         ]);
         assert_eq!(
-            display_broken(&tree, "    "),
-            "a\n    and b\n    and c\n    and d + e"
+            display_wrapped(&tree, 4, 13, 4),
+            "a and b\n    and c\n    and d + e"
         );
     }
 
@@ -1290,18 +1407,18 @@ mod tests {
     fn filled_chain_parenthesizes_same_precedence_right_operand() {
         let inner = Tree::Nary(ArithmeticComputation::Subtract, vec![name("b"), name("c")]);
         let tree = Tree::Nary(ArithmeticComputation::Subtract, vec![name("a"), inner]);
-        assert_eq!(display_filled(&tree, 4, "  ").unwrap(), "a\n  - (b - c)");
+        assert_eq!(display_wrapped(&tree, 2, 11, 2), "a\n  - (b - c)");
     }
 
     #[test]
     fn filled_power_parenthesizes_same_precedence_left_operand() {
         let tree = power(power(name("a"), name("b")), name("c"));
-        assert_eq!(display_filled(&tree, 4, "  ").unwrap(), "(a ^ b)\n  ^ c");
+        assert_eq!(display_wrapped(&tree, 2, 9, 2), "(a ^ b)\n  ^ c");
     }
 
     #[test]
     fn filled_chain_uses_call_form_for_bare_right_operand() {
         let tree = product(vec![name("n"), Tree::Abs(Box::new(name("x")))]);
-        assert_eq!(display_filled(&tree, 4, "  ").unwrap(), "n\n  * abs(x)");
+        assert_eq!(display_wrapped(&tree, 2, 10, 2), "n\n  * abs(x)");
     }
 }

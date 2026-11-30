@@ -89,6 +89,14 @@ pub enum OperationResult {
 }
 
 impl OperationResult {
+    /// This result held by something of type `holder` (see [`BoundValueKind::held_as`]).
+    pub(crate) fn held_as(self, holder: &crate::planning::semantics::LemmaType) -> Self {
+        match self {
+            OperationResult::Value(bound) => Self::from_bound(bound.held_as(holder)),
+            veto => veto,
+        }
+    }
+
     /// Wrap a typeless literal with no written-unit binding.
     pub fn from_literal(value: LiteralValue) -> Self {
         Self::Value(BoundValueKind::unbound(value.value))

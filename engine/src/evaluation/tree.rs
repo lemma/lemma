@@ -16,58 +16,41 @@
 //! second heap stack, so no Rust call stack grows with expression depth, rule chains,
 //! self-referencing row trees or list nesting. A `uses` import is a row: its slot reads
 //! as the instance, and member reads enter the instance's context like any row.
+//!
+//! The walk is control only: which operand to evaluate next, and when. What a cell's
+//! value is, given its operands' values, is [`crate::evaluation::compute`].
 
-use crate::computation::arithmetic::divisive_operation_results;
-use crate::computation::bigint::BigInt;
-use crate::computation::datetime::{
-    compute_date_calendar, compute_date_relative, evaluate_past_future_range,
-};
-use crate::computation::measure_math::{integer_rounding, step_rounding};
-use crate::computation::range::{check_containment, ordered_endpoints};
-use crate::computation::rational::{
-    checked_mul, checked_pow_integer, rational_one, rational_zero, RationalInteger,
-};
-use crate::computation::{
-    arithmetic_operation, comparison_operation, convert_unit_operand, OperationResult, VetoType,
-};
+use crate::computation::{OperationResult, VetoType};
 use crate::evaluation::branch_semantics::{condition_outcome, BranchOutcome};
-use crate::evaluation::expression::{evaluate_mathematical_operator, resolve_data_path_value};
-use crate::evaluation::list_ops::{self, ListFold};
-use crate::evaluation::rows::{self, RowRead};
-use crate::evaluation::{CurrentRow, EvaluationContext, RowLogMark};
-use crate::parsing::ast::{ConversionTypeKind, LogicalConnective};
-use crate::planning::execution_plan::{validate_value_against_type, ExecutionPlan, RuleIndex};
-use crate::planning::instance_list::{
-    row_end_type, typed_from_bound, InstanceListSource, KeyIndex,
+use crate::evaluation::compute::{
+    self, borrow_value, find_keyed, first_operand, options_rule_blocker,
 };
+use crate::evaluation::compute::{
+    bare_target_row, composed_unit_scale_factor, resolve_stored_target, runtime_scales_for,
+    stored_list, unforced_reference, unforced_target,
+};
+use crate::evaluation::expression::resolve_data_path_value;
+use crate::evaluation::list_ops::{self, ListFold};
+use crate::evaluation::lookup;
+use crate::evaluation::rows::{self, RowRead};
+use crate::evaluation::RequestCaches;
+use crate::evaluation::{CurrentRow, EvaluationContext, RowLogMark};
+use crate::parsing::ast::LogicalConnective;
+use crate::planning::execution_plan::{unsettled_live_work, ExecutionPlan, LiveWork, RuleIndex};
+use crate::planning::instance_list::{row_end_type, typed_from_bound, KeyIndex};
 use crate::planning::normalize::{
-    ArithmeticTerm, LeafKind, NormalFormId, NormalFormKind, NormalFormListOp,
+    ArithmeticTerm, DispatchRegion, LeafKind, NormalFormId, NormalFormKind, NormalFormListOp,
 };
 use crate::planning::ordered_dispatch::{region_count, region_of_scrutinee};
+use crate::planning::semantics::InstanceFactors;
 use crate::planning::semantics::{
-    primitive_boolean_arc, primitive_number_arc, typed_literal_from_bound, ArithmeticComputation,
-    BoundValueKind, ComparisonComputation, DataDefinition, DataPath, InstanceKey, KeyField,
-    LemmaType, ListKey, ListValue, LiteralValue, RangeBound, ReferenceEnd, ReferenceTarget,
-    RowBinding, RowEnd, RowOrigin, RulePath, SemanticConversionTarget, SemanticDateTime, SpecValue,
-    TypedLiteral, ValueKind,
+    BoundValueKind, DataDefinition, DataPath, InstanceKey, KeyField, LemmaType, ListKey, ListValue,
+    LiteralValue, ReferenceEnd, ReferenceTarget, RowBinding, RowEnd, RowOrigin, RulePath,
+    ScaleTarget, SpecValue, TypedLiteral, ValueKind,
 };
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-
-pub(crate) fn borrow_value<'a>(result: &'a OperationResult, operand: &str) -> &'a BoundValueKind {
-    match result {
-        OperationResult::Value(v) => v,
-        OperationResult::Veto(_) => panic!("BUG: {operand} passed veto check but has no value"),
-    }
-}
-
-fn now_date(ctx: &EvaluationContext) -> &SemanticDateTime {
-    match &ctx.now().value {
-        ValueKind::Date(dt) => dt,
-        other => panic!("BUG: context.now() must be a date, got {other:?}"),
-    }
-}
 
 /// Fill `rule_values` for `rule` and every rule reference its walk visits.
 pub(crate) fn ensure_rule_values(
@@ -78,25 +61,79 @@ pub(crate) fn ensure_rule_values(
     run(plan, ctx, Frame::rule(rule));
 }
 
-/// Context of `row` over `template`, taken from `ctx` when built or built
-/// bottom-up. `plan` owns the list the row was read from: deferred bindings resolve
-/// against its rules and data. The row is materialized: every binding resolves.
-pub(crate) fn build_row_context(
-    key: &InstanceKey,
+/// Settle data leaf `leaf` in `ctx`: its stored value checked against its type, options
+/// and units, as a read of it in a rule would see it.
+pub(crate) fn ensure_leaf_value(
+    leaf: NormalFormId,
     plan: &ExecutionPlan,
-    template: &ExecutionPlan,
     ctx: &mut EvaluationContext,
-) -> EvaluationContext {
+) {
+    run(plan, ctx, Frame::cell(leaf));
+}
+
+/// Evaluate the live work under `rule_root` that context `at` does not hold yet (see
+/// [`unsettled_live_work`]): `ctx` itself, or the cached context of row `at` over its
+/// template. Missing data is then read from decisions the data settle, not from what
+/// other rules of the request happened to evaluate.
+pub(crate) fn settle_live_work<'p>(
+    rule_root: NormalFormId,
+    at: Option<(&InstanceKey, &'p ExecutionPlan)>,
+    plan: &'p ExecutionPlan,
+    ctx: &mut EvaluationContext,
+) {
+    let first = match at {
+        None => Frame::settle(rule_root),
+        Some((key, template)) => {
+            Frame::row_scope(key.clone(), template, RowBody::Settle(rule_root))
+        }
+    };
+    run(plan, ctx, first);
+}
+
+/// Rule `rule` of row `key`, read in the row's context as any row read is: its fields
+/// resolve and, when it misses data, its live work settles.
+pub(crate) fn ensure_row_rule_value(
+    key: &InstanceKey,
+    rule: &RulePath,
+    plan: &ExecutionPlan,
+    ctx: &mut EvaluationContext,
+) {
+    run(
+        plan,
+        ctx,
+        Frame::read_row(key.clone(), RowEnd::Rule(rule.clone()), None),
+    );
+}
+
+/// Rule `rule` of row `key`, evaluated in the row's context. `plan` and `ctx` are the
+/// evaluated spec's.
+pub(crate) fn ensure_row_rule(
+    key: &InstanceKey,
+    template: &ExecutionPlan,
+    rule: RuleIndex,
+    plan: &ExecutionPlan,
+    ctx: &mut EvaluationContext,
+) {
+    run(
+        plan,
+        ctx,
+        Frame::row_scope(key.clone(), template, RowBody::Rule(rule)),
+    );
+}
+
+/// Builds the context of row `key` with every binding resolved. `plan` and `ctx` are the
+/// evaluated spec's.
+pub(crate) fn materialize_row(
+    key: &InstanceKey,
+    template: &ExecutionPlan,
+    plan: &ExecutionPlan,
+    ctx: &mut EvaluationContext,
+) {
     run(
         plan,
         ctx,
         Frame::row_scope(key.clone(), template, RowBody::Materialize),
     );
-    ctx.caches
-        .row_contexts
-        .borrow_mut()
-        .swap_remove(key)
-        .expect("BUG: row context missing after its scope was built")
 }
 
 /// Finished cells of one walk, by cell id. Values not stored in the value table live here.
@@ -129,14 +166,21 @@ fn finish(
     plan: &ExecutionPlan,
     ctx: &mut EvaluationContext,
 ) -> OperationResult {
+    #[cfg(test)]
+    ctx.log_store(plan, id, &result);
     let cell = plan.normal_form(id);
-    let data_missing = matches!(
-        (&cell.kind, &result),
+    let result = result.held_as(&cell.result_type);
+    // A `uses` slot is no request data: its missing-data veto is its pin's failure, and
+    // the slot stores it like any other value.
+    let data_missing = match (&cell.kind, &result) {
         (
-            NormalFormKind::Leaf(LeafKind::DataPath(_)),
+            NormalFormKind::Leaf(LeafKind::DataPath(path)),
             OperationResult::Veto(VetoType::MissingData { .. }),
-        )
-    );
+        ) if cell.rule_ref.is_none() => {
+            !matches!(plan.data.get(path), Some(DataDefinition::Import { .. }))
+        }
+        _ => false,
+    };
     let leave_unbound = data_missing && ctx.values[id.index()].is_none();
     let per_row_unscaled = !ctx.row_stack.is_empty()
         && matches!(
@@ -192,6 +236,20 @@ struct Frame<'p> {
     depth: usize,
     /// Value delivered by the child this frame waits for.
     inbox: Delivered,
+    /// The frame is an entry its context logged ([`EvaluationContext::log_entry`]): its
+    /// finish ends that entry.
+    #[cfg(test)]
+    entry: bool,
+    /// The frame is a member target a deferred binding or a row scale forces: the
+    /// run loop logs it as an entry when it is spawned.
+    #[cfg(test)]
+    forced: bool,
+    /// The innermost piece of evaluation this frame runs in ([`call_at`]), and how many
+    /// planned pieces are nested there: the call log records each start against them.
+    #[cfg(feature = "call-graph-check")]
+    piece: Option<std::rc::Rc<crate::evaluation::CallAt>>,
+    #[cfg(feature = "call-graph-check")]
+    nesting: usize,
 }
 
 /// [`Frame::depth`] of a frame not yet placed: the spawner's depth, or the root
@@ -204,6 +262,7 @@ enum Kind<'p> {
     RowScope(RowScopeFrame<'p>),
     ReadRow(ReadRowFrame),
     ListOp(ListOpFrame<'p>),
+    Settle(SettleFrame),
 }
 
 impl<'p> Frame<'p> {
@@ -214,6 +273,14 @@ impl<'p> Frame<'p> {
             owns_walk: false,
             depth: SCOPE_INHERIT,
             inbox: None,
+            #[cfg(test)]
+            entry: false,
+            #[cfg(test)]
+            forced: false,
+            #[cfg(feature = "call-graph-check")]
+            piece: None,
+            #[cfg(feature = "call-graph-check")]
+            nesting: 0,
         }
     }
 
@@ -236,6 +303,14 @@ impl<'p> Frame<'p> {
             saved_rows: None,
             scale_cursor: 0,
             body_spawned: false,
+        }))
+    }
+
+    fn settle(root: NormalFormId) -> Self {
+        Self::of(Kind::Settle(SettleFrame {
+            root,
+            pending: Vec::new(),
+            forced: None,
         }))
     }
 
@@ -262,6 +337,7 @@ impl<'p> Frame<'p> {
             key,
             end,
             rule_root: None,
+            settling: None,
         }))
     }
 
@@ -323,7 +399,8 @@ struct RuleFrame {
     body_spawned: bool,
 }
 
-enum RowBody {
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum RowBody {
     /// Only the row context is built; nothing is forced beyond the row's bindings.
     Nothing,
     /// The row is materialized: every binding resolves, the whole self-list tree is
@@ -333,6 +410,15 @@ enum RowBody {
     Rule(RuleIndex),
     /// A row data leaf, read after the context is built.
     Leaf(NormalFormId),
+    /// A member read (`j.rate`) that a deferred binding of another row ends at,
+    /// evaluated in this row's context. It reads through this row's `uses` slot, whose
+    /// instance resolves its own bindings and scales in its own row scope, so this scope
+    /// resolves none of its own.
+    Member(NormalFormId),
+    /// The live work under this rule root that the row's context does not hold yet,
+    /// evaluated so the rule's missing data reads settled decisions. The rule was read
+    /// in this context before, so its fields are resolved.
+    Settle(NormalFormId),
 }
 
 enum RowPhase {
@@ -344,6 +430,15 @@ enum RowPhase {
     Children(Vec<InstanceKey>),
     Body,
     Await,
+    /// The row is open at this scope depth: the body runs in that one context, with
+    /// no second scope.
+    Open(usize),
+    /// The body's value, read in the open row's context, is on its way.
+    OpenAwait,
+    /// A [`RowBody::Settle`] body runs in the row's own scope; it yields no value.
+    AwaitSettle,
+    /// A [`RowBody::Settle`] body runs in the open row's context.
+    OpenAwaitSettle,
 }
 
 struct RowScopeFrame<'p> {
@@ -367,6 +462,17 @@ struct ReadRowFrame {
     read: rows::ReadRow,
     /// Root of the row's rule when the field is a rule, for missing-data keys.
     rule_root: Option<NormalFormId>,
+    /// The read's value while the live work under `rule_root` settles in the row.
+    settling: Option<OperationResult>,
+}
+
+/// Live work under `root` evaluated one item at a time, until none is left.
+struct SettleFrame {
+    root: NormalFormId,
+    /// Work of the current round, next last.
+    pending: Vec<LiveWork>,
+    /// Work spawned and awaited; filled once it is back.
+    forced: Option<LiveWork>,
 }
 
 struct ListData {
@@ -400,7 +506,7 @@ enum ListState {
         values: Vec<OperationResult>,
         count: usize,
         key_fields: Option<Vec<KeyField>>,
-        pending: std::vec::IntoIter<TargetForce>,
+        pending: std::vec::IntoIter<RowBody>,
     },
     /// Key-field reads over rows of an instance list.
     Scan(KeyScan),
@@ -438,17 +544,89 @@ struct ListOpFrame<'p> {
 }
 
 /// Runs `first` and everything it spawns until it completes; returns its value.
+///
+/// Termination: every frame is one node (a rule, a cell, a row read) of one instance,
+/// and every instance has one context: the root, or one row scope, entered once and
+/// re-used by every read that lands on the row while it is open. Planning rejected
+/// every dependency cycle over the same edges this walk follows, so no (instance, node)
+/// is active twice. `open_rows`, `active_rules` and `active_cells` enforce that with a
+/// `BUG:` panic, and the frame stack stays bounded by the plan.
 fn run<'p>(
     root_plan: &'p ExecutionPlan,
     root: &mut EvaluationContext,
     first: Frame<'p>,
 ) -> Delivered {
     let mut active_rules: HashSet<(usize, RuleIndex)> = HashSet::new();
+    // Rows whose scope is open. A row is evaluated in one scope: entering it again while
+    // it is open is an implicit second pass, which the language does not have, and
+    // looping would grow these stacks without end.
+    let mut open_rows: HashSet<InstanceKey> = HashSet::new();
+    // Cells that started a walk of their own (a rule body's root aside: rules are guarded
+    // above), by scope and cell. A scope is one instance, so each (instance, cell) is
+    // evaluated at most once at a time; a second start is a missed cycle.
+    let mut active_cells: HashSet<(usize, NormalFormId)> = HashSet::new();
     if let Kind::Rule(rule) = &first.kind {
         active_rules.insert((rule.depth, rule.index));
     }
-    let mut frames = vec![first];
+    #[cfg(test)]
+    let first = match &first.kind {
+        Kind::Rule(rule) if root.rule_values[rule.index.index()].is_none() => {
+            root.log_entry(
+                crate::evaluation::EntryRun::Rule(rule.index),
+                crate::evaluation::EntryAt::Top,
+            );
+            Frame {
+                entry: true,
+                ..first
+            }
+        }
+        Kind::Settle(settle) => {
+            root.log_entry(
+                crate::evaluation::EntryRun::Settle(settle.root),
+                crate::evaluation::EntryAt::Top,
+            );
+            Frame {
+                entry: true,
+                ..first
+            }
+        }
+        Kind::Cell(cell) => {
+            root.log_entry(
+                crate::evaluation::EntryRun::Leaf(cell.id),
+                crate::evaluation::EntryAt::Top,
+            );
+            Frame {
+                entry: true,
+                ..first
+            }
+        }
+        _ => first,
+    };
     let mut walks: Vec<WalkDone> = Vec::new();
+    // A cell run on its own starts a walk of its own, as a spawned `WalkMode::New` does.
+    let first = match &first.kind {
+        Kind::Cell(cell) => {
+            active_cells.insert((0, cell.id));
+            walks.push(WalkDone::new());
+            Frame {
+                walk: 0,
+                owns_walk: true,
+                depth: 0,
+                ..first
+            }
+        }
+        _ => first,
+    };
+    #[cfg(feature = "call-graph-check")]
+    let first = {
+        let mut first = first;
+        if first.depth == SCOPE_INHERIT {
+            first.depth = 0;
+        }
+        place_piece(&mut first, None, root_plan, &mut *root, &mut []);
+        first
+    };
+    let mut frames = vec![first];
     let mut scopes: Vec<Scope<'p>> = Vec::new();
     loop {
         let frame = frames
@@ -457,6 +635,13 @@ fn run<'p>(
         if frame.depth == SCOPE_INHERIT {
             frame.depth = 0;
         }
+        #[cfg(test)]
+        {
+            root.frame_tops = frame_tops(&frames, scopes.len());
+        }
+        let frame = frames
+            .last_mut()
+            .expect("BUG: evaluation machine ran out of frames");
         let outcome = step(frame, root_plan, &mut *root, &mut scopes, &walks);
         if let Outcome::Spawn(child, WalkMode::New) = &outcome {
             if let Kind::Cell(cell) = &child.kind {
@@ -483,6 +668,10 @@ fn run<'p>(
                                         if literal.value.has_unscaled_measure()
                                 );
                             if !per_row_unscaled {
+                                #[cfg(test)]
+                                if child.entry {
+                                    ctx.log_entry_end();
+                                }
                                 frame.inbox = Some(cached);
                                 continue;
                             }
@@ -496,12 +685,36 @@ fn run<'p>(
                 if child.depth == SCOPE_INHERIT {
                     child.depth = frame.depth;
                 }
+                if let (WalkMode::New, Kind::Cell(cell)) = (&mode, &child.kind) {
+                    assert!(
+                        active_cells.insert((child.depth, cell.id)),
+                        "BUG: cell {:?} of scope {} started while it is being evaluated",
+                        cell.id,
+                        child.depth
+                    );
+                }
                 match mode {
                     WalkMode::Same => child.walk = frame.walk,
                     WalkMode::New => {
                         walks.push(WalkDone::new());
                         child.walk = walks.len() - 1;
                         child.owns_walk = true;
+                    }
+                }
+                #[cfg(test)]
+                {
+                    let at = root.frame_tops[child.depth];
+                    let (_, ctx) = layer(child.depth, root_plan, &mut *root, &mut scopes);
+                    match &child.kind {
+                        Kind::Rule(rule) if ctx.rule_values[rule.index.index()].is_none() => {
+                            ctx.log_entry(crate::evaluation::EntryRun::Rule(rule.index), at);
+                            child.entry = true;
+                        }
+                        Kind::Cell(cell) if child.forced => {
+                            ctx.log_entry(crate::evaluation::EntryRun::Member(cell.id), at);
+                            child.entry = true;
+                        }
+                        _ => {}
                     }
                 }
                 if let Kind::Rule(rule) = &mut child.kind {
@@ -514,9 +727,25 @@ fn run<'p>(
                         );
                     }
                 }
+                #[cfg(feature = "call-graph-check")]
+                place_piece(
+                    &mut child,
+                    frames.last(),
+                    root_plan,
+                    &mut *root,
+                    &mut scopes,
+                );
                 frames.push(child);
             }
             Outcome::Enter(scope) => {
+                let Kind::RowScope(row_scope) = &frame.kind else {
+                    panic!("BUG: only a row scope frame enters a scope");
+                };
+                assert!(
+                    open_rows.insert(row_scope.key.clone()),
+                    "BUG: row scope '{}' entered while it is open",
+                    row_scope.key
+                );
                 scopes.push(scope);
                 walks.push(WalkDone::new());
                 frame.walk = walks.len() - 1;
@@ -525,10 +754,25 @@ fn run<'p>(
             }
             Outcome::Finish(value) => {
                 let frame = frames.pop().expect("BUG: the stepped frame is on top");
+                #[cfg(test)]
+                {
+                    let ended = frame.entry.then_some(frame.depth);
+                    if let Some(depth) = ended {
+                        layer(depth, root_plan, &mut *root, &mut scopes)
+                            .1
+                            .log_entry_end();
+                    }
+                }
                 if let Kind::Rule(rule) = &frame.kind {
                     assert!(
                         active_rules.remove(&(rule.depth, rule.index)),
                         "BUG: finished rule frame was not active"
+                    );
+                }
+                if let (true, Kind::Cell(cell)) = (frame.owns_walk, &frame.kind) {
+                    assert!(
+                        active_cells.remove(&(frame.depth, cell.id)),
+                        "BUG: finished cell frame was not active"
                     );
                 }
                 let stored = match &frame.kind {
@@ -552,6 +796,10 @@ fn run<'p>(
                     scopes.len()
                 );
                 let scope = scopes.pop().expect("BUG: scope left without being entered");
+                assert!(
+                    open_rows.remove(&row),
+                    "BUG: row scope '{row}' exited without being entered"
+                );
                 root.caches.row_contexts.borrow_mut().insert(row, scope.ctx);
                 if let Some(result) = complete(frame, value, false, &mut frames, &mut walks) {
                     return result;
@@ -559,6 +807,156 @@ fn run<'p>(
             }
         }
     }
+}
+
+/// The topmost frame of each scope (0 the root, `n` the `n`-th entered), as the planned
+/// schedule's tests record which step started an entry. A row scope frame only runs
+/// its row's body, so it marks [`EntryAt::Row`] without hiding a step below it.
+#[cfg(test)]
+fn frame_tops(frames: &[Frame<'_>], scopes: usize) -> Vec<crate::evaluation::EntryAt> {
+    use crate::evaluation::EntryAt;
+    let mut tops = vec![EntryAt::Top; scopes + 1];
+    for frame in frames {
+        if frame.depth == SCOPE_INHERIT {
+            continue;
+        }
+        let top = match &frame.kind {
+            Kind::Cell(cell) => EntryAt::Cell(cell.id),
+            Kind::ListOp(list) => EntryAt::Cell(list.id),
+            Kind::Rule(rule) => EntryAt::Rule(rule.index),
+            Kind::RowScope(_) | Kind::ReadRow(_) | Kind::Settle(_) => match tops[frame.depth] {
+                EntryAt::Top => EntryAt::Row,
+                other => other,
+            },
+        };
+        tops[frame.depth] = top;
+    }
+    tops
+}
+
+/// The piece of evaluation `frame` runs, when it is one ([`crate::evaluation::CallAt`]):
+/// a rule that has no value yet, or a row scope reading a rule or data end, settling a
+/// rule, or materializing. Other frames (cells, row reads before their scope, member
+/// forces, settle passes) run inside the piece that started them.
+#[cfg(feature = "call-graph-check")]
+fn call_at<'p>(
+    frame: &Frame<'p>,
+    root_plan: &'p ExecutionPlan,
+    root: &mut EvaluationContext,
+    scopes: &mut [Scope<'p>],
+) -> Option<crate::evaluation::CallAt> {
+    use crate::evaluation::CallAt;
+    match &frame.kind {
+        Kind::Rule(rule) => {
+            let (plan, ctx) = layer(frame.depth, root_plan, root, scopes);
+            Some(CallAt::In(
+                ctx.owner_row.clone(),
+                RowEnd::Rule(plan.rule_at(rule.index).path.clone()),
+            ))
+        }
+        Kind::RowScope(scope) => {
+            let rule_of = |root_cell: NormalFormId| {
+                scope
+                    .template
+                    .rules
+                    .values()
+                    .find(|rule| rule.normal_form == root_cell)
+                    .unwrap_or_else(|| panic!("BUG: a row settle's root is no rule of the row"))
+                    .path
+                    .clone()
+            };
+            match &scope.body {
+                RowBody::Rule(index) => Some(CallAt::In(
+                    Some(scope.key.clone()),
+                    RowEnd::Rule(scope.template.rule_at(*index).path.clone()),
+                )),
+                RowBody::Leaf(cell) => {
+                    let NormalFormKind::Leaf(LeafKind::DataPath(path)) =
+                        &scope.template.normal_form(*cell).kind
+                    else {
+                        panic!("BUG: a row's leaf body is not a data leaf");
+                    };
+                    Some(CallAt::In(
+                        Some(scope.key.clone()),
+                        RowEnd::Data(path.clone()),
+                    ))
+                }
+                RowBody::Settle(root_cell) => {
+                    Some(CallAt::Settle(scope.key.clone(), rule_of(*root_cell)))
+                }
+                RowBody::Materialize => Some(CallAt::Materialize(scope.key.clone())),
+                RowBody::Member(_) | RowBody::Nothing => None,
+            }
+        }
+        Kind::Cell(_) | Kind::ReadRow(_) | Kind::ListOp(_) | Kind::Settle(_) => None,
+    }
+}
+
+/// Place `child`, spawned by `spawner` (`None` for a run's first frame), in its piece of
+/// evaluation: when it starts one, log the start with the spawner's piece and the
+/// planned pieces nested then; otherwise it runs in the spawner's piece.
+#[cfg(feature = "call-graph-check")]
+fn place_piece<'p>(
+    child: &mut Frame<'p>,
+    spawner: Option<&Frame<'p>>,
+    root_plan: &'p ExecutionPlan,
+    root: &mut EvaluationContext,
+    scopes: &mut [Scope<'p>],
+) {
+    let (caller, nesting) = match spawner {
+        Some(frame) => (frame.piece.clone(), frame.nesting),
+        None => (None, 0),
+    };
+    child.piece = caller.clone();
+    child.nesting = nesting;
+    if let Kind::Rule(rule) = &child.kind {
+        let (_, ctx) = layer(child.depth, root_plan, &mut *root, &mut *scopes);
+        if ctx.rule_values[rule.index.index()].is_some() {
+            return;
+        }
+    }
+    // A row scope reading a rule its row's context holds a value of runs nothing.
+    if let Kind::RowScope(RowScopeFrame {
+        key,
+        body: RowBody::Rule(index),
+        ..
+    }) = &child.kind
+    {
+        let open = scopes
+            .iter()
+            .find(|scope| scope.ctx.owner_row.as_ref() == Some(key))
+            .map(|scope| scope.ctx.rule_values[index.index()].is_some());
+        let evaluated = open.unwrap_or_else(|| {
+            root.caches
+                .row_contexts
+                .borrow()
+                .get(key)
+                .is_some_and(|ctx| ctx.rule_values[index.index()].is_some())
+        });
+        if evaluated {
+            return;
+        }
+    }
+    let Some(started) = call_at(child, root_plan, &mut *root, &mut *scopes) else {
+        return;
+    };
+    // A row scope reading a rule runs it as its body: the rule frame is that piece.
+    if matches!(child.kind, Kind::Rule(_)) && caller.as_deref() == Some(&started) {
+        return;
+    }
+    if started.in_planned_rows() {
+        child.nesting += 1;
+    }
+    let started = std::rc::Rc::new(started);
+    root.caches
+        .call_log
+        .borrow_mut()
+        .push(crate::evaluation::CallStart {
+            caller,
+            started: std::rc::Rc::clone(&started),
+            nesting: child.nesting,
+        });
+    child.piece = Some(started);
 }
 
 /// Plan and context of scope `depth`: the root scope at 0, the `depth`-th
@@ -659,12 +1057,16 @@ fn step<'p>(
     if let Kind::RowScope(scope) = &mut frame.kind {
         return step_row_scope(scope, inbox, frame.depth, root_plan, root, scopes);
     }
+    if let Kind::ReadRow(read) = &mut frame.kind {
+        return step_read_row(read, inbox, frame.depth, root_plan, root, scopes);
+    }
     let (plan, ctx) = layer(frame.depth, root_plan, root, scopes);
     match &mut frame.kind {
         Kind::Cell(cell) => step_cell(cell, inbox, &walks[walk], plan, ctx),
         Kind::Rule(rule) => step_rule(rule, inbox, plan, ctx),
-        Kind::ReadRow(read) => step_read_row(read, inbox, plan, ctx),
+        Kind::ReadRow(_) => unreachable!("BUG: row read frame stepped outside its arm"),
         Kind::ListOp(list) => step_list_op(list, inbox, plan, ctx),
+        Kind::Settle(settle) => step_settle(settle, plan, ctx),
         Kind::RowScope(_) => unreachable!("BUG: row scope frame stepped outside its arm"),
     }
 }
@@ -684,7 +1086,7 @@ fn step_rule<'p>(
         if let Some(rows) = frame.saved_rows.take() {
             ctx.row_stack = rows;
         }
-        ctx.rule_values[index.index()] = Some(value);
+        ctx.rule_values[index.index()] = Some(value.held_as(&rule.rule_type));
         return Outcome::Finish(None);
     }
     if ctx.rule_values[index.index()].is_some() {
@@ -696,7 +1098,7 @@ fn step_rule<'p>(
     while let Some(target) = rule.scale_dependencies.get(frame.scale_cursor) {
         frame.scale_cursor += 1;
         if let Some(force) = unforced_target(target, plan, ctx) {
-            let (child, mode) = force_frame(force);
+            let (child, mode) = force_frame(force, plan, ctx);
             return spawn(child, mode);
         }
     }
@@ -704,23 +1106,62 @@ fn step_rule<'p>(
     spawn(Frame::cell(rule.normal_form), WalkMode::New)
 }
 
+/// Settle the live work under `frame.root` in `ctx`: rounds of [`unsettled_live_work`],
+/// each item evaluated in order unless an earlier one filled it. Every item fills its
+/// slot, so each round leaves less work and the frame ends.
+fn step_settle<'p>(
+    frame: &mut SettleFrame,
+    plan: &'p ExecutionPlan,
+    ctx: &mut EvaluationContext,
+) -> Outcome<'p> {
+    let filled = |work: LiveWork, ctx: &EvaluationContext| match work {
+        LiveWork::Cell(id) => ctx.values[id.index()].is_some(),
+        LiveWork::Rule(index) => ctx.rule_values[index.index()].is_some(),
+    };
+    if let Some(work) = frame.forced.take() {
+        assert!(
+            filled(work, ctx),
+            "BUG: settled live work {work:?} left its slot empty"
+        );
+    }
+    loop {
+        while let Some(work) = frame.pending.pop() {
+            if filled(work, ctx) {
+                continue;
+            }
+            frame.forced = Some(work);
+            return match work {
+                LiveWork::Cell(id) => spawn(Frame::cell(id), WalkMode::New),
+                LiveWork::Rule(index) => spawn(Frame::rule(index), WalkMode::Same),
+            };
+        }
+        let mut round = unsettled_live_work(plan, frame.root, &ctx.values);
+        if round.is_empty() {
+            return Outcome::Finish(None);
+        }
+        round.reverse();
+        frame.pending = round;
+    }
+}
+
 /// Data paths of the row spec the row scope reads once open: exactly the body's
 /// fields. Deferred bindings at these slots resolve in [`RowPhase::Resolve`];
 /// bindings elsewhere stay unresolved until a read lands there. `Materialize`
 /// resolves every binding of the row.
-fn row_scope_read_slots(frame: &RowScopeFrame) -> Vec<DataPath> {
+fn row_scope_read_slots(frame: &RowScopeFrame, caches: &RequestCaches) -> Vec<DataPath> {
     let template = frame.template;
-    let mut slots: Vec<DataPath> = Vec::new();
-    let mut push = |slot: DataPath| {
-        if !slots.contains(&slot) {
-            slots.push(slot);
-        }
-    };
     match &frame.body {
-        RowBody::Nothing => {}
+        RowBody::Nothing | RowBody::Settle(_) => Vec::new(),
         RowBody::Materialize => {
-            for (slot, binding) in frame.key.row.bindings.iter().enumerate() {
-                if binding.is_some() {
+            let mut slots: Vec<DataPath> = Vec::new();
+            let mut push = |slot: DataPath| {
+                if !slots.contains(&slot) {
+                    slots.push(slot);
+                }
+            };
+            for slot in 0..frame.key.row.bindings.len() {
+                // Every field as evaluation looks it up ([`lookup::field`]).
+                if caches.binding(&frame.key, template, slot).is_some() {
                     let (path, _) = template
                         .data
                         .get_index(slot)
@@ -728,78 +1169,92 @@ fn row_scope_read_slots(frame: &RowScopeFrame) -> Vec<DataPath> {
                     push(path.clone());
                 }
             }
+            // `RowPhase::Body` forces the scale targets the body needs before it runs, so
+            // the slots those targets read are read by this scope too. Member targets
+            // (`j.rate`) read their own row scope.
+            let mut index = 0;
+            while let Some(target) = row_body_scale_target(template, &frame.body, index) {
+                index += 1;
+                let end = match &target.target {
+                    ReferenceTarget::Data(path) if path.segments.is_empty() => {
+                        RowEnd::Data(path.clone())
+                    }
+                    ReferenceTarget::Rule(rule) if rule.segments.is_empty() => {
+                        RowEnd::Rule(rule.clone())
+                    }
+                    ReferenceTarget::Data(_) | ReferenceTarget::Rule(_) => continue,
+                };
+                for read in template.row_end_reads(&end) {
+                    push(read.slot);
+                }
+            }
+            slots
         }
         RowBody::Rule(index) => {
-            let end = RowEnd::Rule(template.rule_at(*index).path.clone());
-            for read in template.row_end_reads(&end) {
-                push(read.slot);
-            }
+            template.row_read_slots(&RowEnd::Rule(template.rule_at(*index).path.clone()))
         }
         RowBody::Leaf(id) => {
-            if let NormalFormKind::Leaf(LeafKind::DataPath(path)) = &template.normal_form(*id).kind
-            {
-                push(path.clone());
-            }
+            template.row_read_slots(&RowEnd::Data(row_leaf_path(template, *id).clone()))
+        }
+        RowBody::Member(id) => {
+            assert!(
+                matches!(
+                    template.normal_form(*id).kind,
+                    NormalFormKind::SpecMember { .. }
+                ),
+                "BUG: a row member body is a member read"
+            );
+            Vec::new()
         }
     }
-    slots
 }
 
-/// Rule a deferred binding's target ends at: the rule itself, or the rule end of the
-/// data target's reference chain.
-fn deferred_target_rule<'a>(target: &'a ReferenceTarget, plan: &'a ExecutionPlan) -> &'a RulePath {
-    match target {
-        ReferenceTarget::Rule(rule) => rule,
-        ReferenceTarget::Data(path) => match plan.reference_ends.get(path) {
-            Some(ReferenceEnd::Rule(rule)) => rule,
-            _ => panic!("BUG: deferred binding '{path}' does not end at a rule"),
-        },
+/// Scale target `index` of those row body `body` of `template` needs, in order: none for
+/// `Nothing`; the rule's `scale_dependencies` for `Rule`; the read slot's targets for
+/// `Leaf`; every slot's for `Materialize`, since a materialized row carries every
+/// field's factors. `None` past the last.
+/// The data path of a row's data leaf body.
+fn row_leaf_path(template: &ExecutionPlan, id: NormalFormId) -> &DataPath {
+    match &template.normal_form(id).kind {
+        NormalFormKind::Leaf(LeafKind::DataPath(path)) => path,
+        other => panic!("BUG: a row leaf body is a data leaf, got {other:?}"),
     }
 }
 
-/// What resolving a deferred target in its owner's context evaluates first.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TargetForce {
-    /// The rule the target ends at.
-    Rule(RuleIndex),
-    /// The member cell of a target read through `uses` hops (`i.x`).
-    Member(NormalFormId),
+fn row_body_scale_target<'t>(
+    template: &'t ExecutionPlan,
+    body: &RowBody,
+    index: usize,
+) -> Option<&'t ScaleTarget> {
+    match body {
+        RowBody::Nothing | RowBody::Settle(_) => None,
+        RowBody::Materialize => template.slot_scale_targets.iter().flatten().nth(index),
+        RowBody::Rule(rule) => template.rule_at(*rule).scale_dependencies.get(index),
+        RowBody::Leaf(id) => template
+            .data_scale_targets(row_leaf_path(template, *id))
+            .get(index),
+        RowBody::Member(_) => None,
+    }
 }
 
-/// What `target` still needs evaluated in `ctx` over `plan`, its owner, before it
-/// resolves; `None` when it resolves as is.
-fn unforced_target(
-    target: &ReferenceTarget,
-    plan: &ExecutionPlan,
+/// The frame that evaluates `force` in `ctx`, its owner's context over `plan`.
+fn force_frame<'p>(
+    force: RowBody,
+    plan: &'p ExecutionPlan,
     ctx: &EvaluationContext,
-) -> Option<TargetForce> {
-    if let Some(&cell) = plan.member_targets.get(target) {
-        return ctx.values[cell.index()]
-            .is_none()
-            .then_some(TargetForce::Member(cell));
-    }
-    if !rule_bound_target(target, plan) {
-        return None;
-    }
-    let index = plan.rule_index(deferred_target_rule(target, plan));
-    ctx.rule_values[index.index()]
-        .is_none()
-        .then_some(TargetForce::Rule(index))
-}
-
-/// The frame that evaluates `force` in its owner's context.
-fn force_frame<'p>(force: TargetForce) -> (Frame<'p>, WalkMode) {
+) -> (Frame<'p>, WalkMode) {
     match force {
-        TargetForce::Rule(index) => (Frame::rule(index), WalkMode::Same),
-        TargetForce::Member(cell) => (Frame::cell(cell), WalkMode::New),
-    }
-}
-
-/// Row body that evaluates `force` in the owner row's context.
-fn force_body(force: TargetForce) -> RowBody {
-    match force {
-        TargetForce::Rule(index) => RowBody::Rule(index),
-        TargetForce::Member(cell) => RowBody::Leaf(cell),
+        RowBody::Member(cell) => (Frame::cell(cell), WalkMode::New),
+        RowBody::Rule(index) if ctx.owner_row.is_none() => (Frame::rule(index), WalkMode::Same),
+        // A row's rule or slot is read in the row's own scope, which first resolves the
+        // deferred bindings that read touches.
+        body => {
+            let row = ctx
+                .owner_row
+                .clone()
+                .expect("BUG: only a row has a slot a read of it resolves");
+            (Frame::row_scope(row, plan, body), WalkMode::Same)
+        }
     }
 }
 
@@ -809,7 +1264,7 @@ fn unforced_deferred_in_values(
     values: &[OperationResult],
     plan: &ExecutionPlan,
     ctx: &EvaluationContext,
-) -> Vec<TargetForce> {
+) -> Vec<RowBody> {
     let rows = values
         .iter()
         .filter_map(OperationResult::value)
@@ -839,18 +1294,21 @@ fn unforced_deferred_targets(
     owned_only: bool,
     plan: &ExecutionPlan,
     ctx: &EvaluationContext,
-) -> Vec<(ForceAt, TargetForce)> {
+) -> Vec<(ForceAt, RowBody)> {
     let mut pending = Vec::new();
     let mut stack = rows;
     stack.reverse();
     while let Some(key) = stack.pop() {
         let mut held = Vec::new();
-        for binding in key.row.bindings.iter().flatten() {
-            match binding {
-                RowBinding::Deferred { target, hops } => {
-                    let owner = key.scope(*hops);
+        let template = plan.row_template(&key.row.identity);
+        for field in
+            (0..key.row.bindings.len()).filter_map(|slot| ctx.caches.field(&key, template, slot))
+        {
+            match &*field.binding {
+                RowBinding::Deferred { target } => {
+                    let owner = field.resolves_in.as_deref();
                     let unforced = if owner == ctx.owner_row.as_ref() {
-                        unforced_target(target, plan, ctx).map(|force| (ForceAt::Here, force))
+                        unforced_reference(target, plan, ctx).map(|force| (ForceAt::Here, force))
                     } else if owned_only {
                         None
                     } else {
@@ -858,7 +1316,7 @@ fn unforced_deferred_targets(
                             let contexts = ctx.caches.row_contexts.borrow();
                             let owner_ctx = contexts.get(owner)?;
                             let owner_plan = plan.row_template(&owner.row.identity);
-                            unforced_target(target, owner_plan, owner_ctx)
+                            unforced_reference(target, owner_plan, owner_ctx)
                                 .map(|force| (ForceAt::Row(owner.clone()), force))
                         })
                     };
@@ -868,25 +1326,78 @@ fn unforced_deferred_targets(
                         }
                     }
                 }
-                RowBinding::Rows { rows, hops, .. } => {
-                    let owner = key.scope(*hops);
-                    held.extend(
-                        rows.iter()
-                            .map(|nested| InstanceKey::new(Arc::clone(nested), owner.cloned())),
-                    );
+                RowBinding::Bound(value) => {
+                    if let OperationResult::Value(bound) = value.clone() {
+                        held.extend(value_rows(&bound.value));
+                    }
                 }
-                RowBinding::Instance(nested) => {
-                    held.push(InstanceKey::new(Arc::clone(nested), Some(key.clone())));
-                }
-                RowBinding::Bound(OperationResult::Value(bound)) => {
-                    held.extend(value_rows(&bound.value));
-                }
-                RowBinding::Bound(OperationResult::Veto(_)) => {}
             }
         }
         stack.extend(held.into_iter().rev());
     }
     pending
+}
+
+/// What reference `target`, read in plan `plan` and context `ctx`, gives field `path` of
+/// a row of `template`: taken as written ([`lookup::as_written`]).
+fn copied_in(
+    target: &ReferenceTarget,
+    plan: &ExecutionPlan,
+    ctx: &EvaluationContext,
+    template: &ExecutionPlan,
+    path: &DataPath,
+    holder: &InstanceKey,
+) -> OperationResult {
+    let value = copied_value(target, plan, ctx, template, path);
+    // Rows a list reference gives a list are copies in it (rule 4) when the `uses` the
+    // list names writes on its rows (rule 2).
+    match template.instance_lists.get(path) {
+        Some(list) => lookup::rows_copied_into(value, holder, path, list, template, &ctx.caches),
+        None => value,
+    }
+}
+
+/// [`copied_in`] of a value.
+fn copied_value(
+    target: &ReferenceTarget,
+    plan: &ExecutionPlan,
+    ctx: &EvaluationContext,
+    template: &ExecutionPlan,
+    path: &DataPath,
+) -> OperationResult {
+    let receiving = template
+        .data
+        .get(path)
+        .and_then(|definition| definition.schema_type())
+        .expect("BUG: a bound row field is typed template data");
+    // Rule 6: a bound in a dynamic unit is checked with the sizes of its type.
+    if let ReferenceTarget::Data(path) = target {
+        if let Some((held, bound)) = crate::evaluation::compute::bounded_unscaled(path, plan, ctx) {
+            let held_type = plan
+                .data
+                .get(held)
+                .and_then(|definition| definition.schema_type())
+                .expect("BUG: data holding a value in a unit is typed");
+            if let veto @ OperationResult::Veto(_) =
+                crate::evaluation::compute::settle_stored(bound.clone(), held_type, plan, ctx)
+            {
+                return veto;
+            }
+        }
+    }
+    lookup::as_written(
+        resolve_stored_target(target, plan, ctx),
+        receiving,
+        |bound, unit| {
+            let source_type: &LemmaType = match target {
+                ReferenceTarget::Data(path) => plan.data.get(path)?.schema_type()?,
+                ReferenceTarget::Rule(rule) => plan.rules.get(rule)?.rule_type.as_ref(),
+            };
+            crate::evaluation::compute::display_scale_factors(Some(bound), source_type, plan, ctx)
+                .get(unit)
+                .cloned()
+        },
+    )
 }
 
 /// Rows `value` holds: the row it is, or the rows of a list.
@@ -927,25 +1438,39 @@ fn step_row_scope<'p>(
     loop {
         match &mut frame.phase {
             RowPhase::Acquire => {
-                frame.read_slots = row_scope_read_slots(frame);
+                frame.read_slots = row_scope_read_slots(frame, &root.caches);
                 frame.phase = RowPhase::Resolve(0);
             }
             RowPhase::Resolve(cursor) => {
+                let caches = std::rc::Rc::clone(&root.caches);
                 while let Some(slot) = frame.read_slots.get(*cursor) {
-                    *cursor += 1;
-                    let Some(RowBinding::Deferred { target, hops }) =
-                        frame.key.row.get_binding(frame.template, slot)
-                    else {
+                    let field = frame
+                        .template
+                        .data
+                        .get_index_of(slot)
+                        .and_then(|index| caches.field(&frame.key, frame.template, index));
+                    let Some(field) = field else {
+                        *cursor += 1;
                         continue;
                     };
-                    let owner_key = frame.key.scope(*hops);
+                    let RowBinding::Deferred { target } = &*field.binding else {
+                        *cursor += 1;
+                        continue;
+                    };
+                    let owner_key = field.resolves_in.as_deref();
                     match deferred_owner(owner_key, depth, root, scopes) {
                         DeferredOwner::Layer(owner_depth) => {
                             let (oplan, octx) =
                                 layer(owner_depth, root_plan, &mut *root, &mut *scopes);
-                            if let Some(force) = unforced_target(target, oplan, octx) {
-                                let (mut child, mode) = force_frame(force);
+                            if let Some(force) = unforced_reference(target, oplan, octx) {
+                                #[cfg(test)]
+                                let forced = matches!(force, RowBody::Member(_));
+                                let (mut child, mode) = force_frame(force, oplan, octx);
                                 child.depth = owner_depth;
+                                #[cfg(test)]
+                                {
+                                    child.forced = forced;
+                                }
                                 return spawn(child, mode);
                             }
                         }
@@ -958,37 +1483,43 @@ fn step_row_scope<'p>(
                                 let octx = contexts.get(owner_key).expect(
                                     "BUG: deferred owner row's context missing from the cache",
                                 );
-                                unforced_target(target, oplan, octx)
+                                unforced_reference(target, oplan, octx)
                             };
                             if let Some(force) = force {
                                 return spawn(
-                                    Frame::row_scope(owner_key.clone(), oplan, force_body(force)),
+                                    Frame::row_scope(owner_key.clone(), oplan, force),
                                     WalkMode::Same,
                                 );
                             }
                         }
                     }
+                    // A binding can need several forces: it is asked again until none.
+                    *cursor += 1;
                 }
-                // Deferred bindings the read touches (or whose target is already
-                // evaluated) resolve against their owner scope before the row's
-                // context is seeded.
+                // Deferred bindings the read touches (or whose target resolves as is)
+                // resolve against their owner scope before the row's context is seeded.
+                // The others stay unbound until a read touches them.
                 let mut resolved: Vec<(DataPath, OperationResult)> = Vec::new();
-                for (slot_idx, binding) in frame.key.row.bindings.iter().enumerate() {
-                    let Some(RowBinding::Deferred { target, hops }) = binding else {
+                let caches = std::rc::Rc::clone(&root.caches);
+                for slot_idx in 0..frame.key.row.bindings.len() {
+                    let Some(field) = caches.field(&frame.key, frame.template, slot_idx) else {
                         continue;
                     };
+                    let RowBinding::Deferred { target } = &*field.binding else {
+                        continue;
+                    };
+                    let owner_key = field.resolves_in.as_deref();
                     let (path, _) = frame
                         .template
                         .data
                         .get_index(slot_idx)
                         .expect("BUG: row binding slot is template data");
-                    let owner_key = frame.key.scope(*hops);
                     match deferred_owner(owner_key, depth, root, scopes) {
                         DeferredOwner::Layer(owner_depth) => {
                             let (oplan, octx) =
                                 layer(owner_depth, root_plan, &mut *root, &mut *scopes);
                             if frame.read_slots.contains(path)
-                                || unforced_target(target, oplan, octx).is_none()
+                                || unforced_reference(target, oplan, octx).is_none()
                             {
                                 resolved.push((
                                     path.clone(),
@@ -997,9 +1528,17 @@ fn step_row_scope<'p>(
                                         frame.template,
                                         path,
                                         rows::owner_result(
-                                            resolve_stored_target(target, oplan, octx),
+                                            copied_in(
+                                                target,
+                                                oplan,
+                                                octx,
+                                                frame.template,
+                                                path,
+                                                &frame.key,
+                                            ),
                                             owner_key,
                                             oplan,
+                                            &caches,
                                         ),
                                     ),
                                 ));
@@ -1014,7 +1553,7 @@ fn step_row_scope<'p>(
                                 .get(owner_key)
                                 .expect("BUG: deferred owner row's context missing from the cache");
                             if frame.read_slots.contains(path)
-                                || unforced_target(target, oplan, octx).is_none()
+                                || unforced_reference(target, oplan, octx).is_none()
                             {
                                 resolved.push((
                                     path.clone(),
@@ -1023,9 +1562,17 @@ fn step_row_scope<'p>(
                                         frame.template,
                                         path,
                                         rows::owner_result(
-                                            resolve_stored_target(target, oplan, octx),
+                                            copied_in(
+                                                target,
+                                                oplan,
+                                                octx,
+                                                frame.template,
+                                                path,
+                                                &frame.key,
+                                            ),
                                             Some(owner_key),
                                             oplan,
+                                            &caches,
                                         ),
                                     ),
                                 ));
@@ -1034,13 +1581,24 @@ fn step_row_scope<'p>(
                     }
                 }
                 let template = frame.template;
+                if let Some(open) = open_row_depth(&frame.key, scopes) {
+                    // The row's one context is open below: bind what this read resolved
+                    // there and run the body in it.
+                    let (_, octx) = layer(open, root_plan, &mut *root, &mut *scopes);
+                    let key = &frame.key;
+                    octx.bind_resolved_slots(template, resolved, |slot| {
+                        caches.binding(key, template, slot).is_some()
+                    });
+                    frame.phase = RowPhase::Open(open);
+                    continue;
+                }
                 let (_, ctx) = layer(depth, root_plan, &mut *root, &mut *scopes);
                 if let Some(mut cached) =
                     ctx.caches.row_contexts.borrow_mut().swap_remove(&frame.key)
                 {
-                    let row = &frame.key.row;
+                    let key = &frame.key;
                     cached.bind_resolved_slots(template, resolved, |slot| {
-                        row.bindings[slot].is_some()
+                        caches.binding(key, template, slot).is_some()
                     });
                     cached.owner_row = Some(frame.key.clone());
                     frame.phase = RowPhase::Body;
@@ -1051,15 +1609,9 @@ fn step_row_scope<'p>(
                 }
                 let bindings: Vec<(usize, OperationResult)> = (0..frame.key.row.bindings.len())
                     .filter_map(|slot_idx| {
-                        let binding = ctx.caches.row_binding(&frame.key, slot_idx)?;
-                        let value = match binding {
-                            RowBinding::Bound(value) => value.clone(),
-                            RowBinding::Rows {
-                                rows,
-                                row_type,
-                                hops,
-                            } => RowBinding::rows_value(rows, row_type, frame.key.scope(*hops)),
-                            RowBinding::Instance(_) => return None,
+                        let binding = ctx.caches.binding(&frame.key, template, slot_idx)?;
+                        let value = match &*binding {
+                            RowBinding::Bound(value) => lookup::owned_by(value, &frame.key),
                             RowBinding::Deferred { .. } => {
                                 let (path, _) = template
                                     .data
@@ -1074,19 +1626,14 @@ fn step_row_scope<'p>(
                         Some((slot_idx, value))
                     })
                     .collect();
-                let unbound: Vec<usize> = frame
-                    .key
-                    .row
-                    .bindings
-                    .iter()
-                    .enumerate()
-                    .filter(|(slot_idx, binding)| {
-                        binding.is_some()
+                // Fields something binds whose value is not resolved yet: no default.
+                let unbound: Vec<usize> = (0..frame.key.row.bindings.len())
+                    .filter(|slot_idx| {
+                        caches.binding(&frame.key, template, *slot_idx).is_some()
                             && bindings
                                 .binary_search_by_key(slot_idx, |(bound, _)| *bound)
                                 .is_err()
                     })
-                    .map(|(slot_idx, _)| slot_idx)
                     .collect();
                 let children = rows::self_rows(&frame.key, template, &frame.read_slots, &bindings);
                 let mut fresh = ctx.child_row(template, &bindings, &unbound);
@@ -1116,17 +1663,28 @@ fn step_row_scope<'p>(
                 );
             }
             RowPhase::Body => {
+                #[cfg(test)]
+                let at = root.frame_tops[depth];
                 let (_, ctx) = layer(depth, root_plan, &mut *root, &mut *scopes);
                 let template = frame.template;
-                while let Some(target) = template.data_slot_scale_targets.get(frame.scale_cursor) {
+                #[cfg(test)]
+                if frame.scale_cursor == 0 {
+                    ctx.log_body(&frame.body, at);
+                }
+                while let Some(target) =
+                    row_body_scale_target(template, &frame.body, frame.scale_cursor)
+                {
                     frame.scale_cursor += 1;
                     if let Some(force) = unforced_target(target, template, ctx) {
-                        let (child, mode) = force_frame(force);
+                        let (child, mode) = force_frame(force, template, ctx);
                         return spawn(child, mode);
                     }
                 }
                 match &frame.body {
-                    RowBody::Nothing | RowBody::Materialize => {
+                    RowBody::Nothing => return Outcome::Exit(None, frame.key.clone()),
+                    RowBody::Materialize => {
+                        #[cfg(test)]
+                        ctx.log_entry_end();
                         return Outcome::Exit(None, frame.key.clone());
                     }
                     RowBody::Rule(index) => match &ctx.rule_values[index.index()] {
@@ -1135,17 +1693,99 @@ fn step_row_scope<'p>(
                         }
                         None => return spawn(Frame::rule(*index), WalkMode::Same),
                     },
-                    RowBody::Leaf(id) => {
+                    RowBody::Leaf(id) | RowBody::Member(id) => {
                         frame.phase = RowPhase::Await;
-                        return spawn(Frame::cell(*id), WalkMode::New);
+                        let child = Frame::cell(*id);
+                        #[cfg(test)]
+                        let child = Frame {
+                            entry: true,
+                            ..child
+                        };
+                        return spawn(child, WalkMode::New);
+                    }
+                    RowBody::Settle(root) => {
+                        frame.phase = RowPhase::AwaitSettle;
+                        let child = Frame::settle(*root);
+                        #[cfg(test)]
+                        let child = Frame {
+                            entry: true,
+                            ..child
+                        };
+                        return spawn(child, WalkMode::Same);
                     }
                 }
             }
+            RowPhase::AwaitSettle => return Outcome::Exit(None, frame.key.clone()),
             RowPhase::Await => {
                 let result = inbox
                     .take()
                     .expect("BUG: row scope resumed without its field value");
                 return Outcome::Exit(Some(result), frame.key.clone());
+            }
+            RowPhase::Open(open) => {
+                let open = *open;
+                #[cfg(test)]
+                let at = root.frame_tops[open];
+                let (_, octx) = layer(open, root_plan, &mut *root, &mut *scopes);
+                let template = frame.template;
+                #[cfg(test)]
+                if frame.scale_cursor == 0 {
+                    octx.log_body(&frame.body, at);
+                }
+                while let Some(target) =
+                    row_body_scale_target(template, &frame.body, frame.scale_cursor)
+                {
+                    frame.scale_cursor += 1;
+                    if let Some(force) = unforced_target(target, template, octx) {
+                        let (mut child, mode) = force_frame(force, template, octx);
+                        child.depth = open;
+                        return spawn(child, mode);
+                    }
+                }
+                match &frame.body {
+                    RowBody::Nothing => return Outcome::Finish(None),
+                    RowBody::Materialize => {
+                        panic!(
+                            "BUG: row '{}' materialized while its scope is open",
+                            frame.key
+                        )
+                    }
+                    RowBody::Rule(index) => match &octx.rule_values[index.index()] {
+                        Some(value) => return Outcome::Finish(Some(value.clone())),
+                        None => {
+                            let mut child = Frame::rule(*index);
+                            child.depth = open;
+                            return spawn(child, WalkMode::Same);
+                        }
+                    },
+                    RowBody::Leaf(id) | RowBody::Member(id) => {
+                        frame.phase = RowPhase::OpenAwait;
+                        let mut child = Frame::cell(*id);
+                        child.depth = open;
+                        #[cfg(test)]
+                        {
+                            child.entry = true;
+                        }
+                        return spawn(child, WalkMode::New);
+                    }
+                    RowBody::Settle(root) => {
+                        frame.phase = RowPhase::OpenAwaitSettle;
+                        let mut child = Frame::settle(*root);
+                        child.depth = open;
+                        #[cfg(test)]
+                        {
+                            child.entry = true;
+                        }
+                        return spawn(child, WalkMode::Same);
+                    }
+                }
+            }
+            RowPhase::OpenAwaitSettle => return Outcome::Finish(None),
+            RowPhase::OpenAwait => {
+                let result = inbox
+                    .take()
+                    .expect("BUG: open row read resumed without its field value");
+                return Outcome::Finish(Some(result));
             }
         }
     }
@@ -1183,10 +1823,20 @@ fn data_row_body(template: &ExecutionPlan, path: &DataPath) -> (RowBody, Option<
 fn step_read_row<'p>(
     frame: &mut ReadRowFrame,
     inbox: Delivered,
-    plan: &'p ExecutionPlan,
-    ctx: &mut EvaluationContext,
+    depth: usize,
+    root_plan: &'p ExecutionPlan,
+    root: &mut EvaluationContext,
+    scopes: &mut [Scope<'p>],
 ) -> Outcome<'p> {
+    let (plan, _) = layer(depth, root_plan, &mut *root, &mut *scopes);
     let template = plan.row_template(&frame.key.row.identity);
+    let (inbox, settled) = match frame.settling.take() {
+        Some(raw) => {
+            assert!(inbox.is_none(), "BUG: a row settle delivered a value");
+            (Some(raw), true)
+        }
+        None => (inbox, false),
+    };
     let Some(raw) = inbox else {
         let (body, rule_root) = match &frame.end {
             RowEnd::Rule(rule) => {
@@ -1204,23 +1854,8 @@ fn step_read_row<'p>(
                     .data
                     .get_index_of(path)
                     .expect("BUG: row data end is template data");
-                let bound = match ctx.caches.row_binding(&frame.key, slot) {
-                    Some(RowBinding::Bound(value)) => Some(value.clone()),
-                    Some(RowBinding::Rows {
-                        rows,
-                        row_type,
-                        hops,
-                    }) => Some(RowBinding::rows_value(
-                        rows,
-                        row_type,
-                        frame.key.scope(*hops),
-                    )),
-                    Some(RowBinding::Instance(nested)) => Some(OperationResult::from_literal(
-                        LiteralValue::new(ValueKind::Spec(SpecValue::Row(InstanceKey::new(
-                            Arc::clone(nested),
-                            Some(frame.key.clone()),
-                        )))),
-                    )),
+                let bound = match root.caches.binding(&frame.key, template, slot).as_deref() {
+                    Some(RowBinding::Bound(value)) => Some(lookup::owned_by(value, &frame.key)),
                     Some(RowBinding::Deferred { .. }) | None => None,
                 };
                 if let Some(value) = bound {
@@ -1232,15 +1867,23 @@ fn step_read_row<'p>(
                     let unscaled = value
                         .value()
                         .is_some_and(|bound| bound.value.has_unscaled_measure());
-                    let row_ctx_ready = ctx.caches.row_contexts.borrow().contains_key(&frame.key);
-                    if !needs_options && !unscaled && row_ctx_ready {
-                        let result_type = row_end_type(template, &frame.end);
-                        let result = attach_row_instance_factors(
+                    // The value is read without the scope only when the row's context
+                    // exists (open or cached) and holds every scale the slot's type needs:
+                    // the factors attached below read them.
+                    let result_type = row_end_type(template, &frame.end);
+                    let factors = with_row_context(&frame.key, root, scopes, |row_ctx| {
+                        template
+                            .data_scale_targets(path)
+                            .iter()
+                            .all(|target| unforced_target(target, template, row_ctx).is_none())
+                            .then(|| instance_factors(&result_type, template, row_ctx))
+                    })
+                    .flatten();
+                    if let (false, false, Some(factors)) = (needs_options, unscaled, factors) {
+                        let (_, ctx) = layer(depth, root_plan, &mut *root, &mut *scopes);
+                        let result = with_instance_factors(
                             rows::from_row(value, &frame.key, template, ctx),
-                            &result_type,
-                            &frame.key,
-                            template,
-                            ctx,
+                            factors,
                         );
                         if ctx.exhaustive {
                             ctx.row_reads_log.push(RowRead {
@@ -1262,26 +1905,29 @@ fn step_read_row<'p>(
             WalkMode::Same,
         );
     };
-    if let Some(root) = frame.rule_root {
-        if raw.is_missing_data() {
-            let keys = ctx
-                .caches
-                .row_contexts
-                .borrow()
-                .get(&frame.key)
-                .expect("BUG: row context missing after its read")
-                .missing_data_for_rule(template, root, Some(&frame.key));
-            ctx.missing_row_keys.extend(keys);
-        }
+    // A rule read that misses data settles the rule's live work in the row before the
+    // rule's missing data is read.
+    if let (Some(rule_root), false, true) = (frame.rule_root, settled, raw.is_missing_data()) {
+        frame.settling = Some(raw);
+        return spawn(
+            Frame::row_scope(frame.key.clone(), template, RowBody::Settle(rule_root)),
+            WalkMode::Same,
+        );
     }
     let result_type = row_end_type(template, &frame.end);
-    let result = attach_row_instance_factors(
-        rows::from_row(raw, &frame.key, template, ctx),
-        &result_type,
-        &frame.key,
-        template,
-        ctx,
-    );
+    let (missing, factors) = with_row_context(&frame.key, root, scopes, |row_ctx| {
+        let missing = match frame.rule_root {
+            Some(rule_root) if raw.is_missing_data() => {
+                row_ctx.missing_data_for_rule(template, rule_root, Some(&frame.key))
+            }
+            _ => Vec::new(),
+        };
+        (missing, instance_factors(&result_type, template, row_ctx))
+    })
+    .unwrap_or_else(|| panic!("BUG: row context missing after its read ({})", frame.key));
+    let (_, ctx) = layer(depth, root_plan, &mut *root, &mut *scopes);
+    ctx.missing_row_keys.extend(missing);
+    let result = with_instance_factors(rows::from_row(raw, &frame.key, template, ctx), factors);
     if ctx.exhaustive {
         ctx.row_reads_log.push(RowRead {
             row: frame.read.clone(),
@@ -1293,609 +1939,112 @@ fn step_read_row<'p>(
     Outcome::Finish(Some(result))
 }
 
-/// Attach the row's settled dynamic unit factors to a value read from that row.
-fn attach_row_instance_factors(
-    result: OperationResult,
+/// The scale factors of the dynamic units of `result_type` settled in row context
+/// `row_ctx` (template `template`): what a value read from that row carries. `None` for
+/// a type with no measure units or none settled.
+fn instance_factors(
     result_type: &LemmaType,
-    key: &InstanceKey,
     template: &ExecutionPlan,
-    ctx: &EvaluationContext,
+    row_ctx: &EvaluationContext,
+) -> Option<Arc<InstanceFactors>> {
+    if !result_type.is_measure() && !result_type.is_measure_range() {
+        return None;
+    }
+    let (factors, unsettled) = runtime_scales_for(result_type, template, row_ctx);
+    if factors.is_empty() && unsettled.is_empty() {
+        return None;
+    }
+    Some(Arc::new(InstanceFactors::new(
+        factors.into_iter().collect(),
+        unsettled,
+    )))
+}
+
+/// `result` carrying the row's settled unit factors `factors`, beside those it already
+/// carries for units the row does not size, such as units of the rows below it.
+fn with_instance_factors(
+    result: OperationResult,
+    factors: Option<Arc<InstanceFactors>>,
 ) -> OperationResult {
     let OperationResult::Value(mut bound) = result else {
         return result;
     };
-    if !result_type.is_measure() && !result_type.is_measure_range() {
-        return OperationResult::from_bound(bound);
-    }
-    let factors = {
-        let caches = ctx.caches.row_contexts.borrow();
-        let row_ctx = caches.get(key).unwrap_or_else(|| {
-            panic!(
-                "BUG: row context missing after a row read that attaches instance factors ({key})"
-            )
-        });
-        let map = runtime_scale_factors_for(result_type, template, row_ctx);
-        if map.is_empty() {
-            None
-        } else {
-            Some(std::sync::Arc::new(
-                map.into_iter()
-                    .collect::<std::collections::BTreeMap<_, _>>(),
-            ))
-        }
+    bound.instance_factors = match (factors, bound.instance_factors.take()) {
+        (Some(row), Some(carried)) => Some(Arc::new(row.over(&carried))),
+        (row, carried) => row.or(carried),
     };
-    bound.instance_factors = factors;
     OperationResult::from_bound(bound)
 }
 
-/// The stored list at `path`, its rows owned by `ctx.owner_row`. The store's index
-/// serves the list unless run data set a key field.
-fn stored_list(
-    path: &DataPath,
-    source: &InstanceListSource,
-    ctx: &EvaluationContext,
-) -> OperationResult {
-    let mut list = source.list(ctx.owner_row.clone());
-    if ctx.caches.key_overridden(&ctx.owner_row, path) {
-        list = list.unindexed();
-    }
-    OperationResult::from_literal(LiteralValue {
-        value: ValueKind::List(list),
-    })
-}
-
-/// The target forces a rule when resolved: a rule directly, or data whose reference
-/// chain ends at a rule.
-fn rule_bound_target(target: &ReferenceTarget, plan: &ExecutionPlan) -> bool {
-    match target {
-        ReferenceTarget::Rule(_) => true,
-        ReferenceTarget::Data(path) => {
-            matches!(plan.reference_ends.get(path), Some(ReferenceEnd::Rule(_)))
-        }
-    }
-}
-
-/// Value of a stored reference target in this context. Rules are already evaluated;
-/// data targets read their slot, materialize a referenced list's rows, or veto as
-/// missing exactly as a data-path cell would.
-/// Factor of a resolved unit-scale target: missing/veto pass through, `<= 0` is
-/// a computation veto, otherwise the number.
-fn resolved_scale_factor(
-    target: &ReferenceTarget,
-    plan: &ExecutionPlan,
-    ctx: &EvaluationContext,
-) -> Result<RationalInteger, OperationResult> {
-    match resolve_stored_target(target, plan, ctx) {
-        OperationResult::Veto(veto) => Err(OperationResult::Veto(veto)),
-        OperationResult::Value(bound) => {
-            let ValueKind::Number(factor) = &bound.value else {
-                panic!(
-                    "BUG: unit scale target resolved to {} after planning required number",
-                    bound.value
-                );
-            };
-            if !factor.numer_is_positive() {
-                return Err(OperationResult::Veto(VetoType::computation(
-                    "unit conversion factor must be greater than zero",
-                )));
-            }
-            Ok(factor.clone())
-        }
-    }
-}
-
-/// Effective conversion factor of a dynamic measure unit:
-/// `coefficient * Π settled(t_i)^e_i`.
-fn composed_unit_scale_factor(
-    unit: &crate::literals::MeasureUnit,
-    plan: &ExecutionPlan,
-    ctx: &EvaluationContext,
-) -> Result<RationalInteger, OperationResult> {
-    let factors = unit.resolved_scale_factors();
-    if factors.is_empty() {
-        panic!(
-            "BUG: composed_unit_scale_factor on unit '{}' with no scale factors",
-            unit.name
-        );
-    }
-    let mut product = unit.scale_coefficient();
-    for (target, exponent) in factors {
-        let settled = resolved_scale_factor(target, plan, ctx)?;
-        let raised = if *exponent == 1 {
-            settled
-        } else {
-            checked_pow_integer(&settled, &BigInt::from_i64(i64::from(*exponent))).map_err(
-                |failure| OperationResult::Veto(VetoType::computation(failure.to_string())),
-            )?
-        };
-        product = checked_mul(&product, &raised)
-            .map_err(|failure| OperationResult::Veto(VetoType::computation(failure.to_string())))?;
-    }
-    Ok(product)
-}
-
-fn measure_unit_on_type<'a>(
-    lemma_type: &'a LemmaType,
-    unit_name: &str,
-) -> &'a crate::literals::MeasureUnit {
-    let units = lemma_type.measure_units_table().unwrap_or_else(|| {
-        panic!(
-            "BUG: measure unit lookup on non-measure type '{}'",
-            lemma_type.name()
-        )
-    });
-    units.get(unit_name).unwrap_or_else(|_| {
-        panic!(
-            "BUG: unknown unit '{unit_name}' on measure type '{}'",
-            lemma_type.name()
-        )
-    })
-}
-
-enum ScaleNodeType<'a> {
-    Borrowed(&'a LemmaType),
-    Shared(Arc<LemmaType>),
-}
-
-impl ScaleNodeType<'_> {
-    fn get(&self) -> &LemmaType {
-        match self {
-            Self::Borrowed(lemma_type) => lemma_type,
-            Self::Shared(lemma_type) => lemma_type.as_ref(),
-        }
-    }
-
-    fn into_arc(self) -> Arc<LemmaType> {
-        match self {
-            Self::Borrowed(lemma_type) => Arc::new(lemma_type.clone()),
-            Self::Shared(lemma_type) => lemma_type,
-        }
-    }
-}
-
-enum ScaleTask<'a> {
-    Visit {
-        value: ValueKind,
-        lemma_type: ScaleNodeType<'a>,
-        binding: Option<Arc<str>>,
-    },
-    AssembleRange {
-        lemma_type: Arc<LemmaType>,
-        binding: Option<Arc<str>>,
-    },
-    AssembleList {
-        lemma_type: Arc<LemmaType>,
-        binding: Option<Arc<str>>,
-        rows: usize,
-    },
-}
-
-fn scale_value(
-    value: ValueKind,
-    lemma_type: &LemmaType,
-    binding: Option<Arc<str>>,
-    plan: &ExecutionPlan,
-    ctx: &EvaluationContext,
-) -> OperationResult {
-    let mut tasks = vec![ScaleTask::Visit {
-        value,
-        lemma_type: ScaleNodeType::Borrowed(lemma_type),
-        binding: binding.clone(),
-    }];
-    let mut done: Vec<TypedLiteral> = Vec::new();
-    let mut root_unit = binding;
-    while let Some(task) = tasks.pop() {
-        match task {
-            ScaleTask::Visit {
-                value,
-                lemma_type,
-                binding,
-            } => match value {
-                ValueKind::UnscaledMeasure { magnitude, unit } => {
-                    let holding = lemma_type.get();
-                    if holding.unit_scale_factors(&unit).is_empty() {
-                        panic!(
-                            "BUG: unscaled measure unit '{unit}' on '{}' has no scale factors",
-                            holding.name()
-                        );
-                    }
-                    if tasks.is_empty() && done.is_empty() {
-                        root_unit = Some(Arc::clone(&unit));
-                    }
-                    let measure_unit = measure_unit_on_type(holding, &unit);
-                    match composed_unit_scale_factor_for_settle(
-                        measure_unit,
-                        &unit,
-                        holding,
-                        plan,
-                        ctx,
-                    ) {
-                        Err(veto) => return veto,
-                        Ok(factor) => match checked_mul(&magnitude, &factor) {
-                            Ok(canonical) => done.push(TypedLiteral {
-                                value: ValueKind::Measure(canonical),
-                                lemma_type: lemma_type.into_arc(),
-                            }),
-                            Err(failure) => {
-                                return OperationResult::Veto(VetoType::computation(
-                                    failure.to_string(),
-                                ));
-                            }
-                        },
-                    }
-                }
-                ValueKind::Range(left, right) => {
-                    let lemma_type = lemma_type.into_arc();
-                    tasks.push(ScaleTask::AssembleRange {
-                        lemma_type: Arc::clone(&lemma_type),
-                        binding,
-                    });
-                    let right = *right;
-                    let left = *left;
-                    tasks.push(ScaleTask::Visit {
-                        value: right.value,
-                        lemma_type: ScaleNodeType::Shared(right.lemma_type),
-                        binding: None,
-                    });
-                    tasks.push(ScaleTask::Visit {
-                        value: left.value,
-                        lemma_type: ScaleNodeType::Shared(left.lemma_type),
-                        binding: None,
-                    });
-                }
-                ValueKind::List(rows) => {
-                    let lemma_type = lemma_type.into_arc();
-                    let count = rows.len();
-                    tasks.push(ScaleTask::AssembleList {
-                        lemma_type,
-                        binding,
-                        rows: count,
-                    });
-                    for row in rows.iter().rev() {
-                        let row = row.into_owned();
-                        tasks.push(ScaleTask::Visit {
-                            value: row.value,
-                            lemma_type: ScaleNodeType::Shared(row.lemma_type),
-                            binding: None,
-                        });
-                    }
-                }
-                other => done.push(TypedLiteral {
-                    value: other,
-                    lemma_type: lemma_type.into_arc(),
-                }),
-            },
-            ScaleTask::AssembleRange {
-                lemma_type,
-                binding,
-            } => {
-                let right = done
-                    .pop()
-                    .expect("BUG: scaled range missing right endpoint");
-                let left = done.pop().expect("BUG: scaled range missing left endpoint");
-                if tasks.is_empty() && done.is_empty() {
-                    root_unit = binding;
-                }
-                done.push(TypedLiteral {
-                    value: ValueKind::Range(Box::new(left), Box::new(right)),
-                    lemma_type,
-                });
-            }
-            ScaleTask::AssembleList {
-                lemma_type,
-                binding,
-                rows,
-            } => {
-                let mut scaled = Vec::with_capacity(rows);
-                for _ in 0..rows {
-                    scaled.push(done.pop().expect("BUG: scaled list missing a row"));
-                }
-                scaled.reverse();
-                if tasks.is_empty() && done.is_empty() {
-                    root_unit = binding;
-                }
-                done.push(TypedLiteral {
-                    value: ValueKind::List(scaled.into()),
-                    lemma_type,
-                });
-            }
-        }
-    }
-    let result = done.pop().expect("BUG: scale walk leaves one result");
-    OperationResult::from_bound(BoundValueKind {
-        value: result.value,
-        unit: root_unit,
-        instance_factors: None,
-    })
-}
-
-/// `bound` with every unscaled measure scaled. The scales were evaluated before the
-/// rule or row leaf that reads it (`scale_dependencies`). Factors the value already
-/// carried stay on the settled result.
-fn settle_stored(
-    bound: BoundValueKind,
-    lemma_type: &LemmaType,
-    plan: &ExecutionPlan,
-    ctx: &EvaluationContext,
-) -> OperationResult {
-    if !bound.value.has_unscaled_measure() {
-        return OperationResult::from_bound(bound);
-    }
-    let carried = bound.instance_factors.clone();
-    match scale_value(bound.value, lemma_type, bound.unit, plan, ctx) {
-        OperationResult::Value(mut settled) => {
-            if settled.instance_factors.is_none() {
-                settled.instance_factors = carried;
-            }
-            OperationResult::from_bound(settled)
-        }
-        other => other,
-    }
-}
-
-/// Dynamic unit a conversion needs to settle, if any.
-fn conversion_dynamic_unit<'a>(
-    target: &'a SemanticConversionTarget,
-    source_type: &'a LemmaType,
-) -> Option<(String, &'a LemmaType)> {
-    match target {
-        SemanticConversionTarget::Unit {
-            unit_name,
-            owning_type,
-        } if owning_type.unit_is_dynamic(unit_name) => {
-            if owning_type.unit_scale_factors(unit_name).is_empty() {
-                panic!(
-                    "BUG: dynamic unit '{unit_name}' on '{}' has no scale factors",
-                    owning_type.name()
-                );
-            }
-            Some((unit_name.clone(), owning_type.as_ref()))
-        }
-        SemanticConversionTarget::Type(ConversionTypeKind::Number) if source_type.is_measure() => {
-            let unit = source_type.measure_runtime_signature().into_iter().next()?;
-            if source_type.unit_is_dynamic(&unit.0) {
-                if source_type.unit_scale_factors(&unit.0).is_empty() {
-                    panic!(
-                        "BUG: dynamic unit '{}' on '{}' has no scale factors",
-                        unit.0,
-                        source_type.name()
-                    );
-                }
-                Some((unit.0, source_type))
-            } else {
-                None
-            }
-        }
-        _ => None,
-    }
-}
-
-/// Factor for a dynamic conversion: prefer a factor the operand already carries from
-/// its instance (row / uses read). Otherwise resolve every scale factor on this plan,
-/// or through the row stack for bare targets. A scale that is not forcible here and
-/// not carried is a computation veto — not a missing data_leaf panic.
-fn conversion_dynamic_factor(
-    bound: &BoundValueKind,
-    unit_name: &str,
-    holding: &LemmaType,
-    plan: &ExecutionPlan,
-    ctx: &EvaluationContext,
-) -> Result<RationalInteger, OperationResult> {
-    if let Some(factor) = bound
-        .instance_factors
-        .as_ref()
-        .and_then(|factors| factors.get(unit_name))
-    {
-        return Ok(factor.clone());
-    }
-    let measure_unit = measure_unit_on_type(holding, unit_name);
-    let factors = measure_unit.resolved_scale_factors();
-    if factors.is_empty() {
-        panic!("BUG: conversion_dynamic_factor on unit '{unit_name}' with no scale factors");
-    }
-    let all_in_plan = factors
+/// Scope depth of row `key` while its scope is open: the scope whose context the row
+/// owns. A row has one context; a read landing on an open row runs there.
+fn open_row_depth(key: &InstanceKey, scopes: &[Scope]) -> Option<usize> {
+    scopes
         .iter()
-        .all(|(target, _)| scale_target_in_plan(target, plan));
-    if all_in_plan {
-        for (target, _) in factors {
-            assert!(
-                unforced_target(target, plan, ctx).is_none(),
-                "BUG: conversion scale {target:?} read before its scale dependency was evaluated"
-            );
-        }
-        return composed_unit_scale_factor(measure_unit, plan, ctx);
-    }
-    let all_bare = factors.iter().all(|(target, _)| match target {
-        ReferenceTarget::Data(path) => path.segments.is_empty(),
-        ReferenceTarget::Rule(path) => path.segments.is_empty(),
-    });
-    if all_bare {
-        return composed_unit_scale_factor_for_settle(measure_unit, unit_name, holding, plan, ctx);
-    }
-    Err(OperationResult::Veto(VetoType::computation(format!(
-        "no conversion factor is known for unit '{unit_name}'"
-    ))))
+        .position(|scope| scope.ctx.owner_row.as_ref() == Some(key))
+        .map(|position| position + 1)
 }
 
-/// Factors of the units declared on `lemma_type`, as settled in `ctx`: a vetoed or
-/// missing scale has no entry. The rule or row leaf that produced a value of this
-/// type evaluated these scales first. The type carries the coordinates of the plan
-/// that holds it (`uses` hops already prefixed). A bare target resolves only when
-/// this plan declares the measure family (or the target is otherwise a cell of this
-/// plan). Callers merge [`BoundValueKind::instance_factors`] on top when a value was
-/// read from a row.
-pub(crate) fn runtime_scale_factors_for(
-    lemma_type: &LemmaType,
-    plan: &ExecutionPlan,
-    ctx: &EvaluationContext,
-) -> HashMap<String, RationalInteger> {
-    let mut out = HashMap::new();
-    let Some(units) = lemma_type.measure_units_table() else {
-        return out;
-    };
-    let family_declared_here = lemma_type.held_measure_family().is_some_and(|family| {
-        family.spec == plan.spec_name
-            && family.repository.as_deref() == plan.identity.repository.as_deref()
-    });
-    for unit in units.iter() {
-        match &unit.scale {
-            crate::literals::UnitScale::Literal(factor) => {
-                out.insert(unit.name.clone(), factor.clone());
-            }
-            crate::literals::UnitScale::Reference { factors, .. } => {
-                if factors.is_empty() {
-                    panic!(
-                        "BUG: dynamic unit '{}' on '{}' has empty scale factors after planning",
-                        unit.name,
-                        lemma_type.name()
-                    );
-                }
-                let all_forcible = factors.iter().all(|(target, _)| {
-                    let bare = match target {
-                        ReferenceTarget::Data(path) => path.segments.is_empty(),
-                        ReferenceTarget::Rule(path) => path.segments.is_empty(),
-                    };
-                    if bare && !family_declared_here && !scale_target_in_plan(target, plan) {
-                        return false;
-                    }
-                    scale_target_in_plan(target, plan)
-                });
-                if !all_forcible {
-                    continue;
-                }
-                if let Ok(factor) = composed_unit_scale_factor(unit, plan, ctx) {
-                    out.insert(unit.name.clone(), factor);
-                }
-            }
-            crate::literals::UnitScale::Unresolved { .. } => {
-                panic!(
-                    "BUG: dynamic unit '{}' on '{}' never went through scale resolution",
-                    unit.name,
-                    lemma_type.name()
-                );
-            }
-        }
+/// `read` applied to row `key`'s one context: its open scope, else its cached context;
+/// `None` while the row has no context yet.
+fn with_row_context<R>(
+    key: &InstanceKey,
+    root: &EvaluationContext,
+    scopes: &[Scope],
+    read: impl FnOnce(&EvaluationContext) -> R,
+) -> Option<R> {
+    if let Some(depth) = open_row_depth(key, scopes) {
+        return Some(read(&scopes[depth - 1].ctx));
     }
-    out
+    let contexts = root.caches.row_contexts.borrow();
+    contexts.get(key).map(read)
 }
 
-/// Whether `target` is a forcible cell of `plan` (local data/rule leaf or registered
-/// uses-qualified member target).
-fn scale_target_in_plan(target: &ReferenceTarget, plan: &ExecutionPlan) -> bool {
-    if plan.member_targets.contains_key(target) {
-        return true;
+/// The frame forcing the first scale target of the units cell `id` writes
+/// ([`ExecutionPlan::written_scale_targets`]) that a list row on the stack holds and has
+/// not evaluated yet: planning cannot order a row's scales before a per-row literal or
+/// conversion, the row is chosen by the iteration. `None` once every such target is
+/// evaluated.
+fn unforced_row_scale<'p>(
+    id: NormalFormId,
+    plan: &'p ExecutionPlan,
+    ctx: &mut EvaluationContext,
+) -> Option<Outcome<'p>> {
+    if ctx.row_stack.is_empty() {
+        return None;
     }
-    match target {
-        ReferenceTarget::Data(path) => plan.data_leaf.contains_key(path),
-        ReferenceTarget::Rule(path) => plan.rules.contains_key(path),
-    }
-}
-
-/// Effective conversion factor for settling an unscaled measure: each scale factor
-/// settles on this plan when local here; otherwise the innermost row on the stack
-/// whose template holds a bare target (per-row literal in a list argument).
-fn composed_unit_scale_factor_for_settle(
-    unit: &crate::literals::MeasureUnit,
-    unit_name: &str,
-    holding: &LemmaType,
-    plan: &ExecutionPlan,
-    ctx: &EvaluationContext,
-) -> Result<RationalInteger, OperationResult> {
-    let factors = unit.resolved_scale_factors();
-    if factors.is_empty() {
-        panic!(
-            "BUG: composed_unit_scale_factor_for_settle on unit '{unit_name}' with no scale factors"
-        );
-    }
-    let mut product = unit.scale_coefficient();
-    for (target, exponent) in factors {
-        let settled = settled_scale_factor_for_target(target, unit_name, holding, plan, ctx)?;
-        let raised = if *exponent == 1 {
-            settled
-        } else {
-            checked_pow_integer(&settled, &BigInt::from_i64(i64::from(*exponent))).map_err(
-                |failure| OperationResult::Veto(VetoType::computation(failure.to_string())),
-            )?
+    for target in plan.written_scale_targets(id) {
+        let Some((key, template)) = bare_target_row(&target, plan, ctx) else {
+            continue;
         };
-        product = checked_mul(&product, &raised)
-            .map_err(|failure| OperationResult::Veto(VetoType::computation(failure.to_string())))?;
-    }
-    Ok(product)
-}
-
-fn settled_scale_factor_for_target(
-    target: &ReferenceTarget,
-    unit_name: &str,
-    holding: &LemmaType,
-    plan: &ExecutionPlan,
-    ctx: &EvaluationContext,
-) -> Result<RationalInteger, OperationResult> {
-    if scale_target_in_plan(target, plan) {
-        assert!(
-            unforced_target(target, plan, ctx).is_none(),
-            "BUG: scale of unit '{unit_name}' on '{}' read before its scale dependency was evaluated",
-            holding.name()
-        );
-        return resolved_scale_factor(target, plan, ctx);
-    }
-    let bare = match target {
-        ReferenceTarget::Data(path) => path.segments.is_empty(),
-        ReferenceTarget::Rule(path) => path.segments.is_empty(),
-    };
-    if bare {
-        for row in ctx.row_stack.iter().rev() {
-            let CurrentRow::Instance { key, .. } = row else {
-                continue;
-            };
-            let template = plan.row_template(&key.row.identity);
-            if !scale_target_in_plan(target, template) {
-                continue;
+        if ctx.owner_row.as_ref() == Some(key) {
+            if let Some(force) = unforced_target(&target, template, ctx) {
+                #[cfg(test)]
+                let forced = matches!(force, RowBody::Member(_));
+                let (child, mode) = force_frame(force, template, ctx);
+                #[cfg(test)]
+                let child = Frame { forced, ..child };
+                return Some(spawn(child, mode));
             }
-            if ctx.owner_row.as_ref() == Some(key) {
-                assert!(
-                    unforced_target(target, template, ctx).is_none(),
-                    "BUG: scale of unit '{unit_name}' on '{}' read before its scale dependency was evaluated",
-                    holding.name()
-                );
-                return resolved_scale_factor(target, template, ctx);
-            }
+            continue;
+        }
+        let force = {
             let caches = ctx.caches.row_contexts.borrow();
-            let Some(row_ctx) = caches.get(key) else {
+            let row_ctx = caches.get(key).unwrap_or_else(|| {
                 panic!(
-                    "BUG: bare scale target '{target}' of a row-typed value settled before the row context was built; list per-row paths must spawn an empty RowScope first"
-                );
-            };
-            assert!(
-                unforced_target(target, template, row_ctx).is_none(),
-                "BUG: scale of unit '{unit_name}' on '{}' read before its scale dependency was evaluated",
-                holding.name()
-            );
-            return resolved_scale_factor(target, template, row_ctx);
+                    "BUG: bare scale target '{target}' of a per-row literal before the row context was built; list per-row paths must spawn an empty RowScope first"
+                )
+            });
+            unforced_target(&target, template, row_ctx)
+        };
+        if let Some(force) = force {
+            return Some(spawn(
+                Frame::row_scope(key.clone(), template, force),
+                WalkMode::Same,
+            ));
         }
     }
-    assert!(
-        unforced_target(target, plan, ctx).is_none(),
-        "BUG: scale of unit '{unit_name}' on '{}' read before its scale dependency was evaluated",
-        holding.name()
-    );
-    resolved_scale_factor(target, plan, ctx)
-}
-
-/// Display factors for a settled value: instance factors from a row or uses read
-/// override the type lookup for those unit names.
-pub(crate) fn display_scale_factors(
-    bound: Option<&BoundValueKind>,
-    lemma_type: &LemmaType,
-    plan: &ExecutionPlan,
-    ctx: &EvaluationContext,
-) -> HashMap<String, RationalInteger> {
-    let mut factors = runtime_scale_factors_for(lemma_type, plan, ctx);
-    if let Some(instance) = bound.and_then(|bound| bound.instance_factors.as_ref()) {
-        for (unit, factor) in instance.iter() {
-            factors.insert(unit.clone(), factor.clone());
-        }
-    }
-    factors
+    None
 }
 
 /// An empty `sum` has no operand that settled a scale. When every unit of its family
@@ -1931,50 +2080,6 @@ fn empty_sum_scale_veto(
     composed_unit_scale_factor(unit, plan, ctx).err()
 }
 
-pub(crate) fn resolve_stored_target(
-    target: &ReferenceTarget,
-    plan: &ExecutionPlan,
-    ctx: &EvaluationContext,
-) -> OperationResult {
-    if let Some(&cell) = plan.member_targets.get(target) {
-        return ctx.values[cell.index()]
-            .clone()
-            .expect("BUG: member target resolved before its cell was evaluated");
-    }
-    match target {
-        ReferenceTarget::Rule(rule) => ctx.rule_value(plan, rule).clone(),
-        ReferenceTarget::Data(path) => resolve_stored_data_target(path, plan, ctx),
-    }
-}
-
-fn resolve_stored_data_target(
-    path: &DataPath,
-    plan: &ExecutionPlan,
-    ctx: &EvaluationContext,
-) -> OperationResult {
-    if let Some(slot) = ctx.data_slot(plan, path) {
-        return slot.clone();
-    }
-    match plan.reference_ends.get(path) {
-        Some(ReferenceEnd::Rule(_)) => resolve_data_path_value(path, plan, ctx),
-        Some(ReferenceEnd::Promptable(end)) => {
-            if let Some(slot) = ctx.data_slot(plan, end) {
-                return slot.clone();
-            }
-            if let Some(nested_source) = plan.instance_lists.get(end) {
-                return stored_list(end, nested_source, ctx);
-            }
-            resolve_data_path_value(path, plan, ctx)
-        }
-        None => {
-            if let Some(nested_source) = plan.instance_lists.get(path) {
-                return stored_list(path, nested_source, ctx);
-            }
-            resolve_data_path_value(path, plan, ctx)
-        }
-    }
-}
-
 /// A field an inline row (`-> with field: value`) writes: the value the command's own
 /// plan computed, read as that plan planned it and never through the row context, so
 /// instances of this plan inside it stay what the plan knows. `None` on every other
@@ -1996,10 +2101,15 @@ fn inline_row_binding(
     let template = plan.row_template(&row.identity);
     let value = match row.get_binding(template, path)? {
         RowBinding::Bound(value) => value,
-        RowBinding::Deferred { .. } | RowBinding::Rows { .. } | RowBinding::Instance(_) => {
+        RowBinding::Deferred { .. } => {
             unreachable!("BUG: an inline `-> with` row binds command values")
         }
     };
+    // A field in a unit the row sizes itself reads through the row's context, which
+    // settles the row's factors the value carries.
+    if !template.data_scale_targets(path).is_empty() {
+        return None;
+    }
     if ctx.exhaustive {
         ctx.row_reads_log.push(RowRead {
             row: rows::ReadRow {
@@ -2387,6 +2497,8 @@ fn step_list_op<'p>(
                 key_fields,
                 mut pending,
             } => {
+                // A forced read delivers its value here, which its own slot holds too.
+                inbox = None;
                 let Some(force) = pending.next() else {
                     frame.state = ListState::Args {
                         data,
@@ -2403,7 +2515,11 @@ fn step_list_op<'p>(
                     key_fields,
                     pending,
                 };
-                let (child, mode) = force_frame(force);
+                #[cfg(test)]
+                let forced = matches!(force, RowBody::Member(_));
+                let (child, mode) = force_frame(force, plan, ctx);
+                #[cfg(test)]
+                let child = Frame { forced, ..child };
                 return spawn(child, mode);
             }
             ListState::PerRow {
@@ -2504,6 +2620,8 @@ fn step_list_op<'p>(
             }
             ListState::Scan(mut scan) => {
                 if let Some(value) = inbox.take() {
+                    #[cfg(test)]
+                    ctx.log_scan(frame.id, scan.row, scan.field, &value);
                     match value {
                         OperationResult::Value(bound) => {
                             let row = scan
@@ -2560,97 +2678,6 @@ fn step_list_op<'p>(
                 }
             }
         }
-    }
-}
-
-/// The row of `rows` whose key values are `wanted`, through `index`.
-fn find_keyed(
-    rows: &ListValue,
-    index: &KeyIndex,
-    fields: &[KeyField],
-    wanted: &[TypedLiteral],
-) -> OperationResult {
-    match index.probe(wanted) {
-        Ok(Some(position)) => OperationResult::from_literal(
-            rows.get(position)
-                .expect("BUG: index position is a row of the list")
-                .to_literal(),
-        ),
-        Ok(None) => list_ops::no_row_with_key(fields, wanted),
-        Err(veto) => veto,
-    }
-}
-
-fn first_operand(values: &[OperationResult]) -> OperationResult {
-    values
-        .first()
-        .cloned()
-        .expect("BUG: command operand collected before use")
-}
-
-fn options_rule_blocker(
-    plan: &ExecutionPlan,
-    ctx: &EvaluationContext,
-    path: &DataPath,
-) -> Option<OperationResult> {
-    let rule_path = plan.options_rule_of(path)?;
-    let index = plan.rule_index(&rule_path);
-    let result = ctx.rule_values.get(index.index())?.as_ref()?;
-    match result.value().map(|bound| &bound.value) {
-        Some(crate::planning::semantics::ValueKind::List(_)) => None,
-        _ => Some(result.clone()),
-    }
-}
-
-fn check_data_options(
-    id: NormalFormId,
-    slot: OperationResult,
-    plan: &ExecutionPlan,
-    ctx: &mut EvaluationContext,
-) -> OperationResult {
-    if slot.vetoed() || slot.is_missing_data() {
-        return slot;
-    }
-    let path = match &plan.normal_form(id).kind {
-        NormalFormKind::Leaf(LeafKind::DataPath(path)) => path,
-        other => panic!("BUG: options check on {other:?}"),
-    };
-    let lemma_type = plan
-        .data
-        .get(path)
-        .and_then(|definition| definition.schema_type())
-        .expect("BUG: options check on data without a type");
-    let rule_index = plan
-        .options_rule_of(path)
-        .map(|rule_path| plan.rule_index(&rule_path));
-    let rule_result = rule_index.map(|index| {
-        ctx.rule_values[index.index()]
-            .as_ref()
-            .expect("BUG: options rule checked before it was evaluated")
-    });
-    if let Some(rule_result) = rule_result {
-        if rule_result.vetoed() || rule_result.is_missing_data() {
-            return rule_result.clone();
-        }
-    }
-    let Some(slot_bound) = slot.value() else {
-        return slot;
-    };
-    let rule_rows = match rule_result {
-        Some(rule_result) => match rule_result.value().map(|bound| &bound.value) {
-            Some(ValueKind::List(rows)) => Some(rows),
-            _ => {
-                return OperationResult::Veto(VetoType::computation(
-                    "options rule did not return a list".to_string(),
-                ));
-            }
-        },
-        None => None,
-    };
-    let scales = display_scale_factors(Some(slot_bound), lemma_type, plan, ctx);
-    match lemma_type.explain_disallowed(&slot_bound.value, rule_rows, Some(&scales)) {
-        None => slot,
-        Some(message) => OperationResult::Veto(VetoType::computation(message)),
     }
 }
 
@@ -2718,28 +2745,72 @@ fn step_cell<'p>(
             None => spawn(Frame::rule(index), WalkMode::Same),
             Some(result) => {
                 let result = result.clone();
+                #[cfg(test)]
+                ctx.log_store(plan, id, &result);
                 ctx.values[id.index()] = Some(result.clone());
                 Outcome::Finish(Some(result))
             }
         };
     }
+    if matches!(
+        cell_def.kind,
+        NormalFormKind::Leaf(LeafKind::Literal(_)) | NormalFormKind::UnitConversion(..)
+    ) {
+        if let Some(force) = unforced_row_scale(id, plan, ctx) {
+            return force;
+        }
+    }
     match &cell_def.kind {
-        NormalFormKind::Leaf(LeafKind::Literal(literal)) => {
-            let lemma_type = plan.result_type(id).as_ref();
-            let unit = lemma_type.unit().map(Arc::<str>::from);
-            let bound = BoundValueKind::with_binding(literal.value.clone(), unit);
-            let result = settle_stored(bound, lemma_type, plan, ctx);
-            cell_done(cell, walk, result, plan, ctx)
+        NormalFormKind::Leaf(LeafKind::Literal(_)) => {
+            cell_done(cell, walk, compute::literal(id, plan, ctx), plan, ctx)
         }
         NormalFormKind::Leaf(LeafKind::DataPath(path)) => {
-            if let Some(DataDefinition::Import { .. }) = plan.data.get(path) {
-                if let Some(failure) = ctx.dynamic_import_failure(path) {
-                    done!(failure.clone())
+            if let Some(DataDefinition::Import { pin, .. }) = plan.data.get(path) {
+                let mut selected = None;
+                if let Some(pin) = pin {
+                    let body = match ctx.caches.body(ctx.owner_row.as_ref(), path) {
+                        Some(body) => body,
+                        None => {
+                            // A nested instance selects its body when its context first
+                            // reads the slot, from its own pin: evaluated first.
+                            match pin {
+                                crate::planning::semantics::ImportEffectivePin::Data(pin_path) => {
+                                    let leaf = *plan.data_leaf.get(pin_path).unwrap_or_else(|| {
+                                        panic!("BUG: effective pin data '{pin_path}' has no leaf")
+                                    });
+                                    if ctx.leaf_unsettled(leaf.index()) {
+                                        return spawn(Frame::cell(leaf), WalkMode::Same);
+                                    }
+                                }
+                                crate::planning::semantics::ImportEffectivePin::Rule(pin_rule) => {
+                                    let index = plan.rule_index(pin_rule);
+                                    if ctx.rule_values[index.index()].is_none() {
+                                        return spawn(Frame::rule(index), WalkMode::Same);
+                                    }
+                                }
+                            }
+                            let body = crate::evaluation::select_dynamic_body(plan, ctx, path, pin);
+                            ctx.caches.select_body(
+                                ctx.owner_row.clone(),
+                                path.clone(),
+                                body.clone(),
+                            );
+                            body
+                        }
+                    };
+                    match body {
+                        Ok(body) => selected = Some(body),
+                        Err(failure) => done!(failure),
+                    }
                 }
-                let holder = ctx.owner_row.as_ref().map(|key| key.row.as_ref());
-                let row = Arc::clone(plan.import_row(holder, path, ctx.dynamic_import_rows()));
+                let key = plan.import_key(
+                    ctx.owner_row.as_ref(),
+                    path,
+                    selected.as_ref(),
+                    &ctx.caches.globals,
+                );
                 done!(OperationResult::from_literal(LiteralValue::new(
-                    ValueKind::Spec(SpecValue::Row(InstanceKey::new(row, ctx.owner_row.clone())))
+                    ValueKind::Spec(SpecValue::Row(key))
                 )))
             }
             let lemma_type = plan
@@ -2757,35 +2828,9 @@ fn step_cell<'p>(
                 }
             }
             if let Some(slot) = ctx.data_slot(plan, path).cloned() {
-                let slot = match (slot, lemma_type) {
-                    (OperationResult::Value(bound), Some(lemma_type)) => {
-                        settle_stored(bound, lemma_type, plan, ctx)
-                    }
-                    (slot, _) => slot,
-                };
-                if slot.vetoed() || slot.is_missing_data() {
-                    ctx.settle_leaf(id.index());
-                    done!(slot)
-                }
-                if let (Some(lemma_type), Some(bound)) = (lemma_type, slot.value()) {
-                    let scales = display_scale_factors(Some(bound), lemma_type, plan, ctx);
-                    if let Err(msg) = validate_value_against_type(
-                        lemma_type,
-                        &bound.to_literal(),
-                        &plan.resolved_types.unit_index,
-                        Some(&scales),
-                    ) {
-                        ctx.settle_leaf(id.index());
-                        done!(OperationResult::Veto(VetoType::computation(msg)))
-                    }
-                }
-                if needs_options {
-                    let checked = check_data_options(id, slot, plan, ctx);
-                    ctx.settle_leaf(id.index());
-                    done!(checked)
-                }
+                let result = compute::stored_data_leaf(id, slot, plan, ctx);
                 ctx.settle_leaf(id.index());
-                done!(slot)
+                done!(result)
             }
             let list_path = match plan.reference_ends.get(path) {
                 Some(ReferenceEnd::Promptable(target)) => target,
@@ -2795,6 +2840,8 @@ fn step_cell<'p>(
                         return spawn(Frame::rule(index), WalkMode::Same);
                     }
                     let value = resolve_data_path_value(path, plan, ctx);
+                    #[cfg(test)]
+                    ctx.log_store(plan, id, &value);
                     ctx.values[id.index()] = Some(value.clone());
                     return Outcome::Finish(Some(value));
                 }
@@ -2917,324 +2964,45 @@ fn step_cell<'p>(
         NormalFormKind::Veto(veto) => done!(OperationResult::Veto(VetoType::UserDefined {
             message: veto.message.clone().filter(|m| !m.is_empty()),
         })),
-        NormalFormKind::Sum(terms) => settle!(fold_step(
-            cell,
-            terms,
-            (ArithmeticComputation::Add, ArithmeticComputation::Subtract),
-            plan,
-            ctx,
-            walk,
-        )),
-        NormalFormKind::Product(terms) => settle!(fold_step(
-            cell,
-            terms,
-            (
-                ArithmeticComputation::Multiply,
-                ArithmeticComputation::Divide
-            ),
-            plan,
-            ctx,
-            walk,
-        )),
-        NormalFormKind::Subtract(left, right) => {
-            settle!(binary_settle(*left, *right, ctx, walk, |l, r| {
-                binary_arithmetic_result(
-                    l,
-                    plan.result_type(*left),
-                    r,
-                    plan.result_type(*right),
-                    ArithmeticComputation::Subtract,
-                    plan,
-                )
-            },))
+        NormalFormKind::Sum(terms) | NormalFormKind::Product(terms) => {
+            settle!(fold_step(cell, terms, plan, ctx, walk))
         }
-        NormalFormKind::Divide(left, right) => {
-            settle!(divisive_settle(
-                *left,
-                *right,
-                ctx,
-                walk,
-                plan,
-                ArithmeticComputation::Divide,
-            ))
-        }
-        NormalFormKind::Power(left, right) => {
-            settle!(binary_settle(*left, *right, ctx, walk, |l, r| {
-                binary_arithmetic_result(
-                    l,
-                    plan.result_type(*left),
-                    r,
-                    plan.result_type(*right),
-                    ArithmeticComputation::Power,
-                    plan,
-                )
-            },))
-        }
-        NormalFormKind::Modulo(left, right) => {
-            settle!(divisive_settle(
-                *left,
-                *right,
-                ctx,
-                walk,
-                plan,
-                ArithmeticComputation::Modulo,
-            ))
-        }
-        NormalFormKind::Negate(inner) => {
+        NormalFormKind::Negate(inner)
+        | NormalFormKind::Reciprocal(inner)
+        | NormalFormKind::Not(inner)
+        | NormalFormKind::MathOp(_, inner)
+        | NormalFormKind::StepRounding(_, inner, None)
+        | NormalFormKind::UnitConversion(inner, _)
+        | NormalFormKind::DateRelative(_, inner)
+        | NormalFormKind::DateCalendar(_, _, inner)
+        | NormalFormKind::RangeBound(_, inner)
+        | NormalFormKind::PastFutureRange(_, inner)
+        | NormalFormKind::ResultIsVeto(inner) => {
             let value = need!(*inner);
-            if value.vetoed() {
-                done!(value)
-            }
-            let zero = OperationResult::from_literal(LiteralValue::number(rational_zero()));
-            done!(binary_arithmetic_result(
-                &zero,
-                primitive_number_arc(),
-                &value,
-                plan.result_type(*inner),
-                ArithmeticComputation::Subtract,
-                plan,
-            ))
+            done!(compute::unary(id, value, plan, ctx))
         }
-        NormalFormKind::Reciprocal(inner) => {
-            let value = need!(*inner);
-            if value.vetoed() {
-                done!(value)
-            }
-            let one = OperationResult::from_literal(LiteralValue::number(rational_one()));
-            done!(binary_arithmetic_result(
-                &one,
-                primitive_number_arc(),
-                &value,
-                plan.result_type(*inner),
-                ArithmeticComputation::Divide,
-                plan,
-            ))
-        }
-        NormalFormKind::Comparison(left, op, right) => settle!(binary_settle(
-            *left,
-            *right,
-            ctx,
-            walk,
-            |left_result, right_result| {
-                comparison_operation(
-                    &borrow_value(left_result, "left operand").value,
-                    plan.result_type(*left),
-                    op,
-                    &borrow_value(right_result, "right operand").value,
-                    plan.result_type(*right),
-                )
-            },
-        )),
         NormalFormKind::Logical(connective, children) => {
             settle!(logical_step(cell, *connective, children, ctx, walk))
         }
-        NormalFormKind::Not(inner) => {
-            let value = need!(*inner);
-            if value.vetoed() {
-                done!(value)
-            }
-            let false_lit = OperationResult::from_literal(LiteralValue::from_bool(false));
-            done!(comparison_operation(
-                &borrow_value(&value, "not operand").value,
-                plan.result_type(*inner),
-                &ComparisonComputation::Is,
-                &borrow_value(&false_lit, "not operand").value,
-                primitive_boolean_arc(),
-            ))
+        NormalFormKind::StepRounding(_, operand, Some(step)) => {
+            settle!(binary_operands(*operand, *step, ctx, walk)
+                .map(|(left, right)| compute::binary(id, &left, right.as_ref(), plan)))
         }
-        NormalFormKind::MathOp(op, inner) => {
-            let value = need!(*inner);
-            if value.vetoed() {
-                done!(value)
-            }
-            done!(evaluate_mathematical_operator(
-                op,
-                borrow_value(&value, "operand"),
-                plan.result_type(id),
-            ))
-        }
-        NormalFormKind::StepRounding(mode, operand, step) => match step {
-            None => {
-                let value = need!(*operand);
-                if value.vetoed() {
-                    done!(value)
-                }
-                done!(integer_rounding(
-                    *mode,
-                    borrow_value(&value, "rounded operand"),
+        NormalFormKind::RangeLiteral(left, right)
+        | NormalFormKind::RangeContainment(left, right)
+        | NormalFormKind::Subtract(left, right)
+        | NormalFormKind::Power(left, right)
+        | NormalFormKind::Divide(left, right)
+        | NormalFormKind::Modulo(left, right)
+        | NormalFormKind::Comparison(left, _, right) => {
+            settle!(
+                binary_operands(*left, *right, ctx, walk).map(|(l, r)| compute::binary(
+                    id,
+                    &l,
+                    r.as_ref(),
+                    plan
                 ))
-            }
-            Some(step) => settle!(binary_settle(
-                *operand,
-                *step,
-                ctx,
-                walk,
-                |operand_result, step_result| {
-                    step_rounding(
-                        *mode,
-                        borrow_value(operand_result, "rounded operand"),
-                        borrow_value(step_result, "rounding step"),
-                        plan.result_type(id),
-                    )
-                },
-            )),
-        },
-        NormalFormKind::UnitConversion(inner, target) => {
-            let value = need!(*inner);
-            if value.vetoed() {
-                done!(value)
-            }
-            let source_type = plan.result_type(*inner).as_ref();
-            // Source unscaled dynamic magnitudes must settle before any cast —
-            // including `as <literal-unit>`, which has no conversion_dynamic_unit.
-            let value = match value {
-                OperationResult::Value(bound) if bound.value.has_unscaled_measure() => {
-                    settle_stored(bound, source_type, plan, ctx)
-                }
-                other => other,
-            };
-            if value.vetoed() {
-                done!(value)
-            }
-            if let Some((unit_name, holding)) = conversion_dynamic_unit(target, source_type) {
-                let bound = borrow_value(&value, "conversion operand");
-                let factor = conversion_dynamic_factor(bound, &unit_name, holding, plan, ctx);
-                match factor {
-                    Err(veto) => done!(veto),
-                    Ok(factor) => done!(convert_unit_operand(
-                        bound,
-                        source_type,
-                        target,
-                        Some(&factor),
-                    )),
-                }
-            }
-            done!(convert_unit_operand(
-                borrow_value(&value, "conversion operand"),
-                source_type,
-                target,
-                None,
-            ))
-        }
-        NormalFormKind::DateRelative(kind, inner) => {
-            let value = need!(*inner);
-            if value.vetoed() {
-                done!(value)
-            }
-            let date = match &borrow_value(&value, "date operand").value {
-                ValueKind::Date(dt) => dt,
-                other => panic!("BUG: date-relative operand expected date, got {other:?}"),
-            };
-            done!(compute_date_relative(kind, date, now_date(ctx),))
-        }
-        NormalFormKind::DateCalendar(kind, unit, inner) => {
-            let value = need!(*inner);
-            if value.vetoed() {
-                done!(value)
-            }
-            let date = match &borrow_value(&value, "date operand").value {
-                ValueKind::Date(dt) => dt,
-                other => panic!("BUG: date-calendar operand expected date, got {other:?}"),
-            };
-            done!(compute_date_calendar(kind, unit, date, now_date(ctx),))
-        }
-        NormalFormKind::RangeLiteral(left_id, right_id) => settle!(binary_settle(
-            *left_id,
-            *right_id,
-            ctx,
-            walk,
-            |left_result, right_result| {
-                let left_bound = borrow_value(left_result, "left endpoint");
-                let right_bound = borrow_value(right_result, "right endpoint");
-                let left_typed = typed_literal_from_bound(left_bound, plan.result_type(*left_id));
-                let right_typed =
-                    typed_literal_from_bound(right_bound, plan.result_type(*right_id));
-                OperationResult::from_literal(LiteralValue::range(left_typed, right_typed))
-            },
-        )),
-        NormalFormKind::RangeBound(bound, inner) => {
-            let value = need!(*inner);
-            if value.vetoed() {
-                done!(value)
-            }
-            let range_literal = borrow_value(&value, "range operand");
-            match &range_literal.value {
-                ValueKind::Range(left, right) => {
-                    let endpoint_type = plan
-                        .result_type(*inner)
-                        .specifications
-                        .element_from_range()
-                        .map(|element| Arc::new(LemmaType::primitive(element)))
-                        .expect("BUG: lower/upper requires a range result type");
-                    match ordered_endpoints(&left.value, &right.value, &endpoint_type) {
-                        Ok((lo, hi)) => {
-                            let picked = match bound {
-                                RangeBound::Lower => lo,
-                                RangeBound::Upper => hi,
-                            };
-                            let chosen = if std::ptr::eq(picked, &left.value) {
-                                left.as_ref()
-                            } else {
-                                right.as_ref()
-                            };
-                            let unit = chosen.lemma_type.unit().map(Arc::<str>::from);
-                            done!(OperationResult::from_bound(BoundValueKind::with_binding(
-                                chosen.value.clone(),
-                                unit,
-                            )))
-                        }
-                        Err(veto) => done!(OperationResult::Veto(veto)),
-                    }
-                }
-                other => panic!("BUG: lower/upper expected a range value, got {other:?}"),
-            }
-        }
-        NormalFormKind::PastFutureRange(kind, inner) => {
-            let value = need!(*inner);
-            if value.vetoed() {
-                done!(value)
-            }
-            done!(evaluate_past_future_range(
-                kind,
-                &borrow_value(&value, "offset operand").to_literal(),
-                plan.result_type(*inner),
-                now_date(ctx),
-            ))
-        }
-        NormalFormKind::RangeContainment(value, range) => settle!(binary_settle(
-            *value,
-            *range,
-            ctx,
-            walk,
-            |value_result, range_result| {
-                let range_literal = borrow_value(range_result, "range operand");
-                match &range_literal.value {
-                    ValueKind::Range(range_left, range_right) => {
-                        let endpoint_type = plan
-                            .result_type(*range)
-                            .specifications
-                            .element_from_range()
-                            .map(|element| Arc::new(LemmaType::primitive(element)))
-                            .expect("BUG: range containment requires a range result type");
-                        check_containment(
-                            &borrow_value(value_result, "value operand").value,
-                            plan.result_type(*value),
-                            &range_left.value,
-                            &range_right.value,
-                            &endpoint_type,
-                        )
-                    }
-                    other => {
-                        panic!("BUG: range containment expected range operand, got {other:?}")
-                    }
-                }
-            },
-        )),
-        NormalFormKind::ResultIsVeto(inner) => {
-            let value = need!(*inner);
-            done!(OperationResult::from_literal(LiteralValue::from_bool(
-                value.vetoed(),
-            )))
+            )
         }
         NormalFormKind::Piecewise(arms) => {
             assert!(!arms.is_empty(), "BUG: empty piecewise");
@@ -3264,7 +3032,12 @@ fn step_cell<'p>(
             );
             let scrutinee_result = need!(*scrutinee);
             if scrutinee_result.vetoed() {
-                done!(scrutinee_result)
+                if !regions.iter().any(DispatchRegion::is_conjunctive) {
+                    done!(scrutinee_result)
+                }
+                // Another operand of each `key is K and …` may decide without the key.
+                let value = need!(plan.normal_form(id).dispatched_rule());
+                done!(value)
             }
             let value = borrow_value(&scrutinee_result, "dispatch scrutinee");
             let region = match region_of_scrutinee(boundaries, &value.value) {
@@ -3301,118 +3074,37 @@ fn cell_done<'p>(
     Outcome::Finish(Some(finish(id, value, plan, ctx)))
 }
 
-/// N-ary Sum / Product. A MissingData child does not end the fold: a later
-/// definitive veto is the answer instead. After a definitive veto the remaining
-/// children are visited only under the exhaustive policy; the value is fixed.
-/// Progressive accumulator types come from the Sum/Product cell's `fold_types`.
-/// Operands left to right. Returns the child a step still needs when a child is pending.
+/// N-ary Sum / Product: operands left to right, combined by [`compute::fold_term`].
+/// A MissingData child does not end the fold: a later definitive veto is the answer
+/// instead. After a definitive veto the remaining children are visited only under the
+/// exhaustive policy; the value is fixed. Returns the child a step still needs when a
+/// child is pending.
 fn fold_step(
     cell: &mut CellFrame,
     terms: &[ArithmeticTerm],
-    (direct_op, inverse_op): (ArithmeticComputation, ArithmeticComputation),
     plan: &ExecutionPlan,
     ctx: &EvaluationContext,
     walk: &WalkDone,
 ) -> Result<OperationResult, NormalFormId> {
     assert!(!terms.is_empty(), "BUG: empty n-ary arithmetic");
-    let fold_types = &plan.normal_form(cell.id).fold_types;
-    assert_eq!(
-        fold_types.len(),
-        terms.len(),
-        "BUG: Sum/Product fold_types length must match terms"
-    );
     while cell.cursor < terms.len() {
-        if let Some(settled) = &cell.veto {
-            if !settled.is_missing_data() && !ctx.exhaustive {
-                break;
-            }
+        if compute::fold_settled(cell.veto.as_ref()) && !ctx.exhaustive {
+            break;
         }
-        let i = cell.cursor;
-        let term = terms[i];
-        let child = term.operand;
+        let index = cell.cursor;
+        let child = terms[index].operand;
         let Some(result) = ready(child, ctx, walk) else {
             return Err(child);
         };
         cell.cursor += 1;
-        if let Some(settled) = &cell.veto {
-            if settled.is_missing_data() && !result.vetoed() && term.inverse {
-                let combined = divisive_operation_results(
-                    settled,
-                    &fold_types[i - 1],
-                    &inverse_op,
-                    &result,
-                    plan.result_type(child),
-                    &plan.signature_index,
-                );
-                if combined.vetoed() && !combined.is_missing_data() {
-                    cell.veto = Some(combined);
-                }
-                continue;
-            }
-            if settled.is_missing_data() && result.vetoed() && !result.is_missing_data() {
-                cell.veto = Some(result);
-            }
-            continue;
-        }
-        if result.vetoed() {
-            cell.veto = Some(result);
-            continue;
-        }
-        cell.acc = Some(match cell.acc.take() {
-            None => result,
-            Some(left) => {
-                // left type = fold_types[i-1]; next left (if any) = fold_types[i].
-                let op = if term.inverse {
-                    inverse_op.clone()
-                } else {
-                    direct_op.clone()
-                };
-                let combined = if matches!(
-                    op,
-                    ArithmeticComputation::Divide | ArithmeticComputation::Modulo
-                ) {
-                    divisive_operation_results(
-                        &left,
-                        &fold_types[i - 1],
-                        &op,
-                        &result,
-                        plan.result_type(child),
-                        &plan.signature_index,
-                    )
-                } else {
-                    binary_arithmetic_result(
-                        &left,
-                        &fold_types[i - 1],
-                        &result,
-                        plan.result_type(child),
-                        op,
-                        plan,
-                    )
-                };
-                if combined.vetoed() {
-                    cell.veto = Some(combined);
-                    continue;
-                }
-                combined
-            }
-        });
+        compute::fold_term(&mut cell.acc, &mut cell.veto, cell.id, index, result, plan);
     }
-
-    let veto = cell.veto.take();
-    let acc = cell.acc.take();
-    Ok(veto
-        .or(acc)
-        .expect("BUG: n-ary arithmetic produced neither value nor veto after evaluating children"))
+    Ok(compute::fold_result(cell.acc.take(), cell.veto.take()))
 }
 
-/// Operands left to right. The absorbing literal of `connective` decides regardless
-/// of position (`true` for `or`, `false` for `and`). Without an absorbing operand,
-/// the first missing or vetoed operand in source order propagates; remaining operands
-/// are still visited so a later absorbing literal can decide. Otherwise the identity
-/// literal (`false` for `or`, `true` for `and`).
-///
-/// An absorbing decision does not visit remaining operands (including under the
-/// exhaustive explain policy): unread siblings must not become required inputs.
+/// Operands left to right, each read by [`compute::logical_operand`]. An absorbing
+/// decision does not visit remaining operands (including under the exhaustive explain
+/// policy): unread siblings must not become required inputs.
 fn logical_step(
     cell: &mut CellFrame,
     connective: LogicalConnective,
@@ -3424,118 +3116,35 @@ fn logical_step(
         children.len() >= 2,
         "BUG: Logical has at least two operands"
     );
-    let absorbing = connective.absorbing_operand();
     loop {
         let child = children[cell.cursor];
         let result = ready(child, ctx, walk).ok_or(child)?;
-        match condition_outcome(&result) {
-            BranchOutcome::Taken if absorbing => {
-                return Ok(OperationResult::from_literal(LiteralValue::from_bool(true)));
-            }
-            BranchOutcome::NotTaken if !absorbing => {
-                return Ok(OperationResult::from_literal(LiteralValue::from_bool(
-                    false,
-                )));
-            }
-            BranchOutcome::Propagate(propagated) => {
-                cell.veto.get_or_insert(propagated);
-            }
-            BranchOutcome::Taken | BranchOutcome::NotTaken => {}
+        if let Some(decided) = compute::logical_operand(connective, &mut cell.veto, result) {
+            return Ok(decided);
         }
         cell.cursor += 1;
         if cell.cursor == children.len() {
-            return Ok(cell.veto.take().unwrap_or_else(|| {
-                OperationResult::from_literal(LiteralValue::from_bool(!absorbing))
-            }));
+            return Ok(compute::logical_result(connective, cell.veto.take()));
         }
     }
 }
 
-/// Binary operator with the sibling rule of [`fold_step`]: a MissingData left still
-/// visits the right operand, and a definitive veto there wins. A definitive left
-/// veto is the value; the right operand is visited only under the exhaustive policy.
-/// `Err(child)` names the child that must be evaluated first.
-fn binary_settle<F>(
+/// Operands of a two-operand cell with the sibling rule of [`fold_step`]: after a
+/// definitive left veto the right operand is not needed (`None`), and is visited only
+/// under the exhaustive policy. `Err(child)` names the child to evaluate first.
+fn binary_operands(
     left: NormalFormId,
     right: NormalFormId,
     ctx: &EvaluationContext,
     walk: &WalkDone,
-    combine: F,
-) -> Result<OperationResult, NormalFormId>
-where
-    F: FnOnce(&OperationResult, &OperationResult) -> OperationResult,
-{
+) -> Result<(OperationResult, Option<OperationResult>), NormalFormId> {
     let left_result = ready(left, ctx, walk).ok_or(left)?;
     if left_result.vetoed() && !left_result.is_missing_data() {
         if ctx.exhaustive {
             ready(right, ctx, walk).ok_or(right)?;
         }
-        return Ok(left_result);
+        return Ok((left_result, None));
     }
     let right_result = ready(right, ctx, walk).ok_or(right)?;
-    if left_result.vetoed() {
-        if right_result.vetoed() && !right_result.is_missing_data() {
-            return Ok(right_result);
-        }
-        return Ok(left_result);
-    }
-    if right_result.vetoed() {
-        return Ok(right_result);
-    }
-    Ok(combine(&left_result, &right_result))
-}
-
-/// Divide / modulo: a MissingData dividend still visits the divisor; a present
-/// definitive Computation factor (zero divisor) settles and clears intake keys.
-fn divisive_settle(
-    left: NormalFormId,
-    right: NormalFormId,
-    ctx: &EvaluationContext,
-    walk: &WalkDone,
-    plan: &ExecutionPlan,
-    op: ArithmeticComputation,
-) -> Result<OperationResult, NormalFormId> {
-    let left_result = ready(left, ctx, walk).ok_or(left)?;
-    if left_result.vetoed() && !left_result.is_missing_data() {
-        if ctx.exhaustive {
-            ready(right, ctx, walk).ok_or(right)?;
-        }
-        return Ok(left_result);
-    }
-    let right_result = ready(right, ctx, walk).ok_or(right)?;
-    if right_result.vetoed() && !right_result.is_missing_data() {
-        return Ok(right_result);
-    }
-    if right_result.is_missing_data() {
-        if left_result.is_missing_data() {
-            return Ok(left_result);
-        }
-        return Ok(right_result);
-    }
-    Ok(divisive_operation_results(
-        &left_result,
-        plan.result_type(left),
-        &op,
-        &right_result,
-        plan.result_type(right),
-        &plan.signature_index,
-    ))
-}
-
-fn binary_arithmetic_result(
-    left: &OperationResult,
-    left_type: &Arc<LemmaType>,
-    right: &OperationResult,
-    right_type: &Arc<LemmaType>,
-    op: ArithmeticComputation,
-    plan: &ExecutionPlan,
-) -> OperationResult {
-    arithmetic_operation(
-        borrow_value(left, "left operand"),
-        left_type,
-        &op,
-        borrow_value(right, "right operand"),
-        right_type,
-        &plan.signature_index,
-    )
+    Ok((left_result, Some(right_result)))
 }

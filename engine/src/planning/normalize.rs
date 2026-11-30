@@ -343,6 +343,10 @@ pub enum DispatchRegion {
 }
 
 impl DispatchRegion {
+    pub fn is_conjunctive(&self) -> bool {
+        matches!(self, DispatchRegion::Conjunctive(_))
+    }
+
     pub fn cell(self) -> NormalFormId {
         match self {
             DispatchRegion::Body(id) | DispatchRegion::Conjunctive(id) => id,
@@ -644,6 +648,14 @@ pub struct NormalForm {
     pub origin: Option<NormalFormId>,
     /// Use-site of a named rule (`None` on ordinary cells).
     pub rule_ref: Option<RulePath>,
+}
+
+impl NormalForm {
+    /// The Piecewise an [`NormalFormKind::OrderedDispatch`] table looks up.
+    pub(crate) fn dispatched_rule(&self) -> NormalFormId {
+        self.origin
+            .expect("BUG: OrderedDispatch always carries its Piecewise pre-image as origin")
+    }
 }
 
 /// Result of [`Cells::type_of`]: stamped result type plus progressive fold types
@@ -1012,16 +1024,35 @@ impl<'a> Cells<'a> {
         destroyed_id: NormalFormId,
     ) -> NormalFormId {
         let survivor = self.interner.get(survivor_id);
+        let result_type =
+            self.type_or_replaced(Arc::clone(&survivor.result_type), Some(destroyed_id));
+        assert!(
+            self.result_type(destroyed_id).same_value_type(&result_type),
+            "BUG: Piecewise collapse survivor value type differs from destroyed Piecewise"
+        );
         self.interner.intern(
             survivor.kind.clone(),
             survivor.source.clone(),
             Some(destroyed_id),
             survivor.rule_ref.clone(),
             Typed {
-                result_type: Arc::clone(&survivor.result_type),
+                result_type,
                 fold_types: survivor.fold_types.clone(),
             },
         )
+    }
+
+    /// `own`, or for a veto, which has no value type of its own, the type of the cell it
+    /// replaces.
+    fn type_or_replaced(
+        &self,
+        own: Arc<LemmaType>,
+        pre_image: Option<NormalFormId>,
+    ) -> Arc<LemmaType> {
+        match pre_image {
+            Some(replaced) if own.vetoed() => Arc::clone(self.result_type(replaced)),
+            _ => own,
+        }
     }
 
     fn fold_arithmetic_child_types(
@@ -1124,10 +1155,11 @@ impl Cells<'_> {
     /// primitive or back (`x + 0` → `x`, a collapsed `unless`).
     ///
     /// `pre_image` is the cell this one replaces (a fold's destroyed cell, a
-    /// rebuild's origin). Two kinds carry no typing information of their own
+    /// rebuild's origin). Three kinds carry no typing information of their own
     /// and keep the pre-image's type: a folded literal (the fold survivor's
-    /// measure family lives only on `result_type`) and an OrderedDispatch (its
-    /// regions are in key order, not the source order the rule type follows).
+    /// measure family lives only on `result_type`), an OrderedDispatch (its
+    /// regions are in key order, not the source order the rule type follows) and
+    /// a Piecewise of which only vetoes are left.
     fn type_of(&self, kind: &NormalFormKind, pre_image: Option<NormalFormId>) -> Typed {
         let (result_type, fold_types) = match kind {
             NormalFormKind::Leaf(LeafKind::Literal(literal)) => (
@@ -1274,10 +1306,13 @@ impl Cells<'_> {
                 Vec::new(),
             ),
             NormalFormKind::Piecewise(arms) => (
-                piecewise_type(
-                    arms.iter()
-                        .map(|(_, body)| Arc::clone(self.result_type(*body))),
-                    &self.measure_scope,
+                self.type_or_replaced(
+                    piecewise_type(
+                        arms.iter()
+                            .map(|(_, body)| Arc::clone(self.result_type(*body))),
+                        &self.measure_scope,
+                    ),
+                    pre_image,
                 ),
                 Vec::new(),
             ),
@@ -1552,6 +1587,7 @@ fn reanchor_lowered_member_type(
     };
     LemmaType::reanchor_through_import_path(
         lemma_type,
+        lower.self_identity,
         &base_path.data,
         row.identity.as_ref(),
         member_path,

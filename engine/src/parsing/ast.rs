@@ -1084,30 +1084,21 @@ impl fmt::Display for UnitArg {
                     if factor.exp == 0 {
                         unreachable!("BUG: unit factor exponent cannot be zero");
                     }
-                    if factor.exp > 0 {
-                        if index > 0 {
-                            write!(f, " * ")?;
-                        }
+                    // `/` divides by the one factor after it and cannot start an
+                    // expression, so a leading negative factor keeps its exponent.
+                    let exponent = if index == 0 {
                         write!(f, "{}", factor.measure_ref)?;
-                        if factor.exp != 1 {
-                            write!(f, "^{}", factor.exp)?;
-                        }
+                        factor.exp
                     } else {
-                        let denominator_started =
-                            factors[..index].iter().any(|prior| prior.exp < 0);
-                        if denominator_started {
-                            write!(f, " * ")?;
-                        } else {
-                            write!(f, "/")?;
-                        }
-                        write!(f, "{}", factor.measure_ref)?;
-                        let positive_exp = factor
+                        let operator = if factor.exp > 0 { " * " } else { "/" };
+                        write!(f, "{operator}{}", factor.measure_ref)?;
+                        factor
                             .exp
-                            .checked_neg()
-                            .expect("BUG: negative unit factor exponent");
-                        if positive_exp != 1 {
-                            write!(f, "^{}", positive_exp)?;
-                        }
+                            .checked_abs()
+                            .expect("BUG: unit factor exponent magnitude")
+                    };
+                    if exponent != 1 {
+                        write!(f, "^{exponent}")?;
                     }
                 }
                 Ok(())
@@ -1375,16 +1366,25 @@ pub enum DataValue {
     /// Import from another spec (surface syntax is `uses`; alias is [`LemmaData::reference`]).
     /// `effective_ref` is `-> effective <ref>` on the uses block; mutually exclusive with
     /// a trailing literal pin on [`SpecRef::effective`].
+    /// `global` is `uses global`: the slot reads the declaring repository's one instance
+    /// of the target in an evaluation. Its `bindings` write on that instance.
     Import {
         spec_ref: SpecRef,
         bindings: Vec<UsesBinding>,
         effective_ref: Option<Reference>,
+        global: bool,
     },
     /// `uses` names one spec. A list after that target is a parse error, so planning
     /// never sees this variant. It stays so matches stay exhaustive with the published type.
     ImportList {
         spec_ref: SpecRef,
         list: InstanceListBody,
+    },
+    /// `uses x -> with f: v` inside `spec x`, which holds a list of its own rows
+    /// (`data xs: x list`): what the spec writes on those rows. It is no instance; planning rejects it.
+    OwnRows {
+        spec_ref: SpecRef,
+        bindings: Vec<UsesBinding>,
     },
 }
 
@@ -1426,6 +1426,7 @@ impl DataValue {
             spec_ref,
             bindings: Vec::new(),
             effective_ref: None,
+            global: false,
         }
     }
 
@@ -1464,6 +1465,7 @@ impl DataValue {
             } => !matches!(v, Value::NumberWithUnit(_, _)),
             DataValue::Import { .. }
             | DataValue::ImportList { .. }
+            | DataValue::OwnRows { .. }
             | DataValue::Definition { .. } => false,
         }
     }
@@ -1476,7 +1478,7 @@ impl DataValue {
             DataValue::Import { spec_ref, .. } | DataValue::ImportList { spec_ref, .. } => {
                 Some(spec_ref)
             }
-            DataValue::Definition { .. } => None,
+            DataValue::Definition { .. } | DataValue::OwnRows { .. } => None,
         }
     }
 }
@@ -1933,11 +1935,15 @@ impl std::fmt::Display for ParentType {
 /// Wrap a value to emit canonical Lemma source (round-trippable). See module docs.
 pub struct AsLemmaSource<'a, T: ?Sized>(pub &'a T);
 
-/// Escape a string and wrap it in double quotes for Lemma source output.
-/// Handles `\` and `"` escaping.
+/// Wrap a parsed text in double quotes for Lemma source output. A Lemma text literal
+/// has no escapes: it runs to the next `"`, so its content is written as it is, and
+/// parsed text never holds a `"`.
 pub fn quote_lemma_text(s: &str) -> String {
-    let escaped = s.replace('\\', "\\\\").replace('"', "\\\"");
-    format!("\"{}\"", escaped)
+    assert!(
+        !s.contains('"'),
+        "BUG: parsed Lemma text cannot hold a double quote: {s:?}"
+    );
+    format!("\"{s}\"")
 }
 
 /// Format a Decimal for Lemma source, preserving precision (trailing zeros).
@@ -2118,8 +2124,19 @@ impl<'a> fmt::Display for AsLemmaSource<'a, DataValue> {
                 spec_ref,
                 bindings: _,
                 effective_ref: _,
+                global,
+            } => {
+                if *global {
+                    write!(f, "uses global {}", spec_ref)
+                } else {
+                    write!(f, "uses {}", spec_ref)
+                }
             }
-            | DataValue::ImportList { spec_ref, list: _ } => {
+            DataValue::ImportList { spec_ref, list: _ }
+            | DataValue::OwnRows {
+                spec_ref,
+                bindings: _,
+            } => {
                 write!(f, "uses {}", spec_ref)
             }
         }
@@ -2301,6 +2318,7 @@ pub(crate) fn canonicalize_data_value(data_value: &mut DataValue) {
             spec_ref,
             bindings,
             effective_ref,
+            global: _,
         } => {
             canonicalize_spec_ref(spec_ref);
             canonicalize_uses_bindings(bindings);
@@ -2311,6 +2329,10 @@ pub(crate) fn canonicalize_data_value(data_value: &mut DataValue) {
         DataValue::ImportList { spec_ref, list } => {
             canonicalize_spec_ref(spec_ref);
             canonicalize_instance_list_body(list);
+        }
+        DataValue::OwnRows { spec_ref, bindings } => {
+            canonicalize_spec_ref(spec_ref);
+            canonicalize_uses_bindings(bindings);
         }
     }
 }
@@ -2724,8 +2746,11 @@ mod tests {
         );
     }
 
+    /// A text literal has no escapes, so parsed text never holds a `"`; one that does
+    /// is a bug.
     #[test]
-    fn as_lemma_source_help_escapes_quotes() {
+    #[should_panic(expected = "BUG: parsed Lemma text cannot hold a double quote")]
+    fn as_lemma_source_help_with_a_quote_is_a_bug() {
         let fv = DataValue::Definition {
             base: Some(ParentType::Primitive {
                 primitive: PrimitiveKind::Text,
@@ -2738,10 +2763,25 @@ mod tests {
 
             list: None,
         };
-        assert_eq!(
-            format!("{}", AsLemmaSource(&fv)),
-            "text -> help \"say \\\"hello\\\"\""
-        );
+        let text = format!("{}", AsLemmaSource(&fv));
+        unreachable!("formatted a text holding a quote: {text}");
+    }
+
+    #[test]
+    fn as_lemma_source_help_writes_backslashes_as_they_are() {
+        let fv = DataValue::Definition {
+            base: Some(ParentType::Primitive {
+                primitive: PrimitiveKind::Text,
+            }),
+            constraints: Some(vec![test_constraint(
+                TypeConstraintCommand::Help,
+                vec![text_arg("a\\b")],
+            )]),
+            value: None,
+
+            list: None,
+        };
+        assert_eq!(format!("{}", AsLemmaSource(&fv)), "text -> help \"a\\b\"");
     }
 
     fn unit_arg_expr(prefix: Decimal, factors: &[(&str, i32)]) -> UnitArg {
@@ -2771,6 +2811,24 @@ mod tests {
     fn unit_arg_display_meter_per_second_squared() {
         let arg = unit_arg_expr(Decimal::ONE, &[("meter", 1), ("second", -2)]);
         assert_eq!(format!("{arg}"), "meter/second^2");
+    }
+
+    #[test]
+    fn unit_arg_display_divides_by_every_denominator() {
+        let arg = unit_arg_expr(Decimal::ONE, &[("eur", 1), ("pallet", -1), ("week", -2)]);
+        assert_eq!(format!("{arg}"), "eur/pallet/week^2");
+    }
+
+    #[test]
+    fn unit_arg_display_returns_to_the_numerator_after_a_denominator() {
+        let arg = unit_arg_expr(Decimal::ONE, &[("eur", 1), ("pallet", -1), ("week", 1)]);
+        assert_eq!(format!("{arg}"), "eur/pallet * week");
+    }
+
+    #[test]
+    fn unit_arg_display_keeps_a_leading_negative_exponent() {
+        let arg = unit_arg_expr(Decimal::ONE, &[("week", -1), ("pallet", -1)]);
+        assert_eq!(format!("{arg}"), "week^-1/pallet");
     }
 
     #[test]

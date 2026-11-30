@@ -8,7 +8,7 @@ use crate::parsing::ast::{
     DateCalendarKind, DateRelativeKind, MathematicalComputation, RangeBound, RoundingMode,
 };
 use crate::planning::execution_plan::{
-    ExecutionPlan, Show as DomainShow, ShowBranch as DomainShowBranch,
+    ExecutionPlan, ListWrites, Show as DomainShow, ShowBranch as DomainShowBranch,
     ShowConversionTarget as DomainConversionTarget, ShowData as DomainShowData,
     ShowExpression as DomainShowExpression, ShowRule as DomainShowRule,
 };
@@ -486,10 +486,19 @@ fn input_object_schema(show: &DomainShow, rows: &mut RowSchemas) -> Map<String, 
 /// differ per Show document, and `$defs` are keyed by row identity so every Show
 /// must render the same `LemmaRow_*` schema. Parent field consumers live on the
 /// document as `x-lemma-row-field-needed-by-rules`.
-fn row_object_schema(show: &DomainShow, rows: &mut RowSchemas) -> Map<String, JsonValue> {
+fn row_object_schema(
+    show: &DomainShow,
+    list_writes: Option<&ListWrites>,
+    rows: &mut RowSchemas,
+) -> Map<String, JsonValue> {
+    let is_written_by_list =
+        |name: &String| list_writes.is_some_and(|rows| rows.fields.contains(name));
     let mut properties = Map::new();
     let mut required = Vec::new();
     for (name, lemma_type) in &show.types {
+        if is_written_by_list(name) {
+            continue;
+        }
         let stub;
         let entry = match show.data.get(name) {
             Some(data) => data,
@@ -500,6 +509,7 @@ fn row_object_schema(show: &DomainShow, rows: &mut RowSchemas) -> Map<String, Js
                     value: None,
                     suggestion: None,
                     needed_by_rules: Vec::new(),
+                    list_writes: None,
                 };
                 &stub
             }
@@ -513,8 +523,8 @@ fn row_object_schema(show: &DomainShow, rows: &mut RowSchemas) -> Map<String, Js
         }
         properties.insert(name.clone(), property_schema(entry, rows, &[]));
     }
-    for (name, data) in &show.data {
-        if properties.contains_key(name) {
+    for (name, data) in row_data(show) {
+        if properties.contains_key(name) || is_written_by_list(name) {
             continue;
         }
         let is_list = matches!(
@@ -538,9 +548,14 @@ fn row_object_schema(show: &DomainShow, rows: &mut RowSchemas) -> Map<String, Js
 }
 
 /// Property names of a row `$defs` schema: local types, then any other `show.data` keys.
+/// Data a row holds: everything Show lists for its spec, except the data of globals.
+fn row_data(show: &DomainShow) -> impl Iterator<Item = (&String, &DomainShowData)> {
+    show.data.iter().filter(|(_, data)| !data.is_global())
+}
+
 fn row_property_names(show: &DomainShow) -> BTreeSet<String> {
     let mut names: BTreeSet<String> = show.types.keys().cloned().collect();
-    names.extend(show.data.keys().cloned());
+    names.extend(row_data(show).map(|(name, _)| name.clone()));
     names
 }
 
@@ -549,7 +564,7 @@ fn property_schema(
     rows: &mut RowSchemas,
     needed_by_rules: &[String],
 ) -> JsonValue {
-    let mut schema = type_schema(&data.lemma_type, rows);
+    let mut schema = type_schema(&data.lemma_type, data.list_writes.as_ref(), rows);
     let help = specification_help(&data.lemma_type.specifications);
     if !help.is_empty() {
         schema.insert("description".to_string(), json!(help));
@@ -597,13 +612,17 @@ fn property_schema(
 
 /// Standard keywords for one type. Lists are a JSON array: rows of an instance list are
 /// objects (`$defs` row schema), items of a value list are the element's literal.
-fn type_schema(lemma_type: &DomainLemmaType, rows: &mut RowSchemas) -> Map<String, JsonValue> {
+fn type_schema(
+    lemma_type: &DomainLemmaType,
+    list_writes: Option<&ListWrites>,
+    rows: &mut RowSchemas,
+) -> Map<String, JsonValue> {
     let DomainTypeSpecification::List { element, .. } = &lemma_type.specifications else {
         return scalar_data_schema(lemma_type);
     };
     let mut schema = Map::new();
     let items = match &element.specifications {
-        DomainTypeSpecification::Spec { spec } => rows.reference(spec),
+        DomainTypeSpecification::Spec { spec } => rows.reference(spec, list_writes),
         DomainTypeSpecification::List { .. } => {
             unreachable!("BUG: lists do not nest; planning rejects a list element list")
         }
@@ -897,15 +916,15 @@ fn strip_standard_keywords(value: &mut JsonValue) {
     }
 }
 
-/// Row object schemas of instance lists, one `$defs` entry per row spec. A self-list's row
-/// schema refers to itself.
+/// Row object schemas of instance lists, one `$defs` entry per row spec, and one per list
+/// that writes fields on its rows. A self-list's row schema refers to itself.
 struct RowSchemas<'a> {
     engine: &'a Engine,
     /// Consumer plan whose instance-list [`crate::planning::execution_plan::NeededByRules::fields`]
     /// feed `x-lemma-row-field-needed-by-rules` (not `$defs`).
     consumer: Option<&'a ExecutionPlan>,
-    started: BTreeSet<SpecIdentity>,
-    pending: Vec<SpecIdentity>,
+    started: BTreeSet<String>,
+    pending: Vec<(String, SpecIdentity, Option<ListWrites>)>,
     defs: BTreeMap<String, JsonValue>,
 }
 
@@ -925,14 +944,19 @@ impl<'a> RowSchemas<'a> {
     /// `pending`, so the walk never nests.
     fn into_defs(mut self) -> (Map<String, JsonValue>, Map<String, JsonValue>) {
         let mut row_field_needed_by_rules = Map::new();
-        while let Some(identity) = self.pending.pop() {
+        while let Some((def_name, identity, list_writes)) = self.pending.pop() {
             let show = self.engine.show_spec(&identity);
             let mut schema = Map::new();
             schema.insert("title".to_string(), json!(format!("{identity} row")));
-            schema.extend(row_object_schema(&show, &mut self));
-            let def_name = row_def_name(&identity);
+            schema.extend(row_object_schema(&show, list_writes.as_ref(), &mut self));
             let mut field_map = Map::new();
             for field in row_property_names(&show) {
+                if list_writes
+                    .as_ref()
+                    .is_some_and(|rows| rows.fields.contains(&field))
+                {
+                    continue;
+                }
                 let needed = self.row_field_needed_by_rules(&identity, &field);
                 if !needed.is_empty() {
                     field_map.insert(field, json!(needed));
@@ -967,11 +991,20 @@ impl<'a> RowSchemas<'a> {
             .collect()
     }
 
-    /// `$ref` to the row schema of `identity`; the schema is queued on first use.
-    fn reference(&mut self, identity: &SpecIdentity) -> JsonValue {
-        let name = row_def_name(identity);
-        if self.started.insert(identity.clone()) {
-            self.pending.push(identity.clone());
+    /// `$ref` to the schema of rows of `identity`, without the fields their list
+    /// writes on every row; the schema is queued on first use.
+    fn reference(
+        &mut self,
+        identity: &SpecIdentity,
+        list_writes: Option<&ListWrites>,
+    ) -> JsonValue {
+        let name = match list_writes {
+            Some(rows) => def_name_of(&rows.list),
+            None => row_def_name(identity),
+        };
+        if self.started.insert(name.clone()) {
+            self.pending
+                .push((name.clone(), identity.clone(), list_writes.cloned()));
         }
         json!({ "$ref": format!("#/$defs/{name}") })
     }
@@ -981,8 +1014,13 @@ impl<'a> RowSchemas<'a> {
 /// OpenAPI component name): `_` becomes `__`, any other character `_<hex code point>_`.
 /// One name per identity, so documents of different specs agree on shared row specs.
 pub fn row_def_name(identity: &SpecIdentity) -> String {
+    def_name_of(&identity.to_string())
+}
+
+/// A list's address (`order.lines`) is no spec identity: those hold no `.`.
+fn def_name_of(text: &str) -> String {
     let mut name = String::from("LemmaRow_");
-    for c in identity.to_string().chars() {
+    for c in text.chars() {
         if c.is_ascii_alphanumeric() || c == '-' {
             name.push(c);
         } else if c == '_' {

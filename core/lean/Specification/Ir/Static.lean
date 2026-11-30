@@ -218,17 +218,19 @@ noncomputable def Program.bound (P : Program) (A : Annotations) (N : Nat) : Nat 
 inductive Ann.Within (n : Nat) : Ann → Prop where
   | node {a : Ann} (h : a.length ≤ n) (hp : ∀ p ∈ a.parts, Ann.Within n p) : Ann.Within n a
 
-/-- A program is not too large (6.6): no more than `largest` expressions, scopes, definitions or
-measures; no definition with more members, no table with more
-units, no expression with more operands or branches; no length above `longest`. -/
+/-- A program is not too large (6.6): no more than `largest` expressions or scopes in the whole
+program (the sum over its definitions of the occurrences, and of the occurrences of a list operator
+with a body), definitions or measures; no definition with more members, no table with more units,
+no expression with more operands (a `choose`: branches); no length above `longest`. -/
 def TooLarge (P : Program) (A : Annotations) : Prop :=
   largest < P.definitions.length ∨ largest < P.measures.length ∨
+  largest < ((P.definitions.zipIdx).map fun p => (p.1.occs A p.2 0).length).sum ∨
+  largest < ((P.definitions.zipIdx).map fun p =>
+    ((p.1.occs A p.2 0).filter fun o => o.1.bodyOp?.isSome).length).sum ∨
   ∃ (d : Nat) (D : Definition), P.definitions[d]? = some D ∧
     (largest < D.members.length ∨
      (∃ t ∈ D.tables, largest < t.rows.length) ∨
-     largest < (D.occs A d 0).length ∨
-     largest < ((D.occs A d 0).filter fun o => o.1.bodyOp?.isSome).length ∨
-     (∃ o ∈ D.occs A d 0, largest < o.1.parts.length) ∨
+     (∃ o ∈ D.occs A d 0, largest < o.1.operandCount) ∨
      (∃ r ∈ D.roots A d, ¬ Ann.Within longest r.2))
 
 /-- A plan holds for a program, its evidence and its limits: accepted, not too large, and its bound

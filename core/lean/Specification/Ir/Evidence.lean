@@ -48,6 +48,12 @@ def Expr.parts : Expr → List Expr
   | .lookup t ks => t :: ks
   | _ => []
 
+/-- The operands of an expression that 6.6 limits: the branches of a `choose`, the operands of any
+other expression (its parts). -/
+def Expr.operandCount : Expr → Nat
+  | .choose _ bs _ => bs.length
+  | e => e.parts.length
+
 /-- A list operator with a body: its list operand and its body, in which a binder stands for an
 element (5.2). -/
 def Expr.bodyOp? : Expr → Option (Expr × Expr)

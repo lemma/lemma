@@ -266,9 +266,9 @@ That there is no cycle is shown by a **ranking**, which is no part of the progra
 
 **Reading:** the ranking of the earlier design, over members and units. It gives a **rank** and a **layer** to every expression, and a rank to every unit. An expression is below another of the same definition when its rank is lower, or the ranks are equal and its layer is lower. A program is ranked when:
 
-- every part of an expression is below it, and so is what a name or a projection reads in the same instance;
+- every part of an expression is below it, and so is what a name reads in the same instance;
 - a unit has a higher rank than its size, and a lower one than every expression that reads it;
-- what is read in another instance has a lower rank: for a projection, the member in every definition of `D̄`; for `unique` and `index`, the members of the key in every definition of `D̄`; for a member with a `given`, the arguments that bind it;
+- what is read in another instance, and what a projection reads, `self.l` included, has a lower rank: for a projection, the member in every definition of `D̄`; for `unique` and `index`, the members of the key in every definition of `D̄`; for a member with a `given`, the arguments that bind it;
 - **recursion over rows**: for a projection `t.l` with `t` of type `row(D)`, the member has a rank that is not higher;
 - **elements**: the binder of a list operator is not below the list operand; the fallback and the arguments that bind the member have a lower rank.
 

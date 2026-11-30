@@ -40,14 +40,14 @@ LLVM version: 21.1.3
 
 | Metric | Covered | Total | Percent |
 |--------|--------:|------:|--------:|
-| Lines | 4304 | 7157 | 60.14% |
-| Functions | 336 | 594 | 56.57% |
-| Regions | 6520 | 10704 | 60.91% |
+| Lines | 4442 | 7285 | 60.97% |
+| Functions | 347 | 603 | 57.55% |
+| Regions | 6761 | 10921 | 61.91% |
 
 ## Test run
 
-- Total: 325
-- Passed: 325
+- Total: 331
+- Passed: 331
 - Skipped: 0
 - Failed: 0
 
@@ -57,22 +57,23 @@ Sorted by line coverage ascending (weakest first). Only files under `src/` for t
 
 | Module | Line % | Function % | Region % | Lines covered/total |
 |--------|-------:|-----------:|---------:|--------------------:|
-| `mcp/http.rs` | 7.37 | 9.52 | 9.25 | 25/339 |
-| `server.rs` | 20.99 | 19.70 | 34.20 | 148/705 |
+| `mcp/http.rs` | 7.37 | 9.52 | 9.23 | 25/339 |
+| `server.rs` | 21.13 | 19.70 | 34.55 | 149/705 |
 | `unit_value_prompt.rs` | 46.90 | 58.82 | 48.31 | 174/371 |
-| `interactive.rs` | 53.53 | 46.94 | 51.47 | 1085/2027 |
-| `main.rs` | 61.99 | 69.35 | 56.48 | 460/742 |
+| `interactive.rs` | 55.13 | 47.68 | 53.11 | 1165/2113 |
 | `error_formatter.rs` | 62.69 | 100.00 | 64.71 | 42/67 |
-| `workspace.rs` | 74.19 | 68.00 | 76.37 | 457/616 |
+| `main.rs` | 65.32 | 74.19 | 61.14 | 501/767 |
+| `workspace.rs` | 74.03 | 68.00 | 76.27 | 456/616 |
 | `install.rs` | 78.79 | 68.18 | 75.74 | 416/528 |
 | `mcp/server.rs` | 83.00 | 80.83 | 82.30 | 1191/1435 |
 | `formatter.rs` | 84.76 | 80.00 | 86.05 | 89/105 |
 | `data_json.rs` | 96.67 | 80.00 | 93.88 | 29/30 |
 | `doc_fences.rs` | 97.92 | 100.00 | 97.98 | 188/192 |
+| `output.rs` | 100.00 | 100.00 | 100.00 | 17/17 |
 
 ## Related docs
 
 - [CLI integration test catalog](../../../cli/tests/README.md)
 - [Engine test coverage](engine.md)
 - [CLI benchmarks](../benchmarks/cli.md)
-<!-- coverage-input-digest: 5364a1966d6006db -->
+<!-- coverage-input-digest: 48474c47ab7a5b3c -->

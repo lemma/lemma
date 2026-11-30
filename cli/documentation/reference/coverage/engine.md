@@ -41,14 +41,14 @@ LLVM version: 21.1.3
 
 | Metric | Covered | Total | Percent |
 |--------|--------:|------:|--------:|
-| Lines | 71746 | 81886 | 87.62% |
-| Functions | 5424 | 6075 | 89.28% |
-| Regions | 106145 | 122283 | 86.80% |
+| Lines | 75265 | 85341 | 88.19% |
+| Functions | 5808 | 6453 | 90.00% |
+| Regions | 111933 | 128017 | 87.44% |
 
 ## Test run
 
-- Total: 4301
-- Passed: 4301
+- Total: 4693
+- Passed: 4693
 - Skipped: 0
 - Failed: 0
 
@@ -62,7 +62,7 @@ Sorted by line coverage ascending (weakest first). Only files under `src/` for t
 | `lib.rs` | 6.45 | 9.09 | 6.86 | 4/62 |
 | `mcp/error.rs` | 40.91 | 40.00 | 47.22 | 9/22 |
 | `api/response.rs` | 51.19 | 83.33 | 48.46 | 43/84 |
-| `computation/operation_result.rs` | 56.78 | 56.52 | 57.71 | 67/118 |
+| `computation/operation_result.rs` | 58.54 | 58.33 | 60.00 | 72/123 |
 | `evaluation/expression.rs` | 60.92 | 66.67 | 67.77 | 53/87 |
 | `computation/comparison.rs` | 72.63 | 87.50 | 67.50 | 130/179 |
 | `api/value.rs` | 73.76 | 75.00 | 79.28 | 104/141 |
@@ -70,61 +70,63 @@ Sorted by line coverage ascending (weakest first). Only files under `src/` for t
 | `computation/arithmetic.rs` | 76.83 | 72.55 | 73.40 | 756/984 |
 | `documentation/mod.rs` | 77.22 | 76.92 | 78.63 | 61/79 |
 | `mcp/tools.rs` | 80.13 | 71.43 | 78.95 | 383/478 |
-| `planning/types.rs` | 80.90 | 86.51 | 84.09 | 4511/5576 |
-| `planning/semantics.rs` | 81.98 | 84.38 | 81.43 | 5960/7270 |
-| `computation/units.rs` | 82.05 | 100.00 | 79.05 | 192/234 |
+| `planning/types.rs` | 81.99 | 87.46 | 84.91 | 4599/5609 |
+| `planning/semantics.rs` | 82.25 | 84.51 | 81.83 | 6032/7334 |
+| `computation/units.rs` | 82.48 | 100.00 | 79.61 | 193/234 |
 | `error.rs` | 83.74 | 83.02 | 78.51 | 443/529 |
-| `planning/graph.rs` | 84.64 | 88.66 | 84.62 | 9922/11722 |
-| `api/types.rs` | 85.07 | 93.55 | 87.00 | 302/355 |
+| `planning/graph.rs` | 85.49 | 90.23 | 85.63 | 11138/13028 |
 | `parsing/lexer.rs` | 85.53 | 97.62 | 78.02 | 739/864 |
-| `literals.rs` | 85.56 | 82.58 | 85.93 | 776/907 |
-| `planning/execution_plan.rs` | 85.73 | 79.22 | 83.41 | 3671/4282 |
+| `literals.rs` | 85.54 | 82.71 | 85.84 | 781/913 |
 | `computation/datetime.rs` | 85.90 | 82.42 | 84.40 | 944/1099 |
 | `result_value.rs` | 86.07 | 83.33 | 82.25 | 482/560 |
-| `evaluation/narration.rs` | 86.55 | 75.93 | 85.60 | 2014/2327 |
-| `evaluation/compute.rs` | 87.08 | 86.44 | 85.27 | 836/960 |
-| `api/show.rs` | 87.69 | 84.51 | 88.85 | 819/934 |
+| `planning/execution_plan.rs` | 86.33 | 82.01 | 84.27 | 3974/4603 |
+| `evaluation/narration.rs` | 86.78 | 75.93 | 85.88 | 2015/2322 |
 | `spec_set_id.rs` | 87.72 | 100.00 | 95.52 | 50/57 |
 | `computation/range.rs` | 88.10 | 94.12 | 83.33 | 185/210 |
-| `planning/show_expression.rs` | 88.59 | 83.33 | 88.96 | 427/482 |
-| `parsing/parser.rs` | 88.63 | 98.87 | 83.66 | 3478/3924 |
-| `planning/normalize.rs` | 88.86 | 91.01 | 87.87 | 2727/3069 |
-| `parsing/ast.rs` | 89.23 | 92.22 | 86.35 | 1351/1514 |
-| `evaluation/tree.rs` | 89.42 | 90.00 | 88.27 | 1791/2003 |
-| `evaluation/mod.rs` | 89.86 | 81.98 | 88.37 | 2074/2308 |
+| `api/show.rs` | 88.13 | 85.90 | 89.29 | 854/969 |
+| `parsing/parser.rs` | 88.77 | 98.91 | 83.85 | 3526/3972 |
+| `api/types.rs` | 88.80 | 96.77 | 90.44 | 317/357 |
+| `evaluation/compute.rs` | 88.88 | 88.89 | 87.51 | 935/1052 |
+| `planning/normalize.rs` | 89.07 | 91.10 | 88.16 | 2755/3093 |
+| `planning/show_expression.rs` | 89.09 | 85.71 | 90.03 | 400/449 |
+| `parsing/ast.rs` | 89.35 | 92.31 | 86.82 | 1359/1521 |
 | `planning/ordered_dispatch.rs` | 89.87 | 94.44 | 89.18 | 408/454 |
 | `string_distance.rs` | 90.48 | 83.33 | 93.22 | 57/63 |
 | `evaluation/list_ops.rs` | 90.75 | 100.00 | 87.89 | 353/389 |
 | `api/evaluate_data_json.rs` | 90.76 | 100.00 | 92.16 | 216/238 |
-| `planning/discovery.rs` | 91.44 | 97.96 | 92.62 | 1613/1764 |
-| `evaluation/explanations.rs` | 91.81 | 91.30 | 90.76 | 661/720 |
-| `formatting/mod.rs` | 91.92 | 98.94 | 91.32 | 1171/1274 |
+| `evaluation/tree.rs` | 91.22 | 91.58 | 89.97 | 1902/2085 |
+| `planning/discovery.rs` | 91.39 | 98.04 | 92.46 | 1688/1847 |
 | `parsing/arena.rs` | 92.03 | 88.00 | 92.27 | 254/276 |
+| `evaluation/explanations.rs` | 92.07 | 92.31 | 91.21 | 697/757 |
 | `computation/rational.rs` | 92.27 | 98.55 | 89.33 | 1206/1307 |
-| `planning/typing.rs` | 92.53 | 98.25 | 90.19 | 1065/1151 |
-| `planning/normalize/rewrite.rs` | 92.57 | 97.92 | 92.34 | 1346/1454 |
-| `formatting/expression.rs` | 92.59 | 98.44 | 92.63 | 837/904 |
+| `evaluation/mod.rs` | 92.31 | 84.80 | 90.96 | 2148/2327 |
+| `formatting/mod.rs` | 92.56 | 100.00 | 91.28 | 1294/1398 |
+| `planning/normalize/rewrite.rs` | 92.73 | 97.92 | 92.53 | 1339/1444 |
 | `registry.rs` | 92.76 | 97.53 | 94.50 | 999/1077 |
 | `parsing/mod.rs` | 92.96 | 99.26 | 89.22 | 2021/2174 |
+| `planning/typing.rs` | 93.12 | 98.33 | 90.87 | 1082/1162 |
+| `evaluation/rows.rs` | 93.21 | 87.50 | 92.31 | 151/162 |
 | `limits.rs` | 93.27 | 100.00 | 83.45 | 97/104 |
-| `engine.rs` | 93.38 | 92.41 | 93.24 | 2823/3023 |
+| `formatting/expression.rs` | 93.45 | 98.48 | 93.52 | 871/932 |
+| `engine.rs` | 93.49 | 92.41 | 93.32 | 2829/3026 |
 | `quality.rs` | 93.96 | 97.80 | 90.60 | 887/944 |
 | `planning/spec_value.rs` | 93.99 | 86.67 | 94.55 | 344/366 |
-| `evaluation/rows.rs` | 94.38 | 93.33 | 92.50 | 151/160 |
 | `planning/mod.rs` | 94.46 | 95.49 | 95.17 | 1740/1842 |
-| `evaluation/evaluate_data.rs` | 94.70 | 96.18 | 94.26 | 1857/1961 |
+| `planning/fill.rs` | 94.72 | 97.06 | 96.27 | 413/436 |
 | `planning/spec_set.rs` | 94.80 | 92.31 | 96.57 | 164/173 |
-| `planning/program.rs` | 94.82 | 96.88 | 94.71 | 494/521 |
+| `planning/program.rs` | 94.88 | 96.88 | 94.78 | 500/527 |
 | `computation/bigint/biguint.rs` | 95.62 | 98.63 | 93.28 | 721/754 |
-| `evaluation/conversion_trace.rs` | 95.86 | 100.00 | 96.87 | 255/266 |
-| `planning/unit_family.rs` | 95.88 | 100.00 | 95.76 | 419/437 |
+| `evaluation/evaluate_data.rs` | 95.67 | 96.35 | 95.62 | 1945/2033 |
 | `computation/measure_math.rs` | 96.13 | 100.00 | 94.14 | 149/155 |
-| `evaluation/response.rs` | 96.21 | 94.59 | 94.87 | 1065/1107 |
 | `deps.rs` | 96.23 | 100.00 | 96.47 | 51/53 |
+| `evaluation/conversion_trace.rs` | 96.24 | 100.00 | 97.11 | 256/266 |
+| `evaluation/response.rs` | 96.25 | 93.33 | 95.02 | 1051/1092 |
 | `computation/decimal_math.rs` | 96.30 | 100.00 | 96.39 | 208/216 |
-| `planning/unit_index.rs` | 96.37 | 96.38 | 96.36 | 1354/1405 |
-| `evaluation/branch_semantics.rs` | 96.77 | 100.00 | 90.18 | 90/93 |
-| `planning/instance_list.rs` | 97.15 | 95.79 | 95.58 | 989/1018 |
+| `planning/unit_index.rs` | 96.49 | 96.75 | 96.19 | 1458/1511 |
+| `planning/unit_family.rs` | 97.03 | 100.00 | 97.18 | 424/437 |
+| `evaluation/lookup.rs` | 97.12 | 94.03 | 95.49 | 540/556 |
+| `planning/instance_list.rs` | 97.13 | 95.79 | 95.51 | 980/1009 |
+| `evaluation/branch_semantics.rs` | 97.32 | 100.00 | 91.67 | 109/112 |
 | `parsing/source.rs` | 99.20 | 100.00 | 97.30 | 124/125 |
 | `computation/bigint/alloc.rs` | 100.00 | 100.00 | 97.37 | 20/20 |
 | `planning/explanation.rs` | 100.00 | 100.00 | 100.00 | 16/16 |
@@ -134,4 +136,4 @@ Sorted by line coverage ascending (weakest first). Only files under `src/` for t
 - [Engine integration test catalog](../../../engine/tests/README.md) — qualitative map of scenarios and subsystem overlap clusters
 - [CLI test coverage](cli.md)
 - [Engine benchmarks](../benchmarks/engine.md)
-<!-- coverage-input-digest: 6260bb35ee26df5b -->
+<!-- coverage-input-digest: d250b87139772229 -->

@@ -8,7 +8,7 @@ repository = "https://github.com/lemma/lemma"
 
 [grammars.lemma]
 repository = "https://github.com/lemma/lemma"
-rev = "a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b"
+rev = "ebe328c2d6eae81a0ecc46d54d54a5e61f540cb3"
 path = "engine/lsp/editors/zed/grammars/tree-sitter-lemma"
 
 [language_servers.lemma]

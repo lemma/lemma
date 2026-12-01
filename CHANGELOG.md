@@ -2,7 +2,7 @@
 
 Releases cover the Lemma engine, `lemma` CLI, OpenAPI crate, LSP, SDKs and VS Code extension. They all follow the same version everywhere. The release version is `[workspace.package] version` in the root `Cargo.toml`. Git tags follow `lemma-v{version}` (for example `lemma-v0.8.20`); releases before the rename used `cli-v{version}`. Draft notes for the next version quickly by running `cargo changelog` to print `git diff` / `git log` since the latest release tag (`xtask` `versions-diff`).
 
-## [0.11.4] - 2026-11-30
+## [0.11.4] - 2026-12-01
 
 Data is filled by one rule: every `uses` and every list row is its own instance of its spec, holding only the values written on it or supplied for it, and a row put in from an instance starts as a copy of it. A value is written once, a list takes the bindings of the `uses` it names, and evaluation data for an instance reaches the rows copied from it. `uses global` gives every spec of a repository one instance of a spec per evaluation. `uses -> with` can fill a field of one row a used spec writes. The Java / Kotlin and C# / .NET SDKs are removed. The language server opens the declaration a name refers to, a Zed extension runs it, and `lemma format` keeps expressions within 56 columns.
 

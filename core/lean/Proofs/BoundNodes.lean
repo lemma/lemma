@@ -1,7 +1,7 @@
 module
 public import Proofs.BoundFrames
 
-/-! The length bound of the answer (`CORE.md` 6.6), the counting: the places that a program can have
+/-! The length bound of the answer (`Program.bound`), the counting: the places that a program can have
 in an answer are, for each occurrence of an expression, the places of the frames of its scope; the
 frames of a scope are a set, with the frames of a list operator's body made from the elements of
 its operand. The number of those places is at most the bound when every set has at most as many

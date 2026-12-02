@@ -2,7 +2,7 @@ module
 
 public import Proofs.Units
 
-/-! Theorem 6, units (`CORE.md` 12): the amounts that evaluation combines are of one measure, and the
+/-! Theorem 6, units: the amounts that evaluation combines are of one measure, and the
 sizes of supplied amounts are read. -/
 
 @[expose] public section
@@ -14,7 +14,7 @@ open Classical
 theorem amountsOfTheirMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) :
     AmountsOfTheirMeasure c A L es := by
   intro hS hL e he
-  obtain ⟨d, Γ, a, ns, hocc, hF, hT⟩ := typeSoundness c A L es hS hL e he
+  obtain ⟨d, Γ, a, ns, hocc, hF, hT, -⟩ := typeSoundness c A L es hS hL e he
   refine ⟨d, Γ, a, ns, hocc, hF, fun M ht v hv => ?_⟩
   have h := hT _ ht
   rw [hv] at h

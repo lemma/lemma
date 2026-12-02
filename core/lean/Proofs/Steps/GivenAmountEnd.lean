@@ -1,0 +1,226 @@
+module
+public import Proofs.Steps.GivenAmountState
+
+/-! Package F2-C2: the end of `amount_sizes`, after the outcomes of the sizes: the strict operator,
+the dimension of the factors, the sizes and the supplied amount. -/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
+
+namespace Lemma.Link
+
+open Lemma.Ir
+
+/-- The end of `amount_sizes` (`Strict`, then `supplied_out`). -/
+def amEnd (ctx : eval.context.Ctx) (heap1 : eval.heap.Heap) (s : eval.given.Sup)
+    (n : math.rationals.Rational) (fs : Slice eval.request.ReqFactor) (exps : alloc.vec.Vec I64)
+    (reads : alloc.vec.Vec eval.outcome.Place) (all : alloc.vec.Vec eval.outcome.Outcome) :
+    Result (eval.outcome.Stepped × eval.heap.Heap) := do
+  let s5 ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref all)
+  match s5 with
+  | eval.outcomes.Strict.Values vs =>
+    let v ← eval.given.measure_exponents fs
+    let s6 := alloc.vec.Vec.deref v
+    let dimension ← eval.context.Ctx.factors_dimension_narrow ctx s6
+    let s7 := alloc.vec.Vec.deref vs
+    let i := Slice.len fs
+    let size_values ← eval.copies.copy_tail s7 i
+    let s8 := alloc.vec.Vec.deref exps
+    let s9 := alloc.vec.Vec.deref dimension
+    let s10 := alloc.vec.Vec.deref size_values
+    let (out, heap2) ← eval.units.supplied_out ctx heap1 s.frame n s8 s9 s10
+    match out with
+    | none => fail Error.panic
+    | some o => ok (eval.outcome.Stepped.Done reads o, heap2)
+  | eval.outcomes.Strict.Violation o => ok (eval.outcome.Stepped.Done reads o, heap1)
+
+theorem ga_exps_rep {cells : List eval.heap.Cell} {fs : List eval.request.ReqFactor}
+    {fl : List (Key × Nat × Nat × Int)} (hF : List.Forall₂ (ReqFactorRep cells) fs fl) :
+    (fs.map fun f => f.exponent).map (fun z => z.val) = fl.map fun f => f.2.2.2 := by
+  induction hF with
+  | nil => rfl
+  | cons h _ ih =>
+    simp only [List.map_cons, List.cons.injEq]
+    exact ⟨h.2.2.2.1, ih⟩
+
+theorem ga_names_rep {cells : List eval.heap.Cell} {fs : List eval.request.ReqFactor}
+    {fl : List (Key × Nat × Nat × Int)} (hF : List.Forall₂ (ReqFactorRep cells) fs fl) :
+    List.Forall₂ (fun (p : Usize × Usize) (q : Nat × Nat) => NatRep p.1 q.1 ∧ NatRep p.2 q.2)
+      (fs.map fun f => (f.measure, f.unit)) (fl.map fun f => (f.2.1, f.2.2.1)) := by
+  induction hF with
+  | nil => exact .nil
+  | cons h _ ih => exact .cons ⟨h.2.1, h.2.2.1⟩ ih
+
+theorem ga_fd_rep {cells : List eval.heap.Cell} {fs : List eval.request.ReqFactor}
+    {fl : List (Key × Nat × Nat × Int)} (hF : List.Forall₂ (ReqFactorRep cells) fs fl) :
+    List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
+      NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) (fs.map fun f => (f.measure, f.exponent)) fl := by
+  induction hF with
+  | nil => exact .nil
+  | cons h _ ih => exact .cons ⟨h.2.1, h.2.2.2⟩ ih
+
+theorem ga_mapM_value_len {os : List Outcome} {xs : List Value}
+    (h : os.mapM Outcome.value? = some xs) : os.all Outcome.IsVal = true ∧ xs.length = os.length := by
+  induction os generalizing xs with
+  | nil => simp at h; subst h; simp
+  | cons o os ih =>
+    cases o with
+    | val v =>
+      simp only [List.mapM_cons, Outcome.value?] at h
+      cases hr : os.mapM Outcome.value? with
+      | none => simp [hr] at h
+      | some ys =>
+        simp [hr] at h
+        subst h
+        obtain ⟨h1, h2⟩ := ih hr
+        simp [Outcome.IsVal, h1, h2]
+    | violation ss hne => simp [List.mapM_cons, Outcome.value?] at h
+
+theorem ga_shape_amount_inv {c : Ctx} {d l : Nat} {M' : Meas} {n : ℚ}
+    {fs : List (Key × Nat × Nat × Int)}
+    (h : Shape c d l (.elem (.measure M')) (.amount n fs)) :
+    ∃ dim, M' = .dimension dim ∧ fs ≠ [] ∧
+      (∀ f ∈ fs, ∃ dd e, c.evidence.site f.1 = some dd ∧
+        (c.prog.definitions[dd]?).bind (·.size f.2.1 f.2.2.1) = some e ∧
+        c.evidence.unit dd f.2.1 f.2.2.1 < c.evidence.member d l) ∧
+      c.prog.factorsDim fs = dim := by
+  cases h with
+  | amount h hf hu hd => exact ⟨_, rfl, hf, hu, hd⟩
+
+theorem AmOk.fits (A : AmIn) (hOk : AmOk A) : (A.c.prog.factorsDim A.fl).Fits64 := by
+  obtain ⟨dim, hM, -, -, hd⟩ := ga_shape_amount_inv hOk.hShape
+  rw [hd]
+  have := hOk.hNamed
+  rw [hM] at this
+  exact this.2
+
+theorem AmOk.len_eq (A : AmIn) (hOk : AmOk A) : A.fs.val.length = A.fl.length :=
+  hOk.hF.length_eq
+
+/-- What the end of `amount_sizes` gives, from the outcomes of the paths and of the sizes. -/
+theorem ga_end (H : AmHyps) (A : AmIn) (hOk : AmOk A) {heap2 : eval.heap.Heap}
+    (hext : HeapExtends A.heap0 heap2)
+    (hE2 : StepEnvCore A.ctx heap2 A.c A.L A.memo A.es) (hcs2 : CellsSmall heap2)
+    (hroom : heap2.cells.val.length + 8 < Usize.max)
+    {exps : alloc.vec.Vec I64} (hexps : exps.val.map (fun z => z.val) = A.exps)
+    {reads : alloc.vec.Vec eval.outcome.Place} {all : alloc.vec.Vec eval.outcome.Outcome}
+    {osA : List Outcome}
+    (hall : List.Forall₂ (OutcomeRep A.nodes heap2.cells.val) all.val osA)
+    (hlenA : A.fl.length ≤ osA.length) :
+    (∀ y, amEnd A.ctx heap2 A.s A.n A.fs exps reads all = .ok y →
+      ∃ o heap3 o_l, y = (.Done reads o, heap3) ∧ HeapExtends heap2 heap3 ∧
+        WfHeap A.nodes heap3.cells.val ∧ CellsSmall heap3 ∧
+        heap3.cells.val.length ≤ heap2.cells.val.length + 8 ∧
+        OutcomeRep A.nodes heap3.cells.val o o_l ∧ strict osA A.sup = some o_l) ∧
+    (∀ o_l, strict osA A.sup = some o_l →
+      ∃ o heap3, amEnd A.ctx heap2 A.s A.n A.fs exps reads all = .ok (.Done reads o, heap3) ∧
+        HeapExtends heap2 heap3 ∧ WfHeap A.nodes heap3.cells.val ∧ CellsSmall heap3 ∧
+        heap3.cells.val.length ≤ heap2.cells.val.length + 8 ∧
+        OutcomeRep A.nodes heap3.cells.val o o_l) := by
+  have hpure := ga_pure hE2 hcs2
+  have hwf2 : WfHeap A.nodes heap2.cells.val := hE2.2.1.2.2.1
+  obtain ⟨r, hr, hrr⟩ := ga_strict (alloc.vec.Vec.deref all) osA hpure
+    (by simpa [alloc.vec.Vec.deref] using hall)
+  unfold amEnd
+  rw [hr]
+  simp only [bind_ok]
+  cases r with
+  | Violation o =>
+    obtain ⟨hnot, hrep⟩ := hrr
+    have hstrict : strict osA A.sup = Outcome.needed osA := by
+      unfold strict
+      simp [hnot]
+    obtain ⟨o_l, hol, hol'⟩ : ∃ o_l, Outcome.needed osA = some o_l ∧
+        OutcomeRep A.nodes heap2.cells.val o o_l := by
+      cases hn : Outcome.needed osA with
+      | none => simp [OptOutcomeRep, hn] at hrep
+      | some o_l => exact ⟨o_l, rfl, by simpa [OptOutcomeRep, hn] using hrep⟩
+    refine ⟨?_, ?_⟩
+    · intro y hy
+      have hy' := Result.ok_injective hy
+      exact ⟨o, heap2, o_l, hy'.symm, List.prefix_refl _, hwf2, hcs2, le_add_right le_rfl, hol',
+        by rw [hstrict, hol]⟩
+    · intro o_l' hs
+      rw [hstrict, hol] at hs
+      obtain rfl := Option.some.inj hs
+      exact ⟨o, heap2, rfl, List.prefix_refl _, hwf2, hcs2, le_add_right le_rfl, hol'⟩
+  | Values vs =>
+    obtain ⟨xs, hxs, hvrep⟩ := hrr
+    obtain ⟨hallv, hlenx⟩ := ga_mapM_value_len hxs
+    have hstrict : strict osA A.sup = A.sup xs := by
+      unfold strict
+      simp [hallv, hxs]
+    have hnlen : (Slice.len A.fs).val = A.fl.length := by
+      rw [Slice.len_val]
+      exact hOk.len_eq
+    obtain ⟨v, hv, hvval⟩ := gv_spec_ok (ga_measure_exponents A.fs)
+    rw [hv]
+    simp only [bind_ok]
+    have hfd : List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
+        NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) (alloc.vec.Vec.deref v).val A.fl := by
+      have := ga_fd_rep hOk.hF
+      simpa [alloc.vec.Vec.deref, hvval] using this
+    obtain ⟨dimension, hdim, hdr⟩ := gv_spec_ok
+      (ga_factors_narrow H.factorsDim (alloc.vec.Vec.deref v) A.fl hE2 (gs_amount_len hOk.hcost) hfd (AmOk.fits A hOk))
+    rw [hdim]
+    simp only [bind_ok]
+    have hvlen : (alloc.vec.Vec.deref vs).val.length = xs.length := by
+      have := hvrep.length_eq
+      simpa [ids, alloc.vec.Vec.deref] using this
+    have hcl : (Slice.len A.fs).val ≤ (alloc.vec.Vec.deref vs).val.length := by
+      omega
+    obtain ⟨sv, hsv, hsvval⟩ := gv_spec_ok (ga_copy_tail (alloc.vec.Vec.deref vs) (Slice.len A.fs) hcl)
+    rw [hsv]
+    simp only [bind_ok]
+    have hvals : ValuesRep A.nodes heap2.cells.val (alloc.vec.Vec.deref sv) (xs.drop A.fl.length) := by
+      have h1 := List.forall₂_drop A.fl.length hvrep
+      have h2 : (alloc.vec.Vec.deref sv).val.map (fun z => z.val) =
+          (ids vs).drop A.fl.length := by
+        rw [s1_deref_val, hsvval, hnlen, s1_deref_val]
+        simp [ids, List.map_drop]
+      unfold ValuesRep
+      rw [h2]
+      exact h1
+    have hframe : FrameRep A.nodes heap2.cells.val A.s.frame.val A.Φ :=
+      ga_frameRep_ext hext hOk.hS.1
+    have hexps' : (alloc.vec.Vec.deref exps).val.map (fun z => z.val) = A.exps := by
+      rw [s1_deref_val]; exact hexps
+    have hdr' : DimListRep (alloc.vec.Vec.deref dimension).val (A.c.prog.factorsDim A.fl) := by
+      rw [s1_deref_val]; exact hdr
+    obtain ⟨out, heap3, hso, hext3, hlen3, hcs3, hwf3, hor⟩ := H.supplied A.ctx heap2 A.c A.s.frame A.Φ
+      A.n A.nq (alloc.vec.Vec.deref exps) (alloc.vec.Vec.deref dimension)
+      (alloc.vec.Vec.deref sv) (xs.drop A.fl.length) A.exps (A.c.prog.factorsDim A.fl) hpure hframe
+      hOk.hn hOk.hq hexps' hdr' hvals hroom A.names (by simp [AmIn.names, AmIn.exps])
+    rw [hso]
+    simp only [bind_ok]
+    have hsup : A.sup xs = Ir.suppliedOut A.c A.Φ A.names A.nq A.exps (A.c.prog.factorsDim A.fl)
+        (xs.drop A.fl.length) := rfl
+    cases out with
+    | none =>
+      refine ⟨?_, ?_⟩
+      · intro y hy
+        exact absurd hy (by simp)
+      · intro o_l hs
+        rw [hstrict, hsup] at hs
+        cases hl : Ir.suppliedOut A.c A.Φ A.names A.nq A.exps (A.c.prog.factorsDim A.fl)
+          (xs.drop A.fl.length) with
+        | none => rw [hl] at hs; simp at hs
+        | some _ => rw [hl] at hor; exact absurd hor (by simp [OptOutcomeRep])
+    | some o =>
+      cases hl : Ir.suppliedOut A.c A.Φ A.names A.nq A.exps (A.c.prog.factorsDim A.fl)
+          (xs.drop A.fl.length) with
+      | none => rw [hl] at hor; exact absurd hor (by simp [OptOutcomeRep])
+      | some o_l =>
+        rw [hl] at hor
+        have hor' : OutcomeRep A.nodes heap3.cells.val o o_l := hor
+        refine ⟨?_, ?_⟩
+        · intro y hy
+          have hy' := Result.ok_injective hy
+          exact ⟨o, heap3, o_l, hy'.symm, hext3, hwf3, hcs3, hlen3, hor', by rw [hstrict, hsup, hl]⟩
+        · intro o_l' hs
+          rw [hstrict, hsup, hl] at hs
+          obtain rfl := Option.some.inj hs
+          exact ⟨o, heap3, rfl, hext3, hwf3, hcs3, hlen3, hor'⟩
+
+end Lemma.Link

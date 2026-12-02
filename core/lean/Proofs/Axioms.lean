@@ -1,0 +1,65 @@
+module
+public import Proofs.Theorems
+
+/-! The assumptions of every theorem of `Proofs/Theorems.lean`: Lean's own axioms only (`propext`,
+`Classical.choice`, `Quot.sound`). `cargo run -p xtask -- verified` fails on any other axiom, and on a
+missing report. -/
+
+#print axioms Lemma.Proofs.answering
+#print axioms Lemma.Proofs.Answering.explain_swept
+#print axioms Lemma.Ir.failsComplete
+#print axioms Lemma.Ir.reportsExact
+#print axioms Lemma.Ir.reportsComplete_of
+#print axioms Lemma.Ir.reportsPrimary
+#print axioms Lemma.Link.reports_capacity
+#print axioms Lemma.Ir.typeSoundness
+#print axioms Lemma.Ir.lengthSoundness
+#print axioms Lemma.Ir.answerExists_final
+#print axioms Lemma.Ir.answerWithinBound
+#print axioms Lemma.Ir.determinism
+#print axioms Lemma.Ir.explainAgrees
+#print axioms Lemma.Ir.explainOutcomes
+#print axioms Lemma.Ir.provenance
+#print axioms Lemma.Ir.sourcesPure
+#print axioms Lemma.Ir.sourcesTidy
+#print axioms Lemma.Ir.raisedOnce
+#print axioms Lemma.Ir.explains
+#print axioms Lemma.Ir.amountsOfOneMeasure
+#print axioms Lemma.Ir.stepsOfOneMeasure
+#print axioms Lemma.Ir.dimensionsAdd
+#print axioms Lemma.Ir.unitProducts
+#print axioms Lemma.Ir.suppliedProducts
+#print axioms Lemma.Ir.amountOverUnit
+#print axioms Lemma.Ir.unitSizes
+#print axioms Lemma.Ir.tablesLinked
+#print axioms Lemma.Ir.derivedTablesLinked
+#print axioms Lemma.Ir.amountsOfTheirMeasure
+#print axioms Lemma.Ir.rangesOfOneMeasure
+#print axioms Lemma.Ir.membersOfOneMeasure
+#print axioms Lemma.Ir.sumsOfOneMeasure
+#print axioms Lemma.Ir.sortsOfOneMeasure
+#print axioms Lemma.Ir.keyedOfOneMeasure
+#print axioms Lemma.Ir.lookupsOfOneMeasure
+#print axioms Lemma.Ir.suppliedAmounts
+#print axioms Lemma.Ir.suppliedSizes
+#print axioms Lemma.Ir.stability
+#print axioms Lemma.Ir.framesSited
+#print axioms Lemma.Ir.rangeOrder
+#print axioms Lemma.Ir.primitiveSound
+#print axioms Lemma.Ir.primitiveSoundAll
+#print axioms Lemma.Ir.exactArithmetic
+#print axioms Lemma.Ir.approximateIsDefined
+#print axioms Lemma.Ir.primitiveFlat
+#print axioms Lemma.Ir.primitiveRequirements
+#print axioms Lemma.Ir.primitiveRanges
+#print axioms Lemma.Ir.orderingIsTotalPreorder
+#print axioms Lemma.Ir.arithmeticDefined
+#print axioms Lemma.Ir.roundingDefined
+#print axioms Lemma.Ir.comparisonsDefined
+#print axioms Lemma.Ir.simpleOperatorsDefined
+#print axioms Lemma.Ir.approximateDefined
+#print axioms Lemma.Ir.roundedIsNearest
+#print axioms Lemma.Ir.precisionFailsOnlyNearHalves
+#print axioms Lemma.Ir.listKeys
+#print axioms Lemma.Ir.listKeys_eval
+#print axioms Lemma.Ir.finalIsFinal

@@ -14,7 +14,7 @@ public import Proofs.RankFamE3
 public import Proofs.RankFamF2
 public import Proofs.RankFamF3
 
-/-! Theorem 2, the answer exists (`CORE.md` 12): from the preservation of the rank invariant by
+/-! Theorem 2, the answer exists: from the preservation of the rank invariant by
 every family of the rules (`Proofs/RankFam*.lean`), the roots and the swept places. -/
 
 @[expose] public section

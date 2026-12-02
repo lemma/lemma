@@ -3,7 +3,7 @@ open Lake DSL
 
 /-! What is proven of `core`. `Generated` is the Lean that Charon and Aeneas make from the Rust
 (rebuilt by `cargo run -p xtask -- verified`), `Specification` is what must hold of it, and
-`Proofs` proves that it does (the earlier one is in `core/lean-old`). -/
+`Proofs` proves that it does. -/
 
 require aeneas from git "https://github.com/AeneasVerif/aeneas" @
   "2e3d4488280bb8a95411db81019a7854a784861f" / "backends/lean"

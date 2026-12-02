@@ -1,7 +1,7 @@
 module
 public import Proofs.AnswerExtend
 
-/-! Theorem 2, the answer exists (`CORE.md` 12): the assignment from progress.
+/-! Theorem 2, the answer exists: the assignment from progress.
 
 A set of places `Fr` (the framed places), an invariant `Ok` of the outcomes of places, and a
 well-founded order `Lower` give an assignment of outcomes (`WeakAssignment`) when

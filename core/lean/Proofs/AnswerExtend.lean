@@ -2,7 +2,7 @@ module
 public import Proofs.AnswerExists
 public import Proofs.Bound
 
-/-! Theorem 2, the answer exists (`CORE.md` 12): the extension argument.
+/-! Theorem 2, the answer exists: the extension argument.
 
 What remains of theorem 2 after the bound is the evaluation itself: an outcome for every place that
 a sweep reaches, each given by its rule from outcomes of places that are lower in a well-founded

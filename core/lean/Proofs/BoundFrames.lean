@@ -3,7 +3,7 @@ public import Proofs.TypeSound.P_OccB
 public import Proofs.AnswerExists
 public import Proofs.Order
 
-/-! The length bound of the answer (`CORE.md` 6.6), the part that is about the program only: the
+/-! The length bound of the answer (`Program.bound`), the part that is about the program only: the
 number of frames of a definition is stable in its fuel, and a definition that an application is of has
 a smaller number than the one it occurs in, also in the occurrences with other frame counts. The
 program lists its definitions in any order: the number is the one that the plan finds from the

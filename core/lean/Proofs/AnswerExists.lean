@@ -3,7 +3,7 @@ public import Proofs.TypeSound.Main4
 public import Proofs.Explains
 public import Mathlib.SetTheory.Ordinal.Rank
 
-/-! Theorem 2, the answer exists (`CORE.md` 12): the assembly.
+/-! Theorem 2, the answer exists: the assembly.
 
 An answer is built from a **closed assignment** `G` of outcomes to places: a finite set of places, each
 given by its rule from the outcomes of places that are lower in a well-founded order, the set closed

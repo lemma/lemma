@@ -1,439 +1,271 @@
-//! The IR (`CORE.md` 3.3, 4, 5): what a program is.
+//! Expressions in a table, and programs.
+//!
+//! An expression is a node whose parts are ids of earlier nodes, so an id is greater than the ids
+//! of its parts. The table is hash-consed: an expression is found before it is added, so two ids
+//! are equal exactly when the expressions are.
 
-use crate::math::calendar::{Date, Time};
+use crate::ir::syntax::{
+    same_direction, same_elem, same_ids, same_op, same_ty, Direction, Elem, Op, Ty,
+};
+use crate::math::naturals;
 use crate::math::rationals::Rational;
 
-/// Where a path starts (3.3): the instance of the scope, a field of it, or a variable.
-#[derive(Clone, Copy)]
-pub enum Root {
-    Own,
-    Field(usize),
-    Variable(usize),
+/// A factor of a unit: the instance expression, the measure, the unit and the exponent.
+pub struct Factor {
+    pub instance: usize,
+    pub measure: usize,
+    pub unit: usize,
+    pub exponent: i64,
 }
 
-/// A path (3.3), from the labels that are read, with the definitions its instance is of, which
-/// ascend.
-#[derive(Clone)]
-pub struct Path {
-    pub root: Root,
-    pub labels: Vec<usize>,
-    pub definitions: Vec<usize>,
+/// An argument of an application: the label of the member it binds and its expression.
+pub struct Argument {
+    pub label: usize,
+    pub expr: usize,
 }
 
-/// The origin of a measure type (3.3): which instance sizes its values.
-#[derive(Clone)]
-pub enum Owned {
-    None,
-    By(Path),
-    Several,
+/// A branch of a `choose`: its condition and its value.
+pub struct Branch {
+    pub condition: usize,
+    pub value: usize,
 }
 
-/// A measure type (4.1): a family, some units of it, which ascend, and an origin.
-#[derive(Clone)]
-pub struct MeasureType {
-    pub family: usize,
-    pub units: Vec<usize>,
-    pub owned: Owned,
+/// An expression. A binder is read by its position among the binders in scope.
+pub enum Node {
+    Boolean(bool),
+    Number(Rational),
+    /// The code points of a text.
+    Text(Vec<u32>),
+    /// The external value of the member with this label, and its fallback.
+    Given(usize, Option<usize>),
+    SelfInstance,
+    Name(usize),
+    Binder(usize),
+    /// The operand, the label, the definitions the operand may be an instance of, the type.
+    Project(usize, usize, Vec<usize>, Ty),
+    /// The definition, the name, the arguments.
+    Apply(usize, usize, Vec<Argument>),
+    Unit(Vec<Factor>),
+    Prim(Op, Vec<usize>),
+    Range(usize, usize),
+    Lower(usize),
+    Upper(usize),
+    Member(usize, usize),
+    And(Vec<usize>),
+    Or(Vec<usize>),
+    /// The default, the branches in order, the type.
+    Choose(usize, Vec<Branch>, Ty),
+    /// The goal, the arguments, the type.
+    Violate(usize, Vec<usize>, Ty),
+    List(Vec<usize>, Elem),
+    Append(usize, usize),
+    Map(usize, usize),
+    Filter(usize, usize),
+    Sort(usize, usize, Direction),
+    Find(usize, usize),
+    Any(usize, usize),
+    All(usize, usize),
+    Sum(usize, usize, Elem),
+    Product(usize, usize),
+    Top(usize, usize),
+    First(usize),
+    Last(usize),
+    Unique(usize),
+    Index(usize),
+    Lookup(usize, Vec<usize>),
+    /// The size of a unit of a measure in the instance of the frame.
+    SizeOf(usize, usize),
 }
 
-/// The type of the ends of a range (4.1).
-#[derive(Clone)]
-pub enum EndType {
-    Number,
-    Ratio,
-    Date,
-    Time,
-    Measure(MeasureType),
+fn same_words(a: &[u32], b: &[u32]) -> bool {
+    let mut same = a.len() == b.len();
+    let mut i = 0;
+    while same && i < a.len() {
+        same = a[i] == b[i];
+        i += 1;
+    }
+    same
 }
 
-/// The kind of a part of a key (4.1).
-#[derive(Clone, Copy)]
-pub enum KeyKind {
-    Boolean,
-    Number,
-    Ratio,
-    Text,
-    Date,
-    Time,
-    /// Measures of a family.
-    Measure(usize),
+fn same_option(a: Option<usize>, b: Option<usize>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
 }
 
-/// The type of a part of a key (4.1): values of a kind, or ranges of them.
-#[derive(Clone, Copy)]
-pub struct KeyPart {
-    pub kind: KeyKind,
-    pub range: bool,
+fn same_arguments(a: &[Argument], b: &[Argument]) -> bool {
+    let mut same = a.len() == b.len();
+    let mut i = 0;
+    while same && i < a.len() {
+        same = a[i].label == b[i].label && a[i].expr == b[i].expr;
+        i += 1;
+    }
+    same
 }
 
-/// An index type (4.1): of at most a number of rows that are instances of these definitions, which
-/// ascend, by keys of these parts.
-#[derive(Clone)]
-pub struct IndexType {
-    pub length: usize,
-    pub definitions: Vec<usize>,
-    pub key: Vec<KeyPart>,
+fn same_factors(a: &[Factor], b: &[Factor]) -> bool {
+    let mut same = a.len() == b.len();
+    let mut i = 0;
+    while same && i < a.len() {
+        same = a[i].instance == b[i].instance
+            && a[i].measure == b[i].measure
+            && a[i].unit == b[i].unit
+            && a[i].exponent == b[i].exponent;
+        i += 1;
+    }
+    same
 }
 
-/// What a type is, but for its lists (4.1).
-#[derive(Clone)]
-pub enum Base {
-    Boolean,
-    Number,
-    Ratio,
-    /// An instance of one of these definitions, which ascend.
-    Instance(Vec<usize>),
-    /// A row of the instance, of its definition (5.5).
-    Row(usize),
-    Measure(MeasureType),
-    Text,
-    Date,
-    Time,
-    Range(EndType),
-    Index(IndexType),
+fn same_branches(a: &[Branch], b: &[Branch]) -> bool {
+    let mut same = a.len() == b.len();
+    let mut i = 0;
+    while same && i < a.len() {
+        same = a[i].condition == b[i].condition && a[i].value == b[i].value;
+        i += 1;
+    }
+    same
 }
 
-/// A date as it is written: with its offset, or to be placed in that of the request (3.4).
-#[derive(Clone, Copy)]
-pub struct WrittenDate {
-    pub date: Date,
-    pub placed: bool,
+/// Two well formed numbers are equal when their fields are: the representation is canonical.
+pub fn same_rational(x: &Rational, y: &Rational) -> bool {
+    x.negative == y.negative
+        && naturals::same(&x.numerator, &y.numerator)
+        && naturals::same(&x.denominator, &y.denominator)
 }
 
-/// A time as it is written: with its offset, or to be placed in that of the request (3.4).
-#[derive(Clone, Copy)]
-pub struct WrittenTime {
-    pub time: Time,
-    pub placed: bool,
+/// Two expressions are equal when they are of one form with the same fields; the parts are ids.
+pub fn same_node(a: &Node, b: &Node) -> bool {
+    match (a, b) {
+        (Node::Boolean(x), Node::Boolean(y)) => x == y,
+        (Node::Number(x), Node::Number(y)) => same_rational(x, y),
+        (Node::Text(x), Node::Text(y)) => same_words(x, y),
+        (Node::Given(l, f), Node::Given(m, g)) => l == m && same_option(*f, *g),
+        (Node::SelfInstance, Node::SelfInstance) => true,
+        (Node::Name(x), Node::Name(y)) => x == y,
+        (Node::Binder(x), Node::Binder(y)) => x == y,
+        (Node::Project(e, l, s, t), Node::Project(f, m, r, u)) => {
+            e == f && l == m && same_ids(s, r) && same_ty(t, u)
+        }
+        (Node::Apply(d, n, x), Node::Apply(f, m, y)) => d == f && n == m && same_arguments(x, y),
+        (Node::Unit(x), Node::Unit(y)) => same_factors(x, y),
+        (Node::Prim(o, x), Node::Prim(p, y)) => same_op(*o, *p) && same_ids(x, y),
+        (Node::Range(a1, b1), Node::Range(a2, b2)) => a1 == a2 && b1 == b2,
+        (Node::Lower(x), Node::Lower(y)) => x == y,
+        (Node::Upper(x), Node::Upper(y)) => x == y,
+        (Node::Member(a1, b1), Node::Member(a2, b2)) => a1 == a2 && b1 == b2,
+        (Node::And(x), Node::And(y)) => same_ids(x, y),
+        (Node::Or(x), Node::Or(y)) => same_ids(x, y),
+        (Node::Choose(d, x, t), Node::Choose(e, y, u)) => {
+            d == e && same_branches(x, y) && same_ty(t, u)
+        }
+        (Node::Violate(g, x, t), Node::Violate(h, y, u)) => {
+            g == h && same_ids(x, y) && same_ty(t, u)
+        }
+        (Node::List(x, t), Node::List(y, u)) => same_ids(x, y) && same_elem(t, u),
+        (Node::Append(a1, b1), Node::Append(a2, b2)) => a1 == a2 && b1 == b2,
+        (Node::Map(a1, b1), Node::Map(a2, b2)) => a1 == a2 && b1 == b2,
+        (Node::Filter(a1, b1), Node::Filter(a2, b2)) => a1 == a2 && b1 == b2,
+        (Node::Sort(a1, b1, d1), Node::Sort(a2, b2, d2)) => {
+            a1 == a2 && b1 == b2 && same_direction(*d1, *d2)
+        }
+        (Node::Find(a1, b1), Node::Find(a2, b2)) => a1 == a2 && b1 == b2,
+        (Node::Any(a1, b1), Node::Any(a2, b2)) => a1 == a2 && b1 == b2,
+        (Node::All(a1, b1), Node::All(a2, b2)) => a1 == a2 && b1 == b2,
+        (Node::Sum(a1, b1, t), Node::Sum(a2, b2, u)) => a1 == a2 && b1 == b2 && same_elem(t, u),
+        (Node::Product(a1, b1), Node::Product(a2, b2)) => a1 == a2 && b1 == b2,
+        (Node::Top(a1, b1), Node::Top(a2, b2)) => a1 == a2 && b1 == b2,
+        (Node::First(x), Node::First(y)) => x == y,
+        (Node::Last(x), Node::Last(y)) => x == y,
+        (Node::Unique(x), Node::Unique(y)) => x == y,
+        (Node::Index(x), Node::Index(y)) => x == y,
+        (Node::Lookup(t, x), Node::Lookup(u, y)) => t == u && same_ids(x, y),
+        (Node::SizeOf(a1, b1), Node::SizeOf(a2, b2)) => a1 == a2 && b1 == b2,
+        _ => false,
+    }
 }
 
-/// A type (4.1): a base, or the lists of at most a number of elements of it.
-pub struct Ty {
-    pub list: Option<usize>,
-    pub base: Base,
+/// The table of the expressions of a program: every part of a node is the id of an earlier node.
+pub struct Exprs {
+    pub nodes: Vec<Node>,
 }
 
-impl Clone for Ty {
-    fn clone(&self) -> Ty {
-        Ty {
-            list: self.list,
-            base: self.base.clone(),
+impl Exprs {
+    pub fn new() -> Exprs {
+        Exprs { nodes: Vec::new() }
+    }
+
+    /// The id of an expression that the table has.
+    pub fn find(&self, node: &Node) -> Option<usize> {
+        let mut found = None;
+        let mut i = 0;
+        while found.is_none() && i < self.nodes.len() {
+            if same_node(&self.nodes[i], node) {
+                found = Some(i);
+            }
+            i += 1;
+        }
+        found
+    }
+
+    /// The id of an expression, which is added when the table has none equal to it. Its parts
+    /// must be ids of the table.
+    pub fn intern(&mut self, node: Node) -> usize {
+        match self.find(&node) {
+            Some(id) => id,
+            None => {
+                self.nodes.push(node);
+                self.nodes.len() - 1
+            }
         }
     }
 }
 
-/// A predicate of a refinement (4.4).
-#[derive(Clone, Copy)]
-pub struct Predicate {
-    pub condition: usize,
-    pub message: usize,
+impl Default for Exprs {
+    fn default() -> Exprs {
+        Exprs::new()
+    }
 }
 
-/// A parameter of a definition (5.1). Its own term is `Parameter`, the term of its request value
-/// is `Given`, and its predicates have a scope.
-pub struct Parameter {
+/// A member: a label, a declared type, the member it is about, and its expression.
+pub struct Member {
     pub label: usize,
-    pub declared: Ty,
-    pub term: usize,
-    pub given: usize,
-    /// The path of the origin of its type.
-    pub owner: Option<usize>,
-    pub default: Option<usize>,
-    pub predicates: Vec<Predicate>,
-    pub scope: usize,
-}
-
-/// A result of a definition (5.1).
-pub struct Outlet {
-    pub label: usize,
-    pub declared: Ty,
-    pub body: usize,
-}
-
-/// A binding of an implicit parameter to a term (5.4).
-#[derive(Clone, Copy)]
-pub struct Provider {
-    pub implicit: usize,
-    pub term: usize,
-}
-
-/// A definition (5.1). Its providers ascend by implicit. Its applications are named by their
-/// position.
-pub struct Definition {
-    pub scope: usize,
-    pub provider_scope: usize,
-    pub parameters: Vec<Parameter>,
-    pub outlets: Vec<Outlet>,
-    pub providers: Vec<Provider>,
-    pub applications: Vec<usize>,
-}
-
-/// An implicit parameter (5.1), with its root binding.
-pub struct Implicit {
-    pub declared: Ty,
-    /// No provider binds it (6.1).
-    pub fixed: bool,
-    pub root: usize,
-}
-
-/// A primitive operator (8.2).
-#[derive(Clone, Copy)]
-pub enum Operator {
-    Add,
-    Subtract,
-    Multiply,
-    Divide,
-    Modulo,
-    Absolute,
-    Round,
-    Floor,
-    Ceiling,
-    Less,
-    AtMost,
-    Greater,
-    AtLeast,
-    Is,
-    Not,
-    ToNumber,
-    ToRatio,
-    Append,
-    Top,
-    /// An index of one instance, by a key (7.10).
-    Entry,
-    /// The instance in an index whose key matches (7.10).
-    Lookup,
-    Sqrt,
-    Sin,
-    Cos,
-    Tan,
-    Asin,
-    Acos,
-    Atan,
-    Log,
-    Exp,
-    Power,
-    TextLength,
-    ToTime,
-    /// A range of two ends (7.12).
-    Range,
-    Lower,
-    Upper,
-    Member,
-    ShiftDuration,
-    ShiftCalendar,
-    SpanDuration,
-    SpanCalendar,
-    CalendarYear,
-    CalendarMonth,
-    CalendarWeek,
-}
-
-/// The kind of an amount.
-#[derive(Clone, Copy)]
-pub enum Amount {
-    Number,
-    Ratio,
-}
-
-/// What a sum is of (5.2).
-#[derive(Clone, Copy)]
-pub enum Total {
-    Amount(Amount),
-    /// Measures of a family, of several owners or none.
-    Loose(usize),
-    /// Measures of a family, of the owner that a term is.
-    Owned(usize, usize),
-}
-
-/// How a primitive result is a measure (5.2, 7.11): with the family and the owner of an operand, or
-/// of a family with an owner or none.
-#[derive(Clone, Copy)]
-pub enum Sizing {
-    Keep(usize),
-    Fresh(usize, Option<usize>),
-}
-
-/// A measure literal: a number in a unit of a family, with its owner (5.2).
-pub struct Quantity {
-    pub number: Rational,
-    pub family: usize,
-    pub unit: usize,
-    pub owner: Option<usize>,
-}
-
-/// The magnitude of a measure in a unit of its family (5.2).
-#[derive(Clone, Copy)]
-pub struct Magnitude {
-    pub measure: usize,
-    pub family: usize,
-    pub unit: usize,
-}
-
-/// A list operator with a body (5.2).
-#[derive(Clone, Copy)]
-pub enum ListOperator {
-    Map,
-    Filter,
-    /// Its keys descend, or ascend.
-    Sort(bool),
-    /// With the term that is the element.
-    Find(usize),
-    /// `any` with `true` absorbing, `all` with `false`.
-    Junction(bool),
-    Sum(Total),
-    Product(Amount),
-    /// The entries of a list have distinct keys.
-    Unique,
-    /// The index of the entries of a list.
-    Index,
-}
-
-/// A branch of a choice: a condition and the body it selects (5.2).
-#[derive(Clone, Copy)]
-pub struct Branch {
-    pub condition: usize,
-    pub body: usize,
-}
-
-/// An argument of an application: a parameter and the term that binds it (5.3). A literal argument
-/// is a term of the definition that is applied.
-#[derive(Clone, Copy)]
-pub struct Argument {
-    pub parameter: usize,
-    pub term: usize,
-    pub literal: bool,
-}
-
-/// An application (5.3). Its arguments ascend by parameter, its providers by implicit.
-pub struct Application {
-    pub definition: usize,
-    pub name: usize,
-    pub arguments: Vec<Argument>,
-    pub providers: Vec<Provider>,
-}
-
-/// A list operator on a list, with a body, which has a scope of its own (5.2).
-#[derive(Clone, Copy)]
-pub struct Each {
-    pub operator: ListOperator,
-    pub list: usize,
-    pub body: usize,
-    pub scope: usize,
-}
-
-/// A term (5.2).
-pub enum Term {
-    Boolean(bool),
-    Number(Rational),
-    Ratio(Rational),
-    /// The place of a parameter (7.1).
-    Parameter(usize),
-    /// A read of a field: a parameter, or after the parameters a result.
-    Read(usize),
-    /// The request value of a parameter (7.8).
-    Given(usize),
-    /// A read of a variable of the scope: the binder of a predicate or of a list operator.
-    Binder(usize),
-    Implicit(usize),
-    /// A field of an instance of one of the definitions, which ascend.
-    Project(usize, usize, Vec<usize>),
-    Apply(Application),
-    Primitive(Operator, Vec<usize>),
-    /// `or` with `true` absorbing, `and` with `false`.
-    Junction(bool, Vec<usize>),
-    Choose(usize, Vec<Branch>),
-    /// A veto with its message.
-    Veto(usize),
-    Probe(usize),
-    List(Vec<usize>),
-    Each(Each),
-    /// The last element of a list, or the first.
-    End(bool, usize),
-    /// The instance of the frame: the path `self` (3.3).
-    Own,
-    Quantity(Quantity),
-    Magnitude(Magnitude),
-    /// A primitive whose result is a measure.
-    Sized(Operator, Vec<usize>, Sizing),
-    /// The code points of a text.
-    Text(Vec<u32>),
-    Date(WrittenDate),
-    Time(WrittenTime),
-    /// The instant of the request (7.2).
-    Instant,
-}
-
-/// A term with its scope and its type.
-pub struct Node {
-    pub scope: usize,
     pub ty: Ty,
-    pub term: Term,
+    pub about: usize,
+    pub expr: usize,
 }
 
-/// A scope of terms (6.3).
-#[derive(Clone, Copy)]
-pub enum Scope {
-    /// The root binding terms. It is the first scope.
-    Root,
-    /// The terms of a definition.
-    Definition(usize),
-    /// The provider terms of a definition.
-    Provider(usize),
-    /// The predicates of a parameter of a definition.
-    Predicate(usize, usize),
-    /// The body of the list operator of a term, in a definition.
-    Body(usize, usize),
+/// A row of a table of units: the name of the unit, and its size.
+pub struct UnitRow {
+    pub name: usize,
+    pub size: usize,
 }
 
-/// A variable of a scope, with its type.
-pub struct Variable {
-    pub declared: Ty,
+/// The table of a measure that a definition holds.
+pub struct Table {
+    pub measure: usize,
+    pub rows: Vec<UnitRow>,
 }
 
-/// A definition that gives a unit its scale, by a term (3.3).
-#[derive(Clone, Copy)]
-pub struct Declarer {
-    pub definition: usize,
-    pub term: usize,
+/// A definition: its members, the labels of the members that are its key, in order, and its tables.
+pub struct Definition {
+    pub members: Vec<Member>,
+    pub key: Vec<usize>,
+    pub tables: Vec<Table>,
 }
 
-/// The scale of a unit (3.3).
-pub enum Scale {
-    Literal(Rational),
-    /// By the definition of the owner. The definitions ascend.
-    Dynamic(Vec<Declarer>),
+/// A measure of the program: one with a dimension of its own, or one derived from measures,
+/// each to a whole exponent.
+pub enum MeasureDecl {
+    Own,
+    Derived(Vec<(usize, i64)>),
 }
 
-/// A unit of a family.
-pub struct Unit {
-    pub scale: Scale,
-}
-
-/// The kind of a measure family (3.3).
-#[derive(Clone, Copy)]
-pub enum FamilyKind {
-    Plain,
-    Duration,
-    Calendar,
-}
-
-/// A measure family (3.3).
-pub struct Family {
-    pub kind: FamilyKind,
-    pub units: Vec<Unit>,
-}
-
-/// A program (5.1). An application is of a definition listed before the one it is in. A message
-/// is a number, of which the front end has the text.
+/// A program: its expressions, definitions, measures and the root definition.
 pub struct Program {
+    pub exprs: Exprs,
     pub definitions: Vec<Definition>,
-    pub families: Vec<Family>,
-    pub implicits: Vec<Implicit>,
-    pub scopes: Vec<Scope>,
-    /// The variables of every scope, the outermost first.
-    pub variables: Vec<Vec<Variable>>,
-    pub terms: Vec<Node>,
+    pub measures: Vec<MeasureDecl>,
     pub root: usize,
-    /// The applications in the root binding terms.
-    pub applications: Vec<usize>,
 }

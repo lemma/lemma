@@ -1,7 +1,7 @@
 module
 public import Proofs.PassedReads
 
-/-! Theorem 4, provenance (`CORE.md` 12), the sources of a supplied value: the sources of the
+/-! Theorem 4, provenance, the sources of a supplied value: the sources of the
 outcome of reading a supplied value are those that all needed selects of the sources it reads, with
 those it raises put in, anywhere, among them. -/
 
@@ -12,7 +12,7 @@ namespace Lemma.Ir
 open Classical
 
 /-- A source that reading the supplied value `rv` of type `T` raises: of the subject of the frame,
-and of a requirement that fails on it (7.8). -/
+and of a requirement that fails on it. -/
 def SupQ (c : Ctx) (M : Memo) (Φ : Frame) (d l : Nat) (Tm T : Ty) (rv : ReqVal) (s : Source) :
     Prop :=
   s.subject = c.subject Φ ∧ SuppliedFails c M Φ d l Tm T rv s.requirement

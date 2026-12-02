@@ -3,9 +3,9 @@ public import Mathlib.Algebra.Order.Ring.Rat
 public import Mathlib.Data.Finsupp.Basic
 public import Mathlib.Data.Finset.Basic
 
-/-! The types, the expressions and the programs of the IR (`CORE.md` 4, 5.1, 5.2).
+/-! The types, the expressions and the programs of the IR.
 
-This is the IR of `CORE.md` as it is now: one kind of expression, members, `given`, tables of
+This is the IR: one kind of expression, members, `given`, tables of
 measures. Nothing here is evaluated; `Values.lean` has the values, and the rules of evaluation come
 after them. -/
 
@@ -13,27 +13,28 @@ after them. -/
 
 namespace Lemma.Ir
 
-/-! ## Measures and dimensions (3.3) -/
+/-! ## Measures and dimensions -/
 
 /-- A dimension: whole exponents of measures that have a dimension of their own, of which finitely
 many are not zero. The empty one is `0`. -/
 abbrev Dimension := Nat →₀ Int
 
-/-- What an amount is of (3.1): the ratio, or a dimension that is not empty. -/
+/-- What an amount is of: the ratio, or a dimension that is not empty. Amounts of one dimension
+combine, whether or not a derived measure of that dimension is named. -/
 inductive Meas where
   | ratio
   | dimension (d : Dimension)
 deriving DecidableEq
 
-/-! ## Types (4.1) -/
+/-! ## Types -/
 
-/-- What a range is of (4.1). -/
+/-- What a range is of. -/
 inductive RangeOf where
   | number
   | measure (m : Meas)
 deriving DecidableEq
 
-/-- The type of a part of a key (4.1). -/
+/-- The type of a part of a key. -/
 inductive Part where
   | boolean
   | number
@@ -41,13 +42,13 @@ inductive Part where
   | measure (m : Meas)
 deriving DecidableEq
 
-/-- The type of a part of a key, or of a range of two parts' kind (4.1). -/
+/-- The type of a part of a key, or of a range of two parts' kind. -/
 inductive KeyPart where
   | plain (h : Part)
   | range (h : Part)
 deriving DecidableEq
 
-/-- The types of elements (4.1): what a list holds, and what a member has that is no list or table. -/
+/-- The types of elements: what a list holds, and what a member has that is no list or table. -/
 inductive Elem where
   | boolean
   | number
@@ -56,7 +57,7 @@ inductive Elem where
   | range (r : RangeOf)
   /-- An instance of one of some definitions. -/
   | inst (definitions : Finset Nat)
-  /-- A row of the instance of the scope's frame (5.5). -/
+  /-- A row of the instance of the scope's frame. -/
   | row (definition : Nat)
 deriving DecidableEq
 
@@ -71,7 +72,8 @@ def Elem.NoInstance : Elem → Prop
   | .row _ => False
   | _ => True
 
-/-- The types (4.1). -/
+/-- The types. A type carries no display unit, no rate, no name of a derived measure and no
+length. -/
 inductive Ty where
   | elem (e : Elem)
   | list (e : Elem)
@@ -79,9 +81,9 @@ inductive Ty where
   | keyed (definitions : Finset Nat) (parts : List KeyPart)
 deriving DecidableEq
 
-/-! ## Expressions (5.2) -/
+/-! ## Expressions -/
 
-/-- The primitive operators (8.2). -/
+/-- The primitive operators. -/
 inductive Op where
   | add | sub | mod | mul | div | pow
   | abs | round | floor | ceil
@@ -91,31 +93,31 @@ inductive Op where
   | textLength
 deriving DecidableEq
 
-/-- Ascending or descending (5.2). -/
+/-- Ascending or descending. -/
 inductive Direction where
   | asc
   | desc
 deriving DecidableEq
 
-/-- An expression (5.2). A binder is read by its position among the binders in scope. -/
+/-- An expression. A binder is read by its position among the binders in scope. -/
 inductive Expr where
   | boolean (b : Bool)
   | number (q : ℚ)
   /-- The code points of a text. -/
   | text (points : List Nat)
-  /-- The external value of the member with this label (5.4), and its fallback. It is the whole
+  /-- The external value of the member with this label, and its fallback. It is the whole
   expression of the member. -/
   | given (label : Nat) (fallback : Option Expr)
   /-- The instance of the frame. -/
   | self
-  /-- A name: a member of the instance of the frame, by its label (5.2). -/
+  /-- A name: a member of the instance of the frame, by its label. -/
   | name (label : Nat)
   /-- A binder, by its position in scope. -/
   | binder (k : Nat)
   /-- The projection of a member, with the definitions the operand may be an instance of and the
   type of the result. -/
   | project (e : Expr) (label : Nat) (definitions : Finset Nat) (ty : Ty)
-  /-- An application of a definition, named, binding some of its members (5.3). -/
+  /-- An application of a definition, named, binding some of its members. -/
   | apply (definition name : Nat) (arguments : List (Nat × Expr))
   /-- One unit: each factor an instance, a measure, a unit of its table there, and an exponent. -/
   | unit (factors : List (Expr × Nat × Nat × Int))
@@ -128,8 +130,7 @@ inductive Expr where
   | or (operands : List Expr)
   /-- The default, the branches in order, and the type: the last true branch wins. -/
   | choose (default : Expr) (branches : List (Expr × Expr)) (ty : Ty)
-  /-- The program states a goal with arguments, and has no value: it stands for a value of the type
-  (7.7). -/
+  /-- The program states a goal with arguments, and has no value: it stands for a value of the type. -/
   | violate (goal : Nat) (args : List Expr) (ty : Ty)
   /-- A list of these elements, with the type of an element it stands for. -/
   | list (elements : List Expr) (ty : Elem)
@@ -150,13 +151,13 @@ inductive Expr where
   | index (l : Expr)
   | lookup (t : Expr) (keys : List Expr)
   /-- The size of the unit `u` of the measure `m` in the instance of the frame, once it is known to be
-  greater than zero (7.11). It is no part of a program: only the places of the sizes that `unit` and
+  greater than zero. It is no part of a program: only the places of the sizes that `unit` and
   a supplied amount read have it, in the size frame of an instance. -/
   | sizeOf (measure unit : Nat)
 
-/-! ## Programs (5.1) -/
+/-! ## Programs -/
 
-/-- A member: a label, a declared type, the member it is about (5.1), and an expression. A member
+/-- A member: a label, a declared type, the member it is about, and an expression. A member
 whose expression is `given` is about itself. -/
 structure MemberDecl where
   label : Nat
@@ -169,18 +170,21 @@ structure UnitRow where
   name : Nat
   size : Expr
 
-/-- The table of a measure that a definition holds (5.1). -/
+/-- The table of a measure that a definition holds. Units are proportional: an offset, as of a
+temperature, is an ordinary expression. -/
 structure Table where
   measure : Nat
   rows : List UnitRow
 
-/-- A definition: its members, the members that are its key, in order, and its tables. -/
+/-- A definition: its members, the members that are its key, in order, and its tables. A definition
+is a function: its members are named expressions, and applying it gives an instance. The IR tells no
+data from a rule. -/
 structure Definition where
   members : List MemberDecl
   key : List Nat
   tables : List Table
 
-/-- A measure of the program (5.1): one with a dimension of its own, or one derived from measures,
+/-- A measure of the program: one with a dimension of its own, or one derived from measures,
 each to a whole exponent. -/
 inductive MeasureDecl where
   | own

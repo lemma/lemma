@@ -2,7 +2,7 @@ module
 
 public import Proofs.Order
 
-/-! The dimension of a measure (`CORE.md` 3.3, 6.4 2): a program lists its measures in any order, and
+/-! The dimension of a measure (`Program.dim`, `Program.MeasureOk`): a program lists its measures in any order, and
 no measure is made of itself, directly or through others. `Program.dim` counts down a fuel that is
 the number of measures; what is made of a measure is reached in fewer steps than that, so the
 dimension does not depend on the fuel, and it is the sum of the dimensions of the factors. -/
@@ -89,7 +89,7 @@ theorem Program.dim_own {P : Program} {m : Nat} (hm : P.measures[m]? = some .own
   simp [Program.dimFuel, hm]
 
 /-- The dimension of a derived measure is the sum of the exponents times the dimensions of its
-factors (3.3). -/
+factors. -/
 theorem Program.dim_derived {P : Program} (h : ∀ i, P.MeasureOk i) {m : Nat}
     {fs : List (Nat × Int)} (hm : P.measures[m]? = some (.derived fs)) :
     P.dim m = (fs.map fun f => f.2 • P.dim f.1).sum := by

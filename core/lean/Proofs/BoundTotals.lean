@@ -3,7 +3,7 @@ public import Proofs.BoundTotalsLocal
 public import Proofs.BoundTotalsStatic
 public import Proofs.BoundTotalsOcc
 
-/-! The totals of the length bound (`CORE.md` 6.3, 6.6): for every occurrence of a root, the number of
+/-! The totals of the length bound (`Long`, `Program.bound`): for every occurrence of a root, the number of
 frames of its scope is at most the number it says, and the lengths of its values in them add up to at
 most its total.
 

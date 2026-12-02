@@ -1,7 +1,7 @@
 module
 public import Proofs.BoundNodes
 
-/-! The length bound of the answer (`CORE.md` 6.6), the instances of the cover: which instances a
+/-! The length bound of the answer (`Program.bound`), the instances of the cover: which instances a
 definition has in an answer. The cover theorem is in `Proofs/BoundCoverMain.lean`. -/
 
 @[expose] public section

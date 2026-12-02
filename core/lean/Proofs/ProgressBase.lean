@@ -35,7 +35,7 @@ theorem PEnv.get (E : PEnv c A L Lower Fr Inv π M) {r : Place} (hg : FramedG c 
   obtain ⟨o, ho⟩ := E.defd r hg hf hl
   exact ⟨o, ho, (E.memo.2 r o ho).2⟩
 
-/-- The outcome of a place is typed by every typing of its expression (7.13). -/
+/-- The outcome of a place is typed by every typing of its expression. -/
 def OutTy (c : Ctx) (A : Annotations) (Φ : Frame) (d : Nat) (Γ : Scope) (ns : List Nat) (p : Expr)
     (o : Outcome) : Prop :=
   ∀ (pa : Ann) (T : Ty), Occ c.prog A d Γ ns p pa → Typed c.prog Γ p T →

@@ -2,7 +2,7 @@ module
 public import Proofs.PassedSupplied
 public import Proofs.Determinism
 
-/-! Theorem 4, provenance (`CORE.md` 12), supplied: the sources of the outcome of reading a supplied
+/-! Theorem 4, provenance, supplied: the sources of the outcome of reading a supplied
 value are exactly "all needed" on the sources that its parts contribute (`SuppliedSources`), and
 those are one list, given by the outcomes that `M` holds. -/
 

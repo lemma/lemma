@@ -1,7 +1,7 @@
 module
 public import Proofs.Determinism
 
-/-! Theorem 10, a final source is final (`CORE.md` 12): if the rule of a place reads a violation with
+/-! Theorem 10, a final source is final: if the rule of a place reads a violation with
 a final source, the place is a violation that holds that source, but for `and`, `or`, `any` and
 `all`, which another operand may decide (a boolean) or leave to a `present` source. -/
 
@@ -530,8 +530,20 @@ theorem Step.finalIsFinal {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o
   | indexNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
   | lookup hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
 
-/-- Theorem 10: a final source is final. -/
-theorem finalIsFinal (c : Ctx) {es : List Entry} (h : IsAnswer c es) : FinalIsFinal es := by
+/-- The cases of theorem 10, before the sources of the `present` case are fixed: `FinalIsFinal` without
+the equality of the sources to those that `junction` fixes. -/
+def FinalIsFinalCases (es : List Entry) : Prop :=
+  ∀ i e, es[i]? = some e →
+    let M := Memo.ofEntries (es.take i)
+    ∀ r ∈ e.reads, ∀ o, M r = some o → ∀ s ∈ o.sources, s.IsFinal = true →
+      s ∈ e.outcome.sources ∨
+        ∃ b, e.place.expr.Absorbing = some b ∧
+          (((∃ r' ∈ e.reads, M r' = some (.val (.bool b))) ∧ e.outcome = .val (.bool b)) ∨
+            ((∀ r' ∈ e.reads, M r' ≠ some (.val (.bool b))) ∧
+              ∃ s' ∈ e.outcome.sources, s'.IsFinal = false))
+
+/-- Theorem 10, the cases: a final source is final. -/
+theorem finalIsFinal_cases (c : Ctx) {es : List Entry} (h : IsAnswer c es) : FinalIsFinalCases es := by
   intro i e hi M r hr o hMo s hs hf
   exact (h.2 i e hi).finalIsFinal ⟨r, hr, o, hMo, hs⟩ hf
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.RankFamC1
 
-/-! The preservation lemma of `given` (`CORE.md` 7.8, 6.2): the places that its rule reads are
+/-! The preservation lemma of `given` (`ReadsSup`, `Ranked`): the places that its rule reads are
 framed and ranked, and its outcome is ranked. -/
 
 @[expose] public section

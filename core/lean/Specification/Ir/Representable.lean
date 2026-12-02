@@ -1,0 +1,318 @@
+module
+public import Specification.Ir.Answers
+
+/-! The programs, annotations, requests and limits that `plan` and the functions take:
+the numbers that name things (labels, names, goals, definitions, measures, units,
+code points, row counts, positions) are below 4,294,967,296 and the exponents of units and measures
+are below 2,147,483,648 in absolute value; a program is data of that size, and there is no other.
+
+`Named` is what the numbers must be, `Counted` is what the lists must be (fewer than 4,294,967,296
+items); the Rust data of `Specification.Link` holds exactly the first of them. A number written in
+a program or a request is within the limit of exact arithmetic, and a dimension of a measure
+has exponents of an `i64`, which is what the Rust holds. -/
+
+@[expose] public section
+
+namespace Lemma.Ir
+
+/-- Numbers that name something are below this. -/
+def nameLimit : Nat := 4294967296
+
+/-- Exponents of units and measures are below this in absolute value. -/
+def exponentLimit : Int := 2147483648
+
+/-- An exponent of a unit or a measure. -/
+def Exponent (z : Int) : Prop := -exponentLimit < z ∧ z < exponentLimit
+
+/-- The exponents of a dimension fit an `i64`, which is what the Rust holds. -/
+def Dimension.Fits64 (d : Dimension) : Prop := ∀ m, -(2 ^ 63 : Int) ≤ d m ∧ d m < 2 ^ 63
+
+/-! ## Types -/
+
+def Meas.Named : Meas → Prop
+  | .ratio => True
+  | .dimension d => (∀ m ∈ d.support, m < nameLimit) ∧ d.Fits64
+
+def Meas.Counted : Meas → Prop
+  | .ratio => True
+  | .dimension d => d.support.card < nameLimit
+
+def RangeOf.Named : RangeOf → Prop
+  | .number => True
+  | .measure m => m.Named
+
+def RangeOf.Counted : RangeOf → Prop
+  | .number => True
+  | .measure m => m.Counted
+
+def Part.Named : Part → Prop
+  | .measure m => m.Named
+  | _ => True
+
+def Part.Counted : Part → Prop
+  | .measure m => m.Counted
+  | _ => True
+
+def KeyPart.Named : KeyPart → Prop
+  | .plain h => h.Named
+  | .range h => h.Named
+
+def KeyPart.Counted : KeyPart → Prop
+  | .plain h => h.Counted
+  | .range h => h.Counted
+
+def Elem.Named : Elem → Prop
+  | .measure m => m.Named
+  | .range r => r.Named
+  | .inst s => ∀ d ∈ s, d < nameLimit
+  | .row d => d < nameLimit
+  | _ => True
+
+def Elem.Counted : Elem → Prop
+  | .measure m => m.Counted
+  | .range r => r.Counted
+  | .inst s => s.card < nameLimit
+  | _ => True
+
+def Ty.Named : Ty → Prop
+  | .elem e => e.Named
+  | .list e => e.Named
+  | .keyed s ps => (∀ d ∈ s, d < nameLimit) ∧ ∀ p ∈ ps, p.Named
+
+def Ty.Counted : Ty → Prop
+  | .elem e => e.Counted
+  | .list e => e.Counted
+  | .keyed s ps => s.card < nameLimit ∧ ps.length < nameLimit ∧ ∀ p ∈ ps, p.Counted
+
+/-! ## Expressions -/
+
+/-- A number that a list of limbs of a `Vec` holds: its numerator and its denominator have fewer than
+4,294,967,296 limbs of 32 bits. A number beyond the limit of exact arithmetic is data of this
+size, and it is no more. -/
+def NumSized (q : ℚ) : Prop :=
+  Nat.size q.num.natAbs < 32 * nameLimit ∧ Nat.size q.den < 32 * nameLimit
+
+/-- The numbers of an expression itself, not of its parts. -/
+def Expr.Named : Expr → Prop
+  | .number q => NumSized q
+  | .text ps => ∀ p ∈ ps, p < nameLimit
+  | .given l _ => l < nameLimit
+  | .name l => l < nameLimit
+  | .binder k => k < nameLimit
+  | .project _ l ds t => l < nameLimit ∧ (∀ d ∈ ds, d < nameLimit) ∧ t.Named
+  | .apply d n args => d < nameLimit ∧ n < nameLimit ∧ ∀ a ∈ args, a.1 < nameLimit
+  | .unit fs => ∀ f ∈ fs, f.2.1 < nameLimit ∧ f.2.2.1 < nameLimit ∧ Exponent f.2.2.2
+  | .choose _ _ t => t.Named
+  | .violate g _ t => g < nameLimit ∧ t.Named
+  | .list _ t => t.Named
+  | .sum _ _ t => t.Named
+  | .sizeOf m u => m < nameLimit ∧ u < nameLimit
+  | _ => True
+
+/-- The lengths of the lists of an expression itself, other than its parts. -/
+def Expr.CountedSelf : Expr → Prop
+  | .text ps => ps.length < nameLimit
+  | .project _ _ ds t => ds.card < nameLimit ∧ t.Counted
+  | .choose _ _ t => t.Counted
+  | .violate _ _ t => t.Counted
+  | .list _ t => t.Counted
+  | .sum _ _ t => t.Counted
+  | _ => True
+
+/-- The lengths of the lists of an expression itself, and of its parts: every expression has fewer
+than 4,294,967,296 parts, whatever it is. -/
+def Expr.Counted (e : Expr) : Prop := e.parts.length < nameLimit ∧ e.CountedSelf
+
+/-- An expression is part of another, or the same. -/
+def Expr.Sub (e root : Expr) : Prop := Relation.ReflTransGen (fun a b => a ∈ b.parts) e root
+
+/-- The expressions of a program: the parts of the expressions of its members and of the sizes of
+its units, and the expression `sizeOf` of each unit of a table, which has no parts. -/
+def Program.HasExpr (P : Program) (e : Expr) : Prop :=
+  ∃ D ∈ P.definitions, (∃ m ∈ D.members, e.Sub m.expr) ∨
+    ∃ t ∈ D.tables, ∃ r ∈ t.rows, e.Sub r.size ∨ e = .sizeOf t.measure r.name
+
+def MeasureDecl.Named : MeasureDecl → Prop
+  | .own => True
+  | .derived fs => ∀ f ∈ fs, f.1 < nameLimit ∧ Exponent f.2
+
+def MeasureDecl.Counted : MeasureDecl → Prop
+  | .own => True
+  | .derived fs => fs.length < nameLimit
+
+/-- The numbers of a program that name something are below 4,294,967,296, the exponents of units
+and measures are below 2,147,483,648. -/
+def Program.Named (P : Program) : Prop :=
+  P.root < nameLimit ∧ (∀ m ∈ P.measures, m.Named) ∧
+    (∀ D ∈ P.definitions, (∀ m ∈ D.members, m.label < nameLimit ∧ m.about < nameLimit ∧ m.ty.Named) ∧
+      (∀ l ∈ D.key, l < nameLimit) ∧
+      ∀ t ∈ D.tables, t.measure < nameLimit ∧ ∀ r ∈ t.rows, r.name < nameLimit) ∧
+    ∀ e, P.HasExpr e → e.Named
+
+/-- Every list of a program has fewer than 4,294,967,296 items, and so has the set of its
+expressions. -/
+def Program.Counted (P : Program) : Prop :=
+  P.definitions.length < nameLimit ∧ P.measures.length < nameLimit ∧ (∀ m ∈ P.measures, m.Counted) ∧
+    (∀ D ∈ P.definitions, D.members.length < nameLimit ∧ D.key.length < nameLimit ∧
+      D.tables.length < nameLimit ∧ (∀ m ∈ D.members, m.ty.Counted) ∧
+      ∀ t ∈ D.tables, t.rows.length < nameLimit) ∧
+    (P.definitions.map fun D => (D.tables.map fun t => t.rows.length).sum).sum < nameLimit ∧
+    -- and so is the number of tables of all its definitions together: the reports of `plan` are
+    -- at most a bounded number for each table, so that their number is below the word of the Rust
+    (P.definitions.map fun D => D.tables.length).sum < nameLimit ∧
+    (∀ e, P.HasExpr e → e.Counted) ∧
+    -- an expression has at most 2^28 parts, and a program at most 2^28 expressions: the cells that
+    -- a place makes by the shape of its expression (arguments, factors, positions) are below 2^29
+    (∀ e, P.HasExpr e → e.parts.length ≤ 2 ^ 28) ∧
+    ∃ es : List Expr, (∀ e, P.HasExpr e → e ∈ es) ∧ es.length < nameLimit ∧ es.length ≤ 2 ^ 28
+
+/-- The dimension of every measure of a program has exponents of an `i64`. -/
+def Program.DimsFit (P : Program) : Prop := ∀ m, (P.dim m).Fits64
+
+/-- The machine word of the Rust, `usize`, has 64 bits: the Rust holds lists of more than 2^32 items
+and sums of lengths, whose bounds the proofs use. The theorems are for 64-bit platforms. -/
+def Platform64 : Prop := System.Platform.numBits = 64
+
+/-- A program that `plan` takes, on a 64-bit platform. -/
+def Program.Representable (P : Program) : Prop := Platform64 ∧ P.Named ∧ P.Counted ∧ P.DimsFit
+
+/-! ## Annotations -/
+
+/-- The most that a machine word holds, 2^64: a rank, a layer, a length and a total of the evidence
+are numbers that a word holds (the Rust holds them in a `usize`). -/
+def wordLimit : Nat := 18446744073709551616
+
+/-- The numbers of a tree of annotations are below 2^64, and a node has fewer than 4,294,967,296
+parts. -/
+inductive Ann.Named : Ann → Prop where
+  | node {r l n t : Nat} {ps : List Ann} (hr : r < wordLimit) (hl : l < wordLimit)
+      (hn : n < wordLimit) (ht : t < wordLimit) (hc : ps.length < nameLimit)
+      (hp : ∀ p ∈ ps, Ann.Named p) : Ann.Named (.node r l n t ps)
+
+/-- The number of nodes of a tree of annotations. -/
+def Ann.size : Ann → Nat
+  | .node _ _ _ _ ps => 1 + (ps.attach.map fun p => Ann.size p.1).sum
+termination_by a => sizeOf a
+decreasing_by
+  have := List.sizeOf_lt_of_mem p.2
+  simp
+  omega
+
+/-- The annotations at the spots of a program (the members of its definitions and the units of
+their tables) are of numbers below 4,294,967,296. -/
+def Annotations.SpotsNamed (P : Program) (A : Annotations) : Prop :=
+  ∀ d D, P.definitions[d]? = some D →
+    (∀ m ∈ D.members, (A.member d m.label).Named) ∧
+    ∀ t ∈ D.tables, ∀ r ∈ t.rows, (A.size d t.measure r.name).Named ∧
+      A.unitRank d t.measure r.name < wordLimit
+
+/-- The nodes of the trees of annotations at the spots of a program, together: one tree for every
+member of every definition and every unit of every table, counted once for each spot. -/
+def Annotations.spotNodes (P : Program) (A : Annotations) : Nat :=
+  (P.definitions.zipIdx.map fun p =>
+    (p.1.members.map fun m => (A.member p.2 m.label).size).sum +
+      (p.1.tables.map fun t => (t.rows.map fun r => (A.size p.2 t.measure r.name).size).sum).sum).sum
+
+/-- The evidence is given at the spots of the program only: at a member that no definition
+has, and at a unit that no table has, the tree is the default tree and the rank of a unit is 0.
+The ranking and the lengths read the evidence at names, keys and units that the program may
+not have (a rejected program), so what the evidence holds there is part of the input. -/
+def Annotations.OnSpots (P : Program) (A : Annotations) : Prop :=
+  (∀ d l, (∀ D, P.definitions[d]? = some D → D.member l = none) → A.member d l = default) ∧
+  ∀ d m u, (∀ D, P.definitions[d]? = some D → ∀ t ∈ D.tables, t.measure = m →
+      ∀ r ∈ t.rows, r.name ≠ u) → A.size d m u = default ∧ A.unitRank d m u = 0
+
+/-- The annotations at the spots of a program are of numbers below 2^64, their trees have fewer than
+4,294,967,296 nodes together (the table of the plan holds them), and they are the default elsewhere. -/
+def Annotations.Representable (P : Program) (A : Annotations) : Prop :=
+  Annotations.SpotsNamed P A ∧ Annotations.spotNodes P A < nameLimit ∧ Annotations.OnSpots P A
+
+/-! ## Limits and requests -/
+
+/-- The limits are numbers below 4,294,967,296. -/
+def Limits.Representable (L : Limits) : Prop := L.steps < nameLimit ∧ L.rows < nameLimit
+
+/-- A key whose parts are below 4,294,967,296. -/
+def Key.Named (k : Key) : Prop :=
+  ∀ s ∈ k, match s with
+    | .label l => l < nameLimit
+    | .application n => n < nameLimit
+    | .position j => j < nameLimit
+
+/-- A request value whose numbers that name something are below 4,294,967,296. A number written in
+it may be beyond the limit of exact arithmetic: the value is then of the wrong shape. -/
+inductive ReqVal.Named : ReqVal → Prop where
+  | bool {b : Bool} : ReqVal.Named (.bool b)
+  | num {q : ℚ} (h : NumSized q) : ReqVal.Named (.num q)
+  | text {ps : List Nat} (h : ∀ p ∈ ps, p < nameLimit) (hc : ps.length < nameLimit) :
+      ReqVal.Named (.text ps)
+  | amount {n : ℚ} {fs : List (Key × Nat × Nat × Int)} (h : NumSized n)
+      (hf : ∀ f ∈ fs, f.1.Named ∧ f.2.1 < nameLimit ∧ f.2.2.1 < nameLimit ∧ Exponent f.2.2.2)
+      (hc : fs.length < nameLimit) (hk : ∀ f ∈ fs, f.1.length < nameLimit) :
+      ReqVal.Named (.amount n fs)
+  | ratio {n : ℚ} {u : RatioUnit} (h : NumSized n) : ReqVal.Named (.ratio n u)
+  | range {a b : ReqVal} (ha : ReqVal.Named a) (hb : ReqVal.Named b) : ReqVal.Named (.range a b)
+  | list {items : List ReqVal} (hi : ∀ x ∈ items, ReqVal.Named x) (hc : items.length < nameLimit) :
+      ReqVal.Named (.list items)
+  | rows {n : Nat} (h : n < nameLimit) : ReqVal.Named (.rows n)
+
+/-- The parts of a request value: the ends of a range and the items of a list. -/
+def ReqVal.parts : ReqVal → List ReqVal
+  | .range a b => [a, b]
+  | .list items => items
+  | _ => []
+
+/-- A request value is a value of another, or the same. -/
+def ReqVal.Sub (y x : ReqVal) : Prop := Relation.ReflTransGen (fun a b => a ∈ b.parts) y x
+
+/-- The values of a request and their subvalues. -/
+def Ctx.reqVals (c : Ctx) : Set ReqVal := {y | ∃ k x, c.req k = some x ∧ y.Sub x}
+
+/-- The keys that a request names: the empty key, its keys and the keys of the amounts of its values,
+with all their prefixes (the instances that the Rust holds a path of). -/
+def Ctx.reqPaths (c : Ctx) : Set Key :=
+  {k | k = [] ∨ (∃ k0 x, c.req k0 = some x ∧ k <+: k0) ∨
+    ∃ y ∈ c.reqVals, ∃ n fs f, y = .amount n fs ∧ f ∈ fs ∧ k <+: f.1}
+
+mutual
+
+/-- The number of cells that reading a supplied value adds to the heap, at most: a bound (the
+heap has room for it, `Heap::push` fails at `Usize.max`). A path of an amount adds a cell for each
+of its parts, and a few more. -/
+def ReqVal.cost : ReqVal → Nat
+  | .bool _ => 4
+  | .num _ => 4
+  | .text _ => 4
+  | .amount _ fs => 16 + (fs.map fun f => 8 * (f.1.length + 3)).sum
+  | .ratio _ _ => 24
+  | .range a b => 16 + a.cost + b.cost
+  | .list items => 16 + 2 * items.length + ReqVal.costs items
+  | .rows n => 16 + 8 * n
+
+def ReqVal.costs : List ReqVal → Nat
+  | [] => 0
+  | x :: xs => x.cost + ReqVal.costs xs
+
+end
+
+/-- The request of a context is finite, of keys and values within the limits, and it has fewer than
+4,294,967,296 distinct path prefixes and distinct subvalues (the Rust holds each once, in a table whose
+ids are a `usize`). -/
+def Ctx.RequestRepresentable (c : Ctx) : Prop :=
+  (∃ ks : List Key, ks.length < nameLimit ∧ ∀ k, c.req k ≠ none → k ∈ ks) ∧
+    (∀ k rv, c.req k = some rv → k.Named ∧ k.length < nameLimit ∧ rv.Named) ∧
+    (∀ k rv, c.req k = some rv → rv.cost + 64 ≤ 2 ^ 32) ∧
+    (∃ ps : List Key, ps.length < nameLimit ∧ ∀ k ∈ c.reqPaths, k ∈ ps) ∧
+    (∃ vs : List ReqVal, vs.length < nameLimit ∧ ∀ y ∈ c.reqVals, y ∈ vs) ∧
+    -- the request is data of at most 2^40 cells together: the values that the places read add up
+    (∃ ks : List Key, (∀ k, c.req k ≠ none → k ∈ ks) ∧
+      (ks.map fun k => ((c.req k).map ReqVal.cost).getD 0).sum ≤ 2 ^ 40) ∧
+    -- and a value is at most 2^29 cells: a place that reads it pays its cost, and a request value
+    -- is read by many places (the frames of one instance share its path)
+    (∀ k rv, c.req k = some rv → rv.cost ≤ 2 ^ 29)
+
+/-- A context that the functions take: its program, the annotations of its plan and its request. -/
+def Ctx.Representable (c : Ctx) : Prop :=
+  c.prog.Representable ∧ Annotations.Representable c.prog c.ann ∧ c.RequestRepresentable
+
+end Lemma.Ir

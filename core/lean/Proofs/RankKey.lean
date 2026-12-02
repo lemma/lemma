@@ -1,7 +1,7 @@
 module
 public import Proofs.RankOcc
 
-/-! The order of places (`CORE.md` 6.2): a place that reads nothing is below every other; then the
+/-! The order of places (`Ranked`): a place that reads nothing is below every other; then the
 rank, then the number of keys of the request below the instance of the frame (a row of an instance has
 fewer than the instance, which is what a projection into a row needs where its rank is not lower),
 then the layer. The rank and the layer of a place are the least of its occurrences tied to its frame

@@ -5,7 +5,7 @@ public import Proofs.ListKeys
 public import Proofs.ProvenanceTheorem
 public import Proofs.Determinism
 
-/-! Theorem 6, units (`CORE.md` 6): what the primitives and the products of unit sizes do with the
+/-! Theorem 6, units: what the primitives and the products of unit sizes do with the
 dimensions of amounts. -/
 
 @[expose] public section
@@ -30,12 +30,22 @@ theorem mapM_view_two {x y : Value} {s t : Sc} {d e : Dimension} (hx : view x = 
     (hy : view y = some (t, e)) : [x, y].mapM view = some [(s, d), (t, e)] := by
   simp [hx, hy]
 
-theorem amountOverUnit (δ : Precision) : AmountOverUnit δ := by
-  intro n q d hn hq _ hpos
-  have hq0 : q ≠ 0 := hpos.ne'
-  have hv := mapM_view_two (view_make_num (n * q) d) (view_make_num q d)
-  simp only [Op.apply, hv, divided, hq0, ite_false, exact, sub_self, div_eq_mul_inv]
-  simp [hq0, hn, make]
+theorem unitProduct_pos : ∀ (l : List (ℚ × Int)) (acc p : ℚ), 0 < acc → (∀ x ∈ l, 0 < x.1) →
+    unitProduct acc l = .ok p → 0 < p
+  | [], acc, p, h, _, hp => by
+    simp only [unitProduct, Except.ok.injEq] at hp
+    subst hp
+    exact h
+  | (s, k) :: rest, acc, p, h, hl, hp => by
+    unfold unitProduct at hp
+    have hs : 0 < s := hl (s, k) List.mem_cons_self
+    by_cases h1 : Fits (s ^ k)
+    · by_cases h2 : Fits (acc * s ^ k)
+      · simp only [h1, h2, ite_true] at hp
+        exact unitProduct_pos rest _ p (mul_pos h (zpow_pos hs k))
+          (fun x hx => hl x (List.mem_cons_of_mem _ hx)) hp
+      · simp [h1, h2] at hp
+    · simp [h1] at hp
 
 theorem dimensionsAdd (δ : Precision) : DimensionsAdd δ := by
   refine ⟨?_, ?_, ?_⟩
@@ -87,6 +97,56 @@ theorem unitOut_val {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : L
     | error e => simp [hp, Ctx.raise] at h
   · simp [hc] at h
 
+/-- Two places that hold `x` and `y` are read as `[x, y]`. -/
+theorem gets_pair {M : Memo} {π π' : Place} {x y : Outcome} {os : List Outcome}
+    (hx : M π = some x) (hy : M π' = some y) (h : Gets M [π, π'] os) : os = [x, y] := by
+  cases h with
+  | cons h1 hr =>
+    cases hr with
+    | cons h2 hr' =>
+      cases hr'
+      rw [hx, Option.some.injEq] at h1
+      rw [hy, Option.some.injEq] at h2
+      rw [h1, h2]
+
+theorem strict_two_vals (x y : Value) (f : List Value → Option Outcome) :
+    strict [.val x, .val y] f = f [x, y] := by
+  simp [strict, Outcome.IsVal, Outcome.value?]
+
+theorem amountOverUnit : AmountOverUnit := by
+  intro c M Φ n fs u a o ru rm rd hn hnM huM hu haM hmul hdiv
+  -- the unit is an amount of a size greater than zero
+  obtain ⟨p, dim, hpos, rfl⟩ : ∃ p dim, 0 < p ∧ u = .amt p (.dimension dim) := by
+    cases hu with
+    | unit h hs ho =>
+      rcases strict_cases ho with ⟨S, h', hS⟩ | ⟨vs, hm, hf⟩
+      · cases hS
+      · obtain ⟨qs, -, -, hq, p, hp, hv⟩ := unitOut_val hf
+        exact ⟨p, _, unitProduct_pos _ 1 p one_pos (fun x hx => hq x.1 (List.of_mem_zip hx).1) hp, hv⟩
+  have hp0 : p ≠ 0 := hpos.ne'
+  have hvu : view (.amt p (.dimension dim)) = some (.num p, dim) := rfl
+  -- the product is `n * p` of the dimension of the unit
+  have ha : a = make (.num (n * p)) dim := by
+    cases hmul with
+    | prim h ho =>
+      rw [gets_pair hnM huM h, strict_two_vals] at ho
+      have hv := mapM_view_two (view_num n) hvu
+      by_cases hf : Fits (n * p)
+      · simp only [primOut, Op.apply, hv, exact, hf, ite_true, zero_add, Option.map_some,
+          Option.some.injEq, Outcome.val.injEq] at ho
+        exact ho.symm
+      · simp [primOut, Op.apply, hv, exact, hf, Ctx.raise] at ho
+  subst ha
+  -- divided by the unit, it is `n`
+  cases hdiv with
+  | prim h ho =>
+    rw [gets_pair haM huM h, strict_two_vals] at ho
+    have hv := mapM_view_two (view_make_num (n * p) dim) hvu
+    simp only [primOut, Op.apply, hv, divided, hp0, ite_false, exact, sub_self, mul_div_assoc,
+      div_self hp0, mul_one, hn, ite_true, Option.map_some, Option.some.injEq] at ho
+    rw [← ho]
+    simp [make]
+
 theorem unitProducts : UnitProducts := by
   intro c Φ names exps dim vs qs v hq h
   obtain ⟨qs', hq', _, hpos, hp⟩ := unitOut_val h
@@ -110,6 +170,9 @@ theorem suppliedProducts : SuppliedProducts := by
 
 theorem tablesLinked (P : Program) (A : Annotations) : TablesLinked P A :=
   fun hw m hm => (hw.2.1 m).2 hm
+
+theorem derivedTablesLinked (P : Program) (A : Annotations) : DerivedTablesLinked P A :=
+  fun hw d D hD t ht fs hfs r hr => ((hw.2.2 d D hD).2.2 t ht r hr).2.2.2 fs hfs
 
 theorem sizePlaces_length_le (names : List (Nat × Nat)) (os : List Outcome) :
     (sizePlaces names os).length ≤ names.length := by

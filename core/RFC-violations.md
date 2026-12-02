@@ -1,6 +1,6 @@
 # RFC: Violations in the Lemma IR
 
-Status: proposed. Scope: the IR only. Nothing here is proven.
+Status: sections 1 to 4 and 9 are adopted, implemented and proven (`VERIFIED.md`). Sections 5 to 7 (the static `may` and `must`, the query with a partial request, and their theorems) are not adopted yet. Scope: the IR only.
 
 ## 1. Summary
 
@@ -172,5 +172,3 @@ Gained: collecting every failed requirement, by `and` over checks that are true 
 1. Are the values listed per requirement in section 3 the right ones? They are first proposed here.
 2. How does the query report optional keys?
 3. Two identical requirements in one member give one source. I propose accepting this, since distinct goals separate them.
-
-The doc outline created earlier is still there, unfilled.

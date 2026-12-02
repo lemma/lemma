@@ -1,7 +1,7 @@
 module
 public import Proofs.BoundCoverStep6
 
-/-! The cover of the answer (`CORE.md` 6.6): every entry of an answer in which every entry is swept
+/-! The cover of the answer (`Program.bound`): every entry of an answer in which every entry is swept
 or read later is a place of the nodes of the roots or of a size, for the instances of the frames of
 the entries, and every instance in the frame of an entry is one that the answer makes. -/
 

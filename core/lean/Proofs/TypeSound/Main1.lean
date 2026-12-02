@@ -2,7 +2,7 @@ module
 public import Proofs.TypeSound.Spec2
 public import Proofs.TypeSound.Infra
 
-/-! Type soundness, the global part, first half (`CORE.md` 12, theorem 1): the outcome of every
+/-! Type soundness, the global part, first half (theorem 1): the outcome of every
 place of an answer is typed, when its frame and expression are. -/
 
 @[expose] public section

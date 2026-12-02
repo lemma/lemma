@@ -1,7 +1,7 @@
 module
 public import Proofs.BoundCover
 
-/-! The cover of the answer (`CORE.md` 6.6): the nodes of the roots, closed under the parts of an
+/-! The cover of the answer (`Program.bound`): the nodes of the roots, closed under the parts of an
 expression, so that a place that a rule reads is a place of a node when the place that reads it is. -/
 
 @[expose] public section

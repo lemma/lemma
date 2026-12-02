@@ -1,7 +1,7 @@
 module
 public import Proofs.BoundNodes
 
-/-! The totals of the length bound (`CORE.md` 6.3, 6.6), the local part: how many elements the value of
+/-! The totals of the length bound (`Long`, `Program.bound`), the local part: how many elements the value of
 a place holds, from what its rule reads. -/
 
 @[expose] public section

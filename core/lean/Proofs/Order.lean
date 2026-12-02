@@ -2,7 +2,7 @@ module
 
 public import Specification.Ir.Static
 
-/-! The order that the plan finds (`CORE.md` 6.1, 6.2, 6.4 2): a program lists its definitions, and
+/-! The order that the plan finds (`Program.Acyclic`, `Program.MeasureOk`): a program lists its definitions, and
 its measures, in any order. What is applied, or made of, has a smaller number than what applies it,
 or is made of it, when there is no cycle: the number of what it reaches. -/
 

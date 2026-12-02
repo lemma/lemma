@@ -2,7 +2,7 @@ module
 public import Proofs.TypeSound.Infra
 
 /-! The local soundness lemma of the forms that seek in a list: `find`, `any`, `all`, `first`, `last`
-and `top` (`CORE.md` 7.10). -/
+and `top`. -/
 
 @[expose] public section
 

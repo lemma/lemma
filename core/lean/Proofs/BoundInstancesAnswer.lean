@@ -2,7 +2,7 @@ module
 public import Proofs.BoundInstances
 public import Proofs.BoundCover
 
-/-! The instances of the answer (`CORE.md` 6.6): `card_instances_le` for the set `answerInstances`
+/-! The instances of the answer (`Program.bound`): `card_instances_le` for the set `answerInstances`
 of the instances in the frames of the entries. What it needs of the answer is that every instance in
 the frame of an entry is one that the answer makes (`Made`), and that every entry is a place of the
 nodes or of the sizes. -/

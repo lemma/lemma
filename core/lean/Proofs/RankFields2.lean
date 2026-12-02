@@ -3,7 +3,7 @@ public import Proofs.RankFields
 public import Proofs.RankFamF2
 public import Proofs.RankFamC2
 
-/-! The places that the walk to an instance at a path reads are ranked (`CORE.md` 6.2, 7.2). -/
+/-! The places that the walk to an instance at a path reads are ranked (`Ranked`, `InstanceAt`). -/
 
 @[expose] public section
 

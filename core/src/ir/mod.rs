@@ -1,7 +1,5 @@
-//! What a program is (`CORE.md` 3.3, 4, 5). It knows nothing of planning, requests or evaluation.
+//! What a program is: types, expressions in a table, definitions, measures.
 
-pub mod numbering;
+pub mod annotations;
 pub mod program;
-pub(crate) mod queries;
-pub mod tree;
-pub(crate) mod types;
+pub mod syntax;

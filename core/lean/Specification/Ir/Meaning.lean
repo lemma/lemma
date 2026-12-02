@@ -2,16 +2,16 @@ module
 public import Specification.Ir.Rules
 public import Specification.Ir.Plan
 
-/-! The shape of request values and the pure parts of the rules (`CORE.md` 7.2 to 7.12). What a
+/-! The shape of request values and the pure parts of the rules. What a
 place reads and gives is in `Steps.lean`. -/
 
 @[expose] public section
 
 namespace Lemma.Ir
 
-/-! ## The shape of a request value (7.2) -/
+/-! ## The shape of a request value -/
 
-/-- The measure of the units of a request value, as a dimension (3.3). -/
+/-- The measure of the units of a request value, as a dimension. -/
 noncomputable def Program.factorsDim (P : Program) (fs : List (Key × Nat × Nat × Int)) : Dimension :=
   (fs.map fun f => f.2.2.2 • P.dim f.2.1).sum
 
@@ -21,14 +21,14 @@ def Evidence.Sealed (ev : Evidence) (p : Key) (l : Nat) : Prop :=
     (∃ o, ev.application d n = some (o, .apply f n args)) ∧ l ∈ args.map Prod.fst
 
 /-- A path names only instances that the request makes: every row `j` it passes through is of a
-list for which the request gives at least `j` rows (7.2). -/
+list for which the request gives at least `j` rows, and `j` is a position, at least 1. -/
 def Ctx.PathMade (c : Ctx) (q : Key) : Prop :=
   ∀ q' l j rest, q = q' ++ [.label l, .position j] ++ rest →
-    ∃ n, c.req (q' ++ [.label l]) = some (.rows n) ∧ j ≤ n
+    ∃ n, c.req (q' ++ [.label l]) = some (.rows n) ∧ 1 ≤ j ∧ j ≤ n
 
 /-- A path that passes through a row of a list that the request does not give, which may yet be
 given: the first row it passes through, `j` of `L` in the instance at `q'`, is of a member with a
-`given` and no fallback that no application binds, and the request has no key for it (7.2). Every
+`given` and no fallback that no application binds, and the request has no key for it. Every
 row before is one that the request makes. -/
 def Ctx.PathPending (c : Ctx) (q : Key) : Prop :=
   ∃ q' l j rest d D m, q = q' ++ [.label l, .position j] ++ rest ∧ c.PathMade q' ∧
@@ -36,9 +36,9 @@ def Ctx.PathPending (c : Ctx) (q : Key) : Prop :=
     c.prog.definitions[d]? = some D ∧ D.member l = some m ∧ m.expr = .given l none ∧
     ¬ c.evidence.Sealed q' l
 
-/-- A request value has the shape of the type of the member `l` of the definition `d` (7.2). The
+/-- A request value has the shape of the type of the member `l` of the definition `d`. The
 units it names are units of tables at instance sites, each of a rank lower than that of the `given`
-of the member (6.2), so that a request cannot make a member read a unit that reads the member. Whether the
+of the member, so that a request cannot make a member read a unit that reads the member. Whether the
 path of an instance is made by the request is not part of the shape of a value: it is read where the
 value is, one amount at a time (`PathsReadW.wrong`), so that what a range or a list holds besides
 the amount keeps its own outcome. -/
@@ -58,7 +58,7 @@ inductive Shape (c : Ctx) (d l : Nat) : Ty → ReqVal → Prop where
         c.evidence.unit dd f.2.1 f.2.2.1 < c.evidence.member d l)
       (hd : c.prog.factorsDim fs = dim) :
       Shape c d l (.elem (.measure (.dimension dim))) (.amount n fs)
-  /-- A ratio is supplied as an amount of one of its units (3.3). -/
+  /-- A ratio is supplied as an amount of one of its units. -/
   | ratio {n : ℚ} {u : RatioUnit} (h : Fits n) :
       Shape c d l (.elem (.measure .ratio)) (.ratio n u)
   | range {r : RangeOf} {a b : ReqVal} (ha : Shape c d l (.elem r.elem) a)
@@ -70,13 +70,13 @@ inductive Shape (c : Ctx) (d l : Nat) : Ty → ReqVal → Prop where
 
 /-! ## Pure parts of the rules -/
 
-/-- What a primitive gives, as an outcome in a frame (7.3). -/
+/-- What a primitive gives, as an outcome in a frame. -/
 noncomputable def primOut (c : Ctx) (Φ : Frame) (op : Op) (vs : List Value) : Option Outcome :=
   (op.apply c.δ vs).map fun
     | .ok v => .val v
     | .error cause => c.raise Φ (cause.requirement op vs)
 
-/-- A range of two values (7.12). -/
+/-- A range of two values. -/
 def rangeOut : List Value → Option Outcome
   | [a, b] => some (.val (orderedRange a b))
   | _ => none
@@ -86,7 +86,7 @@ def endOut (upper : Bool) : List Value → Option Outcome
   | [.range lo hi] => some (.val (if upper then hi else lo))
   | _ => none
 
-/-- Whether a value of an operand is in a range (7.12). -/
+/-- Whether a value of an operand is in a range. -/
 def memberOut : List Value → Option Outcome
   | [x, .range lo hi] =>
     match opCmp lo x, opCmp x hi with
@@ -94,7 +94,7 @@ def memberOut : List Value → Option Outcome
     | _, _ => none
   | _ => none
 
-/-- Two lists, one after the other (7.10). -/
+/-- Two lists, one after the other. -/
 def appendOut : List Value → Option Outcome
   | [a, b] =>
     (a.asList?).bind fun x => (b.asList?).map fun y => .val (.list (x ++ y))
@@ -105,11 +105,11 @@ def Value.IsTrue : Value → Bool
   | .bool true => true
   | _ => false
 
-/-- The elements whose condition is true (7.10). -/
+/-- The elements whose condition is true. -/
 def keep (ts : List Thunk) (vs : List Value) : List Thunk :=
   (ts.zip vs).filterMap fun p => if p.2.IsTrue then some p.1 else none
 
-/-- An element placed in an ordered list, after every element that is not after it (7.10). -/
+/-- An element placed in an ordered list, after every element that is not after it. -/
 def insertStable (descending : Bool) (x : Value × Thunk) : List (Value × Thunk) → List (Value × Thunk)
   | [] => [x]
   | y :: ys =>
@@ -134,7 +134,7 @@ noncomputable def zeroOf : Elem → Option Value
   | .measure (.dimension d) => some (.amt 0 (.dimension d))
   | _ => none
 
-/-- A left fold of a primitive, the first failing step being the outcome (7.10). -/
+/-- A left fold of a primitive, the first failing step being the outcome. -/
 noncomputable def foldOut (c : Ctx) (Φ : Frame) (op : Op) : Value → List Value → Option Outcome
   | acc, [] => some (.val acc)
   | acc, v :: vs =>
@@ -143,17 +143,17 @@ noncomputable def foldOut (c : Ctx) (Φ : Frame) (op : Op) : Value → List Valu
     | some (.error cause) => some (c.raise Φ (cause.requirement op [acc, v]))
     | none => none
 
-/-- A sum: the fold of `add` from the zero of its type (7.10). -/
+/-- A sum: the fold of `add` from the zero of its type. -/
 noncomputable def sumOut (c : Ctx) (Φ : Frame) (ty : Elem) (vs : List Value) : Option Outcome :=
   (zeroOf ty).bind fun z => foldOut c Φ .add z vs
 
-/-- A product: the fold of `mul`, a violation for an empty list (7.10). -/
+/-- A product: the fold of `mul`, a violation for an empty list. -/
 noncomputable def productOut (c : Ctx) (Φ : Frame) : List Value → Option Outcome
   | [] => some (c.raise Φ .listNotEmpty)
   | v :: vs => foldOut c Φ .mul v vs
 
 open Classical in
-/-- The first elements, so many as a whole number of at least zero says (7.10). -/
+/-- The first elements, so many as a whole number of at least zero says. -/
 noncomputable def topOut (c : Ctx) (Φ : Frame) : List Value → Option Outcome
   | [l, .num q] =>
     (l.asList?).map fun ts =>
@@ -177,14 +177,14 @@ def Program.parseRows (P : Program) : Nat → List Value → Option (List (Insta
   | _ + 1, _ => none
 
 open Classical in
-/-- The pairs of conflicting keys of rows, each pair once, in the order of the rows (7.10). -/
+/-- The pairs of conflicting keys of rows, each pair once, in the order of the rows. -/
 noncomputable def conflictPairs : List (Instance × List Value) → List (List Value × List Value)
   | [] => []
   | r :: rest =>
     (rest.filter (fun s => decide (Conflict r.2 s.2))).map (fun s => (r.2, s.2)) ++ conflictPairs rest
 
 open Classical in
-/-- The ranges that contain no value among the key parts of rows, in order (7.10). -/
+/-- The ranges that contain no value among the key parts of rows, in order. -/
 noncomputable def emptyParts (rows : List (Instance × List Value)) : List Value :=
   (rows.flatMap (·.2)).filter fun p => decide (EmptyPart p)
 
@@ -193,7 +193,7 @@ noncomputable def Ctx.raiseAll (c : Ctx) (Φ : Frame) (rs : List Requirement) : 
   violationOf (Sources.dedup (rs.map fun r => ⟨c.subject Φ, r⟩))
 
 open Classical in
-/-- `unique` and `index` (7.10): every key part that is a range containing no value is a violation,
+/-- `unique` and `index`: every key part that is a range containing no value is a violation,
 and for `index` every pair of conflicting keys; otherwise the rows are distinct or not. -/
 noncomputable def keyedOut (c : Ctx) (Φ : Frame) (index : Bool) (vs : List Value) :
     Option Outcome :=
@@ -205,7 +205,7 @@ noncomputable def keyedOut (c : Ctx) (Φ : Frame) (index : Bool) (vs : List Valu
     else some (.val (.bool false))
 
 open Classical in
-/-- The instance of the row whose key matches the values (7.10). -/
+/-- The instance of the row whose key matches the values. -/
 noncomputable def lookupOut (c : Ctx) (Φ : Frame) : List Value → Option Outcome
   | .keyed rows :: vs =>
     (vs.mapM scOf).map fun ks =>
@@ -213,7 +213,7 @@ noncomputable def lookupOut (c : Ctx) (Φ : Frame) : List Value → Option Outco
       else c.raise Φ (.match_ vs)
   | _ => none
 
-/-- The size of a unit in an instance, from the outcome of its row in the table (7.11): a violation
+/-- The size of a unit in an instance, from the outcome of its row in the table: a violation
 is passed on, a size that is not greater than zero is the violation `scalePositive`, raised in the
 size frame, and any other size is itself. A value that is no number is no size. -/
 noncomputable def sizeOut (c : Ctx) (Φ : Frame) (m u : Nat) : Outcome → Option Outcome
@@ -223,7 +223,7 @@ noncomputable def sizeOut (c : Ctx) (Φ : Frame) (m u : Nat) : Outcome → Optio
     | some q => if q ≤ 0 then some (c.raise Φ (.scalePositive m u q)) else some (.val v)
     | none => none
 
-/-- The product of the sizes of units to their exponents, in an amount of the dimension (7.11). The
+/-- The product of the sizes of units to their exponents, in an amount of the dimension. The
 sizes are numbers greater than zero, one for each unit. -/
 noncomputable def unitOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (exps : List Int) (dim : Dimension)
     (vs : List Value) : Option Outcome :=
@@ -234,7 +234,7 @@ noncomputable def unitOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (ex
       | .error e => some (c.raise Φ (e.2.requirement e.1 vs))
     else none
 
-/-- A supplied amount: the number times the product of the sizes (7.8). -/
+/-- A supplied amount: the number times the product of the sizes. -/
 noncomputable def suppliedOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (n : ℚ) (exps : List Int)
     (dim : Dimension) (vs : List Value) : Option Outcome :=
   (vs.mapM numOf).bind fun qs =>
@@ -250,7 +250,7 @@ def Outcome.inst? : Outcome → Option Instance
   | _ => none
 
 /-- The places of the sizes of the units of factors, in the instances that are values among the
-outcomes of the operands, in order (7.11). A size is read in every instance that is one, also when
+outcomes of the operands, in order. A size is read in every instance that is one, also when
 another operand is a violation. -/
 def sizePlaces (names : List (Nat × Nat)) (os : List Outcome) : List Place :=
   (names.zip os).filterMap fun p =>
@@ -258,7 +258,7 @@ def sizePlaces (names : List (Nat × Nat)) (os : List Outcome) : List Place :=
     | .val (.inst j) => some ⟨j.sizeFrame, .sizeOf p.1.1 p.1.2⟩
     | _ => none
 
-/-- The places of the members of the key of an instance (7.10). -/
+/-- The places of the members of the key of an instance. -/
 def keyPlaces (P : Program) (j : Instance) : Option (List Place) :=
   (P.definitions[j.definition]?).bind fun D =>
     D.key.mapM fun l => (D.member l).map fun m => ⟨j.frame l, m.expr⟩

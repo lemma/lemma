@@ -1,7 +1,7 @@
 module
 public import Proofs.TypeSound.Infra
 
-/-! The local soundness lemma of the folds: a sum and a product (`CORE.md` 7.10). The places that
+/-! The local soundness lemma of the folds: a sum and a product. The places that
 they read are the list operand and then the body, in the frame extended by each element, strictly.
 Each partial result of the fold has the type of the result. -/
 

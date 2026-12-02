@@ -2,7 +2,7 @@ module
 
 public import Proofs.BoundTotalsStatic
 
-/-! The occurrences of a place tied to its frame (`CORE.md` 6.2): an occurrence with the ranks of the
+/-! The occurrences of a place tied to its frame (`Ranked`): an occurrence with the ranks of the
 operands of the list operators around it, and those operators themselves, so that the occurrences of
 a place are only those whose operators are the ones its frame binds. -/
 
@@ -318,7 +318,7 @@ theorem Ranked.given_inv {P : Program} {A : Annotations} {Γ : Scope} {ops : Lis
 /-- The keys read by `unique` and `index` have a lower rank. -/
 theorem Ranked.keyed_inv {P : Program} {A : Annotations} {Γ : Scope} {ops : List (Nat × Nat)}
     {e x : Expr} {a : Ann} (h : Ranked P A Γ ops e a) (hx : e = .unique x ∨ e = .index x) :
-    ∃ (E : Elem) (s : Finset Nat), Typed P Γ x (.list E) ∧ E.instDefs = some s ∧
+    ∃ (E : Elem) (s : Finset Nat), Typed.LeastElem P Γ x E ∧ E.instDefs = some s ∧
       ∀ d ∈ s, ∀ D, P.definitions[d]? = some D → ∀ k ∈ D.key, (A.member d k).rank < a.rank := by
   cases h with
   | plain hpl => rcases hx with rfl | rfl <;> simp [Expr.Plain] at hpl
@@ -339,7 +339,7 @@ theorem Ranked.keyed_inv {P : Program} {A : Annotations} {Γ : Scope} {ops : Lis
 theorem Ranked.unit_inv {P : Program} {A : Annotations} {Γ : Scope} {ops : List (Nat × Nat)}
     {fs : List (Expr × Nat × Nat × Int)} {a : Ann} (h : Ranked P A Γ ops (.unit fs) a) :
     ∃ ss : List (Finset Nat), ss.length = fs.length ∧
-      (∀ p ∈ fs.zip ss, Typed P Γ p.1.1 (.elem (.inst p.2))) ∧
+      (∀ p ∈ fs.zip ss, ∃ E, Typed.Least P Γ p.1.1 (.elem E) ∧ E.instDefs = some p.2) ∧
       ∀ p ∈ fs.zip ss, ∀ d ∈ p.2, A.unitRank d p.1.2.1 p.1.2.2.1 < a.rank := by
   cases h with
   | plain hpl => simp [Expr.Plain] at hpl

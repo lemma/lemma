@@ -466,9 +466,9 @@ theorem rf_unitSize {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
   obtain ⟨S1, hcl1, hv1⟩ := hrv _ rfl
   obtain ⟨hSj, -⟩ := hv1.inst_good
   refine ⟨Ctx.lower_unitSize hS hf hI.1.rk.2.1 ?_ hsz hI.1.rk.1, ?_, ?_, ⟨S1, hSj, hcl1⟩⟩
-  · intro d Γ ns al s hFT hocc hty
-    have h1 := hok.1 d Γ al ns (.elem (.inst s)) hFT hocc hty
-    exact (FKeyed.valty_inst h1 (by simp [Elem.instDefs])).2
+  · intro d Γ ns al E s hFT hocc hty hs
+    have h1 := hok.1 d Γ al ns (.elem E) hFT hocc hty
+    exact (FKeyed.valty_inst h1 hs).2
   · obtain ⟨D, e, hD, he⟩ := hsz
     obtain ⟨t, htb, row, hr, h1, h2, -⟩ := Definition.size_mem he
     have hocc' : OccR c.prog A j.definition ⟨j.definition, []⟩ [] []

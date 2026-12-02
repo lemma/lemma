@@ -1,8 +1,8 @@
 module
 public import Proofs.PassedList
 
-/-! Theorem 4, provenance (`CORE.md` 12), the sources of every outcome of an answer are without
-duplicates (3.2): the functions of values and the rules give outcomes whose sources are, from
+/-! Theorem 4, provenance, the sources of every outcome of an answer are without
+duplicates: the functions of values and the rules give outcomes whose sources are, from
 the operators' `dedup`, a single raised source, or the sources of an outcome read. -/
 
 @[expose] public section

@@ -1,8 +1,7 @@
 module
 public import Proofs.TypeSound.Infra
 
-/-! Local soundness of the list operators with a body: `map`, `filter` and `sort` (`CORE.md` 7.10,
-7.13). -/
+/-! Local soundness of the list operators with a body: `map`, `filter` and `sort`. -/
 
 @[expose] public section
 

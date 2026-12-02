@@ -1,9 +1,9 @@
 module
 public import Proofs.TypeSound.Main5
 
-/-! The order of ranges (`CORE.md` 12, the lemma of the order of ranges): every range that a
+/-! The order of ranges (`RangeOrder`): every range that a
 reachable place yields, and every ready range that a list it yields holds, has its ends in order.
-It follows from type soundness: the ends of a range of a type are in order (7.13). -/
+It follows from type soundness: the ends of a range of a type are in order. -/
 
 @[expose] public section
 

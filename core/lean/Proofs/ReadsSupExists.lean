@@ -3,7 +3,7 @@ public import Proofs.InstanceAtExists
 public import Proofs.PassedList
 public import Proofs.TypeSound.P_ReadsSup
 
-/-! Theorem 2, the answer exists (`CORE.md` 12): a supplied value is read (7.8).
+/-! Theorem 2, the answer exists: a supplied value is read.
 
 Every request value at a key of a member has a reading (`ReadsSup`) when the memo `M` holds what the
 walks to the instances that an amount names read, and the sizes of the units it names. -/
@@ -210,7 +210,7 @@ theorem mapM_value_all {os : List Outcome} {vs : List Value}
 
 /-- The sizes of the units that an amount names, in the instances at the paths it names, have outcomes
 that are numbers greater than zero when they are values: the rank of a unit is lower than that of the
-member (`Shape`, 6.2). -/
+member (`Shape`). -/
 def SizesDefined (c : Ctx) (M : Memo) (d l : Nat) : Prop :=
   ∀ (q : Key) (j : Instance) (rs : List Place) (m u dd : Nat) (e : Expr),
     InstanceAt c M q j rs → c.evidence.site q = some dd →

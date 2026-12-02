@@ -1,7 +1,7 @@
 module
 public import Proofs.AnswerFinal
 
-/-! Theorem 2, the answer exists (`CORE.md` 12): what progress needs of the order `Lower`.
+/-! Theorem 2, the answer exists: what progress needs of the order `Lower`.
 
 `step_exists` (`Proofs/Progress.lean`) proves that the rule of a framed place has a step from a memo
 of typed outcomes, for any order `Lower` that has the facts of `ReadsLowerSpec`: one field for each

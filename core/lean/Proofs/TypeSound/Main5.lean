@@ -8,7 +8,7 @@ public import Proofs.TypeSound.FR_Logic
 public import Proofs.TypeSound.FR_IterSeek
 public import Proofs.TypeSound.FR_FoldKeyed
 
-/-! Type soundness (`CORE.md` 12, theorem 1): the entries of an answer have the types of their
+/-! Type soundness (theorem 1): the entries of an answer have the types of their
 places. -/
 
 @[expose] public section
@@ -74,9 +74,9 @@ theorem typeSoundness (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry)
   have hsnd : SoundIn c A (Memo.ofEntries es) := by
     have := soundIn_take infra families hS hA es.length
     rwa [List.take_length] at this
-  rcases framed_all hS hL e he with ⟨d, Γ, a, ns, hF, hocc, -⟩ | ⟨m, u, j, hp, hj, -⟩
+  rcases framed_all hS hL e he with ⟨d, Γ, a, ns, hF, hocc, hT⟩ | ⟨m, u, j, hp, hj, -⟩
   · exact ⟨d, Γ, a, ns, hocc, hF, fun T ht =>
-      hsnd _ _ (Memo.ofEntries_of_mem hA.1 he) d Γ a ns T hF hocc ht⟩
+      hsnd _ _ (Memo.ofEntries_of_mem hA.1 he) d Γ a ns T hF hocc ht, fun _ => hT⟩
   · obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
     have hstep := hA.2 i es[i] (List.getElem?_eq_getElem hi)
     rw [hp] at hstep
@@ -90,8 +90,9 @@ theorem typeSoundness (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry)
         exact Occ.sizeOf hD ht hr
       · rw [hp]
         exact (infra.frameOfInstance c.prog A j hj).2
-      · intro T hT
-        rw [hp] at hT
-        exact absurd trivial (Typed.not_sizeOf hT)
+      · refine ⟨fun T hT => ?_, fun hne => ?_⟩
+        · rw [hp] at hT
+          exact absurd trivial (Typed.not_sizeOf hT)
+        · exact absurd (by rw [hp]) (hne t.measure r.name)
 
 end Lemma.Ir

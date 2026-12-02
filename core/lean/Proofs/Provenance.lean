@@ -1,7 +1,7 @@
 module
 public import Proofs.FinalIsFinal
 
-/-! Theorem 4, provenance (`CORE.md` 12), the sources of the operators: a source of the outcome of
+/-! Theorem 4, provenance, the sources of the operators: a source of the outcome of
 a strict operator, of a junction, or of the violation of operands is a source of an operand; the
 operators never invent one. -/
 

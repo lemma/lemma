@@ -2,7 +2,7 @@ module
 public import Proofs.BoundAssemble4
 public import Proofs.BoundInstancesAnswer
 
-/-! The length bound of the answer (`CORE.md` 6.6): an answer in which every entry is swept or read by
+/-! The length bound of the answer (`Program.bound`): an answer in which every entry is swept or read by
 a later one has no more entries than the bound of the program. The pieces are the cover (every entry
 is a place of the nodes or of a size), the instances, the totals and the counting. -/
 
@@ -84,7 +84,7 @@ theorem count_answer (hS : Setup c A L) (hA : IsAnswer c es)
 
 end BoundProof
 
-/-- **The length bound** (`CORE.md` 6.6): an answer in which every entry is swept or read by a later
+/-- **The length bound** (`Program.bound`): an answer in which every entry is swept or read by a later
 one has at most as many entries as the bound of the program. -/
 theorem answerWithinBound (c : Ctx) (A : Annotations) (L : Limits) (hS : Setup c A L)
     (es : List Entry) (hA : IsAnswer c es)

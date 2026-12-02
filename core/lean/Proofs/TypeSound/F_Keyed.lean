@@ -1,7 +1,7 @@
 module
 public import Proofs.TypeSound.Infra
 
-/-! The local soundness of the keyed operations `unique`, `index` and `lookup` (`CORE.md` 7.10, 7.13). -/
+/-! The local soundness of the keyed operations `unique`, `index` and `lookup`. -/
 
 @[expose] public section
 

@@ -5,7 +5,7 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "The Lemma IR of CORE.md, in Rust that Aeneas translates to Lean, proven against its laws."
+description = "The Lemma IR of core/lean/Specification/Ir, in Rust that Aeneas translates to Lean, proven against its laws."
 publish = false
 
 [dependencies]

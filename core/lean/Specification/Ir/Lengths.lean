@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.Evidence
 
-/-! The lengths (`CORE.md` 6.3): a number for every expression, which no list or table that it is
+/-! The lengths: a number for every expression, which no list or table that it is
 can exceed. -/
 
 @[expose] public section
@@ -17,7 +17,7 @@ def Ty.IsSeq : Ty → Prop
   | _ => False
 
 /-- What a request can supply: a type with no instance type, or a list of instances of one
-definition (7.2). -/
+definition. -/
 def Ty.Suppliable : Ty → Prop
   | .elem e => e.NoInstance
   | .list e => e.NoInstance ∨ (∃ d, e = .inst {d}) ∨ ∃ d, e = .row d
@@ -51,7 +51,7 @@ noncomputable def Definition.names (A : Annotations) (d : Nat) (D : Definition) 
     | .apply _ n _ => some n
     | _ => none
 
-/-- An application that binds every member with a `given` of its definition (6.1). -/
+/-- An application that binds every member with a `given` of its definition. -/
 def Program.Closed (P : Program) (f : Nat) (args : List (Nat × Expr)) : Prop :=
   ∀ D, P.definitions[f]? = some D → ∀ m ∈ D.members, m.expr.IsGiven → m.label ∈ args.map Prod.fst
 
@@ -65,13 +65,13 @@ noncomputable def Program.applications (P : Program) (A : Annotations) :
       | .apply f _ args => some (p.2, f, args, o.2.2.1, o.2.2.2)
       | _ => none
 
-/-- The totals of the lists that bind a member of a definition (6.3): the totals of the arguments of
+/-- The totals of the lists that bind a member of a definition: the totals of the arguments of
 the applications of the definition that bind it. -/
 noncomputable def Program.argTotal (P : Program) (A : Annotations) (d l : Nat) : Nat :=
   (((P.applications A).filter fun a => a.2.1 = d).map fun a =>
     (((a.2.2.1.zip a.2.2.2.2.parts).filter fun p => p.1.1 = l).map (·.2.total)).sum).sum
 
-/-- The totals that an expression must have, by what it is (6.3): at least the frames of its scope
+/-- The totals that an expression must have, by what it is: at least the frames of its scope
 times its length, or at least what its form gives. `F` is the number of frames of its scope, `b`
 whether a list operator's body holds it. The total of a `given` of a list type that its form gives is
 that of its fallback, of the arguments that bind it and `N` when a request can supply it. -/
@@ -117,7 +117,7 @@ def Expr.LongSelf (P : Program) (A : Annotations) (N d : Nat)
         (T.Suppliable → N ≤ a.length)
   | _ => True
 
-/-- The lengths that an expression must have, by what it is (6.3), with `N` the greatest number of
+/-- The lengths that an expression must have, by what it is, with `N` the greatest number of
 rows and elements of a request, in the definition `d`. `bl` has the length of the binders that
 stand for a list or a table. `F` is the number of frames of its scope, `b` whether a list
 operator's body holds it. -/
@@ -130,7 +130,7 @@ that stands for an element, which is no list. -/
 def Expr.ctxAt (bl : List Nat) (_ : Ann) : Expr → Nat → List Nat
   | e, i => if e.bodyOp?.isSome ∧ i = 1 then 0 :: bl else bl
 
-/-- The frames and the body-ness of the part at a position of an expression (6.6): a list operator's
+/-- The frames and the body-ness of the part at a position of an expression: a list operator's
 body has as many frames as the operand's total. -/
 def Expr.frameAt (F : Nat) (b : Bool) (a : Ann) (e : Expr) (i : Nat) : Nat × Bool :=
   if e.bodyOp?.isSome ∧ i = 1 then
@@ -139,7 +139,7 @@ def Expr.frameAt (F : Nat) (b : Bool) (a : Ann) (e : Expr) (i : Nat) : Nat × Bo
     | none => (F, b)
   else (F, b)
 
-/-- The evidence is right for the lengths and the totals of the expressions (6.3), in a scope with
+/-- The evidence is right for the lengths and the totals of the expressions, in a scope with
 `F` frames. -/
 inductive Long (P : Program) (A : Annotations) (N d : Nat) :
     Nat → Bool → List Nat → Expr → Ann → Prop where

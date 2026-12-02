@@ -1,7 +1,7 @@
 module
 public import Proofs.TypeSound.Spec
 
-/-! A supplied value is read to an outcome of the type of its member (`CORE.md` 7.8, 7.13). -/
+/-! A supplied value is read to an outcome of the type of its member. -/
 
 @[expose] public section
 

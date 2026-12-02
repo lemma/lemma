@@ -3,7 +3,7 @@ public import Proofs.TypeSound.Main3
 public import Proofs.TypeSound.FR_Read
 
 /-! Type soundness, the global part, last half: the swept places are framed, and so is every entry
-of an answer (`CORE.md` 12, theorem 1). -/
+of an answer (theorem 1). -/
 
 @[expose] public section
 

@@ -1,37 +1,37 @@
-//! Roots of natural numbers, for the approximate functions of `CORE.md` 8.3.
+//! Roots of natural numbers, for the approximate functions of `approximate` in
+//! `core/lean/Specification/Ir/Primitives.lean`.
 
 use crate::math::naturals;
 use crate::math::naturals::Natural;
 
-/// The mean of a number and a quotient by it, rounded down (`CORE.md` 8.3).
+/// The mean of a number and a quotient by it, rounded down.
 fn nearer(a: &Natural, x: &Natural) -> Natural {
     half(&naturals::add(x, &naturals::divide(a, x).quotient))
 }
 
-/// Half a natural number, rounded down (`CORE.md` 8.3).
+/// Half a natural number, rounded down.
 fn half(a: &Natural) -> Natural {
     naturals::divide(a, &naturals::small(2)).quotient
 }
 
-/// A number that is not less than the square root, next to one that is not either
-/// (`CORE.md` 8.3).
+/// A number that is not less than the square root, next to one that is not either.
 struct Guess {
     current: Natural,
     next: Natural,
 }
 
-/// A guess and the one after it (`CORE.md` 8.3).
+/// A guess and the one after it.
 fn guess(a: &Natural, current: Natural) -> Guess {
     let next = nearer(a, &current);
     Guess { current, next }
 }
 
-/// Whether the guess after a guess is less (`CORE.md` 8.3).
+/// Whether the guess after a guess is less.
 fn improves(x: &Guess) -> bool {
     !naturals::at_most(&x.current, &x.next)
 }
 
-/// The square root of a natural number that is not zero, rounded down (`CORE.md` 8.3).
+/// The square root of a natural number that is not zero, rounded down.
 fn positive_square_root(a: &Natural) -> Natural {
     let start = naturals::power_of_two(naturals::bit_length(a) / 2 + 1);
     let mut x = guess(a, start);
@@ -41,7 +41,7 @@ fn positive_square_root(a: &Natural) -> Natural {
     x.current
 }
 
-/// The square root of a natural number, rounded down (`CORE.md` 8.3).
+/// The square root of a natural number, rounded down.
 pub fn square_root(a: &Natural) -> Natural {
     if naturals::is_zero(a) {
         naturals::zero()
@@ -50,7 +50,7 @@ pub fn square_root(a: &Natural) -> Natural {
     }
 }
 
-/// The square root of a natural number, when it is one (`CORE.md` 8.3).
+/// The square root of a natural number, when it is one.
 pub fn exact_square_root(a: &Natural) -> Option<Natural> {
     let root = square_root(a);
     if naturals::same(&naturals::multiply(&root, &root), a) {
@@ -61,7 +61,7 @@ pub fn exact_square_root(a: &Natural) -> Option<Natural> {
 }
 
 /// Whether a power of a number is at most another, which is within the limit of exact
-/// arithmetic (`CORE.md` 8.3).
+/// arithmetic.
 fn power_at_most(x: &Natural, exponent: &Natural, a: &Natural) -> bool {
     match naturals::power(x, exponent) {
         None => false,
@@ -69,14 +69,13 @@ fn power_at_most(x: &Natural, exponent: &Natural, a: &Natural) -> bool {
     }
 }
 
-/// Two numbers with a root between them: not the first, not above the second
-/// (`CORE.md` 8.3).
+/// Two numbers with a root between them: not the first, not above the second.
 struct Bracket {
     lower: Natural,
     upper: Natural,
 }
 
-/// The half of a bracket with a root (`CORE.md` 8.3).
+/// The half of a bracket with a root.
 fn halved(x: Bracket, a: &Natural, exponent: &Natural) -> Bracket {
     let middle = half(&naturals::add(&x.lower, &x.upper));
     if power_at_most(&middle, exponent, a) {
@@ -92,13 +91,13 @@ fn halved(x: Bracket, a: &Natural, exponent: &Natural) -> Bracket {
     }
 }
 
-/// Whether there is a number between the ends of a bracket (`CORE.md` 8.3).
+/// Whether there is a number between the ends of a bracket.
 fn is_wide(x: &Bracket) -> bool {
     !naturals::at_most(&x.upper, &naturals::add(&x.lower, &naturals::one()))
 }
 
 /// The root of a natural number that is not zero, rounded down, for a root below the number of
-/// bits (`CORE.md` 8.3).
+/// bits.
 fn bisected(a: &Natural, exponent: &Natural) -> Natural {
     let bits = naturals::bit_length(a) / naturals::lowest_limb(exponent) as usize + 1;
     let mut x = Bracket {
@@ -111,7 +110,7 @@ fn bisected(a: &Natural, exponent: &Natural) -> Natural {
     x.lower
 }
 
-/// A number when its power is another (`CORE.md` 8.3).
+/// A number when its power is another.
 fn when_power(root: Natural, exponent: &Natural, a: &Natural) -> Option<Natural> {
     match naturals::power(&root, exponent) {
         None => None,
@@ -125,7 +124,7 @@ fn when_power(root: Natural, exponent: &Natural, a: &Natural) -> Option<Natural>
     }
 }
 
-/// Whether an exponent is below the number of bits of a number (`CORE.md` 8.3).
+/// Whether an exponent is below the number of bits of a number.
 fn is_below_bits(exponent: &Natural, a: &Natural) -> bool {
     if naturals::limb_count(exponent) == 1 {
         (naturals::lowest_limb(exponent) as usize) < naturals::bit_length(a)
@@ -134,8 +133,7 @@ fn is_below_bits(exponent: &Natural, a: &Natural) -> bool {
     }
 }
 
-/// The root of a natural number that is not zero, when it is a natural number
-/// (`CORE.md` 8.3).
+/// The root of a natural number that is not zero, when it is a natural number.
 pub fn exact_root(a: &Natural, exponent: &Natural) -> Option<Natural> {
     if naturals::is_one(a) {
         Some(naturals::one())

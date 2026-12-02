@@ -1,8 +1,8 @@
 module
 public import Proofs.PassedSupplied
 
-/-! Theorem 4, provenance (`CORE.md` 12), passed on: the sources of a violation that a rule does
-not fail on are among those it read that 7.3 selects, in the order of 7.3, and are exactly those when
+/-! Theorem 4, provenance, passed on: the sources of a violation that a rule does
+not fail on are among those it read that `Expr.Selects` selects, in their order, and are exactly those when
 it fails on none (`Provenance`). -/
 
 @[expose] public section

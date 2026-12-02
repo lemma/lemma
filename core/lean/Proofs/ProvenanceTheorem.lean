@@ -4,7 +4,7 @@ public import Proofs.Explains
 public import Proofs.PassedOn
 public import Proofs.SuppliedSources
 
-/-! Theorem 4, provenance (`CORE.md` 12): a source of a violation is passed on from a place that
+/-! Theorem 4, provenance: a source of a violation is passed on from a place that
 is read or fails at the place, is found at a place of its trace that fails on it and reads no place that
 holds it, and a `present` source names a `given` that nothing supplies; the sources of a supplied
 `given` are exactly those its parts contribute. -/
@@ -33,7 +33,7 @@ theorem Memo.ofEntries_prefix {es : List Entry} {i : Nat} {π : Place} {x : Outc
   rw [find_take_some _ es i ha]
   simp [hax]
 
-/-- The rule of a supplied `given` gives the sources that its supplied value contributes (7.8). -/
+/-- The rule of a supplied `given` gives the sources that its supplied value contributes. -/
 theorem Step.supplied {c : Ctx} {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr}
     {rs : List Place} {o : Outcome} {rv : ReqVal} {D : Definition} {m : MemberDecl}
     (h : Step c M ⟨Φ, .given l fb⟩ rs o) (hb : Φ.instance.argument l = none)

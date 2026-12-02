@@ -1,10 +1,11 @@
-//! Rational numbers, for the exact arithmetic of `CORE.md` 8.2.
+//! Rational numbers, for the exact arithmetic of `Fits` and `exact` in
+//! `core/lean/Specification/Ir/Primitives.lean`.
 
 use crate::math::naturals;
 use crate::math::naturals::Natural;
 use crate::math::orders::Order;
 
-/// A rational number in lowest terms; zero is not negative (`CORE.md` 3.1).
+/// A rational number in lowest terms; zero is not negative.
 #[derive(Clone)]
 pub struct Rational {
     pub(crate) negative: bool,
@@ -12,14 +13,13 @@ pub struct Rational {
     pub(crate) denominator: Natural,
 }
 
-/// A number within the limit of exact arithmetic, or that it is beyond the limit
-/// (`CORE.md` 8.2).
+/// A number within the limit of exact arithmetic, or that it is beyond the limit.
 pub enum Exact {
     Value(Rational),
     TooLarge,
 }
 
-/// How a number is rounded to a whole multiple (`CORE.md` 8.2).
+/// How a number is rounded to a whole multiple.
 #[derive(Clone, Copy)]
 enum Rounding {
     Down,
@@ -27,7 +27,7 @@ enum Rounding {
     Nearest,
 }
 
-/// A number from parts in lowest terms, where zero is not negative (`CORE.md` 3.1).
+/// A number from parts in lowest terms, where zero is not negative.
 fn lowest(negative: bool, numerator: Natural, denominator: Natural) -> Rational {
     if naturals::is_zero(&numerator) {
         Rational {
@@ -44,7 +44,7 @@ fn lowest(negative: bool, numerator: Natural, denominator: Natural) -> Rational 
     }
 }
 
-/// The quotient of two natural numbers with a sign, the second not zero (`CORE.md` 3.1).
+/// The quotient of two natural numbers with a sign, the second not zero.
 pub fn ratio(negative: bool, numerator: Natural, denominator: Natural) -> Rational {
     let divisor = naturals::gcd(&numerator, &denominator);
     if naturals::is_one(&divisor) {
@@ -58,22 +58,22 @@ pub fn ratio(negative: bool, numerator: Natural, denominator: Natural) -> Ration
     }
 }
 
-/// A natural number with a sign (`CORE.md` 3.1).
+/// A natural number with a sign.
 pub fn whole(negative: bool, magnitude: Natural) -> Rational {
     lowest(negative, magnitude, naturals::one())
 }
 
-/// Zero (`CORE.md` 3.1).
+/// Zero.
 pub fn zero() -> Rational {
     whole(false, naturals::zero())
 }
 
-/// One (`CORE.md` 3.1).
+/// One.
 pub fn one() -> Rational {
     whole(false, naturals::one())
 }
 
-/// The distance of a machine integer to zero (`CORE.md` 3.1).
+/// The distance of a machine integer to zero.
 pub fn magnitude(x: i64) -> u64 {
     if x < 0 {
         -(x + 1) as u64 + 1
@@ -82,12 +82,12 @@ pub fn magnitude(x: i64) -> u64 {
     }
 }
 
-/// A machine integer as a rational number (`CORE.md` 3.1).
+/// A machine integer as a rational number.
 pub fn from_i64(x: i64) -> Rational {
     whole(x < 0, naturals::from_u64(magnitude(x)))
 }
 
-/// A number when its numerator and its denominator have at most 32768 bits (`CORE.md` 8.2).
+/// A number when its numerator and its denominator have at most 32768 bits.
 pub fn within(a: Rational) -> Exact {
     if fits(&a) {
         Exact::Value(a)
@@ -96,7 +96,7 @@ pub fn within(a: Rational) -> Exact {
     }
 }
 
-/// Whether the numerator and the denominator have at most 32768 bits (`CORE.md` 8.2).
+/// Whether the numerator and the denominator have at most 32768 bits.
 pub fn fits(a: &Rational) -> bool {
     if naturals::within(&a.numerator) {
         naturals::within(&a.denominator)
@@ -105,27 +105,27 @@ pub fn fits(a: &Rational) -> bool {
     }
 }
 
-/// Whether a number is zero (`CORE.md` 8.2).
+/// Whether a number is zero.
 pub fn is_zero(a: &Rational) -> bool {
     naturals::is_zero(&a.numerator)
 }
 
-/// Whether a number is less than zero (`CORE.md` 8.2).
+/// Whether a number is less than zero.
 pub fn is_negative(a: &Rational) -> bool {
     a.negative
 }
 
-/// Whether a number is an integer (`CORE.md` 8.2).
+/// Whether a number is an integer.
 pub fn is_integer(a: &Rational) -> bool {
     naturals::is_one(&a.denominator)
 }
 
-/// A number with the other sign (`CORE.md` 8.2).
+/// A number with the other sign.
 pub fn negate(a: &Rational) -> Rational {
     lowest(!a.negative, a.numerator.clone(), a.denominator.clone())
 }
 
-/// The distance to zero, `abs` (`CORE.md` 8.2).
+/// The distance to zero, `abs`.
 pub fn absolute(a: &Rational) -> Rational {
     Rational {
         negative: false,
@@ -134,7 +134,7 @@ pub fn absolute(a: &Rational) -> Rational {
     }
 }
 
-/// The order of the distances of two numbers to zero (`CORE.md` 8.1).
+/// The order of the distances of two numbers to zero.
 fn compare_magnitudes(a: &Rational, b: &Rational) -> Order {
     naturals::compare(
         &naturals::multiply(&a.numerator, &b.denominator),
@@ -142,7 +142,7 @@ fn compare_magnitudes(a: &Rational, b: &Rational) -> Order {
     )
 }
 
-/// The order of two rational numbers (`CORE.md` 8.1).
+/// The order of two rational numbers.
 pub fn compare(a: &Rational, b: &Rational) -> Order {
     if a.negative {
         if b.negative {
@@ -157,7 +157,7 @@ pub fn compare(a: &Rational, b: &Rational) -> Order {
     }
 }
 
-/// The sum of two natural numbers with signs, over a denominator (`CORE.md` 8.2).
+/// The sum of two natural numbers with signs, over a denominator.
 fn sum(
     a_negative: bool,
     a: &Natural,
@@ -176,7 +176,7 @@ fn sum(
     }
 }
 
-/// The sum of two numbers, the second with the sign that is given (`CORE.md` 8.2).
+/// The sum of two numbers, the second with the sign that is given.
 fn sum_signed(a: &Rational, b: &Rational, b_negative: bool) -> Exact {
     within(sum(
         a.negative,
@@ -187,17 +187,17 @@ fn sum_signed(a: &Rational, b: &Rational, b_negative: bool) -> Exact {
     ))
 }
 
-/// `add` (`CORE.md` 8.2).
+/// `add`.
 pub fn add(a: &Rational, b: &Rational) -> Exact {
     sum_signed(a, b, b.negative)
 }
 
-/// `sub` (`CORE.md` 8.2).
+/// `sub`.
 pub fn subtract(a: &Rational, b: &Rational) -> Exact {
     sum_signed(a, b, !b.negative)
 }
 
-/// `mul` (`CORE.md` 8.2).
+/// `mul`.
 pub fn multiply(a: &Rational, b: &Rational) -> Exact {
     within(ratio(
         a.negative != b.negative,
@@ -206,7 +206,7 @@ pub fn multiply(a: &Rational, b: &Rational) -> Exact {
     ))
 }
 
-/// `div`, with a divisor that is not zero (`CORE.md` 8.2).
+/// `div`, with a divisor that is not zero.
 pub fn divide(a: &Rational, b: &Rational) -> Exact {
     within(ratio(
         a.negative != b.negative,
@@ -215,8 +215,7 @@ pub fn divide(a: &Rational, b: &Rational) -> Exact {
     ))
 }
 
-/// The remainder that goes with a quotient rounded down, for operands of the same sign or not
-/// (`CORE.md` 8.2).
+/// The remainder that goes with a quotient rounded down, for operands of the same sign or not.
 fn floored(same: bool, rest: Natural, divisor: &Natural) -> Natural {
     if same || naturals::is_zero(&rest) {
         rest
@@ -225,7 +224,7 @@ fn floored(same: bool, rest: Natural, divisor: &Natural) -> Natural {
     }
 }
 
-/// `mod`, with a divisor that is not zero: `a - b * floor(a / b)` (`CORE.md` 8.2).
+/// `mod`, with a divisor that is not zero: `a - b * floor(a / b)`.
 pub fn modulo(a: &Rational, b: &Rational) -> Exact {
     let divisor = naturals::multiply(&b.numerator, &a.denominator);
     let rest =
@@ -237,7 +236,7 @@ pub fn modulo(a: &Rational, b: &Rational) -> Exact {
     ))
 }
 
-/// Whether twice a remainder is at least the divisor (`CORE.md` 8.2).
+/// Whether twice a remainder is at least the divisor.
 fn at_least_half(rest: &Natural, divisor: &Natural) -> bool {
     match naturals::compare(&naturals::double(rest), divisor) {
         Order::Less => false,
@@ -246,7 +245,7 @@ fn at_least_half(rest: &Natural, divisor: &Natural) -> bool {
     }
 }
 
-/// Whether a quotient is rounded away from zero (`CORE.md` 8.2).
+/// Whether a quotient is rounded away from zero.
 fn goes_away(rounding: Rounding, negative: bool, rest: &Natural, divisor: &Natural) -> bool {
     match rounding {
         Rounding::Down => negative && !naturals::is_zero(rest),
@@ -255,7 +254,7 @@ fn goes_away(rounding: Rounding, negative: bool, rest: &Natural, divisor: &Natur
     }
 }
 
-/// A quotient, or one more (`CORE.md` 8.2).
+/// A quotient, or one more.
 fn away(quotient: Natural, one_more: bool) -> Natural {
     if one_more {
         naturals::add(&quotient, &naturals::one())
@@ -264,14 +263,14 @@ fn away(quotient: Natural, one_more: bool) -> Natural {
     }
 }
 
-/// A quotient of natural numbers, with a sign, rounded to a whole number (`CORE.md` 8.2).
+/// A quotient of natural numbers, with a sign, rounded to a whole number.
 fn rounded(rounding: Rounding, negative: bool, a: &Natural, b: &Natural) -> Natural {
     let division = naturals::divide(a, b);
     let one_more = goes_away(rounding, negative, &division.remainder, b);
     away(division.quotient, one_more)
 }
 
-/// A number rounded to a whole multiple of a step that is greater than zero (`CORE.md` 8.2).
+/// A number rounded to a whole multiple of a step that is greater than zero.
 fn round_to(rounding: Rounding, a: &Rational, step: &Rational) -> Exact {
     let quotient = rounded(
         rounding,
@@ -286,23 +285,22 @@ fn round_to(rounding: Rounding, a: &Rational, step: &Rational) -> Exact {
     ))
 }
 
-/// `round` to a multiple of a step that is greater than zero, an exact half away from zero
-/// (`CORE.md` 8.2).
+/// `round` to a multiple of a step that is greater than zero, an exact half away from zero.
 pub fn round(a: &Rational, step: &Rational) -> Exact {
     round_to(Rounding::Nearest, a, step)
 }
 
-/// `floor` to a multiple of a step that is greater than zero (`CORE.md` 8.2).
+/// `floor` to a multiple of a step that is greater than zero.
 pub fn floor(a: &Rational, step: &Rational) -> Exact {
     round_to(Rounding::Down, a, step)
 }
 
-/// `ceil` to a multiple of a step that is greater than zero (`CORE.md` 8.2).
+/// `ceil` to a multiple of a step that is greater than zero.
 pub fn ceiling(a: &Rational, step: &Rational) -> Exact {
     round_to(Rounding::Up, a, step)
 }
 
-/// The greatest integer that is not greater than a number (`CORE.md` 8.2).
+/// The greatest integer that is not greater than a number.
 pub fn floor_integer(a: &Rational) -> Rational {
     whole(
         a.negative,
@@ -310,7 +308,7 @@ pub fn floor_integer(a: &Rational) -> Rational {
     )
 }
 
-/// A number from the powers of its parts, when both are within the limit (`CORE.md` 8.2).
+/// A number from the powers of its parts, when both are within the limit.
 fn power_of(negative: bool, numerator: Option<Natural>, denominator: Option<Natural>) -> Exact {
     match numerator {
         None => Exact::TooLarge,
@@ -321,12 +319,12 @@ fn power_of(negative: bool, numerator: Option<Natural>, denominator: Option<Natu
     }
 }
 
-/// Whether a power is negative: the base is, and the exponent is odd (`CORE.md` 8.2).
+/// Whether a power is negative: the base is, and the exponent is odd.
 pub(crate) fn power_is_negative(base: &Rational, exponent: &Rational) -> bool {
     base.negative && naturals::bit(&exponent.numerator, 0)
 }
 
-/// `pow` with an exponent that is an integer; not zero to a negative one (`CORE.md` 8.2).
+/// `pow` with an exponent that is an integer; not zero to a negative one.
 pub fn power(base: &Rational, exponent: &Rational) -> Exact {
     let above = naturals::power(&base.numerator, &exponent.numerator);
     let below = naturals::power(&base.denominator, &exponent.numerator);
@@ -358,7 +356,7 @@ fn is_trimmed(a: &Rational) -> bool {
     naturals::is_trimmed(&a.numerator) && naturals::is_trimmed(&a.denominator)
 }
 
-/// The number is in lowest terms and within the limit of exact arithmetic (`CORE.md` 8.2).
+/// The number is in lowest terms and within the limit of exact arithmetic.
 pub fn is_exact(a: &Rational) -> bool {
     is_trimmed(a) && is_limited(a) && is_lowest(a)
 }

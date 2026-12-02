@@ -4,7 +4,7 @@ public import Proofs.ListKeys
 public import Proofs.SiteInv
 
 /-! The instance of the frame of every place of a swept answer is at the site of its path
-(`CORE.md` 7.2): the closure invariant that theorem 7 needs. It is proven as `ListKeys` proves that
+(`Site`): the closure invariant that theorem 7 needs. It is proven as `ListKeys` proves that
 no ready thunk holds a bad keyed table: a predicate on the values, the thunks, the instances and the
 frames, kept by the rule of every place, and then carried to every entry that is swept or read by a
 later one. -/
@@ -872,7 +872,7 @@ theorem filterMap_nodup_inj {α β : Type} {g : α → Option β} {l : List α}
       | none => rw [List.filterMap_cons_none hz] at hn; exact hn
       | some w => rw [List.filterMap_cons_some hz] at hn; exact (List.nodup_cons.mp hn).2
 
-/-- The instance that an application makes is at the site of its path (7.2, 7.9). -/
+/-- The instance that an application makes is at the site of its path. -/
 theorem apply_sited {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {Φ : Frame}
     {f n : Nat} {args : List (Nat × Expr)} (hFr : Framed c A ⟨Φ, .apply f n args⟩)
     (hF : SitF c.evidence Φ) :
@@ -1277,7 +1277,7 @@ theorem framesSited' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
   exact hF.instance'.site_inv d hd
 
 /-- **The frames of a swept answer are sited**: the instance of the frame of every entry is at the
-site of its path (7.2). -/
+site of its path. -/
 theorem framesSited {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
     (hS : Setup c A L) (hL : SweepLaw c (c.prog.bound A L.rows) es) : FramesSited c es := by
   intro e he d hd
@@ -1285,7 +1285,7 @@ theorem framesSited {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
   have hF := FramesSitedProof.sit_all hS hL i e hi
   exact hF.instance'.site_inv d hd
 
-/-- **Theorem 7, stability** (`CORE.md` 7.2, 12): under an extension of the request by keys of
+/-- **Theorem 7, stability** (`Stability`): under an extension of the request by keys of
 members without a fallback, a place that both answers have keeps its value, and the final sources of
 its violation stay among those of the new one. -/
 theorem stability (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry) :

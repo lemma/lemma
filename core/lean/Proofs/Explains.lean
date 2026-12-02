@@ -1,7 +1,7 @@
 module
 public import Proofs.Determinism
 
-/-! Theorem 5, explanation faithfulness (`CORE.md` 12): the outcome of a place and the places it
+/-! Theorem 5, explanation faithfulness: the outcome of a place and the places it
 reads, in order, are determined by the outcomes of the places it reads. -/
 
 @[expose] public section

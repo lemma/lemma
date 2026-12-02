@@ -2,7 +2,7 @@ module
 public import Proofs.BoundCoverNodes
 public import Proofs.BoundInstances
 
-/-! The cover of the answer (`CORE.md` 6.6): the values that cover holds of. A value is covered
+/-! The cover of the answer (`Program.bound`): the values that cover holds of. A value is covered
 when every thunk in it is a covered place with a covered frame, and every instance in it is made by
 the answer, with covered arguments. -/
 

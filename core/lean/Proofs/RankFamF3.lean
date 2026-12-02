@@ -1,7 +1,7 @@
 module
 public import Proofs.RankFamF2
 
-/-! The places swept in a memo of framed and ranked places are framed and ranked (`CORE.md` 6.2). -/
+/-! The places swept in a memo of framed and ranked places are framed and ranked (`Ranked`). -/
 
 @[expose] public section
 

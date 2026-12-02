@@ -1,7 +1,7 @@
 module
 public import Proofs.RankFamF1
 
-/-! The places of the root instance are framed and ranked (`CORE.md` 6.2). -/
+/-! The places of the root instance are framed and ranked (`Ranked`). -/
 
 @[expose] public section
 

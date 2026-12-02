@@ -2,7 +2,7 @@ module
 public import Proofs.AnswerAssign
 public import Proofs.TypeSound.Main5
 
-/-! Theorem 2, the answer exists (`CORE.md` 12): the assembly from progress.
+/-! Theorem 2, the answer exists: the assembly from progress.
 
 `ProgressExists` is what is left of theorem 2: a well-founded order on places for which the rule of
 every framed place has a step, from a memo of typed outcomes below it, that reads only lower framed

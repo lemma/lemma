@@ -2,7 +2,7 @@ module
 
 public import Proofs.PrimitiveSound
 
-/-! Theorem 8, the rest of the primitive contract (`CORE.md` 8.1 to 8.3): the violations a primitive
+/-! Theorem 8, the rest of the primitive contract: the violations a primitive
 gives, the ranges, the ordering, and the definition of every operator of the table. -/
 
 @[expose] public section

@@ -4,7 +4,7 @@ public import Proofs.Determinism
 public import Proofs.FinalIsFinal
 public import Proofs.ExtendedPaths
 
-/-! Theorem 7, stability (`CORE.md` 7.2 and 12): when a request is extended by keys of members
+/-! Theorem 7, stability (`Stability`, `Extends`): when a request is extended by keys of members
 without a fallback, a place that has an entry in both answers keeps its value, and the final
 sources of its violation stay among the sources of the new one. -/
 
@@ -1650,7 +1650,7 @@ theorem stability_core {c : Ctx} {r' : Key → Option ReqVal} {es es' : List Ent
 /-! ## Theorem 7 -/
 
 /-- The instance of the frame of every place of an answer is at the site of its path: if the
-evidence has a site for the path, it is the definition of the instance (7.2). -/
+evidence has a site for the path, it is the definition of the instance. -/
 def FramesSited (c : Ctx) (es : List Entry) : Prop :=
   ∀ e ∈ es, ∀ d, c.evidence.site e.place.frame.instance.path = some d →
     d = e.place.frame.instance.definition
@@ -1664,7 +1664,7 @@ theorem Ctx.eq_withReq {c c' : Ctx} (hprog : c'.prog = c.prog) (hδ : c'.δ = c.
   rfl
 
 /-- A `given` of a place of an answer is the expression of a member of the definition of its
-instance (5.4, theorem 1). -/
+instance (theorem 1). -/
 theorem given_member {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
     (hS : Setup c A L) (hL : SweepLaw c (c.prog.bound A L.rows) es) {e : Entry} (he : e ∈ es)
     {Φ : Frame} {l : Nat} {fb : Option Expr} (hp : e.place = ⟨Φ, .given l fb⟩) :

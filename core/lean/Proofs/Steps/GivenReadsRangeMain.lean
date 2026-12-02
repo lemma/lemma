@@ -1,0 +1,290 @@
+module
+public import Proofs.Steps.GivenReadsRange
+
+/-! Package F2-C3: the reading of a supplied range. -/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
+
+namespace Lemma.Link
+
+open Lemma.Ir Lemma.Machine
+
+/-- The readings of the ends of a range, from `reads_leaf` at every heap. -/
+theorem gvr_range_call (hLeaf : Helper.readsLeaf)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {memo : eval.outcome.Memo} {es : List Entry} {s : eval.given.Sup} {Φ : Frame}
+    {I : Instance} {l : Nat} {Tm : Ty} {en : ir.syntax.Elem} {E : Elem}
+    (hE : StepEnvCore ctx heap c L memo es) (hSz : SizeNodes ctx c)
+    (hMem : ∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
+      D.member l = some m)
+    (hS : SupRep ctx.program.exprs.nodes.val heap.cells.val s Φ I l Tm)
+    (hel : ElemRep en E) (hnr : ∀ r, E ≠ .range r) (ids : List Usize) (xs : List ReqVal) :
+    SeqCall ctx heap c es Φ I l Tm E (fun u hk => eval.given.reads_leaf ctx hk memo s en u) ids xs := by
+  intro k u x hk hu hx hreq hext hwf hcs hbd hroom
+  have hE' := gvr_stepEnv_ext hE hext hwf
+  exact hLeaf ctx hk c L memo es s en u Φ I l Tm E x hE' hSz hMem (gvr_supRep_ext hext hS) hel hnr
+    (gv_reqValRep_ext hext hreq) hbd hroom hcs
+
+
+theorem gvr_dim_range {rr : RangeOf} (h : GvDimElem (.range rr)) : GvDimElem rr.elem := by
+  cases rr with
+  | number => simp [RangeOf.elem, GvDimElem]
+  | measure m => simpa [RangeOf.elem, GvDimElem] using h
+
+theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
+    (hShapeElem : GvShapeElem) (hRO : GvRangeOut)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {memo : eval.outcome.Memo} {es : List Entry} {s : eval.given.Sup} {r : ir.syntax.RangeOf}
+    {id : Usize} {Φ : Frame} {I : Instance} {l : Nat} {Tm : Ty} {rr : RangeOf} {rv : ReqVal}
+    (hE : StepEnvCore ctx heap c L memo es) (hSz : SizeNodes ctx c)
+    (hMem : ∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
+      D.member l = some m)
+    (hS : SupRep ctx.program.exprs.nodes.val heap.cells.val s Φ I l Tm)
+    (hEl : ElemRep (.Range r) (.range rr))
+    (hrv : ReqValRep ctx.request.values.val heap.cells.val id.val rv) (hdim : GvDimElem (.range rr))
+    (hc32 : rv.cost + 64 ≤ 2 ^ 32)
+    (hroom : heap.cells.val.length + rv.cost + 8 < Usize.max) (hcs : CellsSmall heap) :
+    ReadsSupAtF ctx heap c es Φ I l Tm (.elem (.range rr)) rv
+      (eval.given.reads_elem ctx heap memo s (.Range r) id) := by
+  obtain ⟨hP, hWP, hwf, hδ⟩ := gvr_env_parts hE
+  have hcost := gvr_cost_ge rv
+  have hrr : RangeOfRep r rr := hEl
+  obtain ⟨rvR, hget⟩ := gvr_reqval_get hrv
+  unfold eval.given.reads_elem
+  dsimp only
+  rw [gv_index_ok hget]
+  simp only [bind_ok]
+  obtain ⟨bsh, hb, hiff⟩ := hShapeElem ctx heap c L memo es s (.Range r) id rvR Φ I l Tm (.range rr)
+    rv hE hMem hS hEl hget hrv hc32
+  rw [hb]
+  simp only [bind_ok]
+  by_cases hbb : bsh = true
+  · have hshape := hiff.mp hbb
+    simp only [hbb, ↓reduceIte]
+    have hshape0 := hshape
+    cases hshape with
+    | @range rr' x y ha hb' =>
+      cases hrv with
+      | @range _ a b1 _ _ h hx hy =>
+        rw [hget] at h
+        obtain rfl := Option.some.inj h
+        dsimp only
+        obtain ⟨en, hen, hel, hnr⟩ := gvr_range_end hrr
+        rw [hen]
+        simp only [bind_ok]
+        have hcall := gvr_range_call hLeaf hE hSz hMem hS hel hnr [a, b1] [x, y]
+        have hreq : SeqReq ctx heap [a, b1] [x, y] := by
+          intro k u x' hu hx'
+          match k, hu, hx' with
+          | 0, hu, hx' =>
+            simp at hu hx'; subst hu hx'
+            exact ⟨hx, by simp only [ReqVal.cost] at hc32; omega⟩
+          | 1, hu, hx' =>
+            simp at hu hx'; subst hu hx'
+            exact ⟨hy, by simp only [ReqVal.cost] at hc32; omega⟩
+          | k + 2, hu, hx' => simp at hu
+        have htot : heap.cells.val.length + ReqVal.costs [x, y] + 8 < Usize.max := by
+          simp only [ReqVal.cost, ReqVal.costs] at hroom ⊢; omega
+        have hdimE := gvr_dim_range hdim
+        refine ⟨?_, ?_⟩
+        · intro st heap' hrun
+          obtain ⟨⟨s1, heap1⟩, hF1, hrest⟩ := gvr_bind_ok_inv hrun
+          have hst0 : SoundSt ctx heap c es Φ I l Tm rr.elem [x, y] 0 heap [] [] :=
+            ⟨List.prefix_refl _, hwf, hcs, by simp [ReqVal.costs], [], [], .nil, .nil,
+              ReadsItems.nil⟩
+          have h1 := seq_step_sound hcall hreq htot (k := 0) (u := a) (x := x) (by simp)
+            (by simp) hst0 hF1
+          simp only [uncurry] at hrest
+          cases s1 with
+          | Need p =>
+            simp only [eval.given.split, bind_ok] at hrest
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hrest)
+            obtain ⟨e1, e2, e3, e4, e5⟩ := h1
+            refine ⟨e1, e2, e3, ?_, e5⟩
+            simp only [ReqVal.cost, ReqVal.costs] at e4 ⊢; omega
+          | Done ra oa =>
+            simp only [eval.given.split, bind_ok] at hrest
+            obtain ⟨⟨s2, heap2⟩, hF2, hrest2⟩ := gvr_bind_ok_inv hrest
+            have h2 := seq_step_sound hcall hreq htot (k := 1) (u := b1) (x := y) (by simp)
+              (by simp) h1 hF2
+            simp only [uncurry] at hrest2
+            cases s2 with
+            | Need p =>
+              simp only [bind_ok] at hrest2
+              obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hrest2)
+              obtain ⟨e1, e2, e3, e4, e5⟩ := h2
+              refine ⟨e1, e2, e3, ?_, e5⟩
+              simp only [ReqVal.cost, ReqVal.costs] at e4 ⊢; omega
+            | Done rb ob =>
+              simp only [bind_ok] at hrest2
+              obtain ⟨hext2, hwf2, hcs2, hlen2, rs', os', hrs, hos, hitems⟩ := h2
+              simp only [List.take_succ_cons, List.take_nil] at hitems
+              have hlen2' : heap2.cells.val.length ≤ heap.cells.val.length + ReqVal.costs [x, y] := by
+                simpa using hlen2
+              obtain ⟨r1, o1, r2, o2, hrs12, hos12, hx1, hy1⟩ := gvr_items_two hitems
+              subst hrs12 hos12
+              simp only [List.nil_append] at hrs hos
+              have hoa : OutcomeRep ctx.program.exprs.nodes.val heap2.cells.val oa o1 :=
+                (List.forall₂_cons.mp hos).1
+              have hob : OutcomeRep ctx.program.exprs.nodes.val heap2.cells.val ob o2 :=
+                (List.forall₂_cons.mp (List.forall₂_cons.mp hos).2).1
+              have hl1 := gvr_reads_len hx1
+              have hl2 := gvr_reads_len hy1
+              have hll := hrs.length_eq
+              simp only [List.length_append] at hll
+              have hl : ra.val.length + rb.val.length ≤ Usize.max := by
+                simp only [ReqVal.cost, ReqVal.costs] at hroom htot
+                omega
+              have hfin := gvr_range_fin hRO ⟨hP, hWP, hwf2, hδ, hcs2⟩
+                (by simp only [ReqVal.costs] at hlen2' htot; omega) hl hoa hob
+              change gvrRangeFin heap2 ra rb oa ob = ok (st, heap') at hrest2
+              obtain ⟨r3, heap3, hr3, reads, o, o', rfl, hreads, hext3, hwf3, hcs3, hlen3, hrep3,
+                hstr⟩ := gvr_spec_exists_pair hfin
+              rw [hr3] at hrest2
+              obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hrest2)
+              have hpl : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap3.cells.val)
+                  reads.val (r1 ++ r2) := by
+                rw [hreads]
+                exact Lists.placesMono hext3 hrs
+              refine ⟨hext2.trans hext3, hwf3, hcs3, ?_, ⟨r1 ++ r2, o', ⟨hpl, hrep3⟩⟩, ?_⟩
+              · simp only [ReqVal.cost, ReqVal.costs] at hlen2' hlen3 ⊢; omega
+              · intro rs'' o'' hd
+                have e1 := Lists.placesFun hd.1 hpl
+                have e2 := Lists.outcomeFun hd.2 hrep3
+                subst e1 e2
+                exact ReadsSup.range hshape0 hx1 hy1 hstr
+        · intro M' rs' o' hM hd hdb
+          cases hd with
+          | wrong hh => exact absurd hshape0 hh
+          | range hs ha' hb'' ho =>
+            rename_i ra' rb' oa' ob'
+            have hrl : ∀ (k : Nat) (x0 : ReqVal), [x, y][k]? = some x0 →
+                ∃ r o, [ra', rb'][k]? = some r ∧ [oa', ob'][k]? = some o ∧
+                  ReadsSup c M' Φ I l Tm (.elem rr.elem) x0 r o := by
+              intro k x0 hk
+              match k, hk with
+              | 0, hk => simp at hk; subst hk; exact ⟨ra', oa', rfl, rfl, ha'⟩
+              | 1, hk => simp at hk; subst hk; exact ⟨rb', ob', rfl, rfl, hb''⟩
+              | k + 2, hk => simp at hk
+            have hdb2 : ∀ o ∈ [oa', ob'], o.DimBounded := by
+              intro o ho'
+              simp only [List.mem_cons, List.not_mem_nil, or_false] at ho'
+              rcases ho' with rfl | rfl
+              · exact gvr_readsSup_dim hdimE ha'
+              · exact gvr_readsSup_dim hdimE hb''
+            have hst0 : CompSt ctx heap es [x, y] [ra', rb'] [oa', ob'] 0 heap [] [] :=
+              ⟨List.prefix_refl _, hwf, hcs, by simp [ReqVal.costs], by simp, .nil, .nil⟩
+            obtain ⟨rk, ko, hrk, hko, hDone1, hNeed1⟩ := seq_step_complete hcall hreq htot hM hdb2
+              hrl (k := 0) (u := a) (x := x) (by simp) (by simp) hst0
+            simp only [List.getElem?_cons_zero, Option.some.injEq] at hrk hko
+            subst hrk hko
+            have hl1 := gvr_reads_len ha'
+            have hl2 := gvr_reads_len hb''
+            constructor
+            · intro hall
+              have hall1 : ∀ r ∈ ra', Memo.ofEntries es r ≠ none :=
+                fun r hr => hall r (List.mem_append_left _ hr)
+              have hall2 : ∀ r ∈ rb', Memo.ofEntries es r ≠ none :=
+                fun r hr => hall r (List.mem_append_right _ hr)
+              obtain ⟨r1v, o1v, heap1, hF1, hst1⟩ := hDone1 hall1
+              obtain ⟨rk2, ko2, hrk2, hko2, hDone2, hNeed2⟩ := seq_step_complete hcall hreq htot
+                hM hdb2 hrl (k := 1) (u := b1) (x := y) (by simp) (by simp) hst1
+              simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq]
+                at hrk2 hko2
+              subst hrk2 hko2
+              obtain ⟨r2v, o2v, heap2, hF2, hst2⟩ := hDone2 hall2
+              obtain ⟨hext2, hwf2, hcs2, hlen2, hmem2, hrs2, hos2⟩ := hst2
+              have hlen2' : heap2.cells.val.length ≤ heap.cells.val.length + ReqVal.costs [x, y] := by
+                simpa using hlen2
+              simp only [List.take_succ_cons, List.take_nil, List.nil_append, List.flatten_cons,
+                List.flatten_nil, List.append_nil] at hrs2 hos2
+              have hoa : OutcomeRep ctx.program.exprs.nodes.val heap2.cells.val o1v oa' :=
+                (List.forall₂_cons.mp hos2).1
+              have hob : OutcomeRep ctx.program.exprs.nodes.val heap2.cells.val o2v ob' :=
+                (List.forall₂_cons.mp (List.forall₂_cons.mp hos2).2).1
+              have hll := hrs2.length_eq
+              simp only [List.length_append] at hll
+              have hl : r1v.val.length + r2v.val.length ≤ Usize.max := by
+                simp only [ReqVal.cost, ReqVal.costs] at hroom htot
+                omega
+              have hfin := gvr_range_fin hRO ⟨hP, hWP, hwf2, hδ, hcs2⟩
+                (by simp only [ReqVal.costs] at hlen2' htot; omega) hl hoa hob
+              obtain ⟨r3, heap3, hr3, reads, o, o'', rfl, hreads, hext3, hwf3, hcs3, hlen3, hrep3,
+                hstr⟩ := gvr_spec_exists_pair hfin
+              have e3 : o'' = o' := Option.some.inj (hstr.symm.trans ho)
+              subst e3
+              refine ⟨reads, o, heap3, ?_, ?_, ?_⟩
+              · rw [hF1]
+                simp only [uncurry, bind_ok, eval.given.split]
+                rw [hF2]
+                simp only [uncurry, bind_ok]
+                exact hr3
+              · rw [hreads]
+                exact Lists.placesMono hext3 hrs2
+              · exact hrep3
+            · intro hnot
+              by_cases hall1 : ∀ r ∈ ra', Memo.ofEntries es r ≠ none
+              · obtain ⟨r1v, o1v, heap1, hF1, hst1⟩ := hDone1 hall1
+                obtain ⟨rk2, ko2, hrk2, hko2, hDone2, hNeed2⟩ := seq_step_complete hcall hreq htot
+                  hM hdb2 hrl (k := 1) (u := b1) (x := y) (by simp) (by simp) hst1
+                simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq]
+                  at hrk2 hko2
+                subst hrk2 hko2
+                have hall2 : ¬ ∀ r ∈ rb', Memo.ofEntries es r ≠ none := by
+                  intro h
+                  apply hnot
+                  intro r hr
+                  rcases List.mem_append.mp hr with h' | h'
+                  · exact hall1 r h'
+                  · exact h r h'
+                obtain ⟨q, heap2, hF2, hneed, πq, pre, post, hq, hrkp, hnone, hpre⟩ := hNeed2 hall2
+                refine ⟨q, heap2, πq, ?_, hq, ra' ++ pre, post, ?_, hnone, ?_⟩
+                · rw [hF1]
+                  simp only [uncurry, bind_ok, eval.given.split]
+                  rw [hF2]
+                  simp only [uncurry, bind_ok]
+                · rw [hrkp]; simp
+                · intro r hr
+                  rcases List.mem_append.mp hr with h' | h'
+                  · exact hall1 r h'
+                  · exact hpre r h'
+              · obtain ⟨q, heap1, hF1, hneed, πq, pre, post, hq, hrkp, hnone, hpre⟩ := hNeed1 hall1
+                refine ⟨q, heap1, πq, ?_, hq, pre, post ++ rb', ?_, hnone, hpre⟩
+                · rw [hF1]
+                  simp only [uncurry, bind_ok, eval.given.split]
+                · rw [hrkp]; simp
+  · have hbf : bsh = false := by simpa using hbb
+    rw [hbf]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    have hn : ¬ Shape c I.definition l (.elem (.range rr)) rv := fun h => hbb (hiff.mpr h)
+    obtain ⟨o, heap', hr, hext, hlen', hcs', hwf', ho⟩ :=
+      gvr_wrong hRaise hE hS (by omega) hcs
+    rw [hr]
+    exact rsf_const rfl hext hwf' hcs' (by omega) ho (.wrong hn)
+      (fun M' rs' o' d => readsSup_unshaped hn d)
+
+
+theorem helper_readsElem_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
+    (hShapeElem : GvShapeElem) (hAmount : Helper.readsAmountNamed) (hPrim : GvPrimOutSBounded)
+    (hRU : GvRatioUnitSize) : Helper.readsElem := by
+  intro ctx heap c L memo es s e id Φ I l Tm E rv hE hSz hMem hS hEl hrv hdim hc32 hroom hcs
+  by_cases hr : ∃ rr, E = .range rr
+  · obtain ⟨rr, rfl⟩ := hr
+    cases e with
+    | Range r =>
+      exact gvr_reads_range hRaise (helper_readsLeaf_proof hRaise hShapeLeaf hAmount hPrim hRU)
+        hShapeElem gvRangeOut_proof hE hSz hMem hS hEl hrv hdim hc32 hroom hcs
+    | _ => simp [ElemRep] at hEl
+  · have hnr : ∀ r, E ≠ .range r := fun r h => hr ⟨r, h⟩
+    have hne : ∀ r, e ≠ .Range r := by
+      intro r h
+      subst h
+      cases E <;> simp [ElemRep] at hEl
+      exact hr ⟨_, rfl⟩
+    rw [gvr_elem_leaf hne]
+    exact helper_readsLeaf_proof hRaise hShapeLeaf hAmount hPrim hRU ctx heap c L memo es s e id Φ
+      I l Tm E rv hE hSz hMem hS hEl hnr hrv hc32 hroom hcs
+
+end Lemma.Link

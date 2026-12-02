@@ -3,7 +3,7 @@ public import Proofs.BoundTotals
 public import Proofs.BoundCoverMain
 public import Proofs.TypeSound.Main5
 
-/-! The length bound of the answer (`CORE.md` 6.6), the assembly, the first part: the frames of the
+/-! The length bound of the answer (`Program.bound`), the assembly, the first part: the frames of the
 nodes are well typed for the scope of their occurrence, so that the value of a place of a node has at
 most as many elements as the evidence of the node says. -/
 

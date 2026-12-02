@@ -2,7 +2,7 @@ module
 public import Proofs.BoundCoverPlaces
 public import Proofs.TypeSound.Main5
 
-/-! The cover of the answer (`CORE.md` 6.6): what the rule of a covered place reads is covered, the
+/-! The cover of the answer (`Program.bound`): what the rule of a covered place reads is covered, the
 generic parts: the forcing of a thunk, the places read in order, the junctions, the keys. -/
 
 @[expose] public section

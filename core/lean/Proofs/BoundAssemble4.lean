@@ -1,7 +1,7 @@
 module
 public import Proofs.BoundAssemble3
 
-/-! The length bound of the answer (`CORE.md` 6.6), the assembly, the fourth part: two instances of an
+/-! The length bound of the answer (`Program.bound`), the assembly, the fourth part: two instances of an
 answer at a site with one path are one instance (`paths` of `Tot`). -/
 
 @[expose] public section

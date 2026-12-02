@@ -2,7 +2,7 @@ module
 public import Proofs.ProgressBase
 public import Proofs.TypeSound.Main5
 
-/-! Progress for `given` (`CORE.md` 7.8): the argument, the supplied value, the fallback, `present`.
+/-! Progress for `given`: the argument, the supplied value, the fallback, `present`.
 
 The walks to the instances that a supplied value names are those of `ReadsSupExists`, with the
 premises restricted to the paths the value names: a walk reads only the places on the way to such a

@@ -1,7 +1,7 @@
 module
 public import Proofs.BoundCoverVal4
 
-/-! The cover of the answer (`CORE.md` 6.6): the places of the nodes of the roots are closed under
+/-! The cover of the answer (`Program.bound`): the places of the nodes of the roots are closed under
 the parts of an expression, the members of an instance, the sizes and the applications. -/
 
 @[expose] public section

@@ -7,7 +7,7 @@ public import Proofs.TypeSound.P_InstanceAt
 public import Proofs.TypeSound.P_ReadsSup
 public import Proofs.TypeSound.P_InstanceSite
 
-/-! The framing lemma of `given` (`CORE.md` 7.8, 7.13): the places that its rule reads are places of
+/-! The framing lemma of `given`: the places that its rule reads are places of
 the program in well-typed frames. -/
 
 @[expose] public section

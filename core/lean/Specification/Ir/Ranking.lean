@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.Evidence
 
-/-! The ranking (`CORE.md` 6.2): that a program has no cycle is shown by a rank and a layer for
+/-! The ranking: that a program has no cycle is shown by a rank and a layer for
 every expression, and a rank for every unit. -/
 
 @[expose] public section
@@ -29,9 +29,9 @@ def Expr.Plain : Expr → Prop
   | .index _ => False
   | _ => True
 
-/-- An expression of a scope has the evidence as a ranking (6.2). The binders in scope are given
-the rank and the layer of what they stand for: the list operand of an operator, or the member of a
-constraint. -/
+/-- An expression of a scope has the evidence as a ranking. The binders in scope are given
+the rank and the layer of what they stand for: the list operand of the operator whose body holds
+them. -/
 inductive Ranked (P : Program) (A : Annotations) :
     Scope → List (Nat × Nat) → Expr → Ann → Prop where
   /-- Every part of an expression is below it. -/
@@ -70,7 +70,7 @@ inductive Ranked (P : Program) (A : Annotations) :
       (hb : ∀ p ∈ fs.zip a.parts, Ann.Below p.2 a)
       (hr : ∀ p ∈ fs.zip a.parts, Ranked P A Γ ops p.1.1 p.2)
       (hss : ss.length = fs.length)
-      (ht : ∀ p ∈ fs.zip ss, Typed P Γ p.1.1 (.elem (.inst p.2)))
+      (ht : ∀ p ∈ fs.zip ss, ∃ E, Typed.Least P Γ p.1.1 (.elem E) ∧ E.instDefs = some p.2)
       (hu : ∀ p ∈ fs.zip ss, ∀ d ∈ p.2, A.unitRank d p.1.2.1 p.1.2.2.1 < a.rank) :
       Ranked P A Γ ops (.unit fs) a
   /-- The fallback has a lower rank. -/
@@ -80,7 +80,8 @@ inductive Ranked (P : Program) (A : Annotations) :
       (hfb : ∀ p ∈ fb.toList.zip a.parts, p.2.rank < a.rank)
       (hfr : ∀ p ∈ fb.toList.zip a.parts, Ranked P A Γ ops p.1 p.2) :
       Ranked P A Γ ops (.given l fb) a
-  /-- The binder of a list operator is not below the list operand. -/
+  /-- The operand and the body of a list operator are below it; the body is ranked in the scope of
+  an element, with its binder given the rank and the layer of the operand. -/
   | body {Γ : Scope} {ops : List (Nat × Nat)} {e l b : Expr} {E : Elem} {a al ab : Ann}
       (ho : e.bodyOp? = some (l, b)) (hp : a.parts = [al, ab])
       (hbl : Ann.Below al a) (hbb : Ann.Below ab a)
@@ -92,7 +93,7 @@ inductive Ranked (P : Program) (A : Annotations) :
   | keyed {Γ : Scope} {ops : List (Nat × Nat)} {e x : Expr} {E : Elem} {s : Finset Nat}
       {a al : Ann} (hx : e = .unique x ∨ e = .index x) (hp : a.parts = [al])
       (hb : Ann.Below al a) (hr : Ranked P A Γ ops x al)
-      (hT : Typed P Γ x (.list E)) (hs : E.instDefs = some s)
+      (hT : Typed.LeastElem P Γ x E) (hs : E.instDefs = some s)
       (hk : ∀ d ∈ s, ∀ D, P.definitions[d]? = some D → ∀ k ∈ D.key,
         (A.member d k).rank < a.rank) :
       Ranked P A Γ ops e a

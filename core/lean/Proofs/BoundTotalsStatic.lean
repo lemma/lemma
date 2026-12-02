@@ -1,7 +1,7 @@
 module
 public import Proofs.BoundTotalsNodes
 
-/-! The totals of the length bound (`CORE.md` 6.2, 6.3, 6.6), the static part: what the ranking says of
+/-! The totals of the length bound (`Ranked`, `Long`, `Program.bound`), the static part: what the ranking says of
 the occurrences of a root, and that a `given` is the root of its member. -/
 
 @[expose] public section

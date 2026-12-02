@@ -1,0 +1,458 @@
+//! The premises of kind `typing` of `Spot.Holds` that need the typing: `Program.MemberOk`,
+//! `Program.SizeOk`, and what they read of the applications of a program (`Program.OpenTo`,
+//! `Program.RequestRows`, `Program.RequestMakes`).
+
+use crate::ir::annotations::Annotations;
+use crate::ir::program::{MeasureDecl, Node, Program};
+use crate::ir::syntax::{Elem, Meas, Op, Ty};
+use crate::math::rationals;
+use crate::plan::measures::{dim, find_member};
+use crate::plan::occurrences::{applications, argument_labels, occurrences, Application};
+use crate::plan::types::{contains, inst_defs, ty_wf};
+use crate::plan::typing::{Scope, Typer};
+use crate::plan::{member_ann, size_ann};
+
+/// `P.root < P.definitions.length` (`Spot.Holds .typing .program`).
+pub fn program_root_ok(program: &Program) -> bool {
+    program.root < program.definitions.len()
+}
+
+/// What the premises read of the applications of a program: the applications, the labels each
+/// binds, and which members are open to the request: `open[d][m]` holds when the member `m` of the
+/// definition `d` is a `given` and `Program.OpenTo` holds of its label in `d`.
+pub struct Facts {
+    pub applications: Vec<Application>,
+    labels: Vec<Vec<usize>>,
+    open: Vec<Vec<bool>>,
+}
+
+/// Whether the expression of a node is a `given`.
+pub(super) fn is_given_node(program: &Program, e: usize) -> bool {
+    matches!(program.exprs.nodes[e], Node::Given(_, _))
+}
+
+/// Whether the member `m` of the definition `d` is a `given`.
+fn is_given_member(program: &Program, d: usize, m: usize) -> bool {
+    is_given_node(program, program.definitions[d].members[m].expr)
+}
+
+/// The definition `d` that a type is `list (inst {d})` or `list (row d)` of.
+fn rows_of(t: &Ty) -> Option<usize> {
+    let mut out = None;
+    if let Ty::List(e) = t {
+        match e {
+            Elem::Inst(s) => {
+                if s.len() == 1 {
+                    out = Some(s[0]);
+                }
+            }
+            Elem::Row(d) => out = Some(*d),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The member `label` of the definition `d` is open by `root` or `applied`: the definition is the
+/// root, or an application of it does not bind the label.
+fn open_directly(
+    program: &Program,
+    apps: &[Application],
+    labels: &[Vec<usize>],
+    d: usize,
+    label: usize,
+) -> bool {
+    let mut open = d == program.root;
+    let mut k = 0;
+    while !open && k < apps.len() {
+        open = apps[k].applied == d && !contains(&labels[k], label);
+        k += 1;
+    }
+    open
+}
+
+/// `row`: open every member with a `given` of the definition `target`, if it is one. Whether
+/// something was opened.
+fn open_target(program: &Program, open: &mut [Vec<bool>], target: usize) -> bool {
+    let mut changed = false;
+    if target < program.definitions.len() {
+        let mut t = 0;
+        while t < program.definitions[target].members.len() {
+            if is_given_member(program, target, t) && !open[target][t] {
+                open[target][t] = true;
+                changed = true;
+            }
+            t += 1;
+        }
+    }
+    changed
+}
+
+/// One pass of `row` over every open member whose type is a list of rows. Whether something was
+/// opened.
+fn open_pass(program: &Program, open: &mut [Vec<bool>]) -> bool {
+    let mut changed = false;
+    let mut d = 0;
+    while d < program.definitions.len() {
+        let mut m = 0;
+        while m < program.definitions[d].members.len() {
+            if open[d][m] {
+                if let Some(target) = rows_of(&program.definitions[d].members[m].ty) {
+                    if open_target(program, open, target) {
+                        changed = true;
+                    }
+                }
+            }
+            m += 1;
+        }
+        d += 1;
+    }
+    changed
+}
+
+impl Facts {
+    /// `Program.applications` and `Program.OpenTo`, the latter as the least fixed point of its
+    /// three constructors over the members with a `given`, the only members it is asked of.
+    pub fn new(program: &Program, annotations: &Annotations) -> Facts {
+        let apps = applications(program, annotations);
+        let mut labels = Vec::new();
+        let mut a = 0;
+        while a < apps.len() {
+            labels.push(argument_labels(program, &apps[a]));
+            a += 1;
+        }
+        let mut open: Vec<Vec<bool>> = Vec::new();
+        let mut d = 0;
+        while d < program.definitions.len() {
+            let mut flags = Vec::new();
+            let mut m = 0;
+            while m < program.definitions[d].members.len() {
+                let label = program.definitions[d].members[m].label;
+                flags.push(
+                    is_given_member(program, d, m)
+                        && open_directly(program, &apps, &labels, d, label),
+                );
+                m += 1;
+            }
+            open.push(flags);
+            d += 1;
+        }
+        let mut changed = true;
+        while changed {
+            changed = open_pass(program, &mut open);
+        }
+        Facts {
+            applications: apps,
+            labels,
+            open,
+        }
+    }
+
+    /// The labels that the application `a` of `applications` binds.
+    pub fn labels_of(&self, a: usize) -> &[usize] {
+        &self.labels[a]
+    }
+
+    /// `Program.OpenTo A d l` for a member with a `given` of a definition.
+    pub fn is_open(&self, program: &Program, d: usize, label: usize) -> bool {
+        let mut open = false;
+        if d < self.open.len() {
+            let mut m = 0;
+            while !open && m < self.open[d].len() {
+                open = self.open[d][m] && program.definitions[d].members[m].label == label;
+                m += 1;
+            }
+        }
+        open
+    }
+
+    /// `Program.RequestRows A d`: a member with a `given` that is open to the request is a list of
+    /// instances (or rows) of `d`.
+    pub fn request_rows(&self, program: &Program, d: usize) -> bool {
+        let mut found = false;
+        let mut e = 0;
+        while !found && e < self.open.len() {
+            let mut m = 0;
+            while !found && m < self.open[e].len() {
+                if self.open[e][m] {
+                    found = match rows_of(&program.definitions[e].members[m].ty) {
+                        Some(x) => x == d,
+                        None => false,
+                    };
+                }
+                m += 1;
+            }
+            e += 1;
+        }
+        found
+    }
+
+    /// `Program.RequestMakes A d`: `d` is the root, or a request gives rows of it.
+    pub fn request_makes(&self, program: &Program, d: usize) -> bool {
+        d == program.root || self.request_rows(program, d)
+    }
+}
+
+/// A member whose type is a list of rows has a fallback that is the empty list, if it has one
+/// (the second part of clause 1 of `Program.MemberOk`).
+pub(super) fn row_fallback_ok(program: &Program, ty: &Ty, expr: usize) -> bool {
+    let mut ok = true;
+    if let Ty::List(Elem::Row(_)) = ty {
+        if let Node::Given(_, Some(fb)) = &program.exprs.nodes[expr] {
+            ok = matches!(&program.exprs.nodes[*fb], Node::List(es, _) if es.is_empty());
+        }
+    }
+    ok
+}
+
+/// Clause 1 of `Program.MemberOk` but for the typing: the type is well formed, no member is a
+/// row, and a member that is a list of rows is a `given` of the definition itself.
+fn declared_type_ok(program: &Program, d: usize, ty: &Ty, expr: usize) -> bool {
+    let mut ok = ty_wf(program, d, ty) && !matches!(ty, Ty::Elem(Elem::Row(_)));
+    if let Ty::List(Elem::Row(r)) = ty {
+        ok = ok && *r == d && is_given_node(program, expr);
+    }
+    ok && row_fallback_ok(program, ty, expr)
+}
+
+/// Clause 5: a `given` is the whole expression of the member whose label it names.
+fn given_placement_ok(program: &Program, annotations: &Annotations, d: usize, mi: usize) -> bool {
+    let label = program.definitions[d].members[mi].label;
+    let expr = program.definitions[d].members[mi].expr;
+    let occ = occurrences(
+        program,
+        annotations,
+        0,
+        expr,
+        member_ann(annotations, d, label),
+    );
+    let mut ok = true;
+    let mut i = 0;
+    while ok && i < occ.len() {
+        if is_given_node(program, occ[i].expr) {
+            ok = occ[i].expr == expr;
+        }
+        i += 1;
+    }
+    if let Node::Given(l, _) = &program.exprs.nodes[expr] {
+        ok = ok && *l == label;
+    }
+    ok
+}
+
+/// Every application of the definition `d` binds the label.
+pub(super) fn all_applications_bind(facts: &Facts, d: usize, label: usize) -> bool {
+    let mut ok = true;
+    let mut a = 0;
+    while ok && a < facts.applications.len() {
+        if facts.applications[a].applied == d {
+            ok = contains(facts.labels_of(a), label);
+        }
+        a += 1;
+    }
+    ok
+}
+
+/// Clause 6: an instance with no fallback is bound by every application, and no request makes one.
+fn instance_given_ok(program: &Program, facts: &Facts, d: usize, mi: usize) -> bool {
+    let label = program.definitions[d].members[mi].label;
+    let expr = program.definitions[d].members[mi].expr;
+    let mut ok = true;
+    if let Node::Given(l, None) = &program.exprs.nodes[expr] {
+        if *l == label {
+            if let Ty::Elem(e) = &program.definitions[d].members[mi].ty {
+                if inst_defs(e).is_some() {
+                    ok = all_applications_bind(facts, d, label) && !facts.request_makes(program, d);
+                }
+            }
+        }
+    }
+    ok
+}
+
+/// `Program.MemberOk A d m` for the member at the index `mi` of the definition `d`, with the
+/// facts of the program.
+pub fn member_ok_with(
+    program: &Program,
+    annotations: &Annotations,
+    facts: &Facts,
+    d: usize,
+    mi: usize,
+) -> bool {
+    let expr = program.definitions[d].members[mi].expr;
+    let about = program.definitions[d].members[mi].about;
+    let label = program.definitions[d].members[mi].label;
+    let mut ok = declared_type_ok(program, d, &program.definitions[d].members[mi].ty, expr);
+    if ok {
+        let mut typer = Typer::new(program, d);
+        ok = typer.typed_as(program, 0, expr, &program.definitions[d].members[mi].ty);
+    }
+    ok = ok && given_placement_ok(program, annotations, d, mi);
+    ok = ok && instance_given_ok(program, facts, d, mi);
+    // 7. the member it is about is a member of the definition, and a `given` is about itself
+    ok = ok && find_member(&program.definitions[d], about).is_some();
+    if is_given_node(program, expr) {
+        ok = ok && about == label;
+    }
+    ok
+}
+
+/// `Program.MemberOk A d m` for the member at the index `mi` of the definition `d`.
+pub fn member_ok(program: &Program, annotations: &Annotations, d: usize, mi: usize) -> bool {
+    let facts = Facts::new(program, annotations);
+    member_ok_with(program, annotations, &facts, d, mi)
+}
+
+/// `Program.sizeTy`: the type of the size of a unit of a measure: an amount of its dimension for
+/// a derived measure, and a number otherwise. A derived measure whose dimension has an exponent
+/// that an `i64` does not hold has a type that no expression of the Rust has: none.
+pub fn size_ty(program: &Program, m: usize) -> Option<Ty> {
+    let mut out = Some(Ty::Elem(Elem::Number));
+    if m < program.measures.len() && matches!(program.measures[m], MeasureDecl::Derived(_)) {
+        out = None;
+        if let Some(d) = dim(program, m) {
+            out = Some(Ty::Elem(Elem::Measure(Meas::Dimension(d))));
+        }
+    }
+    out
+}
+
+/// Whether two lists of measures with exponents are one the permutation of the other.
+fn permutation(a: &[(usize, i64)], b: &[(usize, i64)]) -> bool {
+    let mut ok = a.len() == b.len();
+    let mut used = Vec::new();
+    let mut j = 0;
+    while j < b.len() {
+        used.push(false);
+        j += 1;
+    }
+    let mut i = 0;
+    while ok && i < a.len() {
+        let mut found = false;
+        let mut k = 0;
+        while !found && k < b.len() {
+            if !used[k] && b[k].0 == a[i].0 && b[k].1 == a[i].1 {
+                used[k] = true;
+                found = true;
+            }
+            k += 1;
+        }
+        ok = found;
+        i += 1;
+    }
+    ok
+}
+
+/// The measures and exponents of the factors of an expression that is a unit.
+fn factor_pairs(program: &Program, e: usize) -> Option<Vec<(usize, i64)>> {
+    let mut out = None;
+    if let Node::Unit(fs) = &program.exprs.nodes[e] {
+        let mut pairs = Vec::new();
+        let mut i = 0;
+        while i < fs.len() {
+            pairs.push((fs[i].measure, fs[i].exponent));
+            i += 1;
+        }
+        out = Some(pairs);
+    }
+    out
+}
+
+/// The second operand of an expression that is a product of two.
+fn product_second(program: &Program, e: usize) -> Option<usize> {
+    let mut out = None;
+    if let Node::Prim(Op::Mul, es) = &program.exprs.nodes[e] {
+        if es.len() == 2 {
+            out = Some(es[1]);
+        }
+    }
+    out
+}
+
+/// `Program.FactorSize fs e`: the unit `unit fs'` of factors that are those of `fs` in some order,
+/// or a number times it.
+pub(super) fn factor_size(program: &Program, fs: &[(usize, i64)], e: usize) -> bool {
+    let mut pairs = factor_pairs(program, e);
+    if let Some(second) = product_second(program, e) {
+        pairs = factor_pairs(program, second);
+    }
+    match pairs {
+        Some(p) => permutation(&p, fs),
+        None => false,
+    }
+}
+
+/// The size is a number literal that is greater than zero, if it is a literal.
+pub(super) fn literal_positive(program: &Program, e: usize) -> bool {
+    let mut ok = true;
+    if let Node::Number(q) = &program.exprs.nodes[e] {
+        ok = !rationals::is_zero(q) && !rationals::is_negative(q);
+    }
+    ok
+}
+
+/// The size reads no `given`.
+pub(super) fn reads_no_given(
+    program: &Program,
+    annotations: &Annotations,
+    d: usize,
+    t: usize,
+    row: usize,
+) -> bool {
+    let measure = program.definitions[d].tables[t].measure;
+    let name = program.definitions[d].tables[t].rows[row].name;
+    let size = program.definitions[d].tables[t].rows[row].size;
+    let occ = occurrences(
+        program,
+        annotations,
+        0,
+        size,
+        size_ann(annotations, d, measure, name),
+    );
+    let mut ok = true;
+    let mut i = 0;
+    while ok && i < occ.len() {
+        ok = !is_given_node(program, occ[i].expr);
+        i += 1;
+    }
+    ok
+}
+
+/// The size has the type of the sizes of its measure.
+fn size_typed(program: &Program, d: usize, t: usize, row: usize) -> bool {
+    let size = program.definitions[d].tables[t].rows[row].size;
+    match size_ty(program, program.definitions[d].tables[t].measure) {
+        Some(ty) => {
+            let scope = Scope {
+                definition: d,
+                binders: Vec::new(),
+            };
+            crate::plan::typing::typed_as(program, &scope, size, &ty)
+        }
+        None => false,
+    }
+}
+
+/// `Program.SizeOk A d t r` for the row `row` of the table `table` of the definition `d`.
+pub fn size_ok(
+    program: &Program,
+    annotations: &Annotations,
+    d: usize,
+    table: usize,
+    row: usize,
+) -> bool {
+    let size = program.definitions[d].tables[table].rows[row].size;
+    let mut ok = size_typed(program, d, table, row);
+    ok = ok && literal_positive(program, size);
+    ok = ok && reads_no_given(program, annotations, d, table, row);
+    let measure = program.definitions[d].tables[table].measure;
+    if measure < program.measures.len() {
+        if let MeasureDecl::Derived(fs) = &program.measures[measure] {
+            ok = ok && factor_size(program, fs, size);
+        }
+    }
+    ok
+}
+
+#[cfg(test)]
+mod tests;

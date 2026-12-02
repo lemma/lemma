@@ -2,7 +2,7 @@ module
 public import Specification.Ir.Theorems
 public import Proofs.Paths
 
-/-! Theorem 3, determinism (`CORE.md` 12): the rule of a place gives the same reads and the same
+/-! Theorem 3, determinism: the rule of a place gives the same reads and the same
 outcome from memos that agree on the places they have in common, so two answers agree on every place
 they share. -/
 
@@ -806,11 +806,11 @@ theorem determinism (c : Ctx) : Determinism c := by
     obtain ⟨r, o⟩ := Step.det hA s1 s2
     exact ⟨o, r⟩
 
-/-- Two answers of one context give every place they share the same outcome (the outcome clause of
-theorem 0 for `explain`, 7.1). -/
+/-- Two answers of one context give every place they share the same outcome and the same reads (the
+agreement clauses of theorem 0). -/
 theorem explainAgrees (c : Ctx) {es es' : List Entry} (h : IsAnswer c es) (h' : IsAnswer c es') :
     Entries.Agree es es' :=
-  fun e he e' he' hp => (determinism c es es' h h' e he e' he' hp).1
+  fun e he e' he' hp => determinism c es es' h h' e he e' he' hp
 
 /-- Whatever implementation meets the laws of `eval`, `sweep` and `explain` gives the explanation of a
 swept place the outcomes of `eval` and `sweep`. -/

@@ -2,7 +2,7 @@ module
 public import Proofs.RankSpec
 public import Proofs.ProgressSpec
 
-/-! The rank invariant of an answer (`CORE.md` 6.2, theorem 2): what the places of an answer and
+/-! The rank invariant of an answer (`Ranked`, theorem 2): what the places of an answer and
 their outcomes satisfy so that the places a rule reads are lower (`Ctx.Lower`).
 
 * `PlaceRk`: a place has a tied occurrence (`Ctx.Tied`), every tied occurrence has a frame typed in

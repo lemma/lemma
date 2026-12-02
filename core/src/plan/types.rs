@@ -1,0 +1,705 @@
+//! Types of the IR as `plan` decides them (`Typing.lean`): subsumption, well-formed types and
+//! the types of the primitives.
+//!
+//! A set of definitions is a sorted `Vec` without duplicates and a dimension a `Vec` sorted by
+//! measure with no exponent 0 (`ir/syntax.rs`); every function here relies on that and makes
+//! the sets and dimensions it builds the same way.
+//!
+//! A dimension of a type in the Rust has `i64` exponents. A type that the Lean builds with an
+//! exponent that `i64` does not hold has an exponent beyond 1,024, which `Ty.WF` rejects; the
+//! functions that build one (`mul_type` and the others) give none, and each is used only where
+//! `Ty.WF` of its result is required (`prim`, `unit`).
+
+use crate::ir::program::{Definition, MeasureDecl, Program};
+use crate::ir::syntax::{
+    same_dimension, same_elem, same_key_parts, Elem, KeyPart, Meas, Op, Part, RangeOf, Ty,
+};
+use crate::math::naturals;
+use crate::math::rationals::{self, Rational};
+use crate::plan::measures::key_parts;
+
+/// A copy of a measure.
+pub fn clone_meas(m: &Meas) -> Meas {
+    match m {
+        Meas::Ratio => Meas::Ratio,
+        Meas::Dimension(d) => Meas::Dimension(d.to_vec()),
+    }
+}
+
+/// A copy of a range type.
+pub fn clone_range_of(r: &RangeOf) -> RangeOf {
+    match r {
+        RangeOf::Number => RangeOf::Number,
+        RangeOf::Measure(m) => RangeOf::Measure(clone_meas(m)),
+    }
+}
+
+/// A copy of the type of a part of a key.
+pub fn clone_part(p: &Part) -> Part {
+    match p {
+        Part::Boolean => Part::Boolean,
+        Part::Number => Part::Number,
+        Part::Text => Part::Text,
+        Part::Measure(m) => Part::Measure(clone_meas(m)),
+    }
+}
+
+/// A copy of a key part.
+pub fn clone_key_part(p: &KeyPart) -> KeyPart {
+    match p {
+        KeyPart::Plain(h) => KeyPart::Plain(clone_part(h)),
+        KeyPart::Range(h) => KeyPart::Range(clone_part(h)),
+    }
+}
+
+/// A copy of a type that there may be none of.
+pub fn cloned_ty(t: Option<&Ty>) -> Option<Ty> {
+    let mut out = None;
+    if let Some(x) = t {
+        out = Some(clone_ty(x));
+    }
+    out
+}
+
+/// A copy of a list of key parts.
+pub fn clone_key_parts(ps: &[KeyPart]) -> Vec<KeyPart> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < ps.len() {
+        out.push(clone_key_part(&ps[i]));
+        i += 1;
+    }
+    out
+}
+
+/// A copy of an element type.
+pub fn clone_elem(e: &Elem) -> Elem {
+    match e {
+        Elem::Boolean => Elem::Boolean,
+        Elem::Number => Elem::Number,
+        Elem::Text => Elem::Text,
+        Elem::Measure(m) => Elem::Measure(clone_meas(m)),
+        Elem::Range(r) => Elem::Range(clone_range_of(r)),
+        Elem::Inst(s) => Elem::Inst(s.to_vec()),
+        Elem::Row(d) => Elem::Row(*d),
+    }
+}
+
+/// A copy of a type.
+pub fn clone_ty(t: &Ty) -> Ty {
+    match t {
+        Ty::Elem(e) => Ty::Elem(clone_elem(e)),
+        Ty::List(e) => Ty::List(clone_elem(e)),
+        Ty::Keyed(s, ps) => Ty::Keyed(s.to_vec(), clone_key_parts(ps)),
+    }
+}
+
+/// Whether a whole number is an `i64`.
+pub fn fits_i64(x: i128) -> bool {
+    if x < -9223372036854775808 {
+        false
+    } else {
+        x <= 9223372036854775807
+    }
+}
+
+/// The set of one definition.
+pub fn single(d: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&[d]);
+    out
+}
+
+/// `a ⊆ b` for sets of definitions.
+pub fn is_subset(a: &[usize], b: &[usize]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while all && i < a.len() {
+        all = contains(b, a[i]);
+        i += 1;
+    }
+    all
+}
+
+/// `x ∈ s`.
+pub fn contains(s: &[usize], x: usize) -> bool {
+    let mut found = false;
+    let mut i = 0;
+    while !found && i < s.len() {
+        found = s[i] == x;
+        i += 1;
+    }
+    found
+}
+
+/// `a ∪ b` for sets of definitions: sorted, without duplicates.
+pub fn union_sets(a: &[usize], b: &[usize]) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    let mut j = 0;
+    while i < a.len() || j < b.len() {
+        if j >= b.len() || (i < a.len() && a[i] < b[j]) {
+            out.push(a[i]);
+            i += 1;
+        } else if i >= a.len() || b[j] < a[i] {
+            out.push(b[j]);
+            j += 1;
+        } else {
+            out.push(a[i]);
+            i += 1;
+            j += 1;
+        }
+    }
+    out
+}
+
+/// `Elem.Sub`: `refl`, `inst` (a subset), `row` (a row is below the instances of definitions that
+/// have its definition).
+pub fn elem_sub(a: &Elem, b: &Elem) -> bool {
+    match (a, b) {
+        (Elem::Inst(x), Elem::Inst(y)) => is_subset(x, y),
+        (Elem::Row(d), Elem::Inst(y)) => contains(y, *d),
+        _ => same_elem(a, b),
+    }
+}
+
+/// `Ty.Sub`: `refl`, `elem`, `list`, `keyed`, and `keyedList` (a table is below the list of its
+/// rows, whose element type is above the instances of its definitions).
+pub fn ty_sub(a: &Ty, b: &Ty) -> bool {
+    match (a, b) {
+        (Ty::Elem(x), Ty::Elem(y)) => elem_sub(x, y),
+        (Ty::List(x), Ty::List(y)) => elem_sub(x, y),
+        (Ty::Keyed(x, ps), Ty::Keyed(y, qs)) => same_key_parts(ps, qs) && is_subset(x, y),
+        (Ty::Keyed(x, _), Ty::List(e)) => elem_sub(&Elem::Inst(x.to_vec()), e),
+        _ => false,
+    }
+}
+
+/// `Meas.WF`: a dimension is not empty, of measures of the program with a dimension of their
+/// own, with exponents from -1,024 to 1,024.
+pub fn meas_wf(program: &Program, m: &Meas) -> bool {
+    match m {
+        Meas::Ratio => true,
+        Meas::Dimension(d) => {
+            let mut ok = !d.is_empty();
+            let mut i = 0;
+            while ok && i < d.len() {
+                ok = d[i].0 < program.measures.len()
+                    && matches!(program.measures[d[i].0], MeasureDecl::Own)
+                    && -1024 <= d[i].1
+                    && d[i].1 <= 1024;
+                i += 1;
+            }
+            ok
+        }
+    }
+}
+
+/// `RangeOf.WF`.
+pub fn range_of_wf(program: &Program, r: &RangeOf) -> bool {
+    match r {
+        RangeOf::Number => true,
+        RangeOf::Measure(m) => meas_wf(program, m),
+    }
+}
+
+/// `Part.WF`.
+pub fn part_wf(program: &Program, p: &Part) -> bool {
+    match p {
+        Part::Measure(m) => meas_wf(program, m),
+        _ => true,
+    }
+}
+
+/// `KeyPart.WF`: a range is of numbers or of amounts of a measure.
+pub fn key_part_wf(program: &Program, p: &KeyPart) -> bool {
+    match p {
+        KeyPart::Plain(h) => part_wf(program, h),
+        KeyPart::Range(Part::Number) => true,
+        KeyPart::Range(Part::Measure(m)) => meas_wf(program, m),
+        KeyPart::Range(_) => false,
+    }
+}
+
+/// `KeyPart.IsRange`.
+pub fn is_range(p: &KeyPart) -> bool {
+    matches!(p, KeyPart::Range(_))
+}
+
+/// Every definition of a set is a definition of the program.
+fn all_defined(program: &Program, s: &[usize]) -> bool {
+    let mut ok = true;
+    let mut i = 0;
+    while ok && i < s.len() {
+        ok = s[i] < program.definitions.len();
+        i += 1;
+    }
+    ok
+}
+
+/// A definition declares a key whose parts are `ps`.
+fn declares_key(def: &Definition, ps: &[KeyPart]) -> bool {
+    match key_parts(def) {
+        Some(q) => !def.key.is_empty() && same_key_parts(&q, ps),
+        None => false,
+    }
+}
+
+/// Every definition of a set is a definition of the program that declares a key whose parts are
+/// `ps` (`KeyParts` but for the set not being empty).
+fn all_keyed_by(program: &Program, s: &[usize], ps: &[KeyPart]) -> bool {
+    let mut ok = true;
+    let mut i = 0;
+    while ok && i < s.len() {
+        ok = s[i] < program.definitions.len() && declares_key(&program.definitions[s[i]], ps);
+        i += 1;
+    }
+    ok
+}
+
+/// `Elem.WF` in a scope whose definition is `definition`.
+pub fn elem_wf(program: &Program, definition: usize, e: &Elem) -> bool {
+    match e {
+        Elem::Measure(m) => meas_wf(program, m),
+        Elem::Range(r) => range_of_wf(program, r),
+        Elem::Inst(s) => !s.is_empty() && all_defined(program, s),
+        Elem::Row(d) => *d == definition && *d < program.definitions.len(),
+        _ => true,
+    }
+}
+
+/// `Ty.WF` in a scope whose definition is `definition`.
+pub fn ty_wf(program: &Program, definition: usize, t: &Ty) -> bool {
+    match t {
+        Ty::Elem(e) => elem_wf(program, definition, e),
+        Ty::List(e) => elem_wf(program, definition, e),
+        Ty::Keyed(s, ps) => {
+            let mut ok = !s.is_empty() && all_keyed_by(program, s, ps);
+            let mut i = 0;
+            while ok && i < ps.len() {
+                ok = key_part_wf(program, &ps[i]);
+                if i + 1 < ps.len() {
+                    ok = ok && !is_range(&ps[i]);
+                }
+                i += 1;
+            }
+            ok
+        }
+    }
+}
+
+/// What an arithmetic operand is (`Kind`): the ratio, or a number or an amount of a dimension
+/// (the dimension of a number is empty).
+pub enum Kind {
+    Ratio,
+    Dim(Vec<(usize, i64)>),
+}
+
+/// `Elem.kind?`.
+pub fn kind_of(e: &Elem) -> Option<Kind> {
+    match e {
+        Elem::Number => Some(Kind::Dim(Vec::new())),
+        Elem::Measure(Meas::Dimension(d)) => Some(Kind::Dim(d.to_vec())),
+        Elem::Measure(Meas::Ratio) => Some(Kind::Ratio),
+        _ => None,
+    }
+}
+
+/// `Elem.ofDim`: a number when the dimension is empty.
+pub fn of_dim(d: Vec<(usize, i64)>) -> Elem {
+    if d.is_empty() {
+        Elem::Number
+    } else {
+        Elem::Measure(Meas::Dimension(d))
+    }
+}
+
+/// `Elem.Ordered`.
+pub fn is_ordered(e: &Elem) -> bool {
+    matches!(e, Elem::Number | Elem::Measure(_))
+}
+
+/// `RangeOf.elem`.
+pub fn range_elem(r: &RangeOf) -> Elem {
+    match r {
+        RangeOf::Number => Elem::Number,
+        RangeOf::Measure(m) => Elem::Measure(clone_meas(m)),
+    }
+}
+
+/// `Part.elem`.
+pub fn part_elem(p: &Part) -> Elem {
+    match p {
+        Part::Boolean => Elem::Boolean,
+        Part::Number => Elem::Number,
+        Part::Text => Elem::Text,
+        Part::Measure(m) => Elem::Measure(clone_meas(m)),
+    }
+}
+
+/// `KeyPart.elem`.
+pub fn key_part_elem(p: &KeyPart) -> Elem {
+    match p {
+        KeyPart::Plain(h) => part_elem(h),
+        KeyPart::Range(h) => part_elem(h),
+    }
+}
+
+/// `RangeOf.part`.
+fn range_part(r: &RangeOf) -> Part {
+    match r {
+        RangeOf::Number => Part::Number,
+        RangeOf::Measure(m) => Part::Measure(clone_meas(m)),
+    }
+}
+
+/// `Elem.part?`.
+fn elem_part(e: &Elem) -> Option<Part> {
+    match e {
+        Elem::Boolean => Some(Part::Boolean),
+        Elem::Number => Some(Part::Number),
+        Elem::Text => Some(Part::Text),
+        Elem::Measure(m) => Some(Part::Measure(clone_meas(m))),
+        _ => None,
+    }
+}
+
+/// `Elem.keyPart?`: the part of a key that a member type is.
+pub fn key_part_of(e: &Elem) -> Option<KeyPart> {
+    match e {
+        Elem::Range(r) => Some(KeyPart::Range(range_part(r))),
+        _ => {
+            let mut out = None;
+            if let Some(p) = elem_part(e) {
+                out = Some(KeyPart::Plain(p));
+            }
+            out
+        }
+    }
+}
+
+/// `Elem.instDefs`: the definitions an instance type is of, or a row's.
+pub fn inst_defs(e: &Elem) -> Option<Vec<usize>> {
+    match e {
+        Elem::Inst(s) => Some(s.to_vec()),
+        Elem::Row(d) => Some(single(*d)),
+        _ => None,
+    }
+}
+
+/// `Ty.callee`: how a type reads in a callee, `row(D)` as `inst([D])`.
+pub fn callee(t: &Ty) -> Ty {
+    match t {
+        Ty::Elem(Elem::Row(d)) => Ty::Elem(Elem::Inst(single(*d))),
+        Ty::List(Elem::Row(d)) => Ty::List(Elem::Inst(single(*d))),
+        _ => clone_ty(t),
+    }
+}
+
+/// `Elem.IsArgument`: a boolean, number, text, amount or range.
+pub fn is_argument(e: &Elem) -> bool {
+    !matches!(e, Elem::Inst(_) | Elem::Row(_))
+}
+
+/// The sum `a + b` of two dimensions, or `a - b` when `sign` is `-1`, with every exponent in an
+/// `i64`; none when one is not.
+pub fn dim_combine(
+    a: &[(usize, i64)],
+    b: &[(usize, i64)],
+    sign: i128,
+) -> Option<Vec<(usize, i64)>> {
+    let mut out: Vec<(usize, i64)> = Vec::new();
+    let mut fits = true;
+    let mut i = 0;
+    let mut j = 0;
+    while fits && (i < a.len() || j < b.len()) {
+        let from_a = j >= b.len() || (i < a.len() && a[i].0 <= b[j].0);
+        let from_b = i >= a.len() || (j < b.len() && b[j].0 <= a[i].0);
+        let measure = if from_a { a[i].0 } else { b[j].0 };
+        let mut sum: i128 = 0;
+        if from_a {
+            sum += a[i].1 as i128;
+            i += 1;
+        }
+        if from_b {
+            sum += sign * (b[j].1 as i128);
+            j += 1;
+        }
+        if sum != 0 {
+            if fits_i64(sum) {
+                out.push((measure, sum as i64));
+            } else {
+                fits = false;
+            }
+        }
+    }
+    if fits {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+/// `k • d` for a dimension, or none when an exponent is not in an `i64`.
+fn dim_scale(d: &[(usize, i64)], k: i128) -> Option<Vec<(usize, i64)>> {
+    let mut out = Vec::new();
+    let mut fits = true;
+    let mut i = 0;
+    while fits && i < d.len() {
+        let x = k * (d[i].1 as i128);
+        if x != 0 {
+            if fits_i64(x) {
+                out.push((d[i].0, x as i64));
+            } else {
+                fits = false;
+            }
+        }
+        i += 1;
+    }
+    if fits {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+/// What `powType` reads of an operand that may be a number literal: its value when it is a whole
+/// number that an `i64` holds, or that it is a whole number beyond that, or a fraction.
+pub enum Literal {
+    NotLiteral,
+    Whole(i128),
+    Huge,
+    Fraction,
+}
+
+/// The `Literal` of a number literal.
+pub fn literal_of(q: &Rational) -> Literal {
+    if !rationals::is_integer(q) {
+        Literal::Fraction
+    } else if q.numerator.limbs.len() <= 2 {
+        let magnitude = naturals::low_u64(&q.numerator) as i128;
+        if q.negative {
+            Literal::Whole(-magnitude)
+        } else {
+            Literal::Whole(magnitude)
+        }
+    } else {
+        Literal::Huge
+    }
+}
+
+/// `of_dim` of a dimension that may not be built.
+fn of_dim_opt(d: Option<Vec<(usize, i64)>>) -> Option<Elem> {
+    let mut out = None;
+    if let Some(x) = d {
+        out = Some(of_dim(x));
+    }
+    out
+}
+
+/// `addType`.
+pub fn add_type(a: &Elem, b: &Elem) -> Option<Elem> {
+    if matches!(a, Elem::Measure(Meas::Ratio)) && matches!(b, Elem::Measure(Meas::Ratio)) {
+        return Some(Elem::Measure(Meas::Ratio));
+    }
+    match (kind_of(a), kind_of(b)) {
+        (Some(Kind::Dim(d)), Some(Kind::Dim(e))) => {
+            if same_dimension(&d, &e) {
+                Some(of_dim(d))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// `mulType`.
+pub fn mul_type(a: &Elem, b: &Elem) -> Option<Elem> {
+    match (kind_of(a), kind_of(b)) {
+        (Some(Kind::Ratio), Some(Kind::Ratio)) => Some(Elem::Measure(Meas::Ratio)),
+        (Some(Kind::Ratio), Some(Kind::Dim(d))) => Some(of_dim(d)),
+        (Some(Kind::Dim(d)), Some(Kind::Ratio)) => Some(of_dim(d)),
+        (Some(Kind::Dim(d)), Some(Kind::Dim(e))) => of_dim_opt(dim_combine(&d, &e, 1)),
+        _ => None,
+    }
+}
+
+/// `divType`: a ratio is not divided by a measure of a dimension.
+pub fn div_type(a: &Elem, b: &Elem) -> Option<Elem> {
+    match (kind_of(a), kind_of(b)) {
+        (Some(Kind::Ratio), Some(Kind::Ratio)) => Some(Elem::Measure(Meas::Ratio)),
+        (Some(Kind::Dim(d)), Some(Kind::Ratio)) => Some(of_dim(d)),
+        (Some(Kind::Ratio), Some(Kind::Dim(e))) => {
+            if e.is_empty() {
+                Some(Elem::Measure(Meas::Ratio))
+            } else {
+                None
+            }
+        }
+        (Some(Kind::Dim(d)), Some(Kind::Dim(e))) => of_dim_opt(dim_combine(&d, &e, -1)),
+        _ => None,
+    }
+}
+
+/// `powType`: an amount of a dimension takes a literal whole exponent. A literal beyond an `i64`
+/// scales a dimension beyond 1,024, which is no well formed type: none.
+pub fn pow_type(a: &Elem, b: &Elem, lit: &Literal) -> Option<Elem> {
+    match (kind_of(a), kind_of(b)) {
+        (Some(Kind::Dim(d)), Some(Kind::Dim(e))) => {
+            if !e.is_empty() {
+                None
+            } else if d.is_empty() {
+                Some(Elem::Number)
+            } else {
+                match lit {
+                    Literal::Whole(k) => of_dim_opt(dim_scale(&d, *k)),
+                    _ => None,
+                }
+            }
+        }
+        (Some(Kind::Dim(d)), Some(Kind::Ratio)) => {
+            if d.is_empty() {
+                Some(Elem::Number)
+            } else {
+                None
+            }
+        }
+        (Some(Kind::Ratio), Some(Kind::Dim(e))) => {
+            if e.is_empty() {
+                Some(Elem::Measure(Meas::Ratio))
+            } else {
+                None
+            }
+        }
+        (Some(Kind::Ratio), Some(Kind::Ratio)) => Some(Elem::Measure(Meas::Ratio)),
+        _ => None,
+    }
+}
+
+/// `roundType`: the kind of the operands of a rounding, with or without a step.
+pub fn round_type(args: &[Elem]) -> Option<Elem> {
+    if args.len() == 1 {
+        match kind_of(&args[0]) {
+            Some(Kind::Ratio) => Some(Elem::Measure(Meas::Ratio)),
+            Some(Kind::Dim(d)) => Some(of_dim(d)),
+            None => None,
+        }
+    } else if args.len() == 2 {
+        match (kind_of(&args[0]), kind_of(&args[1])) {
+            (Some(Kind::Ratio), Some(Kind::Ratio)) => Some(Elem::Measure(Meas::Ratio)),
+            (Some(Kind::Dim(d)), Some(Kind::Dim(e))) => {
+                if same_dimension(&d, &e) {
+                    Some(of_dim(d))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    } else {
+        None
+    }
+}
+
+/// Whether an element type is a number.
+fn is_number(e: &Elem) -> bool {
+    matches!(e, Elem::Number)
+}
+
+/// Whether an element type is a boolean.
+fn is_boolean(e: &Elem) -> bool {
+    matches!(e, Elem::Boolean)
+}
+
+/// Whether an element type is a text.
+fn is_text(e: &Elem) -> bool {
+    matches!(e, Elem::Text)
+}
+
+/// Whether an element type is the ratio.
+fn is_ratio(e: &Elem) -> bool {
+    matches!(e, Elem::Measure(Meas::Ratio))
+}
+
+/// `Some(t)` when a condition holds.
+fn when(c: bool, t: Elem) -> Option<Elem> {
+    if c {
+        Some(t)
+    } else {
+        None
+    }
+}
+
+/// `opType`: the type of a primitive on operands of these types, with the literal of each.
+pub fn op_type(op: Op, elems: &[Elem], lits: &[Literal]) -> Option<Elem> {
+    let n = elems.len();
+    match op {
+        Op::Add | Op::Sub => {
+            if n == 2 {
+                add_type(&elems[0], &elems[1])
+            } else {
+                None
+            }
+        }
+        Op::Mod => when(
+            n == 2 && is_number(&elems[0]) && is_number(&elems[1]),
+            Elem::Number,
+        ),
+        Op::Mul => {
+            if n == 2 {
+                mul_type(&elems[0], &elems[1])
+            } else {
+                None
+            }
+        }
+        Op::Div => {
+            if n == 2 {
+                div_type(&elems[0], &elems[1])
+            } else {
+                None
+            }
+        }
+        Op::Pow => {
+            if n == 2 && lits.len() == 2 {
+                pow_type(&elems[0], &elems[1], &lits[1])
+            } else {
+                None
+            }
+        }
+        Op::Abs => {
+            if n == 1 {
+                round_type(elems)
+            } else {
+                None
+            }
+        }
+        Op::Round | Op::Floor | Op::Ceil => round_type(elems),
+        Op::Sqrt
+        | Op::Sin
+        | Op::Cos
+        | Op::Tan
+        | Op::Asin
+        | Op::Acos
+        | Op::Atan
+        | Op::Log
+        | Op::Exp => when(n == 1 && is_number(&elems[0]), Elem::Number),
+        Op::Lt | Op::Le | Op::Gt | Op::Ge => when(
+            n == 2 && same_elem(&elems[0], &elems[1]) && is_ordered(&elems[0]),
+            Elem::Boolean,
+        ),
+        Op::Is => when(
+            n == 2
+                && same_elem(&elems[0], &elems[1])
+                && (is_boolean(&elems[0]) || is_text(&elems[0]) || is_ordered(&elems[0])),
+            Elem::Boolean,
+        ),
+        Op::Not => when(n == 1 && is_boolean(&elems[0]), Elem::Boolean),
+        Op::ToNumber => when(n == 1 && is_ratio(&elems[0]), Elem::Number),
+        Op::ToRatio => when(n == 1 && is_number(&elems[0]), Elem::Measure(Meas::Ratio)),
+        Op::TextLength => when(n == 1 && is_text(&elems[0]), Elem::Number),
+    }
+}
+
+#[cfg(test)]
+mod tests;

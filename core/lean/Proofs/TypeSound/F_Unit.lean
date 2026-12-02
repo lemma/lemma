@@ -1,7 +1,7 @@
 module
 public import Proofs.TypeSound.Infra
 
-/-! Local soundness of `unit` (`CORE.md` 7.11): the outcome of one unit is a violation or an amount of
+/-! Local soundness of `unit`: the outcome of one unit is a violation or an amount of
 the dimension of the factors. -/
 
 @[expose] public section

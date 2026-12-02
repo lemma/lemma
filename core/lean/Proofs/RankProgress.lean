@@ -3,7 +3,7 @@ public import Proofs.RankFields2
 public import Proofs.Progress
 public import Proofs.RankReads
 
-/-! Progress for the framed and ranked places (`CORE.md` 6.2, theorem 2): the facts of
+/-! Progress for the framed and ranked places (`Ranked`, theorem 2): the facts of
 `ReadsLowerSpec` for `Ctx.Lower`, and the step of a framed and ranked place. -/
 
 @[expose] public section

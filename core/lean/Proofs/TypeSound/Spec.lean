@@ -13,7 +13,7 @@ open Classical
 /-! ## What the local lemmas assume -/
 
 /-- Every place that the memo `Mi` has an outcome for has a typed outcome, when its frame is typed
-and its expression is typed in its scope (7.13). -/
+and its expression is typed in its scope. -/
 def SoundIn (c : Ctx) (A : Annotations) (Mi : Memo) : Prop :=
   ∀ π o, Mi π = some o → ∀ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat) (T : Ty),
     FrameTy c.prog A π.frame Γ ns → Occ c.prog A d Γ ns π.expr a → Typed c.prog Γ π.expr T →

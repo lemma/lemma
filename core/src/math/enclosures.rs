@@ -1,24 +1,24 @@
-//! Enclosures of real values, for the approximate functions of `CORE.md` 8.3: natural numbers
-//! of units, where a unit is a power of 2^-32, with an error that the proofs bound.
+//! Enclosures of real values, for the approximate functions (`approximate` in
+//! `core/lean/Specification/Ir/Primitives.lean`): natural numbers of units, where a unit is a
+//! power of 2^-32, with an error that the proofs bound.
 
 use crate::math::naturals;
 use crate::math::naturals::Natural;
 use crate::math::roots;
 
-/// A quotient of two natural numbers, the second not zero (`CORE.md` 8.3).
+/// A quotient of two natural numbers, the second not zero.
 pub struct Fraction {
     pub above: Natural,
     pub below: Natural,
 }
 
-/// The units of a quotient, rounded down (`CORE.md` 8.3).
+/// The units of a quotient, rounded down.
 pub fn scaled(above: &Natural, below: &Natural, precision: usize) -> Natural {
     let units = naturals::multiply(above, &naturals::unit(precision));
     naturals::divide(&units, below).quotient
 }
 
-/// A quotient, or its units when the divisor has more limbs than the units
-/// (`CORE.md` 8.3).
+/// A quotient, or its units when the divisor has more limbs than the units.
 pub fn shortened(above: &Natural, below: &Natural, precision: usize) -> Fraction {
     if naturals::limb_count(below) <= precision {
         Fraction {
@@ -33,18 +33,18 @@ pub fn shortened(above: &Natural, below: &Natural, precision: usize) -> Fraction
     }
 }
 
-/// A number times a quotient, rounded down (`CORE.md` 8.3).
+/// A number times a quotient, rounded down.
 fn times(a: &Natural, x: &Fraction) -> Natural {
     naturals::divide(&naturals::multiply(a, &x.above), &x.below).quotient
 }
 
-/// A number over a machine number, rounded down (`CORE.md` 8.3).
+/// A number over a machine number, rounded down.
 fn over(a: &Natural, divisor: u32) -> Natural {
     naturals::divide(a, &naturals::small(divisor)).quotient
 }
 
 /// The sums of the terms of the exponential series whose places leave 0, 1, 2 and 3 when divided
-/// by 4, with the next term and its place (`CORE.md` 8.3).
+/// by 4, with the next term and its place.
 pub struct Taylor {
     zeroth: Natural,
     first: Natural,
@@ -54,12 +54,12 @@ pub struct Taylor {
     count: u32,
 }
 
-/// The term of the exponential series after one, at a place (`CORE.md` 8.3).
+/// The term of the exponential series after one, at a place.
 fn next_term(term: &Natural, x: &Fraction, place: u32) -> Natural {
     over(&times(term, x), place)
 }
 
-/// The sums with four terms more (`CORE.md` 8.3).
+/// The sums with four terms more.
 fn taylor_round(sums: Taylor, x: &Fraction) -> Taylor {
     let first = next_term(&sums.term, x, sums.count + 1);
     let second = next_term(&first, x, sums.count + 2);
@@ -75,7 +75,7 @@ fn taylor_round(sums: Taylor, x: &Fraction) -> Taylor {
     }
 }
 
-/// The sums of the exponential series of a quotient up to 2 (`CORE.md` 8.3).
+/// The sums of the exponential series of a quotient up to 2.
 fn taylor(x: &Fraction, precision: usize) -> Taylor {
     let mut sums = Taylor {
         zeroth: naturals::zero(),
@@ -92,7 +92,7 @@ fn taylor(x: &Fraction, precision: usize) -> Taylor {
 }
 
 /// The sums of the odd powers over their exponents, of every other power, with the next power
-/// and its exponent (`CORE.md` 8.3).
+/// and its exponent.
 struct Powers {
     even: Natural,
     odd: Natural,
@@ -100,7 +100,7 @@ struct Powers {
     exponent: u32,
 }
 
-/// The sums with two powers more (`CORE.md` 8.3).
+/// The sums with two powers more.
 fn powers_round(sums: Powers, square: &Fraction) -> Powers {
     let next = times(&sums.power, square);
     Powers {
@@ -111,7 +111,7 @@ fn powers_round(sums: Powers, square: &Fraction) -> Powers {
     }
 }
 
-/// The sums of the odd powers of a quotient up to 1/2 (`CORE.md` 8.3).
+/// The sums of the odd powers of a quotient up to 1/2.
 fn powers(x: &Fraction, precision: usize) -> Powers {
     let square = Fraction {
         above: naturals::multiply(&x.above, &x.above),
@@ -129,19 +129,19 @@ fn powers(x: &Fraction, precision: usize) -> Powers {
     sums
 }
 
-/// The arctangent of a quotient up to 1/2 (`CORE.md` 8.3).
+/// The arctangent of a quotient up to 1/2.
 fn arctangent_series(x: &Fraction, precision: usize) -> Natural {
     let sums = powers(x, precision);
     naturals::difference(&sums.even, &sums.odd)
 }
 
-/// The inverse hyperbolic tangent of a quotient up to 1/2 (`CORE.md` 8.3).
+/// The inverse hyperbolic tangent of a quotient up to 1/2.
 fn area_tangent_series(x: &Fraction, precision: usize) -> Natural {
     let sums = powers(x, precision);
     naturals::add(&sums.even, &sums.odd)
 }
 
-/// One over a machine number (`CORE.md` 8.3).
+/// One over a machine number.
 fn inverse(x: u32) -> Fraction {
     Fraction {
         above: naturals::one(),
@@ -149,7 +149,7 @@ fn inverse(x: u32) -> Fraction {
     }
 }
 
-/// Half of pi, by Machin's formula (`CORE.md` 8.3).
+/// Half of pi, by Machin's formula.
 pub fn half_pi(precision: usize) -> Natural {
     let fifth = arctangent_series(&inverse(5), precision);
     let rest = arctangent_series(&inverse(239), precision);
@@ -159,7 +159,7 @@ pub fn half_pi(precision: usize) -> Natural {
     )
 }
 
-/// The arctangent of a quotient from 1/2 to 1 (`CORE.md` 8.3).
+/// The arctangent of a quotient from 1/2 to 1.
 fn arctangent_upper(above: &Natural, below: &Natural, precision: usize) -> Natural {
     let x = shortened(
         &naturals::difference(&naturals::double(above), below),
@@ -172,7 +172,7 @@ fn arctangent_upper(above: &Natural, below: &Natural, precision: usize) -> Natur
     )
 }
 
-/// The arctangent of a quotient up to 1 (`CORE.md` 8.3).
+/// The arctangent of a quotient up to 1.
 fn arctangent_unit(above: &Natural, below: &Natural, precision: usize) -> Natural {
     if naturals::at_most(&naturals::double(above), below) {
         arctangent_series(&shortened(above, below, precision), precision)
@@ -181,7 +181,7 @@ fn arctangent_unit(above: &Natural, below: &Natural, precision: usize) -> Natura
     }
 }
 
-/// The arctangent of a quotient (`CORE.md` 8.3).
+/// The arctangent of a quotient.
 pub fn arctangent(above: &Natural, below: &Natural, precision: usize) -> Natural {
     if naturals::at_most(above, below) {
         arctangent_unit(above, below, precision)
@@ -193,7 +193,7 @@ pub fn arctangent(above: &Natural, below: &Natural, precision: usize) -> Natural
     }
 }
 
-/// The arccosine of a quotient up to 1 (`CORE.md` 8.3).
+/// The arccosine of a quotient up to 1.
 pub fn arccosine(above: &Natural, below: &Natural, precision: usize) -> Natural {
     let square = scaled(
         &naturals::difference(below, above),
@@ -209,7 +209,7 @@ pub fn arccosine(above: &Natural, below: &Natural, precision: usize) -> Natural 
 }
 
 /// The sine and the cosine of an angle, or of what is left of it after quarter turns: the
-/// quarter turns are odd or not, and their halves are (`CORE.md` 8.3).
+/// quarter turns are odd or not, and their halves are.
 pub struct Angle {
     pub sine: Natural,
     pub cosine: Natural,
@@ -217,7 +217,7 @@ pub struct Angle {
     pub turned: bool,
 }
 
-/// The sine and the cosine of an angle in units, up to 2 (`CORE.md` 8.3).
+/// The sine and the cosine of an angle in units, up to 2.
 fn angle(rest: Natural, crossed: bool, turned: bool, precision: usize) -> Angle {
     let x = Fraction {
         above: rest,
@@ -232,7 +232,7 @@ fn angle(rest: Natural, crossed: bool, turned: bool, precision: usize) -> Angle 
     }
 }
 
-/// The sine and the cosine of a quotient (`CORE.md` 8.3).
+/// The sine and the cosine of a quotient.
 pub fn turns(above: &Natural, below: &Natural, precision: usize) -> Angle {
     let integers = naturals::limb_count(&naturals::divide(above, below).quotient);
     let fine = precision + integers;
@@ -245,7 +245,7 @@ pub fn turns(above: &Natural, below: &Natural, precision: usize) -> Angle {
     )
 }
 
-/// The power of a number in units to a power of two (`CORE.md` 8.3).
+/// The power of a number in units to a power of two.
 fn squared(mut a: Natural, count: usize, precision: usize) -> Natural {
     let mut i = 0;
     while i < count {
@@ -255,7 +255,7 @@ fn squared(mut a: Natural, count: usize, precision: usize) -> Natural {
     a
 }
 
-/// The sum of the exponential series of a quotient up to 2 (`CORE.md` 8.3).
+/// The sum of the exponential series of a quotient up to 2.
 fn exponential_series(x: &Fraction, precision: usize) -> Natural {
     let sums = taylor(x, precision);
     naturals::add(
@@ -264,8 +264,7 @@ fn exponential_series(x: &Fraction, precision: usize) -> Natural {
     )
 }
 
-/// The exponential of a quotient below 2^15 that is at most `size` limbs, in units of 15 limbs
-/// (`CORE.md` 8.3).
+/// The exponential of a quotient below 2^15 that is at most `size` limbs, in units of 15 limbs.
 pub fn exponential(x: &Fraction, size: usize) -> Natural {
     let precision = size + 18;
     let halvings = 23 + precision / 20;
@@ -277,13 +276,13 @@ pub fn exponential(x: &Fraction, size: usize) -> Natural {
     naturals::without(&squared(series, halvings, precision), size + 3)
 }
 
-/// The quotient of two numbers as a power of two times what is left (`CORE.md` 8.3).
+/// The quotient of two numbers as a power of two times what is left.
 pub struct Mantissa {
     pub exponent: usize,
     pub divisor: Natural,
 }
 
-/// The second number times a power of two (`CORE.md` 8.3).
+/// The second number times a power of two.
 fn mantissa_of(below: &Natural, exponent: usize) -> Mantissa {
     Mantissa {
         exponent,
@@ -292,7 +291,7 @@ fn mantissa_of(below: &Natural, exponent: usize) -> Mantissa {
 }
 
 /// The greatest power of two times the second number that is at most the first, which is not the
-/// less (`CORE.md` 8.3).
+/// less.
 pub fn mantissa(above: &Natural, below: &Natural) -> Mantissa {
     let bits = naturals::bit_length(above) - naturals::bit_length(below);
     let first = mantissa_of(below, bits);
@@ -304,7 +303,7 @@ pub fn mantissa(above: &Natural, below: &Natural) -> Mantissa {
 }
 
 /// The inverse hyperbolic tangent of 1/3 as many times as the exponent: half the logarithm of
-/// the power of two (`CORE.md` 8.3).
+/// the power of two.
 fn half_log_of_power(exponent: usize, precision: usize) -> Natural {
     if exponent == 0 {
         naturals::zero()
@@ -316,7 +315,7 @@ fn half_log_of_power(exponent: usize, precision: usize) -> Natural {
     }
 }
 
-/// The logarithm of a quotient that is at least 1 (`CORE.md` 8.3).
+/// The logarithm of a quotient that is at least 1.
 pub fn logarithm(above: &Natural, below: &Natural, precision: usize) -> Natural {
     let parts = mantissa(above, below);
     let x = shortened(

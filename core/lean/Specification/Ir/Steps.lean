@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.Meaning
 
-/-! The rule of a place (`CORE.md` 7.3 to 7.12, 10.2).
+/-! The rule of a place.
 
 `Step c M π rs o` says that the rule of the place `π` reads the places `rs`, in order, finds their
 outcomes in `M`, and gives the outcome `o`. A rule never evaluates another place: it reads it, so
@@ -17,14 +17,14 @@ abbrev Memo := Place → Option Outcome
 
 /-! ## Reading places -/
 
-/-- Forcing a thunk: a ready value reads nothing, and an expression is read at its place (7.1). -/
+/-- Forcing a thunk: a ready value reads nothing, and an expression is read at its place. -/
 inductive Forces (M : Memo) : Thunk → List Place → Outcome → Prop where
   | ready {v : Value} : Forces M (.ready v) [] (.val v)
   | pending {e : Expr} {Φ : Frame} {o : Outcome} (h : M ⟨Φ, e⟩ = some o) :
       Forces M (.pending e Φ) [⟨Φ, e⟩] o
 
 /-- Places read in order up to and including the first that decides, which is a boolean `absorbing`,
-or all of them (7.5). -/
+or all of them. -/
 inductive GetJunction (M : Memo) (absorbing : Bool) :
     List Place → List Place → List Outcome → Prop where
   | nil : GetJunction M absorbing [] [] []
@@ -41,7 +41,7 @@ inductive Gets (M : Memo) : List Place → List Outcome → Prop where
       (hr : Gets M ps os) : Gets M (π :: ps) (o :: os)
 
 /-- The outcomes that `unique` and `index` read: for every element, in order, its instance and the
-members of its key, all of them (7.10). -/
+members of its key, all of them. -/
 inductive Keys (c : Ctx) (M : Memo) : List Thunk → List Place → List Outcome → Prop where
   | nil : Keys c M [] [] []
   | cons {t : Thunk} {rest : List Thunk} {j : Instance} {ps rt rr : List Place}
@@ -52,7 +52,7 @@ inductive Keys (c : Ctx) (M : Memo) : List Thunk → List Place → List Outcome
       (h : Forces M t rt o) (hn : o.NoValue) (hr : Keys c M rest rr os) :
       Keys c M (t :: rest) (rt ++ rr) (o :: os)
 
-/-- `choose`: the conditions are read from the last down (7.6). The branches are given reversed. -/
+/-- `choose`: the conditions are read from the last down. The branches are given reversed. -/
 inductive Chooses (M : Memo) : Frame → List (Expr × Expr) → Expr → List Place → Outcome → Prop where
   | default {Φ : Frame} {d : Expr} {o : Outcome} (h : M ⟨Φ, d⟩ = some o) :
       Chooses M Φ [] d [⟨Φ, d⟩] o
@@ -68,7 +68,7 @@ inductive Chooses (M : Memo) : Frame → List (Expr × Expr) → Expr → List P
       Chooses M Φ ((cond, body) :: rest) d [⟨Φ, cond⟩] o
 
 /-- `find`: the conditions are read in order, from the position `k` of the first element; the first
-true one gives the element (7.10). -/
+true one gives the element. -/
 inductive Finds (c : Ctx) (M : Memo) (op : Expr) :
     Frame → Expr → Nat → List Thunk → List Place → Outcome → Prop where
   | nil {Φ : Frame} {cond : Expr} {k : Nat} : Finds c M op Φ cond k [] [] (c.raise Φ (.match_ []))
@@ -83,7 +83,7 @@ inductive Finds (c : Ctx) (M : Memo) (op : Expr) :
       (hc : M ⟨Φ.extend op t k, cond⟩ = some o) (hn : o.NoValue) :
       Finds c M op Φ cond k (t :: rest) [⟨Φ.extend op t k, cond⟩] o
 
-/-- The instance at a path (7.2): the root, an application in an instance at a path, or a row of a
+/-- The instance at a path: the root, an application in an instance at a path, or a row of a
 list that a member of such an instance has. The places read to find it. The path of an instance is
 the path of the instance it is made in, then the application or the row. -/
 inductive InstanceAt (c : Ctx) (M : Memo) : Key → Instance → List Place → Prop where
@@ -108,7 +108,7 @@ inductive InstancesAt (c : Ctx) (M : Memo) : List Key → List Instance → List
       (h : InstanceAt c M p j r) (hr : InstancesAt c M rest js rr) :
       InstancesAt c M (p :: rest) (j :: js) (r ++ rr)
 
-/-- What a path gives when a supplied amount names it (7.2): the instance, when the request makes
+/-- What a path gives when a supplied amount names it: the instance, when the request makes
 every row on the way; or, when the first row on the way is of a list that the request has no key for
 and that is a `given` with no fallback and no argument, the violation that the list is (`present`),
 read from its place. -/
@@ -130,7 +130,7 @@ inductive PathsRead (c : Ctx) (M : Memo) : List Key → List Outcome → List Pl
       (h : PathRead c M p o r) (hr : PathsRead c M rest os rr) :
       PathsRead c M (p :: rest) (o :: os) (r ++ rr)
 
-/-- The outcomes of the paths that an amount names, in order (7.2): a path that the request makes or may
+/-- The outcomes of the paths that an amount names, in order: a path that the request makes or may
 yet make is read (`PathRead`); a path that no request can make, a row beyond the rows of its list or a
 row of a list with a fallback or an argument, is the violation `w` that the amount raises for it, and
 reads nothing. Every path that can be read is read, also when another is not one. -/
@@ -146,7 +146,7 @@ inductive PathsReadW (c : Ctx) (M : Memo) (w : Outcome) :
 
 mutual
 
-/-- A supplied value is read (7.8) in the frame `Φ` of the `given`: a value of the wrong shape is
+/-- A supplied value is read in the frame `Φ` of the `given`: a value of the wrong shape is
 the violation `shape`; a number or a text is itself; an amount is its number times the units it
 names; a range reads both ends and orders them; a list reads all its elements; a row count is the
 rows. -/
@@ -161,8 +161,8 @@ inductive ReadsSup (c : Ctx) (M : Memo) :
   | text {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {s : List Nat}
       (h : Shape c i.definition l (.elem .text) (.text s)) :
       ReadsSup c M Φ i l Tm (.elem .text) (.text s) [] (.val (.text s))
-  /-- An amount: what each path it names gives (7.2), the instance or a violation; then the size of
-  each unit in the instances that are one, also when another path is a violation (7.4, 7.11); the
+  /-- An amount: what each path it names gives, the instance or a violation; then the size of
+  each unit in the instances that are one, also when another path is a violation; the
   outcome of all of them is a strict one. -/
   | amount {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {M' : Meas} {n : ℚ}
       {fs : List (Key × Nat × Nat × Int)} {os osS : List Outcome} {rj : List Place} {o : Outcome}
@@ -220,18 +220,18 @@ def elementPlaces (op : Expr) (Φ : Frame) (ts : List Thunk) (e : Expr) : List P
 /-! ## The rule of a place -/
 
 /-- The rule of a place: the places it reads, in order, and the outcome it gives from their
-outcomes in `M` (7.3). -/
+outcomes in `M`. -/
 inductive Step (c : Ctx) (M : Memo) : Place → List Place → Outcome → Prop where
   | boolean {Φ : Frame} {b : Bool} : Step c M ⟨Φ, .boolean b⟩ [] (.val (.bool b))
   | number {Φ : Frame} {q : ℚ} : Step c M ⟨Φ, .number q⟩ [] (.val (.num q))
   | text {Φ : Frame} {s : List Nat} : Step c M ⟨Φ, .text s⟩ [] (.val (.text s))
   | self {Φ : Frame} : Step c M ⟨Φ, .self⟩ [] (.val (.inst Φ.instance))
-  /-- A member of the instance of the frame: the outcome of the member's place (7.9). -/
+  /-- A member of the instance of the frame: the outcome of the member's place. -/
   | name {Φ : Frame} {l : Nat} {D : Definition} {m : MemberDecl} {o : Outcome}
       (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
       (h : M ⟨Φ.instance.frame l, m.expr⟩ = some o) :
       Step c M ⟨Φ, .name l⟩ [⟨Φ.instance.frame l, m.expr⟩] o
-  /-- A binder: force its thunk (7.9). -/
+  /-- A binder: force its thunk. -/
   | binder {Φ : Frame} {k : Nat} {t : Thunk} {rs : List Place} {o : Outcome}
       (ht : Φ.binders[k]? = some t) (h : Forces M t rs o) : Step c M ⟨Φ, .binder k⟩ rs o
   | project {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {j : Instance}
@@ -243,12 +243,12 @@ inductive Step (c : Ctx) (M : Memo) : Place → List Place → Outcome → Prop 
       (he : M ⟨Φ, e⟩ = some o) (hn : o.NoValue) :
       Step c M ⟨Φ, .project e l ds ty⟩ [⟨Φ, e⟩] o
   /-- An application is an instance at once, in the path of the frame, the application and the
-positions of the elements that enclose it; nothing is read (7.9). -/
+positions of the elements that enclose it; nothing is read. -/
   | apply {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)} :
       Step c M ⟨Φ, .apply f n args⟩ []
         (.val (.inst (.mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map .position)
           (args.map fun a => (a.1, Thunk.pending a.2 Φ)))))
-  /-- The `given` of a member (7.8): an argument, a supplied value, a fallback or `present`. -/
+  /-- The `given` of a member: an argument, a supplied value, a fallback or `present`. -/
   | givenBound {Φ : Frame} {l : Nat} {fb : Option Expr} {t : Thunk} {rt : List Place}
       {o : Outcome} (hb : Φ.instance.argument l = some t) (h : Forces M t rt o) :
       Step c M ⟨Φ, .given l fb⟩ rt o
@@ -264,8 +264,7 @@ positions of the elements that enclose it; nothing is read (7.9). -/
   | givenPresent {Φ : Frame} {l : Nat}
       (hb : Φ.instance.argument l = none) (hr : c.req (Φ.instance.path ++ [.label l]) = none) :
       Step c M ⟨Φ, .given l none⟩ [] (c.raise Φ .present)
-  /-- One unit: its instances, then the sizes in the instances that are values, all of them read
-  (7.11). -/
+  /-- One unit: its instances, then the sizes in the instances that are values, all of them read. -/
   | unit {Φ : Frame} {fs : List (Expr × Nat × Nat × Int)} {os osS : List Outcome} {o : Outcome}
       (h : Gets M (fs.map fun f => ⟨Φ, f.1⟩) os)
       (hs : Gets M (sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) osS)
@@ -276,7 +275,7 @@ positions of the elements that enclose it; nothing is read (7.9). -/
       Step c M ⟨Φ, .unit fs⟩
         ((fs.map fun f => ⟨Φ, f.1⟩) ++ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) o
   /-- The size of a unit in the instance of its size frame: the outcome of its row in the table of the
-  definition, a size that is not greater than zero being a violation (7.11). -/
+  definition, a size that is not greater than zero being a violation. -/
   | sizeOf {Φ : Frame} {m u : Nat} {D : Definition} {e : Expr} {oe o : Outcome}
       (hΦ : Φ = Φ.instance.sizeFrame) (hD : c.prog.definitions[Φ.instance.definition]? = some D)
       (he : D.size m u = some e) (h : M ⟨Φ, e⟩ = some oe) (ho : sizeOut c Φ m u oe = some o) :
@@ -305,7 +304,7 @@ positions of the elements that enclose it; nothing is read (7.9). -/
   | choose {Φ : Frame} {d : Expr} {bs : List (Expr × Expr)} {ty : Ty} {rs : List Place}
       {o : Outcome} (h : Chooses M Φ bs.reverse d rs o) :
       Step c M ⟨Φ, .choose d bs ty⟩ rs o
-  /-- The program states a goal (7.7): its arguments are read as by a strict operator. -/
+  /-- The program states a goal: its arguments are read as by a strict operator. -/
   | violate {Φ : Frame} {g : Nat} {es : List Expr} {ty : Ty} {os : List Outcome} {o : Outcome}
       (h : Gets M (es.map fun e => ⟨Φ, e⟩) os)
       (ho : strict os (fun vs => some (c.raise Φ (.stated g vs))) = some o) :

@@ -1,7 +1,7 @@
 module
 public import Proofs.Provenance
 
-/-! Theorem 4, provenance (`CORE.md` 12), what the pure parts of the rules raise: a source of the
+/-! Theorem 4, provenance, what the pure parts of the rules raise: a source of the
 outcome of a function on values is of a requirement that fails on those values, with the subject of
 the place. -/
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.Stability
 
-/-! Theorem 4, provenance (`CORE.md` 12), the lists of sources: the laws of `Sources.dedup`,
+/-! Theorem 4, provenance, the lists of sources: the laws of `Sources.dedup`,
 `Sources.needed` and `Sources.mayYet` that the order of the sources of a violation rests on. -/
 
 @[expose] public section

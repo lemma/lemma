@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.Rules
 
-/-! Types, subsumption, well-formed types and typing (`CORE.md` 4, 6.1, 6.3).
+/-! Types, subsumption, well-formed types and typing.
 
 The judgment `Typed P Γ e T` is the typing of an expression in a scope. It evaluates nothing, and
 it is a relation: where a rule needs an expression of a type `T`, one of a type `T' ≼ T` serves, and
@@ -31,7 +31,7 @@ def Elem.kind? : Elem → Option Kind
   | .measure .ratio => some .ratio
   | _ => none
 
-/-- The part of a key that a type is, if it is one (4.1). -/
+/-- The part of a key that a type is, if it is one. -/
 def RangeOf.part : RangeOf → Part
   | .number => .number
   | .measure m => .measure m
@@ -54,12 +54,12 @@ def KeyPart.elem : KeyPart → Elem
   | .plain h => h.elem
   | .range h => h.elem
 
-/-- The part of a key that a member type is (4.1). -/
+/-- The part of a key that a member type is. -/
 def Elem.keyPart? : Elem → Option KeyPart
   | .range r => some (.range r.part)
   | e => e.part?.map .plain
 
-/-- The definitions an instance type is of: the type of an instance, or of a row (4.1). -/
+/-- The definitions an instance type is of: the type of an instance, or of a row. -/
 def Elem.instDefs : Elem → Option (Finset Nat)
   | .inst s => some s
   | .row d => some {d}
@@ -69,19 +69,19 @@ def Ty.instDefs : Ty → Option (Finset Nat)
   | .elem e => e.instDefs
   | _ => none
 
-/-- How a type reads in a callee: `row(D)` is `inst([D])` (6.3). -/
+/-- How a type reads in a callee: `row(D)` is `inst([D])`. -/
 def Ty.callee : Ty → Ty
   | .elem (.row d) => .elem (.inst {d})
   | .list (.row d) => .list (.inst {d})
   | t => t
 
-/-- The ordered types (4.1). -/
+/-- The ordered types. -/
 def Elem.Ordered : Elem → Prop
   | .number => True
   | .measure _ => True
   | _ => False
 
-/-! ## Subsumption (4.2) -/
+/-! ## Subsumption -/
 
 inductive Elem.Sub : Elem → Elem → Prop where
   | refl (e : Elem) : Elem.Sub e e
@@ -93,11 +93,23 @@ inductive Ty.Sub : Ty → Ty → Prop where
   | elem {a b : Elem} (h : Elem.Sub a b) : Ty.Sub (.elem a) (.elem b)
   | list {a b : Elem} (h : Elem.Sub a b) : Ty.Sub (.list a) (.list b)
   | keyed {a b : Finset Nat} {ps : List KeyPart} (h : a ⊆ b) : Ty.Sub (.keyed a ps) (.keyed b ps)
-  /-- A table with keys may be used where a list of its rows is expected (4.2). -/
+  /-- A table with keys may be used where a list of its rows is expected. -/
   | keyedList {a : Finset Nat} {ps : List KeyPart} {e : Elem} (h : Elem.Sub (.inst a) e) :
       Ty.Sub (.keyed a ps) (.list e)
 
-/-! ## Well-formed types (4.3) -/
+/-! ## Well-formed types -/
+
+/-- The parts of the keys of some definitions: every one of them declares a key, and its parts have
+these types. -/
+def Definition.keyParts (D : Definition) : Option (List KeyPart) :=
+  D.key.mapM fun l =>
+    (D.member l).bind fun m =>
+      match m.ty with
+      | .elem e => e.keyPart?
+      | _ => none
+
+def KeyParts (P : Program) (s : Finset Nat) (ps : List KeyPart) : Prop :=
+  s.Nonempty ∧ ∀ d ∈ s, ∃ D, P.definitions[d]? = some D ∧ D.key ≠ [] ∧ D.keyParts = some ps
 
 /-- A measure is well formed: a dimension is not empty, of measures of the program with a dimension
 of their own, with exponents from -1,024 to 1,024. -/
@@ -114,9 +126,12 @@ def Part.WF (P : Program) : Part → Prop
   | .measure m => m.WF P
   | _ => True
 
+/-- A part of a key is well formed; a range is of numbers or of amounts of a measure. -/
 def KeyPart.WF (P : Program) : KeyPart → Prop
   | .plain h => h.WF P
-  | .range h => h.WF P
+  | .range .number => True
+  | .range (.measure m) => m.WF P
+  | .range _ => False
 
 def KeyPart.IsRange : KeyPart → Prop
   | .range _ => True
@@ -130,18 +145,19 @@ def Elem.WF (P : Program) (D : Nat) : Elem → Prop
   | .row d => d = D ∧ d < P.definitions.length
   | _ => True
 
-/-- A type is well formed: of the parts of a key only the last is a range, so that rows with one key
-but for a range are in one order. -/
+/-- A type is well formed: a table with keys is of definitions that each declare a key whose parts
+have its types; of the parts of a key only the last is a range, so that rows with one key but
+for a range are in one order. -/
 def Ty.WF (P : Program) (D : Nat) : Ty → Prop
   | .elem e => e.WF P D
   | .list e => e.WF P D
   | .keyed s ps =>
-    s.Nonempty ∧ (∀ d ∈ s, d < P.definitions.length) ∧ (∀ p ∈ ps, p.WF P) ∧
-      ∀ p ∈ ps.dropLast, ¬ p.IsRange
+    KeyParts P s ps ∧ (∀ p ∈ ps, p.WF P) ∧ ∀ p ∈ ps.dropLast, ¬ p.IsRange
 
-/-! ## The types of the primitives (8.2, 6.3) -/
+/-! ## The types of the primitives -/
 
-/-- The type of the sum or the difference of two operands. -/
+/-- The type of the sum or the difference of two operands. A number plus or minus a ratio has no
+type: it is ambiguous (`n * (100% + r)` or `n + n * r`). -/
 noncomputable def addType : Elem → Elem → Option Elem
   | .measure .ratio, .measure .ratio => some (.measure .ratio)
   | a, b =>
@@ -157,7 +173,7 @@ noncomputable def mulType (a b : Elem) : Option Elem :=
   | some (.dim d), some (.dim e) => some (Elem.ofDim (d + e))
   | _, _ => none
 
-/-- A ratio is not divided by a measure of a dimension (6.3). -/
+/-- A ratio is not divided by a measure of a dimension. -/
 noncomputable def divType (a b : Elem) : Option Elem :=
   match a.kind?, b.kind? with
   | some .ratio, some .ratio => some (.measure .ratio)
@@ -196,7 +212,7 @@ noncomputable def roundType : List Elem → Option Elem
   | _ => none
 
 /-- The type of a primitive on operands of these types, with the value of an operand that is a
-number literal (8.2, 6.3). -/
+number literal. -/
 noncomputable def opType (op : Op) (args : List (Elem × Option ℚ)) : Option Elem :=
   match op, args with
   | .add, [(a, _), (b, _)] => addType a b
@@ -230,16 +246,15 @@ noncomputable def opType (op : Op) (args : List (Elem × Option ℚ)) : Option E
   | .textLength, [(.text, _)] => some .number
   | _, _ => none
 
-/-! ## Scopes and typing (6.1, 6.3) -/
+/-! ## Scopes and typing -/
 
-/-- The element types of the arguments of a goal: booleans, numbers, texts, amounts and ranges
-(6.3). -/
+/-- The element types of the arguments of a goal: booleans, numbers, texts, amounts and ranges. -/
 def Elem.IsArgument : Elem → Prop
   | .inst _ => False
   | .row _ => False
   | _ => True
 
-/-- A scope (6.1): the current definition and the types of the binders in scope, the nearest first. -/
+/-- A scope: the current definition and the types of the binders in scope, the nearest first. -/
 structure Scope where
   definition : Nat
   binders : List Ty
@@ -254,18 +269,6 @@ def Program.memberTy (P : Program) (d l : Nat) : Option Ty :=
 noncomputable def Program.combDim (P : Program) (fs : List (Nat × Int)) : Dimension :=
   (fs.map fun f => f.2 • P.dim f.1).sum
 
-/-- The parts of the keys of some definitions: every one of them declares a key, and its parts have
-these types (4.1). -/
-def Definition.keyParts (D : Definition) : Option (List KeyPart) :=
-  D.key.mapM fun l =>
-    (D.member l).bind fun m =>
-      match m.ty with
-      | .elem e => e.keyPart?
-      | _ => none
-
-def KeyParts (P : Program) (s : Finset Nat) (ps : List KeyPart) : Prop :=
-  s.Nonempty ∧ ∀ d ∈ s, ∃ D, P.definitions[d]? = some D ∧ D.key ≠ [] ∧ D.keyParts = some ps
-
 def Expr.lit? : Expr → Option ℚ
   | .number q => some q
   | _ => none
@@ -274,9 +277,9 @@ def Expr.IsGiven : Expr → Prop
   | .given .. => True
   | _ => False
 
-/-- `Γ ⊢ e : T` (6.3). -/
+/-- `Γ ⊢ e : T`. -/
 inductive Typed (P : Program) : Scope → Expr → Ty → Prop where
-  /-- Where a rule needs an expression of a type, one of a smaller type serves (4.2). -/
+  /-- Where a rule needs an expression of a type, one of a smaller type serves. -/
   | sub {Γ : Scope} {e : Expr} {T' T : Ty} (h : Typed P Γ e T') (hs : Ty.Sub T' T)
       (hw : Ty.WF P Γ.definition T) : Typed P Γ e T
   | boolean {Γ : Scope} {b : Bool} : Typed P Γ (.boolean b) (.elem .boolean)
@@ -287,11 +290,11 @@ inductive Typed (P : Program) : Scope → Expr → Ty → Prop where
   /-- `given` has the declared type of the member it is the expression of, and so has its
   fallback. -/
   | given {Γ : Scope} {l : Nat} {fb : Option Expr} {T : Ty}
-      (hT : P.memberTy Γ.definition l = some T)
+      (hT : P.memberTy Γ.definition l = some T) (hw : Ty.WF P Γ.definition T)
       (hf : ∀ f, fb = some f → Typed P Γ f T) :
       Typed P Γ (.given l fb) T
-  | name {Γ : Scope} {l : Nat} {T : Ty} (h : P.memberTy Γ.definition l = some T) :
-      Typed P Γ (.name l) T
+  | name {Γ : Scope} {l : Nat} {T : Ty} (h : P.memberTy Γ.definition l = some T)
+      (hw : Ty.WF P Γ.definition T) : Typed P Γ (.name l) T
   | binder {Γ : Scope} {k : Nat} {T : Ty} (h : Γ.binders[k]? = some T) : Typed P Γ (.binder k) T
   | self {Γ : Scope} (hw : Ty.WF P Γ.definition (.elem (.inst {Γ.definition}))) :
       Typed P Γ .self (.elem (.inst {Γ.definition}))
@@ -307,7 +310,7 @@ inductive Typed (P : Program) : Scope → Expr → Ty → Prop where
       (hw : Ty.WF P Γ.definition (.elem (.inst {f}))) :
       Typed P Γ (.apply f n args) (.elem (.inst {f}))
   /-- A unit: each factor an instance with the unit in its table, the factors of one measure naming
-  one instance, and a dimension that is not empty (6.3). -/
+  one instance, and a dimension that is not empty. -/
   | unit {Γ : Scope} {fs : List (Expr × Nat × Nat × Int)} {ss : List (Finset Nat)}
       (hne : fs ≠ [])
       (hf : ∀ f ∈ fs, f.2.1 < P.measures.length ∧ f.2.2.2 ≠ 0)
@@ -375,7 +378,7 @@ inductive Typed (P : Program) : Scope → Expr → Ty → Prop where
       (hl : Typed P Γ l (.list E)) (hc : Typed P (Γ.push (.elem E)) c (.elem .boolean)) :
       Typed P Γ (.all l c) (.elem .boolean)
   /-- A sum is of a number or of a measure, and is written so that the sum of an empty list is the
-  zero of its kind (7.10). -/
+  zero of its kind. -/
   | sum {Γ : Scope} {l b : Expr} {E T : Elem}
       (hl : Typed P Γ l (.list E)) (hb : Typed P (Γ.push (.elem E)) b (.elem T))
       (hT : T = .number ∨ ∃ m, T = .measure m) (hw : Ty.WF P Γ.definition (.elem T)) :
@@ -404,9 +407,15 @@ inductive Typed (P : Program) : Scope → Expr → Ty → Prop where
       (hw : Ty.WF P Γ.definition (.elem (.inst s))) :
       Typed P Γ (.lookup t ks) (.elem (.inst s))
 
-/-- `T` is the least type of `e` in `Γ`: a typing of `e` that is below every typing of `e` (6.1, 6.3).
+/-- `T` is the least type of `e` in `Γ`: a typing of `e` that is below every typing of `e`.
 An expression may have no least type. -/
 def Typed.Least (P : Program) (Γ : Scope) (e : Expr) (T : Ty) : Prop :=
   Typed P Γ e T ∧ ∀ T', Typed P Γ e T' → Ty.Sub T T'
+
+/-- `E0` is the least element type of the operand `l` in `Γ`: `l` is typed at `list E0`, and `E0` is
+below every `E'` with `l` typed at `list E'`. The body of a list operator is typed in the scope with a
+binder of this type, which serves in every scope with a binder of a type that `l` has. -/
+def Typed.LeastElem (P : Program) (Γ : Scope) (l : Expr) (E0 : Elem) : Prop :=
+  Typed P Γ l (.list E0) ∧ ∀ E', Typed P Γ l (.list E') → Elem.Sub E0 E'
 
 end Lemma.Ir

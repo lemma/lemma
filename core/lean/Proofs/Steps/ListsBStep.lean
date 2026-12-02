@@ -1,0 +1,210 @@
+module
+public import Proofs.Steps.ListsBRun2
+public import Proofs.Steps.ListsBSide
+
+/-! Package S3 part B: `StepRefines.filter`, `StepRefines.sort` and `StepRefines.sumProduct`. -/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
+
+namespace Lemma.Link.Lists
+
+open Lemma.Ir
+open Classical
+
+theorem lb_stepAt_of_body {fam : Expr → Prop}
+    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+      (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
+      StepEnv ctx heap c L memo es →
+      PlaceRep ctx.program.exprs.nodes.val heap.cells.val place π → fam π.expr →
+      StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place) heap) :
+    StepAt fam := fun ctx heap c L memo es place π hE hpl hfam _ _ _ => h ctx heap c L memo es place π hE hpl hfam
+
+theorem lb_stepAt_of_body_prem {fam : Expr → Prop}
+    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+      (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
+      StepEnv ctx heap c L memo es →
+      PlaceRep ctx.program.exprs.nodes.val heap.cells.val place π → fam π.expr →
+      (∃ E : List Entry, IsAnswer c E ∧
+        (∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i) ∧
+        HasEntry E π) →
+      StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place) heap) :
+    StepAt fam := fun ctx heap c L memo es place π hE hpl hfam _ _ hP => h ctx heap c L memo es place π hE hpl hfam hP
+
+/-- The rule of a place of one of the four kinds. -/
+theorem ew_stepBody {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+    (place : eval.outcome.Place) (Φ : Frame) (e l body : Expr) (xl xb : Usize)
+    (kind : eval.steps_lists.Kind) (F : List Thunk → List Value → Option Outcome)
+    (g : Nat → Nat)
+    (hΦ : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hop : ExprRep ctx.program.exprs.nodes.val place.expr.val e)
+    (hl : ExprRep ctx.program.exprs.nodes.val xl.val l)
+    (hb : ExprRep ctx.program.exprs.nodes.val xb.val body)
+    (hg : ∀ n, g n ≤ 3 * n + 2) (S : List Value → Prop)
+    (hTail : EWTailSpec ctx heap place kind F g S)
+    (hS : ∀ x ts' os' xs, Memo.ofEntries es ⟨Φ, l⟩ = some (.val x) → x.asList? = some ts' →
+      Gets (Memo.ofEntries es) (elementPlaces e Φ ts' body) os' →
+      os'.mapM Outcome.value? = some xs → S xs)
+    (hdisp : eval.steps.step ctx heap memo place =
+      eval.steps_lists.step_elementwise ctx heap memo place xl xb kind)
+    (hiff : ∀ M rs o, Step c M ⟨Φ, e⟩ rs o ↔ EWRule M Φ e l body F rs o) :
+    StepBody ctx.program.exprs.nodes.val c es ⟨Φ, e⟩ (eval.steps.step ctx heap memo place) heap := by
+  rw [hdisp]
+  have hrun := ew_run hE place Φ e l body xl xb kind F g hΦ hop hl hb hg S hTail hS
+  apply stepBody_of_char
+  · intro s heap' hR
+    rcases hrun with ⟨hN, e', hfail⟩ | hspec
+    · rw [hfail] at hR; simp at hR
+    · obtain ⟨r, hr, hpost⟩ := spec_imp_exists hspec
+      rw [hr] at hR
+      have hrr : r = (s, heap') := by simpa using hR
+      subst hrr
+      obtain ⟨hext, hwf, hsm, hm⟩ := hpost
+      refine ⟨hext, hwf, hsm, ?_⟩
+      cases s with
+      | Done rs o =>
+        obtain ⟨rs', o', hd, hrule, hlen⟩ := hm
+        exact ⟨rs', o', hd, (hiff _ _ _).mpr hrule, hlen⟩
+      | Need q =>
+        obtain ⟨hex, hlen, hcond⟩ := hm
+        have hlen' : heap'.cells.val.length ≤ heap.cells.val.length + 3 := hlen
+        refine ⟨hex, by omega, fun πq hπq M' rs' o' hext' hstep => ?_⟩
+        exact hcond πq hπq M' rs' o' hext' ((hiff _ _ _).mp hstep)
+  · rintro ⟨rs, o, hstep⟩
+    rcases hrun with ⟨hN, e', hfail⟩ | hspec
+    · exact absurd ((hiff _ _ _).mp hstep) (hN _ (fun x v h => h) rs o)
+    · obtain ⟨⟨s, heap'⟩, hr, hpost⟩ := spec_imp_exists hspec
+      obtain ⟨hext, hwf, hsm, hm⟩ := hpost
+      cases s with
+      | Done rs1 o1 => exact ⟨rs1, o1, heap', hr⟩
+      | Need q =>
+        exfalso
+        obtain ⟨⟨πq, hπq⟩, hlen, hcond⟩ := hm
+        obtain ⟨pre, post, h1, h2, h3⟩ := hcond πq hπq _ rs o (fun x v h => h)
+          ((hiff _ _ _).mp hstep)
+        obtain ⟨x, hx⟩ := Step.defd hstep πq (by rw [h1]; simp)
+        rw [h2] at hx
+        cases hx
+  · rintro ⟨M', rs', o', hext, hstep⟩
+    rcases hrun with ⟨hN, e', hfail⟩ | hspec
+    · exact absurd ((hiff _ _ _).mp hstep) (hN M' hext rs' o')
+    · obtain ⟨⟨s, heap'⟩, hr, hpost⟩ := spec_imp_exists hspec
+      exact ⟨s, heap', hr⟩
+
+theorem ewTailSpec_filter {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    (hP : PureEnv ctx heap c) (place : eval.outcome.Place) :
+    EWTailSpec ctx heap place eval.steps_lists.Kind.Filter
+      (fun ts vs => some (.val (.list (keep ts vs)))) (fun _ => 1) (fun _ => True) := by
+  rintro ts vs reads1 ts' xs hts hvs hn hxl -
+  right
+  refine ⟨_, rfl, ?_⟩
+  exact spec_mono (ewTail_filter hP place ts vs reads1 ts' xs hts hvs hn)
+    (fun r ⟨o, heap3, hr, hor, hg⟩ => ⟨o, heap3, hr, hor, hg⟩)
+
+theorem ewTailSpec_sort {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    (hP : PureEnv ctx heap c) (place : eval.outcome.Place) (desc : Bool) :
+    EWTailSpec ctx heap place (eval.steps_lists.Kind.Sort desc)
+      (fun ts vs => some (.val (.list (sortThunks desc ts vs)))) (fun _ => 1) (fun _ => True) := by
+  rintro ts vs reads1 ts' xs hts hvs hn hxl -
+  right
+  refine ⟨_, rfl, ?_⟩
+  exact spec_mono (ewTail_sort hP place desc ts vs reads1 ts' xs hts hvs hn)
+    (fun r ⟨o, heap3, hr, hor, hg⟩ => ⟨o, heap3, hr, hor, hg⟩)
+
+theorem ewTailSpec_sum (hprim : LbPrimOut) {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
+    {c : Ctx} (hP : PureEnv ctx heap c) (place : eval.outcome.Place) (Φ : Frame)
+    (ty : ir.syntax.Elem) (T : Elem)
+    (hΦ : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hT : ElemRep ty T) :
+    EWTailSpec ctx heap place (eval.steps_lists.Kind.Sum ty)
+      (fun _ vs => sumOut c Φ T vs) (fun n => 3 * n + 1) (FoldSide .add T) := by
+  intro ts vs reads1 ts' xs hts hvs hn hxl hside
+  exact ewTail_sum hprim hP place Φ ty T ts vs reads1 xs hΦ hT hvs (by omega) hside
+
+theorem ewTailSpec_product (hprim : LbPrimOut) {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
+    {c : Ctx} (hP : PureEnv ctx heap c) (place : eval.outcome.Place) (Φ : Frame)
+    (hΦ : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ) :
+    EWTailSpec ctx heap place eval.steps_lists.Kind.Product
+      (fun _ vs => productOut c Φ vs) (fun n => 3 * n + 2) (fun xs => ∃ T, FoldSide .mul T xs) := by
+  intro ts vs reads1 ts' xs hts hvs hn hxl hside
+  obtain ⟨T, hside⟩ := hside
+  exact ewTail_product hprim hP place Φ ts vs reads1 xs hΦ hvs (by omega) T hside
+
+theorem stepAt_filter : StepRefines.filter := by
+  apply lb_stepAt_of_body
+  intro ctx heap c L memo es place π hE hpl hfam
+  obtain ⟨Φ, e⟩ := π
+  have hΦ := hpl.1
+  simp only at hΦ
+  cases e <;> simp only [Fam.filter] at hfam
+  case filter le ce =>
+    have hop := hpl.2
+    simp only at hop
+    cases hpl.2 with
+    | filter hn hx hy =>
+      exact ew_stepBody hE place Φ (.filter le ce) le ce _ _ eval.steps_lists.Kind.Filter _ _
+        hΦ hop hx hy (fun n => by omega) _ (ewTailSpec_filter (lb_pureEnv_self hE) place)
+        (fun _ _ _ _ _ _ _ _ => trivial)
+        (step_eq_filter hn) (fun M rs o => ew_filter_iff c M Φ le ce rs o)
+
+theorem stepAt_sort : StepRefines.sort := by
+  apply lb_stepAt_of_body
+  intro ctx heap c L memo es place π hE hpl hfam
+  obtain ⟨Φ, e⟩ := π
+  have hΦ := hpl.1
+  simp only at hΦ
+  cases e <;> simp only [Fam.sort] at hfam
+  case sort le ke dir =>
+    have hop := hpl.2
+    simp only at hop
+    cases hpl.2 with
+    | sort hn hx hy =>
+      rename_i d
+      cases d with
+      | Asc =>
+        exact ew_stepBody hE place Φ (.sort le ke (directionIr .Asc)) le ke _ _
+          (eval.steps_lists.Kind.Sort false) _ _
+          hΦ hop hx hy (fun n => by omega) _ (ewTailSpec_sort (lb_pureEnv_self hE) place false)
+          (fun _ _ _ _ _ _ _ _ => trivial)
+          (step_eq_sort hn) (fun M rs o => ew_sort_iff c M Φ le ke (directionIr .Asc) rs o)
+      | Desc =>
+        exact ew_stepBody hE place Φ (.sort le ke (directionIr .Desc)) le ke _ _
+          (eval.steps_lists.Kind.Sort true) _ _
+          hΦ hop hx hy (fun n => by omega) _ (ewTailSpec_sort (lb_pureEnv_self hE) place true)
+          (fun _ _ _ _ _ _ _ _ => trivial)
+          (step_eq_sort hn) (fun M rs o => ew_sort_iff c M Φ le ke (directionIr .Desc) rs o)
+
+theorem stepAt_sumProduct (hprim : LbPrimOut) : StepRefines.sumProduct := by
+  apply lb_stepAt_of_body_prem
+  intro ctx heap c L memo es place π hE hpl hfam hEx
+  obtain ⟨E, hEa, hEall, hent⟩ := hEx
+  obtain ⟨Φ, e⟩ := π
+  have hΦ := hpl.1
+  simp only at hΦ
+  cases e <;> simp only [Fam.sumProduct] at hfam
+  case sum le be ty =>
+    have hop := hpl.2
+    simp only at hop
+    cases hpl.2 with
+    | sum hn hx hy ht =>
+      exact ew_stepBody hE place Φ (.sum le be ty) le be _ _ (eval.steps_lists.Kind.Sum _)
+        (fun _ vs => sumOut c Φ ty vs) (fun n => 3 * n + 1)
+        hΦ hop hx hy (fun n => by omega) _
+        (ewTailSpec_sum hprim (lb_pureEnv_self hE) place Φ _ ty hΦ ht)
+        (sum_side hE.2.2.2.2.1 hE.2.2.2.2.2.2.1 hEa hEall hent)
+        (step_eq_sum hn) (fun M rs o => ew_sum_iff c M Φ le be ty rs o)
+  case product le be =>
+    have hop := hpl.2
+    simp only at hop
+    cases hpl.2 with
+    | product hn hx hy =>
+      exact ew_stepBody hE place Φ (.product le be) le be _ _ eval.steps_lists.Kind.Product
+        (fun _ vs => productOut c Φ vs) (fun n => 3 * n + 2)
+        hΦ hop hx hy (fun n => by omega) _
+        (ewTailSpec_product hprim (lb_pureEnv_self hE) place Φ hΦ)
+        (product_side hE.2.2.2.2.1 hE.2.2.2.2.2.2.1 hEa hEall hent)
+        (step_eq_product hn) (fun M rs o => ew_product_iff c M Φ le be rs o)
+
+end Lemma.Link.Lists

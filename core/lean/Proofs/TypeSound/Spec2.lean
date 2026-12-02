@@ -21,7 +21,7 @@ def FramedFam (Fam : Expr → Prop) : Prop :=
       FrameTy c.prog A r.frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' r.expr a' ∧
       ∃ T', Typed c.prog Γ' r.expr T'
 
-/-- A place of the program in a well-typed frame, or the place of the size of a unit (7.11) in the
+/-- A place of the program in a well-typed frame, or the place of the size of a unit in the
 size frame of a well-typed instance, which no type has. -/
 def FramedG (c : Ctx) (A : Annotations) (r : Place) : Prop :=
   (∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),

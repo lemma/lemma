@@ -1,7 +1,7 @@
 module
 public import Proofs.BoundNodes
 
-/-! The totals of the length bound (`CORE.md` 6.3, 6.6), the structure of the occurrences with their
+/-! The totals of the length bound (`Long`, `Program.bound`), the structure of the occurrences with their
 sets of frames: the parts of an occurrence are occurrences, with the evidence of the lengths, and an
 occurrence that no list operator's body holds has the frames of the root. -/
 

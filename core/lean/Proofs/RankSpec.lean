@@ -3,7 +3,7 @@ public import Proofs.RankKey
 public import Proofs.TypeSound.P_OccTyped
 public import Proofs.TypeSound.P_OccB
 
-/-! The reads of the rules are lower (`CORE.md` 6.2): the facts of `ReadsLowerSpec` for the order
+/-! The reads of the rules are lower (`Ranked`): the facts of `ReadsLowerSpec` for the order
 `Ctx.Lower`, from the tied occurrences of the places that read. -/
 
 @[expose] public section
@@ -259,7 +259,7 @@ theorem Ctx.lower_keyPlace {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup 
   have hn : e.bodyOp? = none := by rcases he with rfl | rfl <;> rfl
   have hg : ¬ e.IsGiven := by rcases he with rfl | rfl <;> simp [Expr.IsGiven]
   have hlow := hkr j.definition (hj d Γ ns pa E s (hF e d Γ ns ops a hd hocc)
-    (OccR.part hocc hpa hn hg).toOcc hT hs) D hD k hk
+    (OccR.part hocc hpa hn hg).toOcc hT.1 hs) D hD k hk
   have hmem : m ∈ D.members := List.mem_of_find?_eq_some hm
   have hlab : m.label = k := by simpa using List.find?_some hm
   have hocc' : OccR c.prog A j.definition ⟨j.definition, []⟩ [] []
@@ -278,9 +278,9 @@ theorem Ctx.lower_unitSize {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup 
     (hF : ∀ (x : Expr) (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
       d = Φ.instance.definition → OccR c.prog A d Γ ns ops Φ.operators Φ.owner x a →
       FrameTy c.prog A Φ Γ ns)
-    (hj : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (al : Ann) (s : Finset Nat),
-      FrameTy c.prog A Φ Γ ns → Occ c.prog A d Γ ns f.1 al → Typed c.prog Γ f.1 (.elem (.inst s)) →
-      j.definition ∈ s)
+    (hj : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (al : Ann) (E : Elem) (s : Finset Nat),
+      FrameTy c.prog A Φ Γ ns → Occ c.prog A d Γ ns f.1 al → Typed c.prog Γ f.1 (.elem E) →
+      E.instDefs = some s → j.definition ∈ s)
     (hsz : ∃ (D : Definition) (e : Expr), c.prog.definitions[j.definition]? = some D ∧
       D.size f.2.1 f.2.2.1 = some e)
     (hne : ∃ r l', c.Tied A ⟨Φ, .unit fs⟩ r l') :
@@ -295,8 +295,9 @@ theorem Ctx.lower_unitSize {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup 
     List.mem_iff_getElem.mpr ⟨i, by simp; omega, by simp [hfi]⟩
   have hmemp : f.1 ∈ (Expr.unit fs).parts := by simp only [Expr.parts]; exact List.mem_map.mpr ⟨f, hf, rfl⟩
   obtain ⟨pa, hpa, -⟩ := (hocc.ranked hS.planned.haccepted.hranked).exists_part hmemp
-  have hjs := hj d Γ ns pa _ (hF _ d Γ ns ops a hd hocc)
-    (OccR.part hocc hpa (by rfl) (by simp [Expr.IsGiven])).toOcc (ht _ hmem)
+  obtain ⟨E, hE, hEs⟩ := ht _ hmem
+  have hjs := hj d Γ ns pa E _ (hF _ d Γ ns ops a hd hocc)
+    (OccR.part hocc hpa (by rfl) (by simp [Expr.IsGiven])).toOcc hE.1 hEs
   have hlt := hu _ hmem _ hjs
   obtain ⟨D, e, hD, he⟩ := hsz
   obtain ⟨t, htb, row, hr, h1, h2, -⟩ := Definition.size_mem he

@@ -2,10 +2,10 @@ module
 public import Specification.Ir.Lengths
 
 /-! What the plan makes of a program and its annotations: the application with a name in a
-definition, the instances that a request can reach, and the evidence of the ranking and the sites
-(`CORE.md` 7.2: "Instance sites. Which keys a request may give is static: the plan computes the
-sites from the program, and the ranks of members and units are the ranking of the plan, so no
-evidence about them comes with a request."). -/
+definition, the instances that a request can reach, and the evidence of the ranking and the sites.
+Which keys a request may give is static: the plan computes the sites from the program, and the
+ranks of members and units are the ranking of the plan, so no evidence about them comes with a
+request. -/
 
 @[expose] public section
 
@@ -14,8 +14,7 @@ namespace Lemma.Ir
 open Classical
 
 /-- The application with the name `n` in the definition `d` is `e`, in the expression of the member
-`l` (none for the size of a unit): the application with that name that no list operator's body and no
-constraint of a `given` holds (7.2). -/
+`l` (none for the size of a unit): the application with that name that no list operator's body holds. -/
 def Program.ApplicationAt (P : Program) (A : Annotations) (d n : Nat) (l : Option Nat) (e : Expr) :
     Prop :=
   ∃ (D : Definition), P.definitions[d]? = some D ∧ ∃ r ∈ D.rootsOf A d, r.1 = l ∧
@@ -48,7 +47,7 @@ noncomputable def Evidence.beforeSites (P : Program) (A : Annotations) : Evidenc
   site _ := none
   application := P.application A
 
-/-- The evidence of a plan (6.2, 7.2): the rank of the `given` of a member is that of its annotation,
+/-- The evidence of a plan: the rank of the `given` of a member is that of its annotation,
 the rank of a unit is that of the annotations, the application of a name in a definition is that of
 the program, and the definition of the instance at a path is that of the site of the path, if the
 path is a site (`Site` depends on the evidence only through its applications, and a path has at most

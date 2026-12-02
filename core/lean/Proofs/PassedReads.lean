@@ -2,7 +2,7 @@ module
 public import Proofs.PassedTidy
 public import Proofs.Defined
 
-/-! Theorem 4, provenance (`CORE.md` 12), the sources that the places of a rule hold: what the
+/-! Theorem 4, provenance, the sources that the places of a rule hold: what the
 sources of the places read are, in order, for every way a rule reads places. -/
 
 @[expose] public section
@@ -133,7 +133,7 @@ theorem PathRead.sourcesOf {c : Ctx} {M : Memo} {q : Key} {o : Outcome} {rs : Li
     rfl
 
 /-- The sources of the outcomes of the paths that an amount names, but for the violation `w` that it
-raises for a path that no request can make, are those of the places read (7.2). -/
+raises for a path that no request can make, are those of the places read. -/
 theorem PathsReadW.filter {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key}
     {os : List Outcome} {rs : List Place} (h : PathsReadW c M w ks os rs) (p : Source → Bool)
     (hw : (∃ q ∈ ks, ¬ (c.PathMade q ∨ c.PathPending q)) → ∀ x ∈ w.sources, p x = false) :

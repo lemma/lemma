@@ -1,7 +1,7 @@
 module
 public import Proofs.BoundNodes
 
-/-! The length bound of the answer (`CORE.md` 6.6), the instances: the instances of a definition
+/-! The length bound of the answer (`Program.bound`), the instances: the instances of a definition
 that an answer has are at most as many as the frames the plan gives it. An instance is the root, the
 result of an application at a place of the answer, or a row that the request made for a `given`
 that a place of the answer reads; the applications are counted through the nodes of the scopes
@@ -17,7 +17,7 @@ namespace BoundProof
 
 /-! ## The instances an answer makes -/
 
-/-- The instance that an application makes in a frame (7.9): in the path of the frame, the
+/-- The instance that an application makes in a frame: in the path of the frame, the
 application and the positions of the elements that enclose it. -/
 def applyInst (f n : Nat) (args : List (Nat × Expr)) (Φ : Frame) : Instance :=
   .mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map .position)
@@ -25,7 +25,7 @@ def applyInst (f n : Nat) (args : List (Nat × Expr)) (Φ : Frame) : Instance :=
 
 /-- The instances that an answer makes: the root; the instance of an application that an entry is
 the place of; and a row of the rows that a request supplied for a `given`, in an instance that is
-made, where the member has a list of those instances or rows as its type (7.8). -/
+made, where the member has a list of those instances or rows as its type. -/
 inductive Made (c : Ctx) (es : List Entry) : Instance → Prop where
   | root : Made c es c.rootInstance
   | apply {e : Entry} {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)} (he : e ∈ es)
@@ -104,7 +104,7 @@ theorem rootNodes_occ (M : Memo) (I : Finset Instance) (F0 : Nat) (ro : Option N
 /-! ## What a place of an answer is, from the occurrences -/
 
 /-- A place that is an application and is among the places of the roots is an application of the
-program (6.1). -/
+program. -/
 theorem apply_app {P : Program} {A : Annotations} {N : Nat} {M : Memo} {I : Nat → Finset Instance}
     {π : Place} (hπ : π ∈ rootPlaces P A N M I) {f n : Nat} {args : List (Nat × Expr)}
     (hf : π.expr = .apply f n args) :
@@ -175,7 +175,7 @@ theorem not_sizeOf_given {P : Program} {I : Nat → Finset Instance} {π : Place
   simp at hf
 
 /-- An instance that an answer makes is open to the request, at every member with a `given` that
-no argument binds (5.3, 6.6). -/
+no argument binds (`Program.OpenTo`). -/
 theorem Made_open {c : Ctx} {A : Annotations} {N : Nat} {es : List Entry} {M : Memo}
     {I : Nat → Finset Instance} (hwt : WellTyped c.prog A)
     (hdef : ∀ d, ∀ j ∈ I d, j.definition = d)
@@ -356,7 +356,7 @@ theorem sum_allNodes (P : Program) (A : Annotations) (N : Nat) (M : Memo)
 
 
 /-- The instances of a definition that an answer makes are at most as many as the frames the plan
-gives it (6.6): the root, the applications of it at the places of the answer, which the nodes of
+gives it (`Program.frames`): the root, the applications of it at the places of the answer, which the nodes of
 the scopes count, and the rows that a request supplied, which its size counts when a member open
 to the request is a list of them.
 

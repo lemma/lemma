@@ -1,0 +1,195 @@
+module
+public import Proofs.Machine.StepTop
+
+/-! Package M (the machine): one round of the loop of `run_place`. -/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
+
+namespace Lemma.Machine
+
+open Lemma.Link Lemma.Link.Lists Lemma.Ir
+
+theorem memoRep_snoc {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
+    {m m' : eval.outcome.Memo} {es : List Entry} (hm : MemoRep nodes cells m es)
+    {entry : eval.outcome.Entry} {x : Entry} (hx : EntryRep nodes cells entry x)
+    (hv : m'.entries.val = m.entries.val ++ [entry]) : MemoRep nodes cells m' (es ++ [x]) := by
+  unfold MemoRep
+  rw [hv]
+  exact List.rel_append hm (List.Forall₂.cons hx List.Forall₂.nil)
+
+/-- A place of the memo that the rule does not have is not in the memo. -/
+theorem index_of_none {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
+    (hn : WfExprs nodes) (hw : WfHeap nodes cells) {m : eval.outcome.Memo} {es : List Entry}
+    (hm : MemoRep nodes cells m es) {p : eval.outcome.Place} {π : Place}
+    (hp : PlaceRep nodes cells p π) (hdup : (es.map (·.place)).Nodup)
+    (hnone : Memo.ofEntries es π = none) :
+    eval.outcome.Memo.index_of m p ⦃ r => r = none ⦄ := by
+  have hspec := index_of_spec hn hw hm hp
+  refine spec_mono hspec ?_
+  intro r hr
+  exact hr.1.mpr (ofEntries_none hdup hnone)
+
+theorem run_place_body (hS : StepRefines) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
+    {E es0 : List Entry} {π0 : Place} {heap0 : eval.heap.Heap} (hdet : Determinism c)
+    (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i) (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E)
+    (hPairs : PairsOk c E) (hB : E.length < Usize.max)
+    (hbud : heap0.cells.val.length + (2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * E.length + (16 + 2 ^ 30) * E.length + 2 ^ 42 +
+      2 ^ 45 ≤ Usize.max)
+    (heap : eval.heap.Heap)
+    (memo : eval.outcome.Memo) (stack : eval.stacks.PlaceStack)
+    (hinv : RunInv ctx c L E heap0 es0 π0 (heap, memo, stack)) :
+    eval.machine.run_place_loop.body ctx heap memo stack ⦃ r =>
+      match r with
+      | .done y => RunPost ctx c L E heap0 es0 π0 y
+      | .cont x' => RunInv ctx c L E heap0 es0 π0 x' ∧
+          RunMeasure E x' < RunMeasure E (heap, memo, stack) ⦄ := by
+  obtain ⟨es, ps, is, hext0, hgrow, henv, hA, hsi⟩ := hinv
+  simp only at hext0 hgrow henv hsi
+  unfold eval.machine.run_place_loop.body
+  have hok := hsi.1
+  step with stack_is_empty stack as ⟨b, hb⟩
+  by_cases hbt : b = true
+  · subst hbt
+    have hb' : stack.top.val = 0 := by simpa using hb.symm
+    have hps : ps = [] := by
+      have hl := hsi.2.length_eq
+      simp only [stackOf, hb', List.take_zero, List.reverse_nil, List.length_nil] at hl
+      exact List.length_eq_zero_iff.mp hl.symm
+    subst hps
+    simp only [ite_true, spec_ok]
+    refine ⟨es, hext0, by simp at hgrow ⊢; omega, henv, hA.ans, hA.ext, hA.sub, ?_⟩
+    rcases hA.root with ⟨hne, -⟩ | ⟨-, hent⟩
+    · exact absurd rfl hne
+    · refine ⟨hent, ?_⟩
+      intro i e hi hge
+      rcases hA.claimed i e hi hge with h | h | ⟨a, ha, -⟩
+      · exact Or.inl h
+      · exact Or.inr h
+      · simp at ha
+  · have hbf : b = false := by simpa using hbt
+    subst hbf
+    simp only [Bool.false_eq_true, ite_false]
+    have hne : stack.top.val ≠ 0 := by
+      intro h0
+      have : (false = decide (stack.top.val = 0)) := hb
+      simp [h0] at this
+    have hnil : ps ≠ [] := by
+      intro h0
+      subst h0
+      have hl := hsi.2.length_eq
+      simp only [stackOf, List.length_reverse, List.length_take, List.length_nil] at hl
+      have := hok.1
+      omega
+    obtain ⟨p', ps', rfl⟩ := List.exists_cons_of_ne_nil hnil
+    obtain ⟨i0, is', rfl⟩ : ∃ i0 is', is = i0 :: is' := by
+      have hl := List.Forall₂.length_eq hA.onref
+      cases is with
+      | nil => simp at hl
+      | cons i0 is' => exact ⟨i0, is', rfl⟩
+    step with stack_pop stack E.length hok hne as ⟨p, stack1, hr1, hr2, hr3⟩
+    obtain ⟨hprep, hsi1⟩ := stackInv_pop (r := (p, stack1)) hsi hr1 hr2 hr3
+    have hn : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1
+    have hw : WfHeap ctx.program.exprs.nodes.val heap.cells.val := henv.2.1.2.2.1
+    have hm : MemoRep ctx.program.exprs.nodes.val heap.cells.val memo es := henv.2.2.2.2.2.1
+    have hnone : Memo.ofEntries es p' = none := hA.nostack p' List.mem_cons_self
+    step with index_of_none hn hw hm hprep hA.ans.1 hnone as ⟨o, ho⟩
+    subst ho
+    simp only [Option.isSome_none, Bool.false_eq_true,
+      not_false_eq_true, massert_True, bind_ok]
+    have hprep' : PlaceRep ctx.program.exprs.nodes.val heap.cells.val p p' := hprep
+    have hsi1' : StackInv ctx.program.exprs.nodes.val heap.cells.val stack1 ps' E.length := hsi1
+    have hSC : suppliedCost c p' + shapeCost p' ≤ 2 ^ 30 := by
+      obtain ⟨ep, hep, hpp⟩ := hA.onref.head
+      have := hPC ep (List.mem_of_getElem? hep)
+      rw [hpp] at this
+      exact this
+    obtain ⟨heap1, hext1, hcs1, hwf1, hcase⟩ := step_on_top hS hdet hE hEall hDB hNum hHas henv hA hprep'
+    have hext01 : HeapExtends heap0 heap1 := List.IsPrefix.trans hext0 hext1
+    have hlt_es : es.length < E.length := Abs.length_lt hA
+    have hmlen : memo.entries.val.length = es.length := List.Forall₂.length_eq hm
+    have hsi1h : StackInv ctx.program.exprs.nodes.val heap1.cells.val stack1 ps' E.length :=
+      ⟨hsi1'.1, placesMono hext1 hsi1'.2⟩
+    have hm1 := memoRep_mono' hext1 hm
+    have hstacklen : stack.top.val = ps'.length + 1 := by
+      have hl := hsi.2.length_eq
+      simp only [stackOf, List.length_reverse, List.length_take, List.length_cons] at hl
+      have := hok.1
+      omega
+    have hbase : stack1.top.val = ps'.length := by omega
+    rcases hcase with ⟨rs, o, rs', o', hst, hdone, hsd, hgr1⟩ |
+      ⟨q, πq, j, hst, hq, hj, hA', hqnone, hqne, hgr1⟩
+    · rw [hst]
+      simp only [bind_ok]
+      step with alloc.vec.Vec.push_spec memo.entries
+        ({ place := p, outcome := o, reads := rs } : eval.outcome.Entry) (by omega) as ⟨v, hv⟩
+      have hentry : EntryRep ctx.program.exprs.nodes.val heap1.cells.val
+          ({ place := p, outcome := o, reads := rs } : eval.outcome.Entry) ⟨p', o', rs'⟩ :=
+        ⟨placeMono hext1 hprep', hdone.2, hdone.1⟩
+      have hmemo := memoRep_snoc (m' := ({ entries := v } : eval.outcome.Memo)) hm1 hentry hv
+      have hA2 := Abs.done hE hA hsd
+      have hesl : es0.length ≤ es.length := by
+        obtain ⟨new, hnew⟩ := hA.ext
+        rw [hnew]; simp
+      have hcost := hCost (es ++ [(⟨p', o', rs'⟩ : Entry)]) hA2.ans
+        (fun e he => hA2.sub e he) ⟨p', o', rs'⟩ (List.mem_append_right _ (by simp))
+      simp only at hcost
+      have hps1 : pairsSum (es ++ [(⟨p', o', rs'⟩ : Entry)]) = pairsSum es +
+          pairsMade (Memo.ofEntries es) rs' p' o' :=
+        pairsSum_snoc es _ hA2.ans
+      have hps0 : pairsSum es0 ≤ pairsSum es := pairsSum_le_of_ext hA.ans hA.ext
+      have hpsE : pairsSum (es ++ [(⟨p', o', rs'⟩ : Entry)]) ≤ 2 ^ 41 :=
+        hPairs _ hA2.ans (fun e he => hA2.sub e he)
+      have hgrow2 : heap1.cells.val.length ≤ heap0.cells.val.length +
+          (2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * ((es ++ [(⟨p', o', rs'⟩ : Entry)]).length - es0.length) +
+            (16 + 2 ^ 30) * ps'.length + 2 * (pairsSum (es ++ [(⟨p', o', rs'⟩ : Entry)]) - pairsSum es0) := by
+        have h1 : (es ++ [(⟨p', o', rs'⟩ : Entry)]).length - es0.length =
+            (es.length - es0.length) + 1 := by simp; omega
+        rw [h1]
+        simp only [List.length_cons] at hgrow
+        generalize es.length - es0.length = n at hgrow ⊢
+        omega
+      have hl2 : (es ++ [(⟨p', o', rs'⟩ : Entry)]).length = es.length + 1 := by simp
+      refine ⟨⟨es ++ [⟨p', o', rs'⟩], ps', is', hext01, hgrow2,
+        stepEnv_extend henv hext1 hwf1 hmemo hA2.ans (show HeapRoom heap1 by unfold HeapRoom; have := hA2.height; have := Abs.length_lt hA; omega) hcs1, hA2, hsi1h⟩, ?_⟩
+      unfold RunMeasure
+      simp only [hv, List.length_append, List.length_singleton, hmlen]
+      have hk : (E.length - es.length) * (E.length + 1) =
+          (E.length - (es.length + 1)) * (E.length + 1) + (E.length + 1) := by
+        have : E.length - es.length = (E.length - (es.length + 1)) + 1 := by omega
+        rw [this, Nat.succ_mul]
+      omega
+    · rw [hst]
+      simp only [bind_ok]
+      step with index_of_none hn hwf1 hm1 hq hA.ans.1 hqnone as ⟨o1, ho1⟩
+      subst ho1
+      simp only [Option.isSome_none, Bool.false_eq_true,
+        not_false_eq_true, massert_True, bind_ok]
+      have hsp := same_place_spec hn hwf1 (placeMono hext1 hprep') hq
+      step with hsp as ⟨b3, hb3⟩
+      have hb3f : b3 = false := by
+        cases b3 with
+        | false => rfl
+        | true => exact absurd (hb3.mp rfl).symm hqne
+      subst hb3f
+      simp only [Bool.false_eq_true, not_false_eq_true, massert_True, bind_ok]
+      have hhgt := hA'.height
+      have hpsE : pairsSum es ≤ 2 ^ 41 := hPairs es hA.ans hA.sub
+      simp only [List.length_cons] at hhgt
+      step with stack_push stack1 E.length p hsi1h.1 (by omega) hB as ⟨stack2, hs2ok, hs2top, hs2⟩
+      step with stack_push stack2 E.length q hs2ok (by omega) hB as ⟨stack3, hs3ok, hs3top, hs3⟩
+      have hgrow2 : heap1.cells.val.length ≤ heap0.cells.val.length +
+          (2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * (es.length - es0.length) + (16 + 2 ^ 30) * (πq :: p' :: ps').length +
+            2 * (pairsSum es - pairsSum es0) := by
+        simp only [List.length_cons] at hgrow ⊢
+        generalize es.length - es0.length = n at hgrow ⊢
+        omega
+      refine ⟨⟨es, πq :: p' :: ps', j :: i0 :: is', hext01, hgrow2,
+        stepEnv_extend henv hext1 hwf1 hm1 hA.ans (show HeapRoom heap1 by unfold HeapRoom; have := hA'.height; have := Abs.length_lt hA; omega) hcs1, hA',
+        stackInv_push2 hsi1h (placeMono hext1 hprep') hq hs2 hs3ok hs3⟩, ?_⟩
+      unfold RunMeasure
+      simp only [] 
+      omega
+
+end Lemma.Machine

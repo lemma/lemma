@@ -1,7 +1,7 @@
 module
 public import Proofs.RankInvSpec
 
-/-! Every place that the rule of a place reads has an outcome in the memo (`CORE.md` 7.1): the
+/-! Every place that the rule of a place reads has an outcome in the memo: the
 reads of a `Step` are all places of `M`. So in a memo of framed and ranked places, every place a
 rule reads is framed and ranked. -/
 

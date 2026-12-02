@@ -2,7 +2,7 @@ module
 public import Proofs.TypeSound.Main2
 
 /-! Type soundness, the global part, third half: every place of an answer is in a well-typed
-frame (`CORE.md` 12, theorem 1). -/
+frame (theorem 1). -/
 
 @[expose] public section
 

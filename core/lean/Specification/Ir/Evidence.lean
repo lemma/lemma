@@ -1,8 +1,7 @@
 module
 public import Specification.Ir.Typing
 
-/-! The parts of an expression, and the evidence given with a program: the ranking and the lengths
-(`CORE.md` 6.2, 6.3).
+/-! The parts of an expression, and the evidence given with a program: the ranking and the lengths.
 
 The evidence is a tree of annotations for every expression, of the shape of the expression: a rank,
 a layer and a length for every part. It is no part of the program, and checking it is what makes
@@ -48,14 +47,14 @@ def Expr.parts : Expr → List Expr
   | .lookup t ks => t :: ks
   | _ => []
 
-/-- The operands of an expression that 6.6 limits: the branches of a `choose`, the operands of any
+/-- The operands of an expression that `TooLarge` limits: the branches of a `choose`, the operands of any
 other expression (its parts). -/
 def Expr.operandCount : Expr → Nat
   | .choose _ bs _ => bs.length
   | e => e.parts.length
 
 /-- A list operator with a body: its list operand and its body, in which a binder stands for an
-element (5.2). -/
+element. -/
 def Expr.bodyOp? : Expr → Option (Expr × Expr)
   | .map l b => some (l, b)
   | .filter l b => some (l, b)
@@ -69,7 +68,7 @@ def Expr.bodyOp? : Expr → Option (Expr × Expr)
 
 /-! ## Annotations -/
 
-/-- An expression is below another: of a lower rank, or of an equal rank and a lower layer (6.2). -/
+/-- An expression is below another: of a lower rank, or of an equal rank and a lower layer. -/
 def Ann.Below (a b : Ann) : Prop :=
   a.rank < b.rank ∨ (a.rank = b.rank ∧ a.layer < b.layer)
 
@@ -82,7 +81,7 @@ inductive Ann.Fits : Ann → Expr → Prop where
 
 /-- The parts of an expression with their evidence, the number of frames of the scope each is in,
 and whether it is in the body of a list operator. A body has as many frames as the operand has
-elements in all the frames of the scope around it together: its total (6.3, 6.6). -/
+elements in all the frames of the scope around it together: its total. -/
 def Expr.children (F : Nat) (b : Bool) (a : Ann) (e : Expr) : List (Expr × Ann × Nat × Bool) :=
   match e.bodyOp? with
   | some _ =>

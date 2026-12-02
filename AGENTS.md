@@ -126,7 +126,7 @@ A wrong value that silently propagates is infinitely worse than a crash. This is
 
 There is no fourth option. Do not invent one.
 
-**`core/` splits outcomes differently.** The split above is that of `engine/`. The new core follows its design (`core/CORE.md`, 3.2), and its existing Rust is still of an earlier one:
+**`core/` splits outcomes differently.** The split above is that of `engine/`. The new core follows its design (`Outcome`, `Source` and `Requirement` in `core/lean/Specification/Ir/Values.lean`), and its Rust implements it:
 
 - **Violation** = there is no value. It holds non-empty sources, each a subject (the instance path, the member it is about, the list elements) and a requirement. A requirement that is not `present` is final: whatever reads it is a violation that holds it, unless its answer does not depend on it. `present` means nothing is supplied and there is no fallback; more data may still give a value. Nothing catches a violation. A violation has every type.
 - **Error** and **panic/unreachable** are as above.

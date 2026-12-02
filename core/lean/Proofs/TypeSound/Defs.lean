@@ -2,7 +2,7 @@ module
 public import Proofs.PrimitiveSound
 public import Proofs.EvidenceOfPlan
 
-/-! The definitions of the proof of type soundness (`CORE.md` 12, theorem 1).
+/-! The definitions of the proof of type soundness (theorem 1).
 
 The proof has a local part and a global part. The local part says that the outcome of a place is typed
 when the places that its rule reads are (`SoundIn`), for every form of expression. The global part
@@ -14,7 +14,7 @@ namespace Lemma.Ir
 
 open Classical
 
-/-- `Γ ⊢ e : T` without the rule of subsumption at the root, the principal typing (6.3): its premises are typings with subsumption. -/
+/-- `Γ ⊢ e : T` without the rule of subsumption at the root, the principal typing: its premises are typings with subsumption. -/
 inductive TypedP (P : Program) : Scope → Expr → Ty → Prop where
   | boolean {Γ : Scope} {b : Bool} : TypedP P Γ (.boolean b) (.elem .boolean)
   | number {Γ : Scope} {q : ℚ} (h : Fits q) : TypedP P Γ (.number q) (.elem .number)
@@ -252,7 +252,7 @@ theorem mem_sizePlaces_fs {α : Type} {fs : List α} {g : α → Nat × Nat} {os
       exact ⟨f, j, hmem', hf.symm⟩
     | _ => simp at hf
 
-/-- The expression of the place of a size (7.11), which no program holds. -/
+/-- The expression of the place of a size, which no program holds. -/
 def Expr.IsSizeOf : Expr → Prop
   | .sizeOf .. => True
   | _ => False

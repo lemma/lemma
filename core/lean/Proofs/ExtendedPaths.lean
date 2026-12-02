@@ -1,7 +1,7 @@
 module
 public import Proofs.Paths
 
-/-! What extending a request does to the paths that a request value names (`CORE.md` 7.2): a path
+/-! What extending a request does to the paths that a request value names (`Extends`): a path
 that the extension makes, or may yet make, is one that the request made or may yet make. -/
 
 @[expose] public section
@@ -14,7 +14,7 @@ open Classical
 abbrev Ctx.withReq (c : Ctx) (r : Key → Option ReqVal) : Ctx := { c with req := r }
 
 /-- The keys that an extension adds are of members with a `given` and no fallback that no
-application binds (7.2). -/
+application binds. -/
 def NewKeysOk (c : Ctx) (r' : Key → Option ReqVal) : Prop :=
   ∀ k, c.req k = none → r' k ≠ none → ∃ p l d D m, k = p ++ [.label l] ∧
     c.evidence.site p = some d ∧ c.prog.definitions[d]? = some D ∧ D.member l = some m ∧
@@ -23,14 +23,14 @@ def NewKeysOk (c : Ctx) (r' : Key → Option ReqVal) : Prop :=
 /-- A path that the request does not make has a first row that it does not give. -/
 theorem Ctx.PathMade.or_first (c : Ctx) (q : Key) :
     c.PathMade q ∨ ∃ q' l j rest, q = q' ++ [.label l, .position j] ++ rest ∧ c.PathMade q' ∧
-      ¬ ∃ n, c.req (q' ++ [.label l]) = some (.rows n) ∧ j ≤ n := by
+      ¬ ∃ n, c.req (q' ++ [.label l]) = some (.rows n) ∧ 1 ≤ j ∧ j ≤ n := by
   by_cases hm : c.PathMade q
   · exact Or.inl hm
   · right
     have hex : ∃ n, ∃ q' l j rest, q = q' ++ [.label l, .position j] ++ rest ∧ q'.length = n ∧
-        ¬ ∃ n, c.req (q' ++ [.label l]) = some (.rows n) ∧ j ≤ n := by
+        ¬ ∃ n, c.req (q' ++ [.label l]) = some (.rows n) ∧ 1 ≤ j ∧ j ≤ n := by
       obtain ⟨q', l, j, rest, h, hc⟩ : ∃ q' l j rest, q = q' ++ [.label l, .position j] ++ rest ∧
-          ¬ ∃ n, c.req (q' ++ [.label l]) = some (.rows n) ∧ j ≤ n := by
+          ¬ ∃ n, c.req (q' ++ [.label l]) = some (.rows n) ∧ 1 ≤ j ∧ j ≤ n := by
         by_contra hne
         apply hm
         intro q' l j rest h

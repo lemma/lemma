@@ -5,16 +5,16 @@ public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
-/-! The primitives on values (`CORE.md` 8): the operator table and the approximate functions. A
-primitive reads the operand values (3.1): an amount of a dimension as a number, an amount of the
+/-! The primitives on values: the operator table and the approximate functions. A
+primitive reads the operand values: an amount of a dimension as a number, an amount of the
 ratio as a ratio. What it gives is a value or a cause. It knows no place: the rule that applies it
-adds one (7.3). -/
+adds one. -/
 
 @[expose] public section
 
 namespace Lemma.Ir
 
-/-! ## Limits (8.2) -/
+/-! ## Limits -/
 
 /-- The most bits of a numerator or a denominator. -/
 def bits : Nat := 32768
@@ -22,7 +22,7 @@ def bits : Nat := 32768
 /-- A rational within the limit of exact arithmetic. -/
 def Fits (q : ℚ) : Prop := q.num.natAbs < 2 ^ bits ∧ q.den < 2 ^ bits
 
-/-! ## What a primitive reads (3.1) -/
+/-! ## What a primitive reads -/
 
 /-- A scalar that a primitive reads: the operand value of a value. -/
 inductive Sc where
@@ -51,7 +51,7 @@ noncomputable def make : Sc → Dimension → Value
 abbrev Res := Except Cause Value
 
 open Classical in
-/-- A number or a ratio within the limit, or the violation beyond it (8.2). -/
+/-- A number or a ratio within the limit, or the violation beyond it. -/
 noncomputable def exact (k : ℚ → Sc) (d : Dimension) (q : ℚ) : Res :=
   if Fits q then .ok (make (k q) d) else .error .beyondExact
 
@@ -62,23 +62,23 @@ def holds (b : Prop) [Decidable b] : Res := .ok (.bool (decide b))
 def nearest (q : ℚ) : Int := if 0 ≤ q then ⌊q + 1 / 2⌋ else ⌈q - 1 / 2⌉
 
 open Classical in
-/-- A whole multiple of a step, or the violation of a step that is not greater than zero (8.2): the
+/-- A whole multiple of a step, or the violation of a step that is not greater than zero: the
 violation carries the step as the operand value (`make (k step) d`). -/
 noncomputable def stepped (k : ℚ → Sc) (d : Dimension) (round : ℚ → Int) (q step : ℚ) : Res :=
   if 0 < step then exact k d (round (q / step) * step) else .error (.stepNotPositive (make (k step) d))
 
 open Classical in
-/-- A quotient, or the violation of a zero divisor (8.2). -/
+/-- A quotient, or the violation of a zero divisor. -/
 noncomputable def divided (k : ℚ → Sc) (d : Dimension) (q divisor : ℚ) : Res :=
   if divisor = 0 then .error .divisionByZero else exact k d q
 
-/-! ## Approximate functions (8.3) -/
+/-! ## Approximate functions -/
 
-/-- What the working precision decides (8.3): of which functions, with which operands, the digits of
+/-- What the working precision decides: of which functions, with which operands, the digits of
 a result that is not rational. -/
 abbrev Precision := Op → ℚ → ℚ → Prop
 
-/-- The real power (8.3): for a base below zero the real root, `(-1)^p * |x|^y` with `p` the
+/-- The real power: for a base below zero the real root, `(-1)^p * |x|^y` with `p` the
 numerator of the exponent in lowest terms. -/
 noncomputable def realPower (x y : ℚ) : ℝ :=
   if x < 0 then (-1) ^ y.num * |(x : ℝ)| ^ (y : ℝ) else (x : ℝ) ^ (y : ℝ)
@@ -109,7 +109,7 @@ noncomputable def rounded (f : ℝ) : ℚ := (round (f * 10 ^ 28) : ℚ) / 10 ^ 
 
 open Classical in
 /-- An approximate function: its exact value when that is rational, and otherwise the multiple of
-`10^-28` nearest to it, where the working precision decides it (8.3). -/
+`10^-28` nearest to it, where the working precision decides it. -/
 noncomputable def approximate (δ : Precision) (k : ℚ → Sc) (op : Op) (x y : ℚ) : Res :=
   if op = .pow ∧ x = 0 ∧ y < 0 then .error .divisionByZero
   else if InDomain op x y then
@@ -124,11 +124,11 @@ def Faithful (δ : Precision) : Prop := ∀ op x y, InDomain op x y →
   (¬ ∃ m : ℤ, |realOf op x y * 10 ^ 28 - (m + 1 / 2)| < 1 / 10 ^ 100) →
   (op = .tan → 1 / 10 ^ 76 ≤ |Real.cos x|) → δ op x y
 
-/-! ## The operator table (8.2) -/
+/-! ## The operator table -/
 
 open Classical in
-/-- A number to a power that is a number: for a plain number the approximate power of 8.3, which is
-exact for a whole exponent, and for an amount a whole exponent that multiplies the dimension (6.3). -/
+/-- A number to a power that is a number: for a plain number the approximate power (`approximate`), which is
+exact for a whole exponent, and for an amount a whole exponent that multiplies the dimension. -/
 noncomputable def powered (δ : Precision) (a : ℚ) (d : Dimension) (n : ℚ) : Option Res :=
   if d = 0 then some (approximate δ .num .pow a n)
   else if h : ∃ m : Int, (m : ℚ) = n then

@@ -1,7 +1,7 @@
 module
 public import Proofs.Raised
 
-/-! Theorem 4, provenance (`CORE.md` 12), the sources of a rule: a source of the outcome that a rule
+/-! Theorem 4, provenance, the sources of a rule: a source of the outcome that a rule
 gives is a source of a place it reads, or is raised by the rule, at its place, of a requirement that
 its expression can raise; and a `present` source is raised only by the `given` without a fallback
 that nothing supplies and no argument binds. -/
@@ -10,7 +10,7 @@ that nothing supplies and no argument binds. -/
 
 namespace Lemma.Ir
 
-/-- A source that a rule raises at a place (3.2, 7.3): the subject of the place, a requirement that
+/-- A source that a rule raises at a place (`Ctx.raise`): the subject of the place, a requirement that
 its expression can raise and that fails on the values the rule read, and for `present`, a `given`
 without a fallback that nothing supplies and no argument binds. -/
 def Fresh (c : Ctx) (M : Memo) (π : Place) (rs : List Place) (s : Source) : Prop :=
@@ -285,7 +285,7 @@ theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Ou
 /-! ## The places a rule reads have an outcome
 
 The memo of the earlier entries of an answer holds an outcome for every place that the rule of an
-entry reads (7.1). -/
+entry reads. -/
 
 /-- Every place in the list has an outcome in the memo. -/
 def Memo.Defd (M : Memo) (rs : List Place) : Prop := ∀ r ∈ rs, ∃ x, M r = some x

@@ -2,7 +2,7 @@ module
 public import Proofs.BoundAssemble1
 public import Proofs.BoundInstances
 
-/-! The length bound of the answer (`CORE.md` 6.6), the assembly, the second part: the arguments of
+/-! The length bound of the answer (`Program.bound`), the assembly, the second part: the arguments of
 the instances that an answer makes are at most the arguments of the applications of the program
 (`args` of `Tot`). -/
 

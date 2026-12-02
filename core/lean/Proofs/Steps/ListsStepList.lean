@@ -1,0 +1,108 @@
+module
+public import Proofs.Steps.ListsStepGen
+public import Proofs.Steps.ListsStepMap
+
+/-! Package S3: the rules of `list` and `append`. -/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
+
+namespace Lemma.Link.Lists
+
+open Lemma.Ir
+
+
+theorem step_list_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.Heap)
+    (place : eval.outcome.Place) (es : Slice Usize) (xs : List Expr) (Φ : Frame)
+    (hprog : WfExprs nodes) (hlen : heap0.cells.val.length + es.val.length < Usize.max)
+    (hΦ : FrameRep nodes heap0.cells.val place.frame.val Φ)
+    (hes : List.Forall₂ (ExprRep nodes) (es.val.map (·.val)) xs)
+    (heap : eval.heap.Heap) (thunks : alloc.vec.Vec Usize) (j : Usize)
+    (hj : j.val ≤ es.val.length) (hg : Grew nodes heap0 heap j.val)
+    (hth : List.Forall₂ (ThunkRep nodes heap.cells.val) (ids thunks)
+      ((xs.take j.val).map fun e => Ir.Thunk.pending e Φ)) :
+    eval.steps.step_list_loop heap place es thunks j ⦃ r =>
+      Grew nodes heap0 r.1 es.val.length ∧
+      List.Forall₂ (ThunkRep nodes r.1.cells.val) (ids r.2) (xs.map fun e => Ir.Thunk.pending e Φ) ⦄ := by
+  unfold eval.steps.step_list_loop
+  have hlenT : xs.length = es.val.length := by simpa using hes.length_eq.symm
+  apply loop.spec_decr_nat
+    (measure := fun (q : eval.heap.Heap × alloc.vec.Vec Usize × Usize) =>
+      es.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ es.val.length ∧ Grew nodes heap0 q.1 q.2.2.val ∧
+      List.Forall₂ (ThunkRep nodes q.1.cells.val) (ids q.2.1)
+        ((xs.take q.2.2.val).map fun e => Ir.Thunk.pending e Φ))
+  · rintro ⟨hp, c, k⟩ ⟨hk, hgp, hc⟩
+    simp only at hk hgp hc ⊢
+    unfold eval.steps.step_list_loop.body
+    dsimp only
+    split_ifs with hlt
+    · have hlt' : k.val < es.val.length := by
+        have := Slice.len_val es
+        scalar_tac
+      have hkx : k.val < xs.length := by omega
+      have hes' := List.forall₂_iff_get.mp hes
+      have hes1 := hes'.2 k.val (by simpa using hlt') hkx
+      rw [slice_index_ok es k _ (List.getElem?_eq_getElem hlt')]
+      simp only [Std.bind_ok]
+      have hl1 : hp.cells.val.length < Usize.max := by have := hgp.2.2; omega
+      have hΦ' := frameMono hgp.1 hΦ
+      have hbe : ExprRep nodes (es.val[k.val]).val xs[k.val] := by simpa using hes1
+      have hpd := thunk_pending_spec hp es.val[k.val] place.frame xs[k.val] Φ hgp.2.1 hprog hl1 hbe hΦ'
+      step with hpd as ⟨i3, h2, hg2, hpt⟩
+      have hl3 : c.val.length < Usize.max := by
+        have := hc.length_eq
+        simp only [ids, List.length_map, List.length_take] at this
+        have := c.property
+        omega
+      step as ⟨c', hc'⟩
+      step as ⟨k', hk'⟩
+      have hg3 : Grew nodes heap0 h2 k'.val := by
+        have := (hgp.trans hg2).mono (k := k.val + 1) (l := k'.val) (by omega)
+        exact this
+      refine ⟨by omega, hg3, ?_, by omega⟩
+      have hmono := thunksMono (cs' := h2.cells.val) hg2.1 hc
+      have hs := forall₂_snoc hmono hpt
+      have hids : ids c' = ids c ++ [i3.val] := by simp [ids, hc']
+      rw [hids, hk', List.take_add_one, List.getElem?_eq_getElem hkx]
+      simp only [Option.toList_some, List.map_append, List.map_cons, List.map_nil]
+      exact hs
+    · simp only [spec_ok]
+      have : k.val = es.val.length := by
+        have := Slice.len_val es
+        scalar_tac
+      refine ⟨by rw [← this]; exact hgp, ?_⟩
+      rw [this, ← hlenT, List.take_length] at hc
+      exact hc
+  · exact ⟨hj, hg, hth⟩
+
+theorem step_list_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+    (place : eval.outcome.Place) (es : Slice Usize) (xs : List Expr) (Φ : Frame)
+    (hwf : WfHeap nodes heap.cells.val) (hprog : WfExprs nodes)
+    (hlen : heap.cells.val.length + 2 ^ 31 < Usize.max)
+    (hes_len : es.val.length ≤ 2 ^ 30)
+    (hΦ : FrameRep nodes heap.cells.val place.frame.val Φ)
+    (hes : List.Forall₂ (ExprRep nodes) (es.val.map (·.val)) xs) :
+    eval.steps.step_list heap place es ⦃ r => Grew nodes heap r.2 (es.val.length + 1) ∧
+      ∃ rs o, r.1 = .Done rs o ∧
+        DoneRep nodes r.2.cells.val rs o []
+          (.val (.list (xs.map fun e => Ir.Thunk.pending e Φ))) ⦄ := by
+  unfold eval.steps.step_list
+  have hloop := step_list_loop_spec heap place es xs Φ hprog (by omega) hΦ hes heap
+    (alloc.vec.Vec.new Usize) 0#usize (by simp) ((Grew.refl hwf).mono (by simp)) (by simp [ids])
+  step with hloop as ⟨heap1, thunks, hg1, hth⟩
+  have hl1 : heap1.cells.val.length < Usize.max := by have := hg1.2.2.1; omega
+  have hlt := hth.length_eq
+  simp only [ids, List.length_map] at hlt
+  have hl30 : thunks.val.length ≤ 2 ^ 30 := by
+    have := hes.length_eq; simp only [List.length_map] at this; omega
+  have hvl := value_list_spec heap1 thunks _ hg1.2.1 hl1 hl30 hth
+  unfold eval.cells.value_list at hvl
+  step with hvl as ⟨v, heap2, hg2, hvr⟩
+  have hg3 : Grew nodes heap heap2 (es.val.length + 1) := hg1.trans hg2
+  refine ⟨hg3, _, _, rfl, ?_, .val hvr⟩
+  simp [alloc.vec.Vec.new]
+
+
+end Lemma.Link.Lists

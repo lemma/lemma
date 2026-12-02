@@ -1,7 +1,7 @@
 module
 public import Proofs.BoundNodes
 
-/-! The totals of the length bound (`CORE.md` 6.3), the part about the program only: the totals of the
+/-! The totals of the length bound (`Long`), the part about the program only: the totals of the
 arguments of the applications (`Program.argTotal`) as a sum over the occurrences of the roots, and that
 a sum over occurrences of what depends on the expression and its evidence does not depend on the
 number of frames. -/

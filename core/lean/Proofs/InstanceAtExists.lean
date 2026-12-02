@@ -2,7 +2,7 @@ module
 public import Specification.Ir.Theorems
 public import Proofs.EvidenceOfPlan
 
-/-! Every path that a request makes, at a site, has an instance (`CORE.md` 7.2).
+/-! Every path that a request makes, at a site, has an instance (`Site`, `InstanceAt`).
 
 The walk to the instance at a path reads only the places that name the instances on the way: the
 application that makes one, and the member whose rows make another. The lemma states what it needs of

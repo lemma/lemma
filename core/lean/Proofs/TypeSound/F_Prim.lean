@@ -1,8 +1,8 @@
 module
 public import Proofs.TypeSound.Infra
 
-/-! The local soundness lemma of the primitives, ranges and their ends and `member` (`CORE.md` 7.4,
-7.12, 8.1). The places that these forms read are the places of their parts, strictly.
+/-! The local soundness lemma of the primitives, ranges and their ends and `member`.
+The places that these forms read are the places of their parts, strictly.
 
 The literal operands of a primitive are the values they are only when the memo gives the place of a
 literal its literal (`LitMemo`): the soundness of the memo (`SoundIn`) says only that an outcome has

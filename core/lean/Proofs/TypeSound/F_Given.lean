@@ -1,7 +1,7 @@
 module
 public import Proofs.TypeSound.Infra
 
-/-! Local soundness of `given` (`CORE.md` 7.8, 7.13). -/
+/-! Local soundness of `given`. -/
 
 @[expose] public section
 

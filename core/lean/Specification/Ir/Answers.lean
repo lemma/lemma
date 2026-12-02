@@ -2,7 +2,7 @@ module
 public import Specification.Ir.Steps
 public import Specification.Ir.Static
 
-/-! Requests, answers, swept places and the laws of the functions (`CORE.md` 7.2, 7.1, 10, 12).
+/-! Requests, answers, swept places and the laws of the functions.
 
 The functions `plan`, `intake`, `eval`, `sweep` and `explain` are given here by what they must
 satisfy, not by how they compute it: a law says which answers are right. The Rust is proven to
@@ -14,9 +14,9 @@ namespace Lemma.Ir
 
 open Classical
 
-/-! ## Instance sites and request keys (7.2) -/
+/-! ## Instance sites and request keys -/
 
-/-- A key is of a member (7.2): the path of an instance at a site, then the label of one of its
+/-- A key is of a member: the path of an instance at a site, then the label of one of its
 members that has a `given`, that no application binds, and that a request can supply. -/
 def Evidence.KeyOf (ev : Evidence) (P : Program) (k : Key) : Prop :=
   ∃ (p : Key) (l d : Nat) (D : Definition) (m : MemberDecl), k = p ++ [.label l] ∧
@@ -28,13 +28,13 @@ site of that path, and none where there is none. -/
 def Evidence.SitesRight (ev : Evidence) (P : Program) : Prop :=
   ∀ k d, ev.site k = some d ↔ Site P ev k d
 
-/-- What a request value adds to the size of a request (7.2): the rows and the elements. -/
+/-- What a request value adds to the size of a request: the rows and the elements. -/
 def ReqVal.weight : ReqVal → Nat
   | .rows n => n
   | .list items => items.length
   | _ => 0
 
-/-- A request is accepted by a plan (7.2): its keys are of members, every key below rows is of a row
+/-- A request is accepted by a plan: its keys are of members, every key below rows is of a row
 that the request has, and its row counts and the lengths of its lists add up to at most `N`. A value
 of the wrong shape does not make a request ill formed. -/
 def Ctx.Intake (c : Ctx) (N : Nat) : Prop :=
@@ -44,9 +44,11 @@ def Ctx.Intake (c : Ctx) (N : Nat) : Prop :=
   ∃ ks : Finset Key, (∀ k, c.req k ≠ none → k ∈ ks) ∧
     (ks.sum fun k => ((c.req k).map ReqVal.weight).getD 0) ≤ N
 
-/-! ## Answers (7.1) -/
+/-! ## Answers -/
 
-/-- An entry of an answer: a place, its outcome, and the places its rule reads, in order. -/
+/-- An entry of an answer: a place, its outcome, and the places its rule reads, in order. Every entry
+of an answer holds these reads. The outcome of an expression whose value is an instance or a list
+covers which instance or list it is; its members and elements have outcomes of their own. -/
 structure Entry where
   place : Place
   outcome : Outcome
@@ -57,13 +59,12 @@ noncomputable def Memo.ofEntries (es : List Entry) : Memo :=
   fun π => (es.find? (·.place = π)).map (·.outcome)
 
 /-- A sequence of entries is an answer: every place has at most one entry, and the outcome of an
-entry is what its rule gives from the outcomes of the places it reads, which have earlier entries
-(7.1). -/
+entry is what its rule gives from the outcomes of the places it reads, which have earlier entries. -/
 def IsAnswer (c : Ctx) (es : List Entry) : Prop :=
   (es.map (·.place)).Nodup ∧
   ∀ i e, es[i]? = some e → Step c (Memo.ofEntries (es.take i)) e.place e.reads e.outcome
 
-/-- The root instance and its places: the members of the root definition (7.2). -/
+/-- The root instance and its places: the members of the root definition. -/
 def Ctx.rootInstance (c : Ctx) : Instance := .mk c.prog.root [] []
 
 def Ctx.RootPlace (c : Ctx) (π : Place) : Prop :=
@@ -77,7 +78,7 @@ def HasEntry (es : List Entry) (π : Place) : Prop := ∃ e ∈ es, e.place = π
 def ReadLater (es : List Entry) (i : Nat) : Prop :=
   ∃ j e e', i < j ∧ es[i]? = some e ∧ es[j]? = some e' ∧ e.place ∈ e'.reads
 
-/-! ## Swept places (10.4) -/
+/-! ## Swept places -/
 
 mutual
 
@@ -126,13 +127,14 @@ inductive Reached (es : List Entry) (π : Place) : Place → Prop where
       Reached es π b
 
 /-- `explain` gives the answer for a place in which every entry has its reads, and which holds
-exactly the places reached from it by those reads (7.1, 10.1). -/
+exactly the places reached from it by those reads: the answer for one place with its trace. -/
 def ExplainLaw (c : Ctx) (π : Place) (es : List Entry) : Prop :=
   IsAnswer c es ∧ HasEntry es π ∧ ∀ e ∈ es, Reached es π e.place
 
-/-- Two answers give every place they share the same outcome (7.1: the places of an explanation have
-the outcome that `eval` and `sweep` give them). -/
+/-- Two answers give every place they share the same outcome and the same reads (the places of
+an explanation have the outcome that `eval` and `sweep` give them, and `sweep` takes what `eval`
+does). -/
 def Entries.Agree (es es' : List Entry) : Prop :=
-  ∀ e ∈ es, ∀ e' ∈ es', e.place = e'.place → e.outcome = e'.outcome
+  ∀ e ∈ es, ∀ e' ∈ es', e.place = e'.place → e.outcome = e'.outcome ∧ e.reads = e'.reads
 
 end Lemma.Ir

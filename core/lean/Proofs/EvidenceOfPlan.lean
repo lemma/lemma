@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.Theorems
 
-/-! The evidence of a plan is right (`CORE.md` 7.2): a path has at most one site, so the sites of
+/-! The evidence of a plan is right (`Site`): a path has at most one site, so the sites of
 `Evidence.ofPlan` are the sites of the program; and the application with a name in a planned
 definition is unique, so the applications of `Evidence.ofPlan` are those of the program. Both
 follow from the definitions and the plan; nothing is given with a context. -/
@@ -72,7 +72,7 @@ theorem Site.unique {P : Program} {ev : Evidence} {k : Key} {d d' : Nat} (h1 : S
       rcases ht with ht | ht <;> rcases ht' with ht' | ht' <;> rw [ht] at ht' <;>
         simp at ht' <;> exact ht'
 
-/-- The sites of the evidence of a plan are the sites of the program (7.2). -/
+/-- The sites of the evidence of a plan are the sites of the program. -/
 theorem Evidence.ofPlan_sitesRight (P : Program) (A : Annotations) :
     (Evidence.ofPlan P A).SitesRight P := by
   have happ : (Evidence.ofPlan P A).application = (Evidence.beforeSites P A).application := rfl
@@ -152,8 +152,8 @@ theorem nodup_filterMap_flatMap {α β γ : Type} {h : α → List β} {g : β �
     · exact (h3 c (hmem _ b hb hgb rfl) c (hmem' x a ha hga hx') rfl).elim
     · exact nodup_filterMap_flatMap h2 x hx' y hy' a ha b hb c hga hgb
 
-/-- Two applications with one name in a definition of a planned program are the same (6.1: the names
-of the applications in a definition are distinct). -/
+/-- Two applications with one name in a definition of a planned program are the same (the names of
+the applications in a definition are distinct, `Scoped`). -/
 theorem Program.ApplicationAt.unique {P : Program} {A : Annotations}
     (hn : ∀ (d : Nat) (D : Definition), P.definitions[d]? = some D → (D.names A d).Nodup)
     {d n : Nat} {l l' : Option Nat} {e e' : Expr} (h1 : P.ApplicationAt A d n l e)
@@ -186,7 +186,7 @@ theorem Program.ApplicationAt.unique {P : Program} {A : Annotations}
   rw [← hoe, ← hoe', hoo]
 
 /-- The applications of the evidence of a plan are those of the program, in a planned program
-(7.2). -/
+(`Evidence.ofPlan`). -/
 theorem Evidence.ofPlan_application {P : Program} {A : Annotations}
     (hn : ∀ (d : Nat) (D : Definition), P.definitions[d]? = some D → (D.names A d).Nodup)
     (d n : Nat) (l : Option Nat) (e : Expr) :
@@ -208,7 +208,7 @@ theorem Evidence.ofPlan_application {P : Program} {A : Annotations}
     simp only [hex, ↓reduceDIte, Option.some.injEq]
     exact Prod.ext this.1 this.2
 
-/-- The evidence of a plan agrees with the annotations (7.2): the ranks are those of the annotations
+/-- The evidence of a plan agrees with the annotations (`Evidence.Agrees`): the ranks are those of the annotations
 and the application of a name is that of the program. -/
 theorem Evidence.ofPlan_agrees {P : Program} {A : Annotations} (hs : Scoped P A) :
     (Evidence.ofPlan P A).Agrees P A :=

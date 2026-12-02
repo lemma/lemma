@@ -1,0 +1,170 @@
+module
+public import Proofs.Plan.TypingRustForms4
+
+/-! `lookup` of `Typer::combine`. -/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Ir
+
+namespace Lemma.Link
+
+open Classical
+
+theorem typ_keys_count_ok (kids parts : Usize) :
+    plan.typing.forms.keys_count_ok kids parts ⦃ r =>
+      r = true ↔ (kids.val ≠ 0 ∧ kids.val - 1 = parts.val) ⦄ := by
+  unfold plan.typing.forms.keys_count_ok
+  by_cases h0 : kids = 0#usize
+  · subst h0
+    simp
+  · have : kids.val ≠ 0 := fun h => h0 (UScalar.eq_of_val_eq (by simpa using h))
+    have hb : (kids != 0#usize) = true := by simpa using h0
+    simp only [hb, ↓reduceIte]
+    step as ⟨i, hi⟩
+    by_cases hp : i = parts
+    · simp only [hp, ↓reduceIte, spec_ok]
+      constructor
+      · intro _; exact ⟨this, by rw [← hi, hp]⟩
+      · intro _; trivial
+    · simp only [hp, Bool.false_eq_true, ↓reduceIte, spec_ok]
+      constructor
+      · intro h; exact absurd h (by simp)
+      · rintro ⟨_, h⟩
+        exact absurd (UScalar.eq_of_val_eq (by omega)) hp
+
+theorem typ_keys_ok (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D : Nat}
+    (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D)
+    {ps : alloc.vec.Vec ir.syntax.KeyPart} {qs : List KeyPart}
+    (hps : List.Forall₂ KeyPartRep ps.val qs) {kids : Slice ir.syntax.Ty} {k : Ty} {tl : List Ty}
+    (hk : List.Forall₂ TyRep kids.val (k :: tl)) :
+    ∃ b, plan.typing.forms.Typer.keys_ok self rp (alloc.vec.Vec.deref ps) kids = .ok b ∧
+      (b = true ↔ Typing.keysOk P D qs tl) := by
+  unfold plan.typing.forms.Typer.keys_ok plan.typing.forms.Typer.keys_ok_loop
+  obtain ⟨c, hc, hci⟩ := PremSpec_ok (typ_keys_count_ok (Slice.len kids)
+    (Slice.len (alloc.vec.Vec.deref ps)))
+  dsimp only
+  rw [hc]
+  simp only [bind_ok]
+  have hkl : kids.val.length = tl.length + 1 := by simpa using hk.length_eq
+  have hpl : ps.val.length = qs.length := hps.length_eq
+  have hn : (Slice.len (alloc.vec.Vec.deref ps)).val = qs.length := by
+    simp [alloc.vec.Vec.deref, alloc.vec.Vec.val]; exact hpl
+  have hkv : (Slice.len kids).val = tl.length + 1 := by simpa using hkl
+  have hcnt : c = true ↔ tl.length = qs.length := by
+    rw [hci, hkv, hn]
+    omega
+  have hl := typ_loop_all (n := qs.length) (ok1 := c) (Slice.len (alloc.vec.Vec.deref ps)) hn
+    (fun i => do
+      let i2 ← 1#usize + i
+      let t ← Slice.index_usize kids i2
+      let kp ← Slice.index_usize (alloc.vec.Vec.deref ps) i
+      let e ← plan.types.key_part_elem kp
+      plan.typing.Typer.check self rp t (ir.syntax.Ty.Elem e))
+    (fun j => ∃ K Q, (k :: tl)[1 + j]? = some K ∧ qs[j]? = some Q ∧
+      Typing.check P D K (.elem Q.elem)) ?_
+    (fun ok1 i => plan.typing.forms.Typer.keys_ok_loop.body self rp (alloc.vec.Vec.deref ps)
+      kids ok1 i) (by typ_body plan.typing.forms.Typer.keys_ok_loop.body) 0#usize (by simp)
+  · obtain ⟨b, hb, hbi⟩ := PremSpec_ok hl
+    refine ⟨b, hb, ?_⟩
+    rw [hbi, hcnt]
+    simp only [Typing.keysOk]
+    constructor
+    · rintro ⟨h1, h2⟩
+      refine ⟨h1, ?_⟩
+      refine (typ_zip_forall tl qs h1 (fun K Q => Typing.check P D K (.elem Q.elem))).mpr ?_
+      intro j hj
+      obtain ⟨K, Q, hK, hQ, hc'⟩ := h2 j (Nat.zero_le _) (by omega)
+      exact ⟨K, Q, by simpa [show 1 + j = j + 1 by omega] using hK, hQ, hc'⟩
+    · rintro ⟨h1, h2⟩
+      refine ⟨h1, fun j _ hj => ?_⟩
+      have h2' := (typ_zip_forall tl qs h1 (fun K Q => Typing.check P D K (.elem Q.elem))).mp h2
+      obtain ⟨K, Q, hK, hQ, hc'⟩ := h2' j (by omega)
+      exact ⟨K, Q, by simpa [show 1 + j = j + 1 by omega] using hK, hQ, hc'⟩
+  · intro hc1 i hi
+    have hi1 : 1 + i.val ≤ Usize.max := by
+      have h1 := hcnt.mp hc1
+      have h2 : kids.val.length ≤ Usize.max := kids.property
+      have h3 : ps.val.length = qs.length := hpl
+      omega
+    step as ⟨i2, hi2⟩
+    have hlq : tl.length = qs.length := hcnt.mp hc1
+    obtain ⟨t, K, ht, hK, hkr⟩ := typ_kid hk i2 (by simp only [List.length_cons]; omega)
+    rw [ht]
+    simp only [bind_ok]
+    obtain ⟨kp, Q, hkp, hQ, hkq⟩ := typ_forall₂_nth hps i.val (by omega)
+    have hkp' : Slice.index_usize (alloc.vec.Vec.deref ps) i = ok kp := by
+      apply typ_slice_index; simpa [alloc.vec.Vec.deref] using hkp
+    rw [hkp']
+    simp only [bind_ok]
+    obtain ⟨e, he, her⟩ := N.keyPartElem _ _ hkq
+    rw [he]
+    simp only [bind_ok]
+    refine spec_mono (PremSpec_of_decides (typ_check N self hI hD hkr (W := .elem Q.elem)
+      (w := .Elem e) her)) ?_
+    intro b hb
+    rw [hb]
+    have hi2v : i2.val = 1 + i.val := by omega
+    constructor
+    · intro h
+      exact ⟨K, Q, by rw [← hi2v]; simpa using hK, hQ, h⟩
+    · rintro ⟨K', Q', hK', hQ', h⟩
+      rw [← hi2v] at hK'
+      rw [hK] at hK'; cases hK'
+      rw [hQ] at hQ'; cases hQ'
+      exact h
+
+/-- `lookup_type`. -/
+theorem typ_lookup_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D : Nat}
+    {bs : List Ty} {x : Expr} {xs : List Expr} (hI : PlanInputs rp ra P A)
+    (hD : NatRep self.definition D) {kids : Slice ir.syntax.Ty} {k : Ty} {tl : List Ty}
+    (hk : List.Forall₂ TyRep kids.val (k :: tl)) :
+    ∃ o, plan.typing.forms.Typer.lookup_type self rp kids = .ok o ∧
+      OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.lookup x xs) (k :: tl)) := by
+  unfold plan.typing.forms.Typer.lookup_type
+  obtain ⟨t, K, ht, hK, hkr⟩ := typ_kid hk 0#usize (by simp)
+  have hKk : K = k := by simpa using hK.symm
+  subst hKk
+  rw [ht]
+  simp only [bind_ok]
+  cases t with
+  | Elem e =>
+    obtain ⟨E, rfl, -⟩ := typ_tyRep_elem hkr
+    exact ⟨none, by simp, by simp [Typing.comb, OptRep]⟩
+  | List e =>
+    obtain ⟨E, rfl, -⟩ := typ_tyRep_list hkr
+    exact ⟨none, by simp, by simp [Typing.comb, OptRep]⟩
+  | Keyed s ps =>
+    obtain ⟨s', qs, rfl, hs, hps⟩ := typ_tyRep_keyed hkr
+    dsimp only
+    rw [typ_to_vec]
+    simp only [bind_ok]
+    obtain ⟨b1, hb1, hb1i⟩ := typ_keys_ok N self hI hD hps hk
+    rw [hb1]
+    simp only [bind_ok]
+    obtain ⟨b2, hb2, hb2i⟩ := typ_wf N self (.Elem (.Inst s)) (T := .elem (.inst s')) hI hD hs
+    by_cases h1 : b1 = true
+    · simp only [h1, ↓reduceIte]
+      rw [hb2]
+      simp only [bind_ok]
+      by_cases h2 : b2 = true
+      · simp only [h2, ↓reduceIte]
+        refine ⟨some (.Elem (.Inst s)), rfl, ?_⟩
+        simp only [Typing.comb]
+        split_ifs with hh
+        · exact hs
+        · exact absurd ⟨hb1i.mp h1, hb2i.mp h2⟩ hh
+      · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+        refine ⟨none, rfl, ?_⟩
+        simp only [Typing.comb]
+        split_ifs with hh
+        · exact absurd (hb2i.mpr hh.2) h2
+        · trivial
+    · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+      refine ⟨none, rfl, ?_⟩
+      simp only [Typing.comb]
+      split_ifs with hh
+      · exact absurd (hb1i.mpr hh.1) h1
+      · trivial
+
+end Lemma.Link

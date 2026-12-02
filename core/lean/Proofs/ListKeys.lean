@@ -2,7 +2,7 @@ module
 public import Proofs.TypeSound.Main5
 public import Proofs.PrimitiveSound
 
-/-! Theorem 9, list keys (`CORE.md` 7.10, 12): every key of a keyed table matches some values, and no
+/-! Theorem 9, list keys: every key of a keyed table matches some values, and no
 values match the keys of two of its rows; an `index` that gives a value holds the rows of every
 element, in order; a `lookup` that gives a value gives the instance of the row whose key matches.
 
@@ -117,7 +117,8 @@ theorem keyedOut_keyed {c : Ctx} {Φ : Frame} {idx : Bool} {vs : List Value}
 theorem keys_rows {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place} {os : List Outcome}
     (h : Keys c M ts rs os) : ∀ (vs : List Value) (fuel : Nat) (rows : List (Instance × List Value)),
     os.mapM Outcome.value? = some vs → vs.length ≤ fuel → c.prog.parseRows fuel vs = some rows →
-    ts.length = rows.length ∧ ∀ p ∈ ts.zip rows, ∃ rs', Forces M p.1 rs' (.val (.inst p.2.1)) := by
+    ts.length = rows.length ∧ ∀ p ∈ ts.zip rows, ∃ rs' ps, Forces M p.1 rs' (.val (.inst p.2.1)) ∧
+      keyPlaces c.prog p.2.1 = some ps ∧ Gets M ps (p.2.2.map Outcome.val) := by
   induction h with
   | nil =>
     intro vs fuel rows hm hl hp
@@ -147,7 +148,7 @@ theorem keys_rows {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place} {os :
       refine ⟨by simp [hlen'], ?_⟩
       intro p hp'
       rcases List.mem_cons.mp hp' with rfl | hp'
-      · exact ⟨rt, hf⟩
+      · exact ⟨rt, ps, hf, hp, by rw [hra] at hk; simpa using hk⟩
       · exact hF p hp'
   | @none t rest o rt rr os hf hn hr ih =>
     intro vs fuel rows hm
@@ -159,7 +160,8 @@ theorem keys_rows {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place} {os :
 theorem index_rows {c : Ctx} {M : Memo} {Φ : Frame} {l : Expr} {rs : List Place}
     {rows : List (Instance × List Value)} (h : Step c M ⟨Φ, .index l⟩ rs (.val (.keyed rows))) :
     ∃ v ts, M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some ts ∧ ts.length = rows.length ∧
-      ∀ p ∈ ts.zip rows, ∃ rs', Forces M p.1 rs' (.val (.inst p.2.1)) := by
+      ∀ p ∈ ts.zip rows, ∃ rs' ps, Forces M p.1 rs' (.val (.inst p.2.1)) ∧
+        keyPlaces c.prog p.2.1 = some ps ∧ Gets M ps (p.2.2.map Outcome.val) := by
   cases h with
   | index hl hva hk ho =>
     rcases strict_cases ho with ⟨S, h', hS⟩ | ⟨vs, hm, hf⟩
@@ -173,7 +175,7 @@ theorem lookup_row {c : Ctx} {M : Memo} {Φ : Frame} {t : Expr} {ks : List Expr}
     ∃ (rows : List (Instance × List Value)) (key : List Value) (vs : List Value),
       M ⟨Φ, t⟩ = some (.val (.keyed rows)) ∧ (j, key) ∈ rows ∧
       Gets M (ks.map fun k => ⟨Φ, k⟩) (vs.map Outcome.val) ∧
-      List.Forall₂ partMatches key (vs.filterMap scOf) := by
+      ∃ ks, vs.mapM scOf = some ks ∧ List.Forall₂ partMatches key ks := by
   cases h with
   | lookup hg ho =>
     cases hg with
@@ -197,7 +199,7 @@ theorem lookup_row {c : Ctx} {M : Memo} {Φ : Frame} {t : Expr} {ks : List Expr}
             obtain ⟨key, hmem, hfa⟩ := hex.choose_spec
             refine ⟨rows, key, r', h0, hmem, ?_, ?_⟩
             · rw [← mapM_value_eq hr']; exact hr
-            · rw [mapM_filterMap hks]; exact hfa
+            · exact ⟨ks', hks, hfa⟩
           · simp [Ctx.raise] at hif
 
 /-! ## Clean values: no ready thunk holds a keyed table that is not one of `index` -/
@@ -206,59 +208,62 @@ mutual
 
 /-- A value is clean when every keyed table in it, through ranges, ready thunks, instances and the
 frames of pending thunks, has distinct rows and no key part that is a range containing no value. -/
-inductive CleanV : Value → Prop where
-  | bool (b : Bool) : CleanV (.bool b)
-  | num (q : ℚ) : CleanV (.num q)
-  | amt (q : ℚ) (m : Meas) : CleanV (.amt q m)
-  | text (s : List Nat) : CleanV (.text s)
-  | range {lo hi : Value} : CleanV lo → CleanV hi → CleanV (.range lo hi)
-  | list {ts : List Thunk} : (∀ t ∈ ts, CleanT t) → CleanV (.list ts)
-  | inst {i : Instance} : CleanI i → CleanV (.inst i)
+inductive CleanV (P : Program) : Value → Prop where
+  | bool (b : Bool) : CleanV P (.bool b)
+  | num (q : ℚ) : CleanV P (.num q)
+  | amt (q : ℚ) (m : Meas) : CleanV P (.amt q m)
+  | text (s : List Nat) : CleanV P (.text s)
+  | range {lo hi : Value} : CleanV P lo → CleanV P hi → CleanV P (.range lo hi)
+  | list {ts : List Thunk} : (∀ t ∈ ts, CleanT P t) → CleanV P (.list ts)
+  | inst {i : Instance} : CleanI P i → CleanV P (.inst i)
   | keyed {rows : List (Instance × List Value)} : Distinct rows →
-      (∀ r ∈ rows, ∀ p ∈ r.2, ¬ EmptyPart p) → (∀ r ∈ rows, CleanI r.1) →
-      (∀ r ∈ rows, ∀ p ∈ r.2, CleanV p) → CleanV (.keyed rows)
+      (∀ r ∈ rows, ∀ p ∈ r.2, ¬ EmptyPart p) → (∀ r ∈ rows, CleanI P r.1) →
+      (∀ r ∈ rows, ∀ p ∈ r.2, CleanV P p) →
+      (∀ r ∈ rows, P.keyLen r.1.definition = some r.2.length) → CleanV P (.keyed rows)
 
-inductive CleanT : Thunk → Prop where
-  | ready {v : Value} : CleanV v → CleanT (.ready v)
-  | pending {e : Expr} {Φ : Frame} : CleanF Φ → CleanT (.pending e Φ)
+inductive CleanT (P : Program) : Thunk → Prop where
+  | ready {v : Value} : CleanV P v → CleanT P (.ready v)
+  | pending {e : Expr} {Φ : Frame} : CleanF P Φ → CleanT P (.pending e Φ)
 
-inductive CleanI : Instance → Prop where
+inductive CleanI (P : Program) : Instance → Prop where
   | mk {d : Nat} {p : Key} {args : List (Nat × Thunk)} :
-      (∀ a ∈ args, CleanT a.2) → CleanI (.mk d p args)
+      (∀ a ∈ args, CleanT P a.2) → CleanI P (.mk d p args)
 
-inductive CleanF : Frame → Prop where
+inductive CleanF (P : Program) : Frame → Prop where
   | mk {i : Instance} {bs : List ((Thunk × Nat) × Expr)} {o : Option Nat} :
-      CleanI i → (∀ b ∈ bs, CleanT b.1.1) → CleanF (.mk i bs o)
+      CleanI P i → (∀ b ∈ bs, CleanT P b.1.1) → CleanF P (.mk i bs o)
 
 end
 
 /-- An outcome is clean: a violation, or a clean value. -/
-def CleanO : Outcome → Prop
-  | .val v => CleanV v
+def CleanO (P : Program) : Outcome → Prop
+  | .val v => CleanV P v
   | .violation .. => True
 
 /-- A memo is clean: a place in a clean frame has a clean outcome. -/
-def SoundC (M : Memo) : Prop :=
-  ∀ π o, M π = some o → CleanF π.frame → CleanO o
+def SoundC (P : Program) (M : Memo) : Prop :=
+  ∀ π o, M π = some o → CleanF P π.frame → CleanO P o
 
-theorem CleanF.instance' {Φ : Frame} (h : CleanF Φ) : CleanI Φ.instance := by
+variable {P : Program}
+
+theorem CleanF.instance' {Φ : Frame} (h : CleanF P Φ) : CleanI P Φ.instance := by
   cases h with | mk hi _ => exact hi
 
-theorem CleanF.bound {Φ : Frame} (h : CleanF Φ) : ∀ b ∈ Φ.bound, CleanT b.1.1 := by
+theorem CleanF.bound {Φ : Frame} (h : CleanF P Φ) : ∀ b ∈ Φ.bound, CleanT P b.1.1 := by
   cases h with | mk _ hb => exact hb
 
-theorem CleanF.of_parts {Φ : Frame} (hi : CleanI Φ.instance) (hb : ∀ b ∈ Φ.bound, CleanT b.1.1) :
-    CleanF Φ := by
+theorem CleanF.of_parts {Φ : Frame} (hi : CleanI P Φ.instance) (hb : ∀ b ∈ Φ.bound, CleanT P b.1.1) :
+    CleanF P Φ := by
   cases Φ with | mk i bs o => exact CleanF.mk hi hb
 
-theorem CleanF.binder {Φ : Frame} {k : Nat} {t : Thunk} (h : CleanF Φ) (hk : Φ.binders[k]? = some t) :
-    CleanT t := by
+theorem CleanF.binder {Φ : Frame} {k : Nat} {t : Thunk} (h : CleanF P Φ) (hk : Φ.binders[k]? = some t) :
+    CleanT P t := by
   have hm : t ∈ Φ.binders := List.mem_of_getElem? hk
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hm
   exact h.bound b hb
 
-theorem CleanF.extend {op : Expr} {Φ : Frame} (h : CleanF Φ) {t : Thunk} (ht : CleanT t) (j : Nat) :
-    CleanF (Φ.extend op t j) := by
+theorem CleanF.extend {op : Expr} {Φ : Frame} (h : CleanF P Φ) {t : Thunk} (ht : CleanT P t) (j : Nat) :
+    CleanF P (Φ.extend op t j) := by
   refine CleanF.of_parts h.instance' ?_
   intro b hb
   simp only [Frame.extend, Frame.bound] at hb
@@ -266,29 +271,29 @@ theorem CleanF.extend {op : Expr} {Φ : Frame} (h : CleanF Φ) {t : Thunk} (ht :
   · exact ht
   · exact h.bound b hb
 
-theorem CleanI.frame {i : Instance} (h : CleanI i) (l : Nat) : CleanF (i.frame l) :=
+theorem CleanI.frame {i : Instance} (h : CleanI P i) (l : Nat) : CleanF P (i.frame l) :=
   CleanF.mk h (by simp)
 
-theorem CleanI.frameOf {i : Instance} (h : CleanI i) (l : Option Nat) : CleanF (i.frameOf l) :=
+theorem CleanI.frameOf {i : Instance} (h : CleanI P i) (l : Option Nat) : CleanF P (i.frameOf l) :=
   CleanF.mk h (by simp)
 
-theorem CleanI.sizeFrame {i : Instance} (h : CleanI i) : CleanF i.sizeFrame :=
+theorem CleanI.sizeFrame {i : Instance} (h : CleanI P i) : CleanF P i.sizeFrame :=
   CleanF.mk h (by simp)
 
-theorem CleanI.argument {i : Instance} {l : Nat} {t : Thunk} (h : CleanI i)
-    (ht : i.argument l = some t) : CleanT t := by
+theorem CleanI.argument {i : Instance} {l : Nat} {t : Thunk} (h : CleanI P i)
+    (ht : i.argument l = some t) : CleanT P t := by
   obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp ht
   cases h with
   | mk hs => exact hs a (List.mem_of_find?_eq_some ha)
 
-theorem CleanV.inst_inv {i : Instance} (h : CleanV (.inst i)) : CleanI i := by
+theorem CleanV.inst_inv {i : Instance} (h : CleanV P (.inst i)) : CleanI P i := by
   cases h with | inst hi => exact hi
 
-theorem CleanV.list_inv {ts : List Thunk} (h : CleanV (.list ts)) : ∀ t ∈ ts, CleanT t := by
+theorem CleanV.list_inv {ts : List Thunk} (h : CleanV P (.list ts)) : ∀ t ∈ ts, CleanT P t := by
   cases h with | list ht => exact ht
 
-theorem CleanV.asList_inv {v : Value} {ts : List Thunk} (h : CleanV v) (hv : v.asList? = some ts) :
-    ∀ t ∈ ts, CleanT t := by
+theorem CleanV.asList_inv {v : Value} {ts : List Thunk} (h : CleanV P v) (hv : v.asList? = some ts) :
+    ∀ t ∈ ts, CleanT P t := by
   cases h with
   | list ht => simp only [Value.asList?, Option.some.injEq] at hv; subst hv; exact ht
   | keyed _ _ hi _ =>
@@ -304,24 +309,24 @@ theorem CleanV.asList_inv {v : Value} {ts : List Thunk} (h : CleanV v) (hv : v.a
   | range => simp [Value.asList?] at hv
   | inst => simp [Value.asList?] at hv
 
-theorem CleanV.range_inv {lo hi : Value} (h : CleanV (.range lo hi)) : CleanV lo ∧ CleanV hi := by
+theorem CleanV.range_inv {lo hi : Value} (h : CleanV P (.range lo hi)) : CleanV P lo ∧ CleanV P hi := by
   cases h with | range h1 h2 => exact ⟨h1, h2⟩
 
-theorem CleanO.noValue {o : Outcome} (h : o.NoValue) : CleanO o := by
+theorem CleanO.noValue {o : Outcome} (h : o.NoValue) : CleanO P o := by
   cases o with
   | val v => exact absurd rfl (h v)
   | violation _ _ => trivial
 
-theorem CleanO.violation (S : List Source) (h : S ≠ []) : CleanO (.violation S h) := trivial
+theorem CleanO.violation (S : List Source) (h : S ≠ []) : CleanO P (.violation S h) := trivial
 
-theorem CleanO.raise (c : Ctx) (Φ : Frame) (r : Requirement) : CleanO (c.raise Φ r) := trivial
+theorem CleanO.raise (c : Ctx) (Φ : Frame) (r : Requirement) : CleanO P (c.raise Φ r) := trivial
 
 theorem CleanO.of_violationOf {S : List Source} {o : Outcome} (h : violationOf S = some o) :
-    CleanO o := by
+    CleanO P o := by
   obtain ⟨S', h', rfl⟩ := violationOf_violation h
   trivial
 
-theorem CleanV.of_flat : ∀ v : Value, v.Flat → CleanV v
+theorem CleanV.of_flat : ∀ v : Value, v.Flat → CleanV P v
   | .bool b, _ => .bool b
   | .num q, _ => .num q
   | .amt q m, _ => .amt q m
@@ -331,20 +336,20 @@ theorem CleanV.of_flat : ∀ v : Value, v.Flat → CleanV v
   | .inst _, h => absurd h (by simp [Value.Flat])
   | .keyed _, h => absurd h (by simp [Value.Flat])
 
-theorem places_clean {Φ : Frame} (hF : CleanF Φ) (es : List Expr) :
-    ∀ r ∈ es.map (fun e => (⟨Φ, e⟩ : Place)), CleanF r.frame := by
+theorem places_clean {Φ : Frame} (hF : CleanF P Φ) (es : List Expr) :
+    ∀ r ∈ es.map (fun e => (⟨Φ, e⟩ : Place)), CleanF P r.frame := by
   intro r hr
   obtain ⟨e, _, rfl⟩ := List.mem_map.mp hr
   exact hF
 
-theorem places_clean_f {α : Type} {Φ : Frame} (hF : CleanF Φ) (es : List α) (f : α → Expr) :
-    ∀ r ∈ es.map (fun x => (⟨Φ, f x⟩ : Place)), CleanF r.frame := by
+theorem places_clean_f {α : Type} {Φ : Frame} (hF : CleanF P Φ) (es : List α) (f : α → Expr) :
+    ∀ r ∈ es.map (fun x => (⟨Φ, f x⟩ : Place)), CleanF P r.frame := by
   intro r hr
   obtain ⟨e, _, rfl⟩ := List.mem_map.mp hr
   exact hF
 
-theorem forces_clean {M : Memo} (hM : SoundC M) {t : Thunk} {rs : List Place} {o : Outcome}
-    (h : Forces M t rs o) (ht : CleanT t) : CleanO o ∧ ∀ r ∈ rs, CleanF r.frame := by
+theorem forces_clean {M : Memo} (hM : SoundC P M) {t : Thunk} {rs : List Place} {o : Outcome}
+    (h : Forces M t rs o) (ht : CleanT P t) : CleanO P o ∧ ∀ r ∈ rs, CleanF P r.frame := by
   cases h with
   | ready =>
     cases ht with
@@ -358,8 +363,8 @@ theorem forces_clean {M : Memo} (hM : SoundC M) {t : Thunk} {rs : List Place} {o
       subst hr
       exact hf
 
-theorem gets_clean {M : Memo} (hM : SoundC M) {ps : List Place} {os : List Outcome}
-    (h : Gets M ps os) (hp : ∀ p ∈ ps, CleanF p.frame) : ∀ o ∈ os, CleanO o := by
+theorem gets_clean {M : Memo} (hM : SoundC P M) {ps : List Place} {os : List Outcome}
+    (h : Gets M ps os) (hp : ∀ p ∈ ps, CleanF P p.frame) : ∀ o ∈ os, CleanO P o := by
   induction h with
   | nil => simp
   | @cons π ps o os hm hr ih =>
@@ -368,9 +373,9 @@ theorem gets_clean {M : Memo} (hM : SoundC M) {ps : List Place} {os : List Outco
     · exact hM _ _ hm (hp π (by simp))
     · exact ih (fun p hp' => hp p (List.mem_cons_of_mem _ hp')) x hx
 
-theorem getJunction_clean {M : Memo} (hM : SoundC M) {b : Bool} {ps rs : List Place}
-    {os : List Outcome} (h : GetJunction M b ps rs os) (hp : ∀ p ∈ ps, CleanF p.frame) :
-    (∀ r ∈ rs, CleanF r.frame) ∧ ∀ o ∈ os, CleanO o := by
+theorem getJunction_clean {M : Memo} (hM : SoundC P M) {b : Bool} {ps rs : List Place}
+    {os : List Outcome} (h : GetJunction M b ps rs os) (hp : ∀ p ∈ ps, CleanF P p.frame) :
+    (∀ r ∈ rs, CleanF P r.frame) ∧ ∀ o ∈ os, CleanO P o := by
   induction h with
   | nil => simp
   | @hit π ps o hm hd =>
@@ -395,9 +400,9 @@ theorem getJunction_clean {M : Memo} (hM : SoundC M) {b : Bool} {ps rs : List Pl
       · exact hM _ _ hm (hp π (by simp))
       · exact ih2 x hx
 
-theorem chooses_clean {M : Memo} (hM : SoundC M) {Φ : Frame} {bs : List (Expr × Expr)} {d : Expr}
-    {rs : List Place} {o : Outcome} (h : Chooses M Φ bs d rs o) (hF : CleanF Φ) :
-    CleanO o ∧ ∀ r ∈ rs, CleanF r.frame := by
+theorem chooses_clean {M : Memo} (hM : SoundC P M) {Φ : Frame} {bs : List (Expr × Expr)} {d : Expr}
+    {rs : List Place} {o : Outcome} (h : Chooses M Φ bs d rs o) (hF : CleanF P Φ) :
+    CleanO P o ∧ ∀ r ∈ rs, CleanF P r.frame := by
   induction h with
   | default hm => exact ⟨hM _ _ hm hF, by simpa using hF⟩
   | isTrue hc hb =>
@@ -416,9 +421,9 @@ theorem chooses_clean {M : Memo} (hM : SoundC M) {Φ : Frame} {bs : List (Expr �
     · exact ih.2 r hr'
   | other hc hn => exact ⟨CleanO.noValue hn, by simpa using hF⟩
 
-theorem finds_clean {c : Ctx} {M : Memo} (hM : SoundC M) {Φ : Frame} {cond : Expr} {k : Nat}
+theorem finds_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {Φ : Frame} {cond : Expr} {k : Nat}
     {ts : List Thunk} {rs : List Place} {o : Outcome} (h : Finds c M op Φ cond k ts rs o)
-    (hF : CleanF Φ) : (∀ t ∈ ts, CleanT t) → CleanO o ∧ ∀ r ∈ rs, CleanF r.frame := by
+    (hF : CleanF c.prog Φ) : (∀ t ∈ ts, CleanT c.prog t) → CleanO c.prog o ∧ ∀ r ∈ rs, CleanF c.prog r.frame := by
   induction h with
   | nil => exact fun _ => ⟨CleanO.raise _ _ _, by simp⟩
   | isTrue hc h =>
@@ -448,15 +453,15 @@ theorem finds_clean {c : Ctx} {M : Memo} (hM : SoundC M) {Φ : Frame} {cond : Ex
     subst hr
     exact hF.extend (hts t (by simp)) k
 
-theorem elementPlaces_clean {op : Expr} {Φ : Frame} (hF : CleanF Φ) {ts : List Thunk}
-    (hts : ∀ t ∈ ts, CleanT t) (e : Expr) : ∀ r ∈ elementPlaces op Φ ts e, CleanF r.frame := by
+theorem elementPlaces_clean {op : Expr} {Φ : Frame} (hF : CleanF P Φ) {ts : List Thunk}
+    (hts : ∀ t ∈ ts, CleanT P t) (e : Expr) : ∀ r ∈ elementPlaces op Φ ts e, CleanF P r.frame := by
   intro r hr
   unfold elementPlaces at hr
   obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp hr
   exact hF.extend (hts _ (List.getElem_mem hi)) _
 
-theorem instanceAt_clean {c : Ctx} {M : Memo} (hM : SoundC M) {q : Key} {i : Instance}
-    {rs : List Place} (h : InstanceAt c M q i rs) : CleanI i ∧ ∀ r ∈ rs, CleanF r.frame := by
+theorem instanceAt_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {q : Key} {i : Instance}
+    {rs : List Place} (h : InstanceAt c M q i rs) : CleanI c.prog i ∧ ∀ r ∈ rs, CleanF c.prog r.frame := by
   induction h with
   | root hq => exact ⟨CleanI.mk (by simp), by simp⟩
   | app hi he h hp hq ih =>
@@ -482,9 +487,9 @@ theorem instanceAt_clean {c : Ctx} {M : Memo} (hM : SoundC M) {q : Key} {i : Ins
         exact ihi.frame _
     · exact h2 r hr
 
-theorem instancesAt_clean {c : Ctx} {M : Memo} (hM : SoundC M) {ks : List Key}
+theorem instancesAt_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {ks : List Key}
     {js : List Instance} {rs : List Place} (h : InstancesAt c M ks js rs) :
-    (∀ j ∈ js, CleanI j) ∧ ∀ r ∈ rs, CleanF r.frame := by
+    (∀ j ∈ js, CleanI c.prog j) ∧ ∀ r ∈ rs, CleanF c.prog r.frame := by
   induction h with
   | nil => simp
   | cons h hr ih =>
@@ -499,8 +504,8 @@ theorem instancesAt_clean {c : Ctx} {M : Memo} (hM : SoundC M) {ks : List Key}
       · exact h2 r hr'
       · exact ih.2 r hr'
 
-theorem pathRead_clean {c : Ctx} {M : Memo} (hM : SoundC M) {q : Key} {o : Outcome}
-    {rs : List Place} (h : PathRead c M q o rs) : ∀ r ∈ rs, CleanF r.frame := by
+theorem pathRead_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {q : Key} {o : Outcome}
+    {rs : List Place} (h : PathRead c M q o rs) : ∀ r ∈ rs, CleanF c.prog r.frame := by
   cases h with
   | inst hi _ => exact (instanceAt_clean hM hi).2
   | missing hi _ _ _ _ _ _ _ _ =>
@@ -512,9 +517,9 @@ theorem pathRead_clean {c : Ctx} {M : Memo} (hM : SoundC M) {q : Key} {o : Outco
       subst hr
       exact ihi.frame _
 
-theorem pathsRead_clean {c : Ctx} {M : Memo} (hM : SoundC M) {ks : List Key}
+theorem pathsRead_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {ks : List Key}
     {os : List Outcome} {rs : List Place} (h : PathsRead c M ks os rs) :
-    ∀ r ∈ rs, CleanF r.frame := by
+    ∀ r ∈ rs, CleanF c.prog r.frame := by
   induction h with
   | nil => simp
   | cons hp _ ih =>
@@ -523,9 +528,9 @@ theorem pathsRead_clean {c : Ctx} {M : Memo} (hM : SoundC M) {ks : List Key}
     · exact pathRead_clean hM hp r hr
     · exact ih r hr
 
-theorem pathsRead_cleanO {c : Ctx} {M : Memo} (hM : SoundC M) {ks : List Key}
+theorem pathsRead_cleanO {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {ks : List Key}
     {os : List Outcome} {rs : List Place} (h : PathsRead c M ks os rs) :
-    ∀ o ∈ os, CleanO o := by
+    ∀ o ∈ os, CleanO c.prog o := by
   induction h with
   | nil => simp
   | cons hp _ ih =>
@@ -536,9 +541,9 @@ theorem pathsRead_cleanO {c : Ctx} {M : Memo} (hM : SoundC M) {ks : List Key}
       | missing => exact CleanO.raise _ _ _
     · exact ih o ho
 
-theorem pathsReadW_clean {c : Ctx} {M : Memo} (hM : SoundC M) {w : Outcome} {ks : List Key}
-    {os : List Outcome} {rs : List Place} (h : PathsReadW c M w ks os rs) (hw : CleanO w) :
-    (∀ r ∈ rs, CleanF r.frame) ∧ ∀ o ∈ os, CleanO o := by
+theorem pathsReadW_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {w : Outcome} {ks : List Key}
+    {os : List Outcome} {rs : List Place} (h : PathsReadW c M w ks os rs) (hw : CleanO c.prog w) :
+    (∀ r ∈ rs, CleanF c.prog r.frame) ∧ ∀ o ∈ os, CleanO c.prog o := by
   induction h with
   | nil => simp
   | read hok hp _ ih =>
@@ -563,7 +568,7 @@ theorem pathsReadW_clean {c : Ctx} {M : Memo} (hM : SoundC M) {w : Outcome} {ks 
     · exact ih2 o ho
 
 theorem sizePlaces_clean {names : List (Nat × Nat)} {os : List Outcome}
-    (hos : ∀ x ∈ os, CleanO x) : ∀ p ∈ sizePlaces names os, CleanF p.frame := by
+    (hos : ∀ x ∈ os, CleanO P x) : ∀ p ∈ sizePlaces names os, CleanF P p.frame := by
   intro p hp
   obtain ⟨m, u, j, hj, rfl⟩ := sizePlaces_mem hp
   exact (hos _ hj).inst_inv.sizeFrame
@@ -571,17 +576,17 @@ theorem sizePlaces_clean {names : List (Nat × Nat)} {os : List Outcome}
 /-! ## What the functions of the rules give -/
 
 theorem strict_clean {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
-    (h : strict os f = some o) (hos : ∀ x ∈ os, CleanO x)
-    (hf : ∀ vs, (∀ v ∈ vs, CleanV v) → f vs = some o → CleanO o) : CleanO o := by
+    (h : strict os f = some o) (hos : ∀ x ∈ os, CleanO P x)
+    (hf : ∀ vs, (∀ v ∈ vs, CleanV P v) → f vs = some o → CleanO P o) : CleanO P o := by
   rcases strict_cases h with ⟨S, h', rfl⟩ | ⟨vs, hm, hfv⟩
   · trivial
   · exact hf vs (fun v hv => hos _ ((mapM_value hm).2 v hv)) hfv
 
 theorem needed_clean {os : List Outcome} {o : Outcome} (h : Outcome.needed os = some o) :
-    CleanO o := CleanO.of_violationOf h
+    CleanO P o := CleanO.of_violationOf h
 
 theorem junction_clean {b : Bool} {os : List Outcome} {o : Outcome}
-    (h : junction b os = some o) : CleanO o := by
+    (h : junction b os = some o) : CleanO P o := by
   unfold junction at h
   split_ifs at h with h1 h2
   · cases h; exact CleanV.bool _
@@ -589,7 +594,7 @@ theorem junction_clean {b : Bool} {os : List Outcome} {o : Outcome}
   · exact CleanO.of_violationOf h
 
 theorem primOut_clean {c : Ctx} {Φ : Frame} {op : Op} {vs : List Value} {o : Outcome}
-    (h : primOut c Φ op vs = some o) : CleanO o := by
+    (h : primOut c Φ op vs = some o) : CleanO c.prog o := by
   unfold primOut at h
   obtain ⟨r, hr, hro⟩ := Option.map_eq_some_iff.mp h
   cases r with
@@ -600,33 +605,33 @@ theorem primOut_clean {c : Ctx} {Φ : Frame} {op : Op} {vs : List Value} {o : Ou
     subst hro
     exact CleanO.raise _ _ _
 
-theorem rangeOut_clean {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, CleanV v)
-    (h : rangeOut vs = some o) : CleanO o := by
+theorem rangeOut_clean {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, CleanV P v)
+    (h : rangeOut vs = some o) : CleanO P o := by
   match vs, h with
   | [a, b], h =>
     simp only [rangeOut, Option.some.injEq] at h
     subst h
     have ha := hs a (by simp)
     have hb := hs b (by simp)
-    show CleanV _
+    show CleanV P _
     unfold orderedRange
     split
     · exact CleanV.range hb ha
     · exact CleanV.range ha hb
 
-theorem endOut_clean {u : Bool} {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, CleanV v)
-    (h : endOut u vs = some o) : CleanO o := by
+theorem endOut_clean {u : Bool} {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, CleanV P v)
+    (h : endOut u vs = some o) : CleanO P o := by
   match vs, h with
   | [.range lo hi], h =>
     simp only [endOut, Option.some.injEq] at h
     subst h
     obtain ⟨h1, h2⟩ := (hs (.range lo hi) (by simp)).range_inv
-    show CleanV _
+    show CleanV P _
     cases u
     · exact h1
     · exact h2
 
-theorem memberOut_clean {vs : List Value} {o : Outcome} (h : memberOut vs = some o) : CleanO o := by
+theorem memberOut_clean {vs : List Value} {o : Outcome} (h : memberOut vs = some o) : CleanO P o := by
   unfold memberOut at h
   split at h
   · split at h
@@ -634,8 +639,8 @@ theorem memberOut_clean {vs : List Value} {o : Outcome} (h : memberOut vs = some
     · simp at h
   · simp at h
 
-theorem appendOut_clean {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, CleanV v)
-    (h : appendOut vs = some o) : CleanO o := by
+theorem appendOut_clean {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, CleanV P v)
+    (h : appendOut vs = some o) : CleanO P o := by
   match vs, h with
   | [a, b], h =>
     simp only [appendOut, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
@@ -702,7 +707,7 @@ theorem sortThunks_sub {d : Bool} {ts : List Thunk} {ks : List Value} :
   exact key _ [] (by simp) (fun z hz => (List.of_mem_zip hz).2) y hy
 
 theorem topOut_clean {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
-    (hs : ∀ v ∈ vs, CleanV v) (h : topOut c Φ vs = some o) : CleanO o := by
+    (hs : ∀ v ∈ vs, CleanV c.prog v) (h : topOut c Φ vs = some o) : CleanO c.prog o := by
   match vs, h with
   | [l, .num q], h =>
     simp only [topOut, Option.map_eq_some_iff] at h
@@ -715,7 +720,7 @@ theorem topOut_clean {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
       exact CleanO.raise _ _ _
 
 theorem foldOut_clean {c : Ctx} {Φ : Frame} {op : Op} {vs : List Value} :
-    ∀ {acc : Value} {o : Outcome}, CleanV acc → foldOut c Φ op acc vs = some o → CleanO o := by
+    ∀ {acc : Value} {o : Outcome}, CleanV c.prog acc → foldOut c Φ op acc vs = some o → CleanO c.prog o := by
   induction vs with
   | nil => intro acc o hacc h; simp only [foldOut, Option.some.injEq] at h; subst h; exact hacc
   | cons v vs ih =>
@@ -730,7 +735,7 @@ theorem foldOut_clean {c : Ctx} {Φ : Frame} {op : Op} {vs : List Value} :
       | error cause => simp only [Option.some.injEq] at h; subst h; exact CleanO.raise _ _ _
 
 theorem sumOut_clean {c : Ctx} {Φ : Frame} {ty : Elem} {vs : List Value} {o : Outcome}
-    (h : sumOut c Φ ty vs = some o) : CleanO o := by
+    (h : sumOut c Φ ty vs = some o) : CleanO c.prog o := by
   unfold sumOut at h
   obtain ⟨z, hz, hf⟩ := Option.bind_eq_some_iff.mp h
   refine foldOut_clean ?_ hf
@@ -741,14 +746,14 @@ theorem sumOut_clean {c : Ctx} {Φ : Frame} {ty : Elem} {vs : List Value} {o : O
     | simp at hz
 
 theorem productOut_clean {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
-    (hs : ∀ v ∈ vs, CleanV v) (h : productOut c Φ vs = some o) : CleanO o := by
+    (hs : ∀ v ∈ vs, CleanV c.prog v) (h : productOut c Φ vs = some o) : CleanO c.prog o := by
   match vs, h with
   | [], h => simp only [productOut, Option.some.injEq] at h; subst h; exact CleanO.raise _ _ _
   | v :: vs, h => exact foldOut_clean (hs v (by simp)) h
 
 theorem unitOut_clean {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value} {o : Outcome}
-    (h : unitOut c Φ names exps dim vs = some o) : CleanO o := by
+    (h : unitOut c Φ names exps dim vs = some o) : CleanO c.prog o := by
   unfold unitOut at h
   obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
   split_ifs at hro with hz
@@ -758,7 +763,7 @@ theorem unitOut_clean {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps :
 
 theorem suppliedOut_clean {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ}
     {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome}
-    (h : suppliedOut c Φ names n exps dim vs = some o) : CleanO o := by
+    (h : suppliedOut c Φ names n exps dim vs = some o) : CleanO c.prog o := by
   unfold suppliedOut at h
   obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
   by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
@@ -771,7 +776,7 @@ theorem suppliedOut_clean {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n 
   | ok p => rw [hp] at hro; cases hro; exact CleanV.amt _ _
 
 theorem sizeOut_clean {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
-    (h : sizeOut c Φ m u oe = some o) (hoe : CleanO oe) : CleanO o := by
+    (h : sizeOut c Φ m u oe = some o) (hoe : CleanO c.prog oe) : CleanO c.prog o := by
   cases oe with
   | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; exact hoe
   | val v =>
@@ -784,7 +789,7 @@ theorem sizeOut_clean {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
 
 theorem ratioOut_clean {c : Ctx} {Φ : Frame} {n : ℚ} {u : RatioUnit} {o : Outcome}
     (ho : (primOut c Φ .mul [.num n, .num u.size]).map (fun r => match r with
-      | .val (.num q) => .val (.amt q .ratio) | other => other) = some o) : CleanO o := by
+      | .val (.num q) => .val (.amt q .ratio) | other => other) = some o) : CleanO c.prog o := by
   obtain ⟨r, hr, hro⟩ := Option.map_eq_some_iff.mp ho
   have h := primOut_clean hr
   subst hro
@@ -792,14 +797,16 @@ theorem ratioOut_clean {c : Ctx} {Φ : Frame} {n : ℚ} {u : RatioUnit} {o : Out
   | val v => cases v <;> first | exact CleanV.amt _ _ | exact h
   | violation _ _ => exact h
 
-theorem CleanV.keyed_inv {rows : List (Instance × List Value)} (h : CleanV (.keyed rows)) :
-    Distinct rows ∧ (∀ r ∈ rows, ∀ p ∈ r.2, ¬ EmptyPart p) ∧ (∀ r ∈ rows, CleanI r.1) ∧
-      ∀ r ∈ rows, ∀ p ∈ r.2, CleanV p := by
-  cases h with | keyed h1 h2 h3 h4 => exact ⟨h1, h2, h3, h4⟩
+theorem CleanV.keyed_inv {rows : List (Instance × List Value)} (h : CleanV P (.keyed rows)) :
+    Distinct rows ∧ (∀ r ∈ rows, ∀ p ∈ r.2, ¬ EmptyPart p) ∧ (∀ r ∈ rows, CleanI P r.1) ∧
+      (∀ r ∈ rows, ∀ p ∈ r.2, CleanV P p) ∧
+      ∀ r ∈ rows, P.keyLen r.1.definition = some r.2.length := by
+  cases h with | keyed h1 h2 h3 h4 h5 => exact ⟨h1, h2, h3, h4, h5⟩
 
 theorem parseRows_clean {P : Program} (fuel : Nat) :
-    ∀ (vs : List Value) (rows : List (Instance × List Value)), (∀ v ∈ vs, CleanV v) →
-    P.parseRows fuel vs = some rows → ∀ r ∈ rows, CleanI r.1 ∧ ∀ p ∈ r.2, CleanV p := by
+    ∀ (vs : List Value) (rows : List (Instance × List Value)), (∀ v ∈ vs, CleanV P v) →
+    P.parseRows fuel vs = some rows → ∀ r ∈ rows, CleanI P r.1 ∧ (∀ p ∈ r.2, CleanV P p) ∧
+      P.keyLen r.1.definition = some r.2.length := by
   induction fuel with
   | zero =>
     intro vs rows hs h r hr
@@ -814,20 +821,24 @@ theorem parseRows_clean {P : Program} (fuel : Nat) :
       cases v with
       | inst j =>
         simp only [Program.parseRows] at h
-        obtain ⟨n, -, h⟩ := Option.bind_eq_some_iff.mp h
+        obtain ⟨n, hn, h⟩ := Option.bind_eq_some_iff.mp h
         by_cases hlt : vs.length < n
         · simp [hlt] at h
         · simp only [hlt, ↓reduceIte] at h
           obtain ⟨rest, hrest, rfl⟩ := Option.map_eq_some_iff.mp h
           rcases List.mem_cons.mp hr with rfl | hr
-          · exact ⟨(hs _ (by simp)).inst_inv, fun p hp =>
-              hs p (List.mem_cons_of_mem _ (List.mem_of_mem_take hp))⟩
+          · refine ⟨(hs _ (by simp)).inst_inv, fun p hp =>
+              hs p (List.mem_cons_of_mem _ (List.mem_of_mem_take hp)), ?_⟩
+            simp only [List.length_take]
+            rw [hn]
+            congr 2
+            omega
           · exact ih _ rest (fun v hv => hs v (List.mem_cons_of_mem _ (List.mem_of_mem_drop hv)))
               hrest r hr
       | _ => simp [Program.parseRows] at h
 
 theorem keyedOut_clean {c : Ctx} {Φ : Frame} {idx : Bool} {vs : List Value} {o : Outcome}
-    (hs : ∀ v ∈ vs, CleanV v) (h : keyedOut c Φ idx vs = some o) : CleanO o := by
+    (hs : ∀ v ∈ vs, CleanV c.prog v) (h : keyedOut c Φ idx vs = some o) : CleanO c.prog o := by
   unfold keyedOut at h
   obtain ⟨rows, hp, hr⟩ := Option.bind_eq_some_iff.mp h
   by_cases h1 : emptyParts rows ≠ [] ∨ idx = true ∧ ¬ Distinct rows
@@ -843,7 +854,8 @@ theorem keyedOut_clean {c : Ctx} {Φ : Frame} {idx : Bool} {vs : List Value} {o 
         subst hr
         have hc := parseRows_clean _ vs rows hs hp
         have he : emptyParts rows = [] := not_not.mp (not_or.mp h1).1
-        refine CleanV.keyed h3 ?_ (fun r hr => (hc r hr).1) (fun r hr => (hc r hr).2)
+        refine CleanV.keyed h3 ?_ (fun r hr => (hc r hr).1) (fun r hr => (hc r hr).2.1)
+          (fun r hr => (hc r hr).2.2)
         intro r hr p hpr hE
         have : p ∈ emptyParts rows :=
           List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨r, hr, hpr⟩, by simpa using hE⟩
@@ -854,7 +866,7 @@ theorem keyedOut_clean {c : Ctx} {Φ : Frame} {idx : Bool} {vs : List Value} {o 
       exact CleanV.bool _
 
 theorem lookupOut_clean {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
-    (hs : ∀ v ∈ vs, CleanV v) (h : lookupOut c Φ vs = some o) : CleanO o := by
+    (hs : ∀ v ∈ vs, CleanV c.prog v) (h : lookupOut c Φ vs = some o) : CleanO c.prog o := by
   match vs, h with
   | .keyed rows :: vs, h =>
     simp only [lookupOut] at h
@@ -867,8 +879,8 @@ theorem lookupOut_clean {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
     · subst hif
       exact CleanO.raise _ _ _
 
-theorem keyPlaces_clean {P : Program} {j : Instance} {ps : List Place} (hj : CleanI j)
-    (h : keyPlaces P j = some ps) : ∀ p ∈ ps, CleanF p.frame := by
+theorem keyPlaces_clean {P : Program} {j : Instance} {ps : List Place} (hj : CleanI P j)
+    (h : keyPlaces P j = some ps) : ∀ p ∈ ps, CleanF P p.frame := by
   intro p hp
   unfold keyPlaces at h
   obtain ⟨D, hD, hm⟩ := Option.bind_eq_some_iff.mp h
@@ -876,9 +888,9 @@ theorem keyPlaces_clean {P : Program} {j : Instance} {ps : List Place} (hj : Cle
   obtain ⟨m, hm', rfl⟩ := Option.map_eq_some_iff.mp hr
   exact hj.frame l
 
-theorem keys_clean {c : Ctx} {M : Memo} (hM : SoundC M) {ts : List Thunk} {rs : List Place}
+theorem keys_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {ts : List Thunk} {rs : List Place}
     {os : List Outcome} (h : Keys c M ts rs os) :
-    (∀ t ∈ ts, CleanT t) → (∀ r ∈ rs, CleanF r.frame) ∧ ∀ o ∈ os, CleanO o := by
+    (∀ t ∈ ts, CleanT c.prog t) → (∀ r ∈ rs, CleanF c.prog r.frame) ∧ ∀ o ∈ os, CleanO c.prog o := by
   induction h with
   | nil => simp
   | @cons t rest j ps rt rr oks os hf hp hk hr ih =>
@@ -917,9 +929,9 @@ theorem keys_clean {c : Ctx} {M : Memo} (hM : SoundC M) {ts : List Thunk} {rs : 
 
 mutual
 
-theorem readsSup_clean {c : Ctx} {M : Memo} (hM : SoundC M) {Φ : Frame} {i : Instance} {l : Nat}
+theorem readsSup_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {Φ : Frame} {i : Instance} {l : Nat}
     {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome} (h : ReadsSup c M Φ i l Tm T rv rs o) :
-    CleanO o ∧ ∀ r ∈ rs, CleanF r.frame := by
+    CleanO c.prog o ∧ ∀ r ∈ rs, CleanF c.prog r.frame := by
   cases h with
   | wrong _ => exact ⟨CleanO.raise _ _ _, by simp⟩
   | bool => exact ⟨CleanV.bool _, by simp⟩
@@ -973,10 +985,10 @@ theorem readsSup_clean {c : Ctx} {M : Memo} (hM : SoundC M) {Φ : Frame} {i : In
     obtain ⟨j, _, rfl⟩ := List.mem_map.mp ht
     exact CleanT.ready (CleanV.inst (CleanI.mk (by simp)))
 
-theorem readsItems_clean {c : Ctx} {M : Memo} (hM : SoundC M) {Φ : Frame} {i : Instance} {l : Nat}
+theorem readsItems_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {Φ : Frame} {i : Instance} {l : Nat}
     {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
     (h : ReadsItems c M Φ i l Tm e xs rs os) :
-    (∀ o ∈ os, CleanO o) ∧ ∀ r ∈ rs, CleanF r.frame := by
+    (∀ o ∈ os, CleanO c.prog o) ∧ ∀ r ∈ rs, CleanF c.prog r.frame := by
   cases h with
   | nil => simp
   | cons hx hr =>
@@ -994,8 +1006,8 @@ theorem readsItems_clean {c : Ctx} {M : Memo} (hM : SoundC M) {Φ : Frame} {i : 
 
 end
 
-theorem mapM_inst_clean {os : List Outcome} {js : List Instance} (hos : ∀ x ∈ os, CleanO x)
-    (hj : os.mapM Outcome.inst? = some js) : ∀ j ∈ js, CleanI j := by
+theorem mapM_inst_clean {os : List Outcome} {js : List Instance} (hos : ∀ x ∈ os, CleanO P x)
+    (hj : os.mapM Outcome.inst? = some js) : ∀ j ∈ js, CleanI P j := by
   intro j hj'
   obtain ⟨x, hx, hxj⟩ := FRFoldKeyed.mapM_mem hj j hj'
   cases x with
@@ -1007,11 +1019,11 @@ theorem mapM_inst_clean {os : List Outcome} {js : List Instance} (hos : ∀ x �
 
 /-- The rule of a place in a clean frame, read in a clean memo, gives a clean outcome and reads
 places in clean frames. -/
-theorem step_clean {c : Ctx} {M : Memo} (hM : SoundC M) {π : Place} {rs : List Place}
-    {o : Outcome} (hF : CleanF π.frame) (h : Step c M π rs o) :
-    CleanO o ∧ ∀ r ∈ rs, CleanF r.frame := by
+theorem step_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {π : Place} {rs : List Place}
+    {o : Outcome} (hF : CleanF c.prog π.frame) (h : Step c M π rs o) :
+    CleanO c.prog o ∧ ∀ r ∈ rs, CleanF c.prog r.frame := by
   obtain ⟨Φ, e⟩ := π
-  change CleanF Φ at hF
+  change CleanF c.prog Φ at hF
   cases h with
   | boolean => exact ⟨CleanV.bool _, by simp⟩
   | number => exact ⟨CleanV.num _, by simp⟩
@@ -1208,7 +1220,7 @@ theorem step_clean {c : Ctx} {M : Memo} (hM : SoundC M) {π : Place} {rs : List 
 /-! ## Every entry of a reachable answer is in a clean frame -/
 
 theorem soundC_take {c : Ctx} {es : List Entry} (hA : IsAnswer c es) :
-    ∀ i, SoundC (Memo.ofEntries (es.take i)) := by
+    ∀ i, SoundC c.prog (Memo.ofEntries (es.take i)) := by
   intro i
   induction i with
   | zero =>
@@ -1231,39 +1243,39 @@ theorem soundC_take {c : Ctx} {es : List Entry} (hA : IsAnswer c es) :
       rw [List.take_of_length_le (by omega)]
       exact ih
 
-theorem root_clean {c : Ctx} {π : Place} (h : c.RootPlace π) : CleanF π.frame := by
+theorem root_clean {c : Ctx} {π : Place} (h : c.RootPlace π) : CleanF c.prog π.frame := by
   obtain ⟨D, m, hD, hm, rfl⟩ := h
-  exact (CleanI.mk (by simp) : CleanI c.rootInstance).frame _
+  exact (CleanI.mk (by simp) : CleanI c.prog c.rootInstance).frame _
 
-theorem CleanT.frame_of_eq {t : Thunk} {e : Expr} {Φ : Frame} (h : CleanT t)
-    (he : t = .pending e Φ) : CleanF Φ := by
+theorem CleanT.frame_of_eq {t : Thunk} {e : Expr} {Φ : Frame} (h : CleanT P t)
+    (he : t = .pending e Φ) : CleanF P Φ := by
   subst he
   cases h with
   | pending hf => exact hf
 
-theorem CleanT.value_of_eq {t : Thunk} {v : Value} (h : CleanT t) (he : t = .ready v) :
-    CleanV v := by
+theorem CleanT.value_of_eq {t : Thunk} {v : Value} (h : CleanT P t) (he : t = .ready v) :
+    CleanV P v := by
   subst he
   cases h with
   | ready hv => exact hv
 
-theorem CleanV.inst_of_eq {v : Value} {j : Instance} (h : CleanV v) (hj : v = .inst j) :
-    CleanI j := by
+theorem CleanV.inst_of_eq {v : Value} {j : Instance} (h : CleanV P v) (hj : v = .inst j) :
+    CleanI P j := by
   subst hj
   exact h.inst_inv
 
 mutual
 
-theorem swept_clean {c : Ctx} {M : Memo} (hM : SoundC M) {π : Place} (h : Swept c M π) :
-    CleanF π.frame :=
+theorem swept_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {π : Place} (h : Swept c M π) :
+    CleanF c.prog π.frame :=
   match π, h with
   | _, .root hr => root_clean hr
   | _, .list hπ hv ht he =>
     ((hM _ _ hv (swept_clean hM hπ)).list_inv _ ht).frame_of_eq he
   | _, .inst _ hv hj _ _ => ((sweptValue_clean hM hv).inst_of_eq hj).frame _
 
-theorem sweptValue_clean {c : Ctx} {M : Memo} (hM : SoundC M) {v : Value}
-    (h : SweptValue c M v) : CleanV v :=
+theorem sweptValue_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {v : Value}
+    (h : SweptValue c M v) : CleanV c.prog v :=
   match v, h with
   | _, .place hπ hv => hM _ _ hv (swept_clean hM hπ)
   | _, .ready hl ht hr => ((sweptValue_clean hM hl).list_inv _ ht).value_of_eq hr
@@ -1274,11 +1286,11 @@ end
 /-- Every entry of an answer that is swept, or read by a later entry, is in a clean frame. -/
 theorem clean_all {c : Ctx} {es : List Entry} (hA : IsAnswer c es)
     (hR : ∀ (i : Nat) (e : Entry), es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
-    ∀ (i : Nat) (e : Entry), es[i]? = some e → CleanF e.place.frame := by
-  have hfull : SoundC (Memo.ofEntries es) := by
+    ∀ (i : Nat) (e : Entry), es[i]? = some e → CleanF c.prog e.place.frame := by
+  have hfull : SoundC c.prog (Memo.ofEntries es) := by
     have := soundC_take hA es.length
     rwa [List.take_length] at this
-  have key : ∀ k i e, es.length - i ≤ k → es[i]? = some e → CleanF e.place.frame := by
+  have key : ∀ k i e, es.length - i ≤ k → es[i]? = some e → CleanF c.prog e.place.frame := by
     intro k
     induction k with
     | zero =>
@@ -1301,7 +1313,7 @@ theorem clean_all {c : Ctx} {es : List Entry} (hA : IsAnswer c es)
 /-- **List keys** for an answer whose entries are swept or read by a later entry. -/
 theorem listKeys_of_reachable {c : Ctx} {es : List Entry} (hA : IsAnswer c es)
     (hR : ∀ (i : Nat) (e : Entry), es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
-    ListKeys es := by
+    ListKeys c.prog es := by
   intro i e he
   dsimp only
   refine ⟨?_, ?_, ?_⟩
@@ -1309,7 +1321,7 @@ theorem listKeys_of_reachable {c : Ctx} {es : List Entry} (hA : IsAnswer c es)
     have hF := clean_all hA hR i e he
     have hc := (step_clean (soundC_take hA i) hF (hA.2 i e he)).1
     rw [ho] at hc
-    obtain ⟨hd, hne, -, -⟩ := CleanV.keyed_inv hc
+    obtain ⟨hd, hne, -, -, -⟩ := CleanV.keyed_inv hc
     exact ⟨hd, hne⟩
   · intro Φ l rows hp ho
     have hstep : Step c (Memo.ofEntries (es.take i)) ⟨Φ, .index l⟩ e.reads (.val (.keyed rows)) := by
@@ -1322,20 +1334,32 @@ theorem listKeys_of_reachable {c : Ctx} {es : List Entry} (hA : IsAnswer c es)
       rwa [hp, ho] at this
     exact lookup_row hstep
 
+/-- The rows of a keyed table of a reachable answer: the key of a row has the length of the key of
+its definition. -/
+theorem keyLens_of_reachable {c : Ctx} {es : List Entry} (hA : IsAnswer c es)
+    (hR : ∀ (i : Nat) (e : Entry), es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i)
+    (i : Nat) (e : Entry) (he : es[i]? = some e) (rows : List (Instance × List Value))
+    (ho : e.outcome = .val (.keyed rows)) :
+    ∀ r ∈ rows, c.prog.keyLen r.1.definition = some r.2.length := by
+  have hF := clean_all hA hR i e he
+  have hc := (step_clean (soundC_take hA i) hF (hA.2 i e he)).1
+  rw [ho] at hc
+  exact (CleanV.keyed_inv hc).2.2.2.2
+
 end ListKeysProof
 
-/-- **Theorem 9, list keys** (`CORE.md` 7.10): for every answer of a sweep, every key of a keyed
+/-- **Theorem 9, list keys**: for every answer of a sweep, every key of a keyed
 table matches some values, and no values match the keys of two of its rows; an `index` that gives a
 value holds the rows of every element, in order; a `lookup` that gives a value gives the instance of
 the row whose key matches. It needs the reachability of the entries that the law of the sweep gives,
 and no plan, no request and no evidence. -/
 theorem listKeys {c : Ctx} {bound : Nat} {es : List Entry} (hL : SweepLaw c bound es) :
-    ListKeys es :=
+    ListKeys c.prog es :=
   ListKeysProof.listKeys_of_reachable hL.1 hL.2.2.2
 
 /-- The same for an answer of `eval`: its entries are for root places or read by a later one. -/
 theorem listKeys_eval {c : Ctx} {bound : Nat} {es : List Entry} (hL : EvalLaw c bound es) :
-    ListKeys es := by
+    ListKeys c.prog es := by
   refine ListKeysProof.listKeys_of_reachable hL.1 ?_
   intro i e he
   rcases hL.2.2.2 i e he with hr | hr

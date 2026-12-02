@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.Theorems
 
-/-! The first row of a path that the request has no key for is one (`CORE.md` 7.2). -/
+/-! The first row of a path that the request has no key for is one. -/
 
 @[expose] public section
 
@@ -11,7 +11,9 @@ namespace Lemma.Ir
 `l` at `p`. -/
 theorem Ctx.PathMade.rows {c : Ctx} {q p rest : Key} {l j : Nat} (hm : c.PathMade q)
     (h : q = p ++ [.label l, .position j] ++ rest) :
-    ∃ n, c.req (p ++ [.label l]) = some (.rows n) ∧ j ≤ n := hm p l j rest h
+    ∃ n, c.req (p ++ [.label l]) = some (.rows n) ∧ j ≤ n :=
+  let ⟨n, hn, _, hj⟩ := hm p l j rest h
+  ⟨n, hn, hj⟩
 
 /-- The first row on a path that the request has no key for is unique. -/
 theorem missing_unique {c : Ctx} {p p' rest rest' : Key} {l l' j j' : Nat} (hm : c.PathMade p)

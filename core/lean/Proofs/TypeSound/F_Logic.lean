@@ -1,8 +1,7 @@
 module
 public import Proofs.TypeSound.Infra
 
-/-! The local soundness lemma of the logic forms: `and`, `or`, `choose` and `append`
-(`CORE.md` 7.4 to 7.6, 7.10). -/
+/-! The local soundness lemma of the logic forms: `and`, `or`, `choose` and `append`. -/
 
 @[expose] public section
 

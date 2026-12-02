@@ -2,7 +2,7 @@ module
 public import Proofs.RankInvSpec
 public import Proofs.TypeSound.Main5
 
-/-! The places of the members of an instance are ranked (`CORE.md` 6.2): the invariants are
+/-! The places of the members of an instance are ranked (`Ranked`): the invariants are
 monotone in the set of good frames, the occurrences of a member in the frame of an instance are those
 of a scope with no binder, and a set of good frames of an instance carries over to the frames of the
 members of the instance. -/

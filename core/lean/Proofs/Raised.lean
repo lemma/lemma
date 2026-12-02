@@ -1,7 +1,7 @@
 module
 public import Proofs.Fails
 
-/-! Theorem 4, provenance (`CORE.md` 12), what a supplied value raises: a source of a supplied value
+/-! Theorem 4, provenance, what a supplied value raises: a source of a supplied value
 is one of the places it reads, or is raised at the `given` in its frame, of a requirement that a
 `given` can raise. -/
 
@@ -9,7 +9,7 @@ is one of the places it reads, or is raised at the `given` in its frame, of a re
 
 namespace Lemma.Ir
 
-/-- The requirements that reading a supplied value raises: the shape and a primitive (7.8). -/
+/-- The requirements that reading a supplied value raises: the shape and a primitive. -/
 def GivenReq (r : Requirement) : Prop :=
   r.IsPrimitive ∨ ∃ T, r = .shape T
 

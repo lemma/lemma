@@ -61,6 +61,8 @@ theorem clamp_mul_cap (F R : Nat) : min (min F planCap * R) planCap = min (F * R
       have h2 : planCap ≤ F * R := (by omega : planCap ≤ F).trans (Nat.le_mul_of_pos_right _ hR)
       omega
 
+theorem natMin_eq (a b : Nat) : Nat.min a b = min a b := rfl
+
 theorem planCap_pos : 0 < planCap := by unfold planCap; omega
 
 theorem usize_lt_cap (x : Usize) : x.val < planCap := by
@@ -77,28 +79,18 @@ end Lemma.Link
 
 namespace Lemma.Link
 
-/-- The frames that an occurrence adds: its own in the body of a list operator, those of its scope
-outside (`Fv` is the scope's, from `alt`). -/
+/-- The frames that an occurrence adds: its own and those of its scope (`Fv` is the scope's), with
+the sum saturated. -/
 theorem here_ex (o : plan.occurrences.Occurrence) (x : Expr × Nat × Bool × Ann) (F : Nat)
-    (Fv : U128) (alt : Result U128) (halt : alt = ok Fv) (hr2 : o.frames.val = x.2.1)
-    (hr3 : o.in_body = x.2.2.1) (hFv : Fv.val = min F planCap) :
-    ∃ here : U128, (if o.in_body = true then ok (UScalar.cast UScalarTy.U128 o.frames) else alt) =
-        ok here ∧ here.val ≤ planCap ∧
+    (Fv : U128) (hr2 : o.frames.val = min x.2.1 planCap) (hFv : Fv.val = min F planCap) :
+    ∃ here : U128, plan.bound.sat_add o.frames Fv = ok here ∧ here.val ≤ planCap ∧
       ∀ S, min (min S planCap + here.val) planCap = min (S + occFrames F x) planCap := by
-  by_cases hb : o.in_body = true
-  · have hx3 : x.2.2.1 = true := by rw [← hr3]; exact hb
-    refine ⟨UScalar.cast UScalarTy.U128 o.frames, by simp [hb], ?_, ?_⟩
-    · rw [cast_usize_u128]; exact usize_le_cap _
-    · intro S
-      rw [cast_usize_u128, hr2]
-      simp [occFrames, hx3]
-      omega
-  · have hx3 : x.2.2.1 = false := by rw [← hr3]; simpa using hb
-    refine ⟨Fv, by simp [hb, halt], by omega, ?_⟩
-    intro S
-    simp only [occFrames, hx3]
-    simp
-    omega
+  obtain ⟨here, hh, hv⟩ := Lemma.Proofs.spec_imp_exists (sat_add_spec o.frames Fv (by omega))
+  refine ⟨here, hh, by omega, ?_⟩
+  intro S
+  rw [hv, hr2, hFv]
+  simp only [occFrames]
+  omega
 
 theorem pl2_usize_max_64 (hp : Lemma.Ir.Platform64) : Usize.max = 2 ^ 64 - 1 := by
   have h : System.Platform.numBits = 64 := hp

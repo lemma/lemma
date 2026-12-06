@@ -17,8 +17,8 @@ theorem gs_index_ok {α : Type} {v : alloc.vec.Vec α} {i : Usize} {x : α}
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i = ok x := by
   simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, h]
 
-theorem gs_reqValRep_get {vals : List eval.request.ReqVal} {cells : List eval.heap.Cell} {i : Nat}
-    {rv : ReqVal} (h : ReqValRep vals cells i rv) : ∃ r, vals[i]? = some r := by
+theorem gs_reqValRep_get {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {i : Nat}
+    {rv : ReqVal} (h : ReqValRep vals heap i rv) : ∃ r, vals[i]? = some r := by
   cases h <;> exact ⟨_, by assumption⟩
 
 theorem gs_range_end (r : ir.syntax.RangeOf) (r' : RangeOf) (h : RangeOfRep r r') :
@@ -27,7 +27,7 @@ theorem gs_range_end (r : ir.syntax.RangeOf) (r' : RangeOf) (h : RangeOfRep r r'
   · exact ⟨ir.syntax.Elem.Number, by simp [eval.given.range_end_elem], trivial⟩
   · rename_i m m'
     refine ⟨ir.syntax.Elem.Measure m, ?_, h⟩
-    simp [eval.given.range_end_elem, gv_copy_meas]
+    simp [eval.given.range_end_elem, HeapSpec.copy_meas_ok]
 
 theorem gs_shape_elem (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
     (hMemberRank : GvMemberRank) (hFD : GvFactorsDim)
@@ -37,7 +37,7 @@ theorem gs_shape_elem (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUni
     (hdef : s.definition.val = I.definition) (hlab : s.label.val = l)
     (hm : ∃ D m, c.prog.definitions[I.definition]? = some D ∧ D.member l = some m)
     (hEl : ElemRep e E) (i : Nat) (rvR : eval.request.ReqVal) (rv : ReqVal)
-    (hrv : ReqValRep ctx.request.values.val heap.cells.val i rv)
+    (hrv : ReqValRep ctx.request.values.val heap i rv)
     (hid : ctx.request.values.val[i]? = some rvR) (hcost : rv.cost + 64 ≤ 2 ^ 32) :
     ∃ b, eval.given.shape_elem ctx heap s e rvR = .ok b ∧
       (b = true ↔ Shape c I.definition l (.elem E) rv) := by

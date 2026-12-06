@@ -43,19 +43,32 @@ theorem run_loop1_inner_spec (queue found : alloc.vec.Vec eval.outcome.Place) (k
       simpa using hea
   · exact ⟨hk, hcap, rfl⟩
 
+/-- A table of keys holds the keys of places that stand for the places `pL` of the Lean, in order. -/
+def PlacesHeld (nodes : List ir.program.Node) (heap : eval.heap.Heap) (t : eval.table.KeyTable)
+    (pL : List Place) : Prop :=
+  ∃ rs : List eval.outcome.Place, List.Forall₂ (PlaceRep nodes heap) rs pL ∧
+    TableHolds t (rs.map placeKey)
+
+theorem placesHeld_length {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {t : eval.table.KeyTable} {pL : List Place} (h : PlacesHeld nodes heap t pL) :
+    t.entries.val.length = pL.length := by
+  obtain ⟨rs, hrs, ht⟩ := h
+  rw [tableHolds_length ht, List.length_map]
+  exact List.Forall₂.length_eq hrs
+
 /-- The state of the loop over the queue. -/
 def Loop1Inv (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
     (heap0 : eval.heap.Heap) (psR : List Place)
     (st : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec eval.outcome.Place ×
-      alloc.vec.Vec eval.outcome.Place × Usize) : Prop :=
+      eval.table.KeyTable × Usize) : Prop :=
   st.2.2.2.2.val ≤ st.2.2.1.val.length ∧
   ∃ (es : List Entry) (qL pL : List Place), HeapExtends heap0 st.1 ∧
-    st.1.cells.val.length ≤ heap0.cells.val.length + (2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * es.length +
-      pL.length * E.length + 2 * pairsSum es ∧
-    StepEnv ctx st.1 c L st.2.1 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧
+    st.1.cells.val.length ≤ heap0.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * es.length +
+      supSum c es + pL.length * E.length ∧
+    AnswerEnv ctx st.1 c L st.2.1 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧
     ClaimedSwept c es ∧
-    List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val st.1.cells.val) st.2.2.1.val qL ∧
-    List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val st.1.cells.val) st.2.2.2.1.val pL ∧
+    List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val st.1) st.2.2.1.val qL ∧
+    PlacesHeld ctx.program.exprs.nodes.val st.1 st.2.2.2.1 pL ∧
     pL.Nodup ∧ (∀ π ∈ qL, Swept c (Memo.ofEntries es) π) ∧
     (∀ π ∈ pL, HasEntry es π ∧ π ∈ qL) ∧
     (∀ (k : Nat) (π : Place), k < st.2.2.2.2.val → qL[k]? = some π → π ∈ pL) ∧
@@ -66,47 +79,49 @@ def Loop1Inv (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
 def Loop1Post (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
     (heap0 : eval.heap.Heap) (r : eval.heap.Heap × eval.outcome.Memo) : Prop :=
   ∃ es : List Entry, HeapExtends heap0 r.1 ∧
-    r.1.cells.val.length ≤ heap0.cells.val.length + (2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * es.length +
-      E.length * E.length + 2 * pairsSum es ∧
-    StepEnv ctx r.1 c L r.2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ ClaimedSwept c es ∧
+    r.1.cells.val.length ≤ heap0.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * es.length +
+      supSum c es + E.length * E.length ∧
+    AnswerEnv ctx r.1 c L r.2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ ClaimedSwept c es ∧
     ∀ π, Swept c (Memo.ofEntries es) π → HasEntry es π
 
-theorem run_loop1_spec (hS : StepRefines) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
-    {E : List Entry} (hdet : Determinism c) (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i)
+theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
+    {E : List Entry} (hdet : Determinism c) (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (hEL : ∀ π, Swept c (Memo.ofEntries E) π → HasEntry E π)
-    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E) (hPairs : PairsOk c E) (hB : E.length < Usize.max)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E) (hSh : ShapeCostOk E) (hSupE : supSum c E ≤ 2 ^ 40) (hB : E.length < Usize.max)
     (hE30 : E.length ≤ 2 ^ 30) (hsv : SweptValSpec ctx c E)
     (hTF : ∀ es : List Entry, IsAnswer c es → ClaimedSwept c es → ∀ e ∈ es, ∀ w,
       e.outcome = .val w → InstDefinedIn c w)
     {heap0 : eval.heap.Heap} {psR : List Place} (hpsR : psR.length ≤ 2 ^ 32)
     (hroots : ∀ π, c.RootPlace π → π ∈ psR)
-    (hbud : heap0.cells.val.length + 2 * ((2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * E.length + 2 ^ 42) + (16 + 2 ^ 30) * E.length +
+    (hbud : heap0.cells.val.length + 2 * ((2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * E.length + 2 ^ 42) + (16 + 2 ^ 29 + 2 ^ 21) * E.length +
       E.length + E.length * E.length + 2 ^ 45 ≤ Usize.max)
-    (heap : eval.heap.Heap) (memo : eval.outcome.Memo) (queue processed : alloc.vec.Vec eval.outcome.Place)
+    (heap : eval.heap.Heap) (memo : eval.outcome.Memo) (queue : alloc.vec.Vec eval.outcome.Place)
+    (processed : eval.table.KeyTable)
     (head : Usize) (hinv : Loop1Inv ctx c L E heap0 psR (heap, memo, queue, processed, head)) :
-    eval.machine.run_loop1 ctx heap memo queue processed head ⦃ r => Loop1Post ctx c L E heap0 r ⦄ := by
+    eval.machine.run_loop1 ctx.program ctx.annotations ctx.tables ctx.request heap memo queue processed head ⦃ r => Loop1Post ctx c L E heap0 r ⦄ := by
   unfold eval.machine.run_loop1
   set Q : Nat := 2 ^ 32 + E.length * E.length with hQ
   apply loop.spec_decr_nat
     (measure := fun (q : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec eval.outcome.Place ×
-      alloc.vec.Vec eval.outcome.Place × Usize) =>
-      (E.length - q.2.2.2.1.val.length) * (Q + 1) + (Q - q.2.2.2.2.val))
+      eval.table.KeyTable × Usize) =>
+      (E.length - q.2.2.2.1.entries.val.length) * (Q + 1) + (Q - q.2.2.2.2.val))
     (inv := Loop1Inv ctx c L E heap0 psR)
   · rintro ⟨heap, memo, queue, processed, head⟩ hinv'
     obtain ⟨hh, es, qL, pL, hext, hgrow, henv, hsub, hcl, hq, hp, hpnd, hsw, hpE, hprev, hclos,
       hroot, hqlen⟩ := hinv'
     simp only at hh hext hgrow henv hsub hcl hq hp hprev hqlen ⊢
     unfold eval.machine.run_loop1.body
-    have hn : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1
-    have hw : WfHeap ctx.program.exprs.nodes.val heap.cells.val := henv.2.1.2.2.1
+    have hn : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
+    have hw : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
     have hA : IsAnswer c es := henv.2.2.2.2.2.2.1
     have hqL : qL.length = queue.val.length := (List.Forall₂.length_eq hq).symm
-    have hpL : pL.length = processed.val.length := (List.Forall₂.length_eq hp).symm
+    have hpL : pL.length = processed.entries.val.length := (placesHeld_length hp).symm
     have hlesE := ofEntries_le_ref hdet hA hE hsub
     have hpl_le : pL.length ≤ E.length := by
       refine places_le hE hpnd (fun π hπ => ?_)
       exact hEL π (Swept.mono hlesE (hsw π (hpE π hπ).2))
     have hesE := entries_le hE hA hsub
+    have hSes := supSum_le_of_ref hA hsub hSupE
     have hmul : pL.length * E.length ≤ E.length * E.length := Nat.mul_le_mul_right _ hpl_le
     have hQle : queue.val.length ≤ Q := by omega
     by_cases hlt : head < alloc.vec.Vec.len queue
@@ -116,46 +131,49 @@ theorem run_loop1_spec (hS : StepRefines) {ctx : eval.context.Ctx} {c : Ctx} {L 
       step as ⟨head1, hh1⟩
       obtain ⟨π, hπ⟩ : ∃ π, qL[head.val]? = some π :=
         ⟨qL[head.val]'(by omega), List.getElem?_eq_getElem (by omega)⟩
-      have hprep : PlaceRep ctx.program.exprs.nodes.val heap.cells.val p π := by
+      have hprep : PlaceRep ctx.program.exprs.nodes.val heap p π := by
         have h1 := (List.forall₂_iff_get.mp hq).2 head.val hhq (by omega)
         obtain ⟨_, h3⟩ := List.getElem?_eq_some_iff.mp hπ
         simp only [List.get_eq_getElem] at h1
         rw [hp0, ← h3]
         exact h1
-      have hps : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap.cells.val)
-          (alloc.vec.Vec.deref processed).val pL := by simpa [alloc.vec.Vec.deref] using hp
-      have hhas := has_place_spec hn hw hps hprep
-      step with hhas as ⟨b, hb⟩
-      by_cases hbt : b = true
-      · simp only [hbt, ite_true, spec_ok]
-        have hmem : π ∈ pL := hb.mp hbt
+      have hπq : π ∈ qL := List.mem_of_getElem? hπ
+      have hroomP : π ∉ pL → pL.length + 2 ≤ Usize.max := by
+        intro hnot
+        have h1 : (pL ++ [π]).length ≤ E.length := by
+          refine places_le hE (List.nodup_append.mpr ⟨hpnd, List.nodup_singleton π, ?_⟩) ?_
+          · intro x hx y hy; simp only [List.mem_singleton] at hy; subst hy
+            exact fun h => hnot (h ▸ hx)
+          · intro x hx
+            rcases List.mem_append.mp hx with hx | hx
+            · exact hEL x (Swept.mono hlesE (hsw x (hpE x hx).2))
+            · simp only [List.mem_singleton] at hx; subst hx
+              exact hEL x (Swept.mono hlesE (hsw x hπq))
+        simp only [List.length_append, List.length_singleton] at h1
+        omega
+      obtain ⟨rs, hrs, hrt⟩ := hp
+      step with places_insert_spec hn hw processed hrs hrt hprep hroomP as ⟨b, processed1, hins⟩
+      rcases hins with ⟨rfl, hnot, hkt1⟩ | ⟨rfl, hmem, rfl⟩
+      swap
+      · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
         have hA1 : head1.val ≤ queue.val.length := by omega
-        have hM1 : (E.length - processed.val.length) * (Q + 1) + (Q - head1.val) <
-            (E.length - processed.val.length) * (Q + 1) + (Q - head.val) := by omega
-        refine ⟨⟨hA1, es, qL, pL, hext, hgrow, henv, hsub, hcl, hq, hp, hpnd, hsw, hpE, ?_,
-          hclos, hroot, hqlen⟩, hM1⟩
+        refine ⟨⟨hA1, es, qL, pL, hext, hgrow, henv, hsub, hcl, hq, ⟨rs, hrs, hrt⟩, hpnd, hsw, hpE, ?_,
+          hclos, hroot, hqlen⟩, Nat.add_lt_add_left (by omega) _⟩
         intro k π' hk hk'
         simp only at hk
         by_cases hkh : k = head.val
         · subst hkh; rw [hπ] at hk'; cases hk'; exact hmem
         · exact hprev k π' (by omega) hk'
-      · have hbf : b = false := by simpa using hbt
-        subst hbf
-        simp only [Bool.false_eq_true, ite_false]
-        have hnot : π ∉ pL := fun h => by simpa using hb.mpr h
-        have hπq : π ∈ qL := List.mem_of_getElem? hπ
-        have hcapP : processed.val.length < Usize.max := by omega
-        step with alloc.vec.Vec.push_spec processed p hcapP as ⟨processed1, hproc1⟩
+      · simp only [↓reduceIte]
         have hswept : Swept c (Memo.ofEntries es) π := hsw π hπq
-        have hpsE : pairsSum es ≤ 2 ^ 41 := hPairs es hA hsub
-        have hbud' : heap.cells.val.length + (2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * E.length + (16 + 2 ^ 30) * E.length +
+        have hbud' : heap.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * E.length + (16 + 2 ^ 29 + 2 ^ 21) * E.length +
             E.length + 2 ^ 42 + 2 ^ 45 ≤ Usize.max := by omega
         have hidd : ∀ es', RunDone c E es es' π → ∀ w, Memo.ofEntries es' π = some (.val w) →
             InstDefinedIn c w := by
           intro es' hd w hw'
           obtain ⟨e, he, hep, heo⟩ := ofEntries_exists hw'
           exact hTF es' hd.1 (claimedSwept_extend hswept hcl hd) e he w heo
-        have hsweep := sweep_place_spec hS hdet hE hEall hEL hDB hNum hCost hHas hPC hPairs hB hE30 hbud' hsv hidd henv hsub
+        have hsweep := sweep_place_spec hS hC hdet hE hEall hEL hDB hNum hCost hHas hPC hSh hSupE hB hE30 hbud' hsv hidd henv hsub
           hswept hprep
         step with hsweep as ⟨found, heap1, memo1, es', hdone, hext1, hlen1, henv1, ps, hps, hnd,
           hpsE, hiff⟩
@@ -176,20 +194,20 @@ theorem run_loop1_spec (hS : StepRefines) {ctx : eval.context.Ctx} {c : Ctx} {L 
               exact hEL x (Swept.mono hlesE hswept)
         simp only [List.length_append, List.length_singleton] at hpl1
         have hesl : es.length ≤ es'.length := by rw [hnew]; simp
-        have hps01 : pairsSum es ≤ pairsSum es' := pairsSum_le_of_ext hdone.1 ⟨new, hnew⟩
+        have hS1 : supSum c es ≤ supSum c es' := supSum_ext hdone.2.1
         have hmul1 : (pL.length + 1) * E.length = pL.length * E.length + E.length := Nat.succ_mul _ _
         have hqq : queue1.val.length = queue.val.length + found.val.length := by rw [hq1]; simp
-        have hpr1 : processed1.val.length = processed.val.length + 1 := by rw [hproc1]; simp
+        have hpr1 : processed1.entries.val.length = processed.entries.val.length + 1 := by
+          rw [tableHolds_length hkt1, tableHolds_length hrt]; simp
         have hhd1 : head1.val = head.val + 1 := hh1
-        refine ⟨⟨?_, es', qL ++ ps, pL ++ [π], List.IsPrefix.trans hext hext1, ?_, henv1,
+        refine ⟨⟨?_, es', qL ++ ps, pL ++ [π], HeapSpec.heapExtends_trans hext hext1, ?_, henv1,
           hdone.2.2.1, claimedSwept_extend hswept hcl hdone, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
         · dsimp only; omega
         · dsimp only; simp only [List.length_append, List.length_singleton]; rw [hmul1]; omega
         · rw [hq1]; simp only [List.drop_zero]
           exact List.rel_append (placesMono hext1 hq) hps
-        · rw [hproc1]
-          exact List.rel_append (placesMono hext1 hp)
-            (List.Forall₂.cons (placeMono hext1 hprep) List.Forall₂.nil)
+        · exact ⟨rs ++ [p], List.rel_append (placesMono hext1 hrs)
+            (List.Forall₂.cons (placeMono hext1 hprep) List.Forall₂.nil), hkt1⟩
         · exact List.nodup_append.mpr ⟨hpnd, List.nodup_singleton π, fun x hx y hy => by
             simp only [List.mem_singleton] at hy; subst hy; exact fun h => hnot (h ▸ hx)⟩
         · intro x hx
@@ -225,9 +243,10 @@ theorem run_loop1_spec (hS : StepRefines) {ctx : eval.context.Ctx} {c : Ctx} {L 
             exact List.mem_append_right _ ((hiff x').mpr ⟨w, hxw, hx'⟩)
         · intro x hx; exact List.mem_append_left _ (hroot x hx)
         · simp only [List.length_append, List.length_singleton]; rw [hqq, hfl']; rw [hmul1]; omega
-        · have hmeq : (E.length - processed.val.length) * (Q + 1) =
-              (E.length - processed1.val.length) * (Q + 1) + (Q + 1) := by
-            have : E.length - processed.val.length = (E.length - processed1.val.length) + 1 := by
+        · have hmeq : (E.length - processed.entries.val.length) * (Q + 1) =
+              (E.length - processed1.entries.val.length) * (Q + 1) + (Q + 1) := by
+            have : E.length - processed.entries.val.length =
+                (E.length - processed1.entries.val.length) + 1 := by
               omega
             rw [this, Nat.succ_mul]
           omega

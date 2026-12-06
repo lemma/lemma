@@ -10,6 +10,16 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
+theorem kd_vec_index {α : Type} (v : alloc.vec.Vec α) (i : Usize) (h : i.val < v.val.length) :
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i = ok v.val[i.val] := by
+  rw [alloc.vec.Vec.index_slice_index]
+  obtain ⟨x, hx, hxe⟩ := spec_imp_exists (alloc.vec.Vec.index_usize_spec v i h)
+  rw [hx, hxe]
+
+theorem kd_vec_index_spec {α : Type} (v : alloc.vec.Vec α) (i : Usize) (h : i.val < v.val.length) :
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i ⦃ x => x = v.val[i.val] ⦄ := by
+  rw [kd_vec_index v i h, spec_ok]
+
 theorem kd_copy_ids_loop_spec (a : Slice Usize) (copy : alloc.vec.Vec Usize) (i : Usize)
     (hb : copy.val.length + a.val.length ≤ Usize.max) :
     eval.copies.copy_ids_loop a copy i ⦃ r => r.val = copy.val ++ a.val.drop i.val ⦄ := by

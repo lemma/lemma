@@ -26,8 +26,8 @@ theorem segRep_fun {s : eval.heap.Seg} {g g' : Segment} (h : SegRep s g) (h' : S
   cases s <;> cases g <;> cases g' <;> simp_all [SegRep]
   all_goals exact natRep_fun ‹_› ‹_›
 
-theorem pathFun {cs : List eval.heap.Cell} {i : Nat} {k : Key} (h : PathRep cs i k) :
-    ∀ k', PathRep cs i k' → k = k' := by
+theorem pathFun {heap : eval.heap.Heap} {i : Nat} {k : Key} (h : PathRep heap i k) :
+    ∀ k', PathRep heap i k' → k = k' := by
   induction h with
   | nil h =>
     intro k' hk'
@@ -43,36 +43,65 @@ theorem pathFun {cs : List eval.heap.Cell} {i : Nat} {k : Key} (h : PathRep cs i
       cases e
       rw [ih _ hp', segRep_fun hs hs']
 
-theorem valueFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : Nat} {v : Value}
-    (h : ValueRep nodes cs i v) : ∀ z, ValueRep nodes cs i z → v = z := by
+theorem dimListRep_fun {v : List (Usize × I64)} {d d' : Dimension} (h : DimListRep v d)
+    (h' : DimListRep v d') : d = d' :=
+  Finsupp.ext fun m => by rw [h.2.2 m, h'.2.2 m]
+
+/-- The measure of an amount in a cell stands for one measure. -/
+theorem cellMeasRep_fun {heap : eval.heap.Heap} {m : eval.heap.Measure} {n n' : Meas}
+    (h : CellMeasRep heap m n) (h' : CellMeasRep heap m n') : n = n' := by
+  cases m <;> cases n <;> cases n' <;> simp only [CellMeasRep] at h h' ⊢
+  rw [dimListRep_fun h.2 h'.2]
+
+/-- The number of a cell stands for one representation. -/
+theorem numberRep_fun {heap : eval.heap.Heap} {x : eval.heap.Number}
+    {r r' : math.rationals.Rational} (h : NumberRep heap x r) (h' : NumberRep heap x r') :
+    r = r' := by
+  cases x with
+  | Small s => simp only [NumberRep] at h h'; rw [h, h']
+  | Large neg s n =>
+    obtain ⟨p, rfl, hn, -, -, hnum, hden⟩ := h
+    obtain ⟨p', rfl, hn', -, -, hnum', hden'⟩ := h'
+    obtain ⟨a, ⟨na⟩, ⟨da⟩⟩ := p
+    obtain ⟨b, ⟨nb⟩, ⟨db⟩⟩ := p'
+    simp only at hn hn' hnum hnum' hden hden'
+    subst hn hn'
+    rw [(alloc.vec.Vec.eq_iff na nb).mpr (hnum.trans hnum'.symm),
+      (alloc.vec.Vec.eq_iff da db).mpr (hden.trans hden'.symm)]
+
+theorem valueFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat} {v : Value}
+    (h : ValueRep nodes heap i v) : ∀ z, ValueRep nodes heap i z → v = z := by
   refine ValueRep.rec
-    (motive_1 := fun i x _ => ∀ z, ValueRep nodes cs i z → x = z)
-    (motive_2 := fun i x _ => ∀ z, ThunkRep nodes cs i z → x = z)
-    (motive_3 := fun i x _ => ∀ z, InstanceRep nodes cs i z → x = z)
-    (motive_4 := fun i x _ => ∀ z, FrameRep nodes cs i z → x = z)
-    (motive_5 := fun a b _ => ∀ b', InstArgsRep nodes cs a b' → b = b')
-    (motive_6 := fun a b _ => ∀ b', BindsRep nodes cs a b' → b = b')
-    (motive_7 := fun a b _ => ∀ b', RowsRep nodes cs a b' → b = b')
-    (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes cs) a b' → b = b')
-    (motive_9 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes cs) a b' → b = b')
+    (motive_1 := fun i x _ => ∀ z, ValueRep nodes heap i z → x = z)
+    (motive_2 := fun i x _ => ∀ z, ThunkRep nodes heap i z → x = z)
+    (motive_3 := fun i x _ => ∀ z, InstanceRep nodes heap i z → x = z)
+    (motive_4 := fun i x _ => ∀ z, FrameRep nodes heap i z → x = z)
+    (motive_5 := fun a b _ => ∀ b', InstArgsRep nodes heap a b' → b = b')
+    (motive_6 := fun vs a b _ => ∀ b', RowsRep nodes heap vs a b' → b = b')
+    (motive_7 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes heap) a b' → b = b')
+    (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes heap) a b' → b = b')
     ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
-    ?k_frame ?k_argsNil ?k_argsCons ?k_bindsNil ?k_bindsCons ?k_rowsNil ?k_rowsCons ?k_thNil
-    ?k_thCons ?k_vNil ?k_vCons h
+    ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
+    ?k_vCons h
   case k_bool =>
     intro i b h z hz
     cases hz <;> simp_all
   case k_num =>
-    intro i r q h hv hq z hz
-    cases hz <;> simp_all
-  case k_amt =>
-    intro i r m q n h hv hq hm z hz
+    intro i x r q h hr hv hq z hz
     cases hz
     all_goals try (simp_all; done)
-    rename_i hv' hq' hm' h'
+    rename_i x' r' hr' hv' hq' h'
     cases cell_eq h h'
-    rw [← hq, ← hq', measRep_fun hm hm']
+    rw [← hq, ← hq', numberRep_fun hr hr']
+  case k_amt =>
+    intro i x r m q n h hr hv hq hm z hz
+    cases hz
+    all_goals try (simp_all; done)
+    rename_i x' r' m' n' hr' hv' hq' hm' h'
+    cases cell_eq h h'
+    rw [← hq, ← hq', numberRep_fun hr hr', cellMeasRep_fun hm hm']
   case k_text =>
-    intro i v ps h hp z hz
+    intro i s ps h hs hp z hz
     cases hz <;> simp_all
   case k_range =>
     intro i a b x y h hx hy ihx ihy z hz
@@ -82,7 +111,7 @@ theorem valueFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     cases cell_eq h h'
     rw [ihx _ hx', ihy _ hy']
   case k_list =>
-    intro i v ts h ht ih z hz
+    intro i s ts h hs ht ih z hz
     cases hz
     all_goals try (simp_all; done)
     rename_i ts' ht' h'
@@ -96,7 +125,7 @@ theorem valueFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     cases cell_eq h h'
     rw [ih _ hj']
   case k_keyed =>
-    intro i rows rl h hr ih z hz
+    intro i s v rl h hs hv hr ih z hz
     cases hz
     all_goals try (simp_all; done)
     rename_i rl' hr' h'
@@ -117,17 +146,29 @@ theorem valueFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     cases cell_eq h h'
     rw [exprFun he _ he', ih _ hf']
   case k_mk =>
-    intro i d p args dl k al h hd hp ha ih z hz
+    intro i d p s dl k al h hd hp hs ha ih z hz
     cases hz
-    rename_i dl' k' al' hd' hp' ha' h'
+    rename_i dl' k' al' hd' hp' hs' ha' h'
     cases cell_eq h h'
     rw [natRep_fun hd hd', pathFun hp _ hp', ih _ ha']
-  case k_frame =>
-    intro i j bs o I bl ol h hj hb ho ihj ihb z hz
+  case k_root =>
+    intro i j o I ol h hj ho ihj z hz
     cases hz
-    rename_i I' bl' ol' hj' hb' ho' h'
+    all_goals try (simp_all; done)
+    rename_i I' ol' hj' ho' h'
     cases cell_eq h h'
-    rw [ihj _ hj', ihb _ hb', optNatRep_fun ho ho']
+    rw [ihj _ hj', optNatRep_fun ho ho']
+  case k_cons =>
+    intro i j p o b I bl ol t n e h hj ho ht hn he hp ihj iht ihp z hz
+    cases hz
+    all_goals try (simp_all; done)
+    rename_i I' bl' ol' t' n' e' hj' ho' ht' hn' he' hp' h'
+    cases cell_eq h h'
+    have hI := ihj _ hj'
+    subst hI
+    have hb := ihp _ hp'
+    injection hb with _ hbl hol
+    rw [iht _ ht', natRep_fun hn hn', exprFun he _ he', hbl, hol]
   case k_argsNil =>
     intro z hz
     cases hz; rfl
@@ -136,21 +177,13 @@ theorem valueFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     cases hz
     rename_i l' t' rest' hl' ht' hr'
     rw [natRep_fun hl hl', iht _ ht', ihr _ hr']
-  case k_bindsNil =>
-    intro z hz
-    cases hz; rfl
-  case k_bindsCons =>
-    intro b xs t j e rest ht hj he hr iht ihr z hz
-    cases hz
-    rename_i t' j' e' rest' ht' hj' he' hr'
-    rw [iht _ ht', natRep_fun hj hj', exprFun he _ he', ihr _ hr']
   case k_rowsNil =>
-    intro z hz
+    intro vs z hz
     cases hz; rfl
   case k_rowsCons =>
-    intro r xs I ks rest hi hk hr ihi ihk ihr z hz
+    intro vs r xs I ks rest hi hs hk hr ihi ihk ihr z hz
     cases hz
-    rename_i I' ks' rest' hi' hk' hr'
+    rename_i I' ks' rest' hi' hs' hk' hr'
     rw [ihi _ hi', ihk _ hk', ihr _ hr']
   case k_thNil =>
     intro z hz
@@ -169,36 +202,39 @@ theorem valueFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     rename_i b' l2' h1' h2'
     rw [ih1 _ h1', ih2 _ h2']
 
-theorem thunkFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : Nat} {v : Ir.Thunk}
-    (h : ThunkRep nodes cs i v) : ∀ z, ThunkRep nodes cs i z → v = z := by
+theorem thunkFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat} {v : Ir.Thunk}
+    (h : ThunkRep nodes heap i v) : ∀ z, ThunkRep nodes heap i z → v = z := by
   refine ThunkRep.rec
-    (motive_1 := fun i x _ => ∀ z, ValueRep nodes cs i z → x = z)
-    (motive_2 := fun i x _ => ∀ z, ThunkRep nodes cs i z → x = z)
-    (motive_3 := fun i x _ => ∀ z, InstanceRep nodes cs i z → x = z)
-    (motive_4 := fun i x _ => ∀ z, FrameRep nodes cs i z → x = z)
-    (motive_5 := fun a b _ => ∀ b', InstArgsRep nodes cs a b' → b = b')
-    (motive_6 := fun a b _ => ∀ b', BindsRep nodes cs a b' → b = b')
-    (motive_7 := fun a b _ => ∀ b', RowsRep nodes cs a b' → b = b')
-    (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes cs) a b' → b = b')
-    (motive_9 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes cs) a b' → b = b')
+    (motive_1 := fun i x _ => ∀ z, ValueRep nodes heap i z → x = z)
+    (motive_2 := fun i x _ => ∀ z, ThunkRep nodes heap i z → x = z)
+    (motive_3 := fun i x _ => ∀ z, InstanceRep nodes heap i z → x = z)
+    (motive_4 := fun i x _ => ∀ z, FrameRep nodes heap i z → x = z)
+    (motive_5 := fun a b _ => ∀ b', InstArgsRep nodes heap a b' → b = b')
+    (motive_6 := fun vs a b _ => ∀ b', RowsRep nodes heap vs a b' → b = b')
+    (motive_7 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes heap) a b' → b = b')
+    (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes heap) a b' → b = b')
     ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
-    ?k_frame ?k_argsNil ?k_argsCons ?k_bindsNil ?k_bindsCons ?k_rowsNil ?k_rowsCons ?k_thNil
-    ?k_thCons ?k_vNil ?k_vCons h
+    ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
+    ?k_vCons h
   case k_bool =>
     intro i b h z hz
     cases hz <;> simp_all
   case k_num =>
-    intro i r q h hv hq z hz
-    cases hz <;> simp_all
-  case k_amt =>
-    intro i r m q n h hv hq hm z hz
+    intro i x r q h hr hv hq z hz
     cases hz
     all_goals try (simp_all; done)
-    rename_i hv' hq' hm' h'
+    rename_i x' r' hr' hv' hq' h'
     cases cell_eq h h'
-    rw [← hq, ← hq', measRep_fun hm hm']
+    rw [← hq, ← hq', numberRep_fun hr hr']
+  case k_amt =>
+    intro i x r m q n h hr hv hq hm z hz
+    cases hz
+    all_goals try (simp_all; done)
+    rename_i x' r' m' n' hr' hv' hq' hm' h'
+    cases cell_eq h h'
+    rw [← hq, ← hq', numberRep_fun hr hr', cellMeasRep_fun hm hm']
   case k_text =>
-    intro i v ps h hp z hz
+    intro i s ps h hs hp z hz
     cases hz <;> simp_all
   case k_range =>
     intro i a b x y h hx hy ihx ihy z hz
@@ -208,7 +244,7 @@ theorem thunkFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     cases cell_eq h h'
     rw [ihx _ hx', ihy _ hy']
   case k_list =>
-    intro i v ts h ht ih z hz
+    intro i s ts h hs ht ih z hz
     cases hz
     all_goals try (simp_all; done)
     rename_i ts' ht' h'
@@ -222,7 +258,7 @@ theorem thunkFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     cases cell_eq h h'
     rw [ih _ hj']
   case k_keyed =>
-    intro i rows rl h hr ih z hz
+    intro i s v rl h hs hv hr ih z hz
     cases hz
     all_goals try (simp_all; done)
     rename_i rl' hr' h'
@@ -243,17 +279,29 @@ theorem thunkFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     cases cell_eq h h'
     rw [exprFun he _ he', ih _ hf']
   case k_mk =>
-    intro i d p args dl k al h hd hp ha ih z hz
+    intro i d p s dl k al h hd hp hs ha ih z hz
     cases hz
-    rename_i dl' k' al' hd' hp' ha' h'
+    rename_i dl' k' al' hd' hp' hs' ha' h'
     cases cell_eq h h'
     rw [natRep_fun hd hd', pathFun hp _ hp', ih _ ha']
-  case k_frame =>
-    intro i j bs o I bl ol h hj hb ho ihj ihb z hz
+  case k_root =>
+    intro i j o I ol h hj ho ihj z hz
     cases hz
-    rename_i I' bl' ol' hj' hb' ho' h'
+    all_goals try (simp_all; done)
+    rename_i I' ol' hj' ho' h'
     cases cell_eq h h'
-    rw [ihj _ hj', ihb _ hb', optNatRep_fun ho ho']
+    rw [ihj _ hj', optNatRep_fun ho ho']
+  case k_cons =>
+    intro i j p o b I bl ol t n e h hj ho ht hn he hp ihj iht ihp z hz
+    cases hz
+    all_goals try (simp_all; done)
+    rename_i I' bl' ol' t' n' e' hj' ho' ht' hn' he' hp' h'
+    cases cell_eq h h'
+    have hI := ihj _ hj'
+    subst hI
+    have hb := ihp _ hp'
+    injection hb with _ hbl hol
+    rw [iht _ ht', natRep_fun hn hn', exprFun he _ he', hbl, hol]
   case k_argsNil =>
     intro z hz
     cases hz; rfl
@@ -262,21 +310,13 @@ theorem thunkFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     cases hz
     rename_i l' t' rest' hl' ht' hr'
     rw [natRep_fun hl hl', iht _ ht', ihr _ hr']
-  case k_bindsNil =>
-    intro z hz
-    cases hz; rfl
-  case k_bindsCons =>
-    intro b xs t j e rest ht hj he hr iht ihr z hz
-    cases hz
-    rename_i t' j' e' rest' ht' hj' he' hr'
-    rw [iht _ ht', natRep_fun hj hj', exprFun he _ he', ihr _ hr']
   case k_rowsNil =>
-    intro z hz
+    intro vs z hz
     cases hz; rfl
   case k_rowsCons =>
-    intro r xs I ks rest hi hk hr ihi ihk ihr z hz
+    intro vs r xs I ks rest hi hs hk hr ihi ihk ihr z hz
     cases hz
-    rename_i I' ks' rest' hi' hk' hr'
+    rename_i I' ks' rest' hi' hs' hk' hr'
     rw [ihi _ hi', ihk _ hk', ihr _ hr']
   case k_thNil =>
     intro z hz
@@ -295,36 +335,39 @@ theorem thunkFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     rename_i b' l2' h1' h2'
     rw [ih1 _ h1', ih2 _ h2']
 
-theorem instanceFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : Nat} {v : Instance}
-    (h : InstanceRep nodes cs i v) : ∀ z, InstanceRep nodes cs i z → v = z := by
+theorem instanceFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat} {v : Instance}
+    (h : InstanceRep nodes heap i v) : ∀ z, InstanceRep nodes heap i z → v = z := by
   refine InstanceRep.rec
-    (motive_1 := fun i x _ => ∀ z, ValueRep nodes cs i z → x = z)
-    (motive_2 := fun i x _ => ∀ z, ThunkRep nodes cs i z → x = z)
-    (motive_3 := fun i x _ => ∀ z, InstanceRep nodes cs i z → x = z)
-    (motive_4 := fun i x _ => ∀ z, FrameRep nodes cs i z → x = z)
-    (motive_5 := fun a b _ => ∀ b', InstArgsRep nodes cs a b' → b = b')
-    (motive_6 := fun a b _ => ∀ b', BindsRep nodes cs a b' → b = b')
-    (motive_7 := fun a b _ => ∀ b', RowsRep nodes cs a b' → b = b')
-    (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes cs) a b' → b = b')
-    (motive_9 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes cs) a b' → b = b')
+    (motive_1 := fun i x _ => ∀ z, ValueRep nodes heap i z → x = z)
+    (motive_2 := fun i x _ => ∀ z, ThunkRep nodes heap i z → x = z)
+    (motive_3 := fun i x _ => ∀ z, InstanceRep nodes heap i z → x = z)
+    (motive_4 := fun i x _ => ∀ z, FrameRep nodes heap i z → x = z)
+    (motive_5 := fun a b _ => ∀ b', InstArgsRep nodes heap a b' → b = b')
+    (motive_6 := fun vs a b _ => ∀ b', RowsRep nodes heap vs a b' → b = b')
+    (motive_7 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes heap) a b' → b = b')
+    (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes heap) a b' → b = b')
     ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
-    ?k_frame ?k_argsNil ?k_argsCons ?k_bindsNil ?k_bindsCons ?k_rowsNil ?k_rowsCons ?k_thNil
-    ?k_thCons ?k_vNil ?k_vCons h
+    ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
+    ?k_vCons h
   case k_bool =>
     intro i b h z hz
     cases hz <;> simp_all
   case k_num =>
-    intro i r q h hv hq z hz
-    cases hz <;> simp_all
-  case k_amt =>
-    intro i r m q n h hv hq hm z hz
+    intro i x r q h hr hv hq z hz
     cases hz
     all_goals try (simp_all; done)
-    rename_i hv' hq' hm' h'
+    rename_i x' r' hr' hv' hq' h'
     cases cell_eq h h'
-    rw [← hq, ← hq', measRep_fun hm hm']
+    rw [← hq, ← hq', numberRep_fun hr hr']
+  case k_amt =>
+    intro i x r m q n h hr hv hq hm z hz
+    cases hz
+    all_goals try (simp_all; done)
+    rename_i x' r' m' n' hr' hv' hq' hm' h'
+    cases cell_eq h h'
+    rw [← hq, ← hq', numberRep_fun hr hr', cellMeasRep_fun hm hm']
   case k_text =>
-    intro i v ps h hp z hz
+    intro i s ps h hs hp z hz
     cases hz <;> simp_all
   case k_range =>
     intro i a b x y h hx hy ihx ihy z hz
@@ -334,7 +377,7 @@ theorem instanceFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i
     cases cell_eq h h'
     rw [ihx _ hx', ihy _ hy']
   case k_list =>
-    intro i v ts h ht ih z hz
+    intro i s ts h hs ht ih z hz
     cases hz
     all_goals try (simp_all; done)
     rename_i ts' ht' h'
@@ -348,7 +391,7 @@ theorem instanceFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i
     cases cell_eq h h'
     rw [ih _ hj']
   case k_keyed =>
-    intro i rows rl h hr ih z hz
+    intro i s v rl h hs hv hr ih z hz
     cases hz
     all_goals try (simp_all; done)
     rename_i rl' hr' h'
@@ -369,17 +412,29 @@ theorem instanceFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i
     cases cell_eq h h'
     rw [exprFun he _ he', ih _ hf']
   case k_mk =>
-    intro i d p args dl k al h hd hp ha ih z hz
+    intro i d p s dl k al h hd hp hs ha ih z hz
     cases hz
-    rename_i dl' k' al' hd' hp' ha' h'
+    rename_i dl' k' al' hd' hp' hs' ha' h'
     cases cell_eq h h'
     rw [natRep_fun hd hd', pathFun hp _ hp', ih _ ha']
-  case k_frame =>
-    intro i j bs o I bl ol h hj hb ho ihj ihb z hz
+  case k_root =>
+    intro i j o I ol h hj ho ihj z hz
     cases hz
-    rename_i I' bl' ol' hj' hb' ho' h'
+    all_goals try (simp_all; done)
+    rename_i I' ol' hj' ho' h'
     cases cell_eq h h'
-    rw [ihj _ hj', ihb _ hb', optNatRep_fun ho ho']
+    rw [ihj _ hj', optNatRep_fun ho ho']
+  case k_cons =>
+    intro i j p o b I bl ol t n e h hj ho ht hn he hp ihj iht ihp z hz
+    cases hz
+    all_goals try (simp_all; done)
+    rename_i I' bl' ol' t' n' e' hj' ho' ht' hn' he' hp' h'
+    cases cell_eq h h'
+    have hI := ihj _ hj'
+    subst hI
+    have hb := ihp _ hp'
+    injection hb with _ hbl hol
+    rw [iht _ ht', natRep_fun hn hn', exprFun he _ he', hbl, hol]
   case k_argsNil =>
     intro z hz
     cases hz; rfl
@@ -388,21 +443,13 @@ theorem instanceFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i
     cases hz
     rename_i l' t' rest' hl' ht' hr'
     rw [natRep_fun hl hl', iht _ ht', ihr _ hr']
-  case k_bindsNil =>
-    intro z hz
-    cases hz; rfl
-  case k_bindsCons =>
-    intro b xs t j e rest ht hj he hr iht ihr z hz
-    cases hz
-    rename_i t' j' e' rest' ht' hj' he' hr'
-    rw [iht _ ht', natRep_fun hj hj', exprFun he _ he', ihr _ hr']
   case k_rowsNil =>
-    intro z hz
+    intro vs z hz
     cases hz; rfl
   case k_rowsCons =>
-    intro r xs I ks rest hi hk hr ihi ihk ihr z hz
+    intro vs r xs I ks rest hi hs hk hr ihi ihk ihr z hz
     cases hz
-    rename_i I' ks' rest' hi' hk' hr'
+    rename_i I' ks' rest' hi' hs' hk' hr'
     rw [ihi _ hi', ihk _ hk', ihr _ hr']
   case k_thNil =>
     intro z hz
@@ -421,36 +468,39 @@ theorem instanceFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i
     rename_i b' l2' h1' h2'
     rw [ih1 _ h1', ih2 _ h2']
 
-theorem frameFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : Nat} {v : Frame}
-    (h : FrameRep nodes cs i v) : ∀ z, FrameRep nodes cs i z → v = z := by
+theorem frameFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat} {v : Frame}
+    (h : FrameRep nodes heap i v) : ∀ z, FrameRep nodes heap i z → v = z := by
   refine FrameRep.rec
-    (motive_1 := fun i x _ => ∀ z, ValueRep nodes cs i z → x = z)
-    (motive_2 := fun i x _ => ∀ z, ThunkRep nodes cs i z → x = z)
-    (motive_3 := fun i x _ => ∀ z, InstanceRep nodes cs i z → x = z)
-    (motive_4 := fun i x _ => ∀ z, FrameRep nodes cs i z → x = z)
-    (motive_5 := fun a b _ => ∀ b', InstArgsRep nodes cs a b' → b = b')
-    (motive_6 := fun a b _ => ∀ b', BindsRep nodes cs a b' → b = b')
-    (motive_7 := fun a b _ => ∀ b', RowsRep nodes cs a b' → b = b')
-    (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes cs) a b' → b = b')
-    (motive_9 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes cs) a b' → b = b')
+    (motive_1 := fun i x _ => ∀ z, ValueRep nodes heap i z → x = z)
+    (motive_2 := fun i x _ => ∀ z, ThunkRep nodes heap i z → x = z)
+    (motive_3 := fun i x _ => ∀ z, InstanceRep nodes heap i z → x = z)
+    (motive_4 := fun i x _ => ∀ z, FrameRep nodes heap i z → x = z)
+    (motive_5 := fun a b _ => ∀ b', InstArgsRep nodes heap a b' → b = b')
+    (motive_6 := fun vs a b _ => ∀ b', RowsRep nodes heap vs a b' → b = b')
+    (motive_7 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes heap) a b' → b = b')
+    (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes heap) a b' → b = b')
     ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
-    ?k_frame ?k_argsNil ?k_argsCons ?k_bindsNil ?k_bindsCons ?k_rowsNil ?k_rowsCons ?k_thNil
-    ?k_thCons ?k_vNil ?k_vCons h
+    ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
+    ?k_vCons h
   case k_bool =>
     intro i b h z hz
     cases hz <;> simp_all
   case k_num =>
-    intro i r q h hv hq z hz
-    cases hz <;> simp_all
-  case k_amt =>
-    intro i r m q n h hv hq hm z hz
+    intro i x r q h hr hv hq z hz
     cases hz
     all_goals try (simp_all; done)
-    rename_i hv' hq' hm' h'
+    rename_i x' r' hr' hv' hq' h'
     cases cell_eq h h'
-    rw [← hq, ← hq', measRep_fun hm hm']
+    rw [← hq, ← hq', numberRep_fun hr hr']
+  case k_amt =>
+    intro i x r m q n h hr hv hq hm z hz
+    cases hz
+    all_goals try (simp_all; done)
+    rename_i x' r' m' n' hr' hv' hq' hm' h'
+    cases cell_eq h h'
+    rw [← hq, ← hq', numberRep_fun hr hr', cellMeasRep_fun hm hm']
   case k_text =>
-    intro i v ps h hp z hz
+    intro i s ps h hs hp z hz
     cases hz <;> simp_all
   case k_range =>
     intro i a b x y h hx hy ihx ihy z hz
@@ -460,7 +510,7 @@ theorem frameFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     cases cell_eq h h'
     rw [ihx _ hx', ihy _ hy']
   case k_list =>
-    intro i v ts h ht ih z hz
+    intro i s ts h hs ht ih z hz
     cases hz
     all_goals try (simp_all; done)
     rename_i ts' ht' h'
@@ -474,7 +524,7 @@ theorem frameFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     cases cell_eq h h'
     rw [ih _ hj']
   case k_keyed =>
-    intro i rows rl h hr ih z hz
+    intro i s v rl h hs hv hr ih z hz
     cases hz
     all_goals try (simp_all; done)
     rename_i rl' hr' h'
@@ -495,17 +545,29 @@ theorem frameFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     cases cell_eq h h'
     rw [exprFun he _ he', ih _ hf']
   case k_mk =>
-    intro i d p args dl k al h hd hp ha ih z hz
+    intro i d p s dl k al h hd hp hs ha ih z hz
     cases hz
-    rename_i dl' k' al' hd' hp' ha' h'
+    rename_i dl' k' al' hd' hp' hs' ha' h'
     cases cell_eq h h'
     rw [natRep_fun hd hd', pathFun hp _ hp', ih _ ha']
-  case k_frame =>
-    intro i j bs o I bl ol h hj hb ho ihj ihb z hz
+  case k_root =>
+    intro i j o I ol h hj ho ihj z hz
     cases hz
-    rename_i I' bl' ol' hj' hb' ho' h'
+    all_goals try (simp_all; done)
+    rename_i I' ol' hj' ho' h'
     cases cell_eq h h'
-    rw [ihj _ hj', ihb _ hb', optNatRep_fun ho ho']
+    rw [ihj _ hj', optNatRep_fun ho ho']
+  case k_cons =>
+    intro i j p o b I bl ol t n e h hj ho ht hn he hp ihj iht ihp z hz
+    cases hz
+    all_goals try (simp_all; done)
+    rename_i I' bl' ol' t' n' e' hj' ho' ht' hn' he' hp' h'
+    cases cell_eq h h'
+    have hI := ihj _ hj'
+    subst hI
+    have hb := ihp _ hp'
+    injection hb with _ hbl hol
+    rw [iht _ ht', natRep_fun hn hn', exprFun he _ he', hbl, hol]
   case k_argsNil =>
     intro z hz
     cases hz; rfl
@@ -514,21 +576,13 @@ theorem frameFun {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {i : 
     cases hz
     rename_i l' t' rest' hl' ht' hr'
     rw [natRep_fun hl hl', iht _ ht', ihr _ hr']
-  case k_bindsNil =>
-    intro z hz
-    cases hz; rfl
-  case k_bindsCons =>
-    intro b xs t j e rest ht hj he hr iht ihr z hz
-    cases hz
-    rename_i t' j' e' rest' ht' hj' he' hr'
-    rw [iht _ ht', natRep_fun hj hj', exprFun he _ he', ihr _ hr']
   case k_rowsNil =>
-    intro z hz
+    intro vs z hz
     cases hz; rfl
   case k_rowsCons =>
-    intro r xs I ks rest hi hk hr ihi ihk ihr z hz
+    intro vs r xs I ks rest hi hs hk hr ihi ihk ihr z hz
     cases hz
-    rename_i I' ks' rest' hi' hk' hr'
+    rename_i I' ks' rest' hi' hs' hk' hr'
     rw [ihi _ hi', ihk _ hk', ihr _ hr']
   case k_thNil =>
     intro z hz

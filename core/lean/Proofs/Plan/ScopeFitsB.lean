@@ -68,7 +68,7 @@ theorem scopeA_fitsB_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
     (hcnt0 : next0.val + (L0.map (·.2.size)).sum ≤ N)
     (hH0 : ∀ p ∈ L0, P.HasExpr p.1) :
     plan.scope.fits_loop0 rp ra stack0 next0 ⦃ r => r = true ↔ Ann.Fits x e ⦄ := by
-  have hwf := hin.2.1
+  have hwf := hin.2.1.1
   have hwa := hin.2.2.2.1
   have hrep := hin.2.2.2.2.1
   unfold plan.scope.fits_loop0

@@ -113,7 +113,7 @@ theorem listLen_le_lenOf (o : Outcome) : o.listLen ≤ lenOf (some o) := by
 /-- A list or table that an entry of an answer holds has at most `longest` elements. -/
 theorem listLen_le_longest {c : Ctx} {A : Annotations} {L : Limits} {E : List Entry}
     (hS : Setup c A L) (hA : IsAnswer c E)
-    (hall : ∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i) :
+    (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) :
     ∀ e ∈ E, e.outcome.listLen ≤ longest := by
   intro e he
   have hM := Memo.ofEntries_of_mem hA.1 he
@@ -125,7 +125,7 @@ theorem listLen_le_longest {c : Ctx} {A : Annotations} {L : Limits} {E : List En
       by_contra hno
       apply hS.planned.hsmall
       unfold TooLarge
-      refine Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨d, D, hD, Or.inr (Or.inr (Or.inr ⟨ro.2, ?_, hno⟩))⟩))))
+      refine Or.inr (Or.inr (Or.inr (Or.inr ⟨d, D, hD, Or.inr (Or.inr (Or.inr ⟨ro.2, ?_, hno⟩))⟩)))
       exact List.mem_map_of_mem hro
     have h2 : (n.1, n.2.1, n.2.2.1, n.2.2.2.1) ∈
         Expr.occFuel (SizeOf.sizeOf ro.2.1 + 1) (c.prog.framesOf A L.rows d) false ro.2.2 ro.2.1 := by
@@ -137,26 +137,5 @@ theorem listLen_le_longest {c : Ctx} {A : Annotations} {L : Limits} {E : List En
   · obtain ⟨d, D, j, t, r, -, -, -, -, hπ⟩ := mem_sizeOfPlaces.mp h
     have := listLen_sizeOf hA he (m := t.measure) (u := r.name) (by rw [hπ])
     omega
-
-/-- A list or table that a rule from the memo of an answer gives, for a place that an answer of the
-plan has an entry for, has at most `2^30` elements: the rule agrees with the entry of that answer. -/
-theorem listLen_of_step {c : Ctx} {L : Limits} {es E : List Entry} (hS : Setup c c.ann L)
-    (hes : IsAnswer c es) (hE : IsAnswer c E)
-    (hall : ∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i)
-    {π : Place} (hent : HasEntry E π) {rs : List Place} {o : Outcome}
-    (hst : Step c (Memo.ofEntries es) π rs o) : o.listLen ≤ 2 ^ 30 := by
-  obtain ⟨e, he, rfl⟩ := hent
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
-  have hagree : (Memo.ofEntries es).Agree (Memo.ofEntries E) := by
-    intro x o1 o2 h1 h2
-    obtain ⟨a, ha, hax, hao⟩ := ofEntries_exists h1
-    obtain ⟨b, hb, hbx, hbo⟩ := ofEntries_exists h2
-    rw [← hao, ← hbo]
-    exact (determinism c es E hes hE a ha b hb (hax.trans hbx.symm)).1
-  have := (Step.det hagree hst (step_of_answer hE hi)).2
-  rw [this]
-  have h2 := listLen_le_longest hS hE hall e he
-  have h3 : longest ≤ 2 ^ 30 := by unfold longest; norm_num
-  omega
 
 end Lemma.Machine

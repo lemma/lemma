@@ -101,9 +101,9 @@ theorem PremReadsNoGiven_spec (hOcc : Produce.occurrences) {rp : ir.program.Prog
   simp only [hidx, hidx2, Std.bind_ok]
   step with PremSizeAnn_rep hA d rt.measure rr.name dl D t r hd hD (List.mem_of_getElem? ht)
     (List.mem_of_getElem? hr) htr.1 hrr'.1 as ⟨ar, har⟩
-  have hocc : plan.occurrences.occurrences rp ra 0#usize rr.size ar ⦃ v =>
+  have hocc : plan.occurrences.occurrences rp ra 0#u128 rr.size ar ⦃ v =>
       List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ 0 (A.size dl t.measure r.name) r.size) ⦄ := by
-    obtain ⟨v, hv, hf⟩ := hOcc rp ra P A 0#usize rr.size ar 0 r.size (A.size dl t.measure r.name) hI
+    obtain ⟨v, hv, hf⟩ := hOcc rp ra P A 0#u128 rr.size ar 0 r.size (A.size dl t.measure r.name) hI
       ⟨D, List.mem_of_getElem? hD, Or.inr ⟨t, List.mem_of_getElem? ht, r, List.mem_of_getElem? hr,
         Or.inl Relation.ReflTransGen.refl⟩⟩ (by simp) hrr'.2 har
     rw [hv]; exact (spec_ok v).mpr hf
@@ -192,7 +192,7 @@ theorem PremSizeOkWith_spec (hDim : Decide.dim) (hTyped : Decide.typedAs)
             NatRep p.1 q.1 ∧ IntRep p.2 q.2) fs.val fl := hdr'
         have hFS : Decides (plan.premises.factor_size rp (alloc.vec.Vec.deref fs) rr.size)
             (Program.FactorSize fl r.size) := by
-          refine PremDecides_of_spec (spec_mono (PremFactorSize_spec rp hW.1 (alloc.vec.Vec.deref fs)
+          refine PremDecides_of_spec (spec_mono (PremFactorSize_spec rp hW.1.1 (alloc.vec.Vec.deref fs)
             rr.size (PremNode_of_rep hrr'.2)) ?_)
           intro b hb
           rw [hb]

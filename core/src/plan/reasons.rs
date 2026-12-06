@@ -9,7 +9,7 @@ use crate::plan::lengths_reasons::lengths_reports;
 use crate::plan::reports::{Limits, Rejection, Report, Spot};
 use crate::plan::scope_reasons::scope_failures;
 use crate::plan::size_reasons::size_reports;
-use crate::plan::steps_reasons::steps_reports;
+use crate::plan::steps_reasons::{room_reports, steps_reports};
 use crate::plan::typing_reasons::reasons as typing_reasons_at;
 use crate::plan::{holds, Shared};
 
@@ -93,10 +93,12 @@ pub(super) fn size_reasons(
 /// Every cause of the kind `Steps` that holds at the spot, with its secondary flag, appended to `out`.
 pub(super) fn steps_reasons(
     program: &Program,
+    annotations: &Annotations,
     limits: &Limits,
     shared: &Shared,
     spot: Spot,
     out: Vec<Report>,
 ) -> Vec<Report> {
-    steps_reports(program, limits, shared, spot, out)
+    let out = steps_reports(program, limits, shared, spot, out);
+    room_reports(program, annotations, limits, shared, spot, out)
 }

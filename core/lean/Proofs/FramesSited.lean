@@ -19,98 +19,181 @@ namespace FramesSitedProof
 
 open ListKeysProof
 
-/-! ## The sites of paths -/
+/-! ## A predicate on the instances and the binders of frames -/
+
+/-- What a predicate on values checks: every instance in a value, and every binder of a frame
+together with the instance of the frame. -/
+structure Check where
+  inst : Instance → Prop
+  bind : Instance → Thunk → Prop
 
 mutual
 
-/-- A value is sited when every instance in it, through ranges, lists, keyed tables and the frames
-of pending thunks, is at the site of its path. -/
-inductive SitV (ev : Evidence) : Value → Prop where
-  | bool (b : Bool) : SitV ev (.bool b)
-  | num (q : ℚ) : SitV ev (.num q)
-  | amt (q : ℚ) (m : Meas) : SitV ev (.amt q m)
-  | text (s : List Nat) : SitV ev (.text s)
-  | range {lo hi : Value} : SitV ev lo → SitV ev hi → SitV ev (.range lo hi)
-  | list {ts : List Thunk} : (∀ t ∈ ts, SitT ev t) → SitV ev (.list ts)
-  | inst {i : Instance} : SitI ev i → SitV ev (.inst i)
-  | keyed {rows : List (Instance × List Value)} : (∀ r ∈ rows, SitI ev r.1) →
-      (∀ r ∈ rows, ∀ p ∈ r.2, SitV ev p) → SitV ev (.keyed rows)
+/-- A value satisfies `C` when every instance in it, through ranges, lists, keyed tables and the
+frames of pending thunks, satisfies `C.inst`, and every binder of those frames satisfies `C.bind`
+with the instance of its frame. -/
+inductive HoldV (C : Check) : Value → Prop where
+  | bool (b : Bool) : HoldV C (.bool b)
+  | num (q : ℚ) : HoldV C (.num q)
+  | amt (q : ℚ) (m : Meas) : HoldV C (.amt q m)
+  | text (s : List Nat) : HoldV C (.text s)
+  | range {lo hi : Value} : HoldV C lo → HoldV C hi → HoldV C (.range lo hi)
+  | list {ts : List Thunk} : (∀ t ∈ ts, HoldT C t) → HoldV C (.list ts)
+  | inst {i : Instance} : HoldI C i → HoldV C (.inst i)
+  | keyed {rows : List (Instance × List Value)} : (∀ r ∈ rows, HoldI C r.1) →
+      (∀ r ∈ rows, ∀ p ∈ r.2, HoldV C p) → HoldV C (.keyed rows)
 
-inductive SitT (ev : Evidence) : Thunk → Prop where
-  | ready {v : Value} : SitV ev v → SitT ev (.ready v)
-  | pending {e : Expr} {Φ : Frame} : SitF ev Φ → SitT ev (.pending e Φ)
+inductive HoldT (C : Check) : Thunk → Prop where
+  | ready {v : Value} : HoldV C v → HoldT C (.ready v)
+  | pending {e : Expr} {Φ : Frame} : HoldF C Φ → HoldT C (.pending e Φ)
 
-/-- An instance is sited when the evidence gives its path no other definition than its own, and its
-arguments are sited. -/
-inductive SitI (ev : Evidence) : Instance → Prop where
+/-- An instance satisfies `C` when `C.inst` holds of it and its arguments satisfy `C`. -/
+inductive HoldI (C : Check) : Instance → Prop where
   | mk {d : Nat} {p : Key} {args : List (Nat × Thunk)} :
-      (∀ d', ev.site p = some d' → d' = d) → (∀ a ∈ args, SitT ev a.2) → SitI ev (.mk d p args)
+      C.inst (.mk d p args) → (∀ a ∈ args, HoldT C a.2) → HoldI C (.mk d p args)
 
-inductive SitF (ev : Evidence) : Frame → Prop where
+/-- A frame satisfies `C` when its instance and its binders satisfy `C`, and `C.bind` holds of
+each binder with the instance. -/
+inductive HoldF (C : Check) : Frame → Prop where
   | mk {i : Instance} {bs : List ((Thunk × Nat) × Expr)} {o : Option Nat} :
-      SitI ev i → (∀ b ∈ bs, SitT ev b.1.1) → SitF ev (.mk i bs o)
+      HoldI C i → (∀ b ∈ bs, HoldT C b.1.1) → (∀ b ∈ bs, C.bind i b.1.1) →
+      HoldF C (.mk i bs o)
 
 end
 
-variable {ev : Evidence}
+variable {C : Check}
 
-/-- An outcome is clean: a violation, or a clean value. -/
-def SitO (ev : Evidence) : Outcome → Prop
-  | .val v => SitV ev v
+/-- An outcome satisfies `C`: a violation, or a value that satisfies `C`. -/
+def HoldO (C : Check) : Outcome → Prop
+  | .val v => HoldV C v
   | .violation .. => True
 
-/-- A memo is clean: a place in a clean frame has a clean outcome. -/
-def SoundSit (ev : Evidence) (M : Memo) : Prop :=
-  ∀ π o, M π = some o → SitF ev π.frame → SitO ev o
+/-- A memo keeps `C`: a place in a frame that satisfies `C` has an outcome that satisfies `C`. -/
+def SoundHold (C : Check) (M : Memo) : Prop :=
+  ∀ π o, M π = some o → HoldF C π.frame → HoldO C o
 
-theorem SitF.instance' {Φ : Frame} (h : SitF ev Φ) : SitI ev Φ.instance := by
+/-- The check of `G` at the definition and the path of every instance, with no check of binders. -/
+def Check.site (G : Nat → Key → Prop) : Check :=
+  ⟨fun i => G i.definition i.path, fun _ _ => True⟩
+
+/-- A value satisfies `G` when every instance in it, through ranges, lists, keyed tables and the
+frames of pending thunks, satisfies `G` at its definition and its path. -/
+abbrev AtV (G : Nat → Key → Prop) : Value → Prop := HoldV (Check.site G)
+
+abbrev AtT (G : Nat → Key → Prop) : Thunk → Prop := HoldT (Check.site G)
+
+/-- An instance satisfies `G` when `G` holds at its definition and its path, and its arguments
+satisfy `G`. -/
+abbrev AtI (G : Nat → Key → Prop) : Instance → Prop := HoldI (Check.site G)
+
+abbrev AtF (G : Nat → Key → Prop) : Frame → Prop := HoldF (Check.site G)
+
+/-- An outcome satisfies `G`: a violation, or a value that satisfies `G`. -/
+abbrev AtO (G : Nat → Key → Prop) : Outcome → Prop := HoldO (Check.site G)
+
+/-- A memo keeps `G`: a place in a frame that satisfies `G` has an outcome that satisfies `G`. -/
+abbrev SoundAt (G : Nat → Key → Prop) (M : Memo) : Prop := SoundHold (Check.site G) M
+
+section Site
+
+variable {G : Nat → Key → Prop}
+
+theorem AtV.list {ts : List Thunk} (h : ∀ t ∈ ts, AtT G t) : AtV G (.list ts) := HoldV.list h
+
+theorem AtV.inst {i : Instance} (h : AtI G i) : AtV G (.inst i) := HoldV.inst h
+
+theorem AtT.ready {v : Value} (h : AtV G v) : AtT G (.ready v) := HoldT.ready h
+
+theorem AtT.pending {e : Expr} {Φ : Frame} (h : AtF G Φ) : AtT G (.pending e Φ) := HoldT.pending h
+
+theorem AtI.mk {d : Nat} {p : Key} {args : List (Nat × Thunk)} (h : G d p)
+    (ha : ∀ a ∈ args, AtT G a.2) : AtI G (.mk d p args) := HoldI.mk h ha
+
+theorem AtF.mk {i : Instance} {bs : List ((Thunk × Nat) × Expr)} {o : Option Nat} (hi : AtI G i)
+    (hb : ∀ b ∈ bs, AtT G b.1.1) : AtF G (.mk i bs o) := HoldF.mk hi hb (fun _ _ => trivial)
+
+end Site
+
+/-- The site of a path: the evidence gives the path no other definition than `d`. -/
+abbrev Sited (ev : Evidence) (d : Nat) (p : Key) : Prop := ∀ d', ev.site p = some d' → d' = d
+
+/-- A value is sited when every instance in it, through ranges, lists, keyed tables and the frames
+of pending thunks, is at the site of its path. -/
+abbrev SitV (ev : Evidence) : Value → Prop := AtV (Sited ev)
+
+/-- An instance is sited when the evidence gives its path no other definition than its own, and its
+arguments are sited. -/
+abbrev SitI (ev : Evidence) : Instance → Prop := AtI (Sited ev)
+
+abbrev SitF (ev : Evidence) : Frame → Prop := AtF (Sited ev)
+
+/-- An outcome is clean: a violation, or a clean value. -/
+abbrev SitO (ev : Evidence) : Outcome → Prop := AtO (Sited ev)
+
+/-- A memo is clean: a place in a clean frame has a clean outcome. -/
+abbrev SoundSit (ev : Evidence) (M : Memo) : Prop := SoundAt (Sited ev) M
+
+theorem HoldF.instance' {Φ : Frame} (h : HoldF C Φ) : HoldI C Φ.instance := by
   cases h with | mk hi _ => exact hi
 
-theorem SitF.bound {Φ : Frame} (h : SitF ev Φ) : ∀ b ∈ Φ.bound, SitT ev b.1.1 := by
+theorem HoldF.bound {Φ : Frame} (h : HoldF C Φ) : ∀ b ∈ Φ.bound, HoldT C b.1.1 := by
   cases h with | mk _ hb => exact hb
 
-theorem SitF.of_parts {Φ : Frame} (hi : SitI ev Φ.instance) (hb : ∀ b ∈ Φ.bound, SitT ev b.1.1) :
-    SitF ev Φ := by
-  cases Φ with | mk i bs o => exact SitF.mk hi hb
+theorem HoldF.binds {Φ : Frame} (h : HoldF C Φ) : ∀ b ∈ Φ.bound, C.bind Φ.instance b.1.1 := by
+  cases h with | mk _ _ hb => exact hb
 
-theorem SitF.binder {Φ : Frame} {k : Nat} {t : Thunk} (h : SitF ev Φ) (hk : Φ.binders[k]? = some t) :
-    SitT ev t := by
+theorem HoldF.of_parts {Φ : Frame} (hi : HoldI C Φ.instance) (hb : ∀ b ∈ Φ.bound, HoldT C b.1.1)
+    (hc : ∀ b ∈ Φ.bound, C.bind Φ.instance b.1.1) : HoldF C Φ := by
+  cases Φ with | mk i bs o => exact HoldF.mk hi hb hc
+
+theorem HoldF.binder {Φ : Frame} {k : Nat} {t : Thunk} (h : HoldF C Φ) (hk : Φ.binders[k]? = some t) :
+    HoldT C t := by
   have hm : t ∈ Φ.binders := List.mem_of_getElem? hk
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hm
   exact h.bound b hb
 
-theorem SitF.extend {op : Expr} {Φ : Frame} (h : SitF ev Φ) {t : Thunk} (ht : SitT ev t) (j : Nat) :
-    SitF ev (Φ.extend op t j) := by
-  refine SitF.of_parts h.instance' ?_
-  intro b hb
-  simp only [Frame.extend, Frame.bound] at hb
-  rcases List.mem_cons.mp hb with rfl | hb
-  · exact ht
-  · exact h.bound b hb
+/-- A frame extended by a binder that satisfies `C` and `C.bind` with the instance of the frame. -/
+theorem HoldF.extend {op : Expr} {Φ : Frame} (h : HoldF C Φ) {t : Thunk} (ht : HoldT C t)
+    (hc : C.bind Φ.instance t) (j : Nat) : HoldF C (Φ.extend op t j) := by
+  refine HoldF.of_parts h.instance' ?_ ?_
+  · intro b hb
+    simp only [Frame.extend, Frame.bound] at hb
+    rcases List.mem_cons.mp hb with rfl | hb
+    · exact ht
+    · exact h.bound b hb
+  · intro b hb
+    simp only [Frame.extend, Frame.bound] at hb
+    rcases List.mem_cons.mp hb with rfl | hb
+    · exact hc
+    · exact h.binds b hb
 
-theorem SitI.frame {i : Instance} (h : SitI ev i) (l : Nat) : SitF ev (i.frame l) :=
-  SitF.mk h (by simp)
+theorem AtF.extend {G : Nat → Key → Prop} {op : Expr} {Φ : Frame} (h : AtF G Φ) {t : Thunk}
+    (ht : AtT G t) (j : Nat) : AtF G (Φ.extend op t j) :=
+  HoldF.extend h ht trivial j
 
-theorem SitI.frameOf {i : Instance} (h : SitI ev i) (l : Option Nat) : SitF ev (i.frameOf l) :=
-  SitF.mk h (by simp)
+theorem HoldI.frame {i : Instance} (h : HoldI C i) (l : Nat) : HoldF C (i.frame l) :=
+  HoldF.mk h (by simp) (by simp)
 
-theorem SitI.sizeFrame {i : Instance} (h : SitI ev i) : SitF ev i.sizeFrame :=
-  SitF.mk h (by simp)
+theorem HoldI.frameOf {i : Instance} (h : HoldI C i) (l : Option Nat) : HoldF C (i.frameOf l) :=
+  HoldF.mk h (by simp) (by simp)
 
-theorem SitI.argument {i : Instance} {l : Nat} {t : Thunk} (h : SitI ev i)
-    (ht : i.argument l = some t) : SitT ev t := by
+theorem HoldI.sizeFrame {i : Instance} (h : HoldI C i) : HoldF C i.sizeFrame :=
+  HoldF.mk h (by simp) (by simp)
+
+theorem HoldI.argument {i : Instance} {l : Nat} {t : Thunk} (h : HoldI C i)
+    (ht : i.argument l = some t) : HoldT C t := by
   obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp ht
   cases h with
   | mk _ hs => exact hs a (List.mem_of_find?_eq_some ha)
 
-theorem SitV.inst_inv {i : Instance} (h : SitV ev (.inst i)) : SitI ev i := by
+theorem HoldV.inst_inv {i : Instance} (h : HoldV C (.inst i)) : HoldI C i := by
   cases h with | inst hi => exact hi
 
-theorem SitV.list_inv {ts : List Thunk} (h : SitV ev (.list ts)) : ∀ t ∈ ts, SitT ev t := by
+theorem HoldV.list_inv {ts : List Thunk} (h : HoldV C (.list ts)) : ∀ t ∈ ts, HoldT C t := by
   cases h with | list ht => exact ht
 
-theorem SitV.asList_inv {v : Value} {ts : List Thunk} (h : SitV ev v) (hv : v.asList? = some ts) :
-    ∀ t ∈ ts, SitT ev t := by
+theorem HoldV.asList_inv {v : Value} {ts : List Thunk} (h : HoldV C v) (hv : v.asList? = some ts) :
+    ∀ t ∈ ts, HoldT C t := by
   cases h with
   | list ht => simp only [Value.asList?, Option.some.injEq] at hv; subst hv; exact ht
   | keyed hi _ =>
@@ -118,7 +201,7 @@ theorem SitV.asList_inv {v : Value} {ts : List Thunk} (h : SitV ev v) (hv : v.as
     subst hv
     intro t ht
     obtain ⟨r, hr, rfl⟩ := List.mem_map.mp ht
-    exact SitT.ready (SitV.inst (hi r hr))
+    exact HoldT.ready (HoldV.inst (hi r hr))
   | bool => simp [Value.asList?] at hv
   | num => simp [Value.asList?] at hv
   | amt => simp [Value.asList?] at hv
@@ -126,46 +209,50 @@ theorem SitV.asList_inv {v : Value} {ts : List Thunk} (h : SitV ev v) (hv : v.as
   | range => simp [Value.asList?] at hv
   | inst => simp [Value.asList?] at hv
 
-theorem SitV.range_inv {lo hi : Value} (h : SitV ev (.range lo hi)) : SitV ev lo ∧ SitV ev hi := by
+theorem AtV.asList_inv {G : Nat → Key → Prop} {v : Value} {ts : List Thunk} (h : AtV G v)
+    (hv : v.asList? = some ts) : ∀ t ∈ ts, AtT G t :=
+  HoldV.asList_inv h hv
+
+theorem HoldV.range_inv {lo hi : Value} (h : HoldV C (.range lo hi)) : HoldV C lo ∧ HoldV C hi := by
   cases h with | range h1 h2 => exact ⟨h1, h2⟩
 
-theorem SitO.noValue {o : Outcome} (h : o.NoValue) : SitO ev o := by
+theorem HoldO.noValue {o : Outcome} (h : o.NoValue) : HoldO C o := by
   cases o with
   | val v => exact absurd rfl (h v)
   | violation _ _ => trivial
 
-theorem SitO.violation (S : List Source) (h : S ≠ []) : SitO ev (.violation S h) := trivial
+theorem HoldO.violation (S : List Source) (h : S ≠ []) : HoldO C (.violation S h) := trivial
 
-theorem SitO.raise (c : Ctx) (Φ : Frame) (r : Requirement) : SitO ev (c.raise Φ r) := trivial
+theorem HoldO.raise (c : Ctx) (Φ : Frame) (r : Requirement) : HoldO C (c.raise Φ r) := trivial
 
-theorem SitO.of_violationOf {S : List Source} {o : Outcome} (h : violationOf S = some o) :
-    SitO ev o := by
+theorem HoldO.of_violationOf {S : List Source} {o : Outcome} (h : violationOf S = some o) :
+    HoldO C o := by
   obtain ⟨S', h', rfl⟩ := violationOf_violation h
   trivial
 
-theorem SitV.of_flat : ∀ v : Value, v.Flat → SitV ev v
+theorem HoldV.of_flat : ∀ v : Value, v.Flat → HoldV C v
   | .bool b, _ => .bool b
   | .num q, _ => .num q
   | .amt q m, _ => .amt q m
   | .text s, _ => .text s
-  | .range lo hi, h => .range (SitV.of_flat lo h.1) (SitV.of_flat hi h.2)
+  | .range lo hi, h => .range (HoldV.of_flat lo h.1) (HoldV.of_flat hi h.2)
   | .list _, h => absurd h (by simp [Value.Flat])
   | .inst _, h => absurd h (by simp [Value.Flat])
   | .keyed _, h => absurd h (by simp [Value.Flat])
 
-theorem places_sit {Φ : Frame} (hF : SitF ev Φ) (es : List Expr) :
-    ∀ r ∈ es.map (fun e => (⟨Φ, e⟩ : Place)), SitF ev r.frame := by
+theorem places_sit {Φ : Frame} (hF : HoldF C Φ) (es : List Expr) :
+    ∀ r ∈ es.map (fun e => (⟨Φ, e⟩ : Place)), HoldF C r.frame := by
   intro r hr
   obtain ⟨e, _, rfl⟩ := List.mem_map.mp hr
   exact hF
 
-theorem places_sit_f {α : Type} {Φ : Frame} (hF : SitF ev Φ) (es : List α) (f : α → Expr) :
-    ∀ r ∈ es.map (fun x => (⟨Φ, f x⟩ : Place)), SitF ev r.frame := by
+theorem places_sit_f {α : Type} {Φ : Frame} (hF : HoldF C Φ) (es : List α) (f : α → Expr) :
+    ∀ r ∈ es.map (fun x => (⟨Φ, f x⟩ : Place)), HoldF C r.frame := by
   intro r hr
   obtain ⟨e, _, rfl⟩ := List.mem_map.mp hr
   exact hF
-theorem forces_sit {M : Memo} (hM : SoundSit ev M) {t : Thunk} {rs : List Place} {o : Outcome}
-    (h : Forces M t rs o) (ht : SitT ev t) : SitO ev o ∧ ∀ r ∈ rs, SitF ev r.frame := by
+theorem forces_sit {M : Memo} (hM : SoundHold C M) {t : Thunk} {rs : List Place} {o : Outcome}
+    (h : Forces M t rs o) (ht : HoldT C t) : HoldO C o ∧ ∀ r ∈ rs, HoldF C r.frame := by
   cases h with
   | ready =>
     cases ht with
@@ -179,8 +266,8 @@ theorem forces_sit {M : Memo} (hM : SoundSit ev M) {t : Thunk} {rs : List Place}
       subst hr
       exact hf
 
-theorem gets_sit {M : Memo} (hM : SoundSit ev M) {ps : List Place} {os : List Outcome}
-    (h : Gets M ps os) (hp : ∀ p ∈ ps, SitF ev p.frame) : ∀ o ∈ os, SitO ev o := by
+theorem gets_sit {M : Memo} (hM : SoundHold C M) {ps : List Place} {os : List Outcome}
+    (h : Gets M ps os) (hp : ∀ p ∈ ps, HoldF C p.frame) : ∀ o ∈ os, HoldO C o := by
   induction h with
   | nil => simp
   | @cons π ps o os hm hr ih =>
@@ -189,9 +276,9 @@ theorem gets_sit {M : Memo} (hM : SoundSit ev M) {ps : List Place} {os : List Ou
     · exact hM _ _ hm (hp π (by simp))
     · exact ih (fun p hp' => hp p (List.mem_cons_of_mem _ hp')) x hx
 
-theorem getJunction_sit {M : Memo} (hM : SoundSit ev M) {b : Bool} {ps rs : List Place}
-    {os : List Outcome} (h : GetJunction M b ps rs os) (hp : ∀ p ∈ ps, SitF ev p.frame) :
-    (∀ r ∈ rs, SitF ev r.frame) ∧ ∀ o ∈ os, SitO ev o := by
+theorem getJunction_sit {M : Memo} (hM : SoundHold C M) {b : Bool} {ps rs : List Place}
+    {os : List Outcome} (h : GetJunction M b ps rs os) (hp : ∀ p ∈ ps, HoldF C p.frame) :
+    (∀ r ∈ rs, HoldF C r.frame) ∧ ∀ o ∈ os, HoldO C o := by
   induction h with
   | nil => simp
   | @hit π ps o hm hd =>
@@ -216,9 +303,9 @@ theorem getJunction_sit {M : Memo} (hM : SoundSit ev M) {b : Bool} {ps rs : List
       · exact hM _ _ hm (hp π (by simp))
       · exact ih2 x hx
 
-theorem chooses_sit {M : Memo} (hM : SoundSit ev M) {Φ : Frame} {bs : List (Expr × Expr)} {d : Expr}
-    {rs : List Place} {o : Outcome} (h : Chooses M Φ bs d rs o) (hF : SitF ev Φ) :
-    SitO ev o ∧ ∀ r ∈ rs, SitF ev r.frame := by
+theorem chooses_sit {M : Memo} (hM : SoundHold C M) {Φ : Frame} {bs : List (Expr × Expr)} {d : Expr}
+    {rs : List Place} {o : Outcome} (h : Chooses M Φ bs d rs o) (hF : HoldF C Φ) :
+    HoldO C o ∧ ∀ r ∈ rs, HoldF C r.frame := by
   induction h with
   | default hm => exact ⟨hM _ _ hm hF, by simpa using hF⟩
   | isTrue hc hb =>
@@ -235,52 +322,66 @@ theorem chooses_sit {M : Memo} (hM : SoundSit ev M) {Φ : Frame} {bs : List (Exp
     rcases List.mem_cons.mp hr' with rfl | hr'
     · exact hF
     · exact ih.2 r hr'
-  | other hc hn => exact ⟨SitO.noValue hn, by simpa using hF⟩
+  | other hc hn => exact ⟨HoldO.noValue hn, by simpa using hF⟩
 
-theorem finds_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M) {Φ : Frame} {cond : Expr} {k : Nat}
+theorem finds_hold {c : Ctx} {M : Memo} (hM : SoundHold C M) {Φ : Frame} {cond : Expr} {k : Nat}
     {ts : List Thunk} {rs : List Place} {o : Outcome} (h : Finds c M op Φ cond k ts rs o)
-    (hF : SitF ev Φ) : (∀ t ∈ ts, SitT ev t) → SitO ev o ∧ ∀ r ∈ rs, SitF ev r.frame := by
+    (hF : HoldF C Φ) : (∀ t ∈ ts, HoldT C t) → (∀ t ∈ ts, C.bind Φ.instance t) →
+    HoldO C o ∧ ∀ r ∈ rs, HoldF C r.frame := by
   induction h with
-  | nil => exact fun _ => ⟨SitO.raise _ _ _, by simp⟩
+  | nil => exact fun _ _ => ⟨HoldO.raise _ _ _, by simp⟩
   | isTrue hc h =>
     rename_i k t rest rt o
-    intro hts
+    intro hts hcs
     obtain ⟨h1, h2⟩ := forces_sit hM h (hts t (by simp))
     refine ⟨h1, ?_⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
-    · exact hF.extend (hts t (by simp)) k
+    · exact hF.extend (hts t (by simp)) (hcs t (by simp)) k
     · exact h2 r hr
   | isFalse hc hr ih =>
     rename_i k t rest rs o
-    intro hts
+    intro hts hcs
     obtain ⟨ih1, ih2⟩ := ih (fun t' ht' => hts t' (List.mem_cons_of_mem _ ht'))
+      (fun t' ht' => hcs t' (List.mem_cons_of_mem _ ht'))
     refine ⟨ih1, ?_⟩
     intro r hr'
     rcases List.mem_cons.mp hr' with rfl | hr'
-    · exact hF.extend (hts t (by simp)) k
+    · exact hF.extend (hts t (by simp)) (hcs t (by simp)) k
     · exact ih2 r hr'
   | other hc hn =>
     rename_i k t rest o
-    intro hts
-    refine ⟨SitO.noValue hn, ?_⟩
+    intro hts hcs
+    refine ⟨HoldO.noValue hn, ?_⟩
     intro r hr
     rw [List.mem_singleton] at hr
     subst hr
-    exact hF.extend (hts t (by simp)) k
+    exact hF.extend (hts t (by simp)) (hcs t (by simp)) k
 
-theorem elementPlaces_sit {op : Expr} {Φ : Frame} (hF : SitF ev Φ) {ts : List Thunk}
-    (hts : ∀ t ∈ ts, SitT ev t) (e : Expr) : ∀ r ∈ elementPlaces op Φ ts e, SitF ev r.frame := by
+theorem finds_sit {G : Nat → Key → Prop} {c : Ctx} {M : Memo} (hM : SoundAt G M) {Φ : Frame}
+    {cond : Expr} {k : Nat} {ts : List Thunk} {rs : List Place} {o : Outcome}
+    (h : Finds c M op Φ cond k ts rs o) (hF : AtF G Φ) :
+    (∀ t ∈ ts, AtT G t) → AtO G o ∧ ∀ r ∈ rs, AtF G r.frame :=
+  fun hts => finds_hold hM h hF hts (fun _ _ => trivial)
+
+theorem elementPlaces_hold {op : Expr} {Φ : Frame} (hF : HoldF C Φ) {ts : List Thunk}
+    (hts : ∀ t ∈ ts, HoldT C t) (hcs : ∀ t ∈ ts, C.bind Φ.instance t) (e : Expr) :
+    ∀ r ∈ elementPlaces op Φ ts e, HoldF C r.frame := by
   intro r hr
   unfold elementPlaces at hr
   obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp hr
-  exact hF.extend (hts _ (List.getElem_mem hi)) _
+  exact hF.extend (hts _ (List.getElem_mem hi)) (hcs _ (List.getElem_mem hi)) _
 
-theorem instanceAt_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
-    (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {q : Key} {i : Instance}
-    {rs : List Place} (h : InstanceAt c M q i rs) : SitI ev i ∧ ∀ r ∈ rs, SitF ev r.frame := by
+theorem elementPlaces_sit {G : Nat → Key → Prop} {op : Expr} {Φ : Frame} (hF : AtF G Φ)
+    {ts : List Thunk} (hts : ∀ t ∈ ts, AtT G t) (e : Expr) :
+    ∀ r ∈ elementPlaces op Φ ts e, AtF G r.frame :=
+  elementPlaces_hold hF hts (fun _ _ => trivial) e
+
+theorem instanceAt_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
+    (hroot : C.inst (.mk c.prog.root [] [])) {q : Key} {i : Instance}
+    {rs : List Place} (h : InstanceAt c M q i rs) : HoldI C i ∧ ∀ r ∈ rs, HoldF C r.frame := by
   induction h with
-  | root hq => exact ⟨SitI.mk (fun d hd => hroot d hd) (by simp), by simp⟩
+  | root hq => exact ⟨HoldI.mk hroot (by simp), by simp⟩
   | app hi he h hp hq ih =>
     obtain ⟨ihi, ihr⟩ := ih
     refine ⟨(hM _ _ h (ihi.frameOf _)).inst_inv, ?_⟩
@@ -304,10 +405,10 @@ theorem instanceAt_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
         exact ihi.frame _
     · exact h2 r hr
 
-theorem instancesAt_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
-    (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {ks : List Key}
+theorem instancesAt_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
+    (hroot : C.inst (.mk c.prog.root [] [])) {ks : List Key}
     {js : List Instance} {rs : List Place} (h : InstancesAt c M ks js rs) :
-    (∀ j ∈ js, SitI ev j) ∧ ∀ r ∈ rs, SitF ev r.frame := by
+    (∀ j ∈ js, HoldI C j) ∧ ∀ r ∈ rs, HoldF C r.frame := by
   induction h with
   | nil => simp
   | cons h hr ih =>
@@ -322,9 +423,9 @@ theorem instancesAt_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
       · exact h2 r hr'
       · exact ih.2 r hr'
 
-theorem pathRead_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
-    (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {q : Key} {o : Outcome}
-    {rs : List Place} (h : PathRead c M q o rs) : ∀ r ∈ rs, SitF ev r.frame := by
+theorem pathRead_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
+    (hroot : C.inst (.mk c.prog.root [] [])) {q : Key} {o : Outcome}
+    {rs : List Place} (h : PathRead c M q o rs) : ∀ r ∈ rs, HoldF C r.frame := by
   cases h with
   | inst hi _ => exact (instanceAt_sit hM hroot hi).2
   | missing hi _ _ _ _ _ _ _ _ =>
@@ -336,9 +437,9 @@ theorem pathRead_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
       subst hr
       exact ihi.frame _
 
-theorem pathsRead_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
-    (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {ks : List Key} {os : List Outcome}
-    {rs : List Place} (h : PathsRead c M ks os rs) : ∀ r ∈ rs, SitF ev r.frame := by
+theorem pathsRead_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
+    (hroot : C.inst (.mk c.prog.root [] [])) {ks : List Key} {os : List Outcome}
+    {rs : List Place} (h : PathsRead c M ks os rs) : ∀ r ∈ rs, HoldF C r.frame := by
   induction h with
   | nil => simp
   | cons hp _ ih =>
@@ -347,10 +448,10 @@ theorem pathsRead_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
     · exact pathRead_sit hM hroot hp r hr
     · exact ih r hr
 
-theorem pathsReadW_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
-    (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {w : Outcome} {ks : List Key}
-    {os : List Outcome} {rs : List Place} (h : PathsReadW c M w ks os rs) (hw : SitO ev w) :
-    (∀ r ∈ rs, SitF ev r.frame) ∧ ∀ o ∈ os, SitO ev o := by
+theorem pathsReadW_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
+    (hroot : C.inst (.mk c.prog.root [] [])) {w : Outcome} {ks : List Key}
+    {os : List Outcome} {rs : List Place} (h : PathsReadW c M w ks os rs) (hw : HoldO C w) :
+    (∀ r ∈ rs, HoldF C r.frame) ∧ ∀ o ∈ os, HoldO C o := by
   induction h with
   | nil => simp
   | read hok hp _ ih =>
@@ -363,8 +464,8 @@ theorem pathsReadW_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
     · intro o ho
       rcases List.mem_cons.mp ho with rfl | ho
       · cases hp with
-        | inst hi _ => exact SitV.inst (instanceAt_sit hM hroot hi).1
-        | missing => exact SitO.raise _ _ _
+        | inst hi _ => exact HoldV.inst (instanceAt_sit hM hroot hi).1
+        | missing => exact HoldO.raise _ _ _
       · exact ih2 o ho
   | wrong hw' _ ih =>
     obtain ⟨ih1, ih2⟩ := ih
@@ -375,105 +476,105 @@ theorem pathsReadW_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
     · exact ih2 o ho
 
 theorem sizePlaces_sit {names : List (Nat × Nat)} {os : List Outcome}
-    (hos : ∀ x ∈ os, SitO ev x) : ∀ p ∈ sizePlaces names os, SitF ev p.frame := by
+    (hos : ∀ x ∈ os, HoldO C x) : ∀ p ∈ sizePlaces names os, HoldF C p.frame := by
   intro p hp
   obtain ⟨m, u, j, hj, rfl⟩ := sizePlaces_mem hp
   exact (hos _ hj).inst_inv.sizeFrame
 
 theorem sizeOut_sit {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
-    (h : sizeOut c Φ m u oe = some o) (hoe : SitO ev oe) : SitO ev o := by
+    (h : sizeOut c Φ m u oe = some o) (hoe : HoldO C oe) : HoldO C o := by
   cases oe with
   | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; exact hoe
   | val v =>
     simp only [sizeOut] at h
     split at h
     · split at h
-      · simp only [Option.some.injEq] at h; subst h; exact SitO.raise _ _ _
+      · simp only [Option.some.injEq] at h; subst h; exact HoldO.raise _ _ _
       · simp only [Option.some.injEq] at h; subst h; exact hoe
     · simp at h
 
 /-! ## What the functions of the rules give -/
 
 theorem strict_sit {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
-    (h : strict os f = some o) (hos : ∀ x ∈ os, SitO ev x)
-    (hf : ∀ vs, (∀ v ∈ vs, SitV ev v) → f vs = some o → SitO ev o) : SitO ev o := by
+    (h : strict os f = some o) (hos : ∀ x ∈ os, HoldO C x)
+    (hf : ∀ vs, (∀ v ∈ vs, HoldV C v) → f vs = some o → HoldO C o) : HoldO C o := by
   rcases strict_cases h with ⟨S, h', rfl⟩ | ⟨vs, hm, hfv⟩
   · trivial
   · exact hf vs (fun v hv => hos _ ((mapM_value hm).2 v hv)) hfv
 
-theorem needed_sit {os : List Outcome} {o : Outcome} (h : Outcome.needed os = some o) :
-    SitO ev o := SitO.of_violationOf h
+theorem needed_sit {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o) :
+    HoldO C o := HoldO.of_violationOf h
 
 theorem junction_sit {b : Bool} {os : List Outcome} {o : Outcome}
-    (h : junction b os = some o) : SitO ev o := by
+    (h : junction b os = some o) : HoldO C o := by
   unfold junction at h
   split_ifs at h with h1 h2
-  · cases h; exact SitV.bool _
-  · cases h; exact SitV.bool _
-  · exact SitO.of_violationOf h
+  · cases h; exact HoldV.bool _
+  · cases h; exact HoldV.bool _
+  · exact HoldO.of_violationOf h
 
 theorem primOut_sit {c : Ctx} {Φ : Frame} {op : Op} {vs : List Value} {o : Outcome}
-    (h : primOut c Φ op vs = some o) : SitO ev o := by
+    (h : primOut c Φ op vs = some o) : HoldO C o := by
   unfold primOut at h
   obtain ⟨r, hr, hro⟩ := Option.map_eq_some_iff.mp h
   cases r with
   | ok v =>
     subst hro
-    exact SitV.of_flat v (primitiveFlat_flat _ _ _ _ hr)
+    exact HoldV.of_flat v (primitiveFlat_flat _ _ _ _ hr)
   | error cause =>
     subst hro
-    exact SitO.raise _ _ _
+    exact HoldO.raise _ _ _
 
-theorem rangeOut_sit {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, SitV ev v)
-    (h : rangeOut vs = some o) : SitO ev o := by
+theorem rangeOut_sit {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, HoldV C v)
+    (h : rangeOut vs = some o) : HoldO C o := by
   match vs, h with
   | [a, b], h =>
     simp only [rangeOut, Option.some.injEq] at h
     subst h
     have ha := hs a (by simp)
     have hb := hs b (by simp)
-    show SitV ev _
+    show HoldV C _
     unfold orderedRange
     split
-    · exact SitV.range hb ha
-    · exact SitV.range ha hb
+    · exact HoldV.range hb ha
+    · exact HoldV.range ha hb
 
-theorem endOut_sit {u : Bool} {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, SitV ev v)
-    (h : endOut u vs = some o) : SitO ev o := by
+theorem endOut_sit {u : Bool} {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, HoldV C v)
+    (h : endOut u vs = some o) : HoldO C o := by
   match vs, h with
   | [.range lo hi], h =>
     simp only [endOut, Option.some.injEq] at h
     subst h
     obtain ⟨h1, h2⟩ := (hs (.range lo hi) (by simp)).range_inv
-    show SitV ev _
+    show HoldV C _
     cases u
     · exact h1
     · exact h2
 
-theorem memberOut_sit {vs : List Value} {o : Outcome} (h : memberOut vs = some o) : SitO ev o := by
+theorem memberOut_sit {vs : List Value} {o : Outcome} (h : memberOut vs = some o) : HoldO C o := by
   unfold memberOut at h
   split at h
   · split at h
-    · cases h; exact SitV.bool _
+    · cases h; exact HoldV.bool _
     · simp at h
   · simp at h
 
-theorem appendOut_sit {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, SitV ev v)
-    (h : appendOut vs = some o) : SitO ev o := by
+theorem appendOut_sit {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, HoldV C v)
+    (h : appendOut vs = some o) : HoldO C o := by
   match vs, h with
   | [a, b], h =>
     simp only [appendOut, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
     obtain ⟨x, hx, y, hy, rfl⟩ := h
     have ha := (hs a (by simp)).asList_inv hx
     have hb := (hs b (by simp)).asList_inv hy
-    refine SitV.list ?_
+    refine HoldV.list ?_
     intro t ht
     rcases List.mem_append.mp ht with ht | ht
     · exact ha t ht
     · exact hb t ht
 
 theorem topOut_sit {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
-    (hs : ∀ v ∈ vs, SitV ev v) (h : topOut c Φ vs = some o) : SitO ev o := by
+    (hs : ∀ v ∈ vs, HoldV C v) (h : topOut c Φ vs = some o) : HoldO C o := by
   match vs, h with
   | [l, .num q], h =>
     simp only [topOut, Option.map_eq_some_iff] at h
@@ -481,12 +582,12 @@ theorem topOut_sit {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
     split_ifs at h
     · cases h
       have := (hs l (by simp)).asList_inv hts
-      exact SitV.list (fun t ht => this t (List.mem_of_mem_take ht))
+      exact HoldV.list (fun t ht => this t (List.mem_of_mem_take ht))
     · cases h
-      exact SitO.raise _ _ _
+      exact HoldO.raise _ _ _
 
 theorem foldOut_sit {c : Ctx} {Φ : Frame} {op : Op} {vs : List Value} :
-    ∀ {acc : Value} {o : Outcome}, SitV ev acc → foldOut c Φ op acc vs = some o → SitO ev o := by
+    ∀ {acc : Value} {o : Outcome}, HoldV C acc → foldOut c Φ op acc vs = some o → HoldO C o := by
   induction vs with
   | nil => intro acc o hacc h; simp only [foldOut, Option.some.injEq] at h; subst h; exact hacc
   | cons v vs ih =>
@@ -497,29 +598,29 @@ theorem foldOut_sit {c : Ctx} {Φ : Frame} {op : Op} {vs : List Value} :
     | some r =>
       rw [hap] at h
       cases r with
-      | ok r' => exact ih (SitV.of_flat r' (primitiveFlat_flat _ _ _ _ hap)) h
-      | error cause => simp only [Option.some.injEq] at h; subst h; exact SitO.raise _ _ _
+      | ok r' => exact ih (HoldV.of_flat r' (primitiveFlat_flat _ _ _ _ hap)) h
+      | error cause => simp only [Option.some.injEq] at h; subst h; exact HoldO.raise _ _ _
 
 theorem sumOut_sit {c : Ctx} {Φ : Frame} {ty : Elem} {vs : List Value} {o : Outcome}
-    (h : sumOut c Φ ty vs = some o) : SitO ev o := by
+    (h : sumOut c Φ ty vs = some o) : HoldO C o := by
   unfold sumOut at h
   obtain ⟨z, hz, hf⟩ := Option.bind_eq_some_iff.mp h
   refine foldOut_sit ?_ hf
   unfold zeroOf at hz
   split at hz
   all_goals first
-    | (cases hz; first | exact SitV.num _ | exact SitV.amt _ _)
+    | (cases hz; first | exact HoldV.num _ | exact HoldV.amt _ _)
     | simp at hz
 
 theorem productOut_sit {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
-    (hs : ∀ v ∈ vs, SitV ev v) (h : productOut c Φ vs = some o) : SitO ev o := by
+    (hs : ∀ v ∈ vs, HoldV C v) (h : productOut c Φ vs = some o) : HoldO C o := by
   match vs, h with
-  | [], h => simp only [productOut, Option.some.injEq] at h; subst h; exact SitO.raise _ _ _
+  | [], h => simp only [productOut, Option.some.injEq] at h; subst h; exact HoldO.raise _ _ _
   | v :: vs, h => exact foldOut_sit (hs v (by simp)) h
 
 theorem unitOut_sit {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value} {o : Outcome}
-    (h : unitOut c Φ names exps dim vs = some o) : SitO ev o := by
+    (h : unitOut c Φ names exps dim vs = some o) : HoldO C o := by
   unfold unitOut at h
   obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
   by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
@@ -528,12 +629,12 @@ theorem unitOut_sit {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : L
     exact absurd hro (by simp)
   rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hro
   cases hp : unitProduct 1 (qs.zip exps) with
-  | error cause => rw [hp] at hro; cases hro; exact SitO.raise _ _ _
-  | ok p => rw [hp] at hro; cases hro; exact SitV.amt _ _
+  | error cause => rw [hp] at hro; cases hro; exact HoldO.raise _ _ _
+  | ok p => rw [hp] at hro; cases hro; exact HoldV.amt _ _
 
 theorem suppliedOut_sit {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ}
     {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome}
-    (h : suppliedOut c Φ names n exps dim vs = some o) : SitO ev o := by
+    (h : suppliedOut c Φ names n exps dim vs = some o) : HoldO C o := by
   unfold suppliedOut at h
   obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
   by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
@@ -542,25 +643,25 @@ theorem suppliedOut_sit {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : 
     exact absurd hro (by simp)
   rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hro
   cases hp : suppliedProduct n (qs.zip exps) with
-  | error cause => rw [hp] at hro; cases hro; exact SitO.raise _ _ _
-  | ok p => rw [hp] at hro; cases hro; exact SitV.amt _ _
+  | error cause => rw [hp] at hro; cases hro; exact HoldO.raise _ _ _
+  | ok p => rw [hp] at hro; cases hro; exact HoldV.amt _ _
 
 theorem ratioOut_sit {c : Ctx} {Φ : Frame} {n : ℚ} {u : RatioUnit} {o : Outcome}
     (ho : (primOut c Φ .mul [.num n, .num u.size]).map (fun r => match r with
-      | .val (.num q) => .val (.amt q .ratio) | other => other) = some o) : SitO ev o := by
+      | .val (.num q) => .val (.amt q .ratio) | other => other) = some o) : HoldO C o := by
   obtain ⟨r, hr, hro⟩ := Option.map_eq_some_iff.mp ho
-  have h := primOut_sit (ev := ev) hr
+  have h := primOut_sit (C := C) hr
   subst hro
   cases r with
-  | val v => cases v <;> first | exact SitV.amt _ _ | exact h
+  | val v => cases v <;> first | exact HoldV.amt _ _ | exact h
   | violation _ _ => exact h
-theorem SitV.keyed_inv {rows : List (Instance × List Value)} (h : SitV ev (.keyed rows)) :
-    (∀ r ∈ rows, SitI ev r.1) ∧ ∀ r ∈ rows, ∀ p ∈ r.2, SitV ev p := by
+theorem HoldV.keyed_inv {rows : List (Instance × List Value)} (h : HoldV C (.keyed rows)) :
+    (∀ r ∈ rows, HoldI C r.1) ∧ ∀ r ∈ rows, ∀ p ∈ r.2, HoldV C p := by
   cases h with | keyed h1 h2 => exact ⟨h1, h2⟩
 
 theorem parseRows_sit {P : Program} (fuel : Nat) :
-    ∀ (vs : List Value) (rows : List (Instance × List Value)), (∀ v ∈ vs, SitV ev v) →
-    P.parseRows fuel vs = some rows → ∀ r ∈ rows, SitI ev r.1 ∧ ∀ p ∈ r.2, SitV ev p := by
+    ∀ (vs : List Value) (rows : List (Instance × List Value)), (∀ v ∈ vs, HoldV C v) →
+    P.parseRows fuel vs = some rows → ∀ r ∈ rows, HoldI C r.1 ∧ ∀ p ∈ r.2, HoldV C p := by
   induction fuel with
   | zero =>
     intro vs rows hs h r hr
@@ -588,12 +689,12 @@ theorem parseRows_sit {P : Program} (fuel : Nat) :
       | _ => simp [Program.parseRows] at h
 
 theorem keyedOut_sit {c : Ctx} {Φ : Frame} {idx : Bool} {vs : List Value} {o : Outcome}
-    (hs : ∀ v ∈ vs, SitV ev v) (h : keyedOut c Φ idx vs = some o) : SitO ev o := by
+    (hs : ∀ v ∈ vs, HoldV C v) (h : keyedOut c Φ idx vs = some o) : HoldO C o := by
   unfold keyedOut at h
   obtain ⟨rows, hp, hr⟩ := Option.bind_eq_some_iff.mp h
   by_cases h1 : emptyParts rows ≠ [] ∨ idx = true ∧ ¬ Distinct rows
   · simp only [h1, ↓reduceIte] at hr
-    exact SitO.of_violationOf hr
+    exact HoldO.of_violationOf hr
   · simp only [h1, ↓reduceIte] at hr
     by_cases h3 : Distinct rows
     · simp only [h3, ↓reduceIte] at hr
@@ -601,18 +702,18 @@ theorem keyedOut_sit {c : Ctx} {Φ : Frame} {idx : Bool} {vs : List Value} {o : 
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hr
         subst hr
-        exact SitV.bool _
+        exact HoldV.bool _
       | true =>
         simp only [↓reduceIte, Option.some.injEq] at hr
         subst hr
         have hc := parseRows_sit _ vs rows hs hp
-        exact SitV.keyed (fun r hr => (hc r hr).1) (fun r hr => (hc r hr).2)
+        exact HoldV.keyed (fun r hr => (hc r hr).1) (fun r hr => (hc r hr).2)
     · simp only [h3, ↓reduceIte, Option.some.injEq] at hr
       subst hr
-      exact SitV.bool _
+      exact HoldV.bool _
 
 theorem lookupOut_sit {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
-    (hs : ∀ v ∈ vs, SitV ev v) (h : lookupOut c Φ vs = some o) : SitO ev o := by
+    (hs : ∀ v ∈ vs, HoldV C v) (h : lookupOut c Φ vs = some o) : HoldO C o := by
   match vs, h with
   | .keyed rows :: vs, h =>
     simp only [lookupOut] at h
@@ -621,12 +722,12 @@ theorem lookupOut_sit {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
     · rename_i hex
       subst hif
       obtain ⟨key, hmem, hfa⟩ := hex.choose_spec
-      exact SitV.inst ((hs _ (by simp)).keyed_inv.1 _ hmem)
+      exact HoldV.inst ((hs _ (by simp)).keyed_inv.1 _ hmem)
     · subst hif
-      exact SitO.raise _ _ _
+      exact HoldO.raise _ _ _
 
-theorem keyPlaces_sit {P : Program} {j : Instance} {ps : List Place} (hj : SitI ev j)
-    (h : keyPlaces P j = some ps) : ∀ p ∈ ps, SitF ev p.frame := by
+theorem keyPlaces_sit {P : Program} {j : Instance} {ps : List Place} (hj : HoldI C j)
+    (h : keyPlaces P j = some ps) : ∀ p ∈ ps, HoldF C p.frame := by
   intro p hp
   unfold keyPlaces at h
   obtain ⟨D, hD, hm⟩ := Option.bind_eq_some_iff.mp h
@@ -634,9 +735,9 @@ theorem keyPlaces_sit {P : Program} {j : Instance} {ps : List Place} (hj : SitI 
   obtain ⟨m, hm', rfl⟩ := Option.map_eq_some_iff.mp hr
   exact hj.frame l
 
-theorem keys_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M) {ts : List Thunk} {rs : List Place}
+theorem keys_sit {c : Ctx} {M : Memo} (hM : SoundHold C M) {ts : List Thunk} {rs : List Place}
     {os : List Outcome} (h : Keys c M ts rs os) :
-    (∀ t ∈ ts, SitT ev t) → (∀ r ∈ rs, SitF ev r.frame) ∧ ∀ o ∈ os, SitO ev o := by
+    (∀ t ∈ ts, HoldT C t) → (∀ r ∈ rs, HoldF C r.frame) ∧ ∀ o ∈ os, HoldO C o := by
   induction h with
   | nil => simp
   | @cons t rest j ps rt rr oks os hf hp hk hr ih =>
@@ -675,20 +776,20 @@ theorem keys_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M) {ts : List Thunk} {rs
 
 mutual
 
-theorem readsSup_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
-    (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {Φ : Frame} {i : Instance} {l : Nat}
+theorem readsSup_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
+    (hroot : C.inst (.mk c.prog.root [] [])) {Φ : Frame} {i : Instance} {l : Nat}
     {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome}
-    (hrow : ∀ dd, (T = .list (.inst {dd}) ∨ T = .list (.row dd)) → ∀ (j d' : Nat),
-      ev.site (i.path ++ [.label l, .position j]) = some d' → d' = dd)
+    (hrow : ∀ dd, (T = .list (.inst {dd}) ∨ T = .list (.row dd)) → ∀ n, rv = .rows n →
+      ∀ j < n, C.inst (.mk dd (i.path ++ [.label l, .position (j + 1)]) []))
     (h : ReadsSup c M Φ i l Tm T rv rs o) :
-    SitO ev o ∧ ∀ r ∈ rs, SitF ev r.frame := by
+    HoldO C o ∧ ∀ r ∈ rs, HoldF C r.frame := by
   cases h with
-  | wrong _ => exact ⟨SitO.raise _ _ _, by simp⟩
-  | bool => exact ⟨SitV.bool _, by simp⟩
-  | num _ => exact ⟨SitV.num _, by simp⟩
-  | text _ => exact ⟨SitV.text _, by simp⟩
+  | wrong _ => exact ⟨HoldO.raise _ _ _, by simp⟩
+  | bool => exact ⟨HoldV.bool _, by simp⟩
+  | num _ => exact ⟨HoldV.num _, by simp⟩
+  | text _ => exact ⟨HoldV.text _, by simp⟩
   | amount hs hj hg ho =>
-    obtain ⟨hrj, hoj⟩ := pathsReadW_sit hM hroot hj (SitO.raise _ _ _)
+    obtain ⟨hrj, hoj⟩ := pathsReadW_sit hM hroot hj (HoldO.raise _ _ _)
     have hos := gets_sit hM hg (sizePlaces_sit hoj)
     refine ⟨strict_sit ho ?_ (fun vs _ hf => suppliedOut_sit hf), ?_⟩
     · intro x hx
@@ -720,29 +821,29 @@ theorem readsSup_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
     intro vs hvs hf
     simp only [Option.some.injEq] at hf
     subst hf
-    refine SitV.list ?_
+    refine HoldV.list ?_
     intro t ht
     obtain ⟨v, hv, rfl⟩ := List.mem_map.mp ht
-    exact SitT.ready (hvs v hv)
+    exact HoldT.ready (hvs v hv)
   | rowsInst hS =>
     subst hS
-    refine ⟨SitV.list ?_, by simp⟩
+    refine ⟨HoldV.list ?_, by simp⟩
     intro t ht
-    obtain ⟨j, _, rfl⟩ := List.mem_map.mp ht
-    exact SitT.ready (SitV.inst (SitI.mk (fun d' hd' => hrow _ (Or.inl rfl) (j + 1) d' hd')
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ht
+    exact HoldT.ready (HoldV.inst (HoldI.mk (hrow _ (Or.inl rfl) _ rfl j (List.mem_range.mp hj))
       (by simp)))
   | rowsRow =>
-    refine ⟨SitV.list ?_, by simp⟩
+    refine ⟨HoldV.list ?_, by simp⟩
     intro t ht
-    obtain ⟨j, _, rfl⟩ := List.mem_map.mp ht
-    exact SitT.ready (SitV.inst (SitI.mk (fun d' hd' => hrow _ (Or.inr rfl) (j + 1) d' hd')
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ht
+    exact HoldT.ready (HoldV.inst (HoldI.mk (hrow _ (Or.inr rfl) _ rfl j (List.mem_range.mp hj))
       (by simp)))
 
-theorem readsItems_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
-    (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {Φ : Frame} {i : Instance} {l : Nat}
+theorem readsItems_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
+    (hroot : C.inst (.mk c.prog.root [] [])) {Φ : Frame} {i : Instance} {l : Nat}
     {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
     (h : ReadsItems c M Φ i l Tm e xs rs os) :
-    (∀ o ∈ os, SitO ev o) ∧ ∀ r ∈ rs, SitF ev r.frame := by
+    (∀ o ∈ os, HoldO C o) ∧ ∀ r ∈ rs, HoldF C r.frame := by
   cases h with
   | nil => simp
   | cons hx hr =>
@@ -759,8 +860,8 @@ theorem readsItems_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
       · exact ih2 r hr'
 
 end
-theorem mapM_inst_sit {os : List Outcome} {js : List Instance} (hos : ∀ x ∈ os, SitO ev x)
-    (hj : os.mapM Outcome.inst? = some js) : ∀ j ∈ js, SitI ev j := by
+theorem mapM_inst_sit {os : List Outcome} {js : List Instance} (hos : ∀ x ∈ os, HoldO C x)
+    (hj : os.mapM Outcome.inst? = some js) : ∀ j ∈ js, HoldI C j := by
   intro j hj'
   obtain ⟨x, hx, hxj⟩ := FRFoldKeyed.mapM_mem hj j hj'
   cases x with
@@ -770,10 +871,13 @@ theorem mapM_inst_sit {os : List Outcome} {js : List Instance} (hos : ∀ x ∈ 
     exact (hos _ hx).inst_inv
   | violation _ _ => simp [Outcome.inst?] at hxj
 
-theorem SitI.site_inv {i : Instance} (h : SitI ev i) :
-    ∀ d, ev.site i.path = some d → d = i.definition := by
+theorem HoldI.holds {i : Instance} (h : HoldI C i) : C.inst i := by
   cases h with
   | mk hs _ => exact hs
+
+theorem SitI.site_inv {ev : Evidence} {i : Instance} (h : SitI ev i) :
+    ∀ d, ev.site i.path = some d → d = i.definition :=
+  HoldI.holds h
 
 /-! ## The application that makes an instance -/
 
@@ -793,7 +897,7 @@ theorem children_operand {F : Nat} {b : Bool} {a : Ann} {e l bd : Expr} {al ab :
 
 theorem children_body {F : Nat} {b : Bool} {a : Ann} {e l bd : Expr} {al ab : Ann}
     (hb : e.bodyOp? = some (l, bd)) (hp : a.parts = [al, ab]) :
-    (bd, ab, al.total, true) ∈ Expr.children F b a e := by
+    (bd, ab, al.total + F, true) ∈ Expr.children F b a e := by
   unfold Expr.children
   simp [hb, Expr.parts_of_bodyOp hb, hp]
 
@@ -840,7 +944,7 @@ theorem occ_flag {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : Li
       rw [Expr.parts_of_bodyOp hb, hp]; simp
     obtain ⟨D, hD, r, hr, F, bb, hm, hfl⟩ := ih (hne (List.of_mem_zip hmem).1)
     have := Expr.mem_occ_child hm (children_body (F := F) (b := bb) hb hp)
-    exact ⟨D, hD, r, hr, al.total, true, this, fun h => absurd h (by simp)⟩
+    exact ⟨D, hD, r, hr, al.total + F, true, this, fun h => absurd h (by simp)⟩
   | @fallback Γ ns l fb a pa f ho hp ih =>
     intro _
     obtain ⟨D, hD, r, hr, F, b, hm, hfl⟩ := ih (by simp [Expr.IsSizeOf])
@@ -883,7 +987,7 @@ theorem apply_sited {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
   by_cases hpos : Φ.positions = []
   · rw [hpos, List.map_nil, List.append_nil] at hsite
     obtain ⟨d0, l, args', hs0, hap⟩ := site_app_inv (Ctx.sitesRight c) hsite
-    have hd0 : d0 = Φ.instance.definition := hF.instance'.site_inv d0 hs0
+    have hd0 : d0 = Φ.instance.definition := SitI.site_inv hF.instance' d0 hs0
     obtain ⟨d1, Γ, a, ns, hFT, hocc, -⟩ := hFr
     have hΓ : Γ.definition = d1 := infra.occDefinition c.prog A d1 Γ ns _ a hocc
     cases hFT with
@@ -927,20 +1031,32 @@ theorem apply_sited {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
       exact hoe.1.symm
   · exact (site_pos_none (Ctx.sitesRight c) hpos hsite).elim
 
-/-- The rule of a place in a sited frame, read in a sited memo, gives a sited outcome and reads
-places in sited frames. -/
-theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup c A L)
-    (hM : SoundSit c.evidence M) {π : Place} {rs : List Place} {o : Outcome}
-    (hFr : FramedG c A π) (hF : SitF c.evidence π.frame) (h : Step c M π rs o) :
-    SitO c.evidence o ∧ ∀ r ∈ rs, SitF c.evidence r.frame := by
-  have hroot : ∀ d, c.evidence.site [] = some d → d = c.prog.root := fun d h => site_nil (Ctx.sitesRight c) h
+/-- The rule of a place in a frame that satisfies `C`, read in a memo that keeps `C`, gives an
+outcome that satisfies `C` and reads places in frames that satisfy `C`, when `C.inst` holds at the
+root and at the instance that an application or a row of the place makes, and `C.bind` holds of the
+elements of every list that the place reads in its own frame with the instance of the frame. -/
+theorem step_hold {c : Ctx} {M : Memo} {π : Place} (hroot : C.inst (.mk c.prog.root [] []))
+    (happ : ∀ f n args, π.expr = .apply f n args →
+      C.inst (.mk f (π.frame.instance.path ++ [.application n] ++
+        π.frame.positions.map Segment.position) (args.map fun a => (a.1, Thunk.pending a.2 π.frame))))
+    (hrow : ∀ l fb D m dd n, π.expr = .given l fb →
+      c.prog.definitions[π.frame.instance.definition]? = some D →
+      D.member l = some m → (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) →
+      π.frame.instance.argument l = none →
+      c.req (π.frame.instance.path ++ [.label l]) = some (.rows n) →
+      ∀ j < n, C.inst (.mk dd (π.frame.instance.path ++ [.label l, .position (j + 1)]) []))
+    (hbind : ∀ l v ts, M ⟨π.frame, l⟩ = some (.val v) → v.asList? = some ts →
+      ∀ t ∈ ts, C.bind π.frame.instance t)
+    (hM : SoundHold C M) {rs : List Place} {o : Outcome}
+    (hF : HoldF C π.frame) (h : Step c M π rs o) :
+    HoldO C o ∧ ∀ r ∈ rs, HoldF C r.frame := by
   obtain ⟨Φ, e⟩ := π
-  change SitF c.evidence Φ at hF
+  change HoldF C Φ at hF
   cases h with
-  | boolean => exact ⟨SitV.bool _, by simp⟩
-  | number => exact ⟨SitV.num _, by simp⟩
-  | text => exact ⟨SitV.text _, by simp⟩
-  | self => exact ⟨SitV.inst hF.instance', by simp⟩
+  | boolean => exact ⟨HoldV.bool _, by simp⟩
+  | number => exact ⟨HoldV.num _, by simp⟩
+  | text => exact ⟨HoldV.text _, by simp⟩
+  | self => exact ⟨HoldV.inst hF.instance', by simp⟩
   | name hD hm h =>
     exact ⟨hM _ _ h (hF.instance'.frame _), by simpa using hF.instance'.frame _⟩
   | binder ht h => exact forces_sit hM h (hF.binder ht)
@@ -948,40 +1064,18 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     have hj := (hM _ _ he hF).inst_inv
     refine ⟨hM _ _ h (hj.frame _), ?_⟩
     simp [hF, hj.frame _]
-  | projectNone he hn => exact ⟨SitO.noValue hn, by simpa using hF⟩
+  | projectNone he hn => exact ⟨HoldO.noValue hn, by simpa using hF⟩
   | @apply _ f n args =>
-    have hFr' : Framed c A ⟨Φ, .apply f n args⟩ := by
-      rcases hFr with h | ⟨m, u, j, hp, _⟩
-      · exact h
-      · cases hp
-    refine ⟨SitV.inst (SitI.mk (apply_sited hS hFr' hF) ?_), by simp⟩
+    refine ⟨HoldV.inst (HoldI.mk (happ f n args rfl) ?_), by simp⟩
     intro a ha
     obtain ⟨x, _, rfl⟩ := List.mem_map.mp ha
-    exact SitT.pending hF
+    exact HoldT.pending hF
   | givenBound hb h => exact forces_sit hM h (hF.instance'.argument hb)
   | givenSupplied hb hD hm hr h =>
-    refine readsSup_sit hM hroot ?_ h
-    intro dd hT j d' hsite
-    obtain ⟨d0, D0, m0, hd0, hD0, hm0, ht0⟩ := site_row_inv (Ctx.sitesRight c) hsite
-    have hdef : d0 = Φ.instance.definition := by
-      have := hF.instance'.site_inv d0 hd0
-      exact this
-    rw [hdef] at hD0
-    have e1 := hD0.symm.trans hD
-    cases e1
-    have e2 := hm0.symm.trans hm
-    cases e2
-    rcases hT with h1 | h1 <;> rcases ht0 with h2 | h2
-    · rw [h1] at h2
-      exact (Finset.singleton_inj.mp (Elem.inst.inj (Ty.list.inj h2))).symm
-    · rw [h1] at h2
-      cases h2
-    · rw [h1] at h2
-      cases h2
-    · rw [h1] at h2
-      exact (Elem.row.inj (Ty.list.inj h2)).symm
+    exact readsSup_sit hM hroot
+      (fun dd hT n hn j hj => hrow _ _ _ _ dd n rfl hD hm hT hb (hn ▸ hr) j hj) h
   | givenFallback hb hr h => exact ⟨hM _ _ h hF, by simpa using hF⟩
-  | givenPresent hb hr => exact ⟨SitO.raise _ _ _, by simp⟩
+  | givenPresent hb hr => exact ⟨HoldO.raise _ _ _, by simp⟩
   | unit h hs ho =>
     have hos := gets_sit hM h (places_sit_f hF _ _)
     have hosS := gets_sit hM hs (sizePlaces_sit hos)
@@ -1020,94 +1114,94 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     intro vs _ hf
     simp only [Option.some.injEq] at hf
     subst hf
-    exact SitO.raise _ _ _
+    exact HoldO.raise _ _ _
   | list =>
-    refine ⟨SitV.list ?_, by simp⟩
+    refine ⟨HoldV.list ?_, by simp⟩
     intro t ht
     obtain ⟨x, _, rfl⟩ := List.mem_map.mp ht
-    exact SitT.pending hF
+    exact HoldT.pending hF
   | append h ho =>
     exact ⟨strict_sit ho (gets_sit hM h (by simp [hF]))
       (fun vs hvs hf => appendOut_sit hvs hf), by simp [hF]⟩
   | map hl hva =>
     have hts := (hM _ _ hl hF).asList_inv hva
-    refine ⟨SitV.list ?_, by simp [hF]⟩
+    refine ⟨HoldV.list ?_, by simp [hF]⟩
     intro t ht
     obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp ht
-    exact SitT.pending (hF.extend (hts _ (List.getElem_mem hi)) _)
-  | mapNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
+    exact HoldT.pending (hF.extend (hts _ (List.getElem_mem hi)) (hbind _ _ _ hl hva _ (List.getElem_mem hi)) _)
+  | mapNone hl hn => exact ⟨HoldO.noValue hn, by simp [hF]⟩
   | filter hl hva h ho =>
     have hts := (hM _ _ hl hF).asList_inv hva
-    have hep := fun op => elementPlaces_sit (op := op) hF hts
+    have hep := fun op => elementPlaces_hold (op := op) hF hts (hbind _ _ _ hl hva)
     refine ⟨strict_sit ho (gets_sit hM h (hep _ _)) ?_, ?_⟩
     · intro vs _ hf
       simp only [Option.some.injEq] at hf
       subst hf
-      exact SitV.list (fun t ht => hts t (keep_sub t ht))
+      exact HoldV.list (fun t ht => hts t (keep_sub t ht))
     · intro r hr
       rcases List.mem_cons.mp hr with rfl | hr
       · exact hF
       · exact hep _ _ r hr
-  | filterNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
+  | filterNone hl hn => exact ⟨HoldO.noValue hn, by simp [hF]⟩
   | sort hl hva h ho =>
     have hts := (hM _ _ hl hF).asList_inv hva
-    have hep := fun op => elementPlaces_sit (op := op) hF hts
+    have hep := fun op => elementPlaces_hold (op := op) hF hts (hbind _ _ _ hl hva)
     refine ⟨strict_sit ho (gets_sit hM h (hep _ _)) ?_, ?_⟩
     · intro vs _ hf
       simp only [Option.some.injEq] at hf
       subst hf
-      exact SitV.list (fun t ht => hts t (sortThunks_sub t ht))
+      exact HoldV.list (fun t ht => hts t (sortThunks_sub t ht))
     · intro r hr
       rcases List.mem_cons.mp hr with rfl | hr
       · exact hF
       · exact hep _ _ r hr
-  | sortNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
+  | sortNone hl hn => exact ⟨HoldO.noValue hn, by simp [hF]⟩
   | find hl hva h =>
     have hts := (hM _ _ hl hF).asList_inv hva
-    obtain ⟨h1, h2⟩ := finds_sit hM h hF hts
+    obtain ⟨h1, h2⟩ := finds_hold hM h hF hts (hbind _ _ _ hl hva)
     refine ⟨h1, ?_⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
     · exact h2 r hr
-  | findNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
+  | findNone hl hn => exact ⟨HoldO.noValue hn, by simp [hF]⟩
   | any hl hva h ho =>
     have hts := (hM _ _ hl hF).asList_inv hva
-    obtain ⟨h1, -⟩ := getJunction_sit hM h (elementPlaces_sit hF hts _)
+    obtain ⟨h1, -⟩ := getJunction_sit hM h (elementPlaces_hold hF hts (hbind _ _ _ hl hva) _)
     refine ⟨junction_sit ho, ?_⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
     · exact h1 r hr
-  | anyNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
+  | anyNone hl hn => exact ⟨HoldO.noValue hn, by simp [hF]⟩
   | all hl hva h ho =>
     have hts := (hM _ _ hl hF).asList_inv hva
-    obtain ⟨h1, -⟩ := getJunction_sit hM h (elementPlaces_sit hF hts _)
+    obtain ⟨h1, -⟩ := getJunction_sit hM h (elementPlaces_hold hF hts (hbind _ _ _ hl hva) _)
     refine ⟨junction_sit ho, ?_⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
     · exact h1 r hr
-  | allNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
+  | allNone hl hn => exact ⟨HoldO.noValue hn, by simp [hF]⟩
   | sum hl hva h ho =>
     have hts := (hM _ _ hl hF).asList_inv hva
-    have hep := fun op => elementPlaces_sit (op := op) hF hts
+    have hep := fun op => elementPlaces_hold (op := op) hF hts (hbind _ _ _ hl hva)
     refine ⟨strict_sit ho (gets_sit hM h (hep _ _)) (fun vs _ hf => sumOut_sit hf), ?_⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
     · exact hep _ _ r hr
-  | sumNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
+  | sumNone hl hn => exact ⟨HoldO.noValue hn, by simp [hF]⟩
   | product hl hva h ho =>
     have hts := (hM _ _ hl hF).asList_inv hva
-    have hep := fun op => elementPlaces_sit (op := op) hF hts
+    have hep := fun op => elementPlaces_hold (op := op) hF hts (hbind _ _ _ hl hva)
     refine ⟨strict_sit ho (gets_sit hM h (hep _ _))
       (fun vs hvs hf => productOut_sit hvs hf), ?_⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
     · exact hep _ _ r hr
-  | productNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
+  | productNone hl hn => exact ⟨HoldO.noValue hn, by simp [hF]⟩
   | top h ho =>
     exact ⟨strict_sit ho (gets_sit hM h (by simp [hF]))
       (fun vs hvs hf => topOut_sit hvs hf), by simp [hF]⟩
@@ -1119,8 +1213,8 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
     · exact h2 r hr
-  | firstEmpty hl _ => exact ⟨SitO.raise _ _ _, by simp [hF]⟩
-  | firstNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
+  | firstEmpty hl _ => exact ⟨HoldO.raise _ _ _, by simp [hF]⟩
+  | firstNone hl hn => exact ⟨HoldO.noValue hn, by simp [hF]⟩
   | last hl hva ht h =>
     have hts := (hM _ _ hl hF).asList_inv hva
     obtain ⟨h1, h2⟩ := forces_sit hM h (hts _ (List.mem_of_getLast? ht))
@@ -1129,8 +1223,8 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
     · exact h2 r hr
-  | lastEmpty hl _ => exact ⟨SitO.raise _ _ _, by simp [hF]⟩
-  | lastNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
+  | lastEmpty hl _ => exact ⟨HoldO.raise _ _ _, by simp [hF]⟩
+  | lastNone hl hn => exact ⟨HoldO.noValue hn, by simp [hF]⟩
   | unique hl hva h ho =>
     have hts := (hM _ _ hl hF).asList_inv hva
     obtain ⟨h1, h2⟩ := keys_sit hM h hts
@@ -1139,7 +1233,7 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
     · exact h1 r hr
-  | uniqueNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
+  | uniqueNone hl hn => exact ⟨HoldO.noValue hn, by simp [hF]⟩
   | index hl hva h ho =>
     have hts := (hM _ _ hl hF).asList_inv hva
     obtain ⟨h1, h2⟩ := keys_sit hM h hts
@@ -1148,17 +1242,72 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
     · exact h1 r hr
-  | indexNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
+  | indexNone hl hn => exact ⟨HoldO.noValue hn, by simp [hF]⟩
   | lookup h ho =>
     exact ⟨strict_sit ho (gets_sit hM h (places_sit hF (_ :: _)))
       (fun vs hvs hf => lookupOut_sit hvs hf), places_sit hF (_ :: _)⟩
 
+/-- The rule of a place in a frame that satisfies `G`, read in a memo that keeps `G`, gives an
+outcome that satisfies `G` and reads places in frames that satisfy `G`, when `G` holds at the root
+and at the instance that an application or a row of the place makes. -/
+theorem step_at {G : Nat → Key → Prop} {c : Ctx} {M : Memo} {π : Place} (hroot : G c.prog.root [])
+    (happ : ∀ f n args, π.expr = .apply f n args →
+      G f (π.frame.instance.path ++ [.application n] ++ π.frame.positions.map Segment.position))
+    (hrow : ∀ l D m dd, c.prog.definitions[π.frame.instance.definition]? = some D →
+      D.member l = some m → (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) →
+      ∀ j : Nat, G dd (π.frame.instance.path ++ [.label l, .position (j + 1)]))
+    (hM : SoundAt G M) {rs : List Place} {o : Outcome}
+    (hF : AtF G π.frame) (h : Step c M π rs o) :
+    AtO G o ∧ ∀ r ∈ rs, AtF G r.frame :=
+  step_hold hroot happ (fun l _ D m dd _ _ hD hm hT _ _ j _ => hrow l D m dd hD hm hT j)
+    (fun _ _ _ _ _ _ _ => trivial) hM hF h
+
+/-- The rule of a place in a sited frame, read in a sited memo, gives a sited outcome and reads
+places in sited frames. -/
+theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup c A L)
+    (hM : SoundSit c.evidence M) {π : Place} {rs : List Place} {o : Outcome}
+    (hFr : FramedG c A π) (hF : SitF c.evidence π.frame) (h : Step c M π rs o) :
+    SitO c.evidence o ∧ ∀ r ∈ rs, SitF c.evidence r.frame := by
+  obtain ⟨Φ, e⟩ := π
+  change SitF c.evidence Φ at hF
+  refine step_at (fun d h => site_nil (Ctx.sitesRight c) h) ?_ ?_ hM hF h
+  · intro f n args he
+    change e = .apply f n args at he
+    subst he
+    have hFr' : Framed c A ⟨Φ, .apply f n args⟩ := by
+      rcases hFr with h | ⟨m, u, j, hp, _⟩
+      · exact h
+      · cases hp
+    exact apply_sited hS hFr' hF
+  · intro l D m dd hD hm hT j d' hsite
+    obtain ⟨d0, D0, m0, hd0, hD0, hm0, ht0⟩ := site_row_inv (Ctx.sitesRight c) hsite
+    have hdef : d0 = Φ.instance.definition := by
+      have := SitI.site_inv hF.instance' d0 hd0
+      exact this
+    rw [hdef] at hD0
+    have e1 := hD0.symm.trans hD
+    cases e1
+    have e2 := hm0.symm.trans hm
+    cases e2
+    rcases hT with h1 | h1 <;> rcases ht0 with h2 | h2
+    · rw [h1] at h2
+      exact (Finset.singleton_inj.mp (Elem.inst.inj (Ty.list.inj h2))).symm
+    · rw [h1] at h2
+      cases h2
+    · rw [h1] at h2
+      cases h2
+    · rw [h1] at h2
+      exact (Elem.row.inj (Ty.list.inj h2)).symm
+
 /-! ## Every entry of a reachable answer is in a clean frame -/
 
-theorem soundSit_take' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
-    ∀ i, SoundSit c.evidence (Memo.ofEntries (es.take i)) := by
+/-- A memo of the prefixes of an answer keeps `C` when the rule of each entry, in a frame that
+satisfies `C` and read in the memo of the entries before it when that keeps `C`, gives an outcome
+that satisfies `C`. -/
+theorem soundHold_take' {es : List Entry}
+    (hstep : ∀ i e, es[i]? = some e → SoundHold C (Memo.ofEntries (es.take i)) →
+      HoldF C e.place.frame → HoldO C e.outcome) :
+    ∀ i, SoundHold C (Memo.ofEntries (es.take i)) := by
   intro i
   induction i with
   | zero =>
@@ -1167,8 +1316,6 @@ theorem soundSit_take' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry
   | succ i ih =>
     by_cases hi : i < es.length
     · have he : es[i]? = some es[i] := by simp [hi]
-      have hstep := hA.2 i es[i] he
-      have hfr := framed_all' hS hA hall es[i] (List.getElem_mem hi)
       rw [List.take_add_one, he]
       intro π o hπ hF
       simp only [Option.toList_some] at hπ
@@ -1176,105 +1323,126 @@ theorem soundSit_take' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry
       · exact ih π o h1 hF
       · subst h1
         subst h2
-        exact (step_sit hS ih hfr hF hstep).1
+        exact hstep i es[i] he ih hF
     · have h1 : es.length ≤ i := by omega
       rw [List.take_of_length_le h1] at ih
       rw [List.take_of_length_le (by omega)]
       exact ih
 
+theorem soundSit_take' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+    (hS : Setup c A L) (hA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
+    ∀ i, SoundSit c.evidence (Memo.ofEntries (es.take i)) :=
+  soundHold_take' fun i e he hM hF =>
+    (step_sit hS hM (framed_all' hS hA hall e (List.mem_of_getElem? he)) hF (hA.2 i e he)).1
+
 theorem soundSit_take {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
     (hS : Setup c A L) (hL : SweepLaw c (c.prog.bound A L.rows) es) :
     ∀ i, SoundSit c.evidence (Memo.ofEntries (es.take i)) :=
-  soundSit_take' hS hL.1 hL.2.2.2
+  soundSit_take' hS hL.1 hL.placedIn
 
-theorem root_sit {c : Ctx} (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {π : Place}
-    (h : c.RootPlace π) : SitF ev π.frame := by
+theorem root_sit {ev : Evidence} {c : Ctx} (hroot : ∀ d, ev.site [] = some d → d = c.prog.root)
+    {π : Place} (h : c.RootPlace π) : SitF ev π.frame := by
   obtain ⟨D, m, hD, hm, rfl⟩ := h
-  exact (SitI.mk (fun d hd => hroot d hd) (by simp) : SitI ev c.rootInstance).frame _
+  exact (AtI.mk hroot (by simp) : SitI ev c.rootInstance).frame _
 
-theorem SitT.frame_of_eq {t : Thunk} {e : Expr} {Φ : Frame} (h : SitT ev t)
-    (he : t = .pending e Φ) : SitF ev Φ := by
+theorem HoldT.frame_of_eq {t : Thunk} {e : Expr} {Φ : Frame} (h : HoldT C t)
+    (he : t = .pending e Φ) : HoldF C Φ := by
   subst he
   cases h with
   | pending hf => exact hf
 
-theorem SitT.value_of_eq {t : Thunk} {v : Value} (h : SitT ev t) (he : t = .ready v) :
-    SitV ev v := by
+theorem HoldT.value_of_eq {t : Thunk} {v : Value} (h : HoldT C t) (he : t = .ready v) :
+    HoldV C v := by
   subst he
   cases h with
   | ready hv => exact hv
 
-theorem SitV.inst_of_eq {v : Value} {j : Instance} (h : SitV ev v) (hj : v = .inst j) :
-    SitI ev j := by
+theorem HoldV.inst_of_eq {v : Value} {j : Instance} (h : HoldV C v) (hj : v = .inst j) :
+    HoldI C j := by
   subst hj
   exact h.inst_inv
 
-mutual
+/-- Frames that satisfy `C` are kept by every way that `PlacedIn` reaches a place, when the root
+instance satisfies `C`, the rule of each entry keeps `C` (`step_hold`), and `C.bind` holds of the
+elements of the list of a list operator with the instance of its frame. -/
+theorem placedIn_hold {c : Ctx} {es : List Entry} (hroot : HoldI C c.rootInstance)
+    (hstep : ∀ i e, es[i]? = some e → SoundHold C (Memo.ofEntries (es.take i)) →
+      HoldF C e.place.frame → HoldO C e.outcome ∧ ∀ r ∈ e.reads, HoldF C r.frame)
+    (helem : ∀ (Φ : Frame) (e l b : Expr) (v : Value) (ts : List Thunk) (t : Thunk) (j : Nat),
+      HasEntry es ⟨Φ, e⟩ → HoldF C Φ → e.bodyOp? = some (l, b) →
+      Memo.ofEntries es ⟨Φ, l⟩ = some (.val v) → v.asList? = some ts → ts[j]? = some t →
+      C.bind Φ.instance t) :
+    PlacedInd c es (fun π => HoldF C π.frame) (HoldV C) := by
+  have hfull : SoundHold C (Memo.ofEntries es) := by
+    have := soundHold_take' (fun i e he hM hF => (hstep i e he hM hF).1) es.length
+    rwa [List.take_length] at this
+  refine
+    { root := fun π hr => ?_
+      part := fun Φ e p _ hP _ => hP
+      element := ?_
+      read := fun i e hi hP r hr =>
+        (hstep i e hi (soundHold_take' (fun i e he hM hF => (hstep i e he hM hF).1) i) hP).2 r hr
+      list := fun π ts t e Φ hP hv ht he => ((hfull _ _ hv hP).list_inv _ ht).frame_of_eq he
+      value := fun π v hP hv => hfull _ _ hv hP
+      ready := fun ts t v hQ ht hr => (hQ.list_inv _ ht).value_of_eq hr
+      row := fun rows j ks hQ hr => HoldV.inst (hQ.keyed_inv.1 _ hr)
+      inst := fun j D m hQ _ _ => hQ.inst_inv.frame _
+      size := fun j D t r hQ _ _ _ => hQ.inst_inv.sizeFrame }
+  · obtain ⟨D, m, -, -, rfl⟩ := hr
+    exact hroot.frame _
+  intro Φ e l b v ts t j hE hP hb hl hv ht
+  have hV : HoldV C v := hfull ⟨Φ, l⟩ _ hl hP
+  exact hP.extend (hV.asList_inv hv t (List.mem_of_getElem? ht))
+    (helem Φ e l b v ts t j hE hP hb hl hv ht) _
 
-theorem swept_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
-    (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {π : Place} (h : Swept c M π) :
-    SitF ev π.frame :=
-  match π, h with
-  | _, .root hr => root_sit hroot hr
-  | _, .list hπ hv ht he =>
-    ((hM _ _ hv (swept_sit hM hroot hπ)).list_inv _ ht).frame_of_eq he
-  | _, .inst _ hv hj _ _ => ((sweptValue_sit hM hroot hv).inst_of_eq hj).frame _
+/-- Every entry of an answer each of which is of `PlacedIn` or read by a later entry is in a frame
+that satisfies `C`, under the premises of `placedIn_hold`. -/
+theorem hold_all' {c : Ctx} {es : List Entry} (hA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
+    (hroot : HoldI C c.rootInstance)
+    (hstep : ∀ i e, es[i]? = some e → SoundHold C (Memo.ofEntries (es.take i)) →
+      HoldF C e.place.frame → HoldO C e.outcome ∧ ∀ r ∈ e.reads, HoldF C r.frame)
+    (helem : ∀ (Φ : Frame) (e l b : Expr) (v : Value) (ts : List Thunk) (t : Thunk) (j : Nat),
+      HasEntry es ⟨Φ, e⟩ → HoldF C Φ → e.bodyOp? = some (l, b) →
+      Memo.ofEntries es ⟨Φ, l⟩ = some (.val v) → v.asList? = some ts → ts[j]? = some t →
+      C.bind Φ.instance t) :
+    ∀ (i : Nat) (e : Entry), es[i]? = some e → HoldF C e.place.frame :=
+  fun _ e he => (placedIn_hold hroot hstep helem).all hA hall e (List.mem_of_getElem? he)
 
-theorem sweptValue_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
-    (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {v : Value}
-    (h : SweptValue c M v) : SitV ev v :=
-  match v, h with
-  | _, .place hπ hv => hM _ _ hv (swept_sit hM hroot hπ)
-  | _, .ready hl ht hr => ((sweptValue_sit hM hroot hl).list_inv _ ht).value_of_eq hr
-  | _, .row hk hr => SitV.inst ((sweptValue_sit hM hroot hk).keyed_inv.1 _ hr)
+/-- Sited frames are kept by every way that `PlacedIn` reaches a place. -/
+theorem placedIn_ind {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
+    (hA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
+    PlacedInd c es (fun π => SitF c.evidence π.frame) (SitV c.evidence) :=
+  placedIn_hold (AtI.mk (fun d h => site_nil (Ctx.sitesRight c) h) (by simp))
+    (fun i e hi hM hP =>
+      step_sit hS hM (framed_all' hS hA hall e (List.mem_of_getElem? hi)) hP (hA.2 i e hi))
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial)
 
-end
-
-/-- Every entry of an answer for the swept places is in a sited frame. -/
+/-- Every entry of an answer each of which is of `PlacedIn` or read by a later entry is in a sited
+frame. -/
 theorem sit_all' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
     (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
-    ∀ (i : Nat) (e : Entry), es[i]? = some e → SitF c.evidence e.place.frame := by
-  have hroot : ∀ d, c.evidence.site [] = some d → d = c.prog.root := fun d h => site_nil (Ctx.sitesRight c) h
-  have hfull : SoundSit c.evidence (Memo.ofEntries es) := by
-    have := soundSit_take' hS hA hall es.length
-    rwa [List.take_length] at this
-  have key : ∀ k i e, es.length - i ≤ k → es[i]? = some e → SitF c.evidence e.place.frame := by
-    intro k
-    induction k with
-    | zero =>
-      intro i e hk he
-      have := (List.getElem?_eq_some_iff.mp he).1
-      omega
-    | succ k ih =>
-      intro i e hk he
-      rcases hall i e he with hsw | ⟨j, e1, e2, hij, h1, h2, hr⟩
-      · exact swept_sit hfull hroot hsw
-      · have h1' : e1 = e := by rw [he] at h1; exact (Option.some.inj h1).symm
-        subst h1'
-        have hf2 := ih j e2 (by
-          have := (List.getElem?_eq_some_iff.mp h2).1
-          omega) h2
-        exact (step_sit hS (soundSit_take' hS hA hall j) (framed_all' hS hA hall e2 (List.mem_of_getElem? h2))
-          hf2 (hA.2 j e2 h2)).2 _ hr
-  intro i e he
-  exact key es.length i e (Nat.sub_le _ _) he
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
+    ∀ (i : Nat) (e : Entry), es[i]? = some e → SitF c.evidence e.place.frame :=
+  fun _ e he => (placedIn_ind hS hA hall).all hA hall e (List.mem_of_getElem? he)
 
 theorem sit_all {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
     (hL : SweepLaw c (c.prog.bound A L.rows) es) :
     ∀ (i : Nat) (e : Entry), es[i]? = some e → SitF c.evidence e.place.frame :=
-  sit_all' hS hL.1 hL.2.2.2
+  sit_all' hS hL.1 hL.placedIn
 
 end FramesSitedProof
 
 theorem framesSited' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
     (hS : Setup c A L) (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     FramesSited c es := by
   intro e he d hd
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
   have hF := FramesSitedProof.sit_all' hS hA hall i e hi
-  exact hF.instance'.site_inv d hd
+  exact FramesSitedProof.SitI.site_inv hF.instance' d hd
 
 /-- **The frames of a swept answer are sited**: the instance of the frame of every entry is at the
 site of its path. -/
@@ -1283,7 +1451,7 @@ theorem framesSited {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
   intro e he d hd
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
   have hF := FramesSitedProof.sit_all hS hL i e hi
-  exact hF.instance'.site_inv d hd
+  exact FramesSitedProof.SitI.site_inv hF.instance' d hd
 
 /-- **Theorem 7, stability** (`Stability`): under an extension of the request by keys of
 members without a fallback, a place that both answers have keeps its value, and the final sources of

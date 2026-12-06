@@ -47,22 +47,29 @@ def QSteps (P : Program) (A : Annotations) (L : Limits) : Reason → Prop := fun
 
 theorem qSteps_iff (P : Program) (A : Annotations) (L : Limits) (c : Reason) :
     QSteps P A L c ↔ ((c = .boundAboveSteps ∧ ¬ P.bound A L.rows ≤ L.steps) ∨
-      (c = .boundAboveLongest ∧ ¬ P.bound A L.rows ≤ longest)) := by
+      (c = .boundAboveLongest ∧ ¬ P.bound A L.rows ≤ longest) ∨
+      (c = .roomAboveLimit ∧ ¬ P.queryRoom A L.rows ≤ Room.roomCap) ∨
+      (∃ d l D m dim, c = .unitSpanTooLarge d l ∧ P.definitions[d]? = some D ∧
+        D.member l = some m ∧ Hnf.amountDim m.ty = some dim ∧
+        ¬ Hnf.MemberRoom (Hnf.unitVectors P A d l dim) (Hnf.unitTarget P A d l dim))) := by
   unfold QSteps
   simp only [Spot.Fails]
   constructor
   · exact fun h => h.1
   · intro h
     refine ⟨h, ?_, ?_⟩
-    · rcases h with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp [Reason.InExpression]
-    · rcases h with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp [Reason.WalksExpression]
+    · rcases h with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨_, _, _, _, _, rfl, -⟩ <;>
+        simp [Reason.InExpression]
+    · rcases h with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨_, _, _, _, _, rfl, -⟩ <;>
+        simp [Reason.WalksExpression]
 
 theorem steps_reports_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (P : Program) (A : Annotations) (L : Limits) (hin : PlanInputs rp ra P A)
     (rl : plan.reports.Limits) (hrl : LimitsRep rl L) (sh : plan.Shared)
     (hsh : SharedOccsFrames rp ra P A L sh) (Qt : Reason → Prop)
     (out : alloc.vec.Vec plan.reports.Report) (hcap : Cap out.val.length Qt)
-    (hQt : ∀ c, QSteps P A L c → Qt c) :
+    (hQt : ∀ c, QSteps P A L c → Qt c) (hroomOk : P.queryRoom A L.rows ≤ Room.roomCap)
+    (hhnfOk : P.HnfRoom A) :
     plan.steps_reasons.steps_reports rp rl sh plan.reports.Spot.Program out ⦃ out' =>
       ∃ new, out'.val = out.val ++ new ∧ ReasonsAre plan.reports.Rejection.Steps new (QSteps P A L) ⦄ := by
   obtain ⟨hprog, hwp, hann, hwa, hrep, harep⟩ := hin
@@ -94,7 +101,7 @@ theorem steps_reports_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
   have hs1 : ∀ c, (c = Reason.boundAboveSteps ∧ ¬ P.bound A L.rows ≤ L.steps) → Qt c := fun c h =>
     hQt c ((qSteps_iff P A L c).mpr (Or.inl h))
   have hs2 : ∀ c, (c = Reason.boundAboveLongest ∧ ¬ P.bound A L.rows ≤ longest) → Qt c := fun c h =>
-    hQt c ((qSteps_iff P A L c).mpr (Or.inr h))
+    hQt c ((qSteps_iff P A L c).mpr (Or.inr (Or.inl h)))
   step with push_if_steps (fun c => c = .boundAboveSteps ∧ ¬ P.bound A L.rows ≤ L.steps) out
     (b > UScalar.cast .U128 rl.steps) plan.reports.Reason.BoundAboveSteps .boundAboveSteps trivial
     (fun c' => by rw [hp1]) Qt hcap hs1 as ⟨out1, new1, hout1, hnew1⟩
@@ -114,5 +121,14 @@ theorem steps_reports_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
   refine ⟨new1 ++ new2, by rw [hout2, hout1]; simp, ?_⟩
   refine (hnew1.append hnew2 (fun c h h' => hdis c h' (Or.inr h))).congr (fun c => ?_)
   rw [qSteps_iff]
+  constructor
+  · rintro (h | h)
+    · exact Or.inl h
+    · exact Or.inr (Or.inl h)
+  · rintro (h | h | ⟨-, h⟩ | ⟨d, l, D, m, dim, -, hD, hm, hdim, h⟩)
+    · exact Or.inl h
+    · exact Or.inr h
+    · exact absurd hroomOk h
+    · exact absurd (hhnfOk d l D m dim hD hm hdim) h
 
 end Lemma.Link.RS

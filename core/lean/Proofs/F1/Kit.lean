@@ -22,10 +22,10 @@ theorem f1_node_index (ctx : eval.context.Ctx) (place : eval.outcome.Place) (n :
       ctx.program.exprs.nodes place.expr = ok n := by
   simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, h]
 
-theorem f1_vals_of {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
+theorem f1_vals_of {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {vs : alloc.vec.Vec Usize} {ys : List Value}
-    (h : List.Forall₂ (ValueRep nodes cells) (ids vs) ys) :
-    ValuesRep nodes cells (alloc.vec.Vec.deref vs) ys := by
+    (h : List.Forall₂ (ValueRep nodes heap) (ids vs) ys) :
+    ValuesRep nodes heap (alloc.vec.Vec.deref vs) ys := by
   simpa [ValuesRep, s1_deref_val, ids] using h
 
 theorem f1_places_of_loop (frame : Usize) (exprs : Slice Usize)
@@ -71,10 +71,10 @@ theorem f1_places_of (frame : Usize) (exprs : Slice Usize) :
   refine spec_mono this (fun r hr => ?_)
   simpa [alloc.vec.Vec.new] using hr
 
-theorem f1_places_rep {nodes : List ir.program.Node} {cells : List eval.heap.Cell} {frame : Usize}
-    {Φ : Frame} (hfr : FrameRep nodes cells frame.val Φ) {l : List Usize} {es : List Expr}
+theorem f1_places_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap} {frame : Usize}
+    {Φ : Frame} (hfr : FrameRep nodes heap frame.val Φ) {l : List Usize} {es : List Expr}
     (h : List.Forall₂ (fun (x : Usize) (e : Expr) => ExprRep nodes x.val e) l es) :
-    List.Forall₂ (PlaceRep nodes cells)
+    List.Forall₂ (PlaceRep nodes heap)
       (l.map fun e => ({ frame := frame, expr := e } : eval.outcome.Place))
       (es.map fun e => (⟨Φ, e⟩ : Place)) := by
   induction h with

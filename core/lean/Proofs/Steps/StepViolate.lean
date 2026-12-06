@@ -55,10 +55,10 @@ theorem s1_places_of (frame : Usize) (exprs : Slice Usize) :
   refine spec_mono this (fun r hr => ?_)
   simpa [alloc.vec.Vec.new] using hr
 
-theorem s1_places_rep {nodes : List ir.program.Node} {cells : List eval.heap.Cell} {frame : Usize}
-    {Φ : Frame} (hfr : FrameRep nodes cells frame.val Φ) {l : List Usize} {es : List Expr}
+theorem s1_places_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap} {frame : Usize}
+    {Φ : Frame} (hfr : FrameRep nodes heap frame.val Φ) {l : List Usize} {es : List Expr}
     (h : List.Forall₂ (fun (x : Usize) (e : Expr) => ExprRep nodes x.val e) l es) :
-    List.Forall₂ (PlaceRep nodes cells)
+    List.Forall₂ (PlaceRep nodes heap)
       (l.map fun e => ({ frame := frame, expr := e } : eval.outcome.Place))
       (es.map fun e => (⟨Φ, e⟩ : Place)) := by
   induction h with
@@ -68,7 +68,7 @@ theorem s1_places_rep {nodes : List ir.program.Node} {cells : List eval.heap.Cel
 theorem s1_violate_node (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
     (place : eval.outcome.Place) (g : Usize) (v : alloc.vec.Vec Usize) (t : ir.syntax.Ty)
     (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Violate g v t)) :
-    eval.steps.step ctx heap memo place =
+    eval.steps.step ctx heap memo place 0#usize =
       eval.steps.step_violate ctx heap memo place g (alloc.vec.Vec.deref v) := by
   unfold eval.steps.step
   rw [s1_node_index ctx place _ hn]
@@ -78,12 +78,13 @@ theorem s1_violate_node (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo :
 theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
     {gl : Nat} {xs : List Expr} {ty : Ty} (henv : StepEnv ctx heap c L memo es)
-    (hfr : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.violate gl xs ty)) :
     S1Body ctx heap c memo es place ⟨Φ, .violate gl xs ty⟩ := by
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have hp : ProgramRep ctx.program c.prog := henv.1.1
-  have hroom : heap.cells.val.length + 2 ≤ Usize.max := by
+  have hT : TablesRep ctx.program ctx.annotations ctx.tables := henv.2.1.2.2.2.2
+  have hroom : heap.cells.val.length + 4 ≤ Usize.max := by
     have := henv.2.2.2.2.2.2.2.1; unfold HeapRoom at this; omega
   cases hex with
   | @violate _ g v t _ _ _ hn hg he ht =>
@@ -91,9 +92,10 @@ theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     have hps := s1_places_rep hfr (l := v.val) (es := xs) (by
       simpa [ids, s1_forall₂_map_left] using he)
     rw [s1_deref_val] at hrl
-    let finish : alloc.vec.Vec Usize → Result (Option eval.outcome.Outcome × eval.heap.Heap) :=
-      fun vs => do
-        let (o, h1) ← eval.outcomes.raise ctx heap place.frame (eval.heap.Req.Stated g vs)
+    let finish : eval.heap.Heap → alloc.vec.Vec Usize →
+        Result (Option eval.outcome.Outcome × eval.heap.Heap) :=
+      fun h vs => do
+        let (o, h1) ← eval.outcomes.raise ctx h place.frame (eval.heap.Requirement.Stated g vs)
         ok (some o, h1)
     refine s1_stepAt_phase henv reads (ps' := xs.map fun e => (⟨Φ, e⟩ : Place)) (by rw [hrl]; exact hps)
       (fun vs => some (c.raise Φ (.stated gl vs))) finish ?_ ?_ ?_ ?_
@@ -109,9 +111,13 @@ theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
         dsimp only
         congr 1
         funext s2
+        obtain ⟨s2, h0⟩ := s2
         cases s2 with
         | Values vs =>
-          dsimp only
+          show (do
+              let (o, heap2) ← eval.outcomes.raise ctx h0 place.frame
+                (eval.heap.Requirement.Stated g vs)
+              ok (eval.outcome.Stepped.Done reads o, heap2)) = _
           congr 1
           funext x
           obtain ⟨o1, h1⟩ := x
@@ -119,10 +125,10 @@ theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
         | Violation o => rfl
       | Need p => rfl
     · intro vs xs' hvs
-      have hreq : ReqRep ctx.program.exprs.nodes.val heap.cells.val (eval.heap.Req.Stated g vs)
-          (.stated gl xs') := ⟨hg, hvs⟩
+      have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
+          (eval.heap.Requirement.Stated g vs) (.stated gl xs') := ⟨hg, hvs⟩
       obtain ⟨o, heap', hr, hpost⟩ := s1_spec_exists_pair
-        (s1_raise hp rfl hwf hwe hroom (s1_env_small henv) hfr hreq)
+        (s1_raise hp hT rfl hwf hwe hroom (s1_env_small henv) hfr hreq)
       refine ⟨?_, ?_⟩
       · intro o2 heap2 h2
         simp only [finish] at h2

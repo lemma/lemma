@@ -183,7 +183,8 @@ theorem factors_loop_spec {ctx : eval.context.Ctx} {c : Ctx} (hrep : ProgramRep 
     (hs : KSorted (conv sum.val)) (hv : ∀ p ∈ sum.val, p.1.val < nameLimit ∧ p.2.val ≠ 0)
     (hb : ∀ p ∈ sum.val, p.2.val.natAbs ≤ i.val * (2 ^ 63 * 1024))
     (hd : ∀ m, valOf (conv sum.val) m = c.prog.factorsDim (fl.take i.val) m) :
-    eval.context.Ctx.factors_dimension_loop ctx fs sum i ⦃ r =>
+    eval.context.Ctx.factors_dimension_loop ctx.program ctx.annotations ctx.tables ctx.request fs
+      sum i ⦃ r =>
       KSorted (conv r.val) ∧ (∀ p ∈ r.val, p.1.val < nameLimit ∧ p.2.val ≠ 0) ∧
         ∀ m, valOf (conv r.val) m = c.prog.factorsDim fl m ⦄ := by
   have hfll := hfl.length_eq

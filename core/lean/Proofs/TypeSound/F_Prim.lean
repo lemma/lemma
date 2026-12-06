@@ -416,6 +416,34 @@ theorem sound_within {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : 
           exact ValTy.scalar trivial
         · simp at hf
 
+/-- The values that a memo that gives the place of a literal number that number holds for the
+operands of a primitive, of the types `ts`, are operands of those types (`Operands`). -/
+theorem operands_of {Mi : Memo} {Φ : Frame} {es : List Expr} {ts : List Elem} {vs : List Value}
+    (hlit : LitMemo Mi) (hlen : es.length = ts.length)
+    (hF : List.Forall₂ (fun π v => Mi π = some (.val v)) (es.map fun x => (⟨Φ, x⟩ : Place)) vs)
+    (hlv : vs.length = ts.length)
+    (hv : ∀ i (hi : i < vs.length) (hit : i < ts.length), vs[i].OfElem ts[i]) :
+    Operands vs ts (es.map Expr.lit?) := by
+  have hlsl : (es.map Expr.lit?).length = ts.length := by simp [hlen]
+  refine ⟨hlv, hlsl.symm, ?_, ?_⟩
+  · intro p hp
+    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hp
+    simp only [List.getElem_zip]
+    exact hv i (by simp at hi; omega) (by simp at hi; omega)
+  · intro p hp q hq
+    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hp
+    simp only [List.getElem_zip] at hq ⊢
+    have hie : i < es.length := by simp at hi; omega
+    have hq' : es[i].lit? = some q := by simpa using hq
+    have hei : es[i] = .number q := by
+      revert hq'
+      cases es[i] <;> simp [Expr.lit?]
+    have hm : Mi ⟨Φ, es[i]⟩ = some (.val vs[i]) := by
+      simpa using (List.forall₂_iff_get.mp hF).2 i (by simp; omega) (by simp at hi; omega)
+    rw [hei] at hm
+    have := hlit _ _ _ hm
+    simpa using this
+
 theorem sound_prim {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame} {Γ : Scope}
     {ns : List Nat} {d : Nat} {op : Op} {es : List Expr} {a : Ann} {T : Ty} {rs : List Place}
     {o : Outcome} (I : Infra) (hlit : LitMemo Mi) (H : LocalHyp c A L Mi Φ Γ ns)
@@ -440,26 +468,7 @@ theorem sound_prim {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Fr
         rw [List.mem_iff_getElem]
         exact ⟨i, by simp; omega, by simp⟩
       · intro vs hF hlv hv hf
-        have hlsl : (es.map Expr.lit?).length = ts.length := by simp [hlen]
-        have hops : Operands vs ts (es.map Expr.lit?) := by
-          refine ⟨hlv, hlsl.symm, ?_, ?_⟩
-          · intro p hp
-            obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hp
-            simp only [List.getElem_zip]
-            exact hv i (by simp at hi; omega) (by simp at hi; omega)
-          · intro p hp q hq
-            obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hp
-            simp only [List.getElem_zip] at hq ⊢
-            have hie : i < es.length := by simp at hi; omega
-            have hq' : es[i].lit? = some q := by simpa using hq
-            have hei : es[i] = .number q := by
-              revert hq'
-              cases es[i] <;> simp [Expr.lit?]
-            have hm : Mi ⟨Φ, es[i]⟩ = some (.val vs[i]) := by
-              simpa using (List.forall₂_iff_get.mp hF).2 i (by simp; omega) (by simp at hi; omega)
-            rw [hei] at hm
-            have := hlit _ _ _ hm
-            simpa using this
+        have hops := operands_of hlit hlen hF hlv hv
         obtain ⟨r, hr, hok⟩ := primitiveSound c.δ op vs ts (es.map Expr.lit?) E hops hop
         unfold primOut at hf
         rw [hr] at hf

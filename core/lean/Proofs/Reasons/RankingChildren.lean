@@ -71,7 +71,7 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
       | _, _ => False)
     (out : alloc.vec.Vec plan.ranking_reasons.Walked) (i1 : Usize)
     (hi1 : i1.val ≤ p.e.parts.length) (hout : KidsRep P rp ra out (rkKids P p i1.val)) :
-    plan.ranking_reasons.children_loop rp.exprs.nodes rp.definitions rp.measures rp.root ra
+    plan.ranking_reasons.children_loop rp.exprs.nodes rp.exprs.slots rp.definitions rp.measures rp.root ra
       w.item.ann w.item.scope w.item.ops w.path w.named parts count body out i1 ⦃ r =>
       KidsRep P rp ra r (rkKids P p p.e.parts.length) ⦄ := by
   have hfitlen := (rkB_fits_parts hw.fits).1
@@ -191,7 +191,7 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
             omega
           obtain ⟨o, ho, hmatch⟩ := hL rp ra P A w.item.scope x p.Γ l hin hw.scopeWF hw.1.2.1 hxl
             hfl hbl
-          have ho' : plan.typing.least_type ⟨⟨rp.exprs.nodes⟩, rp.definitions, rp.measures, rp.root⟩
+          have ho' : plan.typing.least_type ⟨⟨rp.exprs.nodes, rp.exprs.slots⟩, rp.definitions, rp.measures, rp.root⟩
               w.item.scope x = ok o := ho
           rw [ho']
           simp only [bind_ok]

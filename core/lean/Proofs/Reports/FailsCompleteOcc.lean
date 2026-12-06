@@ -95,7 +95,7 @@ theorem Expr.children_of_step {F : Nat} {b b' : Bool} {a : Ann} {e p : Expr} {pa
         simp only [hb, hq, Option.isSome_some, true_and, List.length_cons, List.length_nil,
           Nat.reduceAdd, ↓reduceIte] at h3
         subst h3
-        exact ⟨al.total, by simp⟩
+        exact ⟨al.total + F, by simp⟩
       | i + 2, h1, _ => simp at h1
     · have hnl : ¬ ((e.bodyOp?).isSome ∧ i = 1 ∧ a.parts.length = 2) := by
         rintro ⟨-, -, hl⟩

@@ -566,3 +566,38 @@ pub fn is_trimmed(a: &Natural) -> bool {
         a.limbs[a.limbs.len() - 1] != 0
     }
 }
+
+/// The lowest limb of a machine number of four limbs.
+fn low_of(x: u128) -> u32 {
+    (x % 4294967296) as u32
+}
+
+/// A machine number of four limbs as a natural number.
+pub fn from_u128(x: u128) -> Natural {
+    normal(pushed(
+        pushed(
+            pushed(pushed(Vec::new(), low_of(x)), low_of(x / 4294967296)),
+            low_of(x / 18446744073709551616),
+        ),
+        low_of(x / 79228162514264337593543950336),
+    ))
+}
+
+/// Whether a natural number is below 2^127.
+pub fn below_top(a: &Natural) -> bool {
+    if a.limbs.len() < 4 {
+        true
+    } else if a.limbs.len() == 4 {
+        a.limbs[3] < 2147483648
+    } else {
+        false
+    }
+}
+
+/// A natural number of at most four limbs as a machine number.
+pub fn to_u128(a: &Natural) -> u128 {
+    limb(&a.limbs, 0) as u128
+        + limb(&a.limbs, 1) as u128 * 4294967296
+        + limb(&a.limbs, 2) as u128 * 18446744073709551616
+        + limb(&a.limbs, 3) as u128 * 79228162514264337593543950336
+}

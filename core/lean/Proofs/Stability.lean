@@ -5,8 +5,10 @@ public import Proofs.FinalIsFinal
 public import Proofs.ExtendedPaths
 
 /-! Theorem 7, stability (`Stability`, `Extends`): when a request is extended by keys of members
-without a fallback, a place that has an entry in both answers keeps its value, and the final
-sources of its violation stay among the sources of the new one. -/
+without a fallback, a place that has an entry in both answers keeps its value, and a violation whose
+sources are all final keeps them among the sources of the new one. In fact such a place keeps its
+outcome exactly when that outcome is a value or a violation whose sources are all final
+(`stabilityExact_of_sited'`). -/
 
 @[expose] public section
 
@@ -16,37 +18,49 @@ open Classical
 
 /-! ## What a later outcome owes an earlier one -/
 
-/-- The outcome `o'` keeps what `o` has to keep: a value stays, and the final sources stay. -/
-def Ob (o o' : Outcome) : Prop :=
-  (∀ v, o = .val v → o' = .val v) ∧ ∀ s ∈ o.sources, s.IsFinal = true → s ∈ o'.sources
+/-- Every source of the outcome is final. -/
+def Outcome.AllFinal (o : Outcome) : Prop := ∀ s ∈ o.sources, s.IsFinal = true
 
-theorem Ob.refl (o : Outcome) : Ob o o := ⟨fun _ h => h, fun _ h _ => h⟩
+/-- The outcome `o'` keeps what `o` has to keep: a value stays the same value, and when every
+source of `o` is final (a value included), `o'` is `o` itself. -/
+def Ob (o o' : Outcome) : Prop :=
+  (∀ v, o = .val v → o' = .val v) ∧ (o.AllFinal → o' = o)
+
+theorem Ob.refl (o : Outcome) : Ob o o := ⟨fun _ h => h, fun _ => rfl⟩
+
+/-- A value has no source, so every source of it is final. -/
+theorem Outcome.allFinal_val (v : Value) : (Outcome.val v).AllFinal := by
+  intro s hs
+  simp [Outcome.sources] at hs
+
+/-- An outcome that is kept when all its sources are final keeps what it owes. -/
+theorem Ob.of_eq {o o' : Outcome} (h : o.AllFinal → o' = o) : Ob o o' :=
+  ⟨fun v hv => by subst hv; exact h (Outcome.allFinal_val v), h⟩
 
 theorem Ob.val_left {v : Value} {o' : Outcome} (h : Ob (.val v) o') : o' = .val v := h.1 v rfl
-
-theorem Ob.no_final {o : Outcome} {v : Value} (h : Ob o (.val v)) :
-    ∀ s ∈ o.sources, s.IsFinal ≠ true := by
-  intro s hs hf
-  have := h.2 s hs hf
-  simp [Outcome.sources] at this
-
-theorem Ob.triv {o o' : Outcome} (hv : o.NoValue) (hf : ∀ s ∈ o.sources, s.IsFinal ≠ true) :
-    Ob o o' := ⟨fun v h => absurd h (hv v), fun s hs h => absurd h (hf s hs)⟩
-
-theorem Ob.novalue {o o' : Outcome} {s : Source} (h : Ob o o') (hs : s ∈ o.sources)
-    (hf : s.IsFinal = true) : o'.NoValue := by
-  intro v hv
-  have := h.2 s hs hf
-  rw [hv] at this
-  simp [Outcome.sources] at this
-
-theorem Outcome.NoValue.violation {S : List Source} {h : S ≠ []} : (Outcome.violation S h).NoValue :=
-  fun _ hv => by cases hv
 
 theorem Outcome.sources_nonempty_of_noValue {o : Outcome} (h : o.NoValue) : o.sources ≠ [] := by
   cases o with
   | val v => exact (h v rfl).elim
   | violation S hS => exact hS
+
+theorem Ob.no_final {o : Outcome} {v : Value} (h : Ob o (.val v)) (hn : o.NoValue) :
+    ¬ o.AllFinal := by
+  intro hA
+  exact hn v (h.2 hA).symm
+
+theorem Ob.triv {o o' : Outcome} (hv : o.NoValue) (hf : ¬ o.AllFinal) : Ob o o' :=
+  ⟨fun v h => absurd h (hv v), fun h => absurd h hf⟩
+
+theorem Ob.novalue {o o' : Outcome} {s : Source} (h : Ob o o') (hA : o.AllFinal)
+    (hs : s ∈ o.sources) : o'.NoValue := by
+  intro v hv
+  rw [h.2 hA] at hv
+  rw [hv] at hs
+  simp [Outcome.sources] at hs
+
+theorem Outcome.NoValue.violation {S : List Source} {h : S ≠ []} : (Outcome.violation S h).NoValue :=
+  fun _ hv => by cases hv
 
 /-- Every place that both memos have keeps what it owes. -/
 def Memo.Rel (M M' : Memo) : Prop := ∀ π o o', M π = some o → M' π = some o' → Ob o o'
@@ -55,402 +69,24 @@ theorem Memo.Rel.val {M M' : Memo} (hR : M.Rel M') {π : Place} {v : Value} {o' 
     (hm : M π = some (.val v)) (hm' : M' π = some o') : o' = .val v :=
   (hR π _ _ hm hm').val_left
 
-/-! ## Outcomes with sources of one kind -/
-
-/-- The sources of a violation are all final or all not final. -/
-def Outcome.Pure (o : Outcome) : Prop :=
-  (∀ s ∈ o.sources, s.IsFinal = true) ∨ ∀ s ∈ o.sources, s.IsFinal = false
-
-def Memo.Pure (M : Memo) : Prop := ∀ π o, M π = some o → o.Pure
-
-theorem Outcome.Pure.of_val (v : Value) : (Outcome.val v).Pure := Or.inl (by simp [Outcome.sources])
-
-theorem Outcome.Pure.single (s : Source) (h : [s] ≠ []) : (Outcome.violation [s] h).Pure := by
-  cases hs : s.IsFinal <;> simp [Outcome.Pure, Outcome.sources, hs]
-
-theorem Ctx.raise_pure (c : Ctx) (Φ : Frame) (r : Requirement) : (c.raise Φ r).Pure :=
-  Outcome.Pure.single _ _
-
-theorem Sources.needed_pure (ss : List Source) :
-    (∀ s ∈ Sources.needed ss, s.IsFinal = true) ∨ ∀ s ∈ Sources.needed ss, s.IsFinal = false := by
-  unfold Sources.needed
-  by_cases h : ss.any Source.IsFinal = true
-  · left
-    simp only [h, ↓reduceIte]
-    intro s hs
-    exact (List.mem_filter.mp hs).2
-  · right
-    simp only [h]
-    intro s hs
-    have : ∀ x ∈ ss, x.IsFinal = false := by
-      intro x hx
-      by_contra hx'
-      exact h (List.any_eq_true.mpr ⟨x, hx, by simpa using hx'⟩)
-    exact this s hs
-
-theorem Sources.mayYet_pure (ss : List Source) :
-    (∀ s ∈ Sources.mayYet ss, s.IsFinal = true) ∨ ∀ s ∈ Sources.mayYet ss, s.IsFinal = false := by
-  unfold Sources.mayYet
-  by_cases h : ss.any (fun s => !s.IsFinal) = true
-  · right
-    simp only [h, ↓reduceIte]
-    intro s hs
-    simpa using (List.mem_filter.mp hs).2
-  · left
-    simp only [h]
-    intro s hs
-    by_contra hx'
-    exact h (List.any_eq_true.mpr ⟨s, hs, by simpa using hx'⟩)
-
-theorem Outcome.pure_of_violationOf {S : List Source} {o : Outcome} (ho : violationOf S = some o)
-    (h : (∀ s ∈ S, s.IsFinal = true) ∨ ∀ s ∈ S, s.IsFinal = false) : o.Pure := by
-  obtain ⟨hs, _⟩ := violationOf_sources ho
-  unfold Outcome.Pure
-  rw [hs]
-  exact h
-
-theorem Outcome.needed_pure {os : List Outcome} {o : Outcome} (h : Outcome.needed os = some o) :
-    o.Pure := Outcome.pure_of_violationOf h (Sources.needed_pure _)
-
-theorem Outcome.mayYet_pure {os : List Outcome} {o : Outcome} (h : Outcome.mayYet os = some o) :
-    o.Pure := Outcome.pure_of_violationOf h (Sources.mayYet_pure _)
-
-/-- A function of values gives pure outcomes. -/
-def PureF (f : List Value → Option Outcome) : Prop := ∀ vs o, f vs = some o → o.Pure
-
-theorem strict_pure {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
-    (hf : PureF f) (h : strict os f = some o) : o.Pure := by
-  unfold strict at h
-  by_cases hall : os.all Outcome.IsVal = true
-  · simp only [hall, ↓reduceIte] at h
-    obtain ⟨vs, _, hvs⟩ := Option.bind_eq_some_iff.mp h
-    exact hf vs o hvs
-  · simp only [hall] at h
-    exact Outcome.needed_pure h
-
-theorem strictNoValue_pure {os : List Outcome} {o : Outcome} (h : strictNoValue os = some o) :
-    o.Pure := Outcome.needed_pure h
-
-theorem junction_pure {b : Bool} {os : List Outcome} {o : Outcome} (h : junction b os = some o) :
-    o.Pure := by
-  unfold junction at h
-  by_cases h1 : os.any (Outcome.IsBool b) = true
-  · simp only [h1, ↓reduceIte, Option.some.injEq] at h
-    subst h
-    exact Outcome.Pure.of_val _
-  · simp only [h1] at h
-    by_cases h2 : os.all Outcome.IsVal = true
-    · simp only [h2, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
-      subst h
-      exact Outcome.Pure.of_val _
-    · simp only [h2] at h
-      exact Outcome.mayYet_pure h
-
-theorem pureF_val (g : List Value → Value) : PureF (fun vs => some (.val (g vs))) := by
-  intro vs o h
-  cases h
-  exact Outcome.Pure.of_val _
-
-theorem pureF_raise (c : Ctx) (Φ : Frame) (g : List Value → Requirement) :
-    PureF (fun vs => some (c.raise Φ (g vs))) := by
-  intro vs o h
-  cases h
-  exact c.raise_pure _ _
-
 theorem Source.isFinal_of_ne {s : Source} (h : s.requirement ≠ .present) : s.IsFinal = true := by
   unfold Source.IsFinal
   cases hr : s.requirement with
   | present => exact (h hr).elim
   | _ => rfl
 
-theorem Ctx.raiseAll_pure (c : Ctx) (Φ : Frame) (rs : List Requirement) {o : Outcome}
-    (hr : ∀ r ∈ rs, r ≠ .present) (h : c.raiseAll Φ rs = some o) : o.Pure := by
-  unfold Ctx.raiseAll at h
-  refine Outcome.pure_of_violationOf h (Or.inl ?_)
-  intro s hs
-  obtain ⟨r, hr', rfl⟩ := List.mem_map.mp (Sources.mem_dedup.mp hs)
-  exact Source.isFinal_of_ne (hr r hr')
-
-/-! ## The functions of values give pure outcomes -/
-
-theorem pureF_primOut (c : Ctx) (Φ : Frame) (op : Op) : PureF (primOut c Φ op) := by
-  intro vs o h
-  unfold primOut at h
-  obtain ⟨r, _, hr⟩ := Option.map_eq_some_iff.mp h
-  cases r with
-  | ok v => subst hr; exact Outcome.Pure.of_val _
-  | error cause => subst hr; exact c.raise_pure _ _
-
-theorem pureF_rangeOut : PureF rangeOut := by
-  intro vs o h
-  unfold rangeOut at h
-  split at h
-  · simp only [Option.some.injEq] at h; subst h; exact Outcome.Pure.of_val _
-  · simp at h
-
-theorem pureF_endOut (upper : Bool) : PureF (endOut upper) := by
-  intro vs o h
-  unfold endOut at h
-  split at h
-  · simp only [Option.some.injEq] at h; subst h; exact Outcome.Pure.of_val _
-  · simp at h
-
-theorem pureF_memberOut : PureF memberOut := by
-  intro vs o h
-  unfold memberOut at h
-  split at h
-  · split at h
-    · simp only [Option.some.injEq] at h; subst h; exact Outcome.Pure.of_val _
-    · simp at h
-  · simp at h
-
-theorem pureF_appendOut : PureF appendOut := by
-  intro vs o h
-  unfold appendOut at h
-  split at h
-  · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
-    obtain ⟨x, -, y, -, rfl⟩ := h
-    exact Outcome.Pure.of_val _
-  · simp at h
-
-theorem foldOut_pure (c : Ctx) (Φ : Frame) (op : Op) :
-    ∀ (vs : List Value) (acc : Value) (o : Outcome), foldOut c Φ op acc vs = some o → o.Pure
-  | [], acc, o, h => by
-    simp only [foldOut, Option.some.injEq] at h; subst h; exact Outcome.Pure.of_val _
-  | v :: vs, acc, o, h => by
-    unfold foldOut at h
-    cases hm : op.apply c.δ [acc, v] with
-    | none => simp [hm] at h
-    | some r =>
-      cases r with
-      | ok r' => simp only [hm] at h; exact foldOut_pure c Φ op vs r' o h
-      | error cause =>
-        simp only [hm, Option.some.injEq] at h; subst h; exact c.raise_pure _ _
-
-theorem pureF_sumOut (c : Ctx) (Φ : Frame) (ty : Elem) : PureF (sumOut c Φ ty) := by
-  intro vs o h
-  unfold sumOut at h
-  obtain ⟨z, _, hz⟩ := Option.bind_eq_some_iff.mp h
-  exact foldOut_pure c Φ _ vs z o hz
-
-theorem pureF_productOut (c : Ctx) (Φ : Frame) : PureF (productOut c Φ) := by
-  intro vs o h
-  cases vs with
-  | nil =>
-    simp only [productOut, Option.some.injEq] at h; subst h; exact c.raise_pure _ _
-  | cons v vs => exact foldOut_pure c Φ _ vs v o h
-
-theorem pureF_topOut (c : Ctx) (Φ : Frame) : PureF (topOut c Φ) := by
-  intro vs o h
-  unfold topOut at h
-  split at h
-  · simp only [Option.map_eq_some_iff] at h
-    obtain ⟨ts, -, h⟩ := h
-    split at h
-    · subst h; exact Outcome.Pure.of_val _
-    · subst h; exact c.raise_pure _ _
-  · simp at h
-
-theorem pureF_keyedOut (c : Ctx) (Φ : Frame) (index : Bool) : PureF (keyedOut c Φ index) := by
-  intro vs o h
-  unfold keyedOut at h
-  obtain ⟨rows, _, hr⟩ := Option.bind_eq_some_iff.mp h
-  by_cases h1 : emptyParts rows ≠ [] ∨ (index = true ∧ ¬ Distinct rows)
-  · simp only [h1, ↓reduceIte] at hr
-    refine c.raiseAll_pure Φ _ ?_ hr
-    intro r hr'
-    simp only [List.mem_append, List.mem_map] at hr'
-    rcases hr' with ⟨x, _, rfl⟩ | hr'
-    · simp
-    · split at hr'
-      · obtain ⟨x, _, rfl⟩ := List.mem_map.mp hr'; simp
-      · simp at hr'
-  · simp only [h1, ↓reduceIte] at hr
-    split at hr
-    · cases index <;> simp only [Option.some.injEq] at hr <;> subst hr <;>
-        exact Outcome.Pure.of_val _
-    · simp only [Option.some.injEq] at hr; subst hr; exact Outcome.Pure.of_val _
-
-theorem pureF_lookupOut (c : Ctx) (Φ : Frame) : PureF (lookupOut c Φ) := by
-  intro vs o h
-  unfold lookupOut at h
-  split at h
-  · obtain ⟨ks, _, hk⟩ := Option.map_eq_some_iff.mp h
-    subst hk
-    split
-    · exact Outcome.Pure.of_val _
-    · exact c.raise_pure _ _
-  · simp at h
-
-theorem pureF_unitOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (exps : List Int)
-    (dim : Dimension) : PureF (unitOut c Φ names exps dim) := by
-  intro vs o h
-  unfold unitOut at h
-  obtain ⟨qs, _, hq⟩ := Option.bind_eq_some_iff.mp h
-  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
-  swap
-  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
-    exact absurd hq (by simp)
-  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hq
-  cases hp : unitProduct 1 (qs.zip exps) with
-  | ok p => rw [hp] at hq; simp only [Option.some.injEq] at hq; subst hq; exact Outcome.Pure.of_val _
-  | error cause => rw [hp] at hq; simp only [Option.some.injEq] at hq; subst hq; exact c.raise_pure _ _
-
-theorem pureF_suppliedOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (n : ℚ)
-    (exps : List Int) (dim : Dimension) : PureF (suppliedOut c Φ names n exps dim) := by
-  intro vs o h
-  unfold suppliedOut at h
-  obtain ⟨qs, _, hq⟩ := Option.bind_eq_some_iff.mp h
-  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
-  swap
-  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
-    exact absurd hq (by simp)
-  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hq
-  cases hp : suppliedProduct n (qs.zip exps) with
-  | ok p => rw [hp] at hq; simp only [Option.some.injEq] at hq; subst hq; exact Outcome.Pure.of_val _
-  | error cause => rw [hp] at hq; simp only [Option.some.injEq] at hq; subst hq; exact c.raise_pure _ _
-
-theorem sizeOut_pure {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome} (hP : oe.Pure)
-    (h : sizeOut c Φ m u oe = some o) : o.Pure := by
-  cases oe with
-  | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; exact hP
-  | val v =>
-    simp only [sizeOut] at h
-    split at h
-    · split at h
-      · simp only [Option.some.injEq] at h; subst h; exact c.raise_pure _ _
-      · simp only [Option.some.injEq] at h; subst h; exact Outcome.Pure.of_val _
-    · simp at h
-
-/-! ## Every outcome of an answer is pure -/
-
-theorem Forces.pure {M : Memo} {t : Thunk} {rs : List Place} {o : Outcome} (hP : M.Pure)
-    (h : Forces M t rs o) : o.Pure := by
-  cases h with
-  | ready => exact Outcome.Pure.of_val _
-  | pending hm => exact hP _ _ hm
-
-theorem Chooses.pure {M : Memo} {Φ : Frame} {bs : List (Expr × Expr)} {d : Expr}
-    {rs : List Place} {o : Outcome} (hP : M.Pure) (h : Chooses M Φ bs d rs o) : o.Pure := by
-  induction h with
-  | default hm => exact hP _ _ hm
-  | isTrue hc hb => exact hP _ _ hb
-  | isFalse hc hr ih => exact ih
-  | other hc hn => exact hP _ _ hc
-
-theorem Finds.pure {c : Ctx} {op : Expr} {M : Memo} {Φ : Frame} {cond : Expr} {k : Nat} {ts : List Thunk}
-    {rs : List Place} {o : Outcome} (hP : M.Pure) (h : Finds c M op Φ cond k ts rs o) : o.Pure := by
-  induction h with
-  | nil => exact c.raise_pure _ _
-  | isTrue hc hf => exact hf.pure hP
-  | isFalse hc hr ih => exact ih
-  | other hc hn => exact hP _ _ hc
-
-mutual
-
-theorem ReadsSup.pure {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {T : Ty}
-    {rv : ReqVal} {rs : List Place} {o : Outcome} (h : ReadsSup c M Φ i l Tm T rv rs o) :
-    o.Pure := by
-  cases h with
-  | wrong hn => exact c.raise_pure _ _
-  | bool => exact Outcome.Pure.of_val _
-  | num hf => exact Outcome.Pure.of_val _
-  | text hs => exact Outcome.Pure.of_val _
-  | amount hs hj hg ho => exact strict_pure (fun vs o h => pureF_suppliedOut _ _ _ _ _ _ _ o h) ho
-  | ratio hs ho =>
-    obtain ⟨r, hr, hro⟩ := Option.map_eq_some_iff.mp ho
-    have hp := pureF_primOut c Φ .mul _ r hr
-    cases r with
-    | val v => cases v <;> (subst hro; exact Outcome.Pure.of_val _)
-    | violation S hS => subst hro; exact hp
-  | range hs ha hb ho => exact strict_pure pureF_rangeOut ho
-  | list hs hi ho => exact strict_pure (pureF_val _) ho
-  | rowsInst hS => exact Outcome.Pure.of_val _
-  | rowsRow => exact Outcome.Pure.of_val _
-
-end
-
-theorem Step.pure {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
-    (hP : M.Pure) (h : Step c M π rs o) : o.Pure := by
-  cases h with
-  | boolean => exact Outcome.Pure.of_val _
-  | number => exact Outcome.Pure.of_val _
-  | text => exact Outcome.Pure.of_val _
-  | self => exact Outcome.Pure.of_val _
-  | apply => exact Outcome.Pure.of_val _
-  | list => exact Outcome.Pure.of_val _
-  | name hD hm hh => exact hP _ _ hh
-  | binder ht hf => exact hf.pure hP
-  | project he hD hm hh => exact hP _ _ hh
-  | projectNone he hn => exact hP _ _ he
-  | givenBound hb hf => exact hf.pure hP
-  | givenSupplied hb hD hm hr hs => exact ReadsSup.pure hs
-  | givenFallback hb hr hh => exact hP _ _ hh
-  | givenPresent hb hr => exact c.raise_pure _ _
-  | unit hg hs ho =>
-    exact strict_pure (fun vs o h => pureF_unitOut _ _ _ _ _ _ o h) ho
-  | sizeOf hΦ hD he hh ho => exact sizeOut_pure (hP _ _ hh) ho
-  | prim hg ho => exact strict_pure (pureF_primOut _ _ _) ho
-  | range hg ho => exact strict_pure pureF_rangeOut ho
-  | lower hg ho => exact strict_pure (pureF_endOut _) ho
-  | upper hg ho => exact strict_pure (pureF_endOut _) ho
-  | member hg ho => exact strict_pure pureF_memberOut ho
-  | and hg ho => exact junction_pure ho
-  | or hg ho => exact junction_pure ho
-  | choose hc => exact hc.pure hP
-  | violate hg ho => exact strict_pure (pureF_raise _ _ _) ho
-  | append hg ho => exact strict_pure pureF_appendOut ho
-  | map hl _ => exact Outcome.Pure.of_val _
-  | mapNone hl hn => exact hP _ _ hl
-  | filter hl _ hg ho => exact strict_pure (pureF_val _) ho
-  | filterNone hl hn => exact hP _ _ hl
-  | sort hl _ hg ho => exact strict_pure (pureF_val _) ho
-  | sortNone hl hn => exact hP _ _ hl
-  | find hl _ hf => exact hf.pure hP
-  | findNone hl hn => exact hP _ _ hl
-  | any hl _ hg ho => exact junction_pure ho
-  | anyNone hl hn => exact hP _ _ hl
-  | all hl _ hg ho => exact junction_pure ho
-  | allNone hl hn => exact hP _ _ hl
-  | sum hl _ hg ho => exact strict_pure (pureF_sumOut _ _ _) ho
-  | sumNone hl hn => exact hP _ _ hl
-  | product hl _ hg ho => exact strict_pure (pureF_productOut _ _) ho
-  | productNone hl hn => exact hP _ _ hl
-  | top hg ho => exact strict_pure (pureF_topOut _ _) ho
-  | first hl _ hf => exact hf.pure hP
-  | firstEmpty hl _ => exact c.raise_pure _ _
-  | firstNone hl hn => exact hP _ _ hl
-  | last hl _ ht hf => exact hf.pure hP
-  | lastEmpty hl _ => exact c.raise_pure _ _
-  | lastNone hl hn => exact hP _ _ hl
-  | unique hl _ hk ho => exact strict_pure (pureF_keyedOut _ _ _) ho
-  | uniqueNone hl hn => exact hP _ _ hl
-  | index hl _ hk ho => exact strict_pure (pureF_keyedOut _ _ _) ho
-  | indexNone hl hn => exact hP _ _ hl
-  | lookup hg ho => exact strict_pure (pureF_lookupOut _ _) ho
-
-/-- The outcome of every entry of an answer is pure. -/
-theorem IsAnswer.pure {c : Ctx} {es : List Entry} (hA : IsAnswer c es) :
-    ∀ (i : Nat) (e : Entry), es[i]? = some e → e.outcome.Pure := by
-  intro i
-  induction i using Nat.strong_induction_on with
-  | _ i ih =>
-    intro e he
-    have hM : (Memo.ofEntries (es.take i)).Pure := by
-      intro π o h
-      obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take h
-      rw [← hao]
-      exact ih k hk a hka
-    exact (hA.2 i e he).pure hM
-
 /-! ## Operators that read all their operands -/
 
-theorem Sources.needed_subset {ss : List Source} {s : Source} (h : s ∈ Sources.needed ss) :
-    s ∈ ss := by
-  unfold Sources.needed at h
-  split at h
-  · exact (List.mem_filter.mp h).1
-  · exact h
+/-- The operands of a violation of operands hold its sources, and hold no other. -/
+theorem combined_src {os : List Outcome} {o : Outcome} {s : Source}
+    (h : Outcome.combined os = some o) : s ∈ o.sources ↔ ∃ x ∈ os, s ∈ x.sources := by
+  obtain ⟨hso, _⟩ := violationOf_sources h
+  rw [hso, Sources.mem_dedup, List.mem_flatMap]
+
+/-- An operand of a violation of operands whose sources are all final has only final sources. -/
+theorem combined_allFinal {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o)
+    (hA : o.AllFinal) : ∀ x ∈ os, x.AllFinal :=
+  fun x hx s hs => hA s ((combined_src h).mpr ⟨x, hx, hs⟩)
 
 theorem Outcome.isVal_false_of_source {x : Outcome} {s : Source} (h : s ∈ x.sources) :
     x.IsVal = false := by
@@ -469,63 +105,41 @@ theorem Outcome.eq_val_of_isBool {x : Outcome} {b : Bool} (h : x.IsBool b = true
   | val v => exact ⟨v, rfl⟩
   | violation S hS => simp [Outcome.IsBool] at h
 
-/-- The outcomes of the operands of `os'` keep what the outcomes of the operands `os` have: every
-value stays, and every final source of an operand is a source of some operand. -/
-def Dom (os os' : List Outcome) : Prop :=
-  (os.all Outcome.IsVal = true → os' = os) ∧
-  ∀ x ∈ os, ∀ s ∈ x.sources, s.IsFinal = true → ∃ x' ∈ os', s ∈ x'.sources
+/-- When every outcome is a value, every source of every outcome is final. -/
+theorem allFinal_of_all_isVal {os : List Outcome} (h : os.all Outcome.IsVal = true) :
+    ∀ x ∈ os, x.AllFinal := by
+  intro x hx
+  obtain ⟨v, rfl⟩ := Outcome.eq_val_of_isVal (List.all_eq_true.mp h x hx)
+  exact Outcome.allFinal_val v
+
+/-- The outcomes of the operands `os'` keep what the outcomes of the operands `os` have: when every
+source of every operand of `os` is final, `os'` is `os`. -/
+def Dom (os os' : List Outcome) : Prop := (∀ x ∈ os, x.AllFinal) → os' = os
 
 theorem Dom.of_forall₂ {os os' : List Outcome} (h : List.Forall₂ Ob os os') : Dom os os' := by
-  constructor
-  · intro hall
-    induction h with
-    | nil => rfl
-    | @cons a b l l' hab hr ih =>
-      simp only [List.all_cons, Bool.and_eq_true] at hall
-      obtain ⟨v, rfl⟩ := Outcome.eq_val_of_isVal hall.1
-      rw [hab.val_left, ih hall.2]
-  · intro x hx s hs hf
-    induction h with
-    | nil => simp at hx
-    | @cons a b l l' hab hr ih =>
-      rcases List.mem_cons.mp hx with rfl | hx
-      · exact ⟨b, List.mem_cons_self .., hab.2 s hs hf⟩
-      · obtain ⟨x', hx', hx''⟩ := ih hx
-        exact ⟨x', List.mem_cons_of_mem _ hx', hx''⟩
+  intro hall
+  induction h with
+  | nil => rfl
+  | @cons a b l l' hab hr ih =>
+    rw [hab.2 (hall a (List.mem_cons_self ..)), ih (fun x hx => hall x (List.mem_cons_of_mem _ hx))]
 
 theorem strict_ob {os os' : List Outcome} {f f' : List Value → Option Outcome} {o o' : Outcome}
     (hD : Dom os os') (h : strict os f = some o) (h' : strict os' f' = some o')
     (hf : ∀ vs, f' vs = f vs) : Ob o o' := by
-  by_cases hall : os.all Outcome.IsVal = true
-  · have h1 := hD.1 hall
-    subst h1
-    have h2 : f' = f := funext hf
-    subst h2
-    rw [h] at h'
-    cases h'
-    exact Ob.refl _
-  · have ho : Outcome.needed os = some o := by
-      unfold strict at h
-      simpa [hall] using h
-    obtain ⟨hso, hne⟩ := violationOf_sources ho
-    refine ⟨fun v hv => ?_, fun s hs hfin => ?_⟩
-    · subst hv
-      simp [Outcome.sources] at hso
-      exact (hne hso).elim
-    · have hs' : s ∈ Sources.needed (Sources.dedup (os.flatMap Outcome.sources)) := by
-        rw [← hso]; exact hs
-      have hm := Sources.mem_dedup.mp (Sources.needed_subset hs')
-      obtain ⟨x, hx, hsx⟩ := List.mem_flatMap.mp hm
-      obtain ⟨x', hx', hsx'⟩ := hD.2 x hx s hsx hfin
-      have hall' : ¬ os'.all Outcome.IsVal = true := by
-        intro hh
-        have := List.all_eq_true.mp hh x' hx'
-        rw [Outcome.isVal_false_of_source hsx'] at this
-        simp at this
-      have ho' : Outcome.needed os' = some o' := by
-        unfold strict at h'
-        simpa [hall'] using h'
-      exact Outcome.needed_final ⟨x', hx', hsx'⟩ hfin ho'
+  apply Ob.of_eq
+  intro hA
+  have hos : ∀ x ∈ os, x.AllFinal := by
+    by_cases hall : os.all Outcome.IsVal = true
+    · exact allFinal_of_all_isVal hall
+    · have ho : Outcome.combined os = some o := by
+        unfold strict at h
+        simpa [hall] using h
+      exact combined_allFinal ho hA
+  have e := hD hos
+  subst e
+  have h2 : f' = f := funext hf
+  subst h2
+  exact Option.some.inj (h'.symm.trans h)
 
 theorem Gets.ob {M M' : Memo} (hR : M.Rel M') {ps : List Place} {os os' : List Outcome}
     (h : Gets M ps os) (h' : Gets M' ps os') : List.Forall₂ Ob os os' := by
@@ -543,22 +157,11 @@ theorem Forces.ob {M M' : Memo} (hR : M.Rel M') {t : Thunk} {rs rs' : List Place
 
 /-! ## Junctions -/
 
-theorem GetJunction.pure {M : Memo} (hP : M.Pure) {b : Bool} {ps rs : List Place}
-    {os : List Outcome} (h : GetJunction M b ps rs os) : ∀ y ∈ os, y.Pure := by
-  induction h with
-  | nil => simp
-  | hit hm hd => intro y hy; simp at hy; subst hy; exact hP _ _ hm
-  | next hm hd hr ih =>
-    intro y hy
-    rcases List.mem_cons.mp hy with rfl | hy
-    · exact hP _ _ hm
-    · exact ih y hy
-
 theorem GetJunction.shape {M M' : Memo} (hR : M.Rel M') {b : Bool} {ps rs rs' : List Place}
     {os os' : List Outcome} (h : GetJunction M b ps rs os) (h' : GetJunction M' b ps rs' os') :
     List.Forall₂ Ob os os' ∨
       ∃ (pre : List Outcome) (a : Outcome), os' = pre ++ [a] ∧ a.IsBool b = true ∧
-        ∃ x ∈ os, x.IsVal = false ∧ ∀ s ∈ x.sources, s.IsFinal ≠ true := by
+        ∃ x ∈ os, x.IsVal = false ∧ ¬ x.AllFinal := by
   induction h generalizing rs' os' with
   | nil => cases h' with | nil => exact Or.inl List.Forall₂.nil
   | @hit π ps o0 hm hd =>
@@ -578,43 +181,19 @@ theorem GetJunction.shape {M M' : Memo} (hR : M.Rel M') {b : Bool} {ps rs rs' : 
     | @hit _ _ o0' hm' hd' =>
       obtain ⟨v', rfl⟩ := Outcome.eq_val_of_isBool hd'
       have hob := hR _ _ _ hm hm'
-      refine Or.inr ⟨[], .val v', rfl, hd', o0, List.mem_cons_self .., ?_, hob.no_final⟩
       cases o0 with
       | val w =>
         have := hob.val_left
         cases this
         rw [hd] at hd'
         cases hd'
-      | violation S hS => rfl
+      | violation S hS =>
+        exact Or.inr ⟨[], .val v', rfl, hd', _, List.mem_cons_self ..,
+          rfl, hob.no_final Outcome.NoValue.violation⟩
     | @next _ _ _ o0' _ hm' hd' hr' =>
       rcases ih hr' with h1 | ⟨pre, a, e1, e2, x, hx, hx2, hx3⟩
       · exact Or.inl (List.Forall₂.cons (hR _ _ _ hm hm') h1)
       · exact Or.inr ⟨o0' :: pre, a, by simp [e1], e2, x, List.mem_cons_of_mem _ hx, hx2, hx3⟩
-
-theorem Sources.mayYet_subset {ss : List Source} {s : Source} (h : s ∈ Sources.mayYet ss) :
-    s ∈ ss := by
-  unfold Sources.mayYet at h
-  split at h
-  · exact (List.mem_filter.mp h).1
-  · exact h
-
-theorem Sources.mayYet_nonfinal {ss : List Source} {t s : Source} (ht : t ∈ ss)
-    (htf : t.IsFinal = false) (hs : s ∈ Sources.mayYet ss) : s.IsFinal = false := by
-  unfold Sources.mayYet at hs
-  have hany : ss.any (fun s => !s.IsFinal) = true :=
-    List.any_eq_true.mpr ⟨t, ht, by simp [htf]⟩
-  simp only [hany, ↓reduceIte] at hs
-  simpa using (List.mem_filter.mp hs).2
-
-theorem Sources.mayYet_all {ss : List Source} {s : Source} (hall : ∀ t ∈ ss, t.IsFinal = true)
-    (hs : s ∈ ss) : s ∈ Sources.mayYet ss := by
-  unfold Sources.mayYet
-  have hany : ¬ ss.any (fun s => !s.IsFinal) = true := by
-    intro hh
-    obtain ⟨t, ht, htf⟩ := List.any_eq_true.mp hh
-    rw [hall t ht] at htf
-    simp at htf
-  simpa [hany] using hs
 
 theorem Forall₂.exists_left {α β : Type} {R : α → β → Prop} {as : List α} {bs : List β}
     (h : List.Forall₂ R as bs) : ∀ x ∈ as, ∃ y ∈ bs, R x y := by
@@ -641,7 +220,7 @@ theorem Forall₂.exists_right {α β : Type} {R : α → β → Prop} {as : Lis
 theorem junction_cases {b : Bool} {os : List Outcome} {o : Outcome} (h : junction b os = some o) :
     (o = .val (.bool b) ∧ os.any (Outcome.IsBool b) = true) ∨
     (o = .val (.bool (!b)) ∧ ¬ os.any (Outcome.IsBool b) = true ∧ os.all Outcome.IsVal = true) ∨
-    (Outcome.mayYet os = some o ∧ ¬ os.any (Outcome.IsBool b) = true ∧
+    (Outcome.combined os = some o ∧ ¬ os.any (Outcome.IsBool b) = true ∧
       ¬ os.all Outcome.IsVal = true) := by
   unfold junction at h
   by_cases h1 : os.any (Outcome.IsBool b) = true
@@ -654,17 +233,12 @@ theorem junction_cases {b : Bool} {os : List Outcome} {o : Outcome} (h : junctio
     · simp only [h2] at h
       exact Or.inr (Or.inr ⟨h, h1, h2⟩)
 
-theorem mayYet_sources {os : List Outcome} {o : Outcome} (h : Outcome.mayYet os = some o) :
-    o.sources = Sources.mayYet (Sources.dedup (os.flatMap Outcome.sources)) ∧
-      Sources.mayYet (Sources.dedup (os.flatMap Outcome.sources)) ≠ [] := by
-  unfold Outcome.mayYet at h
-  exact violationOf_sources h
-
-theorem junction_ob {M M' : Memo} (hR : M.Rel M') (hP : M'.Pure) {b : Bool} {ps rs rs' : List Place}
+theorem junction_ob {M M' : Memo} (hR : M.Rel M') {b : Bool} {ps rs rs' : List Place}
     {os os' : List Outcome} {o o' : Outcome} (h : GetJunction M b ps rs os)
     (h' : GetJunction M' b ps rs' os') (ho : junction b os = some o)
     (ho' : junction b os' = some o') : Ob o o' := by
-  have hpure := h'.pure hP
+  apply Ob.of_eq
+  intro hAo
   rcases h.shape hR h' with hA | ⟨pre, a, e1, e2, x, hx, hxv, hxf⟩
   · rcases junction_cases ho with ⟨rfl, hany⟩ | ⟨rfl, hany, hall⟩ | ⟨hmy, hany, hall⟩
     · have hany' : os'.any (Outcome.IsBool b) = true := by
@@ -675,111 +249,25 @@ theorem junction_ob {M M' : Memo} (hR : M.Rel M') (hP : M'.Pure) {b : Bool} {ps 
         subst this
         exact List.any_eq_true.mpr ⟨_, hy, hxb⟩
       rcases junction_cases ho' with ⟨rfl, _⟩ | ⟨_, h2, _⟩ | ⟨_, h2, _⟩
-      · exact Ob.refl _
+      · rfl
       · exact (h2 hany').elim
       · exact (h2 hany').elim
-    · have := (Dom.of_forall₂ hA).1 hall
+    · have := Dom.of_forall₂ hA (allFinal_of_all_isVal hall)
       subst this
-      rw [ho] at ho'
-      cases ho'
-      exact Ob.refl _
-    · obtain ⟨hso, hne⟩ := mayYet_sources hmy
-      refine ⟨fun v hv => ?_, fun s hs hfin => ?_⟩
-      · subst hv
-        simp [Outcome.sources] at hso
-        exact (hne hso).elim
-      · have hD : ∀ t ∈ Sources.dedup (os.flatMap Outcome.sources), t.IsFinal = true := by
-          intro t ht
-          by_contra hcon
-          have htf : t.IsFinal = false := by simpa using hcon
-          have hs' : s ∈ Sources.mayYet (Sources.dedup (os.flatMap Outcome.sources)) := by
-            rw [← hso]; exact hs
-          have := Sources.mayYet_nonfinal ht htf hs'
-          rw [hfin] at this
-          cases this
-        have hxfin : ∀ x ∈ os, ∀ t ∈ x.sources, t.IsFinal = true := fun x hx t ht =>
-          hD t (Sources.mem_dedup.mpr (List.mem_flatMap.mpr ⟨x, hx, ht⟩))
-        have hs' : s ∈ Sources.mayYet (Sources.dedup (os.flatMap Outcome.sources)) := by
-          rw [← hso]; exact hs
-        obtain ⟨x, hx, hsx⟩ :=
-          List.mem_flatMap.mp (Sources.mem_dedup.mp (Sources.mayYet_subset hs'))
-        obtain ⟨y, hy, hxy⟩ := Forall₂.exists_left hA x hx
-        have hsy := hxy.2 s hsx hfin
-        have hnb : ¬ os'.any (Outcome.IsBool b) = true := by
-          intro hh
-          obtain ⟨y, hy, hyb⟩ := List.any_eq_true.mp hh
-          obtain ⟨x, hx, hxy⟩ := Forall₂.exists_right hA y hy
-          obtain ⟨v, rfl⟩ := Outcome.eq_val_of_isBool hyb
-          cases x with
-          | val w =>
-            have := hxy.val_left
-            cases this
-            exact hany (List.any_eq_true.mpr ⟨_, hx, hyb⟩)
-          | violation S hS =>
-            obtain ⟨s0, hs0⟩ := List.exists_mem_of_ne_nil S hS
-            exact hxy.novalue (s := s0) hs0 (hxfin _ hx s0 hs0) v rfl
-        have hnv : ¬ os'.all Outcome.IsVal = true := by
-          intro hh
-          obtain ⟨y', hy', hsy'⟩ := (Dom.of_forall₂ hA).2 x hx s hsx hfin
-          have := List.all_eq_true.mp hh y' hy'
-          rw [Outcome.isVal_false_of_source hsy'] at this
-          simp at this
-        rcases junction_cases ho' with ⟨_, h2⟩ | ⟨_, h2, _⟩ | ⟨hmy', _, _⟩
-        · exact (hnb h2).elim
-        · exact (hnv ‹_›).elim
-        · obtain ⟨hso', _⟩ := mayYet_sources hmy'
-          have hD' : ∀ t ∈ Sources.dedup (os'.flatMap Outcome.sources), t.IsFinal = true := by
-            intro t ht
-            obtain ⟨y2, hy2, hty⟩ := List.mem_flatMap.mp (Sources.mem_dedup.mp ht)
-            obtain ⟨x2, hx2, hxy2⟩ := Forall₂.exists_right hA y2 hy2
-            cases x2 with
-            | val w =>
-              have := hxy2.val_left
-              subst this
-              simp [Outcome.sources] at hty
-            | violation S hS =>
-              obtain ⟨s0, hs0⟩ := List.exists_mem_of_ne_nil S hS
-              have h0 := hxy2.2 s0 hs0 (hxfin _ hx2 s0 hs0)
-              rcases hpure y2 hy2 with hp | hp
-              · exact hp t hty
-              · have := hp s0 h0
-                rw [hxfin _ hx2 s0 hs0] at this
-                cases this
-          rw [hso']
-          exact Sources.mayYet_all hD' (Sources.mem_dedup.mpr (List.mem_flatMap.mpr ⟨y, hy, hsy⟩))
+      exact Option.some.inj (ho'.symm.trans ho)
+    · have := Dom.of_forall₂ hA (combined_allFinal hmy hAo)
+      subst this
+      exact Option.some.inj (ho'.symm.trans ho)
   · have hany' : os'.any (Outcome.IsBool b) = true := by
       rw [e1]
       simp [List.any_append, e2]
     rcases junction_cases ho' with ⟨rfl, _⟩ | ⟨_, h2, _⟩ | ⟨_, h2, _⟩
-    · refine ⟨fun w hw => ?_, fun s hs hfin => ?_⟩
-      · rcases junction_cases ho with ⟨rfl, _⟩ | ⟨rfl, _, hall⟩ | ⟨hmy, _, _⟩
-        · rw [Outcome.val.injEq] at hw
-          rw [hw]
-        · have := List.all_eq_true.mp hall x hx
-          rw [hxv] at this
-          simp at this
-        · obtain ⟨hso, hne⟩ := mayYet_sources hmy
-          subst hw
-          simp [Outcome.sources] at hso
-          exact (hne hso).elim
-      · rcases junction_cases ho with ⟨rfl, _⟩ | ⟨rfl, _, _⟩ | ⟨hmy, _, _⟩
-        · simp [Outcome.sources] at hs
-        · simp [Outcome.sources] at hs
-        · obtain ⟨hso, _⟩ := mayYet_sources hmy
-          have hxne : x.sources ≠ [] := by
-            cases x with
-            | val v => simp [Outcome.IsVal] at hxv
-            | violation S hS => exact hS
-          obtain ⟨t, ht⟩ := List.exists_mem_of_ne_nil _ hxne
-          have htf : t.IsFinal = false := by
-            have := hxf t ht
-            simpa using this
-          have hs' : s ∈ Sources.mayYet (Sources.dedup (os.flatMap Outcome.sources)) := by
-            rw [← hso]; exact hs
-          have := Sources.mayYet_nonfinal
-            (Sources.mem_dedup.mpr (List.mem_flatMap.mpr ⟨x, hx, ht⟩)) htf hs'
-          rw [hfin] at this
-          cases this
+    · rcases junction_cases ho with ⟨rfl, _⟩ | ⟨rfl, _, hall⟩ | ⟨hmy, _, _⟩
+      · rfl
+      · have := List.all_eq_true.mp hall x hx
+        rw [hxv] at this
+        simp at this
+      · exact (hxf (combined_allFinal hmy hAo x hx)).elim
     · exact (h2 hany').elim
     · exact (h2 hany').elim
 
@@ -832,8 +320,8 @@ theorem Chooses.ob {M M' : Memo} (hR : M.Rel M') {Φ : Frame} {bs : List (Expr �
     | other hc' hn => have := hR.val hc hc'; exact absurd this (hn _)
   | other hc hn =>
     cases h' with
-    | isTrue hc' hb' => exact Ob.triv hn (hR _ _ _ hc hc').no_final
-    | isFalse hc' _ => exact Ob.triv hn (hR _ _ _ hc hc').no_final
+    | isTrue hc' hb' => exact Ob.triv hn ((hR _ _ _ hc hc').no_final hn)
+    | isFalse hc' _ => exact Ob.triv hn ((hR _ _ _ hc hc').no_final hn)
     | other hc' hn' => exact hR _ _ _ hc hc'
 
 theorem Finds.ob {c : Ctx} {op : Expr} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel M') {Φ : Frame}
@@ -854,15 +342,15 @@ theorem Finds.ob {c : Ctx} {op : Expr} {r' : Key → Option ReqVal} {M M' : Memo
     | other hc' hn => have := hR.val hc hc'; exact absurd this (hn _)
   | other hc hn =>
     cases h' with
-    | isTrue hc' hf' => exact Ob.triv hn (hR _ _ _ hc hc').no_final
-    | isFalse hc' _ => exact Ob.triv hn (hR _ _ _ hc hc').no_final
+    | isTrue hc' hf' => exact Ob.triv hn ((hR _ _ _ hc hc').no_final hn)
+    | isFalse hc' _ => exact Ob.triv hn ((hR _ _ _ hc hc').no_final hn)
     | other hc' hn' => exact hR _ _ _ hc hc'
 
 theorem Keys.dom {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel M')
     {ts : List Thunk} {rs rs' : List Place} {os os' : List Outcome} (h : Keys c M ts rs os)
     (h' : Keys (c.withReq r') M' ts rs' os') : Dom os os' := by
   induction h generalizing rs' os' with
-  | nil => cases h' with | nil => exact ⟨fun _ => rfl, by simp⟩
+  | nil => cases h' with | nil => exact fun _ => rfl
   | @cons t rest j ps rt rr oks osr hf hp hk hr ih =>
     cases h' with
     | cons hf' hp' hk' hr' =>
@@ -877,44 +365,24 @@ theorem Keys.dom {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Re
       cases hps
       have hF := Dom.of_forall₂ (Gets.ob hR hk hk')
       have hD := ih hr'
-      refine ⟨fun hall => ?_, fun x hx s hs hfin => ?_⟩
-      · simp only [List.all_cons, List.all_append, Bool.and_eq_true] at hall
-        simp only [hF.1 hall.2.1, hD.1 hall.2.2]
-      · rcases List.mem_cons.mp hx with rfl | hx
-        · simp [Outcome.sources] at hs
-        · rcases List.mem_append.mp hx with hx | hx
-          · obtain ⟨x', hx', hs'⟩ := hF.2 x hx s hs hfin
-            exact ⟨x', List.mem_cons_of_mem _ (List.mem_append_left _ hx'), hs'⟩
-          · obtain ⟨x', hx', hs'⟩ := hD.2 x hx s hs hfin
-            exact ⟨x', List.mem_cons_of_mem _ (List.mem_append_right _ hx'), hs'⟩
+      intro hall
+      rw [hF (fun x hx => hall x (List.mem_cons_of_mem _ (List.mem_append_left _ hx))),
+        hD (fun x hx => hall x (List.mem_cons_of_mem _ (List.mem_append_right _ hx)))]
     | none hf' hn' hr' =>
       have hob := hf.ob hR hf'
       exact (hn' _ hob.val_left).elim
   | @none t rest o rt rr osr hf hn hr ih =>
     cases h' with
     | cons hf' hp' hk' hr' =>
-      rename_i j' ps' rt' rr' oks' osr'
       have hob := hf.ob hR hf'
-      have hD := ih hr'
-      refine ⟨fun hall => ?_, fun x hx s hs hfin => ?_⟩
-      · simp only [List.all_cons, Bool.and_eq_true] at hall
-        obtain ⟨v, rfl⟩ := Outcome.eq_val_of_isVal hall.1
-        exact (hn v rfl).elim
-      · rcases List.mem_cons.mp hx with rfl | hx
-        · exact (hob.no_final s hs hfin).elim
-        · obtain ⟨x', hx', hs'⟩ := hD.2 x hx s hs hfin
-          exact ⟨x', List.mem_cons_of_mem _ (List.mem_append_right _ hx'), hs'⟩
+      intro hall
+      exact (hob.no_final hn (hall _ (List.mem_cons_self ..))).elim
     | none hf' hn' hr' =>
       have hob := hf.ob hR hf'
       have hD := ih hr'
-      refine ⟨fun hall => ?_, fun x hx s hs hfin => ?_⟩
-      · simp only [List.all_cons, Bool.and_eq_true] at hall
-        obtain ⟨v, rfl⟩ := Outcome.eq_val_of_isVal hall.1
-        exact (hn v rfl).elim
-      · rcases List.mem_cons.mp hx with rfl | hx
-        · exact ⟨_, List.mem_cons_self .., hob.2 s hs hfin⟩
-        · obtain ⟨x', hx', hs'⟩ := hD.2 x hx s hs hfin
-          exact ⟨x', List.mem_cons_of_mem _ hx', hs'⟩
+      intro hall
+      rw [hob.2 (hall _ (List.mem_cons_self ..)),
+        hD (fun x hx => hall x (List.mem_cons_of_mem _ hx))]
 
 theorem Forces.eq {M M' : Memo} (hR : M.Rel M') {t : Thunk} {rs rs' : List Place} {v : Value}
     {o' : Outcome} (h : Forces M t rs (.val v)) (h' : Forces M' t rs' o') :
@@ -995,40 +463,10 @@ theorem InstancesAt.eq {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR 
       subst a b c1 c2
       exact ⟨rfl, rfl⟩
 
-theorem needed_src {os : List Outcome} {o : Outcome} {s : Source}
-    (h : Outcome.needed os = some o) (hs : s ∈ o.sources) : ∃ x ∈ os, s ∈ x.sources := by
-  obtain ⟨hso, _⟩ := violationOf_sources h
-  have hs' : s ∈ Sources.needed (Sources.dedup (os.flatMap Outcome.sources)) := by
-    rw [← hso]; exact hs
-  exact List.mem_flatMap.mp (Sources.mem_dedup.mp (Sources.needed_subset hs'))
-
-theorem pathRead_nonfinal {c : Ctx} {M : Memo} {q : Key} {o : Outcome} {rs : List Place}
-    (h : PathRead c M q o rs) : ∀ s ∈ o.sources, s.IsFinal = false := by
-  cases h with
-  | inst _ _ => intro s hs; simp [Outcome.sources] at hs
-  | missing _ _ _ _ _ _ _ _ _ =>
-    intro s hs
-    simp only [Ctx.raise, Outcome.sources, List.mem_singleton] at hs
-    subst hs
-    simp [Source.IsFinal]
-
-theorem pathsRead_nonfinal {c : Ctx} {M : Memo} {ks : List Key} {os : List Outcome}
-    {rs : List Place} (h : PathsRead c M ks os rs) :
-    ∀ x ∈ os, ∀ s ∈ x.sources, s.IsFinal = false := by
-  induction h with
-  | nil => simp
-  | cons hp _ ih =>
-    intro x hx
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact pathRead_nonfinal hp
-    · exact ih x hx
-
 theorem raise_present_ob (c : Ctx) (Φ : Frame) (o' : Outcome) : Ob (c.raise Φ .present) o' :=
-  Ob.triv Outcome.NoValue.violation (by
-    intro s hs
-    simp only [Ctx.raise, Outcome.sources, List.mem_singleton] at hs
-    subst hs
-    simp [Source.IsFinal])
+  Ob.triv Outcome.NoValue.violation (fun hA => by
+    have := hA _ (List.mem_singleton_self _)
+    simp [Source.IsFinal] at this)
 
 theorem sizeOut_ob {c : Ctx} {r' : Key → Option ReqVal} {Φ : Frame} {m u : Nat}
     {oe oe' o o' : Outcome} (hob : Ob oe oe') (h : sizeOut c Φ m u oe = some o)
@@ -1044,18 +482,12 @@ theorem sizeOut_ob {c : Ctx} {r' : Key → Option ReqVal} {Φ : Frame} {m u : Na
   | violation S hS =>
     simp only [sizeOut, Option.some.injEq] at h
     subst h
-    by_cases hf : ∃ s ∈ S, s.IsFinal = true
-    · obtain ⟨s, hs, hfin⟩ := hf
-      have hn := hob.novalue (s := s) hs hfin
-      cases oe' with
-      | val v => exact (hn v rfl).elim
-      | violation S' hS' =>
-        simp only [sizeOut, Option.some.injEq] at h'
-        subst h'
-        exact hob
-    · refine Ob.triv Outcome.NoValue.violation ?_
-      intro s hs hfin
-      exact hf ⟨s, hs, hfin⟩
+    apply Ob.of_eq
+    intro hf
+    have e := hob.2 hf
+    subst e
+    simp only [sizeOut, Option.some.injEq] at h'
+    exact h'.symm
 
 theorem Gets.place_out {M : Memo} {ps : List Place} {os : List Outcome} {p : Place}
     (h : Gets M ps os) (hp : p ∈ ps) : ∃ o ∈ os, M p = some o := by
@@ -1109,21 +541,12 @@ theorem Dom.append_sizes {M M' : Memo} (hR : M.Rel M') {names : List (Nat × Nat
     {os os' osS osS' : List Outcome} (ho : List.Forall₂ Ob os os')
     (hs : Gets M (sizePlaces names os) osS) (hs' : Gets M' (sizePlaces names os') osS') :
     Dom (os ++ osS) (os' ++ osS') := by
-  constructor
-  · intro hall
-    simp only [List.all_append, Bool.and_eq_true] at hall
-    have e := (Dom.of_forall₂ ho).1 hall.1
-    subst e
-    have e2 := (Dom.of_forall₂ (Gets.ob hR hs hs')).1 hall.2
-    subst e2
-    rfl
-  · intro x hx s hs0 hfin
-    rcases List.mem_append.mp hx with hx | hx
-    · obtain ⟨x', hx', hs1⟩ := (Dom.of_forall₂ ho).2 x hx s hs0 hfin
-      exact ⟨x', List.mem_append_left _ hx', hs1⟩
-    · obtain ⟨p, hp, hm⟩ := FPrim.Gets.mem hs x hx
-      obtain ⟨x', hx', hm'⟩ := hs'.place_out (sizePlaces_ob ho p hp)
-      exact ⟨x', List.mem_append_right _ hx', (hR _ _ _ hm hm').2 s hs0 hfin⟩
+  intro hall
+  have e := Dom.of_forall₂ ho (fun x hx => hall x (List.mem_append_left _ hx))
+  subst e
+  have e2 := Dom.of_forall₂ (Gets.ob hR hs hs') (fun x hx => hall x (List.mem_append_right _ hx))
+  subst e2
+  rfl
 
 theorem PathRead.ob {c : Ctx} {r' : Key → Option ReqVal}
     (hext : ∀ k v, c.req k = some v → r' k = some v) {M M' : Memo} (hR : M.Rel M')
@@ -1276,20 +699,6 @@ theorem productOut_withReq (c : Ctx) (r : Key → Option ReqVal) (Φ : Frame) (v
 
 /-! ## The rule of a place -/
 
-theorem needed_ob {os os' : List Outcome} {o o' : Outcome} (hD : Dom os os')
-    (h : Outcome.needed os = some o) (h' : Outcome.needed os' = some o') : Ob o o' := by
-  obtain ⟨hso, hne⟩ := violationOf_sources h
-  refine ⟨fun v hv => ?_, fun s hs hfin => ?_⟩
-  · subst hv
-    simp [Outcome.sources] at hso
-    exact (hne hso).elim
-  · have hs' : s ∈ Sources.needed (Sources.dedup (os.flatMap Outcome.sources)) := by
-      rw [← hso]; exact hs
-    have hm := Sources.mem_dedup.mp (Sources.needed_subset hs')
-    obtain ⟨x, hx, hsx⟩ := List.mem_flatMap.mp hm
-    obtain ⟨x', hx', hsx'⟩ := hD.2 x hx s hsx hfin
-    exact Outcome.needed_final ⟨x', hx', hsx'⟩ hfin h'
-
 theorem mapM_inst_val {os : List Outcome} {js : List Instance} (h : os.mapM Outcome.inst? = some js) :
     ∀ y ∈ os, ∃ j, y = .val (.inst j) := by
   induction os generalizing js with
@@ -1314,7 +723,7 @@ theorem all_isVal_of_inst {os : List Outcome} {js : List Instance}
   rfl
 
 theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel M')
-    (hP : M'.Pure) (hext : ∀ k v, c.req k = some v → r' k = some v) (hnew : NewKeysOk c r')
+    (hext : ∀ k v, c.req k = some v → r' k = some v) (hnew : NewKeysOk c r')
     {π : Place}
     (hg : ∀ Φ l e, π = ⟨Φ, .given l (some e)⟩ → c.req (Φ.instance.path ++ [.label l]) = none →
       r' (Φ.instance.path ++ [.label l]) = none)
@@ -1358,7 +767,7 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
     | projectNone he' hn => exact (hR.noValue he he' hn).elim
   | projectNone he hn =>
     cases h' with
-    | project he' _ _ _ => exact Ob.triv hn (hR _ _ _ he he').no_final
+    | project he' _ _ _ => exact Ob.triv hn ((hR _ _ _ he he').no_final hn)
     | projectNone he' hn' => exact hR _ _ _ he he'
   | givenBound hb hf =>
     cases h' with
@@ -1419,10 +828,10 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
     | member hg' ho' => exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho' (fun _ => rfl)
   | and hg0 ho =>
     cases h' with
-    | and hg' ho' => exact junction_ob hR hP hg0 hg' ho ho'
+    | and hg' ho' => exact junction_ob hR hg0 hg' ho ho'
   | or hg0 ho =>
     cases h' with
-    | or hg' ho' => exact junction_ob hR hP hg0 hg' ho ho'
+    | or hg' ho' => exact junction_ob hR hg0 hg' ho ho'
   | choose hc =>
     cases h' with
     | choose hc' => exact hc.ob hR hc'
@@ -1440,7 +849,7 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
     | mapNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | mapNone hl hn =>
     cases h' with
-    | map hl' hv' => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | map hl' hv' => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
     | mapNone hl' hn' => exact hR _ _ _ hl hl'
   | filter hl hv hg0 ho =>
     cases h' with
@@ -1453,7 +862,7 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
     | filterNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | filterNone hl hn =>
     cases h' with
-    | filter hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | filter hl' hv' _ _ => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
     | filterNone hl' hn' => exact hR _ _ _ hl hl'
   | sort hl hv hg0 ho =>
     cases h' with
@@ -1466,7 +875,7 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
     | sortNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | sortNone hl hn =>
     cases h' with
-    | sort hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | sort hl' hv' _ _ => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
     | sortNone hl' hn' => exact hR _ _ _ hl hl'
   | find hl hv hf =>
     cases h' with
@@ -1479,7 +888,7 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
     | findNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | findNone hl hn =>
     cases h' with
-    | find hl' hv' _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | find hl' hv' _ => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
     | findNone hl' hn' => exact hR _ _ _ hl hl'
   | any hl hv hg0 ho =>
     cases h' with
@@ -1488,11 +897,11 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
       cases e
       rw [hv] at hv'
       cases hv'
-      exact junction_ob hR hP hg0 hg' ho ho'
+      exact junction_ob hR hg0 hg' ho ho'
     | anyNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | anyNone hl hn =>
     cases h' with
-    | any hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | any hl' hv' _ _ => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
     | anyNone hl' hn' => exact hR _ _ _ hl hl'
   | all hl hv hg0 ho =>
     cases h' with
@@ -1501,11 +910,11 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
       cases e
       rw [hv] at hv'
       cases hv'
-      exact junction_ob hR hP hg0 hg' ho ho'
+      exact junction_ob hR hg0 hg' ho ho'
     | allNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | allNone hl hn =>
     cases h' with
-    | all hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | all hl' hv' _ _ => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
     | allNone hl' hn' => exact hR _ _ _ hl hl'
   | sum hl hv hg0 ho =>
     cases h' with
@@ -1518,7 +927,7 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
     | sumNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | sumNone hl hn =>
     cases h' with
-    | sum hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | sum hl' hv' _ _ => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
     | sumNone hl' hn' => exact hR _ _ _ hl hl'
   | product hl hv hg0 ho =>
     cases h' with
@@ -1531,7 +940,7 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
     | productNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | productNone hl hn =>
     cases h' with
-    | product hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | product hl' hv' _ _ => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
     | productNone hl' hn' => exact hR _ _ _ hl hl'
   | top hg0 ho =>
     cases h' with
@@ -1553,8 +962,8 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
     | firstNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | firstNone hl hn =>
     cases h' with
-    | first hl' hv' _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
-    | firstEmpty hl' hv' => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | first hl' hv' _ => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
+    | firstEmpty hl' hv' => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
     | firstNone hl' hn' => exact hR _ _ _ hl hl'
   | last hl hv ht hf =>
     cases h' with
@@ -1575,8 +984,8 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
     | lastNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | lastNone hl hn =>
     cases h' with
-    | last hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
-    | lastEmpty hl' hv' => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | last hl' hv' _ _ => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
+    | lastEmpty hl' hv' => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
     | lastNone hl' hn' => exact hR _ _ _ hl hl'
   | unique hl hv hk ho =>
     cases h' with
@@ -1589,7 +998,7 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
     | uniqueNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | uniqueNone hl hn =>
     cases h' with
-    | unique hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | unique hl' hv' _ _ => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
     | uniqueNone hl' hn' => exact hR _ _ _ hl hl'
   | index hl hv hk ho =>
     cases h' with
@@ -1602,20 +1011,13 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
     | indexNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | indexNone hl hn =>
     cases h' with
-    | index hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | index hl' hv' _ _ => exact Ob.triv hn ((hR _ _ _ hl hl').no_final hn)
     | indexNone hl' hn' => exact hR _ _ _ hl hl'
   | lookup hg0 ho =>
     cases h' with
     | lookup hg' ho' => exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho' (fun _ => rfl)
 
 /-! ## Two answers -/
-
-theorem Memo.pure_take {c : Ctx} {es : List Entry} (hA : IsAnswer c es) (i : Nat) :
-    (Memo.ofEntries (es.take i)).Pure := by
-  intro π o h
-  obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take h
-  rw [← hao]
-  exact hA.pure k a hka
 
 /-- A place that both answers have keeps what it owes. -/
 theorem stability_core {c : Ctx} {r' : Key → Option ReqVal} {es es' : List Entry}
@@ -1643,7 +1045,7 @@ theorem stability_core {c : Ctx} {r' : Key → Option ReqVal} {es es' : List Ent
       have := ih (k + k') (by omega) k k' a a' rfl hka hka' (hap.trans hap'.symm)
       rw [← hao, ← hao']
       exact this
-    refine Step.ob hR (Memo.pure_take hA' j) hext hnew ?_ s1 s2
+    refine Step.ob hR hext hnew ?_ s1 s2
     intro Φ l fb hπ hr
     exact hg e (List.mem_of_getElem? hi) Φ l fb (hp.trans hπ) hr
 
@@ -1666,11 +1068,12 @@ theorem Ctx.eq_withReq {c c' : Ctx} (hprog : c'.prog = c.prog) (hδ : c'.δ = c.
 /-- A `given` of a place of an answer is the expression of a member of the definition of its
 instance (theorem 1). -/
 theorem given_member {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hL : SweepLaw c (c.prog.bound A L.rows) es) {e : Entry} (he : e ∈ es)
+    (hS : Setup c A L) (hA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) {e : Entry} (he : e ∈ es)
     {Φ : Frame} {l : Nat} {fb : Option Expr} (hp : e.place = ⟨Φ, .given l fb⟩) :
     ∃ (D : Definition) (m : MemberDecl), c.prog.definitions[Φ.instance.definition]? = some D ∧
       D.member l = some m ∧ m.expr = .given l fb := by
-  obtain ⟨d, Γ, a, ns, hocc, hF, -⟩ := typeSoundness c A L es hS hL e he
+  obtain ⟨d, Γ, a, ns, hocc, hF, -⟩ := typeSoundness' hS hA hall e he
   rw [hp] at hocc hF
   obtain ⟨hΓ, hns, ha, D, m, hD, hm, hmexpr, hml⟩ :=
     infra.occGivenRoot c A L d Γ ns l fb a hS hocc
@@ -1683,15 +1086,18 @@ theorem given_member {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
     rw [hd']
     exact ⟨D, m, hD, hmem, hmexpr⟩
 
-/-- **Theorem 7, stability**, when the instances of the frames of the places of the first answer are
-at their sites. -/
-theorem stability_of_sited (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry)
-    (hsited : FramesSited c es) : Stability c c' A L es es' := by
-  intro hS hS' hL hL' hExt e he e' he' hp
+/-- When the instances of the frames of the places of the first answer are at their sites, a place
+that both answers have keeps what it owes (`Ob`). -/
+theorem stabilityOb_of_sited' (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry)
+    (hsited : FramesSited c es) (hS : Setup c A L) (hS' : Setup c' A L) (hLA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
+    (hLA' : IsAnswer c' es') (hExt : Extends c c') : ∀ e ∈ es, ∀ e' ∈ es',
+    e.place = e'.place → Ob e.outcome e'.outcome := by
+  intro e he e' he' hp
   obtain ⟨hprog, hδ, hev, hreq, hnew⟩ := hExt
   have hc' := Ctx.eq_withReq hprog hδ hev
   have hA' : IsAnswer (c.withReq c'.req) es' := by
-    rw [← hc']; exact hL'.1
+    rw [← hc']; exact hLA'
   have hnew' : NewKeysOk c c'.req := by
     intro k hk hk'
     obtain ⟨p, l, d, D, m, hkk, hsite, hD, hm, hexpr⟩ := hnew k hk hk'
@@ -1715,7 +1121,7 @@ theorem stability_of_sited (c c' : Ctx) (A : Annotations) (L : Limits) (es es' :
     simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl'
     subst hl'
     have hsd := hsited e he d (by rw [hpl]; exact hsite)
-    obtain ⟨D, m, hD, hmem, hmexpr⟩ := given_member hS hL he hpl
+    obtain ⟨D, m, hD, hmem, hmexpr⟩ := given_member hS hLA hall he hpl
     rw [hpl] at hsd
     have hdd : d = Φ.instance.definition := hsd
     rw [← hdd] at hD
@@ -1725,7 +1131,39 @@ theorem stability_of_sited (c c' : Ctx) (A : Annotations) (L : Limits) (es es' :
     cases hm2
     rw [hexpr] at hmexpr
     cases hmexpr
-  have := stability_core hreq hnew' hg hL.1 hA' e he e' he' hp
-  exact this
+  exact stability_core hreq hnew' hg hLA hA' e he e' he' hp
+
+/-- **Theorem 7, stability**, when the instances of the frames of the places of the first answer are
+at their sites. -/
+theorem stability_of_sited' (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry)
+    (hsited : FramesSited c es) (hS : Setup c A L) (hS' : Setup c' A L) (hLA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
+    (hLA' : IsAnswer c' es') (hExt : Extends c c') : ∀ e ∈ es, ∀ e' ∈ es',
+    e.place = e'.place →
+      (∀ v, e.outcome = .val v → e'.outcome = .val v) ∧
+      ((∀ s ∈ e.outcome.sources, s.IsFinal = true) →
+        ∀ s ∈ e.outcome.sources, s ∈ e'.outcome.sources) := by
+  intro e he e' he' hp
+  have hob := stabilityOb_of_sited' c c' A L es es' hsited hS hS' hLA hall hLA' hExt e he e' he' hp
+  refine ⟨hob.1, fun hA s hs => ?_⟩
+  rw [hob.2 hA]
+  exact hs
+
+/-- **Theorem 7, exact stability**, when the instances of the frames of the places of the first
+answer are at their sites: under an extension of the request by keys of members without a fallback,
+a place that both answers have and whose first outcome is a value or a violation whose sources are
+all final has the same outcome in the second answer. -/
+theorem stabilityExact_of_sited' (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry)
+    (hsited : FramesSited c es) (hS : Setup c A L) (hS' : Setup c' A L) (hLA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
+    (hLA' : IsAnswer c' es') (hExt : Extends c c') : ∀ e ∈ es, ∀ e' ∈ es',
+    e.place = e'.place → e.outcome.AllFinal → e'.outcome = e.outcome :=
+  fun e he e' he' hp =>
+    (stabilityOb_of_sited' c c' A L es es' hsited hS hS' hLA hall hLA' hExt e he e' he' hp).2
+
+theorem stability_of_sited (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry)
+    (hsited : FramesSited c es) : Stability c c' A L es es' :=
+  fun hS hS' hL hL' hExt =>
+    stability_of_sited' c c' A L es es' hsited hS hS' hL.1 hL.placedIn hL'.1 hExt
 
 end Lemma.Ir

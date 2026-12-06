@@ -27,13 +27,13 @@ theorem gvc_given_node {nodes : List ir.program.Node} {i : Nat} {e : Expr}
 theorem gv_may_yet (hSite : GvSite) (hSealed : GvSealed)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {before label : Usize} {k : Key}
-    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap.cells.val before.val k) :
+    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap before.val k) :
     eval.given.may_yet_be_given ctx heap before label ⦃ r =>
       (r = true ↔ ∃ d D m, c.evidence.site k = some d ∧ c.prog.definitions[d]? = some D ∧
         D.member label.val = some m ∧ m.expr = .given label.val none ∧
         ¬ c.evidence.Sealed k label.val) ⦄ := by
   have hE' := hE
-  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
+  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   unfold eval.given.may_yet_be_given
   have hs := hSite ctx heap c L memo es before k hE' hq
   step with hs as ⟨o, ho⟩
@@ -43,7 +43,7 @@ theorem gv_may_yet (hSite : GvSite) (hSealed : GvSealed)
     rw [ho]; simp
   | some d =>
     simp only at ho
-    have hmem := given_member hP d label
+    have hmem := given_member hP hT d label
     step with hmem as ⟨o1, ho1⟩
     cases hD : c.prog.definitions[d.val]? with
     | none =>
@@ -143,8 +143,8 @@ theorem gvc_segRep_inj {s s' : eval.heap.Seg} {g : Segment} (h : SegRep s g) (h'
     exact UScalar.eq_of_val_eq (by omega)
 
 /-- Every prefix of the key of a cell is the key of a cell. -/
-theorem gvc_prefix {cells : List eval.heap.Cell} {q : Nat} {k : Key} (h : PathRep cells q k) :
-    ∀ i, i ≤ k.length → ∃ id, PathRep cells id (k.take i) := by
+theorem gvc_prefix {heap : eval.heap.Heap} {q : Nat} {k : Key} (h : PathRep heap q k) :
+    ∀ i, i ≤ k.length → ∃ id, PathRep heap id (k.take i) := by
   induction h with
   | @nil i hc => intro j hj; exact ⟨i, by simpa using PathRep.nil hc⟩
   | @push i p s k' g hc hp hs ih =>
@@ -157,10 +157,10 @@ theorem gvc_prefix {cells : List eval.heap.Cell} {q : Nat} {k : Key} (h : PathRe
       rw [this, List.take_length]
       exact PathRep.push hc hp hs
 
-theorem gvc_push_inv {cells : List eval.heap.Cell} {id : Nat} {k' : Key} {g : Segment}
-    (h : PathRep cells id (k' ++ [g])) :
-    ∃ (p : Usize) (s : eval.heap.Seg), cells[id]? = some (.PathPush p s) ∧
-      PathRep cells p.val k' ∧ SegRep s g := by
+theorem gvc_push_inv {heap : eval.heap.Heap} {id : Nat} {k' : Key} {g : Segment}
+    (h : PathRep heap id (k' ++ [g])) :
+    ∃ (p : Usize) (s : eval.heap.Seg), heap.cells.val[id]? = some (.PathPush p s) ∧
+      PathRep heap p.val k' ∧ SegRep s g := by
   generalize hk : k' ++ [g] = kk at h
   cases h with
   | nil _ => simp at hk
@@ -172,12 +172,12 @@ theorem gvc_push_inv {cells : List eval.heap.Cell} {id : Nat} {k' : Key} {g : Se
 
 /-- The cell of the next part of the key of a cell exists, and `path_push` finds it. -/
 theorem gvc_push {nodes : List ir.program.Node} (hI : GvInternAt nodes) {heap : eval.heap.Heap}
-    (hw : WfHeap nodes heap.cells.val) (hr : heap.cells.val.length < Usize.max)
+    (hw : WfHeap nodes heap) (hr : heap.cells.val.length + 2 ≤ Usize.max)
     {q cur : Usize} {k : Key} {i : Nat} {s : eval.heap.Seg}
-    (hq : PathRep heap.cells.val q.val k) (hc : PathRep heap.cells.val cur.val (k.take i))
+    (hq : PathRep heap q.val k) (hc : PathRep heap cur.val (k.take i))
     (hi : i < k.length) (hs : SegRep s k[i]) :
     ∃ id, eval.cells.path_push heap cur s = .ok (id, heap) ∧
-      PathRep heap.cells.val id.val (k.take (i + 1)) := by
+      PathRep heap id.val (k.take (i + 1)) := by
   have htk : k.take (i + 1) = k.take i ++ [k[i]] := by
     rw [List.take_add_one]; simp [hi]
   obtain ⟨id0, h0⟩ := gvc_prefix hq (i + 1) (by omega)
@@ -294,32 +294,32 @@ theorem gvc_wrong {c : Ctx} {k pre rest0 : Key} {i l j : Nat}
 
 /-! ## The loop of `classify` -/
 
-/-- What the loop of `classify` keeps at the index `i`: the context and the heap are the same, the
-path stands for the first `i` parts of the key, and the rows before are made. -/
+/-- What the loop of `classify` keeps at the index `i`: the request of the context and the heap
+are the same, the path stands for the first `i` parts of the key, and the rows before are made. -/
 structure ClInv (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (k : Key)
     (segs : alloc.vec.Vec eval.heap.Seg)
-    (st : eval.context.Ctx × eval.heap.Heap × Usize × Usize) : Prop where
-  ctx_eq : st.1 = ctx
+    (st : eval.request.Request × eval.heap.Heap × Usize × Usize) : Prop where
+  req_eq : st.1 = ctx.request
   heap_eq : st.2.1 = heap
   le : st.2.2.2.val ≤ segs.val.length
-  cur : PathRep heap.cells.val st.2.2.1.val (k.take st.2.2.2.val)
+  cur : PathRep heap st.2.2.1.val (k.take st.2.2.2.val)
   made : GcMade c k st.2.2.2.val
 
 /-- What `classify` ends with. -/
 def ClPost (heap : eval.heap.Heap) (c : Ctx) (k : Key)
     (r : eval.given.PathClass × eval.heap.Heap) : Prop :=
-  r.2 = heap ∧ ClassRep c heap.cells.val r.1 k
+  r.2 = heap ∧ ClassRep c heap r.1 k
 
 theorem gvc_adv {nodes : List ir.program.Node} (hI : GvInternAt nodes) {ctx : eval.context.Ctx}
     {heap : eval.heap.Heap} {c : Ctx} {k : Key} {segs : alloc.vec.Vec eval.heap.Seg}
-    {q : Usize} (hw : WfHeap nodes heap.cells.val) (hr : heap.cells.val.length < Usize.max)
-    (hq : PathRep heap.cells.val q.val k) (hsegs : List.Forall₂ SegRep segs.val k)
+    {q : Usize} (hw : WfHeap nodes heap) (hr : heap.cells.val.length + 2 ≤ Usize.max)
+    (hq : PathRep heap q.val k) (hsegs : List.Forall₂ SegRep segs.val k)
     {cur i : Usize} (hlt : i.val < segs.val.length)
-    (hc : PathRep heap.cells.val cur.val (k.take i.val)) {s : eval.heap.Seg}
+    (hc : PathRep heap cur.val (k.take i.val)) {s : eval.heap.Seg}
     (hs : segs.val[i.val]? = some s) {j : Usize} (hj : j.val = i.val + 1)
     (hm : GcMade c k (i.val + 1)) :
     ∃ id, eval.cells.path_push heap cur s = .ok (id, heap) ∧
-      ClInv ctx heap c k segs (ctx, heap, id, j) := by
+      ClInv ctx heap c k segs (ctx.request, heap, id, j) := by
   have h1 := given_forall₂_getElem? hsegs i.val
   rw [hs] at h1
   have hk : i.val < k.length := by have := hsegs.length_eq; omega
@@ -345,8 +345,8 @@ theorem gvc_take_succ {k : Key} {i : Nat} {g : Segment} (h : k[i]? = some g) :
   have he := (List.getElem?_eq_some_iff.mp h).2
   rw [List.take_add_one]; simp [hi, he]
 
-theorem gvc_reqval {vals : List eval.request.ReqVal} {cells : List eval.heap.Cell} {i : Nat}
-    {x : Ir.ReqVal} (h : ReqValRep vals cells i x) :
+theorem gvc_reqval {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {i : Nat}
+    {x : Ir.ReqVal} (h : ReqValRep vals heap i x) :
     (∃ (n : Usize) (nl : Nat), vals[i]? = some (.Rows n) ∧ NatRep n nl ∧ x = .rows nl) ∨
       ((∀ n, vals[i]? ≠ some (.Rows n)) ∧ (∀ nl, x ≠ .rows nl) ∧ ∃ rv, vals[i]? = some rv) := by
   cases h <;> simp_all
@@ -362,18 +362,18 @@ theorem gvc_body (hSite : GvSite) (hSealed : GvSealed)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {q : Usize} {k : Key}
     {segs : alloc.vec.Vec eval.heap.Seg}
-    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap.cells.val q.val k)
-    (hsegs : List.Forall₂ SegRep segs.val k) (hr : heap.cells.val.length < Usize.max)
-    (heap1 : eval.heap.Heap) (ctx1 : eval.context.Ctx) (cur i : Usize)
-    (hinv : ClInv ctx heap c k segs (ctx1, heap1, cur, i)) :
-    eval.given.classify_loop.body segs ctx1 heap1 cur i ⦃ r =>
+    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap q.val k)
+    (hsegs : List.Forall₂ SegRep segs.val k) (hr : heap.cells.val.length + 2 ≤ Usize.max)
+    (heap1 : eval.heap.Heap) (rq : eval.request.Request) (cur i : Usize)
+    (hinv : ClInv ctx heap c k segs (rq, heap1, cur, i)) :
+    eval.given.classify_loop.body ctx.program ctx.annotations ctx.tables segs rq heap1 cur i ⦃ r =>
       match r with
       | .done y => ClPost heap c k y
       | .cont st' => ClInv ctx heap c k segs st' ∧
           segs.val.length - st'.2.2.2.val < segs.val.length - i.val ⦄ := by
   have hE' := hE
-  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
-  have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP
+  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
+  have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
   obtain ⟨hce, hhe, hle, hcur, hmade⟩ := hinv
   simp only at hce hhe hle hcur hmade
   subst hce; subst hhe
@@ -404,7 +404,7 @@ theorem gvc_body (hSite : GvSite) (hSealed : GvSealed)
           have hm := hnp g hk (by
             intro l; cases g <;> simp_all [SegRep])
           obtain ⟨i2, hi2, hi2v⟩ := gvc_inc i hi1
-          obtain ⟨id, hpp, hinv'⟩ := gvc_adv (ctx := ctx1) hI hWH hr hq hsegs hlt hcur hs hi2v hm
+          obtain ⟨id, hpp, hinv'⟩ := gvc_adv (ctx := ctx) hI hWH hr hq hsegs hlt hcur hs hi2v hm
           simp only [hpp, hi2, bind_ok]
           exact gvc_cont ⟨hinv', by show segs.val.length - i2.val < segs.val.length - i.val; omega⟩
       | Position u =>
@@ -415,7 +415,7 @@ theorem gvc_body (hSite : GvSite) (hSealed : GvSealed)
           have hm := hnp g hk (by
             intro l; cases g <;> simp_all [SegRep])
           obtain ⟨i2, hi2, hi2v⟩ := gvc_inc i hi1
-          obtain ⟨id, hpp, hinv'⟩ := gvc_adv (ctx := ctx1) hI hWH hr hq hsegs hlt hcur hs hi2v hm
+          obtain ⟨id, hpp, hinv'⟩ := gvc_adv (ctx := ctx) hI hWH hr hq hsegs hlt hcur hs hi2v hm
           simp only [hpp, hi2, bind_ok]
           exact gvc_cont ⟨hinv', by show segs.val.length - i2.val < segs.val.length - i.val; omega⟩
       | Label u =>
@@ -455,7 +455,7 @@ theorem gvc_body (hSite : GvSite) (hSealed : GvSealed)
                     have := Option.some.inj h2
                     subst this
                     simp [SegRep] at hs10)
-                  obtain ⟨id, hpp, hinv'⟩ := gvc_adv (ctx := ctx1) hI hWH hr hq hsegs hlt hcur hs hi2v hm
+                  obtain ⟨id, hpp, hinv'⟩ := gvc_adv (ctx := ctx) hI hWH hr hq hsegs hlt hcur hs hi2v hm
                   simp only [hpp, bind_ok]
                   exact gvc_cont ⟨hinv', by show segs.val.length - i2.val < segs.val.length - i.val; omega⟩
                 | Application _ =>
@@ -465,7 +465,7 @@ theorem gvc_body (hSite : GvSite) (hSealed : GvSealed)
                     have := Option.some.inj h2
                     subst this
                     simp [SegRep] at hs10)
-                  obtain ⟨id, hpp, hinv'⟩ := gvc_adv (ctx := ctx1) hI hWH hr hq hsegs hlt hcur hs hi2v hm
+                  obtain ⟨id, hpp, hinv'⟩ := gvc_adv (ctx := ctx) hI hWH hr hq hsegs hlt hcur hs hi2v hm
                   simp only [hpp, bind_ok]
                   exact gvc_cont ⟨hinv', by show segs.val.length - i2.val < segs.val.length - i.val; omega⟩
                 | Position uj =>
@@ -476,12 +476,11 @@ theorem gvc_body (hSite : GvSite) (hSealed : GvSealed)
                     have := (List.getElem?_eq_some_iff.mp hk).2
                     rw [this]; exact hs0
                   obtain ⟨key, hpp, hkey⟩ := gvc_push hI hWH hr hq hcur hik hs'
-                  have hkey' : PathRep heap1.cells.val key.val (k.take i.val ++ [.label u.val]) := by
+                  have hkey' : PathRep heap1 key.val (k.take i.val ++ [.label u.val]) := by
                     rw [gvc_take_succ hk] at hkey; exact hkey
                   simp only [hpp, bind_ok]
                   have hlk := given_request_lookup hWH hReq hkey'
                   step with hlk as ⟨given, hgiven⟩
-                  have hctx : ({ ctx1 with request := ctx1.request } : eval.context.Ctx) = ctx1 := rfl
                   have hdec : k = k.take i.val ++ [.label u.val, .position j] ++ k.drop (i.val + 2) :=
                     gvc_split hk (by rw [← hi2v]; exact hk1)
                   have hmpre := gvc_made_take hmade
@@ -491,10 +490,10 @@ theorem gvc_body (hSite : GvSite) (hSealed : GvSealed)
                   · subst hg
                     simp only [bind_ok]
                     show (do
-                      let b1 ← eval.given.may_yet_be_given ctx1 heap1 cur u
+                      let b1 ← eval.given.may_yet_be_given ctx heap1 cur u
                       if b1 = true then ok (ControlFlow.done (eval.given.PathClass.Pending cur u, heap1))
                       else ok (ControlFlow.done (eval.given.PathClass.Wrong, heap1)) :
-                        Result (ControlFlow (eval.context.Ctx × eval.heap.Heap × Usize × Usize)
+                        Result (ControlFlow (eval.request.Request × eval.heap.Heap × Usize × Usize)
                           (eval.given.PathClass × eval.heap.Heap))) ⦃ _ ⦄
                     step with hmy as ⟨b1, hb1⟩
                     by_cases hb : b1 = true
@@ -513,7 +512,7 @@ theorem gvc_body (hSite : GvSite) (hSealed : GvSealed)
                   · subst hg
                     obtain ⟨hdone, hstate⟩ : True ∧ True := ⟨trivial, trivial⟩
                     rcases gvc_reqval hx with ⟨n, nl, hrv, hn, rfl⟩ | ⟨hne, hnr', rv, hrv⟩
-                    · have hidx : ctx1.request.values.index_usize v = ok (.Rows n) := by
+                    · have hidx : ctx.request.values.index_usize v = ok (.Rows n) := by
                         simp [alloc.vec.Vec.index_usize, hrv]
                       by_cases hjn : 1 ≤ j ∧ j ≤ nl
                       · have h1 : 1#usize ≤ uj := by show 1 ≤ uj.val; omega
@@ -540,7 +539,7 @@ theorem gvc_body (hSite : GvSite) (hSealed : GvSealed)
                             simp
                           rw [hq']
                           exact ⟨nl, hreq, hjn⟩
-                        obtain ⟨id, hpp2, hinv'⟩ := gvc_adv (ctx := ctx1) hI hWH hr hq hsegs hlt hcur hs hi2v hm
+                        obtain ⟨id, hpp2, hinv'⟩ := gvc_adv (ctx := ctx) hI hWH hr hq hsegs hlt hcur hs hi2v hm
                         simp only [bind_ok, uncurry_apply_pair, ↓reduceIte, hpp2]
                         exact gvc_cont ⟨hinv', by show segs.val.length - i2.val < segs.val.length - i.val; omega⟩
                       · have hw : ClPost heap1 c k (eval.given.PathClass.Wrong, heap1) := by
@@ -565,7 +564,7 @@ theorem gvc_body (hSite : GvSite) (hSealed : GvSealed)
                           simp only [bind_ok, hd]
                           simp only [bind_ok, uncurry_apply_pair, Bool.false_eq_true, ↓reduceIte, Option.isNone_some]
                           show (ok (ControlFlow.done (eval.given.PathClass.Wrong, heap1)) :
-                            Result (ControlFlow (eval.context.Ctx × eval.heap.Heap × Usize × Usize)
+                            Result (ControlFlow (eval.request.Request × eval.heap.Heap × Usize × Usize)
                               (eval.given.PathClass × eval.heap.Heap))) ⦃ _ ⦄
                           exact gvc_done hw
                         · have h1 : ¬ 1#usize ≤ uj := by show ¬ 1 ≤ uj.val; omega
@@ -574,10 +573,10 @@ theorem gvc_body (hSite : GvSite) (hSealed : GvSealed)
                           simp only [bind_ok]
                           simp only [bind_ok, uncurry_apply_pair, Bool.false_eq_true, ↓reduceIte, Option.isNone_some]
                           show (ok (ControlFlow.done (eval.given.PathClass.Wrong, heap1)) :
-                            Result (ControlFlow (eval.context.Ctx × eval.heap.Heap × Usize × Usize)
+                            Result (ControlFlow (eval.request.Request × eval.heap.Heap × Usize × Usize)
                               (eval.given.PathClass × eval.heap.Heap))) ⦃ _ ⦄
                           exact gvc_done hw
-                    · have hidx : ctx1.request.values.index_usize v = ok rv := by
+                    · have hidx : ctx.request.values.index_usize v = ok rv := by
                         simp [alloc.vec.Vec.index_usize, hrv]
                       have hw : ClPost heap1 c k (eval.given.PathClass.Wrong, heap1) := by
                         refine ⟨rfl, gvc_wrong hdec hpre hmade ?_ ?_⟩
@@ -593,7 +592,7 @@ theorem gvc_body (hSite : GvSite) (hSealed : GvSealed)
                         simp only [hidx, bind_ok]
                         simp only [bind_ok, uncurry_apply_pair, Bool.false_eq_true, ↓reduceIte, Option.isNone_some]
                         show (ok (ControlFlow.done (eval.given.PathClass.Wrong, heap1)) :
-                          Result (ControlFlow (eval.context.Ctx × eval.heap.Heap × Usize × Usize)
+                          Result (ControlFlow (eval.request.Request × eval.heap.Heap × Usize × Usize)
                             (eval.given.PathClass × eval.heap.Heap))) ⦃ _ ⦄
                         exact gvc_done hw
             · have hcmp2 : ¬ (i2 < alloc.vec.Vec.len segs) := by
@@ -604,7 +603,7 @@ theorem gvc_body (hSite : GvSite) (hSealed : GvSealed)
                 have := (List.getElem?_eq_some_iff.mp h2).1
                 have := hsegs.length_eq
                 omega)
-              obtain ⟨id, hpp, hinv'⟩ := gvc_adv (ctx := ctx1) hI hWH hr hq hsegs hlt hcur hs hi2v hm
+              obtain ⟨id, hpp, hinv'⟩ := gvc_adv (ctx := ctx) hI hWH hr hq hsegs hlt hcur hs hi2v hm
               simp only [hpp, bind_ok]
               exact gvc_cont ⟨hinv', by show segs.val.length - i2.val < segs.val.length - i.val; omega⟩
   · have hcmp : ¬ (i < alloc.vec.Vec.len segs) := by simp [alloc.vec.Vec.len]; scalar_tac
@@ -620,18 +619,19 @@ theorem gvc_loop (hSite : GvSite) (hSealed : GvSealed)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {q : Usize} {k : Key}
     {segs : alloc.vec.Vec eval.heap.Seg}
-    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap.cells.val q.val k)
-    (hsegs : List.Forall₂ SegRep segs.val k) (hr : heap.cells.val.length < Usize.max)
-    (cur i : Usize) (hinv : ClInv ctx heap c k segs (ctx, heap, cur, i)) :
-    eval.given.classify_loop ctx heap segs cur i ⦃ r => ClPost heap c k r ⦄ := by
+    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap q.val k)
+    (hsegs : List.Forall₂ SegRep segs.val k) (hr : heap.cells.val.length + 2 ≤ Usize.max)
+    (cur i : Usize) (hinv : ClInv ctx heap c k segs (ctx.request, heap, cur, i)) :
+    eval.given.classify_loop ctx.program ctx.annotations ctx.tables ctx.request heap segs cur i
+      ⦃ r => ClPost heap c k r ⦄ := by
   unfold eval.given.classify_loop
   apply loop.spec_decr_nat
-    (measure := fun (st : eval.context.Ctx × eval.heap.Heap × Usize × Usize) =>
+    (measure := fun (st : eval.request.Request × eval.heap.Heap × Usize × Usize) =>
       segs.val.length - st.2.2.2.val)
     (inv := fun st => ClInv ctx heap c k segs st)
-  · rintro ⟨ctx1, heap1, cur1, i1⟩ hinv1
+  · rintro ⟨rq1, heap1, cur1, i1⟩ hinv1
     dsimp only
-    refine spec_mono (gvc_body hSite hSealed hE hq hsegs hr heap1 ctx1 cur1 i1 hinv1) ?_
+    refine spec_mono (gvc_body hSite hSealed hE hq hsegs hr heap1 rq1 cur1 i1 hinv1) ?_
     intro r hr
     cases r <;> exact hr
   · exact hinv
@@ -640,18 +640,18 @@ theorem gvc_loop (hSite : GvSite) (hSealed : GvSealed)
 theorem helper_classify_proof (hSite : GvSite) (hSealed : GvSealed) : Helper.classify := by
   intro ctx heap c L memo es q k hE hq hroom
   have hE' := hE
-  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
+  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   unfold eval.given.classify
   have hs := gvPathSegments_proof _ heap q k hWH hq
   obtain ⟨segs, hseq, hsegs⟩ := gv_spec_ok hs
   rw [hseq]
   simp only [bind_ok]
-  have hr : heap.cells.val.length < Usize.max := by omega
-  have hinv : ClInv ctx heap c k segs (ctx, heap, 0#usize, 0#usize) :=
+  have hr : heap.cells.val.length + 2 ≤ Usize.max := by omega
+  have hinv : ClInv ctx heap c k segs (ctx.request, heap, 0#usize, 0#usize) :=
     ⟨rfl, rfl, by simp, by simpa using PathRep.nil hWH.1, fun _ _ _ _ _ h => absurd h (by simp)⟩
   have hl := gvc_loop hSite hSealed hE' hq hsegs hr 0#usize 0#usize hinv
   obtain ⟨⟨cls, heap'⟩, hrun, hpost⟩ := gv_spec_ok hl
   obtain ⟨rfl, hcls⟩ := hpost
-  exact ⟨cls, heap', hrun, List.prefix_refl _, hWH, hcls⟩
+  exact ⟨cls, heap', hrun, HeapSpec.heapExtends_refl _, hWH, hcls⟩
 
 end Lemma.Link

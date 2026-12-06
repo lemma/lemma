@@ -25,12 +25,12 @@ theorem gv_atS_row
     (r : ControlFlow (eval.heap.Heap × Usize × Usize × alloc.vec.Vec eval.outcome.Place × Usize)
       (eval.given.InstanceAt × eval.heap.Heap))
     (hr : eval.given.instance_at_loop0.body ctx.program.exprs ctx.program.definitions
-      ctx.program.measures ctx.program.root ctx.annotations ctx.request memo segs heap1 inst path
+      ctx.program.measures ctx.program.root ctx.annotations ctx.tables ctx.request memo segs heap1 inst path
       reads i = ok r) :
     AtSStep ctx.program.exprs.nodes.val c es k heap segs i r := by
   have hE' := hE
-  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
-  have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP
+  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
+  have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
   obtain ⟨hle, hext, hlen, hwf, hsm, pre, rest, I, rs0, hk, hpre, hat, hinst, hpath, hreads, hrl⟩ :=
     hinv
   simp only at hle hext hlen hwf hsm hpre hinst hpath hreads hrl
@@ -92,11 +92,11 @@ theorem gv_atS_row
     have hj' : uj.val = j' := h1.1
     subst hj'
     have hik : i.val + 2 ≤ k.length := by rw [hk, hrest, hrest']; simp [hpre]
-    have hr1 : heap1.cells.val.length < Usize.max := by omega
+    have hr1 : heap1.cells.val.length + 2 ≤ Usize.max := by omega
     obtain ⟨d, hd1, hd2⟩ := gv_spec_ok (gv_instance_definition hinst)
     rw [hd1] at hr
     simp only [bind_ok] at hr
-    obtain ⟨o, ho1, ho⟩ := gv_spec_ok (given_member hP d ul)
+    obtain ⟨o, ho1, ho⟩ := gv_spec_ok (given_member hP hT d ul)
     rw [ho1] at hr
     simp only [bind_ok] at hr
     have hdI : d.val = I.definition := hd2.1
@@ -117,12 +117,12 @@ theorem gv_atS_row
             ok ({ frame := frame, expr := mm.expr }, heap2) := by
           simp [eval.cells.member_place, hmk]
         simp only [hmp, bind_ok, uncurry] at hr
-        have hpl : PlaceRep ctx.program.exprs.nodes.val heap2.cells.val
+        have hpl : PlaceRep ctx.program.exprs.nodes.val heap2
             ({ frame := frame, expr := mm.expr } : eval.outcome.Place) ⟨I.frame ul.val, md.expr⟩ :=
           ⟨by simpa [Instance.frame] using hfr, hmr.2.2.2⟩
-        have hext02 : heap.cells.val <+: heap2.cells.val := hext.trans hext2
+        have hext02 : HeapExtends heap heap2 := HeapSpec.heapExtends_trans hext hext2
         have hMemo2 := gv_memoRep_ext hext02 hMemo
-        obtain ⟨o1, ho1e, ho1⟩ := gv_spec_ok (gv_get hwf2 hWP hMemo2 hpl)
+        obtain ⟨o1, ho1e, ho1⟩ := gv_spec_ok (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
         rw [ho1e] at hr
         simp only [bind_ok] at hr
         cases o1 with
@@ -148,39 +148,44 @@ theorem gv_atS_row
               | range h _ _ => rw [gv_index_ok h] at hr; simp at hr
               | inst h _ => rw [gv_index_ok h] at hr; simp at hr
               | keyed h _ => rw [gv_index_ok h] at hr; simp at hr
-              | @list _ tsv ts hcell hts =>
+              | @list _ tsv ts hcell hsp hts0 =>
                 rw [gv_index_ok hcell] at hr
                 simp only [bind_ok] at hr
-                obtain ⟨thunks, hth1, hth⟩ := gv_spec_ok (gv_copy_ids (alloc.vec.Vec.deref tsv))
-                rw [hth1] at hr
-                simp only [bind_ok] at hr
-                have hthv : thunks.val = tsv.val := by simpa [alloc.vec.Vec.deref] using hth
                 obtain ⟨hnj, hr⟩ := gv_massert_elim hr
-                have hlenid : (ids tsv).length = ts.length := hts.length_eq
-                have hidl : (ids tsv).length = tsv.val.length := by simp [ids]
-                have hjn : uj.val ≤ thunks.val.length := by
-                  simp only [alloc.vec.Vec.len] at hnj
-                  scalar_tac
+                have hio : eval.heap.Heap.ids_of heap2 tsv
+                    ⦃ r => r.val = spanOf heap2.ids.val tsv ⦄ := by
+                  unfold eval.heap.Heap.ids_of
+                  exact range_of_deref_spec _ _ hsp
+                obtain ⟨s3, hs3e, hs3⟩ := gv_spec_ok hio
+                rw [hs3e] at hr
+                simp only [bind_ok] at hr
+                have hts : List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap2)
+                    (s3.val.map (·.val)) ts := by
+                  simpa [spanIds, hs3] using hts0
+                have hlenid : (s3.val.map (·.val)).length = ts.length := hts.length_eq
+                have hidl : (s3.val.map (·.val)).length = s3.val.length := by simp
+                have hjn : uj.val ≤ s3.val.length := by
+                  have hsl : s3.val.length = tsv.len.val := by rw [hs3]; exact HeapSpec.spanOf_length hsp
+                  have : ¬ uj.val > tsv.len.val := fun h => hnj (by scalar_tac)
+                  omega
                 obtain ⟨i6, hi6e, hi6⟩ := gv_sub1 uj hj1'
                 rw [hi6e] at hr
                 simp only [bind_ok] at hr
-                have hjn' : uj.val ≤ tsv.val.length := hthv ▸ hjn
-                have hk0 : uj.val - 1 < tsv.val.length := by omega
-                have hti : thunks.val[i6.val]? = some tsv.val[uj.val - 1] := by
-                  rw [hthv, hi6]; exact List.getElem?_eq_getElem hk0
-                have hidx7 : alloc.vec.Vec.index
-                    (core.slice.index.SliceIndexUsizeSlice Usize) thunks i6 =
-                    ok tsv.val[uj.val - 1] := gv_index_ok hti
+                have hk0 : uj.val - 1 < s3.val.length := by omega
+                have hti : s3.val[i6.val]? = some s3.val[uj.val - 1] := by
+                  rw [hi6]; exact List.getElem?_eq_getElem hk0
+                have hidx7 : Slice.index_usize s3 i6 = ok s3.val[uj.val - 1] := by
+                  simp [Slice.index_usize, hti]
                 rw [hidx7] at hr
                 simp only [bind_ok] at hr
                 have hxk := given_forall₂_getElem? hts (uj.val - 1)
                 have hk0' : uj.val - 1 < ts.length := by omega
                 rw [List.getElem?_eq_getElem hk0'] at hxk
-                have hids : (ids tsv)[uj.val - 1]? = some tsv.val[uj.val - 1].val := by
-                  simp [ids, List.getElem?_map, List.getElem?_eq_getElem hk0]
+                have hids : (s3.val.map (·.val))[uj.val - 1]? = some s3.val[uj.val - 1].val := by
+                  simp [List.getElem?_map, List.getElem?_eq_getElem hk0]
                 rw [hids] at hxk
                 simp only at hxk
-                have hfo := gv_force hwf2 hWP hMemo2 hxk
+                have hfo := gv_force hwf2 hWP.1 hMemo2 hAns.1 hxk
                 obtain ⟨f, hfe, hf⟩ := gv_spec_ok hfo
                 rw [hfe] at hr
                 simp only [bind_ok] at hr
@@ -217,26 +222,26 @@ theorem gv_atS_row
                         obtain ⟨reads2, hreads2e, hreads2⟩ := gv_spec_ok hpl2
                         rw [hreads2e] at hr
                         simp only [bind_ok] at hr
-                        have hr2 : heap2.cells.val.length < Usize.max := by omega
+                        have hr2 : heap2.cells.val.length + 2 ≤ Usize.max := by omega
                         obtain ⟨path1, heap3, hpp1, hext3, hlen3, hwf3, hpr1, hsm3⟩ :=
                           gv_path_push_imp hI hwf2 hr2 (gv_pathRep_ext hext2 hpath)
                             hsr
                         rw [hpp1] at hr
                         simp only [bind_ok, uncurry] at hr
-                        have hr3 : heap3.cells.val.length < Usize.max := by omega
+                        have hr3 : heap3.cells.val.length + 2 ≤ Usize.max := by omega
                         obtain ⟨path2, heap4, hpp2, hext4, hlen4, hwf4, hpr2, hsm4⟩ :=
                           gv_path_push_imp hI hwf3 hr3 hpr1
                             (show SegRep (eval.heap.Seg.Position uj) (Segment.position uj.val)
                               from h1)
                         rw [hpp2] at hr
                         simp only [bind_ok, uncurry] at hr
-                        have hjext := gv_instanceRep_ext (hext3.trans hext4) hj1r
+                        have hjext := gv_instanceRep_ext (HeapSpec.heapExtends_trans hext3 hext4) hj1r
                         obtain ⟨i8, hi8e, hi8⟩ := gv_spec_ok (gv_instance_path hjext)
                         rw [hi8e] at hr
                         simp only [bind_ok] at hr
                         obtain ⟨hmas, hr⟩ := gv_massert_elim hr
                         have heq : i8 = path2 := UScalar.eq_of_val_eq (by simpa using hmas)
-                        have hpr2' : PathRep heap4.cells.val path2.val
+                        have hpr2' : PathRep heap4 path2.val
                             (pre ++ [Segment.label ul.val, Segment.position uj.val]) := by
                           simpa using hpr2
                         have hRp : J1.path = pre ++ [Segment.label ul.val, Segment.position uj.val] := by
@@ -247,8 +252,8 @@ theorem gv_atS_row
                         rw [hi9e] at hr
                         simp only [bind_ok, ok.injEq] at hr
                         subst hr
-                        have hext04 : heap.cells.val <+: heap4.cells.val :=
-                          hext02.trans (hext3.trans hext4)
+                        have hext04 : HeapExtends heap heap4 :=
+                          (HeapSpec.heapExtends_trans hext02 (HeapSpec.heapExtends_trans hext3 hext4))
                         have hujk : uj.val = (uj.val - 1) + 1 := by omega
                         have hts' : ts[uj.val - 1]? = some ts[uj.val - 1] :=
                           List.getElem?_eq_getElem hk0'
@@ -273,9 +278,9 @@ theorem gv_atS_row
                         · rw [hreads2, hreads1]
                           exact List.rel_append
                             (List.rel_append
-                              (gv_placesRep_ext (hext2.trans (hext3.trans hext4)) hreads)
-                              (.cons (gv_placeRep_ext (hext3.trans hext4) hpl) .nil))
-                            (gv_placesRep_ext (hext3.trans hext4) hrt)
+                              (gv_placesRep_ext (HeapSpec.heapExtends_trans hext2 (HeapSpec.heapExtends_trans hext3 hext4)) hreads)
+                              (.cons (gv_placeRep_ext (HeapSpec.heapExtends_trans hext3 hext4) hpl) .nil))
+                            (gv_placesRep_ext (HeapSpec.heapExtends_trans hext3 hext4) hrt)
                         · rw [hreads2, hreads1]
                           have h0 : (0#usize).val = 0 := by simp
                           simp only [h0, List.drop_zero, List.length_append,

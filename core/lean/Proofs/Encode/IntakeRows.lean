@@ -49,19 +49,19 @@ theorem rowsMade_iff (req : Key → Option ReqVal) (k : Key) :
     rw [htk] at this
     exact this
 
-theorem rows_loop_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
-    (heap : eval.heap.Heap) (hw : WfHeap nodes heap.cells.val) (segs : alloc.vec.Vec eval.heap.Seg)
+theorem rows_loop_spec {nodes : List ir.program.Node} (rq : eval.request.Request)
+    (heap : eval.heap.Heap) (hw : WfHeap nodes heap) (segs : alloc.vec.Vec eval.heap.Seg)
     (k : Key) (hs : List.Forall₂ SegRep segs.val k) {req : Key → Option ReqVal}
-    (hr : RequestRep heap.cells.val ctx.request req)
-    (hpre : ∀ i ≤ k.length, ∃ q, PathRep heap.cells.val q (k.take i))
+    (hr : RequestRep heap rq req)
+    (hpre : ∀ i ≤ k.length, ∃ q, PathRep heap q (k.take i))
     (hlt : segs.val.length < Usize.max) :
-    eval.intake.rows_made_loop ctx heap segs true 0#usize ⦃ r => r.2 = heap ∧
+    eval.intake.rows_made_loop rq heap segs true 0#usize ⦃ r => r.2 = heap ∧
       (r.1 = true ↔ RowsMade req k) ⦄ := by
   unfold eval.intake.rows_made_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.context.Ctx × eval.heap.Heap × Bool × Usize) =>
+    (measure := fun (q : eval.request.Request × eval.heap.Heap × Bool × Usize) =>
       if q.2.2.1 = true then segs.val.length - q.2.2.2.val + 1 else 0)
-    (inv := fun q => q.1 = ctx ∧ q.2.1 = heap ∧
+    (inv := fun q => q.1 = rq ∧ q.2.1 = heap ∧
       (q.2.2.1 = true → q.2.2.2.val ≤ segs.val.length ∧
         ∀ t < q.2.2.2.val, t + 1 < k.length → RowsAt req k t) ∧
       (q.2.2.1 = false → ¬ RowsMade req k))
@@ -167,25 +167,25 @@ theorem rows_loop_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
                   simp only [Option.some.injEq, Segment.label.injEq, Segment.position.injEq] at hl hj
                   subst hl; subst hj
                   exact h
-              refine spec_bind (Pₘ := fun r => r.1 = c1.request ∧ r.2.1 = h2 ∧
-                (r.2.2 = true ↔ RowsAt req k i.val)) ?_ ?_
+              refine spec_mono (P₀ := fun (r : eval.request.Request × eval.heap.Heap × Bool) =>
+                r.1 = c1 ∧ r.2.1 = h2 ∧ (r.2.2 = true ↔ RowsAt req k i.val)) ?_ ?_
               · rcases ho with ⟨rfl, hnone⟩ | ⟨v, x, rfl, hv, hsome⟩
                 · simp only [spec_ok]
                   refine ⟨trivial, trivial, ⟨fun h => by simp at h, fun hra => ?_⟩⟩
                   obtain ⟨n, hn, _⟩ := hRA.mp hra
                   rw [hnone] at hn; cases hn
-                · have hvl : v.val < c1.request.values.val.length := by
+                · have hvl : v.val < c1.values.val.length := by
                     cases hv <;> rename_i hh <;> exact (List.getElem?_eq_some_iff.mp hh).1
                   simp only []
                   step as ⟨rv, hrv⟩
-                  have hvv : c1.request.values.val[v.val]? = some rv := by
+                  have hvv : c1.values.val[v.val]? = some rv := by
                     rw [List.getElem?_eq_getElem hvl, hrv]
                   cases hv with
                   | bool h =>
                     have e := Option.some.inj (hvv.symm.trans h)
                     subst e
                     simp only [Std.bind_ok]
-                    show (ok (c1.request, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
+                    show (ok (c1, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
                     simp only [spec_ok]
                     refine ⟨trivial, trivial, ⟨fun h' => by simp at h', fun hra => ?_⟩⟩
                     obtain ⟨n, hn, _⟩ := hRA.mp hra
@@ -194,7 +194,7 @@ theorem rows_loop_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
                     have e := Option.some.inj (hvv.symm.trans h)
                     subst e
                     simp only [Std.bind_ok]
-                    show (ok (c1.request, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
+                    show (ok (c1, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
                     simp only [spec_ok]
                     refine ⟨trivial, trivial, ⟨fun h' => by simp at h', fun hra => ?_⟩⟩
                     obtain ⟨n, hn, _⟩ := hRA.mp hra
@@ -203,7 +203,7 @@ theorem rows_loop_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
                     have e := Option.some.inj (hvv.symm.trans h)
                     subst e
                     simp only [Std.bind_ok]
-                    show (ok (c1.request, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
+                    show (ok (c1, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
                     simp only [spec_ok]
                     refine ⟨trivial, trivial, ⟨fun h' => by simp at h', fun hra => ?_⟩⟩
                     obtain ⟨n, hn, _⟩ := hRA.mp hra
@@ -212,7 +212,7 @@ theorem rows_loop_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
                     have e := Option.some.inj (hvv.symm.trans h)
                     subst e
                     simp only [Std.bind_ok]
-                    show (ok (c1.request, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
+                    show (ok (c1, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
                     simp only [spec_ok]
                     refine ⟨trivial, trivial, ⟨fun h' => by simp at h', fun hra => ?_⟩⟩
                     obtain ⟨n, hn, _⟩ := hRA.mp hra
@@ -221,7 +221,7 @@ theorem rows_loop_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
                     have e := Option.some.inj (hvv.symm.trans h)
                     subst e
                     simp only [Std.bind_ok]
-                    show (ok (c1.request, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
+                    show (ok (c1, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
                     simp only [spec_ok]
                     refine ⟨trivial, trivial, ⟨fun h' => by simp at h', fun hra => ?_⟩⟩
                     obtain ⟨n, hn, _⟩ := hRA.mp hra
@@ -230,7 +230,7 @@ theorem rows_loop_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
                     have e := Option.some.inj (hvv.symm.trans h)
                     subst e
                     simp only [Std.bind_ok]
-                    show (ok (c1.request, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
+                    show (ok (c1, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
                     simp only [spec_ok]
                     refine ⟨trivial, trivial, ⟨fun h' => by simp at h', fun hra => ?_⟩⟩
                     obtain ⟨n, hn, _⟩ := hRA.mp hra
@@ -239,7 +239,7 @@ theorem rows_loop_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
                     have e := Option.some.inj (hvv.symm.trans h)
                     subst e
                     simp only [Std.bind_ok]
-                    show (ok (c1.request, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
+                    show (ok (c1, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
                     simp only [spec_ok]
                     refine ⟨trivial, trivial, ⟨fun h' => by simp at h', fun hra => ?_⟩⟩
                     obtain ⟨n, hn, _⟩ := hRA.mp hra
@@ -250,7 +250,7 @@ theorem rows_loop_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
                     have hj1' : (1#usize ≤ j2) ↔ 1 ≤ j2.val := by simp
                     by_cases hj1 : 1#usize ≤ j2
                     · simp only [hj1, ↓reduceIte, Std.bind_ok]
-                      show (ok (c1.request, h2, decide (j2 ≤ n)) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
+                      show (ok (c1, h2, decide (j2 ≤ n)) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
                       simp only [spec_ok]
                       refine ⟨trivial, trivial, ?_⟩
                       rw [hRA]
@@ -265,15 +265,13 @@ theorem rows_loop_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
                         have : j2.val ≤ n.val := by have := hn.1; omega
                         simpa using this
                     · simp only [hj1, ↓reduceIte, Std.bind_ok]
-                      show (ok (c1.request, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
+                      show (ok (c1, h2, false) : Result (eval.request.Request × eval.heap.Heap × Bool)) ⦃ _ ⦄
                       simp only [spec_ok]
                       refine ⟨trivial, trivial, ⟨fun h => by simp at h, fun hra => ?_⟩⟩
                       obtain ⟨n', _, h1, _⟩ := hRA.mp hra
                       exact (hj1 (hj1'.mpr h1)).elim
               · rintro ⟨r, h, b⟩ ⟨rfl, rfl, hb⟩
-                show (ok (c1, h, b) : Result _) ⦃ _ ⦄
-                simp only [spec_ok]
-                exact ⟨trivial, trivial, hb⟩
+                exact ⟨rfl, rfl, hb⟩
           | Application n =>
             simp only [spec_ok]
             refine ⟨trivial, trivial, ⟨fun _ => hrows_vac _ rfl ?_, fun _ => trivial⟩⟩
@@ -309,15 +307,15 @@ theorem rows_loop_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
   · exact ⟨rfl, rfl, fun _ => ⟨by simp, fun t ht => by simp at ht⟩, fun h => by simp at h⟩
 
 theorem rows_made_agree {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
-    (heap : eval.heap.Heap) (hw : WfHeap nodes heap.cells.val) (key : Usize) (k : Key)
-    {req : Key → Option ReqVal} (hr : RequestRep heap.cells.val ctx.request req)
-    (hp : PathRep heap.cells.val key.val k) :
+    (heap : eval.heap.Heap) (hw : WfHeap nodes heap) (key : Usize) (k : Key)
+    {req : Key → Option ReqVal} (hr : RequestRep heap ctx.request req)
+    (hp : PathRep heap key.val k) :
     eval.intake.rows_made ctx heap key ⦃ r => r.2 = heap ∧ (r.1 = true ↔ RowsMade req k) ⦄ := by
   unfold eval.intake.rows_made
   refine spec_bind (path_segments_spec heap hw key k hp) ?_
   intro segs ⟨hs, hsl⟩
   have hlt := pathRep_lt hp
-  exact rows_loop_spec ctx heap hw segs k hs hr (pathRep_prefixes hp)
+  exact rows_loop_spec ctx.request heap hw segs k hs hr (pathRep_prefixes hp)
     (by have := heap.cells.property; omega)
 
 end Lemma.Link.Encode

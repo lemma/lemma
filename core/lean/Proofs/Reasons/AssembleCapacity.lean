@@ -8,7 +8,7 @@ kind and its reason (the flag `secondary` is that of `Spot.Secondary`), and ever
 report is in a list of candidates of the program: the flat reasons of each spot, the indexed reasons
 of each table and definition, and for each root of a definition the reasons that carry a path, at
 every path of its evidence. The candidates are at most 9 + 6 measures + 8 definitions + 3 tables
-+ 23 nodes of the evidence, each below 2^32. -/
++ 24 nodes of the evidence, each below 2^32. -/
 
 @[expose] public section
 
@@ -184,7 +184,7 @@ def memberCands (A : Annotations) (d l : Nat) : List Cand :=
   flatAt (.member d l) .typing [.declaredTypeNotWellFormed, .rowMemberType, .rowFallbackNotEmpty,
     .declaredTypeMismatch, .givenNotWhole, .givenLabelMismatch, .instanceNotBound,
     .requestMakesInstance, .aboutMissing, .givenAboutOther] ++
-  [(.member d l, .lengths, .total)]
+  [(.member d l, .lengths, .total), (.program, .steps, .unitSpanTooLarge d l)]
 
 /-- The candidates of the size of the unit `u` of the measure `m` of the definition `d`. -/
 def sizeCands (A : Annotations) (d m u : Nat) : List Cand :=
@@ -209,8 +209,8 @@ def defCands (A : Annotations) (d : Nat) (D : Definition) : List Cand :=
 def progCands : List Cand :=
   [(.program, .scope, .cycle), (.program, .typing, .rootOutOfRange)] ++
   flatAt .program .size [.tooManyDefinitions, .tooManyMeasures, .tooManyOccurrences,
-    .tooManyBodyOccurrences, .tooManyIndexPairs] ++
-  flatAt .program .steps [.boundAboveSteps, .boundAboveLongest]
+    .tooManyBodyOccurrences] ++
+  flatAt .program .steps [.boundAboveSteps, .boundAboveLongest, .roomAboveLimit]
 
 /-- The candidates of a measure. -/
 def measureCands (i : Nat) : List Cand :=
@@ -393,7 +393,12 @@ theorem program_mem (P : Program) (A : Annotations) (L : Limits) (k : Rejection)
         obtain ⟨t, ht, rfl, r, hr, rfl, -, rfl⟩ := hr
         exact mem_defCands_size ht hr (mem_size_root hns (by simp [pathCands]))
     all_goals exact hp _ (by simp [progCands, flatAt])
-  · rcases hf with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> exact hp _ (by simp [progCands, flatAt])
+  · rcases hf with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨d, l, D, m, -, rfl, hD, hm, -⟩
+    · exact hp _ (by simp [progCands, flatAt])
+    · exact hp _ (by simp [progCands, flatAt])
+    · exact hp _ (by simp [progCands, flatAt])
+    · obtain ⟨hmem, rfl⟩ := cap_member_some hm
+      exact mem_cands_def hD (mem_defCands_member hmem (by simp [memberCands]))
 
 theorem measure_mem (P : Program) (A : Annotations) (L : Limits) (i : Nat) (k : Rejection)
     (c : Reason) (hf : Spot.Fails P A L k (.measure i) c) : (Spot.measure i, k, c) ∈ cands P A := by
@@ -475,14 +480,14 @@ theorem rootCands_length (d : Nat) (r : Root) (a : Ann) :
   omega
 
 theorem memberCands_length (A : Annotations) (d l : Nat) :
-    (memberCands A d l).length ≤ 23 * (A.member d l).size := by
+    (memberCands A d l).length ≤ 24 * (A.member d l).size := by
   have := cap_size_pos (A.member d l)
   simp only [memberCands, List.length_append, rootCands_length, flatAt_length]
   simp
   omega
 
 theorem sizeCands_length (A : Annotations) (d m u : Nat) :
-    (sizeCands A d m u).length ≤ 23 * (A.size d m u).size := by
+    (sizeCands A d m u).length ≤ 24 * (A.size d m u).size := by
   have := cap_size_pos (A.size d m u)
   simp only [sizeCands, List.length_append, rootCands_length, flatAt_length]
   simp
@@ -500,18 +505,18 @@ theorem cap_sum_map_mul {α : Type} (l : List α) (f : α → Nat) (c : Nat) :
   | cons x l ih => simp only [List.map_cons, List.sum_cons, ih]; ring
 
 theorem defCands_length (A : Annotations) (d : Nat) (D : Definition) :
-    (defCands A d D).length ≤ 8 + 3 * D.tables.length + 23 * defNodes A d D := by
+    (defCands A d D).length ≤ 8 + 3 * D.tables.length + 24 * defNodes A d D := by
   unfold defCands defNodes
   simp only [List.length_append, List.length_flatMap, flatAt_length, List.length_cons,
     List.length_nil]
   have h1 : ((List.range D.tables.length).map fun _ => 0 + 1 + 1 + 1).sum = 3 * D.tables.length := by
     simp [List.map_const', List.sum_replicate, Nat.mul_comm]
   have h2 : (D.members.map fun m => (memberCands A d m.label).length).sum ≤
-      23 * (D.members.map fun m => (A.member d m.label).size).sum := by
+      24 * (D.members.map fun m => (A.member d m.label).size).sum := by
     rw [← cap_sum_map_mul]
     exact List.sum_le_sum (fun m _ => memberCands_length A d m.label)
   have h3 : (D.tables.map fun t => ((t.rows.flatMap fun r => sizeCands A d t.measure r.name)).length).sum ≤
-      23 * (D.tables.map fun t => (t.rows.map fun r => (A.size d t.measure r.name).size).sum).sum := by
+      24 * (D.tables.map fun t => (t.rows.map fun r => (A.size d t.measure r.name).size).sum).sum := by
     rw [← cap_sum_map_mul]
     refine List.sum_le_sum (fun t _ => ?_)
     rw [List.length_flatMap, ← cap_sum_map_mul]
@@ -522,7 +527,7 @@ theorem defCands_length (A : Annotations) (d : Nat) (D : Definition) :
 
 theorem cands_length (P : Program) (A : Annotations) :
     (cands P A).length ≤ 9 + 6 * P.measures.length + 8 * P.definitions.length +
-      3 * (P.definitions.map fun D => D.tables.length).sum + 23 * Annotations.spotNodes P A := by
+      3 * (P.definitions.map fun D => D.tables.length).sum + 24 * Annotations.spotNodes P A := by
   unfold cands
   simp only [List.length_append, List.length_flatMap]
   have hp : progCands.length = 9 := by simp [progCands, flatAt]
@@ -532,7 +537,7 @@ theorem cands_length (P : Program) (A : Annotations) :
   have hgen : ∀ l : List (Definition × Nat),
       (l.map fun p => (defCands A p.2 p.1).length).sum ≤
         8 * l.length + 3 * (l.map fun p => p.1.tables.length).sum +
-          23 * (l.map fun p => defNodes A p.2 p.1).sum := by
+          24 * (l.map fun p => defNodes A p.2 p.1).sum := by
     intro l
     induction l with
     | nil => simp

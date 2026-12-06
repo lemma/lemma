@@ -12,7 +12,8 @@ that this package proves in its own files); a theorem of this package that needs
 hypothesis `h<Name>`, and the hypothesis is discharged when the proof exists. Nothing is assumed:
 every `Gv...` is an ordinary proposition.
 
-`HeapExtends heap heap'` (`Link/Steps.lean`) is the prefix relation of the cells of two heaps. The
+`HeapExtends heap heap'` (`Link/Steps.lean`): the cells and the types of `heap` are prefixes of
+those of `heap'`, and every chunk of an array of `heap` is a prefix of that chunk in `heap'`. The
 number of cells that a function adds is bounded explicitly (`heap'.cells.val.length ≤ ...`): a push
 fails at `Usize.max`, so every function that adds cells has a room premise. -/
 
@@ -24,26 +25,28 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-/-- `raise` of a requirement in a frame: the violation `Ctx.raise`, with at most two new cells (the
-subject and the source). (Package S1.) -/
+/-- `raise` of a requirement in a frame: the violation `Ctx.raise`, with at most three new cells (the
+subject, the source and the violation). (Package S1.) -/
 def GvRaise : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (frame : Usize) (Φ : Frame)
-    (r : eval.heap.Req) (q : Requirement),
+    (r : eval.heap.Requirement) (q : Requirement),
     (ProgramRep ctx.program c.prog ∧ WfProgram ctx.program ∧
-      WfHeap ctx.program.exprs.nodes.val heap.cells.val ∧ c.δ = δRust) → FrameRep ctx.program.exprs.nodes.val heap.cells.val frame.val Φ →
-    ReqRep ctx.program.exprs.nodes.val heap.cells.val r q →
-    heap.cells.val.length + 2 < Usize.max → CellsSmall heap →
+      WfHeap ctx.program.exprs.nodes.val heap ∧ c.δ = δRust ∧
+      TablesRep ctx.program ctx.annotations ctx.tables) → FrameRep ctx.program.exprs.nodes.val heap frame.val Φ →
+    Lists.RequirementRep ctx.program.exprs.nodes.val heap r q →
+    heap.cells.val.length + 3 < Usize.max → CellsSmall heap →
     ∃ o heap', eval.outcomes.raise ctx heap frame r = .ok (o, heap') ∧ HeapExtends heap heap' ∧
-      heap'.cells.val.length ≤ heap.cells.val.length + 2 ∧ CellsSmall heap' ∧
-      WfHeap ctx.program.exprs.nodes.val heap'.cells.val ∧
-      OutcomeRep ctx.program.exprs.nodes.val heap'.cells.val o (c.raise Φ q)
+      heap'.cells.val.length ≤ heap.cells.val.length + 3 ∧ CellsSmall heap' ∧
+      WfHeap ctx.program.exprs.nodes.val heap' ∧
+      OutcomeRep ctx.program.exprs.nodes.val heap' o (c.raise Φ q)
 
 /-- What a pure function of a reading starts from: `PureEnv` without `HeapRoom` (the readings of
 a supplied value are given the room `heap.cells.val.length + rv.cost + 8 < Usize.max` only, which is
-all that a push needs). -/
+all that a push needs), and tables that agree with the program and the annotations. -/
 def GvPure (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) : Prop :=
   ProgramRep ctx.program c.prog ∧ WfProgram ctx.program ∧
-    WfHeap ctx.program.exprs.nodes.val heap.cells.val ∧ c.δ = δRust ∧ CellsSmall heap
+    WfHeap ctx.program.exprs.nodes.val heap ∧ c.δ = δRust ∧ CellsSmall heap ∧
+    TablesRep ctx.program ctx.annotations ctx.tables
 
 /-- A function that gives an optional outcome and a heap that extends the heap by at most `cr`
 cells, is well formed and has small cells (`CellsSmall`), and what the Lean gives (`GivesOutcome`
@@ -53,14 +56,14 @@ def GvGives (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     Prop :=
   ∃ r heap', run = .ok (r, heap') ∧ HeapExtends heap heap' ∧
     heap'.cells.val.length ≤ heap.cells.val.length + cr ∧ CellsSmall heap' ∧
-    WfHeap ctx.program.exprs.nodes.val heap'.cells.val ∧
-    OptOutcomeRep ctx.program.exprs.nodes.val heap'.cells.val r l
+    WfHeap ctx.program.exprs.nodes.val heap' ∧
+    OptOutcomeRep ctx.program.exprs.nodes.val heap' r l
 
 /-- `range_out`: a range of two values, at most one new cell. (Package S3, `Pure.rangeOut` with the
 growth.) -/
 def GvRangeOut : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (vs : Slice Usize) (xs : List Value),
-    GvPure ctx heap c → ValuesRep ctx.program.exprs.nodes.val heap.cells.val vs xs →
+    GvPure ctx heap c → ValuesRep ctx.program.exprs.nodes.val heap vs xs →
     heap.cells.val.length + 1 < Usize.max →
     GvGives ctx heap (eval.lists.range_out heap vs) (Ir.rangeOut xs) 1
 
@@ -70,10 +73,10 @@ def GvSuppliedOut : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (frame : Usize) (Φ : Frame)
     (n : math.rationals.Rational) (nq : ℚ) (exps : Slice I64) (dim : Slice (Usize × I64))
     (vs : Slice Usize) (xs : List Value) (es : List Int) (d : Dimension),
-    GvPure ctx heap c → FrameRep ctx.program.exprs.nodes.val heap.cells.val frame.val Φ →
+    GvPure ctx heap c → FrameRep ctx.program.exprs.nodes.val heap frame.val Φ →
     Rational.Valid n → Rational.toQ n = nq →
     exps.val.map (·.val) = es → DimListRep dim.val d →
-    ValuesRep ctx.program.exprs.nodes.val heap.cells.val vs xs →
+    ValuesRep ctx.program.exprs.nodes.val heap vs xs →
     heap.cells.val.length + 8 < Usize.max →
     ∀ names : List (Nat × Nat), names.length = es.length →
       GvGives ctx heap (eval.units.supplied_out ctx heap frame n exps dim vs)
@@ -85,7 +88,7 @@ def GvSizePlaces : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (names : Slice (Usize × Usize)) (os : Slice eval.outcome.Outcome) (os' : List Outcome),
     GvPure ctx heap c →
-    List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap.cells.val) os.val os' →
+    List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap) os.val os' →
     ∀ nl : List (Nat × Nat), List.Forall₂ (fun (p : Usize × Usize) (q : Nat × Nat) =>
         NatRep p.1 q.1 ∧ NatRep p.2 q.2) names.val nl →
       (∀ q ∈ nl, ∃ (i : Nat) (mU uU : Usize),
@@ -94,8 +97,8 @@ def GvSizePlaces : Prop :=
       heap.cells.val.length + names.val.length < Usize.max →
       ∃ r heap', eval.units.size_places ctx heap names os = .ok (r, heap') ∧
         HeapExtends heap heap' ∧ heap'.cells.val.length ≤ heap.cells.val.length + names.val.length ∧
-        WfHeap ctx.program.exprs.nodes.val heap'.cells.val ∧
-        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap'.cells.val) r.val
+        WfHeap ctx.program.exprs.nodes.val heap' ∧
+        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap') r.val
           (Ir.sizePlaces nl os')
 
 /-- A number of a request that is valid fits (`rationals::fits`). (Package MA.) -/
@@ -113,7 +116,7 @@ def GvRatioUnitSize : Prop :=
 def GvSite : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
     (memo : eval.outcome.Memo) (es : List Entry) (q : Usize) (k : Key),
-    StepEnvCore ctx heap c L memo es → PathRep heap.cells.val q.val k →
+    StepEnvCore ctx heap c L memo es → PathRep heap q.val k →
     eval.context.Ctx.site ctx heap q ⦃ r =>
       match r with
       | none => c.evidence.site k = none
@@ -137,7 +140,7 @@ makes it (`Evidence.Sealed`). -/
 def GvSealed : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
     (memo : eval.outcome.Memo) (es : List Entry) (q label : Usize) (k : Key),
-    StepEnvCore ctx heap c L memo es → PathRep heap.cells.val q.val k →
+    StepEnvCore ctx heap c L memo es → PathRep heap q.val k →
     eval.context.Ctx.sealed ctx heap q label ⦃ r =>
       (r = true ↔ c.evidence.Sealed k label.val) ⦄
 
@@ -189,7 +192,7 @@ def GvFactorsDim : Prop :=
 /-- `path_segments`: the parts of the key of a path. -/
 def GvPathSegments : Prop :=
   ∀ (nodes : List ir.program.Node) (heap : eval.heap.Heap) (q : Usize) (k : Key),
-    WfHeap nodes heap.cells.val → PathRep heap.cells.val q.val k →
+    WfHeap nodes heap → PathRep heap q.val k →
     eval.cells.path_segments heap q ⦃ r => List.Forall₂ SegRep r.val k ⦄
 
 /-- `copy_ty` copies a type. (Package S2, `copies.rs`.) -/

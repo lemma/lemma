@@ -134,7 +134,7 @@ theorem expand_plain_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
     (hv3 : List.Forall₂ TyRep v3.val it.Γ.binders) (parts : alloc.vec.Vec Usize)
     (hparts : List.Forall₂ (ExprRep rp.exprs.nodes.val) (ids parts) it.e.parts)
     (hroom : stack0.val.length + (TItem.kidItems P (it, ns)).length < Usize.max) :
-    Spec' (plan.typing_reasons.expand_loop0 rp.exprs.nodes rp.definitions rp.measures rp.root
+    Spec' (plan.typing_reasons.expand_loop0 rp.exprs.nodes rp.exprs.slots rp.definitions rp.measures rp.root
         stack0 «at» pd.alive d v3 parts 0#usize) (fun s =>
       ∃ news, s.val = stack0.val ++ news ∧
         List.Forall₂ (PendRep rp dl) news (TItem.kidItems P (it, ns))) := by

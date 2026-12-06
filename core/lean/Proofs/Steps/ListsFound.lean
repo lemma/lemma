@@ -1,113 +1,126 @@
 module
 public import Proofs.Steps.ListsElement
+public import Proofs.Steps.GivenAccess
 public import Proofs.Heap.Complete
 
 /-! Package S3 (part A): the lazy list rules intern the frame and the thunk of an element when they
 read it. The elements that an earlier read reached are in the heap already (the places of the memo
-are represented in the heap), and `Heap::intern` of a cell that the heap has finds it and adds no
-cell: `intern_found`, `frame_extend_found`, `element_place_found`, `element_found`. The versions
-that do not know the cell is there are `element_spec` (`ListsElement`) and `element_place_spec`
-(at most one cell more). -/
+are represented in the heap), and `Heap::intern` of a draft that a cell of the heap is finds it and
+adds no cell: `intern_found`, `frame_extend_found`, `element_place_found`, `element_found`. The
+versions that do not know the cell is there are `element_spec` (`ListsElement`) and
+`element_place_spec` (at most one cell more). -/
 
 @[expose] public section
 
-open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 
 namespace Lemma.Link.Lists
 
 open Lemma.Ir
 
-/-- `Heap::intern` of a cell that the heap has: the heap is unchanged, and the id is a cell equal to
-it. -/
-theorem intern_found (heap : eval.heap.Heap) (cell : eval.heap.Cell)
-    (hlen : heap.cells.val.length < Usize.max)
-    (hsame : ∀ c ∈ heap.cells.val, eval.heap.same_cell c cell ⦃ r => r = true ↔ c = cell ⦄)
-    (hmem : ∃ j : Nat, heap.cells.val[j]? = some cell) :
-    eval.heap.Heap.intern heap cell ⦃ r => r.2 = heap ∧ heap.cells.val[r.1.val]? = some cell ⦄ := by
-  apply spec_mono (intern_cases heap cell hlen hsame)
-  intro r hr
-  rcases hr with ⟨h1, h2⟩ | ⟨h1, h2, h3⟩
-  · exact ⟨h2, h1⟩
-  · obtain ⟨j, hj⟩ := hmem
-    exact absurd rfl (h3 _ (List.mem_of_getElem? hj))
+/-- `Heap::intern` of a draft that a cell of the heap is: the heap is unchanged, and the cell at the
+id is the draft. -/
+theorem intern_found {nodes : List ir.program.Node} (heap : eval.heap.Heap) (d : eval.heap.Draft)
+    (hwf : WfHeap nodes heap)
+    (hmem : ∃ (j : Nat) (c : eval.heap.Cell), heap.cells.val[j]? = some c ∧
+      eval.heap.view heap c = ok d) :
+    eval.heap.Heap.intern heap d ⦃ r => r.2 = heap ∧
+      ∃ c, heap.cells.val[r.1.val]? = some c ∧ eval.heap.view heap c = ok d ⦄ := by
+  unfold eval.heap.Heap.intern
+  refine spec_bind (find_spec heap d hwf.inv.index) ?_
+  intro o ho
+  cases o with
+  | none =>
+    obtain ⟨j, c, hc, hv⟩ := hmem
+    exact absurd hv (ho j c hc)
+  | some id =>
+    simp only [spec_ok]
+    exact ⟨by trivial, ho⟩
 
-/-- A frame with a binder more holds the thunk of the binder. -/
-theorem frameRep_extend_thunk {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {f : Nat}
-    {Φ : Frame} {op : Expr} {t : Ir.Thunk} {j : Nat} (h : FrameRep nodes cs f (Φ.extend op t j)) :
-    ∃ t0, ThunkRep nodes cs t0 t := by
-  cases h with
-  | mk hc hi hb ho =>
-    generalize ‹alloc.vec.Vec eval.heap.Bind›.val = l at hb
-    cases hb with
-    | cons ht hj he hr => exact ⟨_, ht⟩
+/-- A cell of a well formed heap that stands for a frame is a draft of the heap that stands for
+it, with parts below the cells. -/
+theorem frame_cell_draft {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hwf : WfHeap nodes heap) {f : Nat} {Φ : Frame} (h : FrameRep nodes heap f Φ) :
+    ∃ c d, heap.cells.val[f]? = some c ∧ eval.heap.view heap c = ok d ∧
+      FrameDraftRep nodes heap d Φ ∧ ∀ x ∈ draftParts d, x < heap.cells.val.length := by
+  obtain ⟨c, hc⟩ : ∃ c, heap.cells.val[f]? = some c :=
+    ⟨_, List.getElem?_eq_getElem (frame_lt h)⟩
+  obtain ⟨d, hv⟩ := hwf.inv.index.view hc
+  refine ⟨c, d, hc, hv, (frameRep_iff_view hc hv).mp h, fun x hx => ?_⟩
+  rw [← cellParts_view hv] at hx
+  have := hwf.inv.below f c hc x hx
+  have := frame_lt h
+  omega
 
 /-- `frame_extend` when the heap has the frame that it makes: the heap is unchanged. -/
 theorem frame_extend_found {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (frame operator thunk j : Usize) (Φ : Frame) (op : Expr) (t : Ir.Thunk) (jl : Nat)
-    (hwf : WfHeap nodes heap.cells.val) (hprog : WfExprs nodes)
-    (hlen : heap.cells.val.length < Usize.max)
-    (hΦ : FrameRep nodes heap.cells.val frame.val Φ) (hop : ExprRep nodes operator.val op)
-    (ht : ThunkRep nodes heap.cells.val thunk.val t) (hj : NatRep j jl)
-    (hcap : ∀ i bs o, heap.cells.val[frame.val]? = some (.Frame i bs o) →
-      bs.val.length < Usize.max)
-    (hex : ∃ f0, FrameRep nodes heap.cells.val f0 (Φ.extend op t jl)) :
+    (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
+    (hΦ : FrameRep nodes heap frame.val Φ) (hop : ExprRep nodes operator.val op)
+    (ht : ThunkRep nodes heap thunk.val t) (hj : NatRep j jl)
+    (hex : ∃ f0, FrameRep nodes heap f0 (Φ.extend op t jl)) :
     eval.cells.frame_extend heap frame operator thunk j ⦃ r =>
-      r.2 = heap ∧ FrameRep nodes heap.cells.val r.1.val (Φ.extend op t jl) ⦄ := by
-  cases hΦ with
-  | mk h hi hb ho =>
-    rename_i ij bs o I bl ol
-    unfold eval.cells.frame_extend
-    rw [given_index_cell heap frame _ h]
-    simp only [Std.bind_ok]
-    step as ⟨binds, hbinds⟩
-    have hbl := hcap ij bs o h
-    step with frame_extend_loop_spec bs binds [⟨thunk, j, operator⟩] 0#usize (by simp)
-      (by simp; omega) (by simp [hbinds]) as ⟨binds1, hb1⟩
-    have hb0 : ∀ b ∈ binds1.val, b.thunk.val < heap.cells.val.length := by
-      intro b hb'
-      rw [hb1] at hb'
-      rcases List.mem_append.mp hb' with hb' | hb'
-      · simp at hb'; subst hb'; exact thunk_lt ht
-      · exact bindsRep_lt _ _ hb b hb'
-    have hbinds1 : BindsRep nodes heap.cells.val binds1.val
-        (((t, jl), op) :: bl) := by
-      rw [hb1]
-      exact .cons ht hj hop hb
-    have hparts : ∀ x ∈ cellParts (eval.heap.Cell.Frame ij binds1 o), x < heap.cells.val.length := by
-      intro x hx
-      simp only [cellParts, List.mem_cons, List.mem_map] at hx
-      rcases hx with rfl | ⟨b, hb', rfl⟩
-      · exact instance_lt hi
-      · exact hb0 b hb'
-    have hmem : ∃ j' : Nat, heap.cells.val[j']? = some (eval.heap.Cell.Frame ij binds1 o) := by
-      obtain ⟨f0, hf0⟩ := hex
-      have hnew : FrameRep nodes (heap.cells.val ++ [eval.heap.Cell.Frame ij binds1 o]) heap.cells.val.length
-          (Frame.extend (.mk I bl ol) op t jl) :=
-        .mk (by simp) (instanceMono ⟨[eval.heap.Cell.Frame ij binds1 o], rfl⟩ hi)
-          (bindsMono ⟨[eval.heap.Cell.Frame ij binds1 o], rfl⟩ _ _ hbinds1) ho
-      have hf0' : FrameRep nodes (heap.cells.val ++ [eval.heap.Cell.Frame ij binds1 o]) f0 (Frame.extend (.mk I bl ol) op t jl) :=
-        frameMono ⟨[eval.heap.Cell.Frame ij binds1 o], rfl⟩ hf0
-      exact ⟨f0, HeapSpec.frame_complete hwf hprog hparts hnew (frame_lt hf0) hf0'⟩
-    apply spec_mono (intern_found heap (eval.heap.Cell.Frame ij binds1 o) hlen
-      (fun c _ => same_cell_frame c ij binds1 o) hmem)
-    intro r ⟨hr2, hr⟩
-    refine ⟨hr2, ?_⟩
-    exact .mk hr hi hbinds1 ho
+      r.2 = heap ∧ FrameRep nodes heap r.1.val (Φ.extend op t jl) ⦄ := by
+  obtain ⟨I, bl, ol⟩ := Φ
+  obtain ⟨c1, d1, hc1, hv1, hd1, -⟩ := frame_cell_draft hwf hΦ
+  have hi : ∃ i o, eval.cells.frame_instance heap frame = ok i ∧
+      eval.cells.frame_owner heap frame = ok o ∧ InstanceRep nodes heap i.val I ∧
+      OptNatRep o ol := by
+    have hd := (view_eq_ok_iff _ _ _).mp hv1
+    cases bl with
+    | nil =>
+      cases d1 <;> simp only [FrameDraftRep] at hd1
+      rename_i i o
+      cases c1 <;> simp only [CellDraft] at hd
+      rw [hd.1, hd.2] at hc1
+      refine ⟨i, o, given_frame_root_instance heap frame i o hc1, ?_, hd1.1, hd1.2⟩
+      unfold eval.cells.frame_owner
+      rw [given_index_cell heap frame _ hc1, bind_ok]
+    | cons x bl =>
+      obtain ⟨⟨_, _⟩, _⟩ := x
+      cases d1 <;> simp only [FrameDraftRep] at hd1
+      rename_i i o b p
+      cases c1 <;> simp only [CellDraft] at hd
+      rw [hd.1, hd.2.1, hd.2.2.1, hd.2.2.2] at hc1
+      refine ⟨i, o, given_frame_instance heap frame i o b p hc1, ?_, hd1.1, hd1.2.1⟩
+      unfold eval.cells.frame_owner
+      rw [given_index_cell heap frame _ hc1, bind_ok]
+  obtain ⟨i, o, hfi, hfo, hI, ho⟩ := hi
+  let d : eval.heap.Draft := .Frame i o { thunk, position := j, operator } frame
+  have hdr : FrameDraftRep nodes heap d (Frame.extend (.mk I bl ol) op t jl) :=
+    ⟨hI, ho, ht, hj, hop, hΦ⟩
+  have hp : ∀ x ∈ draftParts d, x < heap.cells.val.length := by
+    intro x hx
+    simp only [d, draftParts, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl | rfl
+    · exact instance_lt hI
+    · exact thunk_lt ht
+    · exact frame_lt hΦ
+  have hmem : ∃ (j : Nat) (c : eval.heap.Cell), heap.cells.val[j]? = some c ∧
+      eval.heap.view heap c = ok d := by
+    obtain ⟨f0, hf0⟩ := hex
+    obtain ⟨c0, d0, hc0, hv0, hd0, hp0⟩ := frame_cell_draft hwf hf0
+    have e := (hwf.inv.uniqBelow (heapExtends_refl heap)).frame_draft
+      (fun _ => hprog.2.1) hp0 hp hd0 hdr
+    exact ⟨f0, c0, hc0, by rw [hv0, e]⟩
+  unfold eval.cells.frame_extend
+  rw [hfi, bind_ok, hfo, bind_ok]
+  apply spec_mono (intern_found heap d hwf hmem)
+  rintro r ⟨hr2, c, hc, hv⟩
+  exact ⟨hr2, (frameRep_iff_view hc hv).mpr hdr⟩
 
 /-- The place of an expression in the frame of an element, when it is made: at most one new cell. -/
 theorem element_place_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (operator frame thunk j expr : Usize) (Φ : Frame) (op : Expr) (t : Ir.Thunk) (jl : Nat)
-    (e : Expr) (hwf : WfHeap nodes heap.cells.val) (hprog : WfExprs nodes)
-    (hlen : heap.cells.val.length < Usize.max)
-    (hΦ : FrameRep nodes heap.cells.val frame.val Φ) (hop : ExprRep nodes operator.val op)
-    (ht : ThunkRep nodes heap.cells.val thunk.val t) (hj : NatRep j jl)
-    (he : ExprRep nodes expr.val e)
-    (hcap : ∀ i bs o, heap.cells.val[frame.val]? = some (.Frame i bs o) →
-      bs.val.length < Usize.max) :
+    (e : Expr) (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
+    (hroom : heap.cells.val.length + 2 ≤ Usize.max)
+    (hΦ : FrameRep nodes heap frame.val Φ) (hop : ExprRep nodes operator.val op)
+    (ht : ThunkRep nodes heap thunk.val t) (hj : NatRep j jl)
+    (he : ExprRep nodes expr.val e) :
     eval.reads.element_place heap operator frame thunk j expr ⦃ r =>
-      Grew nodes heap r.2 1 ∧ PlaceRep nodes r.2.cells.val r.1 ⟨Φ.extend op t jl, e⟩ ⦄ := by
+      Grew nodes heap r.2 1 ∧ PlaceRep nodes r.2 r.1 ⟨Φ.extend op t jl, e⟩ ⦄ := by
   unfold eval.reads.element_place
-  have hfe := frame_extend_spec heap frame operator thunk j Φ op t jl hwf hprog hlen hΦ hop ht hj hcap
+  have hfe := frame_extend_spec heap frame operator thunk j Φ op t jl hwf hprog hroom hΦ hop ht hj
   step with hfe as ⟨f, h2, hg, hfr⟩
   exact ⟨hg, hfr, he⟩
 
@@ -115,19 +128,15 @@ theorem element_place_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap
 unchanged. -/
 theorem element_place_found {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (operator frame thunk j expr : Usize) (Φ : Frame) (op : Expr) (t : Ir.Thunk) (jl : Nat)
-    (e : Expr) (hwf : WfHeap nodes heap.cells.val) (hprog : WfExprs nodes)
-    (hlen : heap.cells.val.length < Usize.max)
-    (hΦ : FrameRep nodes heap.cells.val frame.val Φ) (hop : ExprRep nodes operator.val op)
-    (ht : ThunkRep nodes heap.cells.val thunk.val t) (hj : NatRep j jl)
+    (e : Expr) (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
+    (hΦ : FrameRep nodes heap frame.val Φ) (hop : ExprRep nodes operator.val op)
+    (ht : ThunkRep nodes heap thunk.val t) (hj : NatRep j jl)
     (he : ExprRep nodes expr.val e)
-    (hcap : ∀ i bs o, heap.cells.val[frame.val]? = some (.Frame i bs o) →
-      bs.val.length < Usize.max)
-    (hex : ∃ f0, FrameRep nodes heap.cells.val f0 (Φ.extend op t jl)) :
+    (hex : ∃ f0, FrameRep nodes heap f0 (Φ.extend op t jl)) :
     eval.reads.element_place heap operator frame thunk j expr ⦃ r =>
-      r.2 = heap ∧ PlaceRep nodes heap.cells.val r.1 ⟨Φ.extend op t jl, e⟩ ⦄ := by
+      r.2 = heap ∧ PlaceRep nodes heap r.1 ⟨Φ.extend op t jl, e⟩ ⦄ := by
   unfold eval.reads.element_place
-  have hfe := frame_extend_found heap frame operator thunk j Φ op t jl hwf hprog hlen hΦ hop ht hj
-    hcap hex
+  have hfe := frame_extend_found heap frame operator thunk j Φ op t jl hwf hprog hΦ hop ht hj hex
   step with hfe as ⟨f, h2, hr2, hfr⟩
   subst hr2
   exact ⟨rfl, hfr, he⟩
@@ -135,58 +144,62 @@ theorem element_place_found {nodes : List ir.program.Node} (heap : eval.heap.Hea
 /-- The thunk of the element `k` when the heap has a thunk that stands for it: the heap is
 unchanged. -/
 theorem element_found {nodes : List ir.program.Node} (heap : eval.heap.Heap) (value k : Usize)
-    (x : Value) (ts : List Ir.Thunk) (hwf : WfHeap nodes heap.cells.val)
-    (hlen : heap.cells.val.length < Usize.max)
-    (hx : ValueRep nodes heap.cells.val value.val x) (hts : x.asList? = some ts)
-    (hk : k.val < ts.length) (hex : ∃ t0, ThunkRep nodes heap.cells.val t0 ts[k.val]) :
+    (x : Value) (ts : List Ir.Thunk) (hwf : WfHeap nodes heap)
+    (hx : ValueRep nodes heap value.val x) (hts : x.asList? = some ts)
+    (hk : k.val < ts.length) (hex : ∃ t0, ThunkRep nodes heap t0 ts[k.val]) :
     eval.cells.element heap value k ⦃ r =>
-      r.2 = heap ∧ ThunkRep nodes heap.cells.val r.1.val ts[k.val] ⦄ := by
-  cases hx
-  case bool h => simp [Value.asList?] at hts
-  case num hq hv h => simp [Value.asList?] at hts
-  case amt hv hq hm h => simp [Value.asList?] at hts
-  case text hp h => simp [Value.asList?] at hts
-  case range hx hy h => simp [Value.asList?] at hts
-  case inst hj h => simp [Value.asList?] at hts
-  case list tv ts' ht h =>
+      r.2 = heap ∧ ThunkRep nodes heap r.1.val ts[k.val] ⦄ := by
+  cases hx with
+  | bool => simp [Value.asList?] at hts
+  | num => simp [Value.asList?] at hts
+  | amt => simp [Value.asList?] at hts
+  | text => simp [Value.asList?] at hts
+  | range => simp [Value.asList?] at hts
+  | inst => simp [Value.asList?] at hts
+  | @list _ s ts' h hs ht =>
     simp only [Value.asList?, Option.some.injEq] at hts
     subst hts
-    unfold eval.cells.element; rw [given_index_cell heap value _ h]
-    simp only [Std.bind_ok]
+    unfold eval.cells.element
+    rw [given_index_cell heap value _ h, bind_ok]
     have hl := ht.length_eq
-    simp only [ids, List.length_map] at hl
-    have hlt : k.val < tv.val.length := by omega
-    have hlk : k < alloc.vec.Vec.len tv := by
-      show k.val < (alloc.vec.Vec.len tv).val
-      simpa [alloc.vec.Vec.len] using hlt
-    simp only [massert, hlk, ↓reduceIte, Std.bind_ok]
-    rw [vec_index_ok tv k _ (List.getElem?_eq_getElem hlt)]
-    simp only [Std.bind_ok, spec_ok]
-    refine ⟨trivial, ?_⟩
-    have := (List.forall₂_iff_get.mp ht).2 k.val (by simpa [ids] using hlt) (by omega)
-    simpa [ids] using this
-  case keyed rows rl hr h =>
+    simp only [spanIds, List.length_map, spanOf_length hs] at hl
+    have hlk : k < s.len := by
+      show k.val < s.len.val
+      omega
+    simp only [massert, hlk, ↓reduceIte, bind_ok]
+    have hsl : heap.ids_of s = ok (spanSlice heap.ids.val s) :=
+      (ids_of_eq_ok_iff heap s _).mpr ⟨hs, spanSlice_val _ _⟩
+    have hlt : k.val < (spanOf heap.ids.val s).length := by rw [spanOf_length hs]; omega
+    rw [hsl, bind_ok, HeapSpec.slice_index_ok (x := (spanOf heap.ids.val s)[k.val])
+      (by rw [spanSlice_val]; exact List.getElem?_eq_getElem hlt), bind_ok, spec_ok]
+    refine ⟨rfl, ?_⟩
+    have := (List.forall₂_iff_get.mp ht).2 k.val (by simpa [spanIds] using hlt) (by omega)
+    simpa [spanIds] using this
+  | @keyed _ s v rl h hs hv hr =>
     simp only [Value.asList?, Option.some.injEq] at hts
     subst hts
-    unfold eval.cells.element; rw [given_index_cell heap value _ h]
-    simp only [Std.bind_ok]
-    have hl := rowsRep_length rows.val rl hr
+    unfold eval.cells.element
+    rw [given_index_cell heap value _ h, bind_ok]
+    have hl := rowsRep_length _ rl hr
     have hk' : k.val < rl.length := by simpa using hk
-    have hlt : k.val < rows.val.length := by omega
-    have hlk : k < alloc.vec.Vec.len rows := by
-      show k.val < (alloc.vec.Vec.len rows).val
-      simpa [alloc.vec.Vec.len] using hlt
-    simp only [massert, hlk, ↓reduceIte, Std.bind_ok]
-    rw [vec_index_ok rows k _ (List.getElem?_eq_getElem hlt)]
-    simp only [Std.bind_ok]
-    obtain ⟨I, ks, hrl, hI⟩ := rowsRep_get rows.val rl hr k.val rows.val[k.val]
-      (List.getElem?_eq_getElem hlt)
-    have hget : (rl.map fun r => Thunk.ready (Value.inst r.1))[k.val] = Thunk.ready (Value.inst I) := by
+    have hlt : k.val < (spanOf heap.rows.val s).length := by omega
+    have hlk : k < s.len := by
+      show k.val < s.len.val
+      rw [← spanOf_length hs]; exact hlt
+    simp only [massert, hlk, ↓reduceIte, bind_ok]
+    have hsl : heap.rows_of s = ok (spanSlice heap.rows.val s) :=
+      (rows_of_eq_ok_iff heap s _).mpr ⟨hs, spanSlice_val _ _⟩
+    rw [hsl, bind_ok, HeapSpec.slice_index_ok (x := (spanOf heap.rows.val s)[k.val])
+      (by rw [spanSlice_val]; exact List.getElem?_eq_getElem hlt), bind_ok]
+    generalize hrow : (spanOf heap.rows.val s)[k.val] = row
+    obtain ⟨I, ks, hrl, hI⟩ := rowsRep_get _ rl hr k.val row
+      (by rw [← hrow]; exact List.getElem?_eq_getElem hlt)
+    have hget : (rl.map fun r => Thunk.ready (Value.inst r.1))[k.val] =
+        Thunk.ready (Value.inst I) := by
       have := List.getElem?_eq_getElem hk'
       rw [hrl] at this
       simp only [List.getElem_map]
-      have h2 := Option.some.inj this
-      rw [← h2]
+      rw [← Option.some.inj this]
     obtain ⟨t0, ht0⟩ := hex
     rw [hget] at ht0
     -- the thunk and the value of the instance that the heap has
@@ -194,24 +207,22 @@ theorem element_found {nodes : List ir.program.Node} (heap : eval.heap.Heap) (va
     | @ready _ v0 _ hr0 hv0 =>
       cases hv0 with
       | @inst _ j0 _ hi0 hj0 =>
-        have hjj : j0 = rows.val[k.val].instance :=
-          UScalar.eq_of_val_eq (hwf.2.2.2.2.2.1 _ _ _ hj0 hI)
-        rw [hjj] at hi0 hj0
-        generalize rows.val[k.val].instance = j0 at *
-        have hsame : ∀ c ∈ heap.cells.val, eval.heap.same_cell c (.Inst j0) ⦃ r => r = true ↔ c = .Inst j0 ⦄ :=
-          fun c _ => same_cell_inst c j0
+        have hjj : j0 = row.instance := UScalar.eq_of_val_eq (hwf.inv.inst _ _ _ hj0 hI)
+        subst hjj
         unfold eval.cells.value_inst
-        step with intern_found heap (.Inst j0) hlen hsame ⟨_, hi0⟩ as ⟨v1, h1, hr1, hc1⟩
-        have e1 := hr1.symm
-        subst e1
-        have hvr : ValueRep nodes heap.cells.val v1.val (.inst I) := .inst hc1 hI
-        have hv0' : ValueRep nodes heap.cells.val v0.val (.inst I) := .inst hi0 hj0
-        have hvv : v1 = v0 := UScalar.eq_of_val_eq (hwf.2.2.2.1 _ _ _ hvr hv0')
+        refine spec_bind (intern_found heap (.Inst row.instance) hwf
+          ⟨_, _, hi0, (view_eq_ok_iff _ _ _).mpr rfl⟩) ?_
+        rintro ⟨v1, h1⟩ ⟨hr1, c1, hc1, hvc1⟩
+        simp only at hr1 hc1 hvc1
+        subst hr1
+        have hvr : ValueRep nodes h1 v1.val (.inst I) := (valueRep_iff_view hc1 hvc1).mpr hj0
+        have hv0' : ValueRep nodes h1 v0.val (.inst I) := .inst hi0 hj0
+        have hvv : v1 = v0 := UScalar.eq_of_val_eq (hwf.inv.value _ _ _ hvr hv0')
         subst hvv
         unfold eval.cells.thunk_ready
-        have hsame2 : ∀ c ∈ heap.cells.val, eval.heap.same_cell c (.Ready v1) ⦃ r => r = true ↔ c = .Ready v1 ⦄ :=
-          fun c _ => same_cell_ready c v1
-        step with intern_found heap (.Ready v1) hlen hsame2 ⟨_, hr0⟩ as ⟨t2, hr2, hc2⟩
-        exact ⟨hr2, by rw [hget]; exact .ready hc2 hv0'⟩
+        apply spec_mono (intern_found h1 (.Ready v1) hwf
+          ⟨_, _, hr0, (view_eq_ok_iff _ _ _).mpr rfl⟩)
+        rintro r ⟨hr2, c2, hc2, hvc2⟩
+        exact ⟨hr2, by rw [hget]; exact (thunkRep_iff_view hc2 hvc2).mpr hv0'⟩
 
 end Lemma.Link.Lists

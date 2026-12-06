@@ -29,49 +29,40 @@ theorem scan_forall₂_get? {α β : Type} {R : α → β → Prop} {l1 : List �
 
 theorem scan_member_place_small {nodes : List ir.program.Node} (hI : GvInternAt nodes) {heap : eval.heap.Heap}
     {inst label expr : Usize} {J : Instance} {l : Nat} {e : Expr}
-    (hw : WfHeap nodes heap.cells.val) (hr : heap.cells.val.length < Usize.max)
-    (hcs : CellsSmall heap) (hi : InstanceRep nodes heap.cells.val inst.val J)
+    (hw : WfHeap nodes heap) (hr : heap.cells.val.length + 2 ≤ Usize.max)
+    (hcs : CellsSmall heap) (hi : InstanceRep nodes heap inst.val J)
     (hl : NatRep label l) (he : ExprRep nodes expr.val e) :
     eval.cells.member_place heap inst label expr ⦃ r =>
       HeapExtends heap r.2 ∧ r.2.cells.val.length ≤ heap.cells.val.length + 1 ∧
-      WfHeap nodes r.2.cells.val ∧ CellsSmall r.2 ∧
-      PlaceRep nodes r.2.cells.val r.1 ⟨J.frame l, e⟩ ∧
-      ((∃ j : Nat, heap.cells.val[j]? =
-        some (.Frame inst (alloc.vec.Vec.new eval.heap.Bind) (some label))) → r.2 = heap) ⦄ := by
-  unfold eval.cells.member_place eval.cells.make_frame
-  have hlt := instance_lt hi
-  obtain ⟨id, heap', hint, hext, hlen, hwf, hcell, hshape, hfound⟩ :=
-    hI heap (.Frame inst (alloc.vec.Vec.new eval.heap.Bind) (some label)) hw hr
-      (by simp [cellParts]; exact hlt) (by simp [CellValid]) (by simp [CellInRange])
-  rw [hint]
+      WfHeap nodes r.2 ∧ CellsSmall r.2 ∧
+      PlaceRep nodes r.2 r.1 ⟨J.frame l, e⟩ ∧
+      ((∃ j : Nat, heap.cells.val[j]? = some (.FrameRoot inst (some label))) → r.2 = heap) ⦄ := by
+  unfold eval.cells.member_place
+  obtain ⟨id, heap', hmk, hext, hlen, hwf, hfr, hsm, hfound⟩ :=
+    gv_make_frame hI hw hr hi (o := some label) (ol := some l) hl
+  rw [hmk]
   simp only [bind_ok]
-  refine (spec_ok _).mpr ⟨hext, hlen, hwf, gv_cellsSmall_snoc hcs hshape (by simp [CellOk]),
-    ⟨.mk hcell (Lists.instanceMono hext hi) .nil hl, he⟩, hfound⟩
+  exact (spec_ok _).mpr ⟨hext, hlen, hwf, hsm hcs, ⟨hfr, he⟩, hfound⟩
 
 /-- The cell that makes a frame is in the heap when the heap has the frame. -/
-theorem scan_frame_cell_found {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    (hw : WfHeap nodes cells) {inst label : Usize} {J : Instance} {l f : Nat}
-    (hi : InstanceRep nodes cells inst.val J) (hl : NatRep label l)
-    (hf : FrameRep nodes cells f (J.frame l)) :
-    ∃ j : Nat, cells[j]? = some (.Frame inst (alloc.vec.Vec.new eval.heap.Bind) (some label)) := by
-  have hf' : FrameRep nodes cells f (.mk J [] (some l)) := hf
+theorem scan_frame_cell_found {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : WfHeap nodes heap) {inst label : Usize} {J : Instance} {l f : Nat}
+    (hi : InstanceRep nodes heap inst.val J) (hl : NatRep label l)
+    (hf : FrameRep nodes heap f (J.frame l)) :
+    ∃ j : Nat, heap.cells.val[j]? = some (.FrameRoot inst (some label)) := by
+  have hf' : FrameRep nodes heap f (.mk J [] (some l)) := hf
   cases hf' with
-  | mk hc hj hb ho =>
-    rename_i j bs o
+  | root hc hj ho =>
+    rename_i j o
     have hjinst : j = inst :=
       UScalar.eq_of_val_eq (hw.2.2.2.2.2.1 j.val inst.val J hj hi)
-    have hbs : bs = alloc.vec.Vec.new eval.heap.Bind := by
-      apply alloc.vec.Vec.ext
-      generalize hbl : bs.val = bl at hb
-      cases hb
-      simp [alloc.vec.Vec.new]
     have ho' : o = some label := by
       cases o with
       | none => exact absurd ho (by simp [OptNatRep])
       | some u =>
         simp only [OptNatRep] at ho
         exact congrArg some (UScalar.eq_of_val_eq (ho.1.trans hl.1.symm))
-    exact ⟨f, by rw [hc, hjinst, hbs, ho']⟩
+    exact ⟨f, by rw [hc, hjinst, ho']⟩
 
 theorem scan_ctx_definition {ctx : eval.context.Ctx} {P : Program}
     (hp : ProgramRep ctx.program P) {d : Usize} {dl : Nat} {D : Definition}

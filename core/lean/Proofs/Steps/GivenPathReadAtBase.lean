@@ -85,10 +85,10 @@ theorem gv_push_ok {α : Type} (v : alloc.vec.Vec α) (x : α) (h : v.val.length
 
 /-- The cell of a value is an instance, or `instance_of_value` gives none. -/
 theorem gv_instance_of_value_cases {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {v : Usize} {w : Value} (hv : ValueRep nodes heap.cells.val v.val w) :
+    {v : Usize} {w : Value} (hv : ValueRep nodes heap v.val w) :
     (∃ (j : Usize) (I : Instance), w = .inst I ∧
       eval.cells.instance_of_value heap v = ok (some j) ∧
-      InstanceRep nodes heap.cells.val j.val I) ∨
+      InstanceRep nodes heap j.val I) ∨
     (eval.cells.instance_of_value heap v = ok none ∧ ∀ I, w ≠ .inst I) := by
   cases hv with
   | bool h => right; exact ⟨given_instance_of_value_other heap v _ h (by simp), by simp⟩

@@ -24,7 +24,7 @@ theorem unit_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval.
       (alloc.vec.Vec.new (Usize × I64)) 0#usize = ok (exprs, names, exps, mexps))
     (reads : alloc.vec.Vec eval.outcome.Place)
     (hreads : eval.reads.places_of place.frame (alloc.vec.Vec.deref exprs) = ok reads) :
-    eval.steps.step ctx heap memo place =
+    eval.steps.step ctx heap memo place 0#usize =
       (do
         let g ← eval.reads.gather memo (alloc.vec.Vec.deref reads)
         match g with
@@ -36,22 +36,22 @@ theorem unit_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval.
           | eval.reads.Gathered.Got x =>
             let reads1 ← eval.steps.step_unit_loop1 reads sizes 0#usize
             let all ← eval.steps.step_unit_loop2 x os 0#usize
-            let s6 ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref all)
+            let (s6, heap2) ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref all)
             match s6 with
             | eval.outcomes.Strict.Values vs =>
               let dimension ← eval.context.Ctx.factors_dimension_narrow ctx
                 (alloc.vec.Vec.deref mexps)
               let sizes_only ← eval.copies.copy_tail (alloc.vec.Vec.deref vs)
                 (Slice.len (alloc.vec.Vec.deref factors))
-              let (out, heap2) ← eval.units.unit_out ctx heap1 place.frame
+              let (out, heap3) ← eval.units.unit_out ctx heap2 place.frame
                 (alloc.vec.Vec.deref exps) (alloc.vec.Vec.deref dimension)
                 (alloc.vec.Vec.deref sizes_only)
               match out with
               | none => fail Error.panic
-              | some o => ok (eval.outcome.Stepped.Done reads1 o, heap2)
-            | eval.outcomes.Strict.Violation o => ok (eval.outcome.Stepped.Done reads1 o, heap1)
-          | eval.reads.Gathered.Need p => ok (eval.outcome.Stepped.Need p, heap1)
-        | eval.reads.Gathered.Need p => ok (eval.outcome.Stepped.Need p, heap)) := by
+              | some o => ok (eval.outcome.Stepped.Done reads1 o, heap3)
+            | eval.outcomes.Strict.Violation o => ok (eval.outcome.Stepped.Done reads1 o, heap2)
+          | eval.reads.Gathered.Need p => ok (eval.outcome.Stepped.Need p 0#usize, heap1)
+        | eval.reads.Gathered.Need p => ok (eval.outcome.Stepped.Need p 0#usize, heap)) := by
   unfold eval.steps.step
   rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
@@ -85,42 +85,42 @@ theorem unit_exec2 (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval
         | eval.reads.Gathered.Got x =>
           let reads1 ← eval.steps.step_unit_loop1 reads sizes 0#usize
           let all ← eval.steps.step_unit_loop2 x os 0#usize
-          let s6 ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref all)
+          let (s6, heap2) ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref all)
           match s6 with
           | eval.outcomes.Strict.Values vs =>
             let dimension ← eval.context.Ctx.factors_dimension_narrow ctx
               (alloc.vec.Vec.deref mexps)
             let sizes_only ← eval.copies.copy_tail (alloc.vec.Vec.deref vs)
               (Slice.len (alloc.vec.Vec.deref factors))
-            let (out, heap2) ← eval.units.unit_out ctx heap1 place.frame
+            let (out, heap3) ← eval.units.unit_out ctx heap2 place.frame
               (alloc.vec.Vec.deref exps) (alloc.vec.Vec.deref dimension)
               (alloc.vec.Vec.deref sizes_only)
             match out with
             | none => fail Error.panic
-            | some o => ok (eval.outcome.Stepped.Done reads1 o, heap2)
-          | eval.outcomes.Strict.Violation o => ok (eval.outcome.Stepped.Done reads1 o, heap1)
-        | eval.reads.Gathered.Need p => ok (eval.outcome.Stepped.Need p, heap1))) :
+            | some o => ok (eval.outcome.Stepped.Done reads1 o, heap3)
+          | eval.outcomes.Strict.Violation o => ok (eval.outcome.Stepped.Done reads1 o, heap2)
+        | eval.reads.Gathered.Need p => ok (eval.outcome.Stepped.Need p 0#usize, heap1))) :
     R = (do
         let g1 ← eval.reads.gather memo (alloc.vec.Vec.deref sizes)
         match g1 with
         | eval.reads.Gathered.Got x =>
           let reads1 ← eval.steps.step_unit_loop1 reads sizes 0#usize
           let all ← eval.steps.step_unit_loop2 x os 0#usize
-          let s6 ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref all)
+          let (s6, heap2) ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref all)
           match s6 with
           | eval.outcomes.Strict.Values vs =>
             let dimension ← eval.context.Ctx.factors_dimension_narrow ctx
               (alloc.vec.Vec.deref mexps)
             let sizes_only ← eval.copies.copy_tail (alloc.vec.Vec.deref vs)
               (Slice.len (alloc.vec.Vec.deref factors))
-            let (out, heap2) ← eval.units.unit_out ctx heap1 place.frame
+            let (out, heap3) ← eval.units.unit_out ctx heap2 place.frame
               (alloc.vec.Vec.deref exps) (alloc.vec.Vec.deref dimension)
               (alloc.vec.Vec.deref sizes_only)
             match out with
             | none => fail Error.panic
-            | some o => ok (eval.outcome.Stepped.Done reads1 o, heap2)
-          | eval.outcomes.Strict.Violation o => ok (eval.outcome.Stepped.Done reads1 o, heap1)
-        | eval.reads.Gathered.Need p => ok (eval.outcome.Stepped.Need p, heap1)) := by
+            | some o => ok (eval.outcome.Stepped.Done reads1 o, heap3)
+          | eval.outcomes.Strict.Violation o => ok (eval.outcome.Stepped.Done reads1 o, heap2)
+        | eval.reads.Gathered.Need p => ok (eval.outcome.Stepped.Need p 0#usize, heap1)) := by
   rw [hR, hsz]
   simp only [bind_ok]
   rfl

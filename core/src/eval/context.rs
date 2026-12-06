@@ -1,58 +1,312 @@
 //! The context of an evaluation (Lean `Ctx`, `Evidence`): the program, the annotations of the
 //! plan, the request, and what follows from them: the ranks, the application with a name in a
 //! definition, the definition of the instance at a path, and the dimension of a measure.
+//!
+//! What depends on the program and the annotations alone is made once (`Prepared`) and shared by
+//! the context of every request: the `sizeOf` expressions of the units, and tables (`Tables`) that
+//! give each lookup of the program and the annotations the first match that a search in order
+//! finds.
 
 use crate::eval::cells::path_segments;
 use crate::eval::heap::{Cell, Heap, Seg};
 use crate::eval::outcome::Place;
 use crate::eval::request::Request;
 use crate::eval::stacks::IdStack;
+use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Definition, Member, Node, Program};
 use crate::ir::syntax::{Elem, Ty};
 
-/// What evaluation is of: a program, the annotations of its plan and a request.
-pub struct Ctx {
-    pub program: Program,
-    pub annotations: Annotations,
-    pub request: Request,
+/// The application with a name in a definition: the label of the member whose expression holds
+/// it (none for the size of a unit), and the expression.
+#[derive(Clone, Copy)]
+pub struct Application {
+    pub owner: Option<usize>,
+    pub expr: usize,
 }
 
-impl Ctx {
-    /// A context. The places of the sizes of units have an expression of their own, `sizeOf`,
-    /// which is no part of a program: the table of expressions gets one for every unit of every
-    /// table.
-    pub fn new(program: Program, annotations: Annotations, request: Request) -> Ctx {
-        let mut program = program;
-        let mut d = 0;
-        while d < program.definitions.len() {
-            let mut sizes = Vec::new();
-            let mut t = 0;
-            while t < program.definitions[d].tables.len() {
-                let table = &program.definitions[d].tables[t];
-                let mut r = 0;
-                while r < table.rows.len() {
-                    sizes.push((table.measure, table.rows[r].name));
-                    r += 1;
-                }
-                t += 1;
+/// The lookups of a program and its annotations, each a table whose value for a key is the first
+/// match in the order of the search it stands for. A key has 0 in the parts it lacks.
+pub struct Tables {
+    /// (definition, label, 0): the position of the first member of the definition with the label.
+    pub members: KeyTable,
+    /// (definition, measure, 0): the position of the first table of the definition of the measure.
+    pub measure_tables: KeyTable,
+    /// (definition, table, unit): the position of the first row of the table (a position in the
+    /// tables of the definition) with the unit.
+    pub unit_rows: KeyTable,
+    /// (measure, unit, 0): the id of the first node `sizeOf measure unit` of the program.
+    pub size_of: KeyTable,
+    /// (definition, name, 0): the position in `applications` of the application with the name in
+    /// the definition (`Ctx::application`).
+    pub application_of: KeyTable,
+    pub applications: Vec<Application>,
+    /// (definition, label, 0): the position of the first annotation of the member.
+    pub member_anns: KeyTable,
+    /// (definition, measure, unit): the position of the first rank of the unit.
+    pub unit_ranks: KeyTable,
+}
+
+/// What every context of a program shares: the program with its `sizeOf` expressions, the
+/// annotations of its plan, and the tables of its lookups.
+pub struct Prepared {
+    pub program: Program,
+    pub annotations: Annotations,
+    pub tables: Tables,
+}
+
+/// What evaluation is of: a program, the annotations of its plan, the tables of their lookups, and
+/// a request. It borrows them and is passed by value: Aeneas does not translate a loop that holds
+/// a shared borrow of a value that holds borrows (`&Ctx`), and does translate one that holds
+/// such a value.
+#[derive(Clone, Copy)]
+pub struct Ctx<'a> {
+    pub program: &'a Program,
+    pub annotations: &'a Annotations,
+    pub tables: &'a Tables,
+    pub request: &'a Request,
+}
+
+/// The places of the sizes of units have an expression of their own, `sizeOf`, which is no part
+/// of a program: the table of expressions gets one for every unit of every table.
+fn intern_sizes(program: &mut Program) {
+    let mut d = 0;
+    while d < program.definitions.len() {
+        let mut sizes = Vec::new();
+        let mut t = 0;
+        while t < program.definitions[d].tables.len() {
+            let table = &program.definitions[d].tables[t];
+            let mut r = 0;
+            while r < table.rows.len() {
+                sizes.push((table.measure, table.rows[r].name));
+                r += 1;
             }
-            let mut s = 0;
-            while s < sizes.len() {
-                program.exprs.intern(Node::SizeOf(sizes[s].0, sizes[s].1));
-                s += 1;
-            }
-            d += 1;
+            t += 1;
         }
-        Ctx {
+        let mut s = 0;
+        while s < sizes.len() {
+            program.exprs.intern(Node::SizeOf(sizes[s].0, sizes[s].1));
+            s += 1;
+        }
+        d += 1;
+    }
+}
+
+/// The first member of each label of each definition.
+fn member_table(program: &Program) -> KeyTable {
+    let mut table = KeyTable::new();
+    let mut d = 0;
+    while d < program.definitions.len() {
+        let members = &program.definitions[d].members;
+        let mut i = 0;
+        while i < members.len() {
+            table.insert((d, members[i].label, 0), i);
+            i += 1;
+        }
+        d += 1;
+    }
+    table
+}
+
+/// The first table of each measure of each definition.
+fn measure_table(program: &Program) -> KeyTable {
+    let mut table = KeyTable::new();
+    let mut d = 0;
+    while d < program.definitions.len() {
+        let tables = &program.definitions[d].tables;
+        let mut t = 0;
+        while t < tables.len() {
+            table.insert((d, tables[t].measure, 0), t);
+            t += 1;
+        }
+        d += 1;
+    }
+    table
+}
+
+/// The first row of each unit of each table of each definition.
+fn unit_row_table(program: &Program) -> KeyTable {
+    let mut table = KeyTable::new();
+    let mut d = 0;
+    while d < program.definitions.len() {
+        let tables = &program.definitions[d].tables;
+        let mut t = 0;
+        while t < tables.len() {
+            let rows = &tables[t].rows;
+            let mut r = 0;
+            while r < rows.len() {
+                table.insert((d, t, rows[r].name), r);
+                r += 1;
+            }
+            t += 1;
+        }
+        d += 1;
+    }
+    table
+}
+
+/// The first `sizeOf` node of each measure and unit.
+fn size_of_table(program: &Program) -> KeyTable {
+    let mut table = KeyTable::new();
+    let mut i = 0;
+    while i < program.exprs.nodes.len() {
+        if let Node::SizeOf(m, u) = program.exprs.nodes[i] {
+            table.insert((m, u, 0), i);
+        }
+        i += 1;
+    }
+    table
+}
+
+/// The first annotation of each member.
+fn member_ann_table(annotations: &Annotations) -> KeyTable {
+    let mut table = KeyTable::new();
+    let mut i = 0;
+    while i < annotations.members.len() {
+        let m = &annotations.members[i];
+        table.insert((m.definition, m.label, 0), i);
+        i += 1;
+    }
+    table
+}
+
+/// The first rank of each unit.
+fn unit_rank_table(annotations: &Annotations) -> KeyTable {
+    let mut table = KeyTable::new();
+    let mut i = 0;
+    while i < annotations.unit_ranks.len() {
+        let u = &annotations.unit_ranks[i];
+        table.insert((u.definition, u.measure, u.unit), i);
+        i += 1;
+    }
+    table
+}
+
+/// The search for the applications of the definitions: a walk from each root of a definition (the
+/// expressions of its members, then the sizes of the units of its tables, in order) through the
+/// parts outside the bodies of list operators, depth first with an explicit stack, the parts of a
+/// node in their order. The application of a name is the first one this search meets. A node is
+/// walked once per definition (`seen` holds the number of the definition plus one of its last
+/// walk): every node it reaches was reached by an earlier root, which found its applications
+/// first.
+struct ApplicationSearch {
+    table: KeyTable,
+    applications: Vec<Application>,
+    seen: Vec<usize>,
+    stack: IdStack,
+}
+
+impl ApplicationSearch {
+    /// Walk from a root of the definition `d`: every application with a name that the definition
+    /// has none of yet is the application of that name.
+    fn walk(&mut self, nodes: &[Node], d: usize, owner: Option<usize>, root: usize) {
+        let stamp = d + 1;
+        self.stack.push(root);
+        while !self.stack.is_empty() {
+            let id = self.stack.pop();
+            if self.seen[id] != stamp {
+                self.seen[id] = stamp;
+                let node = &nodes[id];
+                let named = match node {
+                    Node::Apply(_, name, _) => Some(*name),
+                    _ => None,
+                };
+                let parts = parts_outside_bodies(node);
+                if let Some(name) = named {
+                    if self.table.insert((d, name, 0), self.applications.len()) {
+                        self.applications.push(Application { owner, expr: id });
+                    }
+                }
+                let mut i = parts.len();
+                while i > 0 {
+                    i -= 1;
+                    self.stack.push(parts[i]);
+                }
+            }
+        }
+    }
+}
+
+/// The application with each name in each definition.
+fn application_table(program: &Program) -> (KeyTable, Vec<Application>) {
+    let nodes = &program.exprs.nodes;
+    let mut search = ApplicationSearch {
+        table: KeyTable::new(),
+        applications: Vec::new(),
+        seen: vec![0; nodes.len()],
+        stack: IdStack::new(),
+    };
+    let mut d = 0;
+    while d < program.definitions.len() {
+        let definition = &program.definitions[d];
+        let mut i = 0;
+        while i < definition.members.len() {
+            let m = &definition.members[i];
+            search.walk(nodes, d, Some(m.label), m.expr);
+            i += 1;
+        }
+        let mut t = 0;
+        while t < definition.tables.len() {
+            let rows = &definition.tables[t].rows;
+            let mut r = 0;
+            while r < rows.len() {
+                search.walk(nodes, d, None, rows[r].size);
+                r += 1;
+            }
+            t += 1;
+        }
+        d += 1;
+    }
+    (search.table, search.applications)
+}
+
+/// The tables of the lookups of a program and its annotations. The planner makes them of the
+/// program it plans (`plan::room`), which has no `sizeOf` expressions; `Prepared::new` of the program
+/// with them.
+pub fn tables_of(program: &Program, annotations: &Annotations) -> Tables {
+    let (application_of, applications) = application_table(program);
+    Tables {
+        members: member_table(program),
+        measure_tables: measure_table(program),
+        unit_rows: unit_row_table(program),
+        size_of: size_of_table(program),
+        application_of,
+        applications,
+        member_anns: member_ann_table(annotations),
+        unit_ranks: unit_rank_table(annotations),
+    }
+}
+
+impl Prepared {
+    /// What the contexts of a program share: the `sizeOf` expressions are added to its table of
+    /// expressions, and the tables of its lookups are made.
+    pub fn new(program: Program, annotations: Annotations) -> Prepared {
+        let mut program = program;
+        intern_sizes(&mut program);
+        let tables = tables_of(&program, &annotations);
+        Prepared {
             program,
             annotations,
+            tables,
+        }
+    }
+}
+
+impl<'a> Ctx<'a> {
+    /// The context of a request, which borrows what every context of the program shares.
+    pub fn new(prepared: &'a Prepared, request: &'a Request) -> Ctx<'a> {
+        Ctx {
+            program: &prepared.program,
+            annotations: &prepared.annotations,
+            tables: &prepared.tables,
             request,
         }
     }
+}
 
+impl<'a> Ctx<'a> {
     /// The definition with a number: Lean `P.definitions[d]?`.
-    pub fn definition(&self, d: usize) -> Option<&Definition> {
+    pub fn definition(self, d: usize) -> Option<&'a Definition> {
         if d < self.program.definitions.len() {
             Some(&self.program.definitions[d])
         } else {
@@ -60,24 +314,22 @@ impl Ctx {
         }
     }
 
-    /// The position of the member of a definition with a label.
-    pub fn member_index(&self, d: usize, label: usize) -> Option<usize> {
-        if d >= self.program.definitions.len() {
-            return None;
+    /// The position of the first member of a definition with a label.
+    pub fn member_index(self, d: usize, label: usize) -> Option<usize> {
+        self.tables.members.get((d, label, 0))
+    }
+
+    /// The member at the index `i` of a definition is the first with its label (the one
+    /// `Definition.member` finds).
+    pub fn is_first_member(self, d: usize, label: usize, i: usize) -> bool {
+        match self.member_index(d, label) {
+            Some(k) => k == i,
+            None => false,
         }
-        let mut found = None;
-        let mut i = 0;
-        while found.is_none() && i < self.program.definitions[d].members.len() {
-            if self.program.definitions[d].members[i].label == label {
-                found = Some(i);
-            }
-            i += 1;
-        }
-        found
     }
 
     /// The member of a definition with a label: Lean `Definition.member`.
-    pub fn member(&self, d: usize, label: usize) -> Option<&Member> {
+    pub fn member(self, d: usize, label: usize) -> Option<&'a Member> {
         match self.member_index(d, label) {
             Some(k) => Some(&self.program.definitions[d].members[k]),
             None => None,
@@ -85,7 +337,7 @@ impl Ctx {
     }
 
     /// The expression of the member of a definition with a label.
-    pub fn member_expr(&self, d: usize, label: usize) -> Option<usize> {
+    pub fn member_expr(self, d: usize, label: usize) -> Option<usize> {
         match self.member_index(d, label) {
             Some(k) => {
                 let e = self.program.definitions[d].members[k].expr;
@@ -96,7 +348,7 @@ impl Ctx {
     }
 
     /// The member that a member is about: Lean `Ctx.about`, for the member of a definition.
-    pub fn about(&self, d: usize, label: usize) -> Option<usize> {
+    pub fn about(self, d: usize, label: usize) -> Option<usize> {
         match self.member_index(d, label) {
             Some(k) => {
                 let a = self.program.definitions[d].members[k].about;
@@ -107,81 +359,49 @@ impl Ctx {
     }
 
     /// The expression of the size of a unit in the table of a measure of a definition: Lean
-    /// `Definition.size`.
-    pub fn size_row(&self, d: usize, measure: usize, unit: usize) -> Option<usize> {
-        match self.definition(d) {
+    /// `Definition.size`: the first row with the unit in the first table of the measure.
+    pub fn size_row(self, d: usize, measure: usize, unit: usize) -> Option<usize> {
+        match self.tables.measure_tables.get((d, measure, 0)) {
             None => None,
-            Some(definition) => {
-                let mut table = None;
-                let mut t = 0;
-                while table.is_none() && t < definition.tables.len() {
-                    if definition.tables[t].measure == measure {
-                        table = Some(&definition.tables[t]);
-                    }
-                    t += 1;
+            Some(t) => match self.tables.unit_rows.get((d, t, unit)) {
+                None => None,
+                Some(r) => {
+                    let size = self.program.definitions[d].tables[t].rows[r].size;
+                    Some(size)
                 }
-                match table {
-                    None => None,
-                    Some(table) => {
-                        let mut found = None;
-                        let mut r = 0;
-                        while found.is_none() && r < table.rows.len() {
-                            if table.rows[r].name == unit {
-                                found = Some(table.rows[r].size);
-                            }
-                            r += 1;
-                        }
-                        found
-                    }
-                }
-            }
+            },
         }
     }
 
     /// The expression `sizeOf measure unit`.
-    pub fn size_of_expr(&self, measure: usize, unit: usize) -> usize {
-        match self.program.exprs.find(&Node::SizeOf(measure, unit)) {
+    pub fn size_of_expr(self, measure: usize, unit: usize) -> usize {
+        match self.tables.size_of.get((measure, unit, 0)) {
             Some(id) => id,
-            None => panic!("BUG: every unit of a table has its sizeOf expression (Ctx::new)"),
+            None => panic!("BUG: every unit of a table has its sizeOf expression (Prepared::new)"),
         }
     }
 
     /// The rank of the `given` of a member: Lean `Evidence.member`; a spot with no entry has the
-    /// default tree, of rank 0 (`AnnRep`).
-    pub fn member_rank(&self, d: usize, label: usize) -> usize {
-        let mut found = false;
-        let mut rank = 0;
-        let mut i = 0;
-        while !found && i < self.annotations.members.len() {
-            let m = &self.annotations.members[i];
-            if m.definition == d && m.label == label {
-                found = true;
-                rank = self.annotations.nodes[m.root].rank;
-            }
-            i += 1;
+    /// default tree, of rank 0 (`AnnRep`). The first entry of a spot counts.
+    pub fn member_rank(self, d: usize, label: usize) -> usize {
+        match self.tables.member_anns.get((d, label, 0)) {
+            Some(i) => self.annotations.nodes[self.annotations.members[i].root].rank,
+            None => 0,
         }
-        rank
     }
 
-    /// The rank of a unit: Lean `Evidence.unit`; a spot with no entry has rank 0 (`AnnRep`).
-    pub fn unit_rank(&self, d: usize, measure: usize, unit: usize) -> usize {
-        let mut found = false;
-        let mut rank = 0;
-        let mut i = 0;
-        while !found && i < self.annotations.unit_ranks.len() {
-            let u = &self.annotations.unit_ranks[i];
-            if u.definition == d && u.measure == measure && u.unit == unit {
-                found = true;
-                rank = u.rank;
-            }
-            i += 1;
+    /// The rank of a unit: Lean `Evidence.unit`; a spot with no entry has rank 0 (`AnnRep`). The
+    /// first entry of a spot counts.
+    pub fn unit_rank(self, d: usize, measure: usize, unit: usize) -> usize {
+        match self.tables.unit_ranks.get((d, measure, unit)) {
+            Some(i) => self.annotations.unit_ranks[i].rank,
+            None => 0,
         }
-        rank
     }
 
     /// The places of the members of the root definition at the root instance: Lean
     /// `Ctx.RootPlace`. The root instance has no path and no argument.
-    pub fn root_places(&self, heap: &mut Heap) -> Vec<Place> {
+    pub fn root_places(self, heap: &mut Heap) -> Vec<Place> {
         let root = self.program.root;
         let instance = crate::eval::cells::make_instance(heap, root, 0, Vec::new());
         let mut places = Vec::new();
@@ -281,12 +501,12 @@ pub fn same_wide_dimension(wide: &[(usize, i128)], d: &[(usize, i64)]) -> bool {
     same
 }
 
-impl Ctx {
+impl<'a> Ctx<'a> {
     /// The dimension of a measure of the program: Lean `Program.dim`, which the plan decides
     /// (`plan::measures::dim`, exponents of any size, narrowed): the exponents of a measure of a
     /// representable program are of an `i64`.
-    fn dimension_of_measure(&self, measure: usize) -> Vec<(usize, i128)> {
-        match crate::plan::measures::dim(&self.program, measure) {
+    fn dimension_of_measure(self, measure: usize) -> Vec<(usize, i128)> {
+        match crate::plan::measures::dim(self.program, measure) {
             Some(d) => {
                 let mut wide = Vec::new();
                 let mut i = 0;
@@ -304,7 +524,7 @@ impl Ctx {
 
     /// The dimension of the units of factors, each a measure and an exponent: Lean
     /// `Program.factorsDim`, in `i128`.
-    pub fn factors_dimension(&self, factors: &[(usize, i64)]) -> Vec<(usize, i128)> {
+    pub fn factors_dimension(self, factors: &[(usize, i64)]) -> Vec<(usize, i128)> {
         let mut sum: Vec<(usize, i128)> = Vec::new();
         let mut i = 0;
         while i < factors.len() {
@@ -316,7 +536,7 @@ impl Ctx {
     }
 
     /// The dimension of the units of factors that a dimension of a type is (it fits an `i64`).
-    pub fn factors_dimension_narrow(&self, factors: &[(usize, i64)]) -> Vec<(usize, i64)> {
+    pub fn factors_dimension_narrow(self, factors: &[(usize, i64)]) -> Vec<(usize, i64)> {
         narrow_dimension(&self.factors_dimension(factors))
     }
 }
@@ -401,91 +621,22 @@ pub fn parts_outside_bodies(node: &Node) -> Vec<usize> {
     parts
 }
 
-/// Whether an expression is an application with a name.
-fn is_application_named(node: &Node, name: usize) -> bool {
-    match node {
-        Node::Apply(_, n, _) => *n == name,
-        _ => false,
-    }
-}
-
-impl Ctx {
-    /// The first application with a name in the expression of a root: the application that no
-    /// list operator's body holds, found from the root by an explicit stack.
-    fn application_in(&self, root: usize, name: usize) -> Option<usize> {
-        let mut seen: Vec<bool> = Vec::new();
-        let mut k = 0;
-        while k < self.program.exprs.nodes.len() {
-            seen.push(false);
-            k += 1;
-        }
-        let mut stack = IdStack::new();
-        stack.push(root);
-        let mut found = None;
-        while found.is_none() && !stack.is_empty() {
-            let id = stack.pop();
-            if !seen[id] {
-                seen[id] = true;
-                let node = &self.program.exprs.nodes[id];
-                let named = is_application_named(node, name);
-                let parts = parts_outside_bodies(node);
-                if named {
-                    found = Some(id);
-                }
-                let mut i = parts.len();
-                while i > 0 {
-                    i -= 1;
-                    stack.push(parts[i]);
-                }
-            }
-        }
-        found
-    }
-
-    /// The application with a name in the size of a unit of a table of a definition.
-    fn application_in_table(
-        &self,
-        definition: &Definition,
-        t: usize,
-        name: usize,
-    ) -> Option<(Option<usize>, usize)> {
-        let mut found = None;
-        let mut r = 0;
-        while found.is_none() && r < definition.tables[t].rows.len() {
-            if let Some(e) = self.application_in(definition.tables[t].rows[r].size, name) {
-                found = Some((None, e));
-            }
-            r += 1;
-        }
-        found
-    }
-
+impl<'a> Ctx<'a> {
     /// The application with a name in a definition: the member whose expression it is in (none
-    /// for the size of a unit), and the expression. Lean `Program.application`.
-    pub fn application(&self, d: usize, name: usize) -> Option<(Option<usize>, usize)> {
-        match self.definition(d) {
+    /// for the size of a unit), and the expression. Lean `Program.application`. It is the first
+    /// application with the name that the search of `application_table` meets.
+    pub fn application(self, d: usize, name: usize) -> Option<(Option<usize>, usize)> {
+        match self.tables.application_of.get((d, name, 0)) {
             None => None,
-            Some(definition) => {
-                let mut found = None;
-                let mut i = 0;
-                while found.is_none() && i < definition.members.len() {
-                    if let Some(e) = self.application_in(definition.members[i].expr, name) {
-                        found = Some((Some(definition.members[i].label), e));
-                    }
-                    i += 1;
-                }
-                let mut t = 0;
-                while found.is_none() && t < definition.tables.len() {
-                    found = self.application_in_table(definition, t, name);
-                    t += 1;
-                }
-                found
+            Some(k) => {
+                let a = self.tables.applications[k];
+                Some((a.owner, a.expr))
             }
         }
     }
 
     /// The definition of the instance an application makes: the `f` of `apply f n args`.
-    pub fn applied_definition(&self, d: usize, name: usize) -> Option<usize> {
+    pub fn applied_definition(self, d: usize, name: usize) -> Option<usize> {
         match self.application(d, name) {
             None => None,
             Some((_, e)) => match &self.program.exprs.nodes[e] {
@@ -496,13 +647,13 @@ impl Ctx {
     }
 
     /// Whether a member is a `given`: Lean `Expr.IsGiven` of its expression.
-    pub fn is_given(&self, member: &Member) -> bool {
+    pub fn is_given(self, member: &Member) -> bool {
         matches!(self.program.exprs.nodes[member.expr], Node::Given(_, _))
     }
 
     /// The definition of the instance that a member of a type makes of a row: the type is a list
     /// of the instances of the definition `f`, or of its rows.
-    fn row_definition(ty: &Ty) -> Option<usize> {
+    pub(crate) fn row_definition(ty: &Ty) -> Option<usize> {
         match ty {
             Ty::List(Elem::Inst(ds)) => {
                 if ds.len() == 1 {
@@ -518,7 +669,7 @@ impl Ctx {
 
     /// The definition of the instance site at a path: Lean `Evidence.site`, by walking the
     /// path from the root.
-    pub fn site(&self, heap: &Heap, path: usize) -> Option<usize> {
+    pub fn site(self, heap: &Heap, path: usize) -> Option<usize> {
         let segs = path_segments(heap, path);
         let mut d = self.program.root;
         let mut i = 0;
@@ -570,7 +721,7 @@ impl Ctx {
 
     /// The member `label` of the instance at a path is bound by the application that makes it:
     /// Lean `Evidence.Sealed`.
-    pub fn sealed(&self, heap: &Heap, path: usize, label: usize) -> bool {
+    pub fn sealed(self, heap: &Heap, path: usize, label: usize) -> bool {
         match &heap.cells[path] {
             Cell::PathPush(before, Seg::Application(n)) => match self.site(heap, *before) {
                 None => false,

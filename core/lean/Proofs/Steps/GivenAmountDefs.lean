@@ -68,11 +68,12 @@ end AmIn
 /-- What a call of `reads_amount` starts from. -/
 structure AmOk (A : AmIn) : Prop where
   hE : StepEnvCore A.ctx A.heap0 A.c A.L A.memo A.es
+  hPd : PendingOk A.c (Memo.ofEntries A.es)
   hsz : SizeNodes A.ctx A.c
-  hS : SupRep A.nodes A.heap0.cells.val A.s A.Φ A.I A.l A.Tm
+  hS : SupRep A.nodes A.heap0 A.s A.Φ A.I A.l A.Tm
   hn : Rational.Valid A.n
   hq : Rational.toQ A.n = A.nq
-  hF : List.Forall₂ (ReqFactorRep A.heap0.cells.val) A.fs.val A.fl
+  hF : List.Forall₂ (ReqFactorRep A.heap0) A.fs.val A.fl
   hShape : Shape A.c A.I.definition A.l (.elem (.measure A.M')) (.amount A.nq A.fl)
   hNamed : A.M'.Named
   hcost : (ReqVal.amount A.nq A.fl).cost + 64 ≤ 2 ^ 32

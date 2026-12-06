@@ -1,14 +1,26 @@
 //! The heap: one hash-consed table for the values, thunks, instances, frames, paths, subjects,
 //! requirements and sources of an evaluation.
 //!
-//! A cell holds the ids of earlier cells only, so an id is greater than the ids it holds. A cell
-//! is added only when no equal cell is there (`Heap::intern`), so two ids decode to equal Lean
-//! values exactly when they are equal. Expressions are not in the heap: they are ids of the
-//! program's table (`ir::program::Exprs`).
+//! A cell has a fixed size. It holds the ids of earlier cells, so an id is greater than the ids it
+//! holds, and ranges (`Span`) of the arrays of the heap, which hold what has a variable length.
+//! An array is a list of chunks, and a range lies in one chunk: a cell has at most one range in
+//! each array, which goes at the end of the last chunk when it fits there, or else into a new
+//! chunk, so no array has more chunks than the heap has cells. A frame is a chain of cells, one
+//! for each binder, nearest first.
+//!
+//! A cell is added only when no equal cell is there (`Heap::intern`), so two ids decode to equal
+//! Lean values exactly when they are equal. What a cell is made from is a `Draft`, which holds
+//! its variable parts as slices; `view` reads a cell of the heap as one. The index of the heap
+//! is a table with open addressing on the hash of a draft (`hash_draft`), so interning compares a
+//! draft with the cells of one run of slots only. Expressions are not in the heap: they are ids
+//! of the program's table (`ir::program::Exprs`).
 
-use crate::ir::syntax::{same_ids, same_meas, same_op, same_ty, Meas, Op, Ty};
-use crate::math::orders::Order;
-use crate::math::rationals::{self, Rational};
+use crate::eval::copies::copy_ty;
+use crate::eval::keyed::KeyedIndex;
+use crate::eval::table::KeyTable;
+use crate::ir::syntax::{same_dimension, same_ids, same_op, same_ty, Meas, Op, Ty};
+use crate::math::naturals::Natural;
+use crate::math::rationals::{Parts, Rational, Small};
 
 /// A part of a key.
 #[derive(Clone, Copy)]
@@ -18,14 +30,42 @@ pub enum Seg {
     Position(usize),
 }
 
-/// A row of a table with keys: an instance and the parts of its key, as value ids.
+/// A range of an array of the heap: a chunk, a start in it and a length.
+#[derive(Clone, Copy)]
+pub struct Span {
+    pub chunk: usize,
+    pub start: usize,
+    pub len: usize,
+}
+
+/// The number of a cell: the small form, or the sign of the large form and the range of its
+/// limbs in the words, the limbs of the numerator (as many as the last field) and then those of
+/// the denominator.
+#[derive(Clone, Copy)]
+pub enum Number {
+    Small(Small),
+    Large(bool, Span, usize),
+}
+
+/// The measure of an amount in a cell: a ratio, or the range of its dimension in the dimensions.
+#[derive(Clone, Copy)]
+pub enum Measure {
+    Ratio,
+    Dimension(Span),
+}
+
+/// A row of a table with keys: an instance and the start and the length of the parts of its key
+/// in the values of the table.
+#[derive(Clone, Copy)]
 pub struct Row {
     pub instance: usize,
-    pub key: Vec<usize>,
+    pub key_start: usize,
+    pub key_len: usize,
 }
 
 /// What a binder is bound to: a thunk, its position in the list it is an element of, and the
 /// expression of the list operator that binds it.
+#[derive(Clone, Copy)]
 pub struct Bind {
     pub thunk: usize,
     pub position: usize,
@@ -33,19 +73,42 @@ pub struct Bind {
 }
 
 /// An argument of an instance: the label of the member it binds and a thunk.
+#[derive(Clone, Copy)]
 pub struct Arg {
     pub label: usize,
     pub thunk: usize,
 }
 
 /// A list element that encloses a violation: the list operator that binds it and its position.
+#[derive(Clone, Copy)]
 pub struct Enclosing {
     pub operator: usize,
     pub position: usize,
 }
 
-/// The requirements a source does not meet.
+/// The requirement of a source cell; its lists of ids are ranges of the ids, and the type of
+/// `Shape` is an index of the types of the heap.
+#[derive(Clone, Copy)]
 pub enum Req {
+    Present,
+    Shape(usize),
+    DivisorNotZero,
+    StepPositive(usize),
+    InsideDomain(Op, Span),
+    WithinExactLimit(Op),
+    PrecisionEnough(Op, Span),
+    ScalePositive(usize, usize, Number),
+    ListNotEmpty,
+    CountWhole(usize),
+    Match(Span),
+    KeyContainsValue(usize),
+    /// The key of a row that conflicts with the key of another row.
+    KeysDistinct(Span),
+    Stated(usize, Span),
+}
+
+/// A requirement that a rule raises, before it is a cell.
+pub enum Requirement {
     Present,
     Shape(Ty),
     DivisorNotZero,
@@ -58,39 +121,143 @@ pub enum Req {
     CountWhole(usize),
     Match(Vec<usize>),
     KeyContainsValue(usize),
-    KeysDistinct(Vec<usize>, Vec<usize>),
+    KeysDistinct(Vec<usize>),
     Stated(usize, Vec<usize>),
 }
 
 /// A cell of the heap.
+#[derive(Clone, Copy)]
 pub enum Cell {
     /// The empty key, always the cell 0.
     PathEnd,
     /// A key and a part after it.
     PathPush(usize, Seg),
     Bool(bool),
-    Num(Rational),
+    Num(Number),
     /// An amount of a measure.
-    Amount(Rational, Meas),
-    Text(Vec<u32>),
+    Amount(Number, Measure),
+    Text(Span),
     Range(usize, usize),
-    /// A list: thunk ids.
-    List(Vec<usize>),
+    /// A list: a range of thunk ids.
+    List(Span),
     /// An instance value: an instance id.
     Inst(usize),
-    Keyed(Vec<Row>),
+    /// A table with keys: the range of its rows and the range of its values (the ids that the
+    /// keys of the rows are in).
+    Keyed(Span, Span),
     /// A ready thunk: a value id.
     Ready(usize),
     /// A thunk that is an expression of the program in a frame.
     Pending(usize, usize),
     /// An instance: the definition, the path, the arguments.
-    Instance(usize, usize, Vec<Arg>),
-    /// A frame: the instance, the binders (nearest first), the owner member.
-    Frame(usize, Vec<Bind>, Option<usize>),
+    Instance(usize, usize, Span),
+    /// A frame without binders: the instance, the owner member.
+    FrameRoot(usize, Option<usize>),
+    /// A frame with binders: the instance, the owner member, the nearest binder and the frame of
+    /// the binders after it.
+    Frame(usize, Option<usize>, Bind, usize),
     /// A subject: the path, the member, the enclosing list elements (nearest first).
-    Subject(usize, Option<usize>, Vec<Enclosing>),
+    Subject(usize, Option<usize>, Span),
     /// A source: a subject id and a requirement.
     Source(usize, Req),
+    /// The sources of a violation: a range of source ids, in the order they were first read,
+    /// without duplicates and not none.
+    Violation(Span),
+}
+
+/// A number with its limbs as slices.
+#[derive(Clone, Copy)]
+pub enum NumberDraft<'a> {
+    Small(Small),
+    Large(bool, &'a [u32], &'a [u32]),
+}
+
+/// A measure with its dimension as a slice.
+#[derive(Clone, Copy)]
+pub enum MeasDraft<'a> {
+    Ratio,
+    Dimension(&'a [(usize, i64)]),
+}
+
+/// A requirement with its lists as slices.
+#[derive(Clone, Copy)]
+pub enum ReqDraft<'a> {
+    Present,
+    Shape(&'a Ty),
+    DivisorNotZero,
+    StepPositive(usize),
+    InsideDomain(Op, &'a [usize]),
+    WithinExactLimit(Op),
+    PrecisionEnough(Op, &'a [usize]),
+    ScalePositive(usize, usize, NumberDraft<'a>),
+    ListNotEmpty,
+    CountWhole(usize),
+    Match(&'a [usize]),
+    KeyContainsValue(usize),
+    KeysDistinct(&'a [usize]),
+    Stated(usize, &'a [usize]),
+}
+
+/// What a cell is made from: a cell with its variable parts as slices.
+#[derive(Clone, Copy)]
+pub enum Draft<'a> {
+    PathEnd,
+    PathPush(usize, Seg),
+    Bool(bool),
+    Num(NumberDraft<'a>),
+    Amount(NumberDraft<'a>, MeasDraft<'a>),
+    Text(&'a [u32]),
+    Range(usize, usize),
+    List(&'a [usize]),
+    Inst(usize),
+    /// The rows (with the starts of their keys in the values) and the values.
+    Keyed(&'a [Row], &'a [usize]),
+    Ready(usize),
+    Pending(usize, usize),
+    Instance(usize, usize, &'a [Arg]),
+    FrameRoot(usize, Option<usize>),
+    Frame(usize, Option<usize>, Bind, usize),
+    Subject(usize, Option<usize>, &'a [Enclosing]),
+    Source(usize, ReqDraft<'a>),
+    Violation(&'a [usize]),
+}
+
+/// The draft of a number.
+pub fn number_draft(q: &Rational) -> NumberDraft<'_> {
+    match q {
+        Rational::Small(s) => NumberDraft::Small(*s),
+        Rational::Large(p) => {
+            NumberDraft::Large(p.negative, &p.numerator.limbs, &p.denominator.limbs)
+        }
+    }
+}
+
+/// The draft of a measure.
+pub fn meas_draft(m: &Meas) -> MeasDraft<'_> {
+    match m {
+        Meas::Ratio => MeasDraft::Ratio,
+        Meas::Dimension(d) => MeasDraft::Dimension(d),
+    }
+}
+
+/// The draft of a requirement.
+pub fn req_draft(r: &Requirement) -> ReqDraft<'_> {
+    match r {
+        Requirement::Present => ReqDraft::Present,
+        Requirement::Shape(t) => ReqDraft::Shape(t),
+        Requirement::DivisorNotZero => ReqDraft::DivisorNotZero,
+        Requirement::StepPositive(v) => ReqDraft::StepPositive(*v),
+        Requirement::InsideDomain(op, vs) => ReqDraft::InsideDomain(*op, vs),
+        Requirement::WithinExactLimit(op) => ReqDraft::WithinExactLimit(*op),
+        Requirement::PrecisionEnough(op, vs) => ReqDraft::PrecisionEnough(*op, vs),
+        Requirement::ScalePositive(m, u, q) => ReqDraft::ScalePositive(*m, *u, number_draft(q)),
+        Requirement::ListNotEmpty => ReqDraft::ListNotEmpty,
+        Requirement::CountWhole(v) => ReqDraft::CountWhole(*v),
+        Requirement::Match(vs) => ReqDraft::Match(vs),
+        Requirement::KeyContainsValue(v) => ReqDraft::KeyContainsValue(*v),
+        Requirement::KeysDistinct(k) => ReqDraft::KeysDistinct(k),
+        Requirement::Stated(g, vs) => ReqDraft::Stated(*g, vs),
+    }
 }
 
 fn same_option(a: Option<usize>, b: Option<usize>) -> bool {
@@ -110,10 +277,6 @@ fn same_seg(a: Seg, b: Seg) -> bool {
     }
 }
 
-fn same_number(a: &Rational, b: &Rational) -> bool {
-    matches!(rationals::compare(a, b), Order::Equal)
-}
-
 fn same_words(a: &[u32], b: &[u32]) -> bool {
     let mut same = a.len() == b.len();
     let mut i = 0;
@@ -128,7 +291,9 @@ fn same_rows(a: &[Row], b: &[Row]) -> bool {
     let mut same = a.len() == b.len();
     let mut i = 0;
     while same && i < a.len() {
-        same = a[i].instance == b[i].instance && same_ids(&a[i].key, &b[i].key);
+        same = a[i].instance == b[i].instance
+            && a[i].key_start == b[i].key_start
+            && a[i].key_len == b[i].key_len;
         i += 1;
     }
     same
@@ -144,18 +309,6 @@ fn same_args(a: &[Arg], b: &[Arg]) -> bool {
     same
 }
 
-fn same_binds(a: &[Bind], b: &[Bind]) -> bool {
-    let mut same = a.len() == b.len();
-    let mut i = 0;
-    while same && i < a.len() {
-        same = a[i].thunk == b[i].thunk
-            && a[i].position == b[i].position
-            && a[i].operator == b[i].operator;
-        i += 1;
-    }
-    same
-}
-
 fn same_enclosing(a: &[Enclosing], b: &[Enclosing]) -> bool {
     let mut same = a.len() == b.len();
     let mut i = 0;
@@ -166,92 +319,605 @@ fn same_enclosing(a: &[Enclosing], b: &[Enclosing]) -> bool {
     same
 }
 
-/// Two requirements are equal.
-pub fn same_req(a: &Req, b: &Req) -> bool {
+fn same_bind(a: Bind, b: Bind) -> bool {
+    a.thunk == b.thunk && a.position == b.position && a.operator == b.operator
+}
+
+/// Two numbers are equal: their representations are, since each number has one.
+fn same_number(a: NumberDraft, b: NumberDraft) -> bool {
     match (a, b) {
-        (Req::Present, Req::Present) => true,
-        (Req::Shape(x), Req::Shape(y)) => same_ty(x, y),
-        (Req::DivisorNotZero, Req::DivisorNotZero) => true,
-        (Req::StepPositive(x), Req::StepPositive(y)) => x == y,
-        (Req::InsideDomain(o, x), Req::InsideDomain(p, y)) => same_op(*o, *p) && same_ids(x, y),
-        (Req::WithinExactLimit(o), Req::WithinExactLimit(p)) => same_op(*o, *p),
-        (Req::PrecisionEnough(o, x), Req::PrecisionEnough(p, y)) => {
-            same_op(*o, *p) && same_ids(x, y)
+        (NumberDraft::Small(x), NumberDraft::Small(y)) => {
+            x.numerator == y.numerator && x.denominator == y.denominator
         }
-        (Req::ScalePositive(m, u, q), Req::ScalePositive(n, v, r)) => {
-            m == n && u == v && same_number(q, r)
+        (NumberDraft::Large(s, n, d), NumberDraft::Large(t, m, e)) => {
+            s == t && same_words(n, m) && same_words(d, e)
         }
-        (Req::ListNotEmpty, Req::ListNotEmpty) => true,
-        (Req::CountWhole(x), Req::CountWhole(y)) => x == y,
-        (Req::Match(x), Req::Match(y)) => same_ids(x, y),
-        (Req::KeyContainsValue(x), Req::KeyContainsValue(y)) => x == y,
-        (Req::KeysDistinct(x, y), Req::KeysDistinct(z, w)) => same_ids(x, z) && same_ids(y, w),
-        (Req::Stated(g, x), Req::Stated(h, y)) => g == h && same_ids(x, y),
         _ => false,
     }
 }
 
-/// Two cells are equal: of one form with equal fields (the ids they hold being equal).
-pub fn same_cell(a: &Cell, b: &Cell) -> bool {
+fn same_measure(a: MeasDraft, b: MeasDraft) -> bool {
     match (a, b) {
-        (Cell::PathEnd, Cell::PathEnd) => true,
-        (Cell::PathPush(p, s), Cell::PathPush(q, t)) => p == q && same_seg(*s, *t),
-        (Cell::Bool(x), Cell::Bool(y)) => x == y,
-        (Cell::Num(x), Cell::Num(y)) => same_number(x, y),
-        (Cell::Amount(x, m), Cell::Amount(y, n)) => same_number(x, y) && same_meas(m, n),
-        (Cell::Text(x), Cell::Text(y)) => same_words(x, y),
-        (Cell::Range(a1, b1), Cell::Range(a2, b2)) => a1 == a2 && b1 == b2,
-        (Cell::List(x), Cell::List(y)) => same_ids(x, y),
-        (Cell::Inst(x), Cell::Inst(y)) => x == y,
-        (Cell::Keyed(x), Cell::Keyed(y)) => same_rows(x, y),
-        (Cell::Ready(x), Cell::Ready(y)) => x == y,
-        (Cell::Pending(e, f), Cell::Pending(g, h)) => e == g && f == h,
-        (Cell::Instance(d, p, x), Cell::Instance(e, q, y)) => d == e && p == q && same_args(x, y),
-        (Cell::Frame(i, x, o), Cell::Frame(j, y, p)) => {
-            i == j && same_binds(x, y) && same_option(*o, *p)
-        }
-        (Cell::Subject(p, m, x), Cell::Subject(q, n, y)) => {
-            p == q && same_option(*m, *n) && same_enclosing(x, y)
-        }
-        (Cell::Source(s, r), Cell::Source(t, q)) => s == t && same_req(r, q),
+        (MeasDraft::Ratio, MeasDraft::Ratio) => true,
+        (MeasDraft::Dimension(x), MeasDraft::Dimension(y)) => same_dimension(x, y),
         _ => false,
     }
+}
+
+/// Two requirements are equal.
+fn same_req(a: ReqDraft, b: ReqDraft) -> bool {
+    match (a, b) {
+        (ReqDraft::Present, ReqDraft::Present) => true,
+        (ReqDraft::Shape(x), ReqDraft::Shape(y)) => same_ty(x, y),
+        (ReqDraft::DivisorNotZero, ReqDraft::DivisorNotZero) => true,
+        (ReqDraft::StepPositive(x), ReqDraft::StepPositive(y)) => x == y,
+        (ReqDraft::InsideDomain(o, x), ReqDraft::InsideDomain(p, y)) => {
+            same_op(o, p) && same_ids(x, y)
+        }
+        (ReqDraft::WithinExactLimit(o), ReqDraft::WithinExactLimit(p)) => same_op(o, p),
+        (ReqDraft::PrecisionEnough(o, x), ReqDraft::PrecisionEnough(p, y)) => {
+            same_op(o, p) && same_ids(x, y)
+        }
+        (ReqDraft::ScalePositive(m, u, q), ReqDraft::ScalePositive(n, v, r)) => {
+            m == n && u == v && same_number(q, r)
+        }
+        (ReqDraft::ListNotEmpty, ReqDraft::ListNotEmpty) => true,
+        (ReqDraft::CountWhole(x), ReqDraft::CountWhole(y)) => x == y,
+        (ReqDraft::Match(x), ReqDraft::Match(y)) => same_ids(x, y),
+        (ReqDraft::KeyContainsValue(x), ReqDraft::KeyContainsValue(y)) => x == y,
+        (ReqDraft::KeysDistinct(x), ReqDraft::KeysDistinct(y)) => same_ids(x, y),
+        (ReqDraft::Stated(g, x), ReqDraft::Stated(h, y)) => g == h && same_ids(x, y),
+        _ => false,
+    }
+}
+
+/// Two drafts are equal: of one form with equal fields (the ids they hold being equal).
+pub fn same_draft(a: Draft, b: Draft) -> bool {
+    match (a, b) {
+        (Draft::PathEnd, Draft::PathEnd) => true,
+        (Draft::PathPush(p, s), Draft::PathPush(q, t)) => p == q && same_seg(s, t),
+        (Draft::Bool(x), Draft::Bool(y)) => x == y,
+        (Draft::Num(x), Draft::Num(y)) => same_number(x, y),
+        (Draft::Amount(x, m), Draft::Amount(y, n)) => same_number(x, y) && same_measure(m, n),
+        (Draft::Text(x), Draft::Text(y)) => same_words(x, y),
+        (Draft::Range(a1, b1), Draft::Range(a2, b2)) => a1 == a2 && b1 == b2,
+        (Draft::List(x), Draft::List(y)) => same_ids(x, y),
+        (Draft::Inst(x), Draft::Inst(y)) => x == y,
+        (Draft::Keyed(r, x), Draft::Keyed(s, y)) => same_rows(r, s) && same_ids(x, y),
+        (Draft::Ready(x), Draft::Ready(y)) => x == y,
+        (Draft::Pending(e, f), Draft::Pending(g, h)) => e == g && f == h,
+        (Draft::Instance(d, p, x), Draft::Instance(e, q, y)) => d == e && p == q && same_args(x, y),
+        (Draft::FrameRoot(i, o), Draft::FrameRoot(j, p)) => i == j && same_option(o, p),
+        (Draft::Frame(i, o, b, f), Draft::Frame(j, p, c, g)) => {
+            i == j && same_option(o, p) && same_bind(b, c) && f == g
+        }
+        (Draft::Subject(p, m, x), Draft::Subject(q, n, y)) => {
+            p == q && same_option(m, n) && same_enclosing(x, y)
+        }
+        (Draft::Source(s, r), Draft::Source(t, q)) => s == t && same_req(r, q),
+        (Draft::Violation(x), Draft::Violation(y)) => same_ids(x, y),
+        _ => false,
+    }
+}
+
+/// The multiplier of the hash (the prime of the 32-bit FNV hash).
+const PRIME: usize = 16777619;
+
+/// One more field in a hash.
+pub fn mix(h: usize, x: usize) -> usize {
+    (h ^ x).wrapping_mul(PRIME)
+}
+
+pub fn mix_option(h: usize, o: Option<usize>) -> usize {
+    match o {
+        None => mix(h, 0),
+        Some(x) => mix(mix(h, 1), x),
+    }
+}
+
+fn mix_seg(h: usize, s: Seg) -> usize {
+    match s {
+        Seg::Label(x) => mix(mix(h, 1), x),
+        Seg::Application(x) => mix(mix(h, 2), x),
+        Seg::Position(x) => mix(mix(h, 3), x),
+    }
+}
+
+pub fn mix_ids(h: usize, a: &[usize]) -> usize {
+    let mut r = mix(h, a.len());
+    let mut i = 0;
+    while i < a.len() {
+        r = mix(r, a[i]);
+        i += 1;
+    }
+    r
+}
+
+pub fn mix_words(h: usize, a: &[u32]) -> usize {
+    let mut r = mix(h, a.len());
+    let mut i = 0;
+    while i < a.len() {
+        r = mix(r, a[i] as usize);
+        i += 1;
+    }
+    r
+}
+
+pub fn mix_number(h: usize, x: NumberDraft) -> usize {
+    match x {
+        NumberDraft::Small(s) => mix(mix(mix(h, 1), s.numerator as usize), s.denominator as usize),
+        NumberDraft::Large(neg, n, d) => mix_words(mix_words(mix(mix(h, 2), neg as usize), n), d),
+    }
+}
+
+fn mix_measure(h: usize, m: MeasDraft) -> usize {
+    match m {
+        MeasDraft::Ratio => mix(h, 1),
+        MeasDraft::Dimension(d) => {
+            let mut r = mix(mix(h, 2), d.len());
+            let mut i = 0;
+            while i < d.len() {
+                r = mix(mix(r, d[i].0), d[i].1 as usize);
+                i += 1;
+            }
+            r
+        }
+    }
+}
+
+fn mix_req(h: usize, r: ReqDraft) -> usize {
+    match r {
+        ReqDraft::Present => mix(h, 1),
+        ReqDraft::Shape(_) => mix(h, 2),
+        ReqDraft::DivisorNotZero => mix(h, 3),
+        ReqDraft::StepPositive(v) => mix(mix(h, 4), v),
+        ReqDraft::InsideDomain(_, vs) => mix_ids(mix(h, 5), vs),
+        ReqDraft::WithinExactLimit(_) => mix(h, 6),
+        ReqDraft::PrecisionEnough(_, vs) => mix_ids(mix(h, 7), vs),
+        ReqDraft::ScalePositive(m, u, q) => mix_number(mix(mix(mix(h, 8), m), u), q),
+        ReqDraft::ListNotEmpty => mix(h, 9),
+        ReqDraft::CountWhole(v) => mix(mix(h, 10), v),
+        ReqDraft::Match(vs) => mix_ids(mix(h, 11), vs),
+        ReqDraft::KeyContainsValue(v) => mix(mix(h, 12), v),
+        ReqDraft::KeysDistinct(k) => mix_ids(mix(h, 13), k),
+        ReqDraft::Stated(g, vs) => mix_ids(mix(mix(h, 14), g), vs),
+    }
+}
+
+/// The hash of a draft: a function of its fields that equal drafts share. It does not depend on
+/// addresses, so an evaluation is deterministic.
+pub fn hash_draft(d: Draft) -> usize {
+    let h = 2166136261;
+    match d {
+        Draft::PathEnd => mix(h, 1),
+        Draft::PathPush(p, s) => mix_seg(mix(mix(h, 2), p), s),
+        Draft::Bool(b) => mix(mix(h, 3), b as usize),
+        Draft::Num(x) => mix_number(mix(h, 4), x),
+        Draft::Amount(x, m) => mix_measure(mix_number(mix(h, 5), x), m),
+        Draft::Text(w) => mix_words(mix(h, 6), w),
+        Draft::Range(a, b) => mix(mix(mix(h, 7), a), b),
+        Draft::List(ts) => mix_ids(mix(h, 8), ts),
+        Draft::Inst(i) => mix(mix(h, 9), i),
+        Draft::Keyed(rows, vs) => {
+            let mut r = mix(mix(h, 10), rows.len());
+            let mut i = 0;
+            while i < rows.len() {
+                r = mix(
+                    mix(mix(r, rows[i].instance), rows[i].key_start),
+                    rows[i].key_len,
+                );
+                i += 1;
+            }
+            mix_ids(r, vs)
+        }
+        Draft::Ready(v) => mix(mix(h, 11), v),
+        Draft::Pending(e, f) => mix(mix(mix(h, 12), e), f),
+        Draft::Instance(d, p, args) => {
+            let mut r = mix(mix(mix(mix(h, 13), d), p), args.len());
+            let mut i = 0;
+            while i < args.len() {
+                r = mix(mix(r, args[i].label), args[i].thunk);
+                i += 1;
+            }
+            r
+        }
+        Draft::FrameRoot(i, o) => mix_option(mix(mix(h, 14), i), o),
+        Draft::Frame(i, o, b, f) => {
+            let r = mix_option(mix(mix(h, 15), i), o);
+            mix(mix(mix(mix(r, b.thunk), b.position), b.operator), f)
+        }
+        Draft::Subject(p, m, en) => {
+            let mut r = mix(mix_option(mix(mix(h, 16), p), m), en.len());
+            let mut i = 0;
+            while i < en.len() {
+                r = mix(mix(r, en[i].operator), en[i].position);
+                i += 1;
+            }
+            r
+        }
+        Draft::Source(s, r) => mix_req(mix(mix(h, 17), s), r),
+        Draft::Violation(ss) => mix_ids(mix(h, 18), ss),
+    }
+}
+
+/// The hash of a cell of the heap: that of its draft.
+pub fn hash_cell(heap: &Heap, c: &Cell) -> usize {
+    hash_draft(view(heap, c))
+}
+
+/// The elements of a range of an array of chunks.
+fn range_of<T>(chunks: &[Vec<T>], s: Span) -> &[T] {
+    &chunks[s.chunk][s.start..s.start + s.len]
+}
+
+/// The draft of the number of a cell.
+pub fn number_view(heap: &Heap, x: Number) -> NumberDraft<'_> {
+    match x {
+        Number::Small(s) => NumberDraft::Small(s),
+        Number::Large(neg, s, n) => NumberDraft::Large(
+            neg,
+            range_of(
+                &heap.words,
+                Span {
+                    chunk: s.chunk,
+                    start: s.start,
+                    len: n,
+                },
+            ),
+            range_of(
+                &heap.words,
+                Span {
+                    chunk: s.chunk,
+                    start: s.start + n,
+                    len: s.len - n,
+                },
+            ),
+        ),
+    }
+}
+
+fn measure_view(heap: &Heap, m: Measure) -> MeasDraft<'_> {
+    match m {
+        Measure::Ratio => MeasDraft::Ratio,
+        Measure::Dimension(s) => MeasDraft::Dimension(range_of(&heap.dims, s)),
+    }
+}
+
+fn req_view(heap: &Heap, r: Req) -> ReqDraft<'_> {
+    match r {
+        Req::Present => ReqDraft::Present,
+        Req::Shape(u) => ReqDraft::Shape(&heap.types[u]),
+        Req::DivisorNotZero => ReqDraft::DivisorNotZero,
+        Req::StepPositive(v) => ReqDraft::StepPositive(v),
+        Req::InsideDomain(op, s) => ReqDraft::InsideDomain(op, range_of(&heap.ids, s)),
+        Req::WithinExactLimit(op) => ReqDraft::WithinExactLimit(op),
+        Req::PrecisionEnough(op, s) => ReqDraft::PrecisionEnough(op, range_of(&heap.ids, s)),
+        Req::ScalePositive(m, u, x) => ReqDraft::ScalePositive(m, u, number_view(heap, x)),
+        Req::ListNotEmpty => ReqDraft::ListNotEmpty,
+        Req::CountWhole(v) => ReqDraft::CountWhole(v),
+        Req::Match(s) => ReqDraft::Match(range_of(&heap.ids, s)),
+        Req::KeyContainsValue(v) => ReqDraft::KeyContainsValue(v),
+        Req::KeysDistinct(s) => ReqDraft::KeysDistinct(range_of(&heap.ids, s)),
+        Req::Stated(g, s) => ReqDraft::Stated(g, range_of(&heap.ids, s)),
+    }
+}
+
+/// A cell of the heap as a draft: its ranges read from the arrays.
+pub fn view<'a>(heap: &'a Heap, c: &Cell) -> Draft<'a> {
+    match *c {
+        Cell::PathEnd => Draft::PathEnd,
+        Cell::PathPush(p, s) => Draft::PathPush(p, s),
+        Cell::Bool(b) => Draft::Bool(b),
+        Cell::Num(x) => Draft::Num(number_view(heap, x)),
+        Cell::Amount(x, m) => Draft::Amount(number_view(heap, x), measure_view(heap, m)),
+        Cell::Text(s) => Draft::Text(range_of(&heap.words, s)),
+        Cell::Range(a, b) => Draft::Range(a, b),
+        Cell::List(s) => Draft::List(range_of(&heap.ids, s)),
+        Cell::Inst(i) => Draft::Inst(i),
+        Cell::Keyed(r, v) => Draft::Keyed(range_of(&heap.rows, r), range_of(&heap.ids, v)),
+        Cell::Ready(v) => Draft::Ready(v),
+        Cell::Pending(e, f) => Draft::Pending(e, f),
+        Cell::Instance(d, p, s) => Draft::Instance(d, p, range_of(&heap.args, s)),
+        Cell::FrameRoot(i, o) => Draft::FrameRoot(i, o),
+        Cell::Frame(i, o, b, f) => Draft::Frame(i, o, b, f),
+        Cell::Subject(p, m, s) => Draft::Subject(p, m, range_of(&heap.enclosings, s)),
+        Cell::Source(s, r) => Draft::Source(s, req_view(heap, r)),
+        Cell::Violation(s) => Draft::Violation(range_of(&heap.ids, s)),
+    }
+}
+
+/// The most elements that a range goes into the last chunk with.
+const CHUNK: usize = 65536;
+
+/// Puts two slices, one after the other, into one range of an array of chunks: at the end of the
+/// last chunk when they fit there, or else into a new chunk.
+fn put<T: Copy>(chunks: &mut Vec<Vec<T>>, a: &[T], b: &[T]) -> Span {
+    let n = chunks.len();
+    let fits = n > 0
+        && a.len() <= CHUNK
+        && b.len() <= CHUNK - a.len()
+        && chunks[n - 1].len() <= CHUNK - a.len() - b.len();
+    if !fits {
+        chunks.push(Vec::new());
+    }
+    let c = chunks.len() - 1;
+    let start = chunks[c].len();
+    let mut i = 0;
+    while i < a.len() {
+        chunks[c].push(a[i]);
+        i += 1;
+    }
+    let mut j = 0;
+    while j < b.len() {
+        chunks[c].push(b[j]);
+        j += 1;
+    }
+    Span {
+        chunk: c,
+        start,
+        len: a.len() + b.len(),
+    }
+}
+
+/// The open-addressing index of the heap: a slot holds none (0) or an id plus one.
+pub struct Index {
+    pub slots: Vec<usize>,
+}
+
+/// The slot where a run of slots from the slot of a hash has its first empty slot.
+pub fn empty_slot(slots: &[usize], h: usize) -> usize {
+    let n = slots.len();
+    let mut k = h % n;
+    let mut steps = 0;
+    while steps < n && slots[k] != 0 {
+        k = if k + 1 == n { 0 } else { k + 1 };
+        steps += 1;
+    }
+    if slots[k] != 0 {
+        panic!("BUG: an index has more slots than it holds items");
+    }
+    k
 }
 
 /// The heap of an evaluation.
 pub struct Heap {
     pub cells: Vec<Cell>,
+    pub ids: Vec<Vec<usize>>,
+    pub words: Vec<Vec<u32>>,
+    pub dims: Vec<Vec<(usize, i64)>>,
+    pub rows: Vec<Vec<Row>>,
+    pub args: Vec<Vec<Arg>>,
+    pub enclosings: Vec<Vec<Enclosing>>,
+    pub types: Vec<Ty>,
+    pub index: Index,
+    /// The index of each table with keys for `lookup`, made with the table: `lookup_of` gives the
+    /// position in `lookups` of the index of the cell of a table, (id, 0, 0).
+    pub lookups: Vec<KeyedIndex>,
+    pub lookup_of: KeyTable,
 }
 
 impl Heap {
     /// A heap with the empty key as its cell 0.
     pub fn new() -> Heap {
-        let mut heap = Heap { cells: Vec::new() };
-        heap.cells.push(Cell::PathEnd);
+        let mut heap = Heap {
+            cells: Vec::new(),
+            ids: Vec::new(),
+            words: Vec::new(),
+            dims: Vec::new(),
+            rows: Vec::new(),
+            args: Vec::new(),
+            enclosings: Vec::new(),
+            types: Vec::new(),
+            index: Index { slots: vec![0; 16] },
+            lookups: Vec::new(),
+            lookup_of: KeyTable::new(),
+        };
+        heap.intern(Draft::PathEnd);
         heap
     }
 
-    /// The id of a cell that the heap has.
-    pub fn find(&self, cell: &Cell) -> Option<usize> {
-        let mut found = None;
-        let mut i = 0;
-        while found.is_none() && i < self.cells.len() {
-            if same_cell(&self.cells[i], cell) {
-                found = Some(i);
+    /// The ids in a range.
+    pub fn ids_of(&self, s: Span) -> &[usize] {
+        range_of(&self.ids, s)
+    }
+
+    /// The sources of a violation cell.
+    pub fn sources_of(&self, violation: usize) -> &[usize] {
+        match &self.cells[violation] {
+            Cell::Violation(s) => range_of(&self.ids, *s),
+            _ => panic!("BUG: the id of a violation is a violation cell"),
+        }
+    }
+
+    /// The words in a range.
+    pub fn words_of(&self, s: Span) -> &[u32] {
+        range_of(&self.words, s)
+    }
+
+    /// The measures and exponents in a range.
+    pub fn dims_of(&self, s: Span) -> &[(usize, i64)] {
+        range_of(&self.dims, s)
+    }
+
+    /// The rows in a range.
+    pub fn rows_of(&self, s: Span) -> &[Row] {
+        range_of(&self.rows, s)
+    }
+
+    /// The arguments in a range.
+    pub fn args_of(&self, s: Span) -> &[Arg] {
+        range_of(&self.args, s)
+    }
+
+    /// The enclosing elements in a range.
+    pub fn enclosings_of(&self, s: Span) -> &[Enclosing] {
+        range_of(&self.enclosings, s)
+    }
+
+    /// The number of a cell, as a representation.
+    pub fn rational(&self, x: Number) -> Rational {
+        match x {
+            Number::Small(s) => Rational::Small(s),
+            Number::Large(neg, s, n) => {
+                let w = range_of(&self.words, s);
+                let mut numerator = Vec::new();
+                let mut denominator = Vec::new();
+                let mut i = 0;
+                while i < w.len() {
+                    if i < n {
+                        numerator.push(w[i]);
+                    } else {
+                        denominator.push(w[i]);
+                    }
+                    i += 1;
+                }
+                Rational::Large(Parts {
+                    negative: neg,
+                    numerator: Natural { limbs: numerator },
+                    denominator: Natural { limbs: denominator },
+                })
             }
-            i += 1;
+        }
+    }
+
+    /// The measure of a cell, as a measure of the program.
+    pub fn meas(&self, m: Measure) -> Meas {
+        match m {
+            Measure::Ratio => Meas::Ratio,
+            Measure::Dimension(s) => {
+                let d = range_of(&self.dims, s);
+                let mut copy = Vec::new();
+                let mut i = 0;
+                while i < d.len() {
+                    copy.push(d[i]);
+                    i += 1;
+                }
+                Meas::Dimension(copy)
+            }
+        }
+    }
+
+    /// The id of a cell that the heap has equal to a draft.
+    pub fn find(&self, d: Draft) -> Option<usize> {
+        let n = self.index.slots.len();
+        let mut k = hash_draft(d) % n;
+        let mut found = None;
+        let mut steps = 0;
+        while found.is_none() && steps < n && self.index.slots[k] != 0 {
+            let id = self.index.slots[k] - 1;
+            if same_draft(view(self, &self.cells[id]), d) {
+                found = Some(id);
+            }
+            k = if k + 1 == n { 0 } else { k + 1 };
+            steps += 1;
         }
         found
     }
 
-    /// The id of a cell, which is added when the heap has none equal to it. What it holds must
-    /// be ids of the heap.
-    pub fn intern(&mut self, cell: Cell) -> usize {
-        match self.find(&cell) {
+    fn put_number(&mut self, x: NumberDraft) -> Number {
+        match x {
+            NumberDraft::Small(s) => Number::Small(s),
+            NumberDraft::Large(neg, n, d) => {
+                Number::Large(neg, put(&mut self.words, n, d), n.len())
+            }
+        }
+    }
+
+    fn put_measure(&mut self, m: MeasDraft) -> Measure {
+        match m {
+            MeasDraft::Ratio => Measure::Ratio,
+            MeasDraft::Dimension(d) => Measure::Dimension(put(&mut self.dims, d, &[])),
+        }
+    }
+
+    fn put_req(&mut self, r: ReqDraft) -> Req {
+        match r {
+            ReqDraft::Present => Req::Present,
+            ReqDraft::Shape(t) => {
+                self.types.push(copy_ty(t));
+                Req::Shape(self.types.len() - 1)
+            }
+            ReqDraft::DivisorNotZero => Req::DivisorNotZero,
+            ReqDraft::StepPositive(v) => Req::StepPositive(v),
+            ReqDraft::InsideDomain(op, vs) => Req::InsideDomain(op, put(&mut self.ids, vs, &[])),
+            ReqDraft::WithinExactLimit(op) => Req::WithinExactLimit(op),
+            ReqDraft::PrecisionEnough(op, vs) => {
+                Req::PrecisionEnough(op, put(&mut self.ids, vs, &[]))
+            }
+            ReqDraft::ScalePositive(m, u, q) => Req::ScalePositive(m, u, self.put_number(q)),
+            ReqDraft::ListNotEmpty => Req::ListNotEmpty,
+            ReqDraft::CountWhole(v) => Req::CountWhole(v),
+            ReqDraft::Match(vs) => Req::Match(put(&mut self.ids, vs, &[])),
+            ReqDraft::KeyContainsValue(v) => Req::KeyContainsValue(v),
+            ReqDraft::KeysDistinct(k) => Req::KeysDistinct(put(&mut self.ids, k, &[])),
+            ReqDraft::Stated(g, vs) => Req::Stated(g, put(&mut self.ids, vs, &[])),
+        }
+    }
+
+    /// The cell of a draft: its slices put into the arrays.
+    fn place(&mut self, d: Draft) -> Cell {
+        match d {
+            Draft::PathEnd => Cell::PathEnd,
+            Draft::PathPush(p, s) => Cell::PathPush(p, s),
+            Draft::Bool(b) => Cell::Bool(b),
+            Draft::Num(x) => Cell::Num(self.put_number(x)),
+            Draft::Amount(x, m) => {
+                let n = self.put_number(x);
+                Cell::Amount(n, self.put_measure(m))
+            }
+            Draft::Text(w) => Cell::Text(put(&mut self.words, w, &[])),
+            Draft::Range(a, b) => Cell::Range(a, b),
+            Draft::List(ts) => Cell::List(put(&mut self.ids, ts, &[])),
+            Draft::Inst(i) => Cell::Inst(i),
+            Draft::Keyed(rows, vs) => {
+                let r = put(&mut self.rows, rows, &[]);
+                Cell::Keyed(r, put(&mut self.ids, vs, &[]))
+            }
+            Draft::Ready(v) => Cell::Ready(v),
+            Draft::Pending(e, f) => Cell::Pending(e, f),
+            Draft::Instance(d, p, args) => Cell::Instance(d, p, put(&mut self.args, args, &[])),
+            Draft::FrameRoot(i, o) => Cell::FrameRoot(i, o),
+            Draft::Frame(i, o, b, f) => Cell::Frame(i, o, b, f),
+            Draft::Subject(p, m, en) => Cell::Subject(p, m, put(&mut self.enclosings, en, &[])),
+            Draft::Source(s, r) => Cell::Source(s, self.put_req(r)),
+            Draft::Violation(ss) => Cell::Violation(put(&mut self.ids, ss, &[])),
+        }
+    }
+
+    /// The index with twice the slots (or all that a `usize` counts), every cell in it again.
+    fn grow(&mut self) {
+        let n = self.index.slots.len();
+        let size = if n <= usize::MAX / 2 {
+            n * 2
+        } else {
+            usize::MAX
+        };
+        let mut slots = vec![0; size];
+        let mut i = 0;
+        while i < self.cells.len() {
+            let k = empty_slot(&slots, hash_cell(self, &self.cells[i]));
+            slots[k] = i + 1;
+            i += 1;
+        }
+        self.index.slots = slots;
+    }
+
+    /// The id of the cell of a draft, which is added when the heap has none equal to it. What it
+    /// holds must be ids of the heap.
+    pub fn intern(&mut self, d: Draft) -> usize {
+        match self.find(d) {
             Some(id) => id,
             None => {
-                self.cells.push(cell);
-                self.cells.len() - 1
+                if self.cells.len() + 1 > self.index.slots.len() / 2 {
+                    self.grow();
+                }
+                let c = self.place(d);
+                let h = hash_draft(d);
+                self.cells.push(c);
+                let id = self.cells.len() - 1;
+                let k = empty_slot(&self.index.slots, h);
+                self.index.slots[k] = id + 1;
+                id
             }
         }
     }
@@ -260,5 +926,34 @@ impl Heap {
 impl Default for Heap {
     fn default() -> Heap {
         Heap::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arg, Cell, Enclosing, Row};
+    use crate::eval::keyed::KeyedIndex;
+    use crate::eval::outcome::Entry;
+    use crate::eval::table::KeyEntry;
+    use crate::ir::syntax::Ty;
+    use std::mem::size_of;
+
+    /// The sizes in bytes of the items of the vectors that the room of the heap counts (Lean
+    /// `cellBytes`, `chunkBytes`, `tyBytes`, `keyedIndexBytes`, `keyEntryBytes`, `entryBytes`):
+    /// a change of layout must change the Lean constants, whose proofs fit them below
+    /// `isize::MAX`.
+    #[test]
+    fn sizes_of_the_items_of_the_heap_are_those_of_the_lean() {
+        assert_eq!(size_of::<Cell>(), 96);
+        assert_eq!(size_of::<Vec<usize>>(), 24);
+        assert_eq!(size_of::<Vec<u32>>(), 24);
+        assert_eq!(size_of::<Vec<(usize, i64)>>(), 24);
+        assert_eq!(size_of::<Vec<Row>>(), 24);
+        assert_eq!(size_of::<Vec<Arg>>(), 24);
+        assert_eq!(size_of::<Vec<Enclosing>>(), 24);
+        assert_eq!(size_of::<Ty>(), 48);
+        assert_eq!(size_of::<KeyedIndex>(), 168);
+        assert_eq!(size_of::<KeyEntry>(), 32);
+        assert_eq!(size_of::<Entry>(), 32);
     }
 }

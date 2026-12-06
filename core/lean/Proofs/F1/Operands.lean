@@ -56,7 +56,7 @@ def OperandOf (x : Value) (o : primitives.Operand) : Prop :=
 
 /-- What a primitive reads of the value of a cell. -/
 theorem operand_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : Usize}
-    {x : Value} (hv : ValueRep nodes heap.cells.val v.val x) :
+    {x : Value} (hv : ValueRep nodes heap v.val x) :
     eval.cells.operand_of heap v ⦃ r =>
       match Ir.view x with
       | none => r = none
@@ -67,68 +67,73 @@ theorem operand_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {
     rw [given_index_cell heap v _ h]
     simp [Ir.view, OperandOf, primitives.Operand.Ok, primitives.Sc.Valid, primitives.Sc.IsNum,
       DimShape, DimBound, alloc.vec.Vec.new, primitives.Operand.view, primitives.Sc.toIr, dimOf]
-  | num h hv hq =>
+  | num h hr0 hv hq =>
     rw [given_index_cell heap v _ h]
-    step as ⟨r, hr⟩
+    step with rational_spec heap hr0 as ⟨r, hr⟩
     subst hr
     simp [Ir.view, OperandOf, primitives.Operand.Ok, primitives.Sc.Valid, primitives.Sc.IsNum, DimShape,
       DimBound, alloc.vec.Vec.new, primitives.Operand.view, primitives.Sc.toIr, dimOf, hv, hq]
-  | @amt _ r m q n h hv hq hm =>
+  | @amt _ x r m q n h hr0 hv hq hm =>
     rw [given_index_cell heap v _ h]
     cases m with
     | Ratio =>
       cases n with
       | ratio =>
-        step as ⟨r', hr'⟩
+        step with rational_spec heap hr0 as ⟨r', hr'⟩
         subst hr'
         simp [Ir.view, OperandOf, primitives.Operand.Ok, primitives.Sc.Valid, primitives.Sc.IsNum, DimShape,
           DimBound, alloc.vec.Vec.new, primitives.Operand.view, primitives.Sc.toIr, dimOf, hv, hq]
-      | dimension d => simp [MeasRep] at hm
+      | dimension d => simp [CellMeasRep] at hm
     | Dimension dv =>
       cases n with
-      | ratio => simp [MeasRep] at hm
+      | ratio => simp [CellMeasRep] at hm
       | dimension d =>
-        have hd : DimListRep dv.val d := hm
+        obtain ⟨hsp, hd⟩ : SpanIn heap.dims.val dv ∧ DimListRep (spanOf heap.dims.val dv) d := hm
         obtain ⟨hsh, hlt, rfl⟩ := Tt_dimRep_iff.mp hd
-        step as ⟨r', hr'⟩
+        step with rational_spec heap hr0 as ⟨r', hr'⟩
         subst hr'
-        have hcopy := Lists.copy_dimension_spec (alloc.vec.Vec.deref dv)
+        have hds : eval.heap.Heap.dims_of heap dv ⦃ r => r.val = spanOf heap.dims.val dv ⦄ := by
+          unfold eval.heap.Heap.dims_of
+          exact range_of_deref_spec heap.dims dv hsp
+        step with hds as ⟨sl, hsl⟩
+        have hcopy := Lists.copy_dimension_spec sl
         step with hcopy as ⟨c, hc⟩
-        simp only [s1_deref_val] at hc
+        rw [hsl] at hc
         simp [Ir.view, OperandOf, primitives.Operand.Ok, primitives.Sc.Valid, primitives.Sc.IsNum,
           primitives.Operand.view, primitives.Sc.toIr, hv, hq, hc, hsh,
           dimListRep_length hd]
         refine ⟨fun a b hab => hlt (a, b) hab, ?_⟩
         intro hb
         exact dimBound_of_rep hd hb
-  | @text _ s ps h hp =>
+  | @text _ s ps h hs hp =>
     rw [given_index_cell heap v _ h]
-    have hcopy := kd_copy_words_spec (alloc.vec.Vec.deref s)
+    step with words_of_spec heap s hs as ⟨sl, hsl⟩
+    have hcopy := kd_copy_words_spec sl
     step with hcopy as ⟨c, hc⟩
-    simp only [s1_deref_val] at hc
+    rw [hsl] at hc
     simp [Ir.view, OperandOf, primitives.Operand.Ok, primitives.Sc.Valid, primitives.Sc.IsNum, DimShape,
       DimBound, alloc.vec.Vec.new, primitives.Operand.view, primitives.Sc.toIr, dimOf, hc, hp]
   | range h hx hy =>
     rw [given_index_cell heap v _ h]
     simp [Ir.view]
-  | list h ht =>
+  | list h hs ht =>
     rw [given_index_cell heap v _ h]
     simp [Ir.view]
   | inst h hj =>
     rw [given_index_cell heap v _ h]
     simp [Ir.view]
-  | keyed h hr =>
+  | keyed h hs hv hr =>
     rw [given_index_cell heap v _ h]
     simp [Ir.view]
 
 /-- The value that an operand stands for, as a cell: one cell at most. The measures of its
 dimension are below the limit of names. -/
 theorem value_of_operand_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (hwf : WfHeap nodes heap.cells.val) (hwe : WfExprs nodes)
-    (hlen : heap.cells.val.length + 1 ≤ Usize.max) {o : primitives.Operand}
+    (hwf : WfHeap nodes heap)
+    (hlen : heap.cells.val.length + 2 ≤ Usize.max) {o : primitives.Operand}
     (hok : primitives.Operand.Ok o) (hk : ∀ p ∈ o.dimension.val, p.1.val < nameLimit) :
     eval.cells.value_of_operand heap o ⦃ r => Lists.Grew nodes heap r.2 1 ∧
-      ValueRep nodes r.2.cells.val r.1.val o.toValue ⦄ := by
+      ValueRep nodes r.2 r.1.val o.toValue ⦄ := by
   obtain ⟨hsc, hsh, hnum⟩ := hok
   unfold eval.cells.value_of_operand
   obtain ⟨sc, dim⟩ := o
@@ -136,7 +141,7 @@ theorem value_of_operand_spec {nodes : List ir.program.Node} {heap : eval.heap.H
   cases sc with
   | Bool b =>
     simp only [primitives.Operand.toValue, primitives.Sc.toIr, make]
-    exact Lists.value_bool_spec heap b hwf (by omega)
+    exact Lists.value_bool_spec heap b hwf hlen
   | Num r =>
     have hr : Rational.Valid r := hsc
     simp only [alloc.vec.Vec.is_empty, bind_ok]
@@ -146,7 +151,7 @@ theorem value_of_operand_spec {nodes : List ir.program.Node} {heap : eval.heap.H
       have hv : (primitives.Operand.mk (primitives.Sc.Num r) dim).toValue = .num (Rational.toQ r) := by
         simp [primitives.Operand.toValue, primitives.Sc.toIr, make, he, dimOf]
       rw [hv]
-      exact Lists.value_num_spec heap r _ hwf (by omega) hr rfl
+      exact Lists.value_num_spec heap r _ hwf hlen hr rfl
     · have hl0 : ¬ alloc.vec.Vec.length dim = 0 := by simpa [alloc.vec.Vec.length] using he
       simp only [hl0, decide_false, Bool.false_eq_true, ↓reduceIte]
       have hne : dimOf dim.val ≠ 0 := fun h => he ((dimOf_eq_zero_iff hsh).mp h)
@@ -154,19 +159,25 @@ theorem value_of_operand_spec {nodes : List ir.program.Node} {heap : eval.heap.H
           .amt (Rational.toQ r) (.dimension (dimOf dim.val)) := by
         simp [primitives.Operand.toValue, primitives.Sc.toIr, make, hne]
       rw [hv]
-      have hrep : DimRep dim (dimOf dim.val) := Tt_dimRep_iff.mpr ⟨hsh, fun p hp => hk p hp, rfl⟩
-      exact Lists.amount_spec heap r (.Dimension dim) _ _ hwf (by omega) hr rfl hrep
+      have hrep : HeapSpec.MeasDraftRep (.Dimension (alloc.vec.Vec.deref dim))
+          (.dimension (dimOf dim.val)) :=
+        Tt_dimRep_iff.mpr ⟨by simpa [s1_deref_val] using hsh,
+          fun p hp => hk p (by simpa [s1_deref_val] using hp), by simp⟩
+      rw [HeapSpec.number_draft_eq, bind_ok]
+      exact Lists.amount_spec heap r _ _ _ hwf hlen hr rfl hrep
   | Ratio r =>
     have hr : Rational.Valid r := hsc
     have hd : dim.val = [] := hnum (by simp [primitives.Sc.IsNum])
     simp only [primitives.Operand.toValue, primitives.Sc.toIr, make]
-    exact Lists.amount_spec heap r .Ratio _ _ hwf (by omega) hr rfl trivial
+    rw [HeapSpec.number_draft_eq, bind_ok]
+    exact Lists.amount_spec heap r .Ratio _ .ratio hwf hlen hr rfl trivial
   | Text v =>
     simp only [primitives.Operand.toValue, primitives.Sc.toIr, make]
-    obtain ⟨i, heap', hi, hint, hrep⟩ := s1_value_text hwf hwe hlen v _ rfl
+    obtain ⟨i, heap', hi, hint, hrep⟩ := s1_value_text hwf hlen (alloc.vec.Vec.deref v) (v.val.map (·.val))
+      (by simp)
     rw [hi]
     simp only [spec_ok]
-    exact ⟨⟨hint.1, hint.2.1, hint.2.2.2.1, fun hs => s1_small_of_interned hs hint (by simp [S1CellSmall])⟩, hrep⟩
+    exact ⟨⟨hint.1, hint.2.1, hint.2.2.2.1, fun hs => s1_small_of_interned hs hint trivial⟩, hrep⟩
 
 theorem forall₂_snoc' {α β : Type} {R : α → β → Prop} {l : List α} {m : List β} {a : α} {b : β}
     (h : List.Forall₂ R l m) (hab : R a b) : List.Forall₂ R (l ++ [a]) (m ++ [b]) :=
@@ -195,7 +206,7 @@ theorem forall₂_getElem?' {α β : Type} {R : α → β → Prop} {l : List α
 
 /-- What the loop of `operands_of` gives. -/
 theorem operands_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {vs : Slice Usize} {xs : List Value} (hvs : ValuesRep nodes heap.cells.val vs xs)
+    {vs : Slice Usize} {xs : List Value} (hvs : ValuesRep nodes heap vs xs)
     (operands : alloc.vec.Vec primitives.Operand) (i : Usize) (hi : i.val ≤ xs.length)
     (hops : List.Forall₂ OperandOf (xs.take i.val) operands.val) :
     eval.outcomes.operands_of_loop heap vs operands i ⦃ r =>
@@ -218,7 +229,7 @@ theorem operands_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.H
       simp only [hlt', ↓reduceIte]
       obtain ⟨a, ha⟩ : ∃ a, vs.val[j.val]? = some a := ⟨_, List.getElem?_eq_getElem hvl⟩
       obtain ⟨y, hy⟩ : ∃ y, xs[j.val]? = some y := ⟨_, List.getElem?_eq_getElem hlt⟩
-      have hyrep : ValueRep nodes heap.cells.val a.val y :=
+      have hyrep : ValueRep nodes heap a.val y :=
         forall₂_getElem?' hvs (by simp [ha]) hy
       have i0 : Slice.index_usize vs j = ok a := by simp [Slice.index_usize, ha]
       rw [i0]
@@ -264,7 +275,7 @@ theorem operands_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.H
 /-- What `operands_of` gives for the values of the slice: no operands when a value is none of a
 number, a boolean, a text, and one operand for each value otherwise. -/
 theorem operands_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
-    {xs : List Value} (hvs : ValuesRep nodes heap.cells.val vs xs) :
+    {xs : List Value} (hvs : ValuesRep nodes heap vs xs) :
     eval.outcomes.operands_of heap vs ⦃ r =>
       (r = none ∧ ∃ x ∈ xs, Ir.view x = none) ∨
         ∃ ops, r = some ops ∧ List.Forall₂ OperandOf xs ops.val ⦄ := by

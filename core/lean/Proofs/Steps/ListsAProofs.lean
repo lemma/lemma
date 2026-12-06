@@ -21,9 +21,9 @@ theorem StepRefines.firstLast_proof : StepRefines.firstLast :=
   Lists.stepAt_firstLast Helper.force_proof Lists.gvRaise_proof
 
 theorem StepRefines.top_proof : StepRefines.top :=
-  Lists.stepAt_top Helper.gather_proof Pure.strict_proof
+  Lists.stepAt_top Helper.gather_proof
 
 theorem StepRefines.listAppend_proof : StepRefines.listAppend :=
-  Lists.stepAt_listAppend Helper.gather_proof Pure.strict_proof
+  Lists.stepAt_listAppend Helper.gather_proof
 
 end Lemma.Link

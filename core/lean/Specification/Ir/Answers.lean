@@ -105,6 +105,93 @@ inductive SweptValue (c : Ctx) (M : Memo) : Value → Prop where
 
 end
 
+/-! ## The places of a request -/
+
+/-- The parts of an expression that are evaluated in its own frame: all its parts but the body of a
+list operator, which is evaluated in the frame of each element. -/
+def Expr.framedParts (e : Expr) : List Expr :=
+  match e.bodyOp? with
+  | some (l, _) => [l]
+  | none => e.parts
+
+/-- The places that the rule of a place may read, by the outcomes of `M`, whatever the outcomes of
+the places it reads: each part of its expression in its frame (`Expr.framedParts`), the body of a list
+operator in the frame of each element of its list, when the list has a value, and every place that its
+rule reads. -/
+inductive MayRead (c : Ctx) (M : Memo) : Place → Place → Prop where
+  | part {Φ : Frame} {e p : Expr} (hp : p ∈ e.framedParts) : MayRead c M ⟨Φ, e⟩ ⟨Φ, p⟩
+  | element {Φ : Frame} {e l b : Expr} {v : Value} {ts : List Thunk} {t : Thunk} {j : Nat}
+      (hb : e.bodyOp? = some (l, b)) (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts)
+      (ht : ts[j]? = some t) : MayRead c M ⟨Φ, e⟩ ⟨Φ.extend e t (j + 1), b⟩
+  | read {π ρ : Place} {rs : List Place} {o : Outcome} (h : Step c M π rs o) (hr : ρ ∈ rs) :
+      MayRead c M π ρ
+
+mutual
+
+/-- The places of a request, by the outcomes of `M`: the least set that contains the root places,
+every place that the rule of one of them may read (`MayRead`), and, for every value that one of them
+has: for a list, each element that is an expression in a frame; for an instance, the place of each
+member and the size of each unit of its tables. Every place that can have an outcome for the request
+is one of them, also when evaluation does not read it, as a branch that `choose` does not take. -/
+inductive Placed (c : Ctx) (M : Memo) : Place → Prop where
+  | root {π : Place} (h : c.RootPlace π) : Placed c M π
+  | read {π ρ : Place} (hπ : Placed c M π) (h : MayRead c M π ρ) : Placed c M ρ
+  | list {π : Place} {ts : List Thunk} {t : Thunk} {e : Expr} {Φ : Frame}
+      (hπ : Placed c M π) (hv : M π = some (.val (.list ts))) (ht : t ∈ ts)
+      (he : t = .pending e Φ) : Placed c M ⟨Φ, e⟩
+  | inst {v : Value} {j : Instance} {D : Definition} {m : MemberDecl}
+      (hv : PlacedValue c M v) (hj : v = .inst j)
+      (hD : c.prog.definitions[j.definition]? = some D) (hm : m ∈ D.members) :
+      Placed c M ⟨j.frame m.label, m.expr⟩
+  | size {v : Value} {j : Instance} {D : Definition} {t : Table} {r : UnitRow}
+      (hv : PlacedValue c M v) (hj : v = .inst j)
+      (hD : c.prog.definitions[j.definition]? = some D) (ht : t ∈ D.tables) (hr : r ∈ t.rows) :
+      Placed c M ⟨j.sizeFrame, .sizeOf t.measure r.name⟩
+
+/-- A value of a place of the request, and the values inside what it holds. -/
+inductive PlacedValue (c : Ctx) (M : Memo) : Value → Prop where
+  | place {π : Place} {v : Value} (hπ : Placed c M π) (hv : M π = some (.val v)) :
+      PlacedValue c M v
+  | ready {ts : List Thunk} {t : Thunk} {v : Value} (h : PlacedValue c M (.list ts)) (ht : t ∈ ts)
+      (hr : t = .ready v) : PlacedValue c M v
+  | row {rows : List (Instance × List Value)} {j : Instance} {ks : List Value}
+      (h : PlacedValue c M (.keyed rows)) (hr : (j, ks) ∈ rows) : PlacedValue c M (.inst j)
+
+end
+
+mutual
+
+/-- The places of a request (`Placed`) that are reached from the root places through places that have
+an entry in `es`: the rule of a place is read only when the place has an entry. Every swept place of an
+answer is one of them, and every place of the request is one of them in an answer that gives every place
+of the request an entry (`TotalLaw`). -/
+inductive PlacedIn (c : Ctx) (es : List Entry) : Place → Prop where
+  | root {π : Place} (h : c.RootPlace π) : PlacedIn c es π
+  | read {π ρ : Place} (hπ : PlacedIn c es π) (he : HasEntry es π)
+      (h : MayRead c (Memo.ofEntries es) π ρ) : PlacedIn c es ρ
+  | list {π : Place} {ts : List Thunk} {t : Thunk} {e : Expr} {Φ : Frame}
+      (hπ : PlacedIn c es π) (hv : Memo.ofEntries es π = some (.val (.list ts))) (ht : t ∈ ts)
+      (he : t = .pending e Φ) : PlacedIn c es ⟨Φ, e⟩
+  | inst {v : Value} {j : Instance} {D : Definition} {m : MemberDecl}
+      (hv : PlacedInValue c es v) (hj : v = .inst j)
+      (hD : c.prog.definitions[j.definition]? = some D) (hm : m ∈ D.members) :
+      PlacedIn c es ⟨j.frame m.label, m.expr⟩
+  | size {v : Value} {j : Instance} {D : Definition} {t : Table} {r : UnitRow}
+      (hv : PlacedInValue c es v) (hj : v = .inst j)
+      (hD : c.prog.definitions[j.definition]? = some D) (ht : t ∈ D.tables) (hr : r ∈ t.rows) :
+      PlacedIn c es ⟨j.sizeFrame, .sizeOf t.measure r.name⟩
+
+/-- A value of a place of `PlacedIn`, and the values inside what it holds. -/
+inductive PlacedInValue (c : Ctx) (es : List Entry) : Value → Prop where
+  | place {π : Place} {v : Value} (hπ : PlacedIn c es π)
+      (hv : Memo.ofEntries es π = some (.val v)) : PlacedInValue c es v
+  | ready {ts : List Thunk} {t : Thunk} {v : Value} (h : PlacedInValue c es (.list ts)) (ht : t ∈ ts)
+      (hr : t = .ready v) : PlacedInValue c es v
+  | row {rows : List (Instance × List Value)} {j : Instance} {ks : List Value}
+      (h : PlacedInValue c es (.keyed rows)) (hr : (j, ks) ∈ rows) : PlacedInValue c es (.inst j)
+
+end
+
 /-! ## The laws of the functions (12, theorem 0) -/
 
 /-- `eval` gives an answer for the root places, with no more entries than the bound, in which every
@@ -118,6 +205,12 @@ swept or read by a later one. -/
 def SweepLaw (c : Ctx) (bound : Nat) (es : List Entry) : Prop :=
   IsAnswer c es ∧ (∀ π, Swept c (Memo.ofEntries es) π → HasEntry es π) ∧ es.length ≤ bound ∧
     ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i
+
+/-- `total` gives an answer for every place of the request (`Placed`), with no more entries than the
+bound, each of them a place of the request. -/
+def TotalLaw (c : Ctx) (bound : Nat) (es : List Entry) : Prop :=
+  IsAnswer c es ∧ (∀ π, Placed c (Memo.ofEntries es) π → HasEntry es π) ∧ es.length ≤ bound ∧
+    ∀ e ∈ es, Placed c (Memo.ofEntries es) e.place
 
 /-- The places reached from a place by the reads of an answer. -/
 inductive Reached (es : List Entry) (π : Place) : Place → Prop where

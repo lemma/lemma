@@ -92,7 +92,7 @@ theorem junction_val {b : Bool} {os : List Outcome} {o : Outcome} (h : junction 
   split_ifs at h
   · cases h; simp only [Outcome.val.injEq] at hv; exact ⟨_, hv.symm⟩
   · cases h; simp only [Outcome.val.injEq] at hv; exact ⟨_, hv.symm⟩
-  · unfold Outcome.mayYet at h
+  · unfold Outcome.combined at h
     exact absurd hv (violationOf_noValue h v)
 
 theorem foldOut_val {c : Ctx} {Φ : Frame} {op : Op} :

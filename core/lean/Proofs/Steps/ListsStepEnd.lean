@@ -55,7 +55,7 @@ def endForce (heap2 : eval.heap.Heap) (memo : eval.outcome.Memo) (t : Usize)
   | eval.reads.Forced.Got rt o =>
     let reads1 ← loop reads rt 0#usize
     ok (eval.outcome.Stepped.Done reads1 o, heap2)
-  | eval.reads.Forced.Need q => ok (eval.outcome.Stepped.Need q, heap2)
+  | eval.reads.Forced.Need q => ok (eval.outcome.Stepped.Need q 0#usize, heap2)
 
 theorem forces_len_le {M : Memo} {T : Ir.Thunk} {rt : List Place} {o : Outcome}
     (h : Forces M T rt o) : rt.length ≤ 1 := by
@@ -64,9 +64,9 @@ theorem forces_len_le {M : Memo} {T : Ir.Thunk} {rt : List Place} {o : Outcome}
 theorem end_force_char (hF : Helper.force) {ctx : eval.context.Ctx} {heap2 : eval.heap.Heap}
     {c : Ctx} {L : Limits} {memo : eval.outcome.Memo} {es : List Entry}
     (hE2 : StepEnvCore ctx heap2 c L memo es)
-    (t : Usize) (T : Ir.Thunk) (hT : ThunkRep ctx.program.exprs.nodes.val heap2.cells.val t.val T)
+    (t : Usize) (T : Ir.Thunk) (hT : ThunkRep ctx.program.exprs.nodes.val heap2 t.val T)
     (reads : alloc.vec.Vec eval.outcome.Place) (p : eval.outcome.Place) (π : Place)
-    (hreads : reads.val = [p]) (hpp : PlaceRep ctx.program.exprs.nodes.val heap2.cells.val p π)
+    (hreads : reads.val = [p]) (hpp : PlaceRep ctx.program.exprs.nodes.val heap2 p π)
     (loop : alloc.vec.Vec eval.outcome.Place → alloc.vec.Vec eval.outcome.Place → Usize →
       Result (alloc.vec.Vec eval.outcome.Place))
     (hloop : ∀ rd rt : alloc.vec.Vec eval.outcome.Place, rd.val = [p] → rt.val.length ≤ 1 →
@@ -74,11 +74,11 @@ theorem end_force_char (hF : Helper.force) {ctx : eval.context.Ctx} {heap2 : eva
     endForce heap2 memo t reads loop ⦃ r =>
       r.2 = heap2 ∧
       match r.1 with
-      | .Need q => (∃ πq, PlaceRep ctx.program.exprs.nodes.val heap2.cells.val q πq) ∧
-          ∀ πq, PlaceRep ctx.program.exprs.nodes.val heap2.cells.val q πq →
+      | .Need q _ => (∃ πq, PlaceRep ctx.program.exprs.nodes.val heap2 q πq) ∧
+          ∀ πq, PlaceRep ctx.program.exprs.nodes.val heap2 q πq →
             ∃ e Φ', T = .pending e Φ' ∧ πq = ⟨Φ', e⟩ ∧ Memo.ofEntries es πq = none
       | .Done rs o => ∃ rt o', Forces (Memo.ofEntries es) T rt o' ∧
-          DoneRep ctx.program.exprs.nodes.val heap2.cells.val rs o (π :: rt) o' ⦄ := by
+          DoneRep ctx.program.exprs.nodes.val heap2 rs o (π :: rt) o' ⦄ := by
   obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hF ctx heap2 c L memo es t T hE2 hT
   unfold endForce
   rw [hgr]
@@ -100,22 +100,22 @@ theorem end_force_char (hF : Helper.force) {ctx : eval.context.Ctx} {heap2 : eva
 
 theorem end_post {nodes : List ir.program.Node} {heap heap2 : eval.heap.Heap} {c : Ctx}
     {es : List Entry} {Φ : Frame} {le : Expr} {x : Value} {ts' : List Ir.Thunk} {first : Bool}
-    {T : Ir.Thunk} (hg : Grew nodes heap heap2 2) (hx' : x.asList? = some ts') (hne : ts' ≠ [])
+    {T : Ir.Thunk} (hg : Grew nodes heap heap2 3) (hx' : x.asList? = some ts') (hne : ts' ≠ [])
     (hpick : pickEnd first ts' = some T) (r : eval.outcome.Stepped × eval.heap.Heap)
     (hr : r.2 = heap2 ∧
       match r.1 with
-      | .Need q => (∃ πq, PlaceRep nodes heap2.cells.val q πq) ∧
-          ∀ πq, PlaceRep nodes heap2.cells.val q πq →
+      | .Need q _ => (∃ πq, PlaceRep nodes heap2 q πq) ∧
+          ∀ πq, PlaceRep nodes heap2 q πq →
             ∃ e Φ', T = .pending e Φ' ∧ πq = ⟨Φ', e⟩ ∧ Memo.ofEntries es πq = none
       | .Done rs o => ∃ rt o', Forces (Memo.ofEntries es) T rt o' ∧
-          DoneRep nodes heap2.cells.val rs o (⟨Φ, le⟩ :: rt) o') :
-    Grew nodes heap r.2 2 ∧ ∃ ts, x.asList? = some ts ∧
+          DoneRep nodes heap2 rs o (⟨Φ, le⟩ :: rt) o') :
+    Grew nodes heap r.2 3 ∧ ∃ ts, x.asList? = some ts ∧
       (ts = [] → ∃ rs o, r.1 = .Done rs o ∧
-        DoneRep nodes r.2.cells.val rs o [⟨Φ, le⟩] (c.raise Φ .listNotEmpty)) ∧
+        DoneRep nodes r.2 rs o [⟨Φ, le⟩] (c.raise Φ .listNotEmpty)) ∧
       ∀ t, pickEnd first ts = some t →
         (∃ rt o' rs o, Forces (Memo.ofEntries es) t rt o' ∧ r.1 = .Done rs o ∧
-          DoneRep nodes r.2.cells.val rs o (⟨Φ, le⟩ :: rt) o') ∨
-        (∃ q πq, r.1 = .Need q ∧ PlaceRep nodes r.2.cells.val q πq ∧
+          DoneRep nodes r.2 rs o (⟨Φ, le⟩ :: rt) o') ∨
+        (∃ q k πq, r.1 = .Need q k ∧ PlaceRep nodes r.2 q πq ∧
           ∃ e Φ', t = .pending e Φ' ∧ πq = ⟨Φ', e⟩ ∧ Memo.ofEntries es πq = none) := by
   obtain ⟨hr2, hmatch⟩ := hr
   rw [hr2]
@@ -123,10 +123,10 @@ theorem end_post {nodes : List ir.program.Node} {heap heap2 : eval.heap.Heap} {c
   rw [hpick] at ht
   cases ht
   cases hr1 : r.1 with
-  | Need q =>
+  | Need q k =>
     rw [hr1] at hmatch
     obtain ⟨⟨πq, hπq⟩, hmq⟩ := hmatch
-    exact Or.inr ⟨q, πq, rfl, hπq, hmq πq hπq⟩
+    exact Or.inr ⟨q, k, πq, rfl, hπq, hmq πq hπq⟩
   | Done rs o =>
     rw [hr1] at hmatch
     obtain ⟨rt, o', hfor, hdr⟩ := hmatch
@@ -136,24 +136,24 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
     (place : eval.outcome.Place) (l : Usize) (first : Bool) (Φ : Frame) (le : Expr)
-    (hΦ : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hle : ExprRep ctx.program.exprs.nodes.val l.val le) (hroom : ListRoom heap) :
     (∃ v, Memo.ofEntries es ⟨Φ, le⟩ = some (.val v) ∧ v.asList? = none ∧
       ∃ e, eval.steps_lists.step_end ctx heap memo place l first = .fail e) ∨
     eval.steps_lists.step_end ctx heap memo place l first ⦃ r =>
-      Grew ctx.program.exprs.nodes.val heap r.2 2 ∧
+      Grew ctx.program.exprs.nodes.val heap r.2 3 ∧
       match Memo.ofEntries es ⟨Φ, le⟩, r.1 with
-      | none, .Need p => PlaceRep ctx.program.exprs.nodes.val r.2.cells.val p ⟨Φ, le⟩
+      | none, .Need p _ => PlaceRep ctx.program.exprs.nodes.val r.2 p ⟨Φ, le⟩
       | some (.violation ss hs), .Done rs o =>
-        DoneRep ctx.program.exprs.nodes.val r.2.cells.val rs o [⟨Φ, le⟩] (.violation ss hs)
+        DoneRep ctx.program.exprs.nodes.val r.2 rs o [⟨Φ, le⟩] (.violation ss hs)
       | some (.val v), s => ∃ ts, v.asList? = some ts ∧
           (ts = [] → ∃ rs o, s = .Done rs o ∧
-            DoneRep ctx.program.exprs.nodes.val r.2.cells.val rs o [⟨Φ, le⟩]
+            DoneRep ctx.program.exprs.nodes.val r.2 rs o [⟨Φ, le⟩]
               (c.raise Φ .listNotEmpty)) ∧
           ∀ t, pickEnd first ts = some t →
             (∃ rt o' rs o, Forces (Memo.ofEntries es) t rt o' ∧ s = .Done rs o ∧
-              DoneRep ctx.program.exprs.nodes.val r.2.cells.val rs o (⟨Φ, le⟩ :: rt) o') ∨
-            (∃ q πq, s = .Need q ∧ PlaceRep ctx.program.exprs.nodes.val r.2.cells.val q πq ∧
+              DoneRep ctx.program.exprs.nodes.val r.2 rs o (⟨Φ, le⟩ :: rt) o') ∨
+            (∃ q k πq, s = .Need q k ∧ PlaceRep ctx.program.exprs.nodes.val r.2 q πq ∧
               ∃ e Φ', t = .pending e Φ' ∧ πq = ⟨Φ', e⟩ ∧ Memo.ofEntries es πq = none)
       | _, _ => False ⦄ := by
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
@@ -167,7 +167,7 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
     have hh1' : heap1 = heap := hh1
     subst hh1'
     simp only [hr, Std.bind_ok]
-    have hg0 : Grew ctx.program.exprs.nodes.val heap1 heap1 2 := (Grew.refl hwf).mono (by omega)
+    have hg0 : Grew ctx.program.exprs.nodes.val heap1 heap1 3 := (Grew.refl hwf).mono (by omega)
     cases lr with
     | Need p =>
       refine (spec_ok _).mpr ⟨hg0, ?_⟩
@@ -197,7 +197,7 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
           obtain ⟨hpp, hvx, ts', hx', hn, hlts⟩ := hmatch
           step with one_read_spec p as ⟨reads, hreads⟩
           have hreads' : reads.val = [p] := hreads
-          have hlen2 : heap1.cells.val.length + 2 < Usize.max := by have := hroom.1; omega
+          have hlen2 : heap1.cells.val.length + 3 < Usize.max := by have := hroom.1; omega
           have hcap : ∀ rt : alloc.vec.Vec eval.outcome.Place, rt.val.length ≤ 1 →
               [p].length + rt.val.length ≤ Usize.max := by
             intro rt h; simp only [List.length_singleton]; have := hroom.1; omega
@@ -207,8 +207,8 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
               rw [← hn, hn0]; rfl
             simp only [hn0, ↓reduceIte]
             obtain ⟨o2, heap2, hr2, hext2, hlen2', hcs2, hw2, hor⟩ :=
-              hR ctx heap1 c place.frame Φ eval.heap.Req.ListNotEmpty .listNotEmpty
-                ⟨hE.1.1, hE.2.1.1, hwf, hE.2.2.2.1⟩ hΦ trivial hlen2 hroom.2
+              hR ctx heap1 c place.frame Φ eval.heap.Requirement.ListNotEmpty .listNotEmpty
+                ⟨hE.1.1, hE.2.1.1, hwf, hE.2.2.2.1, hE.2.1.2.2.2.2⟩ hΦ trivial hlen2 hroom.2
             rw [hr2]
             simp only [Std.bind_ok]
             refine (spec_ok _).mpr ⟨⟨hext2, hw2, by omega, fun _ => hcs2⟩, ts', hx',
@@ -227,7 +227,7 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
               simp only [Bool.false_eq_true, ↓reduceIte]
               step as ⟨i, hi⟩
               have hidx : i.val = ts'.length - 1 := by omega
-              step with element_spec heap1 v i x ts' hwf hlen2 hvx hx' (by omega) as
+              step with element_spec heap1 v i x ts' hwf (by omega) hvx hx' (by omega) as
                 ⟨t, heap2, hg2, hT⟩
               have hE2 := gv_stepEnv_ext hE.core hg2.1 hg2.2.1
               have hEF := end_force_char hF hE2 t _ hT reads p ⟨Φ, le⟩ hreads' (placeMono hg2.1 hpp)
@@ -238,10 +238,10 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
               have hpick : pickEnd false ts' = some ts'[i.val] := by
                 rw [pickEnd_eq]
                 simp [endIndex, hidx, List.getElem?_eq_getElem (show ts'.length - 1 < ts'.length by omega)]
-              exact end_post hg2 hx' hne hpick r hr
+              exact end_post (hg2.mono (by omega)) hx' hne hpick r hr
             · -- first
               simp only [↓reduceIte]
-              step with element_spec heap1 v 0#usize x ts' hwf hlen2 hvx hx' (by simpa using hlpos) as
+              step with element_spec heap1 v 0#usize x ts' hwf (by omega) hvx hx' (by simpa using hlpos) as
                 ⟨t, heap2, hg2, hT⟩
               have hE2 := gv_stepEnv_ext hE.core hg2.1 hg2.2.1
               have hEF := end_force_char hF hE2 t _ hT reads p ⟨Φ, le⟩ hreads' (placeMono hg2.1 hpp)
@@ -252,7 +252,7 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
               have hpick : pickEnd true ts' = some ts'[0] := by
                 rw [pickEnd_eq]
                 simp [endIndex, List.getElem?_eq_getElem hlpos]
-              exact end_post hg2 hx' hne hpick r hr
+              exact end_post (hg2.mono (by omega)) hx' hne hpick r hr
 
 /-- The expression of `first` or of `last`. -/
 def endExpr (first : Bool) (x : Expr) : Expr := if first then .first x else .last x
@@ -360,7 +360,7 @@ theorem stepAt_firstLast (hF : Helper.force) (hR : GvRaise) : StepRefines.firstL
     · exact ⟨false, _, rfl⟩
   subst hex
   obtain ⟨a, hle, hRe⟩ : ∃ a, ExprRep ctx.program.exprs.nodes.val a.val x ∧
-      eval.steps.step ctx heap memo place = eval.steps_lists.step_end ctx heap memo place a first := by
+      eval.steps.step ctx heap memo place 0#usize = eval.steps_lists.step_end ctx heap memo place a first := by
     cases first
     · simp only [endExpr, Bool.false_eq_true, ↓reduceIte] at hop
       cases hop
@@ -379,7 +379,7 @@ theorem stepAt_firstLast (hF : Helper.force) (hR : GvRaise) : StepRefines.firstL
     · obtain ⟨⟨s0, h0⟩, hr0, hg, hpost⟩ := spec_imp_exists hspec
       have hrr : (s0, h0) = (s, heap') := by rw [hr0] at hok; simpa using hok
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj hrr
-      have hgl : h0.cells.val.length ≤ heap.cells.val.length + 2 := hg.2.2.1
+      have hgl : h0.cells.val.length ≤ heap.cells.val.length + 3 := hg.2.2.1
       refine ⟨hg.1, hg.2.1, hg.2.2.2 hE.2.2.2.2.2.2.2.2, ?_⟩
       cases s0 with
       | Done rs o =>
@@ -400,12 +400,12 @@ theorem stepAt_firstLast (hF : Helper.force) (hR : GvRaise) : StepRefines.firstL
               obtain ⟨rfl, rfl⟩ := hs'
               exact ⟨_, _, hd, end_step_empty first hm hv, by omega⟩
             · obtain ⟨t, ht⟩ := pickEnd_some first ts hts
-              rcases hpk t ht with ⟨rt, o', rs1, o1, hfor, hs, hd⟩ | ⟨q, πq, hs, _⟩
+              rcases hpk t ht with ⟨rt, o', rs1, o1, hfor, hs, hd⟩ | ⟨q, k, πq, hs, _⟩
               · have hs' := eval.outcome.Stepped.Done.inj hs
                 obtain ⟨rfl, rfl⟩ := hs'
                 exact ⟨_, _, hd, end_step_force first hm hv ht hfor, by omega⟩
               · cases hs
-      | Need q =>
+      | Need q k =>
         cases hm : Memo.ofEntries es ⟨Φ, x⟩ with
         | none =>
           rw [hm] at hpost
@@ -425,9 +425,9 @@ theorem stepAt_firstLast (hF : Helper.force) (hR : GvRaise) : StepRefines.firstL
               obtain ⟨rs1, o1, hs, hd⟩ := hemp rfl
               cases hs
             · obtain ⟨t, ht⟩ := pickEnd_some first ts hts
-              rcases hpk t ht with ⟨rt, o', rs1, o1, hfor, hs, hd⟩ | ⟨q', πq, hs, hπq, e', Φ', hT, hπeq, hnone⟩
+              rcases hpk t ht with ⟨rt, o', rs1, o1, hfor, hs, hd⟩ | ⟨q', k', πq, hs, hπq, e', Φ', hT, hπeq, hnone⟩
               · cases hs
-              · have hq : q' = q := (eval.outcome.Stepped.Need.inj hs).symm
+              · have hq : q' = q := (eval.outcome.Stepped.Need.inj hs).1.symm
                 subst hq
                 refine ⟨⟨πq, hπq⟩, by omega, fun πq2 hπ2 M' rs' o' hext' hstep => ?_⟩
                 have : πq2 = πq := Lists.placeFun hπ2 hπq
@@ -444,7 +444,7 @@ theorem stepAt_firstLast (hF : Helper.force) (hR : GvRaise) : StepRefines.firstL
     · obtain ⟨⟨s0, h0⟩, hr0, hext, hpost⟩ := spec_imp_exists hspec
       cases s0 with
       | Done rs1 o1 => exact ⟨rs1, o1, h0, hr0⟩
-      | Need q =>
+      | Need q k =>
         exfalso
         rcases end_step_inv first hstep with ⟨hl, hn', _⟩ | ⟨v', hl, hv', _⟩ | ⟨v', ts, T, rt, hl, hv', hpk, hfor, _⟩
         · rw [hl] at hpost
@@ -459,7 +459,7 @@ theorem stepAt_firstLast (hF : Helper.force) (hR : GvRaise) : StepRefines.firstL
         · rw [hl] at hpost
           obtain ⟨ts0, hv0, hemp, hpk0⟩ := hpost
           rw [hv'] at hv0; cases hv0
-          rcases hpk0 T hpk with ⟨rt', o', rs1, o1, hfor', hs, hd⟩ | ⟨q', πq, hs, hπq, e', Φ', hT, hπeq, hnone⟩
+          rcases hpk0 T hpk with ⟨rt', o', rs1, o1, hfor', hs, hd⟩ | ⟨q', k', πq, hs, hπq, e', Φ', hT, hπeq, hnone⟩
           · cases hs
           · subst hT
             cases hfor with

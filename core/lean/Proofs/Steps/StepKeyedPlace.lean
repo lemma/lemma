@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.KeyedPlaces
+public import Proofs.Steps.PureIntern
 public import Proofs.Steps.ListsOperand
 public import Proofs.Steps.PureGets
 public import Proofs.ListKeys
@@ -17,28 +18,36 @@ namespace Lemma.Proofs
 open Lemma.Ir
 
 /-- The memo gives an outcome to a place only when it has an entry of the place. -/
-theorem get_found (memo : eval.outcome.Memo) (p : eval.outcome.Place) :
+theorem get_found (memo : eval.outcome.Memo) (p : eval.outcome.Place)
+    (hx : MemoIndexAgrees memo) :
     eval.reads.get memo p ⦃ r => ∀ o, r = some o →
       ∃ e ∈ memo.entries.val, e.place.frame = p.frame ∧ e.place.expr = p.expr ⦄ := by
   unfold eval.reads.get
-  step with index_of_spec memo p as ⟨o, hnone, hsome⟩
+  obtain ⟨o, ho, hf⟩ := spec_imp_exists (MemoSpec.index_of_spec memo p hx)
+  rw [ho, bind_ok]
   cases o with
-  | none => simp
+  | none => simp [core.option.Option.map_none, spec_ok]
   | some f =>
-    obtain ⟨e, he, hq, -⟩ := hsome f rfl
-    simp only []
-    rw [vec_index_usize_ok memo.entries f e he]
-    simp only [Std.bind_ok, spec_ok]
+    obtain ⟨e, he, hep⟩ := hf
+    simp only [core.option.Option.map_some,
+      eval.reads.get.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOutcome,
+      eval.reads.get.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOutcome.call_once]
+    have hix : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice eval.outcome.Entry)
+        memo.entries f = ok e := by
+      simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, he]
+    simp only [hix, bind_ok, bind_tc_ok, spec_ok]
     intro o' _
-    exact ⟨e, List.mem_of_getElem? he, hq⟩
+    exact ⟨e, List.mem_of_getElem? he, ((MemoSpec.place_eq_iff _ _).mp hep)⟩
 
 /-- A place that an entry of the memo has is a place of the heap: its frame is a cell of it. -/
-theorem memo_frame_lt {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
-    {memo : eval.outcome.Memo} {es : List Entry} (hm : MemoRep nodes cs memo es)
-    {e : eval.outcome.Entry} (he : e ∈ memo.entries.val) : e.place.frame.val < cs.length := by
-  unfold MemoRep at hm
-  generalize memo.entries.val = E at hm he
-  induction hm with
+theorem memo_frame_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {memo : eval.outcome.Memo} {es : List Entry} (hm : MemoReads nodes heap memo es)
+    {e : eval.outcome.Entry} (he : e ∈ memo.entries.val) :
+    e.place.frame.val < heap.cells.val.length := by
+  have hl := hm.1.1
+  clear hm
+  generalize memo.entries.val = E at hl he
+  induction hl with
   | nil => simp at he
   | cons hr _ ih =>
     rcases List.mem_cons.mp he with rfl | he
@@ -47,33 +56,27 @@ theorem memo_frame_lt {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
 
 theorem kd_make_frame_cases {nodes : List ir.program.Node} (heap : eval.heap.Heap) (inst : Usize)
     (owner : Option Usize) (I : Instance) (ol : Option Nat)
-    (hwf : WfHeap nodes heap.cells.val) (hlen : heap.cells.val.length < Usize.max)
-    (hI : InstanceRep nodes heap.cells.val inst.val I) (ho : OptNatRep owner ol) :
+    (hwf : WfHeap nodes heap) (hlen : heap.cells.val.length + 2 ≤ Usize.max)
+    (hI : InstanceRep nodes heap inst.val I) (ho : OptNatRep owner ol) :
     eval.cells.make_frame heap inst owner ⦃ r => Grew nodes heap r.2 1 ∧
-      FrameRep nodes r.2.cells.val r.1.val (.mk I [] ol) ∧
+      FrameRep nodes r.2 r.1.val (.mk I [] ol) ∧
       (r.2 = heap ∨ (r.2.cells.val.length = heap.cells.val.length + 1 ∧
         r.1.val = heap.cells.val.length)) ⦄ := by
-  obtain ⟨r, hr, hpost⟩ := spec_imp_exists (kd_make_frame_spec heap inst owner I ol hwf hlen hI ho)
-  have hc := intern_cases heap (eval.heap.Cell.Frame inst (alloc.vec.Vec.new eval.heap.Bind) owner)
-    hlen (fun c _ => same_cell_frame c inst _ owner)
-  unfold eval.cells.make_frame at hr ⊢
-  obtain ⟨r', hr', hpost'⟩ := spec_imp_exists hc
-  rw [hr] at hr'
-  have e := Result.ok_injective hr'
-  subst e
-  rw [hr]
-  refine (spec_ok _).mpr ⟨hpost.1, hpost.2, ?_⟩
-  rcases hpost' with ⟨-, h2⟩ | ⟨h1, h2, -⟩
-  · exact Or.inl h2
-  · exact Or.inr ⟨by rw [h2]; simp, h1⟩
+  obtain ⟨f, heap', hf, hint, hfr⟩ := s1_make_frame hwf hlen inst I hI owner ol ho
+  rw [hf]
+  refine (spec_ok _).mpr ⟨⟨hint.1, hint.2.1, hint.2.2.2.1,
+    fun hs => s1_small_of_interned hs hint trivial⟩, hfr, ?_⟩
+  rcases hint.2.2.2.2.1 with h | ⟨c', h1, h2⟩
+  · exact Or.inl h
+  · exact Or.inr ⟨by rw [h1]; simp, h2⟩
 
 theorem kd_member_place_cases {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (inst label expr : Usize) (I : Instance) (l : Nat) (e : Expr)
-    (hwf : WfHeap nodes heap.cells.val) (hlen : heap.cells.val.length < Usize.max)
-    (hI : InstanceRep nodes heap.cells.val inst.val I) (hl : NatRep label l)
+    (hwf : WfHeap nodes heap) (hlen : heap.cells.val.length + 2 ≤ Usize.max)
+    (hI : InstanceRep nodes heap inst.val I) (hl : NatRep label l)
     (he : ExprRep nodes expr.val e) :
     eval.cells.member_place heap inst label expr ⦃ r => Grew nodes heap r.2 1 ∧
-      PlaceRep nodes r.2.cells.val r.1 ⟨I.frame l, e⟩ ∧
+      PlaceRep nodes r.2 r.1 ⟨I.frame l, e⟩ ∧
       (r.2 = heap ∨ (r.2.cells.val.length = heap.cells.val.length + 1 ∧
         r.1.frame.val = heap.cells.val.length)) ⦄ := by
   unfold eval.cells.member_place
@@ -100,24 +103,24 @@ rule fails; otherwise the place, and the heap grows by at most the frame, which 
 which is the cell that it makes, when it makes one. -/
 theorem key_place_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (i m : Usize)
     (I : Instance) (D : Definition) (hpe : PureEnv ctx heap c)
-    (hI : InstanceRep ctx.program.exprs.nodes.val heap.cells.val i.val I)
+    (hI : InstanceRep ctx.program.exprs.nodes.val heap i.val I)
     (hD : c.prog.definitions[I.definition]? = some D) (hm : m.val < D.key.length) :
     (D.member D.key[m.val] = none ∧ ∃ e, eval.keyed.key_place ctx heap i m = .fail e) ∨
     eval.keyed.key_place ctx heap i m ⦃ r => ∃ md, D.member D.key[m.val] = some md ∧
       Grew ctx.program.exprs.nodes.val heap r.2 1 ∧
       (r.2 = heap ∨ (r.2.cells.val.length = heap.cells.val.length + 1 ∧
         r.1.frame.val = heap.cells.val.length)) ∧
-      PlaceRep ctx.program.exprs.nodes.val r.2.cells.val r.1 ⟨I.frame D.key[m.val], md.expr⟩ ⦄ := by
-  obtain ⟨hP, -, hwf, -, hroomH, hsm⟩ := hpe
-  have hroom : heap.cells.val.length < Usize.max := by unfold HeapRoom at hroomH; omega
+      PlaceRep ctx.program.exprs.nodes.val r.2 r.1 ⟨I.frame D.key[m.val], md.expr⟩ ⦄ := by
+  obtain ⟨hP, -, hwf, -, hroomH, hsm, hT⟩ := hpe
+  have hroom : heap.cells.val.length + 2 ≤ Usize.max := by unfold HeapRoom at hroomH; omega
   unfold eval.keyed.key_place
   cases hI with
-  | @mk _ dd pp args dl kk al hcell hd hpath ha =>
+  | @mk _ dd pp args dl kk al hcell hd hpath hs ha =>
     have h3 : eval.cells.instance_definition heap i ⦃ r => r = dd ⦄ := by
       rw [given_instance_definition heap i dd pp args hcell]
       exact (spec_ok _).mpr rfl
-    have hI' : InstanceRep ctx.program.exprs.nodes.val heap.cells.val i.val (.mk dl kk al) :=
-      InstanceRep.mk hcell hd hpath ha
+    have hI' : InstanceRep ctx.program.exprs.nodes.val heap i.val (.mk dl kk al) :=
+      InstanceRep.mk hcell hd hpath hs ha
     obtain ⟨d', hd'r, hd'⟩ := spec_imp_exists h3
     subst hd'
     rw [hd'r]
@@ -144,7 +147,7 @@ theorem key_place_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx
     rw [hidx]
     simp only [Std.bind_ok]
     obtain ⟨hh, hlabr⟩ := kd_forall₂_getElem hkey (j := m.val) hlen
-    obtain ⟨o, hor, ho⟩ := spec_imp_exists (kd_member_expr_spec ctx c.prog hP d' rd.key.val[m.val])
+    obtain ⟨o, hor, ho⟩ := spec_imp_exists (kd_member_expr_spec ctx c.prog hP hT d' rd.key.val[m.val])
     rw [hor]
     simp only [Std.bind_ok]
     rw [hdl, hD'] at ho
@@ -171,13 +174,13 @@ theorem key_place_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx
 /-- The number of members of the key of an instance. -/
 theorem key_len_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (P : Program)
     (hp : ProgramRep ctx.program P) (inst : Usize) (I : Instance)
-    (hI : InstanceRep ctx.program.exprs.nodes.val heap.cells.val inst.val I) :
+    (hI : InstanceRep ctx.program.exprs.nodes.val heap inst.val I) :
     (P.definitions[I.definition]? = none ∧ ∃ e, eval.keyed.key_len ctx heap inst = .fail e) ∨
     ∃ D, P.definitions[I.definition]? = some D ∧
       eval.keyed.key_len ctx heap inst ⦃ r => r.val = D.key.length ⦄ := by
   unfold eval.keyed.key_len
   cases hI with
-  | @mk _ dd pp args dl kk al hcell hd hpath ha =>
+  | @mk _ dd pp args dl kk al hcell hd hpath hs ha =>
     have h3 : eval.cells.instance_definition heap inst ⦃ r => r = dd ⦄ := by
       rw [given_instance_definition heap inst dd pp args hcell]
       exact (spec_ok _).mpr rfl

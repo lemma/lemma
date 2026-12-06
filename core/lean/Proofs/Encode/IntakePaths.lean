@@ -1,5 +1,6 @@
 module
 public import Proofs.Encode.IntakeCtx
+public import Proofs.Heap.Parts
 
 /-! `path_segments` and `path_of_prefix` (`core/src/eval/cells.rs`) against `PathRep`. -/
 
@@ -12,13 +13,13 @@ namespace Lemma.Link.Encode
 open Lemma.Ir
 
 /-- The cell `i` of a well formed heap that stands for the empty key is the cell 0. -/
-theorem pathRep_nil_zero {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    (hw : WfHeap nodes cells) {i : Nat} (h : PathRep cells i []) : i = 0 := by
-  have h0 : PathRep cells 0 [] := PathRep.nil hw.1
+theorem pathRep_nil_zero {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : WfHeap nodes heap) {i : Nat} (h : PathRep heap i []) : i = 0 := by
+  have h0 : PathRep heap 0 [] := PathRep.nil hw.1
   exact hw.2.2.1 i 0 [] h h0
 
-theorem pathRep_zero {cells : List eval.heap.Cell} (h0 : cells[0]? = some .PathEnd) {k : Key}
-    (h : PathRep cells 0 k) : k = [] := by
+theorem pathRep_zero {heap : eval.heap.Heap} (h0 : heap.cells.val[0]? = some .PathEnd) {k : Key}
+    (h : PathRep heap 0 k) : k = [] := by
   cases h with
   | nil _ => rfl
   | push hc _ _ => rw [h0] at hc; cases hc
@@ -54,21 +55,18 @@ theorem path_loop1_spec (back forward : alloc.vec.Vec eval.heap.Seg) (i : Usize)
       rw [hfw, this]; simp
   · exact ⟨hi, hf⟩
 
-theorem pathRep_lt {cells : List eval.heap.Cell} {i : Nat} {k : Key} (h : PathRep cells i k) :
-    i < cells.length := by
-  cases h with
-  | nil hn => exact (List.getElem?_eq_some_iff.mp hn).1
-  | push hn _ _ => exact (List.getElem?_eq_some_iff.mp hn).1
+theorem pathRep_lt {heap : eval.heap.Heap} {i : Nat} {k : Key} (h : PathRep heap i k) :
+    i < heap.cells.val.length := h.lt
 
 theorem path_loop0_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    (hw : WfHeap nodes heap.cells.val) (path : Usize) (k : Key)
-    (hp : PathRep heap.cells.val path.val k) :
+    (hw : WfHeap nodes heap) (path : Usize) (k : Key)
+    (hp : PathRep heap path.val k) :
     eval.cells.path_segments_loop0 heap (alloc.vec.Vec.new eval.heap.Seg) path ⦃ r =>
       List.Forall₂ SegRep r.val.reverse k ∧ r.val.length ≤ path.val ⦄ := by
   unfold eval.cells.path_segments_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec eval.heap.Seg × Usize) => q.2.val)
-    (inv := fun q => ∃ kc suffix, PathRep heap.cells.val q.2.val kc ∧ k = kc ++ suffix ∧
+    (inv := fun q => ∃ kc suffix, PathRep heap q.2.val kc ∧ k = kc ++ suffix ∧
       List.Forall₂ SegRep q.1.val.reverse suffix ∧ q.1.val.length + q.2.val ≤ path.val)
   · rintro ⟨bk, cur⟩ ⟨kc, suffix, hkc, hk, hsuf, hlen⟩
     simp only at hkc hk hsuf hlen ⊢
@@ -108,8 +106,8 @@ theorem path_loop0_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
   · exact ⟨k, [], hp, by simp, by simp, by simp⟩
 
 theorem path_segments_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    (hw : WfHeap nodes heap.cells.val) (path : Usize) (k : Key)
-    (hp : PathRep heap.cells.val path.val k) :
+    (hw : WfHeap nodes heap) (path : Usize) (k : Key)
+    (hp : PathRep heap path.val k) :
     eval.cells.path_segments heap path ⦃ r => List.Forall₂ SegRep r.val k ∧
       r.val.length ≤ path.val ⦄ := by
   unfold eval.cells.path_segments

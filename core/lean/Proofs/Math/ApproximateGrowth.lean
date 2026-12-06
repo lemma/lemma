@@ -283,8 +283,8 @@ theorem exp_tiny {t : ℝ} (h : (256 : ℕ) ≤ t) : Real.exp (-t) ≤ 1 / 2 ^ 1
   rw [Real.exp_neg, ← one_div]
   exact one_div_le_one_div_of_le (by positivity) (exp_ge_of_whole (k := 128) h)
 
-theorem exp_of_spec {a : math.rationals.Rational} (ha : Operand a) (hne : Rational.value a ≠ 0) :
-    math.approximate.exp_of a ⦃ r => Approximates (Real.exp (Rational.value a)) r ⦄ := by
+theorem exp_of_spec {a : math.rationals.Parts} (ha : Parts.Operand a) (hne : Parts.value a ≠ 0) :
+    math.approximate.exp_of a ⦃ r => Approximates (Real.exp (Parts.value a)) r ⦄ := by
   unfold math.approximate.exp_of
   have hu : 4294967295 ≤ Usize.max := by scalar_tac
   step with divide_sized ha.numerator ha.wf.denominator ha.wf.pos (by omega)
@@ -307,7 +307,7 @@ theorem exp_of_spec {a : math.rationals.Rational} (ha : Operand a) (hne : Ration
     norm_num
     linarith
   split_ifs with hneg
-  · have hval : (Rational.value a : ℝ) = -magnitude a := by rw [value_real, ite_eq_left hneg]
+  · have hval : (Parts.value a : ℝ) = -magnitude a := by rw [value_real, ite_eq_left hneg]
     rw [hval] at hi ⊢
     step with is_below_spec (n := 8#usize) (hd.mono (by omega : 1024 ≤ 4000)) as ⟨b, hb⟩
     have hb : b = true ↔ Natural.value d.quotient < 2 ^ 8 := hb
@@ -327,7 +327,7 @@ theorem exp_of_spec {a : math.rationals.Rational} (ha : Operand a) (hne : Ration
         have h2 : ((256 : ℕ) : ℝ) ≤ Natural.value d.quotient := by exact_mod_cast h1
         exact h2.trans hund.le
       exact (rounded_tiny (Real.exp_pos _) (exp_tiny h256) false).symm
-  · have hval : (Rational.value a : ℝ) = magnitude a := by rw [value_real, ite_eq_right hneg]
+  · have hval : (Parts.value a : ℝ) = magnitude a := by rw [value_real, ite_eq_right hneg]
     rw [hval] at hi ⊢
     step with is_below_spec (n := 15#usize) (hd.mono (by omega : 1024 ≤ 4000)) as ⟨b, hb⟩
     have hb : b = true ↔ Natural.value d.quotient < 2 ^ 15 := hb
@@ -361,6 +361,8 @@ theorem exp_spec {a : math.rationals.Rational} (ha : Operand a) :
   · refine spec_mono unity_spec fun r hr => hr.rational ?_
     rw [hb.mp h]
     simp
-  · exact exp_of_spec ha fun hz => h (hb.mpr hz)
+  · step with parts_operand ha as ⟨p, hp, hpo, hpv⟩
+    rw [← hpv]
+    exact exp_of_spec hp fun hz => h (hb.mpr (by rw [← hpv]; exact hz))
 
 end Lemma.Proofs.Approximate

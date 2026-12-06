@@ -77,7 +77,7 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
   have hnamesLen : (alloc.vec.Vec.deref names).val.length = A.fl.length := by
     rw [s1_deref_val, hn1]
     simp [hOk.len_eq]
-  have hosr : List.Forall₂ (OutcomeRep A.nodes h1.cells.val) (alloc.vec.Vec.deref os).val osP := by
+  have hosr : List.Forall₂ (OutcomeRep A.nodes h1) (alloc.vec.Vec.deref os).val osP := by
     rw [s1_deref_val]; exact hst.os
   have hnl : List.Forall₂ (fun (p : Usize × Usize) (q : Nat × Nat) =>
       NatRep p.1 q.1 ∧ NatRep p.2 q.2) (alloc.vec.Vec.deref names).val A.names := by
@@ -103,10 +103,10 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
   have hcs2 : CellsSmall heap2 := H.sizeSmall A.ctx h1 A.c (alloc.vec.Vec.deref names) (alloc.vec.Vec.deref os) osP hpure1 hosr A.names hnl
     hnodes hroomS sizes heap2 hsp
   have hE2 : StepEnvCore A.ctx heap2 A.c A.L A.memo A.es := ga_stepEnv_ext hE1 hext2 hwf2
-  have hext02 : HeapExtends A.heap0 heap2 := hst.ext.trans hext2
+  have hext02 : HeapExtends A.heap0 heap2 := HeapSpec.heapExtends_trans hst.ext hext2
   rw [hsp]
   simp
-  have hplaces' : List.Forall₂ (PlaceRep A.nodes heap2.cells.val) (alloc.vec.Vec.deref sizes).val
+  have hplaces' : List.Forall₂ (PlaceRep A.nodes heap2) (alloc.vec.Vec.deref sizes).val
       (sizePlaces A.names osP) := by
     rw [s1_deref_val]; exact hplaces
   obtain ⟨hg1, hg2, hg3, ⟨g, hg⟩, hg5⟩ := helper_gather A.ctx heap2 A.c A.L A.memo A.es
@@ -143,7 +143,7 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
       · intro hnot
         obtain ⟨πq, hπq⟩ := hg5 p hg
         obtain ⟨pre, post, hps, hnone, hpre⟩ := hg3 p hg πq hπq
-        refine ⟨p, heap2, πq, rfl, hπq, rjP ++ pre, post, ?_, hnone, ?_⟩
+        refine ⟨p, 0#usize, heap2, πq, rfl, hπq, rjP ++ pre, post, ?_, hnone, ?_⟩
         · rw [hps]; simp
         · intro r hr
           rcases List.mem_append.mp hr with hr | hr
@@ -173,10 +173,10 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
     rw [hall]
     simp only [bind_ok]
     show AmRun A A.fl.length rjP osP (amEnd A.ctx heap2 A.s A.n A.fs exps reads1 all)
-    have hallrep : List.Forall₂ (OutcomeRep A.nodes heap2.cells.val) all.val (osP ++ osS') := by
+    have hallrep : List.Forall₂ (OutcomeRep A.nodes heap2) all.val (osP ++ osS') := by
       rw [hallval]
       exact List.rel_append (ga_outcomesRep_ext hext2 hst.os) hxrep
-    have hr1rep : List.Forall₂ (PlaceRep A.nodes heap2.cells.val) reads1.val
+    have hr1rep : List.Forall₂ (PlaceRep A.nodes heap2) reads1.val
         (rjP ++ sizePlaces A.names osP) := by
       rw [hr1val]
       exact List.rel_append (gv_placesRep_ext hext2 hst.reads) hplaces
@@ -195,8 +195,8 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
       obtain ⟨o, heap3, o_l, hyeq, hext3, hwf3, hcs3, hlen3, hrep3, hstrict⟩ := hEnd1 y hy
       subst hyeq
       intro _
-      have hr1rep3 := gv_placesRep_ext (List.IsPrefix.trans (hext3) (List.prefix_refl _)) hr1rep
-      refine ⟨hext02.trans hext3, hwf3, hcs3, ?_, ⟨_, _, hr1rep3, hrep3⟩, ?_⟩
+      have hr1rep3 := gv_placesRep_ext hext3 hr1rep
+      refine ⟨(HeapSpec.heapExtends_trans hext02 hext3), hwf3, hcs3, ?_, ⟨_, _, hr1rep3, hrep3⟩, ?_⟩
       · have := hst.len
         have := A.cost_eq
         show heap3.cells.val.length ≤ A.heap0.cells.val.length + A.cost
@@ -222,7 +222,7 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
         have hxx := Result.ok_injective hgat
         cases hxx
         have hsS : osS = osS' := Lists.forall₂_fun
-          (R := OutcomeRep A.nodes heap2.cells.val)
+          (R := OutcomeRep A.nodes heap2)
           (fun _ _ _ hx hy => Lists.outcomeFun hx hy) hosrep hxrep
         subst hsS
         obtain ⟨o, heap3, hrun, hext3, hwf3, hcs3, hlen3, hrep3⟩ := hEnd2 o' hstr

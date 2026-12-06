@@ -99,7 +99,7 @@ theorem occS_nobody (M : Memo) : ∀ (k : Nat) (r : Expr) (S : Finset Frame) (F 
 /-- The kids of a list operator with a body. -/
 theorem kids_body_tot (M : Memo) {S : Finset Frame} {F : Nat} {b : Bool} {a al ab : Ann} {e l body : Expr}
     (hb : e.bodyOp? = some (l, body)) (ha : a.parts = [al, ab]) :
-    Expr.kids M S F b a e = [(l, al, F, b, S), (body, ab, al.total, true, bodyFrames M e l S)] := by
+    Expr.kids M S F b a e = [(l, al, F, b, S), (body, ab, al.total + F, true, bodyFrames M e l S)] := by
   have hpe := Expr.parts_of_bodyOp hb
   unfold Expr.kids
   rw [hb]

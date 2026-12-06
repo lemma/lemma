@@ -1,0 +1,1234 @@
+module
+public import Proofs.Steps.KeyedGroups
+
+/-! The first two loops of `conflict_rows` of `core/src/eval/keyed.rs`: the rows whose parts all
+match some scalar are kept, and the places that are a range in some kept key of a length are marked
+(`kd_keep_spec`); the kept rows are grouped by their values at the places that are no range places
+(`kd_groups_spec`). -/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Link Lemma.Link.TableSpec Lemma.Link.HeapSpec
+
+namespace Lemma.Proofs
+
+open Lemma.Ir
+
+/-! ## The kept rows and the marked places -/
+
+/-- The row `m` is kept: each part of its key matches some scalar. -/
+def KdKept (rl : List (Instance × List Value)) (m : Nat) : Prop :=
+  m < rl.length ∧ ∀ v ∈ kdKeyOf rl m, kdShapeOf v ≠ .never
+
+open Classical in
+/-- The test of `KdKept`. -/
+noncomputable def kdKeptB (rl : List (Instance × List Value)) (m : Nat) : Bool :=
+  decide (KdKept rl m)
+
+/-- A shape is that of a range. -/
+def kdIsSpan : KdShape → Bool
+  | .span _ _ => true
+  | _ => false
+
+/-- The marks of the kept rows below `i`: a marked place is the last of its length, and every
+place where a kept row below `i` has a range is marked. -/
+def KdMarksOk (rl : List (Instance × List Value)) (marks : eval.table.KeyTable) (i : Nat) :
+    Prop :=
+  (∀ a b c, keyGet marks a b c ≠ none → b + 1 = a ∧ c = 0) ∧
+  ∀ m < i, KdKept rl m → ∀ (k : Nat) (hk : k < (kdKeyOf rl m).length),
+    kdIsSpan (kdShapeOf (kdKeyOf rl m)[k]) = true → kdMarked marks (kdKeyOf rl m).length k = true
+
+theorem kd_all_match_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+    (key : Slice Usize) (kv : List Value)
+    (hk : List.Forall₂ (ValueRep nodes heap) (key.val.map (·.val)) kv) :
+    eval.keyed.conflict_rows_loop0_loop0 heap key true 0#usize ⦃ r =>
+      (r = true ↔ ∀ v ∈ kv, kdShapeOf v ≠ .never) ⦄ := by
+  have hlen : kv.length = key.val.length := by simpa using hk.length_eq.symm
+  unfold eval.keyed.conflict_rows_loop0_loop0
+  apply loop.spec_decr_nat (measure := fun (s : Bool × Usize) => key.val.length - s.2.val)
+    (inv := fun s => s.2.val ≤ key.val.length ∧
+      (s.1 = true ↔ ∀ (j : Nat) (hj : j < kv.length), j < s.2.val → kdShapeOf kv[j] ≠ .never))
+  · rintro ⟨ok, k⟩ ⟨hk1, hok⟩
+    simp only at hk1 hok ⊢
+    unfold eval.keyed.conflict_rows_loop0_loop0.body
+    by_cases ho : ok = true
+    · simp only [ho, ↓reduceIte]
+      by_cases hlt : k < Slice.len key
+      · have hlt' : k.val < key.val.length := by simpa [Slice.len_val] using hlt
+        simp only [hlt, ↓reduceIte]
+        step as ⟨x, hx⟩
+        have hxr : ValueRep nodes heap x.val kv[k.val] := by
+          obtain ⟨_, h⟩ := kd_forall₂_getElem hk (j := k.val) (by simpa using hlt')
+          simpa [hx] using h
+        step with kd_matches_some_spec heap x kv[k.val] nodes hxr as ⟨b, hb⟩
+        step as ⟨k1, hk1'⟩
+        refine ⟨by omega, ?_, by omega⟩
+        rw [hb]
+        have hall := hok.mp ho
+        constructor
+        · intro hn j hj hjk
+          by_cases hjk' : j < k.val
+          · exact hall j hj hjk'
+          · have : j = k.val := by omega
+            subst this
+            exact hn
+        · intro h
+          exact h k.val (by omega) (by omega)
+      · have hge : ¬ k.val < key.val.length := by simpa [Slice.len_val] using hlt
+        simp only [hlt, ↓reduceIte, spec_ok]
+        rw [true_iff]
+        intro v hv
+        obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hv
+        exact hok.mp ho j hj (by omega)
+    · simp only [ho, Bool.false_eq_true, ↓reduceIte, spec_ok]
+      have hof : ok = false := by simpa using ho
+      subst hof
+      simp only [false_iff, not_forall]
+      have : ¬ ∀ (j : Nat) (hj : j < kv.length), j < k.val → kdShapeOf kv[j] ≠ .never :=
+        fun h => ho (hok.mpr h)
+      push Not at this
+      obtain ⟨j, hj, -, hn⟩ := this
+      exact ⟨kv[j], List.getElem_mem hj, by simpa using hn⟩
+  · simp
+
+/-- After `KeyTable::insert`, a key has a value when it had one or is the inserted key, and the
+table has at most one more entry. -/
+theorem kd_inserted_props {t : eval.table.KeyTable} {key : Usize × Usize × Usize} {value : Usize}
+    {p : Bool × eval.table.KeyTable} (h : Inserted t key value p) :
+    p.2.entries.val.length ≤ t.entries.val.length + 1 ∧
+    ∀ a b c, (keyGet p.2 a b c ≠ none ↔
+      (keyGet t a b c ≠ none ∨ (key.1.val = a ∧ key.2.1.val = b ∧ key.2.2.val = c))) := by
+  refine ⟨?_, fun a b c => ?_⟩
+  · obtain ⟨added, t'⟩ := p
+    rcases h with ⟨-, -, he⟩ | ⟨-, -, ht⟩
+    · simp [he]
+    · simp [ht]
+  · rw [keyGet_inserted h]
+    by_cases hk : key.1.val = a ∧ key.2.1.val = b ∧ key.2.2.val = c
+    · simp only [hk, and_self, ↓reduceIte, ne_eq, or_true, iff_true]
+      cases keyGet t a b c <;> simp
+    · simp only [hk, ↓reduceIte, Option.or_none, or_false]
+
+/-- The marks of one kept key: its places that are a range, each the last of its length. -/
+theorem kd_mark_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+    (key : Slice Usize) (kv : List Value)
+    (hk : List.Forall₂ (ValueRep nodes heap) (key.val.map (·.val)) kv) (hlast : Lemma.Link.KeyRangeLast kv)
+    (marks : eval.table.KeyTable) (hw : WfKeyTable marks)
+    (hroom : marks.entries.val.length + 2 ≤ Usize.max) :
+    eval.keyed.conflict_rows_loop0_loop1 heap marks key 0#usize ⦃ m =>
+      WfKeyTable m ∧ m.entries.val.length ≤ marks.entries.val.length + 1 ∧
+      (∀ a b c, keyGet m a b c ≠ none ↔
+        (keyGet marks a b c ≠ none ∨ (a = kv.length ∧ b + 1 = kv.length ∧ c = 0 ∧
+          ∃ (hb : b < kv.length), kdIsSpan (kdShapeOf kv[b]) = true))) ⦄ := by
+  have hlen : kv.length = key.val.length := by simpa using hk.length_eq.symm
+  unfold eval.keyed.conflict_rows_loop0_loop1
+  apply loop.spec_decr_nat
+    (measure := fun (s : eval.table.KeyTable × Usize) => key.val.length - s.2.val)
+    (inv := fun s => s.2.val ≤ key.val.length ∧ WfKeyTable s.1 ∧
+      s.1.entries.val.length ≤ marks.entries.val.length + (if s.2.val < key.val.length then 0 else 1) ∧
+      (∀ a b c, keyGet s.1 a b c ≠ none ↔
+        (keyGet marks a b c ≠ none ∨ (a = kv.length ∧ b + 1 = kv.length ∧ c = 0 ∧ b < s.2.val ∧
+          ∃ (hb : b < kv.length), kdIsSpan (kdShapeOf kv[b]) = true))))
+  · rintro ⟨m1, k⟩ ⟨hk1, hw1, hn1, hg1⟩
+    simp only at hk1 hw1 hn1 hg1 ⊢
+    unfold eval.keyed.conflict_rows_loop0_loop1.body
+    by_cases hlt : k < Slice.len key
+    · have hlt' : k.val < key.val.length := by simpa [Slice.len_val] using hlt
+      simp only [hlt, ↓reduceIte]
+      step as ⟨x, hx⟩
+      have hxr : ValueRep nodes heap x.val kv[k.val] := by
+        obtain ⟨_, h⟩ := kd_forall₂_getElem hk (j := k.val) (by simpa using hlt')
+        simpa [hx] using h
+      step with kd_shape_of_spec heap x kv[k.val] nodes hxr as ⟨sh, hsh⟩
+      have hm1 : m1.entries.val.length ≤ marks.entries.val.length := by simpa [hlt'] using hn1
+      -- the keys marked so far, up to the place after `k`, when `k` is no range
+      have hkeep : kdIsSpan (kdShapeOf kv[k.val]) = false → ∀ a b c, (keyGet m1 a b c ≠ none ↔
+          (keyGet marks a b c ≠ none ∨ (a = kv.length ∧ b + 1 = kv.length ∧ c = 0 ∧
+            b < k.val + 1 ∧ ∃ (hb : b < kv.length), kdIsSpan (kdShapeOf kv[b]) = true))) := by
+        intro hns a b c
+        rw [hg1 a b c]
+        constructor
+        · rintro (h | ⟨h1, h2, h3, h4, h5⟩)
+          · exact Or.inl h
+          · exact Or.inr ⟨h1, h2, h3, by omega, h5⟩
+        · rintro (h | ⟨h1, h2, h3, h4, hb, h5⟩)
+          · exact Or.inl h
+          · refine Or.inr ⟨h1, h2, h3, ?_, hb, h5⟩
+            by_contra hbk
+            have : b = k.val := by omega
+            subst this
+            rw [hns] at h5; cases h5
+      cases sh with
+      | Point a t =>
+        obtain ⟨-, s0, hs0, -⟩ := hsh
+        simp only [bind_ok]
+        step as ⟨k1, hk1'⟩
+        have hns : kdIsSpan (kdShapeOf kv[k.val]) = false := by rw [hs0]; rfl
+        refine ⟨by omega, hw1, by split <;> omega, ?_, by omega⟩
+        intro a b c; rw [hk1']; exact hkeep hns a b c
+      | Never =>
+        simp only [KdShapeRep] at hsh
+        simp only [bind_ok]
+        step as ⟨k1, hk1'⟩
+        have hns : kdIsSpan (kdShapeOf kv[k.val]) = false := by rw [hsh]; rfl
+        refine ⟨by omega, hw1, by split <;> omega, ?_, by omega⟩
+        intro a b c; rw [hk1']; exact hkeep hns a b c
+      | Span lo hi t =>
+        obtain ⟨x0, y0, l, h, hv, -, -, hs0, -⟩ := hsh
+        have hsp : kdIsSpan (kdShapeOf kv[k.val]) = true := by rw [hs0]; rfl
+        have hkl : k.val + 1 = kv.length := by
+          by_contra hne
+          exact hlast k.val kv[k.val] (by simp) (by omega) x0 y0 hv
+        step with insert_spec m1 (Slice.len key, k, 0#usize) 0#usize hw1 (fun _ => by omega)
+          as ⟨q, hins, hw2⟩
+        obtain ⟨hn2, hg2⟩ := kd_inserted_props hins
+        obtain ⟨added, m2⟩ := q
+        simp only at hn2 hg2 hw2 ⊢
+        step as ⟨k1, hk1'⟩
+        refine ⟨by omega, hw2, by split <;> omega, ?_, by omega⟩
+        intro a b c
+        rw [hg2 a b c, hg1 a b c, hk1']
+        simp only [Slice.len_val]
+        constructor
+        · rintro ((h | ⟨h1, h2, h3, h4, h5⟩) | ⟨h1, h2, h3⟩)
+          · exact Or.inl h
+          · exact Or.inr ⟨h1, h2, h3, by omega, h5⟩
+          · have ha : a = kv.length := by rw [← h1, hlen]
+            have hc : c = 0 := by rw [← h3]; rfl
+            subst h2
+            exact Or.inr ⟨by omega, by omega, by omega, by omega, by omega, hsp⟩
+        · rintro (h | ⟨h1, h2, h3, h4, hb, h5⟩)
+          · exact Or.inl (Or.inl h)
+          · by_cases hbk : b < k.val
+            · exact Or.inl (Or.inr ⟨h1, h2, h3, hbk, hb, h5⟩)
+            · refine Or.inr ⟨?_, ?_, ?_⟩
+              · rw [h1, hlen]
+              · omega
+              · rw [h3]; rfl
+    · have hge : ¬ k.val < key.val.length := by simpa [Slice.len_val] using hlt
+      simp only [hlt, ↓reduceIte, spec_ok]
+      have hke : k.val = key.val.length := by omega
+      refine ⟨hw1, by simpa [hge] using hn1, fun a b c => ?_⟩
+      rw [hg1 a b c]
+      constructor
+      · rintro (h | ⟨h1, h2, h3, -, h5⟩)
+        · exact Or.inl h
+        · exact Or.inr ⟨h1, h2, h3, h5⟩
+      · rintro (h | ⟨h1, h2, h3, h5⟩)
+        · exact Or.inl h
+        · exact Or.inr ⟨h1, h2, h3, by omega, h5⟩
+  · refine ⟨by simp, hw, ?_, fun a b c => ?_⟩
+    · dsimp only; split <;> omega
+    · simp
+
+theorem kd_room_of_sq {n : Nat} (hsq : n * n ≤ Usize.max) : n + 1 ≤ Usize.max := by
+  have h2 : 2 ≤ Usize.max := by scalar_tac
+  rcases Nat.lt_or_ge n 2 with h | h
+  · omega
+  · have : n * 2 ≤ n * n := Nat.mul_le_mul_left n h
+    omega
+
+/-- The first loop of `conflict_rows`: the kept rows, in order, and their marks. -/
+theorem kd_keep_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+    (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
+    (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
+    (hlast : ∀ m, Lemma.Link.KeyRangeLast (kdKeyOf rl m))
+    (hsq : rows.val.length * rows.val.length ≤ Usize.max) (marks : eval.table.KeyTable)
+    (hm0 : marks.entries.val = []) (hw0 : WfKeyTable marks) :
+    eval.keyed.conflict_rows_loop0 heap rows vs (alloc.vec.Vec.new Usize) marks 0#usize ⦃ r =>
+      r.1.val.map (·.val) = (List.range rows.val.length).filter (kdKeptB rl) ∧
+      WfKeyTable r.2 ∧ KdMarksOk rl r.2 rows.val.length ⦄ := by
+  have hn := kd_rowsRep_length hrows
+  have hroom := kd_room_of_sq hsq
+  unfold eval.keyed.conflict_rows_loop0
+  apply loop.spec_decr_nat
+    (measure := fun (s : alloc.vec.Vec Usize × eval.table.KeyTable × Usize) =>
+      rows.val.length - s.2.2.val)
+    (inv := fun s => s.2.2.val ≤ rows.val.length ∧
+      s.1.val.map (·.val) = (List.range s.2.2.val).filter (kdKeptB rl) ∧
+      WfKeyTable s.2.1 ∧ s.2.1.entries.val.length ≤ s.2.2.val ∧ KdMarksOk rl s.2.1 s.2.2.val)
+  · rintro ⟨kept, mk, i⟩ ⟨hi, hkept, hw, hne, hok⟩
+    simp only at hi hkept hw hne hok ⊢
+    unfold eval.keyed.conflict_rows_loop0.body
+    by_cases hlt : i < Slice.len rows
+    · have hlt' : i.val < rows.val.length := by simpa [Slice.len_val] using hlt
+      simp only [hlt, ↓reduceIte]
+      step as ⟨r, hr⟩
+      rw [hr]
+      step with kd_key_of_rep rows vs rl hrows i.val hlt' as ⟨key, hkey⟩
+      step with kd_check_range_last_spec heap key (kdKeyOf rl i.val) hkey (hlast i.val)
+      step with kd_all_match_spec heap key (kdKeyOf rl i.val) hkey as ⟨ok1, hok1⟩
+      have hkb : kdKeptB rl i.val = ok1 := by
+        unfold kdKeptB KdKept
+        cases ok1 <;> simp_all
+      have hrange : List.range (i.val + 1) = List.range i.val ++ [i.val] := List.range_succ
+      have hkl : kept.val.length ≤ i.val := by
+        have := congrArg List.length hkept
+        simp only [List.length_map] at this
+        rw [this]
+        exact (List.length_filter_le _ _).trans (by simp)
+      by_cases hb : ok1 = true
+      · simp only [hb, ↓reduceIte]
+        step as ⟨kept1, hkept1⟩
+        have hne' : mk.entries.val.length + 2 ≤ Usize.max := by omega
+        step with kd_mark_spec heap key (kdKeyOf rl i.val) hkey (hlast i.val) mk hw hne' as
+          ⟨mk1, hw1, hn1, hg1⟩
+        step as ⟨i2, hi2⟩
+        refine ⟨by omega, ?_, hw1, by omega, ?_, by omega⟩
+        · rw [hi2, hrange, List.filter_append, hkept1, List.map_append, hkept]
+          simp [hkb, hb]
+        · rw [hi2]
+          refine ⟨fun a b c h => ?_, fun m hm hkm k hk hsp => ?_⟩
+          · rcases (hg1 a b c).mp h with h | ⟨h1, h2, h3, -⟩
+            · exact hok.1 a b c h
+            · exact ⟨by omega, h3⟩
+          · unfold kdMarked
+            rw [Option.isSome_iff_ne_none, hg1]
+            by_cases hmi : m < i.val
+            · left
+              have := hok.2 m hmi hkm k hk hsp
+              unfold kdMarked at this
+              rwa [Option.isSome_iff_ne_none] at this
+            · have hmi' : m = i.val := by omega
+              subst hmi'
+              right
+              refine ⟨rfl, ?_, rfl, hk, hsp⟩
+              by_contra hne2
+              have hsp' := hsp
+              cases hsh : kdShapeOf (kdKeyOf rl i.val)[k] with
+              | span l h =>
+                obtain ⟨-, lo, hi, hv, -⟩ := kd_shape_span hsh
+                exact hlast i.val k _ (by simp) (by omega) lo hi hv
+              | point _ => rw [hsh] at hsp'; cases hsp'
+              | never => rw [hsh] at hsp'; cases hsp'
+      · have hb' : ok1 = false := by simpa using hb
+        simp only [hb', Bool.false_eq_true, ↓reduceIte]
+        step as ⟨i2, hi2⟩
+        refine ⟨by omega, ?_, hw, by omega, ?_, by omega⟩
+        · rw [hi2, hrange, List.filter_append, hkept]
+          simp [hkb, hb']
+        · rw [hi2]
+          refine ⟨hok.1, fun m hm hkm k hk hsp => ?_⟩
+          by_cases hmi : m < i.val
+          · exact hok.2 m hmi hkm k hk hsp
+          · have hmi' : m = i.val := by omega
+            subst hmi'
+            have : kdKeptB rl i.val = true := by simp [kdKeptB, hkm]
+            rw [hkb, hb'] at this
+            cases this
+    · have hge : ¬ i.val < rows.val.length := by simpa [Slice.len_val] using hlt
+      simp only [hlt, ↓reduceIte, spec_ok]
+      have hie : i.val = rows.val.length := by omega
+      rw [← hie]
+      exact ⟨hkept, hw, hok⟩
+  · refine ⟨by simp, by simp [alloc.vec.Vec.new], hw0, by simp [hm0], ?_⟩
+    refine ⟨fun a b c h => ?_, fun m hm => absurd hm (by simp)⟩
+    exfalso; apply h
+    simp [keyGet, hm0]
+
+/-! ## Rows with the same values at the places that are no range places -/
+
+/-- The keys of the rows `a` and `b` have one length and the same values at the places that are
+not marked for that length. -/
+def kdSame (rl : List (Instance × List Value)) (marks : eval.table.KeyTable) (a b : Nat) : Prop :=
+  KdSamePts (kdMarked marks (kdKeyOf rl b).length) (kdKeyOf rl a) (kdKeyOf rl b)
+
+theorem kd_same_symm {rl : List (Instance × List Value)} {marks : eval.table.KeyTable} {a b : Nat}
+    (h : kdSame rl marks a b) : kdSame rl marks b a := by
+  obtain ⟨hl, hs⟩ := h
+  refine ⟨hl.symm, fun k ha hb hP => ?_⟩
+  rw [hl] at hP
+  obtain ⟨s, h1, h2⟩ := hs k hb ha hP
+  exact ⟨s, h2, h1⟩
+
+theorem kd_same_trans {rl : List (Instance × List Value)} {marks : eval.table.KeyTable}
+    {a b c : Nat} (h1 : kdSame rl marks a b) (h2 : kdSame rl marks b c) : kdSame rl marks a c := by
+  obtain ⟨hl1, hs1⟩ := h1
+  obtain ⟨hl2, hs2⟩ := h2
+  refine ⟨hl1.trans hl2, fun k ha hc hP => ?_⟩
+  have hb : k < (kdKeyOf rl b).length := by omega
+  obtain ⟨s, hs, hs'⟩ := hs1 k ha hb (by rw [hl2]; exact hP)
+  obtain ⟨t, ht, ht'⟩ := hs2 k hb hc hP
+  rw [hs'] at ht
+  cases ht
+  exact ⟨s, hs, ht'⟩
+
+/-- A value with a scalar matches it. -/
+theorem kd_matches_of_scOf {v : Value} {s : Sc} (h : scOf v = some s) : Ir.partMatches v s := by
+  cases v with
+  | range a b => rw [kd_scOf_range] at h; cases h
+  | _ => exact h
+
+/-- At a place that is not marked, a part of a kept key has a scalar. -/
+theorem kd_point_unmarked {rl : List (Instance × List Value)} {marks : eval.table.KeyTable}
+    (hok : KdMarksOk rl marks rl.length) {m : Nat} (hm : KdKept rl m) {k : Nat}
+    (hk : k < (kdKeyOf rl m).length) (hP : kdMarked marks (kdKeyOf rl m).length k = false) :
+    ∃ s, kdShapeOf (kdKeyOf rl m)[k] = .point s := by
+  cases hsh : kdShapeOf (kdKeyOf rl m)[k] with
+  | point s => exact ⟨s, rfl⟩
+  | span l h =>
+    have := hok.2 m hm.1 hm k hk (by rw [hsh]; rfl)
+    rw [hP] at this; cases this
+  | never => exact absurd hsh (hm.2 _ (List.getElem_mem hk))
+
+/-- Kept rows whose keys conflict have the same values at the places that are not marked. -/
+theorem kd_same_of_conflict {rl : List (Instance × List Value)} {marks : eval.table.KeyTable}
+    (hok : KdMarksOk rl marks rl.length) {a b : Nat} (ha : KdKept rl a) (hb : KdKept rl b)
+    (hc : Conflict (kdKeyOf rl a) (kdKeyOf rl b)) : kdSame rl marks a b := by
+  have hf := kd_conflict_iff.mp hc
+  have hl := hf.length_eq
+  refine ⟨hl, fun k hka hkb hP => ?_⟩
+  obtain ⟨s, hs⟩ := kd_point_unmarked hok ha hka (by rw [hl]; exact hP)
+  obtain ⟨t, ht⟩ := kd_point_unmarked hok hb hkb hP
+  obtain ⟨hk2, hpc⟩ := kd_forall₂_getElem hf hka
+  obtain ⟨x, hx1, hx2⟩ := hpc
+  rw [kd_partMatches_shape, hs] at hx1
+  rw [kd_partMatches_shape, ht] at hx2
+  simp only at hx1 hx2
+  subst hx1
+  subst hx2
+  exact ⟨x, kd_shape_point hs, kd_shape_point ht⟩
+
+/-- Rows with the same values at the places that are not marked conflict when they conflict at
+each marked place. -/
+theorem kd_conflict_of_same {rl : List (Instance × List Value)} {marks : eval.table.KeyTable}
+    {a b : Nat} (hs : kdSame rl marks a b)
+    (hm : ∀ (k : Nat) (hka : k < (kdKeyOf rl a).length) (hkb : k < (kdKeyOf rl b).length),
+      kdMarked marks (kdKeyOf rl b).length k = true →
+        PartsConflict (kdKeyOf rl a)[k] (kdKeyOf rl b)[k]) :
+    Conflict (kdKeyOf rl a) (kdKeyOf rl b) := by
+  rw [kd_conflict_iff, List.forall₂_iff_get]
+  refine ⟨hs.1, fun k hka hkb => ?_⟩
+  simp only [List.get_eq_getElem]
+  cases hP : kdMarked marks (kdKeyOf rl b).length k with
+  | true => exact hm k hka hkb hP
+  | false =>
+    obtain ⟨s, h1, h2⟩ := hs.2 k hka hkb hP
+    exact ⟨s, kd_matches_of_scOf h1, kd_matches_of_scOf h2⟩
+
+/-- Rows with the same values at the places that are not marked conflict exactly when they
+conflict at each marked place. -/
+theorem kd_conflict_iff_same {rl : List (Instance × List Value)} {marks : eval.table.KeyTable}
+    {a b : Nat} (hs : kdSame rl marks a b) :
+    Conflict (kdKeyOf rl a) (kdKeyOf rl b) ↔
+      ∀ (k : Nat) (hka : k < (kdKeyOf rl a).length) (hkb : k < (kdKeyOf rl b).length),
+        kdMarked marks (kdKeyOf rl b).length k = true →
+          PartsConflict (kdKeyOf rl a)[k] (kdKeyOf rl b)[k] := by
+  refine ⟨fun hc k hka hkb _ => ?_, kd_conflict_of_same hs⟩
+  obtain ⟨hk2, h⟩ := kd_forall₂_getElem (kd_conflict_iff.mp hc) hka
+  exact h
+
+/-! ## The chains of groups -/
+
+/-- The members of the groups. -/
+def kdGs (groups : List (alloc.vec.Vec Usize)) : List (List Nat) :=
+  groups.map fun v => v.val.map (·.val)
+
+/-- The first member of the group `g`. -/
+def kdFirst (gs : List (List Nat)) (g : Nat) : Nat := (gs.getD g []).headD 0
+
+open Classical in
+/-- The groups of the key `κ` (a hash and a length), in the order they were made. -/
+noncomputable def kdGk {α : Type} (ks : List α) (κ : α) : List Nat :=
+  (List.range ks.length).filter fun g => decide (ks[g]? = some κ)
+
+/-- The chain of a key: its first group, then the others from the last made. -/
+noncomputable def kdChain {α : Type} (ks : List α) (κ : α) : List Nat :=
+  match kdGk ks κ with
+  | [] => []
+  | h :: rest => h :: rest.reverse
+
+/-- The group after `g` in a chain. -/
+def kdSucc (L : List Nat) (g : Nat) : Option Nat := L[L.idxOf g + 1]?
+
+/-- The walk along a chain: the group of the chain whose first member has the same values as the
+key at the places that are no range places, when there is one. -/
+theorem kd_walk_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+    (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
+    (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl) (marks : eval.table.KeyTable)
+    (groups : alloc.vec.Vec (alloc.vec.Vec Usize)) (next : alloc.vec.Vec (Option Usize))
+    (key : Slice Usize) (kv : List Value)
+    (hkey : List.Forall₂ (ValueRep nodes heap) (key.val.map (·.val)) kv)
+    (ranges : alloc.vec.Vec Usize)
+    (hr : ranges.val.map (·.val) = (List.range key.val.length).filter (kdMarked marks kv.length))
+    (L : List Nat) (hLnd : L.Nodup)
+    (hL : ∀ x ∈ L, x < groups.val.length ∧
+      (kdGs groups.val).getD x [] ≠ [] ∧ kdFirst (kdGs groups.val) x < rows.val.length)
+    (hnext : ∀ (j : Nat) (hj : j < L.length), next.val[L[j]]?.map (·.map (·.val)) = some L[j + 1]?)
+    (head : Option Usize) (hhead : head.map (·.val) = L.head?) :
+    eval.keyed.conflict_rows_loop1_loop0 heap rows vs groups next key ranges head none true
+      ⦃ found =>
+        (∀ g, found = some g → g.val ∈ L ∧
+          KdSamePts (kdMarked marks kv.length) (kdKeyOf rl (kdFirst (kdGs groups.val) g.val)) kv) ∧
+        (found = none → ∀ x ∈ L,
+          ¬ KdSamePts (kdMarked marks kv.length) (kdKeyOf rl (kdFirst (kdGs groups.val) x)) kv) ⦄ := by
+  have hlk : kv.length = key.val.length := by simpa using hkey.length_eq.symm
+  unfold eval.keyed.conflict_rows_loop1_loop0
+  apply loop.spec_decr_nat
+    (measure := fun (s : Option Usize × Option Usize × Bool) =>
+      if s.2.2 then (match s.1 with | none => 0 | some g => L.length - L.idxOf g.val) + 1 else 0)
+    (inv := fun s => if s.2.2 then
+      s.2.1 = none ∧ ∃ j ≤ L.length, s.1.map (·.val) = L[j]? ∧
+        ∀ (j' : Nat) (hj' : j' < j) (hjl : j' < L.length), ¬ KdSamePts (kdMarked marks kv.length)
+          (kdKeyOf rl (kdFirst (kdGs groups.val) L[j'])) kv
+      else
+        (∀ g, s.2.1 = some g → g.val ∈ L ∧
+          KdSamePts (kdMarked marks kv.length) (kdKeyOf rl (kdFirst (kdGs groups.val) g.val)) kv) ∧
+        (s.2.1 = none → ∀ x ∈ L,
+          ¬ KdSamePts (kdMarked marks kv.length) (kdKeyOf rl (kdFirst (kdGs groups.val) x)) kv))
+  · rintro ⟨at0, found, looking⟩ hinv
+    unfold eval.keyed.conflict_rows_loop1_loop0.body
+    cases looking with
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, spec_ok] at hinv ⊢
+      exact hinv
+    | true =>
+      simp only [↓reduceIte] at hinv ⊢
+      obtain ⟨hf, j, hjl, hat, hprev⟩ := hinv
+      subst hf
+      cases at0 with
+      | none =>
+        have hj : L.length ≤ j := by
+          by_contra hc
+          rw [Option.map_none, List.getElem?_eq_getElem (by omega)] at hat
+          cases hat
+        simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
+        refine ⟨⟨fun g hg => (by cases hg), fun _ x hx => ?_⟩, by simp⟩
+        obtain ⟨j', hj', rfl⟩ := List.getElem_of_mem hx
+        exact hprev j' (by omega) hj'
+      | some g =>
+        have hjL : j < L.length := by
+          by_contra hc
+          rw [List.getElem?_eq_none (by omega)] at hat
+          cases hat
+        have hgj : g.val = L[j] := by
+          rw [List.getElem?_eq_getElem hjL] at hat
+          simpa using hat
+        have hidx : L.idxOf g.val = j := by rw [hgj]; exact hLnd.idxOf_getElem j hjL
+        obtain ⟨hgl, hne, hfl⟩ := hL g.val (by rw [hgj]; exact List.getElem_mem hjL)
+        simp only
+        step as ⟨v, hv⟩
+        have hv0 : 0 < v.val.length := by
+          have : (kdGs groups.val).getD g.val [] = v.val.map (·.val) := by
+            simp [kdGs, hv, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hgl]
+          rw [this] at hne
+          cases hvv : v.val with
+          | nil => rw [hvv] at hne; simp at hne
+          | cons _ _ => simp
+        step as ⟨f, hf⟩
+        have hff : f.val = kdFirst (kdGs groups.val) g.val := by
+          rw [hf]
+          have e : (kdGs groups.val).getD g.val [] = v.val.map (·.val) := by
+            simp [kdGs, hv, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hgl]
+          unfold kdFirst
+          rw [e]
+          obtain ⟨a, l, hal⟩ := List.exists_cons_of_length_pos hv0
+          simp only [hal, List.getElem_cons_zero, List.map_cons, List.headD_cons]
+        have hfl' : f.val < rows.val.length := by rw [hff]; exact hfl
+        step as ⟨r, hr'⟩
+        rw [hr']
+        step with kd_key_of_rep rows vs rl hrows f.val hfl' as ⟨sk, hsk⟩
+        step with kd_same_points_spec heap sk key (alloc.vec.Vec.deref ranges)
+          (kdMarked marks kv.length) nodes (kdKeyOf rl f.val) kv hsk hkey
+          (by simpa using hr) as ⟨b, hb⟩
+        rw [hff] at hb
+        cases b with
+        | true =>
+          simp only [↓reduceIte, Bool.false_eq_true, spec_ok]
+          refine ⟨⟨fun g' hg' => ?_, fun h => (by cases h)⟩, by simp⟩
+          cases hg'
+          exact ⟨by rw [hgj]; exact List.getElem_mem hjL, hb.mp rfl⟩
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          have hns : ¬ KdSamePts (kdMarked marks kv.length)
+              (kdKeyOf rl (kdFirst (kdGs groups.val) g.val)) kv := fun h => by simpa using hb.mpr h
+          have hgn : g.val < next.val.length := by
+            have := hnext j hjL
+            rw [← hgj] at this
+            by_contra hc
+            rw [List.getElem?_eq_none (by omega)] at this
+            cases this
+          step as ⟨a1, ha1⟩
+          have hnx := hnext j hjL
+          rw [← hgj, List.getElem?_eq_getElem hgn, ← ha1] at hnx
+          simp only [Option.map_some, Option.some.injEq] at hnx
+          simp only [ite_true]
+          refine ⟨⟨j + 1, by omega, hnx, fun j' hj' hjl' => ?_⟩, ?_⟩
+          · by_cases hjj : j' < j
+            · exact hprev j' hjj hjl'
+            · have : j' = j := by omega
+              subst this
+              rw [← hgj]; exact hns
+          · rw [hidx]
+            cases a1 with
+            | none => simp only; omega
+            | some g' =>
+              simp only
+              simp only [Option.map_some] at hnx
+              have hj1 : j + 1 < L.length := by
+                by_contra hc
+                rw [List.getElem?_eq_none (by omega)] at hnx
+                cases hnx
+              rw [List.getElem?_eq_getElem hj1, Option.some.injEq] at hnx
+              rw [hnx, hLnd.idxOf_getElem (j + 1) hj1]
+              omega
+  · simp only [↓reduceIte, true_and]
+    refine ⟨0, by omega, ?_, fun j' hj' => absurd hj' (by omega)⟩
+    rw [hhead]
+    cases L <;> rfl
+
+/-! ## Chains after a new group -/
+
+theorem kd_gk_append {α : Type} [DecidableEq α] (ks : List α) (κ' κ : α) :
+    kdGk (ks ++ [κ']) κ = kdGk ks κ ++ (if κ' = κ then [ks.length] else []) := by
+  classical
+  unfold kdGk
+  rw [List.length_append, List.length_singleton, List.range_succ, List.filter_append]
+  congr 1
+  · apply List.filter_congr
+    intro g hg
+    rw [List.mem_range] at hg
+    simp [List.getElem?_append_left hg]
+  · by_cases h : κ' = κ <;> simp [h]
+
+theorem kd_gk_mem {α : Type} {ks : List α} {κ : α} {g : Nat} :
+    g ∈ kdGk ks κ ↔ ∃ (hg : g < ks.length), ks[g] = κ := by
+  classical
+  unfold kdGk
+  simp only [List.mem_filter, List.mem_range, decide_eq_true_eq]
+  constructor
+  · rintro ⟨hg, he⟩
+    rw [List.getElem?_eq_getElem hg, Option.some.injEq] at he
+    exact ⟨hg, he⟩
+  · rintro ⟨hg, he⟩
+    exact ⟨hg, by rw [List.getElem?_eq_getElem hg, he]⟩
+
+theorem kd_gk_nodup {α : Type} (ks : List α) (κ : α) : (kdGk ks κ).Nodup :=
+  (List.nodup_range).filter _
+
+theorem kd_gk_lt {α : Type} {ks : List α} {κ : α} :
+    (kdGk ks κ).Pairwise (· < ·) :=
+  (List.pairwise_lt_range).filter _
+
+theorem kd_chain_mem {α : Type} {ks : List α} {κ : α} {g : Nat} :
+    g ∈ kdChain ks κ ↔ g ∈ kdGk ks κ := by
+  unfold kdChain
+  split <;> simp_all
+
+theorem kd_chain_nodup {α : Type} (ks : List α) (κ : α) : (kdChain ks κ).Nodup := by
+  have h := kd_gk_nodup ks κ
+  unfold kdChain
+  split
+  · exact List.nodup_nil
+  · rename_i hh rest he
+    rw [he, List.nodup_cons] at h
+    rw [List.nodup_cons, List.mem_reverse, List.nodup_reverse]
+    exact h
+
+theorem kd_chain_head {α : Type} (ks : List α) (κ : α) :
+    (kdChain ks κ).head? = (kdGk ks κ).head? := by
+  unfold kdChain
+  split <;> simp_all
+
+/-- A key with no group before gets the chain of the new group alone. -/
+theorem kd_chain_new {α : Type} [DecidableEq α] {ks : List α} {κ : α} (h : kdGk ks κ = []) :
+    kdChain (ks ++ [κ]) κ = [ks.length] := by
+  unfold kdChain
+  rw [kd_gk_append, h]
+  simp
+
+/-- A key with groups before gets the new group after its first. -/
+theorem kd_chain_add {α : Type} [DecidableEq α] {ks : List α} {κ : α} {h : Nat} {rest : List Nat}
+    (he : kdGk ks κ = h :: rest) :
+    kdChain (ks ++ [κ]) κ = h :: ks.length :: rest.reverse := by
+  have e : kdGk (ks ++ [κ]) κ = h :: (rest ++ [ks.length]) := by
+    rw [kd_gk_append, he]; simp
+  unfold kdChain
+  rw [e]
+  simp
+
+theorem kd_chain_old {α : Type} [DecidableEq α] (ks : List α) {κ' κ : α} (hne : κ' ≠ κ) :
+    kdChain (ks ++ [κ']) κ = kdChain ks κ := by
+  unfold kdChain
+  rw [kd_gk_append]
+  simp [hne]
+
+theorem kd_chain_of {α : Type} (ks : List α) (κ : α) :
+    kdChain ks κ = match kdGk ks κ with
+      | [] => []
+      | h :: rest => h :: rest.reverse := rfl
+
+/-- The successor in a chain of a group after the new one: as before. -/
+theorem kd_succ_shift {h n g : Nat} {R : List Nat} (hgh : g ≠ h) (hgn : g ≠ n) :
+    kdSucc (h :: n :: R) g = kdSucc (h :: R) g := by
+  unfold kdSucc
+  have hh : (h == g) = false := by simp [Ne.symm hgh]
+  have hn : (n == g) = false := by simp [Ne.symm hgn]
+  rw [List.idxOf_cons, List.idxOf_cons, List.idxOf_cons, hh, hn]
+  simp
+
+/-! ## The groups -/
+
+theorem kd_first_append_lt {gs : List (List Nat)} {l : List Nat} {g : Nat} (hg : g < gs.length) :
+    kdFirst (gs ++ [l]) g = kdFirst gs g := by
+  simp [kdFirst, List.getD_eq_getElem?_getD, List.getElem?_append_left hg]
+
+theorem kd_first_append_new (gs : List (List Nat)) (l : List Nat) :
+    kdFirst (gs ++ [l]) gs.length = l.headD 0 := by
+  simp [kdFirst, List.getD_eq_getElem?_getD]
+
+theorem kd_getD_append_lt {gs : List (List Nat)} {l : List Nat} {g : Nat} (hg : g < gs.length) :
+    (gs ++ [l]).getD g [] = gs.getD g [] := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_append_left hg]
+
+theorem kd_flatten_set_append (gs : List (List Nat)) (g : Nat) (hg : g < gs.length) (x : Nat) :
+    (gs.set g (gs[g] ++ [x])).flatten.Perm (gs.flatten ++ [x]) := by
+  induction gs generalizing g with
+  | nil => simp at hg
+  | cons l gs ih =>
+    cases g with
+    | zero =>
+      simp only [List.set_cons_zero, List.flatten_cons, List.getElem_cons_zero, List.append_assoc]
+      exact List.Perm.append_left l (List.perm_append_comm)
+    | succ g =>
+      simp only [List.set_cons_succ, List.flatten_cons, List.getElem_cons_succ, List.append_assoc]
+      exact List.Perm.append_left l (ih g (by simpa using hg))
+
+theorem kd_first_set {gs : List (List Nat)} {g : Nat} (hg : g < gs.length) (hne : gs[g] ≠ [])
+    (x : Nat) (g' : Nat) : kdFirst (gs.set g (gs[g] ++ [x])) g' = kdFirst gs g' := by
+  unfold kdFirst
+  by_cases he : g = g'
+  · subst he
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_set_self hg, Option.getD_some,
+      List.getElem?_eq_getElem hg]
+    obtain ⟨a, l, hal⟩ := List.exists_cons_of_ne_nil hne
+    rw [hal]; rfl
+  · simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne he]
+
+/-- The hash of the first member of a group: every key with the same values at its places that
+are not marked has it. -/
+def KdHashOf (nodes : List ir.program.Node) (heap : eval.heap.Heap)
+    (rl : List (Instance × List Value)) (marks : eval.table.KeyTable) (f h : Nat) : Prop :=
+  ∀ (s : Slice Usize) (xs : List Value), List.Forall₂ (ValueRep nodes heap) (s.val.map (·.val)) xs →
+    KdSamePts (kdMarked marks xs.length) (kdKeyOf rl f) xs →
+      ∃ hv : Usize, kdHash heap (kdMarked marks xs.length) s = ok hv ∧ hv.val = h
+
+/-- The groups of the first `i` kept rows `K`, the chains of their keys (`nx` the next group of
+each), and the first group of each key (`firsts`). -/
+structure KdGroupsInv (nodes : List ir.program.Node) (heap : eval.heap.Heap)
+    (rl : List (Instance × List Value)) (marks : eval.table.KeyTable) (K : List Nat) (i : Nat)
+    (gs : List (List Nat)) (nx : List (Option Nat)) (firsts : eval.table.KeyTable) : Prop where
+  len_next : nx.length = gs.length
+  le : gs.length ≤ i
+  ne : ∀ l ∈ gs, l ≠ []
+  perm : gs.flatten.Perm (K.take i)
+  same : ∀ g < gs.length, ∀ m ∈ gs.getD g [], kdSame rl marks (kdFirst gs g) m
+  apart : ∀ g g', g < gs.length → g' < gs.length → g ≠ g' →
+    ¬ kdSame rl marks (kdFirst gs g) (kdFirst gs g')
+  wf : WfKeyTable firsts
+  room : firsts.entries.val.length ≤ gs.length
+  chain : ∃ ks : List (Nat × Nat), ks.length = gs.length ∧
+    (∀ (g : Nat) (hg : g < ks.length), KdHashOf nodes heap rl marks (kdFirst gs g) ks[g].1 ∧
+      ks[g].2 = (kdKeyOf rl (kdFirst gs g)).length) ∧
+    (∀ a b c, keyGet firsts a b c = if c = 0 then (kdGk ks (a, b)).head? else none) ∧
+    (∀ (g : Nat) (hg : g < ks.length), nx[g]? = some (kdSucc (kdChain ks ks[g]) g))
+
+theorem kd_groupsInv_init (nodes : List ir.program.Node) (heap : eval.heap.Heap)
+    (rl : List (Instance × List Value)) (marks : eval.table.KeyTable) (K : List Nat)
+    (firsts : eval.table.KeyTable) (h0 : firsts.entries.val = []) (hw : WfKeyTable firsts) :
+    KdGroupsInv nodes heap rl marks K 0 [] [] firsts := by
+  refine ⟨rfl, le_rfl, by simp, by simp, by simp, by simp, hw, by simp [h0], [], rfl,
+    by simp, fun a b c => ?_, by simp⟩
+  simp [keyGet, h0, kdGk]
+
+/-- A key of a kept row with the same values as another at the places that are not marked has
+the same length and so the same marked places. -/
+theorem kd_same_refl {rl : List (Instance × List Value)} {marks : eval.table.KeyTable}
+    (hok : KdMarksOk rl marks rl.length) {m : Nat} (hm : KdKept rl m) : kdSame rl marks m m := by
+  refine ⟨rfl, fun k hk _ hP => ?_⟩
+  obtain ⟨s, hs⟩ := kd_point_unmarked hok hm hk hP
+  exact ⟨s, kd_shape_point hs, kd_shape_point hs⟩
+
+theorem kd_take_succ_get {K : List Nat} {i : Nat} (hi : i < K.length) :
+    K.take (i + 1) = K.take i ++ [K[i]] := by
+  rw [List.take_add_one, List.getElem?_eq_getElem hi]
+  rfl
+
+/-- A kept row joins the group `g` whose first member has the same values. -/
+theorem kd_groupsInv_join {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {rl : List (Instance × List Value)} {marks : eval.table.KeyTable} {K : List Nat} {i : Nat}
+    {gs : List (List Nat)} {nx : List (Option Nat)} {firsts : eval.table.KeyTable}
+    (H : KdGroupsInv nodes heap rl marks K i gs nx firsts) (hi : i < K.length) {g : Nat}
+    (hg : g < gs.length) (hs : kdSame rl marks (kdFirst gs g) K[i]) :
+    KdGroupsInv nodes heap rl marks K (i + 1) (gs.set g (gs[g] ++ [K[i]])) nx firsts := by
+  have hne : gs[g] ≠ [] := H.ne _ (List.getElem_mem hg)
+  have hf := kd_first_set hg hne K[i]
+  obtain ⟨ks, hkl, hks, hkg, hkn⟩ := H.chain
+  refine ⟨by simp [H.len_next], by simp; have := H.le; omega, fun l hl => ?_, ?_,
+    fun g' hg' m hm => ?_, fun a b ha hb hab => ?_, H.wf, by simp; exact H.room,
+    ks, by simp [hkl], fun g' hg' => ?_, hkg, hkn⟩
+  · rcases List.mem_or_eq_of_mem_set hl with hl | hl
+    · exact H.ne l hl
+    · rw [hl]; simp
+  · rw [kd_take_succ_get hi]
+    exact (kd_flatten_set_append gs g hg K[i]).trans (H.perm.append_right [K[i]])
+  · rw [hf]
+    rw [List.length_set] at hg'
+    by_cases he : g = g'
+    · subst he
+      simp only [List.getD_eq_getElem?_getD, List.getElem?_set_self hg, Option.getD_some,
+        List.mem_append, List.mem_singleton] at hm
+      rcases hm with hm | rfl
+      · exact H.same g hg m (by simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hg] using hm)
+      · exact hs
+    · simp only [List.getD_eq_getElem?_getD, List.getElem?_set_ne he] at hm
+      exact H.same g' hg' m (by simpa [List.getD_eq_getElem?_getD] using hm)
+  · rw [hf, hf]
+    rw [List.length_set] at ha hb
+    exact H.apart a b ha hb hab
+  · rw [hf]; exact hks g' hg'
+
+/-- The groups with a new group of the kept row `x` alone. -/
+theorem kd_groups_push_fields {rl : List (Instance × List Value)} {marks : eval.table.KeyTable}
+    {K : List Nat} {i : Nat} {gs : List (List Nat)} (hi : i < K.length)
+    (hle : gs.length ≤ i) (hne : ∀ l ∈ gs, l ≠ []) (hperm : gs.flatten.Perm (K.take i))
+    (hsame : ∀ g < gs.length, ∀ m ∈ gs.getD g [], kdSame rl marks (kdFirst gs g) m)
+    (hapart : ∀ g g', g < gs.length → g' < gs.length → g ≠ g' →
+      ¬ kdSame rl marks (kdFirst gs g) (kdFirst gs g'))
+    (hrefl : kdSame rl marks K[i] K[i])
+    (hnone : ∀ g < gs.length, ¬ kdSame rl marks (kdFirst gs g) K[i]) :
+    (gs ++ [[K[i]]]).length ≤ i + 1 ∧ (∀ l ∈ gs ++ [[K[i]]], l ≠ []) ∧
+    (gs ++ [[K[i]]]).flatten.Perm (K.take (i + 1)) ∧
+    (∀ g < (gs ++ [[K[i]]]).length, ∀ m ∈ (gs ++ [[K[i]]]).getD g [],
+      kdSame rl marks (kdFirst (gs ++ [[K[i]]]) g) m) ∧
+    (∀ g g', g < (gs ++ [[K[i]]]).length → g' < (gs ++ [[K[i]]]).length → g ≠ g' →
+      ¬ kdSame rl marks (kdFirst (gs ++ [[K[i]]]) g) (kdFirst (gs ++ [[K[i]]]) g')) := by
+  have hfn : kdFirst (gs ++ [[K[i]]]) gs.length = K[i] := by
+    rw [kd_first_append_new]; rfl
+  refine ⟨by simp; omega, fun l hl => ?_, ?_, fun g hg m hm => ?_, fun a b ha hb hab => ?_⟩
+  · rw [List.mem_append, List.mem_singleton] at hl
+    rcases hl with hl | rfl
+    · exact hne l hl
+    · simp
+  · have e : (gs ++ [[K[i]]]).flatten = gs.flatten ++ [K[i]] := by simp
+    rw [kd_take_succ_get hi, e]
+    exact hperm.append_right [K[i]]
+  · rw [List.length_append, List.length_singleton] at hg
+    by_cases hgl : g < gs.length
+    · rw [kd_first_append_lt hgl]
+      rw [kd_getD_append_lt hgl] at hm
+      exact hsame g hgl m hm
+    · have : g = gs.length := by omega
+      subst this
+      simp [List.getD_eq_getElem?_getD] at hm
+      subst hm
+      rw [hfn]; exact hrefl
+  · simp only [List.length_append, List.length_singleton] at ha hb
+    by_cases hal : a < gs.length
+    · by_cases hbl : b < gs.length
+      · rw [kd_first_append_lt hal, kd_first_append_lt hbl]
+        exact hapart a b hal hbl hab
+      · have : b = gs.length := by omega
+        subst this
+        rw [kd_first_append_lt hal, hfn]
+        exact hnone a hal
+    · have : a = gs.length := by omega
+      subst this
+      have hbl : b < gs.length := by omega
+      rw [kd_first_append_lt hbl, hfn]
+      exact fun h => hnone b hbl (kd_same_symm h)
+
+/-- A kept row whose key has no group yet makes the first group of its key. -/
+theorem kd_groupsInv_alone {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {rl : List (Instance × List Value)} {marks : eval.table.KeyTable} {K : List Nat} {i : Nat}
+    {gs : List (List Nat)} {nx : List (Option Nat)} {firsts : eval.table.KeyTable}
+    (H : KdGroupsInv nodes heap rl marks K i gs nx firsts) (hi : i < K.length)
+    (hrefl : kdSame rl marks K[i] K[i])
+    (hnone : ∀ g < gs.length, ¬ kdSame rl marks (kdFirst gs g) K[i])
+    {hv : Nat} (hhash : KdHashOf nodes heap rl marks K[i] hv)
+    (hhead : keyGet firsts hv (kdKeyOf rl K[i]).length 0 = none)
+    {firsts' : eval.table.KeyTable} (hw' : WfKeyTable firsts')
+    (hn' : firsts'.entries.val.length ≤ firsts.entries.val.length + 1)
+    (hg' : ∀ a b c, keyGet firsts' a b c = (keyGet firsts a b c).or
+      (if hv = a ∧ (kdKeyOf rl K[i]).length = b ∧ 0 = c then some gs.length else none)) :
+    KdGroupsInv nodes heap rl marks K (i + 1) (gs ++ [[K[i]]]) (nx ++ [none]) firsts' := by
+  obtain ⟨hl, hne, hperm, hsame, hapart⟩ :=
+    kd_groups_push_fields hi H.le H.ne H.perm H.same H.apart hrefl hnone
+  obtain ⟨ks, hkl, hks, hkg, hkn⟩ := H.chain
+  have hgk : kdGk ks (hv, (kdKeyOf rl K[i]).length) = [] := by
+    have := hkg hv (kdKeyOf rl K[i]).length 0
+    rw [hhead] at this
+    simp only [↓reduceIte] at this
+    exact List.head?_eq_none_iff.mp this.symm
+  have hroom := H.room
+  have hnl := H.len_next
+  refine ⟨by simp [hnl], hl, hne, hperm, hsame, hapart, hw', by simp; omega,
+    ks ++ [(hv, (kdKeyOf rl K[i]).length)], by simp [hkl], fun g hg => ?_, fun a b c => ?_,
+    fun g hg => ?_⟩
+  · rw [List.length_append, List.length_singleton] at hg
+    by_cases hgl : g < ks.length
+    · rw [List.getElem_append_left hgl, kd_first_append_lt (by omega)]
+      exact hks g hgl
+    · have : g = ks.length := by omega
+      subst this
+      rw [List.getElem_append_right (le_refl _)]
+      simp only [Nat.sub_self, List.getElem_cons_zero]
+      rw [hkl, kd_first_append_new]
+      exact ⟨hhash, rfl⟩
+  · rw [hg' a b c, hkg a b c, kd_gk_append]
+    by_cases hc : c = 0
+    · subst hc
+      by_cases hab : hv = a ∧ (kdKeyOf rl K[i]).length = b
+      · obtain ⟨rfl, rfl⟩ := hab
+        simp [hgk, hkl]
+      · have hne' : (hv, (kdKeyOf rl K[i]).length) ≠ (a, b) := by
+          intro he; simp only [Prod.mk.injEq] at he; exact hab he
+        simp only [↓reduceIte, hne', List.append_nil]
+        simp [hab]
+    · simp [hc]
+  · rw [List.length_append, List.length_singleton] at hg
+    by_cases hgl : g < ks.length
+    · rw [List.getElem_append_left hgl, List.getElem?_append_left (by omega), hkn g hgl]
+      have hne' : (hv, (kdKeyOf rl K[i]).length) ≠ ks[g] := by
+        intro he
+        have : g ∈ kdGk ks (hv, (kdKeyOf rl K[i]).length) := kd_gk_mem.mpr ⟨hgl, he.symm⟩
+        rw [hgk] at this; cases this
+      rw [kd_chain_old ks hne']
+    · have : g = ks.length := by omega
+      subst this
+      rw [List.getElem_append_right (le_refl _), List.getElem?_append_right (by omega)]
+      simp only [Nat.sub_self, List.getElem_cons_zero, hnl, ← hkl, List.getElem?_cons_zero]
+      rw [kd_chain_new hgk]
+      simp [kdSucc]
+
+/-- A kept row whose key has groups, none with its values, makes a group after the first of its
+key. -/
+theorem kd_groupsInv_after {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {rl : List (Instance × List Value)} {marks : eval.table.KeyTable} {K : List Nat} {i : Nat}
+    {gs : List (List Nat)} {nx : List (Option Nat)} {firsts : eval.table.KeyTable}
+    (H : KdGroupsInv nodes heap rl marks K i gs nx firsts) (hi : i < K.length)
+    (hrefl : kdSame rl marks K[i] K[i])
+    (hnone : ∀ g < gs.length, ¬ kdSame rl marks (kdFirst gs g) K[i])
+    {hv : Nat} (hhash : KdHashOf nodes heap rl marks K[i] hv) {hd : Nat}
+    (hhead : keyGet firsts hv (kdKeyOf rl K[i]).length 0 = some hd) {o : Option Nat}
+    (ho : nx[hd]? = some o) :
+    KdGroupsInv nodes heap rl marks K (i + 1) (gs ++ [[K[i]]])
+      ((nx ++ [o]).set hd (some gs.length)) firsts := by
+  obtain ⟨hl, hne, hperm, hsame, hapart⟩ :=
+    kd_groups_push_fields hi H.le H.ne H.perm H.same H.apart hrefl hnone
+  obtain ⟨ks, hkl, hks, hkg, hkn⟩ := H.chain
+  set κ := (hv, (kdKeyOf rl K[i]).length) with hκ
+  obtain ⟨rest, hgk⟩ : ∃ rest, kdGk ks κ = hd :: rest := by
+    have := hkg hv (kdKeyOf rl K[i]).length 0
+    rw [hhead] at this
+    simp only [↓reduceIte] at this
+    cases he : kdGk ks κ with
+    | nil => rw [he] at this; cases this
+    | cons a rest =>
+      rw [he] at this
+      simp only [List.head?_cons, Option.some.injEq] at this
+      exact ⟨rest, by rw [this]⟩
+  obtain ⟨hdl, hdk⟩ := kd_gk_mem.mp (show hd ∈ kdGk ks κ by rw [hgk]; simp)
+  have hnd := kd_gk_nodup ks κ
+  rw [hgk, List.nodup_cons] at hnd
+  have hroom := H.room
+  have hnl := H.len_next
+  have hold : kdChain ks κ = hd :: rest.reverse := by rw [kd_chain_of, hgk]
+  have hnew : kdChain (ks ++ [κ]) κ = hd :: ks.length :: rest.reverse := kd_chain_add hgk
+  have ho' : o = rest.reverse[0]? := by
+    have := hkn hd hdl
+    rw [ho, hdk, hold] at this
+    simp only [Option.some.injEq] at this
+    rw [this]
+    simp [kdSucc]
+  refine ⟨by simp [hnl], hl, hne, hperm, hsame, hapart, H.wf, by simp; omega,
+    ks ++ [κ], by simp [hkl], fun g hg => ?_, fun a b c => ?_, fun g hg => ?_⟩
+  · rw [List.length_append, List.length_singleton] at hg
+    by_cases hgl : g < ks.length
+    · rw [List.getElem_append_left hgl, kd_first_append_lt (by omega)]
+      exact hks g hgl
+    · have : g = ks.length := by omega
+      subst this
+      rw [List.getElem_append_right (le_refl _)]
+      simp only [Nat.sub_self, List.getElem_cons_zero]
+      rw [hkl, kd_first_append_new]
+      exact ⟨hhash, rfl⟩
+  · rw [hkg a b c, kd_gk_append]
+    by_cases hc : c = 0
+    · simp only [hc, ↓reduceIte]
+      by_cases hab : κ = (a, b)
+      · rw [← hab, hgk]; simp
+      · simp [hab]
+    · simp [hc]
+  · rw [List.length_append, List.length_singleton] at hg
+    have hdn : hd ≠ ks.length := by omega
+    by_cases hgd : g = hd
+    · subst hgd
+      rw [List.getElem?_set_self (by simp; omega), List.getElem_append_left hdl, hdk, hnew]
+      simp [kdSucc, hkl]
+    · rw [List.getElem?_set_ne (Ne.symm hgd)]
+      by_cases hgl : g < ks.length
+      · rw [List.getElem?_append_left (by omega), hkn g hgl, List.getElem_append_left hgl]
+        by_cases hk : ks[g] = κ
+        · rw [hk, hold, hnew]
+          have hgr : g ∈ rest := by
+            have : g ∈ kdGk ks κ := kd_gk_mem.mpr ⟨hgl, hk⟩
+            rw [hgk, List.mem_cons] at this
+            rcases this with h | h
+            · exact absurd h hgd
+            · exact h
+          rw [kd_succ_shift hgd (by omega)]
+        · rw [kd_chain_old ks (Ne.symm hk)]
+      · have : g = ks.length := by omega
+        subst this
+        rw [List.getElem?_append_right (by omega), List.getElem_append_right (le_refl _)]
+        simp only [hnl, ← hkl, Nat.sub_self, List.getElem?_cons_zero, List.getElem_cons_zero,
+          hnew, ho']
+        have hne1 : (hd == ks.length) = false := by simp [hdn]
+        simp [kdSucc, List.idxOf_cons, hne1]
+
+theorem kd_one_id_spec (a : Usize) : eval.copies.one_id a ⦃ v => v.val = [a] ⦄ := by
+  unfold eval.copies.one_id
+  step as ⟨v, hv⟩
+  simpa [alloc.vec.Vec.new] using hv
+
+/-- The second loop of `conflict_rows`: the kept rows in groups, each of the rows with the same
+values as its first member at the places that are not marked, the first members of two groups
+never so. -/
+theorem kd_groups_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+    (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
+    (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
+    (hsq : rows.val.length * rows.val.length ≤ Usize.max)
+    (kept : alloc.vec.Vec Usize) (marks : eval.table.KeyTable)
+    (hK : kept.val.map (·.val) = (List.range rows.val.length).filter (kdKeptB rl))
+    (hwm : WfKeyTable marks) (hok : KdMarksOk rl marks rows.val.length)
+    (firsts : eval.table.KeyTable) (hf0 : firsts.entries.val = []) (hwf : WfKeyTable firsts) :
+    eval.keyed.conflict_rows_loop1 heap rows vs kept marks (alloc.vec.Vec.new _)
+      (alloc.vec.Vec.new _) firsts 0#usize ⦃ groups =>
+        (∀ l ∈ kdGs groups.val, l ≠ []) ∧
+        (kdGs groups.val).flatten.Perm (kept.val.map (·.val)) ∧
+        (∀ g < (kdGs groups.val).length, ∀ m ∈ (kdGs groups.val).getD g [],
+          kdSame rl marks (kdFirst (kdGs groups.val) g) m) ∧
+        (∀ g g', g < (kdGs groups.val).length → g' < (kdGs groups.val).length → g ≠ g' →
+          ¬ kdSame rl marks (kdFirst (kdGs groups.val) g) (kdFirst (kdGs groups.val) g')) ⦄ := by
+  have hn := kd_rowsRep_length hrows
+  have hroom := kd_room_of_sq hsq
+  have hok' : KdMarksOk rl marks rl.length := by rw [← hn]; exact hok
+  set K := kept.val.map (·.val) with hKdef
+  have hKl : kept.val.length = K.length := by simp [K]
+  have hKk : ∀ m ∈ K, KdKept rl m := by
+    intro m hm
+    rw [hK, List.mem_filter] at hm
+    simpa [kdKeptB] using hm.2
+  have hKn : K.length ≤ rows.val.length := by
+    rw [hK]; exact (List.length_filter_le _ _).trans (by simp)
+  unfold eval.keyed.conflict_rows_loop1
+  apply loop.spec_decr_nat
+    (measure := fun (s : alloc.vec.Vec (alloc.vec.Vec Usize) × alloc.vec.Vec (Option Usize) ×
+      eval.table.KeyTable × Usize) => kept.val.length - s.2.2.2.val)
+    (inv := fun s => s.2.2.2.val ≤ kept.val.length ∧
+      KdGroupsInv nodes heap rl marks K s.2.2.2.val (kdGs s.1.val)
+        (s.2.1.val.map (·.map (·.val))) s.2.2.1)
+  · rintro ⟨groups, next, fs, i⟩ ⟨hi, H⟩
+    simp only at hi H ⊢
+    unfold eval.keyed.conflict_rows_loop1.body
+    by_cases hlt : i < alloc.vec.Vec.len kept
+    · have hlt' : i.val < K.length := by
+        rw [← hKl]; simpa [alloc.vec.Vec.len_val] using hlt
+      simp only [hlt, ↓reduceIte]
+      have hiK : i.val < kept.val.length := by omega
+      rw [kd_vec_index kept i hiK, bind_ok]
+      have hxK : kept.val[i.val].val = K[i.val] := by simp [K]
+      have hxk : KdKept rl kept.val[i.val].val := hKk _ (by rw [hxK]; exact List.getElem_mem _)
+      have hxn : kept.val[i.val].val < rows.val.length := by rw [hn]; exact hxk.1
+      step as ⟨r, hr⟩
+      rw [hr]
+      step with kd_key_of_rep rows vs rl hrows kept.val[i.val].val hxn as ⟨key, hkey⟩
+      have hlk : (kdKeyOf rl kept.val[i.val].val).length = key.val.length := by
+        simpa using hkey.length_eq.symm
+      step with kd_range_places_spec marks hwm (Slice.len key) as ⟨ranges, hranges⟩
+      have hr2 : ranges.val.map (·.val) = (List.range key.val.length).filter
+          (kdMarked marks (kdKeyOf rl kept.val[i.val].val).length) := by
+        simpa [Slice.len_val, hlk] using hranges
+      step with kd_hash_points_spec heap key (alloc.vec.Vec.deref ranges)
+        (kdMarked marks (kdKeyOf rl kept.val[i.val].val).length) nodes _ hkey (by simpa using hr2)
+        as ⟨h, hh⟩
+      obtain ⟨ks, hkl, hks, hkg, hkn⟩ := H.chain
+      step with get_spec fs (h, Slice.len key, 0#usize) H.wf as ⟨head, hhead⟩
+      have hGl : (kdGs groups.val).length = groups.val.length := by simp [kdGs]
+      have hnl : next.val.length = groups.val.length := by
+        have := H.len_next; simp only [List.length_map] at this; rw [this, hGl]
+      set kv := kdKeyOf rl kept.val[i.val].val with hkv
+      set L := kdChain ks (h.val, kv.length) with hL
+      have hmemL : ∀ y ∈ L, y < ks.length ∧ ks[y]? = some (h.val, kv.length) := by
+        intro y hy
+        rw [hL, kd_chain_mem, kd_gk_mem] at hy
+        obtain ⟨hy1, hy2⟩ := hy
+        exact ⟨hy1, by rw [List.getElem?_eq_getElem hy1, hy2]⟩
+      have hfirst : ∀ g < (kdGs groups.val).length,
+          kdFirst (kdGs groups.val) g ∈ K ∧ (kdGs groups.val).getD g [] ≠ [] := by
+        intro g hg
+        have hne := H.ne _ (List.getElem_mem hg)
+        have hgd : (kdGs groups.val).getD g [] = (kdGs groups.val)[g] := by
+          simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hg]
+        refine ⟨?_, by rw [hgd]; exact hne⟩
+        obtain ⟨a, l, hal⟩ := List.exists_cons_of_ne_nil hne
+        have ha : kdFirst (kdGs groups.val) g = a := by
+          unfold kdFirst; rw [hgd, hal]; rfl
+        have : a ∈ (kdGs groups.val).flatten :=
+          List.mem_flatten.mpr ⟨_, List.getElem_mem hg, by rw [hal]; exact List.mem_cons_self⟩
+        rw [ha]
+        exact List.mem_of_mem_take (H.perm.subset this)
+      have hwL : ∀ y ∈ L, y < groups.val.length ∧ (kdGs groups.val).getD y [] ≠ [] ∧
+          kdFirst (kdGs groups.val) y < rows.val.length := by
+        intro y hy
+        have hy1 := (hmemL y hy).1
+        rw [hkl] at hy1
+        obtain ⟨hk1, hk2⟩ := hfirst y hy1
+        exact ⟨by omega, hk2, by rw [hn]; exact (hKk _ hk1).1⟩
+      have hnextL : ∀ (j : Nat) (hj : j < L.length),
+          next.val[L[j]]?.map (·.map (·.val)) = some L[j + 1]? := by
+        intro j hj
+        obtain ⟨hy1, hy2⟩ := hmemL L[j] (List.getElem_mem hj)
+        have := hkn L[j] hy1
+        rw [List.getElem?_map] at this
+        rw [this, List.getElem?_eq_getElem hy1, Option.some.injEq] at *
+        rw [hy2]
+        unfold kdSucc
+        rw [← hL, (kd_chain_nodup ks _).idxOf_getElem j hj]
+      have hheadL : head.map (·.val) = L.head? := by
+        rw [hhead, hL, kd_chain_head, hkg]
+        simp [hlk]
+      step with kd_walk_spec heap rows vs rl hrows marks groups next key kv hkey ranges hr2 L
+        (kd_chain_nodup ks _) hwL hnextL head hheadL as ⟨found, hf1, hf2⟩
+      have hGk : (kdGs groups.val).length = ks.length := hkl.symm
+      have hsk : ∀ g < (kdGs groups.val).length,
+          kdSame rl marks (kdFirst (kdGs groups.val) g) kept.val[i.val].val →
+            g ∈ L := by
+        intro g hg hs
+        have hgk : g < ks.length := by omega
+        obtain ⟨hh1, hh2⟩ := hks g hgk
+        obtain ⟨hv, hv1, hv2⟩ := hh1 key kv hkey hs
+        rw [hh] at hv1
+        obtain rfl : h = hv := by simpa using hv1
+        rw [hL, kd_chain_mem, kd_gk_mem]
+        exact ⟨hgk, Prod.ext hv2.symm (hh2.trans hs.1)⟩
+      have hxi : K[i.val] = kept.val[i.val].val := hxK.symm
+      cases found with
+      | some g =>
+        obtain ⟨hgL, hgs⟩ := hf1 g rfl
+        have hg : g.val < groups.val.length := (hwL g.val hgL).1
+        simp only
+        step with alloc.vec.Vec.index_mut_usize_spec groups g hg as ⟨pv, hv, hback⟩
+        obtain ⟨v, back⟩ := pv
+        simp only at hv hback ⊢
+        have hvl : v.val.length < Usize.max := by
+          have hgs' : g.val < (kdGs groups.val).length := by rw [hGl]; exact hg
+          have h1 := (List.sublist_flatten_of_mem (List.getElem_mem hgs')).length_le
+          have h2 := H.perm.length_eq
+          have h3 : (kdGs groups.val)[g.val].length = v.val.length := by simp [kdGs, hv]
+          rw [List.length_take] at h2
+          omega
+        step as ⟨v1, hv1⟩
+        step as ⟨i5, hi5⟩
+        refine ⟨by omega, ?_, by omega⟩
+        rw [hi5, hback]
+        have hgs' : g.val < (kdGs groups.val).length := by omega
+        have e : kdGs (groups.set g v1).val = (kdGs groups.val).set g.val
+            ((kdGs groups.val)[g.val] ++ [K[i.val]]) := by
+          simp [kdGs, hv1, hv, hxi]
+        rw [e]
+        exact kd_groupsInv_join H hlt' hgs' (by rw [hxi]; exact hgs)
+      | none =>
+        have hnone : ∀ g < (kdGs groups.val).length,
+            ¬ kdSame rl marks (kdFirst (kdGs groups.val) g) K[i.val] := by
+          intro g hg hs
+          rw [hxi] at hs
+          exact hf2 rfl g (hsk g hg hs) hs
+        have hrefl : kdSame rl marks K[i.val] K[i.val] := kd_same_refl hok' (by rw [hxi]; exact hxk)
+        have hhash : KdHashOf nodes heap rl marks K[i.val] h.val := by
+          intro s' xs hs' hsame
+          rw [hxi] at hsame
+          have hlen : xs.length = kv.length := hsame.1.symm
+          rw [hlen] at hsame ⊢
+          refine ⟨h, ?_, rfl⟩
+          rw [← kd_hash_congr heap _ key s' nodes kv xs hkey hs' hsame]
+          exact hh
+        simp only
+        step with kd_one_id_spec kept.val[i.val] as ⟨v, hv⟩
+        have hGm : groups.val.length < Usize.max := by
+          have := H.le; omega
+        step as ⟨groups2, hgroups2⟩
+        have hg2 : kdGs groups2.val = kdGs groups.val ++ [[K[i.val]]] := by
+          simp [kdGs, hgroups2, hv, hxi]
+        cases head with
+        | none =>
+          have hhd : keyGet fs h.val kv.length 0 = none := by
+            have := hhead
+            simp only [Option.map_none, Slice.len_val] at this
+            rw [hlk]; exact this.symm
+          simp only
+          step as ⟨next2, hnext2⟩
+          have hroomf : fs.entries.val.length + 2 ≤ Usize.max := by
+            have := H.room; have := H.le; omega
+          step with insert_spec fs (h, Slice.len key, 0#usize) (alloc.vec.Vec.len groups) H.wf
+            (fun _ => hroomf) as ⟨q, hins, hwq⟩
+          obtain ⟨hnq, -⟩ := kd_inserted_props hins
+          have hgq := keyGet_inserted hins
+          obtain ⟨added, fs2⟩ := q
+          simp only at hnq hgq hwq ⊢
+          step as ⟨i5, hi5⟩
+          refine ⟨by omega, ?_, by omega⟩
+          rw [hi5, hg2]
+          have hnx : (next2.val.map (·.map (·.val))) =
+              next.val.map (·.map (·.val)) ++ [none] := by simp [hnext2]
+          rw [hnx]
+          refine kd_groupsInv_alone H hlt' hrefl hnone hhash (by rw [hxi]; exact hhd) hwq hnq
+            (fun a b c => ?_)
+          rw [hgq a b c]
+          simp [hxi, hGl]
+          rw [← hlk]
+        | some hd =>
+          have hhd : keyGet fs h.val kv.length 0 = some hd.val := by
+            have := hhead
+            simp only [Option.map_some, Slice.len_val] at this
+            rw [hlk]; exact this.symm
+          have hdl : hd.val < next.val.length := by
+            have : hd.val ∈ L := by
+              rw [hL, kd_chain_mem]
+              have h2 := hkg h.val kv.length 0
+              rw [hhd] at h2
+              simp only [↓reduceIte] at h2
+              cases he : kdGk ks (h.val, kv.length) with
+              | nil => rw [he] at h2; cases h2
+              | cons a l => rw [he] at h2; simp at h2; subst h2; simp
+            have := (hwL _ this).1
+            omega
+          simp only
+          step as ⟨o, ho⟩
+          step as ⟨next2, hnext2⟩
+          step with alloc.vec.Vec.index_mut_usize_spec next2 hd (by simp [hnext2]; omega)
+            as ⟨pw, hw, hback⟩
+          obtain ⟨w, back⟩ := pw
+          simp only at hw hback ⊢
+          step as ⟨i5, hi5⟩
+          refine ⟨by omega, ?_, by omega⟩
+          rw [hi5, hg2, hback]
+          have hnx : ((next2.set hd (some (alloc.vec.Vec.len groups))).val.map (·.map (·.val))) =
+              ((next.val.map (·.map (·.val))) ++ [o.map (·.val)]).set hd.val
+                (some (kdGs groups.val).length) := by
+            simp [hnext2, List.map_set, hGl]
+          rw [hnx]
+          refine kd_groupsInv_after H hlt' hrefl hnone hhash (by rw [hxi]; exact hhd) ?_
+          rw [List.getElem?_map, List.getElem?_eq_getElem hdl, ho]
+          rfl
+    · have hge : ¬ i.val < kept.val.length := by simpa [alloc.vec.Vec.len_val] using hlt
+      simp only [hlt, ↓reduceIte, spec_ok]
+      have hie : i.val = K.length := by omega
+      rw [hie] at H
+      have hp := H.perm
+      rw [List.take_length] at hp
+      exact ⟨H.ne, hp, H.same, H.apart⟩
+  · exact ⟨by simp, kd_groupsInv_init nodes heap rl marks K firsts hf0 hwf⟩
+
+end Lemma.Proofs

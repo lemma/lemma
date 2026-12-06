@@ -36,7 +36,7 @@ theorem scopeA_fits_loop {rp : ir.program.Program} {ra : ir.annotations.Annotati
     (hfit0 : Ann.Fits x e ↔ ∀ p ∈ L0, Ann.Fits p.2.1 p.1)
     (hcnt0 : next0.val + (L0.map (·.2.2)).sum ≤ N) :
     plan.scope.fits_loop0 rp ra stack0 next0 ⦃ r => r = true ↔ Ann.Fits x e ⦄ := by
-  have hwf := hin.2.1
+  have hwf := hin.2.1.1
   have hwa := hin.2.2.2.1
   unfold plan.scope.fits_loop0
   apply loop.spec_decr_nat

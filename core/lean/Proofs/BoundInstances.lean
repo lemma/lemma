@@ -262,16 +262,17 @@ def nodeCost (d : Nat) (ν : Expr × Nat × Bool × Ann × Finset Frame) : Nat :
   if isApplyOf d (projN ν) then ν.2.1 else 0
 
 /-- The instances that the application of a node makes of the definition `d`, in the frames of its
-scope. -/
-noncomputable def nodeInsts (d : Nat) (ν : Expr × Nat × Bool × Ann × Finset Frame) :
-    Finset Instance :=
+scope, as `g` makes them from the name and the arguments of the application and the frame. -/
+noncomputable def nodeInsts (g : Nat → List (Nat × Expr) → Frame → Instance) (d : Nat)
+    (ν : Expr × Nat × Bool × Ann × Finset Frame) : Finset Instance :=
   match ν.1 with
-  | .apply f n args => if f = d then ν.2.2.2.2.image (applyInst f n args) else ∅
+  | .apply f n args => if f = d then ν.2.2.2.2.image (g n args) else ∅
   | _ => ∅
 
-theorem card_nodeInsts_le (d : Nat) (ν : Expr × Nat × Bool × Ann × Finset Frame)
+theorem card_nodeInsts_le (g : Nat → List (Nat × Expr) → Frame → Instance) (d : Nat)
+    (ν : Expr × Nat × Bool × Ann × Finset Frame)
     (hn : isApplyOf d (projN ν) = true → ν.2.2.2.2.card ≤ ν.2.1) :
-    (nodeInsts d ν).card ≤ nodeCost d ν := by
+    (nodeInsts g d ν).card ≤ nodeCost d ν := by
   unfold nodeInsts nodeCost
   cases h : ν.1 with
   | apply f n args =>
@@ -289,29 +290,29 @@ noncomputable def allNodes (P : Program) (A : Annotations) (N : Nat) (M : Memo)
     rootNodes M (I p.2) (P.framesOf A N p.2) ro
 
 /-- The instances that the applications of `d` in the nodes of a list make. -/
-noncomputable def appInsts (d : Nat) :
+noncomputable def appInsts (g : Nat → List (Nat × Expr) → Frame → Instance) (d : Nat) :
     List (Expr × Nat × Bool × Ann × Finset Frame) → Finset Instance
   | [] => ∅
-  | ν :: ns => nodeInsts d ν ∪ appInsts d ns
+  | ν :: ns => nodeInsts g d ν ∪ appInsts g d ns
 
-theorem mem_appInsts {d : Nat} {j : Instance} :
+theorem mem_appInsts {g : Nat → List (Nat × Expr) → Frame → Instance} {d : Nat} {j : Instance} :
     ∀ ns : List (Expr × Nat × Bool × Ann × Finset Frame),
-      j ∈ appInsts d ns ↔ ∃ ν ∈ ns, j ∈ nodeInsts d ν
+      j ∈ appInsts g d ns ↔ ∃ ν ∈ ns, j ∈ nodeInsts g d ν
   | [] => by simp [appInsts]
   | ν :: ns => by
     rw [appInsts, Finset.mem_union, mem_appInsts ns]
     simp
 
-theorem card_appInsts_le (d : Nat) :
+theorem card_appInsts_le (g : Nat → List (Nat × Expr) → Frame → Instance) (d : Nat) :
     ∀ ns : List (Expr × Nat × Bool × Ann × Finset Frame),
-      (∀ ν ∈ ns, (nodeInsts d ν).card ≤ nodeCost d ν) →
-      (appInsts d ns).card ≤ (ns.map (nodeCost d)).sum
+      (∀ ν ∈ ns, (nodeInsts g d ν).card ≤ nodeCost d ν) →
+      (appInsts g d ns).card ≤ (ns.map (nodeCost d)).sum
   | [], _ => by simp [appInsts]
   | ν :: ns, h => by
     rw [appInsts, List.map_cons, List.sum_cons]
     exact (Finset.card_union_le _ _).trans
       (Nat.add_le_add (h ν List.mem_cons_self)
-        (card_appInsts_le d ns fun x hx => h x (List.mem_cons_of_mem _ hx)))
+        (card_appInsts_le g d ns fun x hx => h x (List.mem_cons_of_mem _ hx)))
 
 theorem sum_nodeCost (d : Nat) :
     ∀ ns : List (Expr × Nat × Bool × Ann × Finset Frame),
@@ -355,6 +356,85 @@ theorem sum_allNodes (P : Program) (A : Annotations) (N : Nat) (M : Memo)
   rw [sum_nodeCost, rootNodes_proj]
 
 
+/-- The instances of a definition are at most as many as the frames the plan gives it
+(`Program.frames`) when each is the root, or the instance that `g` makes of an application of the
+definition at a place of the nodes, which the nodes of the scopes count, or one of a set `T3` that has at most `2 * N`
+instances, and none unless a member open to the request is a list of them.
+
+For the nodes that apply `d`, the number of frames of the scope is at most the number the occurrence
+says (`hn`). -/
+theorem card_instances_le_gen {P : Program} {A : Annotations} {N : Nat} {M : Memo}
+    {I : Nat → Finset Instance} (hsc : Scoped P A) (r0 : Instance) (d : Nat) (T3 : Finset Instance)
+    (g : Nat → List (Nat × Expr) → Frame → Instance)
+    (hT3 : T3.card ≤ if P.RequestRows A d then 2 * N else 0)
+    (hcase : ∀ j ∈ I d, (j = r0 ∧ d = P.root) ∨
+      (∃ (Φ : Frame) (n : Nat) (args : List (Nat × Expr)),
+        (⟨Φ, .apply d n args⟩ : Place) ∈ rootPlaces P A N M I ∧ j = g n args Φ) ∨
+      j ∈ T3)
+    (hn : ∀ (p : Nat) (D : Definition), P.definitions[p]? = some D → ∀ ro ∈ D.rootsOf A p,
+      ∀ ν ∈ rootNodes M (I p) (P.framesOf A N p) ro, isApplyOf d (projN ν) = true →
+        ν.2.2.2.2.card ≤ ν.2.1) :
+    (I d).card ≤ P.framesOf A N d := by
+  rw [framesOf_eq hsc N d]
+  unfold stepFrames
+  let T1 : Finset Instance := if d = P.root then {r0} else ∅
+  let T2 : Finset Instance := appInsts g d (allNodes P A N M I)
+  have hsub : I d ⊆ T1 ∪ T2 ∪ T3 := by
+    intro j hj
+    rcases hcase j hj with ⟨rfl, hroot⟩ | ⟨Φ, n, args, hπ, rfl⟩ | h3
+    · simp [T1, hroot]
+    · obtain ⟨d', D, ro, ν, hD, hro, hν, Φ', hΦ', heq⟩ := mem_rootPlaces.mp hπ
+      obtain ⟨rfl, hν1⟩ := Place.mk.inj heq
+      have hνm : ν ∈ allNodes P A N M I := by
+        unfold allNodes
+        exact List.mem_flatMap.mpr ⟨(D, d'), List.mem_zipIdx_iff_getElem?.mpr hD,
+          List.mem_flatMap.mpr ⟨ro, hro, hν⟩⟩
+      have hjn : g n args Φ ∈ nodeInsts g d ν := by
+        unfold nodeInsts
+        rw [← hν1]
+        simp only [ite_true]
+        exact Finset.mem_image_of_mem _ hΦ'
+      exact Finset.mem_union_left _ (Finset.mem_union_right _
+        ((mem_appInsts _).mpr ⟨ν, hνm, hjn⟩))
+    · exact Finset.mem_union_right _ h3
+  have h1 : T1.card ≤ if d = P.root then 1 else 0 := by
+    by_cases h : d = P.root <;> simp [T1, h]
+  have h2 : T2.card ≤ ((P.definitions.zipIdx).map fun p =>
+        ((p.1.roots A p.2).map fun r =>
+          ((Expr.occ (P.framesOf A N p.2) r.2 r.1).filter (isApplyOf d)).map (·.2.1)).flatten.sum).sum := by
+    rw [← sum_allNodes]
+    apply card_appInsts_le
+    intro ν hν
+    apply card_nodeInsts_le
+    unfold allNodes at hν
+    obtain ⟨⟨D, p⟩, hp, hν⟩ := List.mem_flatMap.mp hν
+    obtain ⟨ro, hro, hν⟩ := List.mem_flatMap.mp hν
+    exact hn p D (List.mem_zipIdx_iff_getElem?.mp hp) ro hro ν hν
+  calc (I d).card ≤ (T1 ∪ T2 ∪ T3).card := Finset.card_le_card hsub
+    _ ≤ T1.card + T2.card + T3.card :=
+        (Finset.card_union_le _ _).trans (Nat.add_le_add_right (Finset.card_union_le _ _) _)
+    _ ≤ _ := Nat.add_le_add (Nat.add_le_add h1 h2) hT3
+
+/-- The instances of a definition are at most as many as the frames the plan gives it
+(`Program.frames`) when each is the root, or the instance of an application of the definition at a
+place of the nodes, which the nodes of the scopes count, or one of a set `T3` that has at most `2 * N`
+instances, and none unless a member open to the request is a list of them.
+
+For the nodes that apply `d`, the number of frames of the scope is at most the number the occurrence
+says (`hn`). -/
+theorem card_instances_le_of {P : Program} {A : Annotations} {N : Nat} {M : Memo}
+    {I : Nat → Finset Instance} (hsc : Scoped P A) (r0 : Instance) (d : Nat) (T3 : Finset Instance)
+    (hT3 : T3.card ≤ if P.RequestRows A d then 2 * N else 0)
+    (hcase : ∀ j ∈ I d, (j = r0 ∧ d = P.root) ∨
+      (∃ (Φ : Frame) (n : Nat) (args : List (Nat × Expr)),
+        (⟨Φ, .apply d n args⟩ : Place) ∈ rootPlaces P A N M I ∧ j = applyInst d n args Φ) ∨
+      j ∈ T3)
+    (hn : ∀ (p : Nat) (D : Definition), P.definitions[p]? = some D → ∀ ro ∈ D.rootsOf A p,
+      ∀ ν ∈ rootNodes M (I p) (P.framesOf A N p) ro, isApplyOf d (projN ν) = true →
+        ν.2.2.2.2.card ≤ ν.2.1) :
+    (I d).card ≤ P.framesOf A N d :=
+  card_instances_le_gen hsc r0 d T3 (applyInst d) hT3 hcase hn
+
 /-- The instances of a definition that an answer makes are at most as many as the frames the plan
 gives it (`Program.frames`): the root, the applications of it at the places of the answer, which the nodes of
 the scopes count, and the rows that a request supplied, which its size counts when a member open
@@ -372,70 +452,35 @@ theorem card_instances_le {c : Ctx} {A : Annotations} {N : Nat} {es : List Entry
       ∀ ν ∈ rootNodes M (I p) (c.prog.framesOf A N p) ro, isApplyOf d (projN ν) = true →
         ν.2.2.2.2.card ≤ ν.2.1) :
     (I d).card ≤ c.prog.framesOf A N d := by
-  rw [framesOf_eq hsc N d]
-  unfold stepFrames
   obtain ⟨ks, hks, hsum⟩ := hint.2.2
   have hdef : ∀ d, ∀ j ∈ I d, j.definition = d := fun d j hj => (hIm d j hj).1
   let nk : Key → Nat := fun k => ((c.req k).map ReqVal.weight).getD 0
-  let T1 : Finset Instance := if d = c.prog.root then {c.rootInstance} else ∅
-  let T2 : Finset Instance := appInsts d (allNodes c.prog A N M I)
   let T3 : Finset Instance := if c.prog.RequestRows A d then
     ks.biUnion (fun k => (Finset.range (nk k)).image fun j0 => Instance.mk d (k ++ [.position (j0 + 1)]) [])
     else ∅
-  have hsub : I d ⊆ T1 ∪ T2 ∪ T3 := by
-    intro j hj
-    obtain ⟨hd, hm⟩ := hIm d j hj
-    rcases Made_cases hwt hdef hX hm hd with ⟨rfl, hroot⟩ | ⟨e, Φ, n, args, he, hp, rfl⟩ |
-      ⟨k, n, j0, hk, hj0, rfl, hrr⟩
-    · simp [T1, hroot]
-    · have hπ : e.place ∈ rootPlaces c.prog A N M I := by
-        rcases hX e he with h | h
-        · exact h
-        · exact absurd h (not_sizeOf_apply (by rw [hp]))
-      obtain ⟨d', D, ro, ν, hD, hro, hν, Φ', hΦ', heq⟩ := mem_rootPlaces.mp hπ
-      rw [hp] at heq
-      obtain ⟨rfl, hν1⟩ := Place.mk.inj heq
-      have hνm : ν ∈ allNodes c.prog A N M I := by
-        unfold allNodes
-        exact List.mem_flatMap.mpr ⟨(D, d'), List.mem_zipIdx_iff_getElem?.mpr hD,
-          List.mem_flatMap.mpr ⟨ro, hro, hν⟩⟩
-      have hjn : applyInst d n args Φ ∈ nodeInsts d ν := by
-        unfold nodeInsts
-        rw [← hν1]
-        simp only [ite_true]
-        exact Finset.mem_image_of_mem _ hΦ'
-      exact Finset.mem_union_left _ (Finset.mem_union_right _
-        ((mem_appInsts _).mpr ⟨ν, hνm, hjn⟩))
-    · have hk' : k ∈ ks := hks k (by rw [hk]; simp)
-      have hnk : nk k = n := by simp [nk, hk, ReqVal.weight]
-      apply Finset.mem_union_right
-      simp only [T3, hrr, ite_true]
-      refine Finset.mem_biUnion.mpr ⟨k, hk', ?_⟩
-      exact Finset.mem_image.mpr ⟨j0, Finset.mem_range.mpr (by omega), rfl⟩
-  have h1 : T1.card ≤ if d = c.prog.root then 1 else 0 := by
-    by_cases h : d = c.prog.root <;> simp [T1, h]
-  have h2 : T2.card ≤ ((c.prog.definitions.zipIdx).map fun p =>
-        ((p.1.roots A p.2).map fun r =>
-          ((Expr.occ (c.prog.framesOf A N p.2) r.2 r.1).filter (isApplyOf d)).map (·.2.1)).flatten.sum).sum := by
-    rw [← sum_allNodes]
-    apply card_appInsts_le
-    intro ν hν
-    apply card_nodeInsts_le
-    unfold allNodes at hν
-    obtain ⟨⟨D, p⟩, hp, hν⟩ := List.mem_flatMap.mp hν
-    obtain ⟨ro, hro, hν⟩ := List.mem_flatMap.mp hν
-    exact hn p D (List.mem_zipIdx_iff_getElem?.mp hp) ro hro ν hν
-  have h3 : T3.card ≤ if c.prog.RequestRows A d then N else 0 := by
+  have h3 : T3.card ≤ if c.prog.RequestRows A d then 2 * N else 0 := by
     by_cases h : c.prog.RequestRows A d
     · simp only [T3, h, ite_true]
       refine Finset.card_biUnion_le.trans ?_
       refine (Finset.sum_le_sum fun k _ => Finset.card_image_le.trans (le_of_eq (Finset.card_range _))).trans ?_
-      exact hsum
+      exact hsum.trans (by omega)
     · simp [T3, h]
-  calc (I d).card ≤ (T1 ∪ T2 ∪ T3).card := Finset.card_le_card hsub
-    _ ≤ T1.card + T2.card + T3.card :=
-        (Finset.card_union_le _ _).trans (Nat.add_le_add_right (Finset.card_union_le _ _) _)
-    _ ≤ _ := Nat.add_le_add (Nat.add_le_add h1 h2) h3
+  refine card_instances_le_of hsc c.rootInstance d T3 h3 ?_ hn
+  intro j hj
+  obtain ⟨hd, hm⟩ := hIm d j hj
+  rcases Made_cases hwt hdef hX hm hd with ⟨rfl, hroot⟩ | ⟨e, Φ, n, args, he, hp, rfl⟩ |
+    ⟨k, n, j0, hk, hj0, rfl, hrr⟩
+  · exact Or.inl ⟨rfl, hroot⟩
+  · refine Or.inr (Or.inl ⟨Φ, n, args, ?_, rfl⟩)
+    rcases hX e he with h | h
+    · rw [← hp]; exact h
+    · exact absurd h (not_sizeOf_apply (by rw [hp]))
+  · have hk' : k ∈ ks := hks k (by rw [hk]; simp)
+    have hnk : nk k = n := by simp [nk, hk, ReqVal.weight]
+    refine Or.inr (Or.inr ?_)
+    simp only [T3, hrr, ite_true]
+    refine Finset.mem_biUnion.mpr ⟨k, hk', ?_⟩
+    exact Finset.mem_image.mpr ⟨j0, Finset.mem_range.mpr (by omega), rfl⟩
 
 end BoundProof
 

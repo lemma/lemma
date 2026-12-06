@@ -14,7 +14,6 @@ use crate::ir::program::{Definition, MeasureDecl, Program};
 use crate::ir::syntax::{
     same_dimension, same_elem, same_key_parts, Elem, KeyPart, Meas, Op, Part, RangeOf, Ty,
 };
-use crate::math::naturals;
 use crate::math::rationals::{self, Rational};
 use crate::plan::measures::key_parts;
 
@@ -476,15 +475,17 @@ pub enum Literal {
 pub fn literal_of(q: &Rational) -> Literal {
     if !rationals::is_integer(q) {
         Literal::Fraction
-    } else if q.numerator.limbs.len() <= 2 {
-        let magnitude = naturals::low_u64(&q.numerator) as i128;
-        if q.negative {
-            Literal::Whole(-magnitude)
-        } else {
-            Literal::Whole(magnitude)
-        }
     } else {
-        Literal::Huge
+        match rationals::small_integer(q) {
+            Some(n) => {
+                if n > -18446744073709551616 && n < 18446744073709551616 {
+                    Literal::Whole(n)
+                } else {
+                    Literal::Huge
+                }
+            }
+            None => Literal::Huge,
+        }
     }
 }
 

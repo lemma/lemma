@@ -17,14 +17,14 @@ theorem helper_readsAmountNamed_proof (hClassify : Helper.classify) (hPathRead :
     (hSizePlaces : GvSizePlaces) (hSizeSmall : GvSizeSmall) (hSupplied : GvSuppliedOut)
     (hFD : GvFactorsDim) (hRaise : GvRaise) :
     Helper.readsAmountNamed := by
-  intro ctx heap c L memo es s n fs Φ I l Tm M' nq fl hE hsz _ hS hn hq hF hShape hNamed hcost room hcs
+  intro ctx heap c L memo es s n fs Φ I l Tm M' nq fl hE hPd hsz _ hS hn hq hF hShape hNamed hcost room hcs
   let H : AmHyps := ⟨hClassify, hPathRead, hClassifyGrow, hPathReadGrow, hSizePlaces, hSupplied,
     hFD, hRaise, hSizeSmall⟩
   let A : AmIn := ⟨ctx, heap, c, L, memo, es, s, Φ, I, l, Tm, n, fs, nq, fl, M'⟩
-  have hOk : AmOk A := ⟨hE, hsz, hS, hn, hq, hF, hShape, hNamed, hcost, room, hcs⟩
+  have hOk : AmOk A := ⟨hE, hPd, hsz, hS, hn, hq, hF, hShape, hNamed, hcost, room, hcs⟩
   have hst : AmState A heap (alloc.vec.Vec.new eval.outcome.Place)
       (alloc.vec.Vec.new eval.outcome.Outcome) (0#usize).val [] [] := by
-    refine ⟨by simp, List.prefix_refl _, hE.2.1.2.2.1, hcs, ?_, .nil, .nil, ?_⟩
+    refine ⟨by simp, HeapSpec.heapExtends_refl _, hE.2.1.2.2.1, hcs, ?_, .nil, .nil, ?_⟩
     · simp [AmIn.growth]
       exact Nat.le_refl _
     · simpa [AmIn.ks] using PathsReadW.nil

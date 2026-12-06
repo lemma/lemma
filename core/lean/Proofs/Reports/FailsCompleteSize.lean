@@ -41,7 +41,7 @@ theorem Ann.within_failsAt {a : Ann} (h : ¬ Ann.Within longest a) :
 theorem tooLarge_iff (P : Program) (A : Annotations) :
     TooLarge P A ↔ ∃ c, P.TooLargeFails A c := by
   constructor
-  · rintro (h | h | h | h | ⟨d, D, hD, h⟩ | h)
+  · rintro (h | h | h | h | ⟨d, D, hD, h⟩)
     · exact ⟨.tooManyDefinitions, h⟩
     · exact ⟨.tooManyMeasures, h⟩
     · exact ⟨.tooManyOccurrences, h⟩
@@ -57,7 +57,6 @@ theorem tooLarge_iff (P : Program) (A : Annotations) :
       · obtain ⟨ns, hns⟩ := Ann.within_failsAt h
         obtain ⟨rt, hrt⟩ := Definition.exists_rootAt (e := r.1) (a := r.2) (by simpa using hr)
         exact ⟨.lengthTooLong d rt ns, D, r.1, r.2, hD, hrt, hns⟩
-    · exact ⟨.tooManyIndexPairs, h⟩
   · rintro ⟨c, hc⟩
     cases c with
     | tooManyDefinitions => exact Or.inl hc
@@ -66,22 +65,21 @@ theorem tooLarge_iff (P : Program) (A : Annotations) :
     | tooManyBodyOccurrences => exact Or.inr (Or.inr (Or.inr (Or.inl hc)))
     | tooManyMembers d =>
       obtain ⟨D, hD, h⟩ := hc
-      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨d, D, hD, Or.inl h⟩))))
+      exact Or.inr (Or.inr (Or.inr (Or.inr ⟨d, D, hD, Or.inl h⟩)))
     | tooManyRows d i =>
       obtain ⟨D, t, hD, hi, h⟩ := hc
-      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
-        ⟨d, D, hD, Or.inr (Or.inl ⟨t, List.mem_of_getElem? hi, h⟩)⟩))))
+      exact Or.inr (Or.inr (Or.inr (Or.inr
+        ⟨d, D, hD, Or.inr (Or.inl ⟨t, List.mem_of_getElem? hi, h⟩)⟩)))
     | tooManyOperands d rt ns =>
       obtain ⟨D, e, a, hD, hrt, b, x, xa, hw, h⟩ := hc
       obtain ⟨F, hF⟩ := Expr.walk_occ (F := 0) hw
-      refine Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨d, D, hD, Or.inr (Or.inr (Or.inl
-        ⟨(x, F, b, xa), ?_, h⟩))⟩))))
+      refine Or.inr (Or.inr (Or.inr (Or.inr ⟨d, D, hD, Or.inr (Or.inr (Or.inl
+        ⟨(x, F, b, xa), ?_, h⟩))⟩)))
       exact List.mem_flatMap.mpr ⟨(e, a), Definition.rootAt_mem hrt, hF⟩
     | lengthTooLong d rt ns =>
       obtain ⟨D, e, a, hD, hrt, hns⟩ := hc
-      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨d, D, hD, Or.inr (Or.inr (Or.inr
-        ⟨(e, a), Definition.rootAt_mem hrt, hns.1⟩))⟩))))
-    | tooManyIndexPairs => exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hc))))
+      exact Or.inr (Or.inr (Or.inr (Or.inr ⟨d, D, hD, Or.inr (Or.inr (Or.inr
+        ⟨(e, a), Definition.rootAt_mem hrt, hns.1⟩))⟩)))
     | _ => exact False.elim hc
 
 end Lemma.Ir

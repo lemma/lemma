@@ -12,10 +12,10 @@ namespace Lemma.Link.Encode
 open Lemma.Ir
 
 open Classical in
-theorem intake_iff {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    (hw : WfHeap nodes cells) {rq : eval.request.Request} {req : Key → Option ReqVal}
-    (hr : RequestRep cells rq req) {P : Program} {A : Annotations} (N : Nat) :
-    (AllGood P A cells rq req ∧
+theorem intake_iff {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : WfHeap nodes heap) {rq : eval.request.Request} {req : Key → Option ReqVal}
+    (hr : RequestRep heap rq req) {P : Program} {A : Annotations} (N : Nat) :
+    (AllGood P A heap rq req ∧
       (∑ t ∈ (Finset.range rq.entries.val.length).filter (FirstEntry rq.entries.val),
         entWt rq t) ≤ N) ↔
     ((∀ k, req k ≠ none → (Evidence.ofPlan P A).KeyOf P k) ∧

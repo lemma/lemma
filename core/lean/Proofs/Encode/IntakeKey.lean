@@ -12,8 +12,8 @@ namespace Lemma.Link.Encode
 
 open Lemma.Ir
 
-theorem pathRep_prefixes {cells : List eval.heap.Cell} {key : Nat} {k : Key}
-    (h : PathRep cells key k) : ∀ i ≤ k.length, ∃ q, PathRep cells q (k.take i) := by
+theorem pathRep_prefixes {heap : eval.heap.Heap} {key : Nat} {k : Key}
+    (h : PathRep heap key k) : ∀ i ≤ k.length, ∃ q, PathRep heap q (k.take i) := by
   induction h with
   | @nil i hn => intro j hj; exact ⟨i, by simpa using PathRep.nil hn⟩
   | @push i p s kp g hn hp hs ih =>
@@ -43,9 +43,9 @@ theorem keyOf_last {ev : Evidence} {P : Program} {k : Key} (h : ev.KeyOf P k) :
 
 /-- `key_of_member`: the key is of a member, and the heap is not changed. -/
 theorem key_of_member_agree {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
-    (heap : eval.heap.Heap) (hw : WfHeap nodes heap.cells.val) (key : Usize) (k : Key)
+    (heap : eval.heap.Heap) (hw : WfHeap nodes heap) (key : Usize) (k : Key)
     {P : Program} {A : Annotations} (hca : CtxAgree ctx P A)
-    (hp : PathRep heap.cells.val key.val k) :
+    (hp : PathRep heap key.val k) :
     eval.intake.key_of_member ctx heap key ⦃ r => r.2 = heap ∧
       (r.1 = true ↔ (Evidence.ofPlan P A).KeyOf P k) ⦄ := by
   unfold eval.intake.key_of_member
@@ -120,7 +120,7 @@ theorem key_of_member_agree {nodes : List ir.program.Node} (ctx : eval.context.C
         exact (hn0 rfl d ((hsites _ d).mp hsite)).elim
       | some d =>
         simp only []
-        refine spec_bind (given_member hca.prog d l) ?_
+        refine spec_bind (given_member hca.prog hca.tables d l) ?_
         intro o1 ho1
         have hsd : (Evidence.ofPlan P A).site (k.take last.val) = some d.val :=
           (hsites _ d.val).mpr (hs0 d rfl)

@@ -58,34 +58,34 @@ theorem valueBounded_iff (v : Value) : ValueBounded v ↔ v.DimBounded := by
 
 /-- The requirement that a cause of a primitive is, as a source holds it. -/
 theorem cause_requirement_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (hwf : WfHeap nodes heap.cells.val) (hwe : WfExprs nodes)
-    (hlen : heap.cells.val.length + 1 ≤ Usize.max) (op : ir.syntax.Op) (vs : Slice Usize)
-    (xs : List Value) (hvs : ValuesRep nodes heap.cells.val vs xs) (cause : primitives.Cause)
+    (hwf : WfHeap nodes heap)
+    (hlen : heap.cells.val.length + 2 ≤ Usize.max) (op : ir.syntax.Op) (vs : Slice Usize)
+    (xs : List Value) (hvs : ValuesRep nodes heap vs xs) (cause : primitives.Cause)
     (cause' : Cause) (hrep : cause.Rep cause')
     (hk : ∀ o, cause = .StepNotPositive o → ∀ p ∈ o.dimension.val, p.1.val < nameLimit) :
     eval.outcomes.cause_requirement heap op vs cause ⦃ r => Lists.Grew nodes heap r.2 1 ∧
-      ReqRep nodes r.2.cells.val r.1 (cause'.requirement (opIr op) xs) ⦄ := by
+      Lists.RequirementRep nodes r.2 r.1 (cause'.requirement (opIr op) xs) ⦄ := by
   unfold eval.outcomes.cause_requirement
   cases cause with
   | BeyondExact =>
     cases cause' with
     | beyondExact =>
       simp only [spec_ok]
-      exact ⟨(Lists.Grew.refl hwf).mono (by omega), by simp [Cause.requirement, ReqRep]⟩
+      exact ⟨(Lists.Grew.refl hwf).mono (by omega), by simp [Cause.requirement, Lists.RequirementRep]⟩
     | _ => exact hrep.elim
   | DivisionByZero =>
     cases cause' with
     | divisionByZero =>
       simp only [spec_ok]
-      exact ⟨(Lists.Grew.refl hwf).mono (by omega), by simp [Cause.requirement, ReqRep]⟩
+      exact ⟨(Lists.Grew.refl hwf).mono (by omega), by simp [Cause.requirement, Lists.RequirementRep]⟩
     | _ => exact hrep.elim
   | StepNotPositive o =>
     cases cause' with
     | stepNotPositive v =>
       obtain ⟨hv, rfl⟩ := hrep
       have hkeys := hk o rfl
-      step with value_of_operand_spec hwf hwe hlen hv.1 hkeys as ⟨i, heap1, hg, hrv⟩
-      simp only [Cause.requirement, ReqRep]
+      step with value_of_operand_spec hwf hlen hv.1 hkeys as ⟨i, heap1, hg, hrv⟩
+      simp only [Cause.requirement, Lists.RequirementRep]
       exact ⟨hg, hrv⟩
     | _ => exact hrep.elim
   | OutsideDomain =>
@@ -93,7 +93,7 @@ theorem cause_requirement_spec {nodes : List ir.program.Node} {heap : eval.heap.
     | outsideDomain =>
       step with Lists.copy_ids_spec vs as ⟨v, hv⟩
       refine ⟨(Lists.Grew.refl hwf).mono (by omega), ?_⟩
-      simp only [Cause.requirement, ReqRep, ids, hv]
+      simp only [Cause.requirement, Lists.RequirementRep, ids, hv]
       exact ⟨trivial, hvs⟩
     | _ => exact hrep.elim
   | PrecisionNotEnough =>
@@ -101,7 +101,7 @@ theorem cause_requirement_spec {nodes : List ir.program.Node} {heap : eval.heap.
     | precisionNotEnough =>
       step with Lists.copy_ids_spec vs as ⟨v, hv⟩
       refine ⟨(Lists.Grew.refl hwf).mono (by omega), ?_⟩
-      simp only [Cause.requirement, ReqRep, ids, hv]
+      simp only [Cause.requirement, Lists.RequirementRep, ids, hv]
       exact ⟨trivial, hvs⟩
     | _ => exact hrep.elim
 
@@ -156,112 +156,185 @@ theorem forall₂_mem_right {α β : Type} {R : α → β → Prop} {l : List α
       exact ⟨x, by simp [hx], hrx⟩
 
 /-- What `apply_primitive` gives: the value, the requirement that fails, or no meaning. -/
-def PrimitiveRep (nodes : List ir.program.Node) (cells : List eval.heap.Cell) (op : ir.syntax.Op)
+def PrimitiveRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (op : ir.syntax.Op)
     (xs : List Value) (p : eval.outcomes.Primitive) : Option Res → Prop
   | none => p = .Undefined
-  | some (.ok v) => ∃ i, p = .Value i ∧ ValueRep nodes cells i.val v
-  | some (.error cause) => ∃ req, p = .Fails req ∧ ReqRep nodes cells req (cause.requirement op.toIr xs)
+  | some (.ok v) => ∃ i, p = .Value i ∧ ValueRep nodes heap i.val v
+  | some (.error cause) => ∃ req, p = .Fails req ∧
+      Lists.RequirementRep nodes heap req (cause.requirement op.toIr xs)
 
-theorem apply_primitive_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (hwf : WfHeap nodes heap.cells.val) (hwe : WfExprs nodes)
-    (hlen : heap.cells.val.length + 1 ≤ Usize.max) (h2 : 2 * nameLimit < Usize.max)
-    (op : ir.syntax.Op) (vs : Slice Usize) (xs : List Value)
-    (hvs : ValuesRep nodes heap.cells.val vs xs) (hxb : ∀ x ∈ xs, x.DimBounded)
+/-- What `primitives::apply` gives, with the measures of the dimension of an operand that it makes
+below the limit of names. -/
+def AppliedOk (a : primitives.Applied) (r : Option Res) : Prop :=
+  a.RepValid r ∧ (∀ x, a = .Done x → ∀ p ∈ x.dimension.val, p.1.val < nameLimit) ∧
+    ∀ o, a = .Fault (.StepNotPositive o) → ∀ p ∈ o.dimension.val, p.1.val < nameLimit
+
+/-- An operand that is `Ok` and has measures below the limit of names is the operand of the value
+it stands for. -/
+theorem operandOf_toValue {o : primitives.Operand} (hok : primitives.Operand.Ok o)
+    (hk : ∀ p ∈ o.dimension.val, p.1.val < nameLimit) : OperandOf o.toValue o := by
+  refine ⟨o.view, primitives.Operand.view_toValue hok, hok, rfl, ?_, hk, ?_⟩
+  · have h1 := pairwise_lt_length_le (n := nameLimit) (l := o.dimension.val.map (·.1.val))
+      (List.pairwise_map.mpr hok.2.1.1) (by
+        intro a ha
+        obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ha
+        exact hk p hp)
+    simpa using h1
+  · intro hb
+    obtain ⟨hsc, hsh, hnum⟩ := hok
+    obtain ⟨sc, dim⟩ := o
+    simp only at hsc hsh hnum hb ⊢
+    cases sc with
+    | Num r =>
+      by_cases he : dim.val = []
+      · simp [DimBound, he]
+      · have hne : dimOf dim.val ≠ 0 := fun h => he ((dimOf_eq_zero_iff hsh).mp h)
+        have hv : (primitives.Operand.mk (primitives.Sc.Num r) dim).toValue =
+            .amt (Rational.toQ r) (.dimension (dimOf dim.val)) := by
+          simp [primitives.Operand.toValue, primitives.Sc.toIr, make, hne]
+        rw [hv] at hb
+        intro p hp
+        have := hb p.1.val
+        rwa [dimOf_mem hsh hp] at this
+    | Bool b => simp [DimBound, hnum (by simp [primitives.Sc.IsNum])]
+    | Ratio r => simp [DimBound, hnum (by simp [primitives.Sc.IsNum])]
+    | Text v => simp [DimBound, hnum (by simp [primitives.Sc.IsNum])]
+
+/-- `primitives::apply` of the operands of values of bounded dimensions, with a bounded result. -/
+theorem apply_operands_spec (h2 : 2 * nameLimit < Usize.max) (op : ir.syntax.Op)
+    (ops : Slice primitives.Operand) (xs : List Value) (hops : List.Forall₂ OperandOf xs ops.val)
+    (hxb : ∀ x ∈ xs, x.DimBounded)
     (hrb : ∀ v, Op.apply δRust op.toIr xs = some (.ok v) → v.DimBounded) :
-    eval.outcomes.apply_primitive heap op vs ⦃ r => Lists.Grew nodes heap r.2 1 ∧
-      PrimitiveRep nodes r.2.cells.val op xs r.1 (Op.apply δRust op.toIr xs) ⦄ := by
-  unfold eval.outcomes.apply_primitive
+    primitives.apply op ops ⦃ a => AppliedOk a (Op.apply δRust op.toIr xs) ⦄ := by
+  have hmem : ∀ o ∈ ops.val, ∃ x ∈ xs, OperandOf x o := fun o ho => forall₂_mem_right hops ho
+  have hok : ∀ o ∈ ops.val, primitives.Operand.Ok o := by
+    intro o ho
+    obtain ⟨x, hx, hxo⟩ := hmem o ho
+    exact hxo.choose_spec.2.1
+  have hvalid : ∀ o ∈ ops.val, o.Valid := by
+    intro o ho
+    obtain ⟨x, hx, p, hp, hOk, hv, hl, hk, hb⟩ := hmem o ho
+    exact ⟨hOk, hb (hxb x hx)⟩
+  have hlenb : ∀ o ∈ ops.val, o.dimension.val.length ≤ nameLimit := by
+    intro o ho
+    obtain ⟨x, hx, p, hp, hOk, hv, hl, hk, hb⟩ := hmem o ho
+    exact hl
+  have hkeys : ∀ o ∈ ops.val, ∀ q ∈ o.dimension.val, q.1.val < nameLimit := by
+    intro o ho
+    obtain ⟨x, hx, p, hp, hOk, hv, hl, hk, hb⟩ := hmem o ho
+    exact hk
+  have hmv := mapM_view_of_forall₂ hops
+  have htv := mapM_view_toValue hok
+  have hcongr : Op.apply δRust op.toIr (ops.val.map primitives.Operand.toValue) =
+      Op.apply δRust op.toIr xs := apply_congr (by rw [hmv, htv])
+  have hb' : ∀ v, Op.apply δRust op.toIr (ops.val.map primitives.Operand.toValue) =
+      some (.ok v) → ValueBounded v := by
+    intro v hv
+    rw [hcongr] at hv
+    exact (valueBounded_iff v).mpr (hrb v hv)
+  apply spec_mono (primitives_apply64 op ops h2 hvalid hlenb hb')
+  intro a ha
+  rw [hcongr] at ha
+  refine ⟨ha, ?_, ?_⟩
+  · intro x hx
+    subst hx
+    cases hR : Op.apply δRust op.toIr xs with
+    | none => rw [hR] at ha; exact ha.elim
+    | some r =>
+      cases r with
+      | error c => rw [hR] at ha; exact ha.elim
+      | ok v =>
+        rw [hR] at ha
+        obtain ⟨hxv, rfl⟩ := ha
+        exact keys_of_out hxv.1 ((apply_out δRust op.toIr xs _ hmv _ hR).1 _ rfl) hkeys
+  · intro o ho
+    subst ho
+    cases hR : Op.apply δRust op.toIr xs with
+    | none => rw [hR] at ha; exact ha.elim
+    | some r =>
+      cases r with
+      | ok v => rw [hR] at ha; exact ha.elim
+      | error c =>
+        rw [hR] at ha
+        cases c with
+        | stepNotPositive w =>
+          obtain ⟨hov, rfl⟩ := ha
+          exact keys_of_out hov.1 ((apply_out δRust op.toIr xs _ hmv _ hR).2 _ rfl) hkeys
+        | _ => exact ha.elim
+
+/-- `applied_to`: a primitive applied to the values of the slice. -/
+theorem applied_to_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (h2 : 2 * nameLimit < Usize.max) (op : ir.syntax.Op) (vs : Slice Usize) (xs : List Value)
+    (hvs : ValuesRep nodes heap vs xs) (hxb : ∀ x ∈ xs, x.DimBounded)
+    (hrb : ∀ v, Op.apply δRust op.toIr xs = some (.ok v) → v.DimBounded) :
+    eval.outcomes.applied_to heap op vs ⦃ a => AppliedOk a (Op.apply δRust op.toIr xs) ⦄ := by
+  unfold eval.outcomes.applied_to
   step with operands_of_spec hvs as ⟨o, ho⟩
   rcases ho with ⟨rfl, hnone⟩ | ⟨ops, rfl, hops⟩
   · simp only [spec_ok]
-    refine ⟨(Lists.Grew.refl hwf).mono (by omega), ?_⟩
     rw [apply_none_of_view_none (mapM_view_none hnone)]
-    rfl
+    exact ⟨trivial, (fun x hx => by cases hx), (fun o ho => by cases ho)⟩
   · simp only
-    have hmem : ∀ o ∈ ops.val, ∃ x ∈ xs, OperandOf x o := fun o ho => forall₂_mem_right hops ho
-    have hok : ∀ o ∈ ops.val, primitives.Operand.Ok o := by
-      intro o ho
-      obtain ⟨x, hx, hxo⟩ := hmem o ho
-      exact hxo.choose_spec.2.1
-    have hvalid : ∀ o ∈ ops.val, o.Valid := by
-      intro o ho
-      obtain ⟨x, hx, p, hp, hOk, hv, hl, hk, hb⟩ := hmem o ho
-      exact ⟨hOk, hb (hxb x hx)⟩
-    have hlenb : ∀ o ∈ ops.val, o.dimension.val.length ≤ nameLimit := by
-      intro o ho
-      obtain ⟨x, hx, p, hp, hOk, hv, hl, hk, hb⟩ := hmem o ho
-      exact hl
-    have hkeys : ∀ o ∈ ops.val, ∀ q ∈ o.dimension.val, q.1.val < nameLimit := by
-      intro o ho
-      obtain ⟨x, hx, p, hp, hOk, hv, hl, hk, hb⟩ := hmem o ho
-      exact hk
-    have hmv := mapM_view_of_forall₂ hops
-    have htv := mapM_view_toValue hok
-    have hcongr : Op.apply δRust op.toIr (ops.val.map primitives.Operand.toValue) =
-        Op.apply δRust op.toIr xs := apply_congr (by rw [hmv, htv])
-    have hb' : ∀ v, Op.apply δRust op.toIr ((alloc.vec.Vec.deref ops).val.map
-        primitives.Operand.toValue) = some (.ok v) → ValueBounded v := by
-      intro v hv
-      rw [s1_deref_val, hcongr] at hv
-      exact (valueBounded_iff v).mpr (hrb v hv)
-    step with primitives_apply64 op (alloc.vec.Vec.deref ops) h2
-      (fun o ho => hvalid o (by simpa [s1_deref_val] using ho))
-      (fun o ho => hlenb o (by simpa [s1_deref_val] using ho)) hb' as ⟨a, ha⟩
-    rw [s1_deref_val, hcongr] at ha
-    cases a with
-    | Done x =>
-      cases hR : Op.apply δRust op.toIr xs with
-      | none => rw [hR] at ha; exact ha.elim
-      | some r =>
-        cases r with
-        | error c => rw [hR] at ha; exact ha.elim
-        | ok v =>
-          rw [hR] at ha
-          obtain ⟨hxv, rfl⟩ := ha
-          have hout := (apply_out δRust op.toIr xs _ hmv _ hR).1 _ rfl
-          have hkx := keys_of_out hxv.1 hout hkeys
-          step with value_of_operand_spec hwf hwe hlen hxv.1 hkx as ⟨i, heap1, hg, hrv⟩
-          exact ⟨hg, i, rfl, hrv⟩
-    | Fault cause =>
-      cases hR : Op.apply δRust op.toIr xs with
-      | none => rw [hR] at ha; exact ha.elim
-      | some r =>
-        cases r with
-        | ok v => rw [hR] at ha; exact ha.elim
-        | error c =>
-          rw [hR] at ha
-          have hk : ∀ o, cause = .StepNotPositive o → ∀ p ∈ o.dimension.val, p.1.val < nameLimit := by
-            intro o ho
-            subst ho
-            cases c with
-            | stepNotPositive w =>
-              obtain ⟨hov, rfl⟩ := ha
-              have hout := (apply_out δRust op.toIr xs _ hmv _ hR).2 _ rfl
-              exact keys_of_out hov.1 hout hkeys
-            | _ => exact ha.elim
-          step with cause_requirement_spec hwf hwe hlen op vs xs hvs cause c ha hk as ⟨req, heap1, hg, hrq⟩
-          exact ⟨hg, req, rfl, hrq⟩
-    | Undefined =>
-      cases hR : Op.apply δRust op.toIr xs with
-      | none =>
-        simp only [spec_ok]
-        exact ⟨(Lists.Grew.refl hwf).mono (by omega), rfl⟩
-      | some r => rw [hR] at ha; cases r <;> exact ha.elim
+    exact apply_operands_spec h2 op (alloc.vec.Vec.deref ops) xs
+      (by simpa [s1_deref_val] using hops) hxb hrb
+
+theorem apply_primitive_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hwf : WfHeap nodes heap)
+    (hlen : heap.cells.val.length + 2 ≤ Usize.max) (h2 : 2 * nameLimit < Usize.max)
+    (op : ir.syntax.Op) (vs : Slice Usize) (xs : List Value)
+    (hvs : ValuesRep nodes heap vs xs) (hxb : ∀ x ∈ xs, x.DimBounded)
+    (hrb : ∀ v, Op.apply δRust op.toIr xs = some (.ok v) → v.DimBounded) :
+    eval.outcomes.apply_primitive heap op vs ⦃ r => Lists.Grew nodes heap r.2 1 ∧
+      PrimitiveRep nodes r.2 op xs r.1 (Op.apply δRust op.toIr xs) ⦄ := by
+  unfold eval.outcomes.apply_primitive
+  step with applied_to_spec h2 op vs xs hvs hxb hrb as ⟨a, ha⟩
+  obtain ⟨ha, hka, hkf⟩ := ha
+  cases a with
+  | Done x =>
+    cases hR : Op.apply δRust op.toIr xs with
+    | none => rw [hR] at ha; exact ha.elim
+    | some r =>
+      cases r with
+      | error c => rw [hR] at ha; exact ha.elim
+      | ok v =>
+        rw [hR] at ha
+        obtain ⟨hxv, rfl⟩ := ha
+        step with value_of_operand_spec hwf hlen hxv.1 (hka x rfl) as ⟨i, heap1, hg, hrv⟩
+        exact ⟨hg, i, rfl, hrv⟩
+  | Fault cause =>
+    cases hR : Op.apply δRust op.toIr xs with
+    | none => rw [hR] at ha; exact ha.elim
+    | some r =>
+      cases r with
+      | ok v => rw [hR] at ha; exact ha.elim
+      | error c =>
+        rw [hR] at ha
+        have hk : ∀ o, cause = .StepNotPositive o → ∀ p ∈ o.dimension.val, p.1.val < nameLimit :=
+          fun o ho => hkf o (by rw [ho])
+        step with cause_requirement_spec hwf hlen op vs xs hvs cause c ha hk as ⟨req, heap1, hg, hrq⟩
+        exact ⟨hg, req, rfl, hrq⟩
+  | Undefined =>
+    cases hR : Op.apply δRust op.toIr xs with
+    | none =>
+      simp only [spec_ok]
+      exact ⟨(Lists.Grew.refl hwf).mono (by omega), rfl⟩
+    | some r => rw [hR] at ha; cases r <;> exact ha.elim
 
 /-- `prim_out`: what a primitive gives of values, as an outcome, for operands and a result with
-bounded dimensions; it adds at most three cells. -/
+bounded dimensions; it adds at most four cells. -/
 theorem prim_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    (hp : ProgramRep ctx.program c.prog) (hW : WfProgram ctx.program)
-    (hwf : WfHeap ctx.program.exprs.nodes.val heap.cells.val) (hδ : c.δ = δRust)
-    (hsm : CellsSmall heap) (hroom : heap.cells.val.length + 3 ≤ Usize.max)
+    (hp : ProgramRep ctx.program c.prog)
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables) (hW : WfProgram ctx.program)
+    (hwf : WfHeap ctx.program.exprs.nodes.val heap) (hδ : c.δ = δRust)
+    (hsm : CellsSmall heap) (hroom : heap.cells.val.length + 5 ≤ Usize.max)
     (h2 : 2 * nameLimit < Usize.max) {frame : Usize} {Φ : Frame}
-    (hfr : FrameRep ctx.program.exprs.nodes.val heap.cells.val frame.val Φ)
+    (hfr : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (op : ir.syntax.Op) (vs : Slice Usize) (xs : List Value)
-    (hvs : ValuesRep ctx.program.exprs.nodes.val heap.cells.val vs xs)
+    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
     (hxb : ∀ x ∈ xs, x.DimBounded)
     (hrb : ∀ v, primOut c Φ (opIr op) xs = some (.val v) → v.DimBounded) :
-    eval.outcomes.prim_out ctx heap frame op vs ⦃ r => Lists.Grew ctx.program.exprs.nodes.val heap r.2 3 ∧
-      OptOutcomeRep ctx.program.exprs.nodes.val r.2.cells.val r.1 (primOut c Φ (opIr op) xs) ⦄ := by
+    eval.outcomes.prim_out ctx heap frame op vs ⦃ r => Lists.Grew ctx.program.exprs.nodes.val heap r.2 4 ∧
+      OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (primOut c Φ (opIr op) xs) ⦄ := by
   have hrb' : ∀ v, Op.apply δRust op.toIr xs = some (.ok v) → v.DimBounded := by
     intro v hv
     apply hrb
@@ -269,7 +342,7 @@ theorem prim_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     rw [hδ, opIr_eq, hv]
     rfl
   unfold eval.outcomes.prim_out
-  step with apply_primitive_spec hwf hW (by omega) h2 op vs xs hvs hxb hrb' as ⟨p, heap1, hg, hrep⟩
+  step with apply_primitive_spec hwf (by omega) h2 op vs xs hvs hxb hrb' as ⟨p, heap1, hg, hrep⟩
   have hout : primOut c Φ (opIr op) xs =
       (Op.apply δRust op.toIr xs).map fun
         | .ok v => .val v
@@ -313,10 +386,10 @@ theorem prim_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         cases h
         have hsm1 := hg.2.2.2 hsm
         have hfr1 := Lists.frameMono hg.1 hfr
-        have hroom1 : heap1.cells.val.length + 2 ≤ Usize.max := by
+        have hroom1 : heap1.cells.val.length + 4 ≤ Usize.max := by
           have := hg.2.2.1; omega
-        step with s1_raise hp rfl hg.2.1 hW hroom1 hsm1 hfr1 hreq as ⟨o, heap2, h2e, h2w, h2l, h2s, h2o⟩
-        refine ⟨⟨hg.1.trans h2e, h2w, by have := hg.2.2.1; omega, fun _ => h2s⟩, ?_⟩
+        step with s1_raise hp hT rfl hg.2.1 hW.1 hroom1 hsm1 hfr1 hreq as ⟨o, heap2, h2e, h2w, h2l, h2s, h2o⟩
+        refine ⟨⟨HeapSpec.heapExtends_trans hg.1 h2e, h2w, by have := hg.2.2.1; omega, fun _ => h2s⟩, ?_⟩
         exact h2o
 
 end Lemma.Link.F1

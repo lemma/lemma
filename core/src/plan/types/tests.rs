@@ -1,6 +1,7 @@
 use super::*;
 use crate::ir::program::{Definition, Exprs, MeasureDecl, Member, Node, Program};
 use crate::ir::syntax::Part;
+use crate::math::naturals;
 use crate::math::rationals;
 
 fn program(measures: Vec<MeasureDecl>, definitions: usize) -> Program {

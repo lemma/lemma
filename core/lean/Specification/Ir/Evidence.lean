@@ -81,12 +81,13 @@ inductive Ann.Fits : Ann → Expr → Prop where
 
 /-- The parts of an expression with their evidence, the number of frames of the scope each is in,
 and whether it is in the body of a list operator. A body has as many frames as the operand has
-elements in all the frames of the scope around it together: its total. -/
+elements in all the frames of the scope around it together, its total, and one more for each frame
+of that scope: a body over a list that is not known yet is read at a position of its own. -/
 def Expr.children (F : Nat) (b : Bool) (a : Ann) (e : Expr) : List (Expr × Ann × Nat × Bool) :=
   match e.bodyOp? with
   | some _ =>
     match e.parts, a.parts with
-    | [l, body], [al, ab] => [(l, al, F, b), (body, ab, al.total, true)]
+    | [l, body], [al, ab] => [(l, al, F, b), (body, ab, al.total + F, true)]
     | ps, as => (ps.zip as).map fun p => (p.1, p.2, F, b)
   | none => (e.parts.zip a.parts).map fun p => (p.1, p.2, F, b)
 

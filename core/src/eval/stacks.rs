@@ -3,6 +3,13 @@
 
 use crate::eval::outcome::Place;
 
+/// A place on the stack of the machine and the cursor that it is stepped with.
+#[derive(Clone, Copy)]
+pub struct Pending {
+    pub place: Place,
+    pub cursor: usize,
+}
+
 /// A stack of numbers.
 pub struct IdStack {
     items: Vec<usize>,
@@ -43,9 +50,9 @@ impl Default for IdStack {
     }
 }
 
-/// A stack of places.
+/// A stack of places, each with its cursor.
 pub struct PlaceStack {
-    items: Vec<Place>,
+    items: Vec<Pending>,
     top: usize,
 }
 
@@ -57,7 +64,7 @@ impl PlaceStack {
         }
     }
 
-    pub fn push(&mut self, p: Place) {
+    pub fn push(&mut self, p: Pending) {
         if self.top < self.items.len() {
             self.items[self.top] = p;
         } else {
@@ -70,8 +77,8 @@ impl PlaceStack {
         self.top == 0
     }
 
-    /// The place on top; the stack must not be empty.
-    pub fn pop(&mut self) -> Place {
+    /// The place on top and its cursor; the stack must not be empty.
+    pub fn pop(&mut self) -> Pending {
         self.top -= 1;
         self.items[self.top]
     }

@@ -2,8 +2,8 @@ module
 public import Proofs.PassedReads
 
 /-! Theorem 4, provenance, the sources of a supplied value: the sources of the
-outcome of reading a supplied value are those that all needed selects of the sources it reads, with
-those it raises put in, anywhere, among them. -/
+outcome of reading a supplied value are the sources it reads, each once, with those it raises put in,
+anywhere, among them. -/
 
 @[expose] public section
 
@@ -17,15 +17,15 @@ def SupQ (c : Ctx) (M : Memo) (Φ : Frame) (d l : Nat) (Tm T : Ty) (rv : ReqVal)
     Prop :=
   s.subject = c.subject Φ ∧ SuppliedFails c M Φ d l Tm T rv s.requirement
 
-/-- The sources `X` are those that all needed selects of a list of sources, that holds those read
+/-- The sources `X` are those of a list of sources, each once, that holds those read
 `ss`, and, but for those that are of `Q`, nothing else and in their order. -/
 def SupInv (Q : Source → Prop) (ss X : List Source) : Prop :=
-  ∃ L' : List Source, X = Sources.nd L' ∧ (∀ x ∈ ss, x ∈ L') ∧
+  ∃ L' : List Source, X = Sources.dedup L' ∧ (∀ x ∈ ss, x ∈ L') ∧
     ∀ p : Source → Bool, (∀ x, Q x → p x = false) → L'.filter p = ss.filter p
 
-/-- The same for the sources of operands, which all needed selects from. -/
+/-- The same for the sources of operands. -/
 def ItemsInv (Q : Source → Prop) (ss X : List Source) : Prop :=
-  ∃ L' : List Source, Sources.nd X = Sources.nd L' ∧ (∀ x ∈ ss, x ∈ L') ∧
+  ∃ L' : List Source, Sources.dedup X = Sources.dedup L' ∧ (∀ x ∈ ss, x ∈ L') ∧
     ∀ p : Source → Bool, (∀ x, Q x → p x = false) → L'.filter p = ss.filter p
 
 theorem SupInv.mono {Q Q' : Source → Prop} {ss X : List Source} (hQ : ∀ x, Q x → Q' x)
@@ -33,9 +33,9 @@ theorem SupInv.mono {Q Q' : Source → Prop} {ss X : List Source} (hQ : ∀ x, Q
   obtain ⟨L', h1, h2, h3⟩ := h
   exact ⟨L', h1, h2, fun p hp => h3 p (fun x hx => hp x (hQ x hx))⟩
 
-theorem SupInv.of_noreads {Q : Source → Prop} {ss : List Source} {o : Outcome} (hP : o.Pure)
+theorem SupInv.of_noreads {Q : Source → Prop} {ss : List Source} {o : Outcome}
     (hT : o.Tidy) (hss : ss = []) (hQ : ∀ s ∈ o.sources, Q s) : SupInv Q ss o.sources := by
-  refine ⟨o.sources, (Sources.nd_self hP hT).symm, by simp [hss], ?_⟩
+  refine ⟨o.sources, (Sources.dedup_of_nodup hT).symm, by simp [hss], ?_⟩
   intro p hp
   rw [hss, List.filter_nil, List.filter_eq_nil_iff]
   intro x hx
@@ -43,7 +43,7 @@ theorem SupInv.of_noreads {Q : Source → Prop} {ss : List Source} {o : Outcome}
 
 theorem SupInv.ss_nil {Q : Source → Prop} {ss : List Source} (h : SupInv Q ss []) : ss = [] := by
   obtain ⟨L', h1, h2, _⟩ := h
-  have hL : L' = [] := Sources.nd_eq_nil h1.symm
+  have hL : L' = [] := Sources.dedup_eq_nil h1.symm
   rw [List.eq_nil_iff_forall_not_mem]
   intro x hx
   have := h2 x hx
@@ -52,13 +52,13 @@ theorem SupInv.ss_nil {Q : Source → Prop} {ss : List Source} (h : SupInv Q ss 
 
 theorem SupInv.of_ss_nil {Q : Source → Prop} {ss : List Source} (hss : ss = []) :
     SupInv Q ss [] := by
-  refine ⟨[], Sources.nd_nil.symm, by simp [hss], ?_⟩
+  refine ⟨[], Sources.dedup_nil.symm, by simp [hss], ?_⟩
   intro p _
   simp [hss]
 
-theorem ItemsInv.nil_of {ss X L' : List Source} (h1 : Sources.nd X = Sources.nd L')
+theorem ItemsInv.nil_of {ss X L' : List Source} (h1 : Sources.dedup X = Sources.dedup L')
     (h2 : ∀ x ∈ ss, x ∈ L') (hX : X = []) : ss = [] := by
-  have hL : L' = [] := Sources.nd_eq_nil (by rw [← h1, hX]; exact Sources.nd_nil)
+  have hL : L' = [] := Sources.dedup_eq_nil (by rw [← h1, hX]; exact Sources.dedup_nil)
   rw [List.eq_nil_iff_forall_not_mem]
   intro x hx
   have := h2 x hx
@@ -73,22 +73,21 @@ theorem ReadsSup.inv {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} 
     (h : ReadsSup c M Φ i l Tm T rv rs o) :
     SupInv (SupQ c M Φ i.definition l Tm T rv) (M.sourcesOf rs) o.sources := by
   have hP := h.tidy
-  have hP' := ReadsSup.pure h
   have hsrc : ∀ s ∈ o.sources, M.Reads rs s ∨ SupQ c M Φ i.definition l Tm T rv s :=
     fun s hs => h.sources hs
   cases h with
   | wrong hn =>
-    refine SupInv.of_noreads hP' hP rfl ?_
+    refine SupInv.of_noreads hP rfl ?_
     intro s hs
     rw [raise_sources hs]
     exact ⟨rfl, SuppliedFails.wrong hn⟩
-  | bool => exact SupInv.of_noreads hP' hP rfl (by simp [Outcome.sources])
-  | num hf => exact SupInv.of_noreads hP' hP rfl (by simp [Outcome.sources])
-  | text hs => exact SupInv.of_noreads hP' hP rfl (by simp [Outcome.sources])
-  | rowsInst hS => exact SupInv.of_noreads hP' hP rfl (by simp [Outcome.sources])
-  | rowsRow => exact SupInv.of_noreads hP' hP rfl (by simp [Outcome.sources])
+  | bool => exact SupInv.of_noreads hP rfl (by simp [Outcome.sources])
+  | num hf => exact SupInv.of_noreads hP rfl (by simp [Outcome.sources])
+  | text hs => exact SupInv.of_noreads hP rfl (by simp [Outcome.sources])
+  | rowsInst hS => exact SupInv.of_noreads hP rfl (by simp [Outcome.sources])
+  | rowsRow => exact SupInv.of_noreads hP rfl (by simp [Outcome.sources])
   | ratio hs ho =>
-    refine SupInv.of_noreads hP' hP rfl ?_
+    refine SupInv.of_noreads hP rfl ?_
     intro s hs'
     rcases hsrc s hs' with hr | hq
     · exact absurd hr Memo.Reads.nil
@@ -126,7 +125,7 @@ theorem ReadsSup.inv {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} 
           simp at this
         rw [this]
         rfl
-      refine SupInv.of_noreads hP' hP hss ?_
+      refine SupInv.of_noreads hP hss ?_
       intro s hs'
       rcases hsrc s hs' with hr | hq
       · exact absurd (hss ▸ Memo.mem_sourcesOf.mpr hr) (by simp)
@@ -143,7 +142,7 @@ theorem ReadsSup.inv {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} 
       refine ⟨La ++ Lb, ?_, ?_, ?_⟩
       · rw [hsrcs]
         simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
-        rw [ha1, hb1, Sources.nd_append_left, Sources.nd_append_right]
+        rw [ha1, hb1, Sources.dedup_append_left, Sources.dedup_append_right]
       · intro x hx
         rw [Memo.sourcesOf_append] at hx
         rcases List.mem_append.mp hx with hx | hx
@@ -192,7 +191,7 @@ theorem ReadsItems.inv {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat
     obtain ⟨L1, h1, h1', h1''⟩ := i1
     refine ⟨L1 ++ L2, ?_, ?_, ?_⟩
     · simp only [List.flatMap_cons]
-      rw [h1, Sources.nd_append_left, ← Sources.nd_append_right, h2, Sources.nd_append_right]
+      rw [h1, Sources.dedup_append_left, ← Sources.dedup_append_right, h2, Sources.dedup_append_right]
     · intro y hy
       rw [Memo.sourcesOf_append] at hy
       rcases List.mem_append.mp hy with hy | hy

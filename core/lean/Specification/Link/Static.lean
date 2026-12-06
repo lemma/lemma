@@ -260,7 +260,8 @@ inductive BranchesRep (nodes : List ir.program.Node) :
 end
 
 /-- The number that a node holds is a valid representation: `Exprs::find` compares the numbers of
-the nodes, which the functions of `math::rationals` do without a failure for valid numbers only. -/
+the nodes by their representations (`same_rational`), which are the same exactly when the numbers
+are for valid representations only. -/
 def NodeValid : ir.program.Node → Prop
   | .Number r => Rational.Wf r
   | _ => True
@@ -296,21 +297,39 @@ def MeasureDeclRep : ir.program.MeasureDecl → MeasureDecl → Prop
   | _, _ => False
 
 /-- Every unit of every table of the Lean program has its `sizeOf` node in the table of the Rust
-program (`Ctx::new` fills them: `Ctx::size_of_expr`). -/
+program (`Prepared::new` adds them: `Ctx::size_of_expr`). -/
 def SizeNodesRust (rp : ir.program.Program) (P : Program) : Prop :=
   ∀ D ∈ P.definitions, ∀ t ∈ D.tables, ∀ r ∈ t.rows,
     ∃ i, ExprRep rp.exprs.nodes.val i (.sizeOf t.measure r.name)
 
 /-- The Rust program stands for the Lean program. The nodes that no member or size reaches (the
-`sizeOf` nodes that `Ctx::new` adds) are not looked at, but the table has one for every unit of a
+`sizeOf` nodes that `Prepared::new` adds) are not looked at, but the table has one for every unit of a
 table (`SizeNodesRust`). -/
 def ProgramRep (rp : ir.program.Program) (P : Program) : Prop :=
   List.Forall₂ (DefRep rp.exprs.nodes.val) rp.definitions.val P.definitions ∧
     List.Forall₂ MeasureDeclRep rp.measures.val P.measures ∧ NatRep rp.root P.root ∧
     SizeNodesRust rp P
 
-/-- The table of a program is well formed (`WfExprs`). -/
-def WfProgram (rp : ir.program.Program) : Prop := WfExprs rp.exprs.nodes.val
+/-- The index of the table agrees with its nodes (as `IndexAgrees` for the heap): its slots are more
+than the nodes, a slot holds none (0) or an id plus one, no id is in two slots, and the id of every
+node is in the slot of its hash (`hash_node`) or in a later one (cyclically), with no empty slot
+between. `Exprs::find` probes from the slot of the hash of a node to the first empty slot. -/
+def ExprsIndexAgrees (e : ir.program.Exprs) : Prop :=
+  e.nodes.val.length < e.slots.val.length ∧
+  (∀ (k : Nat) (x : Usize), e.slots.val[k]? = some x → x.val ≤ e.nodes.val.length) ∧
+  (∀ (k k' : Nat) (x : Usize), e.slots.val[k]? = some x → e.slots.val[k']? = some x →
+    x.val ≠ 0 → k = k') ∧
+  ∀ (i : Nat) (n : ir.program.Node), e.nodes.val[i]? = some n →
+    ∃ h : Usize, ir.program.hash_node n = .ok h ∧
+      ∃ (d : Nat) (x : Usize), d < e.slots.val.length ∧
+        e.slots.val[(h.val + d) % e.slots.val.length]? = some x ∧ x.val = i + 1 ∧
+        ∀ d' < d, ∀ y : Usize,
+          e.slots.val[(h.val + d') % e.slots.val.length]? = some y → y.val ≠ 0
+
+/-- The table of a program is well formed (`WfExprs`), and its index agrees with its nodes
+(`ExprsIndexAgrees`). -/
+def WfProgram (rp : ir.program.Program) : Prop :=
+  WfExprs rp.exprs.nodes.val ∧ ExprsIndexAgrees rp.exprs
 
 /-! ## Annotations -/
 
@@ -441,9 +460,9 @@ def ReasonRep : plan.reports.Reason → Reason → Prop
   | .TooManyMeasures, .tooManyMeasures => True
   | .TooManyOccurrences, .tooManyOccurrences => True
   | .TooManyBodyOccurrences, .tooManyBodyOccurrences => True
-  | .TooManyIndexPairs, .tooManyIndexPairs => True
   | .BoundAboveSteps, .boundAboveSteps => True
   | .BoundAboveLongest, .boundAboveLongest => True
+  | .RoomAboveLimit, .roomAboveLimit => True
   | .AnnotationShape p, .annotationShape ns => IndexPathRep p ns
   | .UnresolvedName p, .unresolvedName ns => IndexPathRep p ns
   | .UnknownDefinition p, .unknownDefinition ns => IndexPathRep p ns
@@ -458,6 +477,7 @@ def ReasonRep : plan.reports.Reason → Reason → Prop
   | .DuplicateUnitName d, .duplicateUnitName e => NatRep d e
   | .TooManyMembers d, .tooManyMembers e => NatRep d e
   | .TooManyRows d t, .tooManyRows e u => NatRep d e ∧ NatRep t u
+  | .UnitSpanTooLarge d l, .unitSpanTooLarge e k => NatRep d e ∧ NatRep l k
   | .TooManyOperands d r p, .tooManyOperands e s ns => NatRep d e ∧ RootRep r s ∧ IndexPathRep p ns
   | .LengthTooLong d r p, .lengthTooLong e s ns => NatRep d e ∧ RootRep r s ∧ IndexPathRep p ns
   | _, _ => False

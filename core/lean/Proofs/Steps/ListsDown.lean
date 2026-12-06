@@ -1,8 +1,10 @@
 module
 public import Proofs.Steps.ListsMono
+public import Proofs.Heap.Same
 
-/-! Package S3: a representation of an old id in a heap with a cell added is a representation in
-the old heap. -/
+/-! Package S3: a representation of an old id in an extension of a heap is a representation in the
+old heap, when the parts of every old cell are earlier cells and its ranges lie in chunks of the
+old heap (`CellSpans`). -/
 
 @[expose] public section
 
@@ -10,418 +12,356 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.Lists
 
-open Lemma.Ir
+open Lemma.Ir Lemma.Link.HeapSpec
 
 /-- The parts of every cell are earlier cells. -/
-def PartsBelow (cs : List eval.heap.Cell) : Prop :=
-  ∀ i c, cs[i]? = some c → ∀ j ∈ cellParts c, j < i
+def PartsBelow (h : eval.heap.Heap) : Prop :=
+  ∀ (i : Nat) (c : eval.heap.Cell), h.cells.val[i]? = some c → ∀ j ∈ cellParts h c, j < i
 
-theorem getElem?_old {cs : List eval.heap.Cell} {cell c : eval.heap.Cell} {i : Nat}
-    (hi : i < cs.length) (h : (cs ++ [cell])[i]? = some c) : cs[i]? = some c := by
+/-- The ranges of every cell lie in chunks of their arrays. -/
+def SpansIn (h : eval.heap.Heap) : Prop :=
+  ∀ (i : Nat) (c : eval.heap.Cell), h.cells.val[i]? = some c → CellSpans h c
+
+/-- The ranges of the cells of a well formed heap lie in chunks: the index has the hash of every
+cell, and a cell has a hash exactly when `view` reads it. -/
+theorem spansIn_of_wf {nodes : List ir.program.Node} {h : eval.heap.Heap} (hw : WfHeap nodes h) :
+    SpansIn h := by
+  intro i c hc
+  obtain ⟨x, hx, -⟩ := hw.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2.2 i c hc
+  exact (cellSpans_iff h c).mpr (hash_cell_ok_iff.mp ⟨x, hx⟩)
+
+theorem getElem?_old {α : Type} {l l' : List α} (hp : l <+: l') {i : Nat} {x : α}
+    (hi : i < l.length) (h : l'[i]? = some x) : l[i]? = some x := by
+  obtain ⟨t, rfl⟩ := hp
   rwa [List.getElem?_append_left hi] at h
 
-theorem pathDown {cs : List eval.heap.Cell} {cell : eval.heap.Cell} (hb : PartsBelow cs) {i : Nat}
-    {k : Key} (h : PathRep (cs ++ [cell]) i k) : i < cs.length → PathRep cs i k := by
-  induction h with
-  | nil h => intro hi; exact .nil (getElem?_old hi h)
-  | @push i p s k g h hp hs ih =>
+section Down
+
+variable {h h' : eval.heap.Heap} (he : HeapExtends h h')
+
+include he
+
+theorem numberRep_down {x : eval.heap.Number} {r : math.rationals.Rational}
+    (hx : NumberSpans h x) (hr : NumberRep h' x r) : NumberRep h x r := by
+  cases x with
+  | Small s => exact hr
+  | Large neg s n =>
+    obtain ⟨p, hp, hneg, -, hn, hnum, hden⟩ := hr
+    have e := spanOf_extend he.words hx.1
+    exact ⟨p, hp, hneg, hx.1, hn, by rw [← e]; exact hnum, by rw [← e]; exact hden⟩
+
+theorem cellMeasRep_down {m : eval.heap.Measure} {n : Meas} (hm : MeasSpans h m)
+    (hr : CellMeasRep h' m n) : CellMeasRep h m n := by
+  cases m <;> cases n <;> simp only [CellMeasRep, MeasSpans] at hr hm ⊢
+  exact ⟨hm, by rw [← spanOf_extend he.dims hm]; exact hr.2⟩
+
+variable (hb : PartsBelow h)
+
+include hb
+
+theorem pathDown {i : Nat} {k : Key} (hk : PathRep h' i k) : i < h.cells.val.length →
+    PathRep h i k := by
+  induction hk with
+  | nil h0 => intro hi; exact .nil (getElem?_old he.cells hi h0)
+  | @push i p s k g h0 hp hs ih =>
     intro hi
-    have h0 := getElem?_old hi h
-    have hlt := hb _ _ h0 p.val (by simp [cellParts])
-    exact .push h0 (ih (by omega)) hs
+    have c0 := getElem?_old he.cells hi h0
+    have hlt := hb _ _ c0 p.val (by simp [cellParts])
+    exact .push c0 (ih (by omega)) hs
 
-theorem repDown {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {cell : eval.heap.Cell}
-    (hb : PartsBelow cs) {i : Nat} {v : Value} (h : ValueRep nodes (cs ++ [cell]) i v) :
-    i < cs.length → ValueRep nodes cs i v := by
-  refine ValueRep.rec
-    (motive_1 := fun i v _ => i < cs.length → ValueRep nodes cs i v)
-    (motive_2 := fun i t _ => i < cs.length → ThunkRep nodes cs i t)
-    (motive_3 := fun i I _ => i < cs.length → InstanceRep nodes cs i I)
-    (motive_4 := fun i Φ _ => i < cs.length → FrameRep nodes cs i Φ)
-    (motive_5 := fun a b _ => (∀ x ∈ a.map (·.thunk.val), x < cs.length) → InstArgsRep nodes cs a b)
-    (motive_6 := fun a b _ => (∀ x ∈ a.map (·.thunk.val), x < cs.length) → BindsRep nodes cs a b)
-    (motive_7 := fun a b _ => (∀ x ∈ a.flatMap (fun r => r.instance.val :: ids r.key),
-      x < cs.length) → RowsRep nodes cs a b)
-    (motive_8 := fun a b _ => (∀ x ∈ a, x < cs.length) → List.Forall₂ (ThunkRep nodes cs) a b)
-    (motive_9 := fun a b _ => (∀ x ∈ a, x < cs.length) → List.Forall₂ (ValueRep nodes cs) a b)
-    ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
-    ?k_frame ?k_argsNil ?k_argsCons ?k_bindsNil ?k_bindsCons ?k_rowsNil ?k_rowsCons ?k_thNil
-    ?k_thCons ?k_vNil ?k_vCons h
-  case k_bool => intro i b h hi; exact .bool (getElem?_old hi h)
-  case k_num => intro i r q h hv hq hi; exact .num (getElem?_old hi h) hv hq
-  case k_amt => intro i r m q n h hv hq hm hi; exact .amt (getElem?_old hi h) hv hq hm
-  case k_text => intro i v ps h hp hi; exact .text (getElem?_old hi h) hp
+end Down
+
+/-- The cases of the recursors of the values, thunks, instances and frames for `heapRep_down`, for
+the heap `h`, `he : HeapExtends h h'`, `hb : PartsBelow h` and `hs : SpansIn h`. -/
+macro "down_cases" h:ident he:ident hb:ident hs:ident : tactic => `(tactic| (
+  case k_bool => intro i b h0 hi; exact .bool (getElem?_old ($he).cells hi h0)
+  case k_num =>
+    intro i x r q h0 hr hv hq hi
+    have c0 := getElem?_old ($he).cells hi h0
+    exact .num c0 (numberRep_down $he ($hs _ _ c0) hr) hv hq
+  case k_amt =>
+    intro i x r m q n h0 hr hv hq hm hi
+    have c0 := getElem?_old ($he).cells hi h0
+    have hc := $hs _ _ c0
+    exact .amt c0 (numberRep_down $he hc.1 hr) hv hq (cellMeasRep_down $he hc.2 hm)
+  case k_text =>
+    intro i s ps h0 _ hp hi
+    have c0 := getElem?_old ($he).cells hi h0
+    have hc : SpanIn ($h).words.val s := $hs _ _ c0
+    exact .text c0 hc (by rw [← spanOf_extend ($he).words hc]; exact hp)
   case k_range =>
-    intro i a b x y h hx hy ihx ihy hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .range h0 (ihx (by have := hp a.val (by simp [cellParts]); omega))
+    intro i a b x y h0 _ _ ihx ihy hi
+    have c0 := getElem?_old ($he).cells hi h0
+    have hp := $hb _ _ c0
+    exact .range c0 (ihx (by have := hp a.val (by simp [cellParts]); omega))
       (ihy (by have := hp b.val (by simp [cellParts]); omega))
   case k_list =>
-    intro i v ts h ht ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .list h0 (ih fun x hx => by have := hp x (by simpa [cellParts] using hx); omega)
+    intro i s ts h0 _ _ ih hi
+    have c0 := getElem?_old ($he).cells hi h0
+    have hc : SpanIn ($h).ids.val s := $hs _ _ c0
+    have hp := $hb _ _ c0
+    have e := ($he).spanIds hc
+    refine .list c0 hc ?_
+    rw [← e]
+    exact ih fun x hx => by
+      rw [e] at hx
+      have := hp x (by simpa [cellParts] using hx)
+      omega
   case k_inst =>
-    intro i j I h hj ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .inst h0 (ih (by have := hp j.val (by simp [cellParts]); omega))
+    intro i j I h0 _ ih hi
+    have c0 := getElem?_old ($he).cells hi h0
+    have hp := $hb _ _ c0
+    exact .inst c0 (ih (by have := hp j.val (by simp [cellParts]); omega))
   case k_keyed =>
-    intro i rows rl h hr ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .keyed h0 (ih fun x hx => by have := hp x (by simpa [cellParts] using hx); omega)
+    intro i s v rl h0 _ _ _ ih hi
+    have c0 := getElem?_old ($he).cells hi h0
+    have hc : SpanIn ($h).rows.val s ∧ SpanIn ($h).ids.val v := $hs _ _ c0
+    have hp := $hb _ _ c0
+    have e1 := spanOf_extend ($he).rows hc.1
+    have e2 := ($he).spanIds hc.2
+    refine .keyed c0 hc.1 hc.2 ?_
+    rw [← e1, ← e2]
+    refine ih (fun x hx => ?_) (fun r hr => ?_)
+    · rw [e2] at hx
+      have := hp x (by simp only [cellParts]; exact List.mem_append_right _ hx)
+      omega
+    · rw [e1] at hr
+      have := hp r.instance.val (by
+        simp only [cellParts]
+        exact List.mem_append_left _ (List.mem_map_of_mem hr))
+      omega
   case k_ready =>
-    intro i v x h hv ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .ready h0 (ih (by have := hp v.val (by simp [cellParts]); omega))
+    intro i v x h0 _ ih hi
+    have c0 := getElem?_old ($he).cells hi h0
+    have hp := $hb _ _ c0
+    exact .ready c0 (ih (by have := hp v.val (by simp [cellParts]); omega))
   case k_pending =>
-    intro i e f x Φ h he hf ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .pending h0 he (ih (by have := hp f.val (by simp [cellParts]); omega))
+    intro i e f x Φ h0 hx _ ih hi
+    have c0 := getElem?_old ($he).cells hi h0
+    have hp := $hb _ _ c0
+    exact .pending c0 hx (ih (by have := hp f.val (by simp [cellParts]); omega))
   case k_mk =>
-    intro i d p args dl k al h hd hp' ha ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .mk h0 hd (pathDown hb hp' (by have := hp p.val (by simp [cellParts]); omega))
-      (ih fun x hx => by have := hp x (by simp [cellParts]; right; simpa using hx); omega)
-  case k_frame =>
-    intro i j bs o I bl ol h hj hb' ho ihj ihb hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .mk h0 (ihj (by have := hp j.val (by simp [cellParts]); omega))
-      (ihb fun x hx => by have := hp x (by simp [cellParts]; right; simpa using hx); omega) ho
+    intro i d p s dl k al h0 hd hp' _ _ ih hi
+    have c0 := getElem?_old ($he).cells hi h0
+    have hc : SpanIn ($h).args.val s := $hs _ _ c0
+    have hp := $hb _ _ c0
+    have e := spanOf_extend ($he).args hc
+    refine .mk c0 hd (pathDown $he $hb hp' (by have := hp p.val (by simp [cellParts]); omega)) hc ?_
+    rw [← e]
+    exact ih fun x hx => by
+      rw [e] at hx
+      have := hp x.thunk.val (by
+        simp only [cellParts]
+        exact List.mem_cons_of_mem _ (List.mem_map_of_mem hx))
+      omega
+  case k_root =>
+    intro i j o I ol h0 _ ho ihj hi
+    have c0 := getElem?_old ($he).cells hi h0
+    have hp := $hb _ _ c0
+    exact .root c0 (ihj (by have := hp j.val (by simp [cellParts]); omega)) ho
+  case k_cons =>
+    intro i j p o b I bl ol t n e h0 _ ho _ hk hx _ ihj iht ihp hi
+    have c0 := getElem?_old ($he).cells hi h0
+    have hp := $hb _ _ c0
+    exact .cons c0 (ihj (by have := hp j.val (by simp [cellParts]); omega)) ho
+      (iht (by have := hp b.thunk.val (by simp [cellParts]); omega)) hk hx
+      (ihp (by have := hp p.val (by simp [cellParts]); omega))
   case k_argsNil => intro _; exact .nil
   case k_argsCons =>
-    intro a xs l t rest hl ht hr iht ihr hall
-    exact .cons hl (iht (hall _ (by simp))) (ihr fun x hx => hall x (by simp; right; simpa using hx))
-  case k_bindsNil => intro _; exact .nil
-  case k_bindsCons =>
-    intro b xs t j e rest ht hj he hr iht ihr hall
-    exact .cons (iht (hall _ (by simp))) hj he (ihr fun x hx => hall x (by simp; right; simpa using hx))
-  case k_rowsNil => intro _; exact .nil
+    intro a xs l t rest hl _ _ iht ihr hall
+    exact .cons hl (iht (hall a (by simp))) (ihr fun x hx => hall x (by simp [hx]))
+  case k_rowsNil => intro vs _ _; exact .nil
   case k_rowsCons =>
-    intro r xs I ks rest hi hk hr ihi ihk ihr hall
-    refine .cons (ihi (hall _ (by simp))) (ihk fun x hx => hall x ?_) (ihr fun x hx => hall x ?_)
-    · rw [List.flatMap_cons, List.mem_append]; exact Or.inl (List.mem_cons_of_mem _ hx)
-    · rw [List.flatMap_cons, List.mem_append]; exact Or.inr hx
+    intro vs r xs I ks rest _ hs1 _ _ ihi ihk ihr hv hrs
+    exact .cons (ihi (hrs r (by simp))) hs1
+      (ihk fun x hx => hv x (List.mem_of_mem_drop (List.mem_of_mem_take hx)))
+      (ihr hv fun r' hr' => hrs r' (by simp [hr']))
   case k_thNil => intro _; exact .nil
   case k_thCons =>
-    intro a b l1 l2 h1 h2 ih1 ih2 hall
-    exact .cons (ih1 (hall _ (by simp))) (ih2 fun x hx => hall x (by simp; right; exact hx))
+    intro a b l1 l2 _ _ ih1 ih2 hall
+    exact .cons (ih1 (hall _ (by simp))) (ih2 fun x hx => hall x (by simp [hx]))
   case k_vNil => intro _; exact .nil
   case k_vCons =>
-    intro a b l1 l2 h1 h2 ih1 ih2 hall
-    exact .cons (ih1 (hall _ (by simp))) (ih2 fun x hx => hall x (by simp; right; exact hx))
+    intro a b l1 l2 _ _ ih1 ih2 hall
+    exact .cons (ih1 (hall _ (by simp))) (ih2 fun x hx => hall x (by simp [hx]))))
 
-theorem thunkDown {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {cell : eval.heap.Cell}
-    (hb : PartsBelow cs) {i : Nat} {v : Ir.Thunk} (h : ThunkRep nodes (cs ++ [cell]) i v) :
-    i < cs.length → ThunkRep nodes cs i v := by
-  refine ThunkRep.rec
-    (motive_1 := fun i v _ => i < cs.length → ValueRep nodes cs i v)
-    (motive_2 := fun i t _ => i < cs.length → ThunkRep nodes cs i t)
-    (motive_3 := fun i I _ => i < cs.length → InstanceRep nodes cs i I)
-    (motive_4 := fun i Φ _ => i < cs.length → FrameRep nodes cs i Φ)
-    (motive_5 := fun a b _ => (∀ x ∈ a.map (·.thunk.val), x < cs.length) → InstArgsRep nodes cs a b)
-    (motive_6 := fun a b _ => (∀ x ∈ a.map (·.thunk.val), x < cs.length) → BindsRep nodes cs a b)
-    (motive_7 := fun a b _ => (∀ x ∈ a.flatMap (fun r => r.instance.val :: ids r.key),
-      x < cs.length) → RowsRep nodes cs a b)
-    (motive_8 := fun a b _ => (∀ x ∈ a, x < cs.length) → List.Forall₂ (ThunkRep nodes cs) a b)
-    (motive_9 := fun a b _ => (∀ x ∈ a, x < cs.length) → List.Forall₂ (ValueRep nodes cs) a b)
-    ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
-    ?k_frame ?k_argsNil ?k_argsCons ?k_bindsNil ?k_bindsCons ?k_rowsNil ?k_rowsCons ?k_thNil
-    ?k_thCons ?k_vNil ?k_vCons h
-  case k_bool => intro i b h hi; exact .bool (getElem?_old hi h)
-  case k_num => intro i r q h hv hq hi; exact .num (getElem?_old hi h) hv hq
-  case k_amt => intro i r m q n h hv hq hm hi; exact .amt (getElem?_old hi h) hv hq hm
-  case k_text => intro i v ps h hp hi; exact .text (getElem?_old hi h) hp
-  case k_range =>
-    intro i a b x y h hx hy ihx ihy hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .range h0 (ihx (by have := hp a.val (by simp [cellParts]); omega))
-      (ihy (by have := hp b.val (by simp [cellParts]); omega))
-  case k_list =>
-    intro i v ts h ht ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .list h0 (ih fun x hx => by have := hp x (by simpa [cellParts] using hx); omega)
-  case k_inst =>
-    intro i j I h hj ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .inst h0 (ih (by have := hp j.val (by simp [cellParts]); omega))
-  case k_keyed =>
-    intro i rows rl h hr ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .keyed h0 (ih fun x hx => by have := hp x (by simpa [cellParts] using hx); omega)
-  case k_ready =>
-    intro i v x h hv ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .ready h0 (ih (by have := hp v.val (by simp [cellParts]); omega))
-  case k_pending =>
-    intro i e f x Φ h he hf ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .pending h0 he (ih (by have := hp f.val (by simp [cellParts]); omega))
-  case k_mk =>
-    intro i d p args dl k al h hd hp' ha ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .mk h0 hd (pathDown hb hp' (by have := hp p.val (by simp [cellParts]); omega))
-      (ih fun x hx => by have := hp x (by simp [cellParts]; right; simpa using hx); omega)
-  case k_frame =>
-    intro i j bs o I bl ol h hj hb' ho ihj ihb hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .mk h0 (ihj (by have := hp j.val (by simp [cellParts]); omega))
-      (ihb fun x hx => by have := hp x (by simp [cellParts]; right; simpa using hx); omega) ho
-  case k_argsNil => intro _; exact .nil
-  case k_argsCons =>
-    intro a xs l t rest hl ht hr iht ihr hall
-    exact .cons hl (iht (hall _ (by simp))) (ihr fun x hx => hall x (by simp; right; simpa using hx))
-  case k_bindsNil => intro _; exact .nil
-  case k_bindsCons =>
-    intro b xs t j e rest ht hj he hr iht ihr hall
-    exact .cons (iht (hall _ (by simp))) hj he (ihr fun x hx => hall x (by simp; right; simpa using hx))
-  case k_rowsNil => intro _; exact .nil
-  case k_rowsCons =>
-    intro r xs I ks rest hi hk hr ihi ihk ihr hall
-    refine .cons (ihi (hall _ (by simp))) (ihk fun x hx => hall x ?_) (ihr fun x hx => hall x ?_)
-    · rw [List.flatMap_cons, List.mem_append]; exact Or.inl (List.mem_cons_of_mem _ hx)
-    · rw [List.flatMap_cons, List.mem_append]; exact Or.inr hx
-  case k_thNil => intro _; exact .nil
-  case k_thCons =>
-    intro a b l1 l2 h1 h2 ih1 ih2 hall
-    exact .cons (ih1 (hall _ (by simp))) (ih2 fun x hx => hall x (by simp; right; exact hx))
-  case k_vNil => intro _; exact .nil
-  case k_vCons =>
-    intro a b l1 l2 h1 h2 ih1 ih2 hall
-    exact .cons (ih1 (hall _ (by simp))) (ih2 fun x hx => hall x (by simp; right; exact hx))
+/-- The representations of the values, thunks, instances and frames at old ids of an extension of
+a heap are representations in the heap. -/
+theorem heapRep_down {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
+    (he : HeapExtends h h') (hb : PartsBelow h) (hs : SpansIn h) :
+    (∀ i v, ValueRep nodes h' i v → i < h.cells.val.length → ValueRep nodes h i v) ∧
+    (∀ i v, ThunkRep nodes h' i v → i < h.cells.val.length → ThunkRep nodes h i v) ∧
+    (∀ i v, InstanceRep nodes h' i v → i < h.cells.val.length → InstanceRep nodes h i v) ∧
+    (∀ i v, FrameRep nodes h' i v → i < h.cells.val.length → FrameRep nodes h i v) := by
+  refine ⟨fun i v hv => ?_, fun i v hv => ?_, fun i v hv => ?_, fun i v hv => ?_⟩
+  · refine ValueRep.rec
+      (motive_1 := fun i v _ => i < h.cells.val.length → ValueRep nodes h i v)
+      (motive_2 := fun i t _ => i < h.cells.val.length → ThunkRep nodes h i t)
+      (motive_3 := fun i I _ => i < h.cells.val.length → InstanceRep nodes h i I)
+      (motive_4 := fun i Φ _ => i < h.cells.val.length → FrameRep nodes h i Φ)
+      (motive_5 := fun a b _ => (∀ x ∈ a, x.thunk.val < h.cells.val.length) →
+        InstArgsRep nodes h a b)
+      (motive_6 := fun vs a b _ => (∀ x ∈ vs, x < h.cells.val.length) →
+        (∀ r ∈ a, r.instance.val < h.cells.val.length) → RowsRep nodes h vs a b)
+      (motive_7 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ThunkRep nodes h) a b)
+      (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ValueRep nodes h) a b)
+      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
+      ?k_vCons hv
+    down_cases h he hb hs
+  · refine ThunkRep.rec
+      (motive_1 := fun i v _ => i < h.cells.val.length → ValueRep nodes h i v)
+      (motive_2 := fun i t _ => i < h.cells.val.length → ThunkRep nodes h i t)
+      (motive_3 := fun i I _ => i < h.cells.val.length → InstanceRep nodes h i I)
+      (motive_4 := fun i Φ _ => i < h.cells.val.length → FrameRep nodes h i Φ)
+      (motive_5 := fun a b _ => (∀ x ∈ a, x.thunk.val < h.cells.val.length) →
+        InstArgsRep nodes h a b)
+      (motive_6 := fun vs a b _ => (∀ x ∈ vs, x < h.cells.val.length) →
+        (∀ r ∈ a, r.instance.val < h.cells.val.length) → RowsRep nodes h vs a b)
+      (motive_7 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ThunkRep nodes h) a b)
+      (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ValueRep nodes h) a b)
+      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
+      ?k_vCons hv
+    down_cases h he hb hs
+  · refine InstanceRep.rec
+      (motive_1 := fun i v _ => i < h.cells.val.length → ValueRep nodes h i v)
+      (motive_2 := fun i t _ => i < h.cells.val.length → ThunkRep nodes h i t)
+      (motive_3 := fun i I _ => i < h.cells.val.length → InstanceRep nodes h i I)
+      (motive_4 := fun i Φ _ => i < h.cells.val.length → FrameRep nodes h i Φ)
+      (motive_5 := fun a b _ => (∀ x ∈ a, x.thunk.val < h.cells.val.length) →
+        InstArgsRep nodes h a b)
+      (motive_6 := fun vs a b _ => (∀ x ∈ vs, x < h.cells.val.length) →
+        (∀ r ∈ a, r.instance.val < h.cells.val.length) → RowsRep nodes h vs a b)
+      (motive_7 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ThunkRep nodes h) a b)
+      (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ValueRep nodes h) a b)
+      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
+      ?k_vCons hv
+    down_cases h he hb hs
+  · refine FrameRep.rec
+      (motive_1 := fun i v _ => i < h.cells.val.length → ValueRep nodes h i v)
+      (motive_2 := fun i t _ => i < h.cells.val.length → ThunkRep nodes h i t)
+      (motive_3 := fun i I _ => i < h.cells.val.length → InstanceRep nodes h i I)
+      (motive_4 := fun i Φ _ => i < h.cells.val.length → FrameRep nodes h i Φ)
+      (motive_5 := fun a b _ => (∀ x ∈ a, x.thunk.val < h.cells.val.length) →
+        InstArgsRep nodes h a b)
+      (motive_6 := fun vs a b _ => (∀ x ∈ vs, x < h.cells.val.length) →
+        (∀ r ∈ a, r.instance.val < h.cells.val.length) → RowsRep nodes h vs a b)
+      (motive_7 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ThunkRep nodes h) a b)
+      (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ValueRep nodes h) a b)
+      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
+      ?k_vCons hv
+    down_cases h he hb hs
 
-theorem instanceDown {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {cell : eval.heap.Cell}
-    (hb : PartsBelow cs) {i : Nat} {v : Instance} (h : InstanceRep nodes (cs ++ [cell]) i v) :
-    i < cs.length → InstanceRep nodes cs i v := by
-  refine InstanceRep.rec
-    (motive_1 := fun i v _ => i < cs.length → ValueRep nodes cs i v)
-    (motive_2 := fun i t _ => i < cs.length → ThunkRep nodes cs i t)
-    (motive_3 := fun i I _ => i < cs.length → InstanceRep nodes cs i I)
-    (motive_4 := fun i Φ _ => i < cs.length → FrameRep nodes cs i Φ)
-    (motive_5 := fun a b _ => (∀ x ∈ a.map (·.thunk.val), x < cs.length) → InstArgsRep nodes cs a b)
-    (motive_6 := fun a b _ => (∀ x ∈ a.map (·.thunk.val), x < cs.length) → BindsRep nodes cs a b)
-    (motive_7 := fun a b _ => (∀ x ∈ a.flatMap (fun r => r.instance.val :: ids r.key),
-      x < cs.length) → RowsRep nodes cs a b)
-    (motive_8 := fun a b _ => (∀ x ∈ a, x < cs.length) → List.Forall₂ (ThunkRep nodes cs) a b)
-    (motive_9 := fun a b _ => (∀ x ∈ a, x < cs.length) → List.Forall₂ (ValueRep nodes cs) a b)
-    ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
-    ?k_frame ?k_argsNil ?k_argsCons ?k_bindsNil ?k_bindsCons ?k_rowsNil ?k_rowsCons ?k_thNil
-    ?k_thCons ?k_vNil ?k_vCons h
-  case k_bool => intro i b h hi; exact .bool (getElem?_old hi h)
-  case k_num => intro i r q h hv hq hi; exact .num (getElem?_old hi h) hv hq
-  case k_amt => intro i r m q n h hv hq hm hi; exact .amt (getElem?_old hi h) hv hq hm
-  case k_text => intro i v ps h hp hi; exact .text (getElem?_old hi h) hp
-  case k_range =>
-    intro i a b x y h hx hy ihx ihy hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .range h0 (ihx (by have := hp a.val (by simp [cellParts]); omega))
-      (ihy (by have := hp b.val (by simp [cellParts]); omega))
-  case k_list =>
-    intro i v ts h ht ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .list h0 (ih fun x hx => by have := hp x (by simpa [cellParts] using hx); omega)
-  case k_inst =>
-    intro i j I h hj ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .inst h0 (ih (by have := hp j.val (by simp [cellParts]); omega))
-  case k_keyed =>
-    intro i rows rl h hr ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .keyed h0 (ih fun x hx => by have := hp x (by simpa [cellParts] using hx); omega)
-  case k_ready =>
-    intro i v x h hv ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .ready h0 (ih (by have := hp v.val (by simp [cellParts]); omega))
-  case k_pending =>
-    intro i e f x Φ h he hf ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .pending h0 he (ih (by have := hp f.val (by simp [cellParts]); omega))
-  case k_mk =>
-    intro i d p args dl k al h hd hp' ha ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .mk h0 hd (pathDown hb hp' (by have := hp p.val (by simp [cellParts]); omega))
-      (ih fun x hx => by have := hp x (by simp [cellParts]; right; simpa using hx); omega)
-  case k_frame =>
-    intro i j bs o I bl ol h hj hb' ho ihj ihb hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .mk h0 (ihj (by have := hp j.val (by simp [cellParts]); omega))
-      (ihb fun x hx => by have := hp x (by simp [cellParts]; right; simpa using hx); omega) ho
-  case k_argsNil => intro _; exact .nil
-  case k_argsCons =>
-    intro a xs l t rest hl ht hr iht ihr hall
-    exact .cons hl (iht (hall _ (by simp))) (ihr fun x hx => hall x (by simp; right; simpa using hx))
-  case k_bindsNil => intro _; exact .nil
-  case k_bindsCons =>
-    intro b xs t j e rest ht hj he hr iht ihr hall
-    exact .cons (iht (hall _ (by simp))) hj he (ihr fun x hx => hall x (by simp; right; simpa using hx))
-  case k_rowsNil => intro _; exact .nil
-  case k_rowsCons =>
-    intro r xs I ks rest hi hk hr ihi ihk ihr hall
-    refine .cons (ihi (hall _ (by simp))) (ihk fun x hx => hall x ?_) (ihr fun x hx => hall x ?_)
-    · rw [List.flatMap_cons, List.mem_append]; exact Or.inl (List.mem_cons_of_mem _ hx)
-    · rw [List.flatMap_cons, List.mem_append]; exact Or.inr hx
-  case k_thNil => intro _; exact .nil
-  case k_thCons =>
-    intro a b l1 l2 h1 h2 ih1 ih2 hall
-    exact .cons (ih1 (hall _ (by simp))) (ih2 fun x hx => hall x (by simp; right; exact hx))
-  case k_vNil => intro _; exact .nil
-  case k_vCons =>
-    intro a b l1 l2 h1 h2 ih1 ih2 hall
-    exact .cons (ih1 (hall _ (by simp))) (ih2 fun x hx => hall x (by simp; right; exact hx))
+section Down
 
-theorem frameDown {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {cell : eval.heap.Cell}
-    (hb : PartsBelow cs) {i : Nat} {v : Frame} (h : FrameRep nodes (cs ++ [cell]) i v) :
-    i < cs.length → FrameRep nodes cs i v := by
-  refine FrameRep.rec
-    (motive_1 := fun i v _ => i < cs.length → ValueRep nodes cs i v)
-    (motive_2 := fun i t _ => i < cs.length → ThunkRep nodes cs i t)
-    (motive_3 := fun i I _ => i < cs.length → InstanceRep nodes cs i I)
-    (motive_4 := fun i Φ _ => i < cs.length → FrameRep nodes cs i Φ)
-    (motive_5 := fun a b _ => (∀ x ∈ a.map (·.thunk.val), x < cs.length) → InstArgsRep nodes cs a b)
-    (motive_6 := fun a b _ => (∀ x ∈ a.map (·.thunk.val), x < cs.length) → BindsRep nodes cs a b)
-    (motive_7 := fun a b _ => (∀ x ∈ a.flatMap (fun r => r.instance.val :: ids r.key),
-      x < cs.length) → RowsRep nodes cs a b)
-    (motive_8 := fun a b _ => (∀ x ∈ a, x < cs.length) → List.Forall₂ (ThunkRep nodes cs) a b)
-    (motive_9 := fun a b _ => (∀ x ∈ a, x < cs.length) → List.Forall₂ (ValueRep nodes cs) a b)
-    ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
-    ?k_frame ?k_argsNil ?k_argsCons ?k_bindsNil ?k_bindsCons ?k_rowsNil ?k_rowsCons ?k_thNil
-    ?k_thCons ?k_vNil ?k_vCons h
-  case k_bool => intro i b h hi; exact .bool (getElem?_old hi h)
-  case k_num => intro i r q h hv hq hi; exact .num (getElem?_old hi h) hv hq
-  case k_amt => intro i r m q n h hv hq hm hi; exact .amt (getElem?_old hi h) hv hq hm
-  case k_text => intro i v ps h hp hi; exact .text (getElem?_old hi h) hp
-  case k_range =>
-    intro i a b x y h hx hy ihx ihy hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .range h0 (ihx (by have := hp a.val (by simp [cellParts]); omega))
-      (ihy (by have := hp b.val (by simp [cellParts]); omega))
-  case k_list =>
-    intro i v ts h ht ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .list h0 (ih fun x hx => by have := hp x (by simpa [cellParts] using hx); omega)
-  case k_inst =>
-    intro i j I h hj ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .inst h0 (ih (by have := hp j.val (by simp [cellParts]); omega))
-  case k_keyed =>
-    intro i rows rl h hr ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .keyed h0 (ih fun x hx => by have := hp x (by simpa [cellParts] using hx); omega)
-  case k_ready =>
-    intro i v x h hv ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .ready h0 (ih (by have := hp v.val (by simp [cellParts]); omega))
-  case k_pending =>
-    intro i e f x Φ h he hf ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .pending h0 he (ih (by have := hp f.val (by simp [cellParts]); omega))
-  case k_mk =>
-    intro i d p args dl k al h hd hp' ha ih hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .mk h0 hd (pathDown hb hp' (by have := hp p.val (by simp [cellParts]); omega))
-      (ih fun x hx => by have := hp x (by simp [cellParts]; right; simpa using hx); omega)
-  case k_frame =>
-    intro i j bs o I bl ol h hj hb' ho ihj ihb hi
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .mk h0 (ihj (by have := hp j.val (by simp [cellParts]); omega))
-      (ihb fun x hx => by have := hp x (by simp [cellParts]; right; simpa using hx); omega) ho
-  case k_argsNil => intro _; exact .nil
-  case k_argsCons =>
-    intro a xs l t rest hl ht hr iht ihr hall
-    exact .cons hl (iht (hall _ (by simp))) (ihr fun x hx => hall x (by simp; right; simpa using hx))
-  case k_bindsNil => intro _; exact .nil
-  case k_bindsCons =>
-    intro b xs t j e rest ht hj he hr iht ihr hall
-    exact .cons (iht (hall _ (by simp))) hj he (ihr fun x hx => hall x (by simp; right; simpa using hx))
-  case k_rowsNil => intro _; exact .nil
-  case k_rowsCons =>
-    intro r xs I ks rest hi hk hr ihi ihk ihr hall
-    refine .cons (ihi (hall _ (by simp))) (ihk fun x hx => hall x ?_) (ihr fun x hx => hall x ?_)
-    · rw [List.flatMap_cons, List.mem_append]; exact Or.inl (List.mem_cons_of_mem _ hx)
-    · rw [List.flatMap_cons, List.mem_append]; exact Or.inr hx
-  case k_thNil => intro _; exact .nil
-  case k_thCons =>
-    intro a b l1 l2 h1 h2 ih1 ih2 hall
-    exact .cons (ih1 (hall _ (by simp))) (ih2 fun x hx => hall x (by simp; right; exact hx))
-  case k_vNil => intro _; exact .nil
-  case k_vCons =>
-    intro a b l1 l2 h1 h2 ih1 ih2 hall
-    exact .cons (ih1 (hall _ (by simp))) (ih2 fun x hx => hall x (by simp; right; exact hx))
+variable {nodes : List ir.program.Node} {h h' : eval.heap.Heap} (he : HeapExtends h h')
+  (hb : PartsBelow h) (hs : SpansIn h)
 
+include he hb hs
 
-theorem valuesDown {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {cell : eval.heap.Cell}
-    (hb : PartsBelow cs) {l : List Nat} {a : List Value}
-    (h : List.Forall₂ (ValueRep nodes (cs ++ [cell])) l a) :
-    (∀ x ∈ l, x < cs.length) → List.Forall₂ (ValueRep nodes cs) l a := by
-  induction h with
+theorem repDown {i : Nat} {v : Value} (hv : ValueRep nodes h' i v) :
+    i < h.cells.val.length → ValueRep nodes h i v :=
+  (heapRep_down he hb hs).1 i v hv
+
+theorem thunkDown {i : Nat} {v : Ir.Thunk} (hv : ThunkRep nodes h' i v) :
+    i < h.cells.val.length → ThunkRep nodes h i v :=
+  (heapRep_down he hb hs).2.1 i v hv
+
+theorem instanceDown {i : Nat} {v : Instance} (hv : InstanceRep nodes h' i v) :
+    i < h.cells.val.length → InstanceRep nodes h i v :=
+  (heapRep_down he hb hs).2.2.1 i v hv
+
+theorem frameDown {i : Nat} {v : Frame} (hv : FrameRep nodes h' i v) :
+    i < h.cells.val.length → FrameRep nodes h i v :=
+  (heapRep_down he hb hs).2.2.2 i v hv
+
+theorem valuesDown {l : List Nat} {a : List Value} (hl : List.Forall₂ (ValueRep nodes h') l a) :
+    (∀ x ∈ l, x < h.cells.val.length) → List.Forall₂ (ValueRep nodes h) l a := by
+  induction hl with
   | nil => intro _; exact .nil
-  | cons h1 h2 ih =>
+  | cons h1 _ ih =>
     intro hall
-    exact .cons (repDown hb h1 (hall _ (by simp))) (ih fun x hx => hall x (by simp; right; exact hx))
+    exact .cons (repDown he hb hs h1 (hall _ (by simp))) (ih fun x hx => hall x (by simp [hx]))
 
-theorem subjectDown {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
-    {cell : eval.heap.Cell} (hb : PartsBelow cs) {i : Nat} {s : Subject}
-    (h : SubjectRep nodes (cs ++ [cell]) i s) : i < cs.length → SubjectRep nodes cs i s := by
+theorem subjectDown {i : Nat} {s : Subject} (hv : SubjectRep nodes h' i s) :
+    i < h.cells.val.length → SubjectRep nodes h i s := by
   intro hi
-  cases h with
-  | @mk p m en k ml bl h hp hm hbn =>
-    have h0 := getElem?_old hi h
-    have := hb _ _ h0 p.val (by simp [cellParts])
-    exact .mk h0 (pathDown hb hp (by omega)) hm hbn
+  cases hv with
+  | @mk p m en k ml bl h0 hp hm _ hbn =>
+    have c0 := getElem?_old he.cells hi h0
+    have hc : SpanIn h.enclosings.val en := hs _ _ c0
+    have := hb _ _ c0 p.val (by simp [cellParts])
+    exact .mk c0 (pathDown he hb hp (by omega)) hm hc
+      (by rw [← spanOf_extend he.enclosings hc]; exact hbn)
 
-theorem reqDown {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {cell : eval.heap.Cell}
-    (hb : PartsBelow cs) {r : eval.heap.Req} {q : Requirement}
-    (h : ReqRep nodes (cs ++ [cell]) r q) : (∀ x ∈ reqParts r, x < cs.length) →
-    ReqRep nodes cs r q := by
+theorem reqDown {r : eval.heap.Req} {q : Requirement} (hsp : ReqSpans h r)
+    (hr : ReqRep nodes h' r q) : (∀ x ∈ reqParts h r, x < h.cells.val.length) →
+    ReqRep nodes h r q := by
   intro hall
-  cases r <;> cases q <;> simp only [ReqRep, reqParts] at h hall ⊢ <;>
-    first
-    | exact h
-    | exact repDown hb h (hall _ (by simp))
-    | exact ⟨h.1, valuesDown hb h.2 hall⟩
-    | exact valuesDown hb h hall
-    | exact ⟨valuesDown hb h.1 (fun x hx => hall x (by simp [hx])),
-        valuesDown hb h.2 (fun x hx => hall x (by simp [hx]))⟩
+  cases r <;> cases q <;> simp only [ReqRep, ReqSpans, reqParts] at hr hsp hall ⊢
+  all_goals first
+    | exact hr
+    | exact repDown he hb hs hr (hall _ (by simp))
+    | (obtain ⟨t, ht, hT⟩ := hr
+       obtain ⟨t0, ht0⟩ : ∃ t0, h.types.val[_]? = some t0 :=
+         ⟨_, List.getElem?_eq_getElem hsp⟩
+       rw [he.type ht0] at ht
+       cases ht
+       exact ⟨t, ht0, hT⟩)
+    | (obtain ⟨ho, -, hv⟩ := hr
+       have e := he.spanIds hsp
+       exact ⟨ho, hsp, valuesDown he hb hs (by rw [← e]; exact hv) hall⟩)
+    | (obtain ⟨-, hv⟩ := hr
+       have e := he.spanIds hsp
+       exact ⟨hsp, valuesDown he hb hs (by rw [← e]; exact hv) hall⟩)
+    | (obtain ⟨hm, hu, x, hx, hv, hq⟩ := hr
+       exact ⟨hm, hu, x, numberRep_down he hsp hx, hv, hq⟩)
 
-theorem sourceDown {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
-    {cell : eval.heap.Cell} (hb : PartsBelow cs) {i : Nat} {s : Source}
-    (h : SourceRep nodes (cs ++ [cell]) i s) : i < cs.length → SourceRep nodes cs i s := by
+theorem sourceDown {i : Nat} {s : Source} (hv : SourceRep nodes h' i s) :
+    i < h.cells.val.length → SourceRep nodes h i s := by
   intro hi
-  cases h with
-  | @mk j r s q h hs hr =>
-    have h0 := getElem?_old hi h
-    have hp := hb _ _ h0
-    exact .mk h0 (subjectDown hb hs (by have := hp j.val (by simp [cellParts]); omega))
-      (reqDown hb hr fun x hx => by have := hp x (by simp [cellParts, hx]); omega)
+  cases hv with
+  | @mk j r s q h0 hsj hr =>
+    have c0 := getElem?_old he.cells hi h0
+    have hc : ReqSpans h r := hs _ _ c0
+    have hp := hb _ _ c0
+    exact .mk c0 (subjectDown he hb hs hsj (by have := hp j.val (by simp [cellParts]); omega))
+      (reqDown he hb hs hc hr fun x hx => by
+        have := hp x (by simp only [cellParts]; exact List.mem_cons_of_mem _ hx)
+        omega)
+
+/-- The sources of a violation cell that is old. -/
+theorem sourcesDown {i : Nat} {ss : List Source} (hv : SourcesRep nodes h' i ss) :
+    i < h.cells.val.length → SourcesRep nodes h i ss := by
+  intro hi
+  obtain ⟨s, h0, -, hf⟩ := hv
+  have c0 := getElem?_old he.cells hi h0
+  have hc : SpanIn h.ids.val s := hs _ _ c0
+  have hp := hb _ _ c0
+  rw [he.spanIds hc] at hf
+  refine ⟨s, c0, hc, ?_⟩
+  have hall : ∀ x ∈ spanIds h s, x < h.cells.val.length := fun x hx => by
+    have := hp x (by simpa [cellParts] using hx)
+    omega
+  clear hp
+  generalize spanIds h s = l at hf hall
+  induction hf with
+  | nil => exact .nil
+  | cons h1 _ ih =>
+    exact .cons (sourceDown he hb hs h1 (hall _ (by simp)))
+      (ih fun x hx => hall x (by simp [hx]))
+
+end Down
 
 end Lemma.Link.Lists

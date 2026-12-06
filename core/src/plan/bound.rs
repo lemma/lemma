@@ -14,7 +14,7 @@ use crate::ir::annotations::Annotations;
 use crate::ir::program::{Node, Program};
 use crate::plan::occurrences::{body_op, node_parts, roots_of, Occurrence};
 use crate::plan::reports::Limits;
-use crate::plan::{ann_length, ann_part, ann_parts_len, ann_total, AnnRef};
+use crate::plan::{ann_length, ann_part, ann_parts_len, AnnRef};
 
 /// The greatest count: `2^100`, above every `usize`.
 pub const CAP: u128 = 1 << 100;
@@ -23,12 +23,11 @@ pub const CAP: u128 = 1 << 100;
 /// (`largest`).
 pub const LARGEST: usize = 1048576;
 
-/// The most a length or a bound may be (`longest`).
-pub const LONGEST: usize = 1073741823;
-
-/// The most pairs of rows that the `index` expressions of a program may find in conflict
-/// (`indexLimit`): `2^40`.
-pub const INDEX_LIMIT: u128 = 1099511627776;
+/// The most a length or a bound may be (`longest`): `2^25 - 1`, the largest `2^k - 1` for which
+/// the cells that `total` may add to the heap, times the bytes of the largest item that a vector of
+/// the heap holds per cell, fit below `isize::MAX` with room for growth by doubling (Lean
+/// `HeapBytes`, `total_bytes`).
+pub const LONGEST: usize = 33554431;
 
 /// `min(a + b, CAP)` for `a, b <= CAP`.
 pub fn sat_add(a: u128, b: u128) -> u128 {
@@ -51,20 +50,17 @@ pub fn sat_mul(a: u128, b: u128) -> u128 {
 }
 
 /// `Program.bound` (saturated): the sum over the definitions of the frames of the scope of every
-/// occurrence (the frames of the definition outside a list operator's body, the total of the operand
-/// inside one), and of the frames of the definition times its unit rows. `occs[p]` are the
-/// occurrences of the definition `p` with no frames, `frames` those of `frames_of_all`.
+/// occurrence (the frames of the definition, and inside a list operator's body the totals of the
+/// operands of the bodies that hold it), and of the frames of the definition times its unit rows.
+/// `occs[p]` are the occurrences of the definition `p` with no frames, `frames` those of
+/// `frames_of_all`.
 pub fn program_bound(program: &Program, occs: &[Vec<Occurrence>], frames: &[u128]) -> u128 {
     let mut sum: u128 = 0;
     let mut p = 0;
     while p < program.definitions.len() {
         let mut i = 0;
         while i < occs[p].len() {
-            let here = if occs[p][i].in_body {
-                occs[p][i].frames as u128
-            } else {
-                frames[p]
-            };
+            let here = sat_add(occs[p][i].frames, frames[p]);
             sum = sat_add(sum, here);
             i += 1;
         }
@@ -179,47 +175,9 @@ fn definition_too_large(
         || !roots_short(program, annotations, d)
 }
 
-/// What an occurrence gives to `Program.indexPairs`: for an `index` with one annotation part, the
-/// length times the total of the part; else nothing.
-fn index_pairs_of(program: &Program, annotations: &Annotations, o: &Occurrence) -> u128 {
-    match &program.exprs.nodes[o.expr] {
-        Node::Index(_) => {
-            if ann_parts_len(annotations, o.ann) == 1 {
-                let ax = ann_part(annotations, o.ann, 0);
-                sat_mul(
-                    ann_length(annotations, ax) as u128,
-                    ann_total(annotations, ax) as u128,
-                )
-            } else {
-                0
-            }
-        }
-        _ => 0,
-    }
-}
-
-/// `Program.indexPairs` (saturated): the sum over the occurrences of the definitions.
-pub(super) fn index_pairs(
-    program: &Program,
-    annotations: &Annotations,
-    occs: &[Vec<Occurrence>],
-) -> u128 {
-    let mut sum: u128 = 0;
-    let mut d = 0;
-    while d < program.definitions.len() {
-        let mut i = 0;
-        while i < occs[d].len() {
-            sum = sat_add(sum, index_pairs_of(program, annotations, &occs[d][i]));
-            i += 1;
-        }
-        d += 1;
-    }
-    sum
-}
-
 /// `TooLarge P A` (`Static.lean`): more than `largest` definitions, measures, expressions,
 /// scopes, members of a definition, units of a table or operands of an expression, or an
-/// annotation with a length above `longest`, or more index pairs than `INDEX_LIMIT`. `occs[d]` are the occurrences of the definition `d`
+/// annotation with a length above `longest`. `occs[d]` are the occurrences of the definition `d`
 /// with no frames.
 pub fn too_large(program: &Program, annotations: &Annotations, occs: &[Vec<Occurrence>]) -> bool {
     if program.definitions.len() > LARGEST || program.measures.len() > LARGEST {
@@ -236,7 +194,7 @@ pub fn too_large(program: &Program, annotations: &Annotations, occs: &[Vec<Occur
         }
         d += 1;
     }
-    index_pairs(program, annotations, occs) > INDEX_LIMIT
+    false
 }
 
 /// The bound is within the limits (`Spot.Holds .steps .program`): at most the steps and at most

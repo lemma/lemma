@@ -86,20 +86,20 @@ theorem gs_shape_keyed {ds : Finset Nat} {ps : List KeyPart} {x : ReqVal} :
   intro h; cases h
 
 /-- What a table entry of a request is, by the value that it stands for. -/
-theorem gs_reqValRep_inv {vals : List eval.request.ReqVal} {cells : List eval.heap.Cell} {i : Nat}
-    {rv : ReqVal} {rvR : eval.request.ReqVal} (h : ReqValRep vals cells i rv)
+theorem gs_reqValRep_inv {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {i : Nat}
+    {rv : ReqVal} {rvR : eval.request.ReqVal} (h : ReqValRep vals heap i rv)
     (hid : vals[i]? = some rvR) :
     (∃ b, rv = .bool b ∧ rvR = .Bool b) ∨
     (∃ q r, rv = .num q ∧ rvR = .Num r ∧ Rational.Wf r ∧ Rational.toQ r = q) ∨
     (∃ ps v, rv = .text ps ∧ rvR = .Text v ∧ v.val.map (·.val) = ps) ∨
     (∃ n fs r v, rv = .amount n fs ∧ rvR = .Amount r v ∧ Rational.Wf r ∧ Rational.toQ r = n ∧
-      List.Forall₂ (ReqFactorRep cells) v.val fs) ∨
+      List.Forall₂ (ReqFactorRep heap) v.val fs) ∨
     (∃ n u r ru, rv = .ratio n u ∧ rvR = .Ratio r ru ∧ Rational.Wf r ∧ Rational.toQ r = n ∧
       u = ratioUnitIr ru) ∨
-    (∃ x y a b, rv = .range x y ∧ rvR = .Range a b ∧ ReqValRep vals cells a.val x ∧
-      ReqValRep vals cells b.val y) ∨
+    (∃ x y a b, rv = .range x y ∧ rvR = .Range a b ∧ ReqValRep vals heap a.val x ∧
+      ReqValRep vals heap b.val y) ∨
     (∃ items v, rv = .list items ∧ rvR = .List v ∧
-      List.Forall₂ (ReqValRep vals cells) (ids v) items) ∨
+      List.Forall₂ (ReqValRep vals heap) (ids v) items) ∨
     (∃ n nl, rv = .rows nl ∧ rvR = .Rows n ∧ NatRep n nl) := by
   cases h with
   | bool h => rw [h] at hid; cases hid; exact .inl ⟨_, rfl, rfl⟩

@@ -117,18 +117,18 @@ def ewTail (ctx : eval.context.Ctx) (heap2 : eval.heap.Heap) (place : eval.outco
 theorem lb_deref_ids (v : alloc.vec.Vec Usize) : (alloc.vec.Vec.deref v).val.map (·.val) = ids v := by
   simp [ids, deref_val]
 
-theorem lb_vals_rep {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
+theorem lb_vals_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {vs : alloc.vec.Vec Usize} {xs : List Value}
-    (h : List.Forall₂ (ValueRep nodes cells) (ids vs) xs) :
-    ValuesRep nodes cells (alloc.vec.Vec.deref vs) xs := by
+    (h : List.Forall₂ (ValueRep nodes heap) (ids vs) xs) :
+    ValuesRep nodes heap (alloc.vec.Vec.deref vs) xs := by
   unfold ValuesRep
   rw [lb_deref_ids]
   exact h
 
-theorem lb_thunks_rep {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
+theorem lb_thunks_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {ts : alloc.vec.Vec Usize} {ts' : List Thunk}
-    (h : List.Forall₂ (ThunkRep nodes cells) (ids ts) ts') :
-    List.Forall₂ (ThunkRep nodes cells) ((alloc.vec.Vec.deref ts).val.map (·.val)) ts' := by
+    (h : List.Forall₂ (ThunkRep nodes heap) (ids ts) ts') :
+    List.Forall₂ (ThunkRep nodes heap) ((alloc.vec.Vec.deref ts).val.map (·.val)) ts' := by
   rw [lb_deref_ids]
   exact h
 
@@ -136,12 +136,12 @@ theorem lb_thunks_rep {nodes : List ir.program.Node} {cells : List eval.heap.Cel
 theorem ewTail_filter {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hP : PureEnv ctx heap c) (place : eval.outcome.Place) (ts vs : alloc.vec.Vec Usize)
     (reads1 : alloc.vec.Vec eval.outcome.Place) (ts' : List Thunk) (xs : List Value)
-    (hts : List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap.cells.val) (ids ts) ts')
-    (hvs : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap.cells.val) (ids vs) xs)
+    (hts : List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap) (ids ts) ts')
+    (hvs : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap) (ids vs) xs)
     (hlen : ts'.length ≤ 2 ^ 30) :
     ewTail ctx heap place eval.steps_lists.Kind.Filter ts vs reads1 ⦃ r =>
       ∃ o heap3, r = (eval.outcome.Stepped.Done reads1 o, heap3) ∧
-        OutcomeRep ctx.program.exprs.nodes.val heap3.cells.val o
+        OutcomeRep ctx.program.exprs.nodes.val heap3 o
           (.val (.list (keep ts' xs))) ∧ Grew ctx.program.exprs.nodes.val heap heap3 1 ⦄ := by
   unfold ewTail
   obtain ⟨kept, hk, hkr⟩ := pure_keep ctx heap c (alloc.vec.Vec.deref ts) (alloc.vec.Vec.deref vs)
@@ -156,36 +156,28 @@ theorem ewTail_filter {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       unfold keep
       exact (List.length_filterMap_le _ _).trans (by simp)
     omega
-  have hl1 : heap.cells.val.length < Usize.max := by
+  have hl1 : heap.cells.val.length + 2 ≤ Usize.max := by
     have := hP.2.2.2.2.1
     unfold HeapRoom at this
     omega
   step with value_list_spec heap kept (keep ts' xs) hP.2.2.1 hl1 hl30 hkr as ⟨i, heap3, hg, hv⟩
   exact ⟨_, _, rfl, rfl, OutcomeRep.val hv, hg⟩
 
-theorem lb_sortThunks_length (d : Bool) (ts' : List Thunk) (xs : List Value) :
-    (sortThunks d ts' xs).length ≤ ts'.length := by
-  unfold sortThunks
-  rw [← lbAcc_full d xs ts' (min xs.length ts'.length) le_rfl]
-  simp only [List.length_map]
-  rw [lb_acc_length d xs ts' _ le_rfl]
-  omega
-
 /-- The tail of `sort`. -/
 theorem ewTail_sort {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hP : PureEnv ctx heap c) (place : eval.outcome.Place) (desc : Bool)
     (ts vs : alloc.vec.Vec Usize)
     (reads1 : alloc.vec.Vec eval.outcome.Place) (ts' : List Thunk) (xs : List Value)
-    (hts : List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap.cells.val) (ids ts) ts')
-    (hvs : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap.cells.val) (ids vs) xs)
-    (hlen : ts'.length ≤ 2 ^ 30) :
+    (hts : List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap) (ids ts) ts')
+    (hvs : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap) (ids vs) xs)
+    (hlen : ts'.length ≤ 2 ^ 30) (hK : ∃ K : Elem, K.Ordered ∧ ∀ x ∈ xs, x.OfElem K) :
     ewTail ctx heap place (eval.steps_lists.Kind.Sort desc) ts vs reads1 ⦃ r =>
       ∃ o heap3, r = (eval.outcome.Stepped.Done reads1 o, heap3) ∧
-        OutcomeRep ctx.program.exprs.nodes.val heap3.cells.val o
+        OutcomeRep ctx.program.exprs.nodes.val heap3 o
           (.val (.list (sortThunks desc ts' xs))) ∧ Grew ctx.program.exprs.nodes.val heap heap3 1 ⦄ := by
   unfold ewTail
   obtain ⟨sorted, hk, hkr⟩ := pure_sortThunks ctx heap c desc (alloc.vec.Vec.deref ts)
-    (alloc.vec.Vec.deref vs) ts' xs hP (lb_thunks_rep hts) (lb_vals_rep hvs)
+    (alloc.vec.Vec.deref vs) ts' xs hP (lb_thunks_rep hts) (lb_vals_rep hvs) hK
   dsimp only
   rw [hk]
   simp only [Std.bind_ok]
@@ -194,7 +186,7 @@ theorem ewTail_sort {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     simp only [ids, List.length_map] at h1
     have h2 := lb_sortThunks_length desc ts' xs
     omega
-  have hl1 : heap.cells.val.length < Usize.max := by
+  have hl1 : heap.cells.val.length + 2 ≤ Usize.max := by
     have := hP.2.2.2.2.1
     unfold HeapRoom at this
     omega
@@ -204,7 +196,7 @@ theorem ewTail_sort {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
 
 theorem lb_purePre {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hP : PureEnv ctx heap c) : PurePre ctx heap c :=
-  ⟨hP.1, hP.2.1, hP.2.2.1, hP.2.2.2.1, hP.2.2.2.2.2⟩
+  ⟨hP.1, hP.2.1, hP.2.2.1, hP.2.2.2.1, hP.2.2.2.2.2.1, hP.2.2.2.2.2.2⟩
 
 theorem lb_room36 {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hP : PureEnv ctx heap c) : heap.cells.val.length + 2 ^ 36 ≤ Usize.max := by
@@ -219,25 +211,25 @@ theorem lb_h45 {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   omega
 
 /-- The tail of `sum`. -/
-theorem ewTail_sum (hprim : LbPrimOut) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+theorem ewTail_sum {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hP : PureEnv ctx heap c) (place : eval.outcome.Place) (Φ : Frame) (ty : ir.syntax.Elem)
     (T : Elem) (ts vs : alloc.vec.Vec Usize) (reads1 : alloc.vec.Vec eval.outcome.Place)
     (xs : List Value)
-    (hΦ : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hT : ElemRep ty T)
-    (hvs : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap.cells.val) (ids vs) xs)
-    (hn : xs.length ≤ 2 ^ 30) (hside : FoldSide .add T xs) :
+    (hvs : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap) (ids vs) xs)
+    (hside : FoldSide .add T xs) :
     (sumOut c Φ T xs = none ∧
       ∃ e, ewTail ctx heap place (eval.steps_lists.Kind.Sum ty) ts vs reads1 = .fail e) ∨
     (∃ o', sumOut c Φ T xs = some o' ∧
       ewTail ctx heap place (eval.steps_lists.Kind.Sum ty) ts vs reads1 ⦃ r =>
         ∃ o heap3, r = (eval.outcome.Stepped.Done reads1 o, heap3) ∧
-          OutcomeRep ctx.program.exprs.nodes.val heap3.cells.val o o' ∧
-          Grew ctx.program.exprs.nodes.val heap heap3 (3 * xs.length + 1) ⦄) := by
+          OutcomeRep ctx.program.exprs.nodes.val heap3 o o' ∧
+          Grew ctx.program.exprs.nodes.val heap heap3 (4 * xs.length + 1) ⦄) := by
   unfold ewTail
   obtain ⟨⟨out, heap3⟩, hr, hg, hrep⟩ := spec_imp_exists
-    (lb_sum_out_spec hprim (lb_purePre hP) (lb_room36 hP) place.frame Φ ty T
-      (alloc.vec.Vec.deref vs) xs hn (lb_h45 hP) hside hΦ hT (lb_vals_rep hvs))
+    (lb_sum_out_spec (lb_purePre hP) (lb_room36 hP) place.frame Φ ty T
+      (alloc.vec.Vec.deref vs) xs (lb_h45 hP) hside hΦ hT (lb_vals_rep hvs))
   dsimp only
   rw [hr]
   simp only [Std.bind_ok]
@@ -258,24 +250,24 @@ theorem ewTail_sum (hprim : LbPrimOut) {ctx : eval.context.Ctx} {heap : eval.hea
       exact (spec_ok _).mpr ⟨_, _, rfl, hrep, hg⟩
 
 /-- The tail of `product`. -/
-theorem ewTail_product (hprim : LbPrimOut) {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
+theorem ewTail_product {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {c : Ctx} (hP : PureEnv ctx heap c) (place : eval.outcome.Place) (Φ : Frame)
     (ts vs : alloc.vec.Vec Usize) (reads1 : alloc.vec.Vec eval.outcome.Place)
     (xs : List Value)
-    (hΦ : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
-    (hvs : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap.cells.val) (ids vs) xs)
-    (hn : xs.length ≤ 2 ^ 30) (T : Elem) (hside : FoldSide .mul T xs) :
+    (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
+    (hvs : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap) (ids vs) xs)
+    (T : Elem) (hside : FoldSide .mul T xs) :
     (productOut c Φ xs = none ∧
       ∃ e, ewTail ctx heap place eval.steps_lists.Kind.Product ts vs reads1 = .fail e) ∨
     (∃ o', productOut c Φ xs = some o' ∧
       ewTail ctx heap place eval.steps_lists.Kind.Product ts vs reads1 ⦃ r =>
         ∃ o heap3, r = (eval.outcome.Stepped.Done reads1 o, heap3) ∧
-          OutcomeRep ctx.program.exprs.nodes.val heap3.cells.val o o' ∧
-          Grew ctx.program.exprs.nodes.val heap heap3 (3 * xs.length + 2) ⦄) := by
+          OutcomeRep ctx.program.exprs.nodes.val heap3 o o' ∧
+          Grew ctx.program.exprs.nodes.val heap heap3 (4 * xs.length + 3) ⦄) := by
   unfold ewTail
   obtain ⟨⟨out, heap3⟩, hr, hg, hrep⟩ := spec_imp_exists
-    (lb_product_out_spec hprim (lb_purePre hP) (lb_room36 hP) place.frame Φ
-      (alloc.vec.Vec.deref vs) xs hn (lb_h45 hP) T hside hΦ (lb_vals_rep hvs))
+    (lb_product_out_spec (lb_purePre hP) (lb_room36 hP) place.frame Φ
+      (alloc.vec.Vec.deref vs) xs (lb_h45 hP) T hside hΦ (lb_vals_rep hvs))
   dsimp only
   rw [hr]
   simp only [Std.bind_ok]

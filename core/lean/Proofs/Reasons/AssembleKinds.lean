@@ -123,7 +123,7 @@ theorem stepsStep (hS : Decide.reasonsSteps) {d : PlanData} {P : Program} {A : A
     {L : Limits} {sh : plan.Shared} (X : AsmEnv d P A L sh) (s : plan.reports.Spot) (S : Spot)
     (hs : SpotRep s S) (out : alloc.vec.Vec plan.reports.Report)
     (hout : out.val.length < 2 ^ 40) :
-    KindStep P A L S .steps out (plan.reasons.steps_reasons d.program d.limits sh s out) := by
+    KindStep P A L S .steps out (plan.reasons.steps_reasons d.program d.annotations d.limits sh s out) := by
   obtain ⟨out', new, hout', hnew, h1, h2, h3⟩ := hS d P A L X.rep X.prog X.ann X.lim sh
     ⟨X.occs, X.frames⟩ s S hs out (usize_room X out hout .steps S)
   refine ⟨out', new, hout', hnew, fun r hr => ?_, fun x hx hxs hxk => h2 x hx hxk hxs, h3⟩

@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.SimpleSyntax
+public import Proofs.Plan.SameRational
 
 /-! Package S1: equality of the cells of the heap (`core/src/eval/heap.rs`). -/
 
@@ -15,24 +16,6 @@ theorem s1_same_op (a b : ir.syntax.Op) :
     ir.syntax.same_op a b ⦃ r => r = true ↔ a = b ⦄ := by
   unfold ir.syntax.same_op
   cases a <;> cases b <;> simp [ir.syntax.op_number]
-
-theorem s1_same_number {a b : math.rationals.Rational} (ha : Rational.Valid a)
-    (hb : Rational.Valid b) :
-    eval.heap.same_number a b ⦃ r => r = true ↔ a = b ⦄ := by
-  unfold eval.heap.same_number
-  obtain ⟨o, ho, hord⟩ := rationals_compare_ok ha hb
-  rw [ho]
-  cases o <;> simp only [OrderOf] at hord
-  · simp only [Std.bind_ok, spec_ok]
-    constructor
-    · intro h; exact absurd h (by simp)
-    · intro h; subst h; exact absurd hord (lt_irrefl _)
-  · simp only [Std.bind_ok, spec_ok, true_iff]
-    exact ha.unique hb hord
-  · simp only [Std.bind_ok, spec_ok]
-    constructor
-    · intro h; exact absurd h (by simp)
-    · intro h; subst h; exact absurd hord (lt_irrefl _)
 
 theorem s1_same_seg (a b : eval.heap.Seg) :
     eval.heap.same_seg a b ⦃ r => r = true ↔ a = b ⦄ := by
@@ -55,6 +38,40 @@ theorem s1_same_words (a b : Slice U32) :
     (fun x y => by simp)
   exact spec_mono this (fun r hr => hr.trans (s1_agree_eq a b))
 
+theorem s1_same_number (a b : eval.heap.NumberDraft) :
+    eval.heap.same_number a b ⦃ r => r = true ↔ a = b ⦄ := by
+  unfold eval.heap.same_number
+  cases a with
+  | Small x =>
+    cases b with
+    | Small y =>
+      obtain ⟨xn, xd⟩ := x; obtain ⟨yn, yd⟩ := y
+      by_cases h : xn = yn <;> simp [h]
+    | Large _ _ _ => simp
+  | Large s n d =>
+    cases b with
+    | Small _ => simp
+    | Large t m e =>
+      by_cases h : s = t
+      · simp only [h, ↓reduceIte]
+        apply spec_bind (s1_same_words n m)
+        intro r1 hr1
+        cases r1
+        · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok, false_iff]
+          rintro ⟨-, rfl, -⟩
+          exact absurd (hr1.mpr rfl) (by simp)
+        · simp only [↓reduceIte]
+          apply spec_mono (s1_same_words d e)
+          intro r2 hr2
+          rw [hr2]
+          have hnm : n = m := Slice.ext _ _ (hr1.mp rfl)
+          subst hnm
+          rw [← Slice.eq_iff]
+          constructor
+          · intro hde; rw [hde]
+          · intro hq; cases hq; rfl
+      · simp [h]
+
 theorem s1_same_enclosing (a b : Slice eval.heap.Enclosing) :
     eval.heap.same_enclosing a b ⦃ r => r = true ↔ a.val = b.val ⦄ := by
   unfold eval.heap.same_enclosing eval.heap.same_enclosing_loop
@@ -73,25 +90,12 @@ theorem s1_same_enclosing (a b : Slice eval.heap.Enclosing) :
       by_cases h : o1 = o2 <;> simp [h])
   exact spec_mono this (fun r hr => hr.trans (s1_agree_eq a b))
 
-theorem s1_same_binds (a b : Slice eval.heap.Bind) :
-    eval.heap.same_binds a b ⦃ r => r = true ↔ a.val = b.val ⦄ := by
-  unfold eval.heap.same_binds eval.heap.same_binds_loop
-  have hb : ∀ s i, eval.heap.same_binds_loop.body a b s i =
-      s1_same_body a b (fun x y => if x.thunk = y.thunk then
-        (if x.position = y.position then ok (decide (x.operator = y.operator)) else ok false)
-        else ok false) s i := by
-    intro s i
-    unfold eval.heap.same_binds_loop.body s1_same_body
-    simp
-  simp only [hb]
-  have := s1_same_start a b (fun x y => if x.thunk = y.thunk then
-        (if x.position = y.position then ok (decide (x.operator = y.operator)) else ok false)
-        else ok false) (fun x y => x = y) (by
-      intro x y
-      cases x; cases y
-      rename_i t1 p1 o1 t2 p2 o2
-      by_cases h1 : t1 = t2 <;> by_cases h2 : p1 = p2 <;> simp [h1, h2])
-  exact spec_mono this (fun r hr => hr.trans (s1_agree_eq a b))
+theorem s1_same_bind (a b : eval.heap.Bind) :
+    eval.heap.same_bind a b ⦃ r => r = true ↔ a = b ⦄ := by
+  unfold eval.heap.same_bind
+  obtain ⟨t1, p1, o1⟩ := a
+  obtain ⟨t2, p2, o2⟩ := b
+  by_cases h1 : t1 = t2 <;> by_cases h2 : p1 = p2 <;> simp [h1, h2]
 
 theorem s1_same_args (a b : Slice eval.heap.Arg) :
     eval.heap.same_args a b ⦃ r => r = true ↔ a.val = b.val ⦄ := by
@@ -116,25 +120,19 @@ theorem s1_same_rows (a b : Slice eval.heap.Row) :
   unfold eval.heap.same_rows eval.heap.same_rows_loop
   have hb : ∀ s i, eval.heap.same_rows_loop.body a b s i =
       s1_same_body a b (fun x y => if x.instance = y.instance then
-        ir.syntax.same_ids (alloc.vec.Vec.deref x.key) (alloc.vec.Vec.deref y.key)
+        (if x.key_start = y.key_start then ok (decide (x.key_len = y.key_len)) else ok false)
         else ok false) s i := by
     intro s i
     unfold eval.heap.same_rows_loop.body s1_same_body
     simp
   simp only [hb]
   have := s1_same_start a b (fun x y => if x.instance = y.instance then
-        ir.syntax.same_ids (alloc.vec.Vec.deref x.key) (alloc.vec.Vec.deref y.key)
+        (if x.key_start = y.key_start then ok (decide (x.key_len = y.key_len)) else ok false)
         else ok false) (fun x y => x = y) (by
       intro x y
       cases x; cases y
-      rename_i i1 k1 i2 k2
-      by_cases h : i1 = i2
-      · simp only [h, ↓reduceIte]
-        apply spec_mono (s1_same_ids _ _)
-        intro r hr
-        rw [hr, s1_vec_eq]
-        simp
-      · simp [h])
+      rename_i i1 s1 l1 i2 s2 l2
+      by_cases h1 : i1 = i2 <;> by_cases h2 : s1 = s2 <;> simp [h1, h2])
   exact spec_mono this (fun r hr => hr.trans (s1_agree_eq a b))
 
 end Lemma.Link

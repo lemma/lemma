@@ -25,7 +25,7 @@ fn suppliable(ty: &Ty) -> bool {
 }
 
 /// A key is of a member: Lean `Evidence.KeyOf`.
-fn key_of_member(ctx: &Ctx, heap: &mut Heap, key: usize) -> bool {
+pub(crate) fn key_of_member(ctx: Ctx, heap: &mut Heap, key: usize) -> bool {
     let segs = path_segments(heap, key);
     if segs.is_empty() {
         return false;
@@ -48,7 +48,7 @@ fn key_of_member(ctx: &Ctx, heap: &mut Heap, key: usize) -> bool {
 
 /// Every row that a key passes through is of a list for which the request gives at least that
 /// many rows (the second clause of Lean `Ctx.Intake`).
-fn rows_made(ctx: &Ctx, heap: &mut Heap, key: usize) -> bool {
+fn rows_made(ctx: Ctx, heap: &mut Heap, key: usize) -> bool {
     let segs = path_segments(heap, key);
     let mut ok = true;
     let mut i = 0;
@@ -81,19 +81,17 @@ fn weight(v: &ReqVal) -> usize {
 
 /// Whether the request is accepted for at most `rows_limit` rows and list items: Lean
 /// `Ctx.Intake`. A key given twice has its first value.
-pub fn intake(ctx: &Ctx, heap: &mut Heap, rows_limit: usize) -> bool {
+pub fn intake(ctx: Ctx, heap: &mut Heap, rows_limit: usize) -> bool {
     let entries = &ctx.request.entries;
     let mut ok = true;
     let mut total: u128 = 0;
     let mut i = 0;
     while ok && i < entries.len() {
         let key = entries[i].0;
-        let mut shadowed = false;
-        let mut j = 0;
-        while !shadowed && j < i {
-            shadowed = entries[j].0 == key;
-            j += 1;
-        }
+        let shadowed = match ctx.request.first_entry(key) {
+            Some(j) => j != i,
+            None => panic!("BUG: the key of an entry has a first entry (Request::supply)"),
+        };
         if !shadowed {
             ok = key_of_member(ctx, heap, key) && rows_made(ctx, heap, key);
             total += weight(&ctx.request.values[entries[i].1]) as u128;

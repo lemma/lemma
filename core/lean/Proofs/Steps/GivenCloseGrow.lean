@@ -17,14 +17,14 @@ open Lemma.Ir
 theorem gvClassifyGrow_proof (hSite : GvSite) (hSealed : GvSealed) : GvClassifyGrow := by
   intro ctx heap c L memo es q k hE hq _ hroom cls heap' hcl
   have hE' := hE
-  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
+  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   unfold eval.given.classify at hcl
   have hs := gvPathSegments_proof _ heap q k hWH hq
   obtain ⟨segs, hseq, hsegs⟩ := gv_spec_ok hs
   rw [hseq] at hcl
   simp only [bind_ok] at hcl
-  have hr : heap.cells.val.length < Usize.max := by omega
-  have hinv : ClInv ctx heap c k segs (ctx, heap, 0#usize, 0#usize) :=
+  have hr : heap.cells.val.length + 2 ≤ Usize.max := by omega
+  have hinv : ClInv ctx heap c k segs (ctx.request, heap, 0#usize, 0#usize) :=
     ⟨rfl, rfl, by simp, by simpa using PathRep.nil hWH.1, fun _ _ _ _ _ h => absurd h (by simp)⟩
   have hl := gvc_loop hSite hSealed hE' hq hsegs hr 0#usize 0#usize hinv
   obtain ⟨⟨cls0, heap0⟩, hrun, hpost⟩ := gv_spec_ok hl
@@ -36,7 +36,7 @@ theorem gvClassifyGrow_proof (hSite : GvSite) (hSealed : GvSealed) : GvClassifyG
 /-- `path_read` of a classified path that is read adds at most three cells for each part of the key
 and three more, and the cells stay small. -/
 theorem gvPathReadGrow_proof (hSegs : GvPathSegments) (hApp : GvApplication) : GvPathReadGrow := by
-  intro ctx heap c L memo es q k cls hE hq hCls hMP hsm hroom r heap' hr
+  intro ctx heap c L memo es q k cls hE hP hq hCls hMP hsm hroom r heap' hr
   have hroom' : heap.cells.val.length + 3 * k.length + 8 < Usize.max := by omega
   cases cls with
   | Made =>
@@ -45,7 +45,7 @@ theorem gvPathReadGrow_proof (hSegs : GvPathSegments) (hApp : GvApplication) : G
   | Pending b lb =>
     obtain ⟨q', l, j, rest, hb, hlb, hk, hmade, hreq, hpend⟩ := hCls
     obtain ⟨-, hlen, hsmall⟩ :=
-      gv_pending_sound hSegs hApp hE hb hlb hk hmade hreq hpend hroom' r heap' hr
+      gv_pending_sound hSegs hApp hE hP hb hlb hk hmade hreq hpend hroom' r heap' hr
     exact ⟨hlen, hsmall hsm⟩
   | Wrong =>
     exact absurd hMP hCls

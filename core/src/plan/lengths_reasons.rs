@@ -13,7 +13,7 @@
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Node, Program};
 use crate::ir::syntax::{Elem, Ty};
-use crate::plan::bound::{counts, sat_mul, LARGEST};
+use crate::plan::bound::{counts, sat_add, sat_mul, LARGEST};
 use crate::plan::lengths::{binders_of_part, Lengths};
 use crate::plan::measures::{find_member, member_ty};
 use crate::plan::occurrences::{body_op, node_parts};
@@ -109,7 +109,10 @@ fn walk(lengths: Lengths, d: usize, frames: u128, expr: usize, a: AnnRef) -> Vec
             let mut part_frames = nodes[next].frames;
             let mut part_in_body = nodes[next].in_body;
             if body {
-                part_frames = ann_total(an, ann_part(an, nodes[next].ann, 0)) as u128;
+                part_frames = sat_add(
+                    ann_total(an, ann_part(an, nodes[next].ann, 0)) as u128,
+                    nodes[next].frames,
+                );
                 part_in_body = true;
             }
             let child = Walked {

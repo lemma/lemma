@@ -146,9 +146,6 @@ theorem unit_loop2_spec (os all : alloc.vec.Vec eval.outcome.Outcome) (k : Usize
           List.getElem?_eq_getElem hlt']
       rw [hx]
       simp only [bind_ok]
-      obtain ⟨o1, ho1, rfl⟩ := s1_spec_exists (s1_copy_outcome os.val[j.val])
-      rw [ho1]
-      simp only [bind_ok]
       have hl2 : r.val.length < Usize.max := by omega
       step as ⟨r', hr'⟩
       step as ⟨j', hj'⟩

@@ -51,7 +51,7 @@ theorem shape_row {i : Instance} {p : Key} {l j : Nat} (h : Made c es i)
   · rfl
 
 theorem paths_answer (hS : Setup c A L) (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ d, ∀ i ∈ answerInstances es d, ∀ j ∈ answerInstances es d,
       c.evidence.site i.path = some d → i.path = j.path → i = j := by
   have hsited := framesSited' hS hA hall

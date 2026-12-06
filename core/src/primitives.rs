@@ -179,21 +179,17 @@ fn dimension_scaled(d: &[(usize, i64)], n: i64) -> Option<Vec<(usize, i64)>> {
 
 /// A whole number as an `i64`, none when it does not fit.
 fn small_integer(a: &Rational) -> Option<i64> {
-    if naturals::limb_count(&a.numerator) > 2 {
-        None
-    } else {
-        let m = naturals::low_u64(&a.numerator);
-        if m <= 9223372036854775807 {
-            if a.negative {
-                Some(-(m as i64))
+    match rationals::small_integer(a) {
+        Some(n) => {
+            if n < -9223372036854775808 {
+                None
+            } else if n <= 9223372036854775807 {
+                Some(n as i64)
             } else {
-                Some(m as i64)
+                None
             }
-        } else if a.negative && m == 9223372036854775808 {
-            Some(i64::MIN)
-        } else {
-            None
         }
+        None => None,
     }
 }
 

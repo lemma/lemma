@@ -112,7 +112,7 @@ open Lemma.Ir Classical
 /-- A place of an answer that is no size is typed, in the scope of its frame. -/
 theorem framed_place {c : Ctx} {L : Limits} {E : List Entry} {π : Place}
     (hS : Setup c c.ann L) (hA : IsAnswer c E)
-    (hall : ∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i)
+    (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (hent : HasEntry E π) (hne : ∀ m u, π.expr ≠ .sizeOf m u) :
     ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
       FrameTy c.prog c.ann π.frame Γ' ns' ∧ Occ c.prog c.ann d' Γ' ns' π.expr a' ∧

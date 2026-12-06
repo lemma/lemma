@@ -14,38 +14,38 @@ open Lemma.Proofs.Notions
 
 /-! ### Operands as real numbers -/
 
-/-- The distance of an operand to zero. -/
-noncomputable def magnitude (a : math.rationals.Rational) : ℝ :=
+/-- The distance of an operand to zero, from its parts. -/
+noncomputable def magnitude (a : math.rationals.Parts) : ℝ :=
   (Natural.value a.numerator : ℝ) / Natural.value a.denominator
 
-theorem magnitude_nonneg (a : math.rationals.Rational) : 0 ≤ magnitude a := by
+theorem magnitude_nonneg (a : math.rationals.Parts) : 0 ≤ magnitude a := by
   unfold magnitude
   positivity
 
-theorem value_real (a : math.rationals.Rational) :
-    (Rational.value a : ℝ) = if a.negative then -magnitude a else magnitude a := by
-  unfold Rational.value magnitude
+theorem value_real (a : math.rationals.Parts) :
+    (Parts.value a : ℝ) = if a.negative then -magnitude a else magnitude a := by
+  unfold Parts.value magnitude
   cases a.negative <;> simp
 
-theorem magnitude_eq (a : math.rationals.Rational) : magnitude a = |(Rational.value a : ℝ)| := by
+theorem magnitude_eq (a : math.rationals.Parts) : magnitude a = |(Parts.value a : ℝ)| := by
   rw [value_real]
   have := magnitude_nonneg a
   split_ifs
   · rw [abs_neg, abs_of_nonneg this]
   · rw [abs_of_nonneg this]
 
-theorem magnitude_rat (a : math.rationals.Rational) : ((|Rational.value a| : ℚ) : ℝ) = magnitude a := by
+theorem magnitude_rat (a : math.rationals.Parts) : ((|Parts.value a| : ℚ) : ℝ) = magnitude a := by
   rw [magnitude_eq, Rat.cast_abs]
 
-theorem magnitude_ne_zero {a : math.rationals.Rational} (h : Rational.value a ≠ 0) :
-    (|Rational.value a| : ℚ) ≠ 0 := abs_ne_zero.mpr h
+theorem magnitude_ne_zero {a : math.rationals.Parts} (h : Parts.value a ≠ 0) :
+    (|Parts.value a| : ℚ) ≠ 0 := abs_ne_zero.mpr h
 
-theorem numerator_pos {a : math.rationals.Rational} (ha : Operand a) (h : Rational.value a ≠ 0) :
+theorem numerator_pos {a : math.rationals.Parts} (ha : Parts.Operand a) (h : Parts.value a ≠ 0) :
     0 < Natural.value a.numerator :=
   Nat.pos_of_ne_zero fun hz => h (ha.wf.zero_iff.mpr hz)
 
 /-- The magnitude is at most one exactly when the numerator is at most the denominator. -/
-theorem magnitude_le_one {a : math.rationals.Rational} (ha : Operand a) :
+theorem magnitude_le_one {a : math.rationals.Parts} (ha : Parts.Operand a) :
     magnitude a ≤ 1 ↔ Natural.value a.numerator ≤ Natural.value a.denominator := by
   have hd : (0 : ℝ) < Natural.value a.denominator := by exact_mod_cast ha.wf.pos
   unfold magnitude
@@ -200,15 +200,17 @@ theorem sin_spec {a : math.rationals.Rational} (ha : Operand a) :
     rw [hb.mp h]
     simp
   · have hne : Rational.value a ≠ 0 := fun hz => h (hb.mpr hz)
+    step with parts_operand ha as ⟨p, hp, hpo, hpv⟩
+    rw [← hpv] at hne ⊢
     have hi := irrational_sin_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with turns_spec (precision := 15#usize) ha.numerator ha.denominator ha.wf.pos
+    step with turns_spec (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
       (by simp) (by simp) as ⟨t, q, ht⟩
-    have hs := sin_of_spec (s := a.negative) ht hi
-    have he : (if a.negative then -Real.sin (magnitude a) else Real.sin (magnitude a)) =
-        Real.sin (Rational.value a) := by
+    have hs := sin_of_spec (s := p.negative) ht hi
+    have he : (if p.negative then -Real.sin (magnitude p) else Real.sin (magnitude p)) =
+        Real.sin (Parts.value p) := by
       rw [value_real]
-      cases a.negative <;> simp
+      cases p.negative <;> simp
     exact he ▸ hs
 
 /-- `cos` (`approximate`). -/
@@ -221,14 +223,16 @@ theorem cos_spec {a : math.rationals.Rational} (ha : Operand a) :
     rw [hb.mp h]
     simp
   · have hne : Rational.value a ≠ 0 := fun hz => h (hb.mpr hz)
+    step with parts_operand ha as ⟨p, hp, hpo, hpv⟩
+    rw [← hpv] at hne ⊢
     have hi := irrational_cos_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with turns_spec (precision := 15#usize) ha.numerator ha.denominator ha.wf.pos
+    step with turns_spec (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
       (by simp) (by simp) as ⟨t, q, ht⟩
     have hs := cos_of_spec ht hi
-    have he : Real.cos (magnitude a) = Real.cos (Rational.value a) := by
+    have he : Real.cos (magnitude p) = Real.cos (Parts.value p) := by
       rw [value_real]
-      cases a.negative <;> simp
+      cases p.negative <;> simp
     exact he ▸ hs
 
 /-! ### Tangent -/
@@ -409,19 +413,21 @@ theorem tan_spec {a : math.rationals.Rational} (ha : Operand a) :
     rw [hb.mp h]
     simp
   · have hne : Rational.value a ≠ 0 := fun hz => h (hb.mpr hz)
+    step with parts_operand ha as ⟨p, hp, hpo, hpv⟩
+    rw [← hpv] at hne ⊢
     have hi := irrational_tan_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with turns_spec (precision := 31#usize) ha.numerator ha.denominator ha.wf.pos
+    step with turns_spec (precision := 31#usize) hp.numerator hp.denominator hp.wf.pos
       (by simp) (by simp) as ⟨t, q, ht⟩
-    have hs := tan_of_spec (s := a.negative) ht hi
-    have he : (if a.negative then -Real.tan (magnitude a) else Real.tan (magnitude a)) =
-        Real.tan (Rational.value a) := by
+    have hs := tan_of_spec (s := p.negative) ht hi
+    have he : (if p.negative then -Real.tan (magnitude p) else Real.tan (magnitude p)) =
+        Real.tan (Parts.value p) := by
       rw [value_real]
-      cases a.negative <;> simp
-    have hp : NearPole (magnitude a) = NearPole (Rational.value a) := by
+      cases p.negative <;> simp
+    have hp : NearPole (magnitude p) = NearPole (Parts.value p) := by
       unfold NearPole
       rw [value_real]
-      cases a.negative <;> simp
+      cases p.negative <;> simp
     rw [← he, ← hp]
     exact hs
 
@@ -437,20 +443,22 @@ theorem atan_spec {a : math.rationals.Rational} (ha : Operand a) :
     rw [hb.mp h]
     simp
   · have hne : Rational.value a ≠ 0 := fun hz => h (hb.mpr hz)
+    step with parts_operand ha as ⟨p, hp, hpo, hpv⟩
+    rw [← hpv] at hne ⊢
     have hi := irrational_arctan_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with arctangent_spec (precision := 15#usize) ha.numerator ha.denominator ha.wf.pos
+    step with arctangent_spec (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
       (by simp) (by simp) (by simp) as ⟨m, hm, hmn⟩
-    have hs := decided_spec a.negative hm (by simp) hi
+    have hs := decided_spec p.negative hm (by simp) hi
       (small_error (by norm_num : 22 ≤ 32) hmn)
-    have he : (if a.negative then -Real.arctan (magnitude a) else Real.arctan (magnitude a)) =
-        Real.arctan (Rational.value a) := by
+    have he : (if p.negative then -Real.arctan (magnitude p) else Real.arctan (magnitude p)) =
+        Real.arctan (Parts.value p) := by
       rw [value_real]
-      cases a.negative <;> simp [Real.arctan_neg]
+      cases p.negative <;> simp [Real.arctan_neg]
     exact he ▸ hs
 
-theorem abs_value_le_one {a : math.rationals.Rational} (ha : Operand a) :
-    |Rational.value a| ≤ 1 ↔ Natural.value a.numerator ≤ Natural.value a.denominator := by
+theorem abs_value_le_one {a : math.rationals.Parts} (ha : Parts.Operand a) :
+    |Parts.value a| ≤ 1 ↔ Natural.value a.numerator ≤ Natural.value a.denominator := by
   rw [← magnitude_le_one ha, ← magnitude_rat]
   exact_mod_cast Iff.rfl
 
@@ -460,57 +468,60 @@ theorem asin_spec {a : math.rationals.Rational} (ha : Operand a) :
         Approximates (Real.arcsin (Rational.value a)) r) ∧
       (1 < |Rational.value a| → r = .OutsideDomain) ⦄ := by
   unfold math.approximate.asin
-  step with at_most_spec ha.wf.numerator ha.wf.denominator as ⟨c, hc⟩
-  rw [← abs_value_le_one ha] at hc
+  step with parts_operand ha as ⟨p, hp, hpo, hpv⟩
+  rw [← hpv]
+  step with at_most_spec hp.wf.numerator hp.wf.denominator as ⟨c, hc⟩
+  rw [← abs_value_le_one hp] at hc
   split_ifs with hd
   · have hd := hc.mp hd
-    have hgoal : ∀ r, Approximates (Real.arcsin (Rational.value a)) r →
-        (|Rational.value a| ≤ 1 → Approximates (Real.arcsin (Rational.value a)) r) ∧
-        (1 < |Rational.value a| → r = .OutsideDomain) :=
+    have hgoal : ∀ r, Approximates (Real.arcsin (Parts.value p)) r →
+        (|Parts.value p| ≤ 1 → Approximates (Real.arcsin (Parts.value p)) r) ∧
+        (1 < |Parts.value p| → r = .OutsideDomain) :=
       fun r hr => ⟨fun _ => hr, fun h => absurd hd (not_le.mpr h)⟩
     step with is_zero_rational_spec ha.wf as ⟨b, hb⟩
+    rw [← hpv] at hb
     split_ifs with h
     · refine spec_mono nothing_spec fun r hr => hgoal r (hr.rational ?_)
       rw [hb.mp h]
       simp
-    · have hne : Rational.value a ≠ 0 := fun hz => h (hb.mpr hz)
-      have hi := irrational_arcsin_rat _ (by linarith [abs_nonneg (Rational.value a)]) hd
+    · have hne : Parts.value p ≠ 0 := fun hz => h (hb.mpr hz)
+      have hi := irrational_arcsin_rat _ (by linarith [abs_nonneg (Parts.value p)]) hd
         (magnitude_ne_zero hne)
       rw [magnitude_rat] at hi
       unfold math.approximate.asin_of
-      step with arccosine_spec (precision := 15#usize) ha.numerator ha.denominator ha.wf.pos
-        (by simp) (by simp) ((abs_value_le_one ha).mp hd) as ⟨n, hn, hnn⟩
-      step with half_pi_spec (precision := 15#usize) (by simp) (by simp) as ⟨p, hp, hpn⟩
-      step with difference_spec hp.wf hn.wf as ⟨m, hm, hmv⟩
-      change |(Natural.value n : ℝ) - (base : ℝ) ^ 15 * Real.arccos (magnitude a)| ≤ _ at hnn
-      change |(Natural.value p : ℝ) - (base : ℝ) ^ 15 * (Real.pi / 2)| ≤ _ at hpn
+      step with arccosine_spec (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
+        (by simp) (by simp) ((abs_value_le_one hp).mp hd) as ⟨n, hn, hnn⟩
+      step with half_pi_spec (precision := 15#usize) (by simp) (by simp) as ⟨w, hw, hwn⟩
+      step with difference_spec hw.wf hn.wf as ⟨m, hm, hmv⟩
+      change |(Natural.value n : ℝ) - (base : ℝ) ^ 15 * Real.arccos (magnitude p)| ≤ _ at hnn
+      change |(Natural.value w : ℝ) - (base : ℝ) ^ 15 * (Real.pi / 2)| ≤ _ at hwn
       have hpos := base_pow_pos 15
-      have hnear : |((Natural.value p : ℕ) : ℝ) - (Natural.value n : ℕ) -
-          (base : ℝ) ^ 15 * Real.arcsin (magnitude a)| ≤ 2 ^ 22 := by
-        have e1 := Real.arccos_eq_pi_div_two_sub_arcsin (magnitude a)
+      have hnear : |((Natural.value w : ℕ) : ℝ) - (Natural.value n : ℕ) -
+          (base : ℝ) ^ 15 * Real.arcsin (magnitude p)| ≤ 2 ^ 22 := by
+        have e1 := Real.arccos_eq_pi_div_two_sub_arcsin (magnitude p)
         rw [e1] at hnn
-        rw [abs_le] at hnn hpn ⊢
-        constructor <;> linarith [hnn.1, hnn.2, hpn.1, hpn.2]
+        rw [abs_le] at hnn hwn ⊢
+        constructor <;> linarith [hnn.1, hnn.2, hwn.1, hwn.2]
       have hres := difference_near (g := 0) hnear (by
-        have := Real.arcsin_nonneg.mpr (magnitude_nonneg a)
+        have := Real.arcsin_nonneg.mpr (magnitude_nonneg p)
         have := mul_nonneg hpos.le this
         linarith) le_rfl
       rw [← hmv, add_zero] at hres
-      have hml := hp.le hm (by rw [hmv]; omega)
-      have hs := decided_spec a.negative hml (by simp) hi
+      have hml := hw.le hm (by rw [hmv]; omega)
+      have hs := decided_spec p.negative hml (by simp) hi
         (small_error (by norm_num : 22 ≤ 32) hres)
-      have he : (if a.negative then -Real.arcsin (magnitude a)
-          else Real.arcsin (magnitude a)) = Real.arcsin (Rational.value a) := by
+      have he : (if p.negative then -Real.arcsin (magnitude p)
+          else Real.arcsin (magnitude p)) = Real.arcsin (Parts.value p) := by
         rw [value_real]
-        cases a.negative <;> simp [Real.arcsin_neg]
+        cases p.negative <;> simp [Real.arcsin_neg]
       rw [he] at hs
       exact spec_mono hs fun r hr => hgoal r hr
   · simp only [spec_ok]
-    have hd : ¬ |Rational.value a| ≤ 1 := fun h => hd (hc.mpr h)
+    have hd : ¬ |Parts.value p| ≤ 1 := fun h => hd (hc.mpr h)
     exact ⟨fun h => absurd h hd, fun _ => by trivial⟩
 
-theorem is_one_rational_spec {a : math.rationals.Rational} (ha : Operand a) :
-    math.approximate.is_one a ⦃ r => r = true ↔ Rational.value a = 1 ⦄ := by
+theorem is_one_rational_spec {a : math.rationals.Parts} (ha : Parts.Operand a) :
+    math.approximate.is_one a ⦃ r => r = true ↔ Parts.value a = 1 ⦄ := by
   unfold math.approximate.is_one
   have hd : (Natural.value a.denominator : ℚ) ≠ 0 := by exact_mod_cast ha.wf.pos.ne'
   split_ifs with h
@@ -520,7 +531,7 @@ theorem is_one_rational_spec {a : math.rationals.Rational} (ha : Operand a) :
   · refine spec_mono (same_spec ha.wf.numerator ha.wf.denominator) fun r hr => ?_
     rw [hr]
     have h : a.negative = false := by simpa using h
-    rw [Rational.value, h, signed_false, div_eq_one_iff_eq hd]
+    rw [Parts.value, h, signed_false, div_eq_one_iff_eq hd]
     exact Nat.cast_inj.symm
 
 theorem reflected_spec {s : Bool} {n : math.naturals.Natural} {x : ℝ} (hn : LimbsWithin 16 n)
@@ -557,32 +568,34 @@ theorem acos_spec {a : math.rationals.Rational} (ha : Operand a) :
         Approximates (Real.arccos (Rational.value a)) r) ∧
       (1 < |Rational.value a| → r = .OutsideDomain) ⦄ := by
   unfold math.approximate.acos
-  step with at_most_spec ha.wf.numerator ha.wf.denominator as ⟨c, hc⟩
-  rw [← abs_value_le_one ha] at hc
+  step with parts_operand ha as ⟨p, hp, hpo, hpv⟩
+  rw [← hpv]
+  step with at_most_spec hp.wf.numerator hp.wf.denominator as ⟨c, hc⟩
+  rw [← abs_value_le_one hp] at hc
   split_ifs with hd
   · have hd := hc.mp hd
-    have hgoal : ∀ r, Approximates (Real.arccos (Rational.value a)) r →
-        (|Rational.value a| ≤ 1 → Approximates (Real.arccos (Rational.value a)) r) ∧
-        (1 < |Rational.value a| → r = .OutsideDomain) :=
+    have hgoal : ∀ r, Approximates (Real.arccos (Parts.value p)) r →
+        (|Parts.value p| ≤ 1 → Approximates (Real.arccos (Parts.value p)) r) ∧
+        (1 < |Parts.value p| → r = .OutsideDomain) :=
       fun r hr => ⟨fun _ => hr, fun h => absurd hd (not_le.mpr h)⟩
-    step with is_one_rational_spec ha as ⟨b, hb⟩
+    step with is_one_rational_spec hp as ⟨b, hb⟩
     split_ifs with h
     · refine spec_mono nothing_spec fun r hr => hgoal r (hr.rational ?_)
       rw [hb.mp h]
       simp
-    · have hne : Rational.value a ≠ 1 := fun hz => h (hb.mpr hz)
+    · have hne : Parts.value p ≠ 1 := fun hz => h (hb.mpr hz)
       have hi := irrational_arccos_rat _ (abs_le.mp hd).1 (abs_le.mp hd).2 hne
       unfold math.approximate.acos_of
-      step with arccosine_spec (precision := 15#usize) ha.numerator ha.denominator ha.wf.pos
-        (by simp) (by simp) ((abs_value_le_one ha).mp hd) as ⟨n, hn, hnn⟩
-      step with reflected_spec (s := a.negative) (x := magnitude a) hn hnn
+      step with arccosine_spec (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
+        (by simp) (by simp) ((abs_value_le_one hp).mp hd) as ⟨n, hn, hnn⟩
+      step with reflected_spec (s := p.negative) (x := magnitude p) hn hnn
         as ⟨m, hm, hmn⟩
       rw [← value_real] at hmn
       have hs := decided_spec false hm (by simp) hi (small_error (by norm_num : 23 ≤ 32) hmn)
       simp only [Bool.false_eq_true, ite_false] at hs
       exact spec_mono hs fun r hr => hgoal r hr
   · simp only [spec_ok]
-    have hd : ¬ |Rational.value a| ≤ 1 := fun h => hd (hc.mpr h)
+    have hd : ¬ |Parts.value p| ≤ 1 := fun h => hd (hc.mpr h)
     exact ⟨fun h => absurd h hd, fun _ => by trivial⟩
 
 end Lemma.Proofs.Approximate

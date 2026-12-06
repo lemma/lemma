@@ -9,7 +9,6 @@ public import Proofs.Plan.BoundSum
 public import Proofs.Plan.Pl2Occ
 public import Proofs.Plan.BoundFramesAll
 public import Proofs.Plan.PremisesBasic
-public import Proofs.Plan.BoundIndex
 
 /-! `plan::bound::too_large` and `steps_hold`. -/
 
@@ -93,8 +92,6 @@ theorem LARGEST_val : plan.bound.LARGEST.val = largest := by
 theorem LONGEST_val : plan.bound.LONGEST.val = longest := by
   unfold plan.bound.LONGEST longest; rfl
 
-theorem INDEX_LIMIT_val : plan.bound.INDEX_LIMIT.val = indexLimit := by
-  unfold plan.bound.INDEX_LIMIT indexLimit; rfl
 
 /-- No table of the definition has more than `largest` units. -/
 theorem tables_small_spec (rp : ir.program.Program) (d : Usize) (rd : ir.program.Definition)
@@ -482,8 +479,7 @@ theorem too_large_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annot
     (hocc : ∀ q, q < rp.definitions.val.length → ∃ v2, occs.val[q]? = some v2 ∧
       List.Forall₂ (OccurrenceRep rp ra) v2.val (occsAt P A q)) :
     plan.bound.too_large_loop rp.exprs rp.definitions rp.measures rp.root ra occs 0#usize ⦃ r =>
-      r = true ↔ (∃ d D, P.definitions[d]? = some D ∧ DefTooLarge A d D) ∨
-        indexLimit < P.indexPairs A ⦄ := by
+      r = true ↔ ∃ d D, P.definitions[d]? = some D ∧ DefTooLarge A d D ⦄ := by
   have hin' := hin
   obtain ⟨hprog, hwp, hann, hwa, hrep, harep⟩ := hin
   have hpl : rp.definitions.val.length = P.definitions.length := hprog.1.length_eq
@@ -513,7 +509,7 @@ theorem too_large_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annot
         hocc2 as ⟨b, hb⟩
       by_cases hbt : b = true
       · simp only [hbt, ↓reduceIte, spec_ok]
-        exact ⟨fun _ => Or.inl ⟨d.val, D, hD, hb.mp hbt⟩, fun _ => trivial⟩
+        exact ⟨fun _ => ⟨d.val, D, hD, hb.mp hbt⟩, fun _ => trivial⟩
       · simp only [hbt, Bool.false_eq_true, ↓reduceIte]
         step as ⟨d1, hd1⟩
         refine ⟨by omega, ?_, by omega⟩
@@ -521,30 +517,14 @@ theorem too_large_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annot
         rcases Nat.lt_succ_iff_lt_or_eq.mp (by omega : q < d.val + 1) with h | h
         · exact hinv q h D' hD'
         · subst h; rw [hD] at hD'; cases hD'; exact fun h => hbt (hb.mpr h)
-    · simp only [hlt, ↓reduceIte]
-      step with index_pairs_spec rp ra hwa occs (occsAt P A) hocc as ⟨v, hv⟩
-      have hcap : indexLimit < planCap := by unfold indexLimit planCap; omega
-      have hlim := INDEX_LIMIT_val
-      have hip := indexPairs_eq P A
-      rw [← hpl] at hip
-      constructor
-      · intro h
-        right
-        have h' : v.val > plan.bound.INDEX_LIMIT.val := by simpa using h
-        rw [hip]
-        rw [hv, hlim] at h'
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      have hdl : d.val = rp.definitions.val.length := by
+        have : ¬ d.val < rp.definitions.val.length :=
+          fun h => hlt ((vec_len_lt rp.definitions d).mpr h)
         omega
-      · rintro (⟨q, D, hD, hq⟩ | h)
-        · have hdl : d.val = rp.definitions.val.length := by
-            have : ¬ d.val < rp.definitions.val.length :=
-              fun h => hlt ((vec_len_lt rp.definitions d).mpr h)
-            omega
-          exact absurd hq (hinv q (by have := (List.getElem?_eq_some_iff.mp hD).1; omega) D hD)
-        · rw [hip] at h
-          have : v.val > plan.bound.INDEX_LIMIT.val := by
-            rw [hv, hlim]
-            omega
-          simpa using this
+      refine ⟨fun h => by simp at h, ?_⟩
+      rintro ⟨q, D, hD, hq⟩
+      exact absurd hq (hinv q (by have := (List.getElem?_eq_some_iff.mp hD).1; omega) D hD)
   · exact ⟨by simp, by simp⟩
 
 theorem sum_zipIdx_occs (P : Program) (A : Annotations) (f : List (Expr × Nat × Bool × Ann) → Nat) :

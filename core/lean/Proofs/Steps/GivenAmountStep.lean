@@ -25,7 +25,7 @@ theorem am_prep (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
     (hst : AmState A h1 reads os i.val rjP osP) (hlt : i.val < A.fl.length) :
     ∃ (f : eval.request.ReqFactor) (fli : Key × Nat × Nat × Int),
       A.fs.val[i.val]? = some f ∧ A.fl[i.val]? = some fli ∧
-      PathRep h1.cells.val f.path.val fli.1 ∧
+      PathRep h1 f.path.val fli.1 ∧
       h1.cells.val.length + 8 * (fli.1.length + 3) < Usize.max ∧
       A.growth (i.val + 1) = A.growth i.val + (3 * fli.1.length + 3) ∧
       A.growth i.val + 8 * (fli.1.length + 3) ≤ A.fsum ∧
@@ -55,10 +55,10 @@ theorem am_step_sound (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
     (hst : AmState A h1 reads os i.val rjP osP) (hlt : i.val < A.fl.length)
     {r_ : ControlFlow (eval.heap.Heap × alloc.vec.Vec eval.outcome.Place ×
       alloc.vec.Vec eval.outcome.Outcome × Usize) (eval.outcome.Stepped × eval.heap.Heap)}
-    (hb : eval.given.reads_amount_loop0.body A.ctx A.memo A.s A.n A.fs h1 reads os i = ok r_) :
+    (hb : eval.given.reads_amount_loop0.body A.ctx.program A.ctx.annotations A.ctx.tables A.ctx.request A.memo A.s A.n A.fs h1 reads os i = ok r_) :
     (∀ h2 reads2 os2 i2, r_ = ControlFlow.cont (h2, reads2, os2, i2) →
       ∃ rjP' osP', AmState A h2 reads2 os2 (i.val + 1) rjP' osP' ∧ i2.val = i.val + 1) ∧
-    (∀ y, r_ = ControlFlow.done y → (∃ p, y.1 = eval.outcome.Stepped.Need p) ∧
+    (∀ y, r_ = ControlFlow.done y → (∃ p, y.1 = eval.outcome.Stepped.Need p 0#usize) ∧
       AmSound A i.val rjP osP y) := by
   obtain ⟨f, fli, hf, hfl, hq, hroom, hgs, hra, htake⟩ := am_prep A hOk hst hlt
   have hlt' : i.val < A.fs.val.length := by rw [hOk.len_eq]; exact hlt
@@ -67,7 +67,7 @@ theorem am_step_sound (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
   rw [am_body_eq A.ctx A.memo A.s A.n A.fs h1 reads os i f hlt' hf] at hb
   obtain ⟨⟨r, heap1⟩, hrf, hb2⟩ := ga_bind_ok hb
   change amCont reads os i r heap1 = ok r_ at hb2
-  obtain ⟨hp1, -⟩ := am_read_factor H hE1 hS1 hst.small hq hroom
+  obtain ⟨hp1, -⟩ := am_read_factor H hE1 hOk.hPd hS1 hst.small hq hroom
   obtain ⟨hext, hwf, hcs, hlen, hres⟩ := hp1 r heap1 hrf
   obtain ⟨hf1, hf2⟩ := ga_room_facts A hOk
   have hnfs : A.fl.length ≤ A.fsum := A.length_le_fsum
@@ -109,7 +109,7 @@ theorem am_step_sound (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
     have e3 : i2 = i2' := Result.ok_injective (hi2.symm.trans hi2')
     subst e1 e2 e3
     have hstate : AmState A heap1 reads1 os1 (i.val + 1) (rjP ++ rs0) (osP ++ [o0]) := by
-      refine ⟨by omega, hst.ext.trans hext, hwf, hcs, ?_, ?_, ?_, hpaths'⟩
+      refine ⟨by omega, (HeapSpec.heapExtends_trans hst.ext hext), hwf, hcs, ?_, ?_, ?_, hpaths'⟩
       · omega
       · rw [hv1]
         exact List.rel_append (gv_placesRep_ext hext hst.reads) hdr.1
@@ -132,11 +132,11 @@ theorem am_step_sound (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
       exact absurd hcont (by simp)
     · intro y hy
       rw [← hr_] at hy
-      have hy' : (eval.outcome.Stepped.Need p, heap1) = y := ControlFlow.done.inj hy
+      have hy' : (eval.outcome.Stepped.Need p 0#usize, heap1) = y := ControlFlow.done.inj hy
       subst hy'
       refine ⟨⟨p, rfl⟩, ?_⟩
       intro _
-      refine ⟨hst.ext.trans hext, hwf, hcs, ?_, hres⟩
+      refine ⟨(HeapSpec.heapExtends_trans hst.ext hext), hwf, hcs, ?_, hres⟩
       have := hst.len
       have := A.cost_eq
       show heap1.cells.val.length ≤ A.heap0.cells.val.length + A.cost
@@ -152,14 +152,14 @@ theorem am_step_compl (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
     (hM : ∀ x v, A.M x = some v → M' x = some v) (hRW : ReadW A.c M' A.w fli.1 o r) :
     ((∀ x ∈ r, A.M x ≠ none) →
       ∃ h2 reads2 os2 i2,
-        eval.given.reads_amount_loop0.body A.ctx A.memo A.s A.n A.fs h1 reads os i =
+        eval.given.reads_amount_loop0.body A.ctx.program A.ctx.annotations A.ctx.tables A.ctx.request A.memo A.s A.n A.fs h1 reads os i =
           ok (ControlFlow.cont (h2, reads2, os2, i2)) ∧
         AmState A h2 reads2 os2 (i.val + 1) (rjP ++ r) (osP ++ [o]) ∧ i2.val = i.val + 1) ∧
     ((¬ ∀ x ∈ r, A.M x ≠ none) →
       ∃ p heap2 πp,
-        eval.given.reads_amount_loop0.body A.ctx A.memo A.s A.n A.fs h1 reads os i =
-          ok (ControlFlow.done (eval.outcome.Stepped.Need p, heap2)) ∧
-        PlaceRep A.nodes heap2.cells.val p πp ∧
+        eval.given.reads_amount_loop0.body A.ctx.program A.ctx.annotations A.ctx.tables A.ctx.request A.memo A.s A.n A.fs h1 reads os i =
+          ok (ControlFlow.done (eval.outcome.Stepped.Need p 0#usize, heap2)) ∧
+        PlaceRep A.nodes heap2 p πp ∧
         ∃ pre post, r = pre ++ πp :: post ∧ A.M πp = none ∧ ∀ x ∈ pre, A.M x ≠ none) := by
   obtain ⟨f, fli', hf, hfl', hq, hroom, hgs, hra, htake⟩ := am_prep A hOk hst hlt
   rw [hfl] at hfl'
@@ -167,7 +167,7 @@ theorem am_step_compl (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
   have hlt' : i.val < A.fs.val.length := by rw [hOk.len_eq]; exact hlt
   have hE1 : StepEnvCore A.ctx h1 A.c A.L A.memo A.es := ga_stepEnv_ext hOk.hE hst.ext hst.wf
   have hS1 := ga_supRep_ext hst.ext hOk.hS
-  obtain ⟨hp1, hp2⟩ := am_read_factor H hE1 hS1 hst.small hq hroom
+  obtain ⟨hp1, hp2⟩ := am_read_factor H hE1 hOk.hPd hS1 hst.small hq hroom
   obtain ⟨hc1, hc2⟩ := hp2 M' r o hM hRW
   have hbody := am_body_eq A.ctx A.memo A.s A.n A.fs h1 reads os i f hlt' hf
   obtain ⟨hf1, hf2⟩ := ga_room_facts A hOk
@@ -207,7 +207,7 @@ theorem am_step_compl (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
     obtain ⟨os1, hos1, hv2⟩ := ga_push os o_r hroomO
     obtain ⟨i2, hi2, hv3⟩ := ga_add_one i hroomI
     have hstate : AmState A heap1 reads1 os1 (i.val + 1) (rjP ++ r) (osP ++ [o]) := by
-      refine ⟨by omega, hst.ext.trans hext, hwf, hcs, ?_, ?_, ?_, hpaths'⟩
+      refine ⟨by omega, (HeapSpec.heapExtends_trans hst.ext hext), hwf, hcs, ?_, ?_, ?_, hpaths'⟩
       · omega
       · rw [hv1]
         exact List.rel_append (gv_placesRep_ext hext hst.reads) hdr.1

@@ -79,11 +79,13 @@ theorem fa_inner_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Defin
       obtain ⟨hr1, hr2, hr3, hr4⟩ := hro
       step with applied_spec ⟨e, v, v1, i⟩ o.expr x.1 hr1 as ⟨o1, ho1⟩
       have hj1 : (j.val + 1 ≤ ls.length) := by omega
-      obtain ⟨here, hhere, hhle, hhs⟩ := here_ex o x F Fv _ (vec_idx p hf) hr2 hr3 hFv
+      obtain ⟨here, hhere, hhle, hhs⟩ := here_ex o x F Fv hr2 hFv
       rcases ho1 with ⟨f, nn, a, u, hxe, rfl, hu⟩ | ⟨rfl, hne⟩
       · simp only
         by_cases hfn : u < n
         · simp only [hfn, ↓reduceIte]
+          rw [vec_idx p hf]
+          simp only [bind_ok]
           rw [hhere]
           simp only [bind_ok]
           have hud : u.val < n.val := by scalar_tac
@@ -210,7 +212,7 @@ theorem fa_mid_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Definit
 
 /-- The frames that the root and a request give a definition, before any application. -/
 def fcBase (RB : Nat → Bool) (rows root k : Nat) : Nat :=
-  (if k = root then 1 else 0) + (if RB k = true then rows else 0)
+  (if k = root then 1 else 0) + (if RB k = true then 2 * rows else 0)
 
 /-- The loop that makes the base counts. -/
 theorem fa_base_spec (i : Usize) (request_rows : Slice Bool) (rows n : Usize) (RB : Nat → Bool)
@@ -241,15 +243,36 @@ theorem fa_base_spec (i : Usize) (request_rows : Slice Bool) (rows n : Usize) (R
       have hpush : nx.val.length < Usize.max := by scalar_tac
       obtain ⟨cnt, hcnt, hcntv⟩ : ∃ cnt : U128, (if RB d.val = true then (do
                 let i1 ← lift (UScalar.cast UScalarTy.U128 rows)
-                plan.bound.sat_add c i1) else ok c : Result U128) = ok cnt ∧
+                let i2 ← 2#u128 * i1
+                plan.bound.sat_add c i2) else ok c : Result U128) = ok cnt ∧
           cnt.val = min (fcBase RB rows.val i.val d.val) planCap := by
         by_cases hb : RB d.val = true
         · simp only [hb, ↓reduceIte, lift, bind_ok]
-          have := sat_add_spec c (UScalar.cast UScalarTy.U128 rows)
-            (by rw [cast_usize_u128]; exact usize_le_cap _)
+          have h64 : rows.val < 2 ^ 64 := by
+            have h1 := rows.hBounds
+            have h2 : UScalarTy.Usize.numBits ≤ 64 := by
+              cases System.Platform.numBits_eq <;> simp [UScalarTy.numBits, *]
+            have h3 : 2 ^ UScalarTy.Usize.numBits ≤ 2 ^ 64 := Nat.pow_le_pow_right (by omega) h2
+            omega
+          obtain ⟨i2, hi2, hi2v⟩ : ∃ i2 : U128, 2#u128 * UScalar.cast UScalarTy.U128 rows = ok i2 ∧
+              i2.val = 2 * rows.val := by
+            have := UScalar.mul_spec (x := 2#u128) (y := UScalar.cast UScalarTy.U128 rows)
+              (by
+                rw [cast_usize_u128]
+                have h2v : (2#u128).val = 2 := rfl
+                simp only [UScalar.max, UScalarTy.numBits, h2v]
+                omega)
+            obtain ⟨r, hr, hrv⟩ := Lemma.Proofs.spec_imp_exists this
+            exact ⟨r, hr, by rw [hrv, cast_usize_u128]; rfl⟩
+          rw [hi2]
+          simp only [bind_ok]
+          have := sat_add_spec c i2 (by
+            rw [hi2v]
+            have : (2 : Nat) ^ 65 ≤ planCap := by unfold planCap; norm_num
+            omega)
           obtain ⟨r, hr, hrv⟩ := Lemma.Proofs.spec_imp_exists this
-          refine ⟨r, by simpa using hr, ?_⟩
-          rw [hrv, cast_usize_u128, hcv]
+          refine ⟨r, hr, ?_⟩
+          rw [hrv, hi2v, hcv]
           simp [fcBase, hb]
         · simp only [hb, Bool.false_eq_true, ↓reduceIte]
           refine ⟨c, by simp, ?_⟩

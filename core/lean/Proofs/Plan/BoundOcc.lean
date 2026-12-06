@@ -2,9 +2,9 @@ module
 public import Specification.Link.Plan
 public import Proofs.Plan.BoundArith
 
-/-! The frames of an occurrence do not depend on the number of frames `F` of the scope but when
-the occurrence is outside the body of a list operator: then they are `F` (`Expr.occ`). So the
-occurrences with `0` frames, which the Rust makes once, give those with any `F`. -/
+/-! The frames of an occurrence are those of the scope `F` of the expression and the totals of the
+operands of the list operators' bodies that hold it (`Expr.children`). So the occurrences with `0`
+frames, which the Rust makes once, give those with any `F`: add `F` to each. -/
 
 @[expose] public section
 
@@ -14,11 +14,11 @@ open Lemma.Ir
 
 /-- The occurrence with the frames of its scope `F`, from the one with no frames. -/
 def occSubst (F : Nat) (o : Expr × Nat × Bool × Ann) : Expr × Nat × Bool × Ann :=
-  if o.2.2.1 then o else (o.1, F, o.2.2)
+  (o.1, o.2.1 + F, o.2.2)
 
-theorem children_subst (F : Nat) (a : Ann) (e : Expr) :
-    Expr.children F false a e =
-      (Expr.children 0 false a e).map fun c => if c.2.2.2 then c else (c.1, c.2.1, F, false) := by
+theorem children_subst (F : Nat) (b : Bool) (a : Ann) (e : Expr) :
+    Expr.children F b a e =
+      (Expr.children 0 b a e).map fun c => (c.1, c.2.1, c.2.2.1 + F, c.2.2.2) := by
   unfold Expr.children
   cases hb : e.bodyOp? with
   | none => simp [List.map_map, Function.comp_def]
@@ -28,71 +28,35 @@ theorem children_subst (F : Nat) (a : Ann) (e : Expr) :
     · simp
     · simp [List.map_map, Function.comp_def]
 
-theorem children_zero (a : Ann) (e : Expr) :
-    ∀ c ∈ Expr.children 0 false a e, c.2.2.2 = false → c.2.2.1 = 0 := by
-  intro c hc hf
-  unfold Expr.children at hc
-  cases hb : e.bodyOp? with
-  | none => rw [hb] at hc; simp at hc; obtain ⟨_, _, _, rfl⟩ := hc; rfl
-  | some _ =>
-    rw [hb] at hc
-    simp only at hc
-    split at hc
-    · simp at hc; rcases hc with rfl | rfl
-      · rfl
-      · simp at hf
-    · simp at hc; obtain ⟨_, _, _, rfl⟩ := hc; rfl
+theorem occSubst_occSubst (F G : Nat) (o : Expr × Nat × Bool × Ann) :
+    occSubst F (occSubst G o) = occSubst (G + F) o := by
+  simp [occSubst, Nat.add_assoc]
 
-theorem occFuel_flag (n : Nat) : ∀ (F : Nat) (a : Ann) (e : Expr),
-    ∀ o ∈ Expr.occFuel n F true a e, o.2.2.1 = true := by
+theorem occFuel_subst (n : Nat) : ∀ (F : Nat) (b : Bool) (a : Ann) (e : Expr),
+    Expr.occFuel n F b a e = (Expr.occFuel n 0 b a e).map (occSubst F) := by
   induction n with
-  | zero => intro F a e o ho; simp [Expr.occFuel] at ho
+  | zero => intro F b a e; simp [Expr.occFuel]
   | succ n ih =>
-    intro F a e o ho
-    simp only [Expr.occFuel, List.mem_cons, List.mem_flatMap] at ho
-    rcases ho with rfl | ⟨c, hc, ho⟩
-    · rfl
-    · have hcb : c.2.2.2 = true := by
-        unfold Expr.children at hc
-        cases hb : e.bodyOp? with
-        | none => rw [hb] at hc; simp at hc; obtain ⟨_, _, _, rfl⟩ := hc; rfl
-        | some _ =>
-          rw [hb] at hc
-          simp only at hc
-          split at hc
-          · simp at hc; rcases hc with rfl | rfl <;> rfl
-          · simp at hc; obtain ⟨_, _, _, rfl⟩ := hc; rfl
-      exact ih _ _ _ o (by rw [hcb] at ho; exact ho)
-
-theorem occFuel_subst (n : Nat) : ∀ (F : Nat) (a : Ann) (e : Expr),
-    Expr.occFuel n F false a e = (Expr.occFuel n 0 false a e).map (occSubst F) := by
-  induction n with
-  | zero => intro F a e; simp [Expr.occFuel]
-  | succ n ih =>
-    intro F a e
+    intro F b a e
     simp only [Expr.occFuel, List.map_cons, List.map_flatMap]
-    rw [children_subst F a e, List.flatMap_map]
-    simp only [occSubst, Bool.false_eq_true, ↓reduceIte]
+    rw [children_subst F b a e, List.flatMap_map]
     congr 1
-    apply List.flatMap_congr
-    intro c hc
-    by_cases hb : c.2.2.2 = true
-    · simp only [hb, ↓reduceIte]
-      symm
-      refine (List.map_congr_left fun o ho => ?_).trans (List.map_id _)
-      simp [occSubst, occFuel_flag n _ _ _ o ho]
-    · have hb' : c.2.2.2 = false := by simpa using hb
-      simp only [hb', Bool.false_eq_true, ↓reduceIte]
-      rw [ih, children_zero a e c hc hb']
+    · simp [occSubst]
+    · apply List.flatMap_congr
+      intro c _
+      simp only
+      rw [ih (c.2.2.1 + F), ih c.2.2.1, List.map_map]
+      congr 1
+      funext o
+      simp only [Function.comp_apply, occSubst_occSubst]
 end Lemma.Link
 
 namespace Lemma.Link
 
 open Lemma.Ir Classical
 
-/-- The frames of an occurrence: its own in the body of a list operator, those of its scope
-outside. -/
-def occFrames (F : Nat) (o : Expr × Nat × Bool × Ann) : Nat := if o.2.2.1 then o.2.1 else F
+/-- The frames of an occurrence with no frames in a scope with `F` frames. -/
+def occFrames (F : Nat) (o : Expr × Nat × Bool × Ann) : Nat := o.2.1 + F
 
 /-- Whether an occurrence is an application of the definition `d`. -/
 def appliesTo (d : Nat) (o : Expr × Nat × Bool × Ann) : Bool :=
@@ -103,7 +67,7 @@ def appliesTo (d : Nat) (o : Expr × Nat × Bool × Ann) : Bool :=
 theorem occ_subst (F : Nat) (a : Ann) (e : Expr) :
     Expr.occ F a e = (Expr.occ 0 a e).map (occSubst F) := by
   unfold Expr.occ
-  exact occFuel_subst _ _ _ _
+  exact occFuel_subst _ _ _ _ _
 
 theorem occs_subst (A : Annotations) (d : Nat) (D : Definition) (F : Nat) :
     D.occs A d F = (D.occs A d 0).map (occSubst F) := by
@@ -113,14 +77,11 @@ theorem occs_subst (A : Annotations) (d : Nat) (D : Definition) (F : Nat) :
   intro r _
   exact occ_subst _ _ _
 
-theorem occSubst_frames (F : Nat) (o : Expr × Nat × Bool × Ann) : (occSubst F o).2.1 = occFrames F o := by
-  unfold occSubst occFrames
-  split <;> rfl
+theorem occSubst_frames (F : Nat) (o : Expr × Nat × Bool × Ann) : (occSubst F o).2.1 = occFrames F o :=
+  rfl
 
 theorem occSubst_apply (d F : Nat) (o : Expr × Nat × Bool × Ann) :
-    appliesTo d (occSubst F o) = appliesTo d o := by
-  unfold occSubst
-  split <;> rfl
+    appliesTo d (occSubst F o) = appliesTo d o := rfl
 
 theorem sum_roots_occ (A : Annotations) (d : Nat) (D : Definition) (F : Nat) :
     ((D.roots A d).map fun r => (((Expr.occ F r.2 r.1).map (·.2.1)).sum)).sum =
@@ -140,7 +101,7 @@ theorem frames_succ (P : Program) (A : Annotations) (N k d : Nat) :
       (if d = P.root then 1 else 0) +
       ((P.definitions.zipIdx).map fun p =>
         (((p.1.occs A p.2 0).filter (appliesTo d)).map (occFrames (P.frames A N k p.2))).sum).sum +
-      (if P.RequestRows A d then N else 0) := by
+      (if P.RequestRows A d then 2 * N else 0) := by
   rw [Program.frames]
   congr 2
   apply congrArg
@@ -159,14 +120,6 @@ theorem frames_succ (P : Program) (A : Annotations) (N k d : Nat) :
       rw [List.filter_append, List.map_append, List.sum_append, occ_subst F, List.filter_map,
         List.map_map]
       congr 1
-      have h1 : ((fun o : Expr × Nat × Bool × Ann => match o.1 with
-          | .apply f _ _ => decide (f = d)
-          | _ => false) ∘ occSubst F) = appliesTo d := by
-        funext o; exact occSubst_apply d F o
-      rw [h1]
-      have h2 : ((fun x : Expr × Nat × Bool × Ann => x.2.1) ∘ occSubst F) = occFrames F := by
-        funext o; exact occSubst_frames F o
-      rw [h2]
   exact h _ _
 
 /-- The bound from the occurrences that have no frames. -/

@@ -121,7 +121,8 @@ theorem walk_inner_spec (s : Slice plan.occurrences.Application) (rows : Usize)
             (if body = true then (do
                 let ar1 ← plan.ann_part ra w.ann 0#usize
                 let i2 ← plan.ann_total ra ar1
-                let frames2 ← lift (UScalar.cast UScalarTy.U128 i2)
+                let i3 ← lift (UScalar.cast UScalarTy.U128 i2)
+                let frames2 ← plan.bound.sat_add i3 w.frames
                 ok (frames2, true)) else ok (w.frames, w.in_body) : Result (U128 × Bool)) = ok pr ∧
             (pr.1.val = min (Expr.frameAt q.item.1 q.item.2.1 q.item.ann q.item.expr i.val).1 planCap ∧
               pr.2 = (Expr.frameAt q.item.1 q.item.2.1 q.item.ann q.item.expr i.val).2) := by
@@ -135,18 +136,22 @@ theorem walk_inner_spec (s : Slice plan.occurrences.Application) (rows : Usize)
             obtain ⟨t, ht, htv⟩ := hp0rep.total
             rw [ht]
             simp only [bind_ok, lift]
+            have hwf := hwrep.frames
+            obtain ⟨s5, hs5, hs5v⟩ := Lemma.Proofs.spec_imp_exists
+              (sat_add_spec (UScalar.cast UScalarTy.U128 t) w.frames (by rw [hwf]; omega))
+            rw [hs5]
+            simp only [bind_ok]
             have hfa : Expr.frameAt q.item.1 q.item.2.1 q.item.ann q.item.expr i.val =
-                (q.item.ann.parts[0].total, true) := by
+                (q.item.ann.parts[0].total + q.item.1, true) := by
               unfold Expr.frameAt
               obtain ⟨hs1, hs2⟩ := h1
               have : q.item.ann.parts[0]? = some q.item.ann.parts[0] := by simp [h0]
               simp [hs1, hs2, this]
-            refine ⟨(UScalar.cast UScalarTy.U128 t, true), rfl, ?_, ?_⟩
+            refine ⟨(s5, true), rfl, ?_, ?_⟩
             · rw [hfa]
               simp only
               have hp0v : t.val = q.item.ann.parts[0].total := by simpa using htv
-              rw [cast_usize_u128, hp0v]
-              have := usize_lt_cap t
+              rw [hs5v, cast_usize_u128, hp0v, hwf]
               omega
             · rw [hfa]
           · simp only [hbd, Bool.false_eq_true, ↓reduceIte]

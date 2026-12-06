@@ -48,13 +48,13 @@ theorem gv_first_missing {M M1 M2 : Memo} (h1 : ∀ x v, M x = some v → M1 x =
 def PrSound (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : List Entry) (k : Key)
     (r : core.result.Result ((alloc.vec.Vec eval.outcome.Place) × eval.outcome.Outcome)
       eval.outcome.Place) (heap' : eval.heap.Heap) : Prop :=
-  HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap'.cells.val ∧
+  HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
     match r with
     | .Ok (rs, o) =>
-      (∃ rs' o', DoneRep ctx.program.exprs.nodes.val heap'.cells.val rs o rs' o') ∧
-        ∀ rs' o', DoneRep ctx.program.exprs.nodes.val heap'.cells.val rs o rs' o' →
+      (∃ rs' o', DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o') ∧
+        ∀ rs' o', DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o' →
           PathRead c (Memo.ofEntries es) k o' rs'
-    | .Err p => ∃ πp, PlaceRep ctx.program.exprs.nodes.val heap'.cells.val p πp
+    | .Err p => ∃ πp, PlaceRep ctx.program.exprs.nodes.val heap' p πp
 
 /-- `PrSound` with the growth of the heap (three cells for each part of the key and three more) and
 the cells small. -/
@@ -75,17 +75,17 @@ def PrComplete (ctx : eval.context.Ctx) (c : Ctx) (es : List Entry)
     PathRead c M' k o' rs' →
     ((∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
       ∃ rs o heap', run = .ok (.Ok (rs, o), heap') ∧
-        DoneRep ctx.program.exprs.nodes.val heap'.cells.val rs o rs' o') ∧
+        DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o') ∧
     ((¬ ∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
       ∃ p heap' πp, run = .ok (.Err p, heap') ∧
-        PlaceRep ctx.program.exprs.nodes.val heap'.cells.val p πp ∧
+        PlaceRep ctx.program.exprs.nodes.val heap' p πp ∧
         ∃ pre post, rs' = pre ++ πp :: post ∧ Memo.ofEntries es πp = none ∧
           ∀ r ∈ pre, Memo.ofEntries es r ≠ none)
 
 theorem gv_made_sound (hSegs : GvPathSegments) (hApp : GvApplication)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {q : Usize} {k : Key}
-    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap.cells.val q.val k)
+    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap q.val k)
     (hroom : heap.cells.val.length + 3 * k.length + 8 < Usize.max) (hM : c.PathMade k) :
     ∀ r heap', eval.given.path_read ctx heap memo q .Made = .ok (r, heap') →
       PrSoundG ctx heap c es k r heap' := by
@@ -113,7 +113,7 @@ theorem gv_made_sound (hSegs : GvPathSegments) (hApp : GvApplication)
     simp only [ok.injEq, Prod.mk.injEq] at hr
     obtain ⟨rfl, rfl⟩ := hr
     have hrs' := gv_placesRep_ext hgrew.1 hrs
-    refine ⟨⟨hext.trans hgrew.1, hgrew.2.1, ⟨rs'', .val (.inst I), hrs', .val hvr⟩, ?_⟩,
+    refine ⟨⟨(HeapSpec.heapExtends_trans hext hgrew.1), hgrew.2.1, ⟨rs'', .val (.inst I), hrs', .val hvr⟩, ?_⟩,
       by have := hgrew.2.2.1; simp only at hlen this ⊢; omega, fun hc => hgrew.2.2.2 (hsm hc)⟩
     intro rs' o' ⟨hrs2, ho2⟩
     obtain rfl := Lists.placesFun hrs' hrs2
@@ -123,7 +123,7 @@ theorem gv_made_sound (hSegs : GvPathSegments) (hApp : GvApplication)
 theorem gv_made_complete (hSegs : GvPathSegments) (hApp : GvApplication)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {q : Usize} {k : Key}
-    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap.cells.val q.val k)
+    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap q.val k)
     (hroom : heap.cells.val.length + 3 * k.length + 8 < Usize.max) (hM : c.PathMade k) :
     PrComplete ctx c es k (eval.given.path_read ctx heap memo q .Made) := by
   intro M' rs' o' hext hpr

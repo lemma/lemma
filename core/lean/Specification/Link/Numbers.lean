@@ -8,12 +8,14 @@ public import Specification.Ir.Representable
 
 /-! The numbers of the Rust (`core/src/math`) as the numbers of the specification.
 
-A `Natural` is limbs, least first, in base `2^32`; a `Rational` is a sign, a numerator and a
-denominator. `Rational.toQ` is the rational number that a representation stands for, and
-`Rational.Valid` says that it is the one the functions of `math::rationals` accept and give: in
-lowest terms, with a denominator that is not zero, zero not negative, limbs without a zero at their
-end, and within the limit of exact arithmetic. The representation of a number is then the only one
-(`Proofs.Math.LinkExact`).
+A `Natural` is limbs, least first, in base `2^32`. A `Rational` is in the small form, a numerator
+and a denominator of type `i128`, when its numerator and its denominator in lowest terms are below
+`2^127` in magnitude, and otherwise in the large form, `Parts`: a sign, a numerator and a
+denominator of type `Natural`. `Rational.toQ` is the rational number that a representation stands
+for, and `Rational.Valid` says that it is the one the functions of `math::rationals` accept and
+give: in lowest terms, with a denominator above zero, zero not negative, limbs without a zero at
+their end, in the small form exactly when it fits it, and within the limit of exact arithmetic. The
+representation of a number is then the only one (`Proofs.Math.LinkExact`).
 
 `δRust` is the working precision that the Rust decides: the approximate functions of
 `core/src/math/approximate.rs` do not return `NotDecided`.
@@ -51,17 +53,45 @@ def Natural.Wf (a : math.naturals.Natural) : Prop := NoZero a.limbs.val
 /-- A number with a sign. -/
 def signed (negative : Bool) (x : ℚ) : ℚ := if negative then -x else x
 
-/-- The rational number that a representation stands for. -/
-def Rational.value (a : math.rationals.Rational) : ℚ :=
+/-- The bound of the small form: its numerator and its denominator are below `2^127` in
+magnitude. -/
+def smallBound : ℕ := 2 ^ 127
+
+/-- The rational number that parts stand for. -/
+def Parts.value (a : math.rationals.Parts) : ℚ :=
   signed a.negative ((Natural.value a.numerator : ℚ) / Natural.value a.denominator)
 
-/-- Well formed: in lowest terms, with a denominator that is not zero, and zero not negative. -/
-structure Rational.Wf (a : math.rationals.Rational) : Prop where
+/-- The rational number that a number in the small form stands for. -/
+def Small.value (a : math.rationals.Small) : ℚ := (a.numerator.val : ℚ) / a.denominator.val
+
+/-- The rational number that a representation stands for. -/
+def Rational.value : math.rationals.Rational → ℚ
+  | .Small a => Small.value a
+  | .Large a => Parts.value a
+
+/-- Parts are well formed: in lowest terms, with a denominator that is not zero, zero not
+negative, and limbs without a zero at their end. -/
+structure Parts.Wf (a : math.rationals.Parts) : Prop where
   numerator : Natural.Wf a.numerator
   denominator : Natural.Wf a.denominator
   pos : 0 < Natural.value a.denominator
   coprime : Nat.Coprime (Natural.value a.numerator) (Natural.value a.denominator)
   sign : a.negative = true → Natural.value a.numerator ≠ 0
+
+/-- A number in the small form is well formed: in lowest terms, with a denominator above zero, and
+a numerator and a denominator below `2^127` in magnitude. -/
+structure Small.Wf (a : math.rationals.Small) : Prop where
+  pos : 0 < a.denominator.val
+  numerator : a.numerator.val.natAbs < smallBound
+  denominator : a.denominator.val.natAbs < smallBound
+  coprime : Nat.Coprime a.numerator.val.natAbs a.denominator.val.natAbs
+
+/-- Well formed: in the small form when the numerator and the denominator in lowest terms are below
+`2^127` in magnitude, and otherwise in the large form, as parts that are well formed. -/
+def Rational.Wf : math.rationals.Rational → Prop
+  | .Small a => Small.Wf a
+  | .Large a => Parts.Wf a ∧
+      ¬ (Natural.value a.numerator < smallBound ∧ Natural.value a.denominator < smallBound)
 
 /-- Within the limit: the numerator and the denominator, in lowest terms, have
 at most 32768 bits. -/
@@ -76,8 +106,8 @@ structure Operand (a : math.rationals.Rational) : Prop where
 def Rational.toQ (a : math.rationals.Rational) : ℚ := Rational.value a
 
 /-- A representation that the functions of `math::rationals` accept and give: in lowest terms,
-with a denominator that is not zero, zero not negative, limbs without a zero at their end, and
-within the limit of exact arithmetic. -/
+with a denominator above zero, zero not negative, limbs without a zero at their end, in the small
+form exactly when it fits it, and within the limit of exact arithmetic. -/
 def Rational.Valid (a : math.rationals.Rational) : Prop := Operand a
 
 /-! ### The working precision -/

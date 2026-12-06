@@ -166,19 +166,21 @@ theorem map_u32of_val {ps : List Nat} (h : ∀ p ∈ ps, p < nameLimit) :
 
 /-! ## A value and its position -/
 
-theorem factorRep {T : List Key} (hT : GoodPaths T) {f : Key × Nat × Nat × Int} (hf : f.1 ∈ T)
+theorem factorRep {T : List Key} (hT : GoodPaths T) {heap : eval.heap.Heap} (hcells : heap.cells.val = pathCells T)
+    {f : Key × Nat × Nat × Int} (hf : f.1 ∈ T)
     (h : f.2.1 < nameLimit ∧ f.2.2.1 < nameLimit ∧ Exponent f.2.2.2) :
-    ReqFactorRep (pathCells T) (factorOf T f) f := by
+    ReqFactorRep heap (factorOf T f) f := by
   refine ⟨?_, (natRep_usz h.1), (natRep_usz h.2.1), ⟨i64of_val h.2.2, h.2.2⟩⟩
-  show PathRep (pathCells T) (usz (posOf T f.1)).val f.1
+  show PathRep heap (usz (posOf T f.1)).val f.1
   rw [usz_val (by have := posOf_lt hf; have := hT.small; omega)]
-  exact pathRep_of_mem hT hf
+  exact pathRep_of_mem hT hcells hf
 
-theorem factorEq {T : List Key} (hT : GoodPaths T) {f p : Key × Nat × Nat × Int} (hf : f.1 ∈ T)
+theorem factorEq {T : List Key} (hT : GoodPaths T) {heap : eval.heap.Heap} (hcells : heap.cells.val = pathCells T)
+    {f p : Key × Nat × Nat × Int} (hf : f.1 ∈ T)
     (h : f.2.1 < nameLimit ∧ f.2.2.1 < nameLimit ∧ Exponent f.2.2.2)
-    (hr : ReqFactorRep (pathCells T) (factorOf T f) p) : p = f := by
+    (hr : ReqFactorRep heap (factorOf T f) p) : p = f := by
   obtain ⟨h1, h2, h3, h4⟩ := hr
-  have hp := (pathRep_iff hT).mp h1
+  have hp := (pathRep_iff hT hcells).mp h1
   have hl := posOf_lt hf
   have hs := hT.small
   have : (factorOf T f).path.val = posOf T f.1 := usz_val (by omega)
@@ -201,10 +203,11 @@ theorem factorEq {T : List Key} (hT : GoodPaths T) {f p : Key × Nat × Nat × I
     exact this.symm
   exact Prod.ext hpk (Prod.ext hm (Prod.ext hu he))
 
-theorem factors_unique {T : List Key} (hT : GoodPaths T) {fs : List (Key × Nat × Nat × Int)}
+theorem factors_unique {T : List Key} (hT : GoodPaths T) {heap : eval.heap.Heap} (hcells : heap.cells.val = pathCells T)
+    {fs : List (Key × Nat × Nat × Int)}
     {ps : List (Key × Nat × Nat × Int)}
     (hn : ∀ f ∈ fs, f.1 ∈ T ∧ (f.2.1 < nameLimit ∧ f.2.2.1 < nameLimit ∧ Exponent f.2.2.2))
-    (h : List.Forall₂ (ReqFactorRep (pathCells T)) (fs.map (factorOf T)) ps) : fs = ps := by
+    (h : List.Forall₂ (ReqFactorRep heap) (fs.map (factorOf T)) ps) : fs = ps := by
   induction fs generalizing ps with
   | nil =>
     cases h
@@ -214,13 +217,14 @@ theorem factors_unique {T : List Key} (hT : GoodPaths T) {fs : List (Key × Nat 
     cases h with
     | cons h1 h2 =>
       rename_i p ps'
-      have := factorEq hT (hn f List.mem_cons_self).1 (hn f List.mem_cons_self).2 h1
+      have := factorEq hT hcells (hn f List.mem_cons_self).1 (hn f List.mem_cons_self).2 h1
       rw [← this, ih (fun g hg => hn g (List.mem_cons_of_mem _ hg)) h2]
 
 /-- A value of the table is represented by its position. -/
-theorem reqValRep_of_mem {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV : GoodVals T V) :
+theorem reqValRep_of_mem {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV : GoodVals T V)
+    {heap : eval.heap.Heap} (hcells : heap.cells.val = pathCells T) :
     ∀ (m : Nat) (x : ReqVal), sizeOf x = m → x ∈ V →
-      ReqValRep (valTable T V) (pathCells T) (posOf V x) x := by
+      ReqValRep (valTable T V) heap (posOf V x) x := by
   intro m
   induction m using Nat.strong_induction_on with
   | _ m ih =>
@@ -228,7 +232,7 @@ theorem reqValRep_of_mem {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV
   have hnamed := hV.named x hx
   have hget : (valTable T V)[posOf V x]? = some (valOf T V x) := by
     rw [valTable_getElem?, posOf_spec hx]; rfl
-  have hih : ∀ y ∈ rparts x, ReqValRep (valTable T V) (pathCells T) (posOf V y) y := by
+  have hih : ∀ y ∈ rparts x, ReqValRep (valTable T V) heap (posOf V y) y := by
     intro y hy
     exact ih (sizeOf y) (hn ▸ sizeOf_lt_of_part hy) y rfl (hV.parts x hx y hy).1
   cases x with
@@ -251,11 +255,11 @@ theorem reqValRep_of_mem {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV
         (ratOf_spec hV.platform hn).1 (ratOf_spec hV.platform hn).2 ?_
       rw [reqVecOf_val hl, List.forall₂_map_left_iff]
       exact List.forall₂_same.mpr fun f hf' =>
-        factorRep hT (hV.paths _ hx q fs rfl f hf') (hfs f hf').2
+        factorRep hT hcells (hV.paths _ hx q fs rfl f hf') (hfs f hf').2
   | ratio q u =>
     cases hnamed with
     | ratio hf =>
-      have := ReqValRep.ratio (vals := valTable T V) (cells := pathCells T) (u := unitOf u)
+      have := ReqValRep.ratio (vals := valTable T V) (heap := heap) (u := unitOf u)
         (i := posOf V (.ratio q u)) (r := ratOf q) (n := q) (by simpa [valOf] using hget)
         (ratOf_spec hV.platform hf).1 (ratOf_spec hV.platform hf).2
       rwa [ratioUnitIr_unitOf] at this
@@ -280,9 +284,10 @@ theorem reqValRep_of_mem {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV
     | rows h => exact .rows (by simpa [valOf] using hget) (natRep_usz h)
 
 /-- A position that represents a value is the position of the value. -/
-theorem reqVal_of_rep {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV : GoodVals T V) :
+theorem reqVal_of_rep {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV : GoodVals T V)
+    {heap : eval.heap.Heap} (hcells : heap.cells.val = pathCells T) :
     ∀ (m : Nat) (x : ReqVal) (i : Nat), sizeOf x = m →
-      ReqValRep (valTable T V) (pathCells T) i x → V[i]? = some x := by
+      ReqValRep (valTable T V) heap i x → V[i]? = some x := by
   intro m
   induction m using Nat.strong_induction_on with
   | _ m ih =>
@@ -333,7 +338,7 @@ theorem reqVal_of_rep {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV : 
       obtain ⟨hr, hvv⟩ := hc
       subst hvv
       rw [reqVecOf_val (by simpa using length_le_max hc')] at hf
-      have hfe := factors_unique hT
+      have hfe := factors_unique hT hcells
         (fun f hf'' => ⟨hV.paths _ hmem n' fs' rfl f hf'', (hfs f hf'').2⟩) hf
       have h1 := (ratOf_spec hV.platform hf').2
       rw [hr] at h1

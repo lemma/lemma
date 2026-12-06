@@ -52,8 +52,8 @@ theorem kd_partsConflict_ranges {a b c d : Value} :
     exact ⟨s, ⟨l1, h1, e1, e2, i1, i2⟩, ⟨l2, h2, e3, e4, i3, i4⟩⟩
 
 theorem kd_parts_conflict_spec (heap : eval.heap.Heap) (a b : Usize) (x y : Value)
-    (nodes : List ir.program.Node) (hx : ValueRep nodes heap.cells.val a.val x)
-    (hy : ValueRep nodes heap.cells.val b.val y) :
+    (nodes : List ir.program.Node) (hx : ValueRep nodes heap a.val x)
+    (hy : ValueRep nodes heap b.val y) :
     eval.orders.parts_conflict heap a b ⦃ r => (r = true ↔ PartsConflict x y) ⦄ := by
   unfold eval.orders.parts_conflict
   step with kd_range_ends_range heap a x nodes hx as ⟨o, ho⟩
@@ -205,8 +205,8 @@ theorem kd_forall₂_getElem {α β : Type} {R : α → β → Prop} {l₁ : Lis
 
 theorem kd_conflict_loop_spec (heap : eval.heap.Heap) (a b : Slice Usize) (xs ys : List Value)
     (nodes : List ir.program.Node)
-    (hA : List.Forall₂ (ValueRep nodes heap.cells.val) (a.val.map (·.val)) xs)
-    (hB : List.Forall₂ (ValueRep nodes heap.cells.val) (b.val.map (·.val)) ys)
+    (hA : List.Forall₂ (ValueRep nodes heap) (a.val.map (·.val)) xs)
+    (hB : List.Forall₂ (ValueRep nodes heap) (b.val.map (·.val)) ys)
     (c0 : Bool) (i : Usize) (hi : i.val ≤ a.val.length)
     (hl : c0 = true → a.val.length = b.val.length) :
     eval.orders.conflict_loop heap a b c0 i ⦃ r =>
@@ -231,10 +231,10 @@ theorem kd_conflict_loop_spec (heap : eval.heap.Heap) (a b : Slice Usize) (xs ys
         have hjb : j.val < b.val.length := by omega
         step as ⟨x, hx⟩
         step as ⟨y, hy⟩
-        have hxr : ValueRep nodes heap.cells.val x.val xs[j.val] := by
+        have hxr : ValueRep nodes heap x.val xs[j.val] := by
           obtain ⟨_, h⟩ := kd_forall₂_getElem hA (by simpa using hlt')
           simpa [hx] using h
-        have hyr : ValueRep nodes heap.cells.val y.val ys[j.val] := by
+        have hyr : ValueRep nodes heap y.val ys[j.val] := by
           obtain ⟨_, h⟩ := kd_forall₂_getElem hB (by simpa [hlb] using hjb)
           simpa [hy] using h
         step with kd_parts_conflict_spec heap x y _ _ nodes hxr hyr as ⟨c', hc'⟩
@@ -263,8 +263,8 @@ theorem kd_conflict_loop_spec (heap : eval.heap.Heap) (a b : Slice Usize) (xs ys
 
 theorem kd_conflict_spec (heap : eval.heap.Heap) (a b : Slice Usize) (xs ys : List Value)
     (nodes : List ir.program.Node)
-    (hA : List.Forall₂ (ValueRep nodes heap.cells.val) (a.val.map (·.val)) xs)
-    (hB : List.Forall₂ (ValueRep nodes heap.cells.val) (b.val.map (·.val)) ys) :
+    (hA : List.Forall₂ (ValueRep nodes heap) (a.val.map (·.val)) xs)
+    (hB : List.Forall₂ (ValueRep nodes heap) (b.val.map (·.val)) ys) :
     eval.orders.conflict heap a b ⦃ r => (r = true ↔ Conflict xs ys) ⦄ := by
   unfold eval.orders.conflict
   have hla : xs.length = a.val.length := by simpa using hA.length_eq.symm
@@ -288,7 +288,7 @@ theorem kd_conflict_spec (heap : eval.heap.Heap) (a b : Slice Usize) (xs ys : Li
       omega
 
 theorem kd_empty_part_spec (heap : eval.heap.Heap) (p : Usize) (v : Value)
-    (nodes : List ir.program.Node) (hv : ValueRep nodes heap.cells.val p.val v) :
+    (nodes : List ir.program.Node) (hv : ValueRep nodes heap p.val v) :
     eval.orders.empty_part heap p ⦃ r => (r = true ↔ EmptyPart v) ⦄ := by
   unfold eval.orders.empty_part
   step with kd_range_ends_range heap p v nodes hv as ⟨o, ho⟩

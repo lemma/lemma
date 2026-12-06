@@ -26,11 +26,11 @@ theorem lookup_arity {c : Ctx} (hr : c.Representable) {t : Expr} {ks : List Expr
 
 section dispatch
 variable {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {memo : eval.outcome.Memo}
-  {place : eval.outcome.Place}
+  {place : eval.outcome.Place} {cursor : Usize}
 
 theorem step_eq_lookup {t : Usize} {ks : alloc.vec.Vec Usize}
     (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Lookup t ks)) :
-    eval.steps.step ctx heap memo place =
+    eval.steps.step ctx heap memo place cursor =
       eval.steps_lists.step_lookup ctx heap memo place t (alloc.vec.Vec.deref ks) := by
   unfold eval.steps.step
   rw [vec_index_ok _ _ _ hn]
@@ -41,7 +41,8 @@ theorem step_eq_lookup {t : Usize} {ks : alloc.vec.Vec Usize}
 
 theorem step_eq_unique {l : Usize}
     (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Unique l)) :
-    eval.steps.step ctx heap memo place = eval.steps_lists.step_keyed ctx heap memo place l false := by
+    eval.steps.step ctx heap memo place cursor =
+      eval.steps_lists.step_keyed ctx heap memo place l false cursor := by
   unfold eval.steps.step
   rw [vec_index_ok _ _ _ hn]
   simp only [Std.bind_ok]
@@ -51,7 +52,8 @@ theorem step_eq_unique {l : Usize}
 
 theorem step_eq_index {l : Usize}
     (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Index l)) :
-    eval.steps.step ctx heap memo place = eval.steps_lists.step_keyed ctx heap memo place l true := by
+    eval.steps.step ctx heap memo place cursor =
+      eval.steps_lists.step_keyed ctx heap memo place l true cursor := by
   unfold eval.steps.step
   rw [vec_index_ok _ _ _ hn]
   simp only [Std.bind_ok]
@@ -104,10 +106,11 @@ def lookupPlaces (Φ : Frame) (xt : Expr) (xks : List Expr) : List Place :=
 
 theorem lookup_distinct {es : List Entry}
     {Φ : Frame} {xt : Expr} {rest : List Place} {os' : List Outcome}
-    (hD : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) → Distinct rows)
+    {Q : List (Instance × List Value) → Prop}
+    (hD : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) → Q rows)
     (hgets : Gets (Memo.ofEntries es) (⟨Φ, xt⟩ :: rest) os') {xs : List Value}
     (hxs : os'.mapM Outcome.value? = some xs) :
-    ∀ rows vs', xs = .keyed rows :: vs' → Distinct rows := by
+    ∀ rows vs', xs = .keyed rows :: vs' → Q rows := by
   intro rows vs' hx
   cases hgets with
   | cons hm hr =>
@@ -125,13 +128,15 @@ theorem lookup_distinct {es : List Entry}
         obtain ⟨rfl, -⟩ := hx
         exact hD rows hm
 
-theorem step_lookup_char (hG : Helper.gather) (hS : Pure.strict)
+theorem step_lookup_char (hG : Helper.gather)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {L : Limits} {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
     (place : eval.outcome.Place) (t : Usize) (ks : Slice Usize) (Φ : Frame) (xt : Expr)
     (xks : List Expr) (hkl : ks.val.length < Usize.max)
     (hD : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) → Distinct rows)
-    (hΦ : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hRL : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) →
+      ∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2)
+    (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (ht : ExprRep ctx.program.exprs.nodes.val t.val xt)
     (hks : List.Forall₂ (ExprRep ctx.program.exprs.nodes.val) (ks.val.map (·.val)) xks)
     (hdef : ∀ os', Gets (Memo.ofEntries es) (lookupPlaces Φ xt xks) os' →
@@ -139,15 +144,15 @@ theorem step_lookup_char (hG : Helper.gather) (hS : Pure.strict)
     eval.steps_lists.step_lookup ctx heap memo place t ks ⦃ r =>
       ExtWf' ctx.program.exprs.nodes.val heap r.2 ∧ CellsSmall r.2 ∧
       match r.1 with
-      | .Need q => (∃ πq, PlaceRep ctx.program.exprs.nodes.val r.2.cells.val q πq) ∧
+      | .Need q _ => (∃ πq, PlaceRep ctx.program.exprs.nodes.val r.2 q πq) ∧
           r.2.cells.val.length ≤ heap.cells.val.length ∧
-          ∀ πq, PlaceRep ctx.program.exprs.nodes.val r.2.cells.val q πq →
+          ∀ πq, PlaceRep ctx.program.exprs.nodes.val r.2 q πq →
             ∃ pre post, lookupPlaces Φ xt xks = pre ++ πq :: post ∧
               Memo.ofEntries es πq = none ∧ ∀ r ∈ pre, Memo.ofEntries es r ≠ none
       | .Done rs o => ∃ os' o', Gets (Memo.ofEntries es) (lookupPlaces Φ xt xks) os' ∧
           strict os' (lookupOut c Φ) = some o' ∧
-          DoneRep ctx.program.exprs.nodes.val r.2.cells.val rs o (lookupPlaces Φ xt xks) o' ∧
-          r.2.cells.val.length ≤ heap.cells.val.length + 2 ⦄ := by
+          DoneRep ctx.program.exprs.nodes.val r.2 rs o (lookupPlaces Φ xt xks) o' ∧
+          r.2.cells.val.length ≤ heap.cells.val.length + 3 ⦄ := by
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hsm : CellsSmall heap := hE.2.2.2.2.2.2.2.2
   unfold eval.steps_lists.step_lookup
@@ -159,7 +164,7 @@ theorem step_lookup_char (hG : Helper.gather) (hS : Pure.strict)
     rw [deref_val, hexprs]; exact .cons ht hks
   have hpr := places_of_rep place.frame Φ (alloc.vec.Vec.deref exprs) (xt :: xks) hΦ hx
   step with hpr as ⟨reads, hreads⟩
-  have hreads' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap.cells.val)
+  have hreads' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
       (alloc.vec.Vec.deref reads).val (lookupPlaces Φ xt xks) := by
     rw [deref_val]; exact hreads
   obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ :=
@@ -176,18 +181,23 @@ theorem step_lookup_char (hG : Helper.gather) (hS : Pure.strict)
     simp only [Std.bind_ok]
     obtain ⟨os', hos, hgets⟩ := hgot os hgr
     have hP := pureEnv_self' hE
-    obtain ⟨sr, hsr, hspec⟩ := hS ctx heap c (alloc.vec.Vec.deref os) os' hP (by rw [deref_val]; exact hos)
+    obtain ⟨sr, heapS, hsr, hgS, hspec⟩ := s1_spec_exists_pair
+      (s1_strict hwf (s1_pure_room hP) (alloc.vec.Vec.deref os) (by rw [deref_val]; exact hos))
     rw [hsr]
-    simp only [Std.bind_ok]
+    simp only [Std.bind_ok, uncurry]
     cases sr with
     | Values vs =>
+      have hS : heap = heapS := (s1_strict_values_heap hsr).symm
+      subst hS
       obtain ⟨xs, hxs, hvs⟩ := hspec
       have hval : strict os' (lookupOut c Φ) = lookupOut c Φ xs := strict_values' hxs _
-      have hvr : ValuesRep ctx.program.exprs.nodes.val heap.cells.val (alloc.vec.Vec.deref vs) xs := by
+      have hvr : ValuesRep ctx.program.exprs.nodes.val heap (alloc.vec.Vec.deref vs) xs := by
         rw [ValuesRep, deref_val]; exact hvs
       have hD := lookup_distinct hD (rest := (xks.map fun e => ⟨Φ, e⟩)) hgets hxs
-      have hΦ' : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ := hΦ
+      have hRL := lookup_distinct hRL (rest := (xks.map fun e => ⟨Φ, e⟩)) hgets hxs
+      have hΦ' : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ := hΦ
       have hsp := kd_lookup_out_spec ctx heap c place.frame Φ (alloc.vec.Vec.deref vs) xs hP hΦ' hvr hD
+        hRL
       obtain ⟨⟨r, heap'⟩, hr, hg, hrep⟩ := spec_imp_exists hsp
       dsimp only
       rw [hr]
@@ -208,22 +218,25 @@ theorem step_lookup_char (hG : Helper.gather) (hS : Pure.strict)
           exact ⟨placesMono hg.1 hreads, hrep⟩
     | Violation o =>
       obtain ⟨hnall, hor⟩ := hspec
-      have hval : strict os' (lookupOut c Φ) = Outcome.needed os' := strict_needed' hnall _
+      have hval : strict os' (lookupOut c Φ) = Outcome.combined os' := strict_needed' hnall _
       dsimp only
-      refine (spec_ok _).mpr ⟨hg0, hsm, ?_⟩
-      cases hnd : Outcome.needed os' with
+      refine (spec_ok _).mpr ⟨hgS.toExt', hgS.2.2.2 hsm, ?_⟩
+      cases hnd : Outcome.combined os' with
       | none => rw [hnd] at hor; exact hor.elim
       | some o'' =>
         rw [hnd] at hor
-        exact ⟨os', o'', hgets, by rw [hval, hnd], ⟨hreads, hor⟩, by show heap.cells.val.length ≤ heap.cells.val.length + 2; omega⟩
+        exact ⟨os', o'', hgets, by rw [hval, hnd], ⟨placesMono hgS.1 hreads, hor⟩,
+          by show heapS.cells.val.length ≤ heap.cells.val.length + 3; have := hgS.2.2.1; omega⟩
 
-theorem step_lookup_fail (hG : Helper.gather) (hS : Pure.strict)
+theorem step_lookup_fail (hG : Helper.gather)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {L : Limits} {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
     (place : eval.outcome.Place) (t : Usize) (ks : Slice Usize) (Φ : Frame) (xt : Expr)
     (xks : List Expr) (hkl : ks.val.length < Usize.max)
     (hD : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) → Distinct rows)
-    (hΦ : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hRL : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) →
+      ∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2)
+    (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (ht : ExprRep ctx.program.exprs.nodes.val t.val xt)
     (hks : List.Forall₂ (ExprRep ctx.program.exprs.nodes.val) (ks.val.map (·.val)) xks)
     (os' : List Outcome) (hgets : Gets (Memo.ofEntries es) (lookupPlaces Φ xt xks) os')
@@ -241,7 +254,7 @@ theorem step_lookup_fail (hG : Helper.gather) (hS : Pure.strict)
   obtain ⟨reads, hreadsr, hreads⟩ := spec_imp_exists hpr
   rw [hreadsr]
   simp only [Std.bind_ok]
-  have hreads' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap.cells.val)
+  have hreads' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
       (alloc.vec.Vec.deref reads).val (lookupPlaces Φ xt xks) := by
     rw [deref_val]; exact hreads
   obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ :=
@@ -250,17 +263,22 @@ theorem step_lookup_fail (hG : Helper.gather) (hS : Pure.strict)
   rw [hgr]
   simp only [Std.bind_ok]
   have hP := pureEnv_self' hE
-  obtain ⟨sr, hsr, hspec⟩ := hS ctx heap c (alloc.vec.Vec.deref os) os' hP (by rw [deref_val]; exact hos)
+  obtain ⟨sr, heapS, hsr, hgS, hspec⟩ := s1_spec_exists_pair
+    (s1_strict hwf (s1_pure_room hP) (alloc.vec.Vec.deref os) (by rw [deref_val]; exact hos))
   rw [hsr]
-  simp only [Std.bind_ok]
+  simp only [Std.bind_ok, uncurry]
   cases sr with
   | Values vs =>
+    have hS : heap = heapS := (s1_strict_values_heap hsr).symm
+    subst hS
     obtain ⟨xs, hxs, hvs⟩ := hspec
     have hval : strict os' (lookupOut c Φ) = lookupOut c Φ xs := strict_values' hxs _
-    have hvr : ValuesRep ctx.program.exprs.nodes.val heap.cells.val (alloc.vec.Vec.deref vs) xs := by
+    have hvr : ValuesRep ctx.program.exprs.nodes.val heap (alloc.vec.Vec.deref vs) xs := by
       rw [ValuesRep, deref_val]; exact hvs
     have hD := lookup_distinct hD (rest := (xks.map fun e => ⟨Φ, e⟩)) hgets hxs
+    have hRL := lookup_distinct hRL (rest := (xks.map fun e => ⟨Φ, e⟩)) hgets hxs
     have hsp := kd_lookup_out_spec ctx heap c place.frame Φ (alloc.vec.Vec.deref vs) xs hP hΦ hvr hD
+      hRL
     obtain ⟨⟨r, heap'⟩, hr, hg, hrep⟩ := spec_imp_exists hsp
     dsimp only
     rw [hr]
@@ -273,7 +291,7 @@ theorem step_lookup_fail (hG : Helper.gather) (hS : Pure.strict)
       | some o'' => rw [hval, hap] at hnone; cases hnone
   | Violation o =>
     obtain ⟨hnall, hor⟩ := hspec
-    have hval : strict os' (lookupOut c Φ) = Outcome.needed os' := strict_needed' hnall _
+    have hval : strict os' (lookupOut c Φ) = Outcome.combined os' := strict_needed' hnall _
     rw [hval] at hnone
     rw [hnone] at hor
     exact hor.elim
@@ -297,7 +315,6 @@ theorem lookup_keys_small {c : Ctx} (hr : c.Representable) {xt : Expr} {xks : Li
 program (the premise of `StepAt`: `c.prog.HasExpr π.expr`). -/
 theorem stepAt_lookup : StepRefines.lookup := by
   have hG := helper_gather
-  have hS := pure_strict
   apply stepAt_of_bodyE
   intro ctx heap c L memo es place π hE hpl hfam hHas' hEx
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
@@ -315,8 +332,11 @@ theorem stepAt_lookup : StepRefines.lookup := by
   rename_i t ks hn ht hks
   have hD : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) → Distinct rows := by
     intro rows hm
-    obtain ⟨E, hAE, hRE, hh⟩ := hEx
-    exact lookup_tables_distinct hE.2.2.2.2.2.2.1 hAE hRE hh (by simp) hm
+    exact hEx.lookupDistinct xt xks rfl _ (by simp) rows hm
+  have hRL : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) →
+      ∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2 := by
+    intro rows hm
+    exact hEx.lookupRangeLast xt xks rfl rows hm
   rw [step_eq_lookup hn]
   have hkl' : (alloc.vec.Vec.deref ks).val.length < Usize.max := by
     rw [deref_val]
@@ -326,7 +346,7 @@ theorem stepAt_lookup : StepRefines.lookup := by
     rw [deref_val]; simpa [ids] using hks
   by_cases hdef : ∀ os', Gets (Memo.ofEntries es) (lookupPlaces Φ xt xks) os' →
       strict os' (lookupOut c Φ) ≠ none
-  · have hch := step_lookup_char hG hS hE place t (alloc.vec.Vec.deref ks) Φ xt xks hkl' hD hΦ ht hks' hdef
+  · have hch := step_lookup_char hG hE place t (alloc.vec.Vec.deref ks) Φ xt xks hkl' hD hRL hΦ ht hks' hdef
     apply stepBody_of_char'
     · intro s heap' hok
       obtain ⟨⟨s0, h0⟩, hr0, hg, hcs, hpost⟩ := spec_imp_exists hch
@@ -336,10 +356,10 @@ theorem stepAt_lookup : StepRefines.lookup := by
       cases s0 with
       | Done rs o =>
         obtain ⟨os', o', hgets, hstr, hd, hgl⟩ := hpost
-        have hgl' : h0.cells.val.length ≤ heap.cells.val.length + 2 := hgl
+        have hgl' : h0.cells.val.length ≤ heap.cells.val.length + 3 := hgl
         exact ⟨_, _, hd, Step.lookup hgets hstr, by
           omega⟩
-      | Need q =>
+      | Need q k =>
         obtain ⟨hex, hl0, hn'⟩ := hpost
         refine ⟨hex, Nat.le_add_right_of_le hl0, fun πq hπq M' rs' o' hext hstep => ?_⟩
         cases hstep
@@ -350,7 +370,7 @@ theorem stepAt_lookup : StepRefines.lookup := by
         obtain ⟨⟨s0, h0⟩, hr0, hg, hcs, hpost⟩ := spec_imp_exists hch
         cases s0 with
         | Done rs1 o1 => exact ⟨rs1, o1, h0, hr0⟩
-        | Need q =>
+        | Need q k =>
           obtain ⟨hex, hl0, hn'⟩ := hpost
           obtain ⟨πq, hπq⟩ := hex
           obtain ⟨pre, post, h1, h2, h3⟩ := hn' πq hπq
@@ -365,7 +385,7 @@ theorem stepAt_lookup : StepRefines.lookup := by
       by_contra hcon
       exact hdef (fun os' hg hs => hcon ⟨os', hg, by simpa using hs⟩)
     obtain ⟨os', hgets, hnone⟩ := hdef'
-    obtain ⟨e', hfail⟩ := step_lookup_fail hG hS hE place t (alloc.vec.Vec.deref ks) Φ xt xks hkl' hD
+    obtain ⟨e', hfail⟩ := step_lookup_fail hG hE place t (alloc.vec.Vec.deref ks) Φ xt xks hkl' hD hRL
       hΦ ht hks' os' hgets hnone
     apply stepBody_of_char'
     · intro s heap' hok

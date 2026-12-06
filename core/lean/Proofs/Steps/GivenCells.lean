@@ -20,7 +20,7 @@ theorem given_index_cell (heap : eval.heap.Heap) (i : Usize) (c : eval.heap.Cell
   simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, h]
 
 theorem given_instance_definition (heap : eval.heap.Heap) (i d p : Usize)
-    (args : alloc.vec.Vec eval.heap.Arg)
+    (args : eval.heap.Span)
     (h : heap.cells.val[i.val]? = some (.Instance d p args)) :
     eval.cells.instance_definition heap i = ok d := by
   unfold eval.cells.instance_definition
@@ -28,16 +28,23 @@ theorem given_instance_definition (heap : eval.heap.Heap) (i d p : Usize)
   simp
 
 theorem given_instance_path (heap : eval.heap.Heap) (i d p : Usize)
-    (args : alloc.vec.Vec eval.heap.Arg)
+    (args : eval.heap.Span)
     (h : heap.cells.val[i.val]? = some (.Instance d p args)) :
     eval.cells.instance_path heap i = ok p := by
   unfold eval.cells.instance_path
   rw [given_index_cell heap i _ h]
   simp
 
-theorem given_frame_instance (heap : eval.heap.Heap) (f i : Usize)
-    (bs : alloc.vec.Vec eval.heap.Bind) (o : Option Usize)
-    (h : heap.cells.val[f.val]? = some (.Frame i bs o)) :
+theorem given_frame_root_instance (heap : eval.heap.Heap) (f i : Usize) (o : Option Usize)
+    (h : heap.cells.val[f.val]? = some (.FrameRoot i o)) :
+    eval.cells.frame_instance heap f = ok i := by
+  unfold eval.cells.frame_instance
+  rw [given_index_cell heap f _ h]
+  simp
+
+theorem given_frame_instance (heap : eval.heap.Heap) (f i : Usize) (o : Option Usize)
+    (b : eval.heap.Bind) (p : Usize)
+    (h : heap.cells.val[f.val]? = some (.Frame i o b p)) :
     eval.cells.frame_instance heap f = ok i := by
   unfold eval.cells.frame_instance
   rw [given_index_cell heap f _ h]
@@ -58,7 +65,7 @@ theorem given_instance_of_value_other (heap : eval.heap.Heap) (v : Usize) (c : e
   cases c <;> first | exact absurd rfl (hc _) | simp
 
 /-- The thunk of the first argument that binds a label, as `Instance.argument`. -/
-theorem given_instance_argument_loop (label : Usize) (args : alloc.vec.Vec eval.heap.Arg)
+theorem given_instance_argument_loop (label : Usize) (args : Slice eval.heap.Arg)
     (found : Option Usize) (i : Usize) (hi : i.val ≤ args.val.length)
     (hf : found = ((args.val.take i.val).find? (fun a => a.label = label)).map (·.thunk)) :
     eval.cells.instance_argument_loop label args found i
@@ -87,7 +94,7 @@ theorem given_instance_argument_loop (label : Usize) (args : alloc.vec.Vec eval.
       simp
     · have hn' : fnd = none := by simpa using hn
       simp only [core.option.Option.is_none, hn']
-      simp only [Option.isNone_none, ite_true, alloc.vec.Vec.len]
+      simp only [Option.isNone_none, ite_true]
       split
       · rename_i hlt
         have hj' : j.val < args.val.length := by scalar_tac

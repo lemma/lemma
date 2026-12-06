@@ -93,40 +93,6 @@ theorem ids_loop_spec (es : alloc.vec.Vec Usize) (out : alloc.vec.Vec Usize)
     unfold idsBody
     simp only [hc, ↓reduceIte]
 
-/-- The ids that a node has outside the bodies of list operators: the operand of a list operator
-with a body, and the parts of any other node. -/
-def partsOut : ir.program.Node → List Nat
-  | .Given _ (some j) => [j.val]
-  | .Project e _ _ _ => [e.val]
-  | .Apply _ _ args => args.val.map (·.expr.val)
-  | .Unit fs => fs.val.map (·.instance.val)
-  | .Prim _ es => ids es
-  | .Range a b => [a.val, b.val]
-  | .Lower e => [e.val]
-  | .Upper e => [e.val]
-  | .Member a b => [a.val, b.val]
-  | .And es => ids es
-  | .Or es => ids es
-  | .Choose d bs _ => d.val :: bs.val.flatMap fun b => [b.condition.val, b.value.val]
-  | .Violate _ es _ => ids es
-  | .List es _ => ids es
-  | .Append a b => [a.val, b.val]
-  | .Map l _ => [l.val]
-  | .Filter l _ => [l.val]
-  | .Sort l _ _ => [l.val]
-  | .Find l _ => [l.val]
-  | .Any l _ => [l.val]
-  | .All l _ => [l.val]
-  | .Sum l _ _ => [l.val]
-  | .Product l _ => [l.val]
-  | .Top a b => [a.val, b.val]
-  | .First e => [e.val]
-  | .Last e => [e.val]
-  | .Unique e => [e.val]
-  | .Index e => [e.val]
-  | .Lookup t ks => t.val :: ids ks
-  | _ => []
-
 theorem new_val : (alloc.vec.Vec.new Usize).val = [] := by simp [alloc.vec.Vec.new]
 
 theorem apply_loop_spec (args : alloc.vec.Vec ir.program.Argument)
@@ -302,75 +268,75 @@ theorem branch_flat_length (bs : List ir.program.Branch) :
   | nil => simp
   | cons x xs ih => simp [ih]; omega
 
-/-- `parts_outside_bodies` gives `partsOut`. -/
-theorem parts_outside_bodies_spec (n : ir.program.Node) (h : (partsOut n).length < Usize.max) :
-    eval.context.parts_outside_bodies n ⦃ r => ids r = partsOut n ⦄ := by
+/-- `parts_outside_bodies` gives `partsOutside`. -/
+theorem parts_outside_bodies_spec (n : ir.program.Node) (h : (partsOutside n).length < Usize.max) :
+    eval.context.parts_outside_bodies n ⦃ r => ids r = partsOutside n ⦄ := by
   unfold eval.context.parts_outside_bodies
   cases n with
-  | Boolean b => simp [partsOut, ids]
-  | Number r => simp [partsOut, ids]
-  | Text v => simp [partsOut, ids]
+  | Boolean b => simp [partsOutside, ids]
+  | Number r => simp [partsOutside, ids]
+  | Text v => simp [partsOutside, ids]
   | Given l fb =>
     cases fb with
-    | none => simp [partsOut, ids]
-    | some e => simpa [partsOut] using push_new e
-  | SelfInstance => simp [partsOut, ids]
-  | Name _ => simp [partsOut, ids]
-  | Binder _ => simp [partsOut, ids]
-  | Project e _ _ _ => simpa [partsOut] using push_new e
+    | none => simp [partsOutside, ids]
+    | some e => simpa [partsOutside] using push_new e
+  | SelfInstance => simp [partsOutside, ids]
+  | Name _ => simp [partsOutside, ids]
+  | Binder _ => simp [partsOutside, ids]
+  | Project e _ _ _ => simpa [partsOutside] using push_new e
   | Apply d n args =>
-    simp only [partsOut, List.length_map] at h
-    simpa [partsOut] using apply_loop_spec args (by omega)
+    simp only [partsOutside, List.length_map] at h
+    simpa [partsOutside] using apply_loop_spec args (by omega)
   | Unit fs =>
-    simp only [partsOut, List.length_map] at h
-    simpa [partsOut] using factors_loop_spec fs (by omega)
+    simp only [partsOutside, List.length_map] at h
+    simpa [partsOutside] using factors_loop_spec fs (by omega)
   | Prim o es =>
-    simp only [partsOut, ids, List.length_map] at h
-    exact spec_mono (loop2_spec es (by omega)) (by intro r hr; simp [ids, partsOut, hr])
-  | Range a b => simpa [partsOut] using push_new_two a b
-  | Lower e => simpa [partsOut] using push_new e
-  | Upper e => simpa [partsOut] using push_new e
-  | Member a b => simpa [partsOut] using push_new_two a b
+    simp only [partsOutside, ids, List.length_map] at h
+    exact spec_mono (loop2_spec es (by omega)) (by intro r hr; simp [ids, partsOutside, hr])
+  | Range a b => simpa [partsOutside] using push_new_two a b
+  | Lower e => simpa [partsOutside] using push_new e
+  | Upper e => simpa [partsOutside] using push_new e
+  | Member a b => simpa [partsOutside] using push_new_two a b
   | And es =>
-    simp only [partsOut, ids, List.length_map] at h
-    exact spec_mono (loop3_spec es (by omega)) (by intro r hr; simp [ids, partsOut, hr])
+    simp only [partsOutside, ids, List.length_map] at h
+    exact spec_mono (loop3_spec es (by omega)) (by intro r hr; simp [ids, partsOutside, hr])
   | Or es =>
-    simp only [partsOut, ids, List.length_map] at h
-    exact spec_mono (loop4_spec es (by omega)) (by intro r hr; simp [ids, partsOut, hr])
+    simp only [partsOutside, ids, List.length_map] at h
+    exact spec_mono (loop4_spec es (by omega)) (by intro r hr; simp [ids, partsOutside, hr])
   | Choose d bs t =>
-    simp only [partsOut, List.length_cons, branch_flat_length] at h
+    simp only [partsOutside, List.length_cons, branch_flat_length] at h
     refine spec_bind (push_new_val d) ?_
     intro p hp
     refine spec_mono (branches_loop_spec bs p (by rw [hp]; simp; omega)) ?_
     intro r hr
-    simp [ids, hr, hp, partsOut, List.map_flatMap]
+    simp [ids, hr, hp, partsOutside, List.map_flatMap]
   | Violate g es t =>
-    simp only [partsOut, ids, List.length_map] at h
-    exact spec_mono (loop6_spec es (by omega)) (by intro r hr; simp [ids, partsOut, hr])
+    simp only [partsOutside, ids, List.length_map] at h
+    exact spec_mono (loop6_spec es (by omega)) (by intro r hr; simp [ids, partsOutside, hr])
   | List es t =>
-    simp only [partsOut, ids, List.length_map] at h
-    exact spec_mono (loop7_spec es (by omega)) (by intro r hr; simp [ids, partsOut, hr])
-  | Append a b => simpa [partsOut] using push_new_two a b
-  | Map l b => simpa [partsOut] using push_new l
-  | Filter l b => simpa [partsOut] using push_new l
-  | «Sort» l b d => simpa [partsOut] using push_new l
-  | Find l b => simpa [partsOut] using push_new l
-  | Any l b => simpa [partsOut] using push_new l
-  | All l b => simpa [partsOut] using push_new l
-  | Sum l b t => simpa [partsOut] using push_new l
-  | Product l b => simpa [partsOut] using push_new l
-  | Top a b => simpa [partsOut] using push_new_two a b
-  | First e => simpa [partsOut] using push_new e
-  | Last e => simpa [partsOut] using push_new e
-  | Unique e => simpa [partsOut] using push_new e
-  | Index e => simpa [partsOut] using push_new e
+    simp only [partsOutside, ids, List.length_map] at h
+    exact spec_mono (loop7_spec es (by omega)) (by intro r hr; simp [ids, partsOutside, hr])
+  | Append a b => simpa [partsOutside] using push_new_two a b
+  | Map l b => simpa [partsOutside] using push_new l
+  | Filter l b => simpa [partsOutside] using push_new l
+  | «Sort» l b d => simpa [partsOutside] using push_new l
+  | Find l b => simpa [partsOutside] using push_new l
+  | Any l b => simpa [partsOutside] using push_new l
+  | All l b => simpa [partsOutside] using push_new l
+  | Sum l b t => simpa [partsOutside] using push_new l
+  | Product l b => simpa [partsOutside] using push_new l
+  | Top a b => simpa [partsOutside] using push_new_two a b
+  | First e => simpa [partsOutside] using push_new e
+  | Last e => simpa [partsOutside] using push_new e
+  | Unique e => simpa [partsOutside] using push_new e
+  | Index e => simpa [partsOutside] using push_new e
   | Lookup t ks =>
-    simp only [partsOut, ids, List.length_cons, List.length_map] at h
+    simp only [partsOutside, ids, List.length_cons, List.length_map] at h
     refine spec_bind (push_new_val t) ?_
     intro p hp
     refine spec_mono (loop8_spec ks p (by rw [hp]; simp; omega)) ?_
     intro r hr
-    simp [ids, hr, hp, partsOut]
-  | SizeOf m u => simp [partsOut, ids]
+    simp [ids, hr, hp, partsOutside]
+  | SizeOf m u => simp [partsOutside, ids]
 
 end Lemma.Link.Encode

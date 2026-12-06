@@ -14,7 +14,7 @@ open Classical
 variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
   {M : Memo}
 
-theorem stepEx_leaf (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_leaf (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.leaf e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   subst hπ
@@ -37,7 +37,7 @@ theorem stepEx_leaf (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {
       (by simpa [Expr.parts] using hx)
   | _ => exact hf.elim
 
-theorem stepEx_apply (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_apply (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.apply e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   subst hπ
@@ -59,7 +59,7 @@ theorem memberTy_some {P : Program} {d l : Nat} {T : Ty} (h : P.memberTy d l = s
       simp only [hD, hm, Option.bind_some, Option.map_some, Option.some.injEq] at h
       exact ⟨D, m, rfl, hm, h⟩
 
-theorem stepEx_read (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_read (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.read e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   subst hπ
@@ -161,7 +161,7 @@ theorem sizeOut_isSome {c : Ctx} {Φ : Frame} {m u : Nat} {oe : Outcome}
 
 /-- The place of the size of a unit. It has a step when the table of the definition of the instance
 has the unit (`hsz`): the framed places of sizes (`FramedG`) do not say so. -/
-theorem stepEx_sizeOf (E : PEnv c A L Lower Fr Inv π M) {j : Instance} {m u : Nat}
+theorem stepEx_sizeOf (E : PEnvB c A L Lower Fr Inv π M) {j : Instance} {m u : Nat}
     (hπ : π = ⟨j.sizeFrame, .sizeOf m u⟩) (hj : InstTy c.prog A j)
     (hsz : ∃ (D : Definition) (e : Expr), c.prog.definitions[j.definition]? = some D ∧
       D.size m u = some e) :

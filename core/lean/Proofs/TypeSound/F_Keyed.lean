@@ -78,16 +78,16 @@ theorem keyMember_KP (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : 
       cases hv with
       | scalar h => first | exact h | (rename_i r; cases r <;> exact h)
 
-theorem labels_KP (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hS : Setup c A L) (hSd : SoundIn c A Mi) {j : Instance} (hj : InstTy c.prog A j)
-    {D : Definition} (hD : c.prog.definitions[j.definition]? = some D)
-    (g : MemberDecl → Option KeyPart)
-    (hg : ∀ m kp, g m = some kp → ∃ e, m.ty = .elem e ∧ e.keyPart? = some kp)
+/-- The places of the members of the labels `labels` and the key parts `g` gives their members are
+related by `X` when every member with a key part is. -/
+theorem labels_forall₂ {j : Instance} {D : Definition} (g : MemberDecl → Option KeyPart)
+    (X : Place → KeyPart → Prop)
+    (hX : ∀ l m kp, D.member l = some m → g m = some kp → X ⟨j.frame l, m.expr⟩ kp)
     (labels : List Nat) {places : List Place} {ps : List KeyPart}
     (h1 : labels.mapM (fun l => (D.member l).map fun m => (⟨j.frame l, m.expr⟩ : Place)) =
       some places)
     (h2 : labels.mapM (fun l => (D.member l).bind g) = some ps) :
-    List.Forall₂ (fun π kp => ∀ o, Mi π = some o → KP o kp) places ps := by
+    List.Forall₂ X places ps := by
   induction labels generalizing places ps with
   | nil =>
     simp at h1 h2
@@ -111,24 +111,46 @@ theorem labels_KP (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Mem
             rw [hk, hr2] at h2
             simp at h1 h2
             subst h1 h2
-            obtain ⟨e, hty, hk'⟩ := hg m kp hk
-            exact List.Forall₂.cons (keyMember_KP I hS hSd hj hD hm hty hk') (ih hr1 hr2)
+            exact List.Forall₂.cons (hX l m kp hm hk) (ih hr1 hr2)
+
+theorem labels_KP (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hS : Setup c A L) (hSd : SoundIn c A Mi) {j : Instance} (hj : InstTy c.prog A j)
+    {D : Definition} (hD : c.prog.definitions[j.definition]? = some D)
+    (g : MemberDecl → Option KeyPart)
+    (hg : ∀ m kp, g m = some kp → ∃ e, m.ty = .elem e ∧ e.keyPart? = some kp)
+    (labels : List Nat) {places : List Place} {ps : List KeyPart}
+    (h1 : labels.mapM (fun l => (D.member l).map fun m => (⟨j.frame l, m.expr⟩ : Place)) =
+      some places)
+    (h2 : labels.mapM (fun l => (D.member l).bind g) = some ps) :
+    List.Forall₂ (fun π kp => ∀ o, Mi π = some o → KP o kp) places ps :=
+  labels_forall₂ g _ (fun _ m kp hm hk => by
+    obtain ⟨e, hty, hk'⟩ := hg m kp hk
+    exact keyMember_KP I hS hSd hj hD hm hty hk') labels h1 h2
+
+/-- The places of the key of an instance and the parts of the key of its definition are related by
+`X` when every member of the key, of a type of an element with a key part, is. -/
+theorem keyPlaces_forall₂ {P : Program} {j : Instance} {D : Definition}
+    (hD : P.definitions[j.definition]? = some D) (X : Place → KeyPart → Prop)
+    (hX : ∀ l m e kp, D.member l = some m → m.ty = .elem e → e.keyPart? = some kp →
+      X ⟨j.frame l, m.expr⟩ kp)
+    {ps : List KeyPart} {places : List Place} (hkp : D.keyParts = some ps)
+    (hpl : keyPlaces P j = some places) : List.Forall₂ X places ps := by
+  simp only [keyPlaces, hD, Option.bind_some] at hpl
+  refine labels_forall₂
+    (fun m => match m.ty with
+      | .elem e => e.keyPart?
+      | _ => none) X (fun l m kp hm h => ?_) D.key hpl hkp
+  cases hty : m.ty with
+  | elem e => rw [hty] at h; exact hX l m e kp hm hty h
+  | list e => rw [hty] at h; simp at h
+  | keyed s ps => rw [hty] at h; simp at h
 
 theorem keyPlaces_KP (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
     (hS : Setup c A L) (hSd : SoundIn c A Mi) {j : Instance} (hj : InstTy c.prog A j)
     {D : Definition} (hD : c.prog.definitions[j.definition]? = some D) {ps : List KeyPart}
     {places : List Place} (hkp : D.keyParts = some ps) (hpl : keyPlaces c.prog j = some places) :
-    List.Forall₂ (fun π kp => ∀ o, Mi π = some o → KP o kp) places ps := by
-  simp only [keyPlaces, hD, Option.bind_some] at hpl
-  refine labels_KP I hS hSd hj hD
-    (fun m => match m.ty with
-      | .elem e => e.keyPart?
-      | _ => none) ?_ D.key hpl hkp
-  intro m kp h
-  cases hty : m.ty with
-  | elem e => rw [hty] at h; exact ⟨e, rfl, h⟩
-  | list e => rw [hty] at h; simp at h
-  | keyed s ps => rw [hty] at h; simp at h
+    List.Forall₂ (fun π kp => ∀ o, Mi π = some o → KP o kp) places ps :=
+  keyPlaces_forall₂ hD _ (fun _ _ _ _ hm hty hk => keyMember_KP I hS hSd hj hD hm hty hk) hkp hpl
 
 theorem gets_KP {M : Memo} {ps : List Place} {os : List Outcome}
     (h : Gets M ps os) {kps : List KeyPart}

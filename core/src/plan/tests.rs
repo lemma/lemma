@@ -5,7 +5,7 @@ use crate::ir::annotations::{AnnNode, Annotations, MemberAnn};
 use crate::ir::program::{Argument, Definition, Exprs, MeasureDecl, Member, Node, Program};
 use crate::ir::syntax::{Elem, Op, Ty};
 use crate::math::rationals::from_i64;
-use crate::plan::bound::{program_bound, sat_add, sat_mul, too_large, CAP, INDEX_LIMIT, LONGEST};
+use crate::plan::bound::{program_bound, sat_add, sat_mul, too_large, CAP, LONGEST};
 use crate::plan::lengths::frames_of_all;
 use crate::plan::occurrences::{applications, definition_occurrences};
 use crate::plan::reports::{Limits, Reason, Rejection, Report, Root, Spot};
@@ -33,7 +33,7 @@ fn number(label: usize, expr: usize) -> Member {
 
 /// One definition with `x = given` (label 0) and `y = x + 1` (label 1), planned.
 /// Expressions: 0 `given`, 1 `x`, 2 `1`, 3 `x + 1`. Annotations: 0 given, 1 name, 2 one, 3 sum.
-fn base() -> (Program, Annotations) {
+pub(super) fn base() -> (Program, Annotations) {
     let mut exprs = Exprs::new();
     let given = exprs.intern(Node::Given(0, None));
     let name = exprs.intern(Node::Name(0));
@@ -78,7 +78,7 @@ fn base() -> (Program, Annotations) {
     (program, annotations)
 }
 
-fn limits() -> Limits {
+pub(super) fn limits() -> Limits {
     Limits {
         steps: 100,
         rows: 10,
@@ -153,9 +153,9 @@ fn same_reason(a: &Reason, b: &Reason) -> bool {
         | (Reason::TooManyMeasures, Reason::TooManyMeasures)
         | (Reason::TooManyOccurrences, Reason::TooManyOccurrences)
         | (Reason::TooManyBodyOccurrences, Reason::TooManyBodyOccurrences)
-        | (Reason::TooManyIndexPairs, Reason::TooManyIndexPairs)
         | (Reason::BoundAboveSteps, Reason::BoundAboveSteps)
-        | (Reason::BoundAboveLongest, Reason::BoundAboveLongest) => true,
+        | (Reason::BoundAboveLongest, Reason::BoundAboveLongest)
+        | (Reason::RoomAboveLimit, Reason::RoomAboveLimit) => true,
         (Reason::AnnotationShape(x), Reason::AnnotationShape(y))
         | (Reason::UnresolvedName(x), Reason::UnresolvedName(y))
         | (Reason::UnknownDefinition(x), Reason::UnknownDefinition(y))
@@ -166,6 +166,7 @@ fn same_reason(a: &Reason, b: &Reason) -> bool {
         | (Reason::NoType(x), Reason::NoType(y))
         | (Reason::SizeNoType(x), Reason::SizeNoType(y))
         | (Reason::Length(x), Reason::Length(y)) => x == y,
+        (Reason::UnitSpanTooLarge(a, b), Reason::UnitSpanTooLarge(c, d)) => a == c && b == d,
         (Reason::TableMeasureOutOfRange(x), Reason::TableMeasureOutOfRange(y))
         | (Reason::DuplicateUnitName(x), Reason::DuplicateUnitName(y))
         | (Reason::TooManyMembers(x), Reason::TooManyMembers(y)) => x == y,
@@ -500,7 +501,7 @@ fn frames_and_the_bound_follow_the_applications() {
 
 /// The base program with `z = map [1] with the element` (label 2). Annotations 4 to 7: the
 /// number, the list, the element, the map.
-fn mapping(element_rank: usize) -> (Program, Annotations) {
+pub(super) fn mapping(element_rank: usize) -> (Program, Annotations) {
     let (mut program, mut annotations) = base();
     let one = 2;
     let list = program.exprs.intern(Node::List(vec![one], Elem::Number));
@@ -682,35 +683,22 @@ fn too_large_of(program: &Program, annotations: &Annotations) -> bool {
 }
 
 #[test]
-fn the_index_pairs_above_the_limit_are_a_size_rejection() {
-    assert_eq!(INDEX_LIMIT, 1 << 40);
+fn index_expressions_over_lists_within_longest_are_not_too_large() {
     let side = 1 << 20;
-    let (program, annotations) = indexing(1, side, side);
+    let (program, annotations) = indexing(2, side, side);
     assert!(!too_large_of(&program, &annotations));
-    let (program, annotations) = indexing(1, side, side + 1);
-    assert!(too_large_of(&program, &annotations));
-    assert!(has(
+    assert!(!has(
         &reports(&program, &annotations, &limits()),
         Spot::Program,
         Rejection::Size
     ));
-    let (program, annotations) = indexing(1, side + 1, side);
-    assert!(too_large_of(&program, &annotations));
-}
-
-#[test]
-fn the_index_pairs_of_all_the_occurrences_are_summed() {
-    let side = 1 << 20;
-    let (program, annotations) = indexing(2, side, side);
-    assert!(too_large_of(&program, &annotations));
-    let (program, annotations) = indexing(2, side, side / 2);
-    assert!(!too_large_of(&program, &annotations));
-}
-
-#[test]
-fn the_index_pairs_saturate() {
     let (program, annotations) = indexing(3, LONGEST, usize::MAX);
-    assert!(too_large_of(&program, &annotations));
+    assert!(!too_large_of(&program, &annotations));
+    assert!(!has(
+        &reports(&program, &annotations, &limits()),
+        Spot::Program,
+        Rejection::Size
+    ));
 }
 
 /// The base program with a row member `r` (label 2) and `z = unit(first(r), 0, 0, 1)` (label 3),

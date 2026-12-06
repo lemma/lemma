@@ -155,7 +155,7 @@ theorem rootPlaces_body (hsh : Shaped P A) {Φ : Frame} {e l bd : Expr}
     simp only [Place.mk.injEq] at hπ; exact hπ
   obtain ⟨hF, hk⟩ := rootNodes_closed M (I d) _ ro (Shaped.root (hsh := hsh) hD hro) n hn
   obtain ⟨al, ab, -, hkids⟩ := kids_body (M := M) (S := n.2.2.2.2) (F := n.2.1) (b := n.2.2.1) hb hF
-  have := hk (bd, ab, al.total, true, bodyFrames M n.1 l n.2.2.2.2) (by rw [hkids]; simp)
+  have := hk (bd, ab, al.total + n.2.1, true, bodyFrames M n.1 l n.2.2.2.2) (by rw [hkids]; simp)
   refine rootPlaces_intro hD hro this ?_
   show Φ.extend n.1 t (j + 1) ∈ bodyFrames M n.1 l n.2.2.2.2
   unfold bodyFrames

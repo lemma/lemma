@@ -12,13 +12,14 @@ namespace Lemma.Link.Encode
 
 open Lemma.Ir
 
-/-- What the lookups of a context need: it stands for the program, and the program is planned. -/
+/-- What the lookups of a context need: it stands for the program, its tables agree with the program
+and the annotations, and the program is planned. -/
 structure CtxAgree (ctx : eval.context.Ctx) (P : Program) (A : Annotations) : Prop where
   prog : ProgramRep ctx.program P
-  parts : PartsEarlier ctx.program.exprs.nodes.val
-  roots : RootsOk ctx.program.exprs.nodes.val ctx.program.definitions.val
+  tables : TablesRep ctx.program ctx.annotations ctx.tables
   shaped : Shaped P A
   nodup : ∀ (d : Nat) (D : Definition), P.definitions[d]? = some D → (D.names A d).Nodup
+  wf : TableSpec.PartsBelow ctx.program.exprs.nodes.val
 
 /-- The part of a key at a boundary of the parts that were read cannot be read: no run. -/
 theorem no_run_of_prefix {P : Program} {ev : Evidence} {d1 : Nat} {k : Key} {i : Nat}
@@ -65,11 +66,11 @@ theorem fail_app_bad {P : Program} {ev : Evidence} {d1 : Nat} {k : Key} {i n : N
 
 theorem site_loop_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Definition)
     (v1 : alloc.vec.Vec ir.program.MeasureDecl) (d : Usize) (a : ir.annotations.Annotations)
-    (r : eval.request.Request) (segs : alloc.vec.Vec eval.heap.Seg) {P : Program}
-    {A : Annotations}
-    (hca : CtxAgree ⟨⟨e, v, v1, d⟩, a, r⟩ P A) (k : Key)
+    (t : eval.context.Tables) (r : eval.request.Request) (segs : alloc.vec.Vec eval.heap.Seg)
+    {P : Program} {A : Annotations}
+    (hca : CtxAgree ⟨⟨e, v, v1, d⟩, a, t, r⟩ P A) (k : Key)
     (hs : List.Forall₂ SegRep segs.val k) (hd : d.val = P.root) :
-    eval.context.Ctx.site_loop e v v1 d a r segs d 0#usize true ⦃ x =>
+    eval.context.Ctx.site_loop e v v1 d a t r segs d 0#usize true ⦃ x =>
       (x.2 = false → ∀ q, ¬ Run P (Evidence.ofPlan P A) P.root k q) ∧
       (x.2 = true → Run P (Evidence.ofPlan P A) P.root k x.1.val) ⦄ := by
   unfold eval.context.Ctx.site_loop
@@ -153,7 +154,7 @@ theorem site_loop_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Defi
               by_cases hj : j2 ≥ 1#usize
               · simp only [hj, ↓reduceIte]
                 have hj1 : 1 ≤ j2.val := by scalar_tac
-                refine spec_bind (given_member hca.prog d1 l) ?_
+                refine spec_bind (given_member hca.prog hca.tables d1 l) ?_
                 intro o ho
                 have hfail : (∀ f D m, P.definitions[d1.val]? = some D → D.member l.val = some m →
                     m.expr.IsGiven → (m.ty = .list (.inst {f}) ∨ m.ty = .list (.row f)) → False) →
@@ -238,8 +239,8 @@ theorem site_loop_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Defi
           have hdrop : k.drop i.val = Segment.application n.val :: k.drop (i.val + 1) := by
             rw [List.drop_eq_getElem_cons hik, happ]
           simp only []
-          refine spec_bind (applied_definition_agree _ d1 n hca.prog hca.parts hca.roots hca.shaped
-            hca.nodup) ?_
+          refine spec_bind (applied_definition_agree _ d1 n hca.prog hca.tables hca.shaped
+            hca.wf) ?_
           intro o ⟨hn, hsm⟩
           cases o with
           | none =>
@@ -278,8 +279,8 @@ theorem site_loop_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Defi
 
 /-- `Ctx::site`: the definition of the instance at a path, against the sites of the evidence. -/
 theorem site_agree {nodes : List ir.program.Node} (self : eval.context.Ctx) (heap : eval.heap.Heap)
-    (hw : WfHeap nodes heap.cells.val) (path : Usize) (k : Key) {P : Program} {A : Annotations}
-    (hca : CtxAgree self P A) (hp : PathRep heap.cells.val path.val k) :
+    (hw : WfHeap nodes heap) (path : Usize) (k : Key) {P : Program} {A : Annotations}
+    (hca : CtxAgree self P A) (hp : PathRep heap path.val k) :
     eval.context.Ctx.site self heap path ⦃ r =>
       (r = none → ∀ q, ¬ Site P (Evidence.ofPlan P A) k q) ∧
       (∀ d, r = some d → Site P (Evidence.ofPlan P A) k d.val) ⦄ := by
@@ -288,7 +289,7 @@ theorem site_agree {nodes : List ir.program.Node} (self : eval.context.Ctx) (hea
   intro segs ⟨hs, _⟩
   have hroot : self.program.root.val = P.root := hca.prog.2.2.1.1
   refine spec_bind (site_loop_spec self.program.exprs self.program.definitions
-    self.program.measures self.program.root self.annotations self.request segs
+    self.program.measures self.program.root self.annotations self.tables self.request segs
     (P := P) (A := A) hca k hs hroot) ?_
   rintro ⟨d, ok1⟩ ⟨hf, ht⟩
   cases ok1 with

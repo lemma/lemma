@@ -3,6 +3,7 @@ public import Specification.Link.Steps
 public import Proofs.Math.LinkExact
 public import Proofs.Steps.KeyedBasics
 public import Proofs.Steps.KeyedOverlap
+public import Proofs.Steps.HeapReads
 
 /-! The orders of the scalars of values (`core/src/eval/orders.rs`): `sc_of`, `sc_cmp`,
 `compare_texts`. -/
@@ -253,7 +254,7 @@ theorem kd_rational_compare {x y : math.rationals.Rational} (hx : Rational.Valid
 theorem kd_sc_cmp_bool (x y : Bool) :
     eval.orders.sc_cmp (.Bool x) (.Bool y) ⦃ r => KdOptOrd r (some (compare x y)) ⦄ := by
   unfold eval.orders.sc_cmp
-  cases x <;> cases y <;> simp [core.cmp.impls.PartialEqBool.eq, KdOptOrd, OrderingRep,
+  cases x <;> cases y <;> simp [KdOptOrd, OrderingRep,
     show compare false true = .lt by decide, show compare true false = .gt by decide]
 
 theorem kd_sc_cmp_num {x y : math.rationals.Rational} (hx : Rational.Valid x)
@@ -303,37 +304,44 @@ theorem kd_sc_cmp_spec {a b : primitives.Sc} {a' b' : Sc} (ha : ScRep a a') (hb 
     exact kd_sc_cmp_text _ _
 
 theorem kd_sc_of_spec (heap : eval.heap.Heap) (i : Usize) (v : Value)
-    (nodes : List ir.program.Node) (hv : ValueRep nodes heap.cells.val i.val v) :
+    (nodes : List ir.program.Node) (hv : ValueRep nodes heap i.val v) :
     eval.orders.sc_of heap i ⦃ r => KdOptSc r (scOf v) ⦄ := by
   unfold eval.orders.sc_of
   cases hv with
   | bool h =>
     rw [kd_index_cell _ _ h]
     simp [scOf, view, KdOptSc, ScRep]
-  | num h hv hq =>
+  | num h hr hv hq =>
     rw [kd_index_cell _ _ h]
     subst hq
-    simp [rational_clone_eq, scOf, view, KdOptSc, ScRep, hv]
-  | @amt _ r m q n h hv hq hm =>
+    step with rational_spec heap hr as ⟨q, hq⟩
+    subst hq
+    simp [scOf, view, KdOptSc, ScRep, hv]
+  | @amt _ x r m q n h hr hv hq hm =>
     rw [kd_index_cell _ _ h]
     subst hq
-    cases m <;> cases n <;> simp only [MeasRep] at hm
-    · simp [rational_clone_eq, scOf, view, KdOptSc, ScRep, hv]
-    · simp [rational_clone_eq, scOf, view, KdOptSc, ScRep, hv]
-  | text h hp =>
+    cases m <;> cases n <;> simp only [CellMeasRep] at hm
+    · step with rational_spec heap hr as ⟨q, hq⟩
+      subst hq
+      simp [scOf, view, KdOptSc, ScRep, hv]
+    · step with rational_spec heap hr as ⟨q, hq⟩
+      subst hq
+      simp [scOf, view, KdOptSc, ScRep, hv]
+  | text h hs hp =>
     rw [kd_index_cell _ _ h]
-    step with kd_copy_words_spec (alloc.vec.Vec.deref _) as ⟨c, hc⟩
-    simp [scOf, view, KdOptSc, ScRep, hc, hp]
+    step with words_of_spec heap _ hs as ⟨w, hw⟩
+    step with kd_copy_words_spec w as ⟨c, hc⟩
+    simp [scOf, view, KdOptSc, ScRep, hc, hw, hp]
   | range h _ _ =>
     rw [kd_index_cell _ _ h]
     simp [scOf, view, KdOptSc]
-  | list h _ =>
+  | list h _ _ =>
     rw [kd_index_cell _ _ h]
     simp [scOf, view, KdOptSc]
   | inst h _ =>
     rw [kd_index_cell _ _ h]
     simp [scOf, view, KdOptSc]
-  | keyed h _ =>
+  | keyed h _ _ _ =>
     rw [kd_index_cell _ _ h]
     simp [scOf, view, KdOptSc]
 
@@ -369,11 +377,11 @@ theorem kd_is_eq {o : Option math.orders.Order} {o' : Option Ordering} (h : KdOp
 /-! ### Ranges -/
 
 theorem kd_range_ends_range (heap : eval.heap.Heap) (i : Usize) (v : Value)
-    (nodes : List ir.program.Node) (hv : ValueRep nodes heap.cells.val i.val v) :
+    (nodes : List ir.program.Node) (hv : ValueRep nodes heap i.val v) :
     eval.orders.range_ends heap i ⦃ r =>
       match v with
-      | .range x y => ∃ lo hi, r = some (lo, hi) ∧ ValueRep nodes heap.cells.val lo.val x ∧
-          ValueRep nodes heap.cells.val hi.val y
+      | .range x y => ∃ lo hi, r = some (lo, hi) ∧ ValueRep nodes heap lo.val x ∧
+          ValueRep nodes heap hi.val y
       | _ => r = none ⦄ := by
   unfold eval.orders.range_ends
   cases hv with
@@ -383,12 +391,12 @@ theorem kd_range_ends_range (heap : eval.heap.Heap) (i : Usize) (v : Value)
     simp
     exact ⟨hx, hy⟩
   | bool h => rw [kd_index_cell _ _ h]; simp
-  | num h _ _ => rw [kd_index_cell _ _ h]; simp
-  | amt h _ _ _ => rw [kd_index_cell _ _ h]; simp
-  | text h _ => rw [kd_index_cell _ _ h]; simp
-  | list h _ => rw [kd_index_cell _ _ h]; simp
+  | num h _ _ _ => rw [kd_index_cell _ _ h]; simp
+  | amt h _ _ _ _ => rw [kd_index_cell _ _ h]; simp
+  | text h _ _ => rw [kd_index_cell _ _ h]; simp
+  | list h _ _ => rw [kd_index_cell _ _ h]; simp
   | inst h _ => rw [kd_index_cell _ _ h]; simp
-  | keyed h _ => rw [kd_index_cell _ _ h]; simp
+  | keyed h _ _ _ => rw [kd_index_cell _ _ h]; simp
 
 theorem kd_partMatches_plain {v : Value} (hr : ∀ x y, v ≠ .range x y) (t : Sc) :
     Ir.partMatches v t ↔ scOf v = some t := by
@@ -397,7 +405,7 @@ theorem kd_partMatches_plain {v : Value} (hr : ∀ x y, v ≠ .range x y) (t : S
   | _ => rfl
 
 theorem kd_part_matches_spec (heap : eval.heap.Heap) (p : Usize) (v : Value) (s : primitives.Sc)
-    (t : Sc) (nodes : List ir.program.Node) (hv : ValueRep nodes heap.cells.val p.val v)
+    (t : Sc) (nodes : List ir.program.Node) (hv : ValueRep nodes heap p.val v)
     (hs : ScRep s t) :
     eval.orders.part_matches heap p s ⦃ b => (b = true ↔ Ir.partMatches v t) ⦄ := by
   unfold eval.orders.part_matches

@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.PureReads
 public import Proofs.Steps.SimpleSyntax
 
-/-! Package S1: reading the places of a rule in order: `copy_outcome`, `gather`, `force`. -/
+/-! Package S1: reading the places of a rule in order: `gather`, `force`. -/
 
 @[expose] public section
 
@@ -11,16 +11,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir
-
-theorem s1_copy_outcome (o : eval.outcome.Outcome) :
-    eval.copies.copy_outcome o ⦃ r => r = o ⦄ := by
-  unfold eval.copies.copy_outcome
-  cases o with
-  | Val v => simp
-  | Violation s =>
-    step with s1_copy_ids (alloc.vec.Vec.deref s) as ⟨v, hv⟩
-    have : v = s := (s1_vec_eq v s).mp (by rw [s1_deref_val, s1_deref_val]; simpa using hv)
-    rw [this]
 
 /-! ### `Gets` -/
 
@@ -73,29 +63,29 @@ theorem s1_forall₂_getElem {α β : Type} {R : α → β → Prop} {l : List �
   exact ⟨m[i], by simp [hlm ▸ hi], by simpa using this⟩
 
 /-- What `gather` gives, for the places `ps'` that the places stand for. -/
-def GatherPost (nodes : List ir.program.Node) (cells : List eval.heap.Cell) (M : Memo)
+def GatherPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (M : Memo)
     (ps' : List Place) : eval.reads.Gathered → Prop
-  | .Got os => ∃ os', List.Forall₂ (OutcomeRep nodes cells) os.val os' ∧ Gets M ps' os'
-  | .Need q => (∃ πq, PlaceRep nodes cells q πq) ∧ ∀ πq, PlaceRep nodes cells q πq →
+  | .Got os => ∃ os', List.Forall₂ (OutcomeRep nodes heap) os.val os' ∧ Gets M ps' os'
+  | .Need q => (∃ πq, PlaceRep nodes heap q πq) ∧ ∀ πq, PlaceRep nodes heap q πq →
       ∃ pre post, ps' = pre ++ πq :: post ∧ M πq = none ∧ ∀ r ∈ pre, M r ≠ none
 
 theorem s1_gather_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (hwf : WfHeap nodes heap.cells.val) (hwe : WfExprs nodes) {memo : eval.outcome.Memo}
-    {es : List Entry} (hm : MemoRep nodes heap.cells.val memo es)
+    (hwf : WfHeap nodes heap) (hwe : WfExprs nodes) {memo : eval.outcome.Memo}
+    {es : List Entry} (hm : Lists.MemoReads nodes heap memo es)
     (places : Slice eval.outcome.Place) {ps' : List Place}
-    (hps : List.Forall₂ (PlaceRep nodes heap.cells.val) places.val ps')
+    (hps : List.Forall₂ (PlaceRep nodes heap) places.val ps')
     (os : alloc.vec.Vec eval.outcome.Outcome) (i : Usize) (hi : i.val ≤ places.val.length)
-    (oacc : List Outcome) (hacc : List.Forall₂ (OutcomeRep nodes heap.cells.val) os.val oacc)
+    (oacc : List Outcome) (hacc : List.Forall₂ (OutcomeRep nodes heap) os.val oacc)
     (hg : Gets (Memo.ofEntries es) (ps'.take i.val) oacc) (hlen : os.val.length ≤ i.val) :
     eval.reads.gather_loop memo places os i ⦃ r =>
-      GatherPost nodes heap.cells.val (Memo.ofEntries es) ps' r ∧
+      GatherPost nodes heap (Memo.ofEntries es) ps' r ∧
       ((∃ os'', Gets (Memo.ofEntries es) ps' os'') → ∃ o, r = .Got o) ⦄ := by
   have hlen' : ps'.length = places.val.length := hps.length_eq.symm
   unfold eval.reads.gather_loop
   apply loop.spec_decr_nat (measure := fun (q : alloc.vec.Vec eval.outcome.Outcome × Usize) =>
       places.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ places.val.length ∧ q.1.val.length ≤ q.2.val ∧
-      ∃ oacc, List.Forall₂ (OutcomeRep nodes heap.cells.val) q.1.val oacc ∧
+      ∃ oacc, List.Forall₂ (OutcomeRep nodes heap) q.1.val oacc ∧
         Gets (Memo.ofEntries es) (ps'.take q.2.val) oacc)
   · rintro ⟨os, j⟩ ⟨hj, hl, oa, hoa, hga⟩
     simp only at hj hl ⊢
@@ -105,7 +95,7 @@ theorem s1_gather_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       simp only [hlt, ↓reduceIte]
       step as ⟨p, hp⟩
       obtain ⟨πi, hπi, hrep⟩ := s1_forall₂_getElem hps hlt'
-      have hrep' : PlaceRep nodes heap.cells.val p πi := by rw [hp]; exact hrep
+      have hrep' : PlaceRep nodes heap p πi := by rw [hp]; exact hrep
       have htake : ps'.take (j.val + 1) = ps'.take j.val ++ [πi] := by
         rw [List.take_add_one, hπi]; rfl
       step with s1_get_spec hwf hwe hm hrep' as ⟨o, ho⟩
@@ -127,10 +117,8 @@ theorem s1_gather_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           exact absurd hM (s1_gets_mem hos2 (List.mem_of_getElem? hπi))
       | some o1 =>
         obtain ⟨o', hM, hor⟩ : ∃ o', Memo.ofEntries es πi = some o' ∧
-            OutcomeRep nodes heap.cells.val o1 o' := by
+            OutcomeRep nodes heap o1 o' := by
           cases hh : Memo.ofEntries es πi <;> simp_all [OptOutcomeRep]
-        step with s1_copy_outcome o1 as ⟨o2, ho2⟩
-        subst ho2
         have hlenv : os.val.length < Usize.max := by
           have := Slice.len_val places
           have : places.val.length ≤ Usize.max := by scalar_tac
@@ -150,10 +138,9 @@ theorem s1_gather_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
 theorem s1_step_env_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnvCore ctx heap c L memo es) :
-    WfHeap ctx.program.exprs.nodes.val heap.cells.val ∧ WfExprs ctx.program.exprs.nodes.val ∧
-      MemoRep ctx.program.exprs.nodes.val heap.cells.val memo es := by
-  obtain ⟨_, ⟨hp, _, hh, _⟩, _, _, _, hm, _⟩ := h
-  exact ⟨hh, hp, hm⟩
+    WfHeap ctx.program.exprs.nodes.val heap ∧ WfExprs ctx.program.exprs.nodes.val ∧
+      Lists.MemoReads ctx.program.exprs.nodes.val heap memo es := by
+  exact ⟨h.2.1.2.2.1, h.2.1.1.1, h.memoReads⟩
 
 theorem helper_gather : Helper.gather := by
   intro ctx heap c L memo es ps ps' henv hps
@@ -223,7 +210,7 @@ theorem helper_force : Helper.force := by
       cases this
   | pending hc he hf =>
     rename_i e f x Φ
-    have hrep : PlaceRep ctx.program.exprs.nodes.val heap.cells.val ({ frame := f, expr := e } :
+    have hrep : PlaceRep ctx.program.exprs.nodes.val heap ({ frame := f, expr := e } :
         eval.outcome.Place) ⟨Φ, x⟩ := ⟨hf, he⟩
     obtain ⟨r, hr, hrr⟩ := s1_spec_exists (s1_get_spec hwf hwe hm hrep)
     have hForces : ∀ rs' o', Forces (Memo.ofEntries es) (.pending x Φ) rs' o' →
@@ -264,7 +251,7 @@ theorem helper_force : Helper.force := by
         exact ⟨_, hrep⟩
     | some o1 =>
       obtain ⟨o', hM, hor⟩ : ∃ o', Memo.ofEntries es ⟨Φ, x⟩ = some o' ∧
-          OutcomeRep ctx.program.exprs.nodes.val heap.cells.val o1 o' := by
+          OutcomeRep ctx.program.exprs.nodes.val heap o1 o' := by
         cases hh : Memo.ofEntries es ⟨Φ, x⟩ <;> simp_all [OptOutcomeRep]
       obtain ⟨v, hv, hvl⟩ := s1_spec_exists (s1_one_place { frame := f, expr := e })
       have hF : eval.reads.force heap memo t = ok (.Got v o1) := by
@@ -272,10 +259,7 @@ theorem helper_force : Helper.force := by
         rw [given_index_cell heap t _ hc]
         simp only [hr, bind_ok]
         simp only [hv, bind_ok]
-        have := s1_spec_exists (s1_copy_outcome o1)
-        obtain ⟨o2, ho2, rfl⟩ := this
-        simp [ho2]
-      have hdone : DoneRep ctx.program.exprs.nodes.val heap.cells.val v o1 [⟨Φ, x⟩] o' :=
+      have hdone : DoneRep ctx.program.exprs.nodes.val heap v o1 [⟨Φ, x⟩] o' :=
         ⟨by rw [hvl]; exact .cons hrep .nil, hor⟩
       refine ⟨?_, ?_, ?_, ⟨_, hF⟩, ?_⟩
       · intro rs o h

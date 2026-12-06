@@ -1,5 +1,7 @@
 module
 public import Proofs.Encode.IntakeLink
+public import Proofs.Encode.IntakeOrder
+public import Proofs.Table.Access
 public import Proofs.EvidenceOfPlan
 public import Proofs.Steps.GivenContext
 
@@ -21,44 +23,43 @@ theorem forall₂_getElem?' {α β : Type} {R : α → β → Prop} {l₁ : List
     | some x, some y => R x y
     | _, _ => False := given_forall₂_getElem? h i
 
-/-- `Ctx::application` against the evidence of the plan. -/
+/-- `Ctx::application` against the evidence of the plan: the first application with the name in
+the order of the search, for evidence of the shape of the expressions (`Shaped`). -/
 theorem application_agree (self : eval.context.Ctx) (d nm : Usize) {P : Program}
     {A : Annotations} (hprog : ProgramRep self.program P)
-    (hp : PartsEarlier self.program.exprs.nodes.val)
-    (hr : RootsOk self.program.exprs.nodes.val self.program.definitions.val)
-    (hsh : Shaped P A)
-    (hnd : ∀ (d : Nat) (D : Definition), P.definitions[d]? = some D → (D.names A d).Nodup) :
+    (hT : TablesRep self.program self.annotations self.tables)
+    (hsh : Shaped P A) (hb : TableSpec.PartsBelow self.program.exprs.nodes.val) :
     eval.context.Ctx.application self d nm ⦃ r =>
       (r = none → ∀ l x, (Evidence.ofPlan P A).application d.val nm.val ≠ some (l, x)) ∧
       (∀ o e, r = some (o, e) → ∃ l x, ExprRep self.program.exprs.nodes.val e.val x ∧
         (Evidence.ofPlan P A).application d.val nm.val = some (l, x) ∧ o.map (·.val) = l) ⦄ := by
-  refine spec_mono (application_spec self d nm hp hr) ?_
+  refine spec_mono (TableSpec.application_spec hT d nm) ?_
   intro r hr'
   have h1 := forall₂_getElem?' hprog.1 d.val
-  cases hD : self.program.definitions.val[d.val]? with
+  cases r with
   | none =>
-    rw [hD] at hr' h1
-    cases hP : P.definitions[d.val]? with
-    | none =>
-      refine ⟨fun _ l x hx => ?_, fun o e h => by simp [hr'] at h⟩
-      rw [Evidence.ofPlan_application hnd] at hx
-      obtain ⟨D, hD', _⟩ := hx
-      rw [hP] at hD'; simp at hD'
-    | some Dl => rw [hP] at h1; simp at h1
-  | some D =>
-    rw [hD] at hr' h1
+    refine ⟨fun _ l x hx => ?_, fun o e h => by simp at h⟩
+    have hx' : P.ApplicationAt A d.val nm.val l x := Program.application_at hx
+    obtain ⟨Dl, hP, -⟩ := id hx'
+    cases hD : self.program.definitions.val[d.val]? with
+    | none => rw [hD, hP] at h1; simp at h1
+    | some D =>
+      rw [hD, hP] at h1
+      exact noApp_lean h1 hP (hsh d.val Dl hP) (hr' D hD) l x hx'
+  | some p =>
+    obtain ⟨o, e⟩ := p
+    refine ⟨fun h => by simp at h, fun o' e' h => ?_⟩
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    obtain ⟨D, i, r, hD, hri, ho, -, hne, hfind⟩ := hr'
+    rw [hD] at h1
     cases hP : P.definitions[d.val]? with
     | none => rw [hP] at h1; simp at h1
     | some Dl =>
       rw [hP] at h1
-      obtain ⟨hn, hf⟩ := hr'
-      have hfit : ∀ r ∈ Dl.roots A d.val, Ann.Fits r.2 r.1 := hsh d.val Dl hP
-      refine ⟨fun h l x hx => ?_, fun o e h => ?_⟩
-      · rw [Evidence.ofPlan_application hnd] at hx
-        obtain ⟨hm, ht⟩ := hn h
-        exact noApp_lean h1 hP hfit hm ht l x hx
-      · obtain ⟨l, x, hx, hApp, hl⟩ := appFound_lean h1 hP hfit (hf o e h)
-        exact ⟨l, x, hx, (Evidence.ofPlan_application hnd _ _ _ _).mpr hApp, hl⟩
+      obtain ⟨X, hX, happ⟩ := application_of_first hb h1 hP
+        (hsh d.val Dl hP) hri hne hfind
+      exact ⟨_, X, hX, happ, by rw [ho]⟩
 
 theorem exprRep_apply_node {nodes : List ir.program.Node} {j f nm : Nat} {args : List (Nat × Expr)}
     (h : ExprRep nodes j (.apply f nm args)) :
@@ -69,23 +70,21 @@ theorem exprRep_apply_node {nodes : List ir.program.Node} {j f nm : Nat} {args :
 /-- `applied_definition` against the evidence of the plan. -/
 theorem applied_definition_agree (self : eval.context.Ctx) (d nm : Usize) {P : Program}
     {A : Annotations} (hprog : ProgramRep self.program P)
-    (hp : PartsEarlier self.program.exprs.nodes.val)
-    (hr : RootsOk self.program.exprs.nodes.val self.program.definitions.val)
-    (hsh : Shaped P A)
-    (hnd : ∀ (d : Nat) (D : Definition), P.definitions[d]? = some D → (D.names A d).Nodup) :
+    (hT : TablesRep self.program self.annotations self.tables)
+    (hsh : Shaped P A) (hb : TableSpec.PartsBelow self.program.exprs.nodes.val) :
     eval.context.Ctx.applied_definition self d nm ⦃ r =>
       (r = none → ∀ l x, (Evidence.ofPlan P A).application d.val nm.val ≠ some (l, x)) ∧
       (∀ f, r = some f → ∃ l args,
         (Evidence.ofPlan P A).application d.val nm.val = some (l, .apply f.val nm.val args)) ⦄ := by
   unfold eval.context.Ctx.applied_definition
-  refine spec_bind (application_agree self d nm hprog hp hr hsh hnd) ?_
+  refine spec_bind (application_agree self d nm hprog hT hsh hb) ?_
   intro o ⟨hn, hs⟩
   cases o with
   | none => simpa using hn rfl
   | some p =>
     obtain ⟨o', e⟩ := p
     obtain ⟨l, x, hx, hev, _⟩ := hs o' e rfl
-    have hApp := (Evidence.ofPlan_application hnd _ _ _ _).mp hev
+    have hApp : P.ApplicationAt A d.val nm.val l x := Program.application_at hev
     obtain ⟨D, _, r, _, _, o2, _, _, hoe, f, args, rfl⟩ := hApp
     obtain ⟨fr, nr, ars, hnode, hfr, hnr⟩ := exprRep_apply_node hx
     have hlt : e.val < self.program.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hnode).1

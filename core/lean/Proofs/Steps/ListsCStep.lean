@@ -33,26 +33,25 @@ theorem lc_body_of_scan {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
         ∃ q pre post, sc = .need q ∧ rs' = pre ++ q :: post ∧ Memo.ofEntries es q = none ∧
           ∀ r ∈ pre, Memo.ofEntries es r ≠ none) :
     (∀ s heap', R = .ok (s, heap') →
-      HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap'.cells.val ∧
+      HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
       CellsSmall heap' ∧
       match s with
       | .Done rs o =>
-        (∃ rs' o', DoneRep ctx.program.exprs.nodes.val heap'.cells.val rs o rs' o') ∧
-          ∀ rs' o', DoneRep ctx.program.exprs.nodes.val heap'.cells.val rs o rs' o' →
+        (∃ rs' o', DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o') ∧
+          ∀ rs' o', DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o' →
             Step c (Memo.ofEntries es) π rs' o' ∧
-            heap'.cells.val.length ≤ heap.cells.val.length + 16 + 4 * max rs'.dedup.length o'.listLen +
-              2 * pairsMade (Memo.ofEntries es) rs' π o'
-      | .Need q =>
-        (∃ πq, PlaceRep ctx.program.exprs.nodes.val heap'.cells.val q πq) ∧
+            heap'.cells.val.length ≤ heap.cells.val.length + 16 + 4 * max rs'.dedup.length o'.listLen
+      | .Need q _ =>
+        (∃ πq, PlaceRep ctx.program.exprs.nodes.val heap' q πq) ∧
           heap'.cells.val.length ≤ heap.cells.val.length + 16) ∧
     ∀ (M' : Memo) rs' o', (∀ x v, Memo.ofEntries es x = some v → M' x = some v) →
       Step c M' π rs' o' → o'.DimBounded →
       ((∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
         ∃ rs o heap', R = .ok (.Done rs o, heap') ∧
-          DoneRep ctx.program.exprs.nodes.val heap'.cells.val rs o rs' o') ∧
+          DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o') ∧
       ((¬ ∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
-        ∃ q heap' πq, R = .ok (.Need q, heap') ∧
-          PlaceRep ctx.program.exprs.nodes.val heap'.cells.val q πq ∧
+        ∃ q k heap' πq, R = .ok (.Need q k, heap') ∧
+          PlaceRep ctx.program.exprs.nodes.val heap' q πq ∧
           ∃ pre post, rs' = pre ++ πq :: post ∧ Memo.ofEntries es πq = none ∧
             ∀ r ∈ pre, Memo.ofEntries es r ≠ none) := by
   have hsm : CellsSmall heap := hE.2.2.2.2.2.2.2.2
@@ -68,7 +67,7 @@ theorem lc_body_of_scan {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       | need q0 =>
         cases s with
         | Done rs o => exact hpost.elim
-        | Need q =>
+        | Need q k =>
           obtain ⟨hg, hrep⟩ := hpost
           refine ⟨hg.1, hg.2.1, hg.2.2.2 hsm, ⟨_, hrep⟩, ?_⟩
           have := hg.2.2.1
@@ -76,12 +75,12 @@ theorem lc_body_of_scan {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
           omega
       | done rs o =>
         cases s with
-        | Need q => exact hpost.elim
+        | Need q k => exact hpost.elim
         | Done rds od =>
           obtain ⟨hg, hrep⟩ := hpost
           refine ⟨hg.1, hg.2.1, hg.2.2.2 hsm, ⟨_, _, by simpa using hrep⟩, ?_⟩
           intro rs' o' hd
-          have hrep' : DoneRep ctx.program.exprs.nodes.val heap'.cells.val rds od rs o := by
+          have hrep' : DoneRep ctx.program.exprs.nodes.val heap' rds od rs o := by
             simpa using hrep
           have e1 := placesFun hd.1 hrep'.1
           have e2 := outcomeFun hd.2 hrep'.2
@@ -102,7 +101,7 @@ theorem lc_body_of_scan {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
         rcases hsc with h | ⟨q, pre, post, h, h1, h2, h3⟩
         · subst h
           cases s with
-          | Need q => exact hp.elim
+          | Need q k => exact hp.elim
           | Done rds od =>
             exact ⟨rds, od, heap', hr, by simpa using hp.2⟩
         · exfalso
@@ -118,7 +117,7 @@ theorem lc_body_of_scan {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
         · subst h
           cases s with
           | Done rds od => exact hp.elim
-          | Need q' =>
-            exact ⟨q', heap', q, hr, hp.2, pre, post, h1, h2, h3⟩
+          | Need q' k =>
+            exact ⟨q', k, heap', q, hr, hp.2, pre, post, h1, h2, h3⟩
 
 end Lemma.Link.Lists

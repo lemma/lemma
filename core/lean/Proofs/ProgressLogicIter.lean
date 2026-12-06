@@ -11,38 +11,12 @@ open Classical
 
 /-! ## Junctions -/
 
-theorem Sources.mayYet_ne_nil {ss : List Source} (h : ss ≠ []) : Sources.mayYet ss ≠ [] := by
-  unfold Sources.mayYet
-  split_ifs with hany
-  · obtain ⟨x, hx, hxf⟩ := List.any_eq_true.mp hany
-    exact List.ne_nil_of_mem (List.mem_filter.mpr ⟨hx, hxf⟩)
-  · exact h
-
-/-- Some operand has no value: there is a violation of them, by "any may settle". -/
-theorem mayYet_isSome {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true) :
-    ∃ o, Outcome.mayYet os = some o := by
-  have hne : os.flatMap Outcome.sources ≠ [] := by
-    simp only [List.all_eq_true, not_forall] at h
-    obtain ⟨o, ho, hv⟩ := h
-    cases o with
-    | val v => simp [Outcome.IsVal] at hv
-    | violation S hS =>
-      intro hnil
-      have := List.flatMap_eq_nil_iff.mp hnil _ ho
-      simp [Outcome.sources] at this
-      exact hS this
-  unfold Outcome.mayYet violationOf
-  have h1 := Sources.mayYet_ne_nil (dedup_ne_nil hne)
-  split
-  · next h2 => exact absurd h2 h1
-  · exact ⟨_, rfl⟩
-
 theorem junction_isSome (b : Bool) (os : List Outcome) : ∃ o, junction b os = some o := by
   unfold junction
   split_ifs with h1 h2
   · exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩
-  · exact mayYet_isSome h2
+  · exact combined_isSome h2
 
 theorem getJunction_exists {M : Memo} {Φ : Frame} {b : Bool} {out : Expr → Outcome} :
     ∀ es : List Expr, (∀ p ∈ es, M ⟨Φ, p⟩ = some (out p)) →
@@ -118,7 +92,7 @@ theorem mem_places {Φ : Frame} {es : List Expr} {r : Place}
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp h
   exact ⟨p, hp, rfl⟩
 
-theorem stepEx_logic (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_logic (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.logic e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   subst hπ
@@ -225,7 +199,7 @@ theorem iter_info {Φ : Frame} {e l b : Expr} {d : Nat} {Γ : Scope} {ns : List 
     exact ⟨al, ab, E0, T0, hpa, ⟨hF, Occ.operand hocc hb hpa, hl⟩, hbt⟩
 
 /-- The outcome of the operand of an operator with a body. -/
-theorem iter_operand (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat} {Γ : Scope}
+theorem iter_operand (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hb : e.bodyOp? = some (l, b)) :
     ∃ (al ab : Ann) (Ee : Elem) (T0 : Ty) (o : Outcome), a.parts = [al, ab] ∧
@@ -238,7 +212,7 @@ theorem iter_operand (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Ex
     fun pa' T' hocc' ht' => hok.1 d Γ pa' ns T' hat.1 hocc' ht', hl⟩
 
 /-- The body places at the elements of the operand are read. -/
-theorem iter_elems (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat} {Γ : Scope}
+theorem iter_elems (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hb : e.bodyOp? = some (l, b)) {al ab : Ann} {Ee : Elem} {T0 : Ty}
     (hpa : a.parts = [al, ab]) (hat : At c A Φ l d Γ ns al (.list Ee))
@@ -269,7 +243,7 @@ theorem iter_elems (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr
   obtain ⟨o, ho, -⟩ := E.get hfg (hlow _ hr).2 (hlow _ hr).1
   exact ⟨o, ho⟩
 
-theorem stepEx_iter (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_iter (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.iter e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   cases e with

@@ -1,5 +1,6 @@
 module
 public import Specification.Link.Plan
+public import Specification.Link.ReasonsSize
 public import Proofs.Plan.BoundSize
 public import Proofs.Plan.ReportsShared
 public import Proofs.Plan.ReportsSpotsTop
@@ -32,11 +33,12 @@ structure Hyps : Prop where
   tooLarge : Decide.tooLarge
   stepsHold : Decide.stepsHold
   facts : Decide.facts
+  holdsSteps : Decide.holdsSteps
 
-theorem hyps_of (h : Decisions) : Hyps := by
+theorem hyps_of (h : Decisions) (hs : Decide.holdsSteps) : Hyps := by
   obtain ⟨h1, h2, -, -, -, h6, h7, h8, h9, -, -, -, -, -, h15, h16, h17, -, h19, h20, h21, h22,
     h23, h24, h25, h26⟩ := h
-  exact ⟨h1, h2, h6, h7, h8, h9, h16, h15, h17, h19, h20, h21, h22, h23, h24, h25, h26⟩
+  exact ⟨h1, h2, h6, h7, h8, h9, h16, h15, h17, h19, h20, h21, h22, h23, h24, h25, h26, hs⟩
 
 /-- The order in which a decision of one kind may need the premises of earlier kinds (the decisions
 `Decide.ranked`, `Decide.memberOk`, `Decide.sizeOk` and `Decide.long` are made on expressions whose
@@ -88,13 +90,6 @@ theorem holds_program_spec {rp ra P A L rl sh} (E : Env rp ra P A L rl sh)
     simp only [decide_eq_true_eq, rejectionIr, Spot.Holds]
     exact not_congr hbi
   | Steps =>
-    simp only [plan.holds_program]
-    obtain ⟨pb, hpb, hpbv⟩ := E.hy.programBound rp ra P A (alloc.vec.Vec.deref sh.occs)
-      (alloc.vec.Vec.deref sh.frames) L.rows E.hin (by simpa using occsRep_zipIdx E.hsh.occs)
-      (by simpa using E.hsh.frames)
-    rw [hpb]
-    simp only [bind_ok]
-    obtain ⟨b, hb, hbi⟩ := E.hy.stepsHold pb rl L (P.bound A L.rows) E.hL hpbv
-    exact ⟨b, hb, by simpa [rejectionIr, Spot.Holds] using hbi⟩
+    exact E.hy.holdsSteps rp ra P A L rl sh E.hin E.hL ⟨occsRep_zipIdx E.hsh.occs, E.hsh.frames⟩
 
 end Lemma.Link

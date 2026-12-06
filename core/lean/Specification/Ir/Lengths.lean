@@ -131,11 +131,11 @@ def Expr.ctxAt (bl : List Nat) (_ : Ann) : Expr → Nat → List Nat
   | e, i => if e.bodyOp?.isSome ∧ i = 1 then 0 :: bl else bl
 
 /-- The frames and the body-ness of the part at a position of an expression: a list operator's
-body has as many frames as the operand's total. -/
+body has as many frames as the operand's total and the frames of the scope (`Expr.children`). -/
 def Expr.frameAt (F : Nat) (b : Bool) (a : Ann) (e : Expr) (i : Nat) : Nat × Bool :=
   if e.bodyOp?.isSome ∧ i = 1 then
     match a.parts[0]? with
-    | some al => (al.total, true)
+    | some al => (al.total + F, true)
     | none => (F, b)
   else (F, b)
 

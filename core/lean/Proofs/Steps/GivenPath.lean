@@ -12,17 +12,17 @@ namespace Lemma.Link
 open Lemma.Ir
 
 /-- The cell 0 is the empty key and no other. -/
-theorem gv_path_zero {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    (hw : WfHeap nodes cells) {i : Nat} {k : Key} (h : PathRep cells i k) (hi : i = 0) : k = [] := by
+theorem gv_path_zero {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : WfHeap nodes heap) {i : Nat} {k : Key} (h : PathRep heap i k) (hi : i = 0) : k = [] := by
   subst hi
   cases h with
   | nil _ => rfl
   | push hc _ _ => rw [hw.1] at hc; simp at hc
 
-theorem gv_path_nonzero {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    (hw : WfHeap nodes cells) {i : Nat} {k : Key} (h : PathRep cells i k) (hi : i ≠ 0) :
+theorem gv_path_nonzero {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : WfHeap nodes heap) {i : Nat} {k : Key} (h : PathRep heap i k) (hi : i ≠ 0) :
     ∃ (p : Usize) (s : eval.heap.Seg) (k' : Key) (g : Segment),
-      cells[i]? = some (.PathPush p s) ∧ PathRep cells p.val k' ∧ SegRep s g ∧ k = k' ++ [g] := by
+      heap.cells.val[i]? = some (.PathPush p s) ∧ PathRep heap p.val k' ∧ SegRep s g ∧ k = k' ++ [g] := by
   cases h with
   | nil hc =>
     exfalso
@@ -30,16 +30,16 @@ theorem gv_path_nonzero {nodes : List ir.program.Node} {cells : List eval.heap.C
   | @push i p s k' g hc hp hs => exact ⟨p, s, k', g, hc, hp, hs, rfl⟩
 
 theorem gv_segments_loop0 {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    (hw : WfHeap nodes heap.cells.val) (k : Key) (q : Usize)
+    (hw : WfHeap nodes heap) (k : Key) (q : Usize)
     (back : alloc.vec.Vec eval.heap.Seg) (current : Usize) (kc gs : Key)
-    (hc : PathRep heap.cells.val current.val kc) (hk : k = kc ++ gs)
+    (hc : PathRep heap current.val kc) (hk : k = kc ++ gs)
     (hb : List.Forall₂ SegRep back.val.reverse gs) (hbound : back.val.length + current.val ≤ q.val)
     (hq : q.val < heap.cells.val.length) :
     eval.cells.path_segments_loop0 heap back current ⦃ r => List.Forall₂ SegRep r.val.reverse k ⦄ := by
   unfold eval.cells.path_segments_loop0 eval.cells.path_segments_loop0.body
   apply loop.spec_decr_nat
     (measure := fun (st : alloc.vec.Vec eval.heap.Seg × Usize) => st.2.val)
-    (inv := fun st => ∃ kc gs, PathRep heap.cells.val st.2.val kc ∧ k = kc ++ gs ∧
+    (inv := fun st => ∃ kc gs, PathRep heap st.2.val kc ∧ k = kc ++ gs ∧
       List.Forall₂ SegRep st.1.val.reverse gs ∧ st.1.val.length + st.2.val ≤ q.val)
   · rintro ⟨bk, cur⟩ ⟨kc, gs, hc, hk, hb, hbound⟩
     simp only at hc hb hbound ⊢

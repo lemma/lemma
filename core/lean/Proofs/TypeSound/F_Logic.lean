@@ -37,7 +37,7 @@ theorem violationOf_cases {S : List Source} {o : Outcome} (h : violationOf S = s
   · cases h
     exact ⟨_, _, rfl⟩
 
-theorem needed_cases {os : List Outcome} {o : Outcome} (h : Outcome.needed os = some o) :
+theorem needed_cases {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o) :
     ∃ S h', o = .violation S h' :=
   violationOf_cases h
 

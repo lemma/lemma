@@ -1,8 +1,8 @@
 module
 public import Proofs.Math.Basic
 
-/-! The stack of places of the machine (`core/src/eval/stacks.rs`): a vector of items and the number
-of items in use. -/
+/-! The stack of places of the machine (`core/src/eval/stacks.rs`): a vector of items, each a place
+and its cursor, and the number of items in use. -/
 
 @[expose] public section
 
@@ -10,8 +10,8 @@ open Aeneas Aeneas.Std Result WP
 
 namespace Lemma.Machine
 
-/-- The places of the stack, the bottom first. -/
-def stackOf (s : eval.stacks.PlaceStack) : List eval.outcome.Place := s.items.val.take s.top.val
+/-- The items of the stack, each a place and its cursor, the bottom first. -/
+def stackOf (s : eval.stacks.PlaceStack) : List eval.stacks.Pending := s.items.val.take s.top.val
 
 /-- The items in use are among the items, and the vector holds at most `B` of them. -/
 def StackOk (s : eval.stacks.PlaceStack) (B : Nat) : Prop :=
@@ -46,8 +46,8 @@ theorem take_set_succ {α : Type} (l : List α) (n : Nat) (p : α) (h : n < l.le
   have : (List.take n l).length = n := by simp; omega
   simp [this]
 
-/-- A push adds the place on top; the stack is below `B` before. -/
-theorem stack_push (s : eval.stacks.PlaceStack) (B : Nat) (p : eval.outcome.Place)
+/-- A push adds the item on top; the stack is below `B` before. -/
+theorem stack_push (s : eval.stacks.PlaceStack) (B : Nat) (p : eval.stacks.Pending)
     (hok : StackOk s B) (hlt : s.top.val < B) (hB : B < Usize.max) :
     eval.stacks.PlaceStack.push s p ⦃ r => StackOk r B ∧ r.top.val = s.top.val + 1 ∧
       stackOf r = stackOf s ++ [p] ⦄ := by

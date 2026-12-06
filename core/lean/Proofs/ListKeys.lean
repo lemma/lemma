@@ -1,13 +1,14 @@
 module
 public import Proofs.TypeSound.Main5
 public import Proofs.PrimitiveSound
+public import Proofs.PlacedIn
 
 /-! Theorem 9, list keys: every key of a keyed table matches some values, and no
 values match the keys of two of its rows; an `index` that gives a value holds the rows of every
 element, in order; a `lookup` that gives a value gives the instance of the row whose key matches.
 
-The statement holds for an answer whose entries are all reachable (swept, or read by a later entry):
-an answer that `IsAnswer` alone describes may hold a place in a frame that no rule makes, whose
+The statement holds for an answer whose entries are all reachable (of `PlacedIn`, or read by a later
+entry): an answer that `IsAnswer` alone describes may hold a place in a frame that no rule makes, whose
 binder is a ready thunk of a keyed table with two conflicting rows. The proof needs no plan and no
 request. -/
 
@@ -582,7 +583,7 @@ theorem strict_clean {os : List Outcome} {f : List Value → Option Outcome} {o 
   · trivial
   · exact hf vs (fun v hv => hos _ ((mapM_value hm).2 v hv)) hfv
 
-theorem needed_clean {os : List Outcome} {o : Outcome} (h : Outcome.needed os = some o) :
+theorem needed_clean {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o) :
     CleanO P o := CleanO.of_violationOf h
 
 theorem junction_clean {b : Bool} {os : List Outcome} {o : Outcome}
@@ -1264,55 +1265,37 @@ theorem CleanV.inst_of_eq {v : Value} {j : Instance} (h : CleanV P v) (hj : v = 
   subst hj
   exact h.inst_inv
 
-mutual
-
-theorem swept_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {π : Place} (h : Swept c M π) :
-    CleanF c.prog π.frame :=
-  match π, h with
-  | _, .root hr => root_clean hr
-  | _, .list hπ hv ht he =>
-    ((hM _ _ hv (swept_clean hM hπ)).list_inv _ ht).frame_of_eq he
-  | _, .inst _ hv hj _ _ => ((sweptValue_clean hM hv).inst_of_eq hj).frame _
-
-theorem sweptValue_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {v : Value}
-    (h : SweptValue c M v) : CleanV c.prog v :=
-  match v, h with
-  | _, .place hπ hv => hM _ _ hv (swept_clean hM hπ)
-  | _, .ready hl ht hr => ((sweptValue_clean hM hl).list_inv _ ht).value_of_eq hr
-  | _, .row hk hr => CleanV.inst ((sweptValue_clean hM hk).keyed_inv.2.2.1 _ hr)
-
-end
-
-/-- Every entry of an answer that is swept, or read by a later entry, is in a clean frame. -/
-theorem clean_all {c : Ctx} {es : List Entry} (hA : IsAnswer c es)
-    (hR : ∀ (i : Nat) (e : Entry), es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
-    ∀ (i : Nat) (e : Entry), es[i]? = some e → CleanF c.prog e.place.frame := by
+/-- Clean frames are kept by every way that `PlacedIn` reaches a place. -/
+theorem placedIn_ind {c : Ctx} {es : List Entry} (hA : IsAnswer c es) :
+    PlacedInd c es (fun π => CleanF c.prog π.frame) (CleanV c.prog) := by
   have hfull : SoundC c.prog (Memo.ofEntries es) := by
     have := soundC_take hA es.length
     rwa [List.take_length] at this
-  have key : ∀ k i e, es.length - i ≤ k → es[i]? = some e → CleanF c.prog e.place.frame := by
-    intro k
-    induction k with
-    | zero =>
-      intro i e hk he
-      have := (List.getElem?_eq_some_iff.mp he).1
-      omega
-    | succ k ih =>
-      intro i e hk he
-      rcases hR i e he with hsw | ⟨j, e1, e2, hij, h1, h2, hr⟩
-      · exact swept_clean hfull hsw
-      · have h1' : e1 = e := by rw [he] at h1; exact (Option.some.inj h1).symm
-        subst h1'
-        have hf2 := ih j e2 (by
-          have := (List.getElem?_eq_some_iff.mp h2).1
-          omega) h2
-        exact (step_clean (soundC_take hA j) hf2 (hA.2 j e2 h2)).2 _ hr
-  intro i e he
-  exact key es.length i e (Nat.sub_le _ _) he
+  refine
+    { root := fun π hr => root_clean hr
+      part := fun Φ e p _ hP _ => hP
+      element := ?_
+      read := fun i e hi hP r hr => (step_clean (soundC_take hA i) hP (hA.2 i e hi)).2 r hr
+      list := fun π ts t e Φ hP hv ht he => ((hfull _ _ hv hP).list_inv _ ht).frame_of_eq he
+      value := fun π v hP hv => hfull _ _ hv hP
+      ready := fun ts t v hQ ht hr => (hQ.list_inv _ ht).value_of_eq hr
+      row := fun rows j ks hQ hr => CleanV.inst (hQ.keyed_inv.2.2.1 _ hr)
+      inst := fun j D m hQ _ _ => hQ.inst_inv.frame _
+      size := fun j D t r hQ _ _ _ => hQ.inst_inv.sizeFrame }
+  intro Φ e l b v ts t j _ hP _ hl hv ht
+  have hV : CleanV c.prog v := hfull ⟨Φ, l⟩ _ hl hP
+  exact hP.extend (hV.asList_inv hv t (List.mem_of_getElem? ht)) _
 
-/-- **List keys** for an answer whose entries are swept or read by a later entry. -/
+/-- Every entry of an answer each of which is of `PlacedIn` or read by a later entry is in a clean
+frame. -/
+theorem clean_all {c : Ctx} {es : List Entry} (hA : IsAnswer c es)
+    (hR : ∀ (i : Nat) (e : Entry), es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
+    ∀ (i : Nat) (e : Entry), es[i]? = some e → CleanF c.prog e.place.frame :=
+  fun _ e he => (placedIn_ind hA).all hA hR e (List.mem_of_getElem? he)
+
+/-- **List keys** for an answer whose entries are of `PlacedIn` or read by a later entry. -/
 theorem listKeys_of_reachable {c : Ctx} {es : List Entry} (hA : IsAnswer c es)
-    (hR : ∀ (i : Nat) (e : Entry), es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    (hR : ∀ (i : Nat) (e : Entry), es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ListKeys c.prog es := by
   intro i e he
   dsimp only
@@ -1337,7 +1320,7 @@ theorem listKeys_of_reachable {c : Ctx} {es : List Entry} (hA : IsAnswer c es)
 /-- The rows of a keyed table of a reachable answer: the key of a row has the length of the key of
 its definition. -/
 theorem keyLens_of_reachable {c : Ctx} {es : List Entry} (hA : IsAnswer c es)
-    (hR : ∀ (i : Nat) (e : Entry), es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i)
+    (hR : ∀ (i : Nat) (e : Entry), es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
     (i : Nat) (e : Entry) (he : es[i]? = some e) (rows : List (Instance × List Value))
     (ho : e.outcome = .val (.keyed rows)) :
     ∀ r ∈ rows, c.prog.keyLen r.1.definition = some r.2.length := by
@@ -1355,7 +1338,7 @@ the row whose key matches. It needs the reachability of the entries that the law
 and no plan, no request and no evidence. -/
 theorem listKeys {c : Ctx} {bound : Nat} {es : List Entry} (hL : SweepLaw c bound es) :
     ListKeys c.prog es :=
-  ListKeysProof.listKeys_of_reachable hL.1 hL.2.2.2
+  ListKeysProof.listKeys_of_reachable hL.1 hL.placedIn
 
 /-- The same for an answer of `eval`: its entries are for root places or read by a later one. -/
 theorem listKeys_eval {c : Ctx} {bound : Nat} {es : List Entry} (hL : EvalLaw c bound es) :
@@ -1363,7 +1346,7 @@ theorem listKeys_eval {c : Ctx} {bound : Nat} {es : List Entry} (hL : EvalLaw c 
   refine ListKeysProof.listKeys_of_reachable hL.1 ?_
   intro i e he
   rcases hL.2.2.2 i e he with hr | hr
-  · exact Or.inl (Swept.root hr)
+  · exact Or.inl (PlacedIn.root hr)
   · exact Or.inr hr
 
 end Lemma.Ir

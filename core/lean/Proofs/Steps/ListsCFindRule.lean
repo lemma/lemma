@@ -91,13 +91,13 @@ theorem findStepScan_complete {c : Ctx} {M M' : Memo} {Φ : Frame} {le ce : Expr
 theorem step_find_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
     (place : eval.outcome.Place) (l cond : Usize) (Φ : Frame) (le ce : Expr)
-    (hΦ : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hl : ExprRep ctx.program.exprs.nodes.val l.val le)
     (hc : ExprRep ctx.program.exprs.nodes.val cond.val ce)
     (hop : ExprRep ctx.program.exprs.nodes.val place.expr.val (.find le ce)) :
     (findStepScan (Memo.ofEntries es) c Φ le ce = .stuck ∧
-      ∃ e, eval.steps_lists.step_find ctx heap memo place l cond = .fail e) ∨
-    eval.steps_lists.step_find ctx heap memo place l cond ⦃ r =>
+      ∃ e, eval.steps_lists.step_find ctx heap memo place l cond 0#usize = .fail e) ∨
+    eval.steps_lists.step_find ctx heap memo place l cond 0#usize ⦃ r =>
       ScanPost ctx.program.exprs.nodes.val heap [] (findStepScan (Memo.ofEntries es) c Φ le ce)
         r ⦄ := by
   obtain ⟨hmemo, hwf, hprog⟩ := lc_parts hE
@@ -118,7 +118,7 @@ theorem step_find_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       | none =>
         rw [hm] at hmatch
         refine (spec_ok _).mpr ?_
-        show ScanPost _ heap [] _ (eval.outcome.Stepped.Need p, heap)
+        show ScanPost _ heap [] _ (eval.outcome.Stepped.Need p 0#usize, heap)
         simp only [findStepScan, hm]
         exact ⟨(Grew.refl hwf).mono (by omega), hmatch⟩
       | some om => rw [hm] at hmatch; cases om <;> exact hmatch.elim
@@ -148,14 +148,9 @@ theorem step_find_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
         | val x =>
           rw [hm] at hmatch
           obtain ⟨hpp, hx, ts, hts, hn, h30⟩ := hmatch
-          obtain ⟨rv, hrv, hrv'⟩ := spec_imp_exists (lc_one_read_spec p)
-          simp only [hrv, Std.bind_ok]
-          have hreads : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap.cells.val) rv.val
-              [(⟨Φ, le⟩ : Place)] := by
-            rw [hrv']; exact .cons hpp .nil
-          have hloop := find_loop hE place.frame place.expr cond v n Φ (.find le ce) ce x ts hΦ
-            hop hc hx hts hn h30 ts.length 0#usize rv [⟨Φ, le⟩] (by simp) (by simp) (by simp)
-            hreads
+          have hloop := find_loop hE place.frame place.expr cond v n p Φ (.find le ce) le ce x ts hΦ
+            hop hc hx hts hn h30 hpp ts.length 0#usize (by simp) (by simp)
+            (fun j _ hj => absurd hj (by simp))
           have hsc : findStepScan (Memo.ofEntries es) c Φ le ce =
               (findScan (Memo.ofEntries es) c (.find le ce) Φ ce (0 + 1) (ts.drop 0)).prepend
                 ⟨Φ, le⟩ := by

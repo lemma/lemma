@@ -357,91 +357,26 @@ theorem small_integer_spec {a : math.rationals.Rational} (ha : Rational.Wf a) {m
     primitives.small_integer a ⦃ r =>
       (∃ x, r = some x ∧ x.val = m) ∨ (r = none ∧ (m < -2 ^ 63 ∨ 2 ^ 63 ≤ m)) ⦄ := by
   unfold Rational.toQ at hm
-  have hnum : m = if a.negative then -(Natural.value a.numerator : ℤ)
-      else (Natural.value a.numerator : ℤ) := by
-    have := ha.num
-    rw [hm, Rat.num_intCast] at this
-    exact this
-  have hpos : a.negative = true → Natural.value a.numerator ≠ 0 := ha.sign
   unfold primitives.small_integer
-  step with Approximate.limb_count_spec as ⟨c, hc⟩
-  by_cases hbig : c > 2#usize
-  · simp only [hbig, ↓reduceIte]
-    simp only [spec_ok]
+  step with rationals_small_integer_spec ha hm as ⟨o, ho⟩
+  rcases ho with ⟨x, rfl, hx⟩ | ⟨rfl, hr⟩
+  · simp only
+    split_ifs with h1 h2
+    · simp only [spec_ok]
+      right
+      refine ⟨by simp, Or.inl ?_⟩
+      scalar_tac
+    · step with IScalar.cast_inBounds_spec .I64 x (by scalar_tac) as ⟨i, hi⟩
+      left
+      refine ⟨i, rfl, ?_⟩
+      scalar_tac
+    · simp only [spec_ok]
+      right
+      refine ⟨by simp, Or.inr ?_⟩
+      scalar_tac
+  · simp only [spec_ok]
     right
     refine ⟨by simp, ?_⟩
-    have hl : 3 ≤ a.numerator.limbs.val.length := by scalar_tac
-    have hge : base ^ 2 ≤ Natural.value a.numerator := by
-      have := ha.numerator.le (by intro h; rw [h] at hl; simp at hl)
-      refine le_trans (Nat.pow_le_pow_right base_pos (by omega)) this
-    have h64 : (2 : ℤ) ^ 64 ≤ (Natural.value a.numerator : ℤ) := by
-      have : base ^ 2 = 2 ^ 64 := by rw [base_eq]; norm_num
-      rw [this] at hge
-      exact_mod_cast hge
-    cases hn : a.negative
-    · rw [hn] at hnum; simp at hnum; right; omega
-    · rw [hn] at hnum; simp at hnum; left; omega
-  · simp only [hbig, ↓reduceIte]
-    step with dim_low_u64_spec as ⟨lo, hlo⟩
-    have hlen : a.numerator.limbs.val.length ≤ 2 := by scalar_tac
-    have hN : Natural.value a.numerator = lo.val := by
-      rw [hlo]
-      unfold Natural.value
-      generalize a.numerator.limbs.val = L at *
-      rcases L with _ | ⟨x, _ | ⟨y, _ | ⟨z, l⟩⟩⟩
-      · simp [limbAt]
-      · simp [limbAt]
-      · simp [limbAt]
-      · simp at hlen
-    have hmax : (9223372036854775807#u64).val = 2 ^ 63 - 1 := by simp
-    by_cases hle : lo ≤ 9223372036854775807#u64
-    · simp only [hle, ↓reduceIte]
-      have hle' : lo.val ≤ 2 ^ 63 - 1 := by scalar_tac
-      have hb : lo.val ≤ IScalar.max .I64 := by scalar_tac
-      by_cases hneg : a.negative = true
-      · simp only [hneg, ↓reduceIte]
-        step with UScalar.hcast_inBounds_spec .I64 lo hb as ⟨i1, hi1⟩
-        step as ⟨i2, hi2⟩
-        left
-        refine ⟨i2, by simp, ?_⟩
-        rw [hneg] at hnum
-        simp at hnum
-        scalar_tac
-      · have hneg' : a.negative = false := by simpa using hneg
-        simp only [hneg', Bool.false_eq_true, ↓reduceIte]
-        step with UScalar.hcast_inBounds_spec .I64 lo hb as ⟨i1, hi1⟩
-        left
-        refine ⟨i1, by simp, ?_⟩
-        rw [hneg'] at hnum
-        simp at hnum
-        scalar_tac
-    · simp only [hle, ↓reduceIte]
-      have hle' : 2 ^ 63 ≤ lo.val := by scalar_tac
-      by_cases hneg : a.negative = true
-      · simp only [hneg, ↓reduceIte]
-        rw [hneg] at hnum
-        simp at hnum
-        by_cases heq : lo = 9223372036854775808#u64
-        · simp only [heq, ↓reduceIte]
-          simp only [spec_ok]
-          left
-          refine ⟨core.num.I64.MIN, by simp, ?_⟩
-          have : lo.val = 2 ^ 63 := by rw [heq]; simp
-          simp [core.num.I64.MIN, I64.rMin]
-          omega
-        · simp only [heq, ↓reduceIte]
-          simp only [spec_ok]
-          right
-          refine ⟨by simp, Or.inl ?_⟩
-          have : lo.val ≠ 2 ^ 63 := fun h => heq (UScalar.eq_of_val_eq (by simpa using h))
-          omega
-      · have hneg' : a.negative = false := by simpa using hneg
-        simp only [hneg', Bool.false_eq_true, ↓reduceIte]
-        simp only [spec_ok]
-        right
-        rw [hneg'] at hnum
-        simp at hnum
-        refine ⟨by simp, Or.inr ?_⟩
-        omega
+    omega
 
 end Lemma.Proofs

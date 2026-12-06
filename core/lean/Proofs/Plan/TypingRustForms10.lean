@@ -95,7 +95,7 @@ theorem typ_unit_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D
     rw [ite_eq_right h]; trivial
   by_cases hb1t : b1 = true
   · simp only [hb1t, ↓reduceIte]
-    obtain ⟨b2, hb2, hb2i⟩ := typ_spec_ok (typ_one_instance hI.2.1 hf)
+    obtain ⟨b2, hb2, hb2i⟩ := typ_spec_ok (typ_one_instance hI.2.1.1 hf)
     rw [hb2]
     simp only [bind_ok]
     by_cases hb2t : b2 = true

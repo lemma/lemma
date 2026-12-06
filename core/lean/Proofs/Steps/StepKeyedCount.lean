@@ -5,8 +5,9 @@ public import Proofs.PassedList
 
 /-! Package K2: the cells that the end of the rule of `unique` and `index` makes are within the bound
 of `StepAt` (`KeyedCount`): the subject, one source for each distinct key part that is a range
-containing no value (at most the places that the rule reads) and one for each pair of conflicting
-keys (`pairsMade`). -/
+containing no value (at most the places that the rule reads) and one for each distinct key that
+conflicts with the key of another row (at most one more than the places that the rule reads: a key
+of no parts, and the first key place of an instance for any other key). -/
 
 @[expose] public section
 
@@ -139,20 +140,80 @@ theorem kdpr_parts (P : Program) :
       · rw [kd_pr_not_inst P x vs (fun j h => hx ⟨j, h⟩)] at h
         cases h
 
-theorem distinct_conflictPairs_nil (rl : List (Instance × List Value)) (h : Distinct rl) :
-    conflictPairs rl = [] := by
-  induction rl with
-  | nil => rfl
-  | cons r rest ih =>
-    unfold Distinct at h
-    rw [List.pairwise_cons] at h
-    simp only [conflictPairs]
-    have h1 : rest.filter (fun s => decide (Conflict r.2 s.2)) = [] := by
-      apply List.filter_eq_nil_iff.mpr
-      intro s hs
-      simpa using h.1 s hs
-    rw [h1, ih h.2]
-    rfl
+theorem distinct_conflictKeys_nil (rl : List (Instance × List Value)) (h : Distinct rl) :
+    conflictKeys rl = [] := (kd_distinct_iff rl).mp h
+
+theorem gets_unique {M : Memo} {ps : List Place} {os os' : List Outcome} (h : Gets M ps os)
+    (h' : Gets M ps os') : os = os' := by
+  induction h generalizing os' with
+  | nil => cases h'; rfl
+  | cons hm hr ih =>
+    cases h' with
+    | cons hm' hr' =>
+      obtain rfl := Option.some.inj (hm.symm.trans hm')
+      rw [ih hr']
+
+/-- The places of the key of an instance are in frames of that instance. -/
+theorem keyPlaces_inst {P : Program} {j : Instance} {ps : List Place}
+    (h : keyPlaces P j = some ps) : ∀ p ∈ ps, p.frame.instance = j := by
+  unfold keyPlaces at h
+  obtain ⟨D, -, hm⟩ := Option.bind_eq_some_iff.mp h
+  have hf := List.mapM_eq_some_iff_forall₂.mp hm
+  clear hm h
+  generalize D.key = ks at hf
+  intro p hp
+  induction hf with
+  | nil => simp at hp
+  | cons hr _ ih =>
+    rcases List.mem_cons.mp hp with rfl | hp
+    · obtain ⟨m, -, rfl⟩ := Option.map_eq_some_iff.mp hr
+      rfl
+    · exact ih hp
+
+/-- The rows that `keyedOut` makes of what `Keys` reads: the key of each is what the places of the
+key of its instance hold, and the rule reads those places. -/
+theorem keys_rows_reads {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place}
+    {os : List Outcome} (h : Keys c M ts rs os) :
+    ∀ (vs : List Value) (fuel : Nat) (rows : List (Instance × List Value)),
+      os.mapM Outcome.value? = some vs → vs.length ≤ fuel → c.prog.parseRows fuel vs = some rows →
+      ∀ r ∈ rows, ∃ ps, keyPlaces c.prog r.1 = some ps ∧ (∀ p ∈ ps, p ∈ rs) ∧
+        Gets M ps (r.2.map Outcome.val) := by
+  induction h with
+  | nil =>
+    intro vs fuel rows hm hl hp
+    simp at hm
+    subst hm
+    cases fuel <;> simp [Program.parseRows] at hp <;> subst hp <;> simp
+  | @cons t rest j ps rt rr oks os hf hp hk hr ih =>
+    intro vs fuel rows hm hl hpr
+    obtain ⟨y, r', hy, hr', rfl⟩ := ListKeysProof.mapM_cons_some hm
+    simp only [Outcome.value?, Option.some.injEq] at hy
+    subst hy
+    obtain ⟨ra, rb, h1, h2, rfl⟩ := ListKeysProof.mapM_append_some hr'
+    have hra : oks = ra.map Outcome.val := ListKeysProof.mapM_value_eq h1
+    have hlen : c.prog.keyLen j.definition = some ra.length := by
+      rw [ListKeysProof.keyPlaces_length hp, ← ListKeysProof.gets_length hk, hra]
+      simp
+    cases fuel with
+    | zero => simp at hl
+    | succ f =>
+      simp only [Program.parseRows] at hpr
+      rw [hlen] at hpr
+      simp only [Option.bind_some, List.length_append, Nat.not_lt.mpr (Nat.le_add_right _ _),
+        ↓reduceIte, List.take_left', List.drop_left'] at hpr
+      obtain ⟨rest', hrest, rfl⟩ := Option.map_eq_some_iff.mp hpr
+      have hl' : rb.length ≤ f := by simp at hl; omega
+      intro r hr0
+      rcases List.mem_cons.mp hr0 with rfl | hr0
+      · exact ⟨ps, hp, fun p hp' => by simp [hp'], by rw [hra] at hk; simpa using hk⟩
+      · obtain ⟨ps', h1', h2', h3'⟩ := ih rb f rest' h2 hl' hrest r hr0
+        exact ⟨ps', h1', fun p hp' => by simp [h2' p hp'], h3'⟩
+  | @none t rest o rt rr os hf hn hr ih =>
+    intro vs fuel rows hm
+    obtain ⟨y, r', hy, -, -⟩ := ListKeysProof.mapM_cons_some hm
+    cases o with
+    | val v => exact absurd rfl (hn v)
+    | violation _ _ => simp [Outcome.value?] at hy
 
 theorem length_filter_split {α : Type} (l : List α) (p : α → Prop) [DecidablePred p] :
     l.length = (l.filter fun a => p a).length + (l.filter fun a => ¬ p a).length := by
@@ -165,14 +226,12 @@ theorem sources_dedup_nil : Sources.dedup [] = [] := rfl
 
 /-- The cells that the end of the rule makes, when the values are rows. -/
 theorem keyed_count_rows {c : Ctx} {M : Memo} {Φ : Frame} {le : Expr} {index : Bool}
-    {ts : List Thunk} {rs0 : List Place} {os0 : List Outcome} {x : Value} {o : Outcome}
-    {xs : List Value} {rl : List (Instance × List Value)}
-    (hm : M ⟨Φ, le⟩ = some (.val x)) (hk : Keys c M ts rs0 os0)
+    {ts : List Thunk} {rs0 : List Place} {os0 : List Outcome} {o : Outcome}
+    {xs : List Value} {rl : List (Instance × List Value)} (hk : Keys c M ts rs0 os0)
     (hxs : os0.mapM Outcome.value? = some xs) (hp : c.prog.parseRows xs.length xs = some rl)
     (ho : KdRows c Φ index rl = some o) :
     1 + (⟨Φ, le⟩ :: rs0).dedup.length + Kd2Growth c Φ index rl ≤
-      16 + 4 * max (⟨Φ, le⟩ :: rs0).dedup.length o.listLen +
-      2 * pairsMade M (⟨Φ, le⟩ :: rs0) ⟨Φ, keyedExpr index le⟩ o := by
+      16 + 4 * max (⟨Φ, le⟩ :: rs0).dedup.length o.listLen := by
   by_cases hcond : emptyParts rl ≠ [] ∨ (index = true ∧ ¬ Distinct rl)
   swap
   · -- no requirement is raised
@@ -185,7 +244,7 @@ theorem keyed_count_rows {c : Ctx} {M : Memo} {Φ : Frame} {le : Expr} {index : 
       · simp
       · have hD : Distinct rl := by
           by_contra h; exact hcond (Or.inr ⟨rfl, h⟩)
-        simp [distinct_conflictPairs_nil rl hD]
+        simp [distinct_conflictKeys_nil rl hD]
     have : Kd2Srcs c Φ index rl = 0 := by
       unfold Kd2Srcs; rw [hreqs]; simp [Sources.dedup]
     have := le_max_left (⟨Φ, le⟩ :: rs0).dedup.length o.listLen
@@ -195,63 +254,17 @@ theorem keyed_count_rows {c : Ctx} {M : Memo} {Φ : Frame} {le : Expr} {index : 
     obtain ⟨hosrc, -⟩ := violationOf_sources ho
     have hS : Kd2Srcs c Φ index rl = o.sources.length := by
       unfold Kd2Srcs; rw [hosrc]
-    -- the reads are values
-    have hvals : ∀ o' ∈ os0, o'.IsVal = true := by
-      intro o' ho'
-      have := ListKeysProof.mapM_value_eq hxs
-      rw [this] at ho'
-      obtain ⟨v, -, rfl⟩ := List.mem_map.mp ho'
-      rfl
-    have hrv := keys_reads_val hk hvals
     set rs : List Place := ⟨Φ, le⟩ :: rs0 with hrs
-    have hrsv : ∀ r ∈ rs, ∃ v, M r = some (.val v) := by
-      intro r hr
-      rcases List.mem_cons.mp hr with rfl | hr
-      · exact ⟨x, hm⟩
-      · exact hrv r hr
     -- the requirements of the sources
     have hmemreq : ∀ s ∈ o.sources, ∃ r ∈ KdReqs index rl, s = ⟨c.subject Φ, r⟩ := by
       intro s hs
       rw [hosrc, Sources.mem_dedup] at hs
       obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hs
       exact ⟨r, hr, rfl⟩
-    have hKD : ∀ s ∈ o.sources, (match s.requirement with | .keysDistinct _ _ => true | _ => false) = true →
-        index = true := by
-      intro s hs hkd
-      obtain ⟨r, hr, rfl⟩ := hmemreq s hs
-      cases index
-      · simp only [KdReqs, Bool.false_eq_true, ↓reduceIte, List.append_nil, List.mem_map] at hr
-        obtain ⟨v, -, rfl⟩ := hr
-        simp at hkd
-      · rfl
-    -- the sources that are pairs are the pairs made
-    have hpairs : (o.sources.filter fun s =>
-        (match s.requirement with | .keysDistinct _ _ => true | _ => false) = true).length ≤
-        pairsMade M rs ⟨Φ, keyedExpr index le⟩ o := by
-      cases index
-      · have : (o.sources.filter fun s =>
-            (match s.requirement with | .keysDistinct _ _ => true | _ => false) = true) = [] := by
-          apply List.filter_eq_nil_iff.mpr
-          intro s hs
-          simp only [decide_eq_true_eq]
-          intro hmatch
-          exact absurd (hKD s hs hmatch) (by simp)
-        rw [this]; exact Nat.zero_le _
-      · have hπ : keyedExpr true le = .index le := rfl
-        rw [hπ]
-        simp only [pairsMade]
-        apply le_of_eq
-        congr 1
-        apply List.filter_congr
-        intro s hs
-        refine decide_eq_decide.mpr ⟨fun h => ⟨h, ?_⟩, fun h => h.1⟩
-        intro r hr t ht
-        obtain ⟨v, hv⟩ := hrsv r hr
-        rw [hv] at ht
-        simp [Outcome.sources] at ht
-    -- the other sources are key parts that are ranges containing no value
+    have hosnd : o.sources.Nodup := by rw [hosrc]; exact Sources.nodup_dedup _
+    -- the sources that are no conflicting keys are key parts that are ranges containing no value
     have hkpart : ∀ s ∈ o.sources,
-        ¬ (match s.requirement with | .keysDistinct _ _ => true | _ => false) = true →
+        ¬ (match s.requirement with | .keysDistinct _ => true | _ => false) = true →
         ∃ v, s = ⟨c.subject Φ, .keyContainsValue v⟩ ∧ ∃ r ∈ rs, M r = some (.val v) := by
       intro s hs hnk
       obtain ⟨r0, hr0, rfl⟩ := hmemreq s hs
@@ -272,19 +285,17 @@ theorem keyed_count_rows {c : Ctx} {M : Memo} {Φ : Frame} {le : Expr} {index : 
           exact absurd (of_decide_eq_true hvE) (by simp [EmptyPart])
       · by_cases hi : index = true
         · simp only [hi, ↓reduceIte, List.mem_map] at h1
-          obtain ⟨p, -, rfl⟩ := h1
+          obtain ⟨k, -, rfl⟩ := h1
           exact absurd rfl hnk
         · have hi' : index = false := by simpa using hi
           subst hi'
           simp at h1
     have hkcv : (o.sources.filter fun s =>
-        ¬ (match s.requirement with | .keysDistinct _ _ => true | _ => false) = true).length ≤
+        ¬ (match s.requirement with | .keysDistinct _ => true | _ => false) = true).length ≤
         rs.dedup.length := by
       set K := o.sources.filter fun s =>
-        ¬ (match s.requirement with | .keysDistinct _ _ => true | _ => false) = true with hK
-      have hnd : K.Nodup := by
-        have : o.sources.Nodup := by rw [hosrc]; exact Sources.nodup_dedup _
-        exact this.filter _
+        ¬ (match s.requirement with | .keysDistinct _ => true | _ => false) = true with hK
+      have hnd : K.Nodup := hosnd.filter _
       let φ : Source → Option Value := fun s =>
         match s.requirement with | .keyContainsValue v => some v | _ => none
       let g : Place → Option Value := fun p => (M p).bind Outcome.value?
@@ -311,8 +322,104 @@ theorem keyed_count_rows {c : Ctx} {M : Memo} {Φ : Frame} {le : Expr} {index : 
         _ ≤ (rs.toFinset.image g).card := Finset.card_le_card hsub
         _ ≤ rs.toFinset.card := Finset.card_image_le
         _ = rs.dedup.length := List.card_toFinset rs
+    -- the sources that are conflicting keys hold the keys of rows
+    have hrow : ∀ s ∈ o.sources,
+        (match s.requirement with | .keysDistinct _ => true | _ => false) = true →
+        ∃ k, s = ⟨c.subject Φ, .keysDistinct k⟩ ∧ ∃ j ps, keyPlaces c.prog j = some ps ∧
+          (∀ p ∈ ps, p ∈ rs) ∧ Gets M ps (k.map Outcome.val) := by
+      intro s hso hk'
+      obtain ⟨r0, hr0, rfl⟩ := hmemreq s hso
+      unfold KdReqs at hr0
+      rcases List.mem_append.mp hr0 with h1 | h1
+      · obtain ⟨v, -, rfl⟩ := List.mem_map.mp h1
+        simp at hk'
+      · by_cases hi : index = true
+        · simp only [hi, ↓reduceIte, List.mem_map] at h1
+          obtain ⟨k, hkc, rfl⟩ := h1
+          obtain ⟨i, r1, hri, rfl, -⟩ := mem_conflictKeys hkc
+          obtain ⟨ps, hps, hpr, hg⟩ := keys_rows_reads hk xs xs.length rl hxs le_rfl hp r1
+            (List.mem_of_getElem? hri)
+          exact ⟨r1.2, rfl, r1.1, ps, hps, fun p hp' => List.mem_cons_of_mem _ (hpr p hp'), hg⟩
+        · have hi' : index = false := by simpa using hi
+          subst hi'
+          simp at h1
+    -- a key of some part holds the value of the first place of the key of its instance
+    let Rel : Source → Place → Prop := fun s p => ∃ k j ps, s.requirement = .keysDistinct k ∧
+      keyPlaces c.prog j = some ps ∧ ps.head? = some p ∧ Gets M ps (k.map Outcome.val)
+    have hex : ∀ (k : List Value) j ps, keyPlaces c.prog j = some ps → (∀ p ∈ ps, p ∈ rs) →
+        Gets M ps (k.map Outcome.val) → k ≠ [] →
+        ∃ p, p ∈ rs ∧ Rel ⟨c.subject Φ, .keysDistinct k⟩ p := by
+      intro k j ps hps hpr hg hne
+      cases ps with
+      | nil =>
+        have hl := ListKeysProof.gets_length hg
+        simp only [List.length_map, List.length_nil] at hl
+        exact absurd (List.eq_nil_of_length_eq_zero hl) hne
+      | cons p ps => exact ⟨p, hpr p (by simp), k, j, p :: ps, rfl, hps, rfl, hg⟩
+    have huniq : ∀ k k' p, Rel ⟨c.subject Φ, .keysDistinct k⟩ p →
+        Rel ⟨c.subject Φ, .keysDistinct k'⟩ p → k = k' := by
+      rintro k k' p ⟨k1, j1, ps1, he1, hps1, hh1, hg1⟩ ⟨k2, j2, ps2, he2, hps2, hh2, hg2⟩
+      simp only [Requirement.keysDistinct.injEq] at he1 he2
+      subst he1 he2
+      have hj : j1 = j2 := by
+        rw [← keyPlaces_inst hps1 p (List.mem_of_mem_head? hh1),
+          keyPlaces_inst hps2 p (List.mem_of_mem_head? hh2)]
+      subst hj
+      rw [hps1] at hps2
+      obtain rfl := Option.some.inj hps2
+      exact (List.map_injective_iff.mpr (fun a b h => Outcome.val.inj h)) (gets_unique hg1 hg2)
+    have hkd : (o.sources.filter fun s =>
+        (match s.requirement with | .keysDistinct _ => true | _ => false) = true).length ≤
+        rs.dedup.length + 1 := by
+      set K := o.sources.filter fun s =>
+        (match s.requirement with | .keysDistinct _ => true | _ => false) = true with hK
+      have hnd : K.Nodup := hosnd.filter _
+      have hrowK : ∀ s ∈ K, ∃ k, s = ⟨c.subject Φ, .keysDistinct k⟩ ∧ ∃ j ps,
+          keyPlaces c.prog j = some ps ∧ (∀ p ∈ ps, p ∈ rs) ∧ Gets M ps (k.map Outcome.val) := by
+        intro s hs
+        obtain ⟨hso, hk'⟩ := List.mem_filter.mp hs
+        exact hrow s hso (by simpa using hk')
+      let f : Source → Option Place := fun s =>
+        if h : ∃ p, p ∈ rs ∧ Rel s p then some (Classical.choose h) else none
+      have hmap : K.toFinset.image f ⊆ insert none (rs.toFinset.image some) := by
+        intro w hw
+        obtain ⟨s, -, rfl⟩ := Finset.mem_image.mp hw
+        simp only [f]
+        split
+        · rename_i h
+          exact Finset.mem_insert_of_mem (Finset.mem_image.mpr
+            ⟨_, List.mem_toFinset.mpr (Classical.choose_spec h).1, rfl⟩)
+        · exact Finset.mem_insert_self _ _
+      have hinj : Set.InjOn f (K.toFinset : Set Source) := by
+        intro s hs s' hs' hss
+        obtain ⟨k, rfl, j, ps, hps, hpr, hg⟩ := hrowK s (List.mem_toFinset.mp hs)
+        obtain ⟨k', rfl, j', ps', hps', hpr', hg'⟩ := hrowK s' (List.mem_toFinset.mp hs')
+        simp only [f] at hss
+        split at hss <;> split at hss
+        · rename_i h1 h2
+          have he : Classical.choose h1 = Classical.choose h2 := Option.some.inj hss
+          have r1 := (Classical.choose_spec h1).2
+          have r2 := (Classical.choose_spec h2).2
+          rw [he] at r1
+          rw [huniq k k' _ r1 r2]
+        · simp at hss
+        · simp at hss
+        · rename_i h1 h2
+          have hk0 : k = [] := by
+            by_contra hne
+            exact h1 (hex k j ps hps hpr hg hne)
+          have hk0' : k' = [] := by
+            by_contra hne
+            exact h2 (hex k' j' ps' hps' hpr' hg' hne)
+          rw [hk0, hk0']
+      calc K.length = K.toFinset.card := (List.toFinset_card_of_nodup hnd).symm
+        _ = (K.toFinset.image f).card := (Finset.card_image_of_injOn hinj).symm
+        _ ≤ (insert none (rs.toFinset.image some)).card := Finset.card_le_card hmap
+        _ ≤ (rs.toFinset.image some).card + 1 := Finset.card_insert_le _ _
+        _ ≤ rs.toFinset.card + 1 := Nat.add_le_add_right Finset.card_image_le 1
+        _ = rs.dedup.length + 1 := by rw [List.card_toFinset rs]
     have hsplit := length_filter_split o.sources fun s =>
-      (match s.requirement with | .keysDistinct _ _ => true | _ => false) = true
+      (match s.requirement with | .keysDistinct _ => true | _ => false) = true
     unfold Kd2Growth
     rw [hS]
     have := le_max_left rs.dedup.length o.listLen
@@ -378,6 +485,6 @@ theorem keyedCount_proof : KeyedCount := by
                 simp only
                 rw [kd_keyedOut_eq, hp] at hs
                 simp only [Option.bind_some] at hs
-                exact keyed_count_rows hm hk hmv hp hs
+                exact keyed_count_rows (le := le) hk hmv hp hs
 
 end Lemma.Link.Lists

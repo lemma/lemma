@@ -39,7 +39,9 @@ theorem pb_inner_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations
       rw [vec_idx j ho]
       simp only [bind_ok]
       obtain ⟨hr1, hr2, hr3, hr4⟩ := hro
-      obtain ⟨here, hhere, hhle, hhs⟩ := here_ex o x F Fv _ (slice_at p hf) hr2 hr3 hFv
+      obtain ⟨here, hhere, hhle, hhs⟩ := here_ex o x F Fv hr2 hFv
+      rw [slice_at p hf]
+      simp only [bind_ok]
       rw [hhere]
       simp only [bind_ok]
       step with sat_add_spec s here hhle as ⟨s1, hs1⟩

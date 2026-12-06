@@ -40,28 +40,28 @@ def ReadsSupAtF (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es :
     (Φ : Frame) (I : Instance) (l : Nat) (Tm T : Ty) (rv : ReqVal)
     (run : Result (eval.outcome.Stepped × eval.heap.Heap)) : Prop :=
   (∀ st heap', run = .ok (st, heap') →
-    HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap'.cells.val ∧
+    HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
     CellsSmall heap' ∧ heap'.cells.val.length ≤ heap.cells.val.length + rv.cost ∧
     match st with
     | .Done rs o =>
-      (∃ rs' o', DoneRep ctx.program.exprs.nodes.val heap'.cells.val rs o rs' o') ∧
-        ∀ rs' o', DoneRep ctx.program.exprs.nodes.val heap'.cells.val rs o rs' o' →
+      (∃ rs' o', DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o') ∧
+        ∀ rs' o', DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o' →
           ReadsSup c (Memo.ofEntries es) Φ I l Tm T rv rs' o'
-    | .Need q =>
-      ∃ πq, PlaceRep ctx.program.exprs.nodes.val heap'.cells.val q πq) ∧
+    | .Need q _ =>
+      ∃ πq, PlaceRep ctx.program.exprs.nodes.val heap' q πq) ∧
   ∀ (M' : Memo) rs' o', (∀ x v, Memo.ofEntries es x = some v → M' x = some v) →
     ReadsSup c M' Φ I l Tm T rv rs' o' → o'.DimBounded →
     ((∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
       ∃ rs o heap', run = .ok (.Done rs o, heap') ∧
-        DoneRep ctx.program.exprs.nodes.val heap'.cells.val rs o rs' o') ∧
+        DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o') ∧
     ((¬ ∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
-      ∃ q heap' πq, run = .ok (.Need q, heap') ∧
-        PlaceRep ctx.program.exprs.nodes.val heap'.cells.val q πq ∧
+      ∃ q k heap' πq, run = .ok (.Need q k, heap') ∧
+        PlaceRep ctx.program.exprs.nodes.val heap' q πq ∧
         ∃ pre post, rs' = pre ++ πq :: post ∧ Memo.ofEntries es πq = none ∧
           ∀ r ∈ pre, Memo.ofEntries es r ≠ none)
 
 /-- Every table row of every definition has its `sizeOf` expression in the table of the program
-(`Ctx::new` adds them). `WfCtx` does not say it, and the places of the sizes of units
+(`Prepared::new` adds them). `WfCtx` does not say it, and the places of the sizes of units
 (`PlaceRep` of `sizeOf`) need it. -/
 def SizeNodes (ctx : eval.context.Ctx) (c : Ctx) : Prop :=
   ∀ (dd : Nat) (D : Definition) (m u : Nat) (e : Expr), c.prog.definitions[dd]? = some D →
@@ -75,14 +75,14 @@ def Helper.readsTop : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
     (memo : eval.outcome.Memo) (es : List Entry) (s : eval.given.Sup) (id : Usize) (Φ : Frame)
     (I : Instance) (l : Nat) (T : Ty) (rv : ReqVal),
-    StepEnvCore ctx heap c L memo es → SizeNodes ctx c →
+    StepEnvCore ctx heap c L memo es → PendingOk c (Memo.ofEntries es) → SizeNodes ctx c →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
-    SupRep ctx.program.exprs.nodes.val heap.cells.val s Φ I l T →
-    ReqValRep ctx.request.values.val heap.cells.val id.val rv → GvDimTy T →
+    SupRep ctx.program.exprs.nodes.val heap s Φ I l T →
+    ReqValRep ctx.request.values.val heap id.val rv → GvDimTy T →
     rv.cost + 64 ≤ 2 ^ 32 →
     heap.cells.val.length + rv.cost + 8 < Usize.max → CellsSmall heap →
-    ReadsSupAtF ctx heap c es Φ I l T T rv (eval.given.reads_top ctx heap memo s id)
+    ReadsSupAtF ctx heap c es Φ I l T T rv (eval.given.reads_top ctx heap memo s id 0#usize)
 
 /-- `reads_elem` with the bound on the exponents of the element type: the ends of a range of amounts
 have outcomes whose exponents are bounded only by those of the type, which the outcome of the range
@@ -92,11 +92,11 @@ def Helper.readsElem : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
     (memo : eval.outcome.Memo) (es : List Entry) (s : eval.given.Sup) (e : ir.syntax.Elem)
     (id : Usize) (Φ : Frame) (I : Instance) (l : Nat) (Tm : Ty) (E : Elem) (rv : ReqVal),
-    StepEnvCore ctx heap c L memo es → SizeNodes ctx c →
+    StepEnvCore ctx heap c L memo es → PendingOk c (Memo.ofEntries es) → SizeNodes ctx c →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
-    SupRep ctx.program.exprs.nodes.val heap.cells.val s Φ I l Tm → ElemRep e E →
-    ReqValRep ctx.request.values.val heap.cells.val id.val rv → GvDimElem E →
+    SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm → ElemRep e E →
+    ReqValRep ctx.request.values.val heap id.val rv → GvDimElem E →
     rv.cost + 64 ≤ 2 ^ 32 →
     heap.cells.val.length + rv.cost + 8 < Usize.max → CellsSmall heap →
     ReadsSupAtF ctx heap c es Φ I l Tm (.elem E) rv (eval.given.reads_elem ctx heap memo s e id)
@@ -106,12 +106,12 @@ def Helper.readsLeaf : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
     (memo : eval.outcome.Memo) (es : List Entry) (s : eval.given.Sup) (e : ir.syntax.Elem)
     (id : Usize) (Φ : Frame) (I : Instance) (l : Nat) (Tm : Ty) (E : Elem) (rv : ReqVal),
-    StepEnvCore ctx heap c L memo es → SizeNodes ctx c →
+    StepEnvCore ctx heap c L memo es → PendingOk c (Memo.ofEntries es) → SizeNodes ctx c →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
-    SupRep ctx.program.exprs.nodes.val heap.cells.val s Φ I l Tm → ElemRep e E →
+    SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm → ElemRep e E →
     (∀ r, E ≠ .range r) →
-    ReqValRep ctx.request.values.val heap.cells.val id.val rv → rv.cost + 64 ≤ 2 ^ 32 →
+    ReqValRep ctx.request.values.val heap id.val rv → rv.cost + 64 ≤ 2 ^ 32 →
     heap.cells.val.length + rv.cost + 8 < Usize.max → CellsSmall heap →
     ReadsSupAtF ctx heap c es Φ I l Tm (.elem E) rv (eval.given.reads_leaf ctx heap memo s e id)
 

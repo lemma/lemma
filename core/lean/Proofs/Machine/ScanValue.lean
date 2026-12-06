@@ -12,8 +12,8 @@ namespace Lemma.Machine
 
 open Lemma.Link Lemma.Link.Lists Lemma.Ir
 
-theorem scan_partsOf_places_false (cells : List eval.heap.Cell) (c : eval.heap.Cell) :
-    (partsOf cells false c).1 = [] := by
+theorem scan_partsOf_places_false (heap : eval.heap.Heap) (c : eval.heap.Cell) :
+    (partsOf heap false c).1 = [] := by
   cases c <;> simp [partsOf]
 
 /-- The place of a pending thunk. -/
@@ -21,10 +21,10 @@ def pendingPlace : Thunk → Option Place
   | .pending e Φ => some ⟨Φ, e⟩
   | .ready _ => none
 
-theorem pending_places_rep {nodes : List ir.program.Node} {cells : List eval.heap.Cell} :
+theorem pending_places_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap} :
     ∀ (l : List Usize) (ts : List Thunk),
-      List.Forall₂ (ThunkRep nodes cells) (l.map (·.val)) ts →
-      List.Forall₂ (PlaceRep nodes cells) (l.filterMap (pendingOf cells)) (ts.filterMap pendingPlace)
+      List.Forall₂ (ThunkRep nodes heap) (l.map (·.val)) ts →
+      List.Forall₂ (PlaceRep nodes heap) (l.filterMap (pendingOf heap)) (ts.filterMap pendingPlace)
   | [], ts, h => by
     simp only [List.map_nil] at h
     cases h
@@ -56,203 +56,15 @@ theorem pendingPlace_mem {ts : List Thunk} {π : Place} :
   · rintro ⟨t, e, Φ, ht, rfl, rfl⟩
     exact ⟨_, ht, rfl⟩
 
-theorem scan_value_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    (hn : WfExprs nodes) (hw : WfHeap nodes heap.cells.val)
-    (hN : heap.cells.val.length < Usize.max) {x : Usize} (scan : eval.machine.Scan)
-    {ps : List Place} (hPr : List.Forall₂ (PlaceRep nodes heap.cells.val) scan.places.val ps)
-    (hpnd : ps.Nodup)
-    (hS : scan.seen.val.Nodup) (hSlt : ∀ y ∈ scan.seen.val, y.val < heap.cells.val.length)
-    (hSr : ∀ y ∈ scan.seen.val, ReadyReach heap.cells.val x y ∧ ∃ w', ValueRep nodes heap.cells.val y.val w')
-    (hxS : x ∈ scan.seen.val)
-    (hok : IdStackOk scan.work heap.cells.val.length)
-    (hW : (idsOf scan.work).length ≤ scan.seen.val.length)
-    (hWS : ∀ y ∈ idsOf scan.work, y ∈ scan.seen.val)
-    (hI : scan.instances.val.Nodup) (hIlt : ∀ y ∈ scan.instances.val, y.val < heap.cells.val.length)
-    (hIs : ∀ j ∈ scan.instances.val, ∃ y ∈ scan.seen.val, j ∈ heldInstsOf heap.cells.val y)
-    (hcl : ∀ y ∈ scan.seen.val, y ∉ idsOf scan.work →
-      (∀ k ∈ readyKidsOf heap.cells.val y, k ∈ scan.seen.val) ∧
-      ∀ j ∈ heldInstsOf heap.cells.val y, j ∈ scan.instances.val) :
-    eval.machine.scan_value_loop heap scan ⦃ r =>
-      r.1 = scan.places ∧ r.2.1.val.Nodup ∧
-      ∀ j, j ∈ r.2.1.val ↔ ∃ y, ReadyReach heap.cells.val x y ∧ j ∈ heldInstsOf heap.cells.val y ⦄ := by
-  unfold eval.machine.scan_value_loop
-  apply loop.spec_decr_nat
-    (measure := fun (s : eval.machine.Scan) =>
-      (heap.cells.val.length - s.seen.val.length) + s.work.top.val)
-    (inv := fun s => s.places = scan.places ∧ s.seen.val.Nodup ∧
-      (∀ y ∈ s.seen.val, y.val < heap.cells.val.length) ∧
-      (∀ y ∈ s.seen.val, ReadyReach heap.cells.val x y ∧ ∃ w', ValueRep nodes heap.cells.val y.val w') ∧
-      x ∈ s.seen.val ∧ IdStackOk s.work heap.cells.val.length ∧
-      (idsOf s.work).length ≤ s.seen.val.length ∧ (∀ y ∈ idsOf s.work, y ∈ s.seen.val) ∧
-      s.instances.val.Nodup ∧ (∀ y ∈ s.instances.val, y.val < heap.cells.val.length) ∧
-      (∀ j ∈ s.instances.val, ∃ y ∈ s.seen.val, j ∈ heldInstsOf heap.cells.val y) ∧
-      (∀ y ∈ s.seen.val, y ∉ idsOf s.work →
-        (∀ k ∈ readyKidsOf heap.cells.val y, k ∈ s.seen.val) ∧
-        ∀ j ∈ heldInstsOf heap.cells.val y, j ∈ s.instances.val))
-  · rintro ⟨P, I, S, W⟩ ⟨hP, hS, hSlt, hSr, hxS, hok, hW, hWS, hI, hIlt, hIs, hcl⟩
-    simp only at hP hS hSlt hSr hxS hok hW hWS hI hIlt hIs hcl ⊢
-    subst hP
-    unfold eval.machine.scan_value_loop.body
-    step with idstack_is_empty W as ⟨b, hb⟩
-    by_cases hbt : b = true
-    · simp only [hbt, ite_true, spec_ok]
-      have hnil : idsOf W = [] := by
-        have := scan_idsOf_length W _ hok
-        have hb' : W.top.val = 0 := by
-          have h1 := hb
-          rw [hbt] at h1
-          simpa using h1.symm
-        rw [hb'] at this
-        exact List.length_eq_zero_iff.mp this
-      refine ⟨trivial, hI, fun j => ⟨fun hj => ?_, fun ⟨y, hy, hj⟩ => ?_⟩⟩
-      · obtain ⟨y, hy, hjy⟩ := hIs j hj
-        exact ⟨y, (hSr y hy).1, hjy⟩
-      · have hreach : ∀ y, ReadyReach heap.cells.val x y → y ∈ S.val := by
-          intro y hy
-          induction hy with
-          | refl => exact hxS
-          | step _ hk ih => exact (hcl _ ih (by simp [hnil])).1 _ hk
-        exact (hcl y (hreach y hy) (by simp [hnil])).2 j hj
-    · have hbf : b = false := by simpa using hbt
-      subst hbf
-      simp only [Bool.false_eq_true, ite_false]
-      have htop : W.top.val ≠ 0 := by
-        intro h0
-        have h1 : decide (W.top.val = 0) = true := by simp [h0]
-        rw [← hb] at h1
-        exact absurd h1 (by simp)
-      step with idstack_pop W heap.cells.val.length hok htop as ⟨xp, W', hokW', hitems, htop', hids⟩
-      have hxpW : xp ∈ idsOf W := by rw [hids]; simp
-      have hxpS : xp ∈ S.val := hWS xp hxpW
-      obtain ⟨hxpR, w', hxpV⟩ := hSr xp hxpS
-      obtain ⟨cell, hcell⟩ : ∃ cell, heap.cells.val[xp.val]? = some cell :=
-        ⟨heap.cells.val[xp.val]'(hSlt xp hxpS), List.getElem?_eq_getElem (hSlt xp hxpS)⟩
-      have hth : ∀ ts, cell = .List ts → ∀ t ∈ ts.val, IsThunk heap.cells.val t := by
-        intro ts hts t ht
-        subst hts
-        cases hxpV with
-        | list hc hth =>
-          rw [hcell] at hc
-          cases hc
-          obtain ⟨th, -, hrep⟩ := scan_forall₂_mem_left hth (List.mem_map.mpr ⟨t, ht, rfl⟩)
-          cases hrep with
-          | ready hc' _ => exact Or.inr ⟨_, hc'⟩
-          | pending hc' _ _ => exact Or.inl ⟨_, _, hc'⟩
-        | _ => simp_all
-      have hpo := parts_of_value_spec heap xp false cell hcell hth
-      step with hpo as ⟨parts, hparts⟩
-      have hpl : parts.places.val = [] := by
-        have := congrArg (·.1) hparts
-        simp only at this
-        rw [this, scan_partsOf_places_false]
-      have hvals : parts.values.val = readyKidsOf heap.cells.val xp := by
-        have := congrArg (·.2.1) hparts
-        simp only [readyKidsOf, hcell] at this ⊢
-        exact this
-      have hinsts : parts.instances.val = heldInstsOf heap.cells.val xp := by
-        have := congrArg (·.2.2) hparts
-        simp only [heldInstsOf, hcell] at this ⊢
-        exact this
-      have hpI : ∀ y ∈ parts.instances.val, y.val < heap.cells.val.length := by
-        intro j hj
-        rw [hinsts] at hj
-        obtain ⟨I', hI', -⟩ := insts_rep hxpV hj
-        exact instance_lt hI'
-      have hpv : ∀ y ∈ parts.values.val, y.val < heap.cells.val.length := by
-        intro k hk
-        rw [hvals] at hk
-        exact kids_lt hxpV hk
-      have habs := absorb_spec hn hw heap.cells.val.length hN
-        ({ places := scan.places, instances := I, seen := S, work := W' } : eval.machine.Scan) parts
-        (ps := ps) (pl := []) hPr hpnd (by rw [hpl]; exact List.Forall₂.nil)
-        (by rw [hpl]; simp) hI hIlt hpI hS hSlt hpv hokW'
-        (by
-          have := scan_idsOf_length W _ hok
-          have h2 := scan_idsOf_length W' _ hokW'
-          simp only at h2 ⊢
-          omega)
-      step with habs as ⟨scan1, ps1, hps1, hnd1, hmem1, hpn, hind, himem, new, hseen, hsnd, hnew, hall, hokw, hwork⟩
-      have hnewK : ∀ y ∈ new, y ∈ readyKidsOf heap.cells.val xp ∧ y ∉ S.val := by
-        intro y hy
-        exact ⟨hvals ▸ (hnew y hy).1, (hnew y hy).2⟩
-      have hlt1 : ∀ y ∈ S.val ++ new, y.val < heap.cells.val.length := by
-        intro y hy
-        rcases List.mem_append.mp hy with hy | hy
-        · exact hSlt y hy
-        · exact kids_lt hxpV (hnewK y hy).1
-      have hlen1 := scan_nodup_length_le _ _ hsnd (fun y hy => by rw [hseen] at hy; exact hlt1 y hy)
-      have hlenN : new.length + S.val.length ≤ heap.cells.val.length := by
-        rw [hseen] at hlen1
-        simp only [List.length_append] at hlen1
-        omega
-      have hw1 := scan_idsOf_length _ _ hokw
-      have hw2 := scan_idsOf_length W' _ hokW'
-      have hw3 := scan_idsOf_length W _ hok
-      have hidsW : idsOf W = idsOf W' ++ [xp] := hids
-      have hseenlen : scan1.seen.val.length = S.val.length + new.length := by rw [hseen]; simp
-      have hS1 : ∀ y, y ∈ S.val → y ∈ scan1.seen.val := fun y hy => by
-        rw [hseen]; exact List.mem_append_left _ hy
-      have hI1 : ∀ y, y ∈ I.val → y ∈ scan1.instances.val := fun y hy => (himem y).mpr (Or.inl hy)
-      have hxpS1 : xp ∈ scan1.seen.val := hS1 _ hxpS
-      have hlenW : (idsOf scan1.work).length = (idsOf W').length + new.length := by
-        rw [hwork]; simp
-      refine ⟨?_, hsnd, ?_, ?_, hS1 _ hxS, hokw, ?_, ?_, hind, ?_, ?_, ?_, ?_⟩
-      · exact alloc.vec.Vec.ext _ _ (hpn hpl)
-      · intro y hy
-        rw [hseen] at hy
-        exact hlt1 y hy
-      · intro y hy
-        rw [hseen] at hy
-        rcases List.mem_append.mp hy with hy | hy
-        · exact hSr y hy
-        · obtain ⟨hk, -⟩ := hnewK y hy
-          obtain ⟨_, w1, _, _, hv⟩ := kids_rep hxpV hk
-          exact ⟨.step hxpR hk, w1, hv⟩
-      · omega
-      · intro y hy
-        rw [hwork] at hy
-        rcases List.mem_append.mp hy with hy | hy
-        · exact hS1 _ (hWS y (by rw [hidsW]; exact List.mem_append_left _ hy))
-        · rw [hseen]; exact List.mem_append_right _ hy
-      · intro y hy
-        rcases (himem y).mp hy with hy | hy
-        · exact hIlt y hy
-        · exact hpI y hy
-      · intro j hj
-        rcases (himem j).mp hj with hj | hj
-        · obtain ⟨y, hy, hjy⟩ := hIs j hj
-          exact ⟨y, hS1 _ hy, hjy⟩
-        · exact ⟨xp, hxpS1, by rw [← hinsts]; exact hj⟩
-      · intro y hy hyw
-        have hyS : y ∈ S.val := by
-          rw [hseen] at hy
-          rcases List.mem_append.mp hy with hy | hy
-          · exact hy
-          · exact absurd (by rw [hwork]; exact List.mem_append_right _ hy) hyw
-        by_cases hyx : y = xp
-        · subst hyx
-          refine ⟨fun k hk => hall k (by rw [hvals]; exact hk), fun j hj => ?_⟩
-          exact (himem j).mpr (Or.inr (by rw [hinsts]; exact hj))
-        · have hyW : y ∉ idsOf W := by
-            rw [hidsW]
-            intro hm
-            rcases List.mem_append.mp hm with hm | hm
-            · exact hyw (by rw [hwork]; exact List.mem_append_left _ hm)
-            · exact hyx (by simpa using hm)
-          obtain ⟨hk, hj⟩ := hcl y hyS hyW
-          exact ⟨fun k hk' => hS1 _ (hk k hk'), fun j hj' => hI1 _ (hj j hj')⟩
-      · omega
-  · exact ⟨rfl, hS, hSlt, hSr, hxS, hok, hW, hWS, hI, hIlt, hIs, hcl⟩
-
 /-- The places that the first cell gives, for the value of a swept place. -/
-theorem parts_places_rep {nodes : List ir.program.Node} {cells : List eval.heap.Cell} {x : Usize}
-    {w : Value} (hx : ValueRep nodes cells x.val w) {cell : eval.heap.Cell}
-    (hc : cells[x.val]? = some cell) :
-    ∃ pl, List.Forall₂ (PlaceRep nodes cells) (partsOf cells true cell).1 pl ∧
+theorem parts_places_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap} {x : Usize}
+    {w : Value} (hx : ValueRep nodes heap x.val w) {cell : eval.heap.Cell}
+    (hc : heap.cells.val[x.val]? = some cell) :
+    ∃ pl, List.Forall₂ (PlaceRep nodes heap) (partsOf heap true cell).1 pl ∧
       ∀ π, π ∈ pl ↔ ∃ (ts : List Thunk) (t : Thunk) (e : Expr) (Φ : Frame),
         w = .list ts ∧ t ∈ ts ∧ t = .pending e Φ ∧ π = ⟨Φ, e⟩ := by
   cases hx with
-  | list hc' hth =>
+  | list hc' _ hth =>
     rw [hc] at hc'
     cases hc'
     refine ⟨_, pending_places_rep _ _ hth, fun π => ?_⟩
@@ -271,25 +83,26 @@ theorem parts_places_rep {nodes : List ir.program.Node} {cells : List eval.heap.
   | inst h => rw [hc] at h; cases h; exact ⟨[], by simp [partsOf], fun π => by simp⟩
   | keyed h => rw [hc] at h; cases h; exact ⟨[], by simp [partsOf], fun π => by simp⟩
 
-theorem scan_partsOf_rest (cells : List eval.heap.Cell) (c : eval.heap.Cell) :
-    (partsOf cells true c).2 = (partsOf cells false c).2 := by
+theorem scan_partsOf_rest (heap : eval.heap.Heap) (c : eval.heap.Cell) :
+    (partsOf heap true c).2 = (partsOf heap false c).2 := by
   cases c <;> simp [partsOf]
 
 /-- The cell of a value is made of thunks when it is a list. -/
-theorem scan_valueRep_cell {nodes : List ir.program.Node} {cells : List eval.heap.Cell} {x : Usize}
-    {w : Value} (hx : ValueRep nodes cells x.val w) :
-    ∃ cell, cells[x.val]? = some cell ∧
-      ∀ ts, cell = .List ts → ∀ t ∈ ts.val, IsThunk cells t := by
-  obtain ⟨cell, hcell⟩ : ∃ cell, cells[x.val]? = some cell :=
+theorem scan_valueRep_cell {nodes : List ir.program.Node} {heap : eval.heap.Heap} {x : Usize}
+    {w : Value} (hx : ValueRep nodes heap x.val w) :
+    ∃ cell, heap.cells.val[x.val]? = some cell ∧
+      ∀ s, cell = .List s → ∀ t ∈ spanOf heap.ids.val s, IsThunk heap t := by
+  obtain ⟨cell, hcell⟩ : ∃ cell, heap.cells.val[x.val]? = some cell :=
     ⟨_, List.getElem?_eq_getElem (value_lt hx)⟩
   refine ⟨cell, hcell, ?_⟩
-  intro ts hts t ht
-  subst hts
+  intro s hs t ht
+  subst hs
   cases hx with
-  | list hc hth =>
+  | list hc _ hth =>
     rw [hcell] at hc
     cases hc
-    obtain ⟨th, -, hrep⟩ := scan_forall₂_mem_left hth (List.mem_map.mpr ⟨t, ht, rfl⟩)
+    obtain ⟨th, -, hrep⟩ := scan_forall₂_mem_left hth
+      (show t.val ∈ spanIds heap _ from List.mem_map.mpr ⟨t, ht, rfl⟩)
     cases hrep with
     | ready hc' _ => exact Or.inr ⟨_, hc'⟩
     | pending hc' _ _ => exact Or.inl ⟨_, _, hc'⟩
@@ -301,120 +114,327 @@ theorem scan_valueRep_cell {nodes : List ir.program.Node} {cells : List eval.hea
   | inst h => rw [hcell] at h; cases h
   | keyed h => rw [hcell] at h; cases h
 
+
+/-- The ids that the walk has reached: the first parts of the keys of its table. -/
+def seenOf (s : eval.machine.Scan) : List Usize := s.seen.entries.val.map (·.key.1)
+
+/-- A table that holds ids holds them as the first parts of its keys. -/
+theorem idsRep_keys {t : eval.table.KeyTable} {l : List Usize} (h : IdsRep t l) :
+    t.entries.val.map (·.key.1) = l := by
+  have h2 := congrArg (List.map Prod.fst) h.2
+  simpa [List.map_map, idKey, Function.comp_def] using h2
+
+theorem seenOf_eq {s : eval.machine.Scan} {N : Nat} {S : List Usize} (h : SeenOk s N S) :
+    seenOf s = S := idsRep_keys h.1
+
+theorem scan_value_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+    (hn : WfExprs nodes) (hw : WfHeap nodes heap)
+    (hN : heap.cells.val.length < Usize.max) {x : Usize} (scan : eval.machine.Scan)
+    {ps : List Place} (hPr : PlaceSetRep nodes heap scan.places ps) (hpnd : ps.Nodup)
+    (hProom : ∀ l : List Place, l.Nodup → (∀ π ∈ l, π ∈ ps) → l.length < Usize.max)
+    (hS : SeenOk scan heap.cells.val.length (seenOf scan))
+    (hSr : ∀ y ∈ seenOf scan, ReadyReach heap x y ∧ ∃ w', ValueRep nodes heap y.val w')
+    (hxS : x ∈ seenOf scan)
+    (hWS : ∀ y ∈ idsOf scan.work, y ∈ seenOf scan)
+    (hI : InstsOk scan heap.cells.val.length)
+    (hIs : ∀ j ∈ scan.instances.val, ∃ y ∈ seenOf scan, j ∈ heldInstsOf heap y)
+    (hcl : ∀ y ∈ seenOf scan, y ∉ idsOf scan.work →
+      (∀ k ∈ readyKidsOf heap y, k ∈ seenOf scan) ∧
+      ∀ j ∈ heldInstsOf heap y, j ∈ scan.instances.val) :
+    eval.machine.scan_value_loop heap scan ⦃ r =>
+      r.1 = scan.places ∧ r.2.1.val.Nodup ∧
+      ∀ j, j ∈ r.2.1.val ↔ ∃ y, ReadyReach heap x y ∧ j ∈ heldInstsOf heap y ⦄ := by
+  unfold eval.machine.scan_value_loop
+  apply loop.spec_decr_nat
+    (measure := fun (s : eval.machine.Scan) =>
+      (heap.cells.val.length - (seenOf s).length) + s.work.top.val)
+    (inv := fun s => s.places = scan.places ∧ SeenOk s heap.cells.val.length (seenOf s) ∧
+      (∀ y ∈ seenOf s, ReadyReach heap x y ∧ ∃ w', ValueRep nodes heap y.val w') ∧
+      x ∈ seenOf s ∧ (∀ y ∈ idsOf s.work, y ∈ seenOf s) ∧
+      InstsOk s heap.cells.val.length ∧
+      (∀ j ∈ s.instances.val, ∃ y ∈ seenOf s, j ∈ heldInstsOf heap y) ∧
+      (∀ y ∈ seenOf s, y ∉ idsOf s.work →
+        (∀ k ∈ readyKidsOf heap y, k ∈ seenOf s) ∧
+        ∀ j ∈ heldInstsOf heap y, j ∈ s.instances.val))
+  · intro s ⟨hP, hS, hSr, hxS, hWS, hI, hIs, hcl⟩
+    obtain ⟨hSrep, hSnd, hSlt, hok, hW⟩ := hS
+    unfold eval.machine.scan_value_loop.body
+    obtain ⟨b, hbe, hb⟩ := spec_imp_exists (idstack_is_empty s.work)
+    rw [hbe, bind_ok]
+    by_cases hbt : b = true
+    · simp only [hbt, ↓reduceIte]
+      rw [spec_ok]
+      dsimp only
+      have hnil : idsOf s.work = [] := by
+        have := scan_idsOf_length s.work _ hok
+        have hb' : s.work.top.val = 0 := by
+          have h1 := hb
+          rw [hbt] at h1
+          simpa using h1.symm
+        rw [hb'] at this
+        exact List.length_eq_zero_iff.mp this
+      refine ⟨hP, hI.2.1, fun j => ⟨fun hj => ?_, fun ⟨y, hy, hj⟩ => ?_⟩⟩
+      · obtain ⟨y, hy, hjy⟩ := hIs j hj
+        exact ⟨y, (hSr y hy).1, hjy⟩
+      · have hreach : ∀ y, ReadyReach heap x y → y ∈ seenOf s := by
+          intro y hy
+          induction hy with
+          | refl => exact hxS
+          | step _ hk ih => exact (hcl _ ih (by simp [hnil])).1 _ hk
+        exact (hcl y (hreach y hy) (by simp [hnil])).2 j hj
+    · have hbf : b = false := by simpa using hbt
+      subst hbf
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      have htop : s.work.top.val ≠ 0 := by
+        intro h0
+        have h1 : decide (s.work.top.val = 0) = true := by simp [h0]
+        rw [← hb] at h1
+        exact absurd h1 (by simp)
+      step with idstack_pop s.work heap.cells.val.length hok htop as
+        ⟨xp, W', hokW', hitems, htop', hids⟩
+      have hxpW : xp ∈ idsOf s.work := by rw [hids]; simp
+      have hxpS : xp ∈ seenOf s := hWS xp hxpW
+      obtain ⟨hxpR, w', hxpV⟩ := hSr xp hxpS
+      obtain ⟨cell, hcell, hth⟩ := scan_valueRep_cell hxpV
+      have hvals : (partsOf heap false cell).2.1 = readyKidsOf heap xp := by
+        simp only [readyKidsOf, hcell]
+      have hinsts : (partsOf heap false cell).2.2 = heldInstsOf heap xp := by
+        simp only [heldInstsOf, hcell]
+      have hpI : ∀ y ∈ (partsOf heap false cell).2.2, y.val < heap.cells.val.length := by
+        intro j hj
+        rw [hinsts] at hj
+        obtain ⟨I', hI', -⟩ := insts_rep hxpV hj
+        exact instance_lt hI'
+      have hpv : ∀ y ∈ (partsOf heap false cell).2.1, y.val < heap.cells.val.length := by
+        intro k hk
+        rw [hvals] at hk
+        exact kids_lt hxpV hk
+      have hw2 := scan_idsOf_length W' _ hokW'
+      have hw3 := scan_idsOf_length s.work _ hok
+      have habs := absorb_spec hn hw heap.cells.val.length hN
+        { s with work := W' } xp false cell hcell (spansIn_of_wf hw _ _ hcell) hth
+        (ps := ps) (pl := []) (by rw [hP]; exact hPr) hpnd
+        (by rw [scan_partsOf_places_false]; exact List.Forall₂.nil)
+        (fun l hl hsub => hProom l hl (fun π hπ => by simpa using hsub π hπ)) hI hpI
+        (S := seenOf s) ⟨hSrep, hSnd, hSlt, hokW', by dsimp only; omega⟩ hpv
+      obtain ⟨scan1, habse, -, hpn, hI1, himem, new, hsS1, hnew, hall, hwork⟩ :=
+        spec_imp_exists habs
+      rw [habse, bind_ok, spec_ok]
+      dsimp only
+      have hseen1 : seenOf scan1 = seenOf s ++ new := seenOf_eq hsS1
+      have hsS1c := hsS1
+      obtain ⟨-, hsnd, hlt1, hokw, -⟩ := hsS1
+      have hnewK : ∀ y ∈ new, y ∈ readyKidsOf heap xp ∧ y ∉ seenOf s := by
+        intro y hy
+        exact ⟨hvals ▸ (hnew y hy).1, (hnew y hy).2⟩
+      have hlen1 := scan_nodup_length_le _ _ hsnd hlt1
+      simp only [List.length_append] at hlen1
+      have hw1 := scan_idsOf_length _ _ hokw
+      have hS1 : ∀ y, y ∈ seenOf s → y ∈ seenOf scan1 := fun y hy => by
+        rw [hseen1]; exact List.mem_append_left _ hy
+      have hI1' : ∀ y, y ∈ s.instances.val → y ∈ scan1.instances.val :=
+        fun y hy => (himem y).mpr (Or.inl hy)
+      have hlenW : (idsOf scan1.work).length = (idsOf W').length + new.length := by
+        rw [hwork]; simp
+      refine ⟨by rw [hpn rfl, hP], by rw [hseen1]; exact hsS1c, ?_, hS1 _ hxS, ?_, hI1, ?_, ?_, ?_⟩
+      · intro y hy
+        rw [hseen1] at hy
+        rcases List.mem_append.mp hy with hy | hy
+        · exact hSr y hy
+        · obtain ⟨hk, -⟩ := hnewK y hy
+          obtain ⟨_, w1, _, _, hv⟩ := kids_rep hxpV hk
+          exact ⟨.step hxpR hk, w1, hv⟩
+      · intro y hy
+        rw [hwork] at hy
+        rcases List.mem_append.mp hy with hy | hy
+        · exact hS1 _ (hWS y (by rw [hids]; exact List.mem_append_left _ hy))
+        · rw [hseen1]; exact List.mem_append_right _ hy
+      · intro j hj
+        rcases (himem j).mp hj with hj | hj
+        · obtain ⟨y, hy, hjy⟩ := hIs j hj
+          exact ⟨y, hS1 _ hy, hjy⟩
+        · exact ⟨xp, hS1 _ hxpS, by rw [← hinsts]; exact hj⟩
+      · intro y hy hyw
+        have hyS : y ∈ seenOf s := by
+          rw [hseen1] at hy
+          rcases List.mem_append.mp hy with hy | hy
+          · exact hy
+          · exact absurd (by rw [hwork]; exact List.mem_append_right _ hy) hyw
+        by_cases hyx : y = xp
+        · subst hyx
+          refine ⟨fun k hk => ?_, fun j hj => ?_⟩
+          · rw [hseen1]; exact hall k (by rw [hvals]; exact hk)
+          · exact (himem j).mpr (Or.inr (by rw [hinsts]; exact hj))
+        · have hyW : y ∉ idsOf s.work := by
+            rw [hids]
+            intro hm
+            rcases List.mem_append.mp hm with hm | hm
+            · exact hyw (by rw [hwork]; exact List.mem_append_left _ hm)
+            · exact hyx (by simpa using hm)
+          obtain ⟨hk, hj⟩ := hcl y hyS hyW
+          exact ⟨fun k hk' => hS1 _ (hk k hk'), fun j hj' => hI1' _ (hj j hj')⟩
+      · have hidsl : (idsOf s.work).length = (idsOf W').length + 1 := by rw [hids]; simp
+        rw [hseen1, List.length_append]
+        omega
+  · exact ⟨rfl, hS, hSr, hxS, hWS, hI, hIs, hcl⟩
+
+open Classical in
+/-- Distinct items, each with a number below `N` that no other item has, are at most `N`. -/
+theorem scan_nodup_length_le_of_inj {α : Type} (l : List α) (N : Nat) (P : α → Nat → Prop)
+    (hnd : l.Nodup) (hex : ∀ a ∈ l, ∃ n < N, P a n)
+    (hinj : ∀ a ∈ l, ∀ b ∈ l, ∀ n, P a n → P b n → a = b) : l.length ≤ N := by
+  let f : α → Nat := fun a => if h : ∃ n < N, P a n then Classical.choose h else 0
+  have hf : ∀ a ∈ l, f a < N ∧ P a (f a) := by
+    intro a ha
+    have h := hex a ha
+    simp only [f, h, ↓reduceDIte]
+    exact Classical.choose_spec h
+  have h1 : (l.map f).Nodup := by
+    refine List.Nodup.map_on ?_ hnd
+    intro a ha b hb hab
+    exact hinj a ha b hb (f a) (hf a ha).2 (hab ▸ (hf b hb).2)
+  have h2 : (l.map f).toFinset ⊆ Finset.range N := by
+    intro x hx
+    simp only [List.mem_toFinset, List.mem_map] at hx
+    obtain ⟨a, ha, rfl⟩ := hx
+    simpa using (hf a ha).1
+  have h3 := Finset.card_le_card h2
+  rw [List.toFinset_card_of_nodup h1] at h3
+  simpa using h3
+
+/-- Distinct places of pending elements of a list of the heap are fewer than its cells. -/
+theorem pending_places_length_le {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {cell : eval.heap.Cell} {pl : List Place}
+    (hpl : List.Forall₂ (PlaceRep nodes heap) (partsOf heap true cell).1 pl)
+    (l : List Place) (hnd : l.Nodup) (hsub : ∀ π ∈ l, π ∈ pl) :
+    l.length ≤ heap.cells.val.length := by
+  refine scan_nodup_length_le_of_inj l heap.cells.val.length
+    (fun π n => ∃ q : eval.outcome.Place, heap.cells.val[n]? = some (.Pending q.expr q.frame) ∧
+      PlaceRep nodes heap q π) hnd ?_ ?_
+  · intro π hπ
+    obtain ⟨q, hq, hqπ⟩ := scan_forall₂_mem_right hpl (hsub π hπ)
+    cases cell with
+    | List s =>
+      simp only [partsOf, ↓reduceIte] at hq
+      obtain ⟨t, -, htq⟩ := List.mem_filterMap.mp hq
+      cases hc : heap.cells.val[t.val]? with
+      | none => simp [pendingOf, hc] at htq
+      | some c =>
+        cases c with
+        | Pending e f =>
+          simp only [pendingOf, hc, Option.some.injEq] at htq
+          subst htq
+          exact ⟨t.val, (List.getElem?_eq_some_iff.mp hc).1, ⟨f, e⟩, hc, hqπ⟩
+        | _ => simp [pendingOf, hc] at htq
+    | _ => simp [partsOf] at hq
+  · rintro a - b - n ⟨q, hq, hqa⟩ ⟨q', hq', hqb⟩
+    rw [hq] at hq'
+    have hqq : q = q' := by
+      obtain ⟨qf, qe⟩ := q
+      obtain ⟨qf', qe'⟩ := q'
+      simp only [Option.some.injEq, eval.heap.Cell.Pending.injEq] at hq'
+      obtain ⟨rfl, rfl⟩ := hq'
+      rfl
+    subst hqq
+    exact placeFun hqa hqb
+
 theorem scan_value_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    (hn : WfExprs nodes) (hw : WfHeap nodes heap.cells.val)
+    (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     (hN : heap.cells.val.length < Usize.max) {x : Usize} {w : Value}
-    (hx : ValueRep nodes heap.cells.val x.val w) :
+    (hx : ValueRep nodes heap x.val w) :
     eval.machine.scan_value heap x ⦃ r =>
-      (∃ ps, List.Forall₂ (PlaceRep nodes heap.cells.val) r.places.val ps ∧ ps.Nodup ∧
+      (∃ ps, PlaceSetRep nodes heap r.places ps ∧ ps.Nodup ∧
         ∀ π, π ∈ ps ↔ ∃ (ts : List Thunk) (t : Thunk) (e : Expr) (Φ : Frame),
           w = .list ts ∧ t ∈ ts ∧ t = .pending e Φ ∧ π = ⟨Φ, e⟩) ∧
       r.instances.val.Nodup ∧
-      ∀ j, j ∈ r.instances.val ↔ ∃ y, ReadyReach heap.cells.val x y ∧ j ∈ heldInstsOf heap.cells.val y ⦄ := by
+      ∀ j, j ∈ r.instances.val ↔ ∃ y, ReadyReach heap x y ∧ j ∈ heldInstsOf heap y ⦄ := by
   unfold eval.machine.scan_value
+  step with placeSet_new_spec nodes heap as ⟨ps0, hps0, hps0n⟩
+  step with idsRep_new as ⟨kt, hkt⟩
   step with idstack_new as ⟨is, his, htop, hitems⟩
-  step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) x
-    (by simp [alloc.vec.Vec.new]; scalar_tac) as ⟨v, hv⟩
-  obtain ⟨cell, hcell, hth⟩ := scan_valueRep_cell hx
-  step with parts_of_value_spec heap x true cell hcell hth as ⟨parts, hparts⟩
-  obtain ⟨pl, hpl, hplmem⟩ := parts_places_rep hx hcell
-  have hpl' : List.Forall₂ (PlaceRep nodes heap.cells.val) parts.places.val pl := by
-    have := congrArg (·.1) hparts
-    simp only at this
-    rw [this]
-    exact hpl
-  have hrest := congrArg (·.2) hparts
-  rw [scan_partsOf_rest] at hrest
-  have hvals : parts.values.val = readyKidsOf heap.cells.val x := by
-    have := congrArg (·.1) hrest
-    simp only [readyKidsOf, hcell] at this ⊢
-    exact this
-  have hinsts : parts.instances.val = heldInstsOf heap.cells.val x := by
-    have := congrArg (·.2) hrest
-    simp only [heldInstsOf, hcell] at this ⊢
-    exact this
   have hxN : x.val < heap.cells.val.length := value_lt hx
-  have hpI : ∀ y ∈ parts.instances.val, y.val < heap.cells.val.length := by
+  step with idsRep_insert kt [] x hkt (fun _ => by simp; omega) as ⟨b, kt1, hins⟩
+  rcases hins with ⟨-, -, hkt1⟩ | ⟨-, hin, -⟩
+  swap
+  · simp at hin
+  obtain ⟨cell, hcell, hth⟩ := scan_valueRep_cell hx
+  obtain ⟨pl, hpl, hplmem⟩ := parts_places_rep hx hcell
+  have hrest := scan_partsOf_rest heap cell
+  have hvals : (partsOf heap true cell).2.1 = readyKidsOf heap x := by
+    rw [congrArg (·.1) hrest]
+    simp only [readyKidsOf, hcell]
+  have hinsts : (partsOf heap true cell).2.2 = heldInstsOf heap x := by
+    rw [congrArg (·.2) hrest]
+    simp only [heldInstsOf, hcell]
+  have hpI : ∀ y ∈ (partsOf heap true cell).2.2, y.val < heap.cells.val.length := by
     intro j hj
     rw [hinsts] at hj
     obtain ⟨I', hI', -⟩ := insts_rep hx hj
     exact instance_lt hI'
-  have hpv : ∀ y ∈ parts.values.val, y.val < heap.cells.val.length := by
+  have hpv : ∀ y ∈ (partsOf heap true cell).2.1, y.val < heap.cells.val.length := by
     intro k hk
     rw [hvals] at hk
     exact kids_lt hx hk
-  have hokis : IdStackOk is heap.cells.val.length := by
-    refine ⟨by simp [htop, hitems], by simp [hitems]⟩
-  have hisnil : idsOf is = [] := his
+  have hokis : IdStackOk is heap.cells.val.length := ⟨by simp [htop, hitems], by simp [hitems]⟩
+  have hProom : ∀ l : List Place, l.Nodup → (∀ π ∈ l, π ∈ ([] : List Place) ∨ π ∈ pl) →
+      l.length < Usize.max := by
+    intro l hl hsub
+    have := pending_places_length_le hpl l hl (fun π hπ => by simpa using hsub π hπ)
+    omega
   have habs := absorb_spec hn hw heap.cells.val.length hN
-    ({ places := alloc.vec.Vec.new eval.outcome.Place, instances := alloc.vec.Vec.new Usize,
-       seen := v, work := is } : eval.machine.Scan) parts (ps := []) (pl := pl)
-    (by simp [alloc.vec.Vec.new]) (by simp) hpl' (by simp) (by simp [alloc.vec.Vec.new])
-    (by simp [alloc.vec.Vec.new]) hpI (by simp [hv, alloc.vec.Vec.new])
-    (by intro y hy; simp [hv, alloc.vec.Vec.new] at hy; subst hy; exact hxN) hpv hokis
-    (by simp [hisnil])
-  step with habs as ⟨scan0, ps0, hps0, hnd0, hmem0, hpn, hind, himem, new, hseen, hsnd, hnew, hall, hokw, hwork⟩
-  have hnewK : ∀ y ∈ new, y ∈ readyKidsOf heap.cells.val x := by
-    intro y hy
-    exact hvals ▸ (hnew y hy).1
-  have hseen' : scan0.seen.val = x :: new := by
-    rw [hseen]; simp [hv, alloc.vec.Vec.new]
-  have hxS : x ∈ scan0.seen.val := by rw [hseen']; simp
-  have hinstmem : ∀ y, y ∈ scan0.instances.val ↔ y ∈ parts.instances.val := by
+    ({ places := ps0, instances := alloc.vec.Vec.new Usize, instance_index := kt,
+       seen := kt1, work := is } : eval.machine.Scan) x true cell hcell
+    (spansIn_of_wf hw _ _ hcell) hth (ps := []) (pl := pl) hps0 List.nodup_nil hpl hProom
+    ⟨by simpa [alloc.vec.Vec.new] using hkt, by simp [alloc.vec.Vec.new],
+      by simp [alloc.vec.Vec.new]⟩ hpI (S := [x])
+    ⟨by simpa using hkt1, List.nodup_singleton x, by simpa using hxN, hokis, by simp [his]⟩ hpv
+  obtain ⟨scan0, he0, ⟨ps1, hps1, hnd1, hmem1⟩, -, hI0, himem, new, hsS0, hnew, hall, hwork⟩ :=
+    spec_imp_exists habs
+  rw [he0, bind_ok]
+  have hseen0 : seenOf scan0 = x :: new := seenOf_eq hsS0
+  have hnewK : ∀ y ∈ new, y ∈ readyKidsOf heap x := fun y hy => hvals ▸ (hnew y hy).1
+  have hxS : x ∈ seenOf scan0 := by rw [hseen0]; simp
+  have hinstmem : ∀ y, y ∈ scan0.instances.val ↔ y ∈ heldInstsOf heap x := by
     intro y
-    rw [himem y]
+    rw [himem y, ← hinsts]
     simp [alloc.vec.Vec.new]
-  have hloop := scan_value_loop_spec heap hn hw hN scan0 hps0 hnd0 hsnd
+  have hwork0 : idsOf scan0.work = new := by rw [hwork, his]; simp
+  have hloop := scan_value_loop_spec heap hn hw hN scan0 hps1 hnd1
+    (fun l hl hsub => hProom l hl (fun π hπ => (hmem1 π).mp (hsub π hπ)))
+    (by rw [hseen0]; exact hsS0)
     (by
       intro y hy
-      rw [hseen'] at hy
+      rw [hseen0] at hy
       rcases List.mem_cons.mp hy with rfl | hy
-      · exact hxN
-      · exact kids_lt hx (hnewK y hy))
-    (by
-      intro y hy
-      rw [hseen'] at hy
-      rcases List.mem_cons.mp hy with rfl | hy
-      · obtain ⟨w1, hw1⟩ : ∃ w1, ValueRep nodes heap.cells.val y.val w1 := ⟨w, hx⟩
-        exact ⟨.refl, w1, hw1⟩
+      · exact ⟨.refl, w, hx⟩
       · obtain ⟨_, w1, _, _, hv1⟩ := kids_rep hx (hnewK y hy)
         exact ⟨.step .refl (hnewK y hy), w1, hv1⟩)
-    hxS hokw
-    (by
-      rw [hwork, hisnil, hseen']
-      simp)
+    hxS
     (by
       intro y hy
-      rw [hwork, hisnil] at hy
-      rw [hseen']
-      exact List.mem_cons_of_mem _ (by simpa using hy))
-    hind
-    (by
-      intro y hy
-      rw [hinstmem] at hy
-      exact hpI y hy)
+      rw [hwork0] at hy
+      rw [hseen0]
+      exact List.mem_cons_of_mem _ hy)
+    hI0
     (by
       intro j hj
-      rw [hinstmem, hinsts] at hj
-      exact ⟨x, hxS, hj⟩)
+      exact ⟨x, hxS, (hinstmem j).mp hj⟩)
     (by
       intro y hy hyw
-      rw [hwork, hisnil] at hyw
-      rw [hseen'] at hy
+      rw [hwork0] at hyw
+      rw [hseen0] at hy
       have hyx : y = x := by
         rcases List.mem_cons.mp hy with h | h
         · exact h
-        · exact absurd (by simpa using h) hyw
+        · exact absurd h hyw
       subst hyx
-      refine ⟨fun k hk => hall k (by rw [hvals]; exact hk), fun j hj => ?_⟩
-      rw [hinstmem, hinsts]
-      exact hj)
-  step with hloop as ⟨v1, v2, v3, is1, hpl1, hnd1, hmem1⟩
-  refine ⟨⟨ps0, ?_, hnd0, fun π => ?_⟩, hnd1, fun j => ?_⟩
-  · rw [hpl1]; exact hps0
-  · rw [hmem0 π]
-    simp only [List.not_mem_nil, false_or]
-    exact hplmem π
-  · rw [hmem1 j]
+      refine ⟨fun k hk => ?_, fun j hj => (hinstmem j).mpr hj⟩
+      rw [hseen0]
+      exact hall k (by rw [hvals]; exact hk))
+  step with hloop as ⟨v1, v2, v3, v4, is1, hpl1, hnd2, hmem2⟩
+  refine ⟨⟨ps1, by rw [hpl1]; exact hps1, hnd1, fun π => ?_⟩, hnd2, fun j => hmem2 j⟩
+  rw [hmem1 π]
+  simp only [List.not_mem_nil, false_or]
+  exact hplmem π
 
 end Lemma.Machine

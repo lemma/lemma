@@ -20,12 +20,27 @@ def Program.ApplicationAt (P : Program) (A : Annotations) (d n : Nat) (l : Optio
   ∃ (D : Definition), P.definitions[d]? = some D ∧ ∃ r ∈ D.rootsOf A d, r.1 = l ∧
     ∃ o ∈ Expr.occ 0 r.2.2 r.2.1, o.2.2.1 = false ∧ o.1 = e ∧ ∃ f args, e = .apply f n args
 
-/-- The application with a name in a definition, if there is one. A planned program has at most one
-(`Scoped`: the names of the applications of a definition are distinct), so this is that one. -/
+/-- The applications with the name `n` in the definition `d`, each with the member whose expression
+it is in (none for the size of a unit), in the order of the search of the plan: the roots of the
+definition in their order (`Definition.rootsOf`: the expressions of the members, then the sizes of
+the units of the tables), and in a root the occurrences outside the bodies of list operators in
+their order (`Expr.occ`: an expression before its parts, the parts in their order). -/
+noncomputable def Program.applicationsAt (P : Program) (A : Annotations) (d n : Nat) :
+    List (Option Nat × Expr) :=
+  match P.definitions[d]? with
+  | none => []
+  | some D => (D.rootsOf A d).flatMap fun r => (Expr.occ 0 r.2.2 r.2.1).filterMap fun o =>
+      match o.2.2.1, o.1 with
+      | false, .apply f n' args => if n' = n then some (r.1, .apply f n' args) else none
+      | _, _ => none
+
+/-- The application with a name in a definition, if there is one: the first one in the order of
+the search (`Program.applicationsAt`), which is the one the Rust takes (`Ctx::application`, the
+first that the search of `application_table` meets). A planned program has at most one (`Scoped`:
+the names of the applications of a definition are distinct), so this is that one. -/
 noncomputable def Program.application (P : Program) (A : Annotations) (d n : Nat) :
     Option (Option Nat × Expr) :=
-  if h : ∃ x : Option Nat × Expr, P.ApplicationAt A d n x.1 x.2 then some (Classical.choose h)
-  else none
+  (P.applicationsAt A d n).head?
 
 /-- The instances that a request can reach: the root, an application at a site, and a row of a list
 that a member of an instance at a site holds. -/

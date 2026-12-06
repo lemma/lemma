@@ -182,7 +182,7 @@ theorem apps_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotatio
         ⟨_, List.getElem?_eq_getElem hjP⟩
       have hnat : NatRep j j.val := ⟨rfl, lt_trans hjP hrep.2.2.1.1⟩
       obtain ⟨occ, hocc, hOrel⟩ :=
-        Produce.definitionOccurrences_proof rp ra P A j 0#usize j.val D hin' hnat hD
+        Produce.definitionOccurrences_proof rp ra P A j 0#u128 0 j.val D hin' hnat hD (by simp)
       rw [hocc]
       simp only [bind_ok]
       have hOrel' : List.Forall₂ (OccurrenceRep rp ra) occ.val (D.occs A j.val 0) := hOrel

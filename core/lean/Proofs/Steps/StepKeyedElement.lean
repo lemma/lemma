@@ -52,7 +52,7 @@ theorem key_len_lt {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L
 theorem key_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
     (inst : Usize) (I : Instance)
-    (hI : InstanceRep ctx.program.exprs.nodes.val heap.cells.val inst.val I) :
+    (hI : InstanceRep ctx.program.exprs.nodes.val heap inst.val I) :
     (keyScanI c (Memo.ofEntries es) I = .stuck ∧
       ∃ e, eval.steps_lists.key_read ctx heap memo inst = .fail e) ∨
     eval.steps_lists.key_read ctx heap memo inst ⦃ r =>
@@ -80,48 +80,57 @@ theorem key_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
 
 /-- The source of an element of a list or a table. -/
 theorem element_source_char {nodes : List ir.program.Node} (heap : eval.heap.Heap) (v k : Usize)
-    (x : Value) (ts : List Ir.Thunk) (hx : ValueRep nodes heap.cells.val v.val x)
+    (x : Value) (ts : List Ir.Thunk) (hx : ValueRep nodes heap v.val x)
     (hts : x.asList? = some ts) (hk : k.val < ts.length) :
     eval.steps_lists.element_source heap v k ⦃ r =>
-      (∃ t, r = .Thunk t ∧ ThunkRep nodes heap.cells.val t.val ts[k.val]) ∨
-      (∃ i I, r = .Instance i ∧ InstanceRep nodes heap.cells.val i.val I ∧
-        ts[k.val] = .ready (.inst I) ∧ ∃ rows, heap.cells.val[v.val]? = some (eval.heap.Cell.Keyed rows) ∧
-          ∃ r ∈ rows.val, r.instance = i) ⦄ := by
+      (∃ t, r = .Thunk t ∧ ThunkRep nodes heap t.val ts[k.val]) ∨
+      (∃ i I, r = .Instance i ∧ InstanceRep nodes heap i.val I ∧
+        ts[k.val] = .ready (.inst I) ∧ ∃ rs w, heap.cells.val[v.val]? = some (eval.heap.Cell.Keyed rs w) ∧
+          ∃ r ∈ spanOf heap.rows.val rs, r.instance = i) ⦄ := by
   cases hx
   case bool h => simp [Value.asList?] at hts
   case num hq hv h => simp [Value.asList?] at hts
   case amt hv hq hm h => simp [Value.asList?] at hts
-  case text hp h => simp [Value.asList?] at hts
+  case text hs hp h => simp [Value.asList?] at hts
   case range hx hy h => simp [Value.asList?] at hts
   case inst hj h => simp [Value.asList?] at hts
-  case list tv ts' ht h =>
+  case list sp ts' hsp ht h =>
     simp only [Value.asList?, Option.some.injEq] at hts
     subst hts
     unfold eval.steps_lists.element_source
     rw [given_index_cell heap v _ h]
     simp only [Std.bind_ok]
     have hl := ht.length_eq
-    simp only [ids, List.length_map] at hl
-    have hlt : k.val < tv.val.length := by omega
-    rw [vec_index_ok tv k _ (List.getElem?_eq_getElem hlt)]
+    rw [HeapSpec.spanIds_length hsp] at hl
+    obtain ⟨s1, hs1, hs1v⟩ := spec_imp_exists (ids_of_spec heap sp hsp)
+    rw [hs1]
+    simp only [Std.bind_ok]
+    have hlen : (spanOf heap.ids.val sp).length = sp.len.val := HeapSpec.spanOf_length hsp
+    have hlt : k.val < s1.val.length := by rw [hs1v]; omega
+    rw [slice_index_ok s1 k _ (List.getElem?_eq_getElem hlt)]
     simp only [Std.bind_ok, spec_ok]
     refine Or.inl ⟨_, rfl, ?_⟩
-    have := (List.forall₂_iff_get.mp ht).2 k.val (by simpa [ids] using hlt) (by omega)
-    simpa [ids] using this
-  case keyed rows rl hr h =>
+    have := (List.forall₂_iff_get.mp ht).2 k.val (by simp only [spanIds, List.length_map]; omega)
+      (by omega)
+    simpa [spanIds, hs1v] using this
+  case keyed sp sv rl hsp hsv hr h =>
     simp only [Value.asList?, Option.some.injEq] at hts
     subst hts
     unfold eval.steps_lists.element_source
     rw [given_index_cell heap v _ h]
     simp only [Std.bind_ok]
-    have hl := rowsRep_length rows.val rl hr
+    obtain ⟨rows, hrows, hrowsv⟩ := spec_imp_exists (rows_of_spec heap sp hsp)
+    rw [hrows]
+    simp only [Std.bind_ok]
+    have hl := rowsRep_length _ rl hr
     have hk' : k.val < rl.length := by simpa using hk
-    have hlt : k.val < rows.val.length := by omega
-    rw [vec_index_ok rows k _ (List.getElem?_eq_getElem hlt)]
+    have hlt : k.val < rows.val.length := by rw [hrowsv]; omega
+    rw [slice_index_ok rows k _ (List.getElem?_eq_getElem hlt)]
     simp only [Std.bind_ok, spec_ok]
-    obtain ⟨I, ks, hrl, hI⟩ := rowsRep_get rows.val rl hr k.val rows.val[k.val]
-      (List.getElem?_eq_getElem hlt)
-    refine Or.inr ⟨_, I, rfl, hI, ?_, rows, h, rows.val[k.val], List.getElem_mem hlt, rfl⟩
+    obtain ⟨I, ks, hrl, hI⟩ := rowsRep_get _ rl hr k.val rows.val[k.val]
+      (by rw [← List.getElem?_eq_getElem hlt, hrowsv])
+    refine Or.inr ⟨_, I, rfl, hI, ?_, sp, sv, h, rows.val[k.val],
+      by rw [← hrowsv]; exact List.getElem_mem hlt, rfl⟩
     have := List.getElem?_eq_getElem hk'
     rw [hrl] at this
     have h2 := Option.some.inj this
@@ -147,7 +156,7 @@ theorem keyScanI_done_len {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     omega
 
 /-- What an item that `unique` and `index` read of an element is: its outcomes. -/
-def ItemRep (nodes : List ir.program.Node) (cells : List eval.heap.Cell) :
+def ItemRep (nodes : List ir.program.Node) (cells : eval.heap.Heap) :
     eval.steps_lists.Item → List Outcome → Prop
   | .Listed x outs, os => ∃ j oks, ValueRep nodes cells x.val (.inst j) ∧
       List.Forall₂ (OutcomeRep nodes cells) outs.val oks ∧ os = .val (.inst j) :: oks
@@ -157,8 +166,8 @@ def ItemRep (nodes : List ir.program.Node) (cells : List eval.heap.Cell) :
 
 /-- A row of a table of the heap: the instance of an item of a table is the instance of a row. -/
 def ItemFrom (heap : eval.heap.Heap) (v : Usize) : eval.steps_lists.Item → Prop
-  | .Row i _ => ∃ rows, heap.cells.val[v.val]? = some (eval.heap.Cell.Keyed rows) ∧
-      ∃ r ∈ rows.val, r.instance = i
+  | .Row i _ => ∃ rs w, heap.cells.val[v.val]? = some (eval.heap.Cell.Keyed rs w) ∧
+      ∃ r ∈ spanOf heap.rows.val rs, r.instance = i
   | _ => True
 
 /-- What `element_read` gives against the scan of the element. -/
@@ -166,10 +175,10 @@ def ElemReadPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (v : Usi
     eval.steps_lists.ElementRead × eval.heap.Heap → Prop
   | (er, heap1) => Grew nodes heap heap1 1 ∧
     match S, er with
-    | .need q', .Need q => PlaceRep nodes heap1.cells.val q q'
+    | .need q', .Need q => PlaceRep nodes heap1 q q'
     | .done rs os, .Got pl item => heap1 = heap ∧
-        List.Forall₂ (PlaceRep nodes heap.cells.val) pl.val rs ∧
-        ItemRep nodes heap.cells.val item os ∧ ItemFrom heap v item
+        List.Forall₂ (PlaceRep nodes heap) pl.val rs ∧
+        ItemRep nodes heap item os ∧ ItemFrom heap v item
     | _, _ => False
 
 theorem element_read_loop_spec (reads places : alloc.vec.Vec eval.outcome.Place)
@@ -183,7 +192,7 @@ theorem element_read_loop_spec (reads places : alloc.vec.Vec eval.outcome.Place)
 theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
     (v k : Usize) (x : Value) (ts : List Ir.Thunk)
-    (hx : ValueRep ctx.program.exprs.nodes.val heap.cells.val v.val x)
+    (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
     (hts : x.asList? = some ts) (hk : k.val < ts.length) :
     (elemScan c (Memo.ofEntries es) ts[k.val] = .stuck ∧
       ∃ e, eval.steps_lists.element_read ctx heap memo v k = .fail e) ∨
@@ -230,7 +239,7 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
         cases o' with
         | violation ss hs' => cases hdr.2
         | val xv =>
-          have hxv : ValueRep ctx.program.exprs.nodes.val heap.cells.val xo.val xv := by
+          have hxv : ValueRep ctx.program.exprs.nodes.val heap xo.val xv := by
             cases hdr.2 with
             | val hv => exact hv
           have hrs1 : rs.val.length ≤ 1 := by

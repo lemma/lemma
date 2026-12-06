@@ -1,5 +1,6 @@
 module
 
+public import Specification.Ir.QueryMeasure
 public import Proofs.BoundTotalsStatic
 
 /-! The occurrences of a place tied to its frame (`Ranked`): an occurrence with the ranks of the
@@ -11,41 +12,6 @@ a place are only those whose operators are the ones its frame binds. -/
 namespace Lemma.Ir
 
 open Classical
-
-/-- `Occ` with what the ranking needs of the way down to the expression: the rank and the layer of
-the operand of each list operator around it, the nearest first, and the operators themselves, and
-the member whose expression it is in (none for a size). A place holds an occurrence of this kind
-only when the operators are the ones its frame binds (`Frame.operators`). -/
-inductive OccR (P : Program) (A : Annotations) :
-    Nat → Scope → List Nat → List (Nat × Nat) → List Expr → Option Nat → Expr → Ann → Prop where
-  | member {d : Nat} {D : Definition} {m : MemberDecl} (hD : P.definitions[d]? = some D)
-      (hm : m ∈ D.members) :
-      OccR P A d ⟨d, []⟩ [] [] [] (some m.label) m.expr (A.member d m.label)
-  | size {d : Nat} {D : Definition} {t : Table} {r : UnitRow} (hD : P.definitions[d]? = some D)
-      (ht : t ∈ D.tables) (hr : r ∈ t.rows) :
-      OccR P A d ⟨d, []⟩ [] [] [] none r.size (A.size d t.measure r.name)
-  | sizeOf {d : Nat} {D : Definition} {t : Table} {r : UnitRow} (hD : P.definitions[d]? = some D)
-      (ht : t ∈ D.tables) (hr : r ∈ t.rows) :
-      OccR P A d ⟨d, []⟩ [] [] [] none (.sizeOf t.measure r.name) (.node 0 0 0 0 [])
-  | part {d : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr}
-      {ow : Option Nat} {e p : Expr} {a pa : Ann}
-      (ho : OccR P A d Γ ns ops oe ow e a) (hp : (p, pa) ∈ e.parts.zip a.parts)
-      (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) : OccR P A d Γ ns ops oe ow p pa
-  | operand {d : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr}
-      {ow : Option Nat} {e l b : Expr} {a al ab : Ann}
-      (ho : OccR P A d Γ ns ops oe ow e a) (hb : e.bodyOp? = some (l, b))
-      (hp : a.parts = [al, ab]) : OccR P A d Γ ns ops oe ow l al
-  | body {d : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr}
-      {ow : Option Nat} {e l b : Expr} {a al ab : Ann} {E : Elem}
-      (ho : OccR P A d Γ ns ops oe ow e a) (hb : e.bodyOp? = some (l, b))
-      (hp : a.parts = [al, ab]) (hT : Typed P Γ l (.list E)) {T₀ : Ty}
-      (hty : Typed P (Γ.push (.elem E)) b T₀)
-      (hrb : Ranked P A (Γ.push (.elem E)) ((al.rank, al.layer) :: ops) b ab) :
-      OccR P A d (Γ.push (.elem E)) (0 :: ns) ((al.rank, al.layer) :: ops) (e :: oe) ow b ab
-  | fallback {d : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr}
-      {ow : Option Nat} {l : Nat} {fb : Option Expr} {a pa : Ann} {f : Expr}
-      (ho : OccR P A d Γ ns ops oe ow (.given l fb) a) (hp : (f, pa) ∈ fb.toList.zip a.parts) :
-      OccR P A d Γ ns ops oe ow f pa
 
 theorem OccR.toOcc {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}

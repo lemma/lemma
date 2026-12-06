@@ -58,7 +58,7 @@ noncomputable def Expr.kids (M : Memo) (S : Finset Frame) (F : Nat) (b : Bool) (
   match e.bodyOp? with
   | some _ =>
     match e.parts, a.parts with
-    | [l, body], [al, ab] => [(l, al, F, b, S), (body, ab, al.total, true, bodyFrames M e l S)]
+    | [l, body], [al, ab] => [(l, al, F, b, S), (body, ab, al.total + F, true, bodyFrames M e l S)]
     | ps, as => (ps.zip as).map fun p => (p.1, p.2, F, b, S)
   | none => (e.parts.zip a.parts).map fun p => (p.1, p.2, F, b, S)
 

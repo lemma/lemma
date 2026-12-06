@@ -93,8 +93,7 @@ theorem qprog_iff (P : Program) (A : Annotations) (c : Reason) :
         (c = .tooManyMeasures ∧ largest < P.measures.length) ∨
         (c = .tooManyOccurrences ∧ P.TooLargeFails A .tooManyOccurrences) ∨
         (c = .tooManyBodyOccurrences ∧ P.TooLargeFails A .tooManyBodyOccurrences) ∨
-        QDefs P A (¬ P.TooManyOccurrences A) P.definitions.length c ∨
-        (c = .tooManyIndexPairs ∧ indexLimit < P.indexPairs A)) := qtot_iff P A c
+        QDefs P A (¬ P.TooManyOccurrences A) P.definitions.length c) := qtot_iff P A c
 
 theorem program_reports_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (P : Program) (A : Annotations) (L : Limits) (hin : PlanInputs rp ra P A) (sh : plan.Shared)
@@ -117,8 +116,6 @@ theorem program_reports_spec (rp : ir.program.Program) (ra : ir.annotations.Anno
     fun c h => hQt c ((qprog_iff P A c).mpr (Or.inr (Or.inr (Or.inl h))))
   have hQb : ∀ c, (c = .tooManyBodyOccurrences ∧ P.TooLargeFails A .tooManyBodyOccurrences) → Qt c :=
     fun c h => hQt c ((qprog_iff P A c).mpr (Or.inr (Or.inr (Or.inr (Or.inl h)))))
-  have hQi : ∀ c, (c = .tooManyIndexPairs ∧ indexLimit < P.indexPairs A) → Qt c :=
-    fun c h => hQt c ((qprog_iff P A c).mpr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h))))))
   unfold plan.size_reasons.program_reports
   -- the definitions
   have hp1 : (alloc.vec.Vec.len rp.definitions > plan.bound.LARGEST) ↔
@@ -245,43 +242,13 @@ theorem program_reports_spec (rp : ir.program.Program) (ra : ir.annotations.Anno
   have hsubdef : ∀ c, QDefs P A (paths = true) P.definitions.length c → Qt c ∧ ¬ D4 c := by
     intro c hc
     rw [hpq] at hc
-    refine ⟨hQt c ((qprog_iff P A c).mpr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hc)))))), ?_⟩
+    refine ⟨hQt c ((qprog_iff P A c).mpr (Or.inr (Or.inr (Or.inr (Or.inr hc))))), ?_⟩
     obtain ⟨d, -, hd⟩ := hc
     rintro ((((h | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) <;>
       first | exact h | (rw [h] at hd; simp [QDef] at hd)
   step with program_loop_spec rp ra P A hin' paths (fun c => Qt c ∧ ¬ D4 c) out4
     (by rw [hql4]; exact hcap4) hsubdef as ⟨out5, new5, hout5, hnew5⟩
-  have hcap5 := Cap.stage hcap4 hnew5 hsubdef
-  have hql5 : out5.val.length =
-      out.val.length + new1.length + new2.length + new3.length + new4.length + new5.length := by
-    rw [hout5, List.length_append, hql4]
-  -- the pairs of rows
-  have hocc' := sh_occs_at rp ra P A hprog sh.occs hsh.occs
-  step with index_pairs_spec rp ra hwa (alloc.vec.Vec.deref sh.occs) (occsAt P A)
-    (by simpa using hocc') as ⟨i4, hi4⟩
-  have hip := indexPairs_eq P A
-  rw [← hpl] at hip
-  have hlim := INDEX_LIMIT_val
-  have hlc2 : indexLimit < planCap := by unfold indexLimit planCap; omega
-  have hpi : (i4 > plan.bound.INDEX_LIMIT) ↔ indexLimit < P.indexPairs A := by
-    have : (i4 > plan.bound.INDEX_LIMIT) ↔ i4.val > plan.bound.INDEX_LIMIT.val := Iff.rfl
-    rw [this, hi4, hlim, hip]
-    omega
   let D5 : Reason → Prop := fun c => D4 c ∨ QDefs P A (paths = true) P.definitions.length c
-  have hdis6 : ∀ c, (c = Reason.tooManyIndexPairs ∧ indexLimit < P.indexPairs A) → D5 c → False := by
-    rintro c ⟨rfl, -⟩ (((((h | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨d, -, hd⟩)
-    all_goals first | simp at h | simp [QDef] at hd
-  have hQi' : ∀ c, (c = Reason.tooManyIndexPairs ∧ indexLimit < P.indexPairs A) → Qt c ∧ ¬ D5 c :=
-    fun c h => ⟨hQi c h, fun h' => hdis6 c h h'⟩
-  have hql5' : out5.val.length = out.val.length + (new1 ++ new2 ++ new3 ++ new4 ++ new5).length := by
-    rw [hql5]; simp only [List.length_append]; omega
-  step with push_if (fun c => c = .tooManyIndexPairs ∧ indexLimit < P.indexPairs A) out5
-    (i4 > plan.bound.INDEX_LIMIT) plan.reports.Reason.TooManyIndexPairs .tooManyIndexPairs trivial
-    (fun c' => by rw [hpi]) (fun c => Qt c ∧ ¬ D5 c)
-    (by rw [hql5]; exact hcap5.mono (fun c ⟨h1, h2⟩ => ⟨h1, fun h => h2 (by
-      rcases h with h | h
-      · exact Or.inl h
-      · exact Or.inr h)⟩)) hQi' as ⟨out6, new6, hout6, hnew6⟩
   have hR2 : ReasonsAre plan.reports.Rejection.Size (new1 ++ new2) D2 :=
     (hnew1.append hnew2 (fun c h1 h2 => by
       have := h2.1; subst this; simp at h1)).congr (fun c => by simp [D2])
@@ -291,10 +258,9 @@ theorem program_reports_spec (rp : ir.program.Program) (ra : ir.annotations.Anno
     hR3.append hnew4 (fun c h h' => hdis4 c h' h)
   have hR5 : ReasonsAre plan.reports.Rejection.Size (new1 ++ new2 ++ new3 ++ new4 ++ new5) D5 :=
     hR4.append hnew5 (fun c h h' => (hsubdef c h').2 h)
-  have hR6 := hR5.append hnew6 (fun c h h' => hdis6 c h' h)
-  refine ⟨new1 ++ new2 ++ new3 ++ new4 ++ new5 ++ new6, by
-    rw [hout6, hout5, hout4, hout3, hout2, hout1]; simp [List.append_assoc], ?_⟩
-  refine hR6.congr (fun c => ?_)
+  refine ⟨new1 ++ new2 ++ new3 ++ new4 ++ new5, by
+    rw [hout5, hout4, hout3, hout2, hout1]; simp [List.append_assoc], ?_⟩
+  refine hR5.congr (fun c => ?_)
   rw [qprog_iff]
   simp only [D5, D4, D3, D2, hpq, or_assoc, false_or]
 

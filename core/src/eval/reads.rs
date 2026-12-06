@@ -2,16 +2,13 @@
 //! through `get`. The helpers say which place a rule needs next (`Stepped::Need`).
 
 use crate::eval::cells::{frame_extend, make_frame};
-use crate::eval::copies::{copy_outcome, one_place};
+use crate::eval::copies::one_place;
 use crate::eval::heap::{Cell, Heap};
 use crate::eval::outcome::{Memo, Outcome, Place, Stepped};
 
 /// The outcome of a place, if the memo has one.
-pub fn get(memo: &Memo, place: Place) -> Option<&Outcome> {
-    match memo.index_of(place) {
-        Some(i) => Some(&memo.entries[i].outcome),
-        None => None,
-    }
+pub fn get(memo: &Memo, place: Place) -> Option<Outcome> {
+    memo.index_of(place).map(|i| memo.entries[i].outcome)
 }
 
 /// The outcomes of places, all of them read, in order (Lean `Gets`), or the first place that has
@@ -28,7 +25,7 @@ pub fn gather(memo: &Memo, places: &[Place]) -> Gathered {
     while i < places.len() {
         match get(memo, places[i]) {
             None => return Gathered::Need(places[i]),
-            Some(o) => os.push(copy_outcome(o)),
+            Some(o) => os.push(o),
         }
         i += 1;
     }
@@ -53,7 +50,7 @@ pub fn force(heap: &Heap, memo: &Memo, thunk: usize) -> Forced {
             };
             match get(memo, place) {
                 None => Forced::Need(place),
-                Some(o) => Forced::Got(one_place(place), copy_outcome(o)),
+                Some(o) => Forced::Got(one_place(place), o),
             }
         }
         _ => panic!("BUG: a thunk id is a ready or a pending thunk"),
@@ -63,8 +60,8 @@ pub fn force(heap: &Heap, memo: &Memo, thunk: usize) -> Forced {
 /// A rule that reads one place and gives its outcome.
 pub fn pass(memo: &Memo, place: Place) -> Stepped {
     match get(memo, place) {
-        None => Stepped::Need(place),
-        Some(o) => Stepped::Done(one_place(place), copy_outcome(o)),
+        None => Stepped::Need(place, 0),
+        Some(o) => Stepped::Done(one_place(place), o),
     }
 }
 

@@ -57,9 +57,9 @@ theorem unit_finish {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
     {fl : List (Expr × Nat × Nat × Int)} (henv : StepEnv ctx heap c L memo es)
     (rs : alloc.vec.Vec eval.outcome.Place) (o : eval.outcome.Outcome) (heapF : eval.heap.Heap)
     (os' osS' : List Outcome)
-    (hexecD : eval.steps.step ctx heap memo place = ok (.Done rs o, heapF))
-    (hgF : Grew ctx.program.exprs.nodes.val heap heapF (fl.length + 2))
-    (hrsRep : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heapF.cells.val) rs.val
+    (hexecD : eval.steps.step ctx heap memo place 0#usize = ok (.Done rs o, heapF))
+    (hgF : Grew ctx.program.exprs.nodes.val heap heapF (fl.length + 3))
+    (hrsRep : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heapF) rs.val
       ((fl.map fun f => (⟨Φ, f.1⟩ : Place)) ++ sizePlaces (fl.map fun f => (f.2.1, f.2.2.1)) os'))
     (hgets : Gets (Memo.ofEntries es) (fl.map fun f => (⟨Φ, f.1⟩ : Place)) os')
     (hgetsS : Gets (Memo.ofEntries es) (sizePlaces (fl.map fun f => (f.2.1, f.2.2.1)) os') osS')
@@ -67,16 +67,16 @@ theorem unit_finish {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
         (fl.map fun f => f.2.2.2)
         (c.prog.factorsDim (fl.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2)))
         (vs.drop fl.length)) = some o' ∧
-      OutcomeRep ctx.program.exprs.nodes.val heapF.cells.val o o')
+      OutcomeRep ctx.program.exprs.nodes.val heapF o o')
     (hFc : ∀ o', strict (os' ++ osS') (fun vs => unitOut c Φ (fl.map fun f => (f.2.1, f.2.2.1))
         (fl.map fun f => f.2.2.2)
         (c.prog.factorsDim (fl.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2)))
         (vs.drop fl.length)) = some o' →
-      OutcomeRep ctx.program.exprs.nodes.val heapF.cells.val o o') :
+      OutcomeRep ctx.program.exprs.nodes.val heapF o o') :
     S1Body ctx heap c memo es place ⟨Φ, .unit fl⟩ := by
   have hsm := s1_env_small henv
   obtain ⟨o', hso, hor⟩ := hFs
-  have hdone : DoneRep ctx.program.exprs.nodes.val heapF.cells.val rs o
+  have hdone : DoneRep ctx.program.exprs.nodes.val heapF rs o
       ((fl.map fun f => (⟨Φ, f.1⟩ : Place)) ++ sizePlaces (fl.map fun f => (f.2.1, f.2.2.1)) os')
       o' := ⟨hrsRep, hor⟩
   refine ⟨?_, ?_⟩
@@ -100,7 +100,7 @@ theorem unit_finish {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
       obtain rfl : os' = osM := (s1_gets_fun hgM (gets_ext hext hgets)).symm
       obtain rfl : osS' = osSM := (s1_gets_fun hsM (gets_ext hext hgetsS)).symm
       have := hFc _ hoM
-      have hdone' : DoneRep ctx.program.exprs.nodes.val heapF.cells.val rs o
+      have hdone' : DoneRep ctx.program.exprs.nodes.val heapF rs o
           ((fl.map fun f => (⟨Φ, f.1⟩ : Place)) ++
             sizePlaces (fl.map fun f => (f.2.1, f.2.2.1)) os') o'' := ⟨hrsRep, this⟩
       refine ⟨fun _ => ⟨rs, o, heapF, hexecD, hdone'⟩, fun hn => absurd ?_ hn⟩
@@ -112,14 +112,11 @@ theorem unit_finish {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
 theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
     {fl : List (Expr × Nat × Nat × Int)} (henv : StepEnv ctx heap c L memo es)
-    (hfr : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.unit fl))
     (hhas : c.prog.HasExpr (.unit fl))
-    (hE : ∃ E : List Entry, IsAnswer c E ∧
-      (∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i) ∧
-      HasEntry E ⟨Φ, .unit fl⟩) :
+    (hE : StepSide c (Memo.ofEntries es) ⟨Φ, .unit fl⟩) :
     S1Body ctx heap c memo es place ⟨Φ, .unit fl⟩ := by
-  obtain ⟨E, hEa, hEall, hent⟩ := hE
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have hp : ProgramRep ctx.program c.prog := henv.1.1
   have hW : WfProgram ctx.program := henv.2.1.1
@@ -133,7 +130,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
   have hfllen : fl.length < nameLimit := by
     have := hcnt.1
     simpa [Expr.parts] using this
-  have hfit := unit_fits64 hS hEa hEall hent
+  have hfit := hE.unitFits fl rfl
   cases hex with
   | @unit i factors fl' hn hf =>
     have hFR := factors_forall₂ hf
@@ -152,7 +149,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
       rw [s1_deref_val, hexprs]
       exact forall₂_map_imp _ _ (fun f x h => h.1) hFR
     obtain ⟨reads, hreads, hrl⟩ := s1_spec_exists (f1_places_of place.frame (alloc.vec.Vec.deref exprs))
-    have hreadsRep : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap.cells.val) reads.val
+    have hreadsRep : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) reads.val
         (fl.map fun f => (⟨Φ, f.1⟩ : Place)) := by
       rw [hrl]
       have := f1_places_rep hfr hexprsRep
@@ -163,7 +160,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
       (by simpa [s1_deref_val] using hreadsRep)
     cases g with
     | Need q =>
-      have hexecN : eval.steps.step ctx heap memo place = ok (.Need q, heap) := by
+      have hexecN : eval.steps.step ctx heap memo place 0#usize = ok (.Need q 0#usize, heap) := by
         rw [hexec, hgdef]
         simp only [bind_ok]
       refine ⟨?_, ?_⟩
@@ -172,7 +169,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
         have h' := s1_ok_inj h
         injection h' with h1 h2
         subst h1 h2
-        exact ⟨List.prefix_refl _, hwf, hsm, hg5 q hgdef, by omega⟩
+        exact ⟨HeapSpec.heapExtends_refl _, hwf, hsm, hg5 q hgdef, by omega⟩
       · intro M' rs' o' hext hs _
         cases hs with
         | @unit _ _ osM osSM _ hgM hsM hoM =>
@@ -183,7 +180,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
             cases Result.ok_injective hos
           · obtain ⟨πq, hπq⟩ := hg5 q hgdef
             obtain ⟨pre, post, hps, hM, hpre⟩ := hg3 q hgdef πq hπq
-            exact ⟨q, heap, πq, hexecN, hπq, pre,
+            exact ⟨q, 0#usize, heap, πq, hexecN, hπq, pre,
               post ++ sizePlaces (fl.map fun f => (f.2.1, f.2.2.1)) osM, by rw [hps]; simp, hM, hpre⟩
     | Got os =>
       obtain ⟨os', hosrep, hgets⟩ := hg1 os hgdef
@@ -199,9 +196,9 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
         have := hnamesRep.length_eq
         simpa using this
       obtain ⟨⟨sizes, heap1⟩, hsz, hgrew, hsizesRep⟩ := s1_spec_exists
-        (size_places_loop_spec' hwf hwe (alloc.vec.Vec.deref names) (alloc.vec.Vec.deref os)
+        (size_places_loop_spec' hwf henv.2.1.2.2.2.2 (alloc.vec.Vec.deref names) (alloc.vec.Vec.deref os)
           (fl.map fun f => (f.2.1, f.2.2.1)) os' hnamesRep (by simpa [s1_deref_val] using hosrep)
-          (unit_size_nodes hp hS hA hEa hEall hent hgets) (by
+          (unit_size_nodes hp (hE.unitSizes fl _ rfl hgets)) (by
             unfold nameLimit at hfllen
             omega))
       simp only at hgrew hsizesRep
@@ -216,9 +213,9 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
         (by simpa [s1_deref_val] using hsizesRep)
       cases g1 with
       | Need p =>
-        have hexecN : eval.steps.step ctx heap memo place = ok (.Need p, heap1) := by
+        have hexecN : eval.steps.step ctx heap memo place 0#usize = ok (.Need p 0#usize, heap1) := by
           rw [unit_exec2 ctx heap memo place factors exps mexps reads names os sizes heap1 hszp
-            (eval.steps.step ctx heap memo place) (by rw [hexec, hgdef]; simp only [bind_ok])]
+            (eval.steps.step ctx heap memo place 0#usize) (by rw [hexec, hgdef]; simp only [bind_ok])]
           rw [hg1def]
           simp only [bind_ok]
         refine ⟨?_, ?_⟩
@@ -242,7 +239,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
               cases Result.ok_injective hxs
             · obtain ⟨πp, hπp⟩ := hh5 p hg1def
               obtain ⟨pre, post, hsplit, hM, hpre⟩ := hh3 p hg1def πp hπp
-              refine ⟨p, heap1, πp, hexecN, hπp, (fl.map fun f => (⟨Φ, f.1⟩ : Place)) ++ pre,
+              refine ⟨p, 0#usize, heap1, πp, hexecN, hπp, (fl.map fun f => (⟨Φ, f.1⟩ : Place)) ++ pre,
                 post, by rw [hsplit]; simp, hM, ?_⟩
               intro r hr
               rcases List.mem_append.mp hr with hr | hr
@@ -274,67 +271,70 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
         replace hr1v : reads1.val = reads.val ++ sizes.val := by simpa using hr1v
         replace hav : all.val = os.val ++ x.val := by simpa using hav
         have hpeR : PureEnvR ctx heap1 c :=
-          ⟨hp, hW, hgrew.2.1, henv.2.2.2.1, hgrew.2.2.2 hsm⟩
-        have hosM : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap1.cells.val) os.val os' :=
+          ⟨hp, hW, hgrew.2.1, henv.2.2.2.1, hgrew.2.2.2 hsm, henv.2.1.2.2.2.2⟩
+        have hosM : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap1) os.val os' :=
           hosrep.imp (fun _ _ h => Lists.outcomeMono hgrew.1 h)
-        have hrepAll : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap1.cells.val)
+        have hrepAll : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap1)
             (alloc.vec.Vec.deref all).val (os' ++ osS') := by
           rw [s1_deref_val, hav]
           exact List.rel_append hosM hxrep
-        obtain ⟨sr, hsr, hspec⟩ := pure_strict_r ctx heap1 c (alloc.vec.Vec.deref all)
-          (os' ++ osS') hpeR hrepAll
-        have hrsRep : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1.cells.val)
+        obtain ⟨sr, heapS, hsr, hgS, hspec⟩ := pure_strict_r ctx heap1 c (alloc.vec.Vec.deref all)
+          (os' ++ osS') hpeR (by have := hgrew.2.2.1; unfold nameLimit at hfllen; omega) hrepAll
+        have hrsRep : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1)
             reads1.val ((fl.map fun f => (⟨Φ, f.1⟩ : Place)) ++
               sizePlaces (fl.map fun f => (f.2.1, f.2.2.1)) os') := by
           rw [hr1v]
           exact List.rel_append (Lists.placesMono hgrew.1 hreadsRep) hsizesRep
-        have hgrew2 : Grew ctx.program.exprs.nodes.val heap heap1 (fl.length + 2) :=
-          hgrew.mono (by omega)
-        have hhead : eval.steps.step ctx heap memo place =
+        have hgrew2 : Grew ctx.program.exprs.nodes.val heap heapS (fl.length + 3) :=
+          (hgrew.trans hgS).mono (by omega)
+        have hhead : eval.steps.step ctx heap memo place 0#usize =
             (do
               let reads1 ← eval.steps.step_unit_loop1 reads sizes 0#usize
               let all ← eval.steps.step_unit_loop2 x os 0#usize
-              let s6 ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref all)
+              let (s6, heap2) ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref all)
               match s6 with
               | eval.outcomes.Strict.Values vs =>
                 let dimension ← eval.context.Ctx.factors_dimension_narrow ctx
                   (alloc.vec.Vec.deref mexps)
                 let sizes_only ← eval.copies.copy_tail (alloc.vec.Vec.deref vs)
                   (Slice.len (alloc.vec.Vec.deref factors))
-                let (out, heap2) ← eval.units.unit_out ctx heap1 place.frame
+                let (out, heap3) ← eval.units.unit_out ctx heap2 place.frame
                   (alloc.vec.Vec.deref exps) (alloc.vec.Vec.deref dimension)
                   (alloc.vec.Vec.deref sizes_only)
                 match out with
                 | none => fail Error.panic
-                | some o => ok (eval.outcome.Stepped.Done reads1 o, heap2)
+                | some o => ok (eval.outcome.Stepped.Done reads1 o, heap3)
               | eval.outcomes.Strict.Violation o =>
-                ok (eval.outcome.Stepped.Done reads1 o, heap1)) := by
+                ok (eval.outcome.Stepped.Done reads1 o, heap2)) := by
           rw [unit_exec2 ctx heap memo place factors exps mexps reads names os sizes heap1 hszp
-            (eval.steps.step ctx heap memo place) (by rw [hexec, hgdef]; simp only [bind_ok])]
+            (eval.steps.step ctx heap memo place 0#usize) (by rw [hexec, hgdef]; simp only [bind_ok])]
           rw [hg1def]
           simp only [bind_ok]
           rfl
         rw [hr1, ha] at hhead
         simp only [bind_ok] at hhead
         rw [hsr] at hhead
-        simp only [bind_ok] at hhead
+        simp only [bind_ok, uncurry] at hhead
         cases sr with
         | Violation o1 =>
           obtain ⟨hnall, hneed⟩ := hspec
-          have hexecD : eval.steps.step ctx heap memo place =
-              ok (.Done reads1 o1, heap1) := hhead
-          obtain ⟨oo, hoo, hor⟩ : ∃ oo, Outcome.needed (os' ++ osS') = some oo ∧
-              OutcomeRep ctx.program.exprs.nodes.val heap1.cells.val o1 oo := by
-            cases hh : Outcome.needed (os' ++ osS') with
+          have hexecD : eval.steps.step ctx heap memo place 0#usize =
+              ok (.Done reads1 o1, heapS) := hhead
+          obtain ⟨oo, hoo, hor⟩ : ∃ oo, Outcome.combined (os' ++ osS') = some oo ∧
+              OutcomeRep ctx.program.exprs.nodes.val heapS o1 oo := by
+            cases hh : Outcome.combined (os' ++ osS') with
             | none => rw [hh] at hneed; exact absurd hneed (by simp [OptOutcomeRep])
             | some oo => rw [hh] at hneed; exact ⟨oo, rfl, hneed⟩
-          refine unit_finish henv reads1 o1 heap1 os' osS' hexecD hgrew2 hrsRep hgets hgetsS
+          refine unit_finish henv reads1 o1 heapS os' osS' hexecD hgrew2
+            (Lists.placesMono hgS.1 hrsRep) hgets hgetsS
             ⟨oo, by rw [strict_needed hnall]; exact hoo, hor⟩ ?_
           intro o' ho'
           rw [strict_needed hnall, hoo] at ho'
           cases Option.some.inj ho'
           exact hor
         | Values vs =>
+          have hS1 : heap1 = heapS := (s1_strict_values_heap hsr).symm
+          subst hS1
           obtain ⟨xs, hxs, hvsrep⟩ := hspec
           have hxsl : xs.length = (os' ++ osS').length := mapM_value_length hxs
           have hfl' : List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
@@ -358,12 +358,12 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
           obtain ⟨so, hso, hsov⟩ := s1_spec_exists
             (copy_tail_spec (alloc.vec.Vec.deref vs) (Slice.len (alloc.vec.Vec.deref factors))
               (by rw [hlenS]; omega))
-          have hfr1 : FrameRep ctx.program.exprs.nodes.val heap1.cells.val place.frame.val Φ :=
+          have hfr1 : FrameRep ctx.program.exprs.nodes.val heap1 place.frame.val Φ :=
             Lists.frameMono hgrew.1 hfr
           have hexpsE : (alloc.vec.Vec.deref exps).val.map (·.val) = fl.map (·.2.2.2) := by
             rw [s1_deref_val, hexps, List.map_map]
             exact forall₂_map_eq _ _ (fun f x h => h.2.2.2.1) hFR
-          have hvs : ValuesRep ctx.program.exprs.nodes.val heap1.cells.val
+          have hvs : ValuesRep ctx.program.exprs.nodes.val heap1
               (alloc.vec.Vec.deref so) (xs.drop fl.length) := by
             unfold ValuesRep
             rw [s1_deref_val, hsov, hlenS, s1_deref_val, List.map_drop]
@@ -371,7 +371,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
           have hnl : (fl.map fun f => (f.2.1, f.2.2.1)).length =
               (fl.map fun f => f.2.2.2).length := by simp
           obtain ⟨⟨out, heap2⟩, huo, hg2, hrep2⟩ := s1_spec_exists
-            (unit_out_spec (heap := heap1) hp hW hgrew.2.1 (hgrew.2.2.2 hsm)
+            (unit_out_spec (heap := heap1) hp henv.2.1.2.2.2.2 hW hgrew.2.1 (hgrew.2.2.2 hsm)
               (by have := hgrew.2.2.1; unfold nameLimit at hfllen; omega) hfr1
               hexpsE (by rw [s1_deref_val]; exact hdimRep) hvs hnl)
           simp only at hg2 hrep2
@@ -390,7 +390,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
           simp only [bind_ok] at hhead
           cases out with
           | none =>
-            have hexecF : eval.steps.step ctx heap memo place = fail Error.panic := hhead
+            have hexecF : eval.steps.step ctx heap memo place 0#usize = fail Error.panic := hhead
             have hn0 : unitOut c Φ (fl.map fun f => (f.2.1, f.2.2.1)) (fl.map fun f => f.2.2.2)
                 (c.prog.factorsDim (fl.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2)))
                 (xs.drop fl.length) = none := by
@@ -410,13 +410,13 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
                 rw [hstrict, hn0] at hoM
                 exact absurd hoM (by simp)
           | some o2 =>
-            have hexecD : eval.steps.step ctx heap memo place =
+            have hexecD : eval.steps.step ctx heap memo place 0#usize =
                 ok (.Done reads1 o2, heap2) := hhead
             obtain ⟨o', hso', hor⟩ : ∃ o', unitOut c Φ (fl.map fun f => (f.2.1, f.2.2.1))
                 (fl.map fun f => f.2.2.2)
                 (c.prog.factorsDim (fl.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2)))
                 (xs.drop fl.length) = some o' ∧
-                OutcomeRep ctx.program.exprs.nodes.val heap2.cells.val o2 o' := by
+                OutcomeRep ctx.program.exprs.nodes.val heap2 o2 o' := by
               cases hh : unitOut c Φ (fl.map fun f => (f.2.1, f.2.2.1)) (fl.map fun f => f.2.2.2)
                   (c.prog.factorsDim (fl.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2)))
                   (xs.drop fl.length) with

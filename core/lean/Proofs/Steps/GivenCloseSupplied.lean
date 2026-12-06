@@ -76,18 +76,18 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
     {frame : Usize} {Φ : Frame} {n : math.rationals.Rational} {nq : ℚ} {exps : Slice I64}
     {dim : Slice (Usize × I64)} {vs : Slice Usize} {xs : List Value} {es : List Int}
     {d : Dimension} (hp : GvPure ctx heap c)
-    (hfr : FrameRep ctx.program.exprs.nodes.val heap.cells.val frame.val Φ)
+    (hfr : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hn : Rational.Valid n) (hq : Rational.toQ n = nq) (hexps : exps.val.map (·.val) = es)
     (hdim : DimListRep dim.val d)
-    (hvs : ValuesRep ctx.program.exprs.nodes.val heap.cells.val vs xs)
+    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
     (hroom : heap.cells.val.length + 8 < Usize.max) (names : List (Nat × Nat))
     (hnames : names.length = es.length) :
     eval.units.supplied_out ctx heap frame n exps dim vs ⦃ r =>
       HeapExtends heap r.2 ∧ r.2.cells.val.length ≤ heap.cells.val.length + 8 ∧
-        CellsSmall r.2 ∧ WfHeap ctx.program.exprs.nodes.val r.2.cells.val ∧
-        OptOutcomeRep ctx.program.exprs.nodes.val r.2.cells.val r.1
+        CellsSmall r.2 ∧ WfHeap ctx.program.exprs.nodes.val r.2 ∧
+        OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1
           (Ir.suppliedOut c Φ names nq es d xs) ⦄ := by
-  obtain ⟨hP, hW, hwf, hδ, hsm⟩ := hp
+  obtain ⟨hP, hW, hwf, hδ, hsm, hT⟩ := hp
   have hel : exps.val.length = es.length := by simpa using congrArg List.length hexps
   unfold eval.units.supplied_out
   rw [suppliedOut_eq]
@@ -104,7 +104,7 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
     cases o with
     | none =>
       simp only [spec_ok]
-      exact ⟨List.prefix_refl _, by omega, hsm, hwf, trivial⟩
+      exact ⟨HeapSpec.heapExtends_refl _, by omega, hsm, hwf, trivial⟩
     | some _ => exact ho.elim
   | some qs =>
     rw [hq'] at ho
@@ -134,8 +134,10 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
             simp [core.slice.Slice.is_empty, hemp]
           rw [hb]
           simp only [bind_ok, ↓reduceIte, hes]
+          rw [HeapSpec.number_draft_eq]
+          simp only [bind_ok, eval.heap.meas_draft]
           obtain ⟨⟨i, heap1⟩, hint, hg, hrv⟩ := s1_spec_exists (Lists.amount_spec heap p1
-            ir.syntax.Meas.Ratio _ .ratio hwf (by omega) hp1v rfl trivial)
+            eval.heap.MeasDraft.Ratio _ .ratio hwf (by omega) hp1v rfl trivial)
           simp only at hg hrv
           rw [hint]
           simp only [bind_ok, uncurry]
@@ -151,11 +153,15 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
           rw [hb]
           simp only [bind_ok, Bool.false_eq_true, ↓reduceIte, hes]
           step with Lists.copy_dimension_spec dim as ⟨v, hv⟩
-          have hmeas : MeasRep (ir.syntax.Meas.Dimension v) (.dimension d) := by
-            show DimListRep v.val d
-            rw [hv]; exact hdim
+          have hmeas : HeapSpec.MeasDraftRep (eval.heap.MeasDraft.Dimension (alloc.vec.Vec.deref v))
+              (.dimension d) := by
+            show DimListRep (alloc.vec.Vec.deref v).val d
+            rw [s1_deref_val, hv]; exact hdim
+          rw [HeapSpec.number_draft_eq]
+          simp only [bind_ok, eval.heap.meas_draft]
           obtain ⟨⟨i, heap1⟩, hint, hg, hrv⟩ := s1_spec_exists (Lists.amount_spec heap p1
-            (ir.syntax.Meas.Dimension v) _ (.dimension d) hwf (by omega) hp1v rfl hmeas)
+            (eval.heap.MeasDraft.Dimension (alloc.vec.Vec.deref v)) _ (.dimension d) hwf (by omega)
+            hp1v rfl hmeas)
           simp only at hg hrv
           rw [hint]
           simp only [bind_ok, uncurry]
@@ -164,9 +170,9 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
       | Fails op =>
         rw [hq] at hpr
         rw [hpr]
-        have hreq : ReqRep ctx.program.exprs.nodes.val heap.cells.val
-            (eval.heap.Req.WithinExactLimit op) (Cause.beyondExact.requirement (opIr op) xs) := rfl
-        step with s1_raise hP rfl hwf hW (by omega) hsm hfr hreq as ⟨o2, heap2, h1, h2, h3, h4, h5⟩
+        have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
+            (eval.heap.Requirement.WithinExactLimit op) (Cause.beyondExact.requirement (opIr op) xs) := rfl
+        step with s1_raise hP hT rfl hwf hW.1 (by omega) hsm hfr hreq as ⟨o2, heap2, h1, h2, h3, h4, h5⟩
         exact ⟨h1, by omega, h4, h2, h5⟩
 
 theorem gvSuppliedOut_proof : GvSuppliedOut := by

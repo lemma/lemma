@@ -5,7 +5,7 @@
 use crate::eval::cells::{instance_of_value, make_frame, num_of};
 use crate::eval::context::Ctx;
 use crate::eval::copies::copy_dimension;
-use crate::eval::heap::{Cell, Heap, Req};
+use crate::eval::heap::{meas_draft, number_draft, Draft, Heap, MeasDraft, Requirement};
 use crate::eval::outcome::{Outcome, Place};
 use crate::eval::outcomes::raise;
 use crate::ir::syntax::{Meas, Op};
@@ -78,7 +78,7 @@ fn sizes_of(heap: &Heap, vs: &[usize], count: usize) -> Option<Vec<Rational>> {
 /// The product of the sizes of units to their exponents, in an amount of the dimension:
 /// Lean `unitOut`. `vs` are the sizes, one for each exponent.
 pub fn unit_out(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     frame: usize,
     exponents: &[i64],
@@ -89,17 +89,20 @@ pub fn unit_out(
         None => None,
         Some(sizes) => match unit_product(rationals::one(), &sizes, exponents) {
             Product::Done(p) => {
-                let v = heap.intern(Cell::Amount(p, Meas::Dimension(copy_dimension(dimension))));
+                let v = heap.intern(Draft::Amount(
+                    number_draft(&p),
+                    MeasDraft::Dimension(dimension),
+                ));
                 Some(Outcome::Val(v))
             }
-            Product::Fails(op) => Some(raise(ctx, heap, frame, Req::WithinExactLimit(op))),
+            Product::Fails(op) => Some(raise(ctx, heap, frame, Requirement::WithinExactLimit(op))),
         },
     }
 }
 
 /// A supplied amount: the number times the product of the sizes: Lean `suppliedOut`.
 pub fn supplied_out(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     frame: usize,
     n: &Rational,
@@ -116,10 +119,10 @@ pub fn supplied_out(
                 } else {
                     Meas::Dimension(copy_dimension(dimension))
                 };
-                let v = heap.intern(Cell::Amount(p, m));
+                let v = heap.intern(Draft::Amount(number_draft(&p), meas_draft(&m)));
                 Some(Outcome::Val(v))
             }
-            Product::Fails(op) => Some(raise(ctx, heap, frame, Req::WithinExactLimit(op))),
+            Product::Fails(op) => Some(raise(ctx, heap, frame, Requirement::WithinExactLimit(op))),
         },
     }
 }
@@ -127,7 +130,7 @@ pub fn supplied_out(
 /// The size of a unit in an instance, from the outcome of its row in the table: Lean
 /// `sizeOut`. A value that is no number is no size.
 pub fn size_out(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     frame: usize,
     measure: usize,
@@ -135,15 +138,7 @@ pub fn size_out(
     outcome: &Outcome,
 ) -> Option<Outcome> {
     match outcome {
-        Outcome::Violation(sources) => {
-            let mut copy = Vec::new();
-            let mut i = 0;
-            while i < sources.len() {
-                copy.push(sources[i]);
-                i += 1;
-            }
-            Some(Outcome::Violation(copy))
-        }
+        Outcome::Violation(v) => Some(Outcome::Violation(*v)),
         Outcome::Val(v) => match num_of(heap, *v) {
             Some(q) => {
                 if rationals::is_zero(&q) || rationals::is_negative(&q) {
@@ -151,7 +146,7 @@ pub fn size_out(
                         ctx,
                         heap,
                         frame,
-                        Req::ScalePositive(measure, unit, q),
+                        Requirement::ScalePositive(measure, unit, q),
                     ))
                 } else {
                     Some(Outcome::Val(*v))
@@ -163,7 +158,7 @@ pub fn size_out(
 }
 
 /// The place of the size of a unit, in the instance that an outcome is, if it is one.
-fn size_place(ctx: &Ctx, heap: &mut Heap, name: (usize, usize), o: &Outcome) -> Option<Place> {
+fn size_place(ctx: Ctx, heap: &mut Heap, name: (usize, usize), o: &Outcome) -> Option<Place> {
     match o {
         Outcome::Val(v) => match instance_of_value(heap, *v) {
             Some(j) => {
@@ -182,7 +177,7 @@ fn size_place(ctx: &Ctx, heap: &mut Heap, name: (usize, usize), o: &Outcome) -> 
 /// The places of the sizes of the units named, in the instances that are values among the
 /// outcomes of the operands, in order: Lean `sizePlaces`.
 pub fn size_places(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     names: &[(usize, usize)],
     os: &[Outcome],

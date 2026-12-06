@@ -10,11 +10,9 @@ use crate::eval::cells::{
     value_num,
 };
 use crate::eval::context::Ctx;
-use crate::eval::copies::{
-    copy_ids, copy_outcome, copy_words, one_id, one_place, two_ids, two_places,
-};
+use crate::eval::copies::{one_id, one_place, two_ids, two_places};
 use crate::eval::given::step_given;
-use crate::eval::heap::{Arg, Cell, Heap, Req, Seg};
+use crate::eval::heap::{Arg, Draft, Heap, Requirement, Seg};
 use crate::eval::lists::{end_out, member_out, range_out};
 use crate::eval::outcome::{Memo, Outcome, Place, Stepped};
 use crate::eval::outcomes::{is_bool, junction, prim_out, raise, strict, Strict};
@@ -23,13 +21,15 @@ use crate::eval::steps_lists::step_list_operator;
 use crate::eval::units::{is_size_frame, size_out, size_places, unit_out};
 use crate::ir::program::Node;
 
-/// The rule of a place: Lean `Step`.
-pub fn step(ctx: &Ctx, heap: &mut Heap, memo: &Memo, place: Place) -> Stepped {
+/// The rule of a place: Lean `Step`. A rule that reads the elements of a list starts at the
+/// element `cursor`: the elements before it have outcomes in the memo that did not stop the rule
+/// (`Stepped::Need` gave the cursor). Every other rule is given the cursor 0.
+pub fn step(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place, cursor: usize) -> Stepped {
     match &ctx.program.exprs.nodes[place.expr] {
         Node::Boolean(b) => Stepped::Done(Vec::new(), Outcome::Val(value_bool(heap, *b))),
         Node::Number(q) => Stepped::Done(Vec::new(), Outcome::Val(value_num(heap, q.clone()))),
         Node::Text(s) => {
-            let v = heap.intern(Cell::Text(copy_words(s)));
+            let v = heap.intern(Draft::Text(s));
             Stepped::Done(Vec::new(), Outcome::Val(v))
         }
         Node::SelfInstance => step_self(heap, place),
@@ -37,7 +37,7 @@ pub fn step(ctx: &Ctx, heap: &mut Heap, memo: &Memo, place: Place) -> Stepped {
         Node::Binder(k) => step_binder(heap, memo, place, *k),
         Node::Project(e, l, _, _) => step_project(ctx, heap, memo, place, *e, *l),
         Node::Apply(f, n, args) => step_apply(heap, place, *f, *n, args),
-        Node::Given(l, fallback) => step_given(ctx, heap, memo, place, *l, *fallback),
+        Node::Given(l, fallback) => step_given(ctx, heap, memo, place, *l, *fallback, cursor),
         Node::Unit(factors) => step_unit(ctx, heap, memo, place, factors),
         Node::SizeOf(m, u) => step_size_of(ctx, heap, memo, place, *m, *u),
         Node::Prim(op, es) => step_prim(ctx, heap, memo, place, *op, es),
@@ -52,7 +52,7 @@ pub fn step(ctx: &Ctx, heap: &mut Heap, memo: &Memo, place: Place) -> Stepped {
         Node::Choose(d, bs, _) => step_choose(heap, memo, place, *d, bs),
         Node::Violate(g, es, _) => step_violate(ctx, heap, memo, place, *g, es),
         Node::List(es, _) => step_list(heap, place, es),
-        _ => step_list_operator(ctx, heap, memo, place),
+        _ => step_list_operator(ctx, heap, memo, place, cursor),
     }
 }
 
@@ -63,7 +63,7 @@ fn step_self(heap: &mut Heap, place: Place) -> Stepped {
 }
 
 /// `name`: the outcome of the member's place (Lean `Step.name`).
-fn step_name(ctx: &Ctx, heap: &mut Heap, memo: &Memo, place: Place, l: usize) -> Stepped {
+fn step_name(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place, l: usize) -> Stepped {
     let instance = frame_instance(heap, place.frame);
     let d = instance_definition(heap, instance);
     match ctx.member(d, l) {
@@ -80,7 +80,7 @@ fn step_binder(heap: &Heap, memo: &Memo, place: Place, k: usize) -> Stepped {
     match frame_binder(heap, place.frame, k) {
         None => panic!("BUG: no rule applies: a binder is bound in the frame"),
         Some(t) => match force(heap, memo, t) {
-            Forced::Need(p) => Stepped::Need(p),
+            Forced::Need(p) => Stepped::Need(p, 0),
             Forced::Got(reads, o) => Stepped::Done(reads, o),
         },
     }
@@ -89,7 +89,7 @@ fn step_binder(heap: &Heap, memo: &Memo, place: Place, k: usize) -> Stepped {
 /// `project` and `projectNone`: the member of the instance that the operand is, or the operand
 /// that is no value (Lean `Step.project`, `Step.projectNone`).
 fn step_project(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     place: Place,
@@ -101,12 +101,10 @@ fn step_project(
         expr: e,
     };
     match get(memo, operand) {
-        None => Stepped::Need(operand),
-        Some(Outcome::Violation(sources)) => {
-            Stepped::Done(one_place(operand), Outcome::Violation(copy_ids(sources)))
-        }
+        None => Stepped::Need(operand, 0),
+        Some(Outcome::Violation(v)) => Stepped::Done(one_place(operand), Outcome::Violation(v)),
         Some(Outcome::Val(v)) => {
-            let instance = match instance_of_value(heap, *v) {
+            let instance = match instance_of_value(heap, v) {
                 Some(j) => j,
                 None => panic!("BUG: no rule applies: the operand of a projection is an instance"),
             };
@@ -116,8 +114,8 @@ fn step_project(
                 Some(m) => {
                     let p = member_place(heap, instance, l, m.expr);
                     match get(memo, p) {
-                        None => Stepped::Need(p),
-                        Some(o) => Stepped::Done(two_places(operand, p), copy_outcome(o)),
+                        None => Stepped::Need(p, 0),
+                        Some(o) => Stepped::Done(two_places(operand, p), o),
                     }
                 }
             }
@@ -160,7 +158,7 @@ fn step_apply(
 /// `unit`: its instances, then the sizes in the instances that are values, all of them read
 /// (Lean `Step.unit`).
 fn step_unit(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     place: Place,
@@ -180,12 +178,12 @@ fn step_unit(
     }
     let mut reads = places_of(place.frame, &exprs);
     let os = match gather(memo, &reads) {
-        Gathered::Need(p) => return Stepped::Need(p),
+        Gathered::Need(p) => return Stepped::Need(p, 0),
         Gathered::Got(os) => os,
     };
     let sizes = size_places(ctx, heap, &names, &os);
     let os_sizes = match gather(memo, &sizes) {
-        Gathered::Need(p) => return Stepped::Need(p),
+        Gathered::Need(p) => return Stepped::Need(p, 0),
         Gathered::Got(x) => x,
     };
     let mut k = 0;
@@ -196,7 +194,7 @@ fn step_unit(
     let mut all = os;
     let mut k = 0;
     while k < os_sizes.len() {
-        all.push(copy_outcome(&os_sizes[k]));
+        all.push(os_sizes[k]);
         k += 1;
     }
     match strict(heap, &all) {
@@ -213,7 +211,7 @@ fn step_unit(
 /// `sizeOf`: the outcome of the row of the unit in the table of the definition, a size that is
 /// not greater than zero being a violation (Lean `Step.sizeOf`).
 fn step_size_of(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     place: Place,
@@ -232,9 +230,8 @@ fn step_size_of(
                 expr: e,
             };
             match get(memo, p) {
-                None => Stepped::Need(p),
+                None => Stepped::Need(p, 0),
                 Some(oe) => {
-                    let oe = copy_outcome(oe);
                     let out = size_out(ctx, heap, place.frame, m, u, &oe);
                     done_or_bug!(one_place(p), out, "a size is a number")
                 }
@@ -245,7 +242,7 @@ fn step_size_of(
 
 /// `prim`: a strict operator (Lean `Step.prim`).
 fn step_prim(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     place: Place,
@@ -254,7 +251,7 @@ fn step_prim(
 ) -> Stepped {
     let reads = places_of(place.frame, es);
     match gather(memo, &reads) {
-        Gathered::Need(p) => Stepped::Need(p),
+        Gathered::Need(p) => Stepped::Need(p, 0),
         Gathered::Got(os) => match strict(heap, &os) {
             Strict::Violation(o) => Stepped::Done(reads, o),
             Strict::Values(vs) => {
@@ -283,7 +280,7 @@ fn step_strict(
 ) -> Stepped {
     let reads = places_of(place.frame, es);
     match gather(memo, &reads) {
-        Gathered::Need(p) => Stepped::Need(p),
+        Gathered::Need(p) => Stepped::Need(p, 0),
         Gathered::Got(os) => match strict(heap, &os) {
             Strict::Violation(o) => Stepped::Done(reads, o),
             Strict::Values(vs) => match kind {
@@ -319,7 +316,7 @@ pub fn step_junction(
 ) -> Stepped {
     let places = places_of(place.frame, es);
     match junction_reads(heap, memo, &places, absorbing) {
-        Err(p) => Stepped::Need(p),
+        Err(p) => Stepped::Need(p, 0),
         Ok((reads, os)) => Stepped::Done(reads, junction(heap, absorbing, &os)),
     }
 }
@@ -342,7 +339,7 @@ pub fn junction_reads(
             Some(o) => {
                 reads.push(places[i]);
                 decided = is_bool(heap, absorbing, o);
-                os.push(copy_outcome(o));
+                os.push(o);
             }
         }
         i += 1;
@@ -367,7 +364,7 @@ fn step_choose(
             expr: branches[i].condition,
         };
         match get(memo, condition) {
-            None => return Stepped::Need(condition),
+            None => return Stepped::Need(condition, 0),
             Some(o) => {
                 reads.push(condition);
                 if is_bool(heap, true, o) {
@@ -376,15 +373,15 @@ fn step_choose(
                         expr: branches[i].value,
                     };
                     return match get(memo, body) {
-                        None => Stepped::Need(body),
+                        None => Stepped::Need(body, 0),
                         Some(ob) => {
                             reads.push(body);
-                            Stepped::Done(reads, copy_outcome(ob))
+                            Stepped::Done(reads, ob)
                         }
                     };
                 } else if !is_bool(heap, false, o) {
                     match o {
-                        Outcome::Violation(_) => return Stepped::Done(reads, copy_outcome(o)),
+                        Outcome::Violation(_) => return Stepped::Done(reads, o),
                         Outcome::Val(_) => {
                             panic!("BUG: no rule applies: a condition of a choose is a boolean")
                         }
@@ -398,10 +395,10 @@ fn step_choose(
         expr: default,
     };
     match get(memo, fallback) {
-        None => Stepped::Need(fallback),
+        None => Stepped::Need(fallback, 0),
         Some(o) => {
             reads.push(fallback);
-            Stepped::Done(reads, copy_outcome(o))
+            Stepped::Done(reads, o)
         }
     }
 }
@@ -409,7 +406,7 @@ fn step_choose(
 /// `violate`: the program states a goal; its arguments are read as by a strict operator (Lean
 /// `Step.violate`).
 fn step_violate(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     place: Place,
@@ -418,11 +415,11 @@ fn step_violate(
 ) -> Stepped {
     let reads = places_of(place.frame, es);
     match gather(memo, &reads) {
-        Gathered::Need(p) => Stepped::Need(p),
+        Gathered::Need(p) => Stepped::Need(p, 0),
         Gathered::Got(os) => match strict(heap, &os) {
             Strict::Violation(o) => Stepped::Done(reads, o),
             Strict::Values(vs) => {
-                let o = raise(ctx, heap, place.frame, Req::Stated(goal, vs));
+                let o = raise(ctx, heap, place.frame, Requirement::Stated(goal, vs));
                 Stepped::Done(reads, o)
             }
         },
@@ -437,6 +434,6 @@ fn step_list(heap: &mut Heap, place: Place, es: &[usize]) -> Stepped {
         thunks.push(thunk_pending(heap, es[i], place.frame));
         i += 1;
     }
-    let v = heap.intern(Cell::List(thunks));
+    let v = heap.intern(Draft::List(&thunks));
     Stepped::Done(Vec::new(), Outcome::Val(v))
 }

@@ -18,16 +18,11 @@ namespace Lemma.Link.Lists
 
 open Lemma.Ir
 
-theorem lb_memoMono {nodes : List ir.program.Node} {cs cs' : List eval.heap.Cell}
-    {memo : eval.outcome.Memo} {es : List Entry} (hp : cs <+: cs')
-    (h : MemoRep nodes cs memo es) : MemoRep nodes cs' memo es :=
-  h.imp fun _ _ hr => ⟨placeMono hp hr.1, outcomeMono hp hr.2.1, placesMono hp hr.2.2⟩
-
 /-- A place that has an outcome in the memo has its frame in the heap. -/
-theorem lb_memo_frame {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
+theorem lb_memo_frame {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {l : List eval.outcome.Entry} {es : List Entry}
-    (h : List.Forall₂ (EntryRep nodes cs) l es) {π : Place} {o : Outcome}
-    (hm : Memo.ofEntries es π = some o) : ∃ f0, FrameRep nodes cs f0 π.frame := by
+    (h : List.Forall₂ (EntryRep nodes heap) l es) {π : Place} {o : Outcome}
+    (hm : Memo.ofEntries es π = some o) : ∃ f0, FrameRep nodes heap f0 π.frame := by
   induction h with
   | nil => simp [s1_ofEntries_nil] at hm
   | @cons e x l' es' hx _ ih =>
@@ -66,56 +61,177 @@ theorem lb_elementPlaces_split (op : Expr) (Φ : Frame) (ts : List Ir.Thunk) (e 
   rw [List.getElem?_eq_getElem hl] at this
   rw [Option.some.inj this]
 
-/-- What the loop `element_reads` gives. -/
-def ElemReadsPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (es : List Entry)
-    (op : Expr) (Φ : Frame) (ts' : List Ir.Thunk) (xe : Expr) :
-    eval.steps_lists.Elements × eval.heap.Heap → Prop
-  | (.Got ts places os, h2) => h2 = heap ∧
-      List.Forall₂ (ThunkRep nodes heap.cells.val) (ids ts) ts' ∧
-      List.Forall₂ (PlaceRep nodes heap.cells.val) places.val (elementPlaces op Φ ts' xe) ∧
-      ∃ os', List.Forall₂ (OutcomeRep nodes heap.cells.val) os.val os' ∧
-        Gets (Memo.ofEntries es) (elementPlaces op Φ ts' xe) os'
-  | (.Need q, h2) => Grew nodes heap h2 3 ∧
-      ∃ j, ∃ hj : j < ts'.length,
-        PlaceRep nodes h2.cells.val q ⟨Φ.extend op ts'[j] (j + 1), xe⟩ ∧
-        Memo.ofEntries es ⟨Φ.extend op ts'[j] (j + 1), xe⟩ = none ∧
-        ∃ os', Gets (Memo.ofEntries es) ((elementPlaces op Φ ts' xe).take j) os'
+/-- The thunk of the element `k` of a list and the place of `expr` in its frame, the first steps of
+the loops over the elements (`first_missing`, `element_reads`, `junction_stop`): three cells at
+most, and none when the memo has an outcome of the place. -/
+theorem lb_elem_place {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+    (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (v k expr : Usize)
+    (Φ : Frame) (op xe : Expr) (x : Value) (ts' : List Ir.Thunk)
+    (hmemo : MemoReads nodes heap memo es) (hwf : WfHeap nodes heap)
+    (hprog : WfExprs nodes) (hroom : ListRoom heap)
+    (hΦ : FrameRep nodes heap place.frame.val Φ)
+    (hop : ExprRep nodes place.expr.val op) (hxe : ExprRep nodes expr.val xe)
+    (hv : ValueRep nodes heap v.val x) (hts : x.asList? = some ts')
+    (hn30 : ts'.length ≤ 2 ^ 30) (hk : k.val < ts'.length) :
+    ∃ t heap1 i q heap2, eval.cells.element heap v k = ok (t, heap1) ∧
+      k + 1#usize = ok i ∧ i.val = k.val + 1 ∧
+      eval.reads.element_place heap1 place.expr place.frame t i expr = ok (q, heap2) ∧
+      Grew nodes heap heap2 3 ∧
+      PlaceRep nodes heap2 q ⟨Φ.extend op ts'[k.val] (k.val + 1), xe⟩ ∧
+      MemoReads nodes heap2 memo es ∧
+      (Memo.ofEntries es ⟨Φ.extend op ts'[k.val] (k.val + 1), xe⟩ ≠ none →
+        heap1 = heap ∧ heap2 = heap ∧ ThunkRep nodes heap t.val ts'[k.val]) := by
+  have hlen2 : heap.cells.val.length + 2 < Usize.max := hroom.len 2 (by omega)
+  obtain ⟨i, hri, hi⟩ : ∃ i, k + 1#usize = ok i ∧ i.val = k.val + 1 := by
+    obtain ⟨i, h, h2⟩ := spec_imp_exists (Usize.add_spec (x := k) (y := 1#usize) (by scalar_tac))
+    exact ⟨i, h, by simpa using h2⟩
+  have hj1 : k.val + 1 < nameLimit := by
+    have : nameLimit = 4294967296 := rfl
+    omega
+  by_cases hm : Memo.ofEntries es ⟨Φ.extend op ts'[k.val] (k.val + 1), xe⟩ ≠ none
+  · obtain ⟨o0, hm0⟩ := Option.ne_none_iff_exists'.mp hm
+    obtain ⟨f0, hf0⟩ := lb_memo_frame hmemo.1.1 hm0
+    obtain ⟨t0, ht0⟩ := frameRep_extend_thunk hf0
+    obtain ⟨⟨t, heap1⟩, he1, hr1, htr⟩ :=
+      spec_imp_exists (element_found heap v k x ts' hwf hv hts hk ⟨t0, ht0⟩)
+    simp only at hr1 htr
+    subst hr1
+    obtain ⟨⟨q, heap2⟩, he2, hr2, hqr⟩ := spec_imp_exists
+      (element_place_found heap1 place.expr place.frame t i expr Φ op ts'[k.val] (k.val + 1) xe
+        hwf hprog hΦ hop htr ⟨hi, hj1⟩ hxe ⟨f0, hf0⟩)
+    simp only at hr2 hqr
+    subst hr2
+    exact ⟨t, _, i, q, _, he1, hri, hi, he2, (Grew.refl hwf).mono (by omega), hqr, hmemo,
+      fun _ => ⟨rfl, rfl, htr⟩⟩
+  · obtain ⟨⟨t, heap1⟩, he1, hg1, htr⟩ :=
+      spec_imp_exists (element_spec heap v k x ts' hwf hlen2 hv hts hk)
+    simp only at hg1 htr
+    have hΦ1 := frameMono hg1.1 hΦ
+    have hl1 : heap1.cells.val.length + 2 ≤ Usize.max := by
+      have := hg1.2.2.1; have := hroom.len 4 (by omega); omega
+    obtain ⟨⟨q, heap2⟩, he2, hg2, hqr⟩ := spec_imp_exists
+      (element_place_spec heap1 place.expr place.frame t i expr Φ op ts'[k.val] (k.val + 1) xe
+        hg1.2.1 hprog hl1 hΦ1 hop htr ⟨hi, hj1⟩ hxe)
+    simp only at hg2 hqr
+    exact ⟨t, heap1, i, q, heap2, he1, hri, hi, he2, (hg1.trans hg2).mono (by omega), hqr,
+      Lists.memoReadsMono (HeapSpec.heapExtends_trans hg1.1 hg2.1) hmemo,
+      fun h => absurd h hm⟩
 
+/-- What `first_missing` gives, from the element `k0`: no element from there on whose place has no
+outcome (and the heap is unchanged), or the first such element `k`, its place `q`, and the places of
+the elements from `k0` up to `k` have outcomes. -/
+def FirstMissingPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (es : List Entry)
+    (op : Expr) (Φ : Frame) (ts' : List Ir.Thunk) (xe : Expr) (k0 : Nat) :
+    Option (eval.outcome.Place × Usize) × eval.heap.Heap → Prop
+  | (none, h2) => h2 = heap ∧ ∀ j (hj : j < ts'.length), k0 ≤ j →
+      Memo.ofEntries es ⟨Φ.extend op ts'[j] (j + 1), xe⟩ ≠ none
+  | (some (q, k), h2) => Grew nodes heap h2 3 ∧ k0 ≤ k.val ∧ ∃ hk : k.val < ts'.length,
+      PlaceRep nodes h2 q ⟨Φ.extend op ts'[k.val] (k.val + 1), xe⟩ ∧
+      Memo.ofEntries es ⟨Φ.extend op ts'[k.val] (k.val + 1), xe⟩ = none ∧
+      ∀ j (hj : j < ts'.length), k0 ≤ j → j < k.val →
+        Memo.ofEntries es ⟨Φ.extend op ts'[j] (j + 1), xe⟩ ≠ none
+
+/-- The loop `first_missing`, from the element `k0` (any cursor). -/
+theorem lb_first_missing_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+    (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place)
+    (list : eval.steps_lists.ListAt) (expr : Usize)
+    (Φ : Frame) (op xe : Expr) (x : Value) (ts' : List Ir.Thunk)
+    (hmemo : MemoReads nodes heap memo es) (hwf : WfHeap nodes heap)
+    (hprog : WfExprs nodes) (hroom : ListRoom heap)
+    (hΦ : FrameRep nodes heap place.frame.val Φ)
+    (hop : ExprRep nodes place.expr.val op) (hxe : ExprRep nodes expr.val xe)
+    (hv : ValueRep nodes heap list.v.val x) (hts : x.asList? = some ts')
+    (hn : list.n.val = ts'.length) (hn30 : ts'.length ≤ 2 ^ 30) (k0 : Usize) :
+    eval.steps_lists.first_missing_loop heap memo place list expr k0 ⦃ r =>
+      FirstMissingPost nodes heap es op Φ ts' xe k0.val r ⦄ := by
+  unfold eval.steps_lists.first_missing_loop
+  apply loop.spec_decr_nat
+    (measure := fun (q : eval.heap.Heap × Usize) => list.n.val - q.2.val)
+    (inv := fun q => q.1 = heap ∧ k0.val ≤ q.2.val ∧ ∀ j (hj : j < ts'.length), k0.val ≤ j →
+      j < q.2.val → Memo.ofEntries es ⟨Φ.extend op ts'[j] (j + 1), xe⟩ ≠ none)
+  · rintro ⟨hp, k⟩ ⟨hh, hk0, hpre⟩
+    simp only at hh hk0 hpre ⊢
+    subst hh
+    unfold eval.steps_lists.first_missing_loop.body
+    by_cases hlt : k < list.n
+    · have hk : k.val < ts'.length := by scalar_tac
+      simp only [hlt, ↓reduceIte]
+      obtain ⟨t, heap1, i, q, heap2, he1, hri, hi, he2, hg, hqr, hm2, hsame⟩ :=
+        lb_elem_place hp memo es place list.v k expr Φ op xe x ts' hmemo hwf hprog hroom hΦ hop
+          hxe hv hts hn30 hk
+      obtain ⟨og, hrg, hog⟩ := spec_imp_exists (s1_get_spec hg.2.1 hprog hm2 hqr)
+      simp only [he1, hri, he2, hrg, Std.bind_ok, uncurry]
+      cases hM : Memo.ofEntries es ⟨Φ.extend op ts'[k.val] (k.val + 1), xe⟩ with
+      | none =>
+        rw [hM] at hog
+        cases og with
+        | some o1 => exact hog.elim
+        | none =>
+          simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte, spec_ok]
+          exact ⟨hg, hk0, hk, hqr, hM, hpre⟩
+      | some o0 =>
+        rw [hM] at hog
+        cases og with
+        | none => exact hog.elim
+        | some o1 =>
+          obtain ⟨-, hh2, -⟩ := hsame (by rw [hM]; simp)
+          subst hh2
+          simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, spec_ok]
+          refine ⟨⟨trivial, by omega, ?_⟩, by scalar_tac⟩
+          intro j hj hkj hji
+          by_cases hjk : j < k.val
+          · exact hpre j hj hkj hjk
+          · have : j = k.val := by omega
+            subst this
+            rw [hM]; simp
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      refine ⟨rfl, fun j hj hkj => hpre j hj hkj ?_⟩
+      have : ¬ k.val < list.n.val := by scalar_tac
+      omega
+  · exact ⟨rfl, le_refl _, fun j _ h1 h2 => absurd h2 (by simp only at h2; omega)⟩
+
+/-- What the loop `element_reads` gives, for its first `m` elements. -/
+def ElemReadsPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (es : List Entry)
+    (op : Expr) (Φ : Frame) (ts' : List Ir.Thunk) (xe : Expr) (m : Nat) :
+    ((alloc.vec.Vec Usize × alloc.vec.Vec eval.outcome.Place × alloc.vec.Vec eval.outcome.Outcome) ×
+      eval.heap.Heap) → Prop
+  | ((ts, places, os), h2) => h2 = heap ∧
+      List.Forall₂ (ThunkRep nodes heap) (ids ts) (ts'.take m) ∧
+      List.Forall₂ (PlaceRep nodes heap) places.val ((elementPlaces op Φ ts' xe).take m) ∧
+      ∃ os', List.Forall₂ (OutcomeRep nodes heap) os.val os' ∧
+        Gets (Memo.ofEntries es) ((elementPlaces op Φ ts' xe).take m) os'
+
+/-- The loop `element_reads`, over the first `n` elements of a list whose places all have outcomes:
+the heap is unchanged. -/
 theorem lb_element_reads_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (v n expr : Usize)
     (Φ : Frame) (op xe : Expr) (x : Value) (ts' : List Ir.Thunk)
-    (hmemo : MemoRep nodes heap.cells.val memo es) (hwf : WfHeap nodes heap.cells.val)
+    (hmemo : MemoReads nodes heap memo es) (hwf : WfHeap nodes heap)
     (hprog : WfExprs nodes) (hroom : ListRoom heap)
-    (hΦ : FrameRep nodes heap.cells.val place.frame.val Φ)
+    (hΦ : FrameRep nodes heap place.frame.val Φ)
     (hop : ExprRep nodes place.expr.val op) (hxe : ExprRep nodes expr.val xe)
-    (hv : ValueRep nodes heap.cells.val v.val x) (hts : x.asList? = some ts')
-    (hn : n.val = ts'.length) (hn30 : ts'.length ≤ 2 ^ 30)
+    (hv : ValueRep nodes heap v.val x) (hts : x.asList? = some ts')
+    (hn : n.val ≤ ts'.length) (hn30 : ts'.length ≤ 2 ^ 30)
+    (hall : ∀ j (hj : j < ts'.length), j < n.val →
+      Memo.ofEntries es ⟨Φ.extend op ts'[j] (j + 1), xe⟩ ≠ none)
     (ts : alloc.vec.Vec Usize) (places : alloc.vec.Vec eval.outcome.Place)
     (os : alloc.vec.Vec eval.outcome.Outcome) (k : Usize) (hk : k.val ≤ n.val)
-    (hts_k : List.Forall₂ (ThunkRep nodes heap.cells.val) (ids ts) (ts'.take k.val))
-    (hpl_k : List.Forall₂ (PlaceRep nodes heap.cells.val) places.val
+    (hts_k : List.Forall₂ (ThunkRep nodes heap) (ids ts) (ts'.take k.val))
+    (hpl_k : List.Forall₂ (PlaceRep nodes heap) places.val
       ((elementPlaces op Φ ts' xe).take k.val))
-    (hos_k : ∃ os', List.Forall₂ (OutcomeRep nodes heap.cells.val) os.val os' ∧
+    (hos_k : ∃ os', List.Forall₂ (OutcomeRep nodes heap) os.val os' ∧
       Gets (Memo.ofEntries es) ((elementPlaces op Φ ts' xe).take k.val) os') :
     eval.steps_lists.element_reads_loop heap memo place v n expr ts places os k ⦃ r =>
-      ElemReadsPost nodes heap es op Φ ts' xe r ⦄ := by
-  have hlen2 : heap.cells.val.length + 2 < Usize.max := hroom.len 2 (by omega)
-  have hlen1 : heap.cells.val.length < Usize.max := hroom.len 0 (by omega)
-  have hlen3 : heap.cells.val.length + 3 < Usize.max := hroom.len 3 (by omega)
-  have hcap : ∀ i bs o, heap.cells.val[place.frame.val]? = some (.Frame i bs o) →
-      bs.val.length < Usize.max := by
-    intro i bs o h
-    have := hroom.frame h
-    omega
+      ElemReadsPost nodes heap es op Φ ts' xe n.val ((r.2.1, r.2.2.1, r.2.2.2), r.1) ⦄ := by
   unfold eval.steps_lists.element_reads_loop
   apply loop.spec_decr_nat
     (measure := fun (q : eval.heap.Heap × alloc.vec.Vec Usize × alloc.vec.Vec eval.outcome.Place ×
       alloc.vec.Vec eval.outcome.Outcome × Usize) => n.val - q.2.2.2.2.val)
     (inv := fun q => q.2.2.2.2.val ≤ n.val ∧ q.1 = heap ∧
-      List.Forall₂ (ThunkRep nodes heap.cells.val) (ids q.2.1) (ts'.take q.2.2.2.2.val) ∧
-      List.Forall₂ (PlaceRep nodes heap.cells.val) q.2.2.1.val
+      List.Forall₂ (ThunkRep nodes heap) (ids q.2.1) (ts'.take q.2.2.2.2.val) ∧
+      List.Forall₂ (PlaceRep nodes heap) q.2.2.1.val
         ((elementPlaces op Φ ts' xe).take q.2.2.2.2.val) ∧
-      ∃ os', List.Forall₂ (OutcomeRep nodes heap.cells.val) q.2.2.2.1.val os' ∧
+      ∃ os', List.Forall₂ (OutcomeRep nodes heap) q.2.2.2.1.val os' ∧
         Gets (Memo.ofEntries es) ((elementPlaces op Φ ts' xe).take q.2.2.2.2.val) os')
   · rintro ⟨hp, tc, pl, oc, j⟩ ⟨hj, hh, hc, hpc, hoc⟩
     simp only at hj hh hc hpc hoc ⊢
@@ -126,13 +242,6 @@ theorem lb_element_reads_loop_spec {nodes : List ir.program.Node} (heap : eval.h
     · have hjn : j.val < n.val := by scalar_tac
       have hlt' : j.val < ts'.length := by omega
       simp only [hlt, ↓reduceIte]
-      have hjl : j.val < nameLimit := by
-        have : nameLimit = 4294967296 := rfl
-        omega
-      have hj1 : j.val + 1 < nameLimit := by
-        have : nameLimit = 4294967296 := rfl
-        have := hn30
-        omega
       obtain ⟨oa, hoa, hga⟩ := hoc
       have hocl : oc.val.length = j.val := by
         have h1 := hoa.length_eq
@@ -150,76 +259,66 @@ theorem lb_element_reads_loop_spec {nodes : List ir.program.Node} (heap : eval.h
       have hmax : j.val + 1 < Usize.max := by
         have : n.val ≤ 2 ^ 30 := by omega
         scalar_tac
-      cases hm : Memo.ofEntries es ⟨Φ.extend op ts'[j.val] (j.val + 1), xe⟩ with
-      | some o0 =>
-        obtain ⟨f0, hf0⟩ := lb_memo_frame hmemo hm
-        obtain ⟨t0, ht0⟩ := frameRep_extend_thunk hf0
-        have hel := element_found heap v j x ts' hwf hlen1 hv hts hlt' ⟨t0, ht0⟩
-        step with hel as ⟨t, h1, hr1, htr⟩
-        have hr1' := hr1.symm
-        subst hr1'
-        step as ⟨i, hi⟩
-        have hep := element_place_found heap place.expr place.frame t i expr Φ op ts'[j.val]
-          (j.val + 1) xe hwf hprog hlen1 hΦ hop htr ⟨hi, hj1⟩ hxe hcap ⟨f0, hf0⟩
-        step with hep as ⟨q, h2, hr2, hqr⟩
-        have hr2' := hr2.symm
-        subst hr2'
-        step with s1_get_spec hwf hprog hmemo hqr as ⟨o, ho⟩
-        rw [hm] at ho
-        cases o with
-        | none => exact ho.elim
-        | some o1 =>
-          obtain ⟨o', hMo, hor⟩ : ∃ o', o' = o0 ∧ OutcomeRep nodes heap.cells.val o1 o' :=
-            ⟨o0, rfl, ho⟩
-          subst hMo
-          step with s1_copy_outcome o1 as ⟨o2, ho2⟩
-          subst ho2
-          have hl1 : oc.val.length < Usize.max := by rw [hocl]; omega
-          step as ⟨os1, hos1⟩
-          have hl2 : tc.val.length < Usize.max := by rw [htcl]; omega
-          step as ⟨ts1, hts1⟩
-          have hl3 : pl.val.length < Usize.max := by rw [hplcl]; omega
-          step as ⟨pl1, hpl1⟩
-          have hit : i.val = j.val + 1 := hi
-          refine ⟨by omega, ?_, ?_, ⟨oa ++ [o'], ?_, ?_⟩, by omega⟩
-          · rw [hit, List.take_add_one, List.getElem?_eq_getElem hlt']
-            simp only [Option.toList_some]
-            have hids : ids ts1 = ids tc ++ [t.val] := by simp [ids, hts1]
-            rw [hids]
-            exact lb_forall₂_snoc hc (by simpa using htr)
-          · rw [hit, lb_elementPlaces_take_succ op Φ ts' xe j.val hlt', hpl1]
-            exact lb_forall₂_snoc hpc (by simpa using hqr)
-          · rw [hos1]
-            exact List.rel_append hoa (.cons hor .nil)
-          · rw [hit, lb_elementPlaces_take_succ op Φ ts' xe j.val hlt']
-            exact s1_gets_snoc hga hm
-      | none =>
-        have hel := element_spec heap v j x ts' hwf hlen2 hv hts hlt'
-        step with hel as ⟨t, h1, hg1, htr⟩
-        step as ⟨i, hi⟩
-        have hΦ1 := frameMono hg1.1 hΦ
-        have hcap1 := frame_cap_ext hΦ hg1.1 hcap
-        have hl1 : h1.cells.val.length < Usize.max := by have := hg1.2.2.1; omega
-        have hep := element_place_spec h1 place.expr place.frame t i expr Φ op ts'[j.val]
-          (j.val + 1) xe hg1.2.1 hprog hl1 hΦ1 hop htr ⟨hi, hj1⟩ hxe hcap1
-        step with hep as ⟨q, h2, hg2, hqr⟩
-        have hmemo2 : MemoRep nodes h2.cells.val memo es := lb_memoMono (hg1.1.trans hg2.1) hmemo
-        step with s1_get_spec hg2.2.1 hprog hmemo2 hqr as ⟨o, ho⟩
-        cases o with
-        | some o1 =>
-          rw [hm] at ho
-          exact ho.elim
-        | none =>
-          simp only [spec_ok]
-          have hg3 : Grew nodes heap h2 3 := (hg1.trans hg2).mono (by omega)
-          exact ⟨hg3, j.val, hlt', hqr, hm, oa, hga⟩
+      have hmj := hall j.val hlt' hjn
+      obtain ⟨o0, hm⟩ := Option.ne_none_iff_exists'.mp hmj
+      obtain ⟨t, heap1, i, q, heap2, he1, hri, hi, he2, hg, hqr, hm2, hsame⟩ :=
+        lb_elem_place heap memo es place v j expr Φ op xe x ts' hmemo hwf hprog hroom hΦ hop
+          hxe hv hts hn30 hlt'
+      obtain ⟨hh1, hh2, htr⟩ := hsame hmj
+      subst hh1 hh2
+      obtain ⟨og, hrg, hog⟩ := spec_imp_exists (s1_get_spec hwf hprog hm2 hqr)
+      rw [hm] at hog
+      simp only [he1, hri, he2, hrg, Std.bind_ok, uncurry]
+      cases og with
+      | none => exact hog.elim
+      | some o1 =>
+        simp only []
+        have hl1 : oc.val.length < Usize.max := by rw [hocl]; omega
+        step as ⟨os1, hos1⟩
+        have hl2 : tc.val.length < Usize.max := by rw [htcl]; omega
+        step as ⟨ts1, hts1⟩
+        have hl3 : pl.val.length < Usize.max := by rw [hplcl]; omega
+        step as ⟨pl1, hpl1⟩
+        refine ⟨by omega, ?_, ?_, ⟨oa ++ [o0], ?_, ?_⟩, by omega⟩
+        · rw [hi, List.take_add_one, List.getElem?_eq_getElem hlt']
+          simp only [Option.toList_some]
+          have hids : ids ts1 = ids tc ++ [t.val] := by simp [ids, hts1]
+          rw [hids]
+          exact lb_forall₂_snoc hc htr
+        · rw [hi, lb_elementPlaces_take_succ op Φ ts' xe j.val hlt', hpl1]
+          exact lb_forall₂_snoc hpc (by simpa using hqr)
+        · rw [hos1]
+          exact List.rel_append hoa (.cons hog .nil)
+        · rw [hi, lb_elementPlaces_take_succ op Φ ts' xe j.val hlt']
+          exact s1_gets_snoc hga hm
     · simp only [hlt, ↓reduceIte, spec_ok]
       have hnn : ¬ j.val < n.val := by scalar_tac
-      have hjn : j.val = ts'.length := by omega
-      rw [hjn, List.take_length] at hc
-      rw [hjn, List.take_of_length_le (by rw [lb_elementPlaces_length])] at hpc hoc
-      obtain ⟨oa, hoa, hga⟩ := hoc
-      exact ⟨rfl, hc, hpc, oa, hoa, hga⟩
+      have hjn : j.val = n.val := by omega
+      rw [hjn] at hc hpc hoc
+      exact ⟨rfl, hc, hpc, hoc⟩
   · exact ⟨hk, rfl, hts_k, hpl_k, hos_k⟩
+
+/-- `element_reads` over the first `n` elements of a list whose places all have outcomes. -/
+theorem lb_element_reads_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+    (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (v n expr : Usize)
+    (Φ : Frame) (op xe : Expr) (x : Value) (ts' : List Ir.Thunk)
+    (hmemo : MemoReads nodes heap memo es) (hwf : WfHeap nodes heap)
+    (hprog : WfExprs nodes) (hroom : ListRoom heap)
+    (hΦ : FrameRep nodes heap place.frame.val Φ)
+    (hop : ExprRep nodes place.expr.val op) (hxe : ExprRep nodes expr.val xe)
+    (hv : ValueRep nodes heap v.val x) (hts : x.asList? = some ts')
+    (hn : n.val ≤ ts'.length) (hn30 : ts'.length ≤ 2 ^ 30)
+    (hall : ∀ j (hj : j < ts'.length), j < n.val →
+      Memo.ofEntries es ⟨Φ.extend op ts'[j] (j + 1), xe⟩ ≠ none) :
+    eval.steps_lists.element_reads heap memo place v n expr ⦃ r =>
+      ElemReadsPost nodes heap es op Φ ts' xe n.val r ⦄ := by
+  unfold eval.steps_lists.element_reads
+  have h := lb_element_reads_loop_spec heap memo es place v n expr Φ op xe x ts' hmemo hwf hprog
+    hroom hΦ hop hxe hv hts hn hn30 hall (alloc.vec.Vec.new Usize)
+    (alloc.vec.Vec.new eval.outcome.Place) (alloc.vec.Vec.new eval.outcome.Outcome) 0#usize
+    (by simp) (by simp [ids]) (by simp) ⟨[], by simp, .nil⟩
+  obtain ⟨⟨h1, ts, pl, os⟩, hr, hpost⟩ := spec_imp_exists h
+  simp only [hr, Std.bind_ok]
+  exact (spec_ok _).mpr hpost
 
 end Lemma.Link.Lists

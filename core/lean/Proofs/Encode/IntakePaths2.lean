@@ -13,54 +13,36 @@ namespace Lemma.Link.Encode
 
 open Lemma.Ir
 
-open Classical in
 /-- `path_push`: the key with one more part, interned. -/
 theorem path_push_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    (hw : WfHeap nodes heap.cells.val) (hwe : WfExprs nodes) (p : Usize) (s : eval.heap.Seg)
-    (kp : Key) (g : Segment) (hp : PathRep heap.cells.val p.val kp) (hs : SegRep s g)
-    (hlen : heap.cells.val.length < Usize.max) :
-    eval.cells.path_push heap p s ⦃ r => HeapExtends heap r.2 ∧ WfHeap nodes r.2.cells.val ∧
-      PathRep r.2.cells.val r.1.val (kp ++ [g]) ∧
+    (hw : WfHeap nodes heap) (hwe : WfExprs nodes) (p : Usize) (s : eval.heap.Seg)
+    (kp : Key) (g : Segment) (hp : PathRep heap p.val kp) (hs : SegRep s g)
+    (hroom : heap.cells.val.length + 2 ≤ Usize.max) :
+    eval.cells.path_push heap p s ⦃ r => HeapExtends heap r.2 ∧ WfHeap nodes r.2 ∧
+      PathRep r.2 r.1.val (kp ++ [g]) ∧
       r.2.cells.val.length ≤ heap.cells.val.length + 1 ⦄ := by
   unfold eval.cells.path_push
   have hplt := pathRep_lt hp
-  obtain ⟨id, heap', hint, hext, _, _, hwf', hreps⟩ := heap_intern_spec heap
-    (eval.heap.Cell.PathPush p s) hw hwe (by simpa [cellParts] using hplt) (by simp [CellValid])
-    (by simp [CellInRange]) hlen
-  have hva := hw.2.2.2.2.2.2.2.2.2.1
-  have hP : ∀ c ∈ heap.cells.val, eval.heap.same_cell c (eval.heap.Cell.PathPush p s) =
-      ok (decide (c = eval.heap.Cell.PathPush p s)) := by
-    intro c hc
-    have := same_cell_spec c (eval.heap.Cell.PathPush p s)
-      (hva _ _ (List.mem_iff_getElem?.mp hc).choose_spec) (by simp [CellValid])
-    obtain ⟨b, hb, hq⟩ := spec_imp_exists this
-    rw [hb]
-    congr 1
-    cases b <;> simp_all
-  have hg := given_intern heap (eval.heap.Cell.PathPush p s) (fun c => decide (c = _)) hP hlen
-  rw [hint] at hg ⊢
-  simp only [spec_ok] at hg ⊢
-  refine ⟨hext, hwf', ?_, ?_⟩
-  · apply hreps.1
-    refine PathRep.push (p := p) (s := s) (by simp) ?_ hs
-    exact pathRep_mono (CellsMono.of_prefix (List.prefix_append _ _)) hp
-  · rcases hg with ⟨_, rfl⟩ | ⟨_, _, hc⟩
-    · omega
-    · rw [hc]; simp
+  obtain ⟨id, heap', hint, hext, hwf', hlen, ⟨c, hc, hv⟩, -, -⟩ := heap_intern_spec heap
+    (eval.heap.Draft.PathPush p s) hw (fun _ => hwe) hroom trivial (by simpa [draftParts] using hplt) trivial
+    trivial
+  rw [hint, spec_ok]
+  exact ⟨hext, hwf', (pathRep_iff_view hc hv).mpr ⟨kp, g, rfl, heapExtends_path hext hp, hs⟩,
+    hlen⟩
 
 theorem path_of_prefix_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    (hw : WfHeap nodes heap.cells.val) (hwe : WfExprs nodes) (segs : Slice eval.heap.Seg)
+    (hw : WfHeap nodes heap) (hwe : WfExprs nodes) (segs : Slice eval.heap.Seg)
     (k : Key) (hs : List.Forall₂ SegRep segs.val k) (count : Usize)
     (hc : count.val ≤ segs.val.length)
     (hroom : heap.cells.val.length + count.val < Usize.max) :
     eval.cells.path_of_prefix heap segs count ⦃ r => HeapExtends heap r.2 ∧
-      WfHeap nodes r.2.cells.val ∧ PathRep r.2.cells.val r.1.val (k.take count.val) ∧
+      WfHeap nodes r.2 ∧ PathRep r.2 r.1.val (k.take count.val) ∧
       r.2.cells.val.length ≤ heap.cells.val.length + count.val ⦄ := by
   unfold eval.cells.path_of_prefix eval.cells.path_of_prefix_loop
   apply loop.spec_decr_nat
     (measure := fun (q : eval.heap.Heap × Usize × Usize) => count.val - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ count.val ∧ HeapExtends heap q.1 ∧ WfHeap nodes q.1.cells.val ∧
-      PathRep q.1.cells.val q.2.1.val (k.take q.2.2.val) ∧
+    (inv := fun q => q.2.2.val ≤ count.val ∧ HeapExtends heap q.1 ∧ WfHeap nodes q.1 ∧
+      PathRep q.1 q.2.1.val (k.take q.2.2.val) ∧
       q.1.cells.val.length ≤ heap.cells.val.length + q.2.2.val)
   · rintro ⟨h1, p1, i⟩ ⟨hi, hext, hw1, hp1, hl1⟩
     simp only at hi hext hw1 hp1 hl1 ⊢
@@ -79,7 +61,7 @@ theorem path_of_prefix_spec {nodes : List ir.program.Node} (heap : eval.heap.Hea
       rintro ⟨p2, h2⟩ ⟨hext2, hw2, hp2, hl2⟩
       step as ⟨i1, hi1⟩
       dsimp only at hext2 hw2 hp2 hl2
-      refine ⟨by omega, List.IsPrefix.trans hext hext2, hw2, ?_, by omega, by omega⟩
+      refine ⟨by omega, heapExtends_trans hext hext2, hw2, ?_, by omega, by omega⟩
       rw [hi1, List.take_add_one, List.getElem?_eq_getElem hik]
       simpa using hp2
     · simp only [hlt, ↓reduceIte, spec_ok]
@@ -88,6 +70,6 @@ theorem path_of_prefix_spec {nodes : List ir.program.Node} (heap : eval.heap.Hea
         omega
       rw [this] at hp1 hl1
       exact ⟨hext, hw1, hp1, hl1⟩
-  · exact ⟨by simp, List.prefix_refl _, hw, by simpa using PathRep.nil hw.1, by simp⟩
+  · exact ⟨by simp, heapExtends_refl heap, hw, by simpa using PathRep.nil hw.1, by simp⟩
 
 end Lemma.Link.Encode

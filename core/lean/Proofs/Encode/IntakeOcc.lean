@@ -70,7 +70,7 @@ theorem children_none {F : Nat} {b : Bool} {a : Ann} {e : Expr} (h : e.bodyOp? =
 
 theorem children_some {F : Nat} {b : Bool} {a al ab : Ann} {e l b' : Expr}
     (h : e.bodyOp? = some (l, b')) (ha : a.parts = [al, ab]) :
-    Expr.children F b a e = [(l, al, F, b), (b', ab, al.total, true)] := by
+    Expr.children F b a e = [(l, al, F, b), (b', ab, al.total + F, true)] := by
   unfold Expr.children
   rw [h]
   simp only [Expr.bodyOp_parts h, ha]

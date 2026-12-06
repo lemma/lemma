@@ -14,12 +14,33 @@ namespace Lemma.Ir
 
 open Classical
 
+/-- What the walk to the instance at a path needs of the rules of the memo: the outcome of an
+application obeys its rule, and so does the outcome of a `given` of a member with no argument that
+the request gives rows (of a member of a type of rows), or that has no request value and no
+fallback. A memo whose outcomes all obey their rules has it (`WalkRules.of_rules`). -/
+def WalkRules (c : Ctx) (M : Memo) : Prop :=
+  (∀ (Φ : Frame) (f n : Nat) (args : List (Nat × Expr)) (o : Outcome),
+    M ⟨Φ, .apply f n args⟩ = some o → ∃ rs, Step c M ⟨Φ, .apply f n args⟩ rs o) ∧
+  ∀ (Φ : Frame) (l : Nat) (fb : Option Expr) (o : Outcome), M ⟨Φ, .given l fb⟩ = some o →
+    Φ.instance.argument l = none →
+    ((∃ k, c.req (Φ.instance.path ++ [.label l]) = some (.rows k)) ∨
+      (c.req (Φ.instance.path ++ [.label l]) = none ∧ fb = none)) →
+    (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[Φ.instance.definition]? = some D ∧
+      D.member l = some m ∧ m.expr = .given l fb ∧
+      ((∃ k, c.req (Φ.instance.path ++ [.label l]) = some (.rows k)) →
+        ∃ dd, m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd))) →
+    ∃ rs, Step c M ⟨Φ, .given l fb⟩ rs o
+
+theorem WalkRules.of_rules {c : Ctx} {M : Memo}
+    (h : ∀ π o, M π = some o → ∃ rs, Step c M π rs o) : WalkRules c M :=
+  ⟨fun _ _ _ _ o ho => h _ o ho, fun _ _ _ o ho _ _ _ => h _ o ho⟩
+
 section Restricted
 
 variable {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
 
 theorem instanceAt_exists_aux' (hS : Setup c A L)
-    (hRules : ∀ π o, M π = some o → ∃ rs, Step c M π rs o)
+    (hRules : WalkRules c M)
     (Pf : Key → Prop) (hpc : ∀ p r, Pf (p ++ r) → Pf p)
     (hApp : ∀ p i rs n l f args, Pf (p ++ [.application n]) → InstanceAt c M p i rs →
       c.evidence.application i.definition n = some (l, .apply f n args) →
@@ -48,7 +69,7 @@ theorem instanceAt_exists_aux' (hS : Setup c A L)
     have happ : c.evidence.application i.definition n = some (l0, .apply f n args) := by
       rw [hid]; exact ha0
     obtain ⟨o, ho⟩ := hApp p i rs n l0 f args hpf hi happ
-    obtain ⟨rs', hst⟩ := hRules _ _ ho
+    obtain ⟨rs', hst⟩ := hRules.1 _ _ _ _ _ ho
     cases hst
     have hpos : (i.frameOf l0).positions = [] := rfl
     have hpi : (i.frameOf l0).instance.path = p := hip
@@ -80,7 +101,6 @@ theorem instanceAt_exists_aux' (hS : Setup c A L)
       | none => rfl
       | some t => exact (hseal (hsealed l t ha)).elim
     obtain ⟨o, ho⟩ := hRow p i rs l j D m hpf hi hDi hm (Or.inl ⟨n, by rw [hn]⟩) harg0
-    obtain ⟨rs', hst⟩ := hRules _ _ ho
     have hmok := ((hS.planned.haccepted.htyped.2.2 d' D hD).2.1 m (List.mem_of_find?_eq_some hm))
     have hlab : ∀ l' fb, m.expr = .given l' fb → l' = m.label := hmok.2.2.2.2.2.1
     have hml : m.label = l := by simpa using List.find?_some hm
@@ -95,7 +115,6 @@ theorem instanceAt_exists_aux' (hS : Setup c A L)
       | _ => rw [hx] at hg; exact hg.elim
     have hll : l'' = l := (hlab l'' fb hfb).trans hml
     subst hll
-    rw [hfb] at hst
     have hreq : c.req ((i.frame l'').instance.path ++ [.label l'']) = some (.rows n) := by
       show c.req (i.path ++ [.label l'']) = _
       rw [hip]; exact hn
@@ -103,6 +122,9 @@ theorem instanceAt_exists_aux' (hS : Setup c A L)
       cases ha : i.argument l'' with
       | none => exact ha
       | some t => exact (hseal (hsealed l'' t ha)).elim
+    have ho' := ho
+    rw [hfb] at ho'
+    obtain ⟨rs', hst⟩ := hRules.2 _ _ _ _ ho' hnone (Or.inl ⟨n, hreq⟩) ⟨D, m, hDi, hm, hfb, fun _ => ⟨f, ht⟩⟩
     cases hst with
     | givenBound hb => rw [hnone] at hb; cases hb
     | givenFallback hb hr => rw [hreq] at hr; cases hr
@@ -146,7 +168,7 @@ theorem instanceAt_exists_aux' (hS : Setup c A L)
         simp [Instance.argument, Instance.arguments] at ht2
 
 theorem pathRead_exists' (hS : Setup c A L)
-    (hRules : ∀ π o, M π = some o → ∃ rs, Step c M π rs o)
+    (hRules : WalkRules c M)
     (Pf : Key → Prop) (hpc : ∀ p r, Pf (p ++ r) → Pf p)
     (hApp : ∀ p i rs n l f args, Pf (p ++ [.application n]) → InstanceAt c M p i rs →
       c.evidence.application i.definition n = some (l, .apply f n args) →
@@ -172,16 +194,17 @@ theorem pathRead_exists' (hS : Setup c A L)
       | none => rfl
       | some t => exact (hseal (hsealed l t ha)).elim
     obtain ⟨o, ho⟩ := hRow q' i rs l j D m hpq hi hDi hmem (Or.inr ⟨hnone, hg⟩) hnoarg
-    obtain ⟨rs', hst⟩ := hRules _ _ ho
-    rw [hg] at hst ho
+    rw [hg] at ho
     have hreq : c.req (i.path ++ [.label l]) = none := by rw [hip]; exact hnone
+    obtain ⟨rs', hst⟩ := hRules.2 _ _ _ _ ho hnoarg (Or.inr ⟨hreq, rfl⟩) ⟨D, m, hDi, hmem, hg, fun ⟨k, hk⟩ => by
+      rw [show (i.frame l).instance.path = i.path from rfl, hreq] at hk; cases hk⟩
     cases hst with
     | givenBound hb => rw [show (i.frame l).instance = i from rfl, hnoarg] at hb; cases hb
     | givenSupplied hb hD2 hm2 hr h => rw [show (i.frame l).instance.path = i.path from rfl, hreq] at hr; cases hr
     | givenPresent hb hr => exact ⟨_, _, PathRead.missing hi hmq' hDi hmem hg hnoarg hnone hq' (by rw [hg]; exact ho)⟩
 
 theorem pathsReadW_exists'' (hS : Setup c A L)
-    (hRules : ∀ π o, M π = some o → ∃ rs, Step c M π rs o)
+    (hRules : WalkRules c M)
     (Pf : Key → Prop) (hpc : ∀ p r, Pf (p ++ r) → Pf p)
     (hApp : ∀ p i rs n l f args, Pf (p ++ [.application n]) → InstanceAt c M p i rs →
       c.evidence.application i.definition n = some (l, .apply f n args) →
@@ -216,7 +239,7 @@ def SizesDefinedOn (c : Ctx) (M : Memo) (d l : Nat) (SzD : Key → Nat → Nat �
 
 theorem readsSup_amount_exists' {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
     (hS : Setup c A L)
-    (hRules : ∀ π o, M π = some o → ∃ rs, Step c M π rs o)
+    (hRules : WalkRules c M)
     (Pf : Key → Prop) (hpc : ∀ p r, Pf (p ++ r) → Pf p) (SzD : Key → Nat → Nat → Prop)
     (hApp : ∀ p i rs n l f args, Pf (p ++ [.application n]) → InstanceAt c M p i rs →
       c.evidence.application i.definition n = some (l, .apply f n args) →
@@ -296,7 +319,7 @@ theorem readsSup_amount_exists' {c : Ctx} {A : Annotations} {L : Limits} {M : Me
 
 theorem readsSup_exists' {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
     (hS : Setup c A L)
-    (hRules : ∀ π o, M π = some o → ∃ rs, Step c M π rs o)
+    (hRules : WalkRules c M)
     (Pf : Key → Prop) (hpc : ∀ p r, Pf (p ++ r) → Pf p) (SzD : Key → Nat → Nat → Prop)
     (hApp : ∀ p i rs n l f args, Pf (p ++ [.application n]) → InstanceAt c M p i rs →
       c.evidence.application i.definition n = some (l, .apply f n args) →
@@ -528,9 +551,9 @@ end Framing
 /-! ## The step of a `given` -/
 
 theorem stepEx_given {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop}
-    {π : Place} {M : Memo} (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
-    (hf : Fam.given e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
+    {π : Place} {M : Memo} (E : PEnvB c A L Lower Fr Inv π M) (hW : WalkRules c M) {Φ : Frame} {e : Expr}
+    {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩)
+    (h : At c A Φ e d Γ ns a T) (hf : Fam.given e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   obtain ⟨l, fb, rfl⟩ : ∃ l fb, e = .given l fb := by
     cases e <;> first | exact ⟨_, _, rfl⟩ | exact hf.elim
   subst hπ
@@ -624,7 +647,7 @@ theorem stepEx_given {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place →
           intro n' fs hh f hfm
           refine ⟨⟨f.1, ⟨n', fs, hh, List.mem_map_of_mem hfm⟩, List.prefix_refl _⟩,
             ⟨n', fs, f.2.2.2, hh, hfm⟩⟩
-        obtain ⟨rr, o, hrs⟩ := readsSup_exists' E.setup E.rules Pf hpc SzD hApp hRow Φ Φ.instance l
+        obtain ⟨rr, o, hrs⟩ := readsSup_exists' E.setup hW Pf hpc SzD hApp hRow Φ Φ.instance l
           m.ty hsz (sizeOf rv + 1) rv m.ty (Nat.lt_succ_self _) hPf
         refine ⟨rr, o, Step.givenSupplied harg hDi hmem hr hrs, ?_⟩
         intro r hr'

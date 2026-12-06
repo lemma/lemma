@@ -29,23 +29,8 @@ theorem Outcome.tidy_of_violationOf {S : List Source} {o : Outcome} (ho : violat
   rw [hs]
   exact h
 
-theorem Sources.needed_nodup {ss : List Source} (h : ss.Nodup) : (Sources.needed ss).Nodup := by
-  unfold Sources.needed
-  split_ifs
-  · exact h.filter _
-  · exact h
-
-theorem Sources.mayYet_nodup {ss : List Source} (h : ss.Nodup) : (Sources.mayYet ss).Nodup := by
-  unfold Sources.mayYet
-  split_ifs
-  · exact h.filter _
-  · exact h
-
-theorem Outcome.needed_tidy {os : List Outcome} {o : Outcome} (h : Outcome.needed os = some o) :
-    o.Tidy := Outcome.tidy_of_violationOf h (Sources.needed_nodup (Sources.nodup_dedup _))
-
-theorem Outcome.mayYet_tidy {os : List Outcome} {o : Outcome} (h : Outcome.mayYet os = some o) :
-    o.Tidy := Outcome.tidy_of_violationOf h (Sources.mayYet_nodup (Sources.nodup_dedup _))
+theorem Outcome.combined_tidy {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o) :
+    o.Tidy := Outcome.tidy_of_violationOf h (Sources.nodup_dedup _)
 
 /-- A function of values gives outcomes without duplicates. -/
 def TidyF (f : List Value → Option Outcome) : Prop := ∀ vs o, f vs = some o → o.Tidy
@@ -58,7 +43,7 @@ theorem strict_tidy {os : List Outcome} {f : List Value → Option Outcome} {o :
     obtain ⟨vs, _, hvs⟩ := Option.bind_eq_some_iff.mp h
     exact hf vs o hvs
   · simp only [hall] at h
-    exact Outcome.needed_tidy h
+    exact Outcome.combined_tidy h
 
 theorem Ctx.raiseAll_tidy (c : Ctx) (Φ : Frame) (rs : List Requirement) {o : Outcome}
     (h : c.raiseAll Φ rs = some o) : o.Tidy := by
@@ -78,7 +63,7 @@ theorem junction_tidy {b : Bool} {os : List Outcome} {o : Outcome} (h : junction
       subst h
       exact Outcome.Tidy.of_val _
     · simp only [h2] at h
-      exact Outcome.mayYet_tidy h
+      exact Outcome.combined_tidy h
 
 theorem tidyF_val (g : List Value → Value) : TidyF (fun vs => some (.val (g vs))) := by
   intro vs o h

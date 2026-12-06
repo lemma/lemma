@@ -16,15 +16,16 @@ theorem gvr_range_call (hLeaf : Helper.readsLeaf)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {s : eval.given.Sup} {Φ : Frame}
     {I : Instance} {l : Nat} {Tm : Ty} {en : ir.syntax.Elem} {E : Elem}
-    (hE : StepEnvCore ctx heap c L memo es) (hSz : SizeNodes ctx c)
+    (hE : StepEnvCore ctx heap c L memo es) (hPd : PendingOk c (Memo.ofEntries es))
+    (hSz : SizeNodes ctx c)
     (hMem : ∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m)
-    (hS : SupRep ctx.program.exprs.nodes.val heap.cells.val s Φ I l Tm)
+    (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm)
     (hel : ElemRep en E) (hnr : ∀ r, E ≠ .range r) (ids : List Usize) (xs : List ReqVal) :
     SeqCall ctx heap c es Φ I l Tm E (fun u hk => eval.given.reads_leaf ctx hk memo s en u) ids xs := by
   intro k u x hk hu hx hreq hext hwf hcs hbd hroom
   have hE' := gvr_stepEnv_ext hE hext hwf
-  exact hLeaf ctx hk c L memo es s en u Φ I l Tm E x hE' hSz hMem (gvr_supRep_ext hext hS) hel hnr
+  exact hLeaf ctx hk c L memo es s en u Φ I l Tm E x hE' hPd hSz hMem (gvr_supRep_ext hext hS) hel hnr
     (gv_reqValRep_ext hext hreq) hbd hroom hcs
 
 
@@ -38,17 +39,18 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {s : eval.given.Sup} {r : ir.syntax.RangeOf}
     {id : Usize} {Φ : Frame} {I : Instance} {l : Nat} {Tm : Ty} {rr : RangeOf} {rv : ReqVal}
-    (hE : StepEnvCore ctx heap c L memo es) (hSz : SizeNodes ctx c)
+    (hE : StepEnvCore ctx heap c L memo es) (hPd : PendingOk c (Memo.ofEntries es))
+    (hSz : SizeNodes ctx c)
     (hMem : ∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m)
-    (hS : SupRep ctx.program.exprs.nodes.val heap.cells.val s Φ I l Tm)
+    (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm)
     (hEl : ElemRep (.Range r) (.range rr))
-    (hrv : ReqValRep ctx.request.values.val heap.cells.val id.val rv) (hdim : GvDimElem (.range rr))
+    (hrv : ReqValRep ctx.request.values.val heap id.val rv) (hdim : GvDimElem (.range rr))
     (hc32 : rv.cost + 64 ≤ 2 ^ 32)
     (hroom : heap.cells.val.length + rv.cost + 8 < Usize.max) (hcs : CellsSmall heap) :
     ReadsSupAtF ctx heap c es Φ I l Tm (.elem (.range rr)) rv
       (eval.given.reads_elem ctx heap memo s (.Range r) id) := by
-  obtain ⟨hP, hWP, hwf, hδ⟩ := gvr_env_parts hE
+  obtain ⟨hP, hWP, hwf, hδ, hT⟩ := gvr_env_parts hE
   have hcost := gvr_cost_ge rv
   have hrr : RangeOfRep r rr := hEl
   obtain ⟨rvR, hget⟩ := gvr_reqval_get hrv
@@ -74,7 +76,7 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
         obtain ⟨en, hen, hel, hnr⟩ := gvr_range_end hrr
         rw [hen]
         simp only [bind_ok]
-        have hcall := gvr_range_call hLeaf hE hSz hMem hS hel hnr [a, b1] [x, y]
+        have hcall := gvr_range_call hLeaf hE hPd hSz hMem hS hel hnr [a, b1] [x, y]
         have hreq : SeqReq ctx heap [a, b1] [x, y] := by
           intro k u x' hu hx'
           match k, hu, hx' with
@@ -92,13 +94,13 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
         · intro st heap' hrun
           obtain ⟨⟨s1, heap1⟩, hF1, hrest⟩ := gvr_bind_ok_inv hrun
           have hst0 : SoundSt ctx heap c es Φ I l Tm rr.elem [x, y] 0 heap [] [] :=
-            ⟨List.prefix_refl _, hwf, hcs, by simp [ReqVal.costs], [], [], .nil, .nil,
+            ⟨HeapSpec.heapExtends_refl _, hwf, hcs, by simp [ReqVal.costs], [], [], .nil, .nil,
               ReadsItems.nil⟩
           have h1 := seq_step_sound hcall hreq htot (k := 0) (u := a) (x := x) (by simp)
             (by simp) hst0 hF1
           simp only [uncurry] at hrest
           cases s1 with
-          | Need p =>
+          | Need p _ =>
             simp only [eval.given.split, bind_ok] at hrest
             obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hrest)
             obtain ⟨e1, e2, e3, e4, e5⟩ := h1
@@ -111,7 +113,7 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
               (by simp) h1 hF2
             simp only [uncurry] at hrest2
             cases s2 with
-            | Need p =>
+            | Need p _ =>
               simp only [bind_ok] at hrest2
               obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hrest2)
               obtain ⟨e1, e2, e3, e4, e5⟩ := h2
@@ -126,9 +128,9 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
               obtain ⟨r1, o1, r2, o2, hrs12, hos12, hx1, hy1⟩ := gvr_items_two hitems
               subst hrs12 hos12
               simp only [List.nil_append] at hrs hos
-              have hoa : OutcomeRep ctx.program.exprs.nodes.val heap2.cells.val oa o1 :=
+              have hoa : OutcomeRep ctx.program.exprs.nodes.val heap2 oa o1 :=
                 (List.forall₂_cons.mp hos).1
-              have hob : OutcomeRep ctx.program.exprs.nodes.val heap2.cells.val ob o2 :=
+              have hob : OutcomeRep ctx.program.exprs.nodes.val heap2 ob o2 :=
                 (List.forall₂_cons.mp (List.forall₂_cons.mp hos).2).1
               have hl1 := gvr_reads_len hx1
               have hl2 := gvr_reads_len hy1
@@ -137,18 +139,18 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
               have hl : ra.val.length + rb.val.length ≤ Usize.max := by
                 simp only [ReqVal.cost, ReqVal.costs] at hroom htot
                 omega
-              have hfin := gvr_range_fin hRO ⟨hP, hWP, hwf2, hδ, hcs2⟩
+              have hfin := gvr_range_fin hRO ⟨hP, hWP, hwf2, hδ, hcs2, hT⟩
                 (by simp only [ReqVal.costs] at hlen2' htot; omega) hl hoa hob
               change gvrRangeFin heap2 ra rb oa ob = ok (st, heap') at hrest2
               obtain ⟨r3, heap3, hr3, reads, o, o', rfl, hreads, hext3, hwf3, hcs3, hlen3, hrep3,
                 hstr⟩ := gvr_spec_exists_pair hfin
               rw [hr3] at hrest2
               obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hrest2)
-              have hpl : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap3.cells.val)
+              have hpl : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap3)
                   reads.val (r1 ++ r2) := by
                 rw [hreads]
                 exact Lists.placesMono hext3 hrs
-              refine ⟨hext2.trans hext3, hwf3, hcs3, ?_, ⟨r1 ++ r2, o', ⟨hpl, hrep3⟩⟩, ?_⟩
+              refine ⟨(HeapSpec.heapExtends_trans hext2 hext3), hwf3, hcs3, ?_, ⟨r1 ++ r2, o', ⟨hpl, hrep3⟩⟩, ?_⟩
               · simp only [ReqVal.cost, ReqVal.costs] at hlen2' hlen3 ⊢; omega
               · intro rs'' o'' hd
                 have e1 := Lists.placesFun hd.1 hpl
@@ -175,7 +177,7 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
               · exact gvr_readsSup_dim hdimE ha'
               · exact gvr_readsSup_dim hdimE hb''
             have hst0 : CompSt ctx heap es [x, y] [ra', rb'] [oa', ob'] 0 heap [] [] :=
-              ⟨List.prefix_refl _, hwf, hcs, by simp [ReqVal.costs], by simp, .nil, .nil⟩
+              ⟨HeapSpec.heapExtends_refl _, hwf, hcs, by simp [ReqVal.costs], by simp, .nil, .nil⟩
             obtain ⟨rk, ko, hrk, hko, hDone1, hNeed1⟩ := seq_step_complete hcall hreq htot hM hdb2
               hrl (k := 0) (u := a) (x := x) (by simp) (by simp) hst0
             simp only [List.getElem?_cons_zero, Option.some.injEq] at hrk hko
@@ -200,16 +202,16 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
                 simpa using hlen2
               simp only [List.take_succ_cons, List.take_nil, List.nil_append, List.flatten_cons,
                 List.flatten_nil, List.append_nil] at hrs2 hos2
-              have hoa : OutcomeRep ctx.program.exprs.nodes.val heap2.cells.val o1v oa' :=
+              have hoa : OutcomeRep ctx.program.exprs.nodes.val heap2 o1v oa' :=
                 (List.forall₂_cons.mp hos2).1
-              have hob : OutcomeRep ctx.program.exprs.nodes.val heap2.cells.val o2v ob' :=
+              have hob : OutcomeRep ctx.program.exprs.nodes.val heap2 o2v ob' :=
                 (List.forall₂_cons.mp (List.forall₂_cons.mp hos2).2).1
               have hll := hrs2.length_eq
               simp only [List.length_append] at hll
               have hl : r1v.val.length + r2v.val.length ≤ Usize.max := by
                 simp only [ReqVal.cost, ReqVal.costs] at hroom htot
                 omega
-              have hfin := gvr_range_fin hRO ⟨hP, hWP, hwf2, hδ, hcs2⟩
+              have hfin := gvr_range_fin hRO ⟨hP, hWP, hwf2, hδ, hcs2, hT⟩
                 (by simp only [ReqVal.costs] at hlen2' htot; omega) hl hoa hob
               obtain ⟨r3, heap3, hr3, reads, o, o'', rfl, hreads, hext3, hwf3, hcs3, hlen3, hrep3,
                 hstr⟩ := gvr_spec_exists_pair hfin
@@ -239,8 +241,8 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
                   rcases List.mem_append.mp hr with h' | h'
                   · exact hall1 r h'
                   · exact h r h'
-                obtain ⟨q, heap2, hF2, hneed, πq, pre, post, hq, hrkp, hnone, hpre⟩ := hNeed2 hall2
-                refine ⟨q, heap2, πq, ?_, hq, ra' ++ pre, post, ?_, hnone, ?_⟩
+                obtain ⟨q, kq, heap2, hF2, hneed, πq, pre, post, hq, hrkp, hnone, hpre⟩ := hNeed2 hall2
+                refine ⟨q, 0#usize, heap2, πq, ?_, hq, ra' ++ pre, post, ?_, hnone, ?_⟩
                 · rw [hF1]
                   simp only [uncurry, bind_ok, eval.given.split]
                   rw [hF2]
@@ -250,8 +252,8 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
                   rcases List.mem_append.mp hr with h' | h'
                   · exact hall1 r h'
                   · exact hpre r h'
-              · obtain ⟨q, heap1, hF1, hneed, πq, pre, post, hq, hrkp, hnone, hpre⟩ := hNeed1 hall1
-                refine ⟨q, heap1, πq, ?_, hq, pre, post ++ rb', ?_, hnone, hpre⟩
+              · obtain ⟨q, kq, heap1, hF1, hneed, πq, pre, post, hq, hrkp, hnone, hpre⟩ := hNeed1 hall1
+                refine ⟨q, 0#usize, heap1, πq, ?_, hq, pre, post ++ rb', ?_, hnone, hpre⟩
                 · rw [hF1]
                   simp only [uncurry, bind_ok, eval.given.split]
                 · rw [hrkp]; simp
@@ -269,13 +271,13 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
 theorem helper_readsElem_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
     (hShapeElem : GvShapeElem) (hAmount : Helper.readsAmountNamed) (hPrim : GvPrimOutSBounded)
     (hRU : GvRatioUnitSize) : Helper.readsElem := by
-  intro ctx heap c L memo es s e id Φ I l Tm E rv hE hSz hMem hS hEl hrv hdim hc32 hroom hcs
+  intro ctx heap c L memo es s e id Φ I l Tm E rv hE hPd hSz hMem hS hEl hrv hdim hc32 hroom hcs
   by_cases hr : ∃ rr, E = .range rr
   · obtain ⟨rr, rfl⟩ := hr
     cases e with
     | Range r =>
       exact gvr_reads_range hRaise (helper_readsLeaf_proof hRaise hShapeLeaf hAmount hPrim hRU)
-        hShapeElem gvRangeOut_proof hE hSz hMem hS hEl hrv hdim hc32 hroom hcs
+        hShapeElem gvRangeOut_proof hE hPd hSz hMem hS hEl hrv hdim hc32 hroom hcs
     | _ => simp [ElemRep] at hEl
   · have hnr : ∀ r, E ≠ .range r := fun r h => hr ⟨r, h⟩
     have hne : ∀ r, e ≠ .Range r := by
@@ -285,6 +287,6 @@ theorem helper_readsElem_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
       exact hr ⟨_, rfl⟩
     rw [gvr_elem_leaf hne]
     exact helper_readsLeaf_proof hRaise hShapeLeaf hAmount hPrim hRU ctx heap c L memo es s e id Φ
-      I l Tm E rv hE hSz hMem hS hEl hnr hrv hc32 hroom hcs
+      I l Tm E rv hE hPd hSz hMem hS hEl hnr hrv hc32 hroom hcs
 
 end Lemma.Link

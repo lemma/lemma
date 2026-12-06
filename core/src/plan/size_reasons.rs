@@ -11,9 +11,7 @@
 
 use crate::ir::annotations::Annotations;
 use crate::ir::program::Program;
-use crate::plan::bound::{
-    counts, index_pairs, operand_count, within, INDEX_LIMIT, LARGEST, LONGEST,
-};
+use crate::plan::bound::{counts, operand_count, within, LARGEST, LONGEST};
 use crate::plan::occurrences::node_parts;
 use crate::plan::reports::{Reason, Rejection, Report, Root, Spot};
 use crate::plan::{ann_length, ann_part, ann_parts_len, member_ann, size_ann, AnnRef, Shared};
@@ -67,8 +65,8 @@ fn few_occurrences(expressions: u128, scopes: u128) -> bool {
     expressions <= LARGEST as u128 && scopes <= LARGEST as u128
 }
 
-/// The reasons of the program: its numbers of definitions, measures and occurrences, those of each
-/// definition, and the pairs of rows that its `index` expressions can find in conflict.
+/// The reasons of the program: its numbers of definitions, measures and occurrences, and those of
+/// each definition.
 fn program_reports(
     program: &Program,
     annotations: &Annotations,
@@ -96,9 +94,6 @@ fn program_reports(
     while d < program.definitions.len() {
         out = definition_reports(program, annotations, d, paths, out);
         d += 1;
-    }
-    if index_pairs(program, annotations, &shared.occs) > INDEX_LIMIT {
-        out = size_report(out, Reason::TooManyIndexPairs);
     }
     out
 }

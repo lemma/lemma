@@ -49,12 +49,12 @@ theorem gs_top_loop (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitR
     (hdef : df.val = I.definition) (hlab : lb.val = l)
     (hm : ∃ D m, c.prog.definitions[I.definition]? = some D ∧ D.member l = some m)
     (hEl : ElemRep e E) (items : alloc.vec.Vec Usize) (its : List ReqVal)
-    (hits : List.Forall₂ (ReqValRep ctx.request.values.val heap.cells.val) (ids items) its)
+    (hits : List.Forall₂ (ReqValRep ctx.request.values.val heap) (ids items) its)
     (hcs : ∀ y ∈ its, y.cost + 64 ≤ 2 ^ 32)
     (ok1 : Bool) (i : Usize) (hi : i.val ≤ items.val.length)
     (hok : ok1 = true ↔ E.NoInstance ∧ ∀ k y, k < i.val → its[k]? = some y →
       Shape c I.definition l (.elem E) y) :
-    eval.given.shape_top_loop ctx heap fr inst df lb ty e items ok1 i
+    eval.given.shape_top_loop ctx.program ctx.annotations ctx.tables ctx.request heap fr inst df lb ty e items ok1 i
       ⦃ b => b = true ↔ E.NoInstance ∧ ∀ y ∈ its, Shape c I.definition l (.elem E) y ⦄ := by
   have hlen : (ids items).length = its.length := hits.length_eq
   have hlen' : (ids items).length = items.val.length := by simp [ids]
@@ -76,7 +76,7 @@ theorem gs_top_loop (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitR
         obtain ⟨u, hu⟩ : ∃ u, items.val[j.val]? = some u := ⟨_, List.getElem?_eq_getElem h2⟩
         have hids : (ids items)[j.val]? = some u.val := by simp [ids, hu]
         obtain ⟨y, hy, hry⟩ : ∃ y, its[j.val]? = some y ∧
-            ReqValRep ctx.request.values.val heap.cells.val u.val y := by
+            ReqValRep ctx.request.values.val heap u.val y := by
           have := given_forall₂_getElem? hits j.val
           rw [hids] at this
           cases hq : its[j.val]? with
@@ -137,7 +137,7 @@ theorem gs_shape_top (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnit
     (hdef : s.definition.val = I.definition) (hlab : s.label.val = l)
     (hm : ∃ D m, c.prog.definitions[I.definition]? = some D ∧ D.member l = some m)
     (hT : TyRep s.ty T) (i : Nat) (rvR : eval.request.ReqVal) (rv : ReqVal)
-    (hrv : ReqValRep ctx.request.values.val heap.cells.val i rv)
+    (hrv : ReqValRep ctx.request.values.val heap i rv)
     (hid : ctx.request.values.val[i]? = some rvR) (hcost : rv.cost + 64 ≤ 2 ^ 32) :
     ∃ b, eval.given.shape_top ctx heap s rvR = .ok b ∧
       (b = true ↔ Shape c I.definition l T rv) := by

@@ -97,7 +97,7 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
     Spec' (plan.typing.Typer.step self rp f)
       (fun r => TMStepPost rp P D e0 bs0 self r.2 f e bs r.1) := by
   have hwf := tm_scopeWF hT hf.scope
-  have hwfE : WfExprs rp.exprs.nodes.val := hI.2.1
+  have hwfE : WfExprs rp.exprs.nodes.val := hI.2.1.1
   unfold plan.typing.Typer.step
   by_cases hfail : f.failed = true
   · simp only [hfail, ↓reduceIte]

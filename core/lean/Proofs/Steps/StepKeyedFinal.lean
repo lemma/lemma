@@ -2,13 +2,14 @@ module
 public import Proofs.Steps.StepKeyedCount
 public import Proofs.Steps.StepLookupDistinct
 public import Proofs.Steps.KeyedRaiseAllR
-public import Proofs.Machine.PairsBound
 public import Proofs.Machine.Cost
+public import Proofs.TypeSound.F_Keyed
+public import Proofs.ProgressKeyed
 
 /-! Package K2: `StepRefines.keyed` without hypotheses. The table that `unique` and `index` read is
 the table of the reachable answer `E` (`determinism`), so it has distinct rows with keys of the length
-of the key of their definition; the places that the rule reads and the pairs that it makes are
-those of the entry of `E` (`costOkDistinct`, `pairsBound_proof`), so its sources have room. -/
+of the key of their definition; the places that the rule reads are those of the entry of `E`
+(`costOkDistinct`), so its sources have room. -/
 
 @[expose] public section
 
@@ -73,69 +74,100 @@ theorem keyedTable_proof : KeyedTable := by
 
 theorem keyedRoom_proof : KeyedGrowthRoom := by
   intro ctx heap c L memo es place Φ le index v ts rs os xs hE hpl hEx hm hts hscan hxs
-  obtain ⟨E, hE', hR, hH⟩ := hEx
-  have hA : IsAnswer c es := hE.2.2.2.2.2.2.1
-  have hS : Setup c c.ann L := hE.2.2.2.2.1
-  obtain ⟨e, he, hpe⟩ := hH
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
-  have hstep := hE'.2 i e hi
-  have hagree := agree_answers_take hA hE' i
   have hk : Keys c (Memo.ofEntries es) ts rs os := (listScan_done_iff c _ ts rs os).mp hscan
-  rw [hpe] at hstep
-  generalize hRE : e.reads = RE at hstep
-  generalize hOE : e.outcome = OE at hstep
-  rcases keyed_step_shape hstep with ⟨v', ts', rs', os', hl, hva, hk', ho, rfl⟩ | ⟨o, hl, hn⟩
-  swap
-  · have := hagree.eq hm hl
-    exact absurd this.symm (hn _)
-  have hv := hagree.eq hm hl
-  have hvv : v' = v := (Outcome.val.inj hv).symm
-  subst hvv
-  have hts' : ts' = ts := Option.some.inj (hva.symm.trans hts)
-  subst hts'
-  obtain ⟨rfl, rfl⟩ := Keys.det hagree hk hk'
   have hval : strict os (keyedOut c Φ index) = keyedOut c Φ index xs := kk_strict_values hxs _
+  cases hpr : c.prog.parseRows xs.length xs with
+  | none =>
+    have h0 : Kd2OutGrowth c Φ index xs = 0 := by unfold Kd2OutGrowth; rw [hpr]
+    rw [h0]
+    norm_num
+  | some rl0 =>
+  obtain ⟨O, hO⟩ := ProgressKeyed.keyedOut_isSome (Φ := Φ) (idx := index) hpr
+  have ho : strict os (keyedOut c Φ index) = some O := by rw [hval]; exact hO
+  have hstep : Step c (Memo.ofEntries es) ⟨Φ, keyedExpr index le⟩ (⟨Φ, le⟩ :: rs) O := by
+    cases index
+    · exact Step.unique hm hts hk ho
+    · exact Step.index hm hts hk ho
   rw [hval] at ho
   obtain ⟨rl, hp, ho'⟩ := Option.bind_eq_some_iff.mp ((kd_keyedOut_eq c Φ index xs).symm.trans ho)
   -- the growth of the end of the rule
-  have hcount := keyed_count_rows hm hk hxs hp ho'
-  -- the cost and the pairs of the entry
-  have hcost := costOkDistinct hS (determinism c) hE' hR E hE' (fun e he => ⟨e, he, rfl⟩) e he
-  rw [hRE, hOE] at hcost
-  have hpairs : pairsSum E ≤ 2 ^ 41 :=
-    pairsBound_proof c L hS E hE' hR E hE' (fun e he => ⟨e, he, rfl⟩)
-  have hvals : ∀ o' ∈ os, o'.IsVal = true := by
-    intro o' ho'
-    have := ListKeysProof.mapM_value_eq hxs
-    rw [this] at ho'
-    obtain ⟨v, -, rfl⟩ := List.mem_map.mp ho'
-    rfl
-  have hrv := keys_reads_val hk hvals
-  have hsame : ∀ r ∈ (⟨Φ, le⟩ :: rs : List Place),
-      Memo.ofEntries es r = Memo.ofEntries E r := by
-    intro r hr
-    obtain ⟨y, hy⟩ : ∃ y, Memo.ofEntries es r = some y := by
-      rcases List.mem_cons.mp hr with rfl | hr
-      · exact ⟨_, hm⟩
-      · obtain ⟨y, hy⟩ := hrv r hr
-        exact ⟨_, hy⟩
-    obtain ⟨x, hx⟩ := Step.defd hstep r hr
-    have hyx := hagree.eq hy hx
-    rw [hy, hyx, ofEntries_take_le hE' hx]
-  have hmade : pairsMade (Memo.ofEntries es) (⟨Φ, le⟩ :: rs) ⟨Φ, keyedExpr index le⟩ OE ≤
-      pairsSum E := by
-    rw [pairsMade_congr hsame]
-    have hmem : pairsMade (Memo.ofEntries E) e.reads e.place e.outcome ∈
-        E.map fun e => pairsMade (Memo.ofEntries E) e.reads e.place e.outcome :=
-      List.mem_map.mpr ⟨e, he, rfl⟩
-    have := List.le_sum_of_mem hmem
-    rw [hRE, hOE, hpe] at this
-    exact this
+  have hcount := keyed_count_rows (le := le) hk hxs hp ho'
+  -- the room of the rule
+  have hcost := hEx.cost _ _ hstep
+  have hl : longest ≤ 2 ^ 30 - 1 := by unfold longest; norm_num
   have hgrow : Kd2OutGrowth c Φ index xs = Kd2Growth c Φ index rl := by
     unfold Kd2OutGrowth; rw [hp]
+  have hmax : max (⟨Φ, le⟩ :: rs).dedup.length O.listLen ≤ longest := max_le hcost.1 hcost.2
   omega
 
+/-- The operand of a typed `unique` or `index` is a list of instances of definitions with key parts
+`ps`. -/
+theorem typed_keyed_operand {P : Program} {Γ : Scope} {x : Expr} {T : Ty} (h : Typed P Γ x T) :
+    ∀ index l, x = keyedExpr index l →
+      ∃ E s ps, Typed P Γ l (.list E) ∧ E.instDefs = some s ∧ KeyParts P s ps := by
+  induction h with
+  | sub _ _ _ ih => exact ih
+  | unique hl hs hk =>
+    intro index l hx
+    cases index <;> simp only [keyedExpr, Bool.false_eq_true, ↓reduceIte] at hx <;> cases hx
+    exact ⟨_, _, _, hl, hs, hk⟩
+  | index hl hs hk _ =>
+    intro index l hx
+    cases index <;> simp only [keyedExpr, Bool.false_eq_true, ↓reduceIte] at hx <;> cases hx
+    exact ⟨_, _, _, hl, hs, hk⟩
+  | _ =>
+    intro index l hx
+    cases index <;> simp only [keyedExpr, Bool.false_eq_true, ↓reduceIte] at hx <;> cases hx
+
+/-- The keys of the rows that `unique` and `index` make have a range at most at their last place:
+the elements are instances of definitions whose key parts are `ps` (`Typed`), the keys have the
+types of `ps` (`keys_typed`), and a well formed key has a range at most at its last part
+(`Program.KeyOk`). -/
+theorem keyedRangeLast_proof : KeyedRangeLast := by
+  intro c L es Φ le index v ts rs os xs hS hA hEx hm hts hscan hxs rl hp
+  obtain ⟨E, hE', hR, e, he, hpe⟩ := hEx
+  have hfr := framed_all' hS hE' hR e he
+  rw [hpe] at hfr
+  rcases hfr with ⟨d, Γ, a, ns, hF, hOcc, T', hT⟩ | ⟨m, u, j, heq, -⟩
+  · obtain ⟨El, s, ps, hl, hs, hkp⟩ := typed_keyed_operand hT index le rfl
+    obtain ⟨F, b, hLong⟩ := infra.occLong c c.ann L d Γ ns _ a hS hOcc
+    cases hLong with
+    | node hlen _ _ =>
+    have hlen' : 0 < a.parts.length := by
+      cases index <;> simp [keyedExpr, Expr.parts] at hlen <;> omega
+    have hpart : (le, a.parts[0]) ∈ (keyedExpr index le).parts.zip a.parts := by
+      rw [List.mem_iff_getElem]
+      exact ⟨0, by cases index <;> simp [keyedExpr, Expr.parts] <;> omega,
+        by cases index <;> simp [keyedExpr, Expr.parts]⟩
+    have hOcc' := Occ.part hOcc hpart (by cases index <;> simp [keyedExpr, Expr.bodyOp?])
+      (by cases index <;> simp [keyedExpr, Expr.IsGiven])
+    have hsnd : SoundIn c c.ann (Memo.ofEntries es) := by
+      have := soundIn_take infra families hS hA es.length
+      rwa [List.take_length] at this
+    have hty := hsnd ⟨Φ, le⟩ _ hm d Γ _ ns _ hF hOcc' hl
+    have hv : ValTy c.prog c.ann Φ v (.list El) _ := hty
+    obtain ⟨u, hu, -, hth⟩ := hv.asList
+    rw [hts] at hu
+    cases hu
+    have hk : Keys c (Memo.ofEntries es) ts rs os := (listScan_done_iff c _ ts rs os).mp hscan
+    obtain ⟨rows, hflat, -, hall⟩ := FKeyed.keys_typed infra hS hsnd hs hkp hth hk xs hxs
+    have hp' : c.prog.parseRows xs.length xs = some rows := by
+      subst hflat
+      exact FKeyed.parseRows_flat c.prog rows _ (FKeyed.length_flat rows)
+        (fun r hr => (hall r hr).2.2.2)
+    rw [hp] at hp'
+    cases hp'
+    intro r hr
+    obtain ⟨-, hdef, hparts, -⟩ := hall r hr
+    obtain ⟨D, hD, hne, hkD⟩ := hkp.2 _ hdef
+    have hok : Program.KeyOk D := (hS.planned.haccepted.htyped.2.2 _ D hD).1.2.2.2
+    obtain ⟨ps', hps', hlast⟩ := hok.2.2 hne
+    rw [hkD] at hps'
+    cases hps'
+    exact kd_rangeLast_of_parts hparts hlast
+  · cases index <;> cases heq
+
 theorem stepRefines_keyed_proof : StepRefines.keyed :=
-  stepAt_keyed kdRaiseAllR_proof keyedTable_proof keyedRoom_proof keyedCount_proof
+  stepAt_keyed kdRaiseAllR_proof keyedRoom_proof keyedCount_proof
 
 end Lemma.Link.Lists

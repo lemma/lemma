@@ -198,7 +198,8 @@ theorem lm_long_push (rp : ir.program.Program) (ra : ir.annotations.Annotations)
           (if body = true then (do
               let ar1 ← plan.ann_part ra ar 0#usize
               let i2 ← plan.ann_total ra ar1
-              let frames2 ← lift (UScalar.cast UScalarTy.U128 i2)
+              let i3 ← lift (UScalar.cast UScalarTy.U128 i2)
+              let frames2 ← plan.bound.sat_add i3 frames
               ok (frames2, true)) else ok (frames, in_body) : Result (U128 × Bool)) = ok p ∧
           (p.1.val = min (Expr.frameAt F b xa e i.val).1 planCap ∧ p.2 = (Expr.frameAt F b xa e i.val).2) := by
         by_cases hbd : body = true
@@ -211,22 +212,25 @@ theorem lm_long_push (rp : ir.program.Program) (ra : ir.annotations.Annotations)
           obtain ⟨t, ht, htv⟩ := hp0rep.total
           rw [ht]
           simp only [bind_ok, lift]
-          refine ⟨(UScalar.cast UScalarTy.U128 t, true), rfl, ?_, ?_⟩
+          obtain ⟨s5, hs5, hs5v⟩ := Lemma.Proofs.spec_imp_exists
+            (sat_add_spec (UScalar.cast UScalarTy.U128 t) frames (by rw [hF]; omega))
+          rw [hs5]
+          simp only [bind_ok]
+          refine ⟨(s5, true), rfl, ?_, ?_⟩
           · have hbo : (e.bodyOp?.isSome = true ∧ i.val = 1) := h1
             obtain ⟨hs1, hs2⟩ := hbo
-            have hfa : Expr.frameAt F b xa e i.val = (xa.parts[0].total, true) := by
+            have hfa : Expr.frameAt F b xa e i.val = (xa.parts[0].total + F, true) := by
               unfold Expr.frameAt
               have : xa.parts[0]? = some xa.parts[0] := by simp [h0]
               simp [hs1, hs2, this]
             rw [hfa]
             simp only
             have hp0v : t.val = xa.parts[0].total := by simpa using htv
-            rw [cast_usize_u128, hp0v]
-            have := usize_lt_cap t
+            rw [hs5v, cast_usize_u128, hp0v, hF]
             omega
           · have hbo : (e.bodyOp?.isSome = true ∧ i.val = 1) := h1
             obtain ⟨hs1, hs2⟩ := hbo
-            have hfa : Expr.frameAt F b xa e i.val = (xa.parts[0].total, true) := by
+            have hfa : Expr.frameAt F b xa e i.val = (xa.parts[0].total + F, true) := by
               unfold Expr.frameAt
               have : xa.parts[0]? = some xa.parts[0] := by simp [h0]
               simp [hs1, hs2, this]

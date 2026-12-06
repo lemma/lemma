@@ -13,10 +13,50 @@ namespace Lemma.Machine
 
 open Lemma.Link Lemma.Link.Lists Lemma.Ir
 
-/-- The stack of the Rust stands for the stack of `Abs`, the top first. -/
-def StackInv (nodes : List ir.program.Node) (cells : List eval.heap.Cell)
-    (stack : eval.stacks.PlaceStack) (ps : List Place) (B : Nat) : Prop :=
-  StackOk stack B ∧ List.Forall₂ (PlaceRep nodes cells) (stackOf stack).reverse ps
+/-- The stack of the Rust stands for the stack of `Abs`, the top first, and each item has a cursor
+that its place may be stepped with in the heap and the memo. -/
+def StackInv (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (heap : eval.heap.Heap)
+    (memo : eval.outcome.Memo) (stack : eval.stacks.PlaceStack) (ps : List Place) (B : Nat) : Prop :=
+  StackOk stack B ∧
+    List.Forall₂ (fun it π => PlaceRep ctx.program.exprs.nodes.val heap it.place π)
+      (stackOf stack).reverse ps ∧
+    ∀ it ∈ stackOf stack, CursorFrom ctx c L it.place heap memo it.cursor
+
+/-- A cursor stays one that the place may be stepped with when the heap grows and the memo gets
+entries. -/
+theorem cursorFrom_mono {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {place : eval.outcome.Place}
+    {heap heap' : eval.heap.Heap} {memo memo' : eval.outcome.Memo} {k : Usize}
+    (h : CursorFrom ctx c L place heap memo k) (hext : HeapExtends heap heap')
+    (hm : memo.entries.val <+: memo'.entries.val) : CursorFrom ctx c L place heap' memo' k := by
+  cases h with
+  | start => exact .start heap' memo'
+  | need h0 henv hrep hst hext1 hm1 =>
+    exact .need h0 henv hrep hst (HeapSpec.heapExtends_trans hext1 hext) (hm1.trans hm)
+
+/-- The reads that the machine keeps beside the memo stand for the reads of the entries `es`: those
+of each entry, in the order of the entries. -/
+def KeptRep (nodes : List ir.program.Node) (heap : eval.heap.Heap)
+    (kept : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)) (es : List Entry) : Prop :=
+  List.Forall₂ (fun (rs : alloc.vec.Vec eval.outcome.Place) (e : Entry) =>
+    List.Forall₂ (PlaceRep nodes heap) rs.val e.reads) kept.val es
+
+/-- The reads kept: when the machine keeps them, those of the entries; otherwise as they were. -/
+def KeptOk (nodes : List ir.program.Node) (heap : eval.heap.Heap) (keep : Bool)
+    (kept0 kept : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)) (es : List Entry) : Prop :=
+  (keep = true → KeptRep nodes heap kept es) ∧ (keep = false → kept = kept0)
+
+/-- The reads kept stand for theirs in a heap that extends the heap. -/
+theorem keptRep_mono {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
+    (hext : HeapExtends heap heap') {kept : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)}
+    {es : List Entry} (h : KeptRep nodes heap kept es) : KeptRep nodes heap' kept es :=
+  h.imp (fun _ _ hr => placesMono hext hr)
+
+theorem keptOk_mono {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
+    (hext : HeapExtends heap heap') {keep : Bool}
+    {kept0 kept : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)}
+    {es : List Entry} (h : KeptOk nodes heap keep kept0 kept es) :
+    KeptOk nodes heap' keep kept0 kept es :=
+  ⟨fun hk => keptRep_mono hext (h.1 hk), h.2⟩
 
 /-- What a run of the machine from a place has made: an answer that extends the entries before, in
 places of the reference answer, with an entry for the place, in which every new entry is the place or
@@ -25,103 +65,104 @@ def RunDone (c : Ctx) (E es0 es : List Entry) (π0 : Place) : Prop :=
   IsAnswer c es ∧ (∃ new, es = es0 ++ new) ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧
     HasEntry es π0 ∧ ∀ i e, es[i]? = some e → es0.length ≤ i → e.place = π0 ∨ ReadLater es i
 
-/-- The sources that the `index` places of the entries make: each is a pair of rows. The
-entry of an answer `es` has the pairs of its place with the outcomes that `es` gives to the places it
-reads. -/
-noncomputable def pairsSum (es : List Entry) : Nat :=
-  (es.map fun e => pairsMade (Memo.ofEntries es) e.reads e.place e.outcome).sum
-
-/-- `pairsMade` looks at the memo only at the places that the rule reads. -/
-theorem pairsMade_congr {M M' : Memo} {rs : List Place} (h : ∀ r ∈ rs, M r = M' r) (π : Place)
-    (o : Outcome) : pairsMade M rs π o = pairsMade M' rs π o := by
-  unfold pairsMade
-  split
-  · congr 1
-    apply List.filter_congr
-    intro s _
-    have hiff : (∀ r ∈ rs, ∀ t ∈ ((M r).map Outcome.sources).getD [], s ≠ t) ↔
-        (∀ r ∈ rs, ∀ t ∈ ((M' r).map Outcome.sources).getD [], s ≠ t) := by
-      constructor
-      · intro hh r hr
-        rw [← h r hr]
-        exact hh r hr
-      · intro hh r hr
-        rw [h r hr]
-        exact hh r hr
-    exact decide_eq_decide.mpr (and_congr Iff.rfl hiff)
-  · rfl
-
-/-- In an answer, the outcomes that an extension gives to the places an entry reads are the
-outcomes that the answer gave. -/
-theorem ofEntries_reads_ext {c : Ctx} {a b : List Entry} (h : IsAnswer c (a ++ b)) {i : Nat}
-    {e : Entry} (hi : a[i]? = some e) : ∀ r ∈ e.reads, Memo.ofEntries (a ++ b) r = Memo.ofEntries a r := by
-  intro r hr
-  have hia : i < a.length := (List.getElem?_eq_some_iff.mp hi).1
-  have hab : (a ++ b)[i]? = some e := by rw [List.getElem?_append_left hia]; exact hi
-  obtain ⟨x, hx⟩ := (h.2 i e hab).defd r hr
-  have htake : (a ++ b).take i = a.take i := List.take_append_of_le_length hia.le
-  rw [htake] at hx
-  rw [Memo.ofEntries_prefix (es := a ++ b) (i := i) (by rw [htake]; exact hx), Memo.ofEntries_prefix hx]
-
-theorem pairsSum_append {c : Ctx} (a b : List Entry) (h : IsAnswer c (a ++ b)) :
-    pairsSum (a ++ b) = pairsSum a +
-      (b.map fun e => pairsMade (Memo.ofEntries (a ++ b)) e.reads e.place e.outcome).sum := by
-  unfold pairsSum
-  rw [List.map_append, List.sum_append]
-  congr 1
-  congr 1
-  apply List.map_congr_left
-  intro e he
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
-  exact pairsMade_congr (ofEntries_reads_ext h hi) _ _
-
-theorem pairsSum_snoc {c : Ctx} (a : List Entry) (e : Entry) (h : IsAnswer c (a ++ [e])) :
-    pairsSum (a ++ [e]) = pairsSum a + pairsMade (Memo.ofEntries a) e.reads e.place e.outcome := by
-  rw [pairsSum_append a [e] h]
-  have hi : (a ++ [e])[a.length]? = some e := by simp
-  have hd := (h.2 a.length e hi).defd
-  have hc : ∀ r ∈ e.reads, Memo.ofEntries (a ++ [e]) r = Memo.ofEntries a r := by
-    intro r hr
-    obtain ⟨x, hx⟩ := hd r hr
-    have hx' : Memo.ofEntries (a ++ [e]) r = some x := Memo.ofEntries_prefix hx
-    rw [List.take_left] at hx
-    rw [hx', hx]
-  simp [pairsMade_congr hc]
-
-theorem pairsSum_le_of_ext {c : Ctx} {es0 es : List Entry} (hA : IsAnswer c es)
-    (h : ∃ new, es = es0 ++ new) : pairsSum es0 ≤ pairsSum es := by
-  obtain ⟨new, rfl⟩ := h
-  rw [pairsSum_append es0 new hA]
-  omega
-
 open Classical in
-/-- The pairs that the `index` places of an answer make are at most `2^41` (the pairs of a plan are
-bounded by `2^40` by `TooLarge`, and an answer has an entry for a place once): each pair costs 2 cells,
-so the pairs add at most `2^42` to the heap, once for an answer. Not proven here: it is the
-premise of the machine that the bound of the pairs (a later package) gives. -/
-def PairsOk (c : Ctx) (E : List Entry) : Prop :=
-  ∀ es : List Entry, IsAnswer c es → (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) → pairsSum es ≤ 2 ^ 41
-
-/-- What the bound of the pairs of a plan gives (a later package): for every accepted request, every
-answer of the program in which each entry is for a swept place or read by a later one has
-`PairsOk`. -/
-def PairsBound : Prop :=
-  ∀ (c : Ctx) (L : Limits), Setup c c.ann L → ∀ E : List Entry, IsAnswer c E →
-    (∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i) → PairsOk c E
-
-open Classical in
-/-- The rule adds at most `2^32 + 2^24` cells for each entry (a rule reads at most `|E| + 2^21`
-distinct places, and its list has at most `2^30` elements), and 16 for each place that it needs. -/
+/-- The rule adds at most `16 + 4 * longest` cells for each entry (a rule reads at most `longest`
+distinct places, and its list has at most `longest` elements), and 16 for each place that it needs. -/
 def CostOk (c : Ctx) (E : List Entry) : Prop :=
   ∀ es : List Entry, IsAnswer c es → (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) → ∀ e ∈ es,
-    16 + 4 * max e.reads.dedup.length e.outcome.listLen ≤ 2 ^ 32 + 2 ^ 24
+    16 + 4 * max e.reads.dedup.length e.outcome.listLen ≤ 16 + 4 * longest
 
-/-- A place of an answer costs at most `2^30` cells to read the value that the request supplies and to
-make the arguments, positions and factors of an application or a unit (`suppliedCost`, `shapeCost`):
-it is charged for the place when its rule is done, and once for each time it needs another place
-(that is, once for the entry and once for the push of the entry, at most `2 * 2^30` for each entry). -/
+open Classical in
+/-- The bound that `CostOk` had for `longest = 2^30 - 1`, which every `longest` up to that keeps. -/
+theorem CostOk.le_old {c : Ctx} {E : List Entry} (h : CostOk c E) :
+    ∀ es : List Entry, IsAnswer c es → (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) → ∀ e ∈ es,
+      16 + 4 * max e.reads.dedup.length e.outcome.listLen ≤ 2 ^ 32 + 2 ^ 24 := by
+  intro es hes hsub e he
+  have := h es hes hsub e he
+  unfold longest at this
+  omega
+
+/-- A place of an answer costs at most `2^29` cells to read the value that the request supplies or
+to make the arguments, positions and factors of an application or a unit (`suppliedCost`,
+`shapeCost`; a place is a `given` or an application or a unit, so one of the two is 0): it is
+charged for the place when its rule is done, and once for each time it needs another place (that
+is, once for the entry and once for the push of the entry, at most `2 * 2^29` for each entry). -/
 def PlaceCostOk (c : Ctx) (E : List Entry) : Prop :=
-  ∀ e ∈ E, suppliedCost c e.place + shapeCost e.place ≤ 2 ^ 30
+  ∀ e ∈ E, suppliedCost c e.place + shapeCost e.place ≤ 2 ^ 29
+
+/-- The bound that `PlaceCostOk` had: `2^30`. -/
+theorem PlaceCostOk.le_old {c : Ctx} {E : List Entry} (h : PlaceCostOk c E) :
+    ∀ e ∈ E, suppliedCost c e.place + shapeCost e.place ≤ 2 ^ 30 := by
+  intro e he
+  have := h e he
+  omega
+
+/-- The cells that the places of entries cost to read the values that the request supplies, together:
+the sum of `suppliedCost` over the entries. -/
+noncomputable def supSum (c : Ctx) (es : List Entry) : Nat :=
+  (es.map fun e => suppliedCost c e.place).sum
+
+theorem supSum_append (c : Ctx) (es es' : List Entry) :
+    supSum c (es ++ es') = supSum c es + supSum c es' := by
+  simp [supSum, List.map_append, List.sum_append]
+
+theorem supSum_snoc (c : Ctx) (es : List Entry) (e : Entry) :
+    supSum c (es ++ [e]) = supSum c es + suppliedCost c e.place := by
+  simp [supSum, List.map_append, List.sum_append]
+
+/-- A place of an answer costs at most `2 * largest` cells for its shape (`shapeCost`). -/
+def ShapeCostOk (E : List Entry) : Prop :=
+  ∀ e ∈ E, shapeCost e.place ≤ 2 * largest
+
+/-- The supplied values that the entries of an answer within the answer of reference read add up
+to at most what those of the answer of reference read: the places are distinct places of it. -/
+theorem supSum_le_ref {c : Ctx} {E es : List Entry}
+    (hes : (es.map (·.place)).Nodup) (hsub : ∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) :
+    supSum c es ≤ supSum c E := by
+  have h1 : supSum c es = ((es.map (·.place)).map fun π => suppliedCost c π).sum := by
+    simp [supSum, List.map_map, Function.comp_def]
+  have h2 : supSum c E = ((E.map (·.place)).map fun π => suppliedCost c π).sum := by
+    simp [supSum, List.map_map, Function.comp_def]
+  rw [h1, h2]
+  have hs : (es.map (·.place)) ⊆ (E.map (·.place)) := by
+    intro π hπ
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hπ
+    obtain ⟨e', he', hp⟩ := hsub e he
+    exact List.mem_map.mpr ⟨e', he', hp⟩
+  obtain ⟨K', hp, hsb⟩ := hes.subperm hs
+  rw [← (hp.map _).sum_eq]
+  exact (hsb.map _).sum_le_sum (fun _ _ => Nat.zero_le _)
+
+/-- The supplied values that an answer within the answer of reference reads add up to at most
+`2^40` when those of the answer of reference do. -/
+theorem supSum_le_of_ref {c : Ctx} {E es : List Entry} (hA : IsAnswer c es)
+    (hsub : ∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) (hSupE : supSum c E ≤ 2 ^ 40) :
+    supSum c es ≤ 2 ^ 40 :=
+  le_trans (supSum_le_ref hA.1 hsub) hSupE
+
+/-- The supplied values of an answer that extends another add up to theirs and those of the new
+entries. -/
+theorem supSum_ext {c : Ctx} {es es' : List Entry} (h : ∃ new, es' = es ++ new) :
+    supSum c es ≤ supSum c es' := by
+  obtain ⟨new, rfl⟩ := h
+  rw [supSum_append]
+  omega
+
+/-- The supplied value of each place of an answer is at most `2^29` cells (`PlaceCostOk`), so the
+supplied values of `n` entries add up to at most `2^29 * n`. -/
+theorem supSum_le_mul {c : Ctx} {E es : List Entry} (hPC : PlaceCostOk c E)
+    (hsub : ∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) :
+    supSum c es ≤ 2 ^ 29 * es.length := by
+  unfold supSum
+  induction es with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.map_cons, List.sum_cons, List.length_cons]
+    have h1 := ih (fun e he => hsub e (List.mem_cons_of_mem _ he))
+    obtain ⟨e', he', hp⟩ := hsub x List.mem_cons_self
+    have h2 := hPC e' he'
+    rw [hp] at h2
+    omega
 
 /-- What the cost of the places of a plan needs (a statement of `Representable`, see the report of
 the package): for every accepted request, every answer of the program in which each entry is for a
@@ -129,59 +170,100 @@ swept place or read by a later one has `PlaceCostOk` (the request and the progra
 that `Representable` says). -/
 def PlaceCostBound : Prop :=
   ∀ (c : Ctx) (L : Limits), c.Representable → Setup c c.ann L → ∀ E : List Entry, IsAnswer c E →
-    (∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i) → PlaceCostOk c E
+    (∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) → PlaceCostOk c E
 
-/-- The state of the loop of `run_place`: the heap has grown by the cost of the new entries and
-`16 + 2^30` for each place on the stack (a place is pushed once, and has an entry when it leaves). An
-entry costs at most `2^32 + 2^24` for the reads and the list of its rule, `2^30` for the place when its
-rule is done (`PlaceCostOk`), and `16 + 2^30` for the need of its parent that pushed it. -/
+/-- The state of the loop of `run_place`: the heap has grown by the cost of the new entries, the
+supplied values that their places read (`supSum`), and `16 + 2^29 + 2^21` for each place on the stack
+(a place is pushed once, and has an entry when it leaves). An entry costs at most
+`2^29 + 2^27 + 2^22 + 28 = 2^29 + 4 * longest + 2^22 + 32` besides its supplied value:
+`16 + 4 * longest` for the reads and the list of its rule (`CostOk`), `2^21` for the shape of the place
+when its rule is done (`ShapeCostOk`), and `16 + 2^29 + 2^21` for the need of its parent that pushed it
+(the supplied value and the shape of the parent, `PlaceCostOk`, `ShapeCostOk`). -/
 def RunInv (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
-    (heap0 : eval.heap.Heap) (es0 : List Entry) (π0 : Place)
-    (st : eval.heap.Heap × eval.outcome.Memo × eval.stacks.PlaceStack) : Prop :=
+    (heap0 : eval.heap.Heap) (es0 : List Entry) (π0 : Place) (keep : Bool)
+    (kept0 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
+    (st : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place) ×
+      eval.stacks.PlaceStack) : Prop :=
   ∃ (es : List Entry) (ps : List Place) (is : List Nat), HeapExtends heap0 st.1 ∧
     st.1.cells.val.length ≤
-      heap0.cells.val.length + (2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * (es.length - es0.length) + (16 + 2 ^ 30) * ps.length +
-      2 * (pairsSum es - pairsSum es0) ∧
-    StepEnv ctx st.1 c L st.2.1 es ∧ Abs c E es0 es π0 ps is ∧
-    StackInv ctx.program.exprs.nodes.val st.1.cells.val st.2.2 ps E.length
+      heap0.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es.length - es0.length) +
+        (supSum c es - supSum c es0) + (16 + 2 ^ 29 + 2 ^ 21) * ps.length ∧
+    AnswerEnv ctx st.1 c L st.2.1 es ∧ Abs c E es0 es π0 ps is ∧
+    StackInv ctx c L st.1 st.2.1 st.2.2.2 ps E.length ∧
+    KeptOk ctx.program.exprs.nodes.val st.1 keep kept0 st.2.2.1 es
+
+/-- What the loop ends with, the reads kept included. -/
+def RunPostK (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
+    (heap0 : eval.heap.Heap) (es0 : List Entry) (π0 : Place) (keep : Bool)
+    (kept0 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
+    (r : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)) :
+    Prop :=
+  ∃ es, HeapExtends heap0 r.1 ∧
+    r.1.cells.val.length ≤ heap0.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es.length - es0.length) +
+      (supSum c es - supSum c es0) ∧
+    AnswerEnv ctx r.1 c L r.2.1 es ∧ RunDone c E es0 es π0 ∧
+    KeptOk ctx.program.exprs.nodes.val r.1 keep kept0 r.2.2 es
 
 /-- What the loop ends with. -/
 def RunPost (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
     (heap0 : eval.heap.Heap) (es0 : List Entry) (π0 : Place)
     (r : eval.heap.Heap × eval.outcome.Memo) : Prop :=
   ∃ es, HeapExtends heap0 r.1 ∧
-    r.1.cells.val.length ≤ heap0.cells.val.length + (2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * (es.length - es0.length) +
-      2 * (pairsSum es - pairsSum es0) ∧
-    StepEnv ctx r.1 c L r.2 es ∧ RunDone c E es0 es π0
+    r.1.cells.val.length ≤ heap0.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es.length - es0.length) +
+      (supSum c es - supSum c es0) ∧
+    AnswerEnv ctx r.1 c L r.2 es ∧ RunDone c E es0 es π0
 
 /-- The measure of the loop: the entries not yet made, and then the room on the stack. -/
 def RunMeasure (E : List Entry)
-    (st : eval.heap.Heap × eval.outcome.Memo × eval.stacks.PlaceStack) : Nat :=
-  (E.length - st.2.1.entries.val.length) * (E.length + 1) + (E.length - st.2.2.top.val)
+    (st : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place) ×
+      eval.stacks.PlaceStack) : Nat :=
+  (E.length - st.2.1.entries.val.length) * (E.length + 1) + (E.length - st.2.2.2.top.val)
 
-theorem stackInv_pop {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    {stack : eval.stacks.PlaceStack} {B : Nat} {p' : Place} {ps' : List Place}
-    (h : StackInv nodes cells stack (p' :: ps') B) {r : eval.outcome.Place × eval.stacks.PlaceStack}
+theorem stackInv_pop {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {heap : eval.heap.Heap}
+    {memo : eval.outcome.Memo} {stack : eval.stacks.PlaceStack} {B : Nat} {p' : Place}
+    {ps' : List Place} (h : StackInv ctx c L heap memo stack (p' :: ps') B)
+    {r : eval.stacks.Pending × eval.stacks.PlaceStack}
     (hr1 : r.2.items = stack.items) (hr2 : r.2.top.val + 1 = stack.top.val)
     (hr3 : stackOf stack = stackOf r.2 ++ [r.1]) :
-    PlaceRep nodes cells r.1 p' ∧ StackInv nodes cells r.2 ps' B := by
-  obtain ⟨hok, hrep⟩ := h
+    PlaceRep ctx.program.exprs.nodes.val heap r.1.place p' ∧
+      CursorFrom ctx c L r.1.place heap memo r.1.cursor ∧ StackInv ctx c L heap memo r.2 ps' B := by
+  obtain ⟨hok, hrep, hcur⟩ := h
+  rw [hr3] at hcur
   rw [hr3, List.reverse_append, List.reverse_singleton, List.singleton_append] at hrep
   have := List.forall₂_cons.mp hrep
-  refine ⟨this.1, ⟨?_, this.2⟩⟩
+  refine ⟨this.1, hcur _ (List.mem_append_right _ (List.mem_singleton_self _)), ⟨?_, this.2,
+    fun it hit => hcur it (List.mem_append_left _ hit)⟩⟩
   unfold StackOk at hok ⊢
   rw [hr1]
   omega
 
-theorem stackInv_push2 {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    {s s1 s2 : eval.stacks.PlaceStack} {B : Nat} {ps : List Place} {p q : eval.outcome.Place}
-    {p' q' : Place} (h : StackInv nodes cells s ps B) (hp : PlaceRep nodes cells p p')
-    (hq : PlaceRep nodes cells q q') (h1 : stackOf s1 = stackOf s ++ [p])
+/-- The stack is kept when the heap grows and the memo gets entries. -/
+theorem stackInv_mono {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {heap heap' : eval.heap.Heap}
+    {memo memo' : eval.outcome.Memo} {stack : eval.stacks.PlaceStack} {ps : List Place} {B : Nat}
+    (h : StackInv ctx c L heap memo stack ps B) (hext : HeapExtends heap heap')
+    (hm : memo.entries.val <+: memo'.entries.val) : StackInv ctx c L heap' memo' stack ps B :=
+  ⟨h.1, h.2.1.imp (fun _ _ hr => placeMono hext hr),
+    fun it hit => cursorFrom_mono (h.2.2 it hit) hext hm⟩
+
+theorem stackInv_push2 {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {heap : eval.heap.Heap}
+    {memo : eval.outcome.Memo} {s s1 s2 : eval.stacks.PlaceStack} {B : Nat} {ps : List Place}
+    {p q : eval.stacks.Pending} {p' q' : Place} (h : StackInv ctx c L heap memo s ps B)
+    (hp : PlaceRep ctx.program.exprs.nodes.val heap p.place p')
+    (hpc : CursorFrom ctx c L p.place heap memo p.cursor)
+    (hq : PlaceRep ctx.program.exprs.nodes.val heap q.place q')
+    (hqc : CursorFrom ctx c L q.place heap memo q.cursor) (h1 : stackOf s1 = stackOf s ++ [p])
     (hs2 : StackOk s2 B) (h2 : stackOf s2 = stackOf s1 ++ [q]) :
-    StackInv nodes cells s2 (q' :: p' :: ps) B := by
-  refine ⟨hs2, ?_⟩
-  rw [h2, h1, List.append_assoc, List.reverse_append]
-  simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.singleton_append]
-  exact List.Forall₂.cons hq (List.Forall₂.cons hp h.2)
+    StackInv ctx c L heap memo s2 (q' :: p' :: ps) B := by
+  refine ⟨hs2, ?_, ?_⟩
+  · rw [h2, h1, List.append_assoc, List.reverse_append]
+    simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.singleton_append]
+    exact List.Forall₂.cons hq (List.Forall₂.cons hp h.2.1)
+  · rw [h2, h1]
+    intro it hit
+    simp only [List.mem_append, List.mem_singleton] at hit
+    rcases hit with (hit | rfl) | rfl
+    · exact h.2.2 it hit
+    · exact hpc
+    · exact hqc
 
 end Lemma.Machine

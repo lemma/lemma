@@ -3,7 +3,8 @@
 //!
 //! A value holds the ids of earlier values only. The keys of the entries are interned in the heap
 //! of the evaluation, so a lookup of a key is by the id of its path. When two entries have one key
-//! the first is the value of the key (the Lean request is a function of keys).
+//! the first is the value of the key (the Lean request is a function of keys). Path ids are small
+//! and dense, so the first entry of a key is found in a table indexed by the key.
 
 use crate::math::naturals;
 use crate::math::rationals::{self, Rational};
@@ -47,10 +48,13 @@ pub enum ReqVal {
     Rows(usize),
 }
 
-/// The request: its values and its entries (a path id and a value id).
+/// The request: its values, its entries (a path id and a value id), and the first entry of each
+/// key: `first[key]` is the index of the first entry of the key plus one, or 0 (or no slot) when
+/// no entry has the key.
 pub struct Request {
     pub values: Vec<ReqVal>,
     pub entries: Vec<(usize, usize)>,
+    pub first: Vec<usize>,
 }
 
 impl Request {
@@ -59,6 +63,7 @@ impl Request {
         Request {
             values: Vec::new(),
             entries: Vec::new(),
+            first: Vec::new(),
         }
     }
 
@@ -70,20 +75,33 @@ impl Request {
 
     /// Supply the value of a key: the id of its path, and the id of a value.
     pub fn supply(&mut self, key: usize, value: usize) {
+        while self.first.len() <= key {
+            self.first.push(0);
+        }
+        if self.first[key] == 0 {
+            self.first[key] = self.entries.len() + 1;
+        }
         self.entries.push((key, value));
+    }
+
+    /// The index of the first entry of a key.
+    pub fn first_entry(&self, key: usize) -> Option<usize> {
+        if key < self.first.len() && self.first[key] != 0 {
+            Some(self.first[key] - 1)
+        } else {
+            None
+        }
     }
 
     /// The id of the value that the request gives a key: Lean `c.req k`.
     pub fn lookup(&self, key: usize) -> Option<usize> {
-        let mut found = None;
-        let mut i = 0;
-        while found.is_none() && i < self.entries.len() {
-            if self.entries[i].0 == key {
-                found = Some(self.entries[i].1);
+        match self.first_entry(key) {
+            Some(i) => {
+                let value = self.entries[i].1;
+                Some(value)
             }
-            i += 1;
+            None => None,
         }
-        found
     }
 }
 

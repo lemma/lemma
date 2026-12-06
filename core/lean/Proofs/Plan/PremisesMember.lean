@@ -33,9 +33,9 @@ theorem PremGivenPlacement_spec (hOcc : Produce.occurrences) {rp : ir.program.Pr
   have e3 : m1 = m0 := by rw [hm1, hm0]
   subst e3
   step with PremMemberAnn_rep hA d m1.label dl D m hd hD (List.mem_of_getElem? hm) hmr.1 as ⟨ar, har⟩
-  have hocc : plan.occurrences.occurrences rp ra 0#usize m1.expr ar ⦃ v =>
+  have hocc : plan.occurrences.occurrences rp ra 0#u128 m1.expr ar ⦃ v =>
       List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ 0 (A.member dl m.label) m.expr) ⦄ := by
-    obtain ⟨v, hv, hf⟩ := hOcc rp ra P A 0#usize m1.expr ar 0 m.expr (A.member dl m.label) hI
+    obtain ⟨v, hv, hf⟩ := hOcc rp ra P A 0#u128 m1.expr ar 0 m.expr (A.member dl m.label) hI
       ⟨D, List.mem_of_getElem? hD, Or.inl ⟨m, List.mem_of_getElem? hm, Relation.ReflTransGen.refl⟩⟩
       (by simp) hmr.2.2.2 har
     rw [hv]; exact (spec_ok v).mpr hf
@@ -51,7 +51,7 @@ theorem PremGivenPlacement_spec (hOcc : Produce.occurrences) {rp : ir.program.Pr
   step as ⟨n, hn⟩
   have hn' : n = n0 := by rw [hn]; exact (PremIndex_of_getElem? hn0).2
   subst hn'
-  have hocc2 := PremOcc_iff (rp := rp) (ra := ra) hW hmr.2.2.2 hoc
+  have hocc2 := PremOcc_iff (rp := rp) (ra := ra) hW.1 hmr.2.2.2 hoc
   have hQ : ok1 = true ↔ ∀ x ∈ Expr.occ 0 (A.member dl m.label) m.expr, x.1.IsGiven → x.1 = m.expr :=
     hok1.trans hocc2
   have hlbl : m1.label.val = m.label := hmr.1.1

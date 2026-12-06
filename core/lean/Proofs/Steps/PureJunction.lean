@@ -16,13 +16,13 @@ open Lemma.Ir
 abbrev S1Room (heap : eval.heap.Heap) : Prop := HeapRoom heap
 
 theorem s1_is_bool_value {nodes : List ir.program.Node} (heap : eval.heap.Heap) {v : Usize}
-    {x : Value} (h : ValueRep nodes heap.cells.val v.val x) (b : Bool) :
+    {x : Value} (h : ValueRep nodes heap v.val x) (b : Bool) :
     eval.cells.is_bool_value heap v b = ok (match x with | .bool b' => decide (b' = b) | _ => false) := by
   unfold eval.cells.is_bool_value
   cases h <;> (rw [given_index_cell heap v _ ‹_›]; simp)
 
 theorem s1_is_bool {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    {o : eval.outcome.Outcome} {x : Outcome} (h : OutcomeRep nodes heap.cells.val o x) (b : Bool) :
+    {o : eval.outcome.Outcome} {x : Outcome} (h : OutcomeRep nodes heap o x) (b : Bool) :
     eval.outcomes.is_bool heap b o = ok (x.IsBool b) := by
   cases h with
   | @val v xv hv =>

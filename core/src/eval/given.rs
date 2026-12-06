@@ -8,8 +8,8 @@ use crate::eval::cells::{
     value_list, value_num,
 };
 use crate::eval::context::{same_wide_dimension, Ctx};
-use crate::eval::copies::{copy_elem, copy_outcome, copy_tail, copy_ty, copy_words, two_ids};
-use crate::eval::heap::{Cell, Heap, Req, Seg};
+use crate::eval::copies::{copy_elem, copy_tail, copy_ty, two_ids};
+use crate::eval::heap::{number_draft, Cell, Draft, Heap, MeasDraft, Requirement, Seg};
 use crate::eval::lists::range_out;
 use crate::eval::outcome::{Memo, Outcome, Place, Stepped};
 use crate::eval::outcomes::{prim_out, raise, strict, Strict};
@@ -32,17 +32,18 @@ struct Sup {
 
 /// `given`: an argument, a supplied value, a fallback or `present` (Lean `Step.given*`).
 pub fn step_given(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     place: Place,
     l: usize,
     fallback: Option<usize>,
+    cursor: usize,
 ) -> Stepped {
     let instance = frame_instance(heap, place.frame);
     match instance_argument(heap, instance, l) {
         Some(t) => match force(heap, memo, t) {
-            Forced::Need(p) => Stepped::Need(p),
+            Forced::Need(p) => Stepped::Need(p, 0),
             Forced::Got(reads, o) => Stepped::Done(reads, o),
         },
         None => {
@@ -63,7 +64,7 @@ pub fn step_given(
                                 label: l,
                                 ty: copy_ty(&m.ty),
                             };
-                            reads_top(ctx, heap, memo, &sup, rv)
+                            reads_top(ctx, heap, memo, &sup, rv, cursor)
                         }
                     }
                 }
@@ -75,7 +76,10 @@ pub fn step_given(
                             expr: e,
                         },
                     ),
-                    None => Stepped::Done(Vec::new(), raise(ctx, heap, place.frame, Req::Present)),
+                    None => Stepped::Done(
+                        Vec::new(),
+                        raise(ctx, heap, place.frame, Requirement::Present),
+                    ),
                 },
             }
         }
@@ -106,7 +110,7 @@ fn measure_exponents(fs: &[ReqFactor]) -> Vec<(usize, i64)> {
 
 /// Whether every unit that an amount names exists, at an instance site, and ranks lower than the
 /// member (the units clause of Lean `Shape.amount`).
-fn units_ok(ctx: &Ctx, heap: &Heap, s: &Sup, fs: &[ReqFactor]) -> bool {
+fn units_ok(ctx: Ctx, heap: &Heap, s: &Sup, fs: &[ReqFactor]) -> bool {
     let mut ok = true;
     let mut i = 0;
     while ok && i < fs.len() {
@@ -124,7 +128,7 @@ fn units_ok(ctx: &Ctx, heap: &Heap, s: &Sup, fs: &[ReqFactor]) -> bool {
 }
 
 /// The shape of a request value of an element type that is no range (Lean `Shape`).
-fn shape_leaf(ctx: &Ctx, heap: &Heap, s: &Sup, e: &Elem, rv: &ReqVal) -> bool {
+fn shape_leaf(ctx: Ctx, heap: &Heap, s: &Sup, e: &Elem, rv: &ReqVal) -> bool {
     match (e, rv) {
         (Elem::Boolean, ReqVal::Bool(_)) => true,
         (Elem::Number, ReqVal::Num(q)) => rationals::fits(q),
@@ -149,7 +153,7 @@ fn range_end_elem(r: &RangeOf) -> Elem {
 }
 
 /// The shape of a request value of an element type (Lean `Shape`).
-fn shape_elem(ctx: &Ctx, heap: &Heap, s: &Sup, e: &Elem, rv: &ReqVal) -> bool {
+fn shape_elem(ctx: Ctx, heap: &Heap, s: &Sup, e: &Elem, rv: &ReqVal) -> bool {
     match (e, rv) {
         (Elem::Range(r), ReqVal::Range(a, b)) => {
             let end = range_end_elem(r);
@@ -167,7 +171,7 @@ pub fn no_instance(e: &Elem) -> bool {
 }
 
 /// The shape of a request value of the type of a member (Lean `Shape`).
-fn shape_top(ctx: &Ctx, heap: &Heap, s: &Sup, rv: &ReqVal) -> bool {
+fn shape_top(ctx: Ctx, heap: &Heap, s: &Sup, rv: &ReqVal) -> bool {
     match (&s.ty, rv) {
         (Ty::Elem(e), _) => shape_elem(ctx, heap, s, e, rv),
         (Ty::List(e), ReqVal::List(items)) => {
@@ -185,22 +189,49 @@ fn shape_top(ctx: &Ctx, heap: &Heap, s: &Sup, rv: &ReqVal) -> bool {
     }
 }
 
+/// A request value has the shape of the type of the member `label` of the instance of a frame
+/// (Lean `Shape`, for the definition of the instance).
+pub(crate) fn shape_of_member(
+    ctx: Ctx,
+    heap: &Heap,
+    frame: usize,
+    label: usize,
+    ty: &Ty,
+    rv: usize,
+) -> bool {
+    let instance = frame_instance(heap, frame);
+    let s = Sup {
+        frame,
+        instance,
+        definition: instance_definition(heap, instance),
+        label,
+        ty: copy_ty(ty),
+    };
+    shape_top(ctx, heap, &s, &ctx.request.values[rv])
+}
+
+/// A path passes through a row that the request does not give and that may yet be given (Lean
+/// `Ctx.PathPending`).
+pub(crate) fn path_pending(ctx: Ctx, heap: &mut Heap, q: usize) -> bool {
+    matches!(classify(ctx, heap, q), PathClass::Pending(_, _))
+}
+
 /// A value of the wrong shape is the violation `shape` (Lean `ReadsSup.wrong`).
-fn wrong(ctx: &Ctx, heap: &mut Heap, s: &Sup) -> Stepped {
-    let o = raise(ctx, heap, s.frame, Req::Shape(copy_ty(&s.ty)));
+fn wrong(ctx: Ctx, heap: &mut Heap, s: &Sup) -> Stepped {
+    let o = raise(ctx, heap, s.frame, Requirement::Shape(copy_ty(&s.ty)));
     Stepped::Done(Vec::new(), o)
 }
 
 /// A step as its reads and outcome, or the place that is needed.
 fn split(step: Stepped) -> Result<(Vec<Place>, Outcome), Place> {
     match step {
-        Stepped::Need(p) => Err(p),
+        Stepped::Need(p, _) => Err(p),
         Stepped::Done(reads, o) => Ok((reads, o)),
     }
 }
 
 /// The reading of a value that is no range and no list (Lean `ReadsSup`).
-fn reads_leaf(ctx: &Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, e: &Elem, id: usize) -> Stepped {
+fn reads_leaf(ctx: Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, e: &Elem, id: usize) -> Stepped {
     let rv = &ctx.request.values[id];
     if !shape_leaf(ctx, heap, s, e, rv) {
         return wrong(ctx, heap, s);
@@ -212,7 +243,7 @@ fn reads_leaf(ctx: &Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, e: &Elem, id: us
         ),
         ReqVal::Num(q) => Stepped::Done(Vec::new(), Outcome::Val(value_num(heap, q.clone()))),
         ReqVal::Text(t) => {
-            let v = heap.intern(Cell::Text(copy_words(t)));
+            let v = heap.intern(Draft::Text(t));
             Stepped::Done(Vec::new(), Outcome::Val(v))
         }
         ReqVal::Amount(n, fs) => reads_amount(ctx, heap, memo, s, n, fs),
@@ -224,7 +255,7 @@ fn reads_leaf(ctx: &Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, e: &Elem, id: us
 /// A ratio is supplied as an amount of one of its units: the number times the size, by `mul`
 /// (Lean `ReadsSup.ratio`).
 fn reads_ratio(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     s: &Sup,
     n: &Rational,
@@ -236,10 +267,10 @@ fn reads_ratio(
         None => panic!("BUG: no rule applies: the product of two numbers"),
         Some(Outcome::Val(v)) => {
             let q = match &heap.cells[v] {
-                Cell::Num(q) => q.clone(),
+                Cell::Num(x) => heap.rational(*x),
                 _ => panic!("BUG: the product of two numbers is a number"),
             };
-            let a = heap.intern(Cell::Amount(q, Meas::Ratio));
+            let a = heap.intern(Draft::Amount(number_draft(&q), MeasDraft::Ratio));
             Stepped::Done(Vec::new(), Outcome::Val(a))
         }
         Some(o) => Stepped::Done(Vec::new(), o),
@@ -247,7 +278,7 @@ fn reads_ratio(
 }
 
 /// The reading of a value of an element type, a range included (Lean `ReadsSup`).
-fn reads_elem(ctx: &Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, e: &Elem, id: usize) -> Stepped {
+fn reads_elem(ctx: Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, e: &Elem, id: usize) -> Stepped {
     match e {
         Elem::Range(r) => {
             let rv = &ctx.request.values[id];
@@ -259,11 +290,11 @@ fn reads_elem(ctx: &Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, e: &Elem, id: us
                     let end = range_end_elem(r);
                     let (ra, oa) = match split(reads_leaf(ctx, heap, memo, s, &end, *a)) {
                         Ok(x) => x,
-                        Err(p) => return Stepped::Need(p),
+                        Err(p) => return Stepped::Need(p, 0),
                     };
                     let (rb, ob) = match split(reads_leaf(ctx, heap, memo, s, &end, *b)) {
                         Ok(x) => x,
-                        Err(p) => return Stepped::Need(p),
+                        Err(p) => return Stepped::Need(p, 0),
                     };
                     let mut reads = ra;
                     let mut i = 0;
@@ -289,8 +320,10 @@ fn reads_elem(ctx: &Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, e: &Elem, id: us
     }
 }
 
-/// The reading of a supplied value of the type of the member (Lean `ReadsSup`).
-fn reads_top(ctx: &Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, id: usize) -> Stepped {
+/// The reading of a supplied value of the type of the member (Lean `ReadsSup`). The items of a
+/// list are read from the item `cursor`, up to the first that needs a place; when none does, all
+/// of them are read in one pass.
+fn reads_top(ctx: Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, id: usize, cursor: usize) -> Stepped {
     let rv = &ctx.request.values[id];
     if !shape_top(ctx, heap, s, rv) {
         return wrong(ctx, heap, s);
@@ -299,13 +332,20 @@ fn reads_top(ctx: &Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, id: usize) -> Ste
         (Ty::Elem(e), _) => reads_elem(ctx, heap, memo, s, &copy_elem(e), id),
         (Ty::List(e), ReqVal::List(items)) => {
             let e = copy_elem(e);
+            let mut i = cursor;
+            while i < items.len() {
+                if let Err(p) = split(reads_elem(ctx, heap, memo, s, &e, items[i])) {
+                    return Stepped::Need(p, i);
+                }
+                i += 1;
+            }
             let mut reads = Vec::new();
             let mut os = Vec::new();
             let mut i = 0;
             while i < items.len() {
                 let (r, o) = match split(reads_elem(ctx, heap, memo, s, &e, items[i])) {
                     Ok(x) => x,
-                    Err(p) => return Stepped::Need(p),
+                    Err(_) => panic!("BUG: an item before the cursor needs a place"),
                 };
                 let mut k = 0;
                 while k < r.len() {
@@ -363,7 +403,7 @@ enum PathClass {
 
 /// Whether a path that passes through a row of a list nobody gives may yet be given: the list is
 /// a `given` with no fallback that no application binds.
-fn may_yet_be_given(ctx: &Ctx, heap: &Heap, before: usize, label: usize) -> bool {
+fn may_yet_be_given(ctx: Ctx, heap: &Heap, before: usize, label: usize) -> bool {
     match ctx.site(heap, before) {
         None => false,
         Some(d) => match ctx.member(d, label) {
@@ -377,7 +417,7 @@ fn may_yet_be_given(ctx: &Ctx, heap: &Heap, before: usize, label: usize) -> bool
 }
 
 /// Classify a path that an amount names.
-fn classify(ctx: &Ctx, heap: &mut Heap, q: usize) -> PathClass {
+fn classify(ctx: Ctx, heap: &mut Heap, q: usize) -> PathClass {
     let segs = path_segments(heap, q);
     let mut current = 0;
     let mut i = 0;
@@ -418,7 +458,7 @@ enum InstanceAt {
 }
 
 /// The instance at a path: from the root, an application or a row of a list at each step.
-fn instance_at(ctx: &Ctx, heap: &mut Heap, memo: &Memo, q: usize) -> InstanceAt {
+fn instance_at(ctx: Ctx, heap: &mut Heap, memo: &Memo, q: usize) -> InstanceAt {
     let segs = path_segments(heap, q);
     let mut instance = make_instance(heap, ctx.program.root, 0, Vec::new());
     let mut path = 0;
@@ -436,7 +476,7 @@ fn instance_at(ctx: &Ctx, heap: &mut Heap, memo: &Memo, q: usize) -> InstanceAt 
                 let p = Place { frame, expr: e };
                 let next = match get(memo, p) {
                     None => return InstanceAt::Need(p),
-                    Some(Outcome::Val(v)) => match instance_of_value(heap, *v) {
+                    Some(Outcome::Val(v)) => match instance_of_value(heap, v) {
                         Some(j) => j,
                         None => panic!("BUG: no rule applies: an application is an instance"),
                     },
@@ -469,20 +509,21 @@ fn instance_at(ctx: &Ctx, heap: &mut Heap, memo: &Memo, q: usize) -> InstanceAt 
                     None => panic!("BUG: no rule applies: a row is of a member"),
                 };
                 let mp = member_place(heap, instance, l, expr);
-                let thunks = match get(memo, mp) {
+                let rows = match get(memo, mp) {
                     None => return InstanceAt::Need(mp),
-                    Some(Outcome::Val(v)) => match &heap.cells[*v] {
-                        Cell::List(ts) => crate::eval::copies::copy_ids(ts),
+                    Some(Outcome::Val(v)) => match &heap.cells[v] {
+                        Cell::List(s) => *s,
                         _ => panic!("BUG: no rule applies: the list of rows is a list"),
                     },
                     Some(Outcome::Violation(_)) => {
                         panic!("BUG: no rule applies: the list of rows is a list")
                     }
                 };
-                if k > thunks.len() {
+                if k > rows.len {
                     panic!("BUG: no rule applies: the request makes the row");
                 }
-                let (rt, o) = match force(heap, memo, thunks[k - 1]) {
+                let thunk = heap.ids_of(rows)[k - 1];
+                let (rt, o) = match force(heap, memo, thunk) {
                     Forced::Need(p) => return InstanceAt::Need(p),
                     Forced::Got(rt, o) => (rt, o),
                 };
@@ -516,7 +557,7 @@ fn instance_at(ctx: &Ctx, heap: &mut Heap, memo: &Memo, q: usize) -> InstanceAt 
 /// What a path gives when an amount names it (Lean `PathRead`): the instance, or the violation
 /// that the list of its rows is `present`, with the places read; or the place that is needed.
 fn path_read(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     q: usize,
@@ -543,7 +584,7 @@ fn path_read(
                     None => Err(mp),
                     Some(o) => {
                         reads.push(mp);
-                        Ok((reads, copy_outcome(o)))
+                        Ok((reads, o))
                     }
                 }
             }
@@ -563,7 +604,7 @@ struct PathsGave {
 /// the place that is needed. A path that no request can make is the violation `shape` of the
 /// amount, and reads nothing (Lean `PathsReadW.wrong`).
 fn read_factor(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     s: &Sup,
@@ -572,7 +613,7 @@ fn read_factor(
     let class = classify(ctx, heap, q);
     match class {
         PathClass::Wrong => {
-            let o = raise(ctx, heap, s.frame, Req::Shape(copy_ty(&s.ty)));
+            let o = raise(ctx, heap, s.frame, Requirement::Shape(copy_ty(&s.ty)));
             Ok((Vec::new(), o))
         }
         _ => path_read(ctx, heap, memo, q, &class),
@@ -582,7 +623,7 @@ fn read_factor(
 /// An amount: what each path it names gives, then the size of each unit in the instances that
 /// are values, and the outcome of all of them as a strict operator (Lean `ReadsSup.amount`).
 fn reads_amount(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     s: &Sup,
@@ -594,7 +635,7 @@ fn reads_amount(
     let mut i = 0;
     while i < fs.len() {
         match read_factor(ctx, heap, memo, s, fs[i].path) {
-            Err(p) => return Stepped::Need(p),
+            Err(p) => return Stepped::Need(p, 0),
             Ok((r, o)) => {
                 let mut k = 0;
                 while k < r.len() {
@@ -623,7 +664,7 @@ fn reads_amount(
 /// The size of each unit of an amount in the instances that its paths gave, and the outcome of
 /// all of them as a strict operator, after the places and the outcomes of its paths.
 fn amount_sizes(
-    ctx: &Ctx,
+    ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     s: &Sup,
@@ -643,7 +684,7 @@ fn amount_sizes(
     }
     let sizes = size_places(ctx, heap, &names, &os);
     let os_sizes = match gather(memo, &sizes) {
-        Gathered::Need(p) => return Stepped::Need(p),
+        Gathered::Need(p) => return Stepped::Need(p, 0),
         Gathered::Got(x) => x,
     };
     let mut k = 0;
@@ -654,7 +695,7 @@ fn amount_sizes(
     let mut all = os;
     let mut k = 0;
     while k < os_sizes.len() {
-        all.push(copy_outcome(&os_sizes[k]));
+        all.push(os_sizes[k]);
         k += 1;
     }
     match strict(heap, &all) {

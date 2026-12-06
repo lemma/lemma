@@ -21,9 +21,9 @@ theorem gvr_elem_loop_eq (rb reads : alloc.vec.Vec eval.outcome.Place) (i : Usiz
   rfl
 
 theorem gvr_top_loop_eq (reads r : alloc.vec.Vec eval.outcome.Place) (k : Usize) :
-    eval.given.reads_top_loop0_loop0 reads r k = eval.given.instance_at_loop0_loop0 reads r k := by
-  unfold eval.given.reads_top_loop0_loop0 eval.given.instance_at_loop0_loop0
-    eval.given.reads_top_loop0_loop0.body eval.given.instance_at_loop0_loop0.body
+    eval.given.reads_top_loop0_loop0_loop0 reads r k = eval.given.instance_at_loop0_loop0 reads r k := by
+  unfold eval.given.reads_top_loop0_loop0_loop0 eval.given.instance_at_loop0_loop0
+    eval.given.reads_top_loop0_loop0_loop0.body eval.given.instance_at_loop0_loop0.body
   rfl
 
 theorem gvr_append_elem (rb reads : alloc.vec.Vec eval.outcome.Place)
@@ -35,7 +35,7 @@ theorem gvr_append_elem (rb reads : alloc.vec.Vec eval.outcome.Place)
 
 theorem gvr_append_top (reads r : alloc.vec.Vec eval.outcome.Place)
     (hroom : reads.val.length + r.val.length ≤ Usize.max) :
-    eval.given.reads_top_loop0_loop0 reads r 0#usize ⦃ out => out.val = reads.val ++ r.val ⦄ := by
+    eval.given.reads_top_loop0_loop0_loop0 reads r 0#usize ⦃ out => out.val = reads.val ++ r.val ⦄ := by
   rw [gvr_top_loop_eq]
   have := gv_places_loop reads r 0#usize (by simp) (by simpa using hroom)
   simpa using this
@@ -48,15 +48,15 @@ def gvrRangeFin (heap2 : eval.heap.Heap) (ra rb : alloc.vec.Vec eval.outcome.Pla
   let os ← alloc.vec.Vec.push (alloc.vec.Vec.new eval.outcome.Outcome) oa
   let os1 ← alloc.vec.Vec.push os ob
   let s3 := alloc.vec.Vec.deref os1
-  let s4 ← eval.outcomes.strict heap2 s3
+  let (s4, heap3) ← eval.outcomes.strict heap2 s3
   match s4 with
   | eval.outcomes.Strict.Values vs =>
     let s5 := alloc.vec.Vec.deref vs
-    let (out, heap3) ← eval.lists.range_out heap2 s5
+    let (out, heap4) ← eval.lists.range_out heap3 s5
     match out with
     | none => fail Error.panic
-    | some o => ok (eval.outcome.Stepped.Done reads o, heap3)
-  | eval.outcomes.Strict.Violation o => ok (eval.outcome.Stepped.Done reads o, heap2)
+    | some o => ok (eval.outcome.Stepped.Done reads o, heap4)
+  | eval.outcomes.Strict.Violation o => ok (eval.outcome.Stepped.Done reads o, heap3)
 
 theorem gvr_isVal_of_mapM {os : List Outcome} {xs : List Value}
     (h : os.mapM Outcome.value? = some xs) : os.all Outcome.IsVal = true := by
@@ -77,30 +77,33 @@ theorem gvr_range_fin (hRO : GvRangeOut) {ctx : eval.context.Ctx} {c : Ctx}
     {ra rb : alloc.vec.Vec eval.outcome.Place}
     (hl : ra.val.length + rb.val.length ≤ Usize.max)
     {oa ob : eval.outcome.Outcome} {oa' ob' : Outcome}
-    (hoa : OutcomeRep ctx.program.exprs.nodes.val heap2.cells.val oa oa')
-    (hob : OutcomeRep ctx.program.exprs.nodes.val heap2.cells.val ob ob') :
+    (hoa : OutcomeRep ctx.program.exprs.nodes.val heap2 oa oa')
+    (hob : OutcomeRep ctx.program.exprs.nodes.val heap2 ob ob') :
     gvrRangeFin heap2 ra rb oa ob ⦃ r heap3 =>
       ∃ (reads : alloc.vec.Vec eval.outcome.Place) (o : eval.outcome.Outcome) (o' : Outcome),
         r = .Done reads o ∧ reads.val = ra.val ++ rb.val ∧ HeapExtends heap2 heap3 ∧
-        WfHeap ctx.program.exprs.nodes.val heap3.cells.val ∧ CellsSmall heap3 ∧
+        WfHeap ctx.program.exprs.nodes.val heap3 ∧ CellsSmall heap3 ∧
         heap3.cells.val.length ≤ heap2.cells.val.length + 1 ∧
-        OutcomeRep ctx.program.exprs.nodes.val heap3.cells.val o o' ∧
+        OutcomeRep ctx.program.exprs.nodes.val heap3 o o' ∧
         strict [oa', ob'] rangeOut = some o' ⦄ := by
   unfold gvrRangeFin
   step with gvr_append_elem rb ra (by omega) as ⟨reads, hreads⟩
   step as ⟨os, hos⟩
   step as ⟨os1, hos1⟩
   have hos1' : os1.val = [oa, ob] := by rw [hos1, hos]; simp [alloc.vec.Vec.new]
-  have hrep : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap2.cells.val)
+  have hrep : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap2)
       (alloc.vec.Vec.deref os1).val [oa', ob'] := by
     rw [deref_val, hos1']
     exact .cons hoa (.cons hob .nil)
-  obtain ⟨r, hr, hpost⟩ := gv_strict ctx heap2 c (alloc.vec.Vec.deref os1) [oa', ob'] henv hrep
-  simp only [hr, bind_ok]
+  obtain ⟨r, heapS, hr, hgS, hpost⟩ := s1_spec_exists_pair (s1_strict henv.2.2.1 (by omega)
+    (alloc.vec.Vec.deref os1) hrep)
+  simp only [hr, bind_ok, uncurry_apply_pair]
   cases r with
   | Values vs =>
+    have hSeq := s1_strict_values_heap hr
+    subst heapS
     obtain ⟨xs, hxs, hvs⟩ := hpost
-    have hvs' : ValuesRep ctx.program.exprs.nodes.val heap2.cells.val (alloc.vec.Vec.deref vs) xs := by
+    have hvs' : ValuesRep ctx.program.exprs.nodes.val heap2 (alloc.vec.Vec.deref vs) xs := by
       unfold ValuesRep; rw [deref_val]; exact hvs
     obtain ⟨r2, heap3, hr2, hext, hlen, hcs3, hwf3, hrep3⟩ :=
       hRO ctx heap2 c (alloc.vec.Vec.deref vs) xs henv hvs' hroom
@@ -132,14 +135,14 @@ theorem gvr_range_fin (hRO : GvRangeOut) {ctx : eval.context.Ctx} {c : Ctx}
       exact ⟨reads, o, o', rfl, hreads, hext, hwf3, hcs3, by omega, hrep3, hstrict.trans ho'⟩
   | Violation o =>
     obtain ⟨hn, hrep2⟩ := hpost
-    cases ho' : Outcome.needed [oa', ob'] with
+    obtain ⟨hextS, hwfS, hlenS, hcsS⟩ := hgS
+    cases ho' : Outcome.combined [oa', ob'] with
     | none => rw [ho'] at hrep2; simp [OptOutcomeRep] at hrep2
     | some o' =>
       rw [ho'] at hrep2
       simp only [OptOutcomeRep] at hrep2
       simp only [spec_ok]
-      refine ⟨reads, o, o', rfl, hreads, List.prefix_refl _, henv.2.2.1, henv.2.2.2.2, by omega,
-        hrep2, ?_⟩
+      refine ⟨reads, o, o', rfl, hreads, hextS, hwfS, hcsS henv.2.2.2.2.1, hlenS, hrep2, ?_⟩
       unfold strict
       simp [hn, ho']
 

@@ -40,7 +40,7 @@ theorem Step.supplied {c : Ctx} {M : Memo} {Φ : Frame} {l : Nat} {fb : Option E
     (hr : c.req (Φ.instance.path ++ [.label l]) = some rv)
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m) :
     ∃ L, SuppliedSources c M Φ Φ.instance.definition l m.ty m.ty rv L ∧
-      o.sources = Sources.nd L := by
+      o.sources = Sources.dedup L := by
   cases h with
   | givenBound hb' _ => rw [hb] at hb'; cases hb'
   | givenSupplied _ hD' hm' hr' h' =>
@@ -112,19 +112,14 @@ theorem provenance_found {c : Ctx} {es : List Entry} (h : IsAnswer c es) :
 theorem provenance (c : Ctx) (es : List Entry) (h : IsAnswer c es) : Provenance c es := by
   intro i e hi
   have st := h.2 i e hi
-  have hMP : (Memo.ofEntries (es.take i)).Pure := by
-    intro π o hh
-    obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take hh
-    rw [← hao]
-    exact h.pure k a hka
   have hMT : (Memo.ofEntries (es.take i)).Tidy := by
     intro π o hh
     obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take hh
     rw [← hao]
     exact h.tidy k a hka
   have hp : Passed c (Memo.ofEntries (es.take i)) e
-      (e.place.expr.Selects (ReadSources (Memo.ofEntries (es.take i)) e.reads)) :=
-    st.passed hMP hMT
+      (ReadSources (Memo.ofEntries (es.take i)) e.reads) :=
+    st.passed hMT
   refine ⟨?_, hp.1, hp.2.1, hp.2.2, ?_, ?_, ?_⟩
   · intro s hs
     rcases st.sources hs with hr | ⟨h1, h2, h4, _⟩
@@ -135,7 +130,7 @@ theorem provenance (c : Ctx) (es : List Entry) (h : IsAnswer c es) : Provenance 
       rw [← hpl]
       exact st
     obtain ⟨L, hL, hL'⟩ := hst.supplied hb hr hD hm
-    exact ⟨⟨L, hL⟩, fun L' hL'' => by rw [hL', SuppliedSources.unique hL hL'']; rfl⟩
+    exact ⟨⟨L, hL⟩, fun L' hL'' => by rw [hL', SuppliedSources.unique hL hL'']⟩
   · intro s hs
     obtain ⟨e', he', h1, h2, h3, h3', _⟩ := provenance_found h i e hi s hs
     exact ⟨e', he', h1, h2, h3, h3'⟩

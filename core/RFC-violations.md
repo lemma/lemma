@@ -10,10 +10,10 @@ The IR gets one outcome without a value, `violation(S)`. It replaces `veto` and 
 
 | Today | Proposed |
 |---|---|
-| A veto names the first fault read | A violation lists every final fault read |
+| A veto names the first fault read | A violation lists every source read |
 | The origin is a place in the IR | The subject is a member of an instance |
 | A program message is a fixed label | A goal holds its arguments as values |
-| With more data a veto may change its message | A final set of sources only grows |
+| With more data a veto may change its message | A violation whose sources are all final keeps them |
 
 ## 3. Outcomes and sources
 
@@ -44,7 +44,7 @@ The place where a violation arose belongs to the explanation.
 | `countWhole(n)` | a `top` count is not a whole number of at least zero |
 | `match(v̄)` | `find` or `lookup` finds nothing |
 | `keyContainsValue(r)` | a key range contains no value |
-| `keysDistinct(k, k')` | two keys conflict |
+| `keysDistinct(k)` | the key `k` of a row conflicts with the key of another row |
 | `stated(g, v̄)` | the program raises goal `g` |
 
 **`violate(g, ē, T)`** replaces `veto(m, T)`. It has type `T`. Its arguments are booleans, numbers, texts, amounts or ranges. It reads them as a strict operator does, and then gives `stated(g, v̄)`.
@@ -56,20 +56,17 @@ age#checked : number about age =
 
 ## 4. Combining sources
 
-A source is **final** when its requirement is not `present`. Every `S` is either all final or all `present`.
+A source is **final** when its requirement is not `present`. Finality is a property of a source: one violation can hold final and `present` sources.
 
-| Rule | Used by | Result when no value follows |
-|---|---|---|
-| all needed | strict operators, `violate` | the final sources if any, otherwise all |
-| any may settle | `and`, `or`, `any`, `all` | the `present` sources if any, otherwise all |
+There is one rule: a violation lists every source it read, in the order of first read, without duplicates. No kind of source is dropped.
 
-- A strict operator reads every operand it can. A read that needs an earlier value, such as an element of a list, waits for that value.
+- A strict operator and `violate` read every operand they can. When an operand has no value, the result is the violation of all sources read.
+- In `and`, `or`, `any` and `all`, an operand that decides the result still gives the value. Otherwise, when an operand has no value, the result is the violation of all sources read. If `adult` is violated and `lives_here` is missing, `and(adult, lives_here)` reports both. Supplying `lives_here = false` gives `false`.
+- A read that needs an earlier value, such as an element of a list, waits for that value.
 - A supplied range or list reads all its parts.
-- `unique` and `index` report each offending range or pair of keys.
+- `unique` and `index` report each offending range, and `index` each key that conflicts with the key of another row, in the order of the rows.
 - `choose` and `find` pass on the sources of an unmet condition.
 - A fold stops at its first failing step.
-
-**Accepted behaviour:** in `and` and `or`, missing data hides a final fault beside it. If `adult` is violated and `lives_here` is missing, `and(adult, lives_here)` reports `lives_here`. The missing operand may still settle the result.
 
 ## 5. Static may and must
 
@@ -99,41 +96,44 @@ A supplied amount may also need the sizes of any unit it can name. These are in 
 
 `may(answer, σ)` returns what may still be needed.
 
-1. A value or a final violation needs nothing.
+1. A value, or a violation without a `present` source, needs nothing.
 2. A `present` violation is followed into what can still matter:
 
 | Expression | Followed into |
 |---|---|
 | `given` | its key, argument, fallback or unit sizes |
 | strict operator, `and`, `or` | every operand |
-| `choose` | in reading order: skip false conditions; at a `present` one take it and its body and go on; stop after a true or final one |
+| `choose` | in reading order: skip false conditions; at one with a `present` source take it and its body and go on; stop after a true one or one without a `present` source |
 | list operator | the list, and the body for each known element |
 
 A list or instance is followed through whatever reads its elements or members. An unknown row count yields its key and the row pattern.
 
-| Supplied | `may(fee, σ)` |
+| Supplied | `needed` of `may(fee, σ)` |
 |---|---|
 | nothing | `is_member`, `weight`, `rate`, `flat_fee` |
 | `rate = 2` | `is_member`, `weight`, `flat_fee` |
 | `is_member = false` | `weight`, `rate` |
 | `is_member = true` | `flat_fee` |
 
-A member with an unsupplied fallback counts as known. Overriding it is another question. The result is an upper bound, since correlated unknown conditions are not related.
+The result is two sets: `needed`, the keys without a value (no fallback, not supplied), and `known`, the keys with a value (supplied, or by a fallback) that the answer reads or may still read. The result is an upper bound, since correlated unknown conditions are not related.
 
 ## 7. Theorems
 
 **Definition, replacing "more data":** `σ'` **extends** `σ` when it keeps all of `σ` and adds only keys of members without a fallback. This lets a caller supply a `may` key that the answer has not yet read.
 
+**Definition:** the **reach** of σ is the keys that the answer reads, and the keys that a place it reads with a `present` source may still read (§6).
+
 | Theorem | Statement |
 |---|---|
 | Soundness | a violation has every type |
 | Provenance | each source is raised where its requirement fails on the values read, or passed on unchanged; `present` names an unsupplied `given` without fallback |
-| Stability | under extension a value stays; a final set remains contained in the new one |
-| Finality | reading a final violation gives a final one, unless another operand of `and`, `or`, `any` or `all` decides it or is `present` |
+| Stability | under extension a value stays; a violation whose sources are all final keeps them among the new ones |
+| Finality | a final source read is a source of the result, unless an operand of `and`, `or`, `any` or `all` decides it |
 | Determinism | the same sources in the same order |
-| Covering | every `present` source under an extension is in the earlier `may` set |
-| Shrinking | under extension `may` gains nothing, apart from rows becoming concrete |
-| Done | `may` is empty exactly when the answer is a value or final |
+| Covering | every `present` source under an extension names a key of the earlier `needed` set |
+| Shrinking | under extension `needed` gains nothing, and `needed ∪ known` gains only keys of the reach of σ that had no value and that the extension supplies; rows becoming concrete are no gain |
+| Irrelevance | a request that agrees with σ on `needed ∪ known` gives the same outcome |
+| Done | `needed` is empty exactly when the answer has no `present` source |
 | Unavoidable | no extension that leaves a `must` key unsupplied gives a value |
 
 Covering needs stability for places in branches that evaluation does not reach.
@@ -154,7 +154,7 @@ Gained: collecting every failed requirement, by `and` over checks that are true 
 
 - `constraint_violation` as a name: not every requirement is a constraint.
 - A `require` expression: `choose` with `violate` does it.
-- Sets mixing final and `present` sources: the caller would be asked for data that cannot help.
+- Dropping `present` sources beside final ones, or final ones beside `present` ones: a key whose supply changes the answer would not be named by it.
 - `otherwise` catching final violations: it keeps stability but gives up finality.
 
 ## 9. Changes to the IR
@@ -164,11 +164,11 @@ Gained: collecting every failed requirement, by `and` over checks that are true 
 - Members declare `about`.
 - Paths and subjects carry binder positions.
 - Strict operators no longer stop at the first veto.
-- Commitment 7 becomes "a final violation is final".
+- Commitment 7 becomes "a final source is final".
 - `may` and `must` become functions of the specification.
 
 ## 10. Open questions
 
 1. Are the values listed per requirement in section 3 the right ones? They are first proposed here.
-2. How does the query report optional keys?
+2. How does the query report optional keys? Decided 2026-12-03 and 2026-12-04: `may(answer, σ)` returns two sets. `needed` holds the keys without a fallback that nothing supplies; `known` holds the keys that have a value, supplied or by a fallback. Each holds the keys that the answer reads or that a `present` branch may still read. A request that agrees with σ on `needed ∪ known` gives the same outcome (Irrelevance). Under extension `needed` gains nothing, and `needed ∪ known` gains only keys of the reach of σ that had no value and that the extension supplies; rows becoming concrete are no gain (§7).
 3. Two identical requirements in one member give one source. I propose accepting this, since distinct goals separate them.

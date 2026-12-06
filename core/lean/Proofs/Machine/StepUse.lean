@@ -46,10 +46,10 @@ theorem stepAny (hS : StepRefines) : StepAt (fun _ => True) := by
 the room of the new heap. -/
 theorem stepEnv_extend {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c : Ctx}
     {L : Limits} {memo memo' : eval.outcome.Memo} {es es' : List Entry}
-    (h : StepEnv ctx heap c L memo es) (hext : HeapExtends heap heap')
-    (hw : WfHeap ctx.program.exprs.nodes.val heap'.cells.val)
-    (hm : MemoRep ctx.program.exprs.nodes.val heap'.cells.val memo' es') (ha : IsAnswer c es')
-    (hr : HeapRoom heap') (hs : CellsSmall heap') : StepEnv ctx heap' c L memo' es' :=
+    (h : AnswerEnv ctx heap c L memo es) (hext : HeapExtends heap heap')
+    (hw : WfHeap ctx.program.exprs.nodes.val heap')
+    (hm : MemoRep c ctx.program.exprs.nodes.val heap' memo' es') (ha : IsAnswer c es')
+    (hr : HeapRoom heap') (hs : CellsSmall heap') : AnswerEnv ctx heap' c L memo' es' :=
   ⟨ctxRep_mono hext h.2.1 h.1, wfCtx_mono hext hw h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, hm, ha,
     hr, hs⟩
 

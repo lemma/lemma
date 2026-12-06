@@ -23,7 +23,7 @@ theorem gv_atS_body (hApp : GvApplication)
     (r : ControlFlow (eval.heap.Heap × Usize × Usize × alloc.vec.Vec eval.outcome.Place × Usize)
       (eval.given.InstanceAt × eval.heap.Heap))
     (hr : eval.given.instance_at_loop0.body ctx.program.exprs ctx.program.definitions
-      ctx.program.measures ctx.program.root ctx.annotations ctx.request memo segs heap1 inst path
+      ctx.program.measures ctx.program.root ctx.annotations ctx.tables ctx.request memo segs heap1 inst path
       reads i = ok r) :
     AtSStep ctx.program.exprs.nodes.val c es k heap segs i r := by
   have hinv' := hinv
@@ -75,7 +75,7 @@ theorem gv_atS_loop (hApp : GvApplication)
     (hinv : AtSInv ctx.program.exprs.nodes.val c es k heap segs (heap1, inst, path, reads, i))
     (y : eval.given.InstanceAt × eval.heap.Heap)
     (hy : eval.given.instance_at_loop0 ctx.program.exprs ctx.program.definitions
-      ctx.program.measures ctx.program.root ctx.annotations ctx.request heap1 memo segs inst path
+      ctx.program.measures ctx.program.root ctx.annotations ctx.tables ctx.request heap1 memo segs inst path
       reads i = ok y) :
     AtSPostS ctx.program.exprs.nodes.val c es k heap y := by
   unfold eval.given.instance_at_loop0 at hy
@@ -96,22 +96,22 @@ the key, with the places read, and the place needed is a place. -/
 theorem gv_instance_at_sound_small (hSegs : GvPathSegments) (hApp : GvApplication)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {q : Usize} {k : Key}
-    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap.cells.val q.val k)
+    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap q.val k)
     (hroom : heap.cells.val.length + 3 * k.length + 8 < Usize.max)
     (y : eval.given.InstanceAt × eval.heap.Heap)
     (hy : eval.given.instance_at ctx heap memo q = ok y) :
     AtSPostS ctx.program.exprs.nodes.val c es k heap y := by
   have hE' := hE
-  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
-  have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP
+  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
+  have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
   unfold eval.given.instance_at at hy
   obtain ⟨segs, hsegs1, hy⟩ := gv_bind_elim hy
   obtain ⟨segs', hsegs2, hsegs⟩ := gv_spec_ok (hSegs _ heap q k hWH hq)
   rw [hsegs1] at hsegs2
   have hseq : segs = segs' := by simpa using hsegs2
   subst hseq
-  have hr0 : heap.cells.val.length < Usize.max := by omega
-  have hp0 : PathRep heap.cells.val (0#usize).val [] := .nil hWH.1
+  have hr0 : heap.cells.val.length + 2 ≤ Usize.max := by omega
+  have hp0 : PathRep heap (0#usize).val [] := .nil hWH.1
   obtain ⟨inst, heap1, hmk, hext1, hlen1, hwf1, hinst, hsm1⟩ :=
     gv_make_instance_small hI hWH hr0 hP.2.2.1 hp0
   rw [hmk] at hy
@@ -126,7 +126,7 @@ theorem gv_instance_at_sound_small (hSegs : GvPathSegments) (hApp : GvApplicatio
 theorem gv_instance_at_sound (hSegs : GvPathSegments) (hApp : GvApplication)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {q : Usize} {k : Key}
-    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap.cells.val q.val k)
+    (hE : StepEnvCore ctx heap c L memo es) (hq : PathRep heap q.val k)
     (hroom : heap.cells.val.length + 3 * k.length + 8 < Usize.max)
     (y : eval.given.InstanceAt × eval.heap.Heap)
     (hy : eval.given.instance_at ctx heap memo q = ok y) :

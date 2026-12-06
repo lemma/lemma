@@ -24,8 +24,8 @@ theorem dedup_ne_nil {ss : List Source} (h : ss ≠ []) : Sources.dedup ss ≠ [
   simp at this
 
 /-- Some operand has no value: there is a violation of them. -/
-theorem needed_isSome {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true) :
-    ∃ o, Outcome.needed os = some o := by
+theorem combined_isSome {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true) :
+    ∃ o, Outcome.combined os = some o := by
   have hne : os.flatMap Outcome.sources ≠ [] := by
     simp only [List.all_eq_true, not_forall] at h
     obtain ⟨o, ho, hv⟩ := h
@@ -36,8 +36,8 @@ theorem needed_isSome {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true) :
       have := List.flatMap_eq_nil_iff.mp hnil _ ho
       simp [Outcome.sources] at this
       exact hS this
-  unfold Outcome.needed violationOf
-  have h1 := Sources.needed_ne_nil (dedup_ne_nil hne)
+  unfold Outcome.combined violationOf
+  have h1 := dedup_ne_nil hne
   split
   · next h2 => exact absurd h2 h1
   · exact ⟨_, rfl⟩
@@ -63,7 +63,7 @@ theorem strict_exists {os : List Outcome} {f : List Value → Option Outcome}
     obtain ⟨vs, hvs⟩ := all_isVal h
     obtain ⟨o, ho⟩ := hf vs hvs
     exact ⟨o, by simp [hvs, ho]⟩
-  · next h => exact needed_isSome h
+  · next h => exact combined_isSome h
 
 /-! ## Gets, and the sizes -/
 

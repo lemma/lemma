@@ -1,0 +1,786 @@
+module
+
+public import Proofs.Query.RustSearchFold
+public import Proofs.Machine.Roots
+public import Proofs.Steps.GivenContext
+public import Proofs.Steps.GivenAccess
+
+/-! Part C7a of goal 5 (proof plan 2.5, design B.2): `abstract_member` of `astep.rs`, the rule
+`AStep.member` at a projection.
+
+- `join_parts_sub`, `forall₂_valueRep_nodup`, `repRep_parts_nodup`, `same_join_size`: the rep that
+  `Rep::join` gives has at most the ids of both reps (the room of the next join).
+- `member_join_spec`: the last loop of `abstract_member` joins the reps of the member places that
+  have an outcome and reads the operand and those places: the rep is exact for the closure of the
+  outcomes of the member places. -/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
+
+namespace Lemma.Link.QuerySearch
+
+open Lemma.Link Lemma.Link.TableSpec Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Ir
+open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family Lemma.Ir.RecordJoin Lemma.Ir.AbsStep
+
+/-! ## The size of a join -/
+
+/-- The parts of a join are parts of one of the two reps. -/
+theorem join_parts_sub (eqv : Value → Value → Bool) (A B : ARep) :
+    (∀ v ∈ (ARep.join eqv A B).parts.lists, v ∈ A.parts.lists ++ B.parts.lists) ∧
+    (∀ j ∈ (ARep.join eqv A B).parts.insts, j ∈ A.parts.insts ++ B.parts.insts) ∧
+    (∀ v ∈ (ARep.join eqv A B).parts.other, v ∈ A.parts.other ++ B.parts.other) := by
+  cases A <;> cases B <;> simp only [ARep.join] <;> (try split) <;>
+    simp (config := { contextual := true }) [ARep.parts, AParts.join, AParts.atTop, AParts.empty]
+
+theorem forall₂_mem_right' {α β : Type} {R : α → β → Prop} :
+    ∀ {l1 : List α} {l2 : List β}, List.Forall₂ R l1 l2 → ∀ {b : β}, b ∈ l2 → ∃ a ∈ l1, R a b
+  | _, _, .nil, _, h => by cases h
+  | _, _, .cons h t, _, hb => by
+    rcases List.mem_cons.mp hb with rfl | hb
+    · exact ⟨_, List.mem_cons_self, h⟩
+    · obtain ⟨a, ha, hr⟩ := forall₂_mem_right' t hb
+      exact ⟨a, List.mem_cons_of_mem _ ha, hr⟩
+
+/-- Distinct cells stand for distinct values in a well-formed heap. -/
+theorem forall₂_valueRep_nodup {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : WfHeap nodes heap) {α : Type} {f : α → Value} :
+    ∀ {ls : List Nat} {vs : List α},
+      List.Forall₂ (fun i v => ValueRep nodes heap i (f v)) ls vs → ls.Nodup → vs.Nodup
+  | _, _, .nil, _ => List.nodup_nil
+  | _, _, .cons h t, hn => by
+    rw [List.nodup_cons] at hn ⊢
+    refine ⟨fun hv => ?_, forall₂_valueRep_nodup hw t hn.2⟩
+    obtain ⟨i', hi', hr⟩ := forall₂_mem_right' t hv
+    exact hn.1 (valueRep_inj hw _ _ _ hr h ▸ hi')
+
+/-- The parts of a rep of the Rust have each value once. -/
+theorem repRep_parts_nodup {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : WfHeap nodes heap) {r : eval.query.table.Rep} {C : ARep} (h : RepRep nodes heap r C) :
+    C.parts.lists.Nodup ∧ C.parts.insts.Nodup ∧ C.parts.other.Nodup := by
+  have hp : ∀ {p : eval.query.table.Parts} {q : AParts}, PartsRep nodes heap p q →
+      q.lists.Nodup ∧ q.insts.Nodup ∧ q.other.Nodup := by
+    rintro p q ⟨⟨ls, hls, hl⟩, ⟨is, his, hi⟩, ⟨os, hos, ho⟩⟩
+    exact ⟨forall₂_valueRep_nodup (f := id) hw hl hls.2.1,
+      forall₂_valueRep_nodup (f := Value.inst) hw hi his.2.1,
+      forall₂_valueRep_nodup (f := id) hw ho hos.2.1⟩
+  rcases r with p | v | ⟨f, p⟩ <;> rcases C with q | s | ⟨g, q⟩ <;> simp only [RepRep] at h
+  · exact hp h
+  · simp [ARep.parts, AParts.empty]
+  · exact hp h.2
+
+theorem same_parts : ∀ {C D : ARep}, ARep.Same C D → AParts.Same C.parts D.parts
+  | .top _, .top _, h => h
+  | .single _, .single _, _ => AParts.Same.refl _
+  | .plain _ _, .plain _ _, h => h.2
+
+/-- **The size of a join** of the Rust: at most the ids of both reps. -/
+theorem same_join_size {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : WfHeap nodes heap) {r : eval.query.table.Rep} {C : ARep} (hC : RepRep nodes heap r C)
+    (eqv : Value → Value → Bool) {A B : ARep} (hs : ARep.Same C (ARep.join eqv A B)) :
+    C.size ≤ A.size + B.size := by
+  obtain ⟨n1, n2, n3⟩ := repRep_parts_nodup hw hC
+  obtain ⟨s1, s2, s3⟩ := same_parts hs
+  obtain ⟨j1, j2, j3⟩ := join_parts_sub eqv A B
+  have l1 := (n1.subperm (fun v hv => j1 v ((s1 v).mp hv))).length_le
+  have l2 := (n2.subperm (fun v hv => j2 v ((s2 v).mp hv))).length_le
+  have l3 := (n3.subperm (fun v hv => j3 v ((s3 v).mp hv))).length_le
+  simp only [List.length_append] at l1 l2 l3
+  simp only [ARep.size, AParts.size]
+  omega
+
+/-! ## The join of the member places -/
+
+/-- The outcomes of the member places `l`. -/
+def MemT (w : World) (l : List Place) (o : Outcome) : Prop := ∃ ρ ∈ l, MayOut w ρ o
+
+/-- The reads of `AStep.member` over the member places `l` and the operand `σ`: the operand and a
+member place, when the member place may have an outcome. -/
+def MemR (w : World) (σ : Place) (l : List Place) (ρ : Place) : Prop :=
+  ∃ ρ' ∈ l, (∃ o, MayOut w ρ' o) ∧ (ρ = σ ∨ ρ = ρ')
+
+theorem isNone_iff (a : ARep) : a.isNone = true ↔ ∃ P, a = .plain false P ∧ P.isEmpty = true := by
+  rcases a with p | r | ⟨f, p⟩
+  · simp [ARep.isNone]
+  · simp [ARep.isNone]
+  · cases f <;> simp [ARep.isNone]
+
+open Classical in
+theorem mem_addRead (rs : List Place) (π ρ : Place) :
+    ρ ∈ (if π ∈ rs then rs else rs ++ [π]) ↔ ρ ∈ rs ∨ ρ = π := by
+  by_cases h : π ∈ rs
+  · simp only [h, ↓reduceIte]
+    constructor
+    · exact Or.inl
+    · rintro (h' | rfl)
+      · exact h'
+      · exact h
+  · simp [h]
+
+open Classical in
+theorem length_addRead (rs : List Place) (π : Place) :
+    (if π ∈ rs then rs else rs ++ [π]).length ≤ rs.length + 1 := by
+  split <;> simp
+
+theorem sum_take_le (f : Place → Nat) (l : List Place) (n : Nat) :
+    ((l.take n).map f).sum ≤ (l.map f).sum := by
+  conv_rhs => rw [← List.take_append_drop n l]
+  simp only [List.map_append, List.sum_append]
+  omega
+
+open Classical in
+/-- **The last loop of `abstract_member`**: the reps of the member places `πs` that have an
+outcome are joined, and the operand `σ` and those places are read. -/
+theorem member_join_spec {w : World} {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hn : WfExprs nodes) (hw : WfHeap nodes heap) {rr : eval.query.astep.ReadReps}
+    {ps : List Place} {R : Place → ARec} (h : ReadRepsRep nodes heap rr ps R)
+    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) {fr ex : Usize} {σ : Place}
+    (hσ : PlaceRep nodes heap { frame := fr, expr := ex } σ)
+    {mps : alloc.vec.Vec eval.outcome.Place} {πs : List Place}
+    (hm : List.Forall₂ (PlaceRep nodes heap) mps.val πs) (hin : ∀ ρ ∈ πs, ρ ∈ ps)
+    (hroom : (πs.map fun ρ => (R ρ).rep.size).sum + 2 ≤ Usize.max)
+    (hroomr : 2 * πs.length + 2 ≤ Usize.max)
+    {g : eval.query.astep.Gathered} (hg : GatheredRep nodes heap g ARep.empty [] false) :
+    eval.query.astep.abstract_member_loop2 rr fr ex mps g 0#usize ⦃ g' =>
+      ∃ C rs, RepRep nodes heap g'.rep C ∧ Exact (Clo (MemT w πs)) C ∧
+        List.Forall₂ (PlaceRep nodes heap) g'.reads.val rs ∧ rs.Nodup ∧
+        ∀ ρ, ρ ∈ rs ↔ MemR w σ πs ρ ⦄ := by
+  have hlen : mps.val.length = πs.length := hm.length_eq
+  have heqv : ∀ r s : Value, r.Rigid → s.Rigid →
+      ((fun x y => @decide (x = y) (Classical.propDecidable _)) r s = true ↔ r = s) :=
+    fun r s _ _ => by simp
+  unfold eval.query.astep.abstract_member_loop2
+  apply loop.spec_decr_nat
+    (measure := fun x : eval.query.astep.Gathered × Usize => πs.length - x.2.val)
+    (inv := fun x => x.2.val ≤ πs.length ∧ ∃ C rs, RepRep nodes heap x.1.rep C ∧
+      Exact (Clo (MemT w (πs.take x.2.val))) C ∧
+      C.size ≤ ((πs.take x.2.val).map fun ρ => (R ρ).rep.size).sum ∧
+      SeenRep nodes heap x.1.reads.val x.1.seen rs ∧ rs.length ≤ 2 * x.2.val ∧
+      ∀ ρ, ρ ∈ rs ↔ MemR w σ (πs.take x.2.val) ρ)
+  · rintro ⟨g1, k⟩ ⟨hk, C, rs, hC, hx, hsz, hs, hl, hr⟩
+    dsimp only at hk hC hx hsz hs hl hr ⊢
+    unfold eval.query.astep.abstract_member_loop2.body
+    by_cases hlt : k < alloc.vec.Vec.len mps
+    · have hlt' : k.val < πs.length := by
+        have := alloc.vec.Vec.len_val mps
+        rw [← hlen]; scalar_tac
+      obtain ⟨ρ, hρ⟩ : ∃ ρ, πs[k.val]? = some ρ := ⟨_, List.getElem?_eq_getElem hlt'⟩
+      obtain ⟨p, hp, hpr⟩ := Lists.forall₂_getElem?_right hm hρ
+      have hρm : ρ ∈ πs := List.mem_of_getElem? hρ
+      have hρA := hA ρ (hin ρ hρm)
+      have htake : πs.take (k.val + 1) = πs.take k.val ++ [ρ] := by
+        rw [List.take_add_one, hρ]; rfl
+      have hsum : ((πs.take k.val).map fun ρ => (R ρ).rep.size).sum + (R ρ).rep.size ≤
+          (πs.map fun ρ => (R ρ).rep.size).sum := by
+        have := sum_take_le (fun ρ => (R ρ).rep.size) πs (k.val + 1)
+        rw [htake, List.map_append, List.sum_append] at this
+        simpa using this
+      simp only [hlt, ↓reduceIte, vec_index_ok hp, bind_ok]
+      obtain ⟨o, ho, hon, hos⟩ := spec_imp_exists (readReps_rep_spec hn hw h hpr)
+      rw [ho, bind_ok]
+      obtain ⟨x, rfl⟩ : ∃ x, o = some x :=
+        Option.ne_none_iff_exists'.mp (fun h' => (hon.mp h') (hin ρ hρm))
+      obtain ⟨-, hxr⟩ := hos x rfl
+      simp only
+      obtain ⟨b, hb, hbr⟩ := spec_imp_exists (rep_is_empty_spec hxr)
+      rw [hb, bind_ok]
+      have hnone : (R ρ).rep.isNone = b := by
+        cases b with
+        | true => exact (isNone_iff _).mpr (hbr.mp rfl)
+        | false =>
+          cases hi : (R ρ).rep.isNone
+          · rfl
+          · exact absurd (hbr.mpr ((isNone_iff _).mp hi)) (by simp)
+      have hex := exact_isNone (rep_exact hρA)
+      cases b with
+      | true =>
+        have hno : ∀ o, ¬ MayOut w ρ o := hex.mp hnone
+        simp only [↓reduceIte, bind_ok]
+        obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
+        rw [hk1, bind_ok, spec_ok]
+        have hk1' : k1.val = k.val + 1 := by simpa using hk1v
+        dsimp only
+        refine ⟨⟨by omega, C, rs, hC, ?_, ?_, hs, by omega, fun ρ' => ?_⟩, by omega⟩
+        · rw [hk1', htake]
+          refine exact_congr (clo_congr (fun o => ?_)) hx
+          simp only [MemT, List.mem_append, List.mem_singleton]
+          constructor
+          · rintro ⟨ρ', h1, h2⟩
+            exact ⟨ρ', Or.inl h1, h2⟩
+          · rintro ⟨ρ', h1 | rfl, h2⟩
+            · exact ⟨ρ', h1, h2⟩
+            · exact absurd h2 (hno o)
+        · rw [hk1', htake, List.map_append, List.sum_append]
+          omega
+        · rw [hr ρ', hk1', htake]
+          simp only [MemR, List.mem_append, List.mem_singleton]
+          constructor
+          · rintro ⟨ρ'', h1, h2⟩
+            exact ⟨ρ'', Or.inl h1, h2⟩
+          · rintro ⟨ρ'', h1 | rfl, ⟨o, h2⟩, h3⟩
+            · exact ⟨ρ'', h1, ⟨o, h2⟩, h3⟩
+            · exact absurd h2 (hno o)
+      | false =>
+        have hsome : ∃ o, MayOut w ρ o := by
+          by_contra hc
+          push Not at hc
+          rw [hex.mpr hc] at hnone
+          cases hnone
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        obtain ⟨rj, hrj, C', hC', hCs⟩ := spec_imp_exists (rep_join_spec_wf hw hC hxr (by omega))
+        have hsz' := same_join_size hw hC' _ hCs
+        have hjx : Exact (Clo (Union (MemT w (πs.take k.val)) (MayOut w ρ)))
+            (ARep.join (fun x y => @decide (x = y) (Classical.propDecidable _)) C (R ρ).rep) :=
+          join_exact_clo heqv hx (exact_clo (rep_exact hρA))
+        have hgr : GatheredRep nodes heap { g1 with rep := rj } C' rs g1.any :=
+          ⟨hC', hs, rfl⟩
+        obtain ⟨g2, hg2e, hg2, hg2r⟩ := spec_imp_exists (gathered_read_spec hn hw hgr hσ (by omega))
+        obtain ⟨g3, hg3e, hg3, hg3r⟩ := spec_imp_exists (gathered_read_spec hn hw hg2 hpr
+          (by have := length_addRead rs σ; omega))
+        simp only [hrj, hg2e, hg3e, bind_ok]
+        obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
+        rw [hk1, bind_ok, spec_ok]
+        have hk1' : k1.val = k.val + 1 := by simpa using hk1v
+        dsimp only
+        have l1 := length_addRead rs σ
+        have l2 := length_addRead (if σ ∈ rs then rs else rs ++ [σ]) ρ
+        refine ⟨⟨by omega, C', _, hg3.1, ?_, ?_, hg3.2.1, by omega, fun ρ' => ?_⟩, by omega⟩
+        · rw [hk1', htake]
+          refine exact_same (aRep_same_symm hCs) (exact_congr (clo_congr (fun o => ?_)) hjx)
+          simp only [RecordJoin.Union, MemT, List.mem_append, List.mem_singleton]
+          constructor
+          · rintro (⟨ρ', h1, h2⟩ | h2)
+            · exact ⟨ρ', Or.inl h1, h2⟩
+            · exact ⟨ρ, Or.inr rfl, h2⟩
+          · rintro ⟨ρ', h1 | rfl, h2⟩
+            · exact Or.inl ⟨ρ', h1, h2⟩
+            · exact Or.inr h2
+        · rw [hk1', htake, List.map_append, List.sum_append]
+          simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
+          omega
+        · rw [mem_addRead, mem_addRead, hr ρ', hk1', htake]
+          simp only [MemR, List.mem_append, List.mem_singleton]
+          constructor
+          · rintro ((⟨ρ'', h1, h2⟩ | h) | h)
+            · exact ⟨ρ'', Or.inl h1, h2⟩
+            · exact ⟨ρ, Or.inr rfl, hsome, Or.inl h⟩
+            · exact ⟨ρ, Or.inr rfl, hsome, Or.inr h⟩
+          · rintro ⟨ρ'', h1 | rfl, h2, h3 | h3⟩
+            · exact Or.inl (Or.inl ⟨ρ'', h1, h2, Or.inl h3⟩)
+            · exact Or.inl (Or.inl ⟨ρ'', h1, h2, Or.inr h3⟩)
+            · exact Or.inl (Or.inr h3)
+            · exact Or.inr h3
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      have hge : πs.length ≤ k.val := by
+        have := alloc.vec.Vec.len_val mps
+        rw [← hlen]; scalar_tac
+      rw [List.take_of_length_le hge] at hx hr
+      exact ⟨C, rs, hC, hx, hs.1, hs.2.1, hr⟩
+  · refine ⟨by simp, ARep.empty, [], hg.1, ?_, by simp [ARep.size, ARep.parts, ARep.empty, AParts.empty,
+      AParts.size], hg.2.1, by simp, fun ρ => ?_⟩
+    · refine exact_congr (clo_congr (fun o => ?_)) exact_empty
+      simp [MemT]
+    · simp [MemR]
+
+/-! ## The copies of the loops -/
+
+theorem member_loop4_eq :
+    eval.query.astep.abstract_member_loop4 = eval.query.astep.abstract_member_loop2 := by
+  funext rr i i1 ps g k
+  unfold eval.query.astep.abstract_member_loop4 eval.query.astep.abstract_member_loop2
+  rfl
+
+theorem member_loop7_eq :
+    eval.query.astep.abstract_member_loop7 = eval.query.astep.abstract_member_loop2 := by
+  funext rr i i1 ps g k
+  unfold eval.query.astep.abstract_member_loop7 eval.query.astep.abstract_member_loop2
+  rfl
+
+theorem member_loop5_eq :
+    eval.query.astep.abstract_member_loop5 = eval.query.astep.abstract_member_loop0 := by
+  funext parts v i
+  unfold eval.query.astep.abstract_member_loop5 eval.query.astep.abstract_member_loop0
+  rfl
+
+theorem member_loop3_eq :
+    eval.query.astep.abstract_member_loop3 = eval.query.astep.abstract_member_loop1 := by
+  funext v v1 v2 v3 i a t r heap l insts ps i1
+  unfold eval.query.astep.abstract_member_loop3 eval.query.astep.abstract_member_loop1
+  rfl
+
+theorem member_loop6_eq :
+    eval.query.astep.abstract_member_loop6 = eval.query.astep.abstract_member_loop1 := by
+  funext v v1 v2 v3 i a t r heap l insts ps i1
+  unfold eval.query.astep.abstract_member_loop6 eval.query.astep.abstract_member_loop1
+  rfl
+
+/-! ## The instances of the operand -/
+
+/-- The first loop of `abstract_member`: the instances of the parts, in order. -/
+theorem member_insts_spec (parts : eval.query.table.Parts) :
+    eval.query.astep.abstract_member_loop0 parts (alloc.vec.Vec.new Usize) 0#usize ⦃ r =>
+      r.val = parts.insts.items.val ⦄ := by
+  unfold eval.query.astep.abstract_member_loop0
+  apply loop.spec_decr_nat
+    (measure := fun q : alloc.vec.Vec Usize × Usize => parts.insts.items.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ parts.insts.items.val.length ∧
+      q.1.val = parts.insts.items.val.take q.2.val)
+  · rintro ⟨v, j⟩ ⟨hj, hv⟩
+    dsimp only at hj hv ⊢
+    unfold eval.query.astep.abstract_member_loop0.body
+    by_cases hlt : j < alloc.vec.Vec.len parts.insts.items
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : j.val < parts.insts.items.val.length := by scalar_tac
+      have hmax := parts.insts.items.property
+      rw [vec_index_ok (List.getElem?_eq_getElem hlt'), bind_ok]
+      obtain ⟨v1, hv1, hv1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v
+        parts.insts.items.val[j.val] (by rw [hv]; simp [List.length_take]; scalar_tac))
+      rw [hv1, bind_ok]
+      obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
+      rw [hj1, bind_ok, spec_ok]
+      have hj1' : j1.val = j.val + 1 := by simpa using hj1v
+      refine ⟨⟨?_, ?_⟩, ?_⟩
+      · show j1.val ≤ _
+        omega
+      · show v1.val = _
+        rw [hv1v, hv, hj1', List.take_succ_eq_append_getElem hlt']
+      · show _ - j1.val < _ - j.val
+        omega
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      have hge : parts.insts.items.val.length ≤ j.val := by scalar_tac
+      rw [hv, List.take_of_length_le hge]
+  · exact ⟨by simp, by simp⟩
+
+/-! ## The member places -/
+
+/-- The place of the member `l` of the instance `j`, when its definition has the member. -/
+def memberPlace (P : Program) (l : Nat) (j : Instance) : Option Place :=
+  (P.definitions[j.definition]?).bind fun D => (D.member l).map fun m => ⟨j.frame l, m.expr⟩
+
+/-- The second loop of `abstract_member`: the place of the member of each instance, in order. -/
+theorem member_places_spec {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep ctx.program P)
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables)
+    (hI : Lemma.Machine.GvInternAt ctx.program.exprs.nodes.val) {heap : eval.heap.Heap}
+    (hw : WfHeap ctx.program.exprs.nodes.val heap) (hcs : CellsSmall heap)
+    {l : Usize} {lab : Nat} (hl : NatRep l lab)
+    {insts : alloc.vec.Vec Usize} {js : List Instance}
+    (hi : List.Forall₂ (fun i j => ValueRep ctx.program.exprs.nodes.val heap i.val (.inst j))
+      insts.val js)
+    (hmem : ∀ j ∈ js, ∃ ρ, memberPlace P lab j = some ρ)
+    (hroom : heap.cells.val.length + js.length + 2 ≤ Usize.max) :
+    eval.query.astep.abstract_member_loop1 ctx.program.exprs.nodes ctx.program.exprs.slots
+      ctx.program.definitions ctx.program.measures ctx.program.root ctx.annotations ctx.tables
+      ctx.request heap l insts (alloc.vec.Vec.new eval.outcome.Place) 0#usize ⦃ r =>
+      HeapExtends heap r.1 ∧ WfHeap ctx.program.exprs.nodes.val r.1 ∧ CellsSmall r.1 ∧
+        r.1.cells.val.length ≤ heap.cells.val.length + js.length ∧
+        ∃ πs, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.1) r.2.val πs ∧
+          List.Forall₂ (fun j ρ => memberPlace P lab j = some ρ) js πs ⦄ := by
+  have hlen : insts.val.length = js.length := hi.length_eq
+  have hctx : (⟨⟨⟨ctx.program.exprs.nodes, ctx.program.exprs.slots⟩, ctx.program.definitions,
+      ctx.program.measures, ctx.program.root⟩, ctx.annotations, ctx.tables, ctx.request⟩ :
+      eval.context.Ctx) = ctx := rfl
+  unfold eval.query.astep.abstract_member_loop1
+  apply loop.spec_decr_nat
+    (measure := fun q : eval.heap.Heap × alloc.vec.Vec eval.outcome.Place × Usize =>
+      js.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ js.length ∧ HeapExtends heap q.1 ∧
+      WfHeap ctx.program.exprs.nodes.val q.1 ∧ CellsSmall q.1 ∧
+      q.1.cells.val.length ≤ heap.cells.val.length + q.2.2.val ∧
+      ∃ πs, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val q.1) q.2.1.val πs ∧
+        List.Forall₂ (fun j ρ => memberPlace P lab j = some ρ) (js.take q.2.2.val) πs)
+  · rintro ⟨h1, v, k⟩ ⟨hk, hx, hw1, hcs1, hl1, πs, hv, hπs⟩
+    dsimp only at hk hx hw1 hcs1 hl1 hv hπs ⊢
+    unfold eval.query.astep.abstract_member_loop1.body
+    by_cases hlt : k < alloc.vec.Vec.len insts
+    · have hlt' : k.val < js.length := by
+        have := alloc.vec.Vec.len_val insts
+        rw [← hlen]; scalar_tac
+      obtain ⟨j, hj⟩ : ∃ j, js[k.val]? = some j := ⟨_, List.getElem?_eq_getElem hlt'⟩
+      obtain ⟨x, hxe, hxr⟩ := Lists.forall₂_getElem?_right hi hj
+      have hxr1 := gv_valueRep_ext hx hxr
+      simp only [hlt, ↓reduceIte, vec_index_ok hxe, bind_ok]
+      obtain ⟨o, ho, J, rfl, hJ⟩ := spec_imp_exists (gv_instance_of_value hxr1)
+      rw [ho, bind_ok]
+      simp only
+      obtain ⟨d, hd, hdr⟩ := spec_imp_exists (gv_instance_definition hJ)
+      rw [hd, bind_ok]
+      obtain ⟨ρ, hρ⟩ := hmem j (List.mem_of_getElem? hj)
+      obtain ⟨r, hr, hrr⟩ := spec_imp_exists (given_member hp hT d l)
+      rw [hctx, hr, bind_ok]
+      simp only [memberPlace, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hρ
+      obtain ⟨D, hD, m, hm, rfl⟩ := hρ
+      rw [hdr.1, hD] at hrr
+      simp only [hl.1, hm] at hrr
+      obtain ⟨mr, rfl, hmr⟩ := hrr
+      simp only
+      obtain ⟨⟨pl, h2⟩, hpl, hx2, hl2, hw2, hcs2, hpr⟩ := spec_imp_exists
+        (Lemma.Machine.member_place_spec hI hw1 (by omega) hcs1 hJ hl hmr.2.2.2)
+      dsimp only at hx2 hl2 hw2 hcs2 hpr
+      simp only [hpl, bind_ok, Std.uncurry_apply_pair]
+      obtain ⟨v1, hv1, hv1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v pl (by
+        have e1 := hv.length_eq
+        have e2 := hπs.length_eq
+        simp only [List.length_take] at e2
+        omega))
+      rw [hv1, bind_ok]
+      obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
+      rw [hk1, bind_ok, spec_ok]
+      have hk1' : k1.val = k.val + 1 := by simpa using hk1v
+      have htake : js.take (k.val + 1) = js.take k.val ++ [j] := by
+        rw [List.take_add_one, hj]; rfl
+      dsimp only
+      refine ⟨⟨by omega, heapExtends_trans hx hx2, hw2, hcs2, by omega,
+        πs ++ [⟨j.frame lab, m.expr⟩], ?_, ?_⟩, by omega⟩
+      · rw [hv1v]
+        exact List.rel_append (hv.imp fun _ _ hq => ⟨Lists.frameMono hx2 hq.1, hq.2⟩)
+          (.cons hpr .nil)
+      · rw [hk1', htake]
+        refine List.rel_append hπs (.cons ?_ .nil)
+        simp [memberPlace, hD, hm]
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      have hge : js.length ≤ k.val := by
+        have := alloc.vec.Vec.len_val insts
+        rw [← hlen]; scalar_tac
+      rw [List.take_of_length_le hge] at hπs
+      exact ⟨hx, hw1, hcs1, by omega, πs, hv, hπs⟩
+  · exact ⟨by simp, heapExtends_refl heap, hw, hcs, by simp, [], by simp, by simp⟩
+
+/-! ## `need_all` -/
+
+open Classical in
+/-- The first loop of `need_all`: the places of `ps` without a set, in order. -/
+theorem need_all_loop0_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hn : WfExprs nodes) (hw : WfHeap nodes heap) {rr : eval.query.astep.ReadReps}
+    {qs : List Place} {R : Place → ARec} (h : ReadRepsRep nodes heap rr qs R)
+    {ps : Slice eval.outcome.Place} {πs : List Place}
+    (hp : List.Forall₂ (PlaceRep nodes heap) ps.val πs) :
+    eval.query.astep.need_all_loop0 rr ps (alloc.vec.Vec.new eval.outcome.Place) 0#usize ⦃ r =>
+      List.Forall₂ (PlaceRep nodes heap) r.val (πs.filter fun π => π ∉ qs) ⦄ := by
+  have hlen : ps.val.length = πs.length := hp.length_eq
+  unfold eval.query.astep.need_all_loop0
+  apply loop.spec_decr_nat
+    (measure := fun q : alloc.vec.Vec eval.outcome.Place × Usize => πs.length - q.2.val)
+    (inv := fun q => q.2.val ≤ πs.length ∧
+      List.Forall₂ (PlaceRep nodes heap) q.1.val ((πs.take q.2.val).filter fun π => π ∉ qs))
+  · rintro ⟨v, k⟩ ⟨hk, hv⟩
+    dsimp only at hk hv ⊢
+    unfold eval.query.astep.need_all_loop0.body
+    by_cases hlt : k < Slice.len ps
+    · have hlt' : k.val < πs.length := by
+        have := Slice.len_val ps
+        rw [← hlen]; scalar_tac
+      obtain ⟨ρ, hρ⟩ : ∃ ρ, πs[k.val]? = some ρ := ⟨_, List.getElem?_eq_getElem hlt'⟩
+      obtain ⟨p, hpe, hpr⟩ := Lists.forall₂_getElem?_right hp hρ
+      have htake : πs.take (k.val + 1) = πs.take k.val ++ [ρ] := by
+        rw [List.take_add_one, hρ]; rfl
+      have hvl : v.val.length ≤ k.val := by
+        have := hv.length_eq
+        have := List.length_filter_le (fun π => decide (π ∉ qs)) (πs.take k.val)
+        simp only [List.length_take] at this
+        omega
+      simp only [hlt, ↓reduceIte, Lists.slice_index_ok _ _ _ hpe, bind_ok]
+      obtain ⟨b, hb, hbr⟩ := spec_imp_exists (readReps_has_spec hn hw h hpr)
+      rw [hb, bind_ok]
+      cases b with
+      | true =>
+        simp only [↓reduceIte, bind_ok]
+        have hv' : List.Forall₂ (PlaceRep nodes heap) v.val
+            ((πs.take (k.val + 1)).filter fun π => π ∉ qs) := by
+          rw [htake, List.filter_append]
+          have hin : ρ ∈ qs := hbr.mp rfl
+          simpa [hin] using hv
+        obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
+        rw [hk1, bind_ok, spec_ok]
+        have hk1' : k1.val = k.val + 1 := by simpa using hk1v
+        dsimp only
+        rw [hk1']
+        exact ⟨⟨by omega, hv'⟩, by omega⟩
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        obtain ⟨v1, hv1, hv1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v p (by
+          have := hp.length_eq
+          have := ps.property
+          scalar_tac))
+        rw [hv1, bind_ok]
+        have hv' : List.Forall₂ (PlaceRep nodes heap) v1.val
+            ((πs.take (k.val + 1)).filter fun π => π ∉ qs) := by
+          rw [htake, List.filter_append, hv1v]
+          have hin : ρ ∉ qs := fun h' => absurd (hbr.mpr h') (by simp)
+          simpa [hin] using List.rel_append hv (.cons hpr .nil)
+        obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
+        rw [hk1, bind_ok, spec_ok]
+        have hk1' : k1.val = k.val + 1 := by simpa using hk1v
+        dsimp only
+        rw [hk1']
+        exact ⟨⟨by omega, hv'⟩, by omega⟩
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      have hge : πs.length ≤ k.val := by
+        have := Slice.len_val ps
+        rw [← hlen]; scalar_tac
+      rw [List.take_of_length_le hge] at hv
+      exact hv
+  · exact ⟨by simp, by simp⟩
+
+/-- The second loop of `need_all`: the places without a set after the first go to `more`. -/
+theorem need_all_loop1_spec (more missing : alloc.vec.Vec eval.outcome.Place)
+    (hroom : more.val.length + missing.val.length ≤ Usize.max) :
+    eval.query.astep.need_all_loop1 more missing 1#usize ⦃ r =>
+      r.val = more.val ++ missing.val.drop 1 ⦄ := by
+  unfold eval.query.astep.need_all_loop1
+  apply loop.spec_decr_nat
+    (measure := fun q : alloc.vec.Vec eval.outcome.Place × Usize =>
+      missing.val.length + 1 - q.2.val)
+    (inv := fun q => 1 ≤ q.2.val ∧ q.2.val ≤ missing.val.length + 1 ∧
+      q.1.val = more.val ++ (missing.val.take q.2.val).drop 1)
+  · rintro ⟨v, j⟩ ⟨hj1, hj, hv⟩
+    dsimp only at hj1 hj hv ⊢
+    unfold eval.query.astep.need_all_loop1.body
+    by_cases hlt : j < alloc.vec.Vec.len missing
+    · have hlt' : j.val < missing.val.length := by scalar_tac
+      simp only [hlt, ↓reduceIte]
+      rw [vec_index_ok (List.getElem?_eq_getElem hlt'), bind_ok]
+      obtain ⟨v1, hv1, hv1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v
+        missing.val[j.val] (by rw [hv]; simp [List.length_take]; omega))
+      rw [hv1, bind_ok]
+      obtain ⟨j1, hj1e, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
+      rw [hj1e, bind_ok, spec_ok]
+      have hj1' : j1.val = j.val + 1 := by simpa using hj1v
+      refine ⟨⟨?_, ?_, ?_⟩, ?_⟩
+      · show 1 ≤ j1.val
+        omega
+      · show j1.val ≤ _
+        omega
+      · show v1.val = _
+        rw [hv1v, hv, hj1', List.take_succ_eq_append_getElem hlt',
+          List.drop_append_of_le_length (by simp; omega), List.append_assoc]
+      · show _ - j1.val < _ - j.val
+        omega
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      have hge : missing.val.length ≤ j.val := by scalar_tac
+      rw [hv, List.take_of_length_le hge]
+  · exact ⟨by simp, by simp, by simp⟩
+
+open Classical in
+/-- **`need_all`**: `Ok` exactly when every place of `ps` has a set; otherwise the first place
+without one is the error and the others without one go to `more`, in order. -/
+theorem need_all_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hn : WfExprs nodes) (hw : WfHeap nodes heap) {rr : eval.query.astep.ReadReps}
+    {qs : List Place} {R : Place → ARec} (h : ReadRepsRep nodes heap rr qs R)
+    {ps : Slice eval.outcome.Place} {πs : List Place}
+    (hp : List.Forall₂ (PlaceRep nodes heap) ps.val πs) (more : alloc.vec.Vec eval.outcome.Place)
+    (hroom : more.val.length + πs.length ≤ Usize.max) :
+    eval.query.astep.need_all rr ps more ⦃ r =>
+      ∃ miss : List eval.outcome.Place,
+        List.Forall₂ (PlaceRep nodes heap) miss (πs.filter fun π => π ∉ qs) ∧
+        (r.1 = .Ok () ↔ miss = []) ∧ (∀ q, r.1 = .Err q ↔ miss.head? = some q) ∧
+        r.2.val = more.val ++ miss.drop 1 ⦄ := by
+  unfold eval.query.astep.need_all
+  refine spec_bind (need_all_loop0_spec hn hw h hp) ?_
+  intro missing hm
+  have hml : missing.val.length ≤ πs.length := by
+    have := hm.length_eq
+    have := List.length_filter_le (fun π => decide (π ∉ qs)) πs
+    omega
+  simp only [alloc.vec.Vec.is_empty, bind_ok]
+  by_cases he : missing.val.length = 0
+  · have hnil : missing.val = [] := List.eq_nil_of_length_eq_zero he
+    simp only [he, decide_true, ↓reduceIte, spec_ok]
+    exact ⟨[], by rw [← hnil]; exact hm, by simp, fun q => by simp, by simp⟩
+  · simp only [he, decide_false, Bool.false_eq_true, ↓reduceIte]
+    refine spec_bind (need_all_loop1_spec more missing (by omega)) ?_
+    intro more1 hmore
+    obtain ⟨x, xs, hxs⟩ : ∃ x xs, missing.val = x :: xs := by
+      cases hc : missing.val with
+      | nil => exact absurd (by rw [hc]; rfl) he
+      | cons x xs => exact ⟨x, xs, rfl⟩
+    rw [vec_index_ok (by rw [hxs]; rfl : missing.val[(0#usize).val]? = some x), bind_ok, spec_ok]
+    refine ⟨missing.val, hm, by simp [hxs], fun q => ?_, hmore⟩
+    simp [hxs]
+
+/-! ## `abstract_member` -/
+
+/-- The member places of the instances of a rep, in order. -/
+def memberPlaces (P : Program) (l : Nat) (a : ARep) : List Place :=
+  a.parts.insts.filterMap (memberPlace P l)
+
+theorem forall₂_filterMap {f : Instance → Option Place} :
+    ∀ {js : List Instance} {πs : List Place}, List.Forall₂ (fun j ρ => f j = some ρ) js πs →
+      πs = js.filterMap f
+  | _, _, .nil => rfl
+  | _, _, .cons h t => by
+    rw [List.filterMap_cons, h]
+    exact congrArg _ (forall₂_filterMap t)
+
+theorem mem_memberPlaces {w : World} {σ : Place} {a : ARec} (hR : ARec.Rep w σ a) (l : Nat)
+    (ρ : Place) :
+    ρ ∈ memberPlaces w.ctx.prog l a.rep ↔ ∃ j D m, MayOut w σ (.val (.inst j)) ∧
+      w.ctx.prog.definitions[j.definition]? = some D ∧ D.member l = some m ∧
+      ρ = ⟨j.frame l, m.expr⟩ := by
+  simp only [memberPlaces, List.mem_filterMap, memberPlace, Option.bind_eq_some_iff,
+    Option.map_eq_some_iff]
+  constructor
+  · rintro ⟨j, hj, D, hD, m, hm, rfl⟩
+    exact ⟨j, D, m, (hR.insts j).mpr hj, hD, hm, rfl⟩
+  · rintro ⟨j, D, m, hj, hD, hm, rfl⟩
+    exact ⟨j, (hR.insts j).mp hj, D, hD, m, hm, rfl⟩
+
+theorem memR_iff {w : World} {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty}
+    {a : ARec} (hR : ARec.Rep w ⟨Φ, e⟩ a) (ρ : Place) :
+    MemR w ⟨Φ, e⟩ (memberPlaces w.ctx.prog l a.rep) ρ ↔
+      MemberRead w ⟨Φ, .project e l ds ty⟩ ρ := by
+  constructor
+  · rintro ⟨ρ', hρ', ⟨o, ho⟩, h⟩
+    obtain ⟨j, D, m, hj, hD, hm, rfl⟩ := (mem_memberPlaces hR l ρ').mp hρ'
+    exact ⟨Φ, e, l, ds, ty, j, D, m, o, rfl, hj, hD, hm, ho, h⟩
+  · rintro ⟨Φ', e', l', ds', ty', j, D, m, o, he, hj, hD, hm, ho, h⟩
+    cases he
+    exact ⟨_, (mem_memberPlaces hR l _).mpr ⟨j, D, m, hj, hD, hm, rfl⟩, ⟨o, ho⟩, h⟩
+
+theorem memT_exact {w : World} {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty}
+    {a : ARec} (hR : ARec.Rep w ⟨Φ, e⟩ a) {C : ARep}
+    (h : Exact (Clo (MemT w (memberPlaces w.ctx.prog l a.rep))) C) :
+    Exact (Clo (MemberOut w ⟨Φ, .project e l ds ty⟩)) C := by
+  refine exact_congr (clo_congr (fun o => ?_)) h
+  rw [memberOut_iff (mem_memberPlaces hR l)]
+  rfl
+
+open Classical in
+/-- **`abstract_member`** (B6's premises for `AStep.member`): when the operand has no set it is the
+error; when some member places have none, the first is the error and the others go to `more`;
+otherwise the rep is exact for the closure of the outcomes of `AStep.member` and the reads, each
+once, are those of `AStep.member`. -/
+theorem abstract_member_spec {w : World} {ctx : eval.context.Ctx}
+    (hn : WfExprs ctx.program.exprs.nodes.val) (hp : ProgramRep ctx.program w.ctx.prog)
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables)
+    (hI : Lemma.Machine.GvInternAt ctx.program.exprs.nodes.val) {heap : eval.heap.Heap}
+    (hw : WfHeap ctx.program.exprs.nodes.val heap) (hcs : CellsSmall heap)
+    {rr : eval.query.astep.ReadReps} {qs : List Place} {R : Place → ARec}
+    (h : ReadRepsRep ctx.program.exprs.nodes.val heap rr qs R)
+    (hA : ∀ ρ ∈ qs, ARec.Rep w ρ (R ρ)) {place : eval.outcome.Place} {Φ : Frame} {e : Expr}
+    {lab : Nat} {ds : Finset Nat} {ty : Ty}
+    (hpl : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, .project e lab ds ty⟩)
+    (more : alloc.vec.Vec eval.outcome.Place)
+    (hmem : ∀ j, MayOut w ⟨Φ, e⟩ (.val (.inst j)) → ∃ ρ, memberPlace w.ctx.prog lab j = some ρ)
+    (hroom : heap.cells.val.length + (R ⟨Φ, e⟩).rep.parts.insts.length + 2 ≤ Usize.max)
+    (hroomm : more.val.length + (R ⟨Φ, e⟩).rep.parts.insts.length ≤ Usize.max)
+    (hroomr : ((memberPlaces w.ctx.prog lab (R ⟨Φ, e⟩).rep).map fun ρ => (R ρ).rep.size).sum + 2
+      ≤ Usize.max)
+    (hroomr2 : 2 * (R ⟨Φ, e⟩).rep.parts.insts.length + 2 ≤ Usize.max) :
+    eval.query.astep.abstract_member ctx heap rr place more ⦃ r =>
+      HeapExtends heap r.2.1 ∧ WfHeap ctx.program.exprs.nodes.val r.2.1 ∧ CellsSmall r.2.1 ∧
+      (⟨Φ, e⟩ ∉ qs → ∃ q, r.1 = .Err q ∧ PlaceRep ctx.program.exprs.nodes.val r.2.1 q ⟨Φ, e⟩ ∧
+        r.2.2 = more) ∧
+      (⟨Φ, e⟩ ∈ qs → ∃ miss : List eval.outcome.Place,
+        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) miss
+          ((memberPlaces w.ctx.prog lab (R ⟨Φ, e⟩).rep).filter fun π => π ∉ qs) ∧
+        (∀ q, r.1 = .Err q ↔ miss.head? = some q) ∧ r.2.2.val = more.val ++ miss.drop 1) ∧
+      ∀ res, r.1 = .Ok res → ∃ C rs, RepRep ctx.program.exprs.nodes.val r.2.1 res.rep C ∧
+        Exact (Clo (MemberOut w ⟨Φ, .project e lab ds ty⟩)) C ∧
+        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) res.reads.val rs ∧ rs.Nodup ∧
+        ∀ ρ, ρ ∈ rs ↔ MemberRead w ⟨Φ, .project e lab ds ty⟩ ρ ⦄ := by
+  obtain ⟨hfr, hex⟩ := hpl
+  cases hex with
+  | project hnode he hl hs ht =>
+  rename_i j u dsv t
+  unfold eval.query.astep.abstract_member
+  rw [s1_node_index ctx place _ hnode, bind_ok]
+  simp only
+  have hσ : PlaceRep ctx.program.exprs.nodes.val heap { place with expr := j } ⟨Φ, e⟩ :=
+    ⟨hfr, he⟩
+  obtain ⟨o, ho, hon, hos⟩ := spec_imp_exists (readReps_rep_spec hn hw h hσ)
+  rw [ho, bind_ok]
+  by_cases hin : (⟨Φ, e⟩ : Place) ∈ qs
+  swap
+  · have : o = none := hon.mpr hin
+    subst this
+    simp only [spec_ok]
+    exact ⟨heapExtends_refl heap, hw, hcs, fun _ => ⟨_, rfl, hσ, trivial⟩, fun h' => absurd h' hin,
+      fun res hres => by cases hres⟩
+  obtain ⟨x, rfl⟩ : ∃ x, o = some x := Option.ne_none_iff_exists'.mp (fun h' => (hon.mp h') hin)
+  obtain ⟨-, hxr⟩ := hos x rfl
+  have hσA := hA _ hin
+  have hπl : (memberPlaces w.ctx.prog lab (R ⟨Φ, e⟩).rep).length ≤
+      (R ⟨Φ, e⟩).rep.parts.insts.length := List.length_filterMap_le _ _
+  rcases x with parts | sv | ⟨fl, parts⟩
+  on_goal 1 =>
+    obtain ⟨P, hP, hPr⟩ := repRep_top hxr
+    obtain ⟨v, hve, hvv⟩ := spec_imp_exists (member_insts_spec parts)
+    simp only [hve, bind_ok]
+    obtain ⟨is, his, hf⟩ := hPr.2.1
+    have hv : List.Forall₂ (fun i j => ValueRep ctx.program.exprs.nodes.val heap i.val (.inst j))
+        v.val (R ⟨Φ, e⟩).rep.parts.insts := by
+      rw [hvv, hP]
+      rw [← his.1] at hf
+      exact List.forall₂_map_left_iff.mp hf
+  on_goal 2 =>
+    obtain ⟨r0, hP, -⟩ := repRep_single hxr
+    simp only
+    rw [member_loop3_eq, member_loop4_eq]
+    have hv : List.Forall₂ (fun i j => ValueRep ctx.program.exprs.nodes.val heap i.val (.inst j))
+        (alloc.vec.Vec.new Usize).val (R ⟨Φ, e⟩).rep.parts.insts := by
+      rw [hP]
+      exact .nil
+    generalize alloc.vec.Vec.new Usize = v at hv ⊢
+  on_goal 3 =>
+    obtain ⟨P, hP, hPr⟩ := repRep_plain hxr
+    rw [member_loop5_eq]
+    obtain ⟨v, hve, hvv⟩ := spec_imp_exists (member_insts_spec parts)
+    simp only [hve, bind_ok]
+    obtain ⟨is, his, hf⟩ := hPr.2.1
+    have hv : List.Forall₂ (fun i j => ValueRep ctx.program.exprs.nodes.val heap i.val (.inst j))
+        v.val (R ⟨Φ, e⟩).rep.parts.insts := by
+      rw [hvv, hP]
+      rw [← his.1] at hf
+      exact List.forall₂_map_left_iff.mp hf
+    rw [member_loop6_eq, member_loop7_eq]
+  all_goals
+    obtain ⟨⟨heap1, mps⟩, hl1e, hx1, hw1, hcs1, -, πs, hπ1, hπs⟩ := spec_imp_exists
+      (member_places_spec hp hT hI hw hcs hl hv (fun j hj => hmem j ((hσA.insts j).mpr hj))
+        hroom)
+    simp only [hl1e, bind_ok, Std.uncurry_apply_pair]
+    obtain rfl : πs = memberPlaces w.ctx.prog lab (R ⟨Φ, e⟩).rep := forall₂_filterMap hπs
+    have h1 := readRepsRep_mono hx1 h
+    have hπ1' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1)
+        (alloc.vec.Vec.deref mps).val (memberPlaces w.ctx.prog lab (R ⟨Φ, e⟩).rep) := by
+      rw [s1_deref_val]
+      exact hπ1
+    obtain ⟨⟨r1, more1⟩, hne, miss, hmiss, hok, herr, hmore⟩ := spec_imp_exists
+      (need_all_spec hn hw1 h1 hπ1' more (by omega))
+    simp only [hne, bind_ok, Std.uncurry_apply_pair]
+    dsimp only at hok herr hmore
+    cases r1 with
+    | Err q =>
+      rw [QueryWorld.branch_err', bind_ok]
+      simp only
+      rw [QueryWorld.from_residual_err', bind_ok, spec_ok]
+      dsimp only
+      exact ⟨hx1, hw1, hcs1, fun h' => absurd hin h', fun _ => ⟨miss, hmiss,
+        fun q' => by simpa using herr q', hmore⟩,
+        fun res hres => by cases hres⟩
+    | Ok u =>
+      rw [QueryWorld.branch_ok', bind_ok]
+      simp only
+      have hmn : miss = [] := hok.mp rfl
+      subst hmn
+      have hall : ∀ ρ ∈ memberPlaces w.ctx.prog lab (R ⟨Φ, e⟩).rep, ρ ∈ qs := by
+        have hnil := List.forall₂_nil_left_iff.mp hmiss
+        intro ρ hρ
+        by_contra hc
+        have : ρ ∈ (memberPlaces w.ctx.prog lab (R ⟨Φ, e⟩).rep).filter fun π => π ∉ qs :=
+          List.mem_filter.mpr ⟨hρ, by simpa using hc⟩
+        rw [hnil] at this
+        cases this
+      obtain ⟨g0, hg0, hg0r⟩ := spec_imp_exists
+        (gathered_new_spec ctx.program.exprs.nodes.val heap1)
+      rw [hg0, bind_ok]
+      refine spec_bind (member_join_spec hn hw1 h1 hA (fr := place.frame) (ex := j) (σ := ⟨Φ, e⟩)
+        ⟨Lists.frameMono hx1 hfr, he⟩ hπ1 hall hroomr (by omega) hg0r) ?_
+      rintro g1 ⟨C, rs, hC, hCx, hrs, hnd, hrr⟩
+      simp only [eval.query.astep.Gathered.into_result, bind_ok, spec_ok]
+      refine ⟨hx1, hw1, hcs1, fun h' => absurd hin h', fun _ => ⟨[], hmiss, fun q' => by simp,
+        hmore⟩,
+        fun res hres => ?_⟩
+      cases hres
+      exact ⟨C, rs, hC, memT_exact hσA hCx, hrs, hnd, fun ρ => (hrr ρ).trans (memR_iff hσA ρ)⟩
+
+end Lemma.Link.QuerySearch

@@ -106,7 +106,7 @@ theorem holds_member_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
     | Scope =>
       simp only [rejectionIr, Spot.Holds]
       rw [forall_member_iff P dl ll D md hD hm]
-      obtain ⟨v, hv, hvr⟩ := E.hy.occ rp ra P A 0#usize mr.expr a 0 md.expr (A.member dl ll)
+      obtain ⟨v, hv, hvr⟩ := E.hy.occ rp ra P A 0#u128 mr.expr a 0 md.expr (A.member dl ll)
         E.hin hhas rfl hrep2.2.2.2 ha
       rw [hv]
       simp only [bind_ok]

@@ -83,9 +83,10 @@ theorem same_core (rs : plan.reports.Reason) (path : alloc.vec.Vec Usize) :
       | plan.reports.Reason.TooManyRows _ _ => ok false
       | plan.reports.Reason.TooManyOperands _ _ _ => ok false
       | plan.reports.Reason.LengthTooLong _ _ _ => ok false
-      | plan.reports.Reason.TooManyIndexPairs => ok false
       | plan.reports.Reason.BoundAboveSteps => ok false
       | plan.reports.Reason.BoundAboveLongest => ok false
+      | plan.reports.Reason.RoomAboveLimit => ok false
+      | plan.reports.Reason.UnitSpanTooLarge _ _ => ok false
       : Result Bool) (fun b => b = true ↔ ∃ p : alloc.vec.Vec Usize,
         rs = plan.reports.Reason.SizeNoType p ∧ p.val = path.val) := by
   cases rs with

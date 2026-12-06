@@ -180,7 +180,7 @@ theorem mem_of_mem_pending {T O Lr : List (Expr × Nat × Bool × Ann)} {it : Ex
 theorem children_ids_lt {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     (hwf : WfExprs rp.exprs.nodes.val) (o : plan.occurrences.Occurrence) (e : Expr) (x : Ann)
     (hE : ExprRep rp.exprs.nodes.val o.expr.val e) (v : alloc.vec.Vec plan.occurrences.Occurrence)
-    (hv : List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf o.frames.val o.in_body x e)) :
+    (F : Nat) (hv : List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf F o.in_body x e)) :
     ∀ k ∈ v.val, k.expr.val < o.expr.val := by
   intro k hk
   obtain ⟨n, hn⟩ := occ_exprrep_node hE
@@ -194,8 +194,8 @@ theorem children_ids_lt {rp : ir.program.Program} {ra : ir.annotations.Annotatio
 
 theorem children_len_le {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     (e : Expr) (x : Ann) (o : plan.occurrences.Occurrence)
-    (v : alloc.vec.Vec plan.occurrences.Occurrence)
-    (hv : List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf o.frames.val o.in_body x e)) :
+    (v : alloc.vec.Vec plan.occurrences.Occurrence) (F : Nat)
+    (hv : List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf F o.in_body x e)) :
     v.val.length ≤ e.parts.length := by
   rw [hv.length_eq]
   exact kidsOf_length_le _ _ _ _
@@ -268,14 +268,14 @@ theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
       have hol : out.val.length < Usize.max := by omega
       step as ⟨out1, hout1⟩
       obtain ⟨kv, hkv, hkrel⟩ := children_spec ⟨hprog, hwf, hann, hwa, hrep, harep⟩
-        stack.val[top1.val] e' a' hE hX hpl
+        stack.val[top1.val] e' a' hE hX hpl F' hF
       rw [hkv]
       simp only [bind_ok]
-      rw [hF, hb] at hkrel
+      rw [hb] at hkrel
       have hkl : kv.val.length = (kidsOf F' b' a' e').length := hkrel.length_eq
       have hkle : kv.val.length ≤ e'.parts.length := by
         rw [hkl]; exact kidsOf_length_le _ _ _ _
-      have hids := children_ids_lt hwf stack.val[top1.val] e' a' hE kv (by rw [hF, hb]; exact hkrel)
+      have hids := children_ids_lt hwf.1 stack.val[top1.val] e' a' hE kv F' (by rw [hb]; exact hkrel)
       have hT' : T = (O ++ [(e', F', b', a')]) ++
           (Lr0 ++ (kidsOf F' b' a' e').reverse).reverse.flatMap occOf :=
         occ_step T O Lr0 (e', F', b', a') hT

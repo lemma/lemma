@@ -45,7 +45,7 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
     E.hd.1 hlbl)
   rw [hann1]
   simp only [Std.bind_ok]
-  obtain ⟨occ, hocc1, hocc⟩ := Produce.occurrences_proof rp ra P A 0#usize rm.expr ann 0 m.expr
+  obtain ⟨occ, hocc1, hocc⟩ := Produce.occurrences_proof rp ra P A 0#u128 rm.expr ann 0 m.expr
     (A.member dl m.label) E.hin hHE (by simp) E.hmr.2.2.2 hann
   rw [hocc1]
   simp only [Std.bind_ok]
@@ -58,7 +58,7 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
   rw [given_loop_eq, hwhole1]
   simp only [Std.bind_ok]
   have hwhole' : whole = true ↔ ∀ x ∈ Expr.occ 0 (A.member dl m.label) m.expr,
-      x.1.IsGiven → x.1 = m.expr := hwhole.trans (PremOcc_iff E.hin.2.1 E.hmr.2.2.2 hocc)
+      x.1.IsGiven → x.1 = m.expr := hwhole.trans (PremOcc_iff E.hin.2.1.1 E.hmr.2.2.2 hocc)
   refine Spec'.bind (Acc.push_unless (n := 0) (Acc.refl sp (TyF P A L (.member dl ll)) out) whole
     (P.MemberFails A dl m .givenNotWhole) (by
       show whole = true ↔ ¬ ¬ ∀ x ∈ Expr.occ 0 (A.member dl m.label) m.expr,

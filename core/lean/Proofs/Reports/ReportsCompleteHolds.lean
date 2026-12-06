@@ -85,7 +85,7 @@ theorem planned_holds {P : Program} {A : Annotations} {L : Limits} (h : Planned 
     · exact hacc.hscope.2.2.2.2
     · exact hacc.htyped.1
     · exact h.hsmall
-    · exact ⟨h.hsteps, h.hlimit⟩
+    · exact ⟨h.hsteps, h.hlimit, h.hroom, h.hhnf⟩
   | measure m =>
     cases k <;> simp only [Spot.Holds]
     · exact hacc.htyped.2.1 m
@@ -134,7 +134,7 @@ theorem holds_planned {P : Program} {A : Annotations} {L : Limits}
     rcases Definition.mem_roots.mp hr with ⟨m, hm, rfl⟩ | ⟨t, ht, row, hrow, rfl⟩
     · exact h (.member d m.label) .scope D m hD (Definition.member_of_nodup (hn hD) hm)
     · exact h (.size d t.measure row.name) .scope D t row hD ht rfl hrow rfl
-  refine ⟨⟨?_, ⟨?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
+  refine ⟨⟨?_, ⟨?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
   · intro d D hD r hr
     exact (hroot hD r hr).1
   · intro d D hD
@@ -171,8 +171,14 @@ theorem holds_planned {P : Program} {A : Annotations} {L : Limits}
     · intro d D hD m hm
       exact (h (.member d m.label) .lengths D m hD (Definition.member_of_nodup (hn hD) hm)).2
   · exact (h .program .size : ¬ TooLarge P A)
-  · exact ((h .program .steps : P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest)).1
-  · exact ((h .program .steps : P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest)).2
+  · exact (h .program .steps : P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest ∧
+      P.queryRoom A L.rows ≤ Room.roomCap ∧ P.HnfRoom A).1
+  · exact (h .program .steps : P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest ∧
+      P.queryRoom A L.rows ≤ Room.roomCap ∧ P.HnfRoom A).2.1
+  · exact (h .program .steps : P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest ∧
+      P.queryRoom A L.rows ≤ Room.roomCap ∧ P.HnfRoom A).2.2.1
+  · exact (h .program .steps : P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest ∧
+      P.queryRoom A L.rows ≤ Room.roomCap ∧ P.HnfRoom A).2.2.2
 
 
 theorem planned_iff_holds {P : Program} {A : Annotations} {L : Limits} :

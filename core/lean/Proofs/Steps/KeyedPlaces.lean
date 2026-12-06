@@ -8,7 +8,7 @@ for a heap with room for one frame per member (`Pure.keyPlaces` with the growth 
 
 @[expose] public section
 
-open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Link Lemma.Link.Lists
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Link Lemma.Link.Lists Lemma.Link.HeapSpec
 
 namespace Lemma.Proofs
 
@@ -16,56 +16,27 @@ open Lemma.Ir
 
 theorem kd_make_frame_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (inst : Usize)
     (owner : Option Usize) (I : Instance) (ol : Option Nat)
-    (hwf : WfHeap nodes heap.cells.val) (hlen : heap.cells.val.length < Usize.max)
-    (hI : InstanceRep nodes heap.cells.val inst.val I) (ho : OptNatRep owner ol) :
+    (hwf : WfHeap nodes heap) (hlen : heap.cells.val.length + 2 ≤ Usize.max)
+    (hI : InstanceRep nodes heap inst.val I) (ho : OptNatRep owner ol) :
     eval.cells.make_frame heap inst owner ⦃ r => Grew nodes heap r.2 1 ∧
-      FrameRep nodes r.2.cells.val r.1.val (.mk I [] ol) ⦄ := by
+      FrameRep nodes r.2 r.1.val (.mk I [] ol) ⦄ := by
   unfold eval.cells.make_frame
-  apply spec_mono (intern_grew heap (.Frame inst (alloc.vec.Vec.new eval.heap.Bind) owner) hwf hlen
-    (fun c _ => same_cell_frame c inst _ owner) ?_ (fun _ => by simp [CellSmallAt, alloc.vec.Vec.new]))
-  · intro r ⟨hg, hr⟩
-    exact ⟨hg, .mk hr (instanceMono hg.1 hI) .nil ho⟩
-  · intro hne
-    refine wf_push_frame hwf (by simp [FrameKind]) ?_ trivial ?_ ?_
-    · intro j hj
-      simp only [cellParts, List.mem_cons] at hj
-      rcases hj with rfl | hj
-      · exact instance_lt hI
-      · simp [alloc.vec.Vec.new] at hj
-    · intro j hj
-      simp [alloc.vec.Vec.new] at hj
-    · intro j' Ψ hj1 hn hj2
-      cases hn
-      case mk hinst hbind hopt h' =>
-        rw [getElem_new] at h'
-        cases h'
-        have hj3 := frameDown hwf.2.1 hj2 hj1
-        cases hj3 with
-        | mk h3 hi3 hb3 ho3 =>
-          rename_i j3 bs3 o3
-          have hinst' := instanceDown hwf.2.1 hinst (instance_lt hI)
-          have e1 : j3 = inst := UScalar.eq_of_val_eq (hwf.2.2.2.2.2.1 _ _ _ hi3 hinst')
-          rename_i bl' _
-          have hbl : bl' = [] := by
-            have h0 : (alloc.vec.Vec.new eval.heap.Bind).val = [] := rfl
-            rw [h0] at hbind
-            cases hbind
-            rfl
-          subst hbl
-          have e2 : bs3.val = [] := by
-            generalize hv : bs3.val = v at hb3
-            cases hb3
-            rfl
-          have e2' : bs3 = alloc.vec.Vec.new eval.heap.Bind := (alloc.vec.Vec.eq_iff _ _).mpr (by simp [e2, alloc.vec.Vec.new])
-          have e3 : o3 = owner := optNat_inj ho3 hopt
-          exact hne _ (List.mem_of_getElem? h3) (by rw [e1, e2', e3])
+  apply spec_mono (intern_grew heap (.FrameRoot inst owner) hwf (fun h => False.elim h) hlen
+    (by
+      intro x hx
+      simp only [draftParts, List.mem_cons, List.not_mem_nil, or_false] at hx
+      subst hx
+      exact instance_lt hI)
+    trivial trivial trivial trivial)
+  rintro r ⟨hg, c, hc, hv⟩
+  exact ⟨hg, (frameRep_iff_view hc hv).mpr ⟨instanceMono hg.1 hI, ho⟩⟩
 
 theorem kd_member_place_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (inst label expr : Usize)
-    (I : Instance) (l : Nat) (e : Expr) (hwf : WfHeap nodes heap.cells.val)
-    (hlen : heap.cells.val.length < Usize.max) (hI : InstanceRep nodes heap.cells.val inst.val I)
+    (I : Instance) (l : Nat) (e : Expr) (hwf : WfHeap nodes heap)
+    (hlen : heap.cells.val.length + 2 ≤ Usize.max) (hI : InstanceRep nodes heap inst.val I)
     (hl : NatRep label l) (he : ExprRep nodes expr.val e) :
     eval.cells.member_place heap inst label expr ⦃ r => Grew nodes heap r.2 1 ∧
-      PlaceRep nodes r.2.cells.val r.1 ⟨I.frame l, e⟩ ⦄ := by
+      PlaceRep nodes r.2 r.1 ⟨I.frame l, e⟩ ⦄ := by
   unfold eval.cells.member_place
   step with kd_make_frame_spec heap inst (some label) I (some l) hwf hlen hI hl as ⟨f, h1, hg, hf⟩
   exact ⟨hg, hf, he⟩
@@ -82,7 +53,7 @@ theorem kd_member_expr_eq (ctx : eval.context.Ctx) (d label : Usize) :
   | some k => simp
 
 theorem kd_member_expr_spec (ctx : eval.context.Ctx) (P : Program) (hp : ProgramRep ctx.program P)
-    (d label : Usize) :
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables) (d label : Usize) :
     eval.context.Ctx.member_expr ctx d label ⦃ r =>
       match P.definitions[d.val]? with
       | none => r = none
@@ -91,7 +62,7 @@ theorem kd_member_expr_spec (ctx : eval.context.Ctx) (P : Program) (hp : Program
         | none => r = none
         | some md => ∃ e, r = some e ∧ ExprRep ctx.program.exprs.nodes.val e.val md.expr ⦄ := by
   rw [kd_member_expr_eq]
-  refine spec_bind (given_member hp d label) ?_
+  refine spec_bind (given_member hp hT d label) ?_
   intro m hm
   cases hP : P.definitions[d.val]? with
   | none =>
@@ -129,12 +100,12 @@ theorem kd_keyPlaces_eq (P : Program) (dl : Nat) (kk : Key) (al : List (Nat × I
 
 theorem kd_key_len_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (P : Program)
     (hp : ProgramRep ctx.program P) (inst : Usize) (I : Instance)
-    (hI : InstanceRep ctx.program.exprs.nodes.val heap.cells.val inst.val I)
+    (hI : InstanceRep ctx.program.exprs.nodes.val heap inst.val I)
     (hs : (P.keyLen I.definition).isSome) :
     eval.keyed.key_len ctx heap inst ⦃ r => P.keyLen I.definition = some r.val ⦄ := by
   unfold eval.keyed.key_len
   cases hI with
-  | @mk _ dd pp args dl kk al hcell hd hpath ha =>
+  | @mk _ dd pp args dl kk al hcell hd hpath hs ha =>
     have h3 : eval.cells.instance_definition heap inst ⦃ r => r = dd ⦄ := by
       rw [given_instance_definition heap inst dd pp args hcell]
       exact (spec_ok _).mpr rfl
@@ -189,16 +160,16 @@ theorem kd_mapM_getElem {α β : Type} (f : α → Option β) :
 
 theorem keyPlace_proof : Pure.keyPlace := by
   intro ctx heap c i m I ps hpe hI hps hm
-  obtain ⟨hP, -, hwf, -, hroomH, hsm⟩ := hpe
-  have hroom : heap.cells.val.length < Usize.max := by unfold HeapRoom at hroomH; omega
+  obtain ⟨hP, -, hwf, -, hroomH, hsm, hT⟩ := hpe
+  have hroom : heap.cells.val.length + 2 ≤ Usize.max := by unfold HeapRoom at hroomH; omega
   unfold eval.keyed.key_place
   cases hI with
-  | @mk _ dd pp args dl kk al hcell hd hpath ha =>
+  | @mk _ dd pp args dl kk al hcell hd hpath hs ha =>
     have h3 : eval.cells.instance_definition heap i ⦃ r => r = dd ⦄ := by
       rw [given_instance_definition heap i dd pp args hcell]
       exact (spec_ok _).mpr rfl
-    have hI' : InstanceRep ctx.program.exprs.nodes.val heap.cells.val i.val (.mk dl kk al) :=
-      InstanceRep.mk hcell hd hpath ha
+    have hI' : InstanceRep ctx.program.exprs.nodes.val heap i.val (.mk dl kk al) :=
+      InstanceRep.mk hcell hd hpath hs ha
     obtain ⟨d', hd'r, hd'⟩ := spec_imp_exists h3
     subst hd'
     rw [hd'r]
@@ -229,7 +200,7 @@ theorem keyPlace_proof : Pure.keyPlace := by
       rw [hidx]
       simp only [Std.bind_ok]
       obtain ⟨hh, hlabr⟩ := kd_forall₂_getElem hkey (j := m.val) hlen
-      obtain ⟨o, hor, ho⟩ := spec_imp_exists (kd_member_expr_spec ctx c.prog hP d' rd.key.val[m.val])
+      obtain ⟨o, hor, ho⟩ := spec_imp_exists (kd_member_expr_spec ctx c.prog hP hT d' rd.key.val[m.val])
       rw [hor]
       simp only [Std.bind_ok]
       rw [hdl, hPD] at ho

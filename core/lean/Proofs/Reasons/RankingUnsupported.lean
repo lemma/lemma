@@ -239,7 +239,7 @@ theorem rr_unsup_loop1 (hL : Decide.leastType) {rp : ir.program.Program}
     (fl : List (Expr × Nat × Nat × Int)) (hF : FactorsRep rp.exprs.nodes.val fs.val fl)
     (hfe : ∀ f ∈ fl, ∃ a : Ann, Ann.Fits a f.1 ∧ a.size < nameLimit)
     (hbn : Γ.binders.length < nameLimit) (found : Bool) (i : Usize) (hi : i.val ≤ fs.val.length) :
-    plan.ranking_reasons.unsupported_loop1 rp.exprs.nodes rp.definitions rp.measures rp.root s fs
+    plan.ranking_reasons.unsupported_loop1 rp.exprs.nodes rp.exprs.slots rp.definitions rp.measures rp.root s fs
       found i ⦃ r =>
       (r = true ↔ found = true ∨ ∃ f ∈ fl.drop i.val, NoInst P Γ f) ⦄ := by
   have hl := rkB_factors_length hF
@@ -268,7 +268,7 @@ theorem rr_unsup_loop1 (hL : Decide.leastType) {rp : ir.program.Program}
         obtain ⟨xf, hxf, he, -, -⟩ := rkB_factors_get hF (j := j.val) (f := f) hf
         obtain ⟨o, ho, hmatch⟩ := hL rp ra P A s f.instance Γ xf.1 hin hΓ hS he
           (hfe xf (List.mem_of_getElem? hxf)) hbn
-        have ho' : plan.typing.least_type ⟨⟨rp.exprs.nodes⟩, rp.definitions, rp.measures, rp.root⟩
+        have ho' : plan.typing.least_type ⟨⟨rp.exprs.nodes, rp.exprs.slots⟩, rp.definitions, rp.measures, rp.root⟩
             s f.instance = ok o := ho
         rw [ho']
         simp only [bind_ok]
@@ -518,7 +518,7 @@ theorem rr_unsupported (hL : Decide.leastType) {rp : ir.program.Program}
       simp [ids]
     by_cases hb : nb = true
     · simp only [hb, ↓reduceIte]
-      have ho1' : plan.typing.least_type ⟨⟨rp.exprs.nodes⟩, rp.definitions, rp.measures, rp.root⟩
+      have ho1' : plan.typing.least_type ⟨⟨rp.exprs.nodes, rp.exprs.slots⟩, rp.definitions, rp.measures, rp.root⟩
           w.item.scope j = ok o1 := ho1
       rw [ho1']
       simp only [bind_ok, spec_ok]

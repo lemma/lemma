@@ -2,10 +2,9 @@
 //! Lean `Sc.cmp`, `scOf`, `opCmp`, `orderedRange`, `partMatches`, `Conflict`, `EmptyPart`.
 
 use crate::eval::copies::copy_words;
-use crate::eval::heap::{Cell, Heap};
-use crate::ir::syntax::Meas;
+use crate::eval::heap::{mix, mix_number, mix_words, number_view, Cell, Draft, Heap, Measure};
 use crate::math::orders::{compare_words, Order};
-use crate::math::rationals;
+use crate::math::rationals::{self, Rational};
 use crate::primitives::Sc;
 
 /// The order of two texts by code points, a prefix before what it is a prefix of.
@@ -37,7 +36,7 @@ pub fn sc_cmp(a: &Sc, b: &Sc) -> Option<Order> {
         (Sc::Num(x), Sc::Num(y)) => Some(rationals::compare(x, y)),
         (Sc::Ratio(x), Sc::Ratio(y)) => Some(rationals::compare(x, y)),
         (Sc::Bool(x), Sc::Bool(y)) => {
-            if x == y {
+            if *x == *y {
                 Some(Order::Equal)
             } else if !*x {
                 Some(Order::Less)
@@ -54,27 +53,85 @@ pub fn sc_cmp(a: &Sc, b: &Sc) -> Option<Order> {
 pub fn sc_of(heap: &Heap, value: usize) -> Option<Sc> {
     match &heap.cells[value] {
         Cell::Bool(b) => Some(Sc::Bool(*b)),
-        Cell::Num(q) => Some(Sc::Num(q.clone())),
-        Cell::Amount(q, Meas::Ratio) => Some(Sc::Ratio(q.clone())),
-        Cell::Amount(q, Meas::Dimension(_)) => Some(Sc::Num(q.clone())),
-        Cell::Text(s) => Some(Sc::Text(copy_words(s))),
+        Cell::Num(x) => Some(Sc::Num(heap.rational(*x))),
+        Cell::Amount(x, Measure::Ratio) => Some(Sc::Ratio(heap.rational(*x))),
+        Cell::Amount(x, Measure::Dimension(_)) => Some(Sc::Num(heap.rational(*x))),
+        Cell::Text(s) => Some(Sc::Text(copy_words(heap.words_of(*s)))),
         _ => None,
     }
 }
 
-/// The order of the operand values of two values: Lean `opCmp`.
-pub fn op_cmp(heap: &Heap, a: usize, b: usize) -> Option<Order> {
-    match (sc_of(heap, a), sc_of(heap, b)) {
-        (Some(x), Some(y)) => sc_cmp(&x, &y),
+/// The kind of the scalar of a value: two values of one kind are ordered (`sc_cmp` is some), and
+/// two of different kinds are not. None for a value that has no scalar.
+pub fn sc_kind(heap: &Heap, value: usize) -> Option<usize> {
+    match &heap.cells[value] {
+        Cell::Bool(_) => Some(0),
+        Cell::Num(_) => Some(1),
+        Cell::Amount(_, Measure::Dimension(_)) => Some(1),
+        Cell::Amount(_, Measure::Ratio) => Some(2),
+        Cell::Text(_) => Some(3),
         _ => None,
+    }
+}
+
+/// The number of a value that is a number or an amount of a dimension (`Sc.num`), or of an
+/// amount of the ratio (`Sc.ratio`).
+fn number_of(heap: &Heap, value: usize, ratio: bool) -> Option<Rational> {
+    match &heap.cells[value] {
+        Cell::Num(x) => {
+            if ratio {
+                None
+            } else {
+                Some(heap.rational(*x))
+            }
+        }
+        Cell::Amount(x, Measure::Dimension(_)) => {
+            if ratio {
+                None
+            } else {
+                Some(heap.rational(*x))
+            }
+        }
+        Cell::Amount(x, Measure::Ratio) => {
+            if ratio {
+                Some(heap.rational(*x))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The order of the operand values of two values, read in place (a text is not copied): Lean
+/// `opCmp`.
+pub fn op_cmp(heap: &Heap, a: usize, b: usize) -> Option<Order> {
+    match (&heap.cells[a], &heap.cells[b]) {
+        (Cell::Bool(x), Cell::Bool(y)) => {
+            if *x == *y {
+                Some(Order::Equal)
+            } else if !*x {
+                Some(Order::Less)
+            } else {
+                Some(Order::Greater)
+            }
+        }
+        (Cell::Text(s), Cell::Text(t)) => Some(compare_texts(heap.words_of(*s), heap.words_of(*t))),
+        _ => {
+            let ratio = matches!(&heap.cells[a], Cell::Amount(_, Measure::Ratio));
+            match (number_of(heap, a, ratio), number_of(heap, b, ratio)) {
+                (Some(x), Some(y)) => Some(rationals::compare(&x, &y)),
+                _ => None,
+            }
+        }
     }
 }
 
 /// A range with its ends in order: Lean `orderedRange`.
 pub fn ordered_range(heap: &mut Heap, a: usize, b: usize) -> usize {
     match op_cmp(heap, a, b) {
-        Some(Order::Greater) => heap.intern(Cell::Range(b, a)),
-        _ => heap.intern(Cell::Range(a, b)),
+        Some(Order::Greater) => heap.intern(Draft::Range(b, a)),
+        _ => heap.intern(Draft::Range(a, b)),
     }
 }
 
@@ -177,5 +234,94 @@ pub fn empty_part(heap: &Heap, part: usize) -> bool {
             _ => false,
         },
         None => false,
+    }
+}
+
+/// Whether the values are all of one kind of scalar (`sc_kind`), so that any two are ordered by
+/// `op_cmp` and the order is total. The empty list is of one kind.
+pub fn of_one_kind(heap: &Heap, vs: &[usize]) -> bool {
+    let first = if vs.is_empty() {
+        None
+    } else {
+        sc_kind(heap, vs[0])
+    };
+    match first {
+        None => vs.is_empty(),
+        Some(k) => {
+            let mut same = true;
+            let mut i = 1;
+            while same && i < vs.len() {
+                same = match sc_kind(heap, vs[i]) {
+                    Some(j) => j == k,
+                    None => false,
+                };
+                i += 1;
+            }
+            same
+        }
+    }
+}
+
+/// Whether the value `a` goes after the value `b` in an order ascending or descending by their
+/// scalars.
+fn goes_after(heap: &Heap, descending: bool, a: usize, b: usize) -> bool {
+    let order = op_cmp(heap, a, b);
+    if descending {
+        matches!(order, Some(Order::Less))
+    } else {
+        matches!(order, Some(Order::Greater))
+    }
+}
+
+/// The positions of values of one kind (`of_one_kind`), ordered ascending or descending by their
+/// scalars, equal ones keeping their order: a stable merge sort from runs of one, without
+/// recursion. A run is merged with the run after it by taking the position of the later run only
+/// when the value of the earlier one goes after it.
+pub fn sorted_positions(heap: &Heap, descending: bool, vs: &[usize]) -> Vec<usize> {
+    let n = vs.len();
+    let mut order = Vec::new();
+    let mut i = 0;
+    while i < n {
+        order.push(i);
+        i += 1;
+    }
+    let mut width = 1;
+    while width < n {
+        let mut merged = Vec::new();
+        let mut start = 0;
+        while start < n {
+            let mid = if n - start > width { start + width } else { n };
+            let end = if n - mid > width { mid + width } else { n };
+            let mut a = start;
+            let mut b = mid;
+            while a < mid || b < end {
+                if b == end
+                    || (a < mid && !goes_after(heap, descending, vs[order[a]], vs[order[b]]))
+                {
+                    merged.push(order[a]);
+                    a += 1;
+                } else {
+                    merged.push(order[b]);
+                    b += 1;
+                }
+            }
+            start = end;
+        }
+        order = merged;
+        width = if width <= n / 2 { width * 2 } else { n };
+    }
+    order
+}
+
+/// The hash of the scalar of a value that has one, read in place: values whose scalars are equal
+/// (`sc_cmp` is `eq`) share it.
+pub fn mix_scalar(heap: &Heap, h: usize, value: usize) -> usize {
+    match &heap.cells[value] {
+        Cell::Bool(b) => mix(mix(h, 1), *b as usize),
+        Cell::Num(x) => mix_number(mix(h, 2), number_view(heap, *x)),
+        Cell::Amount(x, Measure::Dimension(_)) => mix_number(mix(h, 2), number_view(heap, *x)),
+        Cell::Amount(x, Measure::Ratio) => mix_number(mix(h, 3), number_view(heap, *x)),
+        Cell::Text(s) => mix_words(mix(h, 4), heap.words_of(*s)),
+        _ => mix(h, 5),
     }
 }

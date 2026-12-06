@@ -61,10 +61,10 @@ theorem gs_units_ok_loop (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : Gv
     (s : eval.given.Sup) (d l : Nat) (hd : s.definition.val = d) (hl : s.label.val = l)
     (hm : ∃ D m, c.prog.definitions[d]? = some D ∧ D.member l = some m)
     (fs : Slice eval.request.ReqFactor) (fl : List (Key × Nat × Nat × Int))
-    (hfs : List.Forall₂ (ReqFactorRep heap.cells.val) fs.val fl) (ok1 : Bool) (i : Usize)
+    (hfs : List.Forall₂ (ReqFactorRep heap) fs.val fl) (ok1 : Bool) (i : Usize)
     (hi : i.val ≤ fs.val.length)
     (hok : ok1 = true ↔ ∀ k f, k < i.val → fl[k]? = some f → UnitOk c d l f) :
-    eval.given.units_ok_loop ctx heap s fs ok1 i
+    eval.given.units_ok_loop ctx.program ctx.annotations ctx.tables ctx.request heap s fs ok1 i
       ⦃ b => b = true ↔ ∀ f ∈ fl, UnitOk c d l f ⦄ := by
   have hlen := hfs.length_eq
   unfold eval.given.units_ok_loop
@@ -83,7 +83,7 @@ theorem gs_units_ok_loop (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : Gv
         simp only [h3, ↓reduceIte]
         step as ⟨rf, hrf⟩
         obtain ⟨f, hfj, hrfr⟩ : ∃ f, fl[j.val]? = some f ∧
-            ReqFactorRep heap.cells.val rf f := by
+            ReqFactorRep heap rf f := by
           have := given_forall₂_getElem? hfs j.val
           rw [List.getElem?_eq_getElem h2] at this
           cases hq : fl[j.val]? with
@@ -180,7 +180,7 @@ theorem gs_units_ok (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitR
     (s : eval.given.Sup) (d l : Nat) (hd : s.definition.val = d) (hl : s.label.val = l)
     (hm : ∃ D m, c.prog.definitions[d]? = some D ∧ D.member l = some m)
     (fs : Slice eval.request.ReqFactor) (fl : List (Key × Nat × Nat × Int))
-    (hfs : List.Forall₂ (ReqFactorRep heap.cells.val) fs.val fl) :
+    (hfs : List.Forall₂ (ReqFactorRep heap) fs.val fl) :
     eval.given.units_ok ctx heap s fs ⦃ b => b = true ↔ ∀ f ∈ fl, UnitOk c d l f ⦄ := by
   unfold eval.given.units_ok
   exact gs_units_ok_loop hSite hSizeRow hUnitRank hMemberRank hE s d l hd hl hm fs fl hfs true

@@ -40,12 +40,12 @@ def Helper.readsAmountNamed : Prop :=
     (memo : eval.outcome.Memo) (es : List Entry) (s : eval.given.Sup) (n : math.rationals.Rational)
     (fs : Slice eval.request.ReqFactor) (Φ : Frame) (I : Instance) (l : Nat) (Tm : Ty) (M' : Meas)
     (nq : ℚ) (fl : List (Key × Nat × Nat × Int)),
-    StepEnvCore ctx heap c L memo es → SizeNodes ctx c →
+    StepEnvCore ctx heap c L memo es → PendingOk c (Memo.ofEntries es) → SizeNodes ctx c →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
-    SupRep ctx.program.exprs.nodes.val heap.cells.val s Φ I l Tm →
+    SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm →
     Rational.Valid n → Rational.toQ n = nq →
-    List.Forall₂ (ReqFactorRep heap.cells.val) fs.val fl →
+    List.Forall₂ (ReqFactorRep heap) fs.val fl →
     Shape c I.definition l (.elem (.measure M')) (.amount nq fl) →
     M'.Named →
     (ReqVal.amount nq fl).cost + 64 ≤ 2 ^ 32 →
@@ -64,9 +64,9 @@ def GvShapeLeaf : Prop :=
     StepEnvCore ctx heap c L memo es →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
-    SupRep ctx.program.exprs.nodes.val heap.cells.val s Φ I l Tm → ElemRep e E → (∀ r, E ≠ .range r) →
+    SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm → ElemRep e E → (∀ r, E ≠ .range r) →
     ctx.request.values.val[id.val]? = some rvR →
-    ReqValRep ctx.request.values.val heap.cells.val id.val rv → rv.cost + 64 ≤ 2 ^ 32 →
+    ReqValRep ctx.request.values.val heap id.val rv → rv.cost + 64 ≤ 2 ^ 32 →
     ∃ b, eval.given.shape_leaf ctx heap s e rvR = .ok b ∧
       (b = true ↔ Shape c I.definition l (.elem E) rv)
 
@@ -79,9 +79,9 @@ def GvShapeElem : Prop :=
     StepEnvCore ctx heap c L memo es →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
-    SupRep ctx.program.exprs.nodes.val heap.cells.val s Φ I l Tm → ElemRep e E →
+    SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm → ElemRep e E →
     ctx.request.values.val[id.val]? = some rvR →
-    ReqValRep ctx.request.values.val heap.cells.val id.val rv → rv.cost + 64 ≤ 2 ^ 32 →
+    ReqValRep ctx.request.values.val heap id.val rv → rv.cost + 64 ≤ 2 ^ 32 →
     ∃ b, eval.given.shape_elem ctx heap s e rvR = .ok b ∧
       (b = true ↔ Shape c I.definition l (.elem E) rv)
 
@@ -94,9 +94,9 @@ def GvShapeTop : Prop :=
     StepEnvCore ctx heap c L memo es →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
-    SupRep ctx.program.exprs.nodes.val heap.cells.val s Φ I l T →
+    SupRep ctx.program.exprs.nodes.val heap s Φ I l T →
     ctx.request.values.val[id.val]? = some rvR →
-    ReqValRep ctx.request.values.val heap.cells.val id.val rv → rv.cost + 64 ≤ 2 ^ 32 →
+    ReqValRep ctx.request.values.val heap id.val rv → rv.cost + 64 ≤ 2 ^ 32 →
     ∃ b, eval.given.shape_top ctx heap s rvR = .ok b ∧ (b = true ↔ Shape c I.definition l T rv)
 
 end Lemma.Link

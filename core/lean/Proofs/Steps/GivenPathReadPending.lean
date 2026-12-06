@@ -73,30 +73,22 @@ theorem gv_pending_unique {c : Ctx} {q' q'' rest rest'' : Key} {l l'' j j'' : Na
   · exact (gv_pending_lt h.symm hgt hm' hr'').elim
 
 
-/-- The rule of the member of a pending list gives `present`. -/
-theorem gv_pending_member {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {I : Instance}
-    {p : Key} {l : Nat} {m : MemberDecl} {o : Outcome} (hpath : I.path = p)
+/-- The member of a pending list has the violation `present` (`PendingOk`). -/
+theorem gv_pending_member {c : Ctx} {es : List Entry} (hP : PendingOk c (Memo.ofEntries es))
+    {I : Instance} {p : Key} {l : Nat} {m : MemberDecl} {o : Outcome} (hpath : I.path = p)
     (hg : m.expr = .given l none) (hb : I.argument l = none) (hr : c.req (p ++ [.label l]) = none)
     (h : Memo.ofEntries es ⟨I.frame l, m.expr⟩ = some o) : o = c.raise (I.frame l) .present := by
-  obtain ⟨rs0, M0, hst⟩ := gv_memo_step hA h
-  rw [hg] at hst
-  cases hst with
-  | givenBound hb' hf =>
-    have hb2 : I.argument l = _ := hb'
-    rw [hb] at hb2
-    simp at hb2
-  | givenSupplied hb' hD hm hr' hrs =>
-    have : c.req (I.path ++ [.label l]) = some _ := hr'
-    rw [hpath, hr] at this
-    simp at this
-  | givenPresent hb' hr' => rfl
+  rw [hg] at h
+  rw [← hpath] at hr
+  exact hP (I.frame l) l o h hb hr
 
 /-- `path_read` of a pending path is sound. -/
 theorem gv_pending_sound (hSegs : GvPathSegments) (hApp : GvApplication)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {q : Usize} {k : Key}
     {b lb : Usize} {q' rest : Key} {l j : Nat}
-    (hE : StepEnvCore ctx heap c L memo es) (hb : PathRep heap.cells.val b.val q')
+    (hE : StepEnvCore ctx heap c L memo es) (hPd : PendingOk c (Memo.ofEntries es))
+    (hb : PathRep heap b.val q')
     (hlb : NatRep lb l) (hk : k = q' ++ [Segment.label l, Segment.position j] ++ rest)
     (hmade : c.PathMade q') (hreq : c.req (q' ++ [Segment.label l]) = none)
     (hpend : c.PathPending k)
@@ -105,8 +97,8 @@ theorem gv_pending_sound (hSegs : GvPathSegments) (hApp : GvApplication)
       PrSoundG ctx heap c es k r heap' := by
   intro r heap' hr
   have hE' := hE
-  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
-  have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP
+  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
+  have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
   obtain ⟨q2, l2, j2, rest2, d, D, m, hk2, hm2, hreq2, hsite, hD, hmem, hg, hns⟩ := hpend
   obtain ⟨rfl, rfl, rfl⟩ := gv_pending_unique (hk.symm.trans hk2) hmade hm2 hreq hreq2
   have hroom' : heap.cells.val.length + 3 * q'.length + 8 < Usize.max := by
@@ -126,9 +118,9 @@ theorem gv_pending_sound (hSegs : GvPathSegments) (hApp : GvApplication)
     obtain ⟨I, rs'', hI', hrs, hat, hrl⟩ := hnodes
     have hext : HeapExtends heap heap1 := hext
     have hlen : heap1.cells.val.length ≤ heap.cells.val.length + 3 * q'.length + 1 := hlen
-    have hwf : WfHeap ctx.program.exprs.nodes.val heap1.cells.val := hwf
-    have hI' : InstanceRep ctx.program.exprs.nodes.val heap1.cells.val jj.val I := hI'
-    have hrs : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1.cells.val) reads.val rs'' := hrs
+    have hwf : WfHeap ctx.program.exprs.nodes.val heap1 := hwf
+    have hI' : InstanceRep ctx.program.exprs.nodes.val heap1 jj.val I := hI'
+    have hrs : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1) reads.val rs'' := hrs
     simp only at hr
     obtain ⟨hdef, hseal⟩ := gv_instanceAt_site hSet hAns hat
       ((Ctx.sitesRight c q' d).mp hsite) hmade
@@ -140,7 +132,7 @@ theorem gv_pending_sound (hSegs : GvPathSegments) (hApp : GvApplication)
     obtain ⟨d', hd1, hd2⟩ := gv_spec_ok (gv_instance_definition hI')
     rw [hd1] at hr
     simp only [bind_ok] at hr
-    obtain ⟨o, ho1, ho⟩ := gv_spec_ok (given_member hP d' lb)
+    obtain ⟨o, ho1, ho⟩ := gv_spec_ok (given_member hP hT d' lb)
     rw [ho1] at hr
     simp only [bind_ok] at hr
     have hdI : d'.val = I.definition := hd2.1
@@ -158,7 +150,7 @@ theorem gv_pending_sound (hSegs : GvPathSegments) (hApp : GvApplication)
       simp at hT
     | none =>
       obtain ⟨-, hr⟩ := gv_massert_elim hr
-      have hr1 : heap1.cells.val.length < Usize.max := by omega
+      have hr1 : heap1.cells.val.length + 2 ≤ Usize.max := by omega
       have hol : OptNatRep (some lb) (some l) := hlb
       obtain ⟨frame, heap2, hmk, hext2, hlen2, hwf2, hfr, hsm2⟩ :=
         gv_make_frame_small hI hwf hr1 hI' hol
@@ -167,12 +159,12 @@ theorem gv_pending_sound (hSegs : GvPathSegments) (hApp : GvApplication)
         simp [eval.cells.member_place, hmk]
       rw [hmp] at hr
       simp only [bind_ok, uncurry] at hr
-      have hpl : PlaceRep ctx.program.exprs.nodes.val heap2.cells.val
+      have hpl : PlaceRep ctx.program.exprs.nodes.val heap2
           ({ frame := frame, expr := mm.expr } : eval.outcome.Place) ⟨I.frame l, m.expr⟩ :=
         ⟨by simpa [Instance.frame] using hfr, hmr.2.2.2⟩
-      have hext02 : heap.cells.val <+: heap2.cells.val := hext.trans hext2
+      have hext02 : HeapExtends heap heap2 := HeapSpec.heapExtends_trans hext hext2
       have hMemo2 := gv_memoRep_ext hext02 hMemo
-      obtain ⟨o2, ho2e, ho2⟩ := gv_spec_ok (gv_get hwf2 hWP hMemo2 hpl)
+      obtain ⟨o2, ho2e, ho2⟩ := gv_spec_ok (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
       rw [ho2e] at hr
       simp only [bind_ok] at hr
       cases o2 with
@@ -188,18 +180,14 @@ theorem gv_pending_sound (hSegs : GvPathSegments) (hApp : GvApplication)
           omega
         obtain ⟨reads1, hreads1e, hreads1⟩ := gv_push_ok reads _ hrr
         rw [hreads1e] at hr
-        simp only [bind_ok] at hr
-        obtain ⟨o4, ho4e, ho4⟩ := gv_spec_ok (gv_copy_outcome o3)
-        rw [ho4e] at hr
         simp only [bind_ok, ok.injEq, Prod.mk.injEq] at hr
         obtain ⟨rfl, rfl⟩ := hr
-        subst ho4
         have hpath := hat.path
         have hoo : o' = c.raise (I.frame l) .present :=
-          gv_pending_member hAns hpath hg hbn hreq hmo
+          gv_pending_member hPd hpath hg hbn hreq hmo
         subst hoo
         have hrs' := gv_placesRep_ext hext2 hrs
-        have hdone : DoneRep ctx.program.exprs.nodes.val heap2.cells.val reads1 o4
+        have hdone : DoneRep ctx.program.exprs.nodes.val heap2 reads1 o3
             (rs'' ++ [⟨I.frame l, m.expr⟩]) (c.raise (I.frame l) .present) :=
           ⟨by rw [hreads1]; exact List.rel_append hrs' (.cons hpl .nil), hor⟩
         have hql : q'.length ≤ k.length := by rw [hk]; simp
@@ -215,15 +203,15 @@ theorem gv_pending_complete (hSegs : GvPathSegments) (hApp : GvApplication)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {q : Usize} {k : Key}
     {b lb : Usize} {q' rest : Key} {l j : Nat}
-    (hE : StepEnvCore ctx heap c L memo es) (hb : PathRep heap.cells.val b.val q')
+    (hE : StepEnvCore ctx heap c L memo es) (hb : PathRep heap b.val q')
     (hlb : NatRep lb l) (hk : k = q' ++ [Segment.label l, Segment.position j] ++ rest)
     (hmade : c.PathMade q') (hreq : c.req (q' ++ [Segment.label l]) = none)
     (hroom : heap.cells.val.length + 3 * k.length + 8 < Usize.max) :
     PrComplete ctx c es k (eval.given.path_read ctx heap memo q (.Pending b lb)) := by
   intro M' rs' o' hext hpr
   have hE' := hE
-  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
-  have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP
+  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
+  have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
   have hroom' : heap.cells.val.length + 3 * q'.length + 8 < Usize.max := by
     have : q'.length ≤ k.length := by rw [hk]; simp
     omega
@@ -258,9 +246,9 @@ theorem gv_pending_complete (hSegs : GvPathSegments) (hApp : GvApplication)
       obtain ⟨I, rs'', hI', hrs, hat⟩ := hnodes
       have hext1 : HeapExtends heap heap1 := hext1
       have hlen1 : heap1.cells.val.length ≤ heap.cells.val.length + 3 * q'.length + 1 := hlen1
-      have hwf1 : WfHeap ctx.program.exprs.nodes.val heap1.cells.val := hwf1
-      have hI' : InstanceRep ctx.program.exprs.nodes.val heap1.cells.val jj.val I := hI'
-      have hrs : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1.cells.val) reads.val
+      have hwf1 : WfHeap ctx.program.exprs.nodes.val heap1 := hwf1
+      have hI' : InstanceRep ctx.program.exprs.nodes.val heap1 jj.val I := hI'
+      have hrs : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1) reads.val
         rs'' := hrs
       have hat' : InstanceAt c M' q' I rs'' := InstanceAt.of_readFrom (hat.readFrom.mono hext)
       obtain ⟨e1, e2⟩ := InstanceAt.fun hat' hi
@@ -268,7 +256,7 @@ theorem gv_pending_complete (hSegs : GvPathSegments) (hApp : GvApplication)
       obtain ⟨d', hd1, hd2⟩ := gv_spec_ok (gv_instance_definition hI')
       rw [hd1]
       simp only [bind_ok]
-      obtain ⟨o, ho1, ho⟩ := gv_spec_ok (given_member hP d' lb)
+      obtain ⟨o, ho1, ho⟩ := gv_spec_ok (given_member hP hT d' lb)
       rw [ho1]
       simp only [bind_ok]
       have hdI : d'.val = I.definition := hd2.1
@@ -288,7 +276,7 @@ theorem gv_pending_complete (hSegs : GvPathSegments) (hApp : GvApplication)
         have hms : massert (¬ core.option.Option.is_some (none : Option Usize) = true) = ok () :=
           (massert_ok _).mpr (by simp [core.option.Option.is_some])
         simp only [hms, bind_ok]
-        have hr1 : heap1.cells.val.length < Usize.max := by omega
+        have hr1 : heap1.cells.val.length + 2 ≤ Usize.max := by omega
         have hol : OptNatRep (some lb) (some l) := hlb
         obtain ⟨frame, heap2, hmk, hext2, hlen2, hwf2, hfr, -⟩ :=
           gv_make_frame hI hwf1 hr1 hI' hol
@@ -297,12 +285,12 @@ theorem gv_pending_complete (hSegs : GvPathSegments) (hApp : GvApplication)
           simp [eval.cells.member_place, hmk]
         rw [hmp]
         simp only [bind_ok, uncurry]
-        have hpl : PlaceRep ctx.program.exprs.nodes.val heap2.cells.val
+        have hpl : PlaceRep ctx.program.exprs.nodes.val heap2
             ({ frame := frame, expr := mm.expr } : eval.outcome.Place) ⟨I.frame l, m.expr⟩ :=
           ⟨by simpa [Instance.frame] using hfr, hmr.2.2.2⟩
-        have hext02 : heap.cells.val <+: heap2.cells.val := hext1.trans hext2
+        have hext02 : HeapExtends heap heap2 := HeapSpec.heapExtends_trans hext1 hext2
         have hMemo2 := gv_memoRep_ext hext02 hMemo
-        obtain ⟨o2, ho2e, ho2⟩ := gv_spec_ok (gv_get hwf2 hWP hMemo2 hpl)
+        obtain ⟨o2, ho2e, ho2⟩ := gv_spec_ok (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
         rw [ho2e]
         simp only [bind_ok]
         have hrs' := gv_placesRep_ext hext2 hrs
@@ -321,16 +309,12 @@ theorem gv_pending_complete (hSegs : GvPathSegments) (hApp : GvApplication)
           obtain ⟨reads1, hreads1e, hreads1⟩ := gv_push_ok reads _ hrr
           rw [hreads1e]
           simp only [bind_ok]
-          obtain ⟨o4, ho4e, ho4⟩ := gv_spec_ok (gv_copy_outcome o3)
-          rw [ho4e]
-          simp only [bind_ok]
-          subst ho4
           have hoo : o'' = c.raise (I.frame l) .present := by
             have h1 := hext _ _ hmo
             rw [h] at h1
             exact (Option.some.inj h1).symm
           subst hoo
-          refine ⟨fun _ => ⟨reads1, o4, heap2, rfl, ?_, hor⟩, fun hn => absurd ?_ hn⟩
+          refine ⟨fun _ => ⟨reads1, o3, heap2, rfl, ?_, hor⟩, fun hn => absurd ?_ hn⟩
           · rw [hreads1]; exact List.rel_append hrs' (.cons hpl .nil)
           · intro r hr
             rcases List.mem_append.mp hr with hr | hr

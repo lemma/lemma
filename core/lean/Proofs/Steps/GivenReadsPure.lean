@@ -22,9 +22,9 @@ theorem gvr_spec_exists_pair {α β : Type} {x : Result (α × β)} {p : α → 
   obtain ⟨⟨a, b⟩, hr, hp⟩ := s1_spec_exists (p := uncurry' p) h
   exact ⟨a, b, hr, by simpa [uncurry'] using hp⟩
 
-theorem gvr_vs_two {nodes : List ir.program.Node} {cells : List eval.heap.Cell} {vs : Slice Usize}
-    {x y : Value} (h : List.Forall₂ (ValueRep nodes cells) (vs.val.map (·.val)) [x, y]) :
-    ∃ a b, vs.val = [a, b] ∧ ValueRep nodes cells a.val x ∧ ValueRep nodes cells b.val y := by
+theorem gvr_vs_two {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
+    {x y : Value} (h : List.Forall₂ (ValueRep nodes heap) (vs.val.map (·.val)) [x, y]) :
+    ∃ a b, vs.val = [a, b] ∧ ValueRep nodes heap a.val x ∧ ValueRep nodes heap b.val y := by
   rcases hv : vs.val with _ | ⟨a, _ | ⟨b, _ | ⟨d, rest⟩⟩⟩ <;> simp [hv] at h
   · exact ⟨a, b, rfl, h.1, h.2⟩
 
@@ -42,30 +42,30 @@ theorem gvFits_proof : GvFits := by
 theorem gv_ordered_range {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (henv : GvPure ctx heap c) (a b : Usize) (x y : Value)
     (hroom : heap.cells.val.length + 1 < Usize.max)
-    (hx : ValueRep ctx.program.exprs.nodes.val heap.cells.val a.val x)
-    (hy : ValueRep ctx.program.exprs.nodes.val heap.cells.val b.val y) :
+    (hx : ValueRep ctx.program.exprs.nodes.val heap a.val x)
+    (hy : ValueRep ctx.program.exprs.nodes.val heap b.val y) :
     eval.orders.ordered_range heap a b ⦃ r heap' =>
-      HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap'.cells.val ∧
+      HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
       heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧ CellsSmall heap' ∧
-      ValueRep ctx.program.exprs.nodes.val heap'.cells.val r.val (Ir.orderedRange x y) ⦄ := by
-  obtain ⟨_, hwe, hwf, _, hsm⟩ := henv
-  have hroom' : heap.cells.val.length + 1 ≤ Usize.max := by omega
+      ValueRep ctx.program.exprs.nodes.val heap' r.val (Ir.orderedRange x y) ⦄ := by
+  obtain ⟨_, -, hwf, _, hsm, -⟩ := henv
+  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by omega
   obtain ⟨o, ho, hoo⟩ := s1_spec_exists (s1_op_cmp_spec heap a b x y _ hx hy)
   unfold eval.orders.ordered_range
   rw [ho]
   simp only [bind_ok]
   have key : ∀ (p q : Usize) (u v : Value),
-      ValueRep ctx.program.exprs.nodes.val heap.cells.val p.val u →
-      ValueRep ctx.program.exprs.nodes.val heap.cells.val q.val v →
+      ValueRep ctx.program.exprs.nodes.val heap p.val u →
+      ValueRep ctx.program.exprs.nodes.val heap q.val v →
       eval.heap.Heap.intern heap (.Range p q) ⦃ r heap' =>
-      HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap'.cells.val ∧
+      HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
       heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧ CellsSmall heap' ∧
-      ValueRep ctx.program.exprs.nodes.val heap'.cells.val r.val (.range u v) ⦄ := by
+      ValueRep ctx.program.exprs.nodes.val heap' r.val (.range u v) ⦄ := by
     intro p q u v hp hq
-    obtain ⟨i, heap', hi, hint, hrep⟩ := s1_value_range hwf hwe hroom' p q u v hp hq
+    obtain ⟨i, heap', hi, hint, hrep⟩ := s1_value_range hwf hroom' p q u v hp hq
     rw [hi]
     simp only [spec_ok]
-    exact ⟨hint.1, hint.2.1, hint.2.2.2.1, s1_small_of_interned hsm hint (by simp [S1CellSmall]), hrep⟩
+    exact ⟨hint.1, hint.2.1, hint.2.2.2.1, s1_small_of_interned hsm hint (by simp [HeapSpec.DraftSmall]), hrep⟩
   cases o with
   | none =>
     have : opCmp x y = none := by cases hh : opCmp x y <;> simp_all [KdOptOrd]
@@ -113,75 +113,6 @@ theorem gvRangeOut_proof : GvRangeOut := by
       rcases xs with _ | ⟨x, _ | ⟨y, _ | ⟨z, t⟩⟩⟩ <;> simp [Ir.rangeOut] at hlen ⊢
       omega
     rw [this]
-    exact ⟨_, _, rfl, List.prefix_refl _, by omega, henv.2.2.2.2, henv.2.2.1, trivial⟩
-
-theorem gv_needed (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
-    (os : Slice eval.outcome.Outcome) (os' : List Outcome) (henv : GvPure ctx heap c)
-    (h : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap.cells.val) os.val os') :
-    ∃ r, eval.outcomes.needed heap os = .ok r ∧
-      OptOutcomeRep ctx.program.exprs.nodes.val heap.cells.val r (Outcome.needed os') := by
-  obtain ⟨_, _, hwf, _⟩ := henv
-  obtain ⟨all, hall, hsr⟩ := s1_spec_exists (s1_all_sources hwf os h)
-  have hs := s1_sources_by_finality heap (alloc.vec.Vec.deref all) (s1_srcs_of (by
-    rw [s1_deref_val]; exact s1_srcs_ids hsr)) true
-  obtain ⟨out, hout, hp⟩ := s1_spec_exists hs
-  have hids : List.Forall₂ (SourceRep ctx.program.exprs.nodes.val heap.cells.val) (ids out)
-      (Sources.needed (Sources.dedup (os'.flatMap Outcome.sources))) := by
-    have := s1_srcs_ids hp
-    simpa [Sources.needed, ids] using this
-  have hv := s1_violation_of (nodes := ctx.program.exprs.nodes.val) (cells := heap.cells.val) out
-    (ss := Sources.needed (Sources.dedup (os'.flatMap Outcome.sources)))
-    (s1_srcs_of (by simpa [ids] using hids))
-  obtain ⟨r, hr, hrr⟩ := s1_spec_exists hv
-  refine ⟨r, ?_, hrr⟩
-  unfold eval.outcomes.needed
-  simp only [hall, bind_ok]
-  unfold eval.outcomes.sources_needed
-  rw [hout]
-  simp only [bind_ok]
-  exact hr
-
-theorem gv_strict (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
-    (os : Slice eval.outcome.Outcome) (os' : List Outcome) (henv : GvPure ctx heap c)
-    (h : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap.cells.val) os.val os') :
-    ∃ r, eval.outcomes.strict heap os = .ok r ∧
-      match r with
-      | .Values vs => ∃ xs, os'.mapM Outcome.value? = some xs ∧
-          List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap.cells.val) (ids vs) xs
-      | .Violation o => ¬ os'.all Outcome.IsVal ∧
-          OptOutcomeRep ctx.program.exprs.nodes.val heap.cells.val (some o) (Outcome.needed os') := by
-  have henv' := henv
-  obtain ⟨_, _, hwf, _⟩ := henv
-  unfold eval.outcomes.strict
-  obtain ⟨b, hbk, hb⟩ := s1_spec_exists (s1_all_val os)
-  rw [hbk]
-  simp only [bind_ok]
-  by_cases hbb : b = true
-  · have hall : ∀ o ∈ os.val, S1IsVal o = true := hb.mp hbb
-    simp only [hbb, ↓reduceIte]
-    obtain ⟨values, hv, hvl⟩ := s1_spec_exists (s1_strict_loop os (alloc.vec.Vec.new Usize) 0#usize
-      (by simp) (by simp [alloc.vec.Vec.new]) (by simpa using hall))
-    refine ⟨.Values values, by rw [hv]; simp only [bind_ok], ?_⟩
-    obtain ⟨xs, hxs, hrep⟩ := s1_vals_rep h hall
-    refine ⟨xs, hxs, ?_⟩
-    have : ids values = (os.val.filterMap S1ValOf).map (·.val) := by
-      simp [ids, hvl, alloc.vec.Vec.new]
-    rw [this]
-    exact hrep
-  · have hnot : ¬ (∀ o ∈ os.val, S1IsVal o = true) := fun h' => hbb (hb.mpr h')
-    have hnot' : ¬ os'.all Outcome.IsVal = true := fun h' => hnot ((s1_isval_rep h).mpr h')
-    have hex : ∃ o ∈ os', ¬ Outcome.IsVal o = true := by
-      by_contra hcon
-      apply hnot'
-      simpa using hcon
-    obtain ⟨o, ho⟩ := s1_needed_some os' hex
-    obtain ⟨r, hr, hrr⟩ := gv_needed ctx heap c os os' henv' h
-    simp only [hbb, Bool.false_eq_true, ↓reduceIte]
-    rw [hr]
-    cases r with
-    | none => simp [OptOutcomeRep, ho] at hrr
-    | some o1 =>
-      simp only [bind_ok]
-      refine ⟨.Violation o1, rfl, hnot', hrr⟩
+    exact ⟨_, _, rfl, HeapSpec.heapExtends_refl _, by omega, henv.2.2.2.2.1, henv.2.2.1, trivial⟩
 
 end Lemma.Link

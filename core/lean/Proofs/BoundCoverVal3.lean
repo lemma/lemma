@@ -36,7 +36,7 @@ theorem strict_oc {os : List Outcome} {f : List Value → Option Outcome} {o : O
   split at h
   · obtain ⟨vs, hvs, hf'⟩ := Option.bind_eq_some_iff.mp h
     exact hf vs (fun v hv => hos _ (mapM_value_mem hvs v hv)) o hf'
-  · unfold Outcome.needed at h
+  · unfold Outcome.combined at h
     exact OC.violationOf h
 
 theorem junction_oc {b : Bool} {os : List Outcome} {o : Outcome} (h : junction b os = some o) :
@@ -46,7 +46,7 @@ theorem junction_oc {b : Bool} {os : List Outcome} {o : Outcome} (h : junction b
   · cases h; exact VC.bool _
   · split at h
     · cases h; exact VC.bool _
-    · unfold Outcome.mayYet at h
+    · unfold Outcome.combined at h
       exact OC.violationOf h
 
 theorem primOut_oc {c : Ctx} {Φ : Frame} {op : Op} {vs : List Value} {o : Outcome}

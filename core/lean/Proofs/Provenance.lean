@@ -14,29 +14,12 @@ theorem Memo.Reads.mono {M : Memo} {a b : List Place} {s : Source} (h : M.Reads 
   let ⟨r, hr, o, ho, hs⟩ := h
   ⟨r, hab r hr, o, ho, hs⟩
 
-theorem Outcome.needed_sub {os : List Outcome} {o : Outcome} {s : Source}
-    (ho : Outcome.needed os = some o) (hs : s ∈ o.sources) : OutcomesHave os s := by
-  unfold Outcome.needed at ho
+theorem Outcome.combined_sub {os : List Outcome} {o : Outcome} {s : Source}
+    (ho : Outcome.combined os = some o) (hs : s ∈ o.sources) : OutcomesHave os s := by
+  unfold Outcome.combined at ho
   obtain ⟨h1, _⟩ := violationOf_sources ho
   rw [h1] at hs
-  have hm : s ∈ Sources.dedup (os.flatMap Outcome.sources) := by
-    unfold Sources.needed at hs
-    split_ifs at hs
-    · exact (List.mem_filter.mp hs).1
-    · exact hs
-  exact OutcomesHave.mem_flatMap.mpr (Sources.mem_dedup.mp hm)
-
-theorem Outcome.mayYet_sub {os : List Outcome} {o : Outcome} {s : Source}
-    (ho : Outcome.mayYet os = some o) (hs : s ∈ o.sources) : OutcomesHave os s := by
-  unfold Outcome.mayYet at ho
-  obtain ⟨h1, _⟩ := violationOf_sources ho
-  rw [h1] at hs
-  have hm : s ∈ Sources.dedup (os.flatMap Outcome.sources) := by
-    unfold Sources.mayYet at hs
-    split_ifs at hs
-    · exact (List.mem_filter.mp hs).1
-    · exact hs
-  exact OutcomesHave.mem_flatMap.mpr (Sources.mem_dedup.mp hm)
+  exact OutcomesHave.mem_flatMap.mpr (Sources.mem_dedup.mp hs)
 
 /-- A source of a strict operator is a source of an operand, or of what the operation on values
 gives. -/
@@ -49,7 +32,7 @@ theorem strict_sub {os : List Outcome} {f : List Value → Option Outcome} {o : 
     obtain ⟨vs, _, hv⟩ := Option.bind_eq_some_iff.mp ho
     exact Or.inr (hf vs o hv hs)
   · simp only [hall] at ho
-    exact Or.inl (Outcome.needed_sub ho hs)
+    exact Or.inl (Outcome.combined_sub ho hs)
 
 theorem junction_sub {b : Bool} {os : List Outcome} {o : Outcome} {s : Source}
     (ho : junction b os = some o) (hs : s ∈ o.sources) : OutcomesHave os s := by
@@ -65,7 +48,7 @@ theorem junction_sub {b : Bool} {os : List Outcome} {o : Outcome} {s : Source}
       subst ho
       simp [Outcome.sources] at hs
     · simp only [hall] at ho
-      exact Outcome.mayYet_sub ho hs
+      exact Outcome.combined_sub ho hs
 
 /-! ## What the reads of a rule hold -/
 
@@ -281,7 +264,7 @@ theorem topOut_sources {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome} {s
 theorem keyedOut_sources {c : Ctx} {Φ : Frame} {index : Bool} {vs : List Value} {o : Outcome}
     {s : Source} (ho : keyedOut c Φ index vs = some o) (hs : s ∈ o.sources) :
     s.subject = c.subject Φ ∧ ((∃ v, s.requirement = .keyContainsValue v) ∨
-      (index = true ∧ ∃ k k', s.requirement = .keysDistinct k k')) := by
+      (index = true ∧ ∃ k, s.requirement = .keysDistinct k)) := by
   unfold keyedOut at ho
   obtain ⟨rows, _, hr⟩ := Option.bind_eq_some_iff.mp ho
   by_cases hc : emptyParts rows ≠ [] ∨ index = true ∧ ¬Distinct rows
@@ -294,7 +277,7 @@ theorem keyedOut_sources {c : Ctx} {Φ : Frame} {index : Bool} {vs : List Value}
     · by_cases hi : index = true
       · simp only [hi, ↓reduceIte] at h
         obtain ⟨p, _, hp⟩ := List.mem_map.mp h
-        exact Or.inr ⟨hi, p.1, p.2, hp.symm⟩
+        exact Or.inr ⟨hi, p, hp.symm⟩
       · simp only [hi] at h
         simp at h
   · simp only [hc, ↓reduceIte] at hr

@@ -15,10 +15,7 @@ premise `S1Room heap`). -/
 namespace Lemma.Link
 
 theorem Pure.dedup_proof : Pure.dedup := pure_dedup
-theorem Pure.sourcesNeeded_proof : Pure.sourcesNeeded := pure_sourcesNeeded
-theorem Pure.sourcesMayYet_proof : Pure.sourcesMayYet := pure_sourcesMayYet
-theorem Pure.needed_proof : Pure.needed := pure_needed
-theorem Pure.mayYet_proof : Pure.mayYet := pure_mayYet
+theorem Pure.combined_proof : Pure.combined := pure_combined
 theorem Pure.strict_proof : Pure.strict := pure_strict
 theorem Pure.scOf_proof : Pure.scOf := pure_scOf
 theorem Pure.opCmp_proof : Pure.opCmp := pure_opCmp

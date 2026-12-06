@@ -18,22 +18,22 @@ open Classical in
 def KkBody (nodes : List ir.program.Node) (c : Ctx) (es : List Entry) (π : Place)
     (R : Result (eval.outcome.Stepped × eval.heap.Heap)) (heap : eval.heap.Heap) : Prop :=
   (∀ s heap', R = .ok (s, heap') →
-    HeapExtends heap heap' ∧ WfHeap nodes heap'.cells.val ∧ CellsSmall heap' ∧
+    HeapExtends heap heap' ∧ WfHeap nodes heap' ∧ CellsSmall heap' ∧
     match s with
     | .Done rs o =>
-      (∃ rs' o', DoneRep nodes heap'.cells.val rs o rs' o') ∧
-        ∀ rs' o', DoneRep nodes heap'.cells.val rs o rs' o' →
+      (∃ rs' o', DoneRep nodes heap' rs o rs' o') ∧
+        ∀ rs' o', DoneRep nodes heap' rs o rs' o' →
           Step c (Memo.ofEntries es) π rs' o' ∧
           heap'.cells.val.length ≤ heap.cells.val.length + 16 + 4 * max rs'.dedup.length o'.listLen +
-            2 * pairsMade (Memo.ofEntries es) rs' π o' + suppliedCost c π + shapeCost π
-    | .Need q => (∃ πq, PlaceRep nodes heap'.cells.val q πq) ∧
+            suppliedCost c π + shapeCost π
+    | .Need q _ => (∃ πq, PlaceRep nodes heap' q πq) ∧
         heap'.cells.val.length ≤ heap.cells.val.length + 16 + suppliedCost c π + shapeCost π) ∧
   ∀ (M' : Memo) rs' o', (∀ x v, Memo.ofEntries es x = some v → M' x = some v) →
     Step c M' π rs' o' → o'.DimBounded →
     ((∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
-      ∃ rs o heap', R = .ok (.Done rs o, heap') ∧ DoneRep nodes heap'.cells.val rs o rs' o') ∧
+      ∃ rs o heap', R = .ok (.Done rs o, heap') ∧ DoneRep nodes heap' rs o rs' o') ∧
     ((¬ ∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
-      ∃ q heap' πq, R = .ok (.Need q, heap') ∧ PlaceRep nodes heap'.cells.val q πq ∧
+      ∃ q k heap' πq, R = .ok (.Need q k, heap') ∧ PlaceRep nodes heap' q πq ∧
         ∃ pre post, rs' = pre ++ πq :: post ∧ Memo.ofEntries es πq = none ∧
           ∀ r ∈ pre, Memo.ofEntries es r ≠ none)
 
@@ -41,11 +41,9 @@ theorem kk_stepAt_of_body {fam : Expr → Prop}
     (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
       (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
       StepEnv ctx heap c L memo es →
-      PlaceRep ctx.program.exprs.nodes.val heap.cells.val place π → fam π.expr →
-      (∃ E : List Entry, IsAnswer c E ∧
-        (∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i) ∧
-        HasEntry E π) →
-      KkBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place) heap) :
+      PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
+      StepSide c (Memo.ofEntries es) π →
+      KkBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap) :
     StepAt fam := fun ctx heap c L memo es place π hE hpl hfam _ _ hP =>
   h ctx heap c L memo es place π hE hpl hfam hP
 

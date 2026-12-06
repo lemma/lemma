@@ -69,8 +69,8 @@ theorem rootsOcc_take_length_le (Rs : List (Option Nat × Expr × Ann)) (F j : N
 
 /-- The loop over the roots of a definition. -/
 theorem def_occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) (F : Nat) (frames : Usize)
-    (hF : frames.val = F) (roots : alloc.vec.Vec plan.occurrences.Root)
+    {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) (F : Nat) (frames : U128)
+    (hF : frames.val = Nat.min F planCap) (roots : alloc.vec.Vec plan.occurrences.Root)
     (Rs : List (Option Nat × Expr × Ann))
     (hR : List.Forall₂ (RootEntryRep rp ra) roots.val Rs) (hH : ∀ x ∈ Rs, P.HasExpr x.2.1)
     (hB : (Rs.map fun x => x.2.2.size).sum < Usize.max)
@@ -166,7 +166,7 @@ theorem rootsOf_hasExpr {P : Program} {A : Annotations} {dl : Nat} {D : Definiti
 
 /-- `Produce.definitionOccurrences`, as it is stated. -/
 theorem Produce.definitionOccurrences_proof : Produce.definitionOccurrences := by
-  intro rp ra P A d frames dl D hin hd hD
+  intro rp ra P A d frames F dl D hin hd hD hF
   have hspot := rootsOf_size_le_spot (A := A) hD
   have hrep := hin.2.2.2.2.1
   have hsn := hin.2.2.2.2.2.2
@@ -175,10 +175,10 @@ theorem Produce.definitionOccurrences_proof : Produce.definitionOccurrences := b
     unfold nameLimit at hsn
     omega
   have key : plan.occurrences.definition_occurrences rp ra d frames ⦃ r =>
-      List.Forall₂ (OccurrenceRep rp ra) r.val (D.occs A dl frames.val) ⦄ := by
+      List.Forall₂ (OccurrenceRep rp ra) r.val (D.occs A dl F) ⦄ := by
     unfold plan.occurrences.definition_occurrences
     step with roots_of_spec rp ra P A hin d dl D hd hD as ⟨roots, hroots⟩
-    have := def_occ_loop_spec hin frames.val frames rfl roots (D.rootsOf A dl) hroots
+    have := def_occ_loop_spec hin F frames hF roots (D.rootsOf A dl) hroots
       (rootsOf_hasExpr hD) hB (alloc.vec.Vec.new plan.occurrences.Occurrence) 0#usize
       (Nat.zero_le _) (by simp)
     unfold Definition.occs Definition.roots

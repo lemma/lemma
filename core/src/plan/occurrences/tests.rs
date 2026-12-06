@@ -14,7 +14,7 @@ fn node(total: usize, parts: Vec<usize>) -> AnnNode {
 }
 
 #[test]
-fn a_body_has_the_total_of_its_operand_as_frames() {
+fn a_body_has_the_total_of_its_operand_and_the_frames_of_its_scope_as_frames() {
     let mut p = base();
     let xs = p.exprs.intern(Node::Name(1));
     let b = p.exprs.intern(Node::Binder(0));
@@ -46,7 +46,7 @@ fn a_body_has_the_total_of_its_operand_as_frames() {
         unit_ranks: vec![],
     };
     let occ = occurrences(&p, &a, 2, top, member_ann(&a, 0, 0));
-    let seen: Vec<(usize, usize, bool)> =
+    let seen: Vec<(usize, u128, bool)> =
         occ.iter().map(|o| (o.expr, o.frames, o.in_body)).collect();
     assert_eq!(
         seen,
@@ -54,10 +54,10 @@ fn a_body_has_the_total_of_its_operand_as_frames() {
             (top, 2, false),
             (map, 2, false),
             (xs, 2, false),
-            (sum, 5, true),
-            (b, 5, true),
-            (one, 5, true),
+            (sum, 7, true),
+            (b, 7, true),
             (one, 7, true),
+            (one, 9, true),
         ]
     );
 }

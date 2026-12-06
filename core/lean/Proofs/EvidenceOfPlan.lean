@@ -1,4 +1,5 @@
 module
+public import Proofs.ApplicationFirst
 public import Specification.Ir.Theorems
 
 /-! The evidence of a plan is right (`Site`): a path has at most one site, so the sites of
@@ -192,21 +193,13 @@ theorem Evidence.ofPlan_application {P : Program} {A : Annotations}
     (d n : Nat) (l : Option Nat) (e : Expr) :
     (Evidence.ofPlan P A).application d n = some (l, e) ↔ P.ApplicationAt A d n l e := by
   change P.application A d n = some (l, e) ↔ _
-  unfold Program.application
   constructor
+  · exact Program.application_at
   · intro h
-    by_cases hex : ∃ x : Option Nat × Expr, P.ApplicationAt A d n x.1 x.2
-    · simp only [hex, ↓reduceDIte, Option.some.injEq] at h
-      have hs := Classical.choose_spec hex
-      rw [h] at hs
-      exact hs
-    · simp only [hex, ↓reduceDIte] at h
-      exact absurd h (by simp)
-  · intro h
-    have hex : ∃ x : Option Nat × Expr, P.ApplicationAt A d n x.1 x.2 := ⟨(l, e), h⟩
-    have := Program.ApplicationAt.unique hn (Classical.choose_spec hex) h
-    simp only [hex, ↓reduceDIte, Option.some.injEq]
-    exact Prod.ext this.1 this.2
+    obtain ⟨x, hx⟩ := Program.application_isSome h
+    have := Program.ApplicationAt.unique hn (Program.application_at (l := x.1) (e := x.2) hx) h
+    rw [hx]
+    exact congrArg some (Prod.ext this.1 this.2)
 
 /-- The evidence of a plan agrees with the annotations (`Evidence.Agrees`): the ranks are those of the annotations
 and the application of a name is that of the program. -/

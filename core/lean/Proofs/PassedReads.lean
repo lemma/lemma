@@ -174,11 +174,11 @@ theorem Outcome.all_val_sources {os : List Outcome} (h : os.all Outcome.IsVal = 
   | val v => rfl
   | violation S hS => simp [Outcome.IsVal] at this
 
-/-- A strict operator gives the sources that all needed select of those of its operands, or all of
-its operands are values. -/
+/-- A strict operator gives the sources of its operands, each once, or all of its operands are
+values. -/
 theorem strict_split {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
     (ho : strict os f = some o) :
-    (os.all Outcome.IsVal = false ∧ o.sources = Sources.nd (os.flatMap Outcome.sources)) ∨
+    (os.all Outcome.IsVal = false ∧ o.sources = Sources.dedup (os.flatMap Outcome.sources)) ∨
       (os.all Outcome.IsVal = true ∧ ∃ vs, os.mapM Outcome.value? = some vs ∧ f vs = some o) := by
   unfold strict at ho
   by_cases hall : os.all Outcome.IsVal = true
@@ -186,39 +186,15 @@ theorem strict_split {os : List Outcome} {f : List Value → Option Outcome} {o 
     obtain ⟨vs, hvs, hf⟩ := Option.bind_eq_some_iff.mp ho
     exact Or.inr ⟨hall, vs, hvs, hf⟩
   · simp only [hall] at ho
-    unfold Outcome.needed at ho
+    unfold Outcome.combined at ho
     obtain ⟨hs, _⟩ := violationOf_sources ho
-    refine Or.inl ⟨by simpa using hall, ?_⟩
-    rw [hs]
-    rfl
+    exact Or.inl ⟨by simpa using hall, hs⟩
 
 theorem strict_sources {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
     {ss : List Source} (hss : ss = os.flatMap Outcome.sources) (ho : strict os f = some o) :
-    o.sources = Sources.nd ss ∨ ss = [] := by
+    o.sources = Sources.dedup ss ∨ ss = [] := by
   rcases strict_split ho with ⟨_, h⟩ | ⟨hall, _⟩
   · exact Or.inl (hss ▸ h)
   · exact Or.inr (hss ▸ Outcome.all_val_sources hall)
-
-/-! ## What an expression selects of the sources it reads -/
-
-theorem Expr.selects_nil (e : Expr) : e.Selects (Sources.dedup []) = [] := by
-  have : Sources.dedup [] = [] := rfl
-  rw [this]
-  cases e <;> simp [Expr.Selects, Sources.needed_nil, Sources.mayYet_nil]
-
-theorem Outcome.pure_tidy_sources {o : Outcome} (hP : o.Pure) :
-    (∀ s ∈ o.sources, s.IsFinal = true) ∨ ∀ s ∈ o.sources, s.IsFinal = false := hP
-
-/-- What any expression selects of the sources of one outcome that it passes on, is its sources. -/
-theorem Expr.selects_pass (e : Expr) {o : Outcome} (hP : o.Pure) (hT : o.Tidy) :
-    e.Selects (Sources.dedup o.sources) = o.sources := by
-  rw [Sources.dedup_of_nodup hT]
-  cases e <;> simp [Expr.Selects, Sources.needed_of_pure hP, Sources.mayYet_of_pure hP]
-
-theorem Sources.nd_self {o : Outcome} (hP : o.Pure) (hT : o.Tidy) :
-    Sources.nd o.sources = o.sources := by
-  unfold Sources.nd
-  rw [Sources.dedup_of_nodup hT]
-  exact Sources.needed_of_pure hP
 
 end Lemma.Ir

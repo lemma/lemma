@@ -20,7 +20,7 @@ open Classical
 /-- Every value of an answer has a type of a well-formed type, whose definition is any. -/
 theorem f1_entry_valty {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {es : List Entry}
     (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ (i : Nat) (e : Entry), es[i]? = some e → ∀ w, e.outcome = .val w →
       ∃ (Φ : Frame) (D : Nat) (T : Ty) (n : Nat), ValTy c.prog A Φ w T n ∧ T.WF c.prog D := by
   have hsnd : SoundIn c A (Memo.ofEntries es) := by
@@ -90,7 +90,7 @@ theorem f1_dimBounded_of_valty {P : Program} {A : Annotations} {Φ : Frame} {w :
 the bound. -/
 theorem f1_dimBounded_answer {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
     {es : List Entry} (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ e ∈ es, e.outcome.DimBounded := by
   intro e he
   obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he

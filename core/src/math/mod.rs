@@ -7,3 +7,4 @@ pub(crate) mod orders;
 pub mod rationals;
 pub(crate) mod roots;
 pub(crate) mod vectors;
+pub(crate) mod wide;

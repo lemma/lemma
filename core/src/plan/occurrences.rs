@@ -8,6 +8,7 @@
 
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Argument, Branch, Factor, Node, Program};
+use crate::plan::bound::sat_add;
 use crate::plan::{ann_part, ann_parts_len, ann_total, member_ann, size_ann, AnnRef};
 
 /// The list of one id.
@@ -121,20 +122,21 @@ pub fn body_op(node: &Node) -> Option<(usize, usize)> {
     }
 }
 
-/// An occurrence (`Expr × Nat × Bool × Ann`): the expression, the number of frames of its scope,
-/// whether it is in the body of a list operator, and its evidence.
+/// An occurrence (`Expr × Nat × Bool × Ann`): the expression, the number of frames of its scope
+/// (a count, saturated at `CAP`), whether it is in the body of a list operator, and its evidence.
 #[derive(Clone, Copy)]
 pub struct Occurrence {
     pub expr: usize,
-    pub frames: usize,
+    pub frames: u128,
     pub in_body: bool,
     pub ann: AnnRef,
 }
 
 /// `Expr.children`: the parts of an occurrence with their evidence, the frames and whether they
 /// are in the body of a list operator. A body has as many frames as the operand has elements in
-/// all the frames of the scope together, its total. A part that the evidence has no tree for is
-/// not one (the `zip` of the Lean stops at the shorter list).
+/// all the frames of the scope together, its total, and one more for each frame of the scope. A
+/// part that the evidence has no tree for is not one (the `zip` of the Lean stops at the shorter
+/// list).
 pub fn children(program: &Program, annotations: &Annotations, o: Occurrence) -> Vec<Occurrence> {
     let parts = node_parts(&program.exprs.nodes[o.expr]);
     let is_body = body_op(&program.exprs.nodes[o.expr]).is_some();
@@ -151,7 +153,7 @@ pub fn children(program: &Program, annotations: &Annotations, o: Occurrence) -> 
         });
         out.push(Occurrence {
             expr: parts[1],
-            frames: ann_total(annotations, al),
+            frames: sat_add(ann_total(annotations, al) as u128, o.frames),
             in_body: true,
             ann: ab,
         });
@@ -176,7 +178,7 @@ pub fn children(program: &Program, annotations: &Annotations, o: Occurrence) -> 
 pub fn occurrences(
     program: &Program,
     annotations: &Annotations,
-    frames: usize,
+    frames: u128,
     expr: usize,
     ann: AnnRef,
 ) -> Vec<Occurrence> {
@@ -265,7 +267,7 @@ pub fn definition_occurrences(
     program: &Program,
     annotations: &Annotations,
     d: usize,
-    frames: usize,
+    frames: u128,
 ) -> Vec<Occurrence> {
     let roots = roots_of(program, annotations, d);
     let mut out = Vec::new();

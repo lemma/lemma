@@ -12,16 +12,16 @@ namespace Lemma.Machine
 open Lemma.Link Lemma.Link.Lists Lemma.Ir
 
 /-- The value of a place of the memo: the value that the Lean gives it, or none when it has none. -/
-def ValuePost (nodes : List ir.program.Node) (cells : List eval.heap.Cell) (es : List Entry)
+def ValuePost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (es : List Entry)
     (π : Place) (r : Option Usize) : Prop :=
-  (∀ v, r = some v → ∃ w, Memo.ofEntries es π = some (.val w) ∧ ValueRep nodes cells v.val w) ∧
+  (∀ v, r = some v → ∃ w, Memo.ofEntries es π = some (.val w) ∧ ValueRep nodes heap v.val w) ∧
   (r = none → ∀ w, Memo.ofEntries es π ≠ some (.val w))
 
-theorem value_of_place_spec {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    (hn : WfExprs nodes) (hw : WfHeap nodes cells) {m : eval.outcome.Memo} {es : List Entry}
-    (hm : MemoRep nodes cells m es) (hdup : (es.map (·.place)).Nodup)
-    {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes cells p π) :
-    eval.machine.value_of_place m p ⦃ r => ValuePost nodes cells es π r ⦄ := by
+theorem value_of_place_spec {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hn : WfExprs nodes) (hw : WfHeap nodes heap) {m : eval.outcome.Memo} {es : List Entry}
+    (hm : MemoRep c nodes heap m es) (hdup : (es.map (·.place)).Nodup)
+    {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) :
+    eval.machine.value_of_place m p ⦃ r => ValuePost nodes heap es π r ⦄ := by
   unfold eval.machine.value_of_place
   have hidx := index_of_spec hn hw hm hp
   step with hidx as ⟨o, ho⟩
@@ -39,7 +39,7 @@ theorem value_of_place_spec {nodes : List ir.program.Node} {cells : List eval.he
     have hk : k.val < m.entries.val.length := (List.getElem?_eq_some_iff.mp hx).1
     have hmem : Memo.ofEntries es π = some e.outcome := by
       rw [← hep]; exact Memo.ofEntries_of_mem hdup (List.mem_of_getElem? he)
-    obtain ⟨-, hout, -⟩ := hxe
+    obtain ⟨-, hout⟩ := hxe
     step as ⟨y, hy⟩
     have hyx : y = x := by rw [hy]; exact (List.getElem?_eq_some_iff.mp hx).2
     subst hyx

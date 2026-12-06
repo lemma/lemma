@@ -96,10 +96,34 @@ theorem exists_natural (n : ℕ) (hn : Nat.size n ≤ 32768) :
 theorem exists_rational_wf {q : ℚ} {k : ℕ} (hk : k ≤ Usize.max) (hn : Nat.size q.num.natAbs ≤ 32 * k)
     (hd : Nat.size q.den ≤ 32 * k) :
     ∃ r : math.rationals.Rational, Rational.Wf r ∧ Rational.toQ r = q := by
+  by_cases hs : q.num.natAbs < smallBound ∧ q.den < smallBound
+  · obtain ⟨hsn, hsd⟩ := hs
+    rw [smallBound_eq] at hsn hsd
+    have hbn : -2 ^ (IScalarTy.I128.numBits - 1) ≤ q.num ∧
+        q.num < 2 ^ (IScalarTy.I128.numBits - 1) := by
+      simp only [IScalarTy.numBits]
+      omega
+    have hbd : -2 ^ (IScalarTy.I128.numBits - 1) ≤ (q.den : ℤ) ∧
+        (q.den : ℤ) < 2 ^ (IScalarTy.I128.numBits - 1) := by
+      simp only [IScalarTy.numBits]
+      omega
+    refine ⟨.Small (math.rationals.Small.mk (IScalar.ofIntCore q.num hbn)
+      (IScalar.ofIntCore (q.den : ℤ) hbd)), ⟨?_, ?_, ?_, ?_⟩, ?_⟩
+    · simp only [IScalar.ofInt_val_eq]
+      exact_mod_cast q.den_pos
+    · simp only [IScalar.ofInt_val_eq, smallBound_eq]
+      exact hsn
+    · simp only [IScalar.ofInt_val_eq, smallBound_eq, Int.natAbs_natCast]
+      exact hsd
+    · simp only [IScalar.ofInt_val_eq, Int.natAbs_natCast]
+      exact q.reduced
+    · unfold Rational.toQ Rational.value Small.value
+      simp only [IScalar.ofInt_val_eq, Int.cast_natCast]
+      exact Rat.num_div_den q
   obtain ⟨a, haw, hav⟩ := exists_natural_limbs q.num.natAbs k hk hn
   obtain ⟨b, hbw, hbv⟩ := exists_natural_limbs q.den k hk hd
-  have hval : Rational.toQ ⟨decide (q < 0), a, b⟩ = q := by
-    unfold Rational.toQ Rational.value
+  have hval : Rational.toQ (.Large ⟨decide (q < 0), a, b⟩) = q := by
+    unfold Rational.toQ Rational.value Parts.value
     simp only [hav, hbv]
     by_cases h : q < 0
     · simp only [h, decide_true, signed_true]
@@ -115,13 +139,15 @@ theorem exists_rational_wf {q : ℚ} {k : ℕ} (hk : k ≤ Usize.max) (hn : Nat.
         rw [Nat.cast_natAbs, Int.cast_abs, abs_of_nonneg (by exact_mod_cast hn)]
       rw [this]
       exact Rat.num_div_den q
-  refine ⟨⟨decide (q < 0), a, b⟩, ⟨haw, hbw, ?_, ?_, ?_⟩, hval⟩
+  refine ⟨.Large ⟨decide (q < 0), a, b⟩, ⟨⟨haw, hbw, ?_, ?_, ?_⟩, ?_⟩, hval⟩
   · simp only [hbv]; exact q.den_pos
   · simp only [hav, hbv]; exact q.reduced
   · intro hneg
     simp only [hav]
     have : q < 0 := by simpa using hneg
     exact Int.natAbs_ne_zero.mpr (Rat.num_ne_zero.mpr this.ne)
+  · simp only [hav, hbv]
+    exact hs
 
 theorem usize_max_of_platform (h : Platform64) : 2 ^ 33 ≤ Usize.max := by
   have : System.Platform.numBits = 64 := h
@@ -143,7 +169,7 @@ open Classical in
 /-- A number of the program or of a request, as a number of the Rust: well formed, when it is data. -/
 noncomputable def ratOf (q : ℚ) : math.rationals.Rational :=
   if h : ∃ r : math.rationals.Rational, Rational.Wf r ∧ Rational.toQ r = q then h.choose
-  else ⟨false, ⟨alloc.vec.Vec.from [] (by simp)⟩, ⟨alloc.vec.Vec.from [] (by simp)⟩⟩
+  else .Large ⟨false, ⟨alloc.vec.Vec.from [] (by simp)⟩, ⟨alloc.vec.Vec.from [] (by simp)⟩⟩
 
 theorem ratOf_spec {q : ℚ} (hp : Platform64) (h : NumSized q) :
     Rational.Wf (ratOf q) ∧ Rational.toQ (ratOf q) = q := by

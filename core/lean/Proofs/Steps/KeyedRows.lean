@@ -123,74 +123,46 @@ theorem kd_pr_length (P : Program) :
         rw [kd_pr_not_inst P x vs hni] at h
         simp at h
 
-/-! ### The loops of `parse_rows` -/
-
-theorem kd_key_loop_spec (vs : Slice Usize) (i n : Usize) (key : alloc.vec.Vec Usize) (k : Usize)
-    (hk : k.val ≤ n.val) (hb : i.val + 1 + n.val ≤ vs.val.length)
-    (hkey : key.val.length + (n.val - k.val) ≤ Usize.max) :
-    eval.keyed.parse_rows_loop0_loop0 vs i n key k ⦃ r =>
-      r.val = key.val ++ ((vs.val.drop (i.val + 1)).take n.val).drop k.val ⦄ := by
-  unfold eval.keyed.parse_rows_loop0_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize) => n.val - q.2.val)
-    (inv := fun q => q.2.val ≤ n.val ∧ q.1.val.length + (n.val - q.2.val) ≤ Usize.max ∧
-      q.1.val ++ ((vs.val.drop (i.val + 1)).take n.val).drop q.2.val =
-        key.val ++ ((vs.val.drop (i.val + 1)).take n.val).drop k.val)
-  · rintro ⟨c, j⟩ ⟨hj, hcb, hc⟩
-    simp only at hj hcb hc ⊢
-    unfold eval.keyed.parse_rows_loop0_loop0.body
-    split_ifs with hlt
-    · have hlt' : j.val < n.val := by simpa using hlt
-      have hl := congrArg List.length hc
-      simp only [List.length_append, List.length_drop, List.length_take] at hl
-      have hcl : c.val.length < Usize.max := by omega
-      step as ⟨i1, hi1⟩
-      step as ⟨i2, hi2⟩
-      step as ⟨x, hx⟩
-      step as ⟨c', hc'⟩
-      step as ⟨j', hj'⟩
-      have hT : j.val < ((vs.val.drop (i.val + 1)).take n.val).length := by
-        simp only [List.length_take, List.length_drop]; omega
-      refine ⟨by omega, ?_, ?_, by omega⟩
-      · rw [hc']; simp; omega
-      rw [hc', hj', ← hc, List.drop_eq_getElem_cons hT]
-      have : x = ((vs.val.drop (i.val + 1)).take n.val)[j.val] := by
-        rw [hx, List.getElem_take, List.getElem_drop]
-        congr 1
-        omega
-      rw [this]
-      simp
-    · have hlt' : ¬ j.val < n.val := by simpa using hlt
-      simp only [spec_ok]
-      rw [← hc, List.drop_of_length_le]
-      · simp
-      · simp only [List.length_take, List.length_drop]; omega
-  · exact ⟨hk, hkey, rfl⟩
-
 /-! ### Cells of values and instances -/
 
-theorem kd_rowsRep_snoc {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    {rows : List eval.heap.Row} {rl : List (Instance × List Value)} (h : RowsRep nodes cells rows rl)
+theorem kd_rowsRep_snoc {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : List Nat}
+    {rows : List eval.heap.Row} {rl : List (Instance × List Value)}
+    (h : RowsRep nodes heap vs rows rl)
     {r : eval.heap.Row} {I : Instance} {ks : List Value}
-    (hi : InstanceRep nodes cells r.instance.val I)
-    (hk : List.Forall₂ (ValueRep nodes cells) (ids r.key) ks) :
-    RowsRep nodes cells (rows ++ [r]) (rl ++ [(I, ks)]) := by
+    (hi : InstanceRep nodes heap r.instance.val I)
+    (hs : r.key_start.val + r.key_len.val ≤ vs.length)
+    (hk : List.Forall₂ (ValueRep nodes heap) ((vs.drop r.key_start.val).take r.key_len.val) ks) :
+    RowsRep nodes heap vs (rows ++ [r]) (rl ++ [(I, ks)]) := by
   match h with
-  | .nil => exact .cons hi hk .nil
-  | .cons h1 h2 hr => exact .cons h1 h2 (kd_rowsRep_snoc hr hi hk)
+  | .nil => exact .cons hi hs hk .nil
+  | .cons h1 h2 h3 hr => exact .cons h1 h2 h3 (kd_rowsRep_snoc hr hi hs hk)
 
-theorem kd_rowsRep_length {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    {rows : List eval.heap.Row} {rl : List (Instance × List Value)} (h : RowsRep nodes cells rows rl) :
+theorem kd_rowsRep_length {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : List Nat}
+    {rows : List eval.heap.Row} {rl : List (Instance × List Value)}
+    (h : RowsRep nodes heap vs rows rl) :
     rows.length = rl.length := by
   match h with
   | .nil => rfl
-  | .cons _ _ hr => simp [kd_rowsRep_length hr]
+  | .cons _ _ _ hr => simp [kd_rowsRep_length hr]
+
+/-- `key_of`: the ids of the key of a row, among the values of the table. -/
+theorem kd_key_of_spec (vs : Slice Usize) (row : eval.heap.Row)
+    (h : row.key_start.val + row.key_len.val ≤ vs.val.length) :
+    eval.keyed.key_of vs row ⦃ r =>
+      r.val.map (·.val) = ((vs.val.map (·.val)).drop row.key_start.val).take row.key_len.val ⦄ := by
+  unfold eval.keyed.key_of
+  have hmax := vs.property
+  step as ⟨e, he⟩
+  step as ⟨s1, hs1, _⟩
+  rw [hs1, List.slice, he, List.map_take, List.map_drop]
+  congr 2
+  omega
 
 theorem kd_instance_of_value_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    (i : Usize) (v : Value) (hv : ValueRep nodes heap.cells.val i.val v) :
+    (i : Usize) (v : Value) (hv : ValueRep nodes heap i.val v) :
     eval.cells.instance_of_value heap i ⦃ r =>
       match v with
-      | .inst I => ∃ k, r = some k ∧ InstanceRep nodes heap.cells.val k.val I
+      | .inst I => ∃ k, r = some k ∧ InstanceRep nodes heap k.val I
       | _ => r = none ⦄ := by
   unfold eval.cells.instance_of_value
   cases hv with
@@ -207,25 +179,32 @@ theorem kd_instance_of_value_spec {nodes : List ir.program.Node} (heap : eval.he
   | keyed h _ => rw [kd_index_cell _ _ h]; simp
 
 theorem kd_instance_of_value_inst {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    (i : Usize) (I : Instance) (hv : ValueRep nodes heap.cells.val i.val (.inst I)) :
+    (i : Usize) (I : Instance) (hv : ValueRep nodes heap i.val (.inst I)) :
     eval.cells.instance_of_value heap i ⦃ r =>
-      ∃ k, r = some k ∧ InstanceRep nodes heap.cells.val k.val I ⦄ :=
+      ∃ k, r = some k ∧ InstanceRep nodes heap k.val I ⦄ :=
   kd_instance_of_value_spec heap i (.inst I) hv
 
+/-- `instance_of_value` of an instance value: the instance that its cell holds. -/
+theorem kd_instance_of_value_cell {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+    (i : Usize) (I : Instance) (hv : ValueRep nodes heap i.val (.inst I)) :
+    eval.cells.instance_of_value heap i ⦃ r =>
+      ∃ k, r = some k ∧ InstanceRep nodes heap k.val I ∧
+        heap.cells.val[i.val]? = some (.Inst k) ⦄ := by
+  unfold eval.cells.instance_of_value
+  cases hv with
+  | inst h hj =>
+    rw [kd_index_cell _ _ h]
+    simp only [bind_ok, spec_ok]
+    exact ⟨_, rfl, hj, h⟩
+
 theorem kd_instance_of_value_other {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    (i : Usize) (v : Value) (hv : ValueRep nodes heap.cells.val i.val v) (h : ∀ I, v ≠ .inst I) :
+    (i : Usize) (v : Value) (hv : ValueRep nodes heap i.val v) (h : ∀ I, v ≠ .inst I) :
     eval.cells.instance_of_value heap i ⦃ r => r = none ⦄ := by
   apply spec_mono (kd_instance_of_value_spec heap i v hv)
   intro r hr
   cases v with
   | inst I => exact absurd rfl (h I)
   | _ => exact hr
-
-theorem kd_vec_index {α : Type} (v : alloc.vec.Vec α) (i : Usize) (h : i.val < v.val.length) :
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i = ok v.val[i.val] := by
-  rw [alloc.vec.Vec.index_slice_index]
-  obtain ⟨x, hx, hxe⟩ := spec_imp_exists (alloc.vec.Vec.index_usize_spec v i h)
-  rw [hx, hxe]
 
 theorem kd_definition_spec (ctx : eval.context.Ctx) (P : Program) (d : Usize)
     (hp : ProgramRep ctx.program P) :
@@ -280,40 +259,75 @@ theorem kd_forall₂_take {α β : Type} {R : α → β → Prop} {l₁ : List �
     | zero => simp
     | succ n => simpa using List.Forall₂.cons hr (ih n)
 
+/-- A row laid out after the rows `rs`: its instance value, then its key. -/
+theorem kd_layout_snoc (heap : eval.heap.Heap) (r : eval.heap.Row) (v : Nat) (K : List Nat)
+    (hc : heap.cells.val[v]? = some (.Inst r.instance)) (hl : r.key_len.val = K.length) :
+    ∀ (rs : List eval.heap.Row) (o : Nat) (A : List Nat), KeyedLayout heap o rs A →
+      r.key_start.val = o + A.length + 1 →
+      KeyedLayout heap o (rs ++ [r]) (A ++ v :: K) := by
+  intro rs
+  induction rs with
+  | nil =>
+    intro o A h hs
+    simp only [KeyedLayout] at h
+    subst h
+    simp only [List.nil_append, KeyedLayout, List.length_nil] at hs ⊢
+    refine ⟨hc, by omega, by omega, ?_⟩
+    rw [hl, List.drop_length]
+  | cons r0 rs ih =>
+    intro o A h hs
+    cases A with
+    | nil => simp [KeyedLayout] at h
+    | cons a A =>
+      simp only [KeyedLayout] at h
+      obtain ⟨h1, h2, h3, h4⟩ := h
+      simp only [List.cons_append, KeyedLayout, List.length_append, List.length_cons]
+      refine ⟨h1, h2, by omega, ?_⟩
+      rw [List.drop_append_of_le_length h3]
+      exact ih _ _ h4 (by simp only [List.length_cons, List.length_drop] at hs ⊢; omega)
+
+theorem kd_take_split (L : List Nat) (i n : Nat) (h : i < L.length) :
+    L.take (i + 1 + n) = L.take i ++ L[i] :: (L.drop (i + 1)).take n := by
+  rw [List.take_add, List.take_add_one, List.getElem?_eq_getElem h]
+  simp only [Option.toList_some, List.append_assoc, List.singleton_append]
+
 theorem kd_parse_rows_loop_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (P : Program)
     (hp : ProgramRep ctx.program P) (vs : Slice Usize) (xs : List Value)
-    (hvs : ValuesRep ctx.program.exprs.nodes.val heap.cells.val vs xs)
+    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
     (rows : alloc.vec.Vec eval.heap.Row) (ok1 : Bool) (i : Usize) (rl : List (Instance × List Value))
-    (hrows : RowsRep ctx.program.exprs.nodes.val heap.cells.val rows.val rl)
+    (hrows : RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) rows.val rl)
     (hi : i.val ≤ vs.val.length) (hrl : rl.length ≤ i.val)
     (hok : ok1 = true → (KdPR P (xs.drop i.val)).map (rl ++ ·) = KdPR P xs)
-    (hnok : ok1 = false → KdPR P xs = none) :
-    eval.keyed.parse_rows_loop0 ctx heap vs rows ok1 i ⦃ r =>
-      ∃ rl', RowsRep ctx.program.exprs.nodes.val heap.cells.val r.1.val rl' ∧
-        (r.2 = true → KdPR P xs = some rl') ∧ (r.2 = false → KdPR P xs = none) ⦄ := by
+    (hnok : ok1 = false → KdPR P xs = none)
+    (hlay : ok1 = true → KeyedLayout heap 0 rows.val ((vs.val.map (·.val)).take i.val)) :
+    eval.keyed.parse_rows_loop ctx.program ctx.annotations ctx.tables ctx.request heap vs rows ok1 i ⦃ r =>
+      ∃ rl', RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) r.1.val rl' ∧
+        (r.2 = true → KdPR P xs = some rl') ∧ (r.2 = false → KdPR P xs = none) ∧
+        (r.2 = true → KeyedLayout heap 0 r.1.val (vs.val.map (·.val))) ⦄ := by
   have hlen : xs.length = vs.val.length := by simpa using hvs.length_eq.symm
-  unfold eval.keyed.parse_rows_loop0
+  unfold eval.keyed.parse_rows_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec eval.heap.Row × Bool × Usize) =>
       if q.2.1 = true then vs.val.length - q.2.2.val + 1 else 0)
-    (inv := fun q => q.2.2.val ≤ vs.val.length ∧ ∃ rl, RowsRep ctx.program.exprs.nodes.val heap.cells.val q.1.val rl ∧
+    (inv := fun q => q.2.2.val ≤ vs.val.length ∧ ∃ rl, RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) q.1.val rl ∧
       rl.length ≤ q.2.2.val ∧
       (q.2.1 = true → (KdPR P (xs.drop q.2.2.val)).map (rl ++ ·) = KdPR P xs) ∧
-      (q.2.1 = false → KdPR P xs = none))
-  · rintro ⟨rows, ok1, i⟩ ⟨hi, rl, hrows, hrl, hok, hnok⟩
-    simp only at hi hrows hrl hok hnok ⊢
-    unfold eval.keyed.parse_rows_loop0.body
+      (q.2.1 = false → KdPR P xs = none) ∧
+      (q.2.1 = true → KeyedLayout heap 0 q.1.val ((vs.val.map (·.val)).take q.2.2.val)))
+  · rintro ⟨rows, ok1, i⟩ ⟨hi, rl, hrows, hrl, hok, hnok, hlay⟩
+    simp only at hi hrows hrl hok hnok hlay ⊢
+    unfold eval.keyed.parse_rows_loop.body
     cases ok1 with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      exact ⟨rl, hrows, by simp, fun _ => hnok rfl⟩
+      exact ⟨rl, hrows, by simp, fun _ => hnok rfl, by simp⟩
     | true =>
       simp only [↓reduceIte]
       split_ifs with hlt
       · have hlt' : i.val < vs.val.length := by simpa [Slice.len_val] using hlt
         step as ⟨x, hx⟩
         obtain ⟨hl2, hxr⟩ := kd_forall₂_getElem hvs (j := i.val) (by simpa using hlt')
-        have hxr' : ValueRep ctx.program.exprs.nodes.val heap.cells.val x.val xs[i.val] := by
+        have hxr' : ValueRep ctx.program.exprs.nodes.val heap x.val xs[i.val] := by
           simpa [hx] using hxr
         have hdrop : xs.drop i.val = xs[i.val] :: xs.drop (i.val + 1) :=
           List.drop_eq_getElem_cons hl2
@@ -321,11 +335,12 @@ theorem kd_parse_rows_loop_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
         by_cases hinst : ∃ I, xs[i.val] = .inst I
         · obtain ⟨I, hI⟩ := hinst
           rw [hI] at hxr' hdrop
-          step with kd_instance_of_value_inst heap x I hxr' as ⟨o, k, hk, hkI⟩
+          step with kd_instance_of_value_cell heap x I hxr' as ⟨o, k, hk, hkI, hxc⟩
           subst hk
           obtain ⟨dl, kk, al⟩ := I
+          have hkI0 := hkI
           cases hkI with
-          | @mk _ dd pp args _ _ _ hcell hd hpath ha =>
+          | @mk _ dd pp args _ _ _ hcell hd hpath hsp ha =>
             have h3 : eval.cells.instance_definition heap k ⦃ r => r = dd ⦄ := by
               rw [given_instance_definition heap k dd pp args hcell]
               exact (spec_ok _).mpr rfl
@@ -341,7 +356,7 @@ theorem kd_parse_rows_loop_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
               rw [hPD] at ho1
               subst ho1
               simp only [spec_ok]
-              refine ⟨hi, ⟨rl, hrows, hrl, by simp, fun _ => ?_⟩, by simp⟩
+              refine ⟨hi, ⟨rl, hrows, hrl, by simp, fun _ => ?_, by simp⟩, by simp⟩
               have hnone : KdPR P (.inst (.mk dl kk al) :: xs.drop (i.val + 1)) = none := by
                 rw [kd_pr_inst, kd_keyLen_mk, hPD]
                 rfl
@@ -358,7 +373,7 @@ theorem kd_parse_rows_loop_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
               step as ⟨i6, hi6⟩
               split_ifs with hlt6
               · simp only [spec_ok]
-                refine ⟨hi, ⟨rl, hrows, hrl, by simp, fun _ => ?_⟩, by simp⟩
+                refine ⟨hi, ⟨rl, hrows, hrl, by simp, fun _ => ?_, by simp⟩, by simp⟩
                 have hlt6' : (xs.drop (i.val + 1)).length < D.key.length := by
                   have h1 : i6.val < (alloc.vec.Vec.len rd.key).val := by scalar_tac
                   omega
@@ -370,26 +385,27 @@ theorem kd_parse_rows_loop_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
               · have hge : D.key.length ≤ xs.length - (i.val + 1) := by
                   have h1 : ¬ i6.val < (alloc.vec.Vec.len rd.key).val := by scalar_tac
                   omega
-                have hmax := Slice.length_ineq vs
-                step with kd_key_loop_spec vs i rd.key.len (alloc.vec.Vec.new Usize) 0#usize
-                  (by scalar_tac) (by scalar_tac) (by simp [alloc.vec.Vec.new]) as ⟨key, hkey⟩
                 have hrl2 : rows.val.length = rl.length := kd_rowsRep_length hrows
                 step as ⟨rows1, hrows1⟩
                 step as ⟨i7, hi7⟩
                 step as ⟨i8, hi8⟩
                 have hn : (alloc.vec.Vec.len rd.key).val = D.key.length := hkl2
                 have hi8' : i8.val = i.val + 1 + D.key.length := by scalar_tac
-                have hkeyv : key.val = (vs.val.drop (i.val + 1)).take D.key.length := by
-                  rw [hkey, hn]; simp [alloc.vec.Vec.new]
-                have hkids : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap.cells.val)
-                    (ids key) ((xs.drop (i.val + 1)).take D.key.length) := by
+                have hkids : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap)
+                    (((vs.val.map (·.val)).drop i5.val).take (alloc.vec.Vec.len rd.key).val)
+                    ((xs.drop (i.val + 1)).take D.key.length) := by
                   have := kd_forall₂_take (kd_forall₂_drop hvs (i.val + 1)) D.key.length
-                  simpa [ids, hkeyv, List.map_take, List.map_drop] using this
-                have hinst : InstanceRep ctx.program.exprs.nodes.val heap.cells.val k.val
-                    (.mk dl kk al) := InstanceRep.mk hcell hd hpath ha
-                have hrows' := kd_rowsRep_snoc (r := { «instance» := k, key := key }) hrows hinst hkids
+                  rw [hn, hi5]
+                  exact this
+                have hks : i5.val + (alloc.vec.Vec.len rd.key).val ≤ (vs.val.map (·.val)).length := by
+                  simp only [List.length_map]; omega
+                have hinst : InstanceRep ctx.program.exprs.nodes.val heap k.val
+                    (.mk dl kk al) := hkI0
+                have hrows' := kd_rowsRep_snoc
+                  (r := { «instance» := k, key_start := i5, key_len := alloc.vec.Vec.len rd.key })
+                  hrows hinst hks hkids
                 rw [← hrows1] at hrows'
-                refine ⟨by omega, ⟨_, hrows', ?_, fun _ => ?_, by simp⟩, ?_⟩
+                refine ⟨by omega, ⟨_, hrows', ?_, fun _ => ?_, by simp, fun _ => ?_⟩, ?_⟩
                 · rw [List.length_append]; simp; omega
                 · rw [hdrop, kd_pr_inst, kd_keyLen_mk, hPD] at hhd
                   simp only [Option.map_some, Option.bind_some] at hhd
@@ -399,13 +415,21 @@ theorem kd_parse_rows_loop_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
                   congr 1
                   funext r
                   simp
+                · rw [hrows1, hi8', ← hn,
+                    kd_take_split _ _ _ (by simp only [List.length_map]; exact hlt')]
+                  refine kd_layout_snoc heap _ _ _ (by simpa [hx] using hxc)
+                    (by have h1 : rd.key.val.length = D.key.length := by simpa using hn
+                        simp; omega) _ _ _
+                    (hlay rfl) ?_
+                  simp only [List.length_take, List.length_map, hi5]
+                  omega
                 · simp only [↓reduceIte]
                   omega
         · have hni : ∀ I, xs[i.val] ≠ .inst I := fun I h => hinst ⟨I, h⟩
           step with kd_instance_of_value_other heap x _ hxr' hni as ⟨o, ho⟩
           subst ho
           simp only [spec_ok]
-          refine ⟨hi, ⟨rl, hrows, hrl, by simp, fun _ => ?_⟩, by simp⟩
+          refine ⟨hi, ⟨rl, hrows, hrl, by simp, fun _ => ?_, by simp⟩, by simp⟩
           rw [hdrop, kd_pr_not_inst P _ _ hni] at hhd
           simpa using hhd.symm
       · have hlt' : ¬ i.val < vs.val.length := by simpa [Slice.len_val] using hlt
@@ -414,31 +438,34 @@ theorem kd_parse_rows_loop_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
         have h0 : xs.drop i.val = [] := List.drop_eq_nil_of_le (by omega)
         have := hok rfl
         rw [h0, kd_pr_nil] at this
-        refine ⟨rl, hrows, fun _ => ?_, by simp⟩
-        simpa using this.symm
-  · exact ⟨hi, rl, hrows, hrl, hok, hnok⟩
+        refine ⟨rl, hrows, fun _ => ?_, by simp, fun _ => ?_⟩
+        · simpa using this.symm
+        · have h1 := hlay rfl
+          rwa [hil, ← List.length_map (f := fun x : Usize => x.val), List.take_length] at h1
+  · exact ⟨hi, rl, hrows, hrl, hok, hnok, hlay⟩
 
 theorem kd_parse_rows_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (P : Program)
     (hp : ProgramRep ctx.program P) (vs : Slice Usize) (xs : List Value)
-    (hvs : ValuesRep ctx.program.exprs.nodes.val heap.cells.val vs xs) :
+    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) :
     eval.keyed.parse_rows ctx heap vs ⦃ r =>
       match r, P.parseRows xs.length xs with
       | none, none => True
-      | some rows, some rows' => RowsRep ctx.program.exprs.nodes.val heap.cells.val rows.val rows'
+      | some rows, some rows' => RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) rows.val rows' ∧
+        KeyedLayout heap 0 rows.val (vs.val.map (·.val))
       | _, _ => False ⦄ := by
   unfold eval.keyed.parse_rows
   have hloop := kd_parse_rows_loop_spec ctx heap P hp vs xs hvs (alloc.vec.Vec.new eval.heap.Row)
     true 0#usize [] (by simp [alloc.vec.Vec.new]; exact .nil) (by simp) (by simp)
-    (by simp [KdPR]) (by simp)
+    (by simp [KdPR]) (by simp) (by simp [KeyedLayout, alloc.vec.Vec.new])
   refine spec_bind hloop ?_
-  rintro ⟨rows, ok1⟩ ⟨rl, hr, h1, h2⟩
+  rintro ⟨rows, ok1⟩ ⟨rl, hr, h1, h2, h3⟩
   cases ok1 with
   | true =>
     show spec (if true = true then ok (some rows) else ok none) _
     simp only [↓reduceIte, spec_ok]
     have this : P.parseRows xs.length xs = some rl := h1 rfl
     rw [this]
-    exact hr
+    exact ⟨hr, h3 rfl⟩
   | false =>
     show spec (if false = true then ok (some rows) else ok none) _
     simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
@@ -454,6 +481,8 @@ open Lemma.Proofs
 
 theorem parseRows_proof : Pure.parseRows := by
   intro ctx heap c vs xs hP hvs
-  exact spec_imp_exists (kd_parse_rows_spec ctx heap c.prog hP.1 vs xs hvs)
+  refine spec_imp_exists (spec_mono (kd_parse_rows_spec ctx heap c.prog hP.1 vs xs hvs) ?_)
+  intro r hr
+  split at hr <;> simp_all
 
 end Lemma.Link

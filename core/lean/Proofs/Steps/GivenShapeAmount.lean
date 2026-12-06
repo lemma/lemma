@@ -21,7 +21,7 @@ theorem gs_amount_chain (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvU
     (n : math.rationals.Rational) (fs : alloc.vec.Vec eval.request.ReqFactor)
     (dim : alloc.vec.Vec (Usize × I64)) (D : Dimension) (hdim : DimRep dim D)
     (fl : List (Key × Nat × Nat × Int)) (hn : Rational.Wf n)
-    (hfs : List.Forall₂ (ReqFactorRep heap.cells.val) fs.val fl)
+    (hfs : List.Forall₂ (ReqFactorRep heap) fs.val fl)
     (hflen : fl.length < nameLimit) :
     ∃ b, (do
       let b ← math.rationals.fits n

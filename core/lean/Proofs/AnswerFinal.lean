@@ -101,7 +101,7 @@ theorem answerExists_of_progress {c : Ctx} {A : Annotations} {L : Limits}
     (h : ProgressExists c A L) : AnswerExists c A L := by
   intro hS
   obtain ⟨Lower, hwf, htr, hp⟩ := h hS
-  obtain ⟨G, hG⟩ := weak_of_progress hwf htr hp (sweptFramed_okO hS)
+  obtain ⟨G, hG, -, -⟩ := weak_of_progress hwf htr hp (sweptFramed_okO hS)
   exact answer_of_weak hS hG
 
 /-- What is left of theorem 2, in its smallest form: a well-founded order on places for which the rule

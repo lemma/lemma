@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.RunLoop1
+public import Proofs.Machine.RunPlaced
 
 /-! Package M (the machine): `run` from the roots, without and with the sweep. -/
 
@@ -11,48 +11,50 @@ namespace Lemma.Machine
 
 open Lemma.Link Lemma.Link.Lists Lemma.Ir
 
-theorem run_eval_spec (hS : StepRefines) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
-    {E : List Entry} (hdet : Determinism c) (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i)
-    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E) (hPairs : PairsOk c E) (hB : E.length < Usize.max)
+theorem run_eval_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
+    {E : List Entry} (hdet : Determinism c) (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E) (hSh : ShapeCostOk E) (hSupE : supSum c E ≤ 2 ^ 40)
+    (hB : E.length < Usize.max)
     {heap0 : eval.heap.Heap} {memo0 : eval.outcome.Memo}
-    (henv0 : StepEnv ctx heap0 c L memo0 [])
-    (hbud0 : heap0.cells.val.length + 2 * ((2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * E.length + 2 ^ 42) + (16 + 2 ^ 30) * E.length +
+    (henv0 : AnswerEnv ctx heap0 c L memo0 [])
+    (hbud0 : heap0.cells.val.length + 2 * ((2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * E.length + 2 ^ 42) + (16 + 2 ^ 29 + 2 ^ 21) * E.length +
       2 ^ 45 ≤ Usize.max)
     {roots : Slice eval.outcome.Place} {psR : List Place}
-    (hroots : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap0.cells.val) roots.val psR)
+    (hroots : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap0) roots.val psR)
     (hrootsP : ∀ π ∈ psR, c.RootPlace π)
     (hrootsE : ∀ π ∈ psR, ∃ (i : Nat) (e : Entry), E[i]? = some e ∧ e.place = π) :
     eval.machine.run ctx heap0 memo0 roots false ⦃ r =>
       ∃ es : List Entry, HeapExtends heap0 r.1 ∧
-        r.1.cells.val.length ≤ heap0.cells.val.length + (2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * es.length +
-          2 * pairsSum es ∧
-        StepEnv ctx r.1 c L r.2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧
+        r.1.cells.val.length ≤ heap0.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * es.length +
+          supSum c es ∧
+        AnswerEnv ctx r.1 c L r.2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧
         (∀ π ∈ psR, HasEntry es π) ∧ Claimed c.RootPlace es ⦄ := by
   unfold eval.machine.run
-  have h0 := run_loop0_spec hS hdet hE hEall hDB hNum hCost hHas hPC hPairs hB henv0 hbud0 hroots hrootsP hrootsE
+  have h0 := run_loop0_spec hS hC hdet hE hEall hDB hNum hCost hHas hPC hSh hSupE hB henv0 (by omega) hroots hrootsP hrootsE
   step with h0 as ⟨heap1, memo1, queue, hr⟩
   obtain ⟨es, hext, hgrow, henv, hsub, hhas, hcl, -⟩ := hr
   simp only [Bool.false_eq_true, ite_false, spec_ok]
   exact ⟨es, hext, hgrow, henv, hsub, hhas, hcl⟩
 
-theorem run_sweep_spec (hS : StepRefines) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
-    {E : List Entry} (hdet : Determinism c) (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i)
+theorem run_sweep_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
+    {E : List Entry} (hdet : Determinism c) (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (hEL : ∀ π, Swept c (Memo.ofEntries E) π → HasEntry E π)
-    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E) (hPairs : PairsOk c E) (hB : E.length < Usize.max)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E) (hSh : ShapeCostOk E) (hSupE : supSum c E ≤ 2 ^ 40)
+    (hB : E.length < Usize.max)
     (hE30 : E.length ≤ 2 ^ 30) (hsv : SweptValSpec ctx c E)
     (hTF : ∀ es : List Entry, IsAnswer c es → ClaimedSwept c es → ∀ e ∈ es, ∀ w,
       e.outcome = .val w → InstDefinedIn c w)
     {heap0 : eval.heap.Heap} {memo0 : eval.outcome.Memo}
-    (henv0 : StepEnv ctx heap0 c L memo0 [])
+    (henv0 : AnswerEnv ctx heap0 c L memo0 [])
     {roots : Slice eval.outcome.Place} {psR : List Place} (hpsR : psR.length ≤ 2 ^ 32)
-    (hroots : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap0.cells.val) roots.val psR)
+    (hroots : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap0) roots.val psR)
     (hrootsP : ∀ π ∈ psR, c.RootPlace π) (hrootsC : ∀ π, c.RootPlace π → π ∈ psR)
     (hrootsE : ∀ π ∈ psR, ∃ (i : Nat) (e : Entry), E[i]? = some e ∧ e.place = π)
-    (hbud : heap0.cells.val.length + 2 * ((2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * E.length + 2 ^ 42) + (16 + 2 ^ 30) * E.length +
+    (hbud : heap0.cells.val.length + 2 * ((2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * E.length + 2 ^ 42) + (16 + 2 ^ 29 + 2 ^ 21) * E.length +
       E.length + E.length * E.length + 2 ^ 45 ≤ Usize.max) :
     eval.machine.run ctx heap0 memo0 roots true ⦃ r => Loop1Post ctx c L E heap0 r ⦄ := by
   unfold eval.machine.run
-  have h0 := run_loop0_spec hS hdet hE hEall hDB hNum hCost hHas hPC hPairs hB henv0 (by omega) hroots hrootsP hrootsE
+  have h0 := run_loop0_spec hS hC hdet hE hEall hDB hNum hCost hHas hPC hSh hSupE hB henv0 (by omega) hroots hrootsP hrootsE
   step with h0 as ⟨heap1, memo1, queue, hr⟩
   obtain ⟨es, hext, hgrow, henv, hsub, hhas, hcl, hq⟩ := hr
   simp only [ite_true]
@@ -61,11 +63,84 @@ theorem run_sweep_spec (hS : StepRefines) {ctx : eval.context.Ctx} {c : Ctx} {L 
     rcases hcl i e he with h | h
     · exact Or.inl (.root h)
     · exact Or.inr h
-  refine run_loop1_spec hS hdet hE hEall hEL hDB hNum hCost hHas hPC hPairs hB hE30 hsv hTF hpsR hrootsC hbud
-    heap1 memo1 queue (alloc.vec.Vec.new eval.outcome.Place) 0#usize ?_
+  obtain ⟨kt, hkt, hkt0⟩ := spec_imp_exists tableHolds_new
+  rw [hkt, bind_ok]
+  refine run_loop1_spec hS hC hdet hE hEall hEL hDB hNum hCost hHas hPC hSh hSupE hB hE30 hsv hTF hpsR hrootsC hbud
+    heap1 memo1 queue kt 0#usize ?_
   refine ⟨by simp, es, psR, [], hext, by simpa using hgrow, henv, hsub, hcs, hq,
-    by simp [alloc.vec.Vec.new], List.nodup_nil, ?_, by simp, by simp, by simp, fun π h => h, ?_⟩
+    ⟨[], List.Forall₂.nil, by simpa using hkt0⟩, List.nodup_nil, ?_, by simp, by simp, by simp,
+    fun π h => h, ?_⟩
   · intro π hπ; exact Swept.root (hrootsP π hπ)
   · have := List.Forall₂.length_eq hq; simp [this]
+
+/-- The first loop of `run_total`: the queue starts with the roots. -/
+theorem run_total_roots_spec (roots : Slice eval.outcome.Place) (hcap : roots.val.length ≤ Usize.max) :
+    eval.machine.run_total_loop0 roots (alloc.vec.Vec.new eval.outcome.Place) 0#usize ⦃ r =>
+      r.val = roots.val ⦄ := by
+  unfold eval.machine.run_total_loop0
+  apply loop.spec_decr_nat
+    (measure := fun (q : alloc.vec.Vec eval.outcome.Place × Usize) => roots.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ roots.val.length ∧ q.1.val = roots.val.take q.2.val)
+  · rintro ⟨a, j⟩ ⟨hj, ha⟩
+    simp only at hj ha ⊢
+    unfold eval.machine.run_total_loop0.body
+    by_cases hlt : j < Slice.len roots
+    · have hj' : j.val < roots.val.length := by simpa using hlt
+      simp only [hlt, ite_true]
+      step as ⟨p, hp⟩
+      have hal : a.val.length < Usize.max := by
+        rw [ha, List.length_take]; omega
+      step with alloc.vec.Vec.push_spec a p hal as ⟨a1, ha1⟩
+      step as ⟨j1, hj1⟩
+      refine ⟨by omega, ?_, by omega⟩
+      rw [ha1, ha, hj1, List.take_add_one, hp]
+      simp [List.getElem?_eq_getElem hj']
+    · have hj' : roots.val.length ≤ j.val := by simpa using hlt
+      simp only [hlt, ite_false, spec_ok]
+      rw [ha]
+      exact List.take_of_length_le hj'
+  · exact ⟨by simp, by simp [alloc.vec.Vec.new]⟩
+
+theorem run_total_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
+    {E : List Entry} (hdet : Determinism c) (hE : IsAnswer c E)
+    (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
+    (hEP : ∀ π, PlacedIn c E π → HasEntry E π)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E)
+    (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
+    (hPC : PlaceCostOk c E) (hSh : ShapeCostOk E) (hSupE : supSum c E ≤ 2 ^ 40)
+    (hB : E.length < Usize.max)
+    (hTF : ∀ es : List Entry, IsAnswer c es → ClaimedPlaced c es → ∀ e ∈ es, ∀ w,
+      e.outcome = .val w → InstDefinedIn c w)
+    {heap0 : eval.heap.Heap} {memo0 : eval.outcome.Memo}
+    (henv0 : AnswerEnv ctx heap0 c L memo0 [])
+    {roots : Slice eval.outcome.Place} {psR : List Place} (hpsR : psR.length ≤ 2 ^ 32)
+    (hroots : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap0) roots.val psR)
+    (hrootsP : ∀ π ∈ psR, c.RootPlace π) (hrootsC : ∀ π, c.RootPlace π → π ∈ psR)
+    (hbud : heap0.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * E.length + 3 * E.length +
+      2 * (E.length * E.length) + 2 ^ 42 + (16 + 2 ^ 29 + 2 ^ 21) * E.length + 5 * E.length + 2 ^ 43 +
+      2 ^ 45 ≤ Usize.max) :
+    eval.machine.run_total ctx heap0 memo0 roots ⦃ r => PlacedPost ctx c L E heap0 r ⦄ := by
+  unfold eval.machine.run_total
+  have hml : memo0.entries.val.length = 0 := by
+    have := List.Forall₂.length_eq henv0.2.2.2.2.2.1.1
+    simpa using this
+  have hrl : roots.val.length = psR.length := List.Forall₂.length_eq hroots
+  step as ⟨b, hb⟩
+  have hbt : b = true := by
+    rw [hb]
+    simpa [alloc.vec.Vec.is_empty] using hml
+  subst hbt
+  simp only [massert_True, bind_ok]
+  step with run_total_roots_spec roots (by omega) as ⟨queue, hq⟩
+  obtain ⟨kt, hkt, hkt0⟩ := spec_imp_exists tableHolds_new
+  rw [hkt, bind_ok]
+  refine run_placed_loop_spec hS hC hdet hE hEall hEP hDB hNum hCost hHas hPC hSh hSupE hB hTF hpsR
+    hrootsC hbud heap0 memo0 (alloc.vec.Vec.new (alloc.vec.Vec eval.outcome.Place)) queue kt
+    0#usize ?_
+  refine ⟨by simp, [], psR, [], [], HeapSpec.heapExtends_refl _, by simp, List.nodup_nil, by simp,
+    by simp, henv0, by simp [KeptRep, alloc.vec.Vec.new], by simp, fun i e h => by simp at h,
+    by rw [hq]; exact hroots, ⟨[], List.Forall₂.nil, by simpa using hkt0⟩, List.nodup_nil, ?_,
+    by simp, by simp, by simp, fun π h => h, by rw [hq]; omega⟩
+  intro π hπ; exact PlacedIn.root (hrootsP π hπ)
 
 end Lemma.Machine

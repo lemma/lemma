@@ -26,19 +26,6 @@ theorem lenOf_valTy {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T 
   | inst _ _ => simp [lenOf, Value.asList?]
   | row _ _ _ => simp [lenOf, Value.asList?]
 
-theorem typed_part {P : Program} {Γ : Scope} {e p : Expr} {T : Ty} (hT : Typed P Γ e T)
-    (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) (hp : p ∈ e.parts) : ∃ T', Typed P Γ p T' := by
-  obtain ⟨T', -, hP⟩ := Typed.principal hT
-  exact parts_typed hP hn hg hp
-
-theorem typed_given {P : Program} {Γ : Scope} {l : Nat} {fb : Option Expr} {f : Expr} {T : Ty}
-    (hT : Typed P Γ (.given l fb) T) (hp : f ∈ fb.toList) : ∃ T', Typed P Γ f T' := by
-  obtain ⟨T', -, hP⟩ := Typed.principal hT
-  cases hP with
-  | given hT1 hf =>
-    have hf' : fb = some f := by cases fb <;> simp_all
-    exact ⟨_, hf f hf'⟩
-
 /-- What a node has: an occurrence, with a typed expression, evidence of its shape, and frames that
 are well typed for its scope. -/
 def NodeInv (c : Ctx) (A : Annotations) (d : Nat) (ν : Expr × Nat × Bool × Ann × Finset Frame) : Prop :=
@@ -131,7 +118,7 @@ theorem occS_inv (hS : Setup c A L) {M : Memo} (hsnd : SoundIn c A M) (hlit : Li
       exact occS_inv hS hsnd hlit k _ _ _ _ _ Γ' ns' ho' hT' hF' hS'' ν hν
 
 theorem instTy_answer (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
     (hS : Setup c A L) : ∀ d, ∀ i ∈ answerInstances es d, InstTy c.prog A i := by
   intro d i hi
   obtain ⟨-, e, he, rfl⟩ := mem_answerInstances.mp hi
@@ -142,7 +129,7 @@ theorem instTy_answer (hA : IsAnswer c es)
     exact hj
 
 theorem rootNode_inv (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
     (hS : Setup c A L) {d : Nat} {D : Definition} (hD : c.prog.definitions[d]? = some D)
     {ro : Option Nat × Expr × Ann} (hro : ro ∈ D.rootsOf A d) :
     ∀ ν ∈ rootNodes (Memo.ofEntries es) (answerInstances es d) (c.prog.framesOf A L.rows d) ro,
@@ -175,7 +162,7 @@ theorem rootNode_inv (hA : IsAnswer c es)
 /-- Cover, the length bound: the value of a place of a node has at most as many elements as the
 evidence of the node says. -/
 theorem within_answer (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
     (hS : Setup c A L) :
     ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D →
       ∀ ro ∈ D.rootsOf A d, ∀ n ∈ rootNodes (Memo.ofEntries es) (answerInstances es d)

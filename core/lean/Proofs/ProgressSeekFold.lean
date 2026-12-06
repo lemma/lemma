@@ -36,7 +36,7 @@ variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → P
   {M : Memo}
 
 /-- The operand of an operator with a body: an outcome in the memo, typed, and lower. -/
-theorem PEnv.operand_get (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat}
+theorem PEnvB.operand_get (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat}
     {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hb : e.bodyOp? = some (l, b)) :
     ∃ o, M ⟨Φ, l⟩ = some o ∧ OutTy c A Φ d Γ ns l o ∧ (Lower ⟨Φ, l⟩ π ∧ Fr ⟨Φ, l⟩) := by
@@ -59,7 +59,7 @@ theorem list_val {Φ : Frame} {d : Nat} {Γ : Scope} {ns : List Nat} {l : Expr} 
   exact ⟨ts, hts, hth, fun al T hocc' ht' => hty al T hocc' ht'⟩
 
 /-- Forcing a thunk of a list in the memo: the places it reads are below the place. -/
-theorem PEnv.force_exists (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e l : Expr} {d : Nat}
+theorem PEnvB.force_exists (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l : Expr} {d : Nat}
     {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} {v : Value} {ts : List Thunk} {El : Elem}
     (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (he : e = .first l ∨ e = .last l ∨ e = .unique l ∨ e = .index l ∨ ∃ cond, e = .find l cond)
@@ -81,7 +81,7 @@ theorem PEnv.force_exists (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e l :
       exact hlow
 
 /-- The places of the bodies at the elements of a list are read, and their outcomes are typed. -/
-theorem PEnv.body_gets (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat}
+theorem PEnvB.body_gets (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat}
     {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} {v : Value} {ts : List Thunk} {E0 : Elem}
     {T0 : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T) (hb : e.bodyOp? = some (l, b))
     (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : ValOk c A Φ d Γ ns l v) (hva : v.asList? = some ts)
@@ -153,7 +153,7 @@ variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → P
   {M : Memo}
 
 /-- A fold over the elements of a list: the step exists, with the operand and the bodies read. -/
-theorem fold_step (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat}
+theorem fold_step (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat}
     {Γ : Scope} {ns : List Nat} {a : Ann} {T0 : Ty} {Ty0 : Elem} {Ee : Elem}
     (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T0) (hb : e.bodyOp? = some (l, b))
     (hlT : Typed c.prog Γ l (.list Ee)) (hbT : Typed c.prog (Γ.push (.elem Ee)) b (.elem Ty0))
@@ -194,7 +194,7 @@ end
 
 
 theorem stepEx_fold {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop}
-    {π : Place} {M : Memo} (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat}
+    {π : Place} {M : Memo} (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat}
     {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.fold e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   subst hπ
@@ -258,7 +258,7 @@ theorem gets_defined {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
     · exact ih p hp
 
 /-- A part: its typing, outcome, and that it is lower. -/
-theorem PEnv.part_info (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e p : Expr} {d : Nat} {Γ : Scope}
+theorem PEnvB.part_info (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e p : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) (hna : ∀ f n args, e ≠ .apply f n args)
     (hp : p ∈ e.parts) :
@@ -270,7 +270,7 @@ theorem PEnv.part_info (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e p : Ex
   exact ⟨o, pa, Tp, hat, ho, fun pa' T' hocc' ht' => hok.1 d Γ pa' ns T' hat.1 hocc' ht', hl⟩
 
 /-- The body of an operator at an element of a list: an outcome, typed, and lower. -/
-theorem PEnv.body_at (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat}
+theorem PEnvB.body_at (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat}
     {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} {v : Value} {ts : List Thunk} {E0 : Elem}
     {T0 : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T) (hb : e.bodyOp? = some (l, b))
     (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : ValOk c A Φ d Γ ns l v) (hva : v.asList? = some ts)
@@ -359,7 +359,7 @@ variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → P
   {M : Memo}
 
 /-- `any` and `all`: the places of the conditions are read up to the one that decides. -/
-theorem junction_step (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat}
+theorem junction_step (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat}
     {Γ : Scope} {ns : List Nat} {a : Ann} {T0 : Ty} {Ee : Elem}
     (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T0) (hb : e.bodyOp? = some (l, b))
     (hlT : Typed c.prog Γ l (.list Ee)) (hbT : Typed c.prog (Γ.push (.elem Ee)) b (.elem .boolean))
@@ -399,7 +399,7 @@ end
 
 
 theorem stepEx_seek {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop}
-    {π : Place} {M : Memo} (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat}
+    {π : Place} {M : Memo} (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat}
     {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.seek e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   subst hπ

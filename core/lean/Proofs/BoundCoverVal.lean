@@ -16,7 +16,8 @@ namespace BoundProof
 
 mutual
 
-/-- A value whose thunks are places of `cov` in frames of `cov`, and whose instances are `mad`. -/
+/-- A value whose thunks are places of `cov` in frames of `cov`, and whose instances are `mad`,
+through ranges, lists, instances and the rows and key values of keyed tables. -/
 inductive VC (cov : Place → Prop) (mad : Instance → Prop) : Value → Prop where
   | bool (b : Bool) : VC cov mad (.bool b)
   | num (q : ℚ) : VC cov mad (.num q)
@@ -25,8 +26,8 @@ inductive VC (cov : Place → Prop) (mad : Instance → Prop) : Value → Prop w
   | range {lo hi : Value} (h1 : VC cov mad lo) (h2 : VC cov mad hi) : VC cov mad (.range lo hi)
   | list {ts : List Thunk} (h : ∀ t ∈ ts, TC cov mad t) : VC cov mad (.list ts)
   | inst {j : Instance} (h : IC cov mad j) : VC cov mad (.inst j)
-  | keyed {rows : List (Instance × List Value)} (h : ∀ r ∈ rows, IC cov mad r.1) :
-      VC cov mad (.keyed rows)
+  | keyed {rows : List (Instance × List Value)} (h : ∀ r ∈ rows, IC cov mad r.1)
+      (hk : ∀ r ∈ rows, ∀ x ∈ r.2, VC cov mad x) : VC cov mad (.keyed rows)
 
 inductive TC (cov : Place → Prop) (mad : Instance → Prop) : Thunk → Prop where
   | ready {v : Value} (h : VC cov mad v) : TC cov mad (.ready v)
@@ -74,7 +75,7 @@ theorem VC.asList {v : Value} {ts : List Thunk} (h : VC cov mad v) (hv : v.asLis
     ∀ t ∈ ts, TC cov mad t := by
   cases h with
   | list h => simp only [Value.asList?, Option.some.injEq] at hv; subst hv; exact h
-  | keyed h =>
+  | keyed h _ =>
     simp only [Value.asList?, Option.some.injEq] at hv
     subst hv
     intro t ht

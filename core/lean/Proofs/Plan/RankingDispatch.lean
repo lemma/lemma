@@ -29,7 +29,7 @@ theorem rk_check_other (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Progr
     (stack : alloc.vec.Vec plan.ranking.Item)
     (hS : stack.val.length + L.t.size ≤ Usize.max) (hbn : L.Γ.binders.length < nameLimit) :
     plan.ranking.check_other rp ra item node parts stack ⦃ r => RkStep P A rp ra item L stack r ⦄ := by
-  have hwfn := hin.2.1.1
+  have hwfn := hin.2.1.1.1
   have hlt : ∀ y ∈ parts.val, y.val < item.expr.val := by
     intro y hy
     exact hwfn item.expr.val node hn y.val (by rw [← hpids]; exact List.mem_map_of_mem hy)
@@ -153,7 +153,7 @@ theorem rk_check (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Program} {A
     have hPR' := hPR
     rw [← hids] at hPR'
     simpa [ids, List.forall₂_map_left_iff] using hPR'
-  have hwfn := hin.2.1.1
+  have hwfn := hin.2.1.1.1
   have hlt : ∀ y ∈ v.val, y.val < item.expr.val := by
     intro y hy
     exact hwfn item.expr.val node hn y.val (by rw [← hids]; exact List.mem_map_of_mem hy)

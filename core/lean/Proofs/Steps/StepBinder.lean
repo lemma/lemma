@@ -12,75 +12,86 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-theorem s1_binds_length {nodes : List ir.program.Node} {cells : List eval.heap.Cell} :
-    ∀ {bs : List eval.heap.Bind} {bl : List ((Thunk × Nat) × Expr)},
-    BindsRep nodes cells bs bl → bs.length = bl.length
-  | [], bl, h => by cases h; rfl
-  | b :: xs, bl, h => by
+/-- `frame_binder` walks the chain of the frame cells from the binder `i`: the thunk of the binder
+`k`, none when the frame has fewer binders. -/
+theorem s1_frame_binder_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hb : ∀ i c, heap.cells.val[i]? = some c → ∀ j ∈ cellParts heap c, j < i) (f : Nat) :
+    ∀ {Ψ : Frame}, FrameRep nodes heap f Ψ → ∀ (cur i k : Usize), cur.val = f → i.val ≤ k.val →
+      eval.cells.frame_binder_loop heap k cur i none false ⦃ r =>
+        match Ψ.binders[k.val - i.val]? with
+        | some x => ∃ t, r = some t ∧ ThunkRep nodes heap t.val x
+        | none => r = none ⦄ := by
+  induction f using Nat.strong_induction_on with
+  | _ f ih =>
+    intro Ψ h
     cases h with
-    | cons ht hj he hr => simp [s1_binds_length hr]
-
-theorem s1_binds_get {nodes : List ir.program.Node} {cells : List eval.heap.Cell} :
-    ∀ {bs : List eval.heap.Bind} {bl : List ((Thunk × Nat) × Expr)},
-    BindsRep nodes cells bs bl → ∀ {k : Nat} (hk : k < bs.length),
-    ∃ x, bl[k]? = some x ∧ ThunkRep nodes cells (bs[k]).thunk.val x.1.1
-  | [], bl, h, k, hk => by simp at hk
-  | b :: xs, bl, h, k, hk => by
-    cases h with
-    | @cons _ _ t j e rest ht hj he hr =>
-      cases k with
-      | zero => exact ⟨((t, j), e), by simp, by simpa using ht⟩
-      | succ k =>
-        obtain ⟨x, hx, hxt⟩ := s1_binds_get hr (k := k) (by simpa using hk)
-        exact ⟨x, by simpa using hx, by simpa using hxt⟩
+    | @root _ j o I ol hc hj ho =>
+      intro cur i k hf hik
+      subst hf
+      unfold eval.cells.frame_binder_loop
+      unfold loop
+      simp only [eval.cells.frame_binder_loop.body, Bool.false_eq_true, ↓reduceIte,
+        given_index_cell heap cur _ hc, bind_ok]
+      unfold loop
+      simp [Frame.binders, Frame.bound]
+    | @cons _ j p o b I bl ol t n e hc hj ho ht hn he hp =>
+      intro cur i k hf hik
+      subst hf
+      unfold eval.cells.frame_binder_loop
+      unfold loop
+      simp only [eval.cells.frame_binder_loop.body, Bool.false_eq_true, ↓reduceIte,
+        given_index_cell heap cur _ hc, bind_ok]
+      by_cases hik' : i = k
+      · subst hik'
+        simp only [↓reduceIte]
+        unfold loop
+        simp [Frame.binders, Frame.bound, ht]
+      · simp only [hik', ↓reduceIte]
+        have hlt : i.val < k.val := by
+          have : i.val ≠ k.val := fun h => hik' (UScalar.eq_of_val_eq h)
+          omega
+        obtain ⟨i1, hi1, hi1v⟩ := spec_imp_exists
+          (Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac))
+        have hi1v' : i1.val = i.val + 1 := by simpa using hi1v
+        rw [hi1]
+        simp only [bind_ok]
+        have hplt : p.val < cur.val := hb _ _ hc p.val (by simp [cellParts])
+        have := ih p.val hplt hp p i1 k rfl (by omega)
+        unfold eval.cells.frame_binder_loop at this
+        refine spec_mono this (fun r hr => ?_)
+        have hidx : k.val - i.val = (k.val - i1.val) + 1 := by omega
+        simpa [Frame.binders, Frame.bound, hidx] using hr
 
 theorem s1_frame_binder_some (heap : eval.heap.Heap) {nodes : List ir.program.Node}
-    {frame : Usize} {Φ : Frame} (hf : FrameRep nodes heap.cells.val frame.val Φ) (k : Usize)
-    (hk : k.val < Φ.binders.length) :
+    (hwf : WfHeap nodes heap) {frame : Usize} {Φ : Frame} (hf : FrameRep nodes heap frame.val Φ)
+    (k : Usize) (hk : k.val < Φ.binders.length) :
     ∃ t, eval.cells.frame_binder heap frame k = ok (some t) ∧
-      ∃ x, Φ.binders[k.val]? = some x ∧ ThunkRep nodes heap.cells.val t.val x := by
-  cases hf with
-  | @mk _ j bs o I bl ol hc hj hb ho =>
-    have hlen := s1_binds_length hb
-    have hk' : k.val < bs.val.length := by
-      simp only [Frame.binders, Frame.bound, List.length_map] at hk
-      omega
-    obtain ⟨x, hx, hxt⟩ := s1_binds_get hb hk'
-    refine ⟨(bs.val[k.val]).thunk, ?_, x.1.1, ?_, hxt⟩
-    · unfold eval.cells.frame_binder
-      rw [given_index_cell heap frame _ hc]
-      have hix : alloc.vec.Vec.index_usize bs k = ok (bs.val[k.val]) := by
-        simp [alloc.vec.Vec.index_usize, hk']
-      simp [hk', hix]
-    · simp [Frame.binders, Frame.bound, hx]
+      ∃ x, Φ.binders[k.val]? = some x ∧ ThunkRep nodes heap t.val x := by
+  obtain ⟨r, hr, hpost⟩ := spec_imp_exists
+    (s1_frame_binder_loop hwf.2.1 frame.val hf frame 0#usize k rfl (by simp))
+  have hx := List.getElem?_eq_getElem hk
+  simp only [show (0#usize : Usize).val = 0 from rfl, Nat.sub_zero, hx] at hpost
+  obtain ⟨t, rfl, ht⟩ := hpost
+  exact ⟨t, hr, _, hx, ht⟩
 
 theorem s1_frame_binder_none (heap : eval.heap.Heap) {nodes : List ir.program.Node}
-    {frame : Usize} {Φ : Frame} (hf : FrameRep nodes heap.cells.val frame.val Φ) (k : Usize)
-    (hk : Φ.binders[k.val]? = none) :
+    (hwf : WfHeap nodes heap) {frame : Usize} {Φ : Frame} (hf : FrameRep nodes heap frame.val Φ)
+    (k : Usize) (hk : Φ.binders[k.val]? = none) :
     eval.cells.frame_binder heap frame k = ok none := by
-  cases hf with
-  | @mk _ j bs o I bl ol hc hj hb ho =>
-    have hlen := s1_binds_length hb
-    have hk' : ¬ k.val < bs.val.length := by
-      intro h
-      have : k.val < (Frame.mk I bl ol).binders.length := by
-        simp only [Frame.binders, Frame.bound, List.length_map]
-        omega
-      have := List.getElem?_eq_getElem this
-      rw [hk] at this
-      cases this
-    unfold eval.cells.frame_binder
-    rw [given_index_cell heap frame _ hc]
-    simp [hk']
+  obtain ⟨r, hr, hpost⟩ := spec_imp_exists
+    (s1_frame_binder_loop hwf.2.1 frame.val hf frame 0#usize k rfl (by simp))
+  simp only [show (0#usize : Usize).val = 0 from rfl, Nat.sub_zero, hk] at hpost
+  subst hpost
+  exact hr
 
 /-- The rule of a thunk: it ends, and a place that it needs is the place of the thunk. -/
 theorem s1_force_full {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (hwf : WfHeap nodes heap.cells.val) (hwe : WfExprs nodes) {memo : eval.outcome.Memo}
-    {es : List Entry} (hm : MemoRep nodes heap.cells.val memo es) {t : Usize} {T : Thunk}
-    (hT : ThunkRep nodes heap.cells.val t.val T) :
+    (hwf : WfHeap nodes heap) (hwe : WfExprs nodes) {memo : eval.outcome.Memo}
+    {es : List Entry} (hm : Lists.MemoReads nodes heap memo es) {t : Usize} {T : Thunk}
+    (hT : ThunkRep nodes heap t.val T) :
     (∃ rs o, eval.reads.force heap memo t = ok (.Got rs o)) ∨
     (∃ q x Φ, eval.reads.force heap memo t = ok (.Need q) ∧ T = .pending x Φ ∧
-      PlaceRep nodes heap.cells.val q ⟨Φ, x⟩ ∧ Memo.ofEntries es ⟨Φ, x⟩ = none) := by
+      PlaceRep nodes heap q ⟨Φ, x⟩ ∧ Memo.ofEntries es ⟨Φ, x⟩ = none) := by
   cases hT with
   | ready hc hv =>
     rename_i v x
@@ -91,7 +102,7 @@ theorem s1_force_full {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     simp
   | pending hc he hf =>
     rename_i e f x Φ
-    have hrep : PlaceRep nodes heap.cells.val ({ frame := f, expr := e } : eval.outcome.Place)
+    have hrep : PlaceRep nodes heap ({ frame := f, expr := e } : eval.outcome.Place)
         ⟨Φ, x⟩ := ⟨hf, he⟩
     obtain ⟨r, hr, hrr⟩ := s1_spec_exists (s1_get_spec hwf hwe hm hrep)
     cases r with
@@ -106,11 +117,10 @@ theorem s1_force_full {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     | some o1 =>
       left
       obtain ⟨v, hv, hvl⟩ := s1_spec_exists (s1_one_place { frame := f, expr := e })
-      obtain ⟨o2, ho2, rfl⟩ := s1_spec_exists (s1_copy_outcome o1)
-      refine ⟨v, o2, ?_⟩
+      refine ⟨v, o1, ?_⟩
       unfold eval.reads.force
       rw [given_index_cell heap t _ hc]
-      simp only [hr, bind_ok, hv, ho2]
+      simp only [hr, bind_ok, hv]
 
 theorem s1_forces_cases {M : Memo} {T : Thunk} {rs : List Place} {o : Outcome}
     (h : Forces M T rs o) :
@@ -123,14 +133,14 @@ theorem s1_forces_cases {M : Memo} {T : Thunk} {rs : List Place} {o : Outcome}
 /-- What a rule gives from the result of forcing a thunk. -/
 def S1Stepped : eval.reads.Forced → eval.outcome.Stepped
   | .Got reads o => .Done reads o
-  | .Need p => .Need p
+  | .Need p => .Need p 0#usize
 
 theorem s1_binder_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
     (place : eval.outcome.Place) (u : Usize) (t : Usize) (f : eval.reads.Forced)
     (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Binder u))
     (hfb : eval.cells.frame_binder heap place.frame u = ok (some t))
     (hf : eval.reads.force heap memo t = ok f) :
-    eval.steps.step ctx heap memo place = ok (S1Stepped f, heap) := by
+    eval.steps.step ctx heap memo place 0#usize = ok (S1Stepped f, heap) := by
   unfold eval.steps.step
   rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
@@ -144,7 +154,7 @@ theorem s1_binder_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : 
 theorem s1_stepAt_binder {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
     {k : Nat} (henv : StepEnv ctx heap c L memo es)
-    (hfr : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.binder k)) :
     S1Body ctx heap c memo es place ⟨Φ, .binder k⟩ := by
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
@@ -155,7 +165,7 @@ theorem s1_stepAt_binder {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
     by_cases hb : ∃ x, Φ.binders[k]? = some x
     · obtain ⟨x, hbx⟩ := hb
       have hlt : k < Φ.binders.length := (List.getElem?_eq_some_iff.mp hbx).1
-      obtain ⟨t, hfb, x', hbx', hxt⟩ := s1_frame_binder_some heap hfr u (by omega)
+      obtain ⟨t, hfb, x', hbx', hxt⟩ := s1_frame_binder_some heap hwf hfr u (by omega)
       rw [hku] at hbx'
       have hxx : x' = x := by rw [hbx] at hbx'; exact (Option.some.inj hbx').symm
       subst hxx
@@ -172,7 +182,7 @@ theorem s1_stepAt_binder {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
           have h' := s1_ok_inj h
           injection h' with h1 h2
           subst h1 h2
-          refine ⟨List.prefix_refl _, hwf, s1_env_small henv, ⟨_, _, hdone⟩, ?_⟩
+          refine ⟨HeapSpec.heapExtends_refl _, hwf, s1_env_small henv, ⟨_, _, hdone⟩, ?_⟩
           intro rs'' o'' hd
           have e1 := Lists.placesFun hd.1 hdone.1
           have e2 := Lists.outcomeFun hd.2 hdone.2
@@ -208,7 +218,7 @@ theorem s1_stepAt_binder {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
           have h' := s1_ok_inj h
           injection h' with h1 h2
           subst h1 h2
-          exact ⟨List.prefix_refl _, hwf, s1_env_small henv, ⟨_, hq⟩, by omega⟩
+          exact ⟨HeapSpec.heapExtends_refl _, hwf, s1_env_small henv, ⟨_, hq⟩, by omega⟩
         · intro M' rs'' o'' hext hs _
           cases hs with
           | binder ht hfM =>
@@ -218,13 +228,13 @@ theorem s1_stepAt_binder {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
             · cases hp
               subst hrs
               refine ⟨fun hc => absurd hM (hc ⟨Ψ, y⟩ (by simp)), fun _ => ?_⟩
-              exact ⟨q, heap, ⟨Ψ, y⟩, hexec, hq, [], [], rfl, hM, by simp⟩
+              exact ⟨q, 0#usize, heap, ⟨Ψ, y⟩, hexec, hq, [], [], rfl, hM, by simp⟩
     · -- no binder is bound at `k`: no rule applies, and the rule panics
       have hnone : Φ.binders[k]? = none := by
         cases hh : Φ.binders[k]? with
         | none => rfl
         | some x => exact absurd ⟨x, hh⟩ hb
-      have hfb := s1_frame_binder_none heap hfr u (by rw [hku]; exact hnone)
+      have hfb := s1_frame_binder_none heap hwf hfr u (by rw [hku]; exact hnone)
       refine ⟨?_, ?_⟩
       · intro s heap' h
         unfold eval.steps.step at h

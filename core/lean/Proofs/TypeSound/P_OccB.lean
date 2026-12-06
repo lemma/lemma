@@ -112,7 +112,7 @@ theorem Expr.children_cover {F : Nat} {b : Bool} {a : Ann} {e : Expr}
       simp only [List.zip_cons_cons, List.zip_nil_left, List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with rfl | rfl
       · exact ⟨(l, al, F, b), by simp, rfl, rfl⟩
-      · exact ⟨(body, ab, al.total, true), by simp, rfl, rfl⟩
+      · exact ⟨(body, ab, al.total + F, true), by simp, rfl, rfl⟩
     · exact ⟨(q.1, q.2, F, b), List.mem_map.mpr ⟨q, h, rfl⟩, rfl, rfl⟩
   · exact ⟨(q.1, q.2, F, b), List.mem_map.mpr ⟨q, h, rfl⟩, rfl, rfl⟩
 

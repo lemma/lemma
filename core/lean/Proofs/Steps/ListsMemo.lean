@@ -31,73 +31,41 @@ def FirstEntry (E : List eval.outcome.Entry) (place : eval.outcome.Place) (f : N
   ∃ e, E[f]? = some e ∧ (e.place.frame = place.frame ∧ e.place.expr = place.expr) ∧
     ∀ e' ∈ E.take f, ¬ (e'.place.frame = place.frame ∧ e'.place.expr = place.expr)
 
-theorem index_of_loop_spec (self : eval.outcome.Memo) (place : eval.outcome.Place)
-    (found : Option Usize) (i : Usize) (hi : i.val ≤ self.entries.val.length)
-    (hnone : found = none → ∀ e ∈ self.entries.val.take i.val,
-      ¬ (e.place.frame = place.frame ∧ e.place.expr = place.expr))
-    (hsome : ∀ f, found = some f → f.val < i.val ∧ FirstEntry self.entries.val place f.val) :
-    eval.outcome.Memo.index_of_loop self place found i ⦃ r =>
+/-- `index_of`: the first entry of a place, when the index agrees with the entries
+(`MemoSpec.index_of_spec`) and no two entries have one place. -/
+theorem index_of_spec (self : eval.outcome.Memo) (place : eval.outcome.Place)
+    (hx : MemoIndexAgrees self) (hd : (self.entries.val.map (·.place)).Nodup) :
+    eval.outcome.Memo.index_of self place ⦃ r =>
       (r = none → ∀ e ∈ self.entries.val,
         ¬ (e.place.frame = place.frame ∧ e.place.expr = place.expr)) ∧
       ∀ f, r = some f → FirstEntry self.entries.val place f.val ⦄ := by
-  unfold eval.outcome.Memo.index_of_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : Option Usize × Usize) =>
-      if q.1.isNone then self.entries.val.length - q.2.val else 0)
-    (inv := fun q => q.2.val ≤ self.entries.val.length ∧
-      (q.1 = none → ∀ e ∈ self.entries.val.take q.2.val,
-        ¬ (e.place.frame = place.frame ∧ e.place.expr = place.expr)) ∧
-      ∀ f, q.1 = some f → f.val < q.2.val ∧ FirstEntry self.entries.val place f.val)
-  · rintro ⟨fnd, j⟩ ⟨hj, hn, hs⟩
-    simp only at hj hn hs ⊢
-    unfold eval.outcome.Memo.index_of_loop.body
-    cases fnd with
-    | some f =>
-      simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
-        spec_ok]
-      refine ⟨by simp, fun f' hf' => ?_⟩
-      cases hf'
-      exact (hs f rfl).2
-    | none =>
-      simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte]
-      simp only [alloc.vec.Vec.len]
-      split_ifs with hlt
-      · have hlt' : j.val < self.entries.val.length := by scalar_tac
-        rw [vec_index_ok self.entries j _ (List.getElem?_eq_getElem hlt')]
-        simp only [Std.bind_ok]
-        step with same_place_spec self.entries.val[j.val].place place as ⟨b1, hb1⟩
-        have hQ := hb1
-        by_cases hb : b1 = true
-        · simp only [hb, ↓reduceIte, Std.bind_ok]
-          step as ⟨j', hj'⟩
-          simp only [Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
-          refine ⟨by scalar_tac, (fun h => by cases h), ?_, by scalar_tac⟩
-          intro f hf
-          cases hf
-          refine ⟨by scalar_tac, self.entries.val[j.val], List.getElem?_eq_getElem hlt', hQ.mp hb,
-            fun e' he' => hn rfl e' he'⟩
-        · have hb' : b1 = false := by simpa using hb
-          simp only [hb', Bool.false_eq_true, ↓reduceIte, Std.bind_ok]
-          step as ⟨j', hj'⟩
-          simp only [Option.isNone_none, ↓reduceIte]
-          refine ⟨by scalar_tac, fun _ e he => ?_, (fun f hf => by cases hf), by scalar_tac⟩
-          rw [hj', List.take_add_one, List.getElem?_eq_getElem hlt'] at he
-          rcases List.mem_append.mp he with he | he
-          · exact hn rfl e he
-          · simp only [Option.toList_some, List.mem_singleton] at he
-            subst he
-            exact fun hq => hb (hQ.mpr hq)
-      · simp only [spec_ok]
-        have hjn : j.val = self.entries.val.length := by scalar_tac
-        refine ⟨?_, fun f hf => by cases hf⟩
-        intro _ e he
-        have := hn rfl e (by rw [hjn] at *; simpa using he)
-        exact this
-  · exact ⟨hi, hnone, hsome⟩
+  refine spec_mono (MemoSpec.index_of_spec self place hx) ?_
+  intro r hr
+  cases r with
+  | none =>
+    refine ⟨fun _ e he hq => ?_, fun f hf => by cases hf⟩
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
+    exact hr i e hi ((MemoSpec.place_eq_iff _ _).mpr hq)
+  | some g =>
+    obtain ⟨e, he, hep⟩ := hr
+    refine ⟨fun h => (by cases h), fun f hf => ?_⟩
+    cases hf
+    refine ⟨e, he, (MemoSpec.place_eq_iff _ _).mp hep, fun e' he' hq => ?_⟩
+    obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp he'
+    have hjl : j < g.val := by
+      have := (List.getElem?_eq_some_iff.mp hj).1
+      simp only [List.length_take] at this
+      omega
+    simp only [List.getElem?_take, hjl, ↓reduceIte] at hj
+    have h1 : (self.entries.val.map (·.place))[g.val]? = some place := by simp [he, hep]
+    have h2 : (self.entries.val.map (·.place))[j]? = some place := by
+      simp [hj, (MemoSpec.place_eq_iff _ _).mpr hq]
+    have := List.Nodup.eq_of_getElem?_eq hd (List.getElem?_eq_some_iff.mp h2).1 (h2.trans h1.symm)
+    omega
 
-theorem placeRep_iff {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
-    (hwf : WfHeap nodes cs) (hprog : WfExprs nodes) {p q : eval.outcome.Place} {π σ : Place}
-    (hp : PlaceRep nodes cs p π) (hq : PlaceRep nodes cs q σ) :
+theorem placeRep_iff {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hwf : WfHeap nodes heap) (hprog : WfExprs nodes) {p q : eval.outcome.Place} {π σ : Place}
+    (hp : PlaceRep nodes heap p π) (hq : PlaceRep nodes heap q σ) :
     (q.frame = p.frame ∧ q.expr = p.expr) ↔ σ = π := by
   constructor
   · rintro ⟨h1, h2⟩
@@ -108,13 +76,13 @@ theorem placeRep_iff {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
     exact ⟨UScalar.eq_of_val_eq (hwf.2.2.2.2.2.2.1 _ _ _ hq.1 hp.1),
       UScalar.eq_of_val_eq (hprog.2.1 _ _ _ hq.2 hp.2)⟩
 
-theorem memo_transfer {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
-    (hwf : WfHeap nodes cs) (hprog : WfExprs nodes) {p : eval.outcome.Place} {π : Place}
-    (hp : PlaceRep nodes cs p π) :
-    ∀ (E : List eval.outcome.Entry) (es : List Entry), List.Forall₂ (EntryRep nodes cs) E es →
+theorem memo_transfer {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hwf : WfHeap nodes heap) (hprog : WfExprs nodes) {p : eval.outcome.Place} {π : Place}
+    (hp : PlaceRep nodes heap p π) :
+    ∀ (E : List eval.outcome.Entry) (es : List Entry), List.Forall₂ (EntryRep nodes heap) E es →
       ((∀ e ∈ E, ¬ (e.place.frame = p.frame ∧ e.place.expr = p.expr)) →
         Memo.ofEntries es π = none) ∧
-      ∀ f, FirstEntry E p f → ∃ e x, E[f]? = some e ∧ EntryRep nodes cs e x ∧
+      ∀ f, FirstEntry E p f → ∃ e x, E[f]? = some e ∧ EntryRep nodes heap e x ∧
         Memo.ofEntries es π = some x.outcome := by
   intro E es h
   induction h with
@@ -152,39 +120,17 @@ theorem memo_transfer {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
         rw [List.find?_cons_of_neg (by simpa using hne)]
         exact hm
 
-theorem index_of_spec (self : eval.outcome.Memo) (place : eval.outcome.Place) :
-    eval.outcome.Memo.index_of self place ⦃ r =>
-      (r = none → ∀ e ∈ self.entries.val,
-        ¬ (e.place.frame = place.frame ∧ e.place.expr = place.expr)) ∧
-      ∀ f, r = some f → FirstEntry self.entries.val place f.val ⦄ := by
-  unfold eval.outcome.Memo.index_of
-  exact index_of_loop_spec self place none 0#usize (by simp) (by simp) (by simp)
-
-theorem get_spec {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
-    (memo : eval.outcome.Memo) (es : List Entry) (hmemo : MemoRep nodes cs memo es)
-    (hwf : WfHeap nodes cs) (hprog : WfExprs nodes) (p : eval.outcome.Place) (π : Place)
-    (hp : PlaceRep nodes cs p π) :
+theorem get_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (memo : eval.outcome.Memo) (es : List Entry) (hmemo : MemoReads nodes heap memo es)
+    (hwf : WfHeap nodes heap) (hprog : WfExprs nodes) (p : eval.outcome.Place) (π : Place)
+    (hp : PlaceRep nodes heap p π) :
     eval.reads.get memo p ⦃ r => match r, Memo.ofEntries es π with
       | none, none => True
-      | some o, some o' => OutcomeRep nodes cs o o'
+      | some o, some o' => OutcomeRep nodes heap o o'
       | _, _ => False ⦄ := by
-  unfold eval.reads.get
-  step with index_of_spec memo p as ⟨o, hnone, hsome⟩
-  have ht := memo_transfer hwf hprog hp memo.entries.val es hmemo
-  cases o with
-  | none =>
-    simp only [spec_ok]
-    rw [ht.1 (hnone rfl)]
-    trivial
-  | some f =>
-    obtain ⟨e, x, he, hr, hm⟩ := ht.2 f.val (hsome f rfl)
-    simp only []
-    rw [vec_index_usize_ok memo.entries f e he]
-    simp only [Std.bind_ok, spec_ok]
-    rw [hm]
-    exact hr.2.1
-
-
+  refine spec_mono (memo_get_spec hwf hprog hmemo.1 hmemo.2 hp) ?_
+  intro r hr
+  cases r <;> cases h : Memo.ofEntries es π <;> simp_all [OptOutcomeRep]
 
 theorem slice_index_ok {T : Type} (v : Slice T) (i : Usize) (x : T)
     (h : v.val[i.val]? = some x) : Slice.index_usize v i = ok x := by
@@ -229,10 +175,10 @@ theorem places_of_spec (frame : Usize) (exprs : Slice Usize) :
   unfold eval.reads.places_of
   exact places_of_loop_spec frame exprs _ 0#usize (by simp) (by simp)
 
-theorem places_rep_aux {nodes : List ir.program.Node} {cs : List eval.heap.Cell} (frame : Usize)
-    (Φ : Frame) (hΦ : FrameRep nodes cs frame.val Φ) (L : List Usize) :
+theorem places_rep_aux {nodes : List ir.program.Node} {heap : eval.heap.Heap} (frame : Usize)
+    (Φ : Frame) (hΦ : FrameRep nodes heap frame.val Φ) (L : List Usize) :
     ∀ (xs : List Expr), List.Forall₂ (ExprRep nodes) (L.map (·.val)) xs →
-      List.Forall₂ (PlaceRep nodes cs) (L.map fun e => (⟨frame, e⟩ : eval.outcome.Place))
+      List.Forall₂ (PlaceRep nodes heap) (L.map fun e => (⟨frame, e⟩ : eval.outcome.Place))
         (xs.map fun e => ⟨Φ, e⟩) := by
   induction L with
   | nil => intro xs hx; cases hx; exact .nil
@@ -241,27 +187,15 @@ theorem places_rep_aux {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
     cases hx with
     | cons ha hl => exact .cons ⟨hΦ, ha⟩ (ih _ hl)
 
-theorem places_of_rep {nodes : List ir.program.Node} {cs : List eval.heap.Cell} (frame : Usize)
+theorem places_of_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap} (frame : Usize)
     (Φ : Frame) (exprs : Slice Usize) (xs : List Expr)
-    (hΦ : FrameRep nodes cs frame.val Φ)
+    (hΦ : FrameRep nodes heap frame.val Φ)
     (hx : List.Forall₂ (ExprRep nodes) (exprs.val.map (·.val)) xs) :
     eval.reads.places_of frame exprs ⦃ r =>
-      List.Forall₂ (PlaceRep nodes cs) r.val (xs.map fun e => ⟨Φ, e⟩) ⦄ := by
+      List.Forall₂ (PlaceRep nodes heap) r.val (xs.map fun e => ⟨Φ, e⟩) ⦄ := by
   apply spec_mono (places_of_spec frame exprs)
   intro r hr
   rw [hr]
   exact places_rep_aux frame Φ hΦ exprs.val xs hx
-
-theorem frame_cap_ext {nodes : List ir.program.Node} {cs cs' : List eval.heap.Cell} {frame : Usize}
-    {Φ : Frame} (hΦ : FrameRep nodes cs frame.val Φ) (hp : cs <+: cs')
-    (hcap : ∀ i bs o, cs[frame.val]? = some (.Frame i bs o) → bs.val.length < Usize.max) :
-    ∀ i bs o, cs'[frame.val]? = some (.Frame i bs o) → bs.val.length < Usize.max := by
-  cases hΦ with
-  | mk h0 hi hb ho =>
-    rename_i ij bs0 o0 I bl ol
-    intro i bs o hh
-    have := cell_eq hh (getElem?_ext hp h0)
-    cases this
-    exact hcap ij bs0 o0 h0
 
 end Lemma.Link.Lists

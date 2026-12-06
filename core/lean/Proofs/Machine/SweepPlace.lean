@@ -23,13 +23,13 @@ reference holds, and a heap with room for one cell for each of them. -/
 def SweptValSpec (ctx : eval.context.Ctx) (c : Ctx) (E : List Entry) : Prop :=
   ∀ (heap : eval.heap.Heap) (x : Usize) (w : Value),
     WfCtx ctx heap → CtxRep ctx heap c → CellsSmall heap →
-    ValueRep ctx.program.exprs.nodes.val heap.cells.val x.val w → InstDefinedIn c w →
+    ValueRep ctx.program.exprs.nodes.val heap x.val w → InstDefinedIn c w →
     (∀ π, FoundBy c w π → ∃ e ∈ E, e.place = π) → E.length < Usize.max →
-    heap.cells.val.length + E.length < Usize.max →
+    heap.cells.val.length + E.length + 1 < Usize.max →
     eval.machine.swept_by_value ctx heap x ⦃ r =>
       HeapExtends heap r.2 ∧ r.2.cells.val.length ≤ heap.cells.val.length + E.length ∧
-      WfHeap ctx.program.exprs.nodes.val r.2.cells.val ∧ CellsSmall r.2 ∧
-      ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.cells.val) r.1.val ps ∧
+      WfHeap ctx.program.exprs.nodes.val r.2 ∧ CellsSmall r.2 ∧
+      ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) r.1.val ps ∧
         ps.Nodup ∧ ∀ π, π ∈ ps ↔ FoundBy c w π ⦄
 
 open Classical in
@@ -58,27 +58,27 @@ theorem entries_le {c : Ctx} {E es : List Entry} (hE : IsAnswer c E) (hes : IsAn
   rw [List.toFinset_card_of_nodup hes.1, List.toFinset_card_of_nodup hE.1] at h1
   simpa using h1
 
-theorem sweep_place_spec (hS : StepRefines) {ctx : eval.context.Ctx}
+theorem sweep_place_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx}
     {c : Ctx} {L : Limits} {E es0 : List Entry} {π0 : Place} {heap : eval.heap.Heap}
     {memo : eval.outcome.Memo} {p : eval.outcome.Place} (hdet : Determinism c)
-    (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i) (hEL : ∀ π, Swept c (Memo.ofEntries E) π → HasEntry E π)
-    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E) (hPairs : PairsOk c E) (hB : E.length < Usize.max)
+    (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) (hEL : ∀ π, Swept c (Memo.ofEntries E) π → HasEntry E π)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E) (hSh : ShapeCostOk E) (hSupE : supSum c E ≤ 2 ^ 40) (hB : E.length < Usize.max)
     (hE30 : E.length ≤ 2 ^ 30)
-    (hbud : heap.cells.val.length + (2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * E.length + (16 + 2 ^ 30) * E.length +
+    (hbud : heap.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * E.length + (16 + 2 ^ 29 + 2 ^ 21) * E.length +
       E.length + 2 ^ 42 + 2 ^ 45 ≤ Usize.max)
     (hsv : SweptValSpec ctx c E)
     (hid : ∀ es', RunDone c E es0 es' π0 → ∀ w, Memo.ofEntries es' π0 = some (.val w) →
       InstDefinedIn c w)
-    (henv : StepEnv ctx heap c L memo es0) (hsub : ∀ e ∈ es0, ∃ e' ∈ E, e'.place = e.place)
+    (henv : AnswerEnv ctx heap c L memo es0) (hsub : ∀ e ∈ es0, ∃ e' ∈ E, e'.place = e.place)
     (hswept : Swept c (Memo.ofEntries es0) π0)
-    (hp : PlaceRep ctx.program.exprs.nodes.val heap.cells.val p π0) :
+    (hp : PlaceRep ctx.program.exprs.nodes.val heap p π0) :
     eval.machine.sweep_place ctx heap memo p ⦃ r =>
       ∃ es, RunDone c E es0 es π0 ∧ HeapExtends heap r.2.1 ∧
         r.2.1.cells.val.length ≤ heap.cells.val.length +
-          (2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * (es.length - es0.length) + E.length +
-            2 * (pairsSum es - pairsSum es0) ∧
-        StepEnv ctx r.2.1 c L r.2.2 es ∧
-        ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1.cells.val) r.1.val ps ∧
+          (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es.length - es0.length) + (supSum c es - supSum c es0) +
+            E.length ∧
+        AnswerEnv ctx r.2.1 c L r.2.2 es ∧
+        ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) r.1.val ps ∧
           ps.Nodup ∧ (∀ π ∈ ps, ∃ e ∈ E, e.place = π) ∧
           ∀ π, π ∈ ps ↔ ∃ w, Memo.ofEntries es π0 = some (.val w) ∧ FoundBy c w π ⦄ := by
   have hA0 : IsAnswer c es0 := henv.2.2.2.2.2.2.1
@@ -88,19 +88,19 @@ theorem sweep_place_spec (hS : StepRefines) {ctx : eval.context.Ctx}
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
     exact ⟨i, e, hi, hep⟩
   unfold eval.machine.sweep_place
-  have hrun := run_place_spec hS hdet hE hEall hDB hNum hCost hHas hPC hPairs hB (by omega) henv hsub hp hπE
+  have hrun := run_place_spec hS hC hdet hE hEall hDB hNum hCost hHas hPC hSh hSupE hB (by omega) henv hsub hp hπE
   step with hrun as ⟨heap1, memo1, hr⟩
   obtain ⟨es, hext, hlen, henv1, hdone⟩ := hr
   simp only at hext hlen henv1
-  have hn : WfExprs ctx.program.exprs.nodes.val := henv1.2.1.1
-  have hw : WfHeap ctx.program.exprs.nodes.val heap1.cells.val := henv1.2.1.2.2.1
-  have hm : MemoRep ctx.program.exprs.nodes.val heap1.cells.val memo1 es := henv1.2.2.2.2.2.1
+  have hn : WfExprs ctx.program.exprs.nodes.val := henv1.2.1.1.1
+  have hw : WfHeap ctx.program.exprs.nodes.val heap1 := henv1.2.1.2.2.1
+  have hm : MemoRep c ctx.program.exprs.nodes.val heap1 memo1 es := henv1.2.2.2.2.2.1
   have hA : IsAnswer c es := henv1.2.2.2.2.2.2.1
-  have hp1 : PlaceRep ctx.program.exprs.nodes.val heap1.cells.val p π0 := placeMono hext hp
+  have hp1 : PlaceRep ctx.program.exprs.nodes.val heap1 p π0 := placeMono hext hp
+  have hSes := supSum_le_of_ref hA hdone.2.2.1 hSupE
   have hnewle : es.length - es0.length ≤ E.length := by
     have := entries_le hE hA hdone.2.2.1
     omega
-  have hpsE : pairsSum es ≤ 2 ^ 41 := hPairs es hA hdone.2.2.1
   have hval := value_of_place_spec hn hw hm hA.1 hp1
   step with hval as ⟨o, ho⟩
   cases o with
@@ -129,7 +129,7 @@ theorem sweep_place_spec (hS : StepRefines) {ctx : eval.context.Ctx}
       unfold HeapRoom
       have := hnewle
       omega
-    refine ⟨es, hdone, List.IsPrefix.trans hext hext2, by omega,
+    refine ⟨es, hdone, HeapSpec.heapExtends_trans hext hext2, by omega,
       stepEnv_extend henv1 hext2 hwf2 (memoRep_mono' hext2 hm) hA hroom2 hcs2, ps, hps, hnd,
       fun π hπ => hfound π ((hiff π).mp hπ), ?_⟩
     intro π

@@ -178,11 +178,11 @@ noncomputable def CFl (M : Memo) (Φ : Frame) (d : Expr) (rs : List Place)
   | .need q => .need q
   | .stuck => .stuck
 
-def CRel (nodes : List ir.program.Node) (cells : List eval.heap.Cell) :
+def CRel (nodes : List ir.program.Node) (cells : eval.heap.Heap) :
     eval.outcome.Stepped → COut → Prop
   | .Done reads o, .done rs oL =>
     List.Forall₂ (PlaceRep nodes cells) reads.val rs ∧ OutcomeRep nodes cells o oL
-  | .Need p, .need π => PlaceRep nodes cells p π
+  | .Need p _, .need π => PlaceRep nodes cells p π
   | _, _ => False
 
 theorem s1_isBool_iff (b : Bool) (o : Outcome) : o.IsBool b = true ↔ o = .val (.bool b) := by
@@ -201,22 +201,22 @@ theorem s1_cfl_false {M : Memo} {Φ : Frame} {d c v : Expr} {rest : List (Expr �
   rcases CS M Φ d rest with ⟨r, o⟩ | q | _ <;> simp
 
 theorem s1_choose_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (hwf : WfHeap nodes heap.cells.val) (hwe : WfExprs nodes) {memo : eval.outcome.Memo}
-    {es : List Entry} (hm : MemoRep nodes heap.cells.val memo es) {place : eval.outcome.Place}
-    {Φ : Frame} (hfr : FrameRep nodes heap.cells.val place.frame.val Φ)
+    (hwf : WfHeap nodes heap) (hwe : WfExprs nodes) {memo : eval.outcome.Memo}
+    {es : List Entry} (hm : Lists.MemoReads nodes heap memo es) {place : eval.outcome.Place}
+    {Φ : Frame} (hfr : FrameRep nodes heap place.frame.val Φ)
     (default : Usize) {d : Expr} (hd : ExprRep nodes default.val d)
     (branches : Slice ir.program.Branch) {bl : List (Expr × Expr)}
     (hbr : BranchesRep nodes branches.val bl) (hlenb : branches.val.length < Usize.max)
     (hns : CFl (Memo.ofEntries es) Φ d [] bl.reverse ≠ .stuck) :
     eval.steps.step_choose heap memo place default branches ⦃ r =>
-      CRel nodes heap.cells.val r (CFl (Memo.ofEntries es) Φ d [] bl.reverse) ⦄ := by
+      CRel nodes heap r (CFl (Memo.ofEntries es) Φ d [] bl.reverse) ⦄ := by
   have hblen := s1_branches_length hbr
   unfold eval.steps.step_choose eval.steps.step_choose_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec eval.outcome.Place × Usize) => q.2.val)
     (inv := fun q => q.2.val ≤ branches.val.length ∧
       q.1.val.length + q.2.val ≤ branches.val.length ∧
-      ∃ rs, List.Forall₂ (PlaceRep nodes heap.cells.val) q.1.val rs ∧
+      ∃ rs, List.Forall₂ (PlaceRep nodes heap) q.1.val rs ∧
         CFl (Memo.ofEntries es) Φ d rs (bl.take q.2.val).reverse =
           CFl (Memo.ofEntries es) Φ d [] bl.reverse)
   · rintro ⟨reads, i⟩ ⟨hi, hl, rs, hr1, hJ⟩
@@ -233,9 +233,9 @@ theorem s1_choose_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       have hrem : (bl.take i.val).reverse = (c, v) :: (bl.take i1.val).reverse := by
         rw [show i.val = i1.val + 1 by omega, List.take_add_one]
         simp [hbl]
-      have hpc : PlaceRep nodes heap.cells.val ({ place with expr := b.condition } :
+      have hpc : PlaceRep nodes heap ({ place with expr := b.condition } :
           eval.outcome.Place) ⟨Φ, c⟩ := ⟨hfr, hc⟩
-      have hpv : PlaceRep nodes heap.cells.val ({ place with expr := b.value } :
+      have hpv : PlaceRep nodes heap ({ place with expr := b.value } :
           eval.outcome.Place) ⟨Φ, v⟩ := ⟨hfr, hv⟩
       step with s1_get_spec hwf hwe hm hpc as ⟨o, ho⟩
       cases o with
@@ -247,7 +247,7 @@ theorem s1_choose_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         simpa [CFl, CS, hM, CRel] using hpc
       | some o1 =>
         obtain ⟨o', hM, hor⟩ : ∃ o', Memo.ofEntries es ⟨Φ, c⟩ = some o' ∧
-            OutcomeRep nodes heap.cells.val o1 o' := by
+            OutcomeRep nodes heap o1 o' := by
           cases hh : Memo.ofEntries es ⟨Φ, c⟩ <;> simp_all [OptOutcomeRep]
         have hlr : reads.val.length < Usize.max := by omega
         step as ⟨reads1, hreads1⟩
@@ -267,12 +267,10 @@ theorem s1_choose_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
             exact hpv
           | some ob =>
             obtain ⟨o'', hMv, hor2⟩ : ∃ o'', Memo.ofEntries es ⟨Φ, v⟩ = some o'' ∧
-                OutcomeRep nodes heap.cells.val ob o'' := by
+                OutcomeRep nodes heap ob o'' := by
               cases hh : Memo.ofEntries es ⟨Φ, v⟩ <;> simp_all [OptOutcomeRep]
             have hlr1 : reads1.val.length < Usize.max := by rw [hreads1]; simp; omega
             step as ⟨reads2, hreads2⟩
-            step with s1_copy_outcome ob as ⟨o3, ho3⟩
-            subst ho3
             rw [← hJ, hrem]
             simp only [CFl, CS, hM, ho'T, hMv, ↓reduceIte, CRel]
             refine ⟨?_, hor2⟩
@@ -306,20 +304,18 @@ theorem s1_choose_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
                 have h3 : ¬ (Outcome.val xv).NoValue := fun e => e xv rfl
                 simp only [CFl, CS, hM, h1, h2, h3, ↓reduceIte]
             | Violation vs1 =>
-              step with s1_copy_outcome (eval.outcome.Outcome.Violation vs1) as ⟨o2, ho2⟩
-              subst ho2
               cases hor with
               | @violation _ ss hne hss =>
                 have h1 : ¬ (Outcome.violation ss hne = Outcome.val (Value.bool true)) := by simp
                 have h2 : ¬ (Outcome.violation ss hne = Outcome.val (Value.bool false)) := by simp
                 have h3 : (Outcome.violation ss hne).NoValue := fun v e => by cases e
                 rw [← hJ, hrem]
-                simp only [CFl, CS, hM, h1, h2, h3, ↓reduceIte, CRel]
+                simp only [CFl, CS, hM, h1, h2, h3, ↓reduceIte, CRel, spec_ok]
                 rw [hreads1]
                 exact ⟨List.rel_append hr1 (List.Forall₂.cons hpc .nil), .violation hne hss⟩
     · simp only [hi0, ↓reduceIte]
       have hi_zero : i.val = 0 := by scalar_tac
-      have hpd : PlaceRep nodes heap.cells.val ({ place with expr := default } :
+      have hpd : PlaceRep nodes heap ({ place with expr := default } :
           eval.outcome.Place) ⟨Φ, d⟩ := ⟨hfr, hd⟩
       step with s1_get_spec hwf hwe hm hpd as ⟨o, ho⟩
       cases o with
@@ -331,12 +327,10 @@ theorem s1_choose_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         simpa [CFl, CS, hM, CRel] using hpd
       | some o1 =>
         obtain ⟨o', hM, hor⟩ : ∃ o', Memo.ofEntries es ⟨Φ, d⟩ = some o' ∧
-            OutcomeRep nodes heap.cells.val o1 o' := by
+            OutcomeRep nodes heap o1 o' := by
           cases hh : Memo.ofEntries es ⟨Φ, d⟩ <;> simp_all [OptOutcomeRep]
         have hlr : reads.val.length < Usize.max := by omega
         step as ⟨reads1, hreads1⟩
-        step with s1_copy_outcome o1 as ⟨o2, ho2⟩
-        subst ho2
         rw [← hJ, hi_zero]
         simp only [List.take_zero, List.reverse_nil, CFl, CS, hM, CRel]
         rw [hreads1]
@@ -370,9 +364,9 @@ theorem s1_loop_partial {α β : Type} (measure : α → Nat) (inv : α → Prop
       exact ih (measure x') (hx ▸ hb.2) x' rfl hb.1 y hrest
 
 theorem s1_choose_stuck {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (hwf : WfHeap nodes heap.cells.val) (hwe : WfExprs nodes) {memo : eval.outcome.Memo}
-    {es : List Entry} (hm : MemoRep nodes heap.cells.val memo es) {place : eval.outcome.Place}
-    {Φ : Frame} (hfr : FrameRep nodes heap.cells.val place.frame.val Φ)
+    (hwf : WfHeap nodes heap) (hwe : WfExprs nodes) {memo : eval.outcome.Memo}
+    {es : List Entry} (hm : Lists.MemoReads nodes heap memo es) {place : eval.outcome.Place}
+    {Φ : Frame} (hfr : FrameRep nodes heap place.frame.val Φ)
     (default : Usize) {d : Expr} (hd : ExprRep nodes default.val d)
     (branches : Slice ir.program.Branch) {bl : List (Expr × Expr)}
     (hbr : BranchesRep nodes branches.val bl)
@@ -405,7 +399,7 @@ theorem s1_choose_stuck {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       have hrem : (bl.take i.val).reverse = (c, v) :: (bl.take i1.val).reverse := by
         rw [show i.val = i1.val + 1 by omega, List.take_add_one]
         simp [hbl]
-      have hpc : PlaceRep nodes heap.cells.val ({ place with expr := branches.val[i1.val].condition } :
+      have hpc : PlaceRep nodes heap ({ place with expr := branches.val[i1.val].condition } :
           eval.outcome.Place) ⟨Φ, c⟩ := ⟨hfr, hc⟩
       obtain ⟨og, hgg, hgr⟩ := s1_spec_exists (s1_get_spec hwf hwe hm hpc)
       rw [hgg] at hy
@@ -418,10 +412,10 @@ theorem s1_choose_stuck {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         simp [CFl, CS, hM] at hJ
       | some o1 =>
         obtain ⟨o', hM, hor⟩ : ∃ o', Memo.ofEntries es ⟨Φ, c⟩ = some o' ∧
-            OutcomeRep nodes heap.cells.val o1 o' := by
+            OutcomeRep nodes heap o1 o' := by
           cases hh : Memo.ofEntries es ⟨Φ, c⟩ <;> simp_all [OptOutcomeRep]
         simp only [bind_ok] at hy
-        have hpv : PlaceRep nodes heap.cells.val ({ place with expr := branches.val[i1.val].value } :
+        have hpv : PlaceRep nodes heap ({ place with expr := branches.val[i1.val].value } :
             eval.outcome.Place) ⟨Φ, v⟩ := ⟨hfr, hv⟩
         obtain ⟨reads1, hp1, hy1⟩ := s1_bind_ok_inv hy
         rw [s1_is_bool heap hor true] at hy1
@@ -456,7 +450,7 @@ theorem s1_choose_stuck {nodes : List ir.program.Node} {heap : eval.heap.Heap}
                 simp [CFl, CS, hM, h1, h2, h3] at hJ
     · simp only [hi0, ↓reduceIte] at hy
       have hi_zero : i.val = 0 := by scalar_tac
-      have hpd : PlaceRep nodes heap.cells.val ({ place with expr := default } :
+      have hpd : PlaceRep nodes heap ({ place with expr := default } :
           eval.outcome.Place) ⟨Φ, d⟩ := ⟨hfr, hd⟩
       obtain ⟨og, hgg, hgr⟩ := s1_spec_exists (s1_get_spec hwf hwe hm hpd)
       rw [hgg] at hy
@@ -498,12 +492,12 @@ theorem s1_chooses_mem {M : Memo} :
 theorem s1_choose_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
     (henv : StepEnv ctx heap c L memo es)
-    (hfr : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (default : Usize) {d : Expr} (hd : ExprRep ctx.program.exprs.nodes.val default.val d)
     (bs : alloc.vec.Vec ir.program.Branch) {bl : List (Expr × Expr)}
     (hbr : BranchesRep ctx.program.exprs.nodes.val bs.val bl) (hlenb : bs.val.length < Usize.max)
     {π : Place}
-    (hnode : eval.steps.step ctx heap memo place = (do
+    (hnode : eval.steps.step ctx heap memo place 0#usize = (do
       let s ← eval.steps.step_choose heap memo place default (alloc.vec.Vec.deref bs)
       ok (s, heap)))
     (hrule : ∀ M rs o, Chooses M Φ bl.reverse d rs o → Step c M π rs o)
@@ -526,7 +520,7 @@ theorem s1_choose_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       cases hcs : CS (Memo.ofEntries es) Φ d bl.reverse <;> simp_all
   · obtain ⟨r, hr, hrel⟩ := s1_spec_exists (s1_choose_loop hwf hwe hm hfr default hd
       (alloc.vec.Vec.deref bs) hbr' (by rw [s1_deref_val]; exact hlenb) hst)
-    have hex : eval.steps.step ctx heap memo place = ok (r, heap) := by
+    have hex : eval.steps.step ctx heap memo place 0#usize = ok (r, heap) := by
       rw [hnode, hr]; simp
     unfold S1Body
     simp only [hex]
@@ -536,13 +530,13 @@ theorem s1_choose_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       cases r with
       | Done reads o =>
         have hch := s1_cs_sound _ Φ d bl.reverse rs0 o0 hcs
-        have hdone : DoneRep ctx.program.exprs.nodes.val heap.cells.val reads o rs0 o0 := hrel
+        have hdone : DoneRep ctx.program.exprs.nodes.val heap reads o rs0 o0 := hrel
         refine ⟨?_, ?_⟩
         · intro s heap' h
           have h' := s1_ok_inj h
           injection h' with h1 h2
           subst h1 h2
-          refine ⟨List.prefix_refl _, hwf, s1_env_small henv, ⟨_, _, hdone⟩, ?_⟩
+          refine ⟨HeapSpec.heapExtends_refl _, hwf, s1_env_small henv, ⟨_, _, hdone⟩, ?_⟩
           intro rs'' o'' hd'
           have e1 := Lists.placesFun hd'.1 hdone.1
           have e2 := Lists.outcomeFun hd'.2 hdone.2
@@ -554,26 +548,26 @@ theorem s1_choose_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
           obtain ⟨rfl, rfl⟩ := this
           exact ⟨fun _ => ⟨reads, o, heap, rfl, hdone⟩,
             fun hn => absurd (s1_chooses_mem hch) hn⟩
-      | Need p => simp [CRel] at hrel
+      | Need p k => simp [CRel] at hrel
     · have hJ : CFl (Memo.ofEntries es) Φ d [] bl.reverse = .need q0 := by simp [CFl, hcs]
       rw [hJ] at hrel
       cases r with
       | Done reads o => simp [CRel] at hrel
-      | Need p =>
-        have hrel' : PlaceRep ctx.program.exprs.nodes.val heap.cells.val p q0 := hrel
+      | Need p k =>
+        have hrel' : PlaceRep ctx.program.exprs.nodes.val heap p q0 := hrel
         refine ⟨?_, ?_⟩
         · intro s heap' h
           have h' := s1_ok_inj h
           injection h' with h1 h2
           subst h1 h2
-          exact ⟨List.prefix_refl _, hwf, s1_env_small henv, ⟨_, hrel'⟩, by omega⟩
+          exact ⟨HeapSpec.heapExtends_refl _, hwf, s1_env_small henv, ⟨_, hrel'⟩, by omega⟩
         · intro M' rs' o' hext hs _
           have := s1_cs_chooses hext (hinv M' rs' o' hs)
           rw [hcs] at this
           obtain ⟨pre, post, hrs, hM, hpre⟩ := this
           refine ⟨fun hc => ?_, fun _ => ?_⟩
           · exact absurd hM (hc q0 (by rw [hrs]; simp))
-          · exact ⟨p, heap, q0, rfl, hrel', pre, post, hrs, hM, hpre⟩
+          · exact ⟨p, k, heap, q0, rfl, hrel', pre, post, hrs, hM, hpre⟩
     · exact absurd (by simp [CFl, hcs]) hst
 
 /-- The branches of a `choose` of the program are fewer than `usize::MAX`: fewer than `nameLimit`

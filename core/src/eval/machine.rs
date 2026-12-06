@@ -1,61 +1,196 @@
 //! The depth-first stack machine: it runs `step` from a place, pushing the
 //! place that a rule needs, and records an entry when a rule is done. The entries are in the
-//! order they are completed, so every place a rule reads has an earlier entry.
+//! order they are completed, so every place a rule reads has an earlier entry. An entry keeps the
+//! place and the outcome; the places a rule reads are given again by `step` on the memo, when an
+//! explanation asks for them (`explain_place`). The machine for every place of the request
+//! (`run_total`) keeps them beside the memo while it runs.
 
-use crate::eval::cells::member_place;
-use crate::eval::context::Ctx;
+use crate::eval::cells::{frame_extend, list_len, make_frame, member_place};
+use crate::eval::context::{parts_outside_bodies, Ctx};
 use crate::eval::heap::{Cell, Heap};
-use crate::eval::outcome::{same_place, Entry, Memo, Outcome, Place, Stepped};
-use crate::eval::stacks::{IdStack, PlaceStack};
+use crate::eval::outcome::{same_place, Entry, Explained, Memo, Outcome, Place, Stepped};
+use crate::eval::reads::copy_places;
+use crate::eval::stacks::{IdStack, Pending, PlaceStack};
 use crate::eval::steps::step;
+use crate::eval::table::KeyTable;
+use crate::plan::occurrences::body_op;
 
 /// Run the machine from a place that has no entry, until it has one. Every place pushed on the
-/// way is a place that some rule on the stack reads.
-pub fn run_place(ctx: &Ctx, heap: &mut Heap, memo: &mut Memo, root: Place) {
+/// way is a place that some rule on the stack reads. A place that needs another is pushed back
+/// with the cursor its rule gave, and is stepped again with it.
+pub fn run_place(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, root: Place) {
+    let mut kept: Vec<Vec<Place>> = Vec::new();
+    run_place_keeping(ctx, heap, memo, &mut kept, false, root);
+}
+
+/// `run_place`; when `keep`, the places that the rule of each new entry reads are pushed on
+/// `kept`, so that `kept[i]` is the reads of entry `i` (the memo keeps no reads). A rule stepped
+/// again with its cursor gives what it gives with the cursor 0, so the reads of a `Done` are all
+/// the reads of the rule.
+fn run_place_keeping(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &mut Memo,
+    kept: &mut Vec<Vec<Place>>,
+    keep: bool,
+    root: Place,
+) {
     if memo.index_of(root).is_some() {
         return;
     }
     let mut stack = PlaceStack::new();
-    stack.push(root);
+    stack.push(Pending {
+        place: root,
+        cursor: 0,
+    });
     while !stack.is_empty() {
-        let p = stack.pop();
+        let top = stack.pop();
+        let p = top.place;
         if memo.index_of(p).is_some() {
             panic!("BUG: a place on the stack has an entry");
         }
-        match step(ctx, heap, memo, p) {
-            Stepped::Done(reads, outcome) => memo.entries.push(Entry {
-                place: p,
-                outcome,
-                reads,
-            }),
-            Stepped::Need(q) => {
+        match step(ctx, heap, memo, p, top.cursor) {
+            Stepped::Done(reads, outcome) => {
+                memo.push(Entry { place: p, outcome });
+                if keep {
+                    kept.push(reads);
+                }
+            }
+            Stepped::Need(q, cursor) => {
                 if memo.index_of(q).is_some() || same_place(p, q) {
                     panic!("BUG: a rule needs a place that has an entry or is itself");
                 }
-                stack.push(p);
-                stack.push(q);
+                stack.push(Pending { place: p, cursor });
+                stack.push(Pending {
+                    place: q,
+                    cursor: 0,
+                });
             }
         }
     }
 }
 
-/// Whether a list of places has a place.
-fn has_place(places: &[Place], place: Place) -> bool {
-    let mut found = false;
+/// The positions of a list of keys, ordered by their keys (no two are equal): a merge sort from
+/// runs of one, without recursion.
+fn order_by_keys(keys: &[usize]) -> Vec<usize> {
+    let n = keys.len();
+    let mut order = Vec::new();
     let mut i = 0;
-    while !found && i < places.len() {
-        found = same_place(places[i], place);
+    while i < n {
+        order.push(i);
         i += 1;
     }
-    found
+    let mut width = 1;
+    while width < n {
+        let mut merged = Vec::new();
+        let mut start = 0;
+        while start < n {
+            let mid = if n - start > width { start + width } else { n };
+            let end = if n - mid > width { mid + width } else { n };
+            let mut a = start;
+            let mut b = mid;
+            while a < mid || b < end {
+                if b == end || (a < mid && keys[order[a]] < keys[order[b]]) {
+                    merged.push(order[a]);
+                    a += 1;
+                } else {
+                    merged.push(order[b]);
+                    b += 1;
+                }
+            }
+            start = end;
+        }
+        order = merged;
+        width = if width <= n / 2 { width * 2 } else { n };
+    }
+    order
 }
 
-/// What a swept value is made of: the places of the pending elements of a list, the ready values
-/// of a list, and the instances that it is or holds.
-struct Parts {
+/// The explanation of a place of a finished memo (Lean `ExplainLaw`): the entries of the places
+/// that the reads reach from it, each with the places its rule reads, which `step` gives again on
+/// the memo, in the order of the memo (so every place read has an earlier entry). A walk with a
+/// stack: its cost is the size of the explanation.
+pub fn explain_place(ctx: Ctx, heap: &mut Heap, memo: &Memo, root: Place) -> Vec<Explained> {
+    let mut seen = Memo::new();
+    let mut places: Vec<Place> = Vec::new();
+    let mut indices: Vec<usize> = Vec::new();
+    let mut reads_of: Vec<Vec<Place>> = Vec::new();
+    let mut stack = PlaceStack::new();
+    match memo.index_of(root) {
+        None => panic!("BUG: an explained place has an entry"),
+        Some(i) => seen.push(memo.entries[i]),
+    }
+    stack.push(Pending {
+        place: root,
+        cursor: 0,
+    });
+    while !stack.is_empty() {
+        let p = stack.pop().place;
+        let i = match memo.index_of(p) {
+            None => panic!("BUG: a place that an explanation reaches has an entry"),
+            Some(i) => i,
+        };
+        let reads = match step(ctx, heap, memo, p, 0) {
+            Stepped::Done(reads, _) => reads,
+            Stepped::Need(_, _) => panic!("BUG: a rule of a finished memo needs no place"),
+        };
+        let mut k = 0;
+        while k < reads.len() {
+            let r = reads[k];
+            if seen.index_of(r).is_none() {
+                match memo.index_of(r) {
+                    None => panic!("BUG: a place that a rule of the memo reads has an entry"),
+                    Some(j) => seen.push(memo.entries[j]),
+                }
+                stack.push(Pending {
+                    place: r,
+                    cursor: 0,
+                });
+            }
+            k += 1;
+        }
+        places.push(p);
+        indices.push(i);
+        reads_of.push(reads);
+    }
+    let order = order_by_keys(&indices);
+    let mut explained = Vec::new();
+    let mut k = 0;
+    while k < order.len() {
+        let at = order[k];
+        explained.push(Explained {
+            place: places[at],
+            outcome: memo.entries[indices[at]].outcome,
+            reads: copy_places(&reads_of[at]),
+        });
+        k += 1;
+    }
+    explained
+}
+
+/// Places in the order they were added, each once: a table on (frame, expression) says whether a
+/// place is there.
+struct PlaceSet {
     places: Vec<Place>,
-    values: Vec<usize>,
-    instances: Vec<usize>,
+    index: KeyTable,
+}
+
+impl PlaceSet {
+    fn new() -> PlaceSet {
+        PlaceSet {
+            places: Vec::new(),
+            index: KeyTable::new(),
+        }
+    }
+
+    /// Add a place unless it is there. Whether it was added.
+    fn add(&mut self, p: Place) -> bool {
+        let added = self.index.insert((p.frame, p.expr, 0), 0);
+        if added {
+            self.places.push(p);
+        }
+        added
+    }
 }
 
 /// The value that a place has, if its outcome is one.
@@ -69,7 +204,19 @@ fn value_of_place(memo: &Memo, p: Place) -> Option<usize> {
     }
 }
 
+/// A walk over the ready values inside the value of a swept place: the places of the pending
+/// elements and the instances found so far, each once, the values that the walk has reached, and
+/// those it has not yet looked at (each reached value is on the stack once).
+struct Scan {
+    places: PlaceSet,
+    instances: Vec<usize>,
+    instance_index: KeyTable,
+    seen: KeyTable,
+    work: IdStack,
+}
+
 /// What a thunk is: pending (expression, frame) or ready (value).
+#[derive(Clone, Copy)]
 enum Element {
     Pending(usize, usize),
     Ready(usize),
@@ -84,165 +231,78 @@ fn element(heap: &Heap, t: usize) -> Element {
     }
 }
 
-/// The pending and the ready elements of a list.
-fn list_parts(heap: &Heap, ts: &[usize], of_place: bool) -> Parts {
-    let mut parts = Parts {
-        places: Vec::new(),
-        values: Vec::new(),
-        instances: Vec::new(),
-    };
-    let mut i = 0;
-    while i < ts.len() {
-        match element(heap, ts[i]) {
-            Element::Pending(e, f) => {
-                if of_place {
-                    parts.places.push(Place { frame: f, expr: e });
-                }
+/// An element of a list added to the walk: the place of a pending one (for the value of the
+/// swept place only), and a ready value that the walk has not reached.
+fn add_element(scan: &mut Scan, x: Element, of_place: bool) {
+    match x {
+        Element::Pending(e, f) => {
+            if of_place {
+                scan.places.add(Place { frame: f, expr: e });
             }
-            Element::Ready(v) => parts.values.push(v),
         }
-        i += 1;
+        Element::Ready(v) => {
+            if scan.seen.insert((v, 0, 0), 0) {
+                scan.work.push(v);
+            }
+        }
     }
-    parts
 }
 
-/// The instances of the rows of a table.
-fn row_instances(rows: &[crate::eval::heap::Row]) -> Vec<usize> {
-    let mut instances = Vec::new();
-    let mut i = 0;
-    while i < rows.len() {
-        instances.push(rows[i].instance);
-        i += 1;
+/// An instance added to the walk, unless it is there.
+fn add_instance(scan: &mut Scan, j: usize) {
+    if scan.instance_index.insert((j, 0, 0), 0) {
+        scan.instances.push(j);
     }
-    instances
 }
 
-/// What a value is made of, for the sweep (Lean `Swept`, `SweptValue`).
-fn parts_of_value(heap: &Heap, x: usize, of_place: bool) -> Parts {
+/// What a value is made of (Lean `Swept`, `SweptValue`), read in place and added to the walk:
+/// for a list, the places of its pending elements (for the value of the swept place only) and
+/// its ready values that the walk has not reached; for an instance, the instance; for a table,
+/// the instances of its rows.
+fn absorb(heap: &Heap, scan: &mut Scan, x: usize, of_place: bool) {
     match &heap.cells[x] {
-        Cell::List(ts) => list_parts(heap, ts, of_place),
-        Cell::Inst(j) => {
-            let mut parts = Parts {
-                places: Vec::new(),
-                values: Vec::new(),
-                instances: Vec::new(),
-            };
-            parts.instances.push(*j);
-            parts
+        Cell::List(s) => {
+            let ts = heap.ids_of(*s);
+            let mut i = 0;
+            while i < ts.len() {
+                add_element(scan, element(heap, ts[i]), of_place);
+                i += 1;
+            }
         }
-        Cell::Keyed(rows) => Parts {
-            places: Vec::new(),
-            values: Vec::new(),
-            instances: row_instances(rows),
-        },
-        _ => Parts {
-            places: Vec::new(),
-            values: Vec::new(),
-            instances: Vec::new(),
-        },
-    }
-}
-
-/// Whether a list of numbers has a number.
-fn has_id(ids: &[usize], x: usize) -> bool {
-    let mut found = false;
-    let mut i = 0;
-    while !found && i < ids.len() {
-        found = ids[i] == x;
-        i += 1;
-    }
-    found
-}
-
-/// The places with one more place, unless it is one of them.
-fn add_place(places: Vec<Place>, p: Place) -> Vec<Place> {
-    let mut v = places;
-    if !has_place(&v, p) {
-        v.push(p);
-    }
-    v
-}
-
-/// The numbers with one more number, unless it is one of them.
-fn add_id(ids: Vec<usize>, x: usize) -> Vec<usize> {
-    let mut v = ids;
-    if !has_id(&v, x) {
-        v.push(x);
-    }
-    v
-}
-
-/// A walk over the ready values inside the value of a swept place: the places of the pending
-/// elements and the instances found so far, each once, the values that the walk has reached, and
-/// those it has not yet looked at (each reached value is on the stack once).
-struct Scan {
-    places: Vec<Place>,
-    instances: Vec<usize>,
-    seen: Vec<usize>,
-    work: IdStack,
-}
-
-/// What a value is made of added to the walk: the places and the instances, and the ready values
-/// that the walk has not reached.
-fn absorb(scan: Scan, parts: Parts) -> Scan {
-    let mut places = scan.places;
-    let mut instances = scan.instances;
-    let mut seen = scan.seen;
-    let mut work = scan.work;
-    let mut i = 0;
-    while i < parts.places.len() {
-        places = add_place(places, parts.places[i]);
-        i += 1;
-    }
-    let mut i = 0;
-    while i < parts.values.len() {
-        let v = parts.values[i];
-        if !has_id(&seen, v) {
-            seen.push(v);
-            work.push(v);
+        Cell::Inst(j) => add_instance(scan, *j),
+        Cell::Keyed(r, _) => {
+            let rows = heap.rows_of(*r);
+            let mut i = 0;
+            while i < rows.len() {
+                add_instance(scan, rows[i].instance);
+                i += 1;
+            }
         }
-        i += 1;
-    }
-    let mut i = 0;
-    while i < parts.instances.len() {
-        instances = add_id(instances, parts.instances[i]);
-        i += 1;
-    }
-    Scan {
-        places,
-        instances,
-        seen,
-        work,
+        _ => {}
     }
 }
 
 /// What the value of a swept place gives (Lean `FoundBy`): the value, and every ready value that
 /// it holds, once each.
 fn scan_value(heap: &Heap, value: usize) -> Scan {
-    let mut start = Scan {
-        places: Vec::new(),
+    let mut scan = Scan {
+        places: PlaceSet::new(),
         instances: Vec::new(),
-        seen: Vec::new(),
+        instance_index: KeyTable::new(),
+        seen: KeyTable::new(),
         work: IdStack::new(),
     };
-    start.seen.push(value);
-    let mut scan = absorb(start, parts_of_value(heap, value, true));
+    scan.seen.insert((value, 0, 0), 0);
+    absorb(heap, &mut scan, value, true);
     while !scan.work.is_empty() {
         let x = scan.work.pop();
-        let parts = parts_of_value(heap, x, false);
-        scan = absorb(scan, parts);
+        absorb(heap, &mut scan, x, false);
     }
     scan
 }
 
-/// The places of the members of an instance, after the places found so far.
-fn with_member_places(
-    ctx: &Ctx,
-    heap: &mut Heap,
-    found: Vec<Place>,
-    instance: usize,
-) -> Vec<Place> {
-    let mut places = found;
+/// The places of the members of an instance added to the places found so far.
+fn add_member_places(ctx: Ctx, heap: &mut Heap, places: &mut PlaceSet, instance: usize) {
     let d = crate::eval::cells::instance_definition(heap, instance);
     match ctx.definition(d) {
         None => panic!("BUG: the definition of an instance is of the program"),
@@ -255,30 +315,29 @@ fn with_member_places(
                     definition.members[m].label,
                     definition.members[m].expr,
                 );
-                places = add_place(places, p);
+                places.add(p);
                 m += 1;
             }
         }
     }
-    places
 }
 
 /// The places that a swept value gives (Lean `Swept`, `SweptValue`): for the value of a swept
 /// place that is a list, each element that is an expression in a frame; for an instance, the
 /// place of each member; for the ready values inside a list, and the rows of a table, the same.
-fn swept_by_value(ctx: &Ctx, heap: &mut Heap, value: usize) -> Vec<Place> {
+fn swept_by_value(ctx: Ctx, heap: &mut Heap, value: usize) -> Vec<Place> {
     let scan = scan_value(heap, value);
     let mut places = scan.places;
     let mut i = 0;
     while i < scan.instances.len() {
-        places = with_member_places(ctx, heap, places, scan.instances[i]);
+        add_member_places(ctx, heap, &mut places, scan.instances[i]);
         i += 1;
     }
-    places
+    places.places
 }
 
 /// Run the machine from a swept place and give the swept places its value gives.
-fn sweep_place(ctx: &Ctx, heap: &mut Heap, memo: &mut Memo, p: Place) -> Vec<Place> {
+fn sweep_place(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, p: Place) -> Vec<Place> {
     run_place(ctx, heap, memo, p);
     match value_of_place(memo, p) {
         Some(v) => swept_by_value(ctx, heap, v),
@@ -287,8 +346,8 @@ fn sweep_place(ctx: &Ctx, heap: &mut Heap, memo: &mut Memo, p: Place) -> Vec<Pla
 }
 
 /// Run the machine from the roots; when `sweep`, also from every swept place (Lean `Swept`),
-/// taken from a queue.
-pub fn run(ctx: &Ctx, heap: &mut Heap, memo: &mut Memo, roots: &[Place], sweep: bool) {
+/// taken from a queue. A table on the places says which are processed.
+pub fn run(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, roots: &[Place], sweep: bool) {
     let mut queue: Vec<Place> = Vec::new();
     let mut i = 0;
     while i < roots.len() {
@@ -297,13 +356,12 @@ pub fn run(ctx: &Ctx, heap: &mut Heap, memo: &mut Memo, roots: &[Place], sweep: 
         i += 1;
     }
     if sweep {
-        let mut processed: Vec<Place> = Vec::new();
+        let mut processed = KeyTable::new();
         let mut head = 0;
         while head < queue.len() {
             let p = queue[head];
             head += 1;
-            if !has_place(&processed, p) {
-                processed.push(p);
+            if processed.insert((p.frame, p.expr, 0), 0) {
                 let found = sweep_place(ctx, heap, memo, p);
                 let mut k = 0;
                 while k < found.len() {
@@ -311,6 +369,311 @@ pub fn run(ctx: &Ctx, heap: &mut Heap, memo: &mut Memo, roots: &[Place], sweep: 
                     k += 1;
                 }
             }
+        }
+    }
+}
+
+/// Run the machine from every place of the request (Lean `Placed`), taken from a queue that starts
+/// with the roots. A table on the places says which are processed. The reads of the rule of each
+/// entry are kept beside the memo while it runs (`run_place_keeping`), so no rule is stepped again.
+pub fn run_total(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, roots: &[Place]) {
+    if !memo.entries.is_empty() {
+        panic!("BUG: the machine for every place starts from an empty memo");
+    }
+    let mut kept: Vec<Vec<Place>> = Vec::new();
+    let mut queue: Vec<Place> = Vec::new();
+    let mut i = 0;
+    while i < roots.len() {
+        queue.push(roots[i]);
+        i += 1;
+    }
+    let mut processed = KeyTable::new();
+    let mut head = 0;
+    while head < queue.len() {
+        let p = queue[head];
+        head += 1;
+        if processed.insert((p.frame, p.expr, 0), 0) {
+            let found = placed_from(ctx, heap, memo, &mut kept, p);
+            let mut k = 0;
+            while k < found.len() {
+                queue.push(found[k]);
+                k += 1;
+            }
+        }
+    }
+}
+
+/// The places of the sizes of the units of the tables of an instance added to the places found so
+/// far (Lean `Placed.size`): the `sizeOf` of each row of each table, in the size frame of the
+/// instance.
+fn add_size_places(ctx: Ctx, heap: &mut Heap, places: &mut PlaceSet, instance: usize) {
+    let d = crate::eval::cells::instance_definition(heap, instance);
+    match ctx.definition(d) {
+        None => panic!("BUG: the definition of an instance is of the program"),
+        Some(definition) => {
+            let mut t = 0;
+            while t < definition.tables.len() {
+                let mut r = 0;
+                while r < definition.tables[t].rows.len() {
+                    let frame = make_frame(heap, instance, None);
+                    let expr = ctx.size_of_expr(
+                        definition.tables[t].measure,
+                        definition.tables[t].rows[r].name,
+                    );
+                    places.add(Place { frame, expr });
+                    r += 1;
+                }
+                t += 1;
+            }
+        }
+    }
+}
+
+/// The places of the body of a list operator in the frame of each element of its list, when the
+/// list has a value (Lean `MayRead.element`), added to the places found so far.
+fn add_element_places(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &mut Memo,
+    kept: &mut Vec<Vec<Place>>,
+    places: &mut PlaceSet,
+    p: Place,
+) {
+    if let Some((l, b)) = body_op(&ctx.program.exprs.nodes[p.expr]) {
+        let lp = Place {
+            frame: p.frame,
+            expr: l,
+        };
+        run_place_keeping(ctx, heap, memo, kept, true, lp);
+        if let Some(v) = value_of_place(memo, lp) {
+            if let Some(n) = list_len(heap, v) {
+                let mut j = 0;
+                while j < n {
+                    let t = crate::eval::cells::element(heap, v, j);
+                    let f = frame_extend(heap, p.frame, p.expr, t, j + 1);
+                    places.add(Place { frame: f, expr: b });
+                    j += 1;
+                }
+            }
+        }
+    }
+}
+
+/// The places that the rule of a place reads, which the machine kept when it made its entry, and
+/// the parts of its expression in its frame (Lean `MayRead.read` and `MayRead.part`), once the
+/// place has an entry.
+fn rule_places(ctx: Ctx, memo: &Memo, kept: &[Vec<Place>], p: Place) -> PlaceSet {
+    let reads = match memo.index_of(p) {
+        None => panic!("BUG: a place has an entry once the machine is run from it"),
+        Some(i) => &kept[i],
+    };
+    let mut places = PlaceSet::new();
+    let mut k = 0;
+    while k < reads.len() {
+        places.add(reads[k]);
+        k += 1;
+    }
+    let parts = parts_outside_bodies(&ctx.program.exprs.nodes[p.expr]);
+    let mut k = 0;
+    while k < parts.len() {
+        places.add(Place {
+            frame: p.frame,
+            expr: parts[k],
+        });
+        k += 1;
+    }
+    places
+}
+
+/// The places that the value of a place gives, added to the places found so far: the places it
+/// gives as a swept value (`swept_by_value`), and the size of each unit of the tables of each
+/// instance inside it.
+fn add_value_places(ctx: Ctx, heap: &mut Heap, memo: &Memo, places: &mut PlaceSet, p: Place) {
+    if let Some(v) = value_of_place(memo, p) {
+        let swept = swept_by_value(ctx, heap, v);
+        let mut k = 0;
+        while k < swept.len() {
+            places.add(swept[k]);
+            k += 1;
+        }
+        let scan = scan_value(heap, v);
+        let mut i = 0;
+        while i < scan.instances.len() {
+            add_size_places(ctx, heap, places, scan.instances[i]);
+            i += 1;
+        }
+    }
+}
+
+/// Run the machine from a place of the request, and give the places of the request that it gives
+/// (Lean `PlacedStep`): the places its rule may read (`rule_places`, `add_element_places`), and
+/// the places its value gives (`add_value_places`).
+fn placed_from(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &mut Memo,
+    kept: &mut Vec<Vec<Place>>,
+    p: Place,
+) -> Vec<Place> {
+    run_place_keeping(ctx, heap, memo, kept, true, p);
+    let mut places = rule_places(ctx, memo, kept, p);
+    add_element_places(ctx, heap, memo, kept, &mut places, p);
+    add_value_places(ctx, heap, memo, &mut places, p);
+    places.places
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scan_value;
+    use crate::eval::cells::{make_instance, thunk_pending, thunk_ready, value_inst};
+    use crate::eval::heap::{number_draft, Cell, Draft, Heap, Row};
+    use crate::eval::outcome::{same_place, Place};
+    use crate::eval::stacks::IdStack;
+    use crate::math::rationals;
+
+    /// The walk as it was: lists searched for what they have.
+    fn scan_by_search(heap: &Heap, value: usize) -> (Vec<Place>, Vec<usize>) {
+        let mut places: Vec<Place> = Vec::new();
+        let mut instances: Vec<usize> = Vec::new();
+        let mut seen: Vec<usize> = Vec::new();
+        let mut work = IdStack::new();
+        seen.push(value);
+        work.push(value);
+        let mut first = true;
+        while !work.is_empty() {
+            let x = work.pop();
+            let mut ps = Vec::new();
+            let mut vs = Vec::new();
+            let mut is = Vec::new();
+            match &heap.cells[x] {
+                Cell::List(s) => {
+                    let ts = heap.ids_of(*s);
+                    let mut i = 0;
+                    while i < ts.len() {
+                        match &heap.cells[ts[i]] {
+                            Cell::Pending(e, f) => {
+                                if first {
+                                    ps.push(Place {
+                                        frame: *f,
+                                        expr: *e,
+                                    })
+                                }
+                            }
+                            Cell::Ready(v) => vs.push(*v),
+                            _ => panic!("a thunk"),
+                        }
+                        i += 1;
+                    }
+                }
+                Cell::Inst(j) => is.push(*j),
+                Cell::Keyed(r, _) => {
+                    let rows = heap.rows_of(*r);
+                    let mut i = 0;
+                    while i < rows.len() {
+                        is.push(rows[i].instance);
+                        i += 1;
+                    }
+                }
+                _ => {}
+            }
+            first = false;
+            let mut i = 0;
+            while i < ps.len() {
+                let mut there = false;
+                let mut k = 0;
+                while k < places.len() {
+                    there = there || same_place(places[k], ps[i]);
+                    k += 1;
+                }
+                if !there {
+                    places.push(ps[i]);
+                }
+                i += 1;
+            }
+            let mut i = 0;
+            while i < vs.len() {
+                if !seen.contains(&vs[i]) {
+                    seen.push(vs[i]);
+                    work.push(vs[i]);
+                }
+                i += 1;
+            }
+            let mut i = 0;
+            while i < is.len() {
+                if !instances.contains(&is[i]) {
+                    instances.push(is[i]);
+                }
+                i += 1;
+            }
+        }
+        (places, instances)
+    }
+
+    #[test]
+    fn the_walk_through_tables_finds_what_the_search_found() {
+        let mut heap = Heap::new();
+        let mut seed: u64 = 1181783497276652981;
+        let mut values: Vec<usize> = Vec::new();
+        let mut k = 0;
+        while k < 6 {
+            let q = rationals::from_i64(k);
+            values.push(heap.intern(Draft::Num(number_draft(&q))));
+            let i = make_instance(&mut heap, 0, k as usize, Vec::new());
+            values.push(value_inst(&mut heap, i));
+            k += 1;
+        }
+        let mut trial = 0;
+        while trial < 400 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let n = (seed % 12) as usize;
+            let mut ts = Vec::new();
+            let mut i = 0;
+            while i < n {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                let t = if seed.is_multiple_of(3) {
+                    thunk_pending(
+                        &mut heap,
+                        (seed >> 8) as usize % 4,
+                        (seed >> 16) as usize % 3,
+                    )
+                } else {
+                    let v = values[(seed >> 8) as usize % values.len()];
+                    thunk_ready(&mut heap, v)
+                };
+                ts.push(t);
+                i += 1;
+            }
+            let list = heap.intern(Draft::List(&ts));
+            values.push(list);
+            if seed.is_multiple_of(5) {
+                let rows = [
+                    Row {
+                        instance: (seed >> 4) as usize % 5 + 1,
+                        key_start: 0,
+                        key_len: 0,
+                    },
+                    Row {
+                        instance: (seed >> 9) as usize % 5 + 1,
+                        key_start: 0,
+                        key_len: 0,
+                    },
+                ];
+                values.push(heap.intern(Draft::Keyed(&rows, &[])));
+            }
+            let scan = scan_value(&heap, list);
+            let (places, instances) = scan_by_search(&heap, list);
+            assert_eq!(scan.places.places.len(), places.len());
+            let mut p = 0;
+            while p < places.len() {
+                assert!(same_place(scan.places.places[p], places[p]));
+                p += 1;
+            }
+            assert_eq!(scan.instances, instances);
+            trial += 1;
         }
     }
 }

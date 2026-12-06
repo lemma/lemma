@@ -17,33 +17,14 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-/-- The context of a step environment is what the lookups need: it stands for the program, the
-program is planned, and its table of expressions is well formed. -/
+/-- The context of a step environment is what the lookups need: it stands for the program, its
+tables agree with the program and the annotations, and the program is planned. -/
 theorem gvCtxAgree {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnvCore ctx heap c L memo es) :
     Encode.CtxAgree ctx c.prog c.ann := by
-  obtain ⟨⟨hprog, _, _⟩, ⟨hwp, _, _, _⟩, hrepr, _, hS, _⟩ := h
-  have hplat := Encode.usize_max_64 hrepr.1.1
-  have hP : c.prog.Representable := hrepr.1
+  obtain ⟨⟨hprog, _, _⟩, ⟨hwp, _, _, _, hT⟩, _, _, hS, _⟩ := h
   have hplan : Planned c.prog c.ann L := hS.planned
-  refine ⟨hprog, Encode.partsEarlier_of_wf hwp, ?_, hplan.haccepted.hshaped,
-    hplan.haccepted.hscope.1⟩
-  intro D hD
-  obtain ⟨Dl, hDl, hdr⟩ := Encode.List.Forall₂.exists_of_mem_left' hprog.1 hD
-  obtain ⟨d, hd⟩ := List.mem_iff_getElem?.mp hDl
-  refine ⟨fun m hm => ?_, fun t ht row hrow => ?_⟩
-  · obtain ⟨dm, hdm, hmr⟩ := Encode.List.Forall₂.exists_of_mem_left' hdr.1 hm
-    exact Encode.rootOk_of_plan (A := c.ann) hP hwp hplan.hsmall hplan.haccepted.hshaped hplat hd
-      (r := (some dm.label, dm.expr, c.ann.member d dm.label))
-      (by simp only [Definition.rootsOf, List.mem_append, List.mem_map]; exact Or.inl ⟨dm, hdm, rfl⟩)
-      hmr.2.2.2
-  · obtain ⟨tl, htl, htr⟩ := Encode.List.Forall₂.exists_of_mem_left' hdr.2.2 ht
-    obtain ⟨rl', hrl, hrr⟩ := Encode.List.Forall₂.exists_of_mem_left' htr.2 hrow
-    exact Encode.rootOk_of_plan (A := c.ann) hP hwp hplan.hsmall hplan.haccepted.hshaped hplat hd
-      (r := (none, rl'.size, c.ann.size d tl.measure rl'.name))
-      (by simp only [Definition.rootsOf, List.mem_append, List.mem_flatMap, List.mem_map]
-          exact Or.inr ⟨tl, htl, rl', hrl, rfl⟩)
-      hrr.2
+  exact ⟨hprog, hT, hplan.haccepted.hshaped, hplan.haccepted.hscope.1, Encode.partsBelow_of_wf hwp.1⟩
 
 theorem gvSite_proof : GvSite := by
   intro ctx heap c L memo es q k h hp
@@ -80,8 +61,7 @@ theorem gvOwner_name {c : Ctx} (hP : c.prog.Representable) {d : Nat} {l : Nat} {
 theorem gvApplication_proof : GvApplication := by
   intro ctx heap c L memo es d n h
   have hca := gvCtxAgree h
-  refine spec_mono (Encode.application_agree ctx d n hca.prog hca.parts hca.roots hca.shaped
-    hca.nodup) ?_
+  refine spec_mono (Encode.application_agree ctx d n hca.prog hca.tables hca.shaped hca.wf) ?_
   intro r ⟨hn, hs⟩
   cases r with
   | none =>

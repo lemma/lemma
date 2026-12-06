@@ -6,7 +6,7 @@ use crate::math::naturals;
 use crate::math::naturals::Natural;
 use crate::math::orders::Order;
 use crate::math::rationals;
-use crate::math::rationals::{Exact, Rational};
+use crate::math::rationals::{Exact, Parts, Rational};
 use crate::math::roots;
 
 /// The result of an approximate function.
@@ -77,7 +77,7 @@ fn unity() -> Approximation {
 }
 
 /// The square root of a quotient as a multiple of 10^-28, rounded to the nearest.
-fn rounded_square_root(a: &Rational) -> Approximation {
+fn rounded_square_root(a: &Parts) -> Approximation {
     let twice = naturals::double(&parts());
     let square = naturals::multiply(&naturals::multiply(&twice, &twice), &a.numerator);
     let root = roots::square_root(&naturals::divide(&square, &a.denominator).quotient);
@@ -86,7 +86,7 @@ fn rounded_square_root(a: &Rational) -> Approximation {
 }
 
 /// The quotient of two roots when there are both, or else the rounded root.
-fn square_root_of(a: &Rational, above: Option<Natural>, below: Option<Natural>) -> Approximation {
+fn square_root_of(a: &Parts, above: Option<Natural>, below: Option<Natural>) -> Approximation {
     match above {
         None => rounded_square_root(a),
         Some(x) => match below {
@@ -98,13 +98,14 @@ fn square_root_of(a: &Rational, above: Option<Natural>, below: Option<Natural>) 
 
 /// `sqrt`.
 pub fn sqrt(a: &Rational) -> Approximation {
-    if a.negative {
+    if rationals::is_negative(a) {
         Approximation::OutsideDomain
     } else {
+        let p = rationals::parts(a);
         square_root_of(
-            a,
-            roots::exact_square_root(&a.numerator),
-            roots::exact_square_root(&a.denominator),
+            &p,
+            roots::exact_square_root(&p.numerator),
+            roots::exact_square_root(&p.denominator),
         )
     }
 }
@@ -138,7 +139,7 @@ fn shrinking(negative: bool, x: &Fraction, size: usize) -> Approximation {
 }
 
 /// The exponential of a number other than zero.
-fn exp_of(a: &Rational) -> Approximation {
+fn exp_of(a: &Parts) -> Approximation {
     let whole = naturals::divide(&a.numerator, &a.denominator).quotient;
     if a.negative {
         if is_below(&whole, 8) {
@@ -162,7 +163,7 @@ pub fn exp(a: &Rational) -> Approximation {
     if rationals::is_zero(a) {
         unity()
     } else {
-        exp_of(a)
+        exp_of(&rationals::parts(a))
     }
 }
 
@@ -173,7 +174,7 @@ fn log_of(negative: bool, above: &Natural, below: &Natural) -> Approximation {
 }
 
 /// The logarithm of a number above zero.
-fn log_positive(a: &Rational) -> Approximation {
+fn log_positive(a: &Parts) -> Approximation {
     match naturals::compare(&a.numerator, &a.denominator) {
         Order::Less => log_of(true, &a.denominator, &a.numerator),
         Order::Equal => nothing(),
@@ -183,10 +184,10 @@ fn log_positive(a: &Rational) -> Approximation {
 
 /// `log`.
 pub fn log(a: &Rational) -> Approximation {
-    if a.negative || rationals::is_zero(a) {
+    if rationals::is_negative(a) || rationals::is_zero(a) {
         Approximation::OutsideDomain
     } else {
-        log_positive(a)
+        log_positive(&rationals::parts(a))
     }
 }
 
@@ -210,9 +211,10 @@ pub fn sin(a: &Rational) -> Approximation {
     if rationals::is_zero(a) {
         nothing()
     } else {
+        let p = rationals::parts(a);
         sin_of(
-            a.negative,
-            &enclosures::turns(&a.numerator, &a.denominator, 15),
+            p.negative,
+            &enclosures::turns(&p.numerator, &p.denominator, 15),
         )
     }
 }
@@ -230,7 +232,8 @@ pub fn cos(a: &Rational) -> Approximation {
     if rationals::is_zero(a) {
         unity()
     } else {
-        cos_of(&enclosures::turns(&a.numerator, &a.denominator, 15))
+        let p = rationals::parts(a);
+        cos_of(&enclosures::turns(&p.numerator, &p.denominator, 15))
     }
 }
 
@@ -257,9 +260,10 @@ pub fn tan(a: &Rational) -> Approximation {
     if rationals::is_zero(a) {
         nothing()
     } else {
+        let p = rationals::parts(a);
         tan_of(
-            a.negative,
-            &enclosures::turns(&a.numerator, &a.denominator, 31),
+            p.negative,
+            &enclosures::turns(&p.numerator, &p.denominator, 31),
         )
     }
 }
@@ -269,15 +273,16 @@ pub fn atan(a: &Rational) -> Approximation {
     if rationals::is_zero(a) {
         nothing()
     } else {
+        let p = rationals::parts(a);
         decided(
-            a.negative,
-            &enclosures::arctangent(&a.numerator, &a.denominator, 15),
+            p.negative,
+            &enclosures::arctangent(&p.numerator, &p.denominator, 15),
         )
     }
 }
 
 /// The arcsine of a number other than zero, from its distance to zero.
-fn asin_of(a: &Rational) -> Approximation {
+fn asin_of(a: &Parts) -> Approximation {
     let rest = enclosures::arccosine(&a.numerator, &a.denominator, 15);
     decided(
         a.negative,
@@ -287,12 +292,13 @@ fn asin_of(a: &Rational) -> Approximation {
 
 /// `asin`.
 pub fn asin(a: &Rational) -> Approximation {
-    if !naturals::at_most(&a.numerator, &a.denominator) {
+    let p = rationals::parts(a);
+    if !naturals::at_most(&p.numerator, &p.denominator) {
         Approximation::OutsideDomain
     } else if rationals::is_zero(a) {
         nothing()
     } else {
-        asin_of(a)
+        asin_of(&p)
     }
 }
 
@@ -306,13 +312,13 @@ fn reflected(negative: bool, arccosine: Natural) -> Natural {
 }
 
 /// The arccosine of a number from -1 to 1 other than 1.
-fn acos_of(a: &Rational) -> Approximation {
+fn acos_of(a: &Parts) -> Approximation {
     let magnitude = enclosures::arccosine(&a.numerator, &a.denominator, 15);
     decided(false, &reflected(a.negative, magnitude))
 }
 
 /// Whether a number is one.
-fn is_one(a: &Rational) -> bool {
+fn is_one(a: &Parts) -> bool {
     if a.negative {
         false
     } else {
@@ -322,18 +328,19 @@ fn is_one(a: &Rational) -> bool {
 
 /// `acos`.
 pub fn acos(a: &Rational) -> Approximation {
-    if !naturals::at_most(&a.numerator, &a.denominator) {
+    let p = rationals::parts(a);
+    if !naturals::at_most(&p.numerator, &p.denominator) {
         Approximation::OutsideDomain
-    } else if is_one(a) {
+    } else if is_one(&p) {
         nothing()
     } else {
-        acos_of(a)
+        acos_of(&p)
     }
 }
 
 /// A number that is not less than the exponent times the logarithm of a quotient that is at
 /// least 1, and at most twice as much.
-fn growth(above: &Natural, below: &Natural, exponent: &Rational) -> Natural {
+fn growth(above: &Natural, below: &Natural, exponent: &Parts) -> Natural {
     let mantissa = enclosures::mantissa(above, below);
     let whole = naturals::multiply(
         &mantissa.divisor,
@@ -348,7 +355,7 @@ fn growth(above: &Natural, below: &Natural, exponent: &Rational) -> Natural {
 }
 
 /// The limbs more that the units of a logarithm have for a product with an exponent.
-fn more_limbs(exponent: &Rational) -> usize {
+fn more_limbs(exponent: &Parts) -> usize {
     if naturals::limb_count(&exponent.numerator) < naturals::limb_count(&exponent.denominator) {
         0
     } else {
@@ -357,7 +364,7 @@ fn more_limbs(exponent: &Rational) -> usize {
 }
 
 /// The exponent times the logarithm of a quotient that is at least 1.
-fn exponent_of(above: &Natural, below: &Natural, exponent: &Rational, size: usize) -> Fraction {
+fn exponent_of(above: &Natural, below: &Natural, exponent: &Parts, size: usize) -> Fraction {
     let precision = size + 18;
     let more = more_limbs(exponent);
     let logarithm = enclosures::logarithm(above, below, precision + more);
@@ -376,7 +383,7 @@ fn power_above(
     inverted: bool,
     above: &Natural,
     below: &Natural,
-    exponent: &Rational,
+    exponent: &Parts,
 ) -> Approximation {
     let whole = growth(above, below, exponent);
     if inverted {
@@ -395,7 +402,7 @@ fn power_above(
 }
 
 /// The power of a number, other than zero and not an exact power, as a real root.
-fn irrational_power(base: &Rational, exponent: &Rational) -> Approximation {
+fn irrational_power(base: &Parts, exponent: &Parts) -> Approximation {
     let negative = rationals::power_is_negative(base, exponent);
     match naturals::compare(&base.numerator, &base.denominator) {
         Order::Less => power_above(
@@ -417,12 +424,7 @@ fn irrational_power(base: &Rational, exponent: &Rational) -> Approximation {
 }
 
 /// The power of a root, to the numerator of an exponent.
-fn power_of_root(
-    above: Natural,
-    below: Natural,
-    base: &Rational,
-    exponent: &Rational,
-) -> Approximation {
+fn power_of_root(above: Natural, below: Natural, base: &Parts, exponent: &Parts) -> Approximation {
     let root = rationals::ratio(base.negative, above, below);
     let numerator = rationals::whole(exponent.negative, exponent.numerator.clone());
     exactly(rationals::power(&root, &numerator))
@@ -430,8 +432,8 @@ fn power_of_root(
 
 /// The power of a number other than zero, from the exact roots of its parts.
 fn power_with_roots(
-    base: &Rational,
-    exponent: &Rational,
+    base: &Parts,
+    exponent: &Parts,
     above: Option<Natural>,
     below: Option<Natural>,
 ) -> Approximation {
@@ -445,7 +447,7 @@ fn power_with_roots(
 }
 
 /// The power of a number other than zero to an exponent that is not an integer.
-fn power_of_nonzero(base: &Rational, exponent: &Rational) -> Approximation {
+fn power_of_nonzero(base: &Parts, exponent: &Parts) -> Approximation {
     power_with_roots(
         base,
         exponent,
@@ -455,12 +457,12 @@ fn power_of_nonzero(base: &Rational, exponent: &Rational) -> Approximation {
 }
 
 /// Whether a root is outside the domain: an even one of a number below zero.
-fn is_even_root(base: &Rational, exponent: &Rational) -> bool {
+fn is_even_root(base: &Parts, exponent: &Parts) -> bool {
     base.negative && !naturals::bit(&exponent.denominator, 0)
 }
 
 /// Whether an exponent is 1/2.
-fn is_half(exponent: &Rational) -> bool {
+fn is_half(exponent: &Parts) -> bool {
     if exponent.negative {
         false
     } else if naturals::is_one(&exponent.numerator) {
@@ -471,7 +473,7 @@ fn is_half(exponent: &Rational) -> bool {
 }
 
 /// A power of zero to an exponent other than zero.
-fn power_of_zero(exponent: &Rational) -> Approximation {
+fn power_of_zero(exponent: &Parts) -> Approximation {
     if exponent.negative {
         Approximation::DivisionByZero
     } else {
@@ -481,20 +483,22 @@ fn power_of_zero(exponent: &Rational) -> Approximation {
 
 /// The power to an exponent that is not an integer.
 fn root_power(base: &Rational, exponent: &Rational) -> Approximation {
+    let b = rationals::parts(base);
+    let e = rationals::parts(exponent);
     if rationals::is_zero(base) {
-        power_of_zero(exponent)
-    } else if is_even_root(base, exponent) {
+        power_of_zero(&e)
+    } else if is_even_root(&b, &e) {
         Approximation::OutsideDomain
-    } else if is_half(exponent) {
+    } else if is_half(&e) {
         sqrt(base)
     } else {
-        power_of_nonzero(base, exponent)
+        power_of_nonzero(&b, &e)
     }
 }
 
 /// Whether a power is one of zero to an exponent below zero.
 fn divides_by_zero(base: &Rational, exponent: &Rational) -> bool {
-    exponent.negative && rationals::is_zero(base)
+    rationals::is_negative(exponent) && rationals::is_zero(base)
 }
 
 /// The power to an exponent that is an integer.

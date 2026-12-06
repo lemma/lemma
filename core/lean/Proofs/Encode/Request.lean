@@ -76,16 +76,52 @@ theorem entryOf_some {c : Ctx} {T : List Key} {V : List ReqVal} {k : Key} {x : R
     (h : c.req k = some x) : entryOf c T V k = (usz (posOf T k), usz (posOf V x)) := by
   simp [entryOf, h]
 
+/-- The index of the first entries of the keys below `n` (`Request.first`): the slot of a key holds
+the index of its first entry plus one, and 0 when no entry has it. -/
+noncomputable def firstSlots (es : List (Usize × Usize)) (n : Nat) : List Usize :=
+  (List.range n).map fun k => usz (match es.findIdx? (fun e => e.1.val == k) with
+    | some i => i + 1
+    | none => 0)
+
+/-- The index of the first entries gives the first entry of every key, when every key of an entry
+is below `n`. -/
+theorem firstEntry_firstSlots (vals : alloc.vec.Vec eval.request.ReqVal)
+    (es : alloc.vec.Vec (Usize × Usize)) {n : Nat} (hn : (firstSlots es.val n).length ≤ Usize.max)
+    (hlt : ∀ e ∈ es.val, e.1.val < n) (k : Nat) :
+    firstEntry ⟨vals, es, mkVec (firstSlots es.val n) hn⟩ k =
+      es.val.findIdx? (fun e => e.1.val == k) := by
+  have hes : es.val.length ≤ Usize.max := es.property
+  unfold firstEntry
+  simp only [mkVec_val, firstSlots, List.getElem?_map]
+  by_cases hk : k < n
+  · rw [List.getElem?_range hk, Option.map_some]
+    cases h : es.val.findIdx? (fun e => e.1.val == k) with
+    | none => simp [usz_val (Nat.zero_le _)]
+    | some i =>
+      have hi : i < es.val.length := by
+        obtain ⟨hlt', -⟩ := List.findIdx?_eq_some_iff_getElem.mp h
+        exact hlt'
+      simp [usz_val (show i + 1 ≤ Usize.max by omega)]
+  · rw [List.getElem?_eq_none (by simpa using hk), Option.map_none]
+    symm
+    refine List.findIdx?_eq_none_iff.mpr fun e he => ?_
+    have := hlt e he
+    simp only [beq_eq_false_iff_ne, ne_eq]
+    omega
+
 /-- The request of the Rust that stands for a request, when its table and entries are short enough. -/
 theorem requestRep_of {c : Ctx} {T : List Key} {V : List ReqVal} {Es : List Key}
     (hT : GoodPaths T) (hV : GoodVals T V) (hEs : Es.Nodup) (hEm : ∀ k, k ∈ Es ↔ c.req k ≠ none)
     (hk : ∀ k x, c.req k = some x → k ∈ T) (hv : ∀ k x, c.req k = some x → x ∈ V)
     (hl1 : (valTable T V).length ≤ Usize.max) (hl2 : (Es.map (entryOf c T V)).length ≤ Usize.max)
-    (hl3 : (pathCells T).length ≤ Usize.max) :
-    RequestRep (mkVec (pathCells T) hl3).val
-      ⟨mkVec (valTable T V) hl1, mkVec (Es.map (entryOf c T V)) hl2⟩ c.req ∧
-    WfRequest (mkVec (pathCells T) hl3).val
-      ⟨mkVec (valTable T V) hl1, mkVec (Es.map (entryOf c T V)) hl2⟩ := by
+    (hl3 : (firstSlots (Es.map (entryOf c T V)) T.length).length ≤ Usize.max)
+    {heap : eval.heap.Heap} (hcells : heap.cells.val = pathCells T) :
+    RequestRep heap
+      ⟨mkVec (valTable T V) hl1, mkVec (Es.map (entryOf c T V)) hl2,
+        mkVec (firstSlots (Es.map (entryOf c T V)) T.length) hl3⟩ c.req ∧
+    WfRequest heap
+      ⟨mkVec (valTable T V) hl1, mkVec (Es.map (entryOf c T V)) hl2,
+        mkVec (firstSlots (Es.map (entryOf c T V)) T.length) hl3⟩ := by
   have hsome : ∀ k ∈ Es, ∃ x, c.req k = some x := by
     intro k hk'
     have := (hEm k).mp hk'
@@ -96,16 +132,16 @@ theorem requestRep_of {c : Ctx} {T : List Key} {V : List ReqVal} {Es : List Key}
     intro k x h
     rw [entryOf_some h]
     exact ⟨usz_val (by have := posOf_lt (hk k x h); omega), hV.usz_pos (hv k x h)⟩
-  refine ⟨⟨?_, ?_⟩, ?_, ?_⟩
+  refine ⟨⟨?_, ?_, ?_⟩, ?_, ?_⟩
   · simp only [mkVec_val]
     intro e he
     obtain ⟨k, hkE, rfl⟩ := List.mem_map.mp he
     obtain ⟨x, hx⟩ := hsome k hkE
     refine ⟨k, x, ?_, ?_⟩
     · rw [(hpos k x hx).1]
-      exact pathRep_of_mem hT (hk k x hx)
+      exact pathRep_of_mem hT hcells (hk k x hx)
     · rw [(hpos k x hx).2]
-      exact reqValRep_of_mem hT hV _ x rfl (hv k x hx)
+      exact reqValRep_of_mem hT hV hcells _ x rfl (hv k x hx)
   · intro k x
     simp only [mkVec_val]
     constructor
@@ -114,14 +150,14 @@ theorem requestRep_of {c : Ctx} {T : List Key} {V : List ReqVal} {Es : List Key}
       obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hkE
       refine ⟨i, entryOf c T V k, by rw [List.getElem?_map, hi]; rfl, ?_, ?_, ?_⟩
       · rw [(hpos k x h).1]
-        exact pathRep_of_mem hT (hk k x h)
+        exact pathRep_of_mem hT hcells (hk k x h)
       · intro j e' hj he' hpr
         rw [List.getElem?_map] at he'
         obtain ⟨k', hk', rfl⟩ := Option.map_eq_some_iff.mp he'
         have hk'm : k' ∈ Es := List.mem_iff_getElem?.mpr ⟨j, hk'⟩
         obtain ⟨x', hx'⟩ := hsome k' hk'm
         rw [(hpos k' x' hx').1] at hpr
-        have := (pathRep_iff hT).mp hpr
+        have := (pathRep_iff hT hcells).mp hpr
         rw [posOf_spec (hk k' x' hx')] at this
         have hkk : k' = k := Option.some.inj this
         subst hkk
@@ -129,21 +165,32 @@ theorem requestRep_of {c : Ctx} {T : List Key} {V : List ReqVal} {Es : List Key}
           (hi.trans hk'.symm)
         omega
       · rw [(hpos k x h).2]
-        exact reqValRep_of_mem hT hV _ x rfl (hv k x h)
+        exact reqValRep_of_mem hT hV hcells _ x rfl (hv k x h)
     · rintro ⟨i, e, he, hpr, _, hr⟩
       rw [List.getElem?_map] at he
       obtain ⟨k0, hk0, rfl⟩ := Option.map_eq_some_iff.mp he
       have hk0m : k0 ∈ Es := List.mem_iff_getElem?.mpr ⟨i, hk0⟩
       obtain ⟨x0, hx0⟩ := hsome k0 hk0m
       rw [(hpos k0 x0 hx0).1] at hpr
-      have h1 := (pathRep_iff hT).mp hpr
+      have h1 := (pathRep_iff hT hcells).mp hpr
       rw [posOf_spec (hk k0 x0 hx0)] at h1
       have hkk : k0 = k := Option.some.inj h1
       subst hkk
       rw [(hpos k0 x0 hx0).2] at hr
-      have h2 := reqVal_of_rep hT hV _ x _ rfl hr
+      have h2 := reqVal_of_rep hT hV hcells _ x _ rfl hr
       rw [posOf_spec (hv k0 x0 hx0)] at h2
       rw [hx0, Option.some.inj h2]
+  · have hlt : ∀ e ∈ (mkVec (Es.map (entryOf c T V)) hl2).val, e.1.val < T.length := by
+      simp only [mkVec_val]
+      intro e he
+      obtain ⟨k, hkE, rfl⟩ := List.mem_map.mp he
+      obtain ⟨x, hx⟩ := hsome k hkE
+      rw [(hpos k x hx).1]
+      exact posOf_lt (hk k x hx)
+    intro k
+    have h := firstEntry_firstSlots (mkVec (valTable T V) hl1)
+      (mkVec (Es.map (entryOf c T V)) hl2) (n := T.length) (by simpa using hl3) hlt k
+    simpa using h
   · simp only [mkVec_val]
     exact valTable_wf hV
   · simp only [mkVec_val]
@@ -152,7 +199,7 @@ theorem requestRep_of {c : Ctx} {T : List Key} {V : List ReqVal} {Es : List Key}
     obtain ⟨x, hx⟩ := hsome k hkE
     rw [(hpos k x hx).1, (hpos k x hx).2]
     refine ⟨?_, ?_⟩
-    · simpa [pathCells] using posOf_lt (hk k x hx)
+    · simpa [hcells, pathCells] using posOf_lt (hk k x hx)
     · simpa [valTable] using posOf_lt (hv k x hx)
 
 /-- The Rust data that stand for a context exist (`EncodeRequest`). -/
@@ -177,21 +224,26 @@ theorem encodeRequest_of_plan (hE : EncodePlan) : EncodeRequest := by
   have hl1 : (valTable T V).length ≤ Usize.max := by simpa [valTable] using hV.small
   have hl2 : (Es.map (entryOf c T V)).length ≤ Usize.max := by
     simpa using length_le_max (lt_of_le_of_lt hEl hkl)
-  have hl3 : (pathCells T).length ≤ Usize.max := by simpa [pathCells] using hT.small
+  have hlT : T.length < Usize.max := by
+    have : ps.length < 2 ^ 32 := by simpa [nameLimit] using hpl'
+    have := usize_max_of_platform hV.platform
+    omega
+  have hl3 : (firstSlots (Es.map (entryOf c T V)) T.length).length ≤ Usize.max := by
+    simp only [firstSlots, List.length_map, List.length_range]
+    omega
   obtain ⟨hr, hw⟩ := requestRep_of hT hV hEnd (fun k => hEm k) hk hv hl1 hl2 hl3
-  refine ⟨⟨d0.program, d0.annotations, ⟨mkVec (valTable T V) hl1, mkVec (Es.map (entryOf c T V)) hl2⟩,
-    ⟨mkVec (pathCells T) hl3⟩⟩, ⟨hd0.1, hd0.2.1, hd0.2.2.1, hd0.2.2.2.1, hr, hw, ?_, hn0⟩, ?_, ?_⟩
-  · show WfHeap d0.program.exprs.nodes.val (mkVec (pathCells T) hl3).val
-    rw [mkVec_val]
-    exact wfHeap_pathCells hT _
-  · show (mkVec (pathCells T) hl3).val.length ≤ 2 ^ 40
-    rw [mkVec_val]
+    (pathHeap_cells T hlT)
+  refine ⟨⟨d0.program, d0.annotations, ⟨mkVec (valTable T V) hl1, mkVec (Es.map (entryOf c T V)) hl2,
+    mkVec (firstSlots (Es.map (entryOf c T V)) T.length) hl3⟩, pathHeap T hlT⟩, ⟨hd0.1, hd0.2.1, hd0.2.2.1, hd0.2.2.2.1, hd0.2.2.2.2.1, hr, hw, ?_, hn0⟩, ?_, ?_⟩
+  · exact wfHeap_pathHeap hT hlT _
+  · show (pathHeap T hlT).cells.val.length ≤ 2 ^ 40
+    rw [pathHeap_cells]
     simp only [pathCells, List.length_map]
     have : ps.length < 2 ^ 32 := by simpa [nameLimit] using hpl'
     omega
   · intro c' hc'
-    change c' ∈ (mkVec (pathCells T) hl3).val at hc'
-    rw [mkVec_val] at hc'
+    change c' ∈ (pathHeap T hlT).cells.val at hc'
+    rw [pathHeap_cells] at hc'
     rcases pathCells_isPath (i := (List.mem_iff_getElem?.mp hc').choose)
       (List.mem_iff_getElem?.mp hc').choose_spec with h | ⟨p, s, h⟩ <;> rw [h] <;> trivial
 

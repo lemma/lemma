@@ -93,7 +93,7 @@ theorem opCmp_some {r : RangeOf} {va vb : Value} (ha : va.OfElem r.elem) (hb : v
   exact ⟨ord, by simp [opCmp, hsa, hsb, hord]⟩
 
 /-- The outcome of a literal number part is that number. -/
-theorem lit_out (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {out : Expr → Outcome} {x : Expr} {q : ℚ}
+theorem lit_out (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {out : Expr → Outcome} {x : Expr} {q : ℚ}
     (hx : x.lit? = some q) (hm : M ⟨Φ, x⟩ = some (out x)) : out x = .val (.num q) := by
   cases x with
   | number q' =>
@@ -109,7 +109,7 @@ theorem mapM_one {o : Outcome} {vs : List Value} (h : [o].mapM Outcome.value? = 
   rename_i v
   exact ⟨v, rfl, h.symm⟩
 
-theorem stepEx_prim (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_prim (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.prim e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   subst hπ
@@ -241,7 +241,7 @@ theorem zip_map_eq {α β : Type} {g : α → β} {l : List α} {a : α} {b : β
     · obtain ⟨h1, h2⟩ := ih h
       exact ⟨List.mem_cons_of_mem _ h1, h2⟩
 
-theorem stepEx_unit (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_unit (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.unit e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   subst hπ

@@ -19,7 +19,7 @@ theorem gs_shape_leaf (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUni
     (hdef : s.definition.val = I.definition) (hlab : s.label.val = l)
     (hm : ∃ D m, c.prog.definitions[I.definition]? = some D ∧ D.member l = some m)
     (hEl : ElemRep e E) (hnr : ∀ r, E ≠ .range r) (rvR : eval.request.ReqVal) (rv : ReqVal)
-    (hrv : ∃ (vals : List eval.request.ReqVal) (i : Nat), ReqValRep vals heap.cells.val i rv ∧
+    (hrv : ∃ (vals : List eval.request.ReqVal) (i : Nat), ReqValRep vals heap i rv ∧
       vals[i]? = some rvR) (hcost : rv.cost + 64 ≤ 2 ^ 32) :
     ∃ b, eval.given.shape_leaf ctx heap s e rvR = .ok b ∧
       (b = true ↔ Shape c I.definition l (.elem E) rv) := by

@@ -20,32 +20,32 @@ theorem s1_two_places (p q : eval.outcome.Place) :
 theorem s1_project_node (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
     (place : eval.outcome.Place) (ej u : Usize) (ds : alloc.vec.Vec Usize) (t : ir.syntax.Ty)
     (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Project ej u ds t)) :
-    eval.steps.step ctx heap memo place = eval.steps.step_project ctx heap memo place ej u := by
+    eval.steps.step ctx heap memo place 0#usize = eval.steps.step_project ctx heap memo place ej u := by
   unfold eval.steps.step
   rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
 
 theorem s1_prefix_ext {nodes : List ir.program.Node} {heap heap1 : eval.heap.Heap}
     {memo : eval.outcome.Memo} {es : List Entry} (hext : HeapExtends heap heap1)
-    (hm : MemoRep nodes heap.cells.val memo es) : MemoRep nodes heap1.cells.val memo es :=
-  HeapSpec.memoRep_mono (HeapSpec.NodesMono.of_prefix (List.prefix_refl _))
-    (HeapSpec.CellsMono.of_prefix hext) hm
+    (hm : Lists.MemoReads nodes heap memo es) : Lists.MemoReads nodes heap1 memo es :=
+  Lists.memoReadsMono hext hm
 
 /-- The rule of `project`, for a heap with room. -/
 theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
     {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} (henv : StepEnv ctx heap c L memo es)
     (hroom : S1Room heap)
-    (hfr : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.project e l ds ty)) :
     S1Body ctx heap c memo es place ⟨Φ, .project e l ds ty⟩ := by
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have hroom' := s1_room_succ hroom
   have hp : ProgramRep ctx.program c.prog := henv.1.1
+  have hT : TablesRep ctx.program ctx.annotations ctx.tables := henv.2.1.2.2.2.2
   cases hex with
   | @project _ ej u dsv tv _ _ _ _ hn he hl hs ht =>
     have hnode := s1_project_node ctx heap memo place ej u dsv tv hn
-    have hopl : PlaceRep ctx.program.exprs.nodes.val heap.cells.val
+    have hopl : PlaceRep ctx.program.exprs.nodes.val heap
         ({ place with expr := ej } : eval.outcome.Place) ⟨Φ, e⟩ := ⟨hfr, he⟩
     obtain ⟨r, hr, hrr⟩ := s1_spec_exists (s1_get_spec hwf hwe hm hopl)
     have hlu : u.val = l := hl.1
@@ -53,8 +53,8 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     | none =>
       have hM : Memo.ofEntries es ⟨Φ, e⟩ = none := by
         cases hh : Memo.ofEntries es ⟨Φ, e⟩ <;> simp_all [OptOutcomeRep]
-      have hexec : eval.steps.step ctx heap memo place =
-          ok (.Need { place with expr := ej }, heap) := by
+      have hexec : eval.steps.step ctx heap memo place 0#usize =
+          ok (.Need { place with expr := ej } 0#usize, heap) := by
         rw [hnode]; unfold eval.steps.step_project; rw [hr]; simp only [bind_ok]
       refine ⟨?_, ?_⟩
       · intro s' heap' h
@@ -62,37 +62,36 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
         have h' := s1_ok_inj h
         injection h' with h1 h2
         subst h1 h2
-        exact ⟨List.prefix_refl _, hwf, s1_env_small henv, ⟨_, hopl⟩, by omega⟩
+        exact ⟨HeapSpec.heapExtends_refl _, hwf, s1_env_small henv, ⟨_, hopl⟩, by omega⟩
       · intro M' rs'' o'' hext hs' _
         cases hs' with
         | project he' hD hmm h' =>
           refine ⟨fun hc => absurd hM (hc ⟨Φ, e⟩ (by simp)), fun _ => ?_⟩
-          exact ⟨_, heap, ⟨Φ, e⟩, hexec, hopl, [], _, rfl, hM, by simp⟩
+          exact ⟨_, _, heap, ⟨Φ, e⟩, hexec, hopl, [], _, rfl, hM, by simp⟩
         | projectNone he' hn' =>
           refine ⟨fun hc => absurd hM (hc ⟨Φ, e⟩ (by simp)), fun _ => ?_⟩
-          exact ⟨_, heap, ⟨Φ, e⟩, hexec, hopl, [], [], rfl, hM, by simp⟩
+          exact ⟨_, _, heap, ⟨Φ, e⟩, hexec, hopl, [], [], rfl, hM, by simp⟩
     | some o1 =>
       obtain ⟨o_l, hMo, hor⟩ : ∃ o_l, Memo.ofEntries es ⟨Φ, e⟩ = some o_l ∧
-          OutcomeRep ctx.program.exprs.nodes.val heap.cells.val o1 o_l := by
+          OutcomeRep ctx.program.exprs.nodes.val heap o1 o_l := by
         cases hh : Memo.ofEntries es ⟨Φ, e⟩ <;> simp_all [OptOutcomeRep]
       cases hor with
       | @violation srcs ss hne hss =>
         obtain ⟨v1, hv1, hv1l⟩ := s1_spec_exists (s1_one_place { place with expr := ej })
-        obtain ⟨cp, hcp, hcpl⟩ := s1_spec_exists (s1_copy_ids (alloc.vec.Vec.deref srcs))
-        have hcpl' : cp.val = srcs.val := by rw [hcpl, s1_deref_val]
-        have hexec : eval.steps.step ctx heap memo place = ok (.Done v1 (.Violation cp), heap) := by
+        have hexec : eval.steps.step ctx heap memo place 0#usize =
+            ok (.Done v1 (.Violation srcs), heap) := by
           rw [hnode]; unfold eval.steps.step_project; rw [hr]
-          simp only [bind_ok, hv1, hcp]
-        have hdone : DoneRep ctx.program.exprs.nodes.val heap.cells.val v1 (.Violation cp)
+          simp only [bind_ok, hv1]
+        have hdone : DoneRep ctx.program.exprs.nodes.val heap v1 (.Violation srcs)
             [⟨Φ, e⟩] (.violation ss hne) :=
-          ⟨by rw [hv1l]; exact .cons hopl .nil, .violation hne (by simpa [ids, hcpl'] using hss)⟩
+          ⟨by rw [hv1l]; exact .cons hopl .nil, .violation hne hss⟩
         refine ⟨?_, ?_⟩
         · intro s' heap' h
           rw [hexec] at h
           have h' := s1_ok_inj h
           injection h' with h1 h2
           subst h1 h2
-          refine ⟨List.prefix_refl _, hwf, s1_env_small henv, ⟨_, _, hdone⟩, ?_⟩
+          refine ⟨HeapSpec.heapExtends_refl _, hwf, s1_env_small henv, ⟨_, _, hdone⟩, ?_⟩
           intro rs'' o'' hd
           have e1 := Lists.placesFun hd.1 hdone.1
           have e2 := Lists.outcomeFun hd.2 hdone.2
@@ -117,7 +116,7 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
           | @inst _ j' _ hc hj =>
             have hio := given_instance_of_value heap v j' hc
             obtain ⟨d, hdef, hd⟩ := s1_inst_def heap hj
-            obtain ⟨r', hr', hrr'⟩ := s1_spec_exists (given_member hp d u)
+            obtain ⟨r', hr', hrr'⟩ := s1_spec_exists (given_member hp hT d u)
             have hdv : d.val = I.definition := hd.1
             by_cases hmem : ∃ D md, c.prog.definitions[I.definition]? = some D ∧
                 D.member l = some md
@@ -126,16 +125,15 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
               simp only [hlu, hmd] at hrr'
               obtain ⟨m, hrm, hmr⟩ := hrr'
               subst hrm
-              obtain ⟨f, heap1, hmf, hint, hfrep⟩ := s1_make_frame hwf hwe hroom' j' I hj
+              obtain ⟨f, heap1, hmf, hint, hfrep⟩ := s1_make_frame hwf hroom' j' I hj
                 (some u) (some l) hl
               have hwf1 := hint.2.1
               have hgrow : heap1.cells.val.length ≤ heap.cells.val.length + 16 := by
                 have := hint.2.2.2.1; omega
-              have hsmall := s1_small_of_interned (s1_env_small henv) hint
-                (by simp [S1CellSmall, alloc.vec.Vec.new])
+              have hsmall := s1_small_of_interned (s1_env_small henv) hint trivial
               have hext := hint.1
               have hm1 := s1_prefix_ext hext hm
-              have hprep : PlaceRep ctx.program.exprs.nodes.val heap1.cells.val
+              have hprep : PlaceRep ctx.program.exprs.nodes.val heap1
                   ({ frame := f, expr := m.expr } : eval.outcome.Place)
                   ⟨I.frame l, md.expr⟩ := ⟨hfrep, hmr.2.2.2⟩
               have hopl1 := Lists.placeMono hext hopl
@@ -144,8 +142,8 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
               | none =>
                 have hM4 : Memo.ofEntries es ⟨I.frame l, md.expr⟩ = none := by
                   cases hh : Memo.ofEntries es ⟨I.frame l, md.expr⟩ <;> simp_all [OptOutcomeRep]
-                have hexec : eval.steps.step ctx heap memo place =
-                    ok (.Need { frame := f, expr := m.expr }, heap1) := by
+                have hexec : eval.steps.step ctx heap memo place 0#usize =
+                    ok (.Need { frame := f, expr := m.expr } 0#usize, heap1) := by
                   rw [hnode]; unfold eval.steps.step_project; rw [hr]
                   simp only [bind_ok, hio, hdef, hr']
                   unfold eval.cells.member_place
@@ -171,7 +169,7 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
                     rw [hmd] at hmm
                     cases hmm
                     refine ⟨fun hc => absurd hM4 (hc _ (by simp)), fun _ => ?_⟩
-                    exact ⟨_, heap1, _, hexec, hprep, [⟨Φ, e⟩], [], rfl, hM4, by simp [hMo]⟩
+                    exact ⟨_, _, heap1, _, hexec, hprep, [⟨Φ, e⟩], [], rfl, hM4, by simp [hMo]⟩
                   | projectNone he' hn' =>
                     have hM'o := hext' _ _ hMo
                     rw [hM'o] at he'
@@ -179,17 +177,16 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
                     exact absurd rfl (hn' _)
               | some o5 =>
                 obtain ⟨o', hM4, hor4⟩ : ∃ o', Memo.ofEntries es ⟨I.frame l, md.expr⟩ = some o' ∧
-                    OutcomeRep ctx.program.exprs.nodes.val heap1.cells.val o5 o' := by
+                    OutcomeRep ctx.program.exprs.nodes.val heap1 o5 o' := by
                   cases hh : Memo.ofEntries es ⟨I.frame l, md.expr⟩ <;> simp_all [OptOutcomeRep]
                 obtain ⟨v2, hv2, hv2l⟩ := s1_spec_exists (s1_two_places { place with expr := ej }
                   { frame := f, expr := m.expr })
-                obtain ⟨o6, ho6, rfl⟩ := s1_spec_exists (s1_copy_outcome o5)
-                have hexec : eval.steps.step ctx heap memo place = ok (.Done v2 o6, heap1) := by
+                have hexec : eval.steps.step ctx heap memo place 0#usize = ok (.Done v2 o5, heap1) := by
                   rw [hnode]; unfold eval.steps.step_project; rw [hr]
                   simp only [bind_ok, hio, hdef, hr']
                   unfold eval.cells.member_place
-                  simp [hmf, hr4, hv2, ho6]
-                have hdone : DoneRep ctx.program.exprs.nodes.val heap1.cells.val v2 o6
+                  simp [hmf, hr4, hv2]
+                have hdone : DoneRep ctx.program.exprs.nodes.val heap1 v2 o5
                     [⟨Φ, e⟩, ⟨I.frame l, md.expr⟩] o' :=
                   ⟨by rw [hv2l]; exact .cons hopl1 (.cons hprep .nil), hor4⟩
                 refine ⟨?_, ?_⟩
@@ -221,7 +218,7 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
                     rw [h'] at this
                     have ho := Option.some.inj this
                     subst ho
-                    refine ⟨fun _ => ⟨v2, o6, heap1, hexec, hdone⟩, fun hc => absurd ?_ hc⟩
+                    refine ⟨fun _ => ⟨v2, o5, heap1, hexec, hdone⟩, fun hc => absurd ?_ hc⟩
                     intro r hr'
                     simp only [List.mem_cons, List.not_mem_nil, or_false] at hr'
                     rcases hr' with rfl | rfl

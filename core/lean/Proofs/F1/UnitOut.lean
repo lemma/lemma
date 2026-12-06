@@ -270,7 +270,7 @@ theorem unit_product_spec (sizes : Slice math.rationals.Rational) (exps : Slice 
 
 /-- The loop of `sizes_of`. -/
 theorem sizes_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
-    {xs : List Value} (hvs : ValuesRep nodes heap.cells.val vs xs) (count : Usize)
+    {xs : List Value} (hvs : ValuesRep nodes heap vs xs) (count : Usize)
     (sizes : alloc.vec.Vec math.rationals.Rational) (ok1 : Bool) (i : Usize)
     (hi : i.val ≤ xs.length)
     (hok : ok1 = true → vs.val.length = count.val ∧ ∃ qs,
@@ -312,7 +312,7 @@ theorem sizes_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
         have hjv : j.val < vs.val.length := by omega
         obtain ⟨a, ha⟩ : ∃ a, vs.val[j.val]? = some a := ⟨_, List.getElem?_eq_getElem hjv⟩
         obtain ⟨x, hx⟩ : ∃ x, xs[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hlt⟩
-        have hrep : ValueRep nodes heap.cells.val a.val x :=
+        have hrep : ValueRep nodes heap a.val x :=
           forall₂_getElem?' hvs (by simp [ha]) hx
         have ixa : Slice.index_usize vs j = ok a := by simp [Slice.index_usize, ha]
         simp only [ixa, bind_ok]
@@ -382,7 +382,7 @@ theorem sizes_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
   · exact ⟨hi, hok, hbad⟩
 
 theorem sizes_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
-    {xs : List Value} (hvs : ValuesRep nodes heap.cells.val vs xs) (count : Usize) :
+    {xs : List Value} (hvs : ValuesRep nodes heap vs xs) (count : Usize) :
     eval.units.sizes_of heap vs count ⦃ r =>
       match qsOf xs count.val, r with
       | none, none => True
@@ -434,18 +434,19 @@ theorem unitOut_eq (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (es : List
 
 /-- The product of the sizes of units to their exponents, as an amount. -/
 theorem unit_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    (hp : ProgramRep ctx.program c.prog) (hW : WfProgram ctx.program)
-    (hwf : WfHeap ctx.program.exprs.nodes.val heap.cells.val) (hsm : CellsSmall heap)
-    (hroom : heap.cells.val.length + 3 ≤ Usize.max) {frame : Usize} {Φ : Frame}
-    (hfr : FrameRep ctx.program.exprs.nodes.val heap.cells.val frame.val Φ)
+    (hp : ProgramRep ctx.program c.prog)
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables) (hW : WfProgram ctx.program)
+    (hwf : WfHeap ctx.program.exprs.nodes.val heap) (hsm : CellsSmall heap)
+    (hroom : heap.cells.val.length + 4 ≤ Usize.max) {frame : Usize} {Φ : Frame}
+    (hfr : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     {exps : Slice I64} {dim : Slice (Usize × I64)} {vs : Slice Usize} {xs : List Value}
     {es : List Int} {d : Dimension} {names : List (Nat × Nat)}
     (hexps : exps.val.map (·.val) = es) (hdim : DimListRep dim.val d)
-    (hvs : ValuesRep ctx.program.exprs.nodes.val heap.cells.val vs xs)
+    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
     (hnames : names.length = es.length) :
     eval.units.unit_out ctx heap frame exps dim vs ⦃ r =>
-      Lists.Grew ctx.program.exprs.nodes.val heap r.2 2 ∧
-        OptOutcomeRep ctx.program.exprs.nodes.val r.2.cells.val r.1 (unitOut c Φ names es d xs) ⦄ := by
+      Lists.Grew ctx.program.exprs.nodes.val heap r.2 3 ∧
+        OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (unitOut c Φ names es d xs) ⦄ := by
   have hel : exps.val.length = es.length := by simpa using congrArg List.length hexps
   unfold eval.units.unit_out
   rw [unitOut_eq]
@@ -483,23 +484,22 @@ theorem unit_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       | Done p1 =>
         obtain ⟨hp1v, hp1e⟩ := hpr
         rw [hr1q] at hp1e
-        step with Lists.copy_dimension_spec dim as ⟨v, hv⟩
-        have hmeas : MeasRep (ir.syntax.Meas.Dimension v) (.dimension d) := by
-          show DimListRep v.val d
-          rw [hv]; exact hdim
+        have hmeas : HeapSpec.MeasDraftRep (.Dimension dim) (.dimension d) := hdim
         obtain ⟨⟨i, heap1⟩, hint, hg, hrv⟩ := s1_spec_exists (Lists.amount_spec heap p1
-          (ir.syntax.Meas.Dimension v) _ (.dimension d) hwf (by omega) hp1v rfl hmeas)
+          (.Dimension dim) _ (.dimension d) hwf (by omega) hp1v rfl hmeas)
         simp only at hg hrv
-        rw [hint, hp1e]
+        simp only
+        rw [HeapSpec.number_draft_eq, bind_ok, hint, hp1e]
         simp only [bind_ok]
         refine (spec_ok _).2 ?_
         exact ⟨hg.mono (by omega), OutcomeRep.val hrv⟩
       | Fails op =>
         rw [hr1q] at hpr
         rw [hpr]
-        have hreq : ReqRep ctx.program.exprs.nodes.val heap.cells.val
-            (eval.heap.Req.WithinExactLimit op) (Cause.beyondExact.requirement (opIr op) xs) := rfl
-        step with s1_raise hp rfl hwf hW (by omega) hsm hfr hreq as ⟨o2, heap2, h1, h2, h3, h4, h5⟩
+        have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
+            (eval.heap.Requirement.WithinExactLimit op)
+            (Cause.beyondExact.requirement (opIr op) xs) := rfl
+        step with s1_raise hp hT rfl hwf hW.1 (by omega) hsm hfr hreq as ⟨o2, heap2, h1, h2, h3, h4, h5⟩
         exact ⟨⟨h1, h2, h3, fun _ => h4⟩, h5⟩
 
 end Lemma.Link.F1

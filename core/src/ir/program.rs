@@ -2,13 +2,17 @@
 //!
 //! An expression is a node whose parts are ids of earlier nodes, so an id is greater than the ids
 //! of its parts. The table is hash-consed: an expression is found before it is added, so two ids
-//! are equal exactly when the expressions are.
+//! are equal exactly when the expressions are. It is found through an index with open addressing
+//! on the hash of a node (`hash_node`), the fixed hash of the heap, so a search compares a node
+//! with the nodes of one run of slots only.
 
+use crate::eval::heap::{
+    empty_slot, mix, mix_ids, mix_number, mix_option, mix_words, number_draft,
+};
 use crate::ir::syntax::{
     same_direction, same_elem, same_ids, same_op, same_ty, Direction, Elem, Op, Ty,
 };
-use crate::math::naturals;
-use crate::math::rationals::Rational;
+use crate::math::rationals::{self, Rational};
 
 /// A factor of a unit: the instance expression, the measure, the unit and the exponent.
 pub struct Factor {
@@ -130,15 +134,13 @@ fn same_branches(a: &[Branch], b: &[Branch]) -> bool {
 
 /// Two well formed numbers are equal when their fields are: the representation is canonical.
 pub fn same_rational(x: &Rational, y: &Rational) -> bool {
-    x.negative == y.negative
-        && naturals::same(&x.numerator, &y.numerator)
-        && naturals::same(&x.denominator, &y.denominator)
+    rationals::same(x, y)
 }
 
 /// Two expressions are equal when they are of one form with the same fields; the parts are ids.
 pub fn same_node(a: &Node, b: &Node) -> bool {
     match (a, b) {
-        (Node::Boolean(x), Node::Boolean(y)) => x == y,
+        (Node::Boolean(x), Node::Boolean(y)) => *x == *y,
         (Node::Number(x), Node::Number(y)) => same_rational(x, y),
         (Node::Text(x), Node::Text(y)) => same_words(x, y),
         (Node::Given(l, f), Node::Given(m, g)) => l == m && same_option(*f, *g),
@@ -186,27 +188,136 @@ pub fn same_node(a: &Node, b: &Node) -> bool {
     }
 }
 
+/// The hash of the arguments of an application.
+fn mix_arguments(h: usize, a: &[Argument]) -> usize {
+    let mut r = mix(h, a.len());
+    let mut i = 0;
+    while i < a.len() {
+        r = mix(mix(r, a[i].label), a[i].expr);
+        i += 1;
+    }
+    r
+}
+
+/// The hash of the factors of a unit.
+fn mix_factors(h: usize, a: &[Factor]) -> usize {
+    let mut r = mix(h, a.len());
+    let mut i = 0;
+    while i < a.len() {
+        r = mix(
+            mix(mix(mix(r, a[i].instance), a[i].measure), a[i].unit),
+            a[i].exponent as usize,
+        );
+        i += 1;
+    }
+    r
+}
+
+/// The hash of the branches of a `choose`.
+fn mix_branches(h: usize, a: &[Branch]) -> usize {
+    let mut r = mix(h, a.len());
+    let mut i = 0;
+    while i < a.len() {
+        r = mix(mix(r, a[i].condition), a[i].value);
+        i += 1;
+    }
+    r
+}
+
+/// The hash of a node: a function of the fields that `same_node` compares, so equal nodes share
+/// it. Types, element types, operators and directions are left out (equal nodes still share the
+/// hash), so no type is walked. It does not depend on addresses.
+pub fn hash_node(node: &Node) -> usize {
+    let h = 2166136261;
+    match node {
+        Node::Boolean(b) => mix(mix(h, 1), *b as usize),
+        Node::Number(q) => mix_number(mix(h, 2), number_draft(q)),
+        Node::Text(w) => mix_words(mix(h, 3), w),
+        Node::Given(l, f) => mix_option(mix(mix(h, 4), *l), *f),
+        Node::SelfInstance => mix(h, 5),
+        Node::Name(x) => mix(mix(h, 6), *x),
+        Node::Binder(x) => mix(mix(h, 7), *x),
+        Node::Project(e, l, s, _) => mix_ids(mix(mix(mix(h, 8), *e), *l), s),
+        Node::Apply(d, n, x) => mix_arguments(mix(mix(mix(h, 9), *d), *n), x),
+        Node::Unit(x) => mix_factors(mix(h, 10), x),
+        Node::Prim(_, x) => mix_ids(mix(h, 11), x),
+        Node::Range(a, b) => mix(mix(mix(h, 12), *a), *b),
+        Node::Lower(x) => mix(mix(h, 13), *x),
+        Node::Upper(x) => mix(mix(h, 14), *x),
+        Node::Member(a, b) => mix(mix(mix(h, 15), *a), *b),
+        Node::And(x) => mix_ids(mix(h, 16), x),
+        Node::Or(x) => mix_ids(mix(h, 17), x),
+        Node::Choose(d, x, _) => mix_branches(mix(mix(h, 18), *d), x),
+        Node::Violate(g, x, _) => mix_ids(mix(mix(h, 19), *g), x),
+        Node::List(x, _) => mix_ids(mix(h, 20), x),
+        Node::Append(a, b) => mix(mix(mix(h, 21), *a), *b),
+        Node::Map(a, b) => mix(mix(mix(h, 22), *a), *b),
+        Node::Filter(a, b) => mix(mix(mix(h, 23), *a), *b),
+        Node::Sort(a, b, _) => mix(mix(mix(h, 24), *a), *b),
+        Node::Find(a, b) => mix(mix(mix(h, 25), *a), *b),
+        Node::Any(a, b) => mix(mix(mix(h, 26), *a), *b),
+        Node::All(a, b) => mix(mix(mix(h, 27), *a), *b),
+        Node::Sum(a, b, _) => mix(mix(mix(h, 28), *a), *b),
+        Node::Product(a, b) => mix(mix(mix(h, 29), *a), *b),
+        Node::Top(a, b) => mix(mix(mix(h, 30), *a), *b),
+        Node::First(x) => mix(mix(h, 31), *x),
+        Node::Last(x) => mix(mix(h, 32), *x),
+        Node::Unique(x) => mix(mix(h, 33), *x),
+        Node::Index(x) => mix(mix(h, 34), *x),
+        Node::Lookup(t, x) => mix_ids(mix(mix(h, 35), *t), x),
+        Node::SizeOf(a, b) => mix(mix(mix(h, 36), *a), *b),
+    }
+}
+
 /// The table of the expressions of a program: every part of a node is the id of an earlier node.
+/// The index has open addressing: a slot holds none (0) or an id plus one, and the id of every
+/// node is in the run of slots from the slot of its hash.
 pub struct Exprs {
     pub nodes: Vec<Node>,
+    pub slots: Vec<usize>,
 }
 
 impl Exprs {
     pub fn new() -> Exprs {
-        Exprs { nodes: Vec::new() }
+        Exprs {
+            nodes: Vec::new(),
+            slots: vec![0; 16],
+        }
     }
 
     /// The id of an expression that the table has.
     pub fn find(&self, node: &Node) -> Option<usize> {
+        let n = self.slots.len();
+        let mut k = hash_node(node) % n;
         let mut found = None;
-        let mut i = 0;
-        while found.is_none() && i < self.nodes.len() {
-            if same_node(&self.nodes[i], node) {
-                found = Some(i);
+        let mut steps = 0;
+        while found.is_none() && steps < n && self.slots[k] != 0 {
+            let id = self.slots[k] - 1;
+            if same_node(&self.nodes[id], node) {
+                found = Some(id);
             }
-            i += 1;
+            k = if k + 1 == n { 0 } else { k + 1 };
+            steps += 1;
         }
         found
+    }
+
+    /// The index with twice the slots (or all that a `usize` counts), every node in it again.
+    fn grow(&mut self) {
+        let n = self.slots.len();
+        let size = if n <= usize::MAX / 2 {
+            n * 2
+        } else {
+            usize::MAX
+        };
+        let mut slots = vec![0; size];
+        let mut i = 0;
+        while i < self.nodes.len() {
+            let k = empty_slot(&slots, hash_node(&self.nodes[i]));
+            slots[k] = i + 1;
+            i += 1;
+        }
+        self.slots = slots;
     }
 
     /// The id of an expression, which is added when the table has none equal to it. Its parts
@@ -215,8 +326,15 @@ impl Exprs {
         match self.find(&node) {
             Some(id) => id,
             None => {
+                if self.nodes.len() + 1 > self.slots.len() / 2 {
+                    self.grow();
+                }
+                let h = hash_node(&node);
                 self.nodes.push(node);
-                self.nodes.len() - 1
+                let id = self.nodes.len() - 1;
+                let k = empty_slot(&self.slots, h);
+                self.slots[k] = id + 1;
+                id
             }
         }
     }
@@ -268,4 +386,65 @@ pub struct Program {
     pub definitions: Vec<Definition>,
     pub measures: Vec<MeasureDecl>,
     pub root: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{same_node, Exprs, Node};
+    use crate::ir::syntax::{Elem, Op};
+    use crate::math::rationals;
+
+    /// The linear search that `find` was: the first node equal to the node.
+    fn find_by_search(nodes: &[Node], node: &Node) -> Option<usize> {
+        let mut found = None;
+        let mut i = 0;
+        while found.is_none() && i < nodes.len() {
+            if same_node(&nodes[i], node) {
+                found = Some(i);
+            }
+            i += 1;
+        }
+        found
+    }
+
+    /// A node made from a seed, whose parts are ids below `n` (none when `n` is 0).
+    fn node(seed: u64, n: usize) -> Node {
+        let a = (seed >> 8) as usize % (n + 1);
+        let b = (seed >> 24) as usize % (n + 1);
+        let c = (seed >> 40) as i64 % 7;
+        match seed % 8 {
+            0 => Node::Number(rationals::from_i64(c - 3)),
+            1 => Node::Name(a % 5),
+            2 => Node::Text(vec![(c as u32) % 3, 7]),
+            3 if n > 0 => Node::Prim(Op::Add, vec![a % n, b % n]),
+            4 if n > 0 => Node::List(vec![a % n], Elem::Number),
+            5 if n > 0 => Node::Sum(a % n, b % n, Elem::Number),
+            6 => Node::Given(a % 3, if c > 3 { Some(b % (n + 1)) } else { None }),
+            _ => Node::Boolean(c > 2),
+        }
+    }
+
+    #[test]
+    fn intern_through_the_index_gives_the_ids_of_the_search() {
+        let mut exprs = Exprs::new();
+        let mut seed: u64 = 88172645463325252;
+        let mut k = 0;
+        while k < 20000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let n = exprs.nodes.len();
+            let expected = match find_by_search(&exprs.nodes, &node(seed, n)) {
+                Some(id) => id,
+                None => n,
+            };
+            assert_eq!(
+                exprs.find(&node(seed, n)),
+                find_by_search(&exprs.nodes, &node(seed, n))
+            );
+            assert_eq!(exprs.intern(node(seed, n)), expected);
+            k += 1;
+        }
+        assert!(exprs.nodes.len() > 1000);
+    }
 }

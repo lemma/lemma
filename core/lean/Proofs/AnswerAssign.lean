@@ -38,7 +38,8 @@ def SweptFramed (c : Ctx) (Fr : Place → Prop) (Ok : Place → Outcome → Prop
 theorem weak_of_progress {c : Ctx} {Fr : Place → Prop} {Ok : Place → Outcome → Prop}
     {Lower : Place → Place → Prop} (hwf : WellFounded Lower) (htr : ∀ a b d, Lower a b → Lower b d → Lower a d)
     (hprog : Progress c Fr Ok Lower) (hclo : SweptFramed c Fr Ok) :
-    ∃ G : Memo, WeakAssignment c Lower G := by
+    ∃ G : Memo, WeakAssignment c Lower G ∧ (∀ π o, G π = some o → Fr π ∧ Ok π o) ∧
+      ∀ π, Fr π → G π ≠ none := by
   -- the rule of a place, from the outcomes below it
   let rule : Place → (Place → Option Outcome) → Option Outcome := fun π rec =>
     if hf : Fr π then
@@ -116,7 +117,7 @@ theorem weak_of_progress {c : Ctx} {Fr : Place → Prop} {Ok : Place → Outcome
       exact ⟨hf, hok⟩
     · rw [hG π] at ho
       simp [rule, hf] at ho
-  refine ⟨G, hwf, ?_, ?_⟩
+  refine ⟨G, ⟨hwf, ?_, ?_⟩, hall, fun π hf => ?_⟩
   · intro π o ho
     obtain ⟨hf, -⟩ := hall π o ho
     obtain ⟨o', ho', -, rs, hs, hr⟩ := main π hf
@@ -128,6 +129,8 @@ theorem weak_of_progress {c : Ctx} {Fr : Place → Prop} {Ok : Place → Outcome
   · intro π hsw
     have hf := hclo G hall π hsw
     obtain ⟨o, ho, -⟩ := main π hf
+    rw [ho]; simp
+  · obtain ⟨o, ho, -⟩ := main π hf
     rw [ho]; simp
 
 end Lemma.Ir

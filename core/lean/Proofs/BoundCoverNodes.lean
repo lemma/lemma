@@ -33,7 +33,7 @@ theorem kids_other {M : Memo} {S : Finset Frame} {F : Nat} {b : Bool} {a : Ann} 
 theorem kids_body {M : Memo} {S : Finset Frame} {F : Nat} {b : Bool} {a : Ann} {e l bd : Expr}
     (hb : e.bodyOp? = some (l, bd)) (hF : Ann.Fits a e) :
     ∃ al ab, a.parts = [al, ab] ∧ Expr.kids M S F b a e =
-      [(l, al, F, b, S), (bd, ab, al.total, true, bodyFrames M e l S)] := by
+      [(l, al, F, b, S), (bd, ab, al.total + F, true, bodyFrames M e l S)] := by
   have hp := Expr.parts_of_bodyOp hb
   obtain ⟨al, ab, hab⟩ : ∃ al ab, a.parts = [al, ab] := by
     cases hF with

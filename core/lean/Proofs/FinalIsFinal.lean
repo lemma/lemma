@@ -127,24 +127,22 @@ theorem OutcomesHave.mem_flatMap {os : List Outcome} {s : Source} :
     OutcomesHave os s ↔ s ∈ os.flatMap Outcome.sources := by
   simp [OutcomesHave, List.mem_flatMap]
 
-/-- A final source among the operands of an operator is a source of its violation. -/
-theorem Outcome.needed_final {os : List Outcome} {o : Outcome} {s : Source}
-    (h : OutcomesHave os s) (hf : s.IsFinal = true) (ho : Outcome.needed os = some o) :
-    s ∈ o.sources := by
-  unfold Outcome.needed at ho
+/-- The sources of the violation of operands are theirs, each once, in the order of first read. -/
+theorem Outcome.combined_sources {os : List Outcome} {o : Outcome}
+    (ho : Outcome.combined os = some o) : o.sources = Sources.dedup (os.flatMap Outcome.sources) :=
+  (violationOf_sources ho).1
+
+/-- A source among the operands of an operator is a source of their violation. -/
+theorem Outcome.combined_mem {os : List Outcome} {o : Outcome} {s : Source}
+    (h : OutcomesHave os s) (ho : Outcome.combined os = some o) : s ∈ o.sources := by
+  unfold Outcome.combined at ho
   obtain ⟨hs, _⟩ := violationOf_sources ho
   rw [hs]
-  have hm : s ∈ Sources.dedup (os.flatMap Outcome.sources) :=
-    Sources.mem_dedup.mpr (OutcomesHave.mem_flatMap.mp h)
-  unfold Sources.needed
-  have hany : (Sources.dedup (os.flatMap Outcome.sources)).any Source.IsFinal = true :=
-    List.any_eq_true.mpr ⟨s, hm, hf⟩
-  simp only [hany]
-  exact List.mem_filter.mpr ⟨hm, hf⟩
+  exact Sources.mem_dedup.mpr (OutcomesHave.mem_flatMap.mp h)
 
-/-- A final source among the operands of a strict operator is a source of its outcome. -/
+/-- A source among the operands of a strict operator is a source of its outcome. -/
 theorem strict_final {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
-    {s : Source} (h : OutcomesHave os s) (hf : s.IsFinal = true) (ho : strict os f = some o) :
+    {s : Source} (h : OutcomesHave os s) (ho : strict os f = some o) :
     s ∈ o.sources := by
   unfold strict at ho
   by_cases hall : os.all Outcome.IsVal = true
@@ -154,15 +152,14 @@ theorem strict_final {os : List Outcome} {f : List Value → Option Outcome} {o 
     | val v => simp [Outcome.sources] at hs
     | violation S hS => simp [Outcome.IsVal] at hv
   · simp only [hall] at ho
-    exact Outcome.needed_final h hf ho
+    exact Outcome.combined_mem h ho
 
-/-- A final source among the operands of a junction: the outcome is a boolean, or it holds the
-source, or it holds a source that is not final. -/
+/-- A source among the operands of a junction: the outcome is the absorbing boolean, or it holds
+the source. -/
 theorem junction_final {b : Bool} {os : List Outcome} {o : Outcome} {s : Source}
     (h : OutcomesHave os s) (ho : junction b os = some o) :
     (os.any (Outcome.IsBool b) = true ∧ o = .val (.bool b)) ∨
-      (os.any (Outcome.IsBool b) = false ∧
-        (s ∈ o.sources ∨ ∃ s' ∈ o.sources, s'.IsFinal = false)) := by
+      (os.any (Outcome.IsBool b) = false ∧ s ∈ o.sources) := by
   unfold junction at ho
   by_cases h1 : os.any (Outcome.IsBool b) = true
   · simp only [h1, ↓reduceIte, Option.some.injEq] at ho
@@ -178,21 +175,7 @@ theorem junction_final {b : Bool} {os : List Outcome} {o : Outcome} {s : Source}
       | val v => simp [Outcome.sources] at hs
       | violation S hS => simp [Outcome.IsVal] at hv
     · simp only [hall] at ho
-      unfold Outcome.mayYet at ho
-      obtain ⟨hs, hne⟩ := violationOf_sources ho
-      rw [hs]
-      have hm : s ∈ Sources.dedup (os.flatMap Outcome.sources) :=
-        Sources.mem_dedup.mpr (OutcomesHave.mem_flatMap.mp h)
-      unfold Sources.mayYet at hne ⊢
-      by_cases hany : (Sources.dedup (os.flatMap Outcome.sources)).any
-          (fun s => !s.IsFinal) = true
-      · simp only [hany, ↓reduceIte] at hne ⊢
-        obtain ⟨s', hs'⟩ := List.exists_mem_of_ne_nil _ hne
-        have := (List.mem_filter.mp hs').2
-        right
-        exact ⟨s', hs', by simpa using this⟩
-      · simp only [hany]
-        exact Or.inl hm
+      exact Outcome.combined_mem h ho
 
 /-! ## What the reads of a rule give -/
 
@@ -341,7 +324,7 @@ mutual
 
 theorem ReadsSup.reads {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {T : Ty}
     {rv : ReqVal} {rs : List Place} {o : Outcome} {s : Source}
-    (h : ReadsSup c M Φ i l Tm T rv rs o) (hf : s.IsFinal = true) (hr : M.Reads rs s) :
+    (h : ReadsSup c M Φ i l Tm T rv rs o) (hr : M.Reads rs s) :
     s ∈ o.sources := by
   cases h with
   | wrong hn => exact (Memo.Reads.nil hr).elim
@@ -351,29 +334,29 @@ theorem ReadsSup.reads {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat
   | amount hs hj hg ho =>
     rw [Memo.Reads.append] at hr
     rcases hr with h1 | h1
-    · exact strict_final (hj.reads h1).append_left hf ho
-    · exact strict_final (hg.reads h1).append_right hf ho
+    · exact strict_final (hj.reads h1).append_left ho
+    · exact strict_final (hg.reads h1).append_right ho
   | ratio hs ho => exact (Memo.Reads.nil hr).elim
   | range hs ha hb ho =>
     rw [Memo.Reads.append] at hr
     rcases hr with h1 | h1
-    · exact strict_final (OutcomesHave.of_mem (by simp) (ReadsSup.reads ha hf h1)) hf ho
-    · exact strict_final (OutcomesHave.of_mem (by simp) (ReadsSup.reads hb hf h1)) hf ho
-  | list hs hi ho => exact strict_final (ReadsItems.reads hi hf hr) hf ho
+    · exact strict_final (OutcomesHave.of_mem (by simp) (ReadsSup.reads ha h1)) ho
+    · exact strict_final (OutcomesHave.of_mem (by simp) (ReadsSup.reads hb h1)) ho
+  | list hs hi ho => exact strict_final (ReadsItems.reads hi hr) ho
   | rowsInst hS => exact (Memo.Reads.nil hr).elim
   | rowsRow => exact (Memo.Reads.nil hr).elim
 
 theorem ReadsItems.reads {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {e : Elem}
     {xs : List ReqVal} {rs : List Place} {os : List Outcome} {s : Source}
-    (h : ReadsItems c M Φ i l Tm e xs rs os) (hf : s.IsFinal = true) (hr : M.Reads rs s) :
+    (h : ReadsItems c M Φ i l Tm e xs rs os) (hr : M.Reads rs s) :
     OutcomesHave os s := by
   cases h with
   | nil => exact (Memo.Reads.nil hr).elim
   | cons hx hrest =>
     rw [Memo.Reads.append] at hr
     rcases hr with h1 | h1
-    · exact OutcomesHave.of_mem (List.mem_cons_self ..) (ReadsSup.reads hx hf h1)
-    · exact (ReadsItems.reads hrest hf h1).cons_tail
+    · exact OutcomesHave.of_mem (List.mem_cons_self ..) (ReadsSup.reads hx h1)
+    · exact (ReadsItems.reads hrest h1).cons_tail
 
 end
 
@@ -428,48 +411,31 @@ theorem GetJunction.any_iff {M : Memo} {b : Bool} {ps rs : List Place} {os : Lis
     cases hm'
     exact List.any_eq_true.mpr ⟨_, ho', by simp [Outcome.IsBool]⟩
 
-/-- A final source that a rule reads is a source of its outcome, but for a junction. -/
-theorem Step.finalIsFinal {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
-    {s : Source} (h : Step c M π rs o) (hr : M.Reads rs s) (hf : s.IsFinal = true) :
+/-- A source that a rule reads is a source of its outcome, but for a junction that an operand read
+decides. -/
+theorem Step.keeps {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+    {s : Source} (h : Step c M π rs o) (hr : M.Reads rs s) :
     s ∈ o.sources ∨ ∃ b, π.expr.Absorbing = some b ∧
-      (((∃ r' ∈ rs, M r' = some (.val (.bool b))) ∧ o = .val (.bool b)) ∨
-        ((∀ r' ∈ rs, M r' ≠ some (.val (.bool b))) ∧ ∃ s' ∈ o.sources, s'.IsFinal = false)) := by
+      (∃ r' ∈ rs, M r' = some (.val (.bool b))) ∧ o = .val (.bool b) := by
   have nil : ∀ {P : Prop}, M.Reads [] s → P := fun h => (Memo.Reads.nil h).elim
   have junc : ∀ {os : List Outcome} {b : Bool} {ps rj : List Place},
       GetJunction M b ps rj os → OutcomesHave os s → junction b os = some o →
       π.expr.Absorbing = some b →
       s ∈ o.sources ∨ ∃ b, π.expr.Absorbing = some b ∧
-      (((∃ r' ∈ rj, M r' = some (.val (.bool b))) ∧ o = .val (.bool b)) ∨
-        ((∀ r' ∈ rj, M r' ≠ some (.val (.bool b))) ∧ ∃ s' ∈ o.sources, s'.IsFinal = false)) := by
+        (∃ r' ∈ rj, M r' = some (.val (.bool b))) ∧ o = .val (.bool b) := by
     intro os b ps rj hg hh ho hj
-    rcases junction_final hh ho with ⟨h1, h2⟩ | ⟨h1, h2 | h2⟩
-    · exact Or.inr ⟨b, hj, Or.inl ⟨hg.any_iff.mp h1, h2⟩⟩
+    rcases junction_final hh ho with ⟨h1, h2⟩ | ⟨h1, h2⟩
+    · exact Or.inr ⟨b, hj, hg.any_iff.mp h1, h2⟩
     · exact Or.inl h2
-    · refine Or.inr ⟨b, hj, Or.inr ⟨fun r' hr' hm => ?_, h2⟩⟩
-      have := hg.any_iff.mpr ⟨r', hr', hm⟩
-      rw [h1] at this
-      cases this
-  have juncL : ∀ {os : List Outcome} {b : Bool} {ps rj : List Place} {Ll : Place} {ts : List Thunk} {v : Value},
-      M Ll = some (.val v) → v.asList? = some ts → GetJunction M b ps rj os → OutcomesHave os s →
+  have juncL : ∀ {os : List Outcome} {b : Bool} {ps rj : List Place} {Ll : Place},
+      GetJunction M b ps rj os → OutcomesHave os s →
       junction b os = some o → π.expr.Absorbing = some b →
       s ∈ o.sources ∨ ∃ b, π.expr.Absorbing = some b ∧
-      (((∃ r' ∈ Ll :: rj, M r' = some (.val (.bool b))) ∧ o = .val (.bool b)) ∨
-        ((∀ r' ∈ Ll :: rj, M r' ≠ some (.val (.bool b))) ∧
-          ∃ s' ∈ o.sources, s'.IsFinal = false)) := by
-    intro os b ps rj Ll ts v hl hv hg hh ho hj
-    rcases junc hg hh ho hj with h1 | ⟨b', hb', h2 | h2⟩
+        (∃ r' ∈ Ll :: rj, M r' = some (.val (.bool b))) ∧ o = .val (.bool b) := by
+    intro os b ps rj Ll hg hh ho hj
+    rcases junc hg hh ho hj with h1 | ⟨b', hb', ⟨r', hr', hm⟩, h3⟩
     · exact Or.inl h1
-    · obtain ⟨⟨r', hr', hm⟩, h3⟩ := h2
-      have := Option.some.inj (hb'.symm.trans hj)
-      subst this
-      exact Or.inr ⟨b', hb', Or.inl ⟨⟨r', List.mem_cons_of_mem _ hr', hm⟩, h3⟩⟩
-    · obtain ⟨h2, h3⟩ := h2
-      have := Option.some.inj (hb'.symm.trans hj)
-      subst this
-      refine Or.inr ⟨b', hb', Or.inr ⟨fun r' hr' hm => ?_, h3⟩⟩
-      rcases List.mem_cons.mp hr' with rfl | h4
-      · rw [hl] at hm; cases hm; simp [Value.asList?] at hv
-      · exact h2 r' h4 hm
+    · exact Or.inr ⟨b', hb', ⟨r', List.mem_cons_of_mem _ hr', hm⟩, h3⟩
   cases h with
   | boolean => exact nil hr
   | number => exact nil hr
@@ -482,69 +448,57 @@ theorem Step.finalIsFinal {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o
   | project he hD hm hh => exact Or.inl ((Memo.Reads.single hh).mp (hr.tail he))
   | projectNone he hn => exact Or.inl ((Memo.Reads.single he).mp hr)
   | givenBound hb hf' => exact Or.inl (hf'.reads hr)
-  | givenSupplied hb hD hm hq hs => exact Or.inl (ReadsSup.reads hs hf hr)
+  | givenSupplied hb hD hm hq hs => exact Or.inl (ReadsSup.reads hs hr)
   | givenFallback hb hq hh => exact Or.inl ((Memo.Reads.single hh).mp hr)
   | givenPresent hb hq => exact nil hr
   | unit hg hs ho =>
     rw [Memo.Reads.append] at hr
     rcases hr with h1 | h1
-    · exact Or.inl (strict_final (hg.reads h1).append_left hf ho)
-    · exact Or.inl (strict_final (hs.reads h1).append_right hf ho)
+    · exact Or.inl (strict_final (hg.reads h1).append_left ho)
+    · exact Or.inl (strict_final (hs.reads h1).append_right ho)
   | sizeOf hΦ hD he hh ho => exact Or.inl (sizeOut_sources ((Memo.Reads.single hh).mp hr) ho)
-  | prim hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
-  | range hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
-  | lower hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
-  | upper hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
-  | member hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
+  | prim hg ho => exact Or.inl (strict_final (hg.reads hr) ho)
+  | range hg ho => exact Or.inl (strict_final (hg.reads hr) ho)
+  | lower hg ho => exact Or.inl (strict_final (hg.reads hr) ho)
+  | upper hg ho => exact Or.inl (strict_final (hg.reads hr) ho)
+  | member hg ho => exact Or.inl (strict_final (hg.reads hr) ho)
   | and hg ho => exact junc hg (hg.reads hr) ho rfl
   | or hg ho => exact junc hg (hg.reads hr) ho rfl
   | choose hc => exact Or.inl (hc.reads hr)
-  | violate hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
-  | append hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
+  | violate hg ho => exact Or.inl (strict_final (hg.reads hr) ho)
+  | append hg ho => exact Or.inl (strict_final (hg.reads hr) ho)
   | map hl _ => exact (Memo.Reads.single_val hl hr).elim
   | mapNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | filter hl _ hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) hf ho)
+  | filter hl _ hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) ho)
   | filterNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | sort hl _ hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) hf ho)
+  | sort hl _ hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) ho)
   | sortNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
   | find hl _ hfd => exact Or.inl (hfd.reads (hr.tail hl))
   | findNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | any hl hv hg ho => exact juncL hl hv hg (hg.reads (hr.tail hl)) ho rfl
+  | any hl hv hg ho => exact juncL hg (hg.reads (hr.tail hl)) ho rfl
   | anyNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | all hl hv hg ho => exact juncL hl hv hg (hg.reads (hr.tail hl)) ho rfl
+  | all hl hv hg ho => exact juncL hg (hg.reads (hr.tail hl)) ho rfl
   | allNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | sum hl _ hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) hf ho)
+  | sum hl _ hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) ho)
   | sumNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | product hl _ hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) hf ho)
+  | product hl _ hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) ho)
   | productNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | top hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
+  | top hg ho => exact Or.inl (strict_final (hg.reads hr) ho)
   | first hl _ hfd => exact Or.inl (hfd.reads (hr.tail hl))
   | firstEmpty hl _ => exact (Memo.Reads.single_val hl hr).elim
   | firstNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
   | last hl _ ht hfd => exact Or.inl (hfd.reads (hr.tail hl))
   | lastEmpty hl _ => exact (Memo.Reads.single_val hl hr).elim
   | lastNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | unique hl _ hk ho => exact Or.inl (strict_final (hk.reads (hr.tail hl)) hf ho)
+  | unique hl _ hk ho => exact Or.inl (strict_final (hk.reads (hr.tail hl)) ho)
   | uniqueNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | index hl _ hk ho => exact Or.inl (strict_final (hk.reads (hr.tail hl)) hf ho)
+  | index hl _ hk ho => exact Or.inl (strict_final (hk.reads (hr.tail hl)) ho)
   | indexNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | lookup hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
+  | lookup hg ho => exact Or.inl (strict_final (hg.reads hr) ho)
 
-/-- The cases of theorem 10, before the sources of the `present` case are fixed: `FinalIsFinal` without
-the equality of the sources to those that `junction` fixes. -/
-def FinalIsFinalCases (es : List Entry) : Prop :=
-  ∀ i e, es[i]? = some e →
-    let M := Memo.ofEntries (es.take i)
-    ∀ r ∈ e.reads, ∀ o, M r = some o → ∀ s ∈ o.sources, s.IsFinal = true →
-      s ∈ e.outcome.sources ∨
-        ∃ b, e.place.expr.Absorbing = some b ∧
-          (((∃ r' ∈ e.reads, M r' = some (.val (.bool b))) ∧ e.outcome = .val (.bool b)) ∨
-            ((∀ r' ∈ e.reads, M r' ≠ some (.val (.bool b))) ∧
-              ∃ s' ∈ e.outcome.sources, s'.IsFinal = false))
-
-/-- Theorem 10, the cases: a final source is final. -/
-theorem finalIsFinal_cases (c : Ctx) {es : List Entry} (h : IsAnswer c es) : FinalIsFinalCases es := by
-  intro i e hi M r hr o hMo s hs hf
-  exact (h.2 i e hi).finalIsFinal ⟨r, hr, o, hMo, hs⟩ hf
+/-- Theorem 10: a final source is final. -/
+theorem finalIsFinal (c : Ctx) {es : List Entry} (h : IsAnswer c es) : FinalIsFinal es := by
+  intro i e hi M r hr o hMo s hs _
+  exact (h.2 i e hi).keeps ⟨r, hr, o, hMo, hs⟩
 
 end Lemma.Ir

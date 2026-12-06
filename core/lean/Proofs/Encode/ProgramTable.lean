@@ -1,5 +1,6 @@
 module
 public import Proofs.Encode.ExprTable
+public import Proofs.Encode.Exprs
 
 /-! The Rust program that stands for a representable program: its table of expressions, its
 definitions, its measures and its root. -/
@@ -47,7 +48,13 @@ theorem exists_program (hpl : Platform64) (P : Program) (hN : P.Named) (hC : P.C
     intro e he
     rw [mkVec_val]
     exact hrep e he
-  refine ⟨⟨⟨mkVec nodes (length_le_max hlen)⟩, vecOf (P.definitions.map (encDef f)),
+  have hsz : nodes.length + 1 < 2 ^ UScalarTy.Usize.numBits := by
+    have h2 : UScalarTy.Usize.numBits = 64 := (hpl : System.Platform.numBits = 64)
+    simp only [nameLimit] at hlen
+    rw [h2]; omega
+  obtain ⟨s, hsl, hsf⟩ := exists_exprSlots (mkVec nodes (length_le_max hlen))
+    (UScalar.ofNatCore (nodes.length + 1) hsz) (by simp)
+  refine ⟨⟨⟨mkVec nodes (length_le_max hlen), s⟩, vecOf (P.definitions.map (encDef f)),
     vecOf (P.measures.map encMeasureDecl), uz P.root⟩, ⟨?_, ?_, uz_natRep hroot, ?_⟩, ?_, ?_⟩
   · show List.Forall₂ _ (vecOf (P.definitions.map (encDef f))).val _
     refine vecOf_forall₂ (hle _ cdefs) fun D hD => ?_
@@ -76,7 +83,8 @@ theorem exists_program (hpl : Platform64) (P : Program) (hN : P.Named) (hC : P.C
       exact ⟨uz_natRep ((hmeas _ hm) p hp).1, iz_intRep ((hmeas _ hm) p hp).2⟩
   · intro D hD t ht r hr
     exact ⟨_, hrep' _ ⟨D, hD, Or.inr ⟨t, ht, r, hr, Or.inr rfl⟩⟩⟩
-  · show WfExprs (mkVec nodes _).val
+  · refine ⟨?_, exprsIndexAgrees_of_slotsFor (by rw [hsl]; simp) hsf⟩
+    show WfExprs (mkVec nodes _).val
     rw [mkVec_val]
     exact hwf
   · show (mkVec nodes _).val.length < nameLimit

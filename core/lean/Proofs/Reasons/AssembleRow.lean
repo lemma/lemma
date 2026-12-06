@@ -45,7 +45,7 @@ theorem holds_row_eq (rp : ir.program.Program) (ra : ir.annotations.Annotations)
         ir.program.UnitRow) t1.rows r
       match k with
       | plan.reports.Rejection.Scope =>
-        let occs ← plan.occurrences.occurrences rp ra 0#usize ur.size a
+        let occs ← plan.occurrences.occurrences rp ra 0#u128 ur.size a
         plan.scope.scope_ok rp ra d ur.size a (alloc.vec.Vec.deref occs)
       | plan.reports.Rejection.Ranking =>
         let b ← plan.ranking.ranked rp ra d ur.size a
@@ -98,7 +98,7 @@ theorem holds_row_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
   cases k with
   | Scope =>
     simp only [rejectionIr, RowHolds]
-    obtain ⟨v, hv, hvr⟩ := E.hy.occ rp ra P A 0#usize rr.size a 0 R.size (A.size dl ml ul)
+    obtain ⟨v, hv, hvr⟩ := E.hy.occ rp ra P A 0#u128 rr.size a 0 R.size (A.size dl ml ul)
       E.hin hhas rfl hex ha
     rw [hv]
     simp only [bind_ok]

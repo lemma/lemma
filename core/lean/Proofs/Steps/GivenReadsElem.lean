@@ -27,7 +27,7 @@ theorem gvr_range_end {r : ir.syntax.RangeOf} {rr : RangeOf} (h : RangeOfRep r r
     | measure m' =>
       unfold eval.given.range_end_elem
       dsimp only
-      rw [gv_copy_meas]
+      rw [HeapSpec.copy_meas_ok]
       simp only [bind_ok]
       exact ⟨.Measure m, rfl, h, fun r' => by simp [RangeOf.elem]⟩
 

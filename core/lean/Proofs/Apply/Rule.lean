@@ -25,16 +25,13 @@ theorem counted_es {c : Ctx} (hR : c.Representable) :
 theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
     {fl nl : Nat} {ars : List (Nat × Expr)} (henv : StepEnv ctx heap c L memo es)
-    (hfr : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.apply fl nl ars))
     (hhas : c.prog.HasExpr (.apply fl nl ars))
-    (hE : ∃ E : List Entry, IsAnswer c E ∧
-      (∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i) ∧
-      HasEntry E ⟨Φ, .apply fl nl ars⟩) :
+    (hE : StepSide c (Memo.ofEntries es) ⟨Φ, .apply fl nl ars⟩) :
     S1Body ctx heap c memo es place ⟨Φ, .apply fl nl ars⟩ := by
-  obtain ⟨E, hEa, hEall, hent⟩ := hE
-  have hwe : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1
-  have hwf : WfHeap ctx.program.exprs.nodes.val heap.cells.val := henv.2.1.2.2.1
+  have hwe : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
+  have hwf : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
   have hI := gvInternAt_of hwe
   have hroomE := henv.2.2.2.2.2.2.2.1
   unfold HeapRoom at hroomE
@@ -44,16 +41,7 @@ theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L
   have harsl : ars.length < nameLimit := by
     have := hcnt.1
     simpa [Expr.parts] using this
-  have hpos : Φ.positions.length < nameLimit := by
-    obtain ⟨d', Γ', a', ns', hF, hO, -⟩ := framed_place henv.2.2.2.2.1 hEa hEall hent
-      (by intro m u h; cases h)
-    cases hF with
-    | mk hw hi hd hl hn hb =>
-      have h1 := occ_binders_lt hO (counted_es hR)
-      have : Φ.positions.length = Φ.binders.length := by
-        simp [Frame.positions, Frame.binders]
-      rw [this, hl]
-      exact h1
+  have hpos : Φ.positions.length < nameLimit := hE.positions _ _ _ rfl
   cases hex with
   | @apply i d n args _ _ _ hn hd hnn ha =>
     have hal : args.val.length = ars.length := by
@@ -69,7 +57,7 @@ theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L
         (by simpa using hlen) hfr hd hnn (by simpa [s1_deref_val] using ha))
     simp only at hgrew hs hdone
     subst hs
-    have hexec : eval.steps.step ctx heap memo place = ok (.Done rs o, heap1) := by
+    have hexec : eval.steps.step ctx heap memo place 0#usize = ok (.Done rs o, heap1) := by
       unfold eval.steps.step
       rw [f1_node_index ctx place _ hn]
       simp only [bind_ok]

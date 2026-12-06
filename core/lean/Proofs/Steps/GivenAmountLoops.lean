@@ -111,13 +111,12 @@ theorem ga_all_loop (osz all : alloc.vec.Vec eval.outcome.Outcome) (k : Usize)
       have hx : osz.val[j.val]? = some osz.val[j.val] := List.getElem?_eq_getElem hlt
       rw [gv_index_ok hx]
       simp only [bind_ok]
-      step with gv_copy_outcome as ⟨o1, ho1⟩
       have hpush : al.val.length < Usize.max := by omega
       step as ⟨al1, hal1⟩
       step as ⟨j1, hj1⟩
       have hl1 : al1.val.length = al.val.length + 1 := by rw [hal1]; simp
       refine ⟨by omega, by omega, ?_, by omega⟩
-      rw [hal1, ← he, hj1, ho1]
+      rw [hal1, ← he, hj1]
       have : osz.val.drop j.val = osz.val[j.val] :: osz.val.drop (j.val + 1) := by
         exact List.drop_eq_getElem_cons hlt
       rw [this]; simp

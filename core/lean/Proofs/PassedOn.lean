@@ -2,8 +2,8 @@ module
 public import Proofs.PassedSupplied
 
 /-! Theorem 4, provenance, passed on: the sources of a violation that a rule does
-not fail on are among those it read that `Expr.Selects` selects, in their order, and are exactly those when
-it fails on none (`Provenance`). -/
+not fail on are among those it read, in their order, and are exactly those when it fails on none
+(`Provenance`). -/
 
 @[expose] public section
 
@@ -14,55 +14,31 @@ open Classical
 /-! ## What a supplied value gives, among the sources it reads -/
 
 theorem SupInv.mem_sel {Q : Source → Prop} {ss X : List Source} (hI : SupInv Q ss X) {s : Source}
-    (hs : s ∈ X) : s ∈ Sources.nd ss ∨ (s ∉ ss ∧ Q s) := by
+    (hs : s ∈ X) : s ∈ Sources.dedup ss ∨ (s ∉ ss ∧ Q s) := by
   obtain ⟨L', h1, h2, h3⟩ := hI
   subst h1
   by_cases hm : s ∈ ss
-  · left
-    cases hf : s.IsFinal
-    · have hnf := Sources.nd_not_final hs hf
-      rw [Sources.nd_all_not_final (fun y hy => hnf y (h2 y hy))]
-      exact Sources.mem_dedup.mpr hm
-    · exact Sources.final_mem_nd hm hf
+  · exact Or.inl (Sources.mem_dedup.mpr hm)
   · right
     refine ⟨hm, ?_⟩
     by_contra hq
-    have hmem := Sources.mem_nd hs
+    have hmem := Sources.mem_dedup.mp hs
     have : s ∈ L'.filter (fun x => decide (¬ Q x)) := List.mem_filter.mpr ⟨hmem, by simpa using hq⟩
     rw [h3 _ (fun x hx => by simpa using hx)] at this
     exact hm (List.mem_filter.mp this).1
 
 theorem SupInv.sublist {Q : Source → Prop} {ss X : List Source} (hI : SupInv Q ss X)
-    {p : Source → Bool} (hp : ∀ x, Q x → p x = false) : (X.filter p).Sublist (Sources.nd ss) := by
+    {p : Source → Bool} (hp : ∀ x, Q x → p x = false) : (X.filter p).Sublist (Sources.dedup ss) := by
   obtain ⟨L', h1, h2, h3⟩ := hI
   subst h1
-  by_cases hF : L'.any Source.IsFinal = true
-  · rw [Sources.nd_of_any hF, List.filter_filter, Sources.dedup_filter,
-      h3 _ (fun x hx => by simp [hp x hx]), ← Sources.dedup_filter]
-    by_cases hS : ss.any Source.IsFinal = true
-    · rw [Sources.nd_of_any hS]
-      exact List.monotone_filter_right _ (fun a ha => by simpa using (by simpa using ha : _ ∧ _).2)
-    · have : ss.filter (fun x => p x && Source.IsFinal x) = [] := by
-        rw [List.filter_eq_nil_iff]
-        intro x hx hf
-        exact hS (List.any_eq_true.mpr ⟨x, hx, by simpa using (by simpa using hf : _ ∧ _).2⟩)
-      rw [Sources.dedup_filter, this]
-      exact List.nil_sublist _
-  · have hF' : L'.any Source.IsFinal = false := by simpa using hF
-    have hS : ss.any Source.IsFinal = false := by
-      rw [Bool.eq_false_iff]
-      intro hany
-      obtain ⟨x, hx, hf⟩ := List.any_eq_true.mp hany
-      exact hF (List.any_eq_true.mpr ⟨x, h2 x hx, hf⟩)
-    rw [Sources.nd_of_not_any hF', Sources.nd_of_not_any hS, Sources.dedup_filter, h3 _ hp,
-      ← Sources.dedup_filter]
-    exact List.filter_sublist
+  rw [Sources.dedup_filter, h3 _ hp, ← Sources.dedup_filter]
+  exact List.filter_sublist
 
 theorem SupInv.eq_sel {Q : Source → Prop} {ss X : List Source} (hI : SupInv Q ss X)
-    (hQ : ∀ s, Q s → s.IsFinal = true) (hn : ∀ s ∈ X, ¬ Q s) : X = Sources.nd ss := by
+    (hn : ∀ s ∈ X, ¬ Q s) : X = Sources.dedup ss := by
   obtain ⟨L', h1, h2, h3⟩ := hI
   have hL : ∀ x ∈ L', ¬ Q x := fun x hx hq =>
-    hn x (h1 ▸ Sources.final_mem_nd hx (hQ x hq)) hq
+    hn x (h1 ▸ Sources.mem_dedup.mpr hx) hq
   have hE : L' = ss := by
     have := h3 (fun x => decide (¬ Q x)) (fun x hx => by simpa using hx)
     rw [List.filter_eq_self.mpr (fun x hx => by simpa using hL x hx)] at this
@@ -73,7 +49,7 @@ theorem SupInv.eq_sel {Q : Source → Prop} {ss X : List Source} (hI : SupInv Q 
 /-! ## What a rule gives, among the sources it reads -/
 
 /-- The three parts of `Provenance` that are about the sources that are passed on, for the entry `e`
-and the sources `sel` that its rule selects. -/
+and the sources `sel` that its rule read. -/
 def Passed (c : Ctx) (M : Memo) (e : Entry) (sel : List Source) : Prop :=
   (∀ s ∈ e.outcome.sources, s ∈ sel ∨ Fails c M e s) ∧
   (e.outcome.sources.filter fun s => decide (¬ Fails c M e s)).Sublist sel ∧
@@ -85,18 +61,18 @@ theorem Fresh.fails {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Out
 
 theorem passed_of_exact {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
     (hS : ∀ s ∈ o.sources, M.Reads rs s ∨ Fresh c M π rs s)
-    (hE : o.sources = π.expr.Selects (ReadSources M rs) ∨ M.sourcesOf rs = [] ∨
+    (hE : o.sources = ReadSources M rs ∨ M.sourcesOf rs = [] ∨
       (o.sources = [] ∧ ¬ o.NoValue ∧ π.expr.Absorbing ≠ none)) :
-    Passed c M ⟨π, o, rs⟩ (π.expr.Selects (ReadSources M rs)) := by
+    Passed c M ⟨π, o, rs⟩ (ReadSources M rs) := by
   rcases hE with hE | hE | ⟨h0, h1, h2⟩
   · refine ⟨fun s hs => Or.inl (hE ▸ hs), ?_, fun _ _ => hE⟩
     show (o.sources.filter _).Sublist _
     rw [← hE]
     exact List.filter_sublist
-  · have hsel : π.expr.Selects (ReadSources M rs) = [] := by
+  · have hsel : ReadSources M rs = [] := by
       unfold ReadSources
       rw [hE]
-      exact Expr.selects_nil _
+      exact Sources.dedup_nil
     have hnr : ∀ s, ¬ M.Reads rs s := fun s hr => by
       have := Memo.mem_sourcesOf.mpr hr
       rw [hE] at this
@@ -130,7 +106,7 @@ theorem passed_supplied {c : Ctx} {M : Memo} {Φ : Frame} {l : Nat} {fb : Option
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hr : c.req (Φ.instance.path ++ [.label l]) = some rv)
     (h : ReadsSup c M Φ Φ.instance l m.ty m.ty rv rr o) :
-    Passed c M ⟨⟨Φ, .given l fb⟩, o, rr⟩ ((⟨Φ, .given l fb⟩ : Place).expr.Selects (ReadSources M rr)) := by
+    Passed c M ⟨⟨Φ, .given l fb⟩, o, rr⟩ (ReadSources M rr) := by
   have hI := h.inv
   have hQF : ∀ s, SupQ c M Φ Φ.instance.definition l m.ty m.ty rv s →
       Fails c M ⟨⟨Φ, .given l fb⟩, o, rr⟩ s := by
@@ -139,8 +115,6 @@ theorem passed_supplied {c : Ctx} {M : Memo} {Φ : Frame} {l : Nat} {fb : Option
     rcases hq.2.givenReq with h3 | h3
     · exact Or.inl h3
     · exact Or.inr (Or.inl h3)
-  have hQfin : ∀ s, SupQ c M Φ Φ.instance.definition l m.ty m.ty rv s → s.IsFinal = true :=
-    fun s hq => Source.isFinal_of_ne hq.2.givenReq.ne_present
   refine ⟨?_, ?_, ?_⟩
   · intro s hs
     rcases hI.mem_sel hs with h1 | ⟨h1, h2⟩
@@ -148,33 +122,30 @@ theorem passed_supplied {c : Ctx} {M : Memo} {Φ : Frame} {l : Nat} {fb : Option
     · exact Or.inr (hQF s h2)
   · exact hI.sublist (fun x hx => decide_eq_false (fun hh => hh (hQF x hx)))
   · intro hn _
-    exact hI.eq_sel hQfin (fun s hs hq => hn s hs (hQF s hq))
+    exact hI.eq_sel (fun s hs hq => hn s hs (hQF s hq))
 
 theorem Memo.sourcesOf_cons_val {M : Memo} {a : Place} {rs : List Place} {v : Value}
     (h : M a = some (.val v)) : M.sourcesOf (a :: rs) = M.sourcesOf rs := by
   rw [Memo.sourcesOf_cons]
   simp [h, Outcome.sources]
 
-theorem ex_pass {M : Memo} {π : Place} {rs : List Place} {o : Outcome} (hP : o.Pure) (hT : o.Tidy)
-    (hss : M.sourcesOf rs = o.sources) : o.sources = π.expr.Selects (ReadSources M rs) := by
+theorem ex_pass {M : Memo} {rs : List Place} {o : Outcome} (hT : o.Tidy)
+    (hss : M.sourcesOf rs = o.sources) : o.sources = ReadSources M rs := by
   unfold ReadSources
-  rw [hss, Expr.selects_pass _ hP hT]
+  rw [hss, Sources.dedup_of_nodup hT]
 
-theorem ex_strict {M : Memo} {e : Expr} {rs : List Place} {o : Outcome} {os : List Outcome}
-    {f : List Value → Option Outcome} (hsel : ∀ ss, e.Selects ss = Sources.needed ss)
+theorem ex_strict {M : Memo} {rs : List Place} {o : Outcome} {os : List Outcome}
+    {f : List Value → Option Outcome}
     (hss : M.sourcesOf rs = os.flatMap Outcome.sources) (ho : strict os f = some o) :
-    o.sources = e.Selects (ReadSources M rs) ∨ M.sourcesOf rs = [] := by
+    o.sources = ReadSources M rs ∨ M.sourcesOf rs = [] := by
   rcases strict_sources hss ho with h | h
-  · left
-    unfold ReadSources
-    rw [hsel]
-    exact h
+  · exact Or.inl h
   · exact Or.inr h
 
 /-- The rule of a place gives a violation whose sources are passed on (theorem 4). -/
 theorem Step.passed {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
-    (hP : M.Pure) (hT : M.Tidy) (h : Step c M π rs o) :
-    Passed c M ⟨π, o, rs⟩ (π.expr.Selects (ReadSources M rs)) := by
+    (hT : M.Tidy) (h : Step c M π rs o) :
+    Passed c M ⟨π, o, rs⟩ (ReadSources M rs) := by
   have hS : ∀ s ∈ o.sources, M.Reads rs s ∨ Fresh c M π rs s := fun s hs => Step.sources h hs
   obtain ⟨Φ, e⟩ := π
   cases h with
@@ -185,40 +156,40 @@ theorem Step.passed {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Out
   | apply => exact passed_of_exact hS (Or.inr (Or.inl rfl))
   | list => exact passed_of_exact hS (Or.inr (Or.inl rfl))
   | name hD hm hh =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hh) (hT _ _ hh) (Memo.sourcesOf_single hh)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hh) (Memo.sourcesOf_single hh)))
   | binder ht hf =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hf.pure hP) (hf.tidy hT) hf.sourcesOf))
+    exact passed_of_exact hS (Or.inl (ex_pass (hf.tidy hT) hf.sourcesOf))
   | project he hD hm hh =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hh) (hT _ _ hh)
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hh)
       ((Memo.sourcesOf_cons_val he).trans (Memo.sourcesOf_single hh))))
   | projectNone he hn =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ he) (hT _ _ he) (Memo.sourcesOf_single he)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ he) (Memo.sourcesOf_single he)))
   | givenBound hb hf =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hf.pure hP) (hf.tidy hT) hf.sourcesOf))
+    exact passed_of_exact hS (Or.inl (ex_pass (hf.tidy hT) hf.sourcesOf))
   | givenSupplied hb hD hm hq hrs => exact passed_supplied hb hD hm hq hrs
   | givenFallback hb hr hh =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hh) (hT _ _ hh) (Memo.sourcesOf_single hh)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hh) (Memo.sourcesOf_single hh)))
   | givenPresent hb hq => exact passed_of_exact hS (Or.inr (Or.inl rfl))
   | unit hg hsz ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl)
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict
       (by rw [Memo.sourcesOf_append, hg.sourcesOf, hsz.sourcesOf, ← List.flatMap_append]) ho))
   | @sizeOf _ m u _ e' oe _ hΦ hD he hh ho =>
     cases oe with
     | violation S hS' =>
       simp only [sizeOut, Option.some.injEq] at ho
       subst ho
-      exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hh) (hT _ _ hh) (Memo.sourcesOf_single hh)))
+      exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hh) (Memo.sourcesOf_single hh)))
     | val v => exact passed_of_exact hS (Or.inr (Or.inl (Memo.sourcesOf_val hh)))
   | prim hg ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl) hg.sourcesOf ho))
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict hg.sourcesOf ho))
   | range hg ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl) hg.sourcesOf ho))
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict hg.sourcesOf ho))
   | lower hg ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl) hg.sourcesOf ho))
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict hg.sourcesOf ho))
   | upper hg ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl) hg.sourcesOf ho))
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict hg.sourcesOf ho))
   | member hg ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl) hg.sourcesOf ho))
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict hg.sourcesOf ho))
   | and hg ho =>
     rcases junction_cases ho with ⟨rfl, _⟩ | ⟨rfl, _, hall⟩ | ⟨hm', _, _⟩
     · exact passed_of_exact hS (Or.inr (Or.inr ⟨rfl, fun hn => hn _ rfl, by simp [Expr.Absorbing]⟩))
@@ -226,10 +197,9 @@ theorem Step.passed {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Out
         rw [hg.sourcesOf]
         exact Outcome.all_val_sources hall)))
     · exact passed_of_exact hS (Or.inl (by
-        rw [(mayYet_sources hm').1]
+        rw [Outcome.combined_sources hm']
         unfold ReadSources
-        rw [hg.sourcesOf]
-        rfl))
+        rw [hg.sourcesOf]))
   | or hg ho =>
     rcases junction_cases ho with ⟨rfl, _⟩ | ⟨rfl, _, hall⟩ | ⟨hm', _, _⟩
     · exact passed_of_exact hS (Or.inr (Or.inr ⟨rfl, fun hn => hn _ rfl, by simp [Expr.Absorbing]⟩))
@@ -237,36 +207,35 @@ theorem Step.passed {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Out
         rw [hg.sourcesOf]
         exact Outcome.all_val_sources hall)))
     · exact passed_of_exact hS (Or.inl (by
-        rw [(mayYet_sources hm').1]
+        rw [Outcome.combined_sources hm']
         unfold ReadSources
-        rw [hg.sourcesOf]
-        rfl))
+        rw [hg.sourcesOf]))
   | choose hc =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hc.pure hP) (hc.tidy hT) hc.sourcesOf))
+    exact passed_of_exact hS (Or.inl (ex_pass (hc.tidy hT) hc.sourcesOf))
   | violate hg ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl) hg.sourcesOf ho))
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict hg.sourcesOf ho))
   | append hg ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl) hg.sourcesOf ho))
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict hg.sourcesOf ho))
   | map hl _ => exact passed_of_exact hS (Or.inr (Or.inl (Memo.sourcesOf_val hl)))
   | mapNone hl hn =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hl) (hT _ _ hl) (Memo.sourcesOf_single hl)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hl) (Memo.sourcesOf_single hl)))
   | filter hl _ hg ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl)
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict
       ((Memo.sourcesOf_cons_val hl).trans hg.sourcesOf) ho))
   | filterNone hl hn =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hl) (hT _ _ hl) (Memo.sourcesOf_single hl)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hl) (Memo.sourcesOf_single hl)))
   | sort hl _ hg ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl)
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict
       ((Memo.sourcesOf_cons_val hl).trans hg.sourcesOf) ho))
   | sortNone hl hn =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hl) (hT _ _ hl) (Memo.sourcesOf_single hl)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hl) (Memo.sourcesOf_single hl)))
   | find hl hva hfd =>
     rcases hfd.sourcesOf with h1 | h1
-    · exact passed_of_exact hS (Or.inl (ex_pass (hfd.pure hP) (hfd.tidy hT)
+    · exact passed_of_exact hS (Or.inl (ex_pass (hfd.tidy hT)
         ((Memo.sourcesOf_cons_val hl).trans h1)))
     · exact passed_of_exact hS (Or.inr (Or.inl ((Memo.sourcesOf_cons_val hl).trans h1)))
   | findNone hl hn =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hl) (hT _ _ hl) (Memo.sourcesOf_single hl)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hl) (Memo.sourcesOf_single hl)))
   | any hl _ hg ho =>
     rcases junction_cases ho with ⟨rfl, _⟩ | ⟨rfl, _, hall⟩ | ⟨hm', _, _⟩
     · exact passed_of_exact hS (Or.inr (Or.inr ⟨rfl, fun hn => hn _ rfl, by simp [Expr.Absorbing]⟩))
@@ -274,12 +243,11 @@ theorem Step.passed {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Out
         rw [Memo.sourcesOf_cons_val hl, hg.sourcesOf]
         exact Outcome.all_val_sources hall)))
     · exact passed_of_exact hS (Or.inl (by
-        rw [(mayYet_sources hm').1]
+        rw [Outcome.combined_sources hm']
         unfold ReadSources
-        rw [Memo.sourcesOf_cons_val hl, hg.sourcesOf]
-        rfl))
+        rw [Memo.sourcesOf_cons_val hl, hg.sourcesOf]))
   | anyNone hl hn =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hl) (hT _ _ hl) (Memo.sourcesOf_single hl)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hl) (Memo.sourcesOf_single hl)))
   | all hl _ hg ho =>
     rcases junction_cases ho with ⟨rfl, _⟩ | ⟨rfl, _, hall⟩ | ⟨hm', _, _⟩
     · exact passed_of_exact hS (Or.inr (Or.inr ⟨rfl, fun hn => hn _ rfl, by simp [Expr.Absorbing]⟩))
@@ -287,47 +255,46 @@ theorem Step.passed {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Out
         rw [Memo.sourcesOf_cons_val hl, hg.sourcesOf]
         exact Outcome.all_val_sources hall)))
     · exact passed_of_exact hS (Or.inl (by
-        rw [(mayYet_sources hm').1]
+        rw [Outcome.combined_sources hm']
         unfold ReadSources
-        rw [Memo.sourcesOf_cons_val hl, hg.sourcesOf]
-        rfl))
+        rw [Memo.sourcesOf_cons_val hl, hg.sourcesOf]))
   | allNone hl hn =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hl) (hT _ _ hl) (Memo.sourcesOf_single hl)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hl) (Memo.sourcesOf_single hl)))
   | sum hl _ hg ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl)
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict
       ((Memo.sourcesOf_cons_val hl).trans hg.sourcesOf) ho))
   | sumNone hl hn =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hl) (hT _ _ hl) (Memo.sourcesOf_single hl)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hl) (Memo.sourcesOf_single hl)))
   | product hl _ hg ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl)
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict
       ((Memo.sourcesOf_cons_val hl).trans hg.sourcesOf) ho))
   | productNone hl hn =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hl) (hT _ _ hl) (Memo.sourcesOf_single hl)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hl) (Memo.sourcesOf_single hl)))
   | top hg ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl) hg.sourcesOf ho))
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict hg.sourcesOf ho))
   | first hl _ hfd =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hfd.pure hP) (hfd.tidy hT)
+    exact passed_of_exact hS (Or.inl (ex_pass (hfd.tidy hT)
       ((Memo.sourcesOf_cons_val hl).trans hfd.sourcesOf)))
   | firstEmpty hl _ => exact passed_of_exact hS (Or.inr (Or.inl (Memo.sourcesOf_val hl)))
   | firstNone hl hn =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hl) (hT _ _ hl) (Memo.sourcesOf_single hl)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hl) (Memo.sourcesOf_single hl)))
   | last hl _ ht hfd =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hfd.pure hP) (hfd.tidy hT)
+    exact passed_of_exact hS (Or.inl (ex_pass (hfd.tidy hT)
       ((Memo.sourcesOf_cons_val hl).trans hfd.sourcesOf)))
   | lastEmpty hl _ => exact passed_of_exact hS (Or.inr (Or.inl (Memo.sourcesOf_val hl)))
   | lastNone hl hn =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hl) (hT _ _ hl) (Memo.sourcesOf_single hl)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hl) (Memo.sourcesOf_single hl)))
   | unique hl _ hk ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl)
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict
       ((Memo.sourcesOf_cons_val hl).trans hk.sourcesOf) ho))
   | uniqueNone hl hn =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hl) (hT _ _ hl) (Memo.sourcesOf_single hl)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hl) (Memo.sourcesOf_single hl)))
   | index hl _ hk ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl)
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict
       ((Memo.sourcesOf_cons_val hl).trans hk.sourcesOf) ho))
   | indexNone hl hn =>
-    exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hl) (hT _ _ hl) (Memo.sourcesOf_single hl)))
+    exact passed_of_exact hS (Or.inl (ex_pass (hT _ _ hl) (Memo.sourcesOf_single hl)))
   | lookup hg ho =>
-    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl) hg.sourcesOf ho))
+    exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict hg.sourcesOf ho))
 
 end Lemma.Ir

@@ -32,7 +32,7 @@ theorem wfExprs_of_distinct {N : List ir.program.Node}
 theorem exprs_intern_wf (E : ir.program.Exprs) (node : ir.program.Node)
     (hw : WfExprs E.nodes.val) (hd : DistinctNodes E.nodes.val) (hn : NodeValid node)
     (hparts : ∀ j ∈ nodeParts node, j < E.nodes.val.length)
-    (hcap : E.nodes.val.length < Usize.max) :
+    (hx : ExprsIndexAgrees E) (hcap : E.nodes.val.length + 2 ≤ Usize.max) :
     ir.program.Exprs.intern E node ⦃ r =>
       InternSays E node r ∧ WfExprs r.2.nodes.val ∧ DistinctNodes r.2.nodes.val ∧
       r.1.val < r.2.nodes.val.length ∧ r.2.nodes.val[r.1.val]? = some node ∧
@@ -40,14 +40,14 @@ theorem exprs_intern_wf (E : ir.program.Exprs) (node : ir.program.Node)
   have hE : ∀ n ∈ E.nodes.val, NodeValid n := fun n hn' => by
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hn'
     exact hw.2.2 i n hi
-  apply spec_mono (exprs_intern_spec E node hE hn hcap)
+  apply spec_mono (exprs_intern_spec E node hE hn hx (fun i j hi hj => hd i j node hi hj) hcap)
   intro r hr0
   have hr : InternSays E node r := hr0
   have hdist := InternSays.distinct hr hd
   refine ⟨hr, ?_, hdist, ?_, ?_, ?_⟩
   · apply wfExprs_of_distinct _ _ hdist
     · intro i n hi
-      rcases hr with ⟨h1, _⟩ | ⟨h1, _⟩
+      rcases hr.1 with ⟨h1, _⟩ | ⟨h1, _⟩
       · rw [h1] at hi; exact hw.1 i n hi
       · rw [h1] at hi
         by_cases hl : i < E.nodes.val.length
@@ -60,14 +60,14 @@ theorem exprs_intern_wf (E : ir.program.Exprs) (node : ir.program.Node)
           exact hparts
     · intro i n hi
       exact (InternSays.valid hr hE hn) n (List.mem_of_getElem? hi)
-  · rcases hr with ⟨h1, h2, _⟩ | ⟨h1, h2, _⟩
+  · rcases hr.1 with ⟨h1, h2, -⟩ | ⟨h1, h2, _⟩
     · rw [h1]; exact (List.getElem?_eq_some_iff.mp h2).1
     · rw [h1]; simp [h2]
-  · rcases hr with ⟨h1, h2, _⟩ | ⟨h1, h2, _⟩
+  · rcases hr.1 with ⟨h1, h2, -⟩ | ⟨h1, h2, _⟩
     · rw [h1]; exact h2
     · rw [h1, h2]; simp
   · intro e he
-    rcases hr with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩
+    rcases hr.1 with ⟨h1, h2, -⟩ | ⟨h1, h2, -⟩
     · rw [h1]
       have hL : (E.nodes.val ++ [node])[E.nodes.val.length]? = some node := by simp
       have hI : (E.nodes.val ++ [node])[r.1.val]? = some node := by

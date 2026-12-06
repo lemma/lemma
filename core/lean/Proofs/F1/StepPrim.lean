@@ -41,7 +41,7 @@ theorem f1_mapM_value_all {os : List Outcome} {xs : List Value}
 answer: they are bounded, and so is what the primitive gives of them. -/
 theorem f1_prim_side {c : Ctx} {L : Limits} {es E : List Entry} {Φ : Frame} {op : Op}
     {xs : List Expr} (hS : Setup c c.ann L) (hA : IsAnswer c es) (hE : IsAnswer c E)
-    (hall : ∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i)
+    (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (hent : HasEntry E ⟨Φ, .prim op xs⟩) :
     ∀ (os' : List Outcome) (vals : List Value),
       Gets (Memo.ofEntries es) (xs.map fun e => (⟨Φ, e⟩ : Place)) os' →
@@ -78,8 +78,8 @@ theorem f1_prim_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : ev
     (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Prim o v))
     (reads : alloc.vec.Vec eval.outcome.Place)
     (hreads : eval.reads.places_of place.frame (alloc.vec.Vec.deref v) = ok reads) :
-    eval.steps.step ctx heap memo place = F1Phase memo reads heap
-      (fun vs => eval.outcomes.prim_out ctx heap place.frame o (alloc.vec.Vec.deref vs)) := by
+    eval.steps.step ctx heap memo place 0#usize = F1Phase memo reads heap
+      (fun h vs => eval.outcomes.prim_out ctx h place.frame o (alloc.vec.Vec.deref vs)) := by
   unfold eval.steps.step
   rw [f1_node_index ctx place _ hn]
   simp only [bind_ok]
@@ -92,18 +92,15 @@ theorem f1_prim_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : ev
 theorem f1_stepAt_prim {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
     {op : Op} {xs : List Expr} (henv : StepEnv ctx heap c L memo es)
-    (hfr : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.prim op xs))
-    (hE : ∃ E : List Entry, IsAnswer c E ∧
-      (∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i) ∧
-      HasEntry E ⟨Φ, .prim op xs⟩) :
+    (hE : StepSide c (Memo.ofEntries es) ⟨Φ, .prim op xs⟩) :
     F1Body ctx heap c memo es place ⟨Φ, .prim op xs⟩ (fun _ _ => 16) 16 := by
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have hp : ProgramRep ctx.program c.prog := henv.1.1
   have hroomE := henv.2.2.2.2.2.2.2.1
   have hroom : heap.cells.val.length + 16 < Usize.max := by unfold HeapRoom at hroomE; omega
   have h2 : 2 * nameLimit < Usize.max := by unfold HeapRoom at hroomE; unfold nameLimit; omega
-  obtain ⟨E, hEa, hEall, hent⟩ := hE
   cases hex with
   | @prim _ o v es' hn he =>
     obtain ⟨reads, hreads, hrl⟩ := s1_spec_exists (f1_places_of place.frame (alloc.vec.Vec.deref v))
@@ -115,14 +112,14 @@ theorem f1_stepAt_prim {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       (fun vals => (∀ x ∈ vals, x.DimBounded) ∧
         ∀ o', primOut c Φ (opIr o) vals = some o' → o'.DimBounded)
       (primOut c Φ (opIr o)) ?_
-      (fun vs => eval.outcomes.prim_out ctx heap place.frame o (alloc.vec.Vec.deref vs)) ?_ ?_ ?_ ?_
+      (fun h vs => eval.outcomes.prim_out ctx h place.frame o (alloc.vec.Vec.deref vs)) ?_ ?_ ?_ ?_
     · intro os' vals hg hvals
-      exact f1_prim_side henv.2.2.2.2.1 henv.2.2.2.2.2.2.1 hEa hEall hent os' vals hg hvals
+      exact hE.prim _ _ rfl os' vals hg hvals
     · exact f1_prim_exec ctx heap memo place o v hn reads hreads
     · intro vs xs' hvs hside
       have hvs' := f1_vals_of hvs
       obtain ⟨⟨r, heap'⟩, hr, hg, hrep⟩ := s1_spec_exists
-        (prim_out_spec hp henv.2.1.1 hwf henv.2.2.2.1 (f1_env_small henv) (by omega) h2 hfr o
+        (prim_out_spec hp henv.2.1.2.2.2.2 henv.2.1.1 hwf henv.2.2.2.1 (f1_env_small henv) (by omega) h2 hfr o
           (alloc.vec.Vec.deref vs) xs' hvs' hside.1 (fun v hv => hside.2 _ hv))
       refine ⟨?_, ?_⟩
       · intro o2 heap2 h2e

@@ -113,8 +113,8 @@ inductive Requirement where
   | match_ (values : List Value)
   /-- Unmet when a key range contains no value. -/
   | keyContainsValue (r : Value)
-  /-- Unmet when two keys conflict. -/
-  | keysDistinct (k k' : List Value)
+  /-- Unmet when a key conflicts with the key of another row. -/
+  | keysDistinct (k : List Value)
   /-- Unmet when the program raises the goal. -/
   | stated (goal : Nat) (values : List Value)
 

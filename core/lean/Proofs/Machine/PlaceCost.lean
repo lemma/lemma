@@ -3,11 +3,12 @@ public import Proofs.Machine.TypedFacts
 public import Proofs.Machine.Run
 public import Proofs.Apply.Depth
 
-/-! Package R7: `PlaceCostBound`. A place of an answer costs at most `2^30` cells to read the value
-that the request supplies and to make its arguments, positions and factors: a request value is at
+/-! Package R7: `PlaceCostBound`. A place of an answer costs at most `2^29` cells to read the value
+that the request supplies or to make its arguments, positions and factors: a request value is at
 most `2^29` cells (`Ctx.RequestRepresentable`), an expression has at most `2^28` parts, and a frame
 has a binder for some of the at most `2^28` expressions of the program that enclose the place
-(`Program.Counted`). -/
+(`Program.Counted`); only a `given` reads a request value, and only an application or a unit has a
+shape. -/
 
 @[expose] public section
 
@@ -62,6 +63,8 @@ theorem placeCostBound_proof : PlaceCostBound := by
         omega
       · rw [hx] at hh; cases hh
     · omega
+  have hone : suppliedCost c e.place = 0 ∨ shapeCost e.place = 0 := by
+    cases hx : e.place.expr <;> simp [suppliedCost, shapeCost, hx]
   omega
 
 end Lemma.Machine

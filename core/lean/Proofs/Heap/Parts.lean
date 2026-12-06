@@ -1,299 +1,638 @@
 module
-public import Proofs.Heap.RepInj
-public import Proofs.Heap.Mono
-public import Proofs.Heap.Complete
+public import Proofs.Heap.Same
+public import Proofs.Heap.Nodes
 
-/-! What a well formed heap and a representation give: an id stands for one value. -/
+/-! The parts of a well formed heap, its cells closed (their parts are earlier cells and their
+ranges lie in chunks), and the representations at the old ids of an extension of the heap or of the
+table of the program, which are those of the heap (`Down`). -/
 
 @[expose] public section
 
-open Aeneas Aeneas.Std Lemma.Proofs
+open Aeneas Aeneas.Std Result Lemma.Proofs
 
 namespace Lemma.Link.HeapSpec
 
-open Lean Elab Tactic Meta in
-/-- Case analysis on the last hypothesis. -/
-elab "cases_last" : tactic => do
-  let g ← getMainGoal
-  let decl := (← g.getDecl).lctx.lastDecl.get!
-  let subgoals ← g.cases decl.fvarId
-  replaceMainGoal (subgoals.map (·.mvarId)).toList
+open Lemma.Ir Lemma.Link
 
-open Lemma.Ir Lemma.Link Lemma.Link.Lists
+/-! ## The parts of a well formed heap -/
 
-theorem natRep_fun {u : Usize} {a b : Nat} (ha : NatRep u a) (hb : NatRep u b) : a = b :=
-  ha.1.symm.trans hb.1
+/-- The heap is well formed but for the empty key at 0: what `Heap::intern` keeps. -/
+def HeapInv (nodes : List ir.program.Node) (heap : eval.heap.Heap) : Prop :=
+  (∀ i c, heap.cells.val[i]? = some c → ∀ j ∈ cellParts heap c, j < i) ∧
+    (∀ i j k, PathRep heap i k → PathRep heap j k → i = j) ∧
+    (∀ i j v, ValueRep nodes heap i v → ValueRep nodes heap j v → i = j) ∧
+    (∀ i j t, ThunkRep nodes heap i t → ThunkRep nodes heap j t → i = j) ∧
+    (∀ i j I, InstanceRep nodes heap i I → InstanceRep nodes heap j I → i = j) ∧
+    (∀ i j Φ, FrameRep nodes heap i Φ → FrameRep nodes heap j Φ → i = j) ∧
+    (∀ i j s, SubjectRep nodes heap i s → SubjectRep nodes heap j s → i = j) ∧
+    (∀ i j s, SourceRep nodes heap i s → SourceRep nodes heap j s → i = j) ∧
+    (∀ i j ss, SourcesRep nodes heap i ss → SourcesRep nodes heap j ss → i = j) ∧
+    (∀ (i : Nat) (c : eval.heap.Cell), heap.cells.val[i]? = some c → CellValid heap c) ∧
+    (∀ (i : Nat) (c : eval.heap.Cell), heap.cells.val[i]? = some c →
+      CellInRange heap nodes.length c) ∧
+    IndexAgrees heap ∧ ChunksFew heap ∧
+    (∀ (i j : Nat) (ci cj : eval.heap.Cell), heap.cells.val[i]? = some ci →
+      heap.cells.val[j]? = some cj → eval.heap.view heap ci = eval.heap.view heap cj → i = j)
 
-theorem optNatRep_fun {o : Option Usize} {a b : Option Nat} (ha : OptNatRep o a)
-    (hb : OptNatRep o b) : a = b := by
-  cases o <;> cases a <;> cases b <;> simp only [OptNatRep] at ha hb
-  all_goals first | rfl | exact congrArg some (natRep_fun ha hb)
-
-theorem segRep_fun {s : eval.heap.Seg} {g g' : Segment} (h : SegRep s g) (h' : SegRep s g') :
-    g = g' := by
-  cases s <;> cases g <;> cases g' <;> simp only [SegRep] at h h'
-  all_goals (congr 1; exact natRep_fun h h')
-
-theorem pathRep_fun {cells : List eval.heap.Cell} {i : Nat} {k : Key} (h : PathRep cells i k) :
-    ∀ {k' : Key}, PathRep cells i k' → k = k' := by
-  induction h with
-  | nil h0 =>
-    intro k' h'
-    rcases path_inv h' with ⟨_, rfl⟩ | ⟨p', s', k0', g', h0', _, _, rfl⟩
-    · rfl
-    · rw [h0] at h0'; cases h0'
-  | push h0 hp hs ih =>
-    intro k' h'
-    rcases path_inv h' with ⟨h0', rfl⟩ | ⟨p', s', k0', g', h0', hp', hs', rfl⟩
-    · rw [h0] at h0'; cases h0'
-    · rw [h0] at h0'
-      cases h0'
-      rw [ih hp', segRep_fun hs hs']
-
-theorem dim_fun {v : List (Usize × I64)} {d e : Dimension} (hd : DimListRep v d)
-    (he : DimListRep v e) : d = e := (dim_inj hd he).mp rfl
-
-theorem meas_fun {m : ir.syntax.Meas} {a b : Meas} (ha : MeasRep m a) (hb : MeasRep m b) : a = b :=
-  (meas_inj ha hb).mp rfl
-
-open Lean Elab Tactic Meta in
-/-- The remaining goals of the functional lemmas: conjunctions of equalities that the hypotheses
-of the derivation, or `hexpr`, give. -/
-macro "fun_close " e:term : tactic => `(tactic| (
-  try (repeat' apply And.intro)
-  all_goals first
-    | assumption
-    | (apply $e <;> assumption)
-    | (apply meas_fun <;> assumption)
-    | (apply natRep_fun <;> assumption)
-    | (apply optNatRep_fun <;> assumption)
-    | (apply pathRep_fun <;> assumption)
-    | (apply_assumption; assumption)
-    | (apply_assumption; apply_assumption; assumption)))
-
-theorem heapRep_functional {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    (hexpr : ∀ i e e', ExprRep nodes i e → ExprRep nodes i e' → e = e') :
-    (∀ i v, ValueRep nodes cells i v → ∀ v', ValueRep nodes cells i v' → v = v') ∧
-    (∀ i v, ThunkRep nodes cells i v → ∀ v', ThunkRep nodes cells i v' → v = v') ∧
-    (∀ i v, InstanceRep nodes cells i v → ∀ v', InstanceRep nodes cells i v' → v = v') ∧
-    (∀ i v, FrameRep nodes cells i v → ∀ v', FrameRep nodes cells i v' → v = v') := by
-  refine ⟨fun i v h => ?_, fun i v h => ?_, fun i v h => ?_, fun i v h => ?_⟩
-  · refine ValueRep.rec
-        (motive_1 := fun i v _ => ∀ v', ValueRep nodes cells i v' → v = v')
-        (motive_2 := fun i v _ => ∀ v', ThunkRep nodes cells i v' → v = v')
-        (motive_3 := fun i v _ => ∀ v', InstanceRep nodes cells i v' → v = v')
-        (motive_4 := fun i v _ => ∀ v', FrameRep nodes cells i v' → v = v')
-        (motive_5 := fun a b _ => ∀ b', InstArgsRep nodes cells a b' → b = b')
-        (motive_6 := fun a b _ => ∀ b', BindsRep nodes cells a b' → b = b')
-        (motive_7 := fun a b _ => ∀ b', RowsRep nodes cells a b' → b = b')
-        (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes cells) a b' → b = b')
-        (motive_9 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes cells) a b' → b = b') ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h <;>
-      intros <;> cases_last <;> simp_all <;> fun_close hexpr
-  · refine ThunkRep.rec
-        (motive_1 := fun i v _ => ∀ v', ValueRep nodes cells i v' → v = v')
-        (motive_2 := fun i v _ => ∀ v', ThunkRep nodes cells i v' → v = v')
-        (motive_3 := fun i v _ => ∀ v', InstanceRep nodes cells i v' → v = v')
-        (motive_4 := fun i v _ => ∀ v', FrameRep nodes cells i v' → v = v')
-        (motive_5 := fun a b _ => ∀ b', InstArgsRep nodes cells a b' → b = b')
-        (motive_6 := fun a b _ => ∀ b', BindsRep nodes cells a b' → b = b')
-        (motive_7 := fun a b _ => ∀ b', RowsRep nodes cells a b' → b = b')
-        (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes cells) a b' → b = b')
-        (motive_9 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes cells) a b' → b = b') ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h <;>
-      intros <;> cases_last <;> simp_all <;> fun_close hexpr
-  · refine InstanceRep.rec
-        (motive_1 := fun i v _ => ∀ v', ValueRep nodes cells i v' → v = v')
-        (motive_2 := fun i v _ => ∀ v', ThunkRep nodes cells i v' → v = v')
-        (motive_3 := fun i v _ => ∀ v', InstanceRep nodes cells i v' → v = v')
-        (motive_4 := fun i v _ => ∀ v', FrameRep nodes cells i v' → v = v')
-        (motive_5 := fun a b _ => ∀ b', InstArgsRep nodes cells a b' → b = b')
-        (motive_6 := fun a b _ => ∀ b', BindsRep nodes cells a b' → b = b')
-        (motive_7 := fun a b _ => ∀ b', RowsRep nodes cells a b' → b = b')
-        (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes cells) a b' → b = b')
-        (motive_9 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes cells) a b' → b = b') ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h <;>
-      intros <;> cases_last <;> simp_all <;> fun_close hexpr
-  · refine FrameRep.rec
-        (motive_1 := fun i v _ => ∀ v', ValueRep nodes cells i v' → v = v')
-        (motive_2 := fun i v _ => ∀ v', ThunkRep nodes cells i v' → v = v')
-        (motive_3 := fun i v _ => ∀ v', InstanceRep nodes cells i v' → v = v')
-        (motive_4 := fun i v _ => ∀ v', FrameRep nodes cells i v' → v = v')
-        (motive_5 := fun a b _ => ∀ b', InstArgsRep nodes cells a b' → b = b')
-        (motive_6 := fun a b _ => ∀ b', BindsRep nodes cells a b' → b = b')
-        (motive_7 := fun a b _ => ∀ b', RowsRep nodes cells a b' → b = b')
-        (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes cells) a b' → b = b')
-        (motive_9 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes cells) a b' → b = b') ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h <;>
-      intros <;> cases_last <;> simp_all <;> fun_close hexpr
-
-/-! ## The new heap -/
-
-theorem heap_new_spec (nodes : List ir.program.Node) :
-    ∃ heap : eval.heap.Heap, eval.heap.Heap.new = Result.ok heap ∧
-      heap.cells.val = [eval.heap.Cell.PathEnd] ∧
-      WfHeap nodes heap.cells.val ∧ PathRep heap.cells.val 0 [] := by
-  unfold eval.heap.Heap.new
-  have hlen : (alloc.vec.Vec.new eval.heap.Cell).val.length < Usize.max := by
-    simp [alloc.vec.Vec.new]
-    scalar_tac
-  obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec (alloc.vec.Vec.new eval.heap.Cell)
-    eval.heap.Cell.PathEnd hlen)
-  rw [hv]
-  have hc : v.val = [eval.heap.Cell.PathEnd] := by simpa [alloc.vec.Vec.new] using hvv
-  have hone : ∀ (i : Nat) (c : eval.heap.Cell), [eval.heap.Cell.PathEnd][i]? = some c →
-      i = 0 ∧ c = eval.heap.Cell.PathEnd := by
-    intro i c h
-    cases i with
-    | zero => simpa using h.symm
-    | succ i => simp at h
-  have hpath : ∀ i k, PathRep [eval.heap.Cell.PathEnd] i k → i = 0 ∧ k = [] := by
-    intro i k h
-    rcases path_inv h with ⟨h0, rfl⟩ | ⟨p, s, k0, g, h0, _, _, rfl⟩
-    · exact ⟨(hone _ _ h0).1, rfl⟩
-    · exact absurd (hone _ _ h0).2 (by simp)
-  have hnone : ∀ (i : Nat) (c : eval.heap.Cell), [eval.heap.Cell.PathEnd][i]? = some c →
-      c = eval.heap.Cell.PathEnd := fun i c h => (hone i c h).2
-  refine ⟨⟨v⟩, by simp, hc, ?_, ?_⟩
-  · show WfHeap nodes v.val
-    rw [hc]
-    refine ⟨rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · intro i c hic j hj
-      rw [hnone i c hic] at hj
-      simp [cellParts] at hj
-    · intro i j k hi hj
-      rw [(hpath _ _ hi).1, (hpath _ _ hj).1]
-    · intro i j v h; cases h <;> exact absurd (hnone _ _ ‹_›) (by simp)
-    · intro i j v h; cases h <;> exact absurd (hnone _ _ ‹_›) (by simp)
-    · intro i j v h; cases h; exact absurd (hnone _ _ ‹_›) (by simp)
-    · intro i j v h; cases h; exact absurd (hnone _ _ ‹_›) (by simp)
-    · intro i j v h; cases h; exact absurd (hnone _ _ ‹_›) (by simp)
-    · intro i j v h; cases h; exact absurd (hnone _ _ ‹_›) (by simp)
-    · intro i c hic; rw [hnone i c hic]; trivial
-    · intro i c hic; rw [hnone i c hic]; trivial
-  · show PathRep v.val 0 []
-    rw [hc]
-    exact .nil rfl
-
-/-! ## Extending the heap -/
-
-theorem nodesMono_refl (nodes : List ir.program.Node) : NodesMono nodes nodes := fun _ _ h => h
-
-theorem partsBelow_prefix {cs t : List eval.heap.Cell} (hb : PartsBelow (cs ++ t)) :
-    PartsBelow cs := by
-  intro i c hic
-  have hi := (List.getElem?_eq_some_iff.mp hic).1
-  exact hb i c (by rw [List.getElem?_append_left hi]; exact hic)
-
-/-- Reading an extension of the heap at an old id is reading the heap. -/
-theorem value_trunc {nodes : List ir.program.Node} {cs : List eval.heap.Cell} (t : List eval.heap.Cell)
-    (hb : PartsBelow (cs ++ t)) {i : Nat} {v : Value} (h : ValueRep nodes (cs ++ t) i v)
-    (hi : i < cs.length) : ValueRep nodes cs i v := by
-  induction t using List.reverseRecOn with
-  | nil => simpa using h
-  | append_singleton t c ih =>
-    rw [← List.append_assoc] at h hb
-    have hb' : PartsBelow (cs ++ t) := partsBelow_prefix hb
-    exact ih hb' (repDown hb' h (by simp; omega)) |> fun x => x
-
-theorem thunk_trunc {nodes : List ir.program.Node} {cs : List eval.heap.Cell} (t : List eval.heap.Cell)
-    (hb : PartsBelow (cs ++ t)) {i : Nat} {v : Ir.Thunk} (h : ThunkRep nodes (cs ++ t) i v)
-    (hi : i < cs.length) : ThunkRep nodes cs i v := by
-  induction t using List.reverseRecOn with
-  | nil => simpa using h
-  | append_singleton t c ih =>
-    rw [← List.append_assoc] at h hb
-    have hb' : PartsBelow (cs ++ t) := partsBelow_prefix hb
-    exact ih hb' (thunkDown hb' h (by simp; omega))
-
-theorem instance_trunc {nodes : List ir.program.Node} {cs : List eval.heap.Cell} (t : List eval.heap.Cell)
-    (hb : PartsBelow (cs ++ t)) {i : Nat} {v : Instance} (h : InstanceRep nodes (cs ++ t) i v)
-    (hi : i < cs.length) : InstanceRep nodes cs i v := by
-  induction t using List.reverseRecOn with
-  | nil => simpa using h
-  | append_singleton t c ih =>
-    rw [← List.append_assoc] at h hb
-    have hb' : PartsBelow (cs ++ t) := partsBelow_prefix hb
-    exact ih hb' (instanceDown hb' h (by simp; omega))
-
-theorem frame_trunc {nodes : List ir.program.Node} {cs : List eval.heap.Cell} (t : List eval.heap.Cell)
-    (hb : PartsBelow (cs ++ t)) {i : Nat} {v : Frame} (h : FrameRep nodes (cs ++ t) i v)
-    (hi : i < cs.length) : FrameRep nodes cs i v := by
-  induction t using List.reverseRecOn with
-  | nil => simpa using h
-  | append_singleton t c ih =>
-    rw [← List.append_assoc] at h hb
-    have hb' : PartsBelow (cs ++ t) := partsBelow_prefix hb
-    exact ih hb' (frameDown hb' h (by simp; omega))
-
-theorem path_trunc {cs : List eval.heap.Cell} (t : List eval.heap.Cell)
-    (hb : PartsBelow (cs ++ t)) {i : Nat} {k : Key} (h : PathRep (cs ++ t) i k)
-    (hi : i < cs.length) : PathRep cs i k := by
-  induction t using List.reverseRecOn with
-  | nil => simpa using h
-  | append_singleton t c ih =>
-    rw [← List.append_assoc] at h hb
-    have hb' : PartsBelow (cs ++ t) := partsBelow_prefix hb
-    exact ih hb' (pathDown hb' h (by simp; omega))
-
-/-- The representations are kept when the heap is extended (`HeapExtends`). -/
-theorem heapExtends_value {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hext : HeapExtends h h') {i : Nat} {v : Value} (hv : ValueRep nodes h.cells.val i v) :
-    ValueRep nodes h'.cells.val i v :=
-  valueRep_mono (nodesMono_refl nodes) (CellsMono.of_prefix hext) hv
-
-theorem heapExtends_thunk {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hext : HeapExtends h h') {i : Nat} {v : Ir.Thunk} (hv : ThunkRep nodes h.cells.val i v) :
-    ThunkRep nodes h'.cells.val i v :=
-  thunkRep_mono (nodesMono_refl nodes) (CellsMono.of_prefix hext) hv
-
-theorem heapExtends_instance {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hext : HeapExtends h h') {i : Nat} {v : Instance} (hv : InstanceRep nodes h.cells.val i v) :
-    InstanceRep nodes h'.cells.val i v :=
-  instanceRep_mono (nodesMono_refl nodes) (CellsMono.of_prefix hext) hv
-
-theorem heapExtends_frame {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hext : HeapExtends h h') {i : Nat} {v : Frame} (hv : FrameRep nodes h.cells.val i v) :
-    FrameRep nodes h'.cells.val i v :=
-  frameRep_mono (nodesMono_refl nodes) (CellsMono.of_prefix hext) hv
-
-theorem heapExtends_path {h h' : eval.heap.Heap} (hext : HeapExtends h h') {i : Nat} {k : Key}
-    (hp : PathRep h.cells.val i k) : PathRep h'.cells.val i k :=
-  pathRep_mono (CellsMono.of_prefix hext) hp
-
-theorem heapExtends_subject {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hext : HeapExtends h h') {i : Nat} {v : Subject} (hv : SubjectRep nodes h.cells.val i v) :
-    SubjectRep nodes h'.cells.val i v :=
-  subjectRep_mono (nodesMono_refl nodes) (CellsMono.of_prefix hext) hv
-
-theorem heapExtends_source {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hext : HeapExtends h h') {i : Nat} {v : Source} (hv : SourceRep nodes h.cells.val i v) :
-    SourceRep nodes h'.cells.val i v :=
-  sourceRep_mono (nodesMono_refl nodes) (CellsMono.of_prefix hext) hv
-
-theorem heapExtends_outcome {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hext : HeapExtends h h') {o : eval.outcome.Outcome} {p : Outcome}
-    (hv : OutcomeRep nodes h.cells.val o p) : OutcomeRep nodes h'.cells.val o p :=
-  outcomeRep_mono (nodesMono_refl nodes) (CellsMono.of_prefix hext) hv
-
-theorem heapExtends_place {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hext : HeapExtends h h') {o : eval.outcome.Place} {p : Place}
-    (hv : PlaceRep nodes h.cells.val o p) : PlaceRep nodes h'.cells.val o p :=
-  placeRep_mono (nodesMono_refl nodes) (CellsMono.of_prefix hext) hv
-
-theorem heapExtends_memo {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hext : HeapExtends h h') {m : eval.outcome.Memo} {es : List Entry}
-    (hv : MemoRep nodes h.cells.val m es) : MemoRep nodes h'.cells.val m es :=
-  memoRep_mono (nodesMono_refl nodes) (CellsMono.of_prefix hext) hv
-
-theorem heapExtends_refl (h : eval.heap.Heap) : HeapExtends h h := List.prefix_refl _
-
-theorem heapExtends_trans {h h' h'' : eval.heap.Heap} (a : HeapExtends h h') (b : HeapExtends h' h'') :
-    HeapExtends h h'' := List.IsPrefix.trans a b
-
-/-- Ids are equal exactly when the values are (on a well formed heap). -/
-theorem wfHeap_value_iff {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
-    (hwf : WfHeap nodes cs) {i j : Nat} {v w : Value} (hi : ValueRep nodes cs i v)
-    (hj : ValueRep nodes cs j w) (hexpr : ∀ i e e', ExprRep nodes i e → ExprRep nodes i e' → e = e') :
-    i = j ↔ v = w := by
+theorem wfHeap_iff {nodes : List ir.program.Node} {heap : eval.heap.Heap} :
+    WfHeap nodes heap ↔
+      heap.cells.val[0]? = some .PathEnd ∧ HeapInv nodes heap ∧ LookupsAgree heap := by
   constructor
-  · rintro rfl; exact (heapRep_functional hexpr).1 _ _ hi _ hj
-  · rintro rfl; exact hwf.2.2.2.1 _ _ _ hi hj
+  · rintro ⟨a, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, l⟩
+    exact ⟨a, ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14⟩, l⟩
+  · rintro ⟨a, ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14⟩, l⟩
+    exact ⟨a, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, l⟩
+
+section Parts
+
+variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+
+theorem HeapInv.below (hw : HeapInv nodes heap) :
+    ∀ i c, heap.cells.val[i]? = some c → ∀ j ∈ cellParts heap c, j < i := hw.1
+theorem HeapInv.path (hw : HeapInv nodes heap) :
+    ∀ i j k, PathRep heap i k → PathRep heap j k → i = j := hw.2.1
+theorem HeapInv.value (hw : HeapInv nodes heap) :
+    ∀ i j v, ValueRep nodes heap i v → ValueRep nodes heap j v → i = j := hw.2.2.1
+theorem HeapInv.thunk (hw : HeapInv nodes heap) :
+    ∀ i j t, ThunkRep nodes heap i t → ThunkRep nodes heap j t → i = j := hw.2.2.2.1
+theorem HeapInv.inst (hw : HeapInv nodes heap) :
+    ∀ i j I, InstanceRep nodes heap i I → InstanceRep nodes heap j I → i = j := hw.2.2.2.2.1
+theorem HeapInv.frame (hw : HeapInv nodes heap) :
+    ∀ i j Φ, FrameRep nodes heap i Φ → FrameRep nodes heap j Φ → i = j := hw.2.2.2.2.2.1
+theorem HeapInv.subject (hw : HeapInv nodes heap) :
+    ∀ i j s, SubjectRep nodes heap i s → SubjectRep nodes heap j s → i = j := hw.2.2.2.2.2.2.1
+theorem HeapInv.source (hw : HeapInv nodes heap) :
+    ∀ i j s, SourceRep nodes heap i s → SourceRep nodes heap j s → i = j := hw.2.2.2.2.2.2.2.1
+theorem HeapInv.sources (hw : HeapInv nodes heap) :
+    ∀ i j ss, SourcesRep nodes heap i ss → SourcesRep nodes heap j ss → i = j :=
+  hw.2.2.2.2.2.2.2.2.1
+theorem HeapInv.valid (hw : HeapInv nodes heap) :
+    ∀ (i : Nat) (c : eval.heap.Cell), heap.cells.val[i]? = some c → CellValid heap c :=
+  hw.2.2.2.2.2.2.2.2.2.1
+theorem HeapInv.inRange (hw : HeapInv nodes heap) :
+    ∀ (i : Nat) (c : eval.heap.Cell), heap.cells.val[i]? = some c →
+      CellInRange heap nodes.length c := hw.2.2.2.2.2.2.2.2.2.2.1
+theorem HeapInv.index (hw : HeapInv nodes heap) : IndexAgrees heap := hw.2.2.2.2.2.2.2.2.2.2.2.1
+theorem HeapInv.few (hw : HeapInv nodes heap) : ChunksFew heap := hw.2.2.2.2.2.2.2.2.2.2.2.2.1
+/-- No two cells of the heap have the same view. -/
+theorem HeapInv.views (hw : HeapInv nodes heap) :
+    ∀ (i j : Nat) (ci cj : eval.heap.Cell), heap.cells.val[i]? = some ci →
+      heap.cells.val[j]? = some cj → eval.heap.view heap ci = eval.heap.view heap cj → i = j :=
+  hw.2.2.2.2.2.2.2.2.2.2.2.2.2
+
+theorem _root_.Lemma.Link.WfHeap.pathEnd (hw : WfHeap nodes heap) :
+    heap.cells.val[0]? = some .PathEnd := hw.1
+theorem _root_.Lemma.Link.WfHeap.inv (hw : WfHeap nodes heap) : HeapInv nodes heap :=
+  (wfHeap_iff.mp hw).2.1
+/-- Every table with keys of a well formed heap has its index. -/
+theorem _root_.Lemma.Link.WfHeap.lookups (hw : WfHeap nodes heap) : LookupsAgree heap :=
+  (wfHeap_iff.mp hw).2.2
+/-- A heap well formed but for the indexes of its tables with keys, which agree. -/
+theorem _root_.Lemma.Link.WfHeap.mk (h0 : heap.cells.val[0]? = some .PathEnd)
+    (hi : HeapInv nodes heap) (hl : LookupsAgree heap) : WfHeap nodes heap :=
+  wfHeap_iff.mpr ⟨h0, hi, hl⟩
+
+/-- A cell of a heap whose index agrees with it is a draft of the heap. -/
+theorem _root_.Lemma.Link.IndexAgrees.view (hx : IndexAgrees heap) {i : Nat} {c : eval.heap.Cell}
+    (hc : heap.cells.val[i]? = some c) : ∃ d, eval.heap.view heap c = ok d := by
+  obtain ⟨x, hx, -⟩ := hx.2.2.2 i c hc
+  exact hash_cell_ok_iff.mp ⟨x, hx⟩
+
+/-- The ranges of a cell of a heap whose index agrees with it lie in chunks. -/
+theorem _root_.Lemma.Link.IndexAgrees.spans (hx : IndexAgrees heap) {i : Nat} {c : eval.heap.Cell}
+    (hc : heap.cells.val[i]? = some c) : CellSpans heap c :=
+  (cellSpans_iff heap c).mpr (hx.view hc)
+
+end Parts
+
+/-! ## Closed heaps -/
+
+/-- The parts of every cell are earlier cells and its ranges lie in chunks. -/
+def HeapClosed (heap : eval.heap.Heap) : Prop :=
+  ∀ i c, heap.cells.val[i]? = some c → (∀ j ∈ cellParts heap c, j < i) ∧ CellSpans heap c
+
+theorem HeapInv.closed {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : HeapInv nodes heap) : HeapClosed heap :=
+  fun _ _ hc => ⟨hw.below _ _ hc, hw.index.spans hc⟩
+
+/-- A representation holds at the id of a cell. -/
+theorem lt_of_cell {heap : eval.heap.Heap} {i : Nat} {c : eval.heap.Cell}
+    (h : heap.cells.val[i]? = some c) : i < heap.cells.val.length :=
+  (List.getElem?_eq_some_iff.mp h).1
+
+section Lt
+
+variable {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat}
+
+theorem _root_.Lemma.Link.PathRep.lt {k : Key} (h : PathRep heap i k) : i < heap.cells.val.length := by
+  cases h <;> exact lt_of_cell ‹_›
+theorem _root_.Lemma.Link.ValueRep.lt {v : Value} (h : ValueRep nodes heap i v) : i < heap.cells.val.length := by
+  cases h <;> exact lt_of_cell ‹_›
+theorem _root_.Lemma.Link.ThunkRep.lt {v : Thunk} (h : ThunkRep nodes heap i v) : i < heap.cells.val.length := by
+  cases h <;> exact lt_of_cell ‹_›
+theorem _root_.Lemma.Link.InstanceRep.lt {v : Instance} (h : InstanceRep nodes heap i v) :
+    i < heap.cells.val.length := by
+  cases h; exact lt_of_cell ‹_›
+theorem _root_.Lemma.Link.FrameRep.lt {v : Frame} (h : FrameRep nodes heap i v) : i < heap.cells.val.length := by
+  cases h <;> exact lt_of_cell ‹_›
+theorem _root_.Lemma.Link.SubjectRep.lt {v : Subject} (h : SubjectRep nodes heap i v) :
+    i < heap.cells.val.length := by
+  cases h; exact lt_of_cell ‹_›
+theorem _root_.Lemma.Link.SourceRep.lt {v : Source} (h : SourceRep nodes heap i v) :
+    i < heap.cells.val.length := by
+  cases h; exact lt_of_cell ‹_›
+
+theorem _root_.Lemma.Link.SourcesRep.lt {ss : List Source} (h : SourcesRep nodes heap i ss) :
+    i < heap.cells.val.length :=
+  lt_of_cell h.choose_spec.1
+
+end Lt
+
+/-! ## Cells in an extension of the heap -/
+
+section ExtendCell
+
+variable {h h' : eval.heap.Heap} (hh : HeapExtends h h')
+include hh
+
+theorem numberSpans_extend {x : eval.heap.Number} (hs : NumberSpans h x) : NumberSpans h' x := by
+  cases x with
+  | Small _ => trivial
+  | Large _ s n => exact ⟨spanIn_extend hh.words hs.1, hs.2⟩
+
+theorem measSpans_extend {m : eval.heap.Measure} (hs : MeasSpans h m) : MeasSpans h' m := by
+  cases m with
+  | Ratio => trivial
+  | Dimension s => exact spanIn_extend hh.dims hs
+
+theorem reqSpans_extend {r : eval.heap.Req} (hs : ReqSpans h r) : ReqSpans h' r := by
+  cases r <;> simp only [ReqSpans] at hs ⊢
+  all_goals first
+    | exact Nat.lt_of_lt_of_le hs hh.types.length_le
+    | exact spanIn_extend hh.ids hs
+    | exact numberSpans_extend hh hs
+
+/-- The ranges of a cell lie in chunks of an extension of the heap. -/
+theorem cellSpans_extend {c : eval.heap.Cell} (hs : CellSpans h c) : CellSpans h' c := by
+  cases c <;> simp only [CellSpans] at hs ⊢
+  all_goals first
+    | exact numberSpans_extend hh hs
+    | exact ⟨numberSpans_extend hh hs.1, measSpans_extend hh hs.2⟩
+    | exact spanIn_extend hh.words hs
+    | exact spanIn_extend hh.ids hs
+    | exact ⟨spanIn_extend hh.rows hs.1, spanIn_extend hh.ids hs.2⟩
+    | exact spanIn_extend hh.args hs
+    | exact spanIn_extend hh.enclosings hs
+    | exact reqSpans_extend hh hs
+
+theorem reqParts_extend {r : eval.heap.Req} (hs : ReqSpans h r) : reqParts h' r = reqParts h r := by
+  cases r <;> simp only [reqParts, ReqSpans] at hs ⊢
+  all_goals exact hh.spanIds hs
+
+/-- The parts of a cell whose ranges lie in chunks are kept in an extension of the heap. -/
+theorem cellParts_extend {c : eval.heap.Cell} (hs : CellSpans h c) :
+    cellParts h' c = cellParts h c := by
+  cases c <;> simp only [cellParts, CellSpans] at hs ⊢
+  all_goals first
+    | exact hh.spanIds hs
+    | rw [spanOf_extend hh.rows hs.1, hh.spanIds hs.2]
+    | rw [spanOf_extend hh.args hs]
+    | rw [reqParts_extend hh hs]
+
+theorem keyedLayout_extend :
+    ∀ (o : Nat) (rs : List eval.heap.Row) (vs : List Nat),
+      KeyedLayout h o rs vs → KeyedLayout h' o rs vs
+  | _, [], _, hk => hk
+  | o, r :: rs, v :: vs, hk => by
+    simp only [KeyedLayout] at hk ⊢
+    exact ⟨hh.cell hk.1, hk.2.1, hk.2.2.1, keyedLayout_extend _ rs _ hk.2.2.2⟩
+  | _, _ :: _, [], hk => hk
+
+/-- A valid cell whose ranges lie in chunks is valid in an extension of the heap. -/
+theorem cellValid_extend {c : eval.heap.Cell} (hs : CellSpans h c) (hv : CellValid h c) :
+    CellValid h' c := by
+  cases c with
+  | Num x =>
+    obtain ⟨r, hr, hv⟩ := hv
+    exact ⟨r, numberRep_extend hh hr, hv⟩
+  | Amount x m =>
+    obtain ⟨r, hr, hv⟩ := hv
+    exact ⟨r, numberRep_extend hh hr, hv⟩
+  | Keyed s v =>
+    have hs' : SpanIn h.rows.val s ∧ SpanIn h.ids.val v := hs
+    show KeyedLayout h' 0 (spanOf h'.rows.val s) (spanIds h' v)
+    rw [spanOf_extend hh.rows hs'.1, hh.spanIds hs'.2]
+    exact keyedLayout_extend hh _ _ _ hv
+  | Source j r =>
+    cases r with
+    | ScalePositive m u x =>
+      obtain ⟨q, hq, hv⟩ := hv
+      exact ⟨q, numberRep_extend hh hq, hv⟩
+    | _ => trivial
+  | _ => trivial
+
+/-- A cell whose ranges lie in chunks is in range in an extension of the heap. -/
+theorem cellInRange_extend {n : Nat} {c : eval.heap.Cell} (hs : CellSpans h c)
+    (hr : CellInRange h n c) : CellInRange h' n c := by
+  cases c with
+  | Subject p m en =>
+    have hs' : SpanIn h.enclosings.val en := hs
+    show ∀ e ∈ spanOf h'.enclosings.val en, e.operator.val < n
+    rw [spanOf_extend hh.enclosings hs']
+    exact hr
+  | _ => exact hr
+
+end ExtendCell
+
+theorem cellInRange_mono {heap : eval.heap.Heap} {n m : Nat} (hle : n ≤ m) {c : eval.heap.Cell}
+    (hr : CellInRange heap n c) : CellInRange heap m c := by
+  cases c <;> simp only [CellInRange] at hr ⊢
+  all_goals first
+    | omega
+    | exact fun e he => Nat.lt_of_lt_of_le (hr e he) hle
+
+/-! ## Representations at the old ids -/
+
+/-- What a representation at an old id needs to be one of the heap `h` and the table `nodes`: the
+expressions of `nodes'` at ids of `nodes` are those of `nodes`, `h'` extends `h`, the cells of `h`
+are closed and their expressions are nodes of `nodes`. -/
+structure Down (nodes nodes' : List ir.program.Node) (h h' : eval.heap.Heap) : Prop where
+  expr : ∀ i e, ExprRep nodes' i e → i < nodes.length → ExprRep nodes i e
+  ext : HeapExtends h h'
+  closed : HeapClosed h
+  range : ∀ (i : Nat) (c : eval.heap.Cell), h.cells.val[i]? = some c → CellInRange h nodes.length c
+
+/-- The representations of a heap that keeps its invariant are of the heap at its own ids in every
+extension. -/
+theorem HeapInv.down {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
+    (hw : HeapInv nodes h) (hh : HeapExtends h h') : Down nodes nodes h h' :=
+  ⟨fun _ _ he _ => he, hh, hw.closed, hw.inRange⟩
+
+/-- The representations of the heap with an extended table of the program are of the table at the
+ids of the heap. -/
+theorem HeapInv.down_nodes {nodes nodes' : List ir.program.Node} {h : eval.heap.Heap}
+    (hw : HeapInv nodes h) (hext : nodes <+: nodes')
+    (hp : ∀ i n, nodes'[i]? = some n → ∀ j ∈ nodeParts n, j < i) : Down nodes nodes' h h :=
+  ⟨exprRep_trunc hext hp, heapExtends_refl h, hw.closed, hw.inRange⟩
+
+section Down
+
+variable {nodes nodes' : List ir.program.Node} {h h' : eval.heap.Heap}
+  (hd : Down nodes nodes' h h')
+include hd
+
+theorem Down.cell {i : Nat} {c : eval.heap.Cell} (h0 : h'.cells.val[i]? = some c)
+    (hi : i < h.cells.val.length) : h.cells.val[i]? = some c :=
+  getElem?_of_prefix hd.ext.cells h0 hi
+
+theorem Down.number {x : eval.heap.Number} {r : math.rationals.Rational} (hs : NumberSpans h x)
+    (hr : NumberRep h' x r) : NumberRep h x r := by
+  cases x with
+  | Small _ => exact hr
+  | Large neg s n =>
+    obtain ⟨p, hp, hneg, -, hn, hnum, hden⟩ := hr
+    have hs' : SpanIn h.words.val s := hs.1
+    rw [spanOf_extend hd.ext.words hs'] at hnum hden
+    exact ⟨p, hp, hneg, hs', hn, hnum, hden⟩
+
+theorem Down.meas {m : eval.heap.Measure} {n : Meas} (hs : MeasSpans h m)
+    (hm : CellMeasRep h' m n) : CellMeasRep h m n := by
+  cases m <;> cases n <;> simp only [CellMeasRep, MeasSpans] at hm hs ⊢
+  rw [spanOf_extend hd.ext.dims hs] at hm
+  exact ⟨hs, hm.2⟩
+
+theorem Down.path {i : Nat} {k : Key} (hp : PathRep h' i k) (hi : i < h.cells.val.length) :
+    PathRep h i k := by
+  revert hi
+  induction hp with
+  | nil h0 => exact fun hi => .nil (hd.cell h0 hi)
+  | @push i p s k g h0 _ hs ih =>
+    intro hi
+    have c0 := hd.cell h0 hi
+    have := (hd.closed _ _ c0).1 p.val (by simp [cellParts])
+    exact .push c0 (ih (by omega)) hs
+
+end Down
+
+/-- The cases of the recursors of the values, thunks, instances and frames for `Down.reps`, given
+`hd : Down nodes nodes' h h'`. -/
+macro "down_cases" hd:ident : tactic => `(tactic| (
+  case k_bool => intro i b h0 hi; exact .bool ((Down.cell $hd) h0 hi)
+  case k_num =>
+    intro i x r q h0 hr hv hq hi
+    have c0 := (Down.cell $hd) h0 hi
+    exact .num c0 ((Down.number $hd) ((Down.closed $hd) _ _ c0).2 hr) hv hq
+  case k_amt =>
+    intro i x r m q n h0 hr hv hq hm hi
+    have c0 := (Down.cell $hd) h0 hi
+    have hs : NumberSpans _ x ∧ MeasSpans _ m := ((Down.closed $hd) _ _ c0).2
+    exact .amt c0 ((Down.number $hd) hs.1 hr) hv hq ((Down.meas $hd) hs.2 hm)
+  case k_text =>
+    intro i s ps h0 hs hp hi
+    have c0 := (Down.cell $hd) h0 hi
+    have hs' : SpanIn _ s := ((Down.closed $hd) _ _ c0).2
+    exact .text c0 hs' (by rw [← spanOf_extend (Down.ext $hd).words hs']; exact hp)
+  case k_range =>
+    intro i a b x y h0 hx hy ihx ihy hi
+    have c0 := (Down.cell $hd) h0 hi
+    have ha := ((Down.closed $hd) _ _ c0).1 a.val (by simp [cellParts])
+    have hb := ((Down.closed $hd) _ _ c0).1 b.val (by simp [cellParts])
+    exact .range c0 (ihx (by omega)) (ihy (by omega))
+  case k_list =>
+    intro i s ts h0 hs ht ih hi
+    have c0 := (Down.cell $hd) h0 hi
+    have hs' : SpanIn _ s := ((Down.closed $hd) _ _ c0).2
+    have e := (Down.ext $hd).spanIds hs'
+    refine .list c0 hs' ?_
+    rw [← e]
+    exact ih fun x hx => by
+      have := ((Down.closed $hd) _ _ c0).1 x (by simp only [cellParts]; rw [← e]; exact hx)
+      omega
+  case k_inst =>
+    intro i j I h0 hj ih hi
+    have c0 := (Down.cell $hd) h0 hi
+    have := ((Down.closed $hd) _ _ c0).1 j.val (by simp [cellParts])
+    exact .inst c0 (ih (by omega))
+  case k_keyed =>
+    intro i s v rl h0 hs hv hr ih hi
+    have c0 := (Down.cell $hd) h0 hi
+    have hsp : SpanIn _ s ∧ SpanIn _ v := ((Down.closed $hd) _ _ c0).2
+    have hb := ((Down.closed $hd) _ _ c0).1
+    have e1 := spanOf_extend (Down.ext $hd).rows hsp.1
+    have e2 := (Down.ext $hd).spanIds hsp.2
+    refine .keyed c0 hsp.1 hsp.2 ?_
+    rw [← e1, ← e2]
+    refine ih (fun x hx => ?_) (fun r hr => ?_)
+    · have := hb x (by simp only [cellParts]; rw [← e2]; exact List.mem_append_right _ hx)
+      omega
+    · have := hb r.instance.val (by
+        simp only [cellParts]; rw [← e1]; exact List.mem_append_left _ (List.mem_map.mpr ⟨r, hr, rfl⟩))
+      omega
+  case k_ready =>
+    intro i v x h0 hv ih hi
+    have c0 := (Down.cell $hd) h0 hi
+    have := ((Down.closed $hd) _ _ c0).1 v.val (by simp [cellParts])
+    exact .ready c0 (ih (by omega))
+  case k_pending =>
+    intro i e f x Φ h0 hx hf ih hi
+    have c0 := (Down.cell $hd) h0 hi
+    have := ((Down.closed $hd) _ _ c0).1 f.val (by simp [cellParts])
+    have he : e.val < _ := (Down.range $hd) _ _ c0
+    exact .pending c0 ((Down.expr $hd) _ _ hx he) (ih (by omega))
+  case k_mk =>
+    intro i d p s dl k al h0 hdl hp hs ha ih hi
+    have c0 := (Down.cell $hd) h0 hi
+    have hs' : SpanIn _ s := ((Down.closed $hd) _ _ c0).2
+    have hb := ((Down.closed $hd) _ _ c0).1
+    have e := spanOf_extend (Down.ext $hd).args hs'
+    have := hb p.val (by simp [cellParts])
+    refine .mk c0 hdl ((Down.path $hd) hp (by omega)) hs' ?_
+    rw [← e]
+    exact ih fun a ha => by
+      have := hb a.thunk.val (by
+        simp only [cellParts]; rw [← e]
+        exact List.mem_cons_of_mem _ (List.mem_map.mpr ⟨a, ha, rfl⟩))
+      omega
+  case k_root =>
+    intro i j o I ol h0 hj ho ih hi
+    have c0 := (Down.cell $hd) h0 hi
+    have := ((Down.closed $hd) _ _ c0).1 j.val (by simp [cellParts])
+    exact .root c0 (ih (by omega)) ho
+  case k_cons =>
+    intro i j p o b I bl ol t n e h0 hj ho ht hk hx hp ihj iht ihp hi
+    have c0 := (Down.cell $hd) h0 hi
+    have hb := ((Down.closed $hd) _ _ c0).1
+    have h1 := hb j.val (by simp [cellParts])
+    have h2 := hb b.thunk.val (by simp [cellParts])
+    have h3 := hb p.val (by simp [cellParts])
+    have he : b.operator.val < _ := (Down.range $hd) _ _ c0
+    exact .cons c0 (ihj (by omega)) ho (iht (by omega)) hk ((Down.expr $hd) _ _ hx he) (ihp (by omega))
+  case k_argsNil => intro _; exact .nil
+  case k_argsCons =>
+    intro a xs l t rest hl ht hr iht ihr hb
+    exact .cons hl (iht (hb a List.mem_cons_self)) (ihr fun x hx => hb x (List.mem_cons_of_mem _ hx))
+  case k_rowsNil => intro vs _ _; exact .nil
+  case k_rowsCons =>
+    intro vs r xs I ks rest hi hs hk hr ihi ihk ihr hvs hrs
+    exact .cons (ihi (hrs r List.mem_cons_self)) hs
+      (ihk fun x hx => hvs x (List.mem_of_mem_drop (List.mem_of_mem_take hx)))
+      (ihr hvs fun r' hr' => hrs r' (List.mem_cons_of_mem _ hr'))
+  case k_thNil => intro _; exact .nil
+  case k_thCons =>
+    intro a b l1 l2 h1 h2 ih1 ih2 hb
+    exact .cons (ih1 (hb a List.mem_cons_self)) (ih2 fun x hx => hb x (List.mem_cons_of_mem _ hx))
+  case k_vNil => intro _; exact .nil
+  case k_vCons =>
+    intro a b l1 l2 h1 h2 ih1 ih2 hb
+    exact .cons (ih1 (hb a List.mem_cons_self)) (ih2 fun x hx => hb x (List.mem_cons_of_mem _ hx))))
+
+/-- The representations of the values, thunks, instances and frames at the old ids. -/
+theorem Down.reps {nodes nodes' : List ir.program.Node} {h h' : eval.heap.Heap}
+    (hd : Down nodes nodes' h h') :
+    (∀ i v, ValueRep nodes' h' i v → i < h.cells.val.length → ValueRep nodes h i v) ∧
+    (∀ i v, ThunkRep nodes' h' i v → i < h.cells.val.length → ThunkRep nodes h i v) ∧
+    (∀ i v, InstanceRep nodes' h' i v → i < h.cells.val.length → InstanceRep nodes h i v) ∧
+    (∀ i v, FrameRep nodes' h' i v → i < h.cells.val.length → FrameRep nodes h i v) := by
+  refine ⟨fun i v hv => ?_, fun i v hv => ?_, fun i v hv => ?_, fun i v hv => ?_⟩
+  · refine ValueRep.rec
+      (motive_1 := fun i v _ => i < h.cells.val.length → ValueRep nodes h i v)
+      (motive_2 := fun i v _ => i < h.cells.val.length → ThunkRep nodes h i v)
+      (motive_3 := fun i v _ => i < h.cells.val.length → InstanceRep nodes h i v)
+      (motive_4 := fun i v _ => i < h.cells.val.length → FrameRep nodes h i v)
+      (motive_5 := fun a b _ => (∀ x ∈ a, x.thunk.val < h.cells.val.length) →
+        InstArgsRep nodes h a b)
+      (motive_6 := fun vs a b _ => (∀ x ∈ vs, x < h.cells.val.length) →
+        (∀ r ∈ a, r.instance.val < h.cells.val.length) → RowsRep nodes h vs a b)
+      (motive_7 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ThunkRep nodes h) a b)
+      (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ValueRep nodes h) a b)
+      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
+      ?k_vCons hv
+    down_cases hd
+  · refine ThunkRep.rec
+      (motive_1 := fun i v _ => i < h.cells.val.length → ValueRep nodes h i v)
+      (motive_2 := fun i v _ => i < h.cells.val.length → ThunkRep nodes h i v)
+      (motive_3 := fun i v _ => i < h.cells.val.length → InstanceRep nodes h i v)
+      (motive_4 := fun i v _ => i < h.cells.val.length → FrameRep nodes h i v)
+      (motive_5 := fun a b _ => (∀ x ∈ a, x.thunk.val < h.cells.val.length) →
+        InstArgsRep nodes h a b)
+      (motive_6 := fun vs a b _ => (∀ x ∈ vs, x < h.cells.val.length) →
+        (∀ r ∈ a, r.instance.val < h.cells.val.length) → RowsRep nodes h vs a b)
+      (motive_7 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ThunkRep nodes h) a b)
+      (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ValueRep nodes h) a b)
+      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
+      ?k_vCons hv
+    down_cases hd
+  · refine InstanceRep.rec
+      (motive_1 := fun i v _ => i < h.cells.val.length → ValueRep nodes h i v)
+      (motive_2 := fun i v _ => i < h.cells.val.length → ThunkRep nodes h i v)
+      (motive_3 := fun i v _ => i < h.cells.val.length → InstanceRep nodes h i v)
+      (motive_4 := fun i v _ => i < h.cells.val.length → FrameRep nodes h i v)
+      (motive_5 := fun a b _ => (∀ x ∈ a, x.thunk.val < h.cells.val.length) →
+        InstArgsRep nodes h a b)
+      (motive_6 := fun vs a b _ => (∀ x ∈ vs, x < h.cells.val.length) →
+        (∀ r ∈ a, r.instance.val < h.cells.val.length) → RowsRep nodes h vs a b)
+      (motive_7 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ThunkRep nodes h) a b)
+      (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ValueRep nodes h) a b)
+      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
+      ?k_vCons hv
+    down_cases hd
+  · refine FrameRep.rec
+      (motive_1 := fun i v _ => i < h.cells.val.length → ValueRep nodes h i v)
+      (motive_2 := fun i v _ => i < h.cells.val.length → ThunkRep nodes h i v)
+      (motive_3 := fun i v _ => i < h.cells.val.length → InstanceRep nodes h i v)
+      (motive_4 := fun i v _ => i < h.cells.val.length → FrameRep nodes h i v)
+      (motive_5 := fun a b _ => (∀ x ∈ a, x.thunk.val < h.cells.val.length) →
+        InstArgsRep nodes h a b)
+      (motive_6 := fun vs a b _ => (∀ x ∈ vs, x < h.cells.val.length) →
+        (∀ r ∈ a, r.instance.val < h.cells.val.length) → RowsRep nodes h vs a b)
+      (motive_7 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ThunkRep nodes h) a b)
+      (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
+        List.Forall₂ (ValueRep nodes h) a b)
+      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
+      ?k_vCons hv
+    down_cases hd
+
+section Down
+
+variable {nodes nodes' : List ir.program.Node} {h h' : eval.heap.Heap}
+  (hd : Down nodes nodes' h h')
+include hd
+
+theorem Down.value {i : Nat} {v : Value} (hv : ValueRep nodes' h' i v)
+    (hi : i < h.cells.val.length) : ValueRep nodes h i v := hd.reps.1 i v hv hi
+
+theorem Down.thunk {i : Nat} {v : Thunk} (hv : ThunkRep nodes' h' i v)
+    (hi : i < h.cells.val.length) : ThunkRep nodes h i v := hd.reps.2.1 i v hv hi
+
+theorem Down.inst {i : Nat} {v : Instance} (hv : InstanceRep nodes' h' i v)
+    (hi : i < h.cells.val.length) : InstanceRep nodes h i v := hd.reps.2.2.1 i v hv hi
+
+theorem Down.frame {i : Nat} {v : Frame} (hv : FrameRep nodes' h' i v)
+    (hi : i < h.cells.val.length) : FrameRep nodes h i v := hd.reps.2.2.2 i v hv hi
+
+theorem Down.values {a : List Nat} {b : List Value} (hv : List.Forall₂ (ValueRep nodes' h') a b)
+    (ha : ∀ x ∈ a, x < h.cells.val.length) : List.Forall₂ (ValueRep nodes h) a b := by
+  induction hv with
+  | nil => exact .nil
+  | cons h1 _ ih =>
+    exact .cons (hd.value h1 (ha _ List.mem_cons_self))
+      (ih fun x hx => ha x (List.mem_cons_of_mem _ hx))
+
+theorem Down.enclosings {a : List eval.heap.Enclosing} {b : List (Expr × Nat)}
+    (hv : List.Forall₂ (EnclosingRep nodes') a b) (ha : ∀ e ∈ a, e.operator.val < nodes.length) :
+    List.Forall₂ (EnclosingRep nodes) a b := by
+  induction hv with
+  | nil => exact .nil
+  | cons h1 _ ih =>
+    exact .cons ⟨hd.expr _ _ h1.1 (ha _ List.mem_cons_self), h1.2⟩
+      (ih fun x hx => ha x (List.mem_cons_of_mem _ hx))
+
+theorem Down.subject {i : Nat} {s : Subject} (hs : SubjectRep nodes' h' i s)
+    (hi : i < h.cells.val.length) : SubjectRep nodes h i s := by
+  cases hs with
+  | @mk p m en k ml bl h0 hp hm _ hb =>
+    have c0 := hd.cell h0 hi
+    have hs' : SpanIn h.enclosings.val en := (hd.closed _ _ c0).2
+    have := (hd.closed _ _ c0).1 p.val (by simp [cellParts])
+    have hr : ∀ e ∈ spanOf h.enclosings.val en, e.operator.val < nodes.length := hd.range _ _ c0
+    have e := spanOf_extend hd.ext.enclosings hs'
+    rw [e] at hb
+    exact .mk c0 (hd.path hp (by omega)) hm hs' (hd.enclosings hb hr)
+
+theorem Down.req {r : eval.heap.Req} {q : Requirement} (hs : ReqSpans h r)
+    (hp : ∀ x ∈ reqParts h r, x < h.cells.val.length) (hr : ReqRep nodes' h' r q) :
+    ReqRep nodes h r q := by
+  cases r <;> cases q <;> simp only [ReqRep, ReqSpans] at hr hs ⊢
+  case Shape.shape u T =>
+    obtain ⟨t, ht, hT⟩ := hr
+    exact ⟨t, getElem?_of_prefix hd.ext.types ht hs, hT⟩
+  case StepPositive.stepPositive u v => exact hd.value hr (hp _ (by simp [reqParts]))
+  case CountWhole.countWhole u v => exact hd.value hr (hp _ (by simp [reqParts]))
+  case KeyContainsValue.keyContainsValue u v => exact hd.value hr (hp _ (by simp [reqParts]))
+  case InsideDomain.insideDomain o vs op ws =>
+    rw [hd.ext.spanIds hs] at hr
+    exact ⟨hr.1, hs, hd.values hr.2.2 fun x hx => hp x (by simpa [reqParts] using hx)⟩
+  case PrecisionEnough.precisionEnough o vs op ws =>
+    rw [hd.ext.spanIds hs] at hr
+    exact ⟨hr.1, hs, hd.values hr.2.2 fun x hx => hp x (by simpa [reqParts] using hx)⟩
+  case Match.match_ vs ws =>
+    rw [hd.ext.spanIds hs] at hr
+    exact ⟨hs, hd.values hr.2 fun x hx => hp x (by simpa [reqParts] using hx)⟩
+  case Stated.stated g vs g' ws =>
+    rw [hd.ext.spanIds hs] at hr
+    exact ⟨hr.1, hs, hd.values hr.2.2 fun x hx => hp x (by simpa [reqParts] using hx)⟩
+  case KeysDistinct.keysDistinct vs ws =>
+    rw [hd.ext.spanIds hs] at hr
+    exact ⟨hs, hd.values hr.2 fun x hx => hp x (by simpa [reqParts] using hx)⟩
+  case ScalePositive.scalePositive m u x m' u' s =>
+    obtain ⟨a, b, q, hq, hv, hq'⟩ := hr
+    exact ⟨a, b, q, hd.number hs hq, hv, hq'⟩
+  case WithinExactLimit.withinExactLimit => exact hr
+
+theorem Down.source {i : Nat} {s : Source} (hs : SourceRep nodes' h' i s)
+    (hi : i < h.cells.val.length) : SourceRep nodes h i s := by
+  cases hs with
+  | @mk j r s q h0 hs hr =>
+    have c0 := hd.cell h0 hi
+    have hb := (hd.closed _ _ c0).1
+    have hsp : ReqSpans h r := (hd.closed _ _ c0).2
+    have := hb j.val (by simp [cellParts])
+    exact .mk c0 (hd.subject hs (by omega))
+      (hd.req hsp (fun x hx => by have := hb x (List.mem_cons_of_mem _ hx); omega) hr)
+
+theorem Down.sourceList {a : List Nat} {b : List Source}
+    (hv : List.Forall₂ (SourceRep nodes' h') a b) (ha : ∀ x ∈ a, x < h.cells.val.length) :
+    List.Forall₂ (SourceRep nodes h) a b := by
+  induction hv with
+  | nil => exact .nil
+  | cons h1 _ ih =>
+    exact .cons (hd.source h1 (ha _ List.mem_cons_self))
+      (ih fun x hx => ha x (List.mem_cons_of_mem _ hx))
+
+theorem Down.sources {i : Nat} {ss : List Source} (hs : SourcesRep nodes' h' i ss)
+    (hi : i < h.cells.val.length) : SourcesRep nodes h i ss := by
+  obtain ⟨s, h0, -, hv⟩ := hs
+  have c0 := hd.cell h0 hi
+  have hs' : SpanIn h.ids.val s := (hd.closed _ _ c0).2
+  have e := hd.ext.spanIds hs'
+  refine ⟨s, c0, hs', ?_⟩
+  rw [e] at hv
+  exact hd.sourceList hv fun x hx => by
+    have := (hd.closed _ _ c0).1 x (by simp only [cellParts]; exact hx)
+    omega
+
+end Down
+
+/-! ## An extended table of the program -/
+
+/-- The table of the program extended (`Ctx::new` adds the `sizeOf` nodes): the heap is well formed
+for the extended table. -/
+theorem wfHeap_extend_nodes {nodes nodes' : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : WfHeap nodes heap) (hext : nodes <+: nodes') (hwe : WfExprs nodes') :
+    WfHeap nodes' heap := by
+  have hi := hw.inv
+  have hd := hi.down_nodes hext hwe.1
+  refine ⟨hw.pathEnd, hi.below, hi.path, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hi.valid, ?_, hi.index, hi.few,
+    hi.views, hw.lookups⟩
+  · intro i j v a b; exact hi.value i j v (hd.value a a.lt) (hd.value b b.lt)
+  · intro i j v a b; exact hi.thunk i j v (hd.thunk a a.lt) (hd.thunk b b.lt)
+  · intro i j v a b; exact hi.inst i j v (hd.inst a a.lt) (hd.inst b b.lt)
+  · intro i j v a b; exact hi.frame i j v (hd.frame a a.lt) (hd.frame b b.lt)
+  · intro i j v a b; exact hi.subject i j v (hd.subject a a.lt) (hd.subject b b.lt)
+  · intro i j v a b; exact hi.source i j v (hd.source a a.lt) (hd.source b b.lt)
+  · intro i j v a b
+    exact hi.sources i j v (hd.sources a a.lt) (hd.sources b b.lt)
+  · intro i c hc; exact cellInRange_mono hext.length_le (hi.inRange i c hc)
 
 end Lemma.Link.HeapSpec

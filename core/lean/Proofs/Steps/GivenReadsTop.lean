@@ -16,8 +16,8 @@ theorem gvr_top_rows {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} 
     {s : eval.given.Sup} {Φ : Frame} {I : Instance} {l : Nat} {T : Ty} {definition : Usize}
     {dd : Nat} {n : Usize} {nl : Nat}
     (hI : GvInternAt ctx.program.exprs.nodes.val)
-    (hwf : WfHeap ctx.program.exprs.nodes.val heap.cells.val) (hcs : CellsSmall heap)
-    (hS : SupRep ctx.program.exprs.nodes.val heap.cells.val s Φ I l T)
+    (hwf : WfHeap ctx.program.exprs.nodes.val heap) (hcs : CellsSmall heap)
+    (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l T)
     (hd : NatRep definition dd) (hn : NatRep n nl)
     (hc32 : (ReqVal.rows nl).cost + 64 ≤ 2 ^ 32)
     (hroom : heap.cells.val.length + (ReqVal.rows nl).cost + 8 < Usize.max)
@@ -52,9 +52,10 @@ theorem gvr_set_single {ds : alloc.vec.Vec Usize} {dd : Nat} (h : SetRep ds {dd}
 
 theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
     (hShapeElem : GvShapeElem) (hShapeTop : GvShapeTop) (hAmount : Helper.readsAmountNamed)
-    (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize) : Helper.readsTop := by
-  intro ctx heap c L memo es s id Φ I l T rv hE hSz hMem hS hrv hdim hc32 hroom hcs
-  obtain ⟨hP, hWP, hwf, hδ⟩ := gvr_env_parts hE
+    (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize) :
+    Helper.readsTop := by
+  intro ctx heap c L memo es s id Φ I l T rv hE hPd hSz hMem hS hrv hdim hc32 hroom hcs
+  obtain ⟨hP, hWP, hwf, hδ, hT⟩ := gvr_env_parts hE
   have hcost := gvr_cost_ge rv
   have hElem := helper_readsElem_proof hRaise hShapeLeaf hShapeElem hAmount hPrim hRU
   obtain ⟨rvR, hget⟩ := gvr_reqval_get hrv
@@ -74,9 +75,9 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
       cases T with
       | elem E =>
         dsimp only
-        rw [gv_copy_elem]
+        rw [HeapSpec.copy_elem_ok]
         simp only [bind_ok]
-        exact hElem ctx heap c L memo es _ e id Φ I l (.elem E) E rv hE hSz hMem hS hty hrv hdim
+        exact hElem ctx heap c L memo es _ e id Φ I l (.elem E) E rv hE hPd hSz hMem hS hty hrv hdim
           hc32 hroom hcs
       | list _ => simp [TyRep] at hty
       | keyed _ _ => simp [TyRep] at hty
@@ -95,7 +96,7 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
             rw [hget] at h
             obtain rfl := Option.some.inj h
             dsimp only
-            rw [gv_copy_elem]
+            rw [HeapSpec.copy_elem_ok]
             simp only [bind_ok]
             have hcc := gvr_list_cost (xs := xs)
             have hcge := gvr_costs_ge xs
@@ -107,9 +108,9 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
               simp only [ReqVal.cost] at hc32
               omega
             exact rsf_of_parts
-              (fun st heap' hrun => gvr_list_loop_sound hElem hE hSz hMem hS hel hdimE hit hshape0
-                htot2 hn hall hcs st heap' hrun)
-              (gvr_list_loop_complete hElem hE hSz hMem hS hel hdimE hit hshape0 htot2 hn hall hcs)
+              (fun st heap' hrun => (gvr_list_loop_sound hElem hE hPd hSz hMem hS hel hdimE hit hshape0
+                htot2 hn hall hcs st heap' hrun).1)
+              (gvr_list_loop_complete hElem hE hPd hSz hMem hS hel hdimE hit hshape0 htot2 hn hall hcs)
         | @rowsInst dd n0 =>
           cases hrv with
           | @rows _ n' nl h hn' =>
@@ -128,7 +129,7 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
               have hlt : dd < nameLimit := by
                 have := hset.2.1 u.val (by simp [ids, hu])
                 rwa [hud] at this
-              exact gvr_top_rows (gvInternAt_of hWP) hwf hcs hS ⟨hud, hlt⟩ hn' hc32 hroom
+              exact gvr_top_rows (gvInternAt_of hWP.1) hwf hcs hS ⟨hud, hlt⟩ hn' hc32 hroom
                 (ReadsSup.rowsInst rfl)
                 (fun M' rs' o' d => by
                   cases d with
@@ -147,7 +148,7 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
             cases e with
             | Row d0 =>
               dsimp only
-              exact gvr_top_rows (gvInternAt_of hWP) hwf hcs hS hel hn' hc32 hroom
+              exact gvr_top_rows (gvInternAt_of hWP.1) hwf hcs hS hel hn' hc32 hroom
                 ReadsSup.rowsRow
                 (fun M' rs' o' d => by
                   cases d with

@@ -17,7 +17,7 @@ namespace BoundProof
 variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
 
 theorem sited_answer (hS : Setup c A L) (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ d, ∀ i ∈ answerInstances es d, ∀ l, c.req (i.path ++ [.label l]) ≠ none →
       c.evidence.site i.path = some d := by
   intro d i hi l hne
@@ -31,7 +31,7 @@ theorem sited_answer (hS : Setup c A L) (hA : IsAnswer c es)
 
 /-- What an answer gives of the pieces of the totals, but for the number of instances. -/
 theorem tot_answer (hS : Setup c A L) (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     Tot c A L es (answerInstances es) where
   setup := hS
   answer := hA
@@ -42,7 +42,7 @@ theorem tot_answer (hS : Setup c A L) (hA : IsAnswer c es)
   within := within_answer hA hall hS
 
 theorem count_answer (hS : Setup c A L) (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D →
       (answerInstances es d).card ≤ c.prog.framesOf A L.rows d := by
   have T := tot_answer hS hA hall
@@ -88,7 +88,7 @@ end BoundProof
 one has at most as many entries as the bound of the program. -/
 theorem answerWithinBound (c : Ctx) (A : Annotations) (L : Limits) (hS : Setup c A L)
     (es : List Entry) (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     es.length ≤ c.prog.bound A L.rows := by
   have T := BoundProof.tot_answer hS hA hall
   exact BoundProof.entries_le_bound c.prog A L.rows (Memo.ofEntries es) (BoundProof.answerInstances es) es hA.1

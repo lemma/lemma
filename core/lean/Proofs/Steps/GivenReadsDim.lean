@@ -12,9 +12,9 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-theorem gvr_needed_dim {os : List Outcome} {o : Outcome} (h : Outcome.needed os = some o) :
+theorem gvr_needed_dim {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o) :
     o.DimBounded := by
-  unfold Outcome.needed violationOf at h
+  unfold Outcome.combined violationOf at h
   split at h
   · simp at h
   · simp only [Option.some.injEq] at h

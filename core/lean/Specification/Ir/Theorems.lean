@@ -3,8 +3,9 @@ public import Specification.Ir.Answers
 public import Specification.Ir.Reports
 public import Specification.Ir.Representable
 
-/-! The guarantees of the IR as propositions (theorems 0, 2 to 5, 7, 9 and 10, numbered as in the
-table of `Proofs/Theorems.lean`; the theorems of types and of units are in `Soundness.lean`). A proposition is proven in `Proofs`; the
+/-! The guarantees of the IR as propositions (theorems 2 to 5, 7, 9 and 10, numbered as in the
+table of `Proofs/Theorems.lean`; the theorems of types and of units are in `Soundness.lean`, and
+theorem 0, the functions and `Answering`, in `Answering.lean`). A proposition is proven in `Proofs`; the
 Rust is proven to meet the laws of the functions. -/
 
 @[expose] public section
@@ -21,51 +22,6 @@ structure Setup (c : Ctx) (A : Annotations) (L : Limits) : Prop where
   planned : Planned c.prog A L
   ann : c.ann = A
   intake : c.Intake L.rows
-
-/-! ## The functions -/
-
-/-- The functions of the core, as what a program gives of them (12, theorem 0). -/
-structure Functions where
-  /-- The working precision that the functions decide. -/
-  precision : Precision
-  /-- `plan`: a plan, or the reports of the rejection. -/
-  plan : Program → Annotations → Limits → Except (List Report) Unit
-  /-- `intake`: whether a request is accepted by a plan. -/
-  intake : Ctx → Limits → Bool
-  /-- `eval`: the answer for the root places. -/
-  eval : Ctx → Annotations → Limits → List Entry
-  /-- `sweep`: the answer for the swept places. -/
-  sweep : Ctx → Annotations → Limits → List Entry
-  /-- `explain`: the answer for a place with its reads. -/
-  explain : Ctx → Annotations → Limits → Place → List Entry
-
-/-- Theorem 0, answering: for the programs that `plan` takes (`Program.Representable`) and the working precision that the functions
-decide (`Faithful`), `plan` gives a plan exactly when the program is planned, and otherwise each
-report of `Reports` once, and none when the program is planned; `intake` accepts exactly the accepted requests;
-`eval` and `sweep` give the answers of their laws, within the bound, and `sweep` gives every place
-that `eval` gives the same outcome and the same reads; and `explain` gives the
-explanation of every place that has an entry in the answer of `sweep` (every swept place and every
-place that a swept place reads, directly or not), with the outcome that `eval` and `sweep` give each
-of its places.
-The reports are given in one order, which the statement leaves open. -/
-def Answering (F : Functions) : Prop :=
-  Faithful F.precision ∧
-  (∀ P A L, P.Representable → Annotations.Representable P A → L.Representable →
-    (F.plan P A L = .ok () ↔ Planned P A L) ∧
-    ∀ rs, F.plan P A L = .error rs →
-      rs.Nodup ∧ rs ≠ [] ∧ ∀ r, r ∈ rs ↔ r ∈ Reports P A L) ∧
-  (∀ c L, c.Representable → L.Representable → Planned c.prog c.ann L →
-    (F.intake c L = true ↔ c.Intake L.rows)) ∧
-  (∀ c A L, c.δ = F.precision → c.Representable → Setup c A L →
-    EvalLaw c (c.prog.bound A L.rows) (F.eval c A L)) ∧
-  (∀ c A L, c.δ = F.precision → c.Representable → Setup c A L →
-    SweepLaw c (c.prog.bound A L.rows) (F.sweep c A L)) ∧
-  (∀ c A L, c.δ = F.precision → c.Representable → Setup c A L →
-    Entries.Agree (F.sweep c A L) (F.eval c A L)) ∧
-  (∀ c A L π, c.δ = F.precision → c.Representable → Setup c A L →
-    HasEntry (F.sweep c A L) π →
-    ExplainLaw c π (F.explain c A L π) ∧ Entries.Agree (F.explain c A L π) (F.sweep c A L) ∧
-      Entries.Agree (F.explain c A L π) (F.eval c A L))
 
 /-! ## Determinism (theorem 3) -/
 
@@ -112,7 +68,7 @@ def Expr.CanRaise : Expr → Requirement → Prop
   | .find .., r => ∃ vs, r = .match_ vs
   | .lookup .., r => ∃ vs, r = .match_ vs
   | .unique _, r => ∃ v, r = .keyContainsValue v
-  | .index _, r => (∃ v, r = .keyContainsValue v) ∨ ∃ k k', r = .keysDistinct k k'
+  | .index _, r => (∃ v, r = .keyContainsValue v) ∨ ∃ k, r = .keysDistinct k
   | .violate g _ _, r => ∃ vs, r = .stated g vs
   | _, _ => False
 
@@ -177,12 +133,13 @@ inductive SuppliedFails (c : Ctx) (M : Memo) (Φ : Frame) (d l : Nat) (Tm : Ty) 
       SuppliedFails c M Φ d l Tm (.list e) (.list items) q
 
 /-- The keys of rows that a `unique` or an `index` reads fail a requirement: a range among
-the key parts contains no value, or, for `index`, two keys conflict. -/
+the key parts contains no value, or, for `index`, the key of a row conflicts with the key of
+another row. -/
 def KeyedFails (c : Ctx) (index : Bool) (vs : List Value) (r : Requirement) : Prop :=
   ∃ rows, c.prog.parseRows vs.length vs = some rows ∧
     ((∃ v, r = .keyContainsValue v ∧ ∃ r0 ∈ rows, v ∈ r0.2 ∧ EmptyPart v) ∨
-      (index = true ∧ ∃ k k', r = .keysDistinct k k' ∧ ∃ r0 ∈ rows, ∃ r1 ∈ rows,
-        k = r0.2 ∧ k' = r1.2 ∧ Conflict k k'))
+      (index = true ∧ ∃ k, r = .keysDistinct k ∧ ∃ (i : Nat), ∃ r0, rows[i]? = some r0 ∧ k = r0.2 ∧
+        ∃ r1 ∈ rows.eraseIdx i, Conflict k r1.2))
 
 /-- A requirement fails on the values that the rule of a place read, the places `rs`:
 
@@ -195,7 +152,8 @@ def KeyedFails (c : Ctx) (index : Bool) (vs : List Value) (r : Requirement) : Pr
 - `listNotEmpty`: the list read is empty;
 - `countWhole`: the count read is not a whole number of at least zero;
 - `match`: no condition read is true, or the key read is of no row;
-- `keyContainsValue`, `keysDistinct`: a key range read contains no value, or two keys read conflict;
+- `keyContainsValue`, `keysDistinct`: a key range read contains no value, or a key read conflicts
+  with the key of another row read;
 - `stated`: the goal, with the values read. -/
 def Requirement.FailsOn (c : Ctx) (M : Memo) (π : Place) (rs : List Place) (r : Requirement) :
     Prop :=
@@ -275,31 +233,13 @@ def Memo.sourcesOf (M : Memo) (rs : List Place) : List Source :=
 noncomputable def ReadSources (M : Memo) (rs : List Place) : List Source :=
   Sources.dedup (M.sourcesOf rs)
 
-/-- The sources of those read that the rule of an expression selects: the junctions `and`,
-`or`, `any` and `all` the ones that may settle (`Sources.mayYet`); the forms that give what one place
-they read gives (a member, a binder, a projection, `choose`, `find`, `first`, `last`) all of them; every
-other form, a `given` included, the ones that are all needed (`Sources.needed`). -/
-def Expr.Selects : Expr → List Source → List Source
-  | .and _, ss => Sources.mayYet ss
-  | .or _, ss => Sources.mayYet ss
-  | .any .., ss => Sources.mayYet ss
-  | .all .., ss => Sources.mayYet ss
-  | .name _, ss => ss
-  | .binder _, ss => ss
-  | .project .., ss => ss
-  | .choose .., ss => ss
-  | .find .., ss => ss
-  | .first _, ss => ss
-  | .last _, ss => ss
-  | _, ss => Sources.needed ss
-
 /-- A requirement fails where a rule is: the subject of the place, a requirement that its
 expression can raise, that fails on the values the rule read. -/
 def Fails (c : Ctx) (M : Memo) (e : Entry) (s : Source) : Prop :=
   s.subject = c.subject e.place.frame ∧ e.place.expr.CanRaise s.requirement ∧
     s.requirement.FailsOn c M e.place e.reads
 
-/-- The sources of the outcome of a strict operator, before "all needed" is applied to them: the
+/-- The sources of the outcome of a strict operator, before their repeats are removed: the
 sources of the operands, in order, when one of them is no value; otherwise the sources of what the
 operation gives (the one source of a failing product, or none). -/
 noncomputable def strictSources (os : List Outcome) (f : List Value → Option Outcome) : List Source :=
@@ -357,17 +297,18 @@ inductive SuppliedItems (c : Ctx) (M : Memo) (Φ : Frame) (d l : Nat) (Tm : Ty) 
 end
 
 /-- The sources of a violation (theorem 4), for the entry `e` at position `i`, `M` the
-outcomes before it, `sel` the sources that its rule selects:
+outcomes before it, `rd` the sources of the places that its rule read, each once, in the order of
+first read (`ReadSources`):
 
 - **reads or fails:** a source of the violation is among those of the places the rule read, or fails
   at the place (`Fails`);
-- **passed on:** every source of the violation that does not fail at the place is among `sel`, and
-  the ones that do not fail come in the order of `sel`;
-- **exactly:** when no source fails at the place, the sources are exactly `sel`, but for `and`, `or`,
+- **passed on:** every source of the violation that does not fail at the place is among `rd`, and
+  the ones that do not fail come in the order of `rd`;
+- **exactly:** when no source fails at the place, the sources are exactly `rd`, but for `and`, `or`,
   `any` and `all` that another operand decides, which are a value;
 - **supplied:** for a `given` that a request supplies, the sources that its parts contribute, in the
-  order in which they are read (`SuppliedSources`), exist and are one list `L`, and the sources of the violation are
-  exactly those of "all needed" on `L` without its repeats;
+  order in which they are read (`SuppliedSources`), exist and are one list `L`, and the sources of the
+  violation are exactly `L` without its repeats;
 - **found:** every source of a place first appears at a place of its trace: a place that holds it,
   that fails on it, and none of whose reads holds it;
 - **present:** a source with the requirement `present` names a `given` without a fallback that
@@ -375,19 +316,19 @@ outcomes before it, `sel` the sources that its rule selects:
 def Provenance (c : Ctx) (es : List Entry) : Prop :=
   ∀ i e, es[i]? = some e →
     let M := Memo.ofEntries (es.take i)
-    let sel := e.place.expr.Selects (ReadSources M e.reads)
+    let rd := ReadSources M e.reads
     (∀ s ∈ e.outcome.sources, (∃ r ∈ e.reads, ∃ o, M r = some o ∧ s ∈ o.sources) ∨
       Fails c M e s) ∧
-    (∀ s ∈ e.outcome.sources, s ∈ sel ∨ Fails c M e s) ∧
-    (e.outcome.sources.filter fun s => decide (¬ Fails c M e s)).Sublist sel ∧
+    (∀ s ∈ e.outcome.sources, s ∈ rd ∨ Fails c M e s) ∧
+    (e.outcome.sources.filter fun s => decide (¬ Fails c M e s)).Sublist rd ∧
     ((∀ s ∈ e.outcome.sources, ¬ Fails c M e s) →
-      (e.outcome.NoValue ∨ e.place.expr.Absorbing = none) → e.outcome.sources = sel) ∧
+      (e.outcome.NoValue ∨ e.place.expr.Absorbing = none) → e.outcome.sources = rd) ∧
     (∀ Φ l fb rv D m, e.place = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
       c.req (Φ.instance.path ++ [.label l]) = some rv →
       c.prog.definitions[Φ.instance.definition]? = some D → D.member l = some m →
       (∃ L, SuppliedSources c M Φ Φ.instance.definition l m.ty m.ty rv L) ∧
       ∀ L, SuppliedSources c M Φ Φ.instance.definition l m.ty m.ty rv L →
-        e.outcome.sources = Sources.needed (Sources.dedup L)) ∧
+        e.outcome.sources = Sources.dedup L) ∧
     (∀ s ∈ e.outcome.sources, ∃ e' ∈ es, Reached es e.place e'.place ∧ s ∈ e'.outcome.sources ∧
       Fails c (Memo.ofEntries es) e' s ∧
       ∀ r ∈ e'.reads, ∀ o, Memo.ofEntries es r = some o → s ∉ o.sources) ∧
@@ -397,10 +338,6 @@ def Provenance (c : Ctx) (es : List Entry) : Prop :=
 
 
 /-! ## The sources of an outcome (theorem 4) -/
-
-/-- The sources of every violation of an answer are all final or all `present`. -/
-def SourcesPure (es : List Entry) : Prop :=
-  ∀ e ∈ es, (∀ s ∈ e.outcome.sources, s.IsFinal = true) ∨ ∀ s ∈ e.outcome.sources, s.IsFinal = false
 
 /-- The sources of the outcome of an entry have no duplicates, and those that do not fail at the place
 come in the order of first read: they are a sub-list, in order, of the sources of the places the rule
@@ -414,7 +351,8 @@ def SourcesTidy (c : Ctx) (es : List Entry) : Prop :=
 /-- A violation that a rule raises has one source: when the outcome of an entry has no value and
 no source of it is held by a place the rule read, it has exactly one source. This holds for every
 expression but `unique` and `index`, which raise one source for each key range that contains no value
-and each pair of conflicting keys, and a `given` that a request supplies, which raises the
+and each key that conflicts with the key of another row, and a `given` that a request supplies, which
+raises the
 sources that its parts contribute. -/
 def RaisedOnce (c : Ctx) (es : List Entry) : Prop :=
   ∀ i e, es[i]? = some e →
@@ -429,19 +367,15 @@ def RaisedOnce (c : Ctx) (es : List Entry) : Prop :=
 /-! ## A final violation is final (theorem 10) -/
 
 /-- If the rule of a place reads a violation with a final source, the place is a violation that holds
-that source, with the exceptions for `and`, `or`, `any` and `all`: when an operand read decides it, the
-place is that value, and otherwise it is a violation with a `present` source, the sources of which are
-those that `junction` gives: the sources of the places read that may settle it (`Sources.mayYet`). -/
+that source, but for `and`, `or`, `any` and `all` when an operand read decides it: then the place is
+that value. -/
 def FinalIsFinal (es : List Entry) : Prop :=
   ∀ i e, es[i]? = some e →
     let M := Memo.ofEntries (es.take i)
     ∀ r ∈ e.reads, ∀ o, M r = some o → ∀ s ∈ o.sources, s.IsFinal = true →
       s ∈ e.outcome.sources ∨
         ∃ b, e.place.expr.Absorbing = some b ∧
-          (((∃ r' ∈ e.reads, M r' = some (.val (.bool b))) ∧ e.outcome = .val (.bool b)) ∨
-            ((∀ r' ∈ e.reads, M r' ≠ some (.val (.bool b))) ∧
-              (∃ s' ∈ e.outcome.sources, s'.IsFinal = false) ∧
-                e.outcome.sources = Sources.mayYet (ReadSources M e.reads)))
+          (∃ r' ∈ e.reads, M r' = some (.val (.bool b))) ∧ e.outcome = .val (.bool b)
 
 /-! ## Stability (theorem 7) -/
 
@@ -457,15 +391,27 @@ def Extends (c c' : Ctx) : Prop :=
     (∀ k v, c.req k = some v → c'.req k = some v) ∧
     ∀ k, c.req k = none → c'.req k ≠ none → c.evidence.KeyOfNoFallback c.prog k
 
-/-- Under extension a value stays the same value, and the final sources of a violation stay among
-those of the new one. It is stated for the answers for the swept places of an accepted request and of
+/-- Under extension a value stays the same value, and a violation whose sources are all final keeps
+them: they stay among those of the new one. It is stated for the answers for the swept places of an accepted request and of
 its extension, the places that evaluation reaches (12, theorem 7). -/
 def Stability (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry) : Prop :=
   Setup c A L → Setup c' A L → SweepLaw c (c.prog.bound A L.rows) es →
     SweepLaw c' (c'.prog.bound A L.rows) es' → Extends c c' → ∀ e ∈ es, ∀ e' ∈ es',
     e.place = e'.place →
       (∀ v, e.outcome = .val v → e'.outcome = .val v) ∧
-      (∀ s ∈ e.outcome.sources, s.IsFinal = true → s ∈ e'.outcome.sources)
+      ((∀ s ∈ e.outcome.sources, s.IsFinal = true) →
+        ∀ s ∈ e.outcome.sources, s ∈ e'.outcome.sources)
+
+/-- Under extension a value stays the same value, and a violation whose sources are all final keeps
+them: they stay among those of the new one, for every place of the request: the answers for all the places of an accepted
+request and of its extension, also those that evaluation does not reach (12, theorem 7). -/
+def StabilityTotal (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry) : Prop :=
+  Setup c A L → Setup c' A L → TotalLaw c (c.prog.bound A L.rows) es →
+    TotalLaw c' (c'.prog.bound A L.rows) es' → Extends c c' → ∀ e ∈ es, ∀ e' ∈ es',
+    e.place = e'.place →
+      (∀ v, e.outcome = .val v → e'.outcome = .val v) ∧
+      ((∀ s ∈ e.outcome.sources, s.IsFinal = true) →
+        ∀ s ∈ e.outcome.sources, s ∈ e'.outcome.sources)
 
 /-! ## The answer exists (theorem 2) -/
 
@@ -473,6 +419,11 @@ def Stability (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry) 
 as the bound, each of them swept or read by a later one. -/
 def AnswerExists (c : Ctx) (A : Annotations) (L : Limits) : Prop :=
   Setup c A L → ∃ es, SweepLaw c (c.prog.bound A L.rows) es
+
+/-- For every accepted request there is an answer for every place of the request, with at most as
+many entries as the bound, each of them a place of the request. -/
+def TotalExists (c : Ctx) (A : Annotations) (L : Limits) : Prop :=
+  Setup c A L → ∃ es, TotalLaw c (c.prog.bound A L.rows) es
 
 /-! ## List keys (theorem 9) -/
 

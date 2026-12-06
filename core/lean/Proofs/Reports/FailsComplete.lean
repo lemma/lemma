@@ -58,11 +58,21 @@ theorem failsComplete : FailsComplete := by
     constructor
     · intro h
       by_cases h1 : P.bound A L.rows ≤ L.steps
-      · exact ⟨.boundAboveLongest, Or.inr ⟨rfl, fun h2 => h ⟨h1, h2⟩⟩⟩
+      · by_cases h2 : P.bound A L.rows ≤ longest
+        · by_cases h3 : P.queryRoom A L.rows ≤ Room.roomCap
+          · have h4 : ¬ P.HnfRoom A := fun h4 => h ⟨h1, h2, h3, h4⟩
+            simp only [Program.HnfRoom, not_forall] at h4
+            obtain ⟨d, l, D, m, dim, hD, hm, hdim, hr⟩ := h4
+            exact ⟨.unitSpanTooLarge d l,
+              Or.inr (Or.inr (Or.inr ⟨d, l, D, m, dim, rfl, hD, hm, hdim, hr⟩))⟩
+          · exact ⟨.roomAboveLimit, Or.inr (Or.inr (Or.inl ⟨rfl, h3⟩))⟩
+        · exact ⟨.boundAboveLongest, Or.inr (Or.inl ⟨rfl, h2⟩)⟩
       · exact ⟨.boundAboveSteps, Or.inl ⟨rfl, h1⟩⟩
-    · rintro ⟨c, ⟨rfl, h1⟩ | ⟨rfl, h2⟩⟩ h
+    · rintro ⟨c, ⟨rfl, h1⟩ | ⟨rfl, h2⟩ | ⟨rfl, h3⟩ | ⟨d, l, D, m, dim, rfl, hD, hm, hdim, hr⟩⟩ h
       · exact h1 h.1
-      · exact h2 h.2
+      · exact h2 h.2.1
+      · exact h3 h.2.2.1
+      · exact hr (h.2.2.2 d l D m dim hD hm hdim)
   | .scope, .member d l =>
     simp only [Spot.Holds, Spot.Fails]
     constructor

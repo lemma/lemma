@@ -21,7 +21,7 @@ open Lemma.Link Lemma.Ir Classical
 read by a later one (an answer of `eval` or of `sweep`). -/
 theorem costOkDistinct {c : Ctx} {A : Annotations} {L : Limits} {E : List Entry}
     (hS : Setup c A L) (hdet : Determinism c) (hE : IsAnswer c E)
-    (hall : ∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i) :
+    (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) :
     CostOk c E := by
   intro es hes hsub e he
   obtain ⟨e', he', hp⟩ := hsub e he
@@ -34,7 +34,30 @@ theorem costOkDistinct {c : Ctx} {A : Annotations} {L : Limits} {E : List Entry}
     rw [ho]
     exact listLen_le_longest hS hE hall e' he'
   have h3 : max e.reads.dedup.length e.outcome.listLen ≤ longest := max_le h1 h2
-  unfold longest at h3
   omega
+
+/-- The distinct places that a rule from the memo of an answer reads and the elements of what it
+gives are within `longest`, for a place that a reference answer of the plan has an entry for: the
+rule agrees with the entry of that answer (`StepSide.cost`). -/
+theorem cost_of_step {c : Ctx} {L : Limits} {es E : List Entry} (hS : Setup c c.ann L)
+    (hes : IsAnswer c es) (hE : IsAnswer c E)
+    (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
+    {π : Place} (hent : HasEntry E π) {rs : List Place} {o : Outcome}
+    (hst : Step c (Memo.ofEntries es) π rs o) : rs.dedup.length ≤ longest ∧ o.listLen ≤ longest := by
+  obtain ⟨e, he, rfl⟩ := hent
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
+  have hagree : (Memo.ofEntries es).Agree (Memo.ofEntries E) := by
+    intro x o1 o2 h1 h2
+    obtain ⟨a, ha, hax, hao⟩ := ofEntries_exists h1
+    obtain ⟨b, hb, hbx, hbo⟩ := ofEntries_exists h2
+    rw [← hao, ← hbo]
+    exact (determinism c es E hes hE a ha b hb (hax.trans hbx.symm)).1
+  obtain ⟨hr, ho⟩ := Step.det hagree hst (step_of_answer hE hi)
+  refine ⟨?_, ?_⟩
+  · rw [hr]
+    exact (reads_dedup_le hE he).trans
+      ((answerWithinBound c c.ann L hS E hE hall).trans hS.planned.hlimit)
+  · rw [ho]
+    exact listLen_le_longest hS hE hall e he
 
 end Lemma.Machine

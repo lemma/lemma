@@ -1,5 +1,6 @@
 module
 public import Proofs.TypeSound.Main4
+public import Proofs.TypeSound.Placed
 public import Proofs.TypeSound.Assembly
 public import Proofs.TypeSound.FR_Trivial
 public import Proofs.TypeSound.FR_Given
@@ -31,50 +32,34 @@ theorem framedFamilies : FramedFamilies where
   fold := framedFam_fold infra
   keyed := framedFam_keyed infra
 
-/-- Every entry of an answer that sweeps is framed: swept entries by the sweep, the others because a
-later entry reads them. -/
+/-- Every entry of an answer each of which is a place of the request reached through entries
+(`PlacedIn`) or read by a later one is framed. -/
 theorem framed_all' {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {es : List Entry}
     (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
-    ∀ e ∈ es, FramedG c A e.place := by
-  have hsnd : SoundIn c A (Memo.ofEntries es) := by
-    have := soundIn_take infra families hS hA es.length
-    rwa [List.take_length] at this
-  have key : ∀ k i e, es.length - i ≤ k → es[i]? = some e → FramedG c A e.place := by
-    intro k
-    induction k with
-    | zero =>
-      intro i e hk he
-      have := (List.getElem?_eq_some_iff.mp he).1
-      omega
-    | succ k ih =>
-      intro i e hk he
-      rcases hall i e he with hsw | ⟨j, e1, e2, hij, h1, h2, hr⟩
-      · exact FramedG.of_typed (swept_framed infra hS hsnd hsw)
-      · have h1' : e1 = e := by rw [he] at h1; exact (Option.some.inj h1).symm
-        subst h1'
-        have hf2 := ih j e2 (by
-          have := (List.getElem?_eq_some_iff.mp h2).1
-          omega) h2
-        exact framed_reads infra families framedFamilies hS hA h2 hf2 _ hr
-  intro e he
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
-  exact key es.length i _ (by omega) (List.getElem?_eq_getElem hi)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
+    ∀ e ∈ es, FramedG c A e.place :=
+  (PlacedFramed.ind infra families framedFamilies hS hA).all hA hall
 
 theorem framed_all {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {es : List Entry}
     (hL : SweepLaw c (c.prog.bound A L.rows) es) :
     ∀ e ∈ es, FramedG c A e.place :=
-  framed_all' hS hL.1 hL.2.2.2
+  framed_all' hS hL.1 hL.placedIn
 
-/-- Type soundness. -/
-theorem typeSoundness (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) :
-    TypeSoundness c A L es := by
-  intro hS hL e he
-  have hA := hL.1
+/-- Type soundness, for an answer each entry of which is of `PlacedIn` or read by a later one. -/
+theorem typeSoundness' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
+    (hA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) : ∀ e ∈ es,
+    ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat),
+      Occ c.prog A d Γ ns e.place.expr a ∧
+      FrameTy c.prog A e.place.frame Γ ns ∧
+      (∀ T, Typed c.prog Γ e.place.expr T →
+        OutcomeTy c.prog A e.place.frame T a.length e.outcome) ∧
+      ((∀ m u, e.place.expr ≠ .sizeOf m u) → ∃ T, Typed c.prog Γ e.place.expr T) := by
+  intro e he
   have hsnd : SoundIn c A (Memo.ofEntries es) := by
     have := soundIn_take infra families hS hA es.length
     rwa [List.take_length] at this
-  rcases framed_all hS hL e he with ⟨d, Γ, a, ns, hF, hocc, hT⟩ | ⟨m, u, j, hp, hj, -⟩
+  rcases framed_all' hS hA hall e he with ⟨d, Γ, a, ns, hF, hocc, hT⟩ | ⟨m, u, j, hp, hj, -⟩
   · exact ⟨d, Γ, a, ns, hocc, hF, fun T ht =>
       hsnd _ _ (Memo.ofEntries_of_mem hA.1 he) d Γ a ns T hF hocc ht, fun _ => hT⟩
   · obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
@@ -94,5 +79,10 @@ theorem typeSoundness (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry)
         · rw [hp] at hT
           exact absurd trivial (Typed.not_sizeOf hT)
         · exact absurd (by rw [hp]) (hne t.measure r.name)
+
+/-- Type soundness. -/
+theorem typeSoundness (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) :
+    TypeSoundness c A L es :=
+  fun hS hL => typeSoundness' hS hL.1 hL.placedIn
 
 end Lemma.Ir

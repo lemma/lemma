@@ -127,7 +127,7 @@ theorem scopeA_resolves_loop (hL : Decide.leastType) (hW : scopeA_TypedWF)
     (hres0 : P.Resolves Γ0 e0 ↔ ∀ p ∈ L0, P.Resolves p.2.1 p.1)
     (hcnt0 : next0.val + (L0.map (·.2.2)).sum ≤ N) :
     plan.scope.resolves_loop0 rp stack0 next0 ⦃ r => r = true ↔ P.Resolves Γ0 e0 ⦄ := by
-  have hwf := hin.2.1
+  have hwf := hin.2.1.1
   unfold plan.scope.resolves_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (Usize × plan.typing.Scope) × Usize) =>

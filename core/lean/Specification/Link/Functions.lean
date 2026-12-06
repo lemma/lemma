@@ -1,18 +1,19 @@
 module
 public import Specification.Link.Heap
-public import Specification.Ir.Theorems
+public import Specification.Ir.Answering
 
 /-! The functions of the Rust as the functions of the specification (theorem 0).
 
 Each function of the Rust is stated to refine the law of the Lean function: for Rust data that
 stand for the Lean data and are well formed, the Rust function returns `ok` (it ends and does not
 panic), and what it returns stands for what the law says. The Rust is proven to meet these
-propositions in `Proofs`; `rustFunctions` is the `Functions` that they give, and
-`answering_of_refines` is that `Answering` follows from them.
+propositions in `Proofs`; `rustFunctions` (`Query.lean`, after `query` and `must`) is the
+`Functions` that they give, and `answering_of_refines` is that `Answering` follows from them.
 
 The Rust data of a plan are a program, annotations and limits (`PlanData`); of a context, a
 program, annotations, a request and the heap that holds the keys of the request (`CtxData`).
-`Ctx::new` adds the `sizeOf` expressions of the units of the tables to the table of the program
+`Prepared::new` adds the `sizeOf` expressions of the units of the tables to the table of the program
+and makes the tables of the lookups, and `Ctx::new` makes a context of it and a request
 (`NewRefines`); the functions after it take the context it returns. -/
 
 @[expose] public section
@@ -50,11 +51,12 @@ def PlanRep (d : PlanData) (P : Program) (A : Annotations) (L : Limits) : Prop :
     WfAnnotations d.annotations ∧ AnnAtSpots d.annotations P ∧ LimitsRep d.limits L
 
 /-- The data of a context stand for a context, but for its working precision, and are well formed:
-the program, the annotations, and the request with the heap that holds its keys. -/
+the program, the annotations, which hold entries at the spots of the program only (as for `plan`),
+and the request with the heap that holds its keys. -/
 def CtxDataRep (d : CtxData) (c : Ctx) : Prop :=
   ProgramRep d.program c.prog ∧ WfProgram d.program ∧ AnnRep d.annotations c.prog c.ann ∧
-    WfAnnotations d.annotations ∧ RequestRep d.heap.cells.val d.request c.req ∧
-    WfRequest d.heap.cells.val d.request ∧ WfHeap d.program.exprs.nodes.val d.heap.cells.val ∧
+    WfAnnotations d.annotations ∧ AnnAtSpots d.annotations c.prog ∧ RequestRep d.heap d.request c.req ∧
+    WfRequest d.heap d.request ∧ WfHeap d.program.exprs.nodes.val d.heap ∧
     d.program.exprs.nodes.val.length < nameLimit
 
 /-- For every program, annotations and limits that `plan` takes there are Rust data that stand for
@@ -70,21 +72,66 @@ def EncodeLimits : Prop := ∀ L : Limits, L.Representable → ∃ rl, LimitsRep
 def EncodeStatic : Prop := EncodePlan ∧ EncodeLimits
 
 /-- No list or table of the heap has more than 2^30 entries (the lists of a typed answer are within
-the lengths of the plan, at most `longest`), and no frame has more binders than the heap has
-cells (a frame is made from a frame of the heap by one more binder): positions stay below `nameLimit`
-and no loop over them overflows. -/
+the lengths of the plan, at most `longest`): positions stay below `nameLimit` and no loop over them
+overflows. A frame has no more binders than the heap has cells, since its binders are a chain of
+earlier cells. -/
 def CellsSmall (heap : eval.heap.Heap) : Prop :=
   ∀ c ∈ heap.cells.val, match c with
-    | .List ts => ts.val.length ≤ 2 ^ 30
-    | .Keyed rs => rs.val.length ≤ 2 ^ 30
-    | .Frame _ bs _ => bs.val.length ≤ heap.cells.val.length
+    | .List s => s.len.val ≤ 2 ^ 30
+    | .Keyed s _ => s.len.val ≤ 2 ^ 30
     | _ => True
 
 /-- The heap that holds the keys of a request is small: at most 2^40 cells (the cost of a
-representable request), and no list, table or frame of it is large (`CellsSmall`). The machine adds
-at most 2^63 + 2^61 cells to it, so `HeapRoom` holds throughout. -/
+representable request), and no list or table of it is large (`CellsSmall`). The machine adds
+at most 2^63 + 2^61 cells to it, so `HeapRoom` holds throughout; within `longest` the heap that it
+returns fits in bytes (`HeapBytes`). -/
 def InitialHeap (heap : eval.heap.Heap) : Prop :=
   heap.cells.val.length ≤ 2 ^ 40 ∧ CellsSmall heap
+
+/-! ## The room in bytes
+
+A `Vec` of the Rust panics when its buffer would pass `isize::MAX` bytes (the capacity overflow of
+`RawVec`), while the Aeneas model of `Vec::push` fails only at `Usize.max` items. A `Vec` grows by
+doubling, to at least 4 items, so one that holds `n` items has asked for at most `2 * n + 4` of
+them. The sizes in bytes are those of the Rust on a 64-bit target, pinned by the test
+`eval::heap::tests::sizes_of_the_items_of_the_heap_are_those_of_the_lean`. -/
+
+/-- `isize::MAX` of a 64-bit target. -/
+def isizeMax : Nat := 2 ^ 63 - 1
+
+/-- `size_of::<eval::heap::Cell>()`. -/
+def cellBytes : Nat := 96
+
+/-- `size_of::<Vec<T>>()`: a chunk of an array of the heap (`ids`, `words`, `dims`, `rows`, `args`,
+`enclosings`). -/
+def chunkBytes : Nat := 24
+
+/-- `size_of::<ir::syntax::Ty>()`: an item of `types`. -/
+def tyBytes : Nat := 48
+
+/-- `size_of::<eval::keyed::KeyedIndex>()`: an item of `lookups`. -/
+def keyedIndexBytes : Nat := 168
+
+/-- `size_of::<eval::table::KeyEntry>()`: an entry of `lookup_of`. -/
+def keyEntryBytes : Nat := 32
+
+/-- `size_of::<eval::outcome::Entry>()`: an entry of a memo. -/
+def entryBytes : Nat := 32
+
+/-- A `Vec` of `n` items of `b` bytes each fits: what it has asked for is at most `isize::MAX`
+bytes. -/
+def VecFits (n b : Nat) : Prop := (2 * n + 4) * b ≤ isizeMax
+
+/-- Every `Vec` of the heap whose length the heap's invariants bound fits in bytes: the cells, the
+chunk lists of the arrays (`ChunksFew`), the types, and the tables of the lookups
+(`LookupsAgree`). -/
+def HeapBytes (heap : eval.heap.Heap) : Prop :=
+  VecFits heap.cells.val.length cellBytes ∧ VecFits heap.ids.val.length chunkBytes ∧
+    VecFits heap.words.val.length chunkBytes ∧ VecFits heap.dims.val.length chunkBytes ∧
+    VecFits heap.rows.val.length chunkBytes ∧ VecFits heap.args.val.length chunkBytes ∧
+    VecFits heap.enclosings.val.length chunkBytes ∧ VecFits heap.types.val.length tyBytes ∧
+    VecFits heap.lookups.val.length keyedIndexBytes ∧
+    VecFits heap.lookup_of.entries.val.length keyEntryBytes
 
 /-- For every request there are Rust data that stand for the context: the heap holds the keys of the
 request, which are interned in it, and is small. -/
@@ -99,11 +146,12 @@ theorem encodeExists_of (hs : EncodeStatic) (hr : EncodeRequest) : EncodeExists 
 
 /-! ## The refinements -/
 
-/-- `Ctx::new` returns a context that stands for the context of the data and is well formed. -/
+/-- `Prepared::new` returns what the contexts of the program share, and `Ctx::new` returns a context
+of it and the request that stands for the context of the data and is well formed. -/
 def NewRefines : Prop :=
   ∀ (d : CtxData) (c : Ctx), CtxDataRep d c → c.Representable →
-    ∃ ctx, eval.context.Ctx.new d.program d.annotations d.request = .ok ctx ∧
-      CtxRep ctx d.heap c ∧ WfCtx ctx d.heap
+    ∃ p ctx, eval.context.Prepared.new d.program d.annotations = .ok p ∧
+      eval.context.Ctx.new p d.request = .ok ctx ∧ CtxRep ctx d.heap c ∧ WfCtx ctx d.heap
 
 /-- `plan` returns the plan when the program is planned, and otherwise the reports of the Lean, each
 once and none when the program is planned (`Reports`). -/
@@ -119,7 +167,7 @@ def PlanRefines : Prop :=
 
 /-- `intake` accepts exactly the requests that the Lean accepts, for a program that is planned (the
 evidence of the sites is that of the plan: without it the Lean `Evidence.ofPlan` reads the
-annotations of a program they do not fit, or chooses among applications of one name). -/
+annotations of a program they do not fit). -/
 def IntakeRefines : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (rl : plan.reports.Limits)
     (L : Limits), CtxRep ctx heap c → WfCtx ctx heap → c.Representable → LimitsRep rl L →
@@ -133,9 +181,9 @@ def EvalRefines : Prop :=
     CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap → c.Representable → c.δ = δRust →
     Setup c c.ann L →
     ∃ memo heap', eval.eval ctx heap = .ok (memo, heap') ∧
-      WfHeap ctx.program.exprs.nodes.val heap'.cells.val ∧
-      (∃ es, MemoRep ctx.program.exprs.nodes.val heap'.cells.val memo es) ∧
-      ∀ es, MemoRep ctx.program.exprs.nodes.val heap'.cells.val memo es →
+      WfHeap ctx.program.exprs.nodes.val heap' ∧
+      (∃ es, MemoRep c ctx.program.exprs.nodes.val heap' memo es) ∧
+      ∀ es, MemoRep c ctx.program.exprs.nodes.val heap' memo es →
         EvalLaw c (c.prog.bound c.ann L.rows) es
 
 /-- `sweep` returns the memo of an answer for the swept places (`SweepLaw`). -/
@@ -144,27 +192,64 @@ def SweepRefines : Prop :=
     CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap → c.Representable → c.δ = δRust →
     Setup c c.ann L →
     ∃ memo heap', eval.sweep ctx heap = .ok (memo, heap') ∧
-      WfHeap ctx.program.exprs.nodes.val heap'.cells.val ∧
-      (∃ es, MemoRep ctx.program.exprs.nodes.val heap'.cells.val memo es) ∧
-      ∀ es, MemoRep ctx.program.exprs.nodes.val heap'.cells.val memo es →
+      WfHeap ctx.program.exprs.nodes.val heap' ∧
+      (∃ es, MemoRep c ctx.program.exprs.nodes.val heap' memo es) ∧
+      ∀ es, MemoRep c ctx.program.exprs.nodes.val heap' memo es →
         SweepLaw c (c.prog.bound c.ann L.rows) es
 
-/-- `explain`, run on a place of the answer of `sweep` (in the heap that `sweep` returns), returns the
-memo of the explanation of that place (`ExplainLaw`). -/
+/-- `total` returns the memo of an answer for every place of the request (`TotalLaw`). -/
+def TotalRefines : Prop :=
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits),
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap → c.Representable → c.δ = δRust →
+    Setup c c.ann L →
+    ∃ memo heap', eval.total ctx heap = .ok (memo, heap') ∧
+      WfHeap ctx.program.exprs.nodes.val heap' ∧
+      (∃ es, MemoRep c ctx.program.exprs.nodes.val heap' memo es) ∧
+      ∀ es, MemoRep c ctx.program.exprs.nodes.val heap' memo es →
+        TotalLaw c (c.prog.bound c.ann L.rows) es
+
+/-- `eval` returns a heap whose vectors fit in bytes, and a memo whose entries do. -/
+def EvalBytes : Prop :=
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits),
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap → c.Representable → c.δ = δRust →
+    Setup c c.ann L →
+    ∃ memo heap', eval.eval ctx heap = .ok (memo, heap') ∧ HeapBytes heap' ∧
+      VecFits memo.entries.val.length entryBytes
+
+/-- `sweep` returns a heap whose vectors fit in bytes, and a memo whose entries do. -/
+def SweepBytes : Prop :=
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits),
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap → c.Representable → c.δ = δRust →
+    Setup c c.ann L →
+    ∃ memo heap', eval.sweep ctx heap = .ok (memo, heap') ∧ HeapBytes heap' ∧
+      VecFits memo.entries.val.length entryBytes
+
+/-- `total` returns a heap whose vectors fit in bytes, and a memo whose entries do. -/
+def TotalBytes : Prop :=
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits),
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap → c.Representable → c.δ = δRust →
+    Setup c c.ann L →
+    ∃ memo heap', eval.total ctx heap = .ok (memo, heap') ∧ HeapBytes heap' ∧
+      VecFits memo.entries.val.length entryBytes
+
+/-- `explain`, run on a place of the answer of `total` (on the memo and in the heap that `total`
+returns), returns the entries of the explanation of that place, each with its reads
+(`ExplainLaw`). -/
 def ExplainRefines : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx) (L : Limits)
     (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
     CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap → c.Representable → c.δ = δRust →
     Setup c c.ann L →
-    eval.sweep ctx heap = .ok (memo, heap1) →
-    WfHeap ctx.program.exprs.nodes.val heap1.cells.val →
-    MemoRep ctx.program.exprs.nodes.val heap1.cells.val memo es →
-    PlaceRep ctx.program.exprs.nodes.val heap1.cells.val place π →
+    eval.total ctx heap = .ok (memo, heap1) →
+    WfHeap ctx.program.exprs.nodes.val heap1 →
+    MemoRep c ctx.program.exprs.nodes.val heap1 memo es →
+    PlaceRep ctx.program.exprs.nodes.val heap1 place π →
     HasEntry es π →
-    ∃ memo' heap2, eval.explain ctx heap1 place = .ok (memo', heap2) ∧
-      WfHeap ctx.program.exprs.nodes.val heap2.cells.val ∧
-      (∃ es', MemoRep ctx.program.exprs.nodes.val heap2.cells.val memo' es') ∧
-      ∀ es', MemoRep ctx.program.exprs.nodes.val heap2.cells.val memo' es' → ExplainLaw c π es'
+    ∃ xs heap2, eval.explain ctx heap1 memo place = .ok (xs, heap2) ∧
+      WfHeap ctx.program.exprs.nodes.val heap2 ∧
+      (∃ es', List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val heap2) xs.val es') ∧
+      ∀ es', List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val heap2) xs.val es' →
+        ExplainLaw c π es'
 
 /-! ## The functions of the Rust -/
 
@@ -189,14 +274,23 @@ noncomputable def decodeReports (rs : alloc.vec.Vec plan.reports.Report) : List 
   if h : ∃ xs, List.Forall₂ ReportRep rs.val xs then h.choose else []
 
 /-- The entries that a memo of the Rust stands for, if there are some. -/
-noncomputable def decodeMemo (nodes : List ir.program.Node) (cells : List eval.heap.Cell)
+noncomputable def decodeMemo (c : Ctx) (nodes : List ir.program.Node) (heap : eval.heap.Heap)
     (m : eval.outcome.Memo) : List Entry :=
   open Classical in
-  if h : ∃ es, MemoRep nodes cells m es then h.choose else []
+  if h : ∃ es, MemoRep c nodes heap m es then h.choose else []
 
-/-- The context that `Ctx::new` makes of the data. -/
+/-- The entries that an explanation of the Rust stands for, if there are some. -/
+noncomputable def decodeExplained (nodes : List ir.program.Node) (heap : eval.heap.Heap)
+    (xs : alloc.vec.Vec eval.outcome.Explained) : List Entry :=
+  open Classical in
+  if h : ∃ es, List.Forall₂ (ExplainedRep nodes heap) xs.val es then h.choose else []
+
+/-- The context that `Ctx::new` makes of the request of the data, with what `Prepared::new` makes of
+its program and annotations. -/
 def runCtx (d : CtxData) : Option eval.context.Ctx :=
-  okOpt (eval.context.Ctx.new d.program d.annotations d.request)
+  match okOpt (eval.context.Prepared.new d.program d.annotations) with
+  | some p => okOpt (eval.context.Ctx.new p d.request)
+  | none => none
 
 /-- `plan` of the Rust, on the data that stand for the program. Data that are not representable, a
 panic and a report that stands for nothing give no reports. -/
@@ -232,10 +326,10 @@ noncomputable def rustAnswer (run : eval.context.Ctx → eval.heap.Heap →
     | some ctx =>
       match okOpt (run ctx d.heap) with
       | none => []
-      | some (m, h) => decodeMemo ctx.program.exprs.nodes.val h.cells.val m
+      | some (m, h) => decodeMemo c ctx.program.exprs.nodes.val h m
 
-/-- `explain` of the Rust: on the place of the answer of `sweep` that stands for the place, in the
-heap that `sweep` returns. -/
+/-- `explain` of the Rust: on the place of the answer of `total` that stands for the place, in the
+heap that `total` returns. -/
 noncomputable def rustExplain (c : Ctx) (π : Place) : List Entry :=
   match encodeCtx c with
   | none => []
@@ -243,25 +337,15 @@ noncomputable def rustExplain (c : Ctx) (π : Place) : List Entry :=
     match runCtx d with
     | none => []
     | some ctx =>
-      match okOpt (eval.sweep ctx d.heap) with
+      match okOpt (eval.total ctx d.heap) with
       | none => []
       | some (m, h1) =>
         open Classical in
-        if hp : ∃ e ∈ m.entries.val, PlaceRep ctx.program.exprs.nodes.val h1.cells.val e.place π
+        if hp : ∃ e ∈ m.entries.val, PlaceRep ctx.program.exprs.nodes.val h1 e.place π
         then
-          match okOpt (eval.explain ctx h1 hp.choose.place) with
+          match okOpt (eval.explain ctx h1 m hp.choose.place) with
           | none => []
-          | some (m', h2) => decodeMemo ctx.program.exprs.nodes.val h2.cells.val m'
+          | some (xs, h2) => decodeExplained ctx.program.exprs.nodes.val h2 xs
         else []
-
-/-- The functions of the Rust: `Functions` of the specification, with the working precision that the
-Rust decides. -/
-noncomputable def rustFunctions : Functions where
-  precision := δRust
-  plan := rustPlan
-  intake := rustIntake
-  eval := fun c _ _ => rustAnswer eval.eval c
-  sweep := fun c _ _ => rustAnswer eval.sweep c
-  explain := fun c _ _ π => rustExplain c π
 
 end Lemma.Link

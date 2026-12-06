@@ -48,15 +48,15 @@ theorem lc_forall₂_mem_right {α β : Type} {R : α → β → Prop} {l : List
       exact ⟨x, by simp [hx], hrx⟩
 
 /-- A place that the memo has an outcome of has a frame in the heap. -/
-theorem lc_memo_frame {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
-    {memo : eval.outcome.Memo} {es : List Entry} (hmemo : MemoRep nodes cs memo es) {π : Place}
-    {o : Outcome} (h : Memo.ofEntries es π = some o) : ∃ f0, FrameRep nodes cs f0 π.frame := by
+theorem lc_memo_frame {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {memo : eval.outcome.Memo} {es : List Entry} (hmemo : MemoReads nodes heap memo es) {π : Place}
+    {o : Outcome} (h : Memo.ofEntries es π = some o) : ∃ f0, FrameRep nodes heap f0 π.frame := by
   unfold Memo.ofEntries at h
   rw [Option.map_eq_some_iff] at h
   obtain ⟨x, hf, -⟩ := h
   have hx := List.mem_of_find?_eq_some hf
   have hp := List.find?_some hf
-  obtain ⟨e, he, hrep⟩ := lc_forall₂_mem_right hmemo hx
+  obtain ⟨e, he, hrep⟩ := lc_forall₂_mem_right hmemo.1.1 hx
   have : x.place = π := by simpa using hp
   have h2 := hrep.1.1
   rw [this] at h2
@@ -64,15 +64,15 @@ theorem lc_memo_frame {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
 
 /-- The thunk of an element, in a heap that has a thunk for it, adds no cell. -/
 theorem lc_element {nodes : List ir.program.Node} (heap : eval.heap.Heap) (value k : Usize)
-    (x : Value) (ts : List Ir.Thunk) (hwf : WfHeap nodes heap.cells.val)
+    (x : Value) (ts : List Ir.Thunk) (hwf : WfHeap nodes heap)
     (hlen : heap.cells.val.length + 2 < Usize.max)
-    (hx : ValueRep nodes heap.cells.val value.val x) (hts : x.asList? = some ts)
+    (hx : ValueRep nodes heap value.val x) (hts : x.asList? = some ts)
     (hk : k.val < ts.length) :
     eval.cells.element heap value k ⦃ r =>
-      Grew nodes heap r.2 2 ∧ ThunkRep nodes r.2.cells.val r.1.val ts[k.val] ∧
-        ((∃ t0, ThunkRep nodes heap.cells.val t0 ts[k.val]) → r.2 = heap) ⦄ := by
-  by_cases hex : ∃ t0, ThunkRep nodes heap.cells.val t0 ts[k.val]
-  · apply spec_mono (element_found heap value k x ts hwf (by omega) hx hts hk hex)
+      Grew nodes heap r.2 2 ∧ ThunkRep nodes r.2 r.1.val ts[k.val] ∧
+        ((∃ t0, ThunkRep nodes heap t0 ts[k.val]) → r.2 = heap) ⦄ := by
+  by_cases hex : ∃ t0, ThunkRep nodes heap t0 ts[k.val]
+  · apply spec_mono (element_found heap value k x ts hwf hx hts hk hex)
     intro r ⟨h1, h2⟩
     rw [h1]
     exact ⟨(Grew.refl hwf).mono (by omega), h2, fun _ => rfl⟩
@@ -83,30 +83,28 @@ theorem lc_element {nodes : List ir.program.Node} (heap : eval.heap.Heap) (value
 /-- The frame of an element, in a heap that has it, adds no cell. -/
 theorem lc_frame_extend {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (frame operator thunk j : Usize) (Φ : Frame) (op : Expr) (t : Ir.Thunk) (jl : Nat)
-    (hwf : WfHeap nodes heap.cells.val) (hprog : WfExprs nodes)
-    (hlen : heap.cells.val.length < Usize.max)
-    (hΦ : FrameRep nodes heap.cells.val frame.val Φ) (hop : ExprRep nodes operator.val op)
-    (ht : ThunkRep nodes heap.cells.val thunk.val t) (hj : NatRep j jl)
-    (hcap : ∀ i bs o, heap.cells.val[frame.val]? = some (.Frame i bs o) →
-      bs.val.length < Usize.max) :
+    (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
+    (hlen : heap.cells.val.length + 2 ≤ Usize.max)
+    (hΦ : FrameRep nodes heap frame.val Φ) (hop : ExprRep nodes operator.val op)
+    (ht : ThunkRep nodes heap thunk.val t) (hj : NatRep j jl) :
     eval.cells.frame_extend heap frame operator thunk j ⦃ r =>
-      Grew nodes heap r.2 1 ∧ FrameRep nodes r.2.cells.val r.1.val (Φ.extend op t jl) ∧
-        ((∃ f0, FrameRep nodes heap.cells.val f0 (Φ.extend op t jl)) → r.2 = heap) ⦄ := by
-  by_cases hex : ∃ f0, FrameRep nodes heap.cells.val f0 (Φ.extend op t jl)
-  · apply spec_mono (frame_extend_found heap frame operator thunk j Φ op t jl hwf hprog hlen hΦ
-      hop ht hj hcap hex)
+      Grew nodes heap r.2 1 ∧ FrameRep nodes r.2 r.1.val (Φ.extend op t jl) ∧
+        ((∃ f0, FrameRep nodes heap f0 (Φ.extend op t jl)) → r.2 = heap) ⦄ := by
+  by_cases hex : ∃ f0, FrameRep nodes heap f0 (Φ.extend op t jl)
+  · apply spec_mono (frame_extend_found heap frame operator thunk j Φ op t jl hwf hprog hΦ
+      hop ht hj hex)
     intro r ⟨h1, h2⟩
     rw [h1]
     exact ⟨(Grew.refl hwf).mono (by omega), h2, fun _ => rfl⟩
   · apply spec_mono (frame_extend_spec heap frame operator thunk j Φ op t jl hwf hprog hlen hΦ hop
-      ht hj hcap)
+      ht hj)
     intro r ⟨h1, h2⟩
     exact ⟨h1, h2, fun h => absurd h hex⟩
 
 /-- A heap that stands for a frame with one binder more has a thunk for the binder. -/
-theorem lc_thunk_of_frame {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {f : Nat}
+theorem lc_thunk_of_frame {nodes : List ir.program.Node} {heap : eval.heap.Heap} {f : Nat}
     {Φ : Frame} {op : Expr} {t : Ir.Thunk} {j : Nat}
-    (h : FrameRep nodes cs f (Φ.extend op t j)) : ∃ t0, ThunkRep nodes cs t0 t :=
+    (h : FrameRep nodes heap f (Φ.extend op t j)) : ∃ t0, ThunkRep nodes heap t0 t :=
   frameRep_extend_thunk h
 
 /-- The body of the loops that push the items of a `Vec` one by one. -/
@@ -154,24 +152,22 @@ theorem lcPushBody_loop_spec {α : Type} (rt : alloc.vec.Vec α) (pre : List α)
 cell. -/
 theorem lc_element_place {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (operator frame thunk j expr : Usize) (Φ : Frame) (op : Expr) (t : Ir.Thunk) (jl : Nat)
-    (e : Expr) (hwf : WfHeap nodes heap.cells.val) (hprog : WfExprs nodes)
-    (hlen : heap.cells.val.length < Usize.max)
-    (hΦ : FrameRep nodes heap.cells.val frame.val Φ) (hop : ExprRep nodes operator.val op)
-    (ht : ThunkRep nodes heap.cells.val thunk.val t) (hj : NatRep j jl)
-    (he : ExprRep nodes expr.val e)
-    (hcap : ∀ i bs o, heap.cells.val[frame.val]? = some (.Frame i bs o) →
-      bs.val.length < Usize.max) :
+    (e : Expr) (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
+    (hlen : heap.cells.val.length + 2 ≤ Usize.max)
+    (hΦ : FrameRep nodes heap frame.val Φ) (hop : ExprRep nodes operator.val op)
+    (ht : ThunkRep nodes heap thunk.val t) (hj : NatRep j jl)
+    (he : ExprRep nodes expr.val e) :
     eval.reads.element_place heap operator frame thunk j expr ⦃ r =>
-      Grew nodes heap r.2 1 ∧ PlaceRep nodes r.2.cells.val r.1 ⟨Φ.extend op t jl, e⟩ ∧
-        ((∃ f0, FrameRep nodes heap.cells.val f0 (Φ.extend op t jl)) → r.2 = heap) ⦄ := by
-  by_cases hex : ∃ f0, FrameRep nodes heap.cells.val f0 (Φ.extend op t jl)
-  · apply spec_mono (element_place_found heap operator frame thunk j expr Φ op t jl e hwf hprog hlen
-      hΦ hop ht hj he hcap hex)
+      Grew nodes heap r.2 1 ∧ PlaceRep nodes r.2 r.1 ⟨Φ.extend op t jl, e⟩ ∧
+        ((∃ f0, FrameRep nodes heap f0 (Φ.extend op t jl)) → r.2 = heap) ⦄ := by
+  by_cases hex : ∃ f0, FrameRep nodes heap f0 (Φ.extend op t jl)
+  · apply spec_mono (element_place_found heap operator frame thunk j expr Φ op t jl e hwf hprog
+      hΦ hop ht hj he hex)
     intro r ⟨h1, h2⟩
     rw [h1]
     exact ⟨(Grew.refl hwf).mono (by omega), h2, fun _ => rfl⟩
   · apply spec_mono (element_place_spec heap operator frame thunk j expr Φ op t jl e hwf hprog hlen
-      hΦ hop ht hj he hcap)
+      hΦ hop ht hj he)
     intro r ⟨h1, h2⟩
     exact ⟨h1, h2, fun h => absurd h hex⟩
 

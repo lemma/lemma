@@ -43,18 +43,6 @@ theorem lowest_limb_value {a : math.naturals.Natural} (h : Natural.value a < bas
   exact Nat.mod_eq_of_lt h
 
 @[step]
-theorem unit_spec (count : Usize) (h : count.val < 65536) :
-    math.naturals.unit count ⦃ r => Natural.Wf r ∧ Natural.value r = base ^ count.val ⦄ := by
-  have := usize_large
-  unfold math.naturals.unit
-  step as ⟨z, hz⟩
-  step as ⟨w, hw⟩
-  step as ⟨r, hr, hv⟩
-  refine ⟨hr, ?_⟩
-  rw [hv, hw, nat_concat, hz, nat_replicate, List.length_replicate]
-  simp
-
-@[step]
 theorem without_spec (a : math.naturals.Natural) (count : Usize) :
     math.naturals.without a count ⦃ r => Natural.Wf r ∧
       Natural.value r = Natural.value a / base ^ count.val ⦄ := by
@@ -190,9 +178,6 @@ theorem double_sized {a : math.naturals.Natural} {k : ℕ} (ha : LimbsWithin k a
   have h3 := ha.lt
   rw [hv, Nat.pow_succ, base_eq] at *
   omega
-
-theorem _root_.Lemma.Proofs.LimbsWithin.mono {k l : ℕ} {a : math.naturals.Natural} (h : LimbsWithin k a) (hk : k ≤ l) :
-    LimbsWithin l a := ⟨h.wf, h.length.trans hk⟩
 
 theorem _root_.Lemma.Proofs.LimbsWithin.le {k : ℕ} {a b : math.naturals.Natural} (hb : LimbsWithin k b)
     (ha : Natural.Wf a) (h : Natural.value a ≤ Natural.value b) : LimbsWithin k a :=

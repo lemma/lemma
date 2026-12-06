@@ -3,8 +3,8 @@ public import Proofs.PassedSupplied
 public import Proofs.Determinism
 
 /-! Theorem 4, provenance, supplied: the sources of the outcome of reading a supplied
-value are exactly "all needed" on the sources that its parts contribute (`SuppliedSources`), and
-those are one list, given by the outcomes that `M` holds. -/
+value are exactly the sources that its parts contribute (`SuppliedSources`), each once, and those
+are one list, given by the outcomes that `M` holds. -/
 
 @[expose] public section
 
@@ -13,35 +13,34 @@ namespace Lemma.Ir
 open Classical
 
 theorem strict_sources_nd {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
-    (hP : o.Pure) (hT : o.Tidy) (ho : strict os f = some o) :
-    o.sources = Sources.nd (strictSources os f) := by
+    (hT : o.Tidy) (ho : strict os f = some o) :
+    o.sources = Sources.dedup (strictSources os f) := by
   rcases strict_split ho with ⟨hall, h⟩ | ⟨hall, vs, hvs, hf⟩
   · simpa [strictSources, hall] using h
   · have : strictSources os f = o.sources := by
       simp [strictSources, hall, hvs, hf]
     rw [this]
-    exact (Sources.nd_self hP hT).symm
+    exact (Sources.dedup_of_nodup hT).symm
 
 mutual
 
-/-- The sources of a supplied value that is read are exactly "all needed" on those it contributes. -/
+/-- The sources of a supplied value that is read are exactly those it contributes, each once. -/
 theorem ReadsSup.supplied {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty}
     {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome}
     (h : ReadsSup c M Φ i l Tm T rv rs o) :
-    ∃ L, SuppliedSources c M Φ i.definition l Tm T rv L ∧ o.sources = Sources.nd L := by
+    ∃ L, SuppliedSources c M Φ i.definition l Tm T rv L ∧ o.sources = Sources.dedup L := by
   have hP := h.tidy
-  have hP' := ReadsSup.pure h
   cases h with
   | wrong hn =>
-    exact ⟨_, SuppliedSources.wrong hn, by simp [Ctx.raise, Outcome.sources, Sources.nd_singleton]⟩
-  | bool => exact ⟨[], SuppliedSources.bool, by simp [Outcome.sources, Sources.nd_nil]⟩
-  | num hf => exact ⟨[], SuppliedSources.num hf, by simp [Outcome.sources, Sources.nd_nil]⟩
-  | text hs => exact ⟨[], SuppliedSources.text hs, by simp [Outcome.sources, Sources.nd_nil]⟩
+    exact ⟨_, SuppliedSources.wrong hn, by simp [Ctx.raise, Outcome.sources, Sources.dedup_of_nodup (List.nodup_singleton _)]⟩
+  | bool => exact ⟨[], SuppliedSources.bool, by simp [Outcome.sources, Sources.dedup_nil]⟩
+  | num hf => exact ⟨[], SuppliedSources.num hf, by simp [Outcome.sources, Sources.dedup_nil]⟩
+  | text hs => exact ⟨[], SuppliedSources.text hs, by simp [Outcome.sources, Sources.dedup_nil]⟩
   | rowsInst hS =>
     subst hS
-    exact ⟨[], SuppliedSources.rows Shape.rowsInst, by simp [Outcome.sources, Sources.nd_nil]⟩
+    exact ⟨[], SuppliedSources.rows Shape.rowsInst, by simp [Outcome.sources, Sources.dedup_nil]⟩
   | rowsRow =>
-    exact ⟨[], SuppliedSources.rows Shape.rowsRow, by simp [Outcome.sources, Sources.nd_nil]⟩
+    exact ⟨[], SuppliedSources.rows Shape.rowsRow, by simp [Outcome.sources, Sources.dedup_nil]⟩
   | ratio hs ho =>
     refine ⟨_, SuppliedSources.ratio hs, ?_⟩
     obtain ⟨p, hp, hpo⟩ := Option.map_eq_some_iff.mp ho
@@ -53,9 +52,9 @@ theorem ReadsSup.supplied {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : 
     rw [hp]
     simp only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil]
     rw [← hsrc]
-    exact (Sources.nd_self hP' hP).symm
+    exact (Sources.dedup_of_nodup hP).symm
   | amount hs hj hg ho =>
-    exact ⟨_, SuppliedSources.amount hs hj hg, strict_sources_nd hP' hP ho⟩
+    exact ⟨_, SuppliedSources.amount hs hj hg, strict_sources_nd hP ho⟩
   | range hs ha hb ho =>
     obtain ⟨La, hLa, hLa'⟩ := ha.supplied
     obtain ⟨Lb, hLb, hLb'⟩ := hb.supplied
@@ -63,7 +62,7 @@ theorem ReadsSup.supplied {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : 
     rcases strict_split ho with ⟨hall, hsrcs⟩ | ⟨hall, vs, hvs, hf⟩
     · rw [hsrcs]
       simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
-      rw [hLa', hLb', Sources.nd_append_left, Sources.nd_append_right]
+      rw [hLa', hLb', Sources.dedup_append_left, Sources.dedup_append_right]
     · have hnil : o.sources = [] := by
         rw [List.eq_nil_iff_forall_not_mem]
         intro s hs'
@@ -72,10 +71,10 @@ theorem ReadsSup.supplied {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : 
       simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.append_eq_nil_iff] at h0
       rw [h0.1] at hLa'
       rw [h0.2] at hLb'
-      have ea := Sources.nd_eq_nil (hLa'.symm)
-      have eb := Sources.nd_eq_nil hLb'.symm
+      have ea := Sources.dedup_eq_nil (hLa'.symm)
+      have eb := Sources.dedup_eq_nil hLb'.symm
       rw [ea, eb, hnil]
-      exact Sources.nd_nil.symm
+      exact Sources.dedup_nil.symm
   | list hs hi ho =>
     obtain ⟨L, hL, hL'⟩ := hi.supplied
     refine ⟨L, SuppliedSources.list hs hL, ?_⟩
@@ -89,8 +88,8 @@ theorem ReadsSup.supplied {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : 
         simp [Outcome.sources] at hs'
       rw [hnil]
       have h0 := Outcome.all_val_sources hall
-      rw [h0, Sources.nd_nil] at hL'
-      rw [Sources.nd_eq_nil hL'.symm]
+      rw [h0, Sources.dedup_nil] at hL'
+      rw [Sources.dedup_eq_nil hL'.symm]
       rfl
 
 /-- The same for the items of a supplied list. -/
@@ -98,7 +97,7 @@ theorem ReadsItems.supplied {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l 
     {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
     (h : ReadsItems c M Φ i l Tm e xs rs os) :
     ∃ L, SuppliedItems c M Φ i.definition l Tm e xs L ∧
-      Sources.nd (os.flatMap Outcome.sources) = Sources.nd L := by
+      Sources.dedup (os.flatMap Outcome.sources) = Sources.dedup L := by
   cases h with
   | nil => exact ⟨[], SuppliedItems.nil, rfl⟩
   | cons hx hr =>
@@ -106,7 +105,7 @@ theorem ReadsItems.supplied {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l 
     obtain ⟨Lr, hLr, hLr'⟩ := hr.supplied
     refine ⟨Lx ++ Lr, SuppliedItems.cons hLx hLr, ?_⟩
     simp only [List.flatMap_cons]
-    rw [hLx', Sources.nd_append_left, ← Sources.nd_append_right, hLr', Sources.nd_append_right]
+    rw [hLx', Sources.dedup_append_left, ← Sources.dedup_append_right, hLr', Sources.dedup_append_right]
 
 end
 

@@ -1,8 +1,8 @@
-//! Copies of the data that has no `Clone`: types, measures, lists of numbers, outcomes. Each is a
+//! Copies of the data that has no `Clone`: types, measures, lists of numbers. Each is a
 //! field-by-field copy, so a copy is equal to its original by the `same_*` functions.
 
-use crate::eval::heap::Req;
-use crate::eval::outcome::{Outcome, Place};
+use crate::eval::heap::Requirement;
+use crate::eval::outcome::Place;
 use crate::ir::syntax::{Elem, KeyPart, Meas, Part, RangeOf, Ty};
 
 /// A copy of a list of numbers.
@@ -88,14 +88,6 @@ pub fn copy_ty(t: &Ty) -> Ty {
     }
 }
 
-/// A copy of an outcome.
-pub fn copy_outcome(o: &Outcome) -> Outcome {
-    match o {
-        Outcome::Val(v) => Outcome::Val(*v),
-        Outcome::Violation(sources) => Outcome::Violation(copy_ids(sources)),
-    }
-}
-
 /// A copy of a list of numbers from a position on.
 pub fn copy_tail(a: &[usize], from: usize) -> Vec<usize> {
     let mut copy = Vec::new();
@@ -153,21 +145,21 @@ pub fn two_places(p: Place, q: Place) -> Vec<Place> {
 }
 
 /// A copy of a requirement.
-pub fn copy_req(r: &Req) -> Req {
+pub fn copy_req(r: &Requirement) -> Requirement {
     match r {
-        Req::Present => Req::Present,
-        Req::Shape(t) => Req::Shape(copy_ty(t)),
-        Req::DivisorNotZero => Req::DivisorNotZero,
-        Req::StepPositive(v) => Req::StepPositive(*v),
-        Req::InsideDomain(op, vs) => Req::InsideDomain(*op, copy_ids(vs)),
-        Req::WithinExactLimit(op) => Req::WithinExactLimit(*op),
-        Req::PrecisionEnough(op, vs) => Req::PrecisionEnough(*op, copy_ids(vs)),
-        Req::ScalePositive(m, u, q) => Req::ScalePositive(*m, *u, q.clone()),
-        Req::ListNotEmpty => Req::ListNotEmpty,
-        Req::CountWhole(v) => Req::CountWhole(*v),
-        Req::Match(vs) => Req::Match(copy_ids(vs)),
-        Req::KeyContainsValue(v) => Req::KeyContainsValue(*v),
-        Req::KeysDistinct(a, b) => Req::KeysDistinct(copy_ids(a), copy_ids(b)),
-        Req::Stated(g, vs) => Req::Stated(*g, copy_ids(vs)),
+        Requirement::Present => Requirement::Present,
+        Requirement::Shape(t) => Requirement::Shape(copy_ty(t)),
+        Requirement::DivisorNotZero => Requirement::DivisorNotZero,
+        Requirement::StepPositive(v) => Requirement::StepPositive(*v),
+        Requirement::InsideDomain(op, vs) => Requirement::InsideDomain(*op, copy_ids(vs)),
+        Requirement::WithinExactLimit(op) => Requirement::WithinExactLimit(*op),
+        Requirement::PrecisionEnough(op, vs) => Requirement::PrecisionEnough(*op, copy_ids(vs)),
+        Requirement::ScalePositive(m, u, q) => Requirement::ScalePositive(*m, *u, q.clone()),
+        Requirement::ListNotEmpty => Requirement::ListNotEmpty,
+        Requirement::CountWhole(v) => Requirement::CountWhole(*v),
+        Requirement::Match(vs) => Requirement::Match(copy_ids(vs)),
+        Requirement::KeyContainsValue(v) => Requirement::KeyContainsValue(*v),
+        Requirement::KeysDistinct(k) => Requirement::KeysDistinct(copy_ids(k)),
+        Requirement::Stated(g, vs) => Requirement::Stated(*g, copy_ids(vs)),
     }
 }

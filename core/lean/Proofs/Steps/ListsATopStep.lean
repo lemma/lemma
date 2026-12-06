@@ -13,25 +13,25 @@ namespace Lemma.Link.Lists
 open Lemma.Ir
 open Classical
 
-theorem step_top_char (hG : Helper.gather) (hS : Pure.strict) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem step_top_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
     (place : eval.outcome.Place) (a b : Usize) (Φ : Frame) (xa xb : Expr)
-    (hΦ : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (ha : ExprRep ctx.program.exprs.nodes.val a.val xa)
     (hb : ExprRep ctx.program.exprs.nodes.val b.val xb)
     (hdef : ∀ os', Gets (Memo.ofEntries es) [⟨Φ, xa⟩, ⟨Φ, xb⟩] os' → strict os' (topOut c Φ) ≠ none) :
     eval.steps_lists.step_top ctx heap memo place a b ⦃ r =>
       ExtWf ctx.program.exprs.nodes.val heap r.2 ∧ CellsSmall r.2 ∧
       match r.1 with
-      | .Need q => (∃ πq, PlaceRep ctx.program.exprs.nodes.val r.2.cells.val q πq) ∧
+      | .Need q _ => (∃ πq, PlaceRep ctx.program.exprs.nodes.val r.2 q πq) ∧
           r.2.cells.val.length ≤ heap.cells.val.length ∧
-          ∀ πq, PlaceRep ctx.program.exprs.nodes.val r.2.cells.val q πq →
+          ∀ πq, PlaceRep ctx.program.exprs.nodes.val r.2 q πq →
             ∃ pre post, [(⟨Φ, xa⟩ : Place), ⟨Φ, xb⟩] = pre ++ πq :: post ∧
               Memo.ofEntries es πq = none ∧ ∀ r ∈ pre, Memo.ofEntries es r ≠ none
       | .Done rs o => ∃ os' o', Gets (Memo.ofEntries es) [⟨Φ, xa⟩, ⟨Φ, xb⟩] os' ∧
           strict os' (topOut c Φ) = some o' ∧
-          DoneRep ctx.program.exprs.nodes.val r.2.cells.val rs o [⟨Φ, xa⟩, ⟨Φ, xb⟩] o' ∧
-          r.2.cells.val.length ≤ heap.cells.val.length + 2 + 2 * o'.listLen ⦄ := by
+          DoneRep ctx.program.exprs.nodes.val r.2 rs o [⟨Φ, xa⟩, ⟨Φ, xb⟩] o' ∧
+          r.2.cells.val.length ≤ heap.cells.val.length + 3 + 2 * o'.listLen ⦄ := by
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hsm : CellsSmall heap := hE.2.2.2.2.2.2.2.2
   unfold eval.steps_lists.step_top
@@ -41,9 +41,9 @@ theorem step_top_char (hG : Helper.gather) (hS : Pure.strict) {ctx : eval.contex
     rw [deref_val, hv]; exact .cons ha (.cons hb .nil)
   have hpr := places_of_rep place.frame Φ (alloc.vec.Vec.deref v) [xa, xb] hΦ hx
   step with hpr as ⟨reads, hreads⟩
-  have hreads2 : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap.cells.val)
+  have hreads2 : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
       reads.val [(⟨Φ, xa⟩ : Place), ⟨Φ, xb⟩] := by simpa using hreads
-  have hreads' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap.cells.val)
+  have hreads' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
       (alloc.vec.Vec.deref reads).val [(⟨Φ, xa⟩ : Place), ⟨Φ, xb⟩] := by
     rw [deref_val]; exact hreads2
   obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hG ctx heap c L memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
@@ -59,14 +59,17 @@ theorem step_top_char (hG : Helper.gather) (hS : Pure.strict) {ctx : eval.contex
     simp only [Std.bind_ok]
     obtain ⟨os', hos, hgets⟩ := hgot os hgr
     have hP := pureEnv_self hE
-    obtain ⟨sr, hsr, hspec⟩ := hS ctx heap c (alloc.vec.Vec.deref os) os' hP (by rw [deref_val]; exact hos)
+    obtain ⟨sr, heapS, hsr, hgS, hspec⟩ := s1_spec_exists_pair
+      (s1_strict hwf (s1_pure_room hP) (alloc.vec.Vec.deref os) (by rw [deref_val]; exact hos))
     rw [hsr]
-    simp only [Std.bind_ok]
+    simp only [Std.bind_ok, uncurry]
     cases sr with
     | Values vs =>
+      have hS : heap = heapS := (s1_strict_values_heap hsr).symm
+      subst hS
       obtain ⟨xs, hxs, hvs⟩ := hspec
       have hval : strict os' (topOut c Φ) = topOut c Φ xs := strict_values hxs _
-      have hvr : ValuesRep ctx.program.exprs.nodes.val heap.cells.val (alloc.vec.Vec.deref vs) xs := by
+      have hvr : ValuesRep ctx.program.exprs.nodes.val heap (alloc.vec.Vec.deref vs) xs := by
         rw [ValuesRep, deref_val]; exact hvs
       obtain ⟨⟨r, heap'⟩, hr, hext, hw, hrep, hfacts⟩ := spec_imp_exists
         (top_out_char ctx heap c place.frame Φ (alloc.vec.Vec.deref vs) xs hP hΦ hvr)
@@ -90,19 +93,23 @@ theorem step_top_char (hG : Helper.gather) (hS : Pure.strict) {ctx : eval.contex
           exact ⟨placesMono hext hreads2, hrep⟩
     | Violation o =>
       obtain ⟨hnall, hor⟩ := hspec
-      have hval : strict os' (topOut c Φ) = Outcome.needed os' := strict_needed hnall _
+      have hval : strict os' (topOut c Φ) = Outcome.combined os' := strict_needed hnall _
       dsimp only
-      refine (spec_ok _).mpr ⟨hg0, hsm, ?_⟩
-      cases hnd : Outcome.needed os' with
+      refine (spec_ok _).mpr ⟨hgS.toExt, hgS.2.2.2 hsm, ?_⟩
+      cases hnd : Outcome.combined os' with
       | none => rw [hnd] at hor; exact hor.elim
       | some o'' =>
         rw [hnd] at hor
-        exact ⟨os', o'', hgets, by rw [hval, hnd], ⟨hreads2, hor⟩, by show heap.cells.val.length ≤ heap.cells.val.length + 2 + 2 * o''.listLen; omega⟩
+        exact ⟨os', o'', hgets, by rw [hval, hnd], ⟨placesMono hgS.1 hreads2, hor⟩,
+          by
+            show heapS.cells.val.length ≤ heap.cells.val.length + 3 + 2 * o''.listLen
+            have := hgS.2.2.1
+            omega⟩
 
-theorem step_top_fail (hG : Helper.gather) (hS : Pure.strict) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem step_top_fail (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
     (place : eval.outcome.Place) (a b : Usize) (Φ : Frame) (xa xb : Expr)
-    (hΦ : FrameRep ctx.program.exprs.nodes.val heap.cells.val place.frame.val Φ)
+    (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (ha : ExprRep ctx.program.exprs.nodes.val a.val xa)
     (hb : ExprRep ctx.program.exprs.nodes.val b.val xb) (os' : List Outcome)
     (hgets : Gets (Memo.ofEntries es) [⟨Φ, xa⟩, ⟨Φ, xb⟩] os')
@@ -120,9 +127,9 @@ theorem step_top_fail (hG : Helper.gather) (hS : Pure.strict) {ctx : eval.contex
   obtain ⟨reads, hreadsr, hreads⟩ := spec_imp_exists hpr
   rw [hreadsr]
   simp only [Std.bind_ok]
-  have hreads2 : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap.cells.val)
+  have hreads2 : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
       reads.val [(⟨Φ, xa⟩ : Place), ⟨Φ, xb⟩] := by simpa using hreads
-  have hreads' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap.cells.val)
+  have hreads' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
       (alloc.vec.Vec.deref reads).val [(⟨Φ, xa⟩ : Place), ⟨Φ, xb⟩] := by
     rw [deref_val]; exact hreads2
   obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hG ctx heap c L memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
@@ -130,14 +137,17 @@ theorem step_top_fail (hG : Helper.gather) (hS : Pure.strict) {ctx : eval.contex
   rw [hgr]
   simp only [Std.bind_ok]
   have hP := pureEnv_self hE
-  obtain ⟨sr, hsr, hspec⟩ := hS ctx heap c (alloc.vec.Vec.deref os) os' hP (by rw [deref_val]; exact hos)
+  obtain ⟨sr, heapS, hsr, hgS, hspec⟩ := s1_spec_exists_pair
+    (s1_strict hwf (s1_pure_room hP) (alloc.vec.Vec.deref os) (by rw [deref_val]; exact hos))
   rw [hsr]
-  simp only [Std.bind_ok]
+  simp only [Std.bind_ok, uncurry]
   cases sr with
   | Values vs =>
+    have hS : heap = heapS := (s1_strict_values_heap hsr).symm
+    subst hS
     obtain ⟨xs, hxs, hvs⟩ := hspec
     have hval : strict os' (topOut c Φ) = topOut c Φ xs := strict_values hxs _
-    have hvr : ValuesRep ctx.program.exprs.nodes.val heap.cells.val (alloc.vec.Vec.deref vs) xs := by
+    have hvr : ValuesRep ctx.program.exprs.nodes.val heap (alloc.vec.Vec.deref vs) xs := by
       rw [ValuesRep, deref_val]; exact hvs
     obtain ⟨⟨r, heap'⟩, hr, hext, hw, hrep, -⟩ := spec_imp_exists
       (top_out_char ctx heap c place.frame Φ (alloc.vec.Vec.deref vs) xs hP hΦ hvr)
@@ -152,13 +162,13 @@ theorem step_top_fail (hG : Helper.gather) (hS : Pure.strict) {ctx : eval.contex
       | some o'' => rw [hval, hap] at hnone; cases hnone
   | Violation o =>
     obtain ⟨hnall, hor⟩ := hspec
-    have hval : strict os' (topOut c Φ) = Outcome.needed os' := strict_needed hnall _
+    have hval : strict os' (topOut c Φ) = Outcome.combined os' := strict_needed hnall _
     rw [hval] at hnone
     rw [hnone] at hor
     exact hor.elim
 
 
-theorem stepAt_top (hG : Helper.gather) (hS : Pure.strict) : StepRefines.top := by
+theorem stepAt_top (hG : Helper.gather) : StepRefines.top := by
   apply stepAt_of_body
   intro ctx heap c L memo es place π hE hpl hfam
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
@@ -173,7 +183,7 @@ theorem stepAt_top (hG : Helper.gather) (hS : Pure.strict) : StepRefines.top := 
   rw [step_eq_top hn]
   by_cases hdef : ∀ os', Gets (Memo.ofEntries es) [⟨Φ, xa⟩, ⟨Φ, xb⟩] os' →
       strict os' (topOut c Φ) ≠ none
-  · have hch := step_top_char hG hS hE place a b Φ xa xb hΦ ha hb hdef
+  · have hch := step_top_char hG hE place a b Φ xa xb hΦ ha hb hdef
     apply stepBody_of_char
     · intro s heap' hok
       obtain ⟨⟨s0, h0⟩, hr0, hg, hpost⟩ := spec_imp_exists hch
@@ -184,12 +194,12 @@ theorem stepAt_top (hG : Helper.gather) (hS : Pure.strict) : StepRefines.top := 
       cases s0 with
       | Done rs o =>
         obtain ⟨os', o', hgets, hstr, hd, hgl⟩ := hpost
-        have hgl' : h0.cells.val.length ≤ heap.cells.val.length + 2 + 2 * o'.listLen := hgl
+        have hgl' : h0.cells.val.length ≤ heap.cells.val.length + 3 + 2 * o'.listLen := hgl
         have hdd : ([(⟨Φ, xa⟩ : Place), ⟨Φ, xb⟩]).dedup.length ≤ 2 := by
           have := (List.dedup_sublist [(⟨Φ, xa⟩ : Place), ⟨Φ, xb⟩]).length_le
           simpa using this
         exact ⟨_, _, hd, Step.top hgets hstr, by omega⟩
-      | Need q =>
+      | Need q k =>
         obtain ⟨hex, hl0, hn'⟩ := hpost
         have hl0' : h0.cells.val.length ≤ heap.cells.val.length := hl0
         refine ⟨hex, Nat.le_add_right_of_le hl0', fun πq hπq M' rs' o' hext hstep => ?_⟩
@@ -201,7 +211,7 @@ theorem stepAt_top (hG : Helper.gather) (hS : Pure.strict) : StepRefines.top := 
         obtain ⟨⟨s0, h0⟩, hr0, hg, hcs, hpost⟩ := spec_imp_exists hch
         cases s0 with
         | Done rs1 o1 => exact ⟨rs1, o1, h0, hr0⟩
-        | Need q =>
+        | Need q k =>
           obtain ⟨hex, hl0, hn'⟩ := hpost
           obtain ⟨πq, hπq⟩ := hex
           obtain ⟨pre, post, h1, h2, h3⟩ := hn' πq hπq
@@ -216,7 +226,7 @@ theorem stepAt_top (hG : Helper.gather) (hS : Pure.strict) : StepRefines.top := 
       by_contra hcon
       exact hdef (fun os' hg hs => hcon ⟨os', hg, by simpa using hs⟩)
     obtain ⟨os', hgets, hnone⟩ := hdef'
-    obtain ⟨e', hfail⟩ := step_top_fail hG hS hE place a b Φ xa xb hΦ ha hb os' hgets hnone
+    obtain ⟨e', hfail⟩ := step_top_fail hG hE place a b Φ xa xb hΦ ha hb os' hgets hnone
     apply stepBody_of_char
     · intro s heap' hok
       rw [hfail] at hok; simp at hok

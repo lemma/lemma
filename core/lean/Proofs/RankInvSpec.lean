@@ -172,7 +172,7 @@ theorem answerExists_of_rank (hprog : ∀ (c : Ctx) (A : Annotations) (L : Limit
       Progress c (FramedR c A) (RankO c A) (c.Lower A))
     (hclo : SweptRank) (c : Ctx) (A : Annotations) (L : Limits) : AnswerExists c A L := by
   intro hS
-  obtain ⟨G, hG⟩ := weak_of_progress (c.lower_wf A) (fun a b d h h' => c.lower_trans A h h')
+  obtain ⟨G, hG, -, -⟩ := weak_of_progress (c.lower_wf A) (fun a b d h h' => c.lower_trans A h h')
     (hprog c A L hS) (fun M hM π hsw => hclo c A L M hS hM π hsw)
   exact answer_of_weak hS hG
 

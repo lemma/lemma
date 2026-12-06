@@ -37,11 +37,16 @@ def AnnRefRep (ra : ir.annotations.Annotations) : plan.AnnRef → Ann → Prop
   | .Default, a => a = default
   | .Node i, a => AnnTreeRep ra.nodes.val i.val a
 
-/-- An occurrence (`Expr × Nat × Bool × Ann`): the expression, the frames, whether it is in the body
-of a list operator, and its evidence. -/
+/-- The greatest count of the Rust (`plan::bound::CAP`, `2^100`, above every `usize`): the frames,
+the totals and the bound are saturated at it. -/
+def planCap : Nat := 2 ^ 100
+
+/-- An occurrence (`Expr × Nat × Bool × Ann`): the expression, the frames (saturated at the greatest
+count of the Rust), whether it is in the body of a list operator, and its evidence. -/
 def OccurrenceRep (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (o : plan.occurrences.Occurrence) (x : Expr × Nat × Bool × Ann) : Prop :=
-  ExprRep rp.exprs.nodes.val o.expr.val x.1 ∧ o.frames.val = x.2.1 ∧ o.in_body = x.2.2.1 ∧
+  ExprRep rp.exprs.nodes.val o.expr.val x.1 ∧ o.frames.val = Nat.min x.2.1 planCap ∧
+    o.in_body = x.2.2.1 ∧
     AnnRefRep ra o.ann x.2.2.2
 
 /-- An application of a program: the definition it occurs in, the definition applied, the
@@ -64,17 +69,18 @@ that no member reaches does not need to be (a `choose` with `2^63` branches has 
 more than a `Vec` of the Rust holds). -/
 
 def Produce.occurrences : Prop :=
-  ∀ rp ra P A (frames expr : Usize) (a : plan.AnnRef) (F : Nat) (e : Expr) (x : Ann),
-    PlanInputs rp ra P A → P.HasExpr e → frames.val = F →
+  ∀ rp ra P A (frames : U128) (expr : Usize) (a : plan.AnnRef) (F : Nat) (e : Expr) (x : Ann),
+    PlanInputs rp ra P A → P.HasExpr e → frames.val = Nat.min F planCap →
     ExprRep rp.exprs.nodes.val expr.val e → AnnRefRep ra a x →
     ∃ v, plan.occurrences.occurrences rp ra frames expr a = .ok v ∧
       List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ F x e)
 
 def Produce.definitionOccurrences : Prop :=
-  ∀ rp ra P A (d frames : Usize) (dl : Nat) (D : Definition),
+  ∀ rp ra P A (d : Usize) (frames : U128) (F dl : Nat) (D : Definition),
     PlanInputs rp ra P A → NatRep d dl → P.definitions[dl]? = some D →
+    frames.val = Nat.min F planCap →
     ∃ v, plan.occurrences.definition_occurrences rp ra d frames = .ok v ∧
-      List.Forall₂ (OccurrenceRep rp ra) v.val (D.occs A dl frames.val)
+      List.Forall₂ (OccurrenceRep rp ra) v.val (D.occs A dl F)
 
 def Produce.applications : Prop :=
   ∀ rp ra P A, PlanInputs rp ra P A →
@@ -314,10 +320,6 @@ def _root_.Lemma.Ir.Program.OccMembers (P : Program) (d : Nat) (x : Ann) (e : Ex
 itself): the expressions that the walk of `Long` reaches. -/
 def _root_.Lemma.Ir.Program.SubMembers (P : Program) (d : Nat) (e : Expr) : Prop :=
   ∀ u, u.Sub e → P.MembersOf d u
-
-/-- The greatest count of the Rust (`plan::bound::CAP`, `2^100`, above every `usize`): the frames,
-the totals and the bound are saturated at it. -/
-def planCap : Nat := 2 ^ 100
 
 /-- `Long` of the Rust is `Long` of the Lean for an expression whose names resolve (`SubMembers`:
 the planner gets it from the typing of the member or of the size), with the

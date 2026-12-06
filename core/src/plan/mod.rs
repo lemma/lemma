@@ -15,6 +15,7 @@ pub mod ranking;
 mod ranking_reasons;
 pub mod reasons;
 pub mod reports;
+pub mod room;
 pub mod scope;
 mod scope_reasons;
 mod size_reasons;
@@ -35,6 +36,7 @@ use crate::plan::reasons::{
     lengths_reasons, ranking_reasons, scope_reasons, size_reasons, steps_reasons, typing_reasons,
 };
 use crate::plan::reports::{Limits, Rejection, Report, Spot};
+use crate::plan::room::{query_room, unit_span_failures, ROOM_CAP};
 use crate::plan::scope::{acyclic, names_distinct, scope_ok};
 
 /// An annotation (`Ann`): a node of the table, or the one that the evidence gives no tree for,
@@ -183,6 +185,14 @@ fn holds_program(
         Rejection::Size => !too_large(program, annotations, &shared.occs),
         Rejection::Steps => {
             steps_hold(program_bound(program, &shared.occs, &shared.frames), limits)
+                && query_room(
+                    program,
+                    annotations,
+                    &shared.occs,
+                    &shared.frames,
+                    limits.rows,
+                ) <= ROOM_CAP
+                && unit_span_failures(program, annotations).is_empty()
         }
         Rejection::Ranking | Rejection::Lengths => true,
     }
@@ -339,7 +349,7 @@ fn holds(
 
 /// Whether the member at an index of a definition is the first with its label: the one that a spot
 /// is of.
-fn is_first_member(program: &Program, d: usize, m: usize) -> bool {
+pub(crate) fn is_first_member(program: &Program, d: usize, m: usize) -> bool {
     match find_member(
         &program.definitions[d],
         program.definitions[d].members[m].label,
@@ -425,10 +435,17 @@ pub fn reports(program: &Program, annotations: &Annotations, limits: &Limits) ->
         out = ranking_reasons(program, annotations, &shared, all[i], out);
         out = lengths_reasons(program, annotations, limits, &shared, all[i], out);
         out = size_reasons(program, annotations, &shared, all[i], out);
-        out = steps_reasons(program, limits, &shared, all[i], out);
+        out = steps_reasons(program, annotations, limits, &shared, all[i], out);
         i += 1;
     }
     out
+}
+
+/// `Program.bound A rows` (saturated at `CAP`): the bound of a program with its evidence when a
+/// request makes at most `rows` rows.
+pub fn bound_of(program: &Program, annotations: &Annotations, rows: usize) -> u128 {
+    let shared = Shared::new(program, annotations, &Limits { steps: 0, rows });
+    program_bound(program, &shared.occs, &shared.frames)
 }
 
 /// `Functions.plan`: `Ok(())` exactly when the program is planned (`Planned P A L`), and otherwise

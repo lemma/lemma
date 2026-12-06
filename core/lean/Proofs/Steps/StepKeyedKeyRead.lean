@@ -16,14 +16,14 @@ open Lemma.Ir Lemma.Proofs
 
 /-- `get` of a place of the heap: what the memo has, and that the entry is of the place. -/
 theorem get_both {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {memo : eval.outcome.Memo} {es : List Entry} (hm : MemoRep nodes heap.cells.val memo es)
-    (hwf : WfHeap nodes heap.cells.val) (hprog : WfExprs nodes) {p : eval.outcome.Place} {π : Place}
-    (hp : PlaceRep nodes heap.cells.val p π) :
-    eval.reads.get memo p ⦃ r => OptOutcomeRep nodes heap.cells.val r (Memo.ofEntries es π) ∧
+    {memo : eval.outcome.Memo} {es : List Entry} (hm : MemoReads nodes heap memo es)
+    (hwf : WfHeap nodes heap) (hprog : WfExprs nodes) {p : eval.outcome.Place} {π : Place}
+    (hp : PlaceRep nodes heap p π) :
+    eval.reads.get memo p ⦃ r => OptOutcomeRep nodes heap r (Memo.ofEntries es π) ∧
       ∀ o, r = some o → ∃ e ∈ memo.entries.val, e.place.frame = p.frame ∧
         e.place.expr = p.expr ⦄ := by
   obtain ⟨r1, h1, p1⟩ := spec_imp_exists (s1_get_spec hwf hprog hm hp)
-  obtain ⟨r2, h2, p2⟩ := spec_imp_exists (get_found memo p)
+  obtain ⟨r2, h2, p2⟩ := spec_imp_exists (get_found memo p hm.1.2)
   rw [h1] at h2
   have e := Result.ok_injective h2
   subst e
@@ -34,29 +34,30 @@ theorem get_both {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 theorem key_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
     (inst n m : Usize) (I : Instance) (D : Definition) (l : Nat)
-    (hI : InstanceRep ctx.program.exprs.nodes.val heap.cells.val inst.val I)
+    (hI : InstanceRep ctx.program.exprs.nodes.val heap inst.val I)
     (hD : c.prog.definitions[I.definition]? = some D) (hn : n.val = D.key.length)
     (hmn : m.val < n.val) (hl : D.key[m.val]? = some l)
     (places : alloc.vec.Vec eval.outcome.Place) (outcomes : alloc.vec.Vec eval.outcome.Outcome)
     (pp : List Place) (po : List Outcome)
-    (hpl : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap.cells.val) places.val pp)
-    (hpo : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap.cells.val) outcomes.val po)
+    (hpl : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) places.val pp)
+    (hpo : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap) outcomes.val po)
     (hlen : pp.length = m.val) (hlen2 : po.length = m.val) :
     (KdKeyPlace D I l = none ∧ ∃ e,
-      eval.steps_lists.key_read_loop.body ctx memo inst n heap places outcomes m = .fail e) ∨
-    eval.steps_lists.key_read_loop.body ctx memo inst n heap places outcomes m ⦃ r =>
+      eval.steps_lists.key_read_loop.body ctx.program ctx.annotations ctx.tables ctx.request memo inst n heap places outcomes m = .fail e) ∨
+    eval.steps_lists.key_read_loop.body ctx.program ctx.annotations ctx.tables ctx.request memo inst n heap places outcomes m ⦃ r =>
       match r with
       | .done (kr, heap1) => ∃ q q', kr = .Need q ∧ KdKeyPlace D I l = some q' ∧
           Memo.ofEntries es q' = none ∧ Grew ctx.program.exprs.nodes.val heap heap1 1 ∧
-          PlaceRep ctx.program.exprs.nodes.val heap1.cells.val q q'
+          PlaceRep ctx.program.exprs.nodes.val heap1 q q'
       | .cont (heap1, pl, ou, m') => heap1 = heap ∧ m'.val = m.val + 1 ∧
           ∃ q' o', KdKeyPlace D I l = some q' ∧ Memo.ofEntries es q' = some o' ∧
-            List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap.cells.val) pl.val (pp ++ [q']) ∧
-            List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap.cells.val) ou.val
+            List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) pl.val (pp ++ [q']) ∧
+            List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap) ou.val
               (po ++ [o']) ⦄ := by
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hpe : PureEnv ctx heap c :=
-    ⟨hE.1.1, hE.2.1.1, hE.2.1.2.2.1, hE.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2⟩
+    ⟨hE.1.1, hE.2.1.1, hE.2.1.2.2.1, hE.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2,
+    hE.2.1.2.2.2.2⟩
   have hroom := listRoom_of_env hE
   have hmk : m.val < D.key.length := by omega
   have hkl : D.key[m.val] = l := by
@@ -75,14 +76,14 @@ theorem key_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     have hg' : Grew ctx.program.exprs.nodes.val heap heap1 1 := hg
     have hcs' : heap1 = heap ∨ (heap1.cells.val.length = heap.cells.val.length + 1 ∧
         q.frame.val = heap.cells.val.length) := hcs
-    have hpp' : PlaceRep ctx.program.exprs.nodes.val heap1.cells.val q
+    have hpp' : PlaceRep ctx.program.exprs.nodes.val heap1 q
         ⟨I.frame D.key[m.val], md.expr⟩ := hpp
     rw [hrq]
     simp only [Std.bind_ok, uncurry]
     rw [hkl] at hmd hpp'
     have hkp' : KdKeyPlace D I l = some ⟨I.frame l, md.expr⟩ := by simp [KdKeyPlace, hmd]
-    have hmemo1 : MemoRep ctx.program.exprs.nodes.val heap1.cells.val memo es :=
-      gv_memoRep_ext hg'.1 hmemo
+    have hmemo1 : MemoReads ctx.program.exprs.nodes.val heap1 memo es :=
+      memoReadsMono hg'.1 hmemo
     obtain ⟨og, hrg, hog, hfound⟩ := spec_imp_exists (get_both hmemo1 hg'.2.1 hprog hpp')
     rw [hrg]
     simp only [Std.bind_ok]
@@ -93,7 +94,7 @@ theorem key_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       refine (spec_ok _).mpr ⟨q, _, rfl, hkp', hM, hg', hpp'⟩
     | some o1 =>
       obtain ⟨o', hM, hor⟩ : ∃ o', Memo.ofEntries es ⟨I.frame l, md.expr⟩ = some o' ∧
-          OutcomeRep ctx.program.exprs.nodes.val heap1.cells.val o1 o' := by
+          OutcomeRep ctx.program.exprs.nodes.val heap1 o1 o' := by
         cases hh : Memo.ofEntries es ⟨I.frame l, md.expr⟩ <;> simp_all [OptOutcomeRep]
       obtain ⟨e', he', hfr, -⟩ := hfound o1 rfl
       have hlt1 := memo_frame_lt hmemo he'
@@ -110,15 +111,11 @@ theorem key_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         have h1 := hpo.length_eq
         omega
       obtain ⟨places1, hp1, hpl1⟩ := spec_imp_exists (alloc.vec.Vec.push_spec places q hcapP)
-      obtain ⟨o2, hc2, hc2'⟩ := spec_imp_exists (s1_copy_outcome o1)
-      subst hc2'
-      obtain ⟨outcomes1, hp2, hpo1⟩ := spec_imp_exists (alloc.vec.Vec.push_spec outcomes o2 hcapO)
+      obtain ⟨outcomes1, hp2, hpo1⟩ := spec_imp_exists (alloc.vec.Vec.push_spec outcomes o1 hcapO)
       obtain ⟨m1, hm1, hm1'⟩ : ∃ m1, m + 1#usize = ok m1 ∧ m1.val = m.val + 1 := by
         obtain ⟨i2, h, h2⟩ := spec_imp_exists (Usize.add_spec (x := m) (y := 1#usize) (by scalar_tac))
         exact ⟨i2, h, by simpa using h2⟩
       rw [hp1]
-      simp only [Std.bind_ok]
-      rw [hc2]
       simp only [Std.bind_ok]
       rw [hp2]
       simp only [Std.bind_ok]
@@ -133,7 +130,7 @@ theorem key_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
 theorem key_read_end {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {memo : eval.outcome.Memo} (inst n m : Usize) (hmn : ¬ m.val < n.val)
     (places : alloc.vec.Vec eval.outcome.Place) (outcomes : alloc.vec.Vec eval.outcome.Outcome) :
-    eval.steps_lists.key_read_loop.body ctx memo inst n heap places outcomes m =
+    eval.steps_lists.key_read_loop.body ctx.program ctx.annotations ctx.tables ctx.request memo inst n heap places outcomes m =
       ok (.done (eval.steps_lists.KeyRead.Got places outcomes, heap)) := by
   unfold eval.steps_lists.key_read_loop.body
   have : ¬ m < n := by scalar_tac
@@ -148,26 +145,26 @@ def KeyReadPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (S : KSca
     eval.steps_lists.KeyRead × eval.heap.Heap → Prop
   | (kr, heap1) => Grew nodes heap heap1 1 ∧
     match S, kr with
-    | .need q', .Need q => PlaceRep nodes heap1.cells.val q q'
+    | .need q', .Need q => PlaceRep nodes heap1 q q'
     | .done ps oks, .Got pl ou => heap1 = heap ∧
-        List.Forall₂ (PlaceRep nodes heap.cells.val) pl.val ps ∧
-        List.Forall₂ (OutcomeRep nodes heap.cells.val) ou.val oks
+        List.Forall₂ (PlaceRep nodes heap) pl.val ps ∧
+        List.Forall₂ (OutcomeRep nodes heap) ou.val oks
     | _, _ => False
 
 theorem key_read_loop_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
     (inst n : Usize) (I : Instance) (D : Definition)
-    (hI : InstanceRep ctx.program.exprs.nodes.val heap.cells.val inst.val I)
+    (hI : InstanceRep ctx.program.exprs.nodes.val heap inst.val I)
     (hD : c.prog.definitions[I.definition]? = some D) (hn : n.val = D.key.length) :
     ∀ (k : Nat) (m : Usize) (places : alloc.vec.Vec eval.outcome.Place)
       (outcomes : alloc.vec.Vec eval.outcome.Outcome) (pp : List Place) (po : List Outcome),
       n.val - m.val = k → m.val ≤ n.val →
-      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap.cells.val) places.val pp →
-      List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap.cells.val) outcomes.val po →
+      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) places.val pp →
+      List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap) outcomes.val po →
       pp.length = m.val → po.length = m.val →
       ((keyScan (Memo.ofEntries es) (KdKeyPlace D I) (D.key.drop m.val)).prepend pp po = .stuck ∧
-        ∃ e, eval.steps_lists.key_read_loop ctx heap memo inst n places outcomes m = .fail e) ∨
-      eval.steps_lists.key_read_loop ctx heap memo inst n places outcomes m ⦃ r =>
+        ∃ e, eval.steps_lists.key_read_loop ctx.program ctx.annotations ctx.tables ctx.request heap memo inst n places outcomes m = .fail e) ∨
+      eval.steps_lists.key_read_loop ctx.program ctx.annotations ctx.tables ctx.request heap memo inst n places outcomes m ⦃ r =>
         KeyReadPost ctx.program.exprs.nodes.val heap
           ((keyScan (Memo.ofEntries es) (KdKeyPlace D I) (D.key.drop m.val)).prepend pp po) r ⦄ := by
   intro k
@@ -178,7 +175,7 @@ theorem key_read_loop_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
     have hmn' : ¬ m.val < n.val := by omega
     have hmeq : m.val = D.key.length := by omega
     have hrb := key_read_end (ctx := ctx) (heap := heap) (memo := memo) inst n m hmn' places outcomes
-    have hl : eval.steps_lists.key_read_loop ctx heap memo inst n places outcomes m =
+    have hl : eval.steps_lists.key_read_loop ctx.program ctx.annotations ctx.tables ctx.request heap memo inst n places outcomes m =
         ok (eval.steps_lists.KeyRead.Got places outcomes, heap) := by
       unfold eval.steps_lists.key_read_loop
       exact lc_loop_done hrb
@@ -209,7 +206,7 @@ theorem key_read_loop_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
         obtain ⟨kr, heap1⟩ := z
         obtain ⟨q, q', hkr, hkp, hM, hg, hpp⟩ := hpost
         subst hkr
-        have hl' : eval.steps_lists.key_read_loop ctx heap memo inst n places outcomes m =
+        have hl' : eval.steps_lists.key_read_loop ctx.program ctx.annotations ctx.tables ctx.request heap memo inst n places outcomes m =
             ok (eval.steps_lists.KeyRead.Need q, heap1) := by
           unfold eval.steps_lists.key_read_loop
           exact lc_loop_done hrb
@@ -222,8 +219,8 @@ theorem key_read_loop_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
         obtain ⟨heap1, pl, ou, m'⟩ := st
         obtain ⟨hh, hm', q', o', hkp, hM, hpl', hpo'⟩ := hpost
         subst heap1
-        have hl' : eval.steps_lists.key_read_loop ctx heap memo inst n places outcomes m =
-            eval.steps_lists.key_read_loop ctx heap memo inst n pl ou m' := by
+        have hl' : eval.steps_lists.key_read_loop ctx.program ctx.annotations ctx.tables ctx.request heap memo inst n places outcomes m =
+            eval.steps_lists.key_read_loop ctx.program ctx.annotations ctx.tables ctx.request heap memo inst n pl ou m' := by
           unfold eval.steps_lists.key_read_loop
           exact lc_loop_cont hrb
         rw [hl']

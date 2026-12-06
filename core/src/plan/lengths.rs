@@ -38,8 +38,9 @@ pub fn suppliable(t: &Ty) -> bool {
 
 /// `Program.frames` at the fuel of `Program.framesOf` (the number of definitions and one), for
 /// every definition: the root has one frame; every application of the definition adds the frames of
-/// its scope (those of the definition it occurs in outside a list operator's body, the total of the
-/// operand inside one); a request makes up to `rows` instances when `request_rows` says so.
+/// its scope (those of the definition it occurs in, and inside a list operator's body the totals of
+/// the operands of the bodies that hold it); a request counts twice `rows` when `request_rows` says
+/// so.
 /// `occs[p]` are the occurrences of the definition `p` with no frames.
 pub fn frames_of_all(
     program: &Program,
@@ -64,7 +65,7 @@ pub fn frames_of_all(
                 count = 1;
             }
             if request_rows[d] {
-                count = sat_add(count, rows as u128);
+                count = sat_add(count, 2 * rows as u128);
             }
             next.push(count);
             d += 1;
@@ -75,11 +76,7 @@ pub fn frames_of_all(
             while i < occs[p].len() {
                 if let Some(f) = applied(program, occs[p][i].expr) {
                     if f < n {
-                        let here = if occs[p][i].in_body {
-                            occs[p][i].frames as u128
-                        } else {
-                            frames[p]
-                        };
+                        let here = sat_add(occs[p][i].frames, frames[p]);
                         next[f] = sat_add(next[f], here);
                     }
                 }
@@ -383,7 +380,10 @@ impl Lengths<'_> {
                 let mut frames = item.frames;
                 let mut in_body = item.in_body;
                 if body {
-                    frames = ann_total(an, ann_part(an, item.ann, 0)) as u128;
+                    frames = sat_add(
+                        ann_total(an, ann_part(an, item.ann, 0)) as u128,
+                        item.frames,
+                    );
                     in_body = true;
                 }
                 stack.push(Item {

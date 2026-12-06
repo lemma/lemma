@@ -20,77 +20,43 @@ open Lemma.Ir
 
 /-- The number that a value is. -/
 theorem num_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : Usize} {x : Value}
-    (hv : ValueRep nodes heap.cells.val v.val x) :
+    (hv : ValueRep nodes heap v.val x) :
     eval.cells.num_of heap v ⦃ r =>
       match numOf x with
       | none => r = none
       | some q => ∃ r', r = some r' ∧ Rational.Valid r' ∧ Rational.toQ r' = q ⦄ := by
   unfold eval.cells.num_of
   cases hv with
-  | num h hv hq =>
+  | num h hr hv hq =>
     rw [given_index_cell heap v _ h]
-    step as ⟨r', hr'⟩
+    step with rational_spec heap hr as ⟨r', hr'⟩
     subst hr'
     simp only [numOf]
     exact ⟨_, rfl, hv, hq⟩
-  | amt h hv hq hm =>
+  | amt h hr hv hq hm =>
     rw [given_index_cell heap v _ h]
-    step as ⟨r', hr'⟩
+    step with rational_spec heap hr as ⟨r', hr'⟩
     subst hr'
     simp only [numOf]
     exact ⟨_, rfl, hv, hq⟩
   | bool h => rw [given_index_cell heap v _ h]; simp [numOf]
-  | text h hp => rw [given_index_cell heap v _ h]; simp [numOf]
+  | text h hs hp => rw [given_index_cell heap v _ h]; simp [numOf]
   | range h hx hy => rw [given_index_cell heap v _ h]; simp [numOf]
-  | list h ht => rw [given_index_cell heap v _ h]; simp [numOf]
+  | list h hs ht => rw [given_index_cell heap v _ h]; simp [numOf]
   | inst h hj => rw [given_index_cell heap v _ h]; simp [numOf]
-  | keyed h hr => rw [given_index_cell heap v _ h]; simp [numOf]
+  | keyed h hs hv hr => rw [given_index_cell heap v _ h]; simp [numOf]
 
-theorem size_out_loop_spec (sources : alloc.vec.Vec Usize) (copy : alloc.vec.Vec Usize) (i : Usize)
-    (hi : i.val ≤ sources.val.length) (hc : copy.val = sources.val.take i.val) :
-    eval.units.size_out_loop sources copy i ⦃ r => r.val = sources.val ⦄ := by
-  unfold eval.units.size_out_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize) => sources.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ sources.val.length ∧ q.1.val = sources.val.take q.2.val)
-  · rintro ⟨w, j⟩ ⟨hj, hq⟩
-    simp only at hj hq ⊢
-    unfold eval.units.size_out_loop.body
-    have hl := alloc.vec.Vec.len_val sources
-    by_cases hlt : j < alloc.vec.Vec.len sources
-    · have hjl : j.val < sources.val.length := by scalar_tac
-      obtain ⟨x, hx⟩ : ∃ x, sources.val[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hjl⟩
-      have hid : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Usize) sources j =
-          ok x := by
-        simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hx]
-      simp only [hlt, ↓reduceIte, hid, bind_ok]
-      have hwl : w.val.length = j.val := by
-        have := congrArg List.length hq
-        simpa [Nat.min_eq_left hj] using this
-      have hdp : sources.val.length ≤ Usize.max := sources.property
-      have hbd : w.val.length < Usize.max := by omega
-      step as ⟨w1, hw1⟩
-      step as ⟨j1, hj1⟩
-      have hj1v : j1.val = j.val + 1 := by scalar_tac
-      refine ⟨by omega, ?_, by omega⟩
-      rw [hj1v, hw1, List.take_add_one, hx]
-      simp [hq]
-    · have hjv : j.val = sources.val.length := by scalar_tac
-      simp only [hlt, ↓reduceIte, spec_ok]
-      rw [hjv, List.take_length] at hq
-      exact hq
-  · exact ⟨hi, hc⟩
-
-/-- The size of a unit from the outcome of its row: at most two cells (the violation). -/
+/-- The size of a unit from the outcome of its row: at most three cells (the violation). -/
 theorem size_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    (hp : ProgramRep ctx.program c.prog) (hW : WfProgram ctx.program)
-    (hwf : WfHeap ctx.program.exprs.nodes.val heap.cells.val) (hsm : CellsSmall heap)
-    (hroom : heap.cells.val.length + 2 ≤ Usize.max) {frame m u : Usize} {Φ : Frame} {ml ul : Nat}
-    (hfr : FrameRep ctx.program.exprs.nodes.val heap.cells.val frame.val Φ) (hm : NatRep m ml)
+    (hp : ProgramRep ctx.program c.prog)
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables) (hW : WfProgram ctx.program)
+    (hwf : WfHeap ctx.program.exprs.nodes.val heap) (hsm : CellsSmall heap)
+    (hroom : heap.cells.val.length + 4 ≤ Usize.max) {frame m u : Usize} {Φ : Frame} {ml ul : Nat}
+    (hfr : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ) (hm : NatRep m ml)
     (hu : NatRep u ul) {o : eval.outcome.Outcome} {o' : Outcome}
-    (ho : OutcomeRep ctx.program.exprs.nodes.val heap.cells.val o o') :
-    eval.units.size_out ctx heap frame m u o ⦃ r => Lists.Grew ctx.program.exprs.nodes.val heap r.2 2 ∧
-      OptOutcomeRep ctx.program.exprs.nodes.val r.2.cells.val r.1 (sizeOut c Φ ml ul o') ⦄ := by
+    (ho : OutcomeRep ctx.program.exprs.nodes.val heap o o') :
+    eval.units.size_out ctx heap frame m u o ⦃ r => Lists.Grew ctx.program.exprs.nodes.val heap r.2 3 ∧
+      OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (sizeOut c Φ ml ul o') ⦄ := by
   unfold eval.units.size_out
   cases ho with
   | @val v x hv =>
@@ -109,12 +75,12 @@ theorem size_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       obtain ⟨ng, hng, hngb⟩ := rationals_is_negative_ok hrv.wf
       simp only [hz, bind_ok]
       have hraise : ∀ (e : Prop), (e ↔ q ≤ 0) → e → eval.outcomes.raise ctx heap frame
-          (eval.heap.Req.ScalePositive m u r') ⦃ o2 heap2 => Lists.Grew ctx.program.exprs.nodes.val heap heap2 2 ∧
-            OutcomeRep ctx.program.exprs.nodes.val heap2.cells.val o2 (c.raise Φ (.scalePositive ml ul q)) ⦄ := by
+          (eval.heap.Requirement.ScalePositive m u r') ⦃ o2 heap2 => Lists.Grew ctx.program.exprs.nodes.val heap heap2 3 ∧
+            OutcomeRep ctx.program.exprs.nodes.val heap2 o2 (c.raise Φ (.scalePositive ml ul q)) ⦄ := by
         intro e _ _
-        have hreq : ReqRep ctx.program.exprs.nodes.val heap.cells.val
-            (eval.heap.Req.ScalePositive m u r') (.scalePositive ml ul q) := ⟨hm, hu, hrv, hrq⟩
-        have := s1_raise hp rfl hwf hW hroom hsm hfr hreq
+        have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
+            (eval.heap.Requirement.ScalePositive m u r') (.scalePositive ml ul q) := ⟨hm, hu, hrv, hrq⟩
+        have := s1_raise hp hT rfl hwf hW.1 hroom hsm hfr hreq
         refine spec_mono this ?_
         intro ⟨o2, heap2⟩ ⟨h1, h2, h3, h4, h5⟩
         exact ⟨⟨h1, h2, h3, fun _ => h4⟩, h5⟩
@@ -141,40 +107,16 @@ theorem size_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
           simp only [sizeOut, hn, hq0, ↓reduceIte]
           exact ⟨(Lists.Grew.refl hwf).mono (by omega), OutcomeRep.val hv⟩
   | @violation vv ss hne hss =>
-    simp only
-    have hl : vv.val.length ≤ Usize.max := vv.property
-    step with size_out_loop_spec vv (alloc.vec.Vec.new Usize) 0#usize (by simp)
-      (by simp [alloc.vec.Vec.new]) as ⟨cp, hcp⟩
-    simp only [sizeOut]
-    refine ⟨(Lists.Grew.refl hwf).mono (by omega), ?_⟩
-    have : OutcomeRep ctx.program.exprs.nodes.val heap.cells.val (.Violation cp) (.violation ss hne) :=
-      .violation hne (by simpa [ids, hcp] using hss)
-    exact this
+    simp only [sizeOut, spec_ok]
+    exact ⟨(Lists.Grew.refl hwf).mono (by omega), .violation hne hss⟩
 
 /-- The place of the size of a unit is one of the nodes of the table. -/
-theorem size_of_expr_spec {ctx : eval.context.Ctx} (hwe : WfExprs ctx.program.exprs.nodes.val)
+theorem size_of_expr_spec {ctx : eval.context.Ctx}
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables)
     {m u : Usize} {ml ul : Nat} (hm : NatRep m ml) (hu : NatRep u ul)
     (hex : ∃ i, ExprRep ctx.program.exprs.nodes.val i (.sizeOf ml ul)) :
-    eval.context.Ctx.size_of_expr ctx m u ⦃ i => ExprRep ctx.program.exprs.nodes.val i.val (.sizeOf ml ul) ⦄ := by
-  unfold eval.context.Ctx.size_of_expr
-  have hnv : ∀ n ∈ ctx.program.exprs.nodes.val, NodeValid n := by
-    intro n hn
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hn
-    exact hwe.2.2 i n hi
-  step with Encode.exprs_find_spec ctx.program.exprs (.SizeOf m u) hnv (by simp [NodeValid]) as ⟨o, ho⟩
-  cases o with
-  | none =>
-    exfalso
-    obtain ⟨i, hi⟩ := hex
-    cases hi with
-    | @sizeOf _ m' u' _ _ h hm' hu' =>
-      have e1 : m' = m := UScalar.eq_of_val_eq (hm'.1.trans hm.1.symm)
-      have e2 : u' = u := UScalar.eq_of_val_eq (hu'.1.trans hu.1.symm)
-      subst e1 e2
-      exact ho _ _ h rfl
-  | some k =>
-    simp only [spec_ok]
-    exact ExprRep.sizeOf ho.1 hm hu
+    eval.context.Ctx.size_of_expr ctx m u ⦃ i => ExprRep ctx.program.exprs.nodes.val i.val (.sizeOf ml ul) ⦄ :=
+  TableSpec.size_of_expr_rep hT hm hu hex
 
 /-- The place that the Lean reads for the size of a unit in the instance that an outcome is. -/
 def sizePlaceOf (n : Nat × Nat) (o : Outcome) : Option Place :=
@@ -188,35 +130,36 @@ theorem sizePlaces_eq (nl : List (Nat × Nat)) (os : List Outcome) :
   rfl
 
 /-- A place that may be none, and what the Lean reads. -/
-def OptPlaceRep (nodes : List ir.program.Node) (cells : List eval.heap.Cell)
+def OptPlaceRep (nodes : List ir.program.Node) (heap : eval.heap.Heap)
     (r : Option eval.outcome.Place) (l : Option Place) : Prop :=
   match r, l with
   | none, none => True
-  | some p, some q => PlaceRep nodes cells p q
+  | some p, some q => PlaceRep nodes heap p q
   | _, _ => False
 
-theorem value_not_inst {nodes : List ir.program.Node} {cells : List eval.heap.Cell} {v : Nat}
-    {x : Value} (hx : ∀ I, x ≠ .inst I) (hv : ValueRep nodes cells v x) :
-    ∃ c, cells[v]? = some c ∧ ∀ i, c ≠ .Inst i := by
+theorem value_not_inst {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : Nat}
+    {x : Value} (hx : ∀ I, x ≠ .inst I) (hv : ValueRep nodes heap v x) :
+    ∃ c, heap.cells.val[v]? = some c ∧ ∀ i, c ≠ .Inst i := by
   cases hv with
   | bool h => exact ⟨_, h, by simp⟩
-  | num h _ _ => exact ⟨_, h, by simp⟩
-  | amt h _ _ _ => exact ⟨_, h, by simp⟩
-  | text h _ => exact ⟨_, h, by simp⟩
+  | num h _ _ _ => exact ⟨_, h, by simp⟩
+  | amt h _ _ _ _ => exact ⟨_, h, by simp⟩
+  | text h _ _ => exact ⟨_, h, by simp⟩
   | range h _ _ => exact ⟨_, h, by simp⟩
-  | list h _ => exact ⟨_, h, by simp⟩
+  | list h _ _ => exact ⟨_, h, by simp⟩
   | inst h hj => exact absurd rfl (hx _)
-  | keyed h _ => exact ⟨_, h, by simp⟩
+  | keyed h _ _ _ => exact ⟨_, h, by simp⟩
 
 theorem size_place_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    (hwf : WfHeap ctx.program.exprs.nodes.val heap.cells.val) (hwe : WfExprs ctx.program.exprs.nodes.val)
-    (hroom : heap.cells.val.length + 1 ≤ Usize.max) {nm : Usize × Usize} {nl : Nat × Nat}
+    (hwf : WfHeap ctx.program.exprs.nodes.val heap)
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables)
+    (hroom : heap.cells.val.length + 2 ≤ Usize.max) {nm : Usize × Usize} {nl : Nat × Nat}
     (hn : NatRep nm.1 nl.1 ∧ NatRep nm.2 nl.2)
     (hex : ∃ i, ExprRep ctx.program.exprs.nodes.val i (.sizeOf nl.1 nl.2))
     {o : eval.outcome.Outcome} {o' : Outcome}
-    (ho : OutcomeRep ctx.program.exprs.nodes.val heap.cells.val o o') :
+    (ho : OutcomeRep ctx.program.exprs.nodes.val heap o o') :
     eval.units.size_place ctx heap nm o ⦃ r => Lists.Grew ctx.program.exprs.nodes.val heap r.2 1 ∧
-      OptPlaceRep ctx.program.exprs.nodes.val r.2.cells.val r.1 (sizePlaceOf nl o') ⦄ := by
+      OptPlaceRep ctx.program.exprs.nodes.val r.2 r.1 (sizePlaceOf nl o') ⦄ := by
   obtain ⟨n1, n2⟩ := nm
   unfold eval.units.size_place
   cases ho with
@@ -228,12 +171,12 @@ theorem size_place_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       | inst hc hj =>
         rw [given_instance_of_value heap v _ hc]
         simp only [bind_ok]
-        obtain ⟨fr, heap1, hfr, hint, hrep⟩ := s1_make_frame hwf hwe hroom _ I hj none none trivial
+        obtain ⟨fr, heap1, hfr, hint, hrep⟩ := s1_make_frame hwf hroom _ I hj none none trivial
         rw [hfr]
         simp only [bind_ok]
         have hg : Lists.Grew ctx.program.exprs.nodes.val heap heap1 1 :=
-          ⟨hint.1, hint.2.1, hint.2.2.2.1, fun hs => s1_small_of_interned hs hint (by simp [S1CellSmall])⟩
-        have hex' := size_of_expr_spec hwe hn.1 hn.2 hex
+          ⟨hint.1, hint.2.1, hint.2.2.2.1, fun hs => s1_small_of_interned hs hint trivial⟩
+        have hex' := size_of_expr_spec hT hn.1 hn.2 hex
         step with hex' as ⟨e, he⟩
         simp only [sizePlaceOf, OptPlaceRep, Instance.sizeFrame]
         exact ⟨hg, hrep, he⟩
@@ -261,17 +204,19 @@ theorem f1_forall₂_snoc {α β : Type} {R : α → β → Prop} {l : List α} 
 
 /-- The loop of `size_places`. -/
 theorem size_places_loop_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    (hwf : WfHeap ctx.program.exprs.nodes.val heap.cells.val) (hwe : WfExprs ctx.program.exprs.nodes.val)
+    (hwf : WfHeap ctx.program.exprs.nodes.val heap)
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables)
     (names : Slice (Usize × Usize)) (os : Slice eval.outcome.Outcome) (nl : List (Nat × Nat))
     (os' : List Outcome)
     (hn : List.Forall₂ (fun (p : Usize × Usize) (q : Nat × Nat) => NatRep p.1 q.1 ∧ NatRep p.2 q.2)
       names.val nl)
-    (hos : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap.cells.val) os.val os')
+    (hos : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap) os.val os')
     (hex : ∀ q ∈ nl, ∃ i, ExprRep ctx.program.exprs.nodes.val i (.sizeOf q.1 q.2))
     (hroom : heap.cells.val.length + names.val.length + 1 ≤ Usize.max) :
-    eval.units.size_places_loop ctx heap names os (alloc.vec.Vec.new eval.outcome.Place) 0#usize ⦃ r =>
+    eval.units.size_places_loop ctx.program ctx.annotations ctx.tables ctx.request heap names os
+      (alloc.vec.Vec.new eval.outcome.Place) 0#usize ⦃ r =>
       Lists.Grew ctx.program.exprs.nodes.val heap r.2 (nl.zip os').length ∧
-        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.cells.val) r.1.val (sizePlaces nl os') ⦄ := by
+        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) r.1.val (sizePlaces nl os') ⦄ := by
   have hnl := hn.length_eq
   have hosl := hos.length_eq
   have hzl : (nl.zip os').length = min nl.length os'.length := List.length_zip
@@ -281,7 +226,7 @@ theorem size_places_loop_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       (nl.zip os').length - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ (nl.zip os').length ∧
       Lists.Grew ctx.program.exprs.nodes.val heap q.1 q.2.2.val ∧
-      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val q.1.cells.val) q.2.1.val
+      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val q.1) q.2.1.val
         (((nl.zip os').take q.2.2.val).filterMap fun p => sizePlaceOf p.1 p.2))
   · rintro ⟨h, pl, j⟩ ⟨hj, hg, hpl⟩
     simp only at hj hg hpl ⊢
@@ -303,12 +248,12 @@ theorem size_places_loop_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       have ixn : Slice.index_usize names j = ok nj := by simp [Slice.index_usize, hnj]
       have ixo : Slice.index_usize os j = ok oj := by simp [Slice.index_usize, hoj]
       simp only [ixn, ixo, bind_ok]
-      have hroomj : h.cells.val.length + 1 ≤ Usize.max := by
+      have hroomj : h.cells.val.length + 2 ≤ Usize.max := by
         have := hg.2.2.1; omega
       have hro' := Lists.outcomeMono hg.1 hro
       have hexj := hex nlj (List.mem_of_getElem? hnlj)
       have hexj' : ∃ i, ExprRep ctx.program.exprs.nodes.val i (.sizeOf nlj.1 nlj.2) := hexj
-      step with size_place_spec hg.2.1 hwe hroomj hrn hexj' hro' as ⟨o1, h1, hg1, hrep1⟩
+      step with size_place_spec hg.2.1 hT hroomj hrn hexj' hro' as ⟨o1, h1, hg1, hrep1⟩
       have hzj : (nl.zip os')[j.val]? = some (nlj, osj) := by simp [List.getElem?_zip_eq_some, hnlj, hosj]
       have hpre := sizePlaces_prefix nl os' j.val hlt
       have hz : (nl.zip os')[j.val] = (nlj, osj) := by

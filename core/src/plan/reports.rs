@@ -85,9 +85,10 @@ pub enum Reason {
     TooManyRows(usize, usize),
     TooManyOperands(usize, Root, Vec<usize>),
     LengthTooLong(usize, Root, Vec<usize>),
-    TooManyIndexPairs,
     BoundAboveSteps,
     BoundAboveLongest,
+    RoomAboveLimit,
+    UnitSpanTooLarge(usize, usize),
 }
 
 /// A rejection (`Report`): where it is, the kind of premise, the cause, and whether it is

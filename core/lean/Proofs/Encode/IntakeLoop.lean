@@ -15,51 +15,40 @@ theorem weight_spec (v : eval.request.ReqVal) :
     eval.intake.weight v ⦃ r => r.val = rustWeight v ⦄ := by
   cases v <;> simp [eval.intake.weight, rustWeight, alloc.vec.Vec.len]
 
-/-- The loop that tells whether an earlier entry has the key. -/
-theorem shadow_loop_spec (entries : alloc.vec.Vec (Usize × Usize)) (i key : Usize)
-    (hi : i.val ≤ entries.val.length) :
-    eval.intake.intake_loop0_loop0 entries i key false 0#usize ⦃ r =>
-      r = true ↔ ∃ j < i.val, ∃ e, entries.val[j]? = some e ∧ e.1 = key ⦄ := by
-  unfold eval.intake.intake_loop0_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : Bool × Usize) => if q.1 = true then 0 else i.val - q.2.val + 1)
-    (inv := fun q => q.2.val ≤ i.val ∧
-      (q.1 = true ↔ ∃ j < q.2.val, ∃ e, entries.val[j]? = some e ∧ e.1 = key))
-  · rintro ⟨sh, j⟩ ⟨hj, hsh⟩
-    simp only at hj hsh ⊢
-    unfold eval.intake.intake_loop0_loop0.body
-    cases sh with
-    | true =>
-      simp only [↓reduceIte, spec_ok]
-      obtain ⟨j', hj', e, he1, he2⟩ := hsh.mp rfl
-      exact ⟨fun _ => ⟨j', by omega, e, he1, he2⟩, fun _ => trivial⟩
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      by_cases hc : j < i
-      · have hc' : j.val < i.val := by simpa using hc
-        simp only [hc, ↓reduceIte]
-        have hjl : j.val < entries.val.length := by omega
-        step as ⟨pr, hpr⟩
-        step as ⟨j1, hj1⟩
-        have hej : entries.val[j.val]? = some (pr, hpr) := by
-          rw [List.getElem?_eq_getElem hjl]; simp [← ‹(pr, hpr) = _›]
-        refine ⟨by omega, ⟨fun h => ⟨j.val, by omega, _, hej, by simpa using h⟩, fun ⟨j', hj', e, he, he1⟩ => ?_⟩,
-          by split <;> omega⟩
-        by_cases hjj : j' < j.val
-        · exact absurd (hsh.mpr ⟨j', hjj, e, he, he1⟩) (by simp)
-        · have : j' = j.val := by omega
-          subst this
-          rw [hej] at he
-          cases he
-          simpa using he1
-      · simp only [hc, ↓reduceIte, spec_ok]
-        have : j.val = i.val := by
-          have : ¬ j.val < i.val := by simpa using hc
-          omega
-        rw [← this]
-        simp only [Bool.false_eq_true, false_iff] at hsh ⊢
-        exact fun ⟨j', hj', e, he⟩ => hsh ⟨j', hj', e, he⟩
-  · exact ⟨by simp, by simp⟩
+/-- The index of a request gives the first entry of the key of an entry, which is the entry itself
+exactly when it is the first of its key. -/
+theorem firstEntry_of_entry {rq : eval.request.Request}
+    (hidx : ∀ k : Nat, firstEntry rq k = rq.entries.val.findIdx? (fun e => e.1.val == k))
+    {i : Nat} {key w : Usize} (hei : rq.entries.val[i]? = some (key, w)) :
+    ∃ j, firstEntry rq key.val = some j ∧ (j = i ↔ FirstEntry rq.entries.val i) := by
+  rw [hidx]
+  have hil : i < rq.entries.val.length := (List.getElem?_eq_some_iff.mp hei).1
+  have hpi : (rq.entries.val[i].1.val == key.val) = true := by
+    rw [List.getElem?_eq_getElem hil] at hei
+    simp [Option.some.inj hei]
+  cases h : rq.entries.val.findIdx? (fun e => e.1.val == key.val) with
+  | none =>
+    exact absurd hpi (by simpa using List.findIdx?_eq_none_iff.mp h _ (List.getElem_mem hil))
+  | some j =>
+    obtain ⟨hjl, hpj, hbefore⟩ := List.findIdx?_eq_some_iff_getElem.mp h
+    have hji : j ≤ i := by
+      by_contra hlt
+      exact absurd hpi (by simpa using hbefore i (by omega))
+    refine ⟨j, rfl, ⟨?_, ?_⟩⟩
+    · rintro rfl j' hj' e e' he he' heq
+      rw [hei] at he'
+      obtain rfl := Option.some.inj he'
+      have hj'l : j' < rq.entries.val.length := (List.getElem?_eq_some_iff.mp he).1
+      rw [List.getElem?_eq_getElem hj'l] at he
+      have := hbefore j' hj'
+      rw [Option.some.inj he] at this
+      simp [heq] at this
+    · intro hf
+      by_contra hne
+      have hj' : rq.entries.val[j]? = some rq.entries.val[j] := List.getElem?_eq_getElem hjl
+      refine hf j (by omega) _ _ hj' hei ?_
+      have : rq.entries.val[j].1.val = key.val := by simpa using hpj
+      exact UScalar.eq_of_val_eq this
 
 theorem cast_usize_u128' (x : Usize) : (UScalar.cast .U128 x).val = x.val := by
   apply UScalar.cast_val_mod_pow_of_inBounds_eq

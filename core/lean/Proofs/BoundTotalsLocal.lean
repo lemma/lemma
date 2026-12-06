@@ -99,7 +99,7 @@ theorem strict_val {os : List Outcome} {f : List Value → Option Outcome} {v : 
         exact ih hall.2 ws hws
   · split at h
     · exact absurd ‹_› hall
-    · unfold Outcome.needed violationOf at h
+    · unfold Outcome.combined violationOf at h
       split at h <;> simp at h
 
 theorem gets_cons {M : Memo} {p : Place} {ps : List Place} {os : List Outcome}

@@ -61,10 +61,6 @@ theorem item_copy_loop_spec (outcomes os : alloc.vec.Vec eval.outcome.Outcome) (
     · have hlt' : j.val < outcomes.val.length := by simpa using hlt
       rw [vec_index_ok outcomes j _ (List.getElem?_eq_getElem hlt')]
       simp only [Std.bind_ok]
-      obtain ⟨o2, h2, h2'⟩ := spec_imp_exists (s1_copy_outcome outcomes.val[j.val])
-      rw [h2]
-      simp only [Std.bind_ok]
-      subst h2'
       have hl : c.val.length < Usize.max := by omega
       step as ⟨c', hc'⟩
       step as ⟨j', hj'⟩
@@ -103,14 +99,14 @@ theorem flatten_take_succ_len {α : Type} (iss : List (List α)) (i : Nat) (os :
 
 theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (items : Slice eval.steps_lists.Item) (iss : List (List Outcome))
-    (hwf : WfHeap nodes heap.cells.val)
-    (hlen : heap.cells.val.length + (rowIds items.val).toFinset.card < Usize.max)
-    (hit : List.Forall₂ (ItemRep nodes heap.cells.val) items.val iss)
+    (hwf : WfHeap nodes heap)
+    (hlen : heap.cells.val.length + (rowIds items.val).toFinset.card + 1 < Usize.max)
+    (hit : List.Forall₂ (ItemRep nodes heap) items.val iss)
     (hcap : iss.flatten.length < Usize.max) :
     eval.steps_lists.item_outcomes_loop0 heap items (alloc.vec.Vec.new eval.outcome.Outcome)
         0#usize ⦃ r =>
       Grew nodes heap r.2 (rowIds items.val).toFinset.card ∧
-        List.Forall₂ (OutcomeRep nodes r.2.cells.val) r.1.val iss.flatten ⦄ := by
+        List.Forall₂ (OutcomeRep nodes r.2) r.1.val iss.flatten ⦄ := by
   have hl : items.val.length = iss.length := hit.length_eq
   unfold eval.steps_lists.item_outcomes_loop0
   apply loop.spec_decr_nat
@@ -120,7 +116,7 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
       k ≤ (rowIds (items.val.take q.2.2.val)).toFinset.card ∧
       (∀ i ∈ rowIds (items.val.take q.2.2.val), ∃ jj : Nat,
         q.1.cells.val[jj]? = some (eval.heap.Cell.Inst i)) ∧ q.2.2.val ≤ items.val.length ∧
-      List.Forall₂ (OutcomeRep nodes q.1.cells.val) q.2.1.val (iss.take q.2.2.val).flatten)
+      List.Forall₂ (OutcomeRep nodes q.1) q.2.1.val (iss.take q.2.2.val).flatten)
   · rintro ⟨h1, os1, j⟩ ⟨k, hg, hk, hex, hj, hos1⟩
     simp only at hg hk hex hj hos1 ⊢
     have hwf1 := hg.2.1
@@ -129,7 +125,7 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
       have := hg.2.2.1
       have := rowIds_card_take_le items.val j.val
       omega
-    have hlen1' : h1.cells.val.length < Usize.max := by
+    have hlen1' : h1.cells.val.length + 2 ≤ Usize.max := by
       have := hg.2.2.1
       have := rowIds_card_take_le items.val j.val
       omega
@@ -174,7 +170,7 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
         · rw [h3', hos2, hj', htake]
           simp only [List.flatten_append, List.flatten_cons, List.flatten_nil,
             List.append_nil]
-          have : List.Forall₂ (OutcomeRep nodes h1.cells.val) ([eval.outcome.Outcome.Val x] ++ outs.val)
+          have : List.Forall₂ (OutcomeRep nodes h1) ([eval.outcome.Outcome.Val x] ++ outs.val)
               (Outcome.val (Value.inst jj) :: oks) :=
             .cons (.val (repMono hext hx)) (hou.imp fun _ _ ho => outcomeMono hext ho)
           have hh := List.rel_append hos1 this
@@ -182,23 +178,23 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
       | Row ii outs =>
         obtain ⟨jj, oks, hI, hou, rfl⟩ := hrep
         simp only
-        have hI1 : InstanceRep nodes h1.cells.val ii.val jj := instanceMono hext hI
+        have hI1 : InstanceRep nodes h1 ii.val jj := instanceMono hext hI
         have hcap1 : os1.val.length < Usize.max := by
           simp only [List.length_append, List.length_cons] at hbound; omega
         have hrid : rowIds [eval.steps_lists.Item.Row ii outs] = [ii] := rfl
         rw [hrid] at hrt
-        have hsame : ∀ c ∈ h1.cells.val, eval.heap.same_cell c (eval.heap.Cell.Inst ii) ⦃ r => r = true ↔ c = eval.heap.Cell.Inst ii ⦄ :=
-          fun c _ => same_cell_inst c ii
         by_cases hfound : ∃ jc : Nat, h1.cells.val[jc]? = some (eval.heap.Cell.Inst ii)
         · unfold eval.cells.value_inst
-          obtain ⟨⟨vi, hp⟩, hv, hvpost⟩ := spec_imp_exists
-            (intern_found h1 (eval.heap.Cell.Inst ii) hlen1' hsame hfound)
+          obtain ⟨vi, hp, hv, hint⟩ := s1_intern hwf1 (eval.heap.Draft.Inst ii)
+            (fun h => False.elim h) (by simpa [HeapSpec.draftParts] using instance_lt hI1) trivial trivial
+            trivial hlen1'
           rw [hv]
           simp only [Std.bind_ok, uncurry]
-          dsimp only at hvpost
-          obtain ⟨hh2, hc⟩ := hvpost
+          obtain ⟨jc, hjc⟩ := id hfound
+          have hh2 : hp = h1 := hint.2.2.2.2.2 ⟨jc, _, hjc, by simp [eval.heap.view]⟩
           subst hh2
-          have hvr : ValueRep nodes hp.cells.val vi.val (.inst jj) := .inst hc hI1
+          obtain ⟨cv, hc, hcv⟩ := hint.2.2.1
+          have hvr : ValueRep nodes hp vi.val (.inst jj) := (HeapSpec.valueRep_iff_view hc hcv).mpr hI1
           step as ⟨os2, hos2⟩
           have hcap2 : os2.val.length + (outs.val.length - (0#usize).val) ≤ Usize.max := by
             have := hou.length_eq
@@ -224,7 +220,7 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
           · rw [h3', hos2, hj', htake]
             simp only [List.flatten_append, List.flatten_cons, List.flatten_nil,
               List.append_nil]
-            have : List.Forall₂ (OutcomeRep nodes hp.cells.val) ([eval.outcome.Outcome.Val vi] ++ outs.val)
+            have : List.Forall₂ (OutcomeRep nodes hp) ([eval.outcome.Outcome.Val vi] ++ outs.val)
                 (Outcome.val (Value.inst jj) :: oks) :=
               .cons (.val hvr) (hou.imp fun _ _ ho => outcomeMono hext ho)
             have hh := List.rel_append hos1 this
@@ -259,12 +255,12 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
             intro i hi
             rcases List.mem_append.mp hi with hi | hi
             · obtain ⟨jc, hjc⟩ := hex i hi
-              exact ⟨jc, getElem?_ext hhp hjc⟩
+              exact ⟨jc, getElem?_ext hhp.1 hjc⟩
             · simp only [List.mem_singleton] at hi
               rw [hi]
               cases hvr with
               | @inst _ jv _ hcv hjv =>
-                have hI2 : InstanceRep nodes hp.cells.val ii.val jj := instanceMono hhp hI1
+                have hI2 : InstanceRep nodes hp ii.val jj := instanceMono hhp hI1
                 have := hg'.2.1.2.2.2.2.2.1 _ _ _ hjv hI2
                 have e1 : jv = ii := UScalar.eq_of_val_eq this
                 subst e1
@@ -273,18 +269,14 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
             simp only [List.flatten_append, List.flatten_cons, List.flatten_nil,
               List.append_nil]
             have hmono : HeapExtends h1 hp := hhp
-            have : List.Forall₂ (OutcomeRep nodes hp.cells.val) ([eval.outcome.Outcome.Val vi] ++ outs.val)
+            have : List.Forall₂ (OutcomeRep nodes hp) ([eval.outcome.Outcome.Val vi] ++ outs.val)
                 (Outcome.val (Value.inst jj) :: oks) :=
-              .cons (.val hvr) (hou.imp fun _ _ ho => outcomeMono (hext.trans hhp) ho)
+              .cons (.val hvr) (hou.imp fun _ _ ho => outcomeMono (HeapSpec.heapExtends_trans hext hhp) ho)
             have hh := List.rel_append (hos1.imp fun _ _ ho => outcomeMono hhp ho) this
             simpa [List.append_assoc] using hh
       | NoValue o =>
         obtain ⟨o', hor, rfl⟩ := hrep
         simp only
-        obtain ⟨o2, h2, h2'⟩ := spec_imp_exists (s1_copy_outcome o)
-        rw [h2]
-        simp only [Std.bind_ok]
-        subst h2'
         have hcap1 : os1.val.length < Usize.max := by
           simp only [List.length_append, List.length_singleton] at hbound; omega
         step as ⟨os2, hos2⟩
@@ -315,13 +307,13 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
 
 theorem item_outcomes_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (items : Slice eval.steps_lists.Item) (iss : List (List Outcome))
-    (hwf : WfHeap nodes heap.cells.val)
-    (hlen : heap.cells.val.length + (rowIds items.val).toFinset.card < Usize.max)
-    (hit : List.Forall₂ (ItemRep nodes heap.cells.val) items.val iss)
+    (hwf : WfHeap nodes heap)
+    (hlen : heap.cells.val.length + (rowIds items.val).toFinset.card + 1 < Usize.max)
+    (hit : List.Forall₂ (ItemRep nodes heap) items.val iss)
     (hcap : iss.flatten.length < Usize.max) :
     eval.steps_lists.item_outcomes heap items ⦃ r =>
       Grew nodes heap r.2 (rowIds items.val).toFinset.card ∧
-        List.Forall₂ (OutcomeRep nodes r.2.cells.val) r.1.val iss.flatten ⦄ := by
+        List.Forall₂ (OutcomeRep nodes r.2) r.1.val iss.flatten ⦄ := by
   unfold eval.steps_lists.item_outcomes
   exact item_outcomes_loop_spec heap items iss hwf hlen hit hcap
 

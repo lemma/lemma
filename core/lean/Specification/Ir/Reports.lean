@@ -1,5 +1,5 @@
 module
-public import Specification.Ir.Static
+public import Specification.Ir.Room
 
 /-! What `plan` reports of a program that is rejected. Two layers. The judgment is
 `Spot.Holds`: for the program as a whole, every measure, every definition and every expression of a
@@ -48,7 +48,8 @@ def Spot.Holds (P : Program) (A : Annotations) (L : Limits) : Rejection → Spot
   | .typing, .program => P.root < P.definitions.length
   | .scope, .program => P.Acyclic A
   | .size, .program => ¬ TooLarge P A
-  | .steps, .program => P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest
+  | .steps, .program => P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest ∧
+    P.queryRoom A L.rows ≤ Room.roomCap ∧ P.HnfRoom A
   | .scope, .member d l =>
     ∀ D m, P.definitions[d]? = some D → D.member l = some m → P.ScopeOk d m.expr (A.member d l)
   | .ranking, .member d l =>
@@ -209,13 +210,15 @@ inductive Reason where
   | tooManyOperands (definition : Nat) (root : Root) (path : List Nat)
   /-- size, program: the evidence of the sub-expression of the root has a length above `longest`. -/
   | lengthTooLong (definition : Nat) (root : Root) (path : List Nat)
-  /-- size, program: the `index` expressions can find more pairs of rows in conflict than
-  `indexLimit`. -/
-  | tooManyIndexPairs
   /-- steps, program: the bound is above the limit of steps. -/
   | boundAboveSteps
   /-- steps, program: the bound is above `longest`. -/
   | boundAboveLongest
+  /-- steps, program: the room of the query is above `roomCap`. -/
+  | roomAboveLimit
+  /-- steps, program: the Hermite normal form of the units that an amount of the shape of the member
+  of the definition with the label may name meets an integer of more than `Hnf.roomLimbs` limbs. -/
+  | unitSpanTooLarge (definition label : Nat)
 
 /-! ### Where a premise fails in an expression
 
@@ -499,7 +502,6 @@ def Program.TooLargeFails (P : Program) (A : Annotations) : Reason → Prop
   | .lengthTooLong d r ns =>
     ∃ D e a, P.definitions[d]? = some D ∧ D.RootAt A d r e a ∧
       Walk.FailsAt Ann.Step (fun _ x => Ann.Within longest x) () a ns
-  | .tooManyIndexPairs => indexLimit < P.indexPairs A
   | _ => False
 
 /-- The cause holds at the spot for the kind: its clause of a premise of the kind fails there,
@@ -514,7 +516,11 @@ def Spot.Fails (P : Program) (A : Annotations) (L : Limits) : Rejection → Spot
   | .size, .program, c => P.TooLargeFails A c
   | .steps, .program, c =>
     (c = .boundAboveSteps ∧ ¬ P.bound A L.rows ≤ L.steps) ∨
-      (c = .boundAboveLongest ∧ ¬ P.bound A L.rows ≤ longest)
+      (c = .boundAboveLongest ∧ ¬ P.bound A L.rows ≤ longest) ∨
+      (c = .roomAboveLimit ∧ ¬ P.queryRoom A L.rows ≤ Room.roomCap) ∨
+      (∃ d l D m dim, c = .unitSpanTooLarge d l ∧ P.definitions[d]? = some D ∧
+        D.member l = some m ∧ Hnf.amountDim m.ty = some dim ∧
+        ¬ Hnf.MemberRoom (Hnf.unitVectors P A d l dim) (Hnf.unitTarget P A d l dim))
   | .scope, .member d l, c =>
     ∃ D m, P.definitions[d]? = some D ∧ D.member l = some m ∧
       P.ScopeFails d m.expr (A.member d l) c
@@ -632,7 +638,7 @@ following filter. A program of which the occurrences exceed `largest` (`tooManyO
 `tooManyBodyOccurrences`) has more paths than `plan` can list, since a sub-expression occurs at many
 paths: of such a program the causes that carry a path in an expression are not reported, and every
 other cause is, the size causes `tooManyOccurrences`, `tooManyBodyOccurrences`, `tooManyDefinitions`,
-`tooManyMeasures`, `tooManyMembers`, `tooManyRows` and `tooManyIndexPairs` among them. -/
+`tooManyMeasures`, `tooManyMembers` and `tooManyRows` among them. -/
 
 /-- The cause carries the path of a sub-expression of an expression of a member or of the size of a
 unit, and is filtered for a program with too many occurrences: the twelve constructors `annotationShape`,

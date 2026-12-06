@@ -45,7 +45,7 @@ theorem junction_ty {P : Program} {A : Annotations} {Φ : Frame} {n : Nat} {b : 
   split_ifs at h
   · cases h; exact ValTy.scalar trivial
   · cases h; exact ValTy.scalar trivial
-  · unfold Outcome.mayYet at h
+  · unfold Outcome.combined at h
     exact violationOf_ty h
 
 theorem strict_cases {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
@@ -58,7 +58,7 @@ theorem strict_cases {os : List Outcome} {f : List Value → Option Outcome} {o 
     | some vs =>
       rw [hm] at h
       exact Or.inr ⟨vs, rfl, by simpa using h⟩
-  · unfold Outcome.needed violationOf at h
+  · unfold Outcome.combined violationOf at h
     split at h
     · cases h
     · cases h

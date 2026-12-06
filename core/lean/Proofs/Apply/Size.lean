@@ -14,50 +14,38 @@ namespace Lemma.Link.Apply
 
 open Lemma.Ir Lemma.Link Lemma.Link.Lists Lemma.Link.F1
 
-theorem binds_nil_iff {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    {bs : List eval.heap.Bind} {bl : List ((Thunk × Nat) × Expr)}
-    (h : BindsRep nodes cells bs bl) : bs = [] ↔ bl = [] := by
-  cases h <;> simp
-
 theorem is_size_frame_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {f : Usize}
-    {Φ : Frame} (h : FrameRep nodes heap.cells.val f.val Φ) :
+    {Φ : Frame} (h : FrameRep nodes heap f.val Φ) :
     eval.units.is_size_frame heap f ⦃ b => (b = true ↔ Φ = Φ.instance.sizeFrame) ⦄ := by
   cases h with
-  | @mk _ j bs o I bl ol hc hj hb ho =>
+  | @root _ j o I ol hc hj ho =>
     unfold eval.units.is_size_frame eval.cells.frame_is_bare eval.cells.frame_owner
     rw [given_index_cell heap f _ hc]
-    simp only [bind_ok]
-    have hbn := binds_nil_iff hb
-    have hempty : alloc.vec.Vec.is_empty bs = ok (decide (bs.val = [])) := by
-      simp [alloc.vec.Vec.is_empty]
-    rw [hempty]
-    simp only [bind_ok]
-    by_cases hb0 : bs.val = []
-    · have hbl : bl = [] := hbn.mp hb0
-      simp only [hb0, decide_true, ↓reduceIte]
-      simp only [spec_ok]
-      cases o with
-      | none =>
-        cases ol with
-        | none => simp [Frame.instance, Instance.sizeFrame, hbl, core.option.Option.is_none]
-        | some _ => exact absurd ho (by simp [OptNatRep])
-      | some _ =>
-        cases ol with
-        | none => exact absurd ho (by simp [OptNatRep])
-        | some _ => simp [Frame.instance, Instance.sizeFrame, core.option.Option.is_none]
-    · have hbl : bl ≠ [] := fun e => hb0 (hbn.mpr e)
-      simp only [hb0, decide_false, Bool.false_eq_true, ↓reduceIte, spec_ok]
-      simp [Frame.instance, Instance.sizeFrame, hbl]
+    simp only [bind_ok, ↓reduceIte, spec_ok]
+    cases o with
+    | none =>
+      cases ol with
+      | none => simp [Frame.instance, Instance.sizeFrame, core.option.Option.is_none]
+      | some _ => exact absurd ho (by simp [OptNatRep])
+    | some _ =>
+      cases ol with
+      | none => exact absurd ho (by simp [OptNatRep])
+      | some _ => simp [Frame.instance, Instance.sizeFrame, core.option.Option.is_none]
+  | @cons _ j p o b I bl ol t n e hc hj ho ht hn he hp =>
+    unfold eval.units.is_size_frame eval.cells.frame_is_bare
+    rw [given_index_cell heap f _ hc]
+    simp [Frame.instance, Instance.sizeFrame]
 
 
 theorem size_row_char {ctx : eval.context.Ctx} {c : Ctx} (hp : ProgramRep ctx.program c.prog)
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables)
     (d m u : Usize) :
     eval.context.Ctx.size_row ctx d m u ⦃ r =>
       (∀ i, r = some i → ∃ D e, c.prog.definitions[d.val]? = some D ∧
         D.size m.val u.val = some e ∧ ExprRep ctx.program.exprs.nodes.val i.val e) ∧
       (∀ D e, c.prog.definitions[d.val]? = some D → D.size m.val u.val = some e →
         ∃ i, r = some i) ⦄ := by
-  refine spec_mono (gvCtx_size_row d m u ctx) ?_
+  refine spec_mono (gvCtx_size_row hT d m u) ?_
   intro r hr
   have h1 := given_forall₂_getElem? hp.1 d.val
   cases hD : ctx.program.definitions.val[d.val]? with

@@ -7,80 +7,44 @@ frame (`Ctx.raise`): its subject and its source are interned. -/
 
 @[expose] public section
 
-open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 
 namespace Lemma.Link
 
 open Lemma.Ir
-
-theorem s1_spec_exists_pair {α β : Type} {x : Result (α × β)} {p : α → β → Prop}
-    (h : x ⦃ a b => p a b ⦄) : ∃ a b, x = ok (a, b) ∧ p a b := by
-  obtain ⟨⟨a, b⟩, hr, hp⟩ := s1_spec_exists (p := uncurry' p) h
-  exact ⟨a, b, hr, by simpa [uncurry'] using hp⟩
 
 theorem s1_one_id (a : Usize) : eval.copies.one_id a ⦃ r => r.val = [a] ⦄ := by
   unfold eval.copies.one_id
   step*
 
 theorem s1_frame_owner {nodes : List ir.program.Node} (heap : eval.heap.Heap) {f : Usize}
-    {Φ : Frame} (h : FrameRep nodes heap.cells.val f.val Φ) :
+    {Φ : Frame} (h : FrameRep nodes heap f.val Φ) :
     eval.cells.frame_owner heap f ⦃ o => OptNatRep o Φ.owner ⦄ := by
   cases h with
-  | @mk _ j bs o I bl ol hc hj hb ho =>
+  | @root _ j o I ol hc hj ho =>
+    unfold eval.cells.frame_owner
+    rw [given_index_cell heap f _ hc]
+    simpa [spec_ok, Frame.owner] using ho
+  | @cons _ j p o b I bl ol t n e hc hj ho =>
     unfold eval.cells.frame_owner
     rw [given_index_cell heap f _ hc]
     simpa [spec_ok, Frame.owner] using ho
 
-theorem s1_about_find (ctx : eval.context.Ctx) (d label : Usize) :
+theorem s1_about_find {ctx : eval.context.Ctx}
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables) (d label : Usize) :
     eval.context.Ctx.about ctx d label ⦃ r =>
       match ctx.program.definitions.val[d.val]? with
       | none => r = none
-      | some D => r = (D.members.val.find? (fun m => decide (m.label = label))).map (·.about) ⦄ := by
-  unfold eval.context.Ctx.about
-  have hi := given_member_index ctx d label
-  step with hi as ⟨o, ho⟩
-  cases hD : ctx.program.definitions.val[d.val]? with
-  | none =>
-    rw [hD] at ho
-    subst ho
-    simp [spec_ok]
-  | some D =>
-    rw [hD] at ho
-    have hd : d.val < ctx.program.definitions.val.length := (List.getElem?_eq_some_iff.mp hD).1
-    have hDe : ctx.program.definitions.val[d.val] = D := (List.getElem?_eq_some_iff.mp hD).2
-    cases o with
-    | none =>
-      have : D.members.val.findIdx? (fun m => decide (m.label = label)) = none := by
-        simpa using ho.symm
-      have hf : D.members.val.find? (fun m => decide (m.label = label)) = none := by
-        rw [List.find?_eq_none]
-        intro x hx
-        have := List.findIdx?_eq_none_iff.mp this x hx
-        simpa using this
-      simp [spec_ok, hf]
-    | some k =>
-      have hk : D.members.val.findIdx? (fun m => decide (m.label = label)) = some k.val := by
-        simpa using ho.symm
-      obtain ⟨hkl, hpk, hbefore⟩ := List.findIdx?_eq_some_iff_getElem.mp hk
-      step*
-      subst d1_post
-      subst m_post
-      subst hDe
-      have hf : ctx.program.definitions.val[d.val].members.val.find?
-          (fun m => decide (m.label = label)) = some (ctx.program.definitions.val[d.val].members.val[k.val]) := by
-        apply List.find?_eq_some_iff_getElem.mpr
-        refine ⟨hpk, k.val, hkl, rfl, ?_⟩
-        intro j hj
-        simpa using hbefore j hj
-      simp [hf]
+      | some D => r = (D.members.val.find? (fun m => decide (m.label = label))).map (·.about) ⦄ :=
+  TableSpec.about_find hT d label
 
 theorem s1_about {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep ctx.program P)
-    (d l : Usize) :
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables) (d l : Usize) :
     eval.context.Ctx.about ctx d l ⦃ r =>
       OptNatRep r (match P.definitions[d.val]? with
         | none => none
         | some D => (D.member l.val).map (·.about)) ⦄ := by
-  apply spec_mono (s1_about_find ctx d l)
+  apply spec_mono (s1_about_find hT d l)
   intro r hr
   have h1 := given_forall₂_getElem? hp.1 d.val
   cases hD : ctx.program.definitions.val[d.val]? with
@@ -111,6 +75,79 @@ theorem s1_about {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep ctx.pro
       exact hm.2.2.1
 
 def S1Encl (b : eval.heap.Bind) : eval.heap.Enclosing := ⟨b.operator, b.position⟩
+
+/-- A binder of a frame cell and what the Lean reads: the thunk, the position and the operator. -/
+def S1BindRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (b : eval.heap.Bind)
+    (x : (Thunk × Nat) × Expr) : Prop :=
+  ThunkRep nodes heap b.thunk.val x.1.1 ∧ NatRep b.position x.1.2 ∧ ExprRep nodes b.operator.val x.2
+
+/-- A frame of a heap whose parts lie below their cells has fewer binders than its id. -/
+theorem s1_frame_bound_le {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hb : ∀ i c, heap.cells.val[i]? = some c → ∀ j ∈ cellParts heap c, j < i) (i : Nat) :
+    ∀ {Φ : Frame}, FrameRep nodes heap i Φ → Φ.bound.length ≤ i := by
+  induction i using Nat.strong_induction_on with
+  | _ i ih =>
+    intro Φ h
+    cases h with
+    | root => simp [Frame.bound]
+    | @cons _ j p o b I bl ol t n e hc hj ho ht hn he hp =>
+      have hlt := hb i _ hc p.val (by simp [cellParts])
+      have := ih p.val hlt hp
+      simp only [Frame.bound, List.length_cons] at this ⊢
+      omega
+
+/-- `frame_binds` walks the chain of the frame cells and pushes the binders, the nearest first. -/
+theorem s1_frame_binds_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hb : ∀ i c, heap.cells.val[i]? = some c → ∀ j ∈ cellParts heap c, j < i) (i : Nat) :
+    ∀ {Φ : Frame}, FrameRep nodes heap i Φ →
+    ∀ (f : Usize) (acc : alloc.vec.Vec eval.heap.Bind), f.val = i →
+      acc.val.length + Φ.bound.length < Usize.max →
+      eval.cells.frame_binds_loop heap acc f false ⦃ r =>
+        ∃ bs, r.val = acc.val ++ bs ∧ List.Forall₂ (S1BindRep nodes heap) bs Φ.bound ⦄ := by
+  induction i using Nat.strong_induction_on with
+  | _ i ih =>
+    intro Φ h
+    cases h with
+    | @root _ j o I ol hc hj ho =>
+      intro f acc hf _
+      subst hf
+      unfold eval.cells.frame_binds_loop
+      unfold loop
+      simp only [eval.cells.frame_binds_loop.body, given_index_cell heap f _ hc, bind_ok]
+      unfold loop
+      simp [Frame.bound]
+    | @cons _ j p o b I bl ol t n e hc hj ho ht hn he hp =>
+      intro f acc hf hlen
+      subst hf
+      simp only [Frame.bound, List.length_cons] at hlen
+      unfold eval.cells.frame_binds_loop
+      unfold loop
+      simp only [eval.cells.frame_binds_loop.body, Bool.false_eq_true, ↓reduceIte,
+        given_index_cell heap f _ hc, bind_ok]
+      obtain ⟨acc', hpush, hacc'⟩ := spec_imp_exists
+        (alloc.vec.Vec.push_spec acc b (by omega))
+      rw [hpush]
+      simp only [bind_ok]
+      have hplt : p.val < f.val := hb _ _ hc p.val (by simp [cellParts])
+      have := ih p.val hplt hp p acc' rfl
+        (by rw [hacc']; simp only [List.length_append, List.length_singleton, Frame.bound]; omega)
+      unfold eval.cells.frame_binds_loop at this
+      refine spec_mono this (fun r hr => ?_)
+      obtain ⟨bs, hbs, hf2⟩ := hr
+      exact ⟨b :: bs, by simp [hbs, hacc'], .cons ⟨ht, hn, he⟩ hf2⟩
+
+/-- `frame_binds`: the binders of a frame, the nearest first. -/
+theorem s1_frame_binds {nodes : List ir.program.Node} {heap : eval.heap.Heap} {f : Usize}
+    {Φ : Frame} (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length < Usize.max)
+    (h : FrameRep nodes heap f.val Φ) :
+    eval.cells.frame_binds heap f ⦃ r => List.Forall₂ (S1BindRep nodes heap) r.val Φ.bound ⦄ := by
+  have hle := s1_frame_bound_le hwf.2.1 f.val h
+  have hlt := Lists.frame_lt h
+  unfold eval.cells.frame_binds
+  refine spec_mono (s1_frame_binds_loop hwf.2.1 f.val h f (alloc.vec.Vec.new eval.heap.Bind) rfl
+    (by simp [alloc.vec.Vec.new]; omega)) (fun r hr => ?_)
+  obtain ⟨bs, hbs, hf⟩ := hr
+  simpa [hbs, alloc.vec.Vec.new] using hf
 
 theorem s1_enclosing_loop (binds : alloc.vec.Vec eval.heap.Bind)
     (acc : alloc.vec.Vec eval.heap.Enclosing) (i : Usize) (hi : i.val ≤ binds.val.length)
@@ -151,31 +188,29 @@ theorem s1_enclosing_loop (binds : alloc.vec.Vec eval.heap.Bind)
       rw [← hq, this]; simp
   · exact ⟨hi, hk, rfl⟩
 
-theorem s1_binds_encl {nodes : List ir.program.Node} {cells : List eval.heap.Cell} :
+theorem s1_binds_encl {nodes : List ir.program.Node} {heap : eval.heap.Heap} :
     ∀ {bs : List eval.heap.Bind} {bl : List ((Thunk × Nat) × Expr)},
-    BindsRep nodes cells bs bl →
+    List.Forall₂ (S1BindRep nodes heap) bs bl →
       List.Forall₂ (EnclosingRep nodes) (bs.map S1Encl) (bl.map fun x => (x.2, x.1.2))
   | [], bl, h => by cases h; exact .nil
   | b :: xs, bl, h => by
     cases h with
-    | cons ht hj he hr => exact .cons ⟨he, hj⟩ (s1_binds_encl hr)
+    | cons hx hr => exact .cons ⟨hx.2.2, hx.2.1⟩ (s1_binds_encl hr)
 
 theorem s1_frame_enclosing {nodes : List ir.program.Node} (heap : eval.heap.Heap) {f : Usize}
-    {Φ : Frame} (h : FrameRep nodes heap.cells.val f.val Φ) :
+    {Φ : Frame} (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length < Usize.max)
+    (h : FrameRep nodes heap f.val Φ) :
     eval.cells.frame_enclosing heap f ⦃ r =>
       List.Forall₂ (EnclosingRep nodes) r.val Φ.enclosing ⦄ := by
-  cases h with
-  | @mk _ j bs o I bl ol hc hj hb ho =>
-    unfold eval.cells.frame_enclosing
-    rw [given_index_cell heap f _ hc]
-    simp only [bind_ok]
-    have := s1_enclosing_loop bs (alloc.vec.Vec.new eval.heap.Enclosing) 0#usize (by simp)
-      (by simp [alloc.vec.Vec.new])
-    refine spec_mono this (fun r hr => ?_)
-    have h2 := s1_binds_encl hb
-    simp only [alloc.vec.Vec.new] at hr
-    rw [hr]
-    simpa [Frame.enclosing, Frame.operators, Frame.positions, Frame.bound, List.zip_map'] using h2
+  unfold eval.cells.frame_enclosing
+  step with s1_frame_binds hwf hroom h as ⟨bs, hbs⟩
+  have := s1_enclosing_loop bs (alloc.vec.Vec.new eval.heap.Enclosing) 0#usize (by simp)
+    (by simp [alloc.vec.Vec.new])
+  refine spec_mono this (fun r hr => ?_)
+  have h2 := s1_binds_encl hbs
+  simp only [alloc.vec.Vec.new] at hr
+  rw [hr]
+  simpa [Frame.enclosing, Frame.operators, Frame.positions, Frame.bound, List.zip_map'] using h2
 
 theorem s1_encl_range {nodes : List ir.program.Node} {en : List eval.heap.Enclosing}
     {bl : List (Expr × Nat)} (h : List.Forall₂ (EnclosingRep nodes) en bl) :
@@ -187,13 +222,14 @@ theorem s1_encl_range {nodes : List ir.program.Node} {en : List eval.heap.Enclos
 /-- The subject of a violation raised in a frame (`Ctx.subject`). -/
 theorem s1_subject {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {nodes : List ir.program.Node} (hp : ProgramRep ctx.program c.prog)
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables)
     (hnodes : nodes = ctx.program.exprs.nodes.val)
-    (hwf : WfHeap nodes heap.cells.val) (hwe : WfExprs nodes)
-    (hroom : heap.cells.val.length + 1 ≤ Usize.max) {frame : Usize} {Φ : Frame}
-    (hfr : FrameRep nodes heap.cells.val frame.val Φ) :
+    (hwf : WfHeap nodes heap) (hwe : WfExprs nodes)
+    (hroom : heap.cells.val.length + 2 ≤ Usize.max) {frame : Usize} {Φ : Frame}
+    (hfr : FrameRep nodes heap frame.val Φ) :
     eval.outcomes.subject ctx heap frame ⦃ s heap' =>
-      ∃ cell, S1Interned nodes heap cell s heap' ∧ S1CellSmall heap'.cells.val.length cell ∧
-        SubjectRep nodes heap'.cells.val s.val (c.subject Φ) ⦄ := by
+      ∃ d, S1Interned nodes heap d s heap' ∧ DraftSmall d ∧
+        SubjectRep nodes heap' s.val (c.subject Φ) ⦄ := by
   subst hnodes
   unfold eval.outcomes.subject
   step with gv_frame_instance hfr as ⟨j, hj⟩
@@ -203,24 +239,27 @@ theorem s1_subject {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   have rest : ∀ member : Option Usize, OptNatRep member (c.about Φ) →
       (do
         let enclosing ← eval.cells.frame_enclosing heap frame
-        eval.heap.Heap.intern heap (eval.heap.Cell.Subject path member enclosing)) ⦃ s heap' =>
-        ∃ cell, S1Interned ctx.program.exprs.nodes.val heap cell s heap' ∧
-          S1CellSmall heap'.cells.val.length cell ∧
-          SubjectRep ctx.program.exprs.nodes.val heap'.cells.val s.val (c.subject Φ) ⦄ := by
+        eval.heap.Heap.intern heap (eval.heap.Draft.Subject path member
+          (alloc.vec.Vec.deref enclosing))) ⦃ s heap' =>
+        ∃ d, S1Interned ctx.program.exprs.nodes.val heap d s heap' ∧ DraftSmall d ∧
+          SubjectRep ctx.program.exprs.nodes.val heap' s.val (c.subject Φ) ⦄ := by
     intro member hmr
-    step with s1_frame_enclosing heap hfr as ⟨en, hen⟩
-    obtain ⟨id, heap', hi, hint⟩ := s1_intern hwf hwe (.Subject path member en)
+    step with s1_frame_enclosing heap hwf (by omega) hfr as ⟨en, hen⟩
+    obtain ⟨id, heap', hi, hint⟩ := s1_intern hwf
+      (.Subject path member (alloc.vec.Vec.deref en)) (fun _ => hwe)
       (by
         intro x hx
-        simp only [cellParts, List.mem_singleton] at hx
+        simp only [draftParts, List.mem_singleton] at hx
         subst hx
         exact Lists.path_lt hpath)
-      (by simp [CellValid]) (by
-        simp only [CellInRange]
-        exact s1_encl_range hen) hroom
+      trivial (by
+        simp only [DraftInRange]
+        simpa [s1_deref_val] using s1_encl_range hen) trivial hroom
     rw [hi]
     simp only [spec_ok]
-    exact ⟨_, hint, by simp [S1CellSmall], .mk hint.2.2.1 (Lists.pathMono hint.1 hpath) hmr hen⟩
+    obtain ⟨cl, hc, hv⟩ := hint.2.2.1
+    exact ⟨_, hint, trivial, (subjectRep_iff_view hc hv).mpr
+      ⟨Lists.pathMono hint.1 hpath, hmr, by rw [s1_deref_val]; exact hen⟩⟩
   cases o with
   | none =>
     simp only [bind_ok]
@@ -228,7 +267,7 @@ theorem s1_subject {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     have : Φ.owner = none := by cases hh : Φ.owner <;> simp_all [OptNatRep]
     simp [Ctx.about, this, OptNatRep]
   | some l =>
-    obtain ⟨m, hm, hmr⟩ := s1_spec_exists (s1_about hp d l)
+    obtain ⟨m, hm, hmr⟩ := s1_spec_exists (s1_about hp hT d l)
     simp only [hm, bind_ok]
     apply rest
     obtain ⟨ol, hol, hl⟩ : ∃ ol, Φ.owner = some ol ∧ NatRep l ol := by
@@ -237,72 +276,121 @@ theorem s1_subject {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     rw [hdv, hl.1] at hmr
     cases hD : c.prog.definitions[Φ.instance.definition]? <;> simp_all [Ctx.about, OptNatRep]
 
-theorem s1_values_lt {nodes : List ir.program.Node} {cells : List eval.heap.Cell} {l : List Nat}
-    {ws : List Value} (h : List.Forall₂ (ValueRep nodes cells) l ws) :
-    ∀ j ∈ l, j < cells.length := by
+theorem s1_values_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap} {l : List Nat}
+    {ws : List Value} (h : List.Forall₂ (ValueRep nodes heap) l ws) :
+    ∀ j ∈ l, j < heap.cells.val.length := by
   intro j hj
   obtain ⟨y, hy⟩ := s1_forall₂_mem h hj
   exact Lists.value_lt hy
 
-theorem s1_reqParts_lt {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    {req : eval.heap.Req} {rr : Requirement} (h : ReqRep nodes cells req rr) :
-    ∀ j ∈ reqParts req, j < cells.length := by
-  intro j hj
-  cases req <;> cases rr <;> simp only [ReqRep] at h <;> first
-    | (simp [reqParts] at hj; done)
-    | (simp only [reqParts, List.mem_singleton] at hj; subst hj; exact Lists.value_lt h)
-    | (simp only [reqParts] at hj; exact s1_values_lt h.2 j hj)
-    | (simp only [reqParts] at hj; exact s1_values_lt h j hj)
-    | (simp only [reqParts, List.mem_append] at hj
-       rcases hj with hj | hj
-       · exact s1_values_lt h.1 j hj
-       · exact s1_values_lt h.2 j hj)
+theorem s1_requirementMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
+    (he : HeapExtends h h') {r : eval.heap.Requirement} {q : Requirement}
+    (hr : Lists.RequirementRep nodes h r q) : Lists.RequirementRep nodes h' r q := by
+  cases r <;> cases q <;> simp only [Lists.RequirementRep] at hr ⊢
+  case Shape.shape => exact hr
+  case StepPositive.stepPositive => exact Lists.repMono he hr
+  case InsideDomain.insideDomain => exact ⟨hr.1, Lists.valuesMono he hr.2⟩
+  case WithinExactLimit.withinExactLimit => exact hr
+  case PrecisionEnough.precisionEnough => exact ⟨hr.1, Lists.valuesMono he hr.2⟩
+  case ScalePositive.scalePositive => exact hr
+  case CountWhole.countWhole => exact Lists.repMono he hr
+  case Match.match_ => exact Lists.valuesMono he hr
+  case KeyContainsValue.keyContainsValue => exact Lists.repMono he hr
+  case KeysDistinct.keysDistinct => exact Lists.valuesMono he hr
+  case Stated.stated => exact ⟨hr.1, Lists.valuesMono he hr.2⟩
 
-theorem s1_req_valid {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    {req : eval.heap.Req} {rr : Requirement} (h : ReqRep nodes cells req rr) (s : Usize) :
-    CellValid (.Source s req) := by
-  cases req <;> cases rr <;> simp only [ReqRep] at h <;> first
-    | (simp [CellValid]; done)
-    | (simp only [CellValid]; exact h.2.2.1)
+/-- `req_draft`: the draft of a requirement that a rule builds stands for what the requirement
+stands for, its ids lie in the heap, its number is valid and its keys fit. -/
+theorem s1_req_draft {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {r : eval.heap.Requirement} {q : Requirement} (h : Lists.RequirementRep nodes heap r q) :
+    ∃ rd, eval.heap.req_draft r = ok rd ∧ ReqDraftRep nodes heap rd q ∧
+      (∀ j ∈ reqDraftParts rd, j < heap.cells.val.length) ∧
+      (∀ s, DraftValid heap (.Source s rd)) ∧ (∀ s, KeysFit (.Source s rd)) := by
+  have hids : ∀ {v : alloc.vec.Vec Usize} {ws : List Value},
+      List.Forall₂ (ValueRep nodes heap) (ids v) ws →
+      List.Forall₂ (ValueRep nodes heap) ((alloc.vec.Vec.deref v).val.map (·.val)) ws ∧
+        ∀ j ∈ (alloc.vec.Vec.deref v).val.map (·.val), j < heap.cells.val.length := by
+    intro v ws hv
+    rw [s1_deref_val]
+    exact ⟨hv, s1_values_lt hv⟩
+  cases r <;> cases q <;> simp only [Lists.RequirementRep] at h
+  all_goals simp only [eval.heap.req_draft, number_draft_eq, bind_ok, ok.injEq, exists_eq_left',
+    ReqDraftRep, reqDraftParts, DraftValid, KeysFit]
+  case Present.present => exact ⟨trivial, by simp, fun _ => trivial, fun _ => trivial⟩
+  case Shape.shape => exact ⟨h, by simp, fun _ => trivial, fun _ => trivial⟩
+  case DivisorNotZero.divisorNotZero => exact ⟨trivial, by simp, fun _ => trivial, fun _ => trivial⟩
+  case StepPositive.stepPositive =>
+    exact ⟨h, by simpa using Lists.value_lt h, fun _ => trivial, fun _ => trivial⟩
+  case InsideDomain.insideDomain =>
+    exact ⟨⟨h.1, (hids h.2).1⟩, (hids h.2).2, fun _ => trivial, fun _ => trivial⟩
+  case WithinExactLimit.withinExactLimit => exact ⟨h, by simp, fun _ => trivial, fun _ => trivial⟩
+  case PrecisionEnough.precisionEnough =>
+    exact ⟨⟨h.1, (hids h.2).1⟩, (hids h.2).2, fun _ => trivial, fun _ => trivial⟩
+  case ScalePositive.scalePositive =>
+    exact ⟨⟨h.1, h.2.1, _, rfl, h.2.2.1, h.2.2.2⟩, by simp, fun _ => ⟨_, rfl, h.2.2.1⟩,
+      fun _ => trivial⟩
+  case ListNotEmpty.listNotEmpty => exact ⟨trivial, by simp, fun _ => trivial, fun _ => trivial⟩
+  case CountWhole.countWhole =>
+    exact ⟨h, by simpa using Lists.value_lt h, fun _ => trivial, fun _ => trivial⟩
+  case Match.match_ => exact ⟨(hids h).1, (hids h).2, fun _ => trivial, fun _ => trivial⟩
+  case KeyContainsValue.keyContainsValue =>
+    exact ⟨h, by simpa using Lists.value_lt h, fun _ => trivial, fun _ => trivial⟩
+  case KeysDistinct.keysDistinct =>
+    exact ⟨(hids h).1, (hids h).2, fun _ => trivial, fun _ => trivial⟩
+  case Stated.stated =>
+    exact ⟨⟨h.1, (hids h.2).1⟩, (hids h.2).2, fun _ => trivial, fun _ => trivial⟩
 
-/-- `Ctx.raise`: the violation of one source, in a frame. -/
+/-- `Ctx.raise`: the violation of one source, in a frame: the subject, the source and the
+violation cell of the source. -/
 theorem s1_raise {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {nodes : List ir.program.Node} (hp : ProgramRep ctx.program c.prog)
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables)
     (hnodes : nodes = ctx.program.exprs.nodes.val)
-    (hwf : WfHeap nodes heap.cells.val) (hwe : WfExprs nodes)
-    (hroom : heap.cells.val.length + 2 ≤ Usize.max) (hsm : CellsSmall heap) {frame : Usize}
-    {Φ : Frame} (hfr : FrameRep nodes heap.cells.val frame.val Φ) {req : eval.heap.Req}
-    {rr : Requirement} (hreq : ReqRep nodes heap.cells.val req rr) :
+    (hwf : WfHeap nodes heap) (hwe : WfExprs nodes)
+    (hroom : heap.cells.val.length + 4 ≤ Usize.max) (hsm : CellsSmall heap) {frame : Usize}
+    {Φ : Frame} (hfr : FrameRep nodes heap frame.val Φ) {req : eval.heap.Requirement}
+    {rr : Requirement} (hreq : Lists.RequirementRep nodes heap req rr) :
     eval.outcomes.raise ctx heap frame req ⦃ o heap' =>
-      HeapExtends heap heap' ∧ WfHeap nodes heap'.cells.val ∧
-      heap'.cells.val.length ≤ heap.cells.val.length + 2 ∧ CellsSmall heap' ∧
-      OutcomeRep nodes heap'.cells.val o (c.raise Φ rr) ⦄ := by
+      HeapExtends heap heap' ∧ WfHeap nodes heap' ∧
+      heap'.cells.val.length ≤ heap.cells.val.length + 3 ∧ CellsSmall heap' ∧
+      OutcomeRep nodes heap' o (c.raise Φ rr) ⦄ := by
   unfold eval.outcomes.raise eval.outcomes.source
-  obtain ⟨s, heap1, hs, cell, hint, hsmall, hsr⟩ := s1_spec_exists_pair
-    (s1_subject hp hnodes hwf hwe (by omega) hfr)
+  obtain ⟨s, heap1, hs, d, hint, hsmall, hsr⟩ := s1_spec_exists_pair
+    (s1_subject hp hT hnodes hwf hwe (by omega) hfr)
   rw [hs]
   simp only [bind_ok]
   have hwf1 := hint.2.1
   have hext := hint.1
-  have hreq1 := Lists.reqMono hext hreq
+  have hreq1 := s1_requirementMono hext hreq
   have hsm1 := s1_small_of_interned hsm hint hsmall
-  obtain ⟨id, heap2, hi, hint2⟩ := s1_intern hwf1 hwe (.Source s req)
+  have hl1 := hint.2.2.2.1
+  obtain ⟨rd, hrd, hrdr, hrdp, hrdv, hrdk⟩ := s1_req_draft hreq1
+  simp only [hrd, bind_ok]
+  obtain ⟨id, heap2, hi, hint2⟩ := s1_intern hwf1 (.Source s rd) (fun h => False.elim h)
     (by
       intro x hx
-      simp only [cellParts, List.mem_cons] at hx
+      simp only [draftParts, List.mem_cons] at hx
       rcases hx with rfl | hx
       · exact Lists.subject_lt hsr
-      · exact s1_reqParts_lt hreq1 x hx)
-    (s1_req_valid hreq1 s) (by simp [CellInRange]) (by have := hint.2.2.2.1; omega)
-  obtain ⟨v, hv, hvl⟩ := s1_spec_exists (s1_one_id id)
-  simp [hi, hv]
-  have hl1 := hint.2.2.2.1
+      · exact hrdp x hx)
+    (hrdv s) trivial (hrdk s) (by omega)
   have hl2 := hint2.2.2.2.1
-  refine ⟨hext.trans hint2.1, hint2.2.1, by omega, s1_small_of_interned hsm1 hint2 (by simp [S1CellSmall]), ?_⟩
-  have hsrc : SourceRep nodes heap2.cells.val id.val ⟨c.subject Φ, rr⟩ :=
-    .mk hint2.2.2.1 (Lists.subjectMono hint2.1 hsr) (Lists.reqMono hint2.1 hreq1)
-  have : OutcomeRep nodes heap2.cells.val (.Violation v) (.violation [⟨c.subject Φ, rr⟩] (by simp)) :=
-    .violation (by simp) (by simpa [ids, hvl] using List.Forall₂.cons hsrc .nil)
-  exact this
+  obtain ⟨cl, hc, hcv⟩ := hint2.2.2.1
+  obtain ⟨rd2, hrd2, hrdr2, -⟩ := s1_req_draft (s1_requirementMono hint2.1 hreq1)
+  simp only [hrd, ok.injEq] at hrd2
+  subst hrd2
+  have hsrc : SourceRep nodes heap2 id.val ⟨c.subject Φ, rr⟩ :=
+    (sourceRep_iff_view hc hcv).mpr ⟨Lists.subjectMono hint2.1 hsr,
+      hrdr2⟩
+  have hsl : (Array.to_slice (Array.make 1#usize [id])).val = [id] := rfl
+  obtain ⟨vi, heap3, hvi, hext3, hwf3, hl3, hsr3, hsm3, -⟩ :=
+    HeapSpec.intern_violation_spec heap2 (Array.to_slice (Array.make 1#usize [id])) hint2.2.1
+      (by omega) (ss := [⟨c.subject Φ, rr⟩]) (by rw [hsl]; exact .cons hsrc .nil)
+  have hfinal : HeapExtends heap heap3 ∧ WfHeap nodes heap3 ∧
+      heap3.cells.val.length ≤ heap.cells.val.length + 3 ∧ CellsSmall heap3 ∧
+      OutcomeRep nodes heap3 (.Violation vi) (c.raise Φ rr) :=
+    ⟨HeapSpec.heapExtends_trans (HeapSpec.heapExtends_trans hext hint2.1) hext3, hwf3,
+      by omega, hsm3 (s1_small_of_interned hsm1 hint2 trivial), .violation (by simp) hsr3⟩
+  simpa [hi, hvi, HeapSpec.lift_ok] using hfinal
 
 end Lemma.Link

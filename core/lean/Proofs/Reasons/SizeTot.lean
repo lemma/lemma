@@ -16,8 +16,7 @@ theorem qtot_iff (P : Program) (A : Annotations) (c : Reason) :
       (c = .tooManyMeasures ∧ largest < P.measures.length) ∨
       (c = .tooManyOccurrences ∧ P.TooLargeFails A .tooManyOccurrences) ∨
       (c = .tooManyBodyOccurrences ∧ P.TooLargeFails A .tooManyBodyOccurrences) ∨
-      (∃ d, d < P.definitions.length ∧ QDef P A (¬ P.TooManyOccurrences A) d c) ∨
-      (c = .tooManyIndexPairs ∧ indexLimit < P.indexPairs A)) := by
+      (∃ d, d < P.definitions.length ∧ QDef P A (¬ P.TooManyOccurrences A) d c)) := by
   have hdlt : ∀ d (D : Definition), P.definitions[d]? = some D → d < P.definitions.length :=
     fun d D h => (List.getElem?_eq_some_iff.mp h).1
   cases c <;> simp [Program.TooLargeFails, Reason.InExpression, Reason.WalksExpression,

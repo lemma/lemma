@@ -5,8 +5,8 @@ public import Proofs.Plan.OccRep
 public import Proofs.Plan.OccParts
 public import Proofs.Plan.BoundArith
 public import Proofs.Plan.BoundRep
-public import Proofs.Plan.BoundIndex
 public import Proofs.Plan.PremisesBasic
+public import Proofs.Plan.BoundFramesAll
 
 /-! The specifications of the helpers of `plan::bound` that the reasons of the size read
 (`operand_count`, `counts`, `bodies`), copied from `Proofs/Plan/BoundSize.lean`, which does not build
@@ -92,8 +92,6 @@ theorem LARGEST_val : plan.bound.LARGEST.val = largest := by
 theorem LONGEST_val : plan.bound.LONGEST.val = longest := by
   unfold plan.bound.LONGEST longest; rfl
 
-theorem INDEX_LIMIT_val : plan.bound.INDEX_LIMIT.val = indexLimit := by
-  unfold plan.bound.INDEX_LIMIT indexLimit; rfl
 
 
 theorem usize_max_ge_32' : 4294967295 ≤ Usize.max := by scalar_tac

@@ -91,7 +91,7 @@ noncomputable def stepFrames (P : Program) (A : Annotations) (N d : Nat) (g : Na
     ((P.definitions.zipIdx).map fun p =>
       ((p.1.roots A p.2).map fun r =>
         ((Expr.occ (g p.2) r.2 r.1).filter (isApplyOf d)).map (·.2.1)).flatten.sum).sum +
-    (if P.RequestRows A d then N else 0)
+    (if P.RequestRows A d then 2 * N else 0)
 
 theorem frames_succ (P : Program) (A : Annotations) (N f d : Nat) :
     P.frames A N (f + 1) d = stepFrames P A N d (P.frames A N f) := rfl

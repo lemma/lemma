@@ -72,10 +72,10 @@ theorem stack_pop_spec (s : eval.stacks.IdStack) (hs : StackOk s) (h0 : 0 < s.to
 theorem push_parts_spec (stack : eval.stacks.IdStack) (parts : alloc.vec.Vec Usize) (i : Usize)
     (hs : StackOk stack) (hi : i.val ≤ parts.val.length)
     (hb : stack.top.val + i.val ≤ Usize.max) :
-    eval.context.Ctx.application_in_loop1_loop0 stack parts i ⦃ r =>
+    eval.context.ApplicationSearch.walk_loop0_loop0 stack parts i ⦃ r =>
       StackOk r ∧ stackItems r = stackItems stack ++ (parts.val.take i.val).reverse ∧
         r.top.val = stack.top.val + i.val ⦄ := by
-  unfold eval.context.Ctx.application_in_loop1_loop0
+  unfold eval.context.ApplicationSearch.walk_loop0_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : eval.stacks.IdStack × Usize) => q.2.val)
     (inv := fun q => StackOk q.1 ∧ q.2.val ≤ parts.val.length ∧
@@ -85,7 +85,7 @@ theorem push_parts_spec (stack : eval.stacks.IdStack) (parts : alloc.vec.Vec Usi
       q.1.top.val + q.2.val = stack.top.val + i.val)
   · rintro ⟨st, j⟩ ⟨hst, hj, hbj, he, ht⟩
     simp only at hst hj hbj he ht ⊢
-    unfold eval.context.Ctx.application_in_loop1_loop0.body
+    unfold eval.context.ApplicationSearch.walk_loop0_loop0.body
     by_cases hc : j > 0#usize
     · have hj0 : 0 < j.val := by simpa using hc
       simp only [hc, ↓reduceIte]

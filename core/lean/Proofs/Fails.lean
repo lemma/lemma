@@ -35,7 +35,7 @@ theorem strict_sub' {os : List Outcome} {f : List Value → Option Outcome} {o :
     obtain ⟨vs, hvs, hv⟩ := Option.bind_eq_some_iff.mp ho
     exact Or.inr ⟨vs, mapM_value_eq hvs, hf vs o hv hs⟩
   · simp only [hall] at ho
-    exact Or.inl (Outcome.needed_sub ho hs)
+    exact Or.inl (Outcome.combined_sub ho hs)
 
 theorem primOut_fails {c : Ctx} {Φ : Frame} {op : Op} {vs : List Value} {o : Outcome}
     {s : Source} (ho : primOut c Φ op vs = some o) (hs : s ∈ o.sources) :
@@ -127,18 +127,16 @@ theorem lookupOut_fails {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome} {
       exact h ⟨r0, key, h1, h2⟩
   · simp at ho
 
-
-theorem mem_conflictPairs {rows : List (Instance × List Value)} {p : List Value × List Value}
-    (h : p ∈ conflictPairs rows) :
-    ∃ r0 ∈ rows, ∃ r1 ∈ rows, p.1 = r0.2 ∧ p.2 = r1.2 ∧ Conflict p.1 p.2 := by
-  induction rows with
-  | nil => simp [conflictPairs] at h
-  | cons r rest ih =>
-    simp only [conflictPairs, List.mem_append, List.mem_map, List.mem_filter, decide_eq_true_eq] at h
-    rcases h with ⟨x, ⟨hx, hc⟩, rfl⟩ | h
-    · exact ⟨r, List.mem_cons_self .., x, List.mem_cons_of_mem _ hx, rfl, rfl, hc⟩
-    · obtain ⟨r0, h0, r1, h1, e0, e1, hc⟩ := ih h
-      exact ⟨r0, List.mem_cons_of_mem _ h0, r1, List.mem_cons_of_mem _ h1, e0, e1, hc⟩
+theorem mem_conflictKeys {rows : List (Instance × List Value)} {k : List Value}
+    (h : k ∈ conflictKeys rows) :
+    ∃ (i : Nat), ∃ r0, rows[i]? = some r0 ∧ k = r0.2 ∧ ∃ r1 ∈ rows.eraseIdx i, Conflict k r1.2 := by
+  unfold conflictKeys at h
+  obtain ⟨⟨r0, i⟩, hm, hk⟩ := List.mem_filterMap.mp h
+  rw [List.mem_zipIdx_iff_getElem?] at hm
+  simp only at hm hk
+  split_ifs at hk with hc
+  obtain rfl := Option.some.inj hk
+  exact ⟨i, r0, hm, rfl, hc⟩
 
 theorem keyedOut_fails {c : Ctx} {Φ : Frame} {index : Bool} {vs : List Value} {o : Outcome}
     {s : Source} (ho : keyedOut c Φ index vs = some o) (hs : s ∈ o.sources) :
@@ -159,10 +157,9 @@ theorem keyedOut_fails {c : Ctx} {Φ : Frame} {index : Bool} {vs : List Value} {
       exact ⟨r0, hr0, hvr, by simpa using hv2⟩
     · by_cases hi : index = true
       · simp only [hi, ↓reduceIte] at h
-        obtain ⟨p, hp, hpe⟩ := List.mem_map.mp h
-        obtain ⟨r0, h0, r1, h1', e0, e1, hcf⟩ := mem_conflictPairs hp
+        obtain ⟨k, hk, hke⟩ := List.mem_map.mp h
         right
-        exact ⟨hi, p.1, p.2, hpe.symm, r0, h0, r1, h1', e0, e1, hcf⟩
+        exact ⟨hi, k, hke.symm, mem_conflictKeys hk⟩
       · simp only [hi] at h
         simp at h
   · simp only [hc, ↓reduceIte] at hr

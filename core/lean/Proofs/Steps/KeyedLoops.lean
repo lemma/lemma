@@ -2,8 +2,8 @@ module
 public import Proofs.Steps.KeyedRows
 public import Proofs.Steps.PureHas
 
-/-! The loops of `keyed_rows` (`core/src/eval/keyed.rs`): the empty parts of the keys and the pairs
-of rows with conflicting keys, as `emptyParts` and `conflictPairs`. -/
+/-! The loops of `keyed_rows` (`core/src/eval/keyed.rs`): the empty parts of the keys and the rows
+whose key conflicts with the key of another row, as `emptyParts` and `conflictKeys`. -/
 
 @[expose] public section
 
@@ -22,12 +22,12 @@ theorem kd_emptyParts_eq (rows : List (Instance × List Value)) :
 
 theorem kd_with_empty_parts_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (key : Slice Usize) (kvs : List Value)
-    (hk : List.Forall₂ (ValueRep nodes heap.cells.val) (key.val.map (·.val)) kvs)
+    (hk : List.Forall₂ (ValueRep nodes heap) (key.val.map (·.val)) kvs)
     (parts : alloc.vec.Vec Usize) (L : List Value)
-    (hp : List.Forall₂ (ValueRep nodes heap.cells.val) (ids parts) L) (k : Usize)
+    (hp : List.Forall₂ (ValueRep nodes heap) (ids parts) L) (k : Usize)
     (hk' : k.val ≤ key.val.length) (hb : parts.val.length + (key.val.length - k.val) ≤ Usize.max) :
     eval.keyed.with_empty_parts_loop heap key parts k ⦃ r =>
-      List.Forall₂ (ValueRep nodes heap.cells.val) (ids r)
+      List.Forall₂ (ValueRep nodes heap) (ids r)
         (L ++ (kvs.drop k.val).filter KdEmptyB) ∧
       r.val.length ≤ parts.val.length + (key.val.length - k.val) ⦄ := by
   have hlk : kvs.length = key.val.length := by simpa using hk.length_eq.symm
@@ -37,7 +37,7 @@ theorem kd_with_empty_parts_loop_spec {nodes : List ir.program.Node} (heap : eva
     (inv := fun q => q.2.val ≤ key.val.length ∧
       q.1.val.length + (key.val.length - q.2.val) ≤ parts.val.length + (key.val.length - k.val) ∧
       q.1.val.length + (key.val.length - q.2.val) ≤ Usize.max ∧
-      ∃ L', List.Forall₂ (ValueRep nodes heap.cells.val) (ids q.1) L' ∧
+      ∃ L', List.Forall₂ (ValueRep nodes heap) (ids q.1) L' ∧
         L' ++ (kvs.drop q.2.val).filter KdEmptyB = L ++ (kvs.drop k.val).filter KdEmptyB)
   · rintro ⟨c, j⟩ ⟨hj, hcb0, hcb, L', hc, hL'⟩
     simp only at hj hcb0 hcb hc hL' ⊢
@@ -46,7 +46,7 @@ theorem kd_with_empty_parts_loop_spec {nodes : List ir.program.Node} (heap : eva
     split_ifs with hlt
     · have hlt' : j.val < key.val.length := by simpa [Slice.len_val] using hlt
       step as ⟨x, hx⟩
-      have hxr : ValueRep nodes heap.cells.val x.val kvs[j.val] := by
+      have hxr : ValueRep nodes heap x.val kvs[j.val] := by
         obtain ⟨_, h⟩ := kd_forall₂_getElem hk (j := j.val) (by simpa using hlt')
         simpa [hx] using h
       step with kd_empty_part_spec heap x kvs[j.val] nodes hxr as ⟨b, hb'⟩
@@ -93,43 +93,46 @@ theorem kd_with_empty_parts_loop_spec {nodes : List ir.program.Node} (heap : eva
       exact hc
   · exact ⟨hk', le_rfl, hb, L, hp, rfl⟩
 
-theorem kd_rowsRep_get {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
-    {rows : List eval.heap.Row} {rl : List (Instance × List Value)} (h : RowsRep nodes cells rows rl) :
+theorem kd_rowsRep_get {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : List Nat}
+    {rows : List eval.heap.Row} {rl : List (Instance × List Value)}
+    (h : RowsRep nodes heap vs rows rl) :
     ∀ (i : Nat) (hi : i < rows.length), ∃ (I : Instance) (ks : List Value), rl[i]? = some (I, ks) ∧
-      InstanceRep nodes cells rows[i].instance.val I ∧
-        List.Forall₂ (ValueRep nodes cells) (ids rows[i].key) ks := by
+      InstanceRep nodes heap rows[i].instance.val I ∧
+        rows[i].key_start.val + rows[i].key_len.val ≤ vs.length ∧
+        List.Forall₂ (ValueRep nodes heap) ((vs.drop rows[i].key_start.val).take rows[i].key_len.val)
+          ks := by
   match h with
   | .nil => intro i hi; simp at hi
-  | .cons h1 h2 hr =>
+  | .cons h1 h2 h3 hr =>
     intro i hi
     cases i with
-    | zero => exact ⟨_, _, rfl, h1, h2⟩
+    | zero => exact ⟨_, _, rfl, h1, h2, h3⟩
     | succ i =>
       have := kd_rowsRep_get hr i (by simpa using hi)
       simpa using this
 
 theorem kd_with_empty_parts_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (key : Slice Usize) (kvs : List Value)
-    (hk : List.Forall₂ (ValueRep nodes heap.cells.val) (key.val.map (·.val)) kvs)
+    (hk : List.Forall₂ (ValueRep nodes heap) (key.val.map (·.val)) kvs)
     (parts : alloc.vec.Vec Usize) (L : List Value)
-    (hp : List.Forall₂ (ValueRep nodes heap.cells.val) (ids parts) L)
+    (hp : List.Forall₂ (ValueRep nodes heap) (ids parts) L)
     (hb : parts.val.length + key.val.length ≤ Usize.max) :
     eval.keyed.with_empty_parts heap parts key ⦃ r =>
-      List.Forall₂ (ValueRep nodes heap.cells.val) (ids r) (L ++ kvs.filter KdEmptyB) ∧
+      List.Forall₂ (ValueRep nodes heap) (ids r) (L ++ kvs.filter KdEmptyB) ∧
       r.val.length ≤ parts.val.length + key.val.length ⦄ := by
   unfold eval.keyed.with_empty_parts
   have := kd_with_empty_parts_loop_spec heap key kvs hk parts L hp 0#usize (by simp) (by simpa using hb)
   simpa using this
 
 theorem kd_empty_parts_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
-    (rows : Slice eval.heap.Row) (rl : List (Instance × List Value))
-    (hrows : RowsRep nodes heap.cells.val rows.val rl)
+    (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
+    (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
     (parts : alloc.vec.Vec Usize) (L : List Value)
-    (hp : List.Forall₂ (ValueRep nodes heap.cells.val) (ids parts) L) (i : Usize)
+    (hp : List.Forall₂ (ValueRep nodes heap) (ids parts) L) (i : Usize)
     (hi : i.val ≤ rows.val.length)
     (hb : parts.val.length + ((rl.drop i.val).flatMap (·.2)).length ≤ Usize.max) :
-    eval.keyed.empty_parts_loop heap rows parts i ⦃ r =>
-      List.Forall₂ (ValueRep nodes heap.cells.val) (ids r)
+    eval.keyed.empty_parts_loop heap rows vs parts i ⦃ r =>
+      List.Forall₂ (ValueRep nodes heap) (ids r)
         (L ++ ((rl.drop i.val).flatMap (·.2)).filter KdEmptyB) ⦄ := by
   have hlen : rows.val.length = rl.length := kd_rowsRep_length hrows
   unfold eval.keyed.empty_parts_loop
@@ -137,7 +140,7 @@ theorem kd_empty_parts_loop_spec (heap : eval.heap.Heap) {nodes : List ir.progra
     (measure := fun (q : alloc.vec.Vec Usize × Usize) => rows.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ rows.val.length ∧
       q.1.val.length + ((rl.drop q.2.val).flatMap (·.2)).length ≤ Usize.max ∧
-      ∃ L', List.Forall₂ (ValueRep nodes heap.cells.val) (ids q.1) L' ∧
+      ∃ L', List.Forall₂ (ValueRep nodes heap) (ids q.1) L' ∧
         L' ++ ((rl.drop q.2.val).flatMap (·.2)).filter KdEmptyB =
           L ++ ((rl.drop i.val).flatMap (·.2)).filter KdEmptyB)
   · rintro ⟨c, j⟩ ⟨hj, hcb, L', hc, hL'⟩
@@ -147,7 +150,7 @@ theorem kd_empty_parts_loop_spec (heap : eval.heap.Heap) {nodes : List ir.progra
     split_ifs with hlt
     · have hlt' : j.val < rows.val.length := by simpa [Slice.len_val] using hlt
       step as ⟨r, hr⟩
-      obtain ⟨I, ks, hrl, hI, hks⟩ := kd_rowsRep_get hrows j.val hlt'
+      obtain ⟨I, ks, hrl, hI, hsp, hks⟩ := kd_rowsRep_get hrows j.val hlt'
       have hrr : r = rows.val[j.val] := hr
       subst hrr
       have hdrop : rl.drop j.val = (I, ks) :: rl.drop (j.val + 1) := by
@@ -158,18 +161,16 @@ theorem kd_empty_parts_loop_spec (heap : eval.heap.Heap) {nodes : List ir.progra
         rw [this]
       have hbj : c.val.length + ks.length ≤ Usize.max := by
         rw [hdrop] at hcb; simp at hcb; omega
-      have hkl : rows.val[j.val].key.val.length = ks.length := by
-        simpa [ids] using hks.length_eq
-      have hd : (alloc.vec.Vec.deref rows.val[j.val].key).val = rows.val[j.val].key.val := s1_deref_val _
-      have hbk : c.val.length + (alloc.vec.Vec.deref rows.val[j.val].key).val.length ≤ Usize.max := by
-        rw [hd]; omega
-      step with kd_with_empty_parts_spec heap (alloc.vec.Vec.deref rows.val[j.val].key) ks
-        (by simpa [ids] using hks) c L' hc hbk as ⟨parts1, hp1, hpl1⟩
+      step with kd_key_of_spec vs rows.val[j.val] (by simpa using hsp) as ⟨key, hkey⟩
+      have hkr : List.Forall₂ (ValueRep nodes heap) (key.val.map (·.val)) ks := by
+        rw [hkey]; exact hks
+      have hkl : key.val.length = ks.length := by
+        simpa using hkr.length_eq
+      have hbk : c.val.length + key.val.length ≤ Usize.max := by omega
+      step with kd_with_empty_parts_spec heap key ks hkr c L' hc hbk as ⟨parts1, hp1, hpl1⟩
       step as ⟨j', hj'⟩
       have hflat : (rl.drop j.val).flatMap (·.2) = ks ++ (rl.drop (j.val + 1)).flatMap (·.2) := by
         rw [hdrop]; simp
-      have hkl' : (alloc.vec.Vec.deref rows.val[j.val].key).val.length = ks.length := by
-        rw [hd]; exact hkl
       refine ⟨by omega, ?_, ?_, by omega⟩
       · rw [hj']
         rw [hflat] at hcb
@@ -188,13 +189,13 @@ theorem kd_empty_parts_loop_spec (heap : eval.heap.Heap) {nodes : List ir.progra
   · exact ⟨hi, hb, L, hp, rfl⟩
 
 theorem kd_empty_parts_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
-    (rows : Slice eval.heap.Row) (rl : List (Instance × List Value))
-    (hrows : RowsRep nodes heap.cells.val rows.val rl)
+    (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
+    (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
     (hb : (rl.flatMap (·.2)).length ≤ Usize.max) :
-    eval.keyed.empty_parts heap rows ⦃ r =>
-      List.Forall₂ (ValueRep nodes heap.cells.val) (ids r) (emptyParts rl) ⦄ := by
+    eval.keyed.empty_parts heap rows vs ⦃ r =>
+      List.Forall₂ (ValueRep nodes heap) (ids r) (emptyParts rl) ⦄ := by
   unfold eval.keyed.empty_parts
-  have := kd_empty_parts_loop_spec heap rows rl hrows (alloc.vec.Vec.new Usize) []
+  have := kd_empty_parts_loop_spec heap rows vs rl hrows (alloc.vec.Vec.new Usize) []
     (by simp [ids, alloc.vec.Vec.new]) 0#usize (by simp) (by simpa [alloc.vec.Vec.new] using hb)
   simpa [kd_emptyParts_eq] using this
 

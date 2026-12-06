@@ -13,17 +13,17 @@ open Lemma.Ir
 
 open Classical in
 theorem intake_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
-    (hw : WfHeap nodes heap.cells.val) {P : Program} {A : Annotations}
+    (hw : WfHeap nodes heap) {P : Program} {A : Annotations}
     (hca : CtxAgree ctx P A) {req : Key → Option ReqVal}
-    (hr : RequestRep heap.cells.val ctx.request req) (hplat : Usize.max = 2 ^ 64 - 1)
+    (hr : RequestRep heap ctx.request req) (hplat : Usize.max = 2 ^ 64 - 1)
     (rows : Usize) :
     eval.intake ctx heap rows ⦃ r => r.2 = heap ∧ (r.1 = true ↔
-      AllGood P A heap.cells.val ctx.request req ∧
+      AllGood P A heap ctx.request req ∧
         (∑ t ∈ (Finset.range ctx.request.entries.val.length).filter
           (FirstEntry ctx.request.entries.val), entWt ctx.request t) ≤ rows.val) ⦄ := by
   unfold eval.intake eval.intake.intake
-  refine spec_bind (intake_loop_spec ctx.program ctx.annotations ctx.request.values
-    ctx.request.entries heap hw hca hr hplat) ?_
+  refine spec_bind (intake_loop_spec ctx.program ctx.annotations ctx.tables ctx.request.values
+    ctx.request.entries ctx.request.first heap hw hca hr hplat) ?_
   rintro ⟨h1, ok1, total⟩ ⟨rfl, hT, hF⟩
   simp only [] at hT hF ⊢
   cases ok1 with
@@ -60,27 +60,10 @@ theorem usize_max_64 (hp : Platform64) : Usize.max = 2 ^ 64 - 1 := by
 theorem intakeRefines : IntakeRefines := by
   intro ctx heap c rl L hrep hwf hrepr hlim hL hplan
   obtain ⟨hprog, hann, hreq⟩ := hrep
-  obtain ⟨hwp, hwa, hwh, hwr⟩ := hwf
+  obtain ⟨hwp, hwa, hwh, hwr, hwt⟩ := hwf
   have hplat := usize_max_64 hrepr.1.1
-  have hP : c.prog.Representable := hrepr.1
-  have hca : CtxAgree ctx c.prog c.ann := by
-    refine ⟨hprog, partsEarlier_of_wf hwp, ?_, hplan.haccepted.hshaped, hplan.haccepted.hscope.1⟩
-    intro D hD
-    obtain ⟨Dl, hDl, hdr⟩ := List.Forall₂.exists_of_mem_left' hprog.1 hD
-    obtain ⟨d, hd⟩ := List.mem_iff_getElem?.mp hDl
-    refine ⟨fun m hm => ?_, fun t ht row hrow => ?_⟩
-    · obtain ⟨dm, hdm, hmr⟩ := List.Forall₂.exists_of_mem_left' hdr.1 hm
-      exact rootOk_of_plan (A := c.ann) hP hwp hplan.hsmall hplan.haccepted.hshaped hplat hd
-        (r := (some dm.label, dm.expr, c.ann.member d dm.label))
-        (by simp only [Definition.rootsOf, List.mem_append, List.mem_map]; exact Or.inl ⟨dm, hdm, rfl⟩)
-        hmr.2.2.2
-    · obtain ⟨tl, htl, htr⟩ := List.Forall₂.exists_of_mem_left' hdr.2.2 ht
-      obtain ⟨rl', hrl, hrr⟩ := List.Forall₂.exists_of_mem_left' htr.2 hrow
-      exact rootOk_of_plan (A := c.ann) hP hwp hplan.hsmall hplan.haccepted.hshaped hplat hd
-        (r := (none, rl'.size, c.ann.size d tl.measure rl'.name))
-        (by simp only [Definition.rootsOf, List.mem_append, List.mem_flatMap, List.mem_map]
-            exact Or.inr ⟨tl, htl, rl', hrl, rfl⟩)
-        hrr.2
+  have hca : CtxAgree ctx c.prog c.ann :=
+    ⟨hprog, hwt, hplan.haccepted.hshaped, hplan.haccepted.hscope.1, Encode.partsBelow_of_wf hwp.1⟩
   obtain ⟨⟨b, heap'⟩, heq, hb, hpost⟩ := spec_imp_exists (intake_spec ctx heap hwh hca hreq hplat rl.rows)
   refine ⟨b, heap', heq, ?_⟩
   rw [hpost]

@@ -81,9 +81,9 @@ theorem exprRep_apply_args {nodes : List ir.program.Node} {j f nm : Nat} {args :
 
 /-- `Ctx::sealed` against `Evidence.Sealed`. -/
 theorem sealed_agree {nodes : List ir.program.Node} (self : eval.context.Ctx)
-    (heap : eval.heap.Heap) (hw : WfHeap nodes heap.cells.val) (path label : Usize) (k : Key)
+    (heap : eval.heap.Heap) (hw : WfHeap nodes heap) (path label : Usize) (k : Key)
     {P : Program} {A : Annotations} (hca : CtxAgree self P A)
-    (hp : PathRep heap.cells.val path.val k) :
+    (hp : PathRep heap path.val k) :
     eval.context.Ctx.sealed self heap path label ⦃ r =>
       r = true ↔ (Evidence.ofPlan P A).Sealed k label.val ⦄ := by
   unfold eval.context.Ctx.sealed
@@ -136,8 +136,8 @@ theorem sealed_agree {nodes : List ir.program.Node} (self : eval.context.Ctx)
         exact (hn0 rfl d ((hsites kp d).mp hsite)).elim
       | some d =>
         simp only []
-        refine spec_bind (application_agree self d n2 hca.prog hca.parts hca.roots hca.shaped
-          hca.nodup) ?_
+        refine spec_bind (application_agree self d n2 hca.prog hca.tables hca.shaped
+          hca.wf) ?_
         intro o1 ⟨hn1, hs1⟩
         have hsd := (hsites kp d.val).mpr (hs0 d rfl)
         cases o1 with

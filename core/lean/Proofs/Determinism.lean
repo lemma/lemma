@@ -1,5 +1,5 @@
 module
-public import Specification.Ir.Theorems
+public import Specification.Ir.Answering
 public import Proofs.Paths
 
 /-! Theorem 3, determinism: the rule of a place gives the same reads and the same

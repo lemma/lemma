@@ -177,11 +177,11 @@ def Program.parseRows (P : Program) : Nat → List Value → Option (List (Insta
   | _ + 1, _ => none
 
 open Classical in
-/-- The pairs of conflicting keys of rows, each pair once, in the order of the rows. -/
-noncomputable def conflictPairs : List (Instance × List Value) → List (List Value × List Value)
-  | [] => []
-  | r :: rest =>
-    (rest.filter (fun s => decide (Conflict r.2 s.2))).map (fun s => (r.2, s.2)) ++ conflictPairs rest
+/-- The keys of the rows whose key conflicts with the key of another row, one for each such row,
+in the order of the rows. -/
+noncomputable def conflictKeys (rows : List (Instance × List Value)) : List (List Value) :=
+  rows.zipIdx.filterMap fun r =>
+    if ∃ s ∈ rows.eraseIdx r.2, Conflict r.1.2 s.2 then some r.1.2 else none
 
 open Classical in
 /-- The ranges that contain no value among the key parts of rows, in order. -/
@@ -194,13 +194,14 @@ noncomputable def Ctx.raiseAll (c : Ctx) (Φ : Frame) (rs : List Requirement) : 
 
 open Classical in
 /-- `unique` and `index`: every key part that is a range containing no value is a violation,
-and for `index` every pair of conflicting keys; otherwise the rows are distinct or not. -/
+and for `index` every key that conflicts with the key of another row; otherwise the rows are
+distinct or not. -/
 noncomputable def keyedOut (c : Ctx) (Φ : Frame) (index : Bool) (vs : List Value) :
     Option Outcome :=
   (c.prog.parseRows vs.length vs).bind fun rows =>
     if emptyParts rows ≠ [] ∨ (index ∧ ¬ Distinct rows) then
       c.raiseAll Φ ((emptyParts rows).map .keyContainsValue ++
-        (if index then (conflictPairs rows).map fun p => .keysDistinct p.1 p.2 else []))
+        (if index then (conflictKeys rows).map .keysDistinct else []))
     else if Distinct rows then some (if index then .val (.keyed rows) else .val (.bool true))
     else some (.val (.bool false))
 

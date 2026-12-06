@@ -20,28 +20,22 @@ variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → P
 
 /-! ## `keyedOut` has a value on rows that parse -/
 
-theorem conflictPairs_ne : ∀ rows : List (Instance × List Value), ¬ Distinct rows →
-    conflictPairs rows ≠ [] := by
-  intro rows
-  induction rows with
-  | nil => intro h; exact absurd List.Pairwise.nil h
-  | cons r rest ih =>
-    intro h
-    unfold Distinct at h
-    rw [List.pairwise_cons] at h
-    by_cases hc : ∃ s ∈ rest, Conflict r.2 s.2
-    · obtain ⟨s, hs, hcs⟩ := hc
-      simp only [conflictPairs, ne_eq, List.append_eq_nil_iff, List.map_eq_nil_iff,
-        List.filter_eq_nil_iff, decide_eq_true_eq, not_and]
-      intro h1
-      exact absurd hcs (h1 s hs)
-    · have hd : ¬ Distinct rest := by
-        intro hd
-        exact h ⟨fun s hs hcs => hc ⟨s, hs, hcs⟩, hd⟩
-      have := ih hd
-      simp only [conflictPairs, ne_eq, List.append_eq_nil_iff, not_and]
-      intro _
-      exact this
+theorem conflictKeys_ne : ∀ rows : List (Instance × List Value), ¬ Distinct rows →
+    conflictKeys rows ≠ [] := by
+  intro rows h
+  unfold Distinct at h
+  rw [List.pairwise_iff_getElem] at h
+  push Not at h
+  obtain ⟨i, j, hi, hj, hij, hc⟩ := h
+  have hmem : rows[i].2 ∈ conflictKeys rows := by
+    unfold conflictKeys
+    refine List.mem_filterMap.mpr ⟨(rows[i], i), ?_, ?_⟩
+    · rw [List.mem_zipIdx_iff_getElem?]
+      exact List.getElem?_eq_getElem hi
+    · have hs : ∃ s ∈ rows.eraseIdx i, Conflict rows[i].2 s.2 :=
+        ⟨rows[j], List.mem_eraseIdx_iff_getElem?.mpr ⟨j, by omega, List.getElem?_eq_getElem hj⟩, hc⟩
+      simp only [hs, ↓reduceIte]
+  exact List.ne_nil_of_mem hmem
 
 theorem keyedOut_isSome {c : Ctx} {Φ : Frame} {idx : Bool} {vs : List Value}
     {rows : List (Instance × List Value)} (h : c.prog.parseRows vs.length vs = some rows) :
@@ -53,7 +47,7 @@ theorem keyedOut_isSome {c : Ctx} {Φ : Frame} {idx : Bool} {vs : List Value}
   · simp only [h1, ↓reduceIte]
     unfold Ctx.raiseAll
     have hne : ((emptyParts rows).map Requirement.keyContainsValue ++
-        (if idx = true then (conflictPairs rows).map fun p => Requirement.keysDistinct p.1 p.2
+        (if idx = true then (conflictKeys rows).map Requirement.keysDistinct
           else [])).map (fun r => (⟨c.subject Φ, r⟩ : Source)) ≠ [] := by
       rcases h1 with h1 | ⟨h1, h2⟩
       · intro hh
@@ -62,7 +56,7 @@ theorem keyedOut_isSome {c : Ctx} {Φ : Frame} {idx : Bool} {vs : List Value}
       · intro hh
         simp only [List.map_eq_nil_iff, List.append_eq_nil_iff, h1, ↓reduceIte,
           List.map_eq_nil_iff] at hh
-        exact conflictPairs_ne rows h2 hh.2
+        exact conflictKeys_ne rows h2 hh.2
     have hd := dedup_ne_nil hne
     unfold violationOf
     simp only [hd, ↓reduceDIte]
@@ -151,7 +145,7 @@ theorem inst_of_valTy {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {
 
 /-! ## The elements of the list of `unique` and `index` -/
 
-theorem keys_exists (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e l : Expr} {d : Nat} {Γ : Scope}
+theorem keys_exists (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (he : e = .unique l ∨ e = .index l) {v : Value} {ts : List Thunk}
     (hlm : M ⟨Φ, l⟩ = some (.val v)) (hv : ValOk c A Φ d Γ ns l v) (hva : v.asList? = some ts)
@@ -226,7 +220,7 @@ theorem uniq_data {Φ : Frame} {e l : Expr} {d : Nat} {Γ : Scope} {ns : List Na
   · cases hP with
     | index hl hs hk hw => exact ⟨_, _, _, hl, hs, hk⟩
 
-theorem uniq_core (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e l : Expr} {d : Nat} {Γ : Scope}
+theorem uniq_core (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (he : e = .unique l ∨ e = .index l) (idx : Bool) :
     (Lower ⟨Φ, l⟩ π ∧ Fr ⟨Φ, l⟩) ∧
@@ -324,7 +318,7 @@ theorem mapM_scOf_exists {Φ : Frame} {out : Expr → Outcome} :
             (fun p hp => hty p (List.mem_cons_of_mem _ hp)) vs' hr
           exact ⟨x :: r, by simp [List.mapM_cons, hx, hr']⟩
 
-theorem lookup_ex (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {t : Expr} {ks : List Expr} {d : Nat}
+theorem lookup_ex (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {t : Expr} {ks : List Expr} {d : Nat}
     {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, .lookup t ks⟩)
     (h : At c A Φ (.lookup t ks) d Γ ns a T) :
     ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
@@ -376,7 +370,7 @@ theorem lookup_ex (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {t : Expr} {ks
 
 /-! ## The keyed operations -/
 
-theorem stepEx_keyed (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_keyed (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.keyed e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have hπ' := hπ

@@ -238,8 +238,8 @@ def RankedProgram (P : Program) (A : Annotations) : Prop :=
 
 /-- The number of frames of a definition: the root has one, and so has every application of it in the
 expressions of a definition, for each frame of the scope of the application, counted to the depth
-of the definitions (the fuel of `Program.framesOf` is more than their number); and a request makes up to
-`N` instances of it when a member open to the request is a list of them. -/
+of the definitions (the fuel of `Program.framesOf` is more than their number); and `2 * N` when a member
+open to the request is a list of them, twice the rows that a request may give. -/
 noncomputable def Program.frames (P : Program) (A : Annotations) (N : Nat) : Nat → Nat → Nat
   | 0, _ => 0
   | fuel + 1, d =>
@@ -250,7 +250,7 @@ noncomputable def Program.frames (P : Program) (A : Annotations) (N : Nat) : Nat
           match o.1 with
           | .apply f _ _ => f = d
           | _ => false).map (·.2.1)).flatten.sum).sum +
-    (if P.RequestRows A d then N else 0)
+    (if P.RequestRows A d then 2 * N else 0)
 
 /-- The number of frames of a definition, with enough fuel. -/
 noncomputable def Program.framesOf (P : Program) (A : Annotations) (N d : Nat) : Nat :=
@@ -301,8 +301,9 @@ structure Limits where
 /-- The most steps, expressions and so on that a program may have. -/
 def largest : Nat := 1048576
 
-/-- The most a length or a bound may be. -/
-def longest : Nat := 1073741823
+/-- The most a length or a bound may be: `2^25 - 1`, the largest `2^k - 1` for which the heap that
+`total` returns fits in the bytes of a Rust `Vec` (`HeapBytes`, `total_bytes`). -/
+def longest : Nat := 33554431
 
 /-- The bound: the number of places that can exist, one step each. It is the sum over the
 scopes of the number of frames times the number of expressions that no list operator's body holds,
@@ -320,20 +321,6 @@ noncomputable def Program.bound (P : Program) (A : Annotations) (N : Nat) : Nat 
 inductive Ann.Within (n : Nat) : Ann → Prop where
   | node {a : Ann} (h : a.length ≤ n) (hp : ∀ p ∈ a.parts, Ann.Within n p) : Ann.Within n a
 
-/-- The pairs of rows that the `index` expressions of a program can find in conflict: for each
-`index` of a list expression, its length times its total, which is no less than the sum over its
-frames of the squares of the lengths. -/
-noncomputable def Program.indexPairs (P : Program) (A : Annotations) : Nat :=
-  ((P.definitions.zipIdx).map fun p =>
-    ((p.1.roots A p.2).map fun r =>
-      ((Expr.occ 0 r.2 r.1).map fun o =>
-        match o.1, o.2.2.2.parts with
-        | .index _, [ax] => ax.length * ax.total
-        | _, _ => 0).sum).sum).sum
-
-/-- The most pairs of rows that the `index` expressions of a program may find in conflict. -/
-def indexLimit : Nat := 1099511627776
-
 /-- A program is not too large: no more than `largest` expressions or scopes in the whole
 program (the sum over its definitions of the occurrences, and of the occurrences of a list operator
 with a body), definitions or measures; no definition with more members, no table with more units,
@@ -347,15 +334,6 @@ def TooLarge (P : Program) (A : Annotations) : Prop :=
     (largest < D.members.length ∨
      (∃ t ∈ D.tables, largest < t.rows.length) ∨
      (∃ o ∈ D.occs A d 0, largest < o.1.operandCount) ∨
-     (∃ r ∈ D.roots A d, ¬ Ann.Within longest r.2))) ∨
-  indexLimit < P.indexPairs A
-
-/-- A plan holds for a program, its evidence and its limits: accepted, not too large, and its bound
-within the step limit and `longest`. -/
-structure Planned (P : Program) (A : Annotations) (L : Limits) : Prop where
-  haccepted : Accepted P A L.rows
-  hsmall : ¬ TooLarge P A
-  hsteps : P.bound A L.rows ≤ L.steps
-  hlimit : P.bound A L.rows ≤ longest
+     (∃ r ∈ D.roots A d, ¬ Ann.Within longest r.2)))
 
 end Lemma.Ir

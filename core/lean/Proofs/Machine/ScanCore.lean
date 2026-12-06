@@ -27,9 +27,9 @@ theorem nodup_places_length_le {E : List Entry} {l : List Place} (hnd : l.Nodup)
   simpa using h1.trans h2
 
 /-- An instance inside the value is an instance that a reached cell holds. -/
-theorem inside_inst_found {nodes : List ir.program.Node} {cells : List eval.heap.Cell} {x : Usize}
-    {w : Value} (hx : ValueRep nodes cells x.val w) {J : Instance} (h : Inside w (.inst J)) :
-    ∃ y j, ReadyReach cells x y ∧ j ∈ heldInstsOf cells y ∧ InstanceRep nodes cells j.val J := by
+theorem inside_inst_found {nodes : List ir.program.Node} {heap : eval.heap.Heap} {x : Usize}
+    {w : Value} (hx : ValueRep nodes heap x.val w) {J : Instance} (h : Inside w (.inst J)) :
+    ∃ y j, ReadyReach heap x y ∧ j ∈ heldInstsOf heap y ∧ InstanceRep nodes heap j.val J := by
   rcases inside_reach hx h with ⟨y, hy, hv⟩ | ⟨J', hJ', y, j, hy, hj, hJ⟩
   · cases hv with
     | inst hc hj =>
@@ -41,22 +41,22 @@ theorem inside_inst_found {nodes : List ir.program.Node} {cells : List eval.heap
 theorem swept_by_value_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {c : Ctx} {E : List Entry} {x : Usize} {w : Value}
     (hwf : WfCtx ctx heap) (hrep : CtxRep ctx heap c) (hcs : CellsSmall heap)
-    (hx : ValueRep ctx.program.exprs.nodes.val heap.cells.val x.val w)
+    (hx : ValueRep ctx.program.exprs.nodes.val heap x.val w)
     (hdef : ∀ j, Inside w (.inst j) → ∃ D, c.prog.definitions[j.definition]? = some D)
     (hfound : ∀ π, FoundBy c w π → ∃ e ∈ E, e.place = π)
-    (hroom : heap.cells.val.length + E.length < Usize.max) :
+    (hroom : heap.cells.val.length + E.length + 1 < Usize.max) :
     eval.machine.swept_by_value ctx heap x ⦃ r =>
       HeapExtends heap r.2 ∧ r.2.cells.val.length ≤ heap.cells.val.length + E.length ∧
-      WfHeap ctx.program.exprs.nodes.val r.2.cells.val ∧ CellsSmall r.2 ∧
-      ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.cells.val) r.1.val ps ∧
+      WfHeap ctx.program.exprs.nodes.val r.2 ∧ CellsSmall r.2 ∧
+      ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) r.1.val ps ∧
         ps.Nodup ∧ ∀ π, π ∈ ps ↔ FoundBy c w π ⦄ := by
-  have hn : WfExprs ctx.program.exprs.nodes.val := hwf.1
-  have hw : WfHeap ctx.program.exprs.nodes.val heap.cells.val := hwf.2.2.1
+  have hn : WfExprs ctx.program.exprs.nodes.val := hwf.1.1
+  have hw : WfHeap ctx.program.exprs.nodes.val heap := hwf.2.2.1
   unfold eval.machine.swept_by_value
   step with scan_value_spec heap hn hw (by omega) hx as ⟨scan, ps0, hps0, hnd0, hmem0, hndI, himemI⟩
   -- every instance of the scan is an instance inside the value, of a defined definition
   have hinst : ∀ y ∈ scan.instances.val, ∃ (J : Instance) (D : Definition),
-      InstanceRep ctx.program.exprs.nodes.val heap.cells.val y.val J ∧
+      InstanceRep ctx.program.exprs.nodes.val heap y.val J ∧
       c.prog.definitions[J.definition]? = some D ∧ Inside w (.inst J) := by
     intro y hy
     obtain ⟨y', hr, hj⟩ := (himemI y).mp hy
@@ -66,7 +66,7 @@ theorem swept_by_value_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     obtain ⟨D, hD⟩ := hdef J hins
     exact ⟨J, D, hJ, hD, hins⟩
   have hfound' : ∀ π, (π ∈ ps0 ∨ ∃ y ∈ scan.instances.val,
-      InstPlaces ctx.program.exprs.nodes.val heap.cells.val c.prog y π) → FoundBy c w π := by
+      InstPlaces ctx.program.exprs.nodes.val heap c.prog y π) → FoundBy c w π := by
     intro π hπ
     rcases hπ with h | ⟨y, hy, J, D, hJ, hD, hm⟩
     · exact Or.inl ((hmem0 π).mp h)
@@ -81,8 +81,8 @@ theorem swept_by_value_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       exact ⟨J, D, hJ, hD⟩)
     hps0 hnd0 (Bd := E.length) hroom
     (fun l hl hsub => nodup_places_length_le hl (fun π hπ => hfound π (hfound' π (hsub π hπ))))
-  step with hloop as ⟨r, ps', hps', hnd', hmem', hext, hw', hcs', hlen'⟩
-  refine ⟨hext, hlen', hw', hcs', ps', hps', hnd', fun π => ?_⟩
+  step with hloop as ⟨heap1, places, ps', hps', hnd', hmem', hext, hw', hcs', hlen'⟩
+  refine ⟨hext, hlen', hw', hcs', ps', hps'.1, hnd', fun π => ?_⟩
   rw [hmem' π]
   constructor
   · exact hfound' π

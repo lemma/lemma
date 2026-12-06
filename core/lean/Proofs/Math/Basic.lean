@@ -62,8 +62,18 @@ theorem natural_clone_eq (n : math.naturals.Natural) :
   simp [math.naturals.Natural.Insts.CoreCloneClone.clone, vec_clone,
     core.clone.impls.CloneU32.clone]
 
+theorem parts_clone_eq (r : math.rationals.Parts) :
+    math.rationals.Parts.Insts.CoreCloneClone.clone r = ok r := by
+  simp [math.rationals.Parts.Insts.CoreCloneClone.clone, natural_clone_eq, lift]
+
 theorem rational_clone_eq (r : math.rationals.Rational) :
     math.rationals.Rational.Insts.CoreCloneClone.clone r = ok r := by
-  simp [math.rationals.Rational.Insts.CoreCloneClone.clone, natural_clone_eq, lift]
+  cases r <;> simp [math.rationals.Rational.Insts.CoreCloneClone.clone, parts_clone_eq,
+    math.rationals.Small.Insts.CoreCloneClone.clone]
+
+@[step]
+theorem rational_clone_spec (r : math.rationals.Rational) :
+    math.rationals.Rational.Insts.CoreCloneClone.clone r ⦃ c => c = r ⦄ := by
+  rw [rational_clone_eq, spec_ok]
 
 end Lemma.Proofs

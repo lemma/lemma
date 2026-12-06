@@ -14,17 +14,16 @@ namespace Lemma.Ir
 
 open Classical
 
-/-- A place that an answer has an outcome of has a rule that gives it. -/
-theorem gv_memo_step {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {π : Place} {o : Outcome}
-    (h : Memo.ofEntries es π = some o) : ∃ (rs : List Place) (M0 : Memo), Step c M0 π rs o := by
+/-- An outcome that a memo of `MemoOk` has of a place is `EntryOk`. -/
+theorem gv_memo_entry {c : Ctx} {es : List Entry} (hA : Lemma.Link.MemoOk c es) {π : Place} {o : Outcome}
+    (h : Memo.ofEntries es π = some o) : Lemma.Link.EntryOk c π o := by
   unfold Memo.ofEntries at h
   obtain ⟨e, he, ho⟩ := Option.map_eq_some_iff.mp h
   have hmem := List.mem_of_find?_eq_some he
   have hp : e.place = π := by simpa using List.find?_some he
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hmem
-  have := hA.2 i e hi
+  have := hA.2 e hmem
   rw [hp, ho] at this
-  exact ⟨e.reads, _, this⟩
+  exact this
 
 /-- The site of the path of an application. -/
 theorem Site.inv_nil {P : Program} {ev : Evidence} {d : Nat} (h : Site P ev [] d) : d = P.root := by
@@ -86,7 +85,7 @@ theorem gv_member_given_label {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {d l
 /-- What the instance at the path of a site is, in the memo of an answer: it is of the definition of
 the site, and an argument of it is one that the application that makes it binds. -/
 theorem gv_instanceAt_site {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {es : List Entry}
-    (hA : IsAnswer c es) {q : Key} {i : Instance} {rs : List Place}
+    (hA : Lemma.Link.MemoOk c es) {q : Key} {i : Instance} {rs : List Place}
     (h : InstanceAt c (Memo.ofEntries es) q i rs) :
     ∀ {d : Nat}, Site c.prog c.evidence q d → c.PathMade q →
       i.definition = d ∧ ∀ l t, i.argument l = some t → c.evidence.Sealed q l := by
@@ -107,7 +106,7 @@ theorem gv_instanceAt_site {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {es : L
     obtain ⟨hl, he'⟩ : l' = l ∧ Expr.apply f n args = e := by simpa using he
     subst hl; subst he'
     subst hfd
-    obtain ⟨rs0, M0, hst⟩ := gv_memo_step hA h
+    obtain ⟨M0, rs0, hst⟩ := (gv_memo_entry hA h).1 _ _ _ rfl
     have hpath := hi.path
     cases hst
     refine ⟨rfl, ?_⟩
@@ -140,7 +139,7 @@ theorem gv_instanceAt_site {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {es : L
       cases hex : m0.expr <;> simp [Expr.IsGiven]
     have hll : l' = l := gv_member_given_label hS hD0 hm0 hgm
     subst hll
-    obtain ⟨rs0, M0, hst⟩ := gv_memo_step hA hm
+    obtain ⟨M0, rs0, hst⟩ := (gv_memo_entry hA hm).2 l' fb ts (by rw [hgm]) rfl
     rw [hgm] at hst
     have hnotsealed : ¬ c.evidence.Sealed p l' := by
       obtain ⟨p', l2, d2, D2, m2, hk2, -, -, -, -, -, hns⟩ :=

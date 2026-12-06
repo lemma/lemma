@@ -24,7 +24,7 @@ theorem realPower_int (x : ℚ) (k : ℤ) : realPower x k = ((x ^ k : ℚ) : ℝ
 
 /-! ### The size of an exponent -/
 
-theorem more_limbs_spec {e : math.rationals.Rational} (he : Operand e) :
+theorem more_limbs_spec {e : math.rationals.Parts} (he : Parts.Operand e) :
     math.approximate.more_limbs e ⦃ r => r.val ≤ 1025 ∧ magnitude e ≤ (base : ℝ) ^ r.val ⦄ := by
   unfold math.approximate.more_limbs
   have hu : 4294967295 ≤ Usize.max := by scalar_tac
@@ -89,9 +89,9 @@ theorem growth_bounds {a b m D p q : ℕ} (hb : 0 < b) (hD : D = b * 2 ^ m) (hle
       _ ≤ _ := mul_le_mul_of_nonneg_left g1 hpq
   · exact (mul_le_mul_of_nonneg_left g2 hpq).trans hund.near
 
-theorem growth_spec {a b : math.naturals.Natural} {e : math.rationals.Rational} (ha : LimbsWithin 1024 a)
+theorem growth_spec {a b : math.naturals.Natural} {e : math.rationals.Parts} (ha : LimbsWithin 1024 a)
     (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
-    (h : Natural.value b ≤ Natural.value a) (he : Operand e) :
+    (h : Natural.value b ≤ Natural.value a) (he : Parts.Operand e) :
     math.approximate.growth a b e ⦃ r => LimbsWithin 3000 r ∧
       Real.log 2 * Natural.value r ≤
         magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ∧
@@ -146,9 +146,9 @@ theorem product_near {B P y l : ℝ} {L X T p q : ℕ} (hB : 1 ≤ B) (hy : y = 
     linarith
   exact abs_add_three hT.abs h3 (by norm_num)
 
-theorem exponent_of_spec {a b : math.naturals.Natural} {e : math.rationals.Rational} {size : Usize} {w : ℕ}
+theorem exponent_of_spec {a b : math.naturals.Natural} {e : math.rationals.Parts} {size : Usize} {w : ℕ}
     (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
-    (h : Natural.value b ≤ Natural.value a) (he : Operand e) (hw : w < 2 ^ 15)
+    (h : Natural.value b ≤ Natural.value a) (he : Parts.Operand e) (hw : w < 2 ^ 15)
     (hs : size.val = (3 * w + 3) / 64 + 1)
     (ht : magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ≤ w + 1) :
     math.approximate.exponent_of a b e size ⦃ x => Exponent x size w
@@ -192,9 +192,9 @@ theorem exponent_of_spec {a b : math.naturals.Natural} {e : math.rationals.Ratio
 
 /-! ### Powers that are not rational -/
 
-theorem power_above_spec {s inv : Bool} {a b : math.naturals.Natural} {e : math.rationals.Rational} {t : ℝ}
+theorem power_above_spec {s inv : Bool} {a b : math.naturals.Natural} {e : math.rationals.Parts} {t : ℝ}
     (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
-    (h : Natural.value b ≤ Natural.value a) (he : Operand e)
+    (h : Natural.value b ≤ Natural.value a) (he : Parts.Operand e)
     (ht : t = magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b))
     {g : ℝ} (hg : g = if inv then Real.exp (-t) else Real.exp t) (hi : Irrational g) :
     math.approximate.power_above s inv a b e ⦃ r => Approximates (if s then -g else g) r ⦄ := by
@@ -263,21 +263,21 @@ theorem power_above_spec {s inv : Bool} {a b : math.naturals.Natural} {e : math.
       have h3 := Real.log_two_gt_d9
       exact mul_le_mul_of_nonneg_left h2 (by linarith)
 
-theorem value_sign {y : math.rationals.Rational} (hy : Operand y) (p : ℕ)
-    (hp : Natural.value y.numerator = p) : (Rational.value y).num =
+theorem value_sign {y : math.rationals.Parts} (hy : Parts.Operand y) (p : ℕ)
+    (hp : Natural.value y.numerator = p) : (Parts.value y).num =
       if y.negative then -(p : ℤ) else (p : ℤ) := by
   rw [← hp]
   exact hy.wf.num
 
 /-- The real power of a base other than zero from that of its distance to zero. -/
-theorem realPower_signed {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y) :
-    realPower (Rational.value x) (Rational.value y) =
+theorem realPower_signed {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y) :
+    realPower (Parts.value x) (Parts.value y) =
       if x.negative && decide (Natural.value y.numerator % 2 = 1) then
-        -(magnitude x ^ (Rational.value y : ℝ)) else magnitude x ^ (Rational.value y : ℝ) := by
+        -(magnitude x ^ (Parts.value y : ℝ)) else magnitude x ^ (Parts.value y : ℝ) := by
   unfold realPower
   cases hneg : x.negative with
   | false =>
-    have h0 : 0 ≤ Rational.value x := Rational.Wf.nonneg hneg
+    have h0 : 0 ≤ Parts.value x := Parts.nonneg hneg
     rw [ite_eq_right (not_lt.mpr h0)]
     simp only [Bool.false_and, Bool.false_eq_true, ite_false]
     rw [value_real x, hneg]
@@ -302,11 +302,11 @@ theorem realPower_signed {x y : math.rationals.Rational} (hx : Operand x) (hy : 
     rw [hpow]
     split_ifs <;> ring
 
-theorem irrational_power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y)
-    (hx0 : Rational.value x ≠ 0)
-    (hi : Irrational (magnitude x ^ (Rational.value y : ℝ))) :
+theorem irrational_power_spec {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y)
+    (hx0 : Parts.value x ≠ 0)
+    (hi : Irrational (magnitude x ^ (Parts.value y : ℝ))) :
     math.approximate.irrational_power x y ⦃ r =>
-      Approximates (realPower (Rational.value x) (Rational.value y)) r ⦄ := by
+      Approximates (realPower (Parts.value x) (Parts.value y)) r ⦄ := by
   unfold math.approximate.irrational_power
   rw [realPower_signed hx hy]
   step with power_is_negative_spec (a := x) y as ⟨s, hs⟩
@@ -316,8 +316,8 @@ theorem irrational_power_spec {x y : math.rationals.Rational} (hx : Operand x) (
   have hn0r : (0 : ℝ) < Natural.value x.numerator := by exact_mod_cast hn0
   have hd0r : (0 : ℝ) < Natural.value x.denominator := by exact_mod_cast hd0
   have hm0 : 0 < magnitude x := by unfold magnitude; positivity
-  have hpow : magnitude x ^ (Rational.value y : ℝ) =
-      Real.exp (Real.log (magnitude x) * Rational.value y) := by
+  have hpow : magnitude x ^ (Parts.value y : ℝ) =
+      Real.exp (Real.log (magnitude x) * Parts.value y) := by
     rw [Real.rpow_def_of_pos hm0]
   step with compare_natural_spec hx.wf.numerator hx.wf.denominator as ⟨o, ho⟩
   cases o with
@@ -349,12 +349,12 @@ theorem pow_coprime {x y q : ℕ} (hq : 0 < q) (h : Nat.Coprime (x ^ q) (y ^ q))
     Nat.Coprime x y := (Nat.coprime_pow_left_iff hq _ _).mp
       ((Nat.coprime_pow_right_iff hq _ _).mp h)
 
-theorem power_of_root_spec {x y : math.rationals.Rational} {n d : math.naturals.Natural} (hx : Operand x)
-    (hy : Operand y) (hx0 : Rational.value x ≠ 0) (hn : Natural.Wf n) (hd : Natural.Wf d)
+theorem power_of_root_spec {x y : math.rationals.Parts} {n d : math.naturals.Natural} (hx : Parts.Operand x)
+    (hy : Parts.Operand y) (hx0 : Parts.value x ≠ 0) (hn : Natural.Wf n) (hd : Natural.Wf d)
     (hnv : Natural.value n ^ Natural.value y.denominator = Natural.value x.numerator)
     (hdv : Natural.value d ^ Natural.value y.denominator = Natural.value x.denominator) :
     math.approximate.power_of_root n d x y ⦃ r =>
-      Approximates (realPower (Rational.value x) (Rational.value y)) r ⦄ := by
+      Approximates (realPower (Parts.value x) (Parts.value y)) r ⦄ := by
   unfold math.approximate.power_of_root
   have hq0 := hy.wf.pos
   have hn0 : 0 < Natural.value n := by
@@ -385,7 +385,7 @@ theorem power_of_root_spec {x y : math.rationals.Rational} {n d : math.naturals.
   subst hc
   step with whole_operand y.negative hy.wf.numerator (hy.wf.fits_iff.mp hy.fits).1
     as ⟨e, he, hev⟩
-  have hek : Rational.value e = ((Rational.value y).num : ℚ) := by
+  have hek : Rational.value e = ((Parts.value y).num : ℚ) := by
     rw [hev, hy.wf.num]
     cases y.negative <;> simp
   have hr0 : Rational.value r ≠ 0 := by
@@ -400,8 +400,8 @@ theorem power_of_root_spec {x y : math.rationals.Rational} {n d : math.naturals.
   step with Lemma.Proofs.power_spec hrop he hek (.inl hr0) as ⟨z, hz⟩
   refine spec_mono (exactly_spec hz) fun v hv => hv.rational ?_
   rw [realPower_signed hx hy, hrv]
-  have hbase : magnitude x ^ (Rational.value y : ℝ) =
-      ((((Natural.value n : ℚ) / Natural.value d) ^ (Rational.value y).num : ℚ) : ℝ) := by
+  have hbase : magnitude x ^ (Parts.value y : ℝ) =
+      ((((Natural.value n : ℚ) / Natural.value d) ^ (Parts.value y).num : ℚ) : ℝ) := by
     have hnum := hx.wf.num
     have hden := hx.wf.den
     have hyd := hy.wf.den
@@ -409,7 +409,7 @@ theorem power_of_root_spec {x y : math.rationals.Rational} {n d : math.naturals.
     have hnd := signed_num_den false hx.wf.pos hx.wf.coprime
     simp only [signed_false, Bool.false_eq_true, ite_false] at hnd
     have h := rat_rpow_eq ((Natural.value x.numerator : ℚ) / Natural.value x.denominator)
-      (Rational.value y) (Natural.value n) (Natural.value d)
+      (Parts.value y) (Natural.value n) (Natural.value d)
       (by rw [hnd.1, hyd, ← hnv]; push_cast; rfl) (by rw [hnd.2, hyd, ← hdv])
     rw [← h]
     push_cast
@@ -419,22 +419,22 @@ theorem power_of_root_spec {x y : math.rationals.Rational} {n d : math.naturals.
   | false => simp
   | true =>
     simp only [signed_true, Bool.true_and, decide_eq_true_eq]
-    have hodd : Odd (Rational.value y).num ↔ Natural.value y.numerator % 2 = 1 := by
+    have hodd : Odd (Parts.value y).num ↔ Natural.value y.numerator % 2 = 1 := by
       rw [hy.wf.num, ← Nat.odd_iff]
       cases y.negative <;> simp
     split_ifs with h
     · rw [(hodd.mpr h).neg_zpow]
       push_cast
       rfl
-    · have heven : Even (Rational.value y).num := by
+    · have heven : Even (Parts.value y).num := by
         rw [← Int.not_odd_iff_even]
         exact fun ho => h (hodd.mp ho)
       rw [heven.neg_zpow]
 
-theorem power_of_nonzero_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y)
-    (hx0 : Rational.value x ≠ 0) (hq : 2 ≤ Natural.value y.denominator) :
+theorem power_of_nonzero_spec {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y)
+    (hx0 : Parts.value x ≠ 0) (hq : 2 ≤ Natural.value y.denominator) :
     math.approximate.power_of_nonzero x y ⦃ r =>
-      Approximates (realPower (Rational.value x) (Rational.value y)) r ⦄ := by
+      Approximates (realPower (Parts.value x) (Parts.value y)) r ⦄ := by
   unfold math.approximate.power_of_nonzero
   have hxf := hx.wf.fits_iff.mp hx.fits
   have hyf := hy.wf.fits_iff.mp hy.fits
@@ -446,12 +446,12 @@ theorem power_of_nonzero_spec {x y : math.rationals.Rational} (hx : Operand x) (
     as ⟨d, hd⟩
   have hirr : ¬ ((∃ m, m ^ Natural.value y.denominator = Natural.value x.numerator) ∧
       ∃ m, m ^ Natural.value y.denominator = Natural.value x.denominator) →
-      Irrational (magnitude x ^ (Rational.value y : ℝ)) := by
+      Irrational (magnitude x ^ (Parts.value y : ℝ)) := by
     intro h
     have hnd := signed_num_den false hx.wf.pos hx.wf.coprime
     simp only [signed_false, Bool.false_eq_true, ite_false] at hnd
     have hi := (irrational_rpow_rat_iff ((Natural.value x.numerator : ℚ) /
-      Natural.value x.denominator) (Rational.value y) (by positivity)).mpr ?_
+      Natural.value x.denominator) (Parts.value y) (by positivity)).mpr ?_
     · push_cast at hi
       exact hi
     · rw [hy.wf.den, hnd.1, hnd.2]
@@ -467,9 +467,9 @@ theorem power_of_nonzero_spec {x y : math.rationals.Rational} (hx : Operand x) (
 
 /-! ### The power -/
 
-theorem is_even_root_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y) :
+theorem is_even_root_spec {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y) :
     math.approximate.is_even_root x y ⦃ r => r = true ↔
-      Rational.value x < 0 ∧ Even (Rational.value y).den ⦄ := by
+      Parts.value x < 0 ∧ Even (Parts.value y).den ⦄ := by
   unfold math.approximate.is_even_root
   rw [hy.wf.den]
   split_ifs with h
@@ -485,12 +485,12 @@ theorem is_even_root_spec {x y : math.rationals.Rational} (hx : Operand x) (hy :
       have : ¬ _ := fun h => by simpa using hb.mpr h
       simp only [Bool.false_eq_true, not_false_eq_true, decide_true, true_iff]
       omega
-  · have h0 : 0 ≤ Rational.value x := Rational.Wf.nonneg (by simpa using h)
+  · have h0 : 0 ≤ Parts.value x := Parts.nonneg (by simpa using h)
     simp only [spec_ok, Bool.false_eq_true, false_iff, not_and]
     exact fun hlt => absurd hlt (not_lt.mpr h0)
 
-theorem is_half_spec {y : math.rationals.Rational} (hy : Operand y) :
-    math.approximate.is_half y ⦃ r => r = true → Rational.value y = 1 / 2 ⦄ := by
+theorem is_half_spec {y : math.rationals.Parts} (hy : Parts.Operand y) :
+    math.approximate.is_half y ⦃ r => r = true → Parts.value y = 1 / 2 ⦄ := by
   unfold math.approximate.is_half
   split_ifs with h
   · simp
@@ -501,7 +501,7 @@ theorem is_half_spec {y : math.rationals.Rational} (hy : Operand y) :
       have hd := hr.mp hrt
       have hn := hb.mp h1
       have h : y.negative = false := by simpa using h
-      rw [Rational.value, h, signed_false, hd, hn, htv]
+      rw [Parts.value, h, signed_false, hd, hn, htv]
       norm_num
     · simp
 
@@ -519,20 +519,20 @@ theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operan
   step with is_integer_spec hy.wf as ⟨b, hb⟩
   split_ifs with h
   · obtain ⟨k, hk⟩ := hb.mp h
-    unfold math.approximate.integer_power math.approximate.divides_by_zero
+    unfold math.approximate.integer_power
     have hden : ¬ Even (Rational.value y).den := by
       rw [hk, Rat.den_intCast]
       decide
-    have hdiv : (do
-        if y.negative then math.rationals.is_zero x else ok false) ⦃ c => c = true ↔
+    have hdiv : math.approximate.divides_by_zero x y ⦃ c => c = true ↔
           Rational.value x = 0 ∧ Rational.value y < 0 ⦄ := by
+      unfold math.approximate.divides_by_zero
+      step with is_negative_spec hy.wf as ⟨n, hn⟩
       split_ifs with hneg
       · refine spec_mono (is_zero_rational_spec hx.wf) fun c hc => ?_
         rw [hc]
-        simp [hy.wf.neg_of hneg]
-      · have h0 : 0 ≤ Rational.value y := Rational.Wf.nonneg (by simpa using hneg)
-        simp only [spec_ok, Bool.false_eq_true, false_iff, not_and]
-        exact fun _ => not_lt.mpr h0
+        simp [hn.mp hneg]
+      · simp only [spec_ok, Bool.false_eq_true, false_iff, not_and]
+        exact fun _ hl => hneg (hn.mpr hl)
     step with hdiv as ⟨c, hc⟩
     by_cases hcase : Rational.value x = 0 ∧ Rational.value y < 0
     · rw [ite_eq_left (hc.mpr hcase), spec_ok, IsPower, ite_eq_left hcase]
@@ -548,25 +548,30 @@ theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operan
       rw [IsPower, ite_eq_right hcase, ite_eq_right (fun h => hden h.2)]
       refine hr.rational ?_
       rw [hk, realPower_int]
-  · have hq2 : 2 ≤ Natural.value y.denominator := by
+  · have hq2 : 2 ≤ Rational.denominatorOf y := by
       have h1 := hy.wf.pos
-      have h2 : Natural.value y.denominator ≠ 1 := fun h1 =>
+      have h2 : Rational.denominatorOf y ≠ 1 := fun h1 =>
         h (hb.mpr (hy.wf.integer_iff.mp h1))
       omega
     have hy0 : Rational.value y ≠ 0 := by
       intro hz
       exact h (hb.mpr ⟨0, by rw [hz]; simp⟩)
     unfold math.approximate.root_power
+    step with parts_operand hx as ⟨px, hpx, hpxo, hpxv⟩
+    step with parts_operand hy as ⟨py, hpy, hpyo, hpyv⟩
+    rw [← hpyo.denominator] at hq2
     step with is_zero_rational_spec hx.wf as ⟨c, hc⟩
     by_cases hx0 : Rational.value x = 0
     · rw [ite_eq_left (hc.mpr hx0)]
       unfold math.approximate.power_of_zero
       by_cases hneg : Rational.value y < 0
-      · have hn : y.negative = true := by
+      · have hn : py.negative = true := by
           by_contra hf
-          exact absurd hneg (not_lt.mpr (Rational.Wf.nonneg (by simpa using hf)))
+          refine absurd hneg (not_lt.mpr ?_)
+          rw [← hpyv]
+          exact Parts.nonneg (by simpa using hf)
         rw [ite_eq_left hn, spec_ok, IsPower, ite_eq_left ⟨hx0, hneg⟩]
-      · have hn : ¬ y.negative = true := fun ht => hneg (hy.wf.neg_of ht)
+      · have hn : ¬ py.negative = true := fun ht => hneg (by rw [← hpyv]; exact hpy.wf.neg_of ht)
         rw [ite_eq_right hn]
         refine spec_mono nothing_spec fun r hr => ?_
         rw [IsPower, ite_eq_right (fun h => hneg h.2), ite_eq_right (by rw [hx0]; simp)]
@@ -575,7 +580,8 @@ theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operan
         rw [hx0, ite_eq_right (lt_irrefl _), Rat.cast_zero, Real.zero_rpow]
         exact_mod_cast hy0
     · rw [ite_eq_right (fun h => hx0 (hc.mp h))]
-      step with is_even_root_spec hx hy as ⟨e, he⟩
+      step with is_even_root_spec hpx hpy as ⟨e, he⟩
+      rw [hpxv, hpyv] at he
       have hcase : ¬ (Rational.value x = 0 ∧ Rational.value y < 0) := fun h => hx0 h.1
       by_cases heven : Rational.value x < 0 ∧ Even (Rational.value y).den
       · rw [ite_eq_left (he.mpr heven), spec_ok, IsPower, ite_eq_right hcase, ite_eq_left heven]
@@ -585,7 +591,8 @@ theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operan
           intro r hr
           rw [IsPower, ite_eq_right hcase, ite_eq_right heven]
           exact hr
-        step with is_half_spec hy as ⟨f, hf⟩
+        step with is_half_spec hpy as ⟨f, hf⟩
+        rw [hpyv] at hf
         cases f with
         | true =>
           have hhalf := hf rfl
@@ -610,6 +617,9 @@ theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operan
           exact h1
         | false =>
           simp only [Bool.false_eq_true, ite_false]
-          exact spec_mono (power_of_nonzero_spec hx hy hx0 hq2) fun r hr => hgoal r hr
+          refine spec_mono (power_of_nonzero_spec hpx hpy (by rw [hpxv]; exact hx0) hq2)
+            fun r hr => hgoal r ?_
+          rw [← hpxv, ← hpyv]
+          exact hr
 
 end Lemma.Proofs.Approximate

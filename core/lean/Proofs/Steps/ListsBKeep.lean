@@ -31,7 +31,7 @@ theorem lb_forall₂_snoc {α β : Type} {R : α → β → Prop} {l : List α} 
   | cons hr _ ih => exact .cons hr ih
 
 theorem lb_is_true {nodes : List ir.program.Node} (heap : eval.heap.Heap) {v : Usize} {x : Value}
-    (h : ValueRep nodes heap.cells.val v.val x) :
+    (h : ValueRep nodes heap v.val x) :
     eval.cells.is_bool_value heap v true = ok x.IsTrue := by
   rw [s1_is_bool_value heap h true]
   cases x with
@@ -52,13 +52,13 @@ theorem lb_keep_snoc (ts : List Thunk) (vs : List Value) (i : Nat) (ht : i < ts.
 
 theorem lb_keep_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (ts vs : Slice Usize) (ts' : List Thunk) (xs : List Value)
-    (hts : List.Forall₂ (ThunkRep nodes heap.cells.val) (ts.val.map (·.val)) ts')
-    (hvs : List.Forall₂ (ValueRep nodes heap.cells.val) (vs.val.map (·.val)) xs)
+    (hts : List.Forall₂ (ThunkRep nodes heap) (ts.val.map (·.val)) ts')
+    (hvs : List.Forall₂ (ValueRep nodes heap) (vs.val.map (·.val)) xs)
     (kept : alloc.vec.Vec Usize) (i : Usize) (hi : i.val ≤ ts.val.length ∧ i.val ≤ vs.val.length)
-    (hk : List.Forall₂ (ThunkRep nodes heap.cells.val) (ids kept)
+    (hk : List.Forall₂ (ThunkRep nodes heap) (ids kept)
       (Ir.keep (ts'.take i.val) (xs.take i.val))) :
     eval.lists.keep_loop heap ts vs kept i ⦃ r =>
-      List.Forall₂ (ThunkRep nodes heap.cells.val) (ids r) (Ir.keep ts' xs) ⦄ := by
+      List.Forall₂ (ThunkRep nodes heap) (ids r) (Ir.keep ts' xs) ⦄ := by
   have hlt := hts.length_eq
   have hlv := hvs.length_eq
   simp only [List.length_map] at hlt hlv
@@ -66,7 +66,7 @@ theorem lb_keep_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec Usize × Usize) => ts.val.length - q.2.val)
     (inv := fun q => (q.2.val ≤ ts.val.length ∧ q.2.val ≤ vs.val.length) ∧
-      List.Forall₂ (ThunkRep nodes heap.cells.val) (ids q.1)
+      List.Forall₂ (ThunkRep nodes heap) (ids q.1)
         (Ir.keep (ts'.take q.2.val) (xs.take q.2.val)))
   · rintro ⟨c, j⟩ ⟨⟨hj1, hj2⟩, hc⟩
     simp only at hj1 hj2 hc ⊢
@@ -84,7 +84,7 @@ theorem lb_keep_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
           scalar_tac
         simp only [h1', h2', ↓reduceIte]
         step as ⟨vj, hvj⟩
-        have hvjr : ValueRep nodes heap.cells.val vj.val xs[j.val] := by
+        have hvjr : ValueRep nodes heap vj.val xs[j.val] := by
           obtain ⟨y, hy, hr⟩ := s1_forall₂_getElem hvs (i := j.val) (by simpa using h2)
           have hxs : xs[j.val]? = some xs[j.val] := List.getElem?_eq_getElem (by omega)
           rw [hxs] at hy

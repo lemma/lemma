@@ -111,7 +111,7 @@ theorem lb_strict_values {os : List Outcome} {xs : List Value}
   rfl
 
 theorem lb_strict_needed {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true)
-    (f : List Value → Option Outcome) : strict os f = Outcome.needed os := by
+    (f : List Value → Option Outcome) : strict os f = Outcome.combined os := by
   unfold strict
   simp only [h, Bool.false_eq_true, ↓reduceIte]
 

@@ -4,10 +4,11 @@ public import Proofs.ReadsSupExists
 
 /-! Progress (theorem 2): the environment of a step and what every case uses of it.
 
-`PEnv` bundles what the existence of the step of a framed place has: the plan and the request, the
+`PEnvB` bundles what the existence of the step of a framed place has: the plan and the request, the
 facts about the order (`ReadsLowerSpec`), a memo of typed outcomes of framed places that is none
-outside the places below the place and has an outcome for every framed place below it, and that its
-outcomes obey the rule (needed only to find the instance at a path, `givenSupplied`). -/
+outside the places below the place and has an outcome for every framed place below it. `PEnv` adds
+that the outcomes of the memo obey the rule, of which only the walk to the instance at a path uses a
+part (`givenSupplied`, `WalkRules` of `Proofs/ProgressGiven.lean`). -/
 
 @[expose] public section
 
@@ -15,7 +16,9 @@ namespace Lemma.Ir
 
 open Classical
 
-structure PEnv (c : Ctx) (A : Annotations) (L : Limits) (Lower : Place → Place → Prop) (Fr : Place → Prop) (Inv : Memo → Place → Prop)
+/-- The environment of a step without the rules of the memo: every case but the supplied value of a
+`given` needs no more. -/
+structure PEnvB (c : Ctx) (A : Annotations) (L : Limits) (Lower : Place → Place → Prop) (Fr : Place → Prop) (Inv : Memo → Place → Prop)
     (π : Place) (M : Memo) : Prop where
   setup : Setup c A L
   spec : ReadsLowerSpec c A Lower Fr Inv
@@ -24,13 +27,17 @@ structure PEnv (c : Ctx) (A : Annotations) (L : Limits) (Lower : Place → Place
   memo : MemoOk c A Lower π M
   defd : ∀ π', FramedG c A π' → Fr π' → Lower π' π → ∃ o, M π' = some o
   memoFr : ∀ π' o, M π' = some o → Fr π'
+
+/-- The environment of a step: `PEnvB`, and every outcome of the memo obeys the rule of its place. -/
+structure PEnv (c : Ctx) (A : Annotations) (L : Limits) (Lower : Place → Place → Prop) (Fr : Place → Prop) (Inv : Memo → Place → Prop)
+    (π : Place) (M : Memo) : Prop extends PEnvB c A L Lower Fr Inv π M where
   rules : ∀ π' o, M π' = some o → ∃ rs, Step c M π' rs o
 
 variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
   {M : Memo}
 
 /-- The outcome of a framed place below the place: it has one, framed and typed. -/
-theorem PEnv.get (E : PEnv c A L Lower Fr Inv π M) {r : Place} (hg : FramedG c A r) (hf : Fr r) (hl : Lower r π) :
+theorem PEnvB.get (E : PEnvB c A L Lower Fr Inv π M) {r : Place} (hg : FramedG c A r) (hf : Fr r) (hl : Lower r π) :
     ∃ o, M r = some o ∧ OkO c A r o := by
   obtain ⟨o, ho⟩ := E.defd r hg hf hl
   exact ⟨o, ho, (E.memo.2 r o ho).2⟩
@@ -80,7 +87,7 @@ theorem operand_at {Φ : Frame} {e l b : Expr} {d : Nat} {Γ : Scope} {ns : List
     exact ⟨al, ab, E0, hpa, hF, Occ.operand hocc hb hpa, hl⟩
 
 /-- The outcome of a part: it is typed by every typing of the part. -/
-theorem PEnv.part_get (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e p : Expr} {d : Nat} {Γ : Scope}
+theorem PEnvB.part_get (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e p : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) (hna : ∀ f n args, e ≠ .apply f n args)
     (hp : p ∈ e.parts) :
@@ -91,7 +98,7 @@ theorem PEnv.part_get (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e p : Exp
   exact ⟨o, ho, fun pa' T' hocc' ht' => hok.1 d Γ pa' ns T' hat.1 hocc' ht'⟩
 
 /-- The outcomes of the parts, as a function. -/
-theorem PEnv.parts_out (E : PEnv c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem PEnvB.parts_out (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) (hna : ∀ f n args, e ≠ .apply f n args) :
     ∃ out : Expr → Outcome, ∀ p ∈ e.parts, M ⟨Φ, p⟩ = some (out p) ∧ OutTy c A Φ d Γ ns p (out p) := by

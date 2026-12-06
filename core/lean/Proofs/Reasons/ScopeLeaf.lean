@@ -209,14 +209,14 @@ theorem innermost_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
     (K : List (Expr × Nat × Bool × Ann)) (kids : alloc.vec.Vec plan.occurrences.Occurrence)
     (hk : List.Forall₂ (OccurrenceRep rp ra) kids.val K) (hHE : ∀ x ∈ K, P.HasExpr x.1)
     (k0 : Usize) (hk0 : k0.val ≤ kids.val.length) :
-    plan.scope_reasons.innermost_misfit_loop rp.exprs.nodes rp.definitions rp.measures rp.root ra
+    plan.scope_reasons.innermost_misfit_loop rp.exprs.nodes rp.exprs.slots rp.definitions rp.measures rp.root ra
       kids k0 ⦃ r =>
       r = true ↔ ∀ j, k0.val ≤ j → j < K.length → ∀ x, K[j]? = some x →
         Ann.Fits x.2.2.2 x.1 ⦄ := by
   unfold plan.scope_reasons.innermost_misfit_loop
   have hlen := hk.length_eq
   refine spec_mono (scopeA_all_loop (n := kids.val.length)
-    (body := fun k1 => plan.scope_reasons.innermost_misfit_loop.body rp.exprs.nodes
+    (body := fun k1 => plan.scope_reasons.innermost_misfit_loop.body rp.exprs.nodes rp.exprs.slots
       rp.definitions rp.measures rp.root ra kids k1)
     (P := fun j => ∀ x, K[j]? = some x → Ann.Fits x.2.2.2 x.1) ?_ ?_ k0 hk0) ?_
   · intro j hj
@@ -230,7 +230,7 @@ theorem innermost_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
     simp only [bind_ok]
     obtain ⟨b, hb, hiff⟩ := Decide.fits_proof rp ra P A o.expr o.ann x.1 x.2.2.2 hin
       (hHE x (List.mem_of_getElem? hx)) horep.1 horep.2.2.2
-    have hb' : plan.scope.fits { exprs := { nodes := rp.exprs.nodes }, definitions := rp.definitions, measures := rp.measures, root := rp.root } ra o.expr o.ann = ok b := hb
+    have hb' : plan.scope.fits { exprs := { nodes := rp.exprs.nodes, slots := rp.exprs.slots }, definitions := rp.definitions, measures := rp.measures, root := rp.root } ra o.expr o.ann = ok b := hb
     rw [hb']
     simp only [bind_ok]
     cases hbb : b
@@ -351,12 +351,11 @@ theorem innermost_misfit_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
   · simp only [heq, ↓reduceIte]
     have hl : e.parts.length ≠ a.parts.length := fun h => heq (hne_iff.mpr h)
     obtain ⟨kids, hkids, hkrep⟩ := children_spec hin
-      { expr := v.expr, frames := 0#usize, in_body := v.in_body, ann := v.ann } e a hE hX hpl
+      { expr := v.expr, frames := 0#u128, in_body := v.in_body, ann := v.ann } e a hE hX hpl 0
+      (by simp)
     rw [hkids]
     simp only [bind_ok]
     have hkrep' : List.Forall₂ (OccurrenceRep rp ra) kids.val (kidsOf 0 b a e) := by
-      have h0 : (0#usize).val = 0 := rfl
-      simp only [h0] at hkrep
       rw [← hb]
       exact hkrep
     have hHE' : ∀ x ∈ kidsOf 0 b a e, P.HasExpr x.1 := fun x hx =>

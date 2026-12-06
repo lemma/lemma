@@ -17,7 +17,7 @@ open Lemma.Ir
 theorem gvc_size_places (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (names : Slice (Usize × Usize)) (os : Slice eval.outcome.Outcome) (os' : List Outcome)
     (hp : GvPure ctx heap c)
-    (hos : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap.cells.val) os.val os')
+    (hos : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap) os.val os')
     (nl : List (Nat × Nat))
     (hn : List.Forall₂ (fun (p : Usize × Usize) (q : Nat × Nat) =>
         NatRep p.1 q.1 ∧ NatRep p.2 q.2) names.val nl)
@@ -27,15 +27,15 @@ theorem gvc_size_places (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ct
     (hroom : heap.cells.val.length + names.val.length < Usize.max) :
     ∃ r heap', eval.units.size_places ctx heap names os = .ok (r, heap') ∧
       Lists.Grew ctx.program.exprs.nodes.val heap heap' (nl.zip os').length ∧
-      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap'.cells.val) r.val
+      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap') r.val
         (Ir.sizePlaces nl os') := by
-  obtain ⟨-, hW, hwf, -, -⟩ := hp
+  obtain ⟨-, -, hwf, -, -, hT⟩ := hp
   have hex' : ∀ q ∈ nl, ∃ i, ExprRep ctx.program.exprs.nodes.val i (.sizeOf q.1 q.2) := by
     intro q hq
     obtain ⟨i, mU, uU, h, hm, hu⟩ := hex q hq
     exact ⟨i, .sizeOf h hm hu⟩
   obtain ⟨⟨r, heap'⟩, hr, hg, hrep⟩ := s1_spec_exists
-    (F1.size_places_loop_spec hwf hW names os nl os' hn hos hex' (by omega))
+    (F1.size_places_loop_spec hwf hT names os nl os' hn hos hex' (by omega))
   simp only at hg hrep
   refine ⟨r, heap', ?_, hg, hrep⟩
   unfold eval.units.size_places
@@ -54,6 +54,6 @@ theorem gvSizeSmall_proof : GvSizeSmall := by
   rw [hr] at hr1
   simp only [ok.injEq, Prod.mk.injEq] at hr1
   obtain ⟨-, rfl⟩ := hr1
-  exact hg.2.2.2 hp.2.2.2.2
+  exact hg.2.2.2 hp.2.2.2.2.1
 
 end Lemma.Link

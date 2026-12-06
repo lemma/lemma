@@ -21,26 +21,26 @@ structure AtSInv (nodes : List ir.program.Node) (c : Ctx) (es : List Entry) (k :
   le : st.2.2.2.2.val ≤ segs.val.length
   ext : HeapExtends heap st.1
   len : st.1.cells.val.length ≤ heap.cells.val.length + 3 * st.2.2.2.2.val + 1
-  wf : WfHeap nodes st.1.cells.val
+  wf : WfHeap nodes st.1
   small : CellsSmall heap → CellsSmall st.1
   ex : ∃ (pre rest : Key) (I : Instance) (rs0 : List Place),
     k = pre ++ rest ∧ pre.length = st.2.2.2.2.val ∧
     InstanceAt c (Memo.ofEntries es) pre I rs0 ∧
-    InstanceRep nodes st.1.cells.val st.2.1.val I ∧ PathRep st.1.cells.val st.2.2.1.val pre ∧
-    List.Forall₂ (PlaceRep nodes st.1.cells.val) st.2.2.2.1.val rs0 ∧
+    InstanceRep nodes st.1 st.2.1.val I ∧ PathRep st.1 st.2.2.1.val pre ∧
+    List.Forall₂ (PlaceRep nodes st.1) st.2.2.2.1.val rs0 ∧
     st.2.2.2.1.val.length ≤ st.2.2.2.2.val
 
 /-- What `instance_at` ends with, whenever it ends. -/
 def AtSPost (nodes : List ir.program.Node) (c : Ctx) (es : List Entry) (k : Key)
     (heap : eval.heap.Heap) (r : eval.given.InstanceAt × eval.heap.Heap) : Prop :=
   HeapExtends heap r.2 ∧ r.2.cells.val.length ≤ heap.cells.val.length + 3 * k.length + 1 ∧
-    WfHeap nodes r.2.cells.val ∧
+    WfHeap nodes r.2 ∧
     match r.1 with
     | .Found j rs' => ∃ (I : Instance) (rs'' : List Place),
-        InstanceRep nodes r.2.cells.val j.val I ∧
-        List.Forall₂ (PlaceRep nodes r.2.cells.val) rs'.val rs'' ∧
+        InstanceRep nodes r.2 j.val I ∧
+        List.Forall₂ (PlaceRep nodes r.2) rs'.val rs'' ∧
         InstanceAt c (Memo.ofEntries es) k I rs'' ∧ rs'.val.length ≤ k.length
-    | .Need p => ∃ πp, PlaceRep nodes r.2.cells.val p πp
+    | .Need p => ∃ πp, PlaceRep nodes r.2 p πp
 
 /-- `AtSPost` with the cells small. -/
 def AtSPostS (nodes : List ir.program.Node) (c : Ctx) (es : List Entry) (k : Key)
@@ -70,12 +70,12 @@ theorem gv_atS_application (hApp : GvApplication)
     (r : ControlFlow (eval.heap.Heap × Usize × Usize × alloc.vec.Vec eval.outcome.Place × Usize)
       (eval.given.InstanceAt × eval.heap.Heap))
     (hr : eval.given.instance_at_loop0.body ctx.program.exprs ctx.program.definitions
-      ctx.program.measures ctx.program.root ctx.annotations ctx.request memo segs heap1 inst path
+      ctx.program.measures ctx.program.root ctx.annotations ctx.tables ctx.request memo segs heap1 inst path
       reads i = ok r) :
     AtSStep ctx.program.exprs.nodes.val c es k heap segs i r := by
   have hE' := hE
-  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
-  have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP
+  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
+  have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
   obtain ⟨hle, hext, hlen, hwf, hsm, pre, rest, I, rs0, hk, hpre, hat, hinst, hpath, hreads, hrl⟩ :=
     hinv
   simp only at hle hext hlen hwf hsm hpre hinst hpath hreads hrl
@@ -99,7 +99,7 @@ theorem gv_atS_application (hApp : GvApplication)
   rw [gv_index_ok hs] at hr
   simp only [bind_ok] at hr
   have hik : i.val + 1 ≤ k.length := by rw [hk, hrest]; simp [hpre]
-  have hr1 : heap1.cells.val.length < Usize.max := by omega
+  have hr1 : heap1.cells.val.length + 2 ≤ Usize.max := by omega
   obtain ⟨d, hd1, hd2⟩ := gv_spec_ok (gv_instance_definition hinst)
   rw [hd1] at hr
   simp only [bind_ok] at hr
@@ -123,12 +123,12 @@ theorem gv_atS_application (hApp : GvApplication)
     simp only [Prod.mk.injEq] at hfe
     obtain ⟨rfl, rfl⟩ := hfe
     simp only [uncurry] at hr
-    have hpl : PlaceRep ctx.program.exprs.nodes.val heap2'.cells.val
+    have hpl : PlaceRep ctx.program.exprs.nodes.val heap2'
         ({ frame := frame', expr := e1' } : eval.outcome.Place) ⟨I.frameOf ol, x⟩ :=
       ⟨by simpa [Instance.frameOf] using hfr, hex⟩
-    have hext02 : heap.cells.val <+: heap2'.cells.val := hext.trans hext2
+    have hext02 : HeapExtends heap heap2' := HeapSpec.heapExtends_trans hext hext2
     have hMemo2 := gv_memoRep_ext hext02 hMemo
-    obtain ⟨o1, ho1e, ho1⟩ := gv_spec_ok (gv_get hwf2 hWP hMemo2 hpl)
+    obtain ⟨o1, ho1e, ho1⟩ := gv_spec_ok (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
     rw [ho1e] at hr
     simp only [bind_ok] at hr
     cases o1 with
@@ -155,7 +155,7 @@ theorem gv_atS_application (hApp : GvApplication)
             obtain ⟨reads1, hreads1e, hreads1⟩ := gv_push_ok reads _ hrr
             rw [hreads1e] at hr
             simp only [bind_ok] at hr
-            have hr2 : heap2'.cells.val.length < Usize.max := by omega
+            have hr2 : heap2'.cells.val.length + 2 ≤ Usize.max := by omega
             obtain ⟨path1, heap3, hpp, hext3, hlen3, hwf3, hpr, hsm3⟩ :=
               gv_path_push_imp hI hwf2 hr2 (gv_pathRep_ext hext2 hpath)
                 hsr
@@ -175,7 +175,7 @@ theorem gv_atS_application (hApp : GvApplication)
             rw [hi4e] at hr
             simp only [bind_ok, ok.injEq] at hr
             subst hr
-            have hext03 : heap.cells.val <+: heap3.cells.val := hext02.trans hext3
+            have hext03 : HeapExtends heap heap3 := HeapSpec.heapExtends_trans hext02 hext3
             have hat' : InstanceAt c (Memo.ofEntries es) (pre ++ [Segment.application u.val]) J
                 (rs0 ++ [⟨I.frameOf ol, x⟩]) :=
               InstanceAt.app hat hev' hmo hJp rfl
@@ -186,7 +186,7 @@ theorem gv_atS_application (hApp : GvApplication)
             · rw [hk, hrest]; simp
             · simp [hpre, hi4']
             · rw [hreads1]
-              exact List.rel_append (gv_placesRep_ext (hext2.trans hext3) hreads)
+              exact List.rel_append (gv_placesRep_ext (HeapSpec.heapExtends_trans hext2 hext3) hreads)
                 (.cons (gv_placeRep_ext hext3 hpl) .nil)
             · simp [hreads1, hi4']; omega
           · rw [hj1] at hr

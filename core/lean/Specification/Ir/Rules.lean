@@ -211,37 +211,26 @@ noncomputable def Sources.dedup (ss : List Source) : List Source :=
 noncomputable def violationOf (S : List Source) : Option Outcome :=
   if h : S = [] then none else some (.violation S h)
 
-/-- The sources that the rule "all needed" gives: the final ones if there are any, otherwise
-all. -/
-def Sources.needed (ss : List Source) : List Source :=
-  if ss.any Source.IsFinal then ss.filter Source.IsFinal else ss
-
-/-- The sources that the rule "any may settle" gives: the `present` ones if there are any,
-otherwise all. -/
-def Sources.mayYet (ss : List Source) : List Source :=
-  if ss.any (fun s => !s.IsFinal) then ss.filter (fun s => !s.IsFinal) else ss
-
-/-- The violation of the operands that have none, by "all needed". -/
-noncomputable def Outcome.needed (os : List Outcome) : Option Outcome :=
-  violationOf (Sources.needed (Sources.dedup (os.flatMap Outcome.sources)))
-
-/-- The violation of the operands, by "any may settle". -/
-noncomputable def Outcome.mayYet (os : List Outcome) : Option Outcome :=
-  violationOf (Sources.mayYet (Sources.dedup (os.flatMap Outcome.sources)))
+/-- The violation of some outcomes: every source they hold, in the order of first read, without
+duplicates; none when every outcome is a value. -/
+noncomputable def Outcome.combined (os : List Outcome) : Option Outcome :=
+  violationOf (Sources.dedup (os.flatMap Outcome.sources))
 
 /-- A strict operator: the operation on the values when every operand is one; otherwise the
-violation of the operands that are, by "all needed". -/
+violation of the operands. -/
 noncomputable def strict (os : List Outcome) (f : List Value → Option Outcome) : Option Outcome :=
-  if os.all Outcome.IsVal then (os.mapM Outcome.value?).bind f else Outcome.needed os
+  if os.all Outcome.IsVal then (os.mapM Outcome.value?).bind f else Outcome.combined os
 
 /-- What a strict operator is when an operand has no value, and the operation is not applied. -/
-noncomputable def strictNoValue (os : List Outcome) : Option Outcome := Outcome.needed os
+noncomputable def strictNoValue (os : List Outcome) : Option Outcome := Outcome.combined os
 
-/-- `and` (absorbing `false`) and `or` (absorbing `true`), by their outcomes. -/
+/-- `and` (absorbing `false`) and `or` (absorbing `true`), by their outcomes: the absorbing value
+when an operand is it, otherwise the other value when every operand is a value, otherwise the
+violation of the operands. -/
 noncomputable def junction (absorbing : Bool) (os : List Outcome) : Option Outcome :=
   if os.any (Outcome.IsBool absorbing) then some (.val (.bool absorbing))
   else if os.all Outcome.IsVal then some (.val (.bool (!absorbing)))
-  else Outcome.mayYet os
+  else Outcome.combined os
 
 /-- The requirement that the primitive's cause is, for an operator and its operands. -/
 def Cause.requirement (op : Op) (vs : List Value) : Cause → Requirement

@@ -67,7 +67,7 @@ theorem shared_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annotati
       have hd' : d.val < P.definitions.length := by scalar_tac
       obtain ⟨D, hD⟩ : ∃ D, P.definitions[d.val]? = some D := ⟨P.definitions[d.val], by simp [hd']⟩
       have hdn : NatRep d d.val := ⟨rfl, by unfold nameLimit; omega⟩
-      obtain ⟨v2, hv2, hrep2⟩ := hocc rp ra P A d 0#usize d.val D hin' hdn hD
+      obtain ⟨v2, hv2, hrep2⟩ := hocc rp ra P A d 0#u128 0 d.val D hin' hdn hD (by simp)
       rw [hv2]
       simp only [bind_ok]
       have hocl : oc.val.length = d.val := by rw [hoc.length_eq]; simp

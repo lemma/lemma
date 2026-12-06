@@ -18,7 +18,7 @@ open Classical
 /-- Every value of an answer has a type of a well-formed type, whose definition is any. -/
 theorem entry_valty {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {es : List Entry}
     (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ (i : Nat) (e : Entry), es[i]? = some e → ∀ w, e.outcome = .val w →
       ∃ (Φ : Frame) (D : Nat) (T : Ty) (n : Nat), ValTy c.prog A Φ w T n ∧ T.WF c.prog D := by
   have hsnd : SoundIn c A (Memo.ofEntries es) := by
@@ -88,7 +88,7 @@ theorem dimBounded_of_valty {P : Program} {A : Annotations} {Φ : Frame} {w : Va
 the bound. -/
 theorem dimBounded_answer {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
     {es : List Entry} (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ e ∈ es, e.outcome.DimBounded := by
   intro e he
   obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
@@ -114,7 +114,7 @@ theorem typed_number_fits {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h : Ty
 /-- `NumsFit` for an answer of a planned program: its places are typed. -/
 theorem numsFit_answer {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
     {es : List Entry} (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     NumsFit es := by
   intro e he q hq
   rcases framed_all' hS hA hall e he with ⟨d, Γ, a, ns, -, -, T, hT⟩ | ⟨m, u, j, hp, -⟩
@@ -168,7 +168,7 @@ def PlacesInProgram (c : Ctx) (E : List Entry) : Prop :=
 
 theorem placesInProgram_answer {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
     {es : List Entry} (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     PlacesInProgram c es := by
   intro e he
   rcases framed_all' hS hA hall e he with ⟨d, Γ, a, ns, -, ho, -⟩ | ⟨m, u, j, hp, -⟩
@@ -223,7 +223,8 @@ theorem instDefined_answer {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup 
       e.outcome = .val w → InstDefinedIn c w := by
   intro es hA hcl e he w ho
   obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
-  obtain ⟨Φ, D, T, n, hv, hw⟩ := entry_valty hS hA hcl i es[i] (List.getElem?_eq_getElem hi) w ho
+  obtain ⟨Φ, D, T, n, hv, hw⟩ := entry_valty hS hA (fun i e h => (hcl i e h).imp_left swept_placedIn) i
+    es[i] (List.getElem?_eq_getElem hi) w ho
   exact instDefined_of_valty hv hw
 
 end Lemma.Machine

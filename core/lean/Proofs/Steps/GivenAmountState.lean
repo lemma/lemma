@@ -20,11 +20,11 @@ structure AmState (A : AmIn) (h1 : eval.heap.Heap) (reads : alloc.vec.Vec eval.o
     Prop where
   le : i ≤ A.fl.length
   ext : HeapExtends A.heap0 h1
-  wf : WfHeap A.nodes h1.cells.val
+  wf : WfHeap A.nodes h1
   small : CellsSmall h1
   len : h1.cells.val.length ≤ A.heap0.cells.val.length + A.growth i
-  reads : List.Forall₂ (PlaceRep A.nodes h1.cells.val) reads.val rjP
-  os : List.Forall₂ (OutcomeRep A.nodes h1.cells.val) os.val osP
+  reads : List.Forall₂ (PlaceRep A.nodes h1) reads.val rjP
+  os : List.Forall₂ (OutcomeRep A.nodes h1) os.val osP
   paths : PathsReadW A.c A.M A.w (A.ks.take i) osP rjP
 
 /-- What the result of the reading must be, whatever it is: the heap grows by at most the cost of
@@ -33,14 +33,14 @@ needed stands for a place. `rjP` and `osP` are what the first `i` paths gave. -/
 def AmSound (A : AmIn) (i : Nat) (rjP : List Place) (osP : List Outcome)
     (y : eval.outcome.Stepped × eval.heap.Heap) : Prop :=
   PathsReadW A.c A.M A.w (A.ks.take i) osP rjP →
-    HeapExtends A.heap0 y.2 ∧ WfHeap A.nodes y.2.cells.val ∧ CellsSmall y.2 ∧
+    HeapExtends A.heap0 y.2 ∧ WfHeap A.nodes y.2 ∧ CellsSmall y.2 ∧
     y.2.cells.val.length ≤ A.heap0.cells.val.length + A.cost ∧
     match y.1 with
     | .Done rs o =>
-      (∃ rs' o', DoneRep A.nodes y.2.cells.val rs o rs' o') ∧
-        ∀ rs' o', DoneRep A.nodes y.2.cells.val rs o rs' o' →
+      (∃ rs' o', DoneRep A.nodes y.2 rs o rs' o') ∧
+        ∀ rs' o', DoneRep A.nodes y.2 rs o rs' o' →
           ReadsSup A.c A.M A.Φ A.I A.l A.Tm (.elem (.measure A.M')) (.amount A.nq A.fl) rs' o'
-    | .Need q => ∃ πq, PlaceRep A.nodes y.2.cells.val q πq
+    | .Need q _ => ∃ πq, PlaceRep A.nodes y.2 q πq
 
 /-- The places that a reading of the amount reads, given what the first `i` paths gave and what the
 others give in an extension of the memo. -/
@@ -59,9 +59,9 @@ def AmCompl (A : AmIn) (i : Nat) (rjP : List Place) (osP : List Outcome)
     strict (osP ++ osT ++ osS) A.sup = some o' →
     ((∀ r ∈ AmReads A rjP rjT (osP ++ osT), A.M r ≠ none) →
       ∃ rs o heap', run = .ok (.Done rs o, heap') ∧
-        DoneRep A.nodes heap'.cells.val rs o (AmReads A rjP rjT (osP ++ osT)) o') ∧
+        DoneRep A.nodes heap' rs o (AmReads A rjP rjT (osP ++ osT)) o') ∧
     ((¬ ∀ r ∈ AmReads A rjP rjT (osP ++ osT), A.M r ≠ none) →
-      ∃ q heap' πq, run = .ok (.Need q, heap') ∧ PlaceRep A.nodes heap'.cells.val q πq ∧
+      ∃ q k heap' πq, run = .ok (.Need q k, heap') ∧ PlaceRep A.nodes heap' q πq ∧
         ∃ pre post, AmReads A rjP rjT (osP ++ osT) = pre ++ πq :: post ∧ A.M πq = none ∧
           ∀ r ∈ pre, A.M r ≠ none)
 

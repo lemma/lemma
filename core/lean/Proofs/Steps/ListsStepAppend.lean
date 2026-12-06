@@ -18,11 +18,9 @@ theorem stepAt_of_body_prem {fam : Expr → Prop}
     (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
       (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
       StepEnv ctx heap c L memo es →
-      PlaceRep ctx.program.exprs.nodes.val heap.cells.val place π → fam π.expr →
-      (∃ E : List Entry, IsAnswer c E ∧
-        (∀ i e, E[i]? = some e → Swept c (Memo.ofEntries E) e.place ∨ ReadLater E i) ∧
-        HasEntry E π) →
-      StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place) heap) :
+      PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
+      StepSide c (Memo.ofEntries es) π →
+      StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap) :
     StepAt fam := fun ctx heap c L memo es place π hE hpl hfam _ _ hP =>
   h ctx heap c L memo es place π hE hpl hfam hP
 
@@ -30,8 +28,8 @@ theorem stepAt_of_body {fam : Expr → Prop}
     (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
       (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
       StepEnv ctx heap c L memo es →
-      PlaceRep ctx.program.exprs.nodes.val heap.cells.val place π → fam π.expr →
-      StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place) heap) :
+      PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
+      StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap) :
     StepAt fam :=
   stepAt_of_body_prem fun ctx heap c L memo es place π hE hpl hfam _ =>
     h ctx heap c L memo es place π hE hpl hfam
@@ -63,15 +61,17 @@ theorem gets_of_ext {M M' : Memo} (hext : ∀ x v, M x = some v → M' x = some 
     subst this
     exact .cons hv (ih (fun r hr' => hall r (by simp [hr'])))
 
-theorem stepAt_listAppend (hG : Helper.gather) (hS : Pure.strict) :
+theorem stepAt_listAppend (hG : Helper.gather) :
     StepRefines.listAppend := by
   apply stepAt_of_body_prem
   intro ctx heap c L memo es place π hE hpl hfam hP
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hlenok : ∀ (rs' : List Place) (o' : Outcome), Step c (Memo.ofEntries es) π rs' o' →
       o'.listLen ≤ 2 ^ 30 := by
-    obtain ⟨E, hEa, hall, hent⟩ := hP
-    exact fun rs' o' hst => Lemma.Machine.listLen_of_step hE.2.2.2.2.1 hE.2.2.2.2.2.2.1 hEa hall hent hst
+    intro rs' o' hst
+    have h1 := (hP.cost rs' o' hst).2
+    have h2 : longest ≤ 2 ^ 30 := by unfold longest; norm_num
+    omega
   obtain ⟨Φ, e⟩ := π
   have hΦ := hpl.1
   have hop := hpl.2
@@ -117,7 +117,7 @@ theorem stepAt_listAppend (hG : Helper.gather) (hS : Pure.strict) :
     rw [step_eq_append hn]
     by_cases hdef : ∀ os', Gets (Memo.ofEntries es) [⟨Φ, xa⟩, ⟨Φ, xb⟩] os' →
         strict os' appendOut ≠ none
-    · have hch := step_append_char hG hS hE place a b Φ xa xb hΦ ha hb hdef
+    · have hch := step_append_char hG hE place a b Φ xa xb hΦ ha hb hdef
         (fun os' o' hg hs => hlenok _ _
           (Step.append hg hs))
       apply stepBody_of_char
@@ -162,7 +162,7 @@ theorem stepAt_listAppend (hG : Helper.gather) (hS : Pure.strict) :
         by_contra hcon
         exact hdef (fun os' hg hs => hcon ⟨os', hg, by simpa using hs⟩)
       obtain ⟨os', hgets, hnone⟩ := hdef'
-      obtain ⟨e', hfail⟩ := step_append_fail hG hS hE place a b Φ xa xb hΦ ha hb os' hgets hnone
+      obtain ⟨e', hfail⟩ := step_append_fail hG hE place a b Φ xa xb hΦ ha hb os' hgets hnone
       apply stepBody_of_char
       · intro s heap' hok
         rw [hfail] at hok; simp at hok

@@ -1,12 +1,18 @@
 module
 public import Proofs.Theorems
+public import Proofs.QueryFinite
 
-/-! The assumptions of every theorem of `Proofs/Theorems.lean`: Lean's own axioms only (`propext`,
-`Classical.choice`, `Quot.sound`). `cargo run -p xtask -- verified` fails on any other axiom, and on a
+/-! The assumptions of every theorem of `Proofs/Theorems.lean`, and of the finiteness of the query
+(`Proofs/QueryFinite.lean`): Lean's own axioms only (`propext`, `Classical.choice`, `Quot.sound`). `cargo run -p xtask -- verified` fails on any other axiom, and on a
 missing report. -/
 
 #print axioms Lemma.Proofs.answering
+#print axioms Lemma.Proofs.heapBytes
 #print axioms Lemma.Proofs.Answering.explain_swept
+#print axioms Lemma.Proofs.Answering.explain_placed
+#print axioms Lemma.Proofs.Answering.query_exact
+#print axioms Lemma.Proofs.Answering.must_exact
+#print axioms Lemma.Link.sweepInTotal
 #print axioms Lemma.Ir.failsComplete
 #print axioms Lemma.Ir.reportsExact
 #print axioms Lemma.Ir.reportsComplete_of
@@ -15,12 +21,12 @@ missing report. -/
 #print axioms Lemma.Ir.typeSoundness
 #print axioms Lemma.Ir.lengthSoundness
 #print axioms Lemma.Ir.answerExists_final
+#print axioms Lemma.Ir.totalExists_final
 #print axioms Lemma.Ir.answerWithinBound
 #print axioms Lemma.Ir.determinism
 #print axioms Lemma.Ir.explainAgrees
 #print axioms Lemma.Ir.explainOutcomes
 #print axioms Lemma.Ir.provenance
-#print axioms Lemma.Ir.sourcesPure
 #print axioms Lemma.Ir.sourcesTidy
 #print axioms Lemma.Ir.raisedOnce
 #print axioms Lemma.Ir.explains
@@ -43,6 +49,7 @@ missing report. -/
 #print axioms Lemma.Ir.suppliedAmounts
 #print axioms Lemma.Ir.suppliedSizes
 #print axioms Lemma.Ir.stability
+#print axioms Lemma.Ir.stabilityTotal
 #print axioms Lemma.Ir.framesSited
 #print axioms Lemma.Ir.rangeOrder
 #print axioms Lemma.Ir.primitiveSound
@@ -63,3 +70,22 @@ missing report. -/
 #print axioms Lemma.Ir.listKeys
 #print axioms Lemma.Ir.listKeys_eval
 #print axioms Lemma.Ir.finalIsFinal
+#print axioms Lemma.Ir.stabilityTotalExact
+#print axioms Lemma.Ir.done
+#print axioms Lemma.Ir.covering
+#print axioms Lemma.Ir.shrinking
+#print axioms Lemma.Ir.irrelevance
+#print axioms Lemma.Ir.unavoidable
+#print axioms Lemma.Ir.QueryFinite.reach_finite
+#print axioms Lemma.Ir.QueryFinite.inst_finite
+#print axioms Lemma.Ir.QueryFinite.elem_finite
+#print axioms Lemma.Ir.QueryFinite.list_finite
+#print axioms Lemma.Ir.QueryFinite.keys_finite
+#print axioms Lemma.Ir.QueryFinite.reach_finiteA
+#print axioms Lemma.Ir.QueryFinite.inst_finiteA
+#print axioms Lemma.Ir.QueryFinite.elem_finiteA
+#print axioms Lemma.Ir.QueryFinite.list_finiteA
+#print axioms Lemma.Ir.QueryFinite.keys_finiteA
+#print axioms Lemma.Ir.QueryFinite.reach_pattern
+#print axioms Lemma.Ir.QueryFinite.needed_pattern
+#print axioms Lemma.Ir.QueryFinite.known_pattern

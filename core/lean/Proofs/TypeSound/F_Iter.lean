@@ -21,7 +21,7 @@ theorem strict_cases {os : List Outcome} {f : List Value → Option Outcome} {o 
     | some vs =>
       rw [hm] at h
       exact Or.inr ⟨vs, rfl, by simpa using h⟩
-  · unfold Outcome.needed violationOf at h
+  · unfold Outcome.combined violationOf at h
     split at h
     · cases h
     · cases h

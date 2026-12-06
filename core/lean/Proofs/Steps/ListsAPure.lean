@@ -23,7 +23,7 @@ theorem slice_len_eq (vs : Slice Usize) (k : Usize) :
     apply UScalar.eq_of_val_eq
     simpa [Slice.len_val] using h
 
-theorem valuesRep_two {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {vs : Slice Usize}
+theorem valuesRep_two {nodes : List ir.program.Node} {cs : eval.heap.Heap} {vs : Slice Usize}
     {xs : List Value} (h : ValuesRep nodes cs vs xs) (h2 : vs.val.length = 2) :
     ∃ a b x y, vs.val = [a, b] ∧ xs = [x, y] ∧ ValueRep nodes cs a.val x ∧
       ValueRep nodes cs b.val y := by
@@ -41,7 +41,7 @@ theorem valuesRep_two {nodes : List ir.program.Node} {cs : List eval.heap.Cell} 
       rename_i x y
       exact ⟨a, b, x, y, hab, rfl, h1, h2'⟩
 
-theorem valuesRep_one {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {vs : Slice Usize}
+theorem valuesRep_one {nodes : List ir.program.Node} {cs : eval.heap.Heap} {vs : Slice Usize}
     {xs : List Value} (h : ValuesRep nodes cs vs xs) (h1 : vs.val.length = 1) :
     ∃ a x, vs.val = [a] ∧ xs = [x] ∧ ValueRep nodes cs a.val x := by
   unfold ValuesRep at h
@@ -54,7 +54,7 @@ theorem valuesRep_one {nodes : List ir.program.Node} {cs : List eval.heap.Cell} 
     rename_i x
     exact ⟨a, x, hab, rfl, h1⟩
 
-theorem valuesRep_length {nodes : List ir.program.Node} {cs : List eval.heap.Cell} {vs : Slice Usize}
+theorem valuesRep_length {nodes : List ir.program.Node} {cs : eval.heap.Heap} {vs : Slice Usize}
     {xs : List Value} (h : ValuesRep nodes cs vs xs) : vs.val.length = xs.length := by
   have := h.length_eq
   simpa using this
@@ -75,7 +75,7 @@ theorem pure_rangeOut : Pure.rangeOut := by
     exact ⟨_, _, rfl, hext, hw, .val hrep⟩
   · have hc : ¬ (Slice.len vs = 2#usize) := fun h => h2 (by simpa using (slice_len_eq vs 2#usize).mp h)
     simp only [hc, ↓reduceIte]
-    refine ⟨none, heap, rfl, List.prefix_refl _, henv.2.2.1, ?_⟩
+    refine ⟨none, heap, rfl, HeapSpec.heapExtends_refl _, henv.2.2.1, ?_⟩
     have : xs.length ≠ 2 := by omega
     match xs, this with
     | [], _ => simp [OptOutcomeRep, Ir.rangeOut]
@@ -97,10 +97,10 @@ theorem pure_endOut : Pure.endOut := by
     | bool h => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
     | num h hv hq => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
     | amt h hv hq hm => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
-    | text h hp => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
+    | text h _ hp => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
     | inst h hj => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
-    | list h ht => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
-    | keyed h hr => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
+    | list h _ ht => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
+    | keyed h _ _ hr => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
     | range h hl hh =>
       rw [given_index_cell heap a _ h]
       cases u
@@ -122,8 +122,8 @@ theorem gives_value_bool {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
     GivesOutcome ctx heap (do
         let (i3, heap1) ← eval.cells.value_bool heap b
         ok (some (eval.outcome.Outcome.Val i3), heap1)) (some (.val (.bool b))) := by
-  obtain ⟨hP, hWP, hwf, hδ, hroom, hsm⟩ := henv
-  have hlen1 : heap.cells.val.length < Usize.max := by unfold HeapRoom at hroom; omega
+  obtain ⟨hP, hWP, hwf, hδ, hroom, hsm, hT⟩ := henv
+  have hlen1 : heap.cells.val.length + 2 ≤ Usize.max := by unfold HeapRoom at hroom; omega
   have hbool := value_bool_spec heap b hwf hlen1
   obtain ⟨⟨v, heap1⟩, hr, hg, hv⟩ := spec_imp_exists hbool
   simp only [hr, Std.bind_ok]
@@ -139,8 +139,8 @@ theorem gives_bind2 {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {α : Type}
 
 theorem pure_memberOut : Pure.memberOut := by
   intro ctx heap c vs xs henv hvs
-  obtain ⟨hP, hWP, hwf, hδ, hroom, hsm⟩ := henv
-  have henv : PureEnv ctx heap c := ⟨hP, hWP, hwf, hδ, hroom, hsm⟩
+  obtain ⟨hP, hWP, hwf, hδ, hroom, hsm, hT⟩ := henv
+  have henv : PureEnv ctx heap c := ⟨hP, hWP, hwf, hδ, hroom, hsm, hT⟩
   unfold eval.lists.member_out
   have hlen := valuesRep_length hvs
   by_cases h2 : vs.val.length = 2
@@ -154,31 +154,31 @@ theorem pure_memberOut : Pure.memberOut := by
     | bool h =>
       rw [given_index_cell heap b _ h]
       simp only [Std.bind_ok]
-      exact ⟨none, heap, rfl, List.prefix_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
+      exact ⟨none, heap, rfl, HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
     | num h hv hq =>
       rw [given_index_cell heap b _ h]
       simp only [Std.bind_ok]
-      exact ⟨none, heap, rfl, List.prefix_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
+      exact ⟨none, heap, rfl, HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
     | amt h hv hq hm =>
       rw [given_index_cell heap b _ h]
       simp only [Std.bind_ok]
-      exact ⟨none, heap, rfl, List.prefix_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
+      exact ⟨none, heap, rfl, HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
     | text h hp =>
       rw [given_index_cell heap b _ h]
       simp only [Std.bind_ok]
-      exact ⟨none, heap, rfl, List.prefix_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
+      exact ⟨none, heap, rfl, HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
     | inst h hj =>
       rw [given_index_cell heap b _ h]
       simp only [Std.bind_ok]
-      exact ⟨none, heap, rfl, List.prefix_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
+      exact ⟨none, heap, rfl, HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
     | list h ht =>
       rw [given_index_cell heap b _ h]
       simp only [Std.bind_ok]
-      exact ⟨none, heap, rfl, List.prefix_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
+      exact ⟨none, heap, rfl, HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
     | keyed h hr =>
       rw [given_index_cell heap b _ h]
       simp only [Std.bind_ok]
-      exact ⟨none, heap, rfl, List.prefix_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
+      exact ⟨none, heap, rfl, HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩
     | @range _ lo hi xl xh h hl hh =>
       rw [given_index_cell heap b _ h]
       simp only [Std.bind_ok]
@@ -190,14 +190,14 @@ theorem pure_memberOut : Pure.memberOut := by
       cases r1 with
       | none =>
         cases hc1 : opCmp xl x with
-        | none => exact ⟨none, heap, rfl, List.prefix_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut, hc1]⟩
+        | none => exact ⟨none, heap, rfl, HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut, hc1]⟩
         | some _ => rw [hc1] at hm1; exact hm1.elim
       | some o1 =>
         cases r2 with
         | none =>
           cases hc2 : opCmp x xh with
           | none =>
-            exact ⟨none, heap, rfl, List.prefix_refl _, hwf, by
+            exact ⟨none, heap, rfl, HeapSpec.heapExtends_refl _, hwf, by
               simp only [OptOutcomeRep, Ir.memberOut]
               cases opCmp xl x <;> simp [hc2]⟩
           | some _ => rw [hc2] at hm2; exact hm2.elim
@@ -217,7 +217,7 @@ theorem pure_memberOut : Pure.memberOut := by
   · have hc : ¬ (Slice.len vs = 2#usize) := fun h => h2 (by simpa using (slice_len_eq vs 2#usize).mp h)
     have hb : (Slice.len vs != 2#usize) = true := by simpa using hc
     simp only [hb, ↓reduceIte]
-    refine ⟨none, heap, rfl, List.prefix_refl _, hwf, ?_⟩
+    refine ⟨none, heap, rfl, HeapSpec.heapExtends_refl _, hwf, ?_⟩
     have : xs.length ≠ 2 := by omega
     match xs, this with
     | [], _ => simp [OptOutcomeRep, Ir.memberOut]

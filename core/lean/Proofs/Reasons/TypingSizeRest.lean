@@ -260,7 +260,7 @@ theorem size_not_combination_spec {rp : ir.program.Program} (hW : WfProgram rp) 
       have hlt : k < Slice.len rows := (slice_len_lt rows k).mpr hk
       simp only [hlt, ↓reduceIte, alloc.vec.Vec.index_slice_index, vec_idx d hrd, slice_at k hkr,
         bind_ok, uncurry_apply_pair, vec_idx i1 hrt, vec_idx i2 hrr]
-      obtain ⟨b, hb, hbi⟩ := PremSpec_ok (PremFactorSize_spec rp hW.1 fsR rr.size
+      obtain ⟨b, hb, hbi⟩ := PremSpec_ok (PremFactorSize_spec rp hW.1.1 fsR rr.size
         (PremNode_of_rep hrrp.2))
       rw [hb]
       simp only [bind_ok]

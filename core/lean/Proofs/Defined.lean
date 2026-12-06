@@ -263,10 +263,10 @@ theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Ou
       (fun vs o' h1 h2 => keyedOut_fails h1 h2) with h1 | ⟨vs, hv, hsub, hkf⟩
     · exact Or.inl ((hk.reads_of h1).mono fun y hy => List.mem_cons_of_mem _ hy)
     · refine Or.inr (Fresh.mk hsub ?_ ⟨_, ts, rs', vs, rfl, hl, hva, hv ▸ hk, hkf⟩ ?_)
-      · obtain ⟨rows, _, ⟨v, hv', _⟩ | ⟨_, k, k', hv', _⟩⟩ := hkf
+      · obtain ⟨rows, _, ⟨v, hv', _⟩ | ⟨_, k, hv', _⟩⟩ := hkf
         · exact Or.inl ⟨v, hv'⟩
-        · exact Or.inr ⟨k, k', hv'⟩
-      · obtain ⟨rows, _, ⟨v, hv', _⟩ | ⟨_, k, k', hv', _⟩⟩ := hkf
+        · exact Or.inr ⟨k, hv'⟩
+      · obtain ⟨rows, _, ⟨v, hv', _⟩ | ⟨_, k, hv', _⟩⟩ := hkf
         · rw [hv']; simp
         · rw [hv']; simp
   | indexNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))

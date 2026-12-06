@@ -1,8 +1,8 @@
 module
 public import Proofs.Stability
 
-/-! Theorem 4, provenance, the lists of sources: the laws of `Sources.dedup`,
-`Sources.needed` and `Sources.mayYet` that the order of the sources of a violation rests on. -/
+/-! Theorem 4, provenance, the lists of sources: the laws of `Sources.dedup` that the order of the
+sources of a violation rests on. -/
 
 @[expose] public section
 
@@ -119,200 +119,25 @@ theorem Sources.dedup_of_nodup {l : List Source} (h : l.Nodup) : Sources.dedup l
   rw [Sources.dedup_eq, Sources.foldl_of_nodup l [] (by simpa using h)]
   simp
 
-/-! ## What `needed` and `mayYet` give -/
-
-theorem Sources.needed_nil : Sources.needed [] = [] := by simp [Sources.needed]
-
-theorem Sources.mayYet_nil : Sources.mayYet [] = [] := by simp [Sources.mayYet]
-
-theorem Sources.needed_ne_nil {ss : List Source} (h : ss ≠ []) : Sources.needed ss ≠ [] := by
-  unfold Sources.needed
-  split_ifs with hany
-  · obtain ⟨x, hx, hxf⟩ := List.any_eq_true.mp hany
-    exact List.ne_nil_of_mem (List.mem_filter.mpr ⟨hx, hxf⟩)
-  · exact h
-
-theorem Sources.needed_of_pure {ss : List Source}
-    (h : (∀ s ∈ ss, s.IsFinal = true) ∨ ∀ s ∈ ss, s.IsFinal = false) : Sources.needed ss = ss := by
-  unfold Sources.needed
-  rcases h with h | h
-  · split_ifs
-    · exact List.filter_eq_self.mpr h
-    · rfl
-  · have : ss.any Source.IsFinal = false := by
-      rw [Bool.eq_false_iff]
-      intro hany
-      obtain ⟨x, hx, hxf⟩ := List.any_eq_true.mp hany
-      rw [h x hx] at hxf
-      exact absurd hxf (by simp)
-    simp [this]
-
-theorem Sources.mayYet_of_pure {ss : List Source}
-    (h : (∀ s ∈ ss, s.IsFinal = true) ∨ ∀ s ∈ ss, s.IsFinal = false) : Sources.mayYet ss = ss := by
-  unfold Sources.mayYet
-  rcases h with h | h
-  · have : ss.any (fun s => !s.IsFinal) = false := by
-      rw [Bool.eq_false_iff]
-      intro hany
-      obtain ⟨x, hx, hxf⟩ := List.any_eq_true.mp hany
-      rw [h x hx] at hxf
-      exact absurd hxf (by simp)
-    simp [this]
-  · split_ifs
-    · exact List.filter_eq_self.mpr (fun x hx => by simp [h x hx])
-    · rfl
-
 /-! ## The sources that a strict operator gives -/
 
-/-- The sources that all needed give from the sources of the operands. -/
-noncomputable def Sources.nd (L : List Source) : List Source := Sources.needed (Sources.dedup L)
+theorem Sources.dedup_nil : Sources.dedup [] = [] := rfl
 
-theorem Sources.nd_nil : Sources.nd [] = [] := by
-  simp [Sources.nd, Sources.dedup_eq, Sources.needed_nil]
-
-theorem Sources.nd_eq_nil {L : List Source} (h : Sources.nd L = []) : L = [] := by
+theorem Sources.dedup_eq_nil {L : List Source} (h : Sources.dedup L = []) : L = [] := by
   by_contra hne
-  have : Sources.dedup L ≠ [] := by
-    obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ hne
-    exact List.ne_nil_of_mem (Sources.mem_dedup.mpr hx)
-  exact Sources.needed_ne_nil this h
+  obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ hne
+  have := Sources.mem_dedup.mpr hx
+  rw [h] at this
+  exact absurd this List.not_mem_nil
 
-theorem Sources.any_final_dedup (L : List Source) :
-    (Sources.dedup L).any Source.IsFinal = L.any Source.IsFinal := by
-  rw [Bool.eq_iff_iff]
-  simp only [List.any_eq_true, Sources.mem_dedup]
+theorem Sources.dedup_append_right (A B : List Source) :
+    Sources.dedup (A ++ Sources.dedup B) = Sources.dedup (A ++ B) := by
+  show (A ++ Sources.dedup B).foldl Sources.step [] = (A ++ B).foldl Sources.step []
+  rw [List.foldl_append, List.foldl_append, Sources.foldl_dedup]
 
-theorem Sources.nd_of_any {L : List Source} (h : L.any Source.IsFinal = true) :
-    Sources.nd L = (Sources.dedup L).filter Source.IsFinal := by
-  unfold Sources.nd Sources.needed
-  rw [Sources.any_final_dedup, h]
-  simp
-
-theorem Sources.nd_of_not_any {L : List Source} (h : L.any Source.IsFinal = false) :
-    Sources.nd L = Sources.dedup L := by
-  unfold Sources.nd Sources.needed
-  rw [Sources.any_final_dedup, h]
-  simp
-
-theorem Sources.filter_nd (L : List Source) :
-    (Sources.nd L).filter Source.IsFinal = Sources.dedup (L.filter Source.IsFinal) := by
-  by_cases h : L.any Source.IsFinal = true
-  · rw [Sources.nd_of_any h, List.filter_filter, Sources.dedup_filter]
-    congr 1
-    apply List.filter_congr
-    intro x _
-    simp
-  · have h' : L.any Source.IsFinal = false := by simpa using h
-    rw [Sources.nd_of_not_any h', Sources.dedup_filter]
-
-/-- A strict operator of the strict operators' outcomes gives what it gives of their operands. -/
-theorem Sources.nd_flatMap_nd (Ls : List (List Source)) :
-    Sources.nd (Ls.flatMap Sources.nd) = Sources.nd Ls.flatten := by
-  by_cases hF : Ls.flatten.any Source.IsFinal = true
-  · have hF' : (Ls.flatMap Sources.nd).any Source.IsFinal = true := by
-      obtain ⟨x, hx, hxf⟩ := List.any_eq_true.mp hF
-      obtain ⟨L, hL, hxL⟩ := List.mem_flatten.mp hx
-      refine List.any_eq_true.mpr ⟨x, List.mem_flatMap.mpr ⟨L, hL, ?_⟩, hxf⟩
-      have hLany : L.any Source.IsFinal = true := List.any_eq_true.mpr ⟨x, hxL, hxf⟩
-      rw [Sources.nd_of_any hLany]
-      exact List.mem_filter.mpr ⟨Sources.mem_dedup.mpr hxL, hxf⟩
-    rw [Sources.nd_of_any hF', Sources.nd_of_any hF, Sources.dedup_filter, Sources.dedup_filter,
-      List.filter_flatMap]
-    simp only [Sources.filter_nd]
-    have h1 := Sources.dedup_flatMap_dedup (Ls.map (List.filter Source.IsFinal))
-    rw [List.flatMap_map] at h1
-    rw [h1, List.filter_flatten]
-  · have hF' : Ls.flatten.any Source.IsFinal = false := by simpa using hF
-    have hL : ∀ L ∈ Ls, L.any Source.IsFinal = false := by
-      intro L hL
-      rw [Bool.eq_false_iff]
-      intro hany
-      obtain ⟨x, hx, hxf⟩ := List.any_eq_true.mp hany
-      have : Ls.flatten.any Source.IsFinal = true :=
-        List.any_eq_true.mpr ⟨x, List.mem_flatten.mpr ⟨L, hL, hx⟩, hxf⟩
-      rw [hF'] at this
-      exact absurd this (by simp)
-    have hE : Ls.flatMap Sources.nd = Ls.flatMap Sources.dedup :=
-      List.flatMap_congr (fun L hm => Sources.nd_of_not_any (hL L hm))
-    have hF'' : (Ls.flatMap Sources.dedup).any Source.IsFinal = false := by
-      rw [Bool.eq_false_iff]
-      intro hany
-      obtain ⟨x, hx, hxf⟩ := List.any_eq_true.mp hany
-      obtain ⟨L, hLm, hxL⟩ := List.mem_flatMap.mp hx
-      have : Ls.flatten.any Source.IsFinal = true :=
-        List.any_eq_true.mpr ⟨x, List.mem_flatten.mpr ⟨L, hLm, Sources.mem_dedup.mp hxL⟩, hxf⟩
-      rw [hF'] at this
-      exact absurd this (by simp)
-    rw [hE, Sources.nd_of_not_any hF'', Sources.nd_of_not_any hF', Sources.dedup_flatMap_dedup]
-
-theorem Sources.nd_singleton (a : Source) : Sources.nd [a] = [a] := by
-  unfold Sources.nd
-  rw [Sources.dedup_of_nodup (List.nodup_singleton a)]
-  apply Sources.needed_of_pure
-  cases h : a.IsFinal
-  · right; simpa using h
-  · left; simpa using h
-
-theorem Sources.singletons_flatMap_nd (A : List Source) :
-    (A.map fun a => [a]).flatMap Sources.nd = A := by
-  induction A with
-  | nil => rfl
-  | cons a A ih => simp [List.flatMap_cons, Sources.nd_singleton, ih]
-
-theorem Sources.singletons_flatten (A : List Source) : (A.map fun a => [a]).flatten = A := by
-  induction A with
-  | nil => rfl
-  | cons a A ih => simp [ih]
-
-theorem Sources.nd_append_right (A B : List Source) :
-    Sources.nd (A ++ Sources.nd B) = Sources.nd (A ++ B) := by
-  have h := Sources.nd_flatMap_nd ((A.map fun a => [a]) ++ [B])
-  simp only [List.flatMap_append, Sources.singletons_flatMap_nd, List.flatMap_cons,
-    List.flatMap_nil, List.append_nil, List.flatten_append, Sources.singletons_flatten,
-    List.flatten_cons, List.flatten_nil] at h
-  exact h
-
-theorem Sources.nd_append_left (A B : List Source) :
-    Sources.nd (Sources.nd A ++ B) = Sources.nd (A ++ B) := by
-  have h := Sources.nd_flatMap_nd ([A] ++ (B.map fun a => [a]))
-  simp only [List.flatMap_append, Sources.singletons_flatMap_nd, List.flatMap_cons,
-    List.flatMap_nil, List.append_nil, List.flatten_append, Sources.singletons_flatten,
-    List.flatten_cons, List.flatten_nil] at h
-  exact h
-
-theorem Sources.mem_nd {L : List Source} {x : Source} (h : x ∈ Sources.nd L) : x ∈ L := by
-  by_cases hF : L.any Source.IsFinal = true
-  · rw [Sources.nd_of_any hF] at h
-    exact Sources.mem_dedup.mp (List.mem_filter.mp h).1
-  · rw [Sources.nd_of_not_any (by simpa using hF)] at h
-    exact Sources.mem_dedup.mp h
-
-theorem Sources.final_mem_nd {L : List Source} {x : Source} (hx : x ∈ L) (hf : x.IsFinal = true) :
-    x ∈ Sources.nd L := by
-  have hF : L.any Source.IsFinal = true := List.any_eq_true.mpr ⟨x, hx, hf⟩
-  rw [Sources.nd_of_any hF]
-  exact List.mem_filter.mpr ⟨Sources.mem_dedup.mpr hx, hf⟩
-
-theorem Sources.nd_all_not_final {L : List Source} (h : ∀ x ∈ L, x.IsFinal = false) :
-    Sources.nd L = Sources.dedup L := by
-  apply Sources.nd_of_not_any
-  rw [Bool.eq_false_iff]
-  intro hany
-  obtain ⟨x, hx, hf⟩ := List.any_eq_true.mp hany
-  rw [h x hx] at hf
-  exact absurd hf (by simp)
-
-/-- A source that is not final is among those that all needed selects, when none of the sources
-is final, and then they are all. -/
-theorem Sources.nd_not_final {L : List Source} {x : Source} (hx : x ∈ Sources.nd L)
-    (hf : x.IsFinal = false) : ∀ y ∈ L, y.IsFinal = false := by
-  by_cases hF : L.any Source.IsFinal = true
-  · rw [Sources.nd_of_any hF] at hx
-    have := (List.mem_filter.mp hx).2
-    rw [hf] at this
-    exact absurd this (by simp)
-  · intro y hy
-    by_contra hyf
-    exact hF (List.any_eq_true.mpr ⟨y, hy, by simpa using hyf⟩)
+theorem Sources.dedup_append_left (A B : List Source) :
+    Sources.dedup (Sources.dedup A ++ B) = Sources.dedup (A ++ B) := by
+  show (Sources.dedup A ++ B).foldl Sources.step [] = (A ++ B).foldl Sources.step []
+  rw [List.foldl_append, List.foldl_append, Sources.foldl_dedup]
 
 end Lemma.Ir

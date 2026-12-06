@@ -27,17 +27,17 @@ theorem step_exists (E : PEnv c A L Lower Fr Inv π M) (hfr : FramedG c A π) :
     | sizeOf _ _ => exact absurd trivial (Typed.not_sizeOf ht)
     | _ =>
       first
-        | exact stepEx_leaf E rfl h trivial
-        | exact stepEx_read E rfl h trivial
-        | exact stepEx_apply E rfl h trivial
-        | exact stepEx_given E rfl h trivial
-        | exact ProgressUnitPrim.stepEx_unit E rfl h trivial
-        | exact ProgressUnitPrim.stepEx_prim E rfl h trivial
-        | exact stepEx_logic E rfl h trivial
-        | exact stepEx_iter E rfl h trivial
-        | exact stepEx_seek E rfl h trivial
-        | exact stepEx_fold E rfl h trivial
-        | exact ProgressKeyed.stepEx_keyed E rfl h trivial
-  · exact stepEx_sizeOf E hp hj hsz
+        | exact stepEx_leaf E.toPEnvB rfl h trivial
+        | exact stepEx_read E.toPEnvB rfl h trivial
+        | exact stepEx_apply E.toPEnvB rfl h trivial
+        | exact stepEx_given E.toPEnvB (WalkRules.of_rules E.rules) rfl h trivial
+        | exact ProgressUnitPrim.stepEx_unit E.toPEnvB rfl h trivial
+        | exact ProgressUnitPrim.stepEx_prim E.toPEnvB rfl h trivial
+        | exact stepEx_logic E.toPEnvB rfl h trivial
+        | exact stepEx_iter E.toPEnvB rfl h trivial
+        | exact stepEx_seek E.toPEnvB rfl h trivial
+        | exact stepEx_fold E.toPEnvB rfl h trivial
+        | exact ProgressKeyed.stepEx_keyed E.toPEnvB rfl h trivial
+  · exact stepEx_sizeOf E.toPEnvB hp hj hsz
 
 end Lemma.Ir

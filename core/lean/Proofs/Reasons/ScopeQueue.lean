@@ -140,14 +140,12 @@ theorem ann_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
       have hroom := hI.room hw hit
       have hpos := hw.pos it.1
       obtain ⟨kids, hkids, hkrep⟩ := children_spec hin
-        { expr := v.expr, frames := 0#usize, in_body := v.in_body, ann := v.ann } it.1.1 it.1.2.1
-        hvrep.1 hvrep.2.1 hpl
+        { expr := v.expr, frames := 0#u128, in_body := v.in_body, ann := v.ann } it.1.1 it.1.2.1
+        hvrep.1 hvrep.2.1 hpl 0 (by simp)
       rw [hkids]
       simp only [bind_ok]
       have hkrep' : List.Forall₂ (OccurrenceRep rp ra) kids.val
           (kidsOf 0 it.1.2.2 it.1.2.1 it.1.1) := by
-        have h0 : (0#usize).val = 0 := rfl
-        simp only [h0] at hkrep
         rw [← hvrep.2.2.1]
         exact hkrep
       step with ann_inner_spec rp ra L it nx hit kids hkrep' (by simp only [wB] at hroom hbig ⊢; omega)

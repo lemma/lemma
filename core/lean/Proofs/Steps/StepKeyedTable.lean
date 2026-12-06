@@ -15,16 +15,16 @@ namespace Lemma.Link.Lists
 
 open Lemma.Ir Classical
 
-theorem rowsRep_mem {nodes : List ir.program.Node} {cs : List eval.heap.Cell}
+theorem rowsRep_mem {nodes : List ir.program.Node} {cs : eval.heap.Heap} {vs : List Nat}
     (rows : List eval.heap.Row) :
-    ∀ rl, RowsRep nodes cs rows rl →
+    ∀ rl, RowsRep nodes cs vs rows rl →
       ∀ r ∈ rows, ∃ p ∈ rl, InstanceRep nodes cs r.instance.val p.1 := by
   induction rows with
   | nil => intro rl h r hr; simp at hr
   | cons r0 xs ih =>
     intro rl h r hr
     cases h with
-    | cons hi hk hr' =>
+    | cons hi _ hk hr' =>
       rcases List.mem_cons.mp hr with rfl | hr
       · exact ⟨_, List.mem_cons_self, hi⟩
       · obtain ⟨p, hp, hip⟩ := ih _ hr' r hr
@@ -70,34 +70,32 @@ theorem conflict_symm {a b : List Value} (h : Conflict a b) : Conflict b a := by
   obtain ⟨vs, h1, h2⟩ := h
   exact ⟨vs, h2, h1⟩
 
-theorem valueRep_keyed_cell {nodes : List ir.program.Node} {cells : List eval.heap.Cell} {v : Nat}
-    {x : Value} (hx : ValueRep nodes cells v x) {rows : alloc.vec.Vec eval.heap.Row}
-    (hc : cells[v]? = some (eval.heap.Cell.Keyed rows)) :
-    ∃ rl, x = .keyed rl ∧ RowsRep nodes cells rows.val rl := by
+theorem valueRep_keyed_cell {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : Nat}
+    {x : Value} (hx : ValueRep nodes heap v x) {s w : eval.heap.Span}
+    (hc : heap.cells.val[v]? = some (eval.heap.Cell.Keyed s w)) :
+    ∃ rl, x = .keyed rl ∧ RowsRep nodes heap (spanIds heap w) (spanOf heap.rows.val s) rl := by
   cases hx with
-  | keyed h hr =>
-    rename_i rows' rl
-    have : rows' = rows := by
-      rw [h] at hc; exact eval.heap.Cell.Keyed.inj (Option.some.inj hc)
-    subst this
+  | @keyed _ s' w' rl h _ _ hr =>
+    rw [h] at hc
+    obtain ⟨rfl, rfl⟩ := eval.heap.Cell.Keyed.inj (Option.some.inj hc)
     exact ⟨rl, rfl, hr⟩
   | _ => simp_all
 
 /-- The instances of the rows of a table, as cells of the heap, are at most one more than the
 distinct places that the keys of the elements read. -/
-theorem row_ids_card_le {nodes : List ir.program.Node} {cells : List eval.heap.Cell}
+theorem row_ids_card_le {nodes : List ir.program.Node} {cells : eval.heap.Heap}
     (hwf : WfHeap nodes cells) {c : Ctx} {M : Memo} {v : Nat} {x : Value} {ts : List Thunk}
     {pp : List Place} {os : List Outcome}
     (hx : ValueRep nodes cells v x) (hts : x.asList? = some ts) (hk : Keys c M ts pp os)
     (hTab : ∀ rl, x = .keyed rl → Distinct rl ∧
       ∀ r ∈ rl, c.prog.keyLen r.1.definition = some r.2.length)
     (S : Finset Usize)
-    (hS : ∀ i ∈ S, ∃ rows : alloc.vec.Vec eval.heap.Row,
-      cells[v]? = some (eval.heap.Cell.Keyed rows) ∧ ∃ r ∈ rows.val, r.instance = i) :
+    (hS : ∀ i ∈ S, ∃ rs w, cells.cells.val[v]? = some (eval.heap.Cell.Keyed rs w) ∧
+      ∃ r ∈ spanOf cells.rows.val rs, r.instance = i) :
     S.card ≤ 1 + pp.toFinset.card := by
   rcases Finset.eq_empty_or_nonempty S with rfl | ⟨i0, hi0⟩
   · simp
-  obtain ⟨rows0, hcell0, -⟩ := hS i0 hi0
+  obtain ⟨rs0, w0, hcell0, -⟩ := hS i0 hi0
   obtain ⟨rl, rfl, hr⟩ := valueRep_keyed_cell hx hcell0
   obtain ⟨hD, hL⟩ := hTab rl rfl
   have hts' : ts = rl.map fun r => Thunk.ready (.inst r.1) := by
@@ -105,11 +103,10 @@ theorem row_ids_card_le {nodes : List ir.program.Node} {cells : List eval.heap.C
   -- the instance of an element
   have hrowInst : ∀ i ∈ S, ∃ p ∈ rl, InstanceRep nodes cells i.val p.1 := by
     intro i hi
-    obtain ⟨rows1, hc1, r, hr1, rfl⟩ := hS i hi
-    have : rows1 = rows0 := by
-      rw [hcell0] at hc1; exact (eval.heap.Cell.Keyed.inj (Option.some.inj hc1)).symm
-    subst this
-    exact rowsRep_mem rows1.val rl hr r hr1
+    obtain ⟨rs1, w1, hc1, r, hr1, rfl⟩ := hS i hi
+    rw [hcell0] at hc1
+    obtain ⟨rfl, rfl⟩ := eval.heap.Cell.Keyed.inj (Option.some.inj hc1)
+    exact rowsRep_mem _ rl hr r hr1
   -- the keyless instances
   let Z : Finset Instance := ((rl.filter fun p => p.2 = []).map (·.1)).toFinset
   have hZ : Z.card ≤ 1 := by

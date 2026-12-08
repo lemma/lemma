@@ -350,8 +350,8 @@ fn is_boolean_literal(expr: &Expression) -> bool {
     boolean_literal_truth(expr).is_some()
 }
 
-/// Conjunct shape for ambiguous `and` detection (AST only). `not` needs no probe:
-/// `not x and y` does not parse, `not(x) and y` states its scope.
+/// Conjunct shape for ambiguous `and` detection (AST only). A `not` conjunct is
+/// `Other`: `not x and y` is `(not x) and y`, not a bare name mixed with `is false`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BoolConjunct {
     Bare,

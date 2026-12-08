@@ -40,7 +40,7 @@ data currency: text
   -> option "USD"
 
 data rate: ratio
-  -> maximum 100 percent
+  -> maximum 100%
 
 
 spec checkout
@@ -49,7 +49,7 @@ uses base: base_types
 
 data payment_currency: base.currency
 data discount_rate: base.rate
-  -> maximum 50 percent
+  -> maximum 50%
 ```
 
 The imported `data currency` declaration becomes the type for `payment_currency`; the local slot can add further constraints (`-> maximum 50%` on `discount_rate`).

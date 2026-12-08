@@ -95,11 +95,12 @@ fn text_with_backslashes_formats_as_written() {
     assert_eq!(again, formatted);
 }
 
-/// A bare `not` takes one operand: a `not` operand another operand follows keeps its
-/// parentheses, on one line and when the chain wraps.
+/// `not` binds tighter than `and`, so a `not` between two conjuncts is bare.
 #[test]
-fn not_operand_in_the_middle_of_a_chain_keeps_call_form() {
-    assert_comparison_operand_kept("a and not(b) and a");
+fn not_operand_in_the_middle_of_a_chain_is_bare() {
+    let src = "spec test data a: boolean data b: boolean rule x: a and not(b) and a";
+    assert_eq!(format_and_extract_rule_expr(src), "a and not b and a");
+    assert_comparison_operand_kept("a and not b and a");
 }
 
 #[test]
@@ -108,11 +109,15 @@ fn not_operand_last_in_a_chain_is_bare() {
 }
 
 #[test]
-fn not_operand_in_the_middle_of_a_wrapped_chain_keeps_call_form() {
+fn not_operand_in_the_middle_of_a_wrapped_chain_is_bare() {
     let src = "spec test data first_condition_is_met: boolean data second_condition_is_met: boolean data third_condition_is_met: boolean rule x: first_condition_is_met and not(second_condition_is_met) and third_condition_is_met";
     let formatted = format_source(src, lemma::SourceType::Volatile).unwrap();
     assert!(
-        formatted.contains("not(second_condition_is_met)"),
+        formatted.contains("not second_condition_is_met"),
+        "{formatted}"
+    );
+    assert!(
+        !formatted.contains("not(second_condition_is_met)"),
         "{formatted}"
     );
     let again = format_source(&formatted, lemma::SourceType::Volatile)
@@ -151,9 +156,32 @@ fn precedence_same_level_multiply_no_extra_parens() {
 }
 
 #[test]
-fn not_call_form_before_and() {
+fn not_before_and_is_bare() {
     let src = "spec test data a: true data b: true rule x: not (a) and b";
-    assert_eq!(format_and_extract_rule_expr(src), "not(a) and b");
+    assert_eq!(format_and_extract_rule_expr(src), "not a and b");
+    assert_comparison_operand_kept("not a and b");
+}
+
+#[test]
+fn not_before_or_is_bare() {
+    let src = "spec test data a: true data b: true rule x: not (a) or b";
+    assert_eq!(format_and_extract_rule_expr(src), "not a or b");
+    assert_comparison_operand_kept("not a or b");
+}
+
+#[test]
+fn not_around_or_keeps_parens() {
+    let src = "spec test data a: true data b: true rule x: not (a or b)";
+    assert_eq!(format_and_extract_rule_expr(src), "not(a or b)");
+}
+
+#[test]
+fn and_not_or_is_bare() {
+    let src = "spec test data a: boolean data b: boolean data c: boolean rule x: a and not(b) or c";
+    assert_eq!(format_and_extract_rule_expr(src), "a and not b or c");
+    let formatted = format_source(src, lemma::SourceType::Volatile).unwrap();
+    let again = format_source(&formatted, lemma::SourceType::Volatile).unwrap();
+    assert_eq!(again, formatted);
 }
 
 #[test]
@@ -163,10 +191,8 @@ fn not_call_form_around_and() {
 }
 
 #[test]
-fn not_bare_operand_followed_by_and_is_parse_error() {
-    let src = "spec test data a: true data b: true rule x: not a and b";
-    let err = format_source(src, lemma::SourceType::Volatile).unwrap_err();
-    assert!(err.to_string().contains("not(a) and b"), "{err}");
+fn not_bare_before_and_round_trips() {
+    assert_comparison_operand_kept("not a and b");
 }
 
 #[test]

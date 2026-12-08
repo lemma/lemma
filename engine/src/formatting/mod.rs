@@ -1079,6 +1079,22 @@ rule tax: rate * 21%
     }
 
     #[test]
+    fn test_format_source_constraint_args_use_percent_and_permille_shorthand() {
+        let source = r#"spec test
+
+data rate: ratio -> suggest 0.4% -> minimum 0.1% -> maximum 10%
+
+data share: ratio -> minimum 2.5%%
+"#;
+        let formatted =
+            format_source(source, crate::parsing::source::SourceType::Volatile).unwrap();
+        assert_eq!(
+            formatted,
+            "spec test\n\ndata rate: ratio\n  -> suggest 0.4%\n  -> minimum 0.1%\n  -> maximum 10%\n\ndata share: ratio\n  -> minimum 2.5%%\n"
+        );
+    }
+
+    #[test]
     fn test_format_groups_data_preserving_order() {
         // Data are deliberately mixed: the formatter keeps all regular data together
         // in original order, aligned

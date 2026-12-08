@@ -26,8 +26,8 @@ data principal: number
   -> minimum 0
 
 data annual_rate: ratio
-  -> minimum 0 percent
-  -> maximum 100 percent
+  -> minimum 0%
+  -> maximum 100%
 
 rule yearly_interest:
   principal * annual_rate

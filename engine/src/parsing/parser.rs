@@ -3964,7 +3964,11 @@ impl Parser {
             }
             ExprCont::PrefixArgumentEnd { keyword } => {
                 let argument = expr_of(value);
-                if !self.at_bare_argument_end()? {
+                // `not` binds tighter than `and` and `or`, so `not a or b` is
+                // `(not a) or b`. The chains outside this operand consume them.
+                let not_then_logic =
+                    keyword == "not" && self.at_any(&[TokenKind::And, TokenKind::Or])?;
+                if !not_then_logic && !self.at_bare_argument_end()? {
                     let tok = *self.peek()?;
                     return Err(self.error_at_token(
                         &tok,

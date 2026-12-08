@@ -2540,7 +2540,6 @@ data period: date range
             ("abs x as gram", "as"),
             ("sqrt x ^ 2", "^"),
             ("lower p + 1", "+"),
-            ("not ok and ok", "and"),
             ("not x > 1", ">"),
         ] {
             let message = prefix_parse_error(&format!(
@@ -2649,6 +2648,37 @@ rule out: not (x > 1)"#,
             not_comparison.at(*operand).kind(),
             ExpressionKind::Comparison(..)
         ));
+
+        let not_and = prefix_expression(
+            r#"spec test
+data ok: boolean
+rule out: not ok and ok"#,
+        );
+        let ExpressionKind::Logical { first, steps, .. } = not_and.root_kind() else {
+            panic!("not ok and ok must be a conjunction, got {not_and}");
+        };
+        assert!(
+            matches!(
+                not_and.at(*first).kind(),
+                ExpressionKind::LogicalNegation(..)
+            ),
+            "not applies to the first operand, got {not_and}"
+        );
+        assert_eq!(steps.len(), 1, "the second ok stays outside not");
+
+        let not_or = prefix_expression(
+            r#"spec test
+data ok: boolean
+rule out: not ok or ok"#,
+        );
+        let ExpressionKind::Logical { first, steps, .. } = not_or.root_kind() else {
+            panic!("not ok or ok must be a disjunction, got {not_or}");
+        };
+        assert!(matches!(
+            not_or.at(*first).kind(),
+            ExpressionKind::LogicalNegation(..)
+        ));
+        assert_eq!(steps.len(), 1);
     }
 
     fn arrow_expression(body: &str) -> Expression {

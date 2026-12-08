@@ -2,6 +2,20 @@
 
 Releases cover the Lemma engine, `lemma` CLI, OpenAPI crate, LSP, SDKs and VS Code extension. They all follow the same version everywhere. The release version is `[workspace.package] version` in the root `Cargo.toml`. Git tags follow `lemma-v{version}` (for example `lemma-v0.8.20`); releases before the rename used `cli-v{version}`. Draft notes for the next version quickly by running `cargo changelog` to print `git diff` / `git log` since the latest release tag (`xtask` `versions-diff`).
 
+## [0.11.5] - 2026-12-08
+
+`not` before `and` or `or` is the tight reading, and `lemma format` writes it that way. Ratio bounds format as `%` and `%%`.
+
+### Changed
+
+- **Bare `not` before `and` or `or`**: `not` binds tighter than both, so `not a or b` is `(not a) or b` and `a and not b or c` is `(a and (not b)) or c`. `not(a or b)` still negates the whole disjunction. `lemma format` writes the bare form, in the middle of a chain and when a long chain wraps (`a and not b and c`). A comparison or `->` after a bare `not` is still a parse error (`not(x > 3)`, `not (items -> ...)`), as is an operator after any other bare prefix (`abs x + 1`). Before, a bare `not` took one operand, `not a and b` did not parse, and the formatter kept `not(b)` whenever another operand followed.
+
+### Fixed
+
+- **Ratio constraints format as `%` and `%%`**: `lemma format` wrote `-> minimum 0 percent` and `-> minimum 2.5 permille`. It now writes `-> minimum 0%` and `-> minimum 2.5%%`.
+- **serde_json 1.0.157**: clears RUSTSEC-2026-0659 (non-UTF-8 error message when a `bool` map key fails to deserialize) so `cargo deny` passes.
+- **pin-project-lite 0.2.19**: `0.2.17` was yanked. Both lockfiles take 0.2.19.
+
 ## [0.11.4] - 2026-12-01
 
 Data is filled by one rule: every `uses` and every list row is its own instance of its spec, holding only the values written on it or supplied for it, and a row put in from an instance starts as a copy of it. A value is written once, a list takes the bindings of the `uses` it names, and evaluation data for an instance reaches the rows copied from it. `uses global` gives every spec of a repository one instance of a spec per evaluation. `uses -> with` can fill a field of one row a used spec writes. The Java / Kotlin and C# / .NET SDKs are removed. The language server opens the declaration a name refers to, a Zed extension runs it, and `lemma format` keeps expressions within 56 columns.

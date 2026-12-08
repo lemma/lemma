@@ -12,7 +12,7 @@ default-members = ["cli"]
 exclude = ["engine/fuzz", "engine/lsp/editors/zed"]
 
 [workspace.package]
-version = "0.11.4"
+version = "0.11.5"
 edition = "2021"
 authors = ["Ben Rogmans <ben@lemmabase.com>"]
 description = "A pure, declarative language for business rules."

@@ -22,7 +22,7 @@ Add the crate:
 
 ```toml
 [dependencies]
-lemma-engine = "0.11.4"
+lemma-engine = "0.11.5"
 ```
 
 ### Minimal example

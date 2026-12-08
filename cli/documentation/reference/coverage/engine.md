@@ -41,14 +41,14 @@ LLVM version: 21.1.3
 
 | Metric | Covered | Total | Percent |
 |--------|--------:|------:|--------:|
-| Lines | 75265 | 85341 | 88.19% |
-| Functions | 5808 | 6453 | 90.00% |
-| Regions | 111933 | 128017 | 87.44% |
+| Lines | 75293 | 85373 | 88.19% |
+| Functions | 5809 | 6454 | 90.01% |
+| Regions | 111979 | 128076 | 87.43% |
 
 ## Test run
 
-- Total: 4693
-- Passed: 4693
+- Total: 4697
+- Passed: 4697
 - Skipped: 0
 - Failed: 0
 
@@ -84,12 +84,12 @@ Sorted by line coverage ascending (weakest first). Only files under `src/` for t
 | `spec_set_id.rs` | 87.72 | 100.00 | 95.52 | 50/57 |
 | `computation/range.rs` | 88.10 | 94.12 | 83.33 | 185/210 |
 | `api/show.rs` | 88.13 | 85.90 | 89.29 | 854/969 |
-| `parsing/parser.rs` | 88.77 | 98.91 | 83.85 | 3526/3972 |
+| `parsing/parser.rs` | 88.78 | 98.91 | 83.86 | 3528/3974 |
 | `api/types.rs` | 88.80 | 96.77 | 90.44 | 317/357 |
 | `evaluation/compute.rs` | 88.88 | 88.89 | 87.51 | 935/1052 |
 | `planning/normalize.rs` | 89.07 | 91.10 | 88.16 | 2755/3093 |
 | `planning/show_expression.rs` | 89.09 | 85.71 | 90.03 | 400/449 |
-| `parsing/ast.rs` | 89.35 | 92.31 | 86.82 | 1359/1521 |
+| `parsing/ast.rs` | 89.36 | 92.31 | 86.72 | 1361/1523 |
 | `planning/ordered_dispatch.rs` | 89.87 | 94.44 | 89.18 | 408/454 |
 | `string_distance.rs` | 90.48 | 83.33 | 93.22 | 57/63 |
 | `evaluation/list_ops.rs` | 90.75 | 100.00 | 87.89 | 353/389 |
@@ -100,14 +100,14 @@ Sorted by line coverage ascending (weakest first). Only files under `src/` for t
 | `evaluation/explanations.rs` | 92.07 | 92.31 | 91.21 | 697/757 |
 | `computation/rational.rs` | 92.27 | 98.55 | 89.33 | 1206/1307 |
 | `evaluation/mod.rs` | 92.31 | 84.80 | 90.96 | 2148/2327 |
-| `formatting/mod.rs` | 92.56 | 100.00 | 91.28 | 1294/1398 |
+| `formatting/mod.rs` | 92.62 | 100.00 | 91.32 | 1305/1409 |
 | `planning/normalize/rewrite.rs` | 92.73 | 97.92 | 92.53 | 1339/1444 |
 | `registry.rs` | 92.76 | 97.53 | 94.50 | 999/1077 |
-| `parsing/mod.rs` | 92.96 | 99.26 | 89.22 | 2021/2174 |
+| `parsing/mod.rs` | 92.84 | 99.26 | 89.06 | 2036/2193 |
 | `planning/typing.rs` | 93.12 | 98.33 | 90.87 | 1082/1162 |
 | `evaluation/rows.rs` | 93.21 | 87.50 | 92.31 | 151/162 |
 | `limits.rs` | 93.27 | 100.00 | 83.45 | 97/104 |
-| `formatting/expression.rs` | 93.45 | 98.48 | 93.52 | 871/932 |
+| `formatting/expression.rs` | 93.44 | 98.48 | 93.50 | 869/930 |
 | `engine.rs` | 93.49 | 92.41 | 93.32 | 2829/3026 |
 | `quality.rs` | 93.96 | 97.80 | 90.60 | 887/944 |
 | `planning/spec_value.rs` | 93.99 | 86.67 | 94.55 | 344/366 |
@@ -136,4 +136,4 @@ Sorted by line coverage ascending (weakest first). Only files under `src/` for t
 - [Engine integration test catalog](../../../engine/tests/README.md) — qualitative map of scenarios and subsystem overlap clusters
 - [CLI test coverage](cli.md)
 - [Engine benchmarks](../benchmarks/engine.md)
-<!-- coverage-input-digest: d250b87139772229 -->
+<!-- coverage-input-digest: 8c08b5ab274b62c0 -->

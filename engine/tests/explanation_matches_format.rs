@@ -234,7 +234,7 @@ fn binary_operands_use_call_form_on_both_sides() {
         ("items -> sum cost", "items -> sum cost"),
         ("sqrt n", "sqrt n"),
         ("n > 0 and not flag", "n > 0 and not flag"),
-        ("(not flag) and n > 0", "not(flag) and n > 0"),
+        ("(not flag) and n > 0", "not flag and n > 0"),
     ] {
         let code = order_spec(body);
         let (formatted, _) = formatted_out(&code);

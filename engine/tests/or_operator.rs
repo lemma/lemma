@@ -373,7 +373,8 @@ rule selected: rows -> where((amount > 5 and amount < 10) or amount is 3)
     assert!(formatted.contains("a or b and c"), "{formatted}");
     assert!(formatted.contains("rule forced_parens:"), "{formatted}");
     assert!(formatted.contains("(a or b) and c"), "{formatted}");
-    assert!(formatted.contains("not(a) or b"), "{formatted}");
+    assert!(formatted.contains("not a or b"), "{formatted}");
+    assert!(!formatted.contains("not(a) or b"), "{formatted}");
     assert!(formatted.contains("a or not b"), "{formatted}");
     assert!(
         formatted.contains("rows\n    -> where(amount > 5 and amount < 10 or amount is 3)"),
@@ -481,19 +482,21 @@ rule r: a or b
 }
 
 #[test]
-fn prefix_not_then_or_is_a_parse_error() {
-    let error = load_error(
+fn bare_not_before_or_negates_one_operand() {
+    let engine = load(
         r#"
 spec prefix
-data a: boolean
-data b: boolean
-rule r: not a or b
+rule bare_or: not true or true
+rule grouped_or: not(true or true)
+rule bare_and: not false and false
+rule cross: false and not true or true
 "#,
     );
-    assert!(
-        error.contains("found 'or'"),
-        "expected prefix error naming 'or', got: {error}"
-    );
+    let response = evaluate(&engine, "prefix", &[]);
+    assert_eq!(result(&response, "bare_or"), "true");
+    assert_eq!(result(&response, "grouped_or"), "false");
+    assert_eq!(result(&response, "bare_and"), "false");
+    assert_eq!(result(&response, "cross"), "true");
 }
 
 #[test]

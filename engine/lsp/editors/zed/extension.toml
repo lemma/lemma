@@ -1,6 +1,6 @@
 id = "lemma"
 name = "Lemma"
-version = "0.11.4"
+version = "0.11.5"
 schema_version = 1
 authors = ["Ben Rogmans <ben@lemmabase.com>"]
 description = "Lemma language support: syntax highlighting, diagnostics, completion, go to definition, and formatting via the Lemma language server"
@@ -8,7 +8,7 @@ repository = "https://github.com/lemma/lemma"
 
 [grammars.lemma]
 repository = "https://github.com/lemma/lemma"
-rev = "ebe328c2d6eae81a0ecc46d54d54a5e61f540cb3"
+rev = "ff30b74567acd2b57f213eb7f0fccc2408086753"
 path = "engine/lsp/editors/zed/grammars/tree-sitter-lemma"
 
 [language_servers.lemma]

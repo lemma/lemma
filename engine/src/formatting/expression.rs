@@ -340,9 +340,11 @@ fn ends_with_bare_argument<'a, N: SyntaxNode<'a>>(mut node: N) -> bool {
                 Some(Associativity::Left),
             ),
             SyntaxView::Reciprocal(right) => right_spine(right, my_prec, Some(Associativity::Left)),
-            SyntaxView::Prefix(_, operand) | SyntaxView::Not(operand) => {
-                TailStep::Decided(is_prefix_bare_operand(operand))
-            }
+            SyntaxView::Prefix(_, operand) => TailStep::Decided(is_prefix_bare_operand(operand)),
+            // `not` binds tighter than `and` and `or`, so a bare `not` may be
+            // followed by either. Call form would print parentheses the parser
+            // no longer needs.
+            SyntaxView::Not(_) => TailStep::Decided(false),
             SyntaxView::Atom { .. }
             | SyntaxView::ImplicitRowValue
             | SyntaxView::UnitConversion(..)
@@ -438,8 +440,8 @@ fn push_parenthesized<'a, N: SyntaxNode<'a>>(out: &mut Vec<Piece<'a, N>>, node: 
 /// Operand of a binary operator. Precedence decides parentheses.
 ///
 /// An operand ending in a bare argument uses call form on either side, so both
-/// operands read alike: `sqrt(4) * sqrt(9)`, `2 * lines -> sum(qty)`. On the right,
-/// `not` keeps its bare form: `a and not b`. On the left it cannot: `not(a) and b`.
+/// operands read alike: `sqrt(4) * sqrt(9)`, `2 * lines -> sum(qty)`. `not` stays
+/// bare: it binds tighter than `and` and `or`, so `not a and b` is `(not a) and b`.
 fn binary_operand<'a, N: SyntaxNode<'a>>(
     out: &mut Vec<Piece<'a, N>>,
     child: N,
@@ -457,13 +459,9 @@ fn binary_operand<'a, N: SyntaxNode<'a>>(
         return;
     }
     // An operand something follows ends in call form when it ends with a bare
-    // argument: `not(b) and c`, since `not b and c` does not parse.
-    let call_form = match side {
-        OperandSide::Left | OperandSide::Inner => ends_with_bare_argument(child),
-        OperandSide::Right => {
-            !matches!(child.view(), SyntaxView::Not(_)) && ends_with_bare_argument(child)
-        }
-    };
+    // argument: `sqrt(b) * c`, since `sqrt b * c` does not parse. `not` is not
+    // such an argument: `not b and c` parses.
+    let call_form = ends_with_bare_argument(child);
     out.push(Piece::Node {
         node: child,
         alternate: call_form,

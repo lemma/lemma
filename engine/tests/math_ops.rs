@@ -366,7 +366,7 @@ fn test_operator_after_bare_prefix_operand_is_parse_error() {
         ("abs x + 1", "`abs(a) + b`"),
         ("sqrt 16 * 2", "`sqrt(a) * b`"),
         ("not x > 3", "`not(a > b)`"),
-        ("not express and express", "`not(a) and b`"),
+        ("abs x or true", "found 'or'"),
     ] {
         let code = format!("spec test\ndata x: 1.2\ndata express: boolean\nrule r: {body}");
         let mut engine = Engine::new();

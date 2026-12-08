@@ -1997,9 +1997,11 @@ impl<'a> fmt::Display for AsLemmaSource<'a, CommandArg> {
             CommandArg::Literal(Value::Number(d)) => {
                 write!(f, "{}", group_digits(&d.to_string()))
             }
-            CommandArg::Literal(Value::NumberWithUnit(d, unit)) => {
-                write!(f, "{} {}", group_digits(&d.to_string()), unit)
-            }
+            CommandArg::Literal(Value::NumberWithUnit(d, unit)) => match unit.as_str() {
+                "percent" => write!(f, "{}%", group_digits(&d.to_string())),
+                "permille" => write!(f, "{}%%", group_digits(&d.to_string())),
+                unit => write!(f, "{} {}", group_digits(&d.to_string()), unit),
+            },
             CommandArg::Literal(value) => write!(f, "{}", AsLemmaSource(value)),
             CommandArg::Label(s) => write!(f, "{}", s),
             CommandArg::UnitExpr(unit_arg) => write!(f, "{}", unit_arg),

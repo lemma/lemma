@@ -24,9 +24,9 @@ Numbers are produced by `cargo benchmarks engine`. Hand-written Lemma specs and 
 ## Environment
 
 - Host: `Linux 7.2.15-1-omarchy x86_64`
-- Lemma git SHA: `a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b`
-- Generated (UTC): `2026-11-21T12:39:30Z`
-- Python: `Python 3.14.8`
+- Lemma git SHA: `b40c0fb1bdbbd9b71f4f176e76772f32000a3c15`
+- Generated (UTC): `2026-12-08T21:48:20Z`
+- Python: `Python 3.14.10`
 - Rustc:
 
 ```
@@ -45,17 +45,17 @@ One-time cost per spec load. Not included in the Python/Lemma latency ratio; amo
 
 | Spec | Median | Std dev |
 |------|-------:|--------:|
-| `bench_shipping` | 1.309 ms | 20.02 us |
-| `bench_pricing` | 1.745 ms | 21.80 us |
-| `bench_order_pipeline` | 2.682 ms | 24.42 us |
+| `bench_shipping` | 1.355 ms | 9.55 us |
+| `bench_pricing` | 1.845 ms | 21.31 us |
+| `bench_order_pipeline` | 2.823 ms | 35.21 us |
 
 ## Latency
 
 | Spec | Terminal rule | Lemma median | Lemma std dev | Python median | Python iter | Python std dev | Python / Lemma |
 |------|---------------|-------------:|--------------:|--------------:|------------:|---------------:|---------------:|
-| `bench_shipping` | `total` | 8.25 us | 546 ns | 5.09 us | 10000 | 277 ns | 0.6167 |
-| `bench_pricing` | `total` | 20.00 us | 443 ns | 15.31 us | 10000 | 2.28 us | 0.7655 |
-| `bench_order_pipeline` | `grand_total` | 33.65 us | 430 ns | 27.14 us | 10000 | 4.60 us | 0.8064 |
+| `bench_shipping` | `total` | 8.37 us | 273 ns | 6.62 us | 10000 | 903 ns | 0.7910 |
+| `bench_pricing` | `total` | 19.92 us | 434 ns | 20.05 us | 10000 | 1.70 us | 1.006 |
+| `bench_order_pipeline` | `grand_total` | 34.68 us | 242 ns | 35.15 us | 10000 | 2.60 us | 1.014 |
 
 ## Explain latency (`evaluate_explain`)
 
@@ -63,25 +63,25 @@ Same fixtures and terminal rules as the latency table, with `explain: true`. Rat
 
 | Spec | Terminal rule | `evaluate` median | `evaluate_explain` median | Explain / `evaluate` |
 |------|---------------|------------------:|--------------------------:|---------------------:|
-| `bench_shipping` | `total` | 8.25 us | 95.75 us | 11.61 |
-| `bench_pricing` | `total` | 20.00 us | 199.48 us | 9.972 |
-| `bench_order_pipeline` | `grand_total` | 33.65 us | 438.26 us | 13.02 |
+| `bench_shipping` | `total` | 8.37 us | 105.07 us | 12.55 |
+| `bench_pricing` | `total` | 19.92 us | 216.76 us | 10.88 |
+| `bench_order_pipeline` | `grand_total` | 34.68 us | 477.12 us | 13.76 |
 
 ## Memory (per `evaluate` call)
 
 | Spec | Iterations | Allocations/eval | Bytes allocated/eval | Reallocations/eval |
 |------|-----------:|-----------------:|---------------------:|-------------------:|
-| `bench_shipping` | 1000 | 45.00 | 19345 | 4.00 |
-| `bench_pricing` | 1000 | 76.00 | 35470 | 6.00 |
-| `bench_order_pipeline` | 1000 | 148.00 | 52307 | 6.00 |
+| `bench_shipping` | 1000 | 45.00 | 19241 | 4.00 |
+| `bench_pricing` | 1000 | 76.00 | 35366 | 6.00 |
+| `bench_order_pipeline` | 1000 | 148.00 | 52203 | 6.00 |
 
 ## Memory (per compile, parse + plan)
 
 | Spec | Iterations | Allocations/plan | Bytes allocated/plan | Reallocations/plan |
 |------|-----------:|-----------------:|---------------------:|-------------------:|
-| `bench_shipping` | 50 | 17484.00 | 2401067 | 312.00 |
-| `bench_pricing` | 50 | 20619.00 | 2890995 | 519.00 |
-| `bench_order_pipeline` | 50 | 28093.00 | 3981889 | 1230.00 |
+| `bench_shipping` | 50 | 17631.00 | 2410622 | 326.00 |
+| `bench_pricing` | 50 | 20982.00 | 2912807 | 547.00 |
+| `bench_order_pipeline` | 50 | 28742.00 | 4020928 | 1292.00 |
 
 ## Numerical accuracy
 
@@ -89,7 +89,7 @@ Same fixtures and terminal rules as the latency table, with `explain: true`. Rat
 
 ## Python implementation
 
-Hand-written ports of the three Lemma specs live in [`engine/benches/python/business_rules`](https://github.com/lemma/lemma/tree/a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b/engine/benches/python/business_rules). Each module exports `Inputs`, `Outputs`, `TERMINAL_RULE`, `build_inputs(raw)`, `compute_terminal(inputs)`, and `compute(inputs)`. Standard library only (`fractions`, `dataclasses`, `importlib`, `time`, `gc`, `pathlib`, `statistics`). The Python benchmark harness is [`engine/benches/python/benchmark.py`](https://github.com/lemma/lemma/blob/a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b/engine/benches/python/benchmark.py).
+Hand-written ports of the three Lemma specs live in [`engine/benches/python/business_rules`](https://github.com/lemma/lemma/tree/b40c0fb1bdbbd9b71f4f176e76772f32000a3c15/engine/benches/python/business_rules). Each module exports `Inputs`, `Outputs`, `TERMINAL_RULE`, `build_inputs(raw)`, `compute_terminal(inputs)`, and `compute(inputs)`. Standard library only (`fractions`, `dataclasses`, `importlib`, `time`, `gc`, `pathlib`, `statistics`). The Python benchmark harness is [`engine/benches/python/benchmark.py`](https://github.com/lemma/lemma/blob/b40c0fb1bdbbd9b71f4f176e76772f32000a3c15/engine/benches/python/benchmark.py).
 
 ## Inputs
 
@@ -97,7 +97,7 @@ All fixtures share `effective = 2026-01-01T00:00:00Z` (no timezone). Input value
 
 ### `bench_shipping`
 
-Lemma source: [`engine/benches/specs/shipping.lemma`](https://github.com/lemma/lemma/blob/a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b/engine/benches/specs/shipping.lemma). Python module: `business_rules.shipping`.
+Lemma source: [`engine/benches/specs/shipping.lemma`](https://github.com/lemma/lemma/blob/b40c0fb1bdbbd9b71f4f176e76772f32000a3c15/engine/benches/specs/shipping.lemma). Python module: `business_rules.shipping`.
 
 | Field | Value |
 |-------|-------|
@@ -107,7 +107,7 @@ Lemma source: [`engine/benches/specs/shipping.lemma`](https://github.com/lemma/l
 
 ### `bench_pricing`
 
-Lemma source: [`engine/benches/specs/pricing.lemma`](https://github.com/lemma/lemma/blob/a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b/engine/benches/specs/pricing.lemma). Python module: `business_rules.pricing`.
+Lemma source: [`engine/benches/specs/pricing.lemma`](https://github.com/lemma/lemma/blob/b40c0fb1bdbbd9b71f4f176e76772f32000a3c15/engine/benches/specs/pricing.lemma). Python module: `business_rules.pricing`.
 
 | Field | Value |
 |-------|-------|
@@ -122,7 +122,7 @@ Lemma source: [`engine/benches/specs/pricing.lemma`](https://github.com/lemma/le
 
 ### `bench_order_pipeline`
 
-Lemma source: [`engine/benches/specs/order_pipeline.lemma`](https://github.com/lemma/lemma/blob/a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b/engine/benches/specs/order_pipeline.lemma). Python module: `business_rules.order_pipeline`.
+Lemma source: [`engine/benches/specs/order_pipeline.lemma`](https://github.com/lemma/lemma/blob/b40c0fb1bdbbd9b71f4f176e76772f32000a3c15/engine/benches/specs/order_pipeline.lemma). Python module: `business_rules.order_pipeline`.
 
 | Field | Value |
 |-------|-------|

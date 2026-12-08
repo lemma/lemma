@@ -186,8 +186,8 @@ data status: text
   -> option "inactive"
 
 data discount: ratio
-  -> minimum 0 percent
-  -> maximum 100 percent
+  -> minimum 0%
+  -> maximum 100%
 ```
 
 **Primitive types:** `boolean`, `number`, `measure` (with units; elapsed time and calendar periods via `uses lemma units`: `units.duration`, `units.calendar`, …), `text`, `date`, `time`, `ratio`, **ranges** (`date range`, `number range`, `measure range`, …, plus named `<type> range`) and **lists** (`money list`, or a list of spec instances).

@@ -136,13 +136,13 @@ See [Veto](../learn/types_and_units.md#veto) to learn more about `veto` with for
 | `not`    | Logical NOT | `not is_suspended`, `not(score >= 70)` |
 
 
-`or` binds looser than `and`: `a or b and c` is `a or (b and c)`. `not` before `and` or `or` takes the call form: `not(a) or b`.
+`or` binds looser than `and`: `a or b and c` is `a or (b and c)`. `not` binds tighter than both: `not a or b` is `(not a) or b`, and `not a and b` is `(not a) and b`. `not(a or b)` negates the whole disjunction.
 
 `and` and `or` are order-independent for their absorbing operand. A `false` operand decides `and`, and a `true` operand decides `or`, whatever the other operands are, so a missing or vetoed sibling does not matter. Without an absorbing operand, the first missing or vetoed operand in source order decides the result.
 
 ### Mathematical
 
-Prefix operators (and `not`) take their argument in one of two forms. **Call form** `abs(x)` (a space before `(` is allowed): the argument ends at the matching `)`, and operators after it apply to the result, so `abs(x) + 1` adds to the absolute value and `abs (x + 1)` takes the absolute value of the sum. **Bare form** `abs x`: the argument is exactly one operand (a literal, reference, range literal, parenthesised expression, or another bare prefix operator such as `abs sqrt x`), and only `->`, `then`, `unless`, `)`, `,` or the end of the expression may follow it. A `->` after it applies to the prefix result: `abs saldo -> floor 1 eur` floors `abs saldo`. `not` is the exception: `not x -> any` is a parse error; write `not (x -> any)`. `abs x + 1`, `abs x as gram`, `sqrt x ^ 2`, `not x > 3` and `not a and b` are parse errors that suggest both readings (`abs(x + 1)` or `abs(x) + 1`). A bare argument never starts with a sign: write `abs(-1)`. The formatter writes the bare form when it is allowed and the call form otherwise. `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log` and `exp` require a **number**. `abs` also accepts a **measure** or a **ratio**, and the unit is preserved. Rounding is postfix only (see **Rounding**). `lower` and `upper` require a **range** (see [Range endpoints](#range-endpoints)).
+Prefix operators (and `not`) take their argument in one of two forms. **Call form** `abs(x)` (a space before `(` is allowed): the argument ends at the matching `)`, and operators after it apply to the result, so `abs(x) + 1` adds to the absolute value and `abs (x + 1)` takes the absolute value of the sum. **Bare form** `abs x`: the argument is exactly one operand (a literal, reference, range literal, parenthesised expression, or another bare prefix operator such as `abs sqrt x`), and only `->`, `then`, `unless`, `)`, `,` or the end of the expression may follow it. A `->` after it applies to the prefix result: `abs saldo -> floor 1 eur` floors `abs saldo`. `not` is the exception: `not x -> any` is a parse error; write `not (x -> any)`. `abs x + 1`, `abs x as gram`, `sqrt x ^ 2` and `not x > 3` are parse errors that suggest both readings (`abs(x + 1)` or `abs(x) + 1`). `and` and `or` may follow a bare `not`, because `not` binds tighter than either. A bare argument never starts with a sign: write `abs(-1)`. The formatter writes the bare form when it is allowed and the call form otherwise. `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log` and `exp` require a **number**. `abs` also accepts a **measure** or a **ratio**, and the unit is preserved. Rounding is postfix only (see **Rounding**). `lower` and `upper` require a **range** (see [Range endpoints](#range-endpoints)).
 
 
 | Operator | Description                     | Example                         |
@@ -343,7 +343,7 @@ data currency: text
 spec pricing
 
 data rate: ratio
-  -> maximum 100 percent
+  -> maximum 100%
 ```
 
 ```lemma
@@ -355,7 +355,7 @@ uses rates: pricing
 
 data currency: base.currency
 data discount_rate: rates.rate
-  -> maximum 50 percent
+  -> maximum 50%
 ```
 
 Pin which temporal version of a dependency applies for that edge:
@@ -1288,8 +1288,8 @@ data error_rate: 2%%
 spec custom_ratios
 
 data discount_ratio: ratio
-  -> minimum 0 percent
-  -> maximum 100 percent
+  -> minimum 0%
+  -> maximum 100%
 
 data discount: 25%
 ```

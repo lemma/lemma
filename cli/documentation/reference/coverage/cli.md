@@ -40,9 +40,9 @@ LLVM version: 21.1.3
 
 | Metric | Covered | Total | Percent |
 |--------|--------:|------:|--------:|
-| Lines | 4442 | 7285 | 60.97% |
+| Lines | 4441 | 7285 | 60.96% |
 | Functions | 347 | 603 | 57.55% |
-| Regions | 6761 | 10921 | 61.91% |
+| Regions | 6758 | 10921 | 61.88% |
 
 ## Test run
 
@@ -58,7 +58,7 @@ Sorted by line coverage ascending (weakest first). Only files under `src/` for t
 | Module | Line % | Function % | Region % | Lines covered/total |
 |--------|-------:|-----------:|---------:|--------------------:|
 | `mcp/http.rs` | 7.37 | 9.52 | 9.23 | 25/339 |
-| `server.rs` | 21.13 | 19.70 | 34.55 | 149/705 |
+| `server.rs` | 20.99 | 19.70 | 34.20 | 148/705 |
 | `unit_value_prompt.rs` | 46.90 | 58.82 | 48.31 | 174/371 |
 | `interactive.rs` | 55.13 | 47.68 | 53.11 | 1165/2113 |
 | `error_formatter.rs` | 62.69 | 100.00 | 64.71 | 42/67 |
@@ -76,4 +76,4 @@ Sorted by line coverage ascending (weakest first). Only files under `src/` for t
 - [CLI integration test catalog](../../../cli/tests/README.md)
 - [Engine test coverage](engine.md)
 - [CLI benchmarks](../benchmarks/cli.md)
-<!-- coverage-input-digest: 48474c47ab7a5b3c -->
+<!-- coverage-input-digest: e6145445eda3ba23 -->

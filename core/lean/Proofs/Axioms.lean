@@ -25,6 +25,11 @@ missing report. -/
 #print axioms Lemma.Ir.SparseRows.Witness.sparse_input_weight
 #print axioms Lemma.Proofs.heapBytes
 #print axioms Lemma.Proofs.queryBytes
+#print axioms Lemma.Machine.graphCounts
+#print axioms Lemma.Machine.neededStorage
+#print axioms Lemma.Machine.knownStorage
+#print axioms Lemma.Machine.RawStorage.prefix
+#print axioms Lemma.Machine.finished
 #print axioms Lemma.Proofs.mustBytes
 #print axioms Lemma.Proofs.queryStateBytes
 #print axioms Lemma.Proofs.Answering.explain_swept

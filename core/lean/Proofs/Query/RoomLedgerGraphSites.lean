@@ -78,25 +78,14 @@ theorem walkSites_count (c : Ctx) (gs : List AGiven) :
   conv_rhs => rw [← List.zipIdx_map_fst 0 c.prog.definitions, List.map_map]
   rfl
 
-/-- Every nonempty charged site walk comes from an amount given and reaches
-an actual unit row. This switches on the planner's supplied-factor charge. -/
-theorem terminal_walk_amount {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
+theorem terminal_given_decl {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
     {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx}
     {W heap ps T M a kind} (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es)
     (inv : CloseInvL nodes Λ ctx (c.widening A L) true e.place ctx.request.values.val kind W heap ps T M a)
     (sem : ClosedSem (c.widening A L) a e.place kind)
-    (active : (walkSites c a.givens).Nonempty) : AmountGiven c.prog := by
-  obtain ⟨p, hp⟩ := active
-  obtain ⟨g, hg, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp hp)
-  obtain ⟨mem, gate⟩ := List.mem_filter.mp hg
-  obtain ⟨⟨D, m, dim, hd, hm, shape, -⟩, leads⟩ := (of_decide_eq_true gate).2
-  obtain ⟨rest, dd, -, path, me, u,⟨sd, sz, -, unit, -⟩, -⟩ := leads_site leads Site.root
-  obtain ⟨Du, defn, size⟩ := Option.bind_eq_some_iff.mp unit
-  have rows := RoomCount.size_tables size
-  have total : (Du.tables.map (·.rows.length)).sum ≤ U c.prog :=
-    List.le_sum_of_mem (List.mem_map_of_mem (List.mem_of_getElem? defn))
-  refine ⟨by omega, D, List.mem_of_getElem? hd, m, List.mem_of_find?_eq_some hm, ?_, by simp [shape]⟩
+    {g : AGiven} (mem : g ∈ a.givens) {D m} (hd : c.prog.definitions[g.definition]? = some D)
+    (hm : D.member g.label = some m) : m.expr.IsGiven := by
   obtain ⟨t, et, core⟩ := sem
   obtain ⟨Φ, l, fb, pg, met, -, lab, -, defeq, -⟩ := (core.givens g).mp mem
   have current := (closeMet_canon hS hT he inv
@@ -117,26 +106,63 @@ theorem terminal_walk_amount {c : Ctx} {A : Annotations} {L : Limits} {es : List
   rw [ex]
   trivial
 
-/-- For an active walk the heap's supplied-factor term pays for four cells
-per factor and row depth. Together with both occurrence catalogues this bounds
-all three graph insertions per inspected site edge across distinct members. -/
-theorem walkSites_room {c : Ctx} {L : Limits} {gs : List AGiven} (plan : Planned c.prog c.ann L)
+/-- Every nonempty charged site walk comes from an amount given and reaches
+an actual unit row. This switches on the planner's supplied-factor charge. -/
+theorem terminal_walk_amount {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
+    {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx}
+    {W heap ps T M a kind} (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+    (he : e ∈ es)
+    (inv : CloseInvL nodes Λ ctx (c.widening A L) true e.place ctx.request.values.val kind W heap ps T M a)
+    (sem : ClosedSem (c.widening A L) a e.place kind)
+    (active : (walkSites c a.givens).Nonempty) : AmountGiven c.prog := by
+  obtain ⟨p, hp⟩ := active
+  obtain ⟨g, hg, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp hp)
+  obtain ⟨mem, gate⟩ := List.mem_filter.mp hg
+  obtain ⟨⟨D, m, dim, hd, hm, shape, -⟩, leads⟩ := (of_decide_eq_true gate).2
+  obtain ⟨rest, dd, -, path, me, u,⟨sd, sz, -, unit, -⟩, -⟩ := leads_site leads Site.root
+  obtain ⟨Du, defn, size⟩ := Option.bind_eq_some_iff.mp unit
+  have rows := RoomCount.size_tables size
+  have total : (Du.tables.map (·.rows.length)).sum ≤ U c.prog :=
+    List.le_sum_of_mem (List.mem_map_of_mem (List.mem_of_getElem? defn))
+  refine ⟨by omega, D, List.mem_of_getElem? hd, m, List.mem_of_find?_eq_some hm, ?_, by simp [shape]⟩
+  exact terminal_given_decl hS hT he inv sem mem hd hm
+
+/-- The factor charge includes the product of depth and path length.
+Even a program with one definition pays at least twice the squared depth. -/
+theorem graphUnitLimits {P : Program} {A : Annotations} {L : Limits} (plan : Planned P A L)
+    (ag : AmountGiven P) :
+    rhoU P A L.rows + 1 ≤ 512 ∧ Kd P (rhoU P A L.rows) + 1 ≤ 2 ^ 19 := by
+  let r := rhoU P A L.rows
+  have paid := (RoomCount.queryRoom_terms P A L.rows).1.trans plan.hroom
+  have req : Hureq P A L.rows ≤ Hcells P A L.rows := by unfold Hcells; omega
+  simp only [Hureq, ag, ↓reduceIte] at req
+  change factors * ((r + 1) * (Kd P r + 4) + 4 * (Kd P r + 1)) ≤ _ at req
+  norm_num [factors, reqCap] at req
+  simp only [bCell, roomCap] at paid
+  change r + 1 ≤ 512 ∧ Kd P r + 1 ≤ 2 ^ 19
+  constructor
+  · by_contra! h
+    have low : 1028 ≤ Kd P r + 4 := by unfold Kd; omega
+    have := Nat.mul_le_mul (show 513 ≤ r + 1 by omega) low
+    omega
+  · omega
+
+/-- Three insertions per edge, per depth, per distinct open member. -/
+theorem walkSites_bound {c : Ctx} {L : Limits} {gs : List AGiven} (plan : Planned c.prog c.ann L)
     (ag : (walkSites c gs).Nonempty → AmountGiven c.prog) :
-    (walkSites c gs).card * (3 * TWL c.prog c.ann L.rows) ≤ 2 ^ 60 := by
+    (walkSites c gs).card * (3 * TWL c.prog c.ann L.rows) ≤ 3 * 2 ^ 50 := by
   by_cases some : (walkSites c gs).Nonempty
-  · have paid := (RoomCount.queryRoom_terms c.prog c.ann L.rows).1.trans plan.hroom
-    have req : Hureq c.prog c.ann L.rows ≤ Hcells c.prog c.ann L.rows := by unfold Hcells; omega
-    let r := rhoU c.prog c.ann L.rows
-    have four : (r+1)*4 ≤ (r+1)*(Kd c.prog r+4) := Nat.mul_le_mul_left _ (by omega)
-    simp only [Hureq, ag some, ↓reduceIte] at req
-    change factors * ((r + 1) * (Kd c.prog r + 4) + 4 * (Kd c.prog r + 1)) ≤ _ at req
-    norm_num [factors, reqCap] at req
-    simp only [bCell, roomCap] at paid
-    have depth : min L.rows r + 1 ≤ 131072 := by have := Nat.min_le_right L.rows r; omega
+  · have depth := (Nat.add_le_add_right (Nat.min_le_right L.rows _) 1).trans
+      (graphUnitLimits plan (ag some)).1
     obtain ⟨apps, mem⟩ := site_edge_catalogues plan
     have sites := (walkSites_count c gs).trans mem
     unfold TWL
     exact (Nat.mul_le_mul sites (Nat.mul_le_mul_left 3 (Nat.mul_le_mul depth (Nat.add_le_add apps mem)))).trans (by decide)
   · simp [Finset.not_nonempty_iff_eq_empty.mp some]
+
+theorem walkSites_room {c : Ctx} {L : Limits} {gs : List AGiven} (plan : Planned c.prog c.ann L)
+    (ag : (walkSites c gs).Nonempty → AmountGiven c.prog) :
+    (walkSites c gs).card * (3 * TWL c.prog c.ann L.rows) ≤ 2 ^ 60 :=
+  (walkSites_bound plan ag).trans (by decide)
 
 end Lemma.Link.QueryTop

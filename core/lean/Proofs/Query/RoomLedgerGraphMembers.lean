@@ -81,9 +81,10 @@ theorem earlierSpots_total (P : Program) (A : Annotations) (d : Nat) :
 
 /-- An application keeps the previous innermost row and appends its occurrence
 and its binders. A positive row starts at a supplied request key. -/
-theorem made_member_length {w : World} {A : Annotations} {L : Limits}
-    (env : Demand.Env w A L) (req : w.ctx.RequestRepresentable) {i : Instance} (made : MadeL w A i) :
-    i.path.length - innerOf i.path ≤ nameLimit + earlierSpots w.ctx.prog A i.definition := by
+theorem made_member_length_of {w : World} {A : Annotations} {L : Limits}
+    (env : Demand.Env w A L) {B : Nat}
+    (req : ∀ k rv, w.ctx.req k = some rv → k.length < B) {i : Instance} (made : MadeL w A i) :
+    i.path.length - innerOf i.path ≤ B + earlierSpots w.ctx.prog A i.definition := by
   induction made with
   | root => simp [Instance.path]
   | @row d q l k _ hk =>
@@ -93,7 +94,7 @@ theorem made_member_length {w : World} {A : Annotations} {L : Limits}
       have eq := innermost_unique (innermost_innerOf R) (.inr ⟨hR, fun _ h => h.le_length⟩)
       change R.length - innerOf R ≤ _
       rw [eq]; omega
-    · have h := (req.2.1 _ _ supplied).2.1
+    · have h := req _ _ supplied
       simp only [List.length_append, List.length_singleton] at h
       simp only [Instance.path, List.length_append, List.length_cons, List.length_nil]
       omega
@@ -120,27 +121,29 @@ theorem made_member_length {w : World} {A : Annotations} {L : Limits}
       rw [appInstW_path]
       simp [Frame.positions]
       omega
-    change j.path.length - innerOf j.path ≤ nameLimit + earlierSpots w.ctx.prog A f
+    change j.path.length - innerOf j.path ≤ B + earlierSpots w.ctx.prog A f
     rw [same, len]
     change p.length - innerOf p ≤ _ at ih
     omega
 
+theorem made_member_length {w : World} {A : Annotations} {L : Limits}
+    (env : Demand.Env w A L) (req : w.ctx.RequestRepresentable) {i : Instance} (made : MadeL w A i) :
+    i.path.length - innerOf i.path ≤ nameLimit + earlierSpots w.ctx.prog A i.definition :=
+  made_member_length_of env (fun k rv h => (req.2.1 k rv h).2.1) made
+
 /-- Intake bounds the selected member catalogue without multiplying a projected
 path maximum by the number of source contexts. -/
-theorem terminal_member_intake {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
+theorem terminal_member_paths {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
     {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx}
     {W heap ps T M a kind} (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) (rep : c.Representable)
+    (he : e ∈ es) {B : Nat}
+    (req : ∀ k rv, c.req k = some rv → k.length < B)
     (inv : CloseInvL nodes Λ ctx (c.widening A L) true e.place ctx.request.values.val kind W heap ps T M a)
     (sem : ClosedSem (c.widening A L) a e.place kind) (select : AGiven → Bool) :
-    (memberSuffixes (a.givens.filter select)).card ≤ 3 * longest * (3 * nameLimit) := by
-  have count := terminal_member_places hS hT he inv sem select
-  have limit := hS.planned.hlimit
-  have defs := rep.1.2.2.1.1
-  have spec : Annotations.spotNodes c.prog A < nameLimit := hS.ann ▸ rep.2.1.2.1
-  have num : ((a.givens.filter select).map AGiven.place).toFinset.card ≤ 3 * longest :=
-    count.trans (Nat.mul_le_mul_left 3 limit)
-  refine (member_suffixes_of_length inv sem select (K := 3 * nameLimit) ?_).trans (Nat.mul_le_mul_right _ num)
+    (memberSuffixes (a.givens.filter select)).card ≤ Room.Dc c.prog A L.rows *
+      (B + c.prog.definitions.length + Annotations.spotNodes c.prog A) := by
+  refine (member_suffixes_of_length inv sem select ?_).trans
+    (Nat.mul_le_mul_right _ (terminal_member_places hS hT he inv sem select))
   intro g hg
   have mem := (List.mem_filter.mp hg).1
   obtain ⟨tm, et, core⟩ := sem
@@ -151,11 +154,24 @@ theorem terminal_member_intake {c : Ctx} {A : Annotations} {L : Limits} {es : Li
   have choice := (run_query hS hT he inv.world.run).2.1
   have cw := (ids_cw_widening hS hT he choice (fun _ _ h => h) current).2
   rw [pg] at cw inner
-  have len := made_member_length (env_widening hS) rep.2.2 (madeL_of_cw cw)
+  have len := made_member_length_of (env_widening hS) req (madeL_of_cw cw)
   have spent := earlierSpots_total c.prog A Φ.instance.definition
-  change Φ.instance.path.length - innerOf Φ.instance.path ≤ nameLimit + earlierSpots c.prog A Φ.instance.definition at len
+  change Φ.instance.path.length - innerOf Φ.instance.path ≤ B + earlierSpots c.prog A Φ.instance.definition at len
   change Innermost Φ.instance.path _ at inner
   rw [innermost_unique (innermost_innerOf _) inner, path, List.length_append] at len
   omega
+
+theorem terminal_member_intake {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
+    {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx}
+    {W heap ps T M a kind} (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+    (he : e ∈ es) (rep : c.Representable)
+    (inv : CloseInvL nodes Λ ctx (c.widening A L) true e.place ctx.request.values.val kind W heap ps T M a)
+    (sem : ClosedSem (c.widening A L) a e.place kind) (select : AGiven → Bool) :
+    (memberSuffixes (a.givens.filter select)).card ≤ 3 * longest * (3 * nameLimit) := by
+  have paths := terminal_member_paths hS hT he (fun k rv h => (rep.2.2.2.1 k rv h).2.1)
+    inv sem select
+  have defs := rep.1.2.2.1.1
+  have spec : Annotations.spotNodes c.prog A < nameLimit := hS.ann ▸ rep.2.1.2.1
+  exact paths.trans (Nat.mul_le_mul (Nat.mul_le_mul_left 3 hS.planned.hlimit) (by omega))
 
 end Lemma.Link.QueryTop

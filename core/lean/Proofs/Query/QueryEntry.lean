@@ -206,7 +206,7 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
   have hpartsN := terminal_needed_capacity hS hT he F.repr inv1
     hsem1 terminal1 h64
   -- needed_graph
-  obtain ⟨gn, hgn, ⟨endNode, sizeN⟩, -, hspN⟩ := spec_imp_exists (needed_graph_closed hw1 hrep1 hsem1
+  obtain ⟨gn, hgn, builtN, ⟨endNode, sizeN⟩, -, hspN⟩ := spec_imp_exists (needed_graph_closed_build hw1 hrep1 hsem1
     (label_of_closed hst1.state.rep hrep1 hsem1) hpartsN)
   -- close Reaches
   have hp1 : PlaceRep ctx.program.exprs.nodes.val heap1 place e.place :=
@@ -248,7 +248,8 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     · rw [M2.rep.rowsLimit]; rfl
   have hrep2' : ClosedRep W2.ctx.request.values.val heap2 ps2 cl2 a2 := by
     rw [M2.hctx]; exact hrep2
-  obtain ⟨⟨gk, W3, heap3⟩, hgk, -, hext3, hw3, hle3, sizeK, -, hspK⟩ := spec_imp_exists (known_graph_closed hS hT he
+  obtain ⟨⟨gk, W3, heap3⟩, hgk, builtK, sameW, hext3, hw3, hle3, sizeK, -, hspK⟩ :=
+    spec_imp_exists (known_graph_closed_build hS hT he
     hsem2 hCE held hrep2' (label_of_closed M2.rep hrep2 hsem2) hroomK (by omega))
   rw [hS.ann] at sizeK
   have bytes1 := Lemma.Machine.closureBytes hS hT he hwe F.repr inv1 hq
@@ -257,6 +258,15 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     (label_of_closed hst1.state.rep hrep1 hsem1)
   have reachesGraph := Lemma.Machine.graphStart hS hT he h64 inv2 hsem2 hrep2
     (label_of_closed hst2.state.rep hrep2 hsem2)
+  have preN := Lemma.Machine.needPrefixes (Lemma.Machine.needCount hS hT he inv1 hsem1 F.repr)
+  have storageN := Lemma.Machine.neededStorage h64 pendingGraph.1 hw1 bytes1.1.buffers.heap preN builtN
+  have capK : Lemma.Machine.KnownCount W2 (c.widening A L) L a2 := by
+    unfold Lemma.Machine.KnownCount
+    rw [tw_eq hCE]
+    exact Lemma.Machine.knownCount hS hT he inv2 hsem2 F.repr
+  have storageK := Lemma.Machine.knownStorage h64 reachesGraph.1 hCE hrep2' M2.small
+    (Lemma.Machine.VecFits.mono (Lemma.Machine.ledgerIndexFits hq)
+      (Lemma.Machine.world_counts hst2.stateL).1 le_rfl) capK builtK
   have eqCells := hext3.1.eq_of_length (Nat.le_antisymm hext3.1.length_le hle3)
   have small3 : CellsSmall heap3 := by
     unfold CellsSmall
@@ -277,7 +287,7 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     graphSizes_of hS hT he inv1 hsem1 inv2 hsem2 sizeN sizeK,
     ⟨last,depth,W0,cl1,W1,heap1,cl2,W2,heap2,W3,hW0e,hc1,hgn,hc2,hgk,
       bytes1.1,bytes1.2.2 _ hrep1,bytes2.1,bytes2.2.2 _ hrep2,hw1,hw2,hst1.ext,hst2.ext,hext3,
-      pendingGraph.1,reachesGraph.1⟩,
+      pendingGraph.1,reachesGraph.1,sameW,c.widening A L,L,ps1,ps2,a1,a2,hrep1,hrep2,storageN,storageK⟩,
     W0,depth,cl1,W1,heap1,ps1,T1,cl2,W2,heap2,ps2,T2,hW0e,hc1,hc2,hst1.state.rep,hst2.state.rep,
     hst2.pre,hst2.tpre,start1.emptyCharge (env_widening hS) met good region,
     pending,reaches,pendingGlobals,reachesGlobals,ready1,ready2⟩

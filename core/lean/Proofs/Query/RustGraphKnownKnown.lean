@@ -256,10 +256,40 @@ noncomputable def knownSize (c : Ctx) (L : Limits) (steps : Nat) (a : AClosed) :
   2 * (a.nodes + runCharge (edgeRuns a) + 1 + givenBudget (knownSel c a) c steps a.givens +
     rowBudget c L a + reqParts c.req)
 
+/-- Reach, fallback construction and request filtering in execution order.
+Keep the raw builder even for runs where pruning discards every edge. -/
+def KnownBuild (nodes : List ir.program.Node) (W : eval.query.world.World) (w : World) (L : Limits)
+    (heap : eval.heap.Heap) (cl : eval.query.machine.Closed) (a : AClosed)
+    (g : eval.query.graph.KeyGraph) (last : eval.heap.Heap)
+    (spelled : eval.query.graph.KeyGraph) (mid : eval.heap.Heap)
+    (start : eval.query.graph.GraphBuilder) (av : alloc.vec.Vec Usize)
+    (ctx : eval.query.graph.GraphBuilder) (kt : eval.table.KeyTable) (fallback : eval.query.graph.GraphBuilder)
+    (walked : eval.table.KeyTable) (raw : eval.query.graph.GraphBuilder) : Prop :=
+  ∃ A,
+    eval.query.graph.reach_graph W heap cl = ok (spelled,W,mid) ∧
+    (∃ first ids ready table builder,
+      ReachBuild nodes W w L heap cl a spelled mid first ids ready table builder) ∧ GraphWf spelled ∧
+    eval.query.graph.GraphBuilder.new = ok start ∧
+    eval.query.graph.contexts mid start cl = ok (av,ctx) ∧ eval.table.KeyTable.new = ok kt ∧
+    eval.query.graph.known_graph_loop0 W.ctx.program W.ctx.annotations W.ctx.tables
+      W.ctx.request W.kind W.rows_limit W.depth_limit W.table W.canon W.swaps W.finished W.waiting
+      W.asked W.wanted W.runs W.gives W.classes W.reached W.renamer W.depths W.globals W.global_sets
+      mid cl W.ctx.program W.ctx.annotations W.ctx.tables W.ctx.request ctx av kt 0#usize =
+        ok (RD W last fallback) ∧
+    LP nodes w L mid a (knownSel w.ctx a) .Fallback (TW W w.ctx L.rows)
+      (a.nodes + runCharge (edgeRuns a) + 1) a.givens.length last fallback walked ∧
+    RequestRep last W.ctx.request w.ctx.req ∧
+    eval.query.graph.known_graph_loop1 last spelled W.ctx.program W.ctx.annotations W.ctx.tables
+      W.ctx.request.values W.ctx.request.entries W.ctx.request.first fallback 0#usize = ok raw ∧
+    BuilderRep raw A ∧ A.ends.length ≤ 1 ∧
+    Sz raw (a.nodes + runCharge (edgeRuns a) + 1 +
+      givenBudget allSel w.ctx (TW W w.ctx L.rows) a.givens + rowBudget w.ctx L a + reqParts w.ctx.req) ∧
+    eval.query.graph.GraphBuilder.finish raw = ok g
+
 /-- **`known_graph`** keeps the world, extends the heap by at most the cells of the reach graph and
 of the first loop, and builds a well formed graph that spells exactly `KnownSpells` of the closure
 `Reaches` that `ClosedRep` relates to `a`. -/
-theorem known_graph_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld heap a)
+theorem known_graph_spec_build (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld heap a)
     (hrep : ClosedRep W.ctx.request.values.val heap ps cl a) (hok : a.GraphOK)
     (hkind : a.kind = .reaches) (h0 : ∀ e ∈ a.edges, e.2.2 ≠ 0)
     (hlab : ∀ g ∈ a.givens, g.label < nameLimit)
@@ -270,13 +300,15 @@ theorem known_graph_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
     (hheap : heap.cells.val.length <
       Usize.max) :
     eval.query.graph.known_graph W heap cl ⦃ r =>
+      (∃ spelled mid start av ctx kt fallback walked raw,
+        KnownBuild nodes W w L heap cl a r.1 r.2.2 spelled mid start av ctx kt fallback walked raw) ∧
       r.2.1 = W ∧ HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧
       r.2.2.cells.val.length ≤ heap.cells.val.length ∧
       (decodeGraph r.1).size ≤ knownSize w.ctx L (TW W w.ctx L.rows) a ∧
       GraphWf r.1 ∧ ∀ k, (decodeGraph r.1).Spells k ↔ KnownSpells w.ctx L a k ⦄ := by
   unfold eval.query.graph.known_graph
-  refine spec_bind (reach_graph_spec hC hrep hok hkind h0 hlab hgd hgc (by omega) (by omega)) ?_
-  rintro ⟨spelled, W1, heap1⟩ ⟨hW1, hx1, hw1, hc1, hwf, hsp⟩
+  refine spec_bind (graphCall (reach_graph_spec_build hC hrep hok hkind h0 hlab hgd hgc (by omega) (by omega))) ?_
+  rintro ⟨spelled, W1, heap1⟩ ⟨reachEq,reachBuild,hW1, hx1, hw1, hc1, hwf, hsp⟩
   dsimp only at hW1 hx1 hw1 hc1 hwf hsp ⊢
   subst W1
   have hC1 := hC.mono hx1 hw1
@@ -290,10 +322,10 @@ theorem known_graph_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
   refine QueryWorld.spec_bind_ok hc ?_
   obtain ⟨kt, hkt, hkte, hktw⟩ := QueryWorld.keyTable_new_ok
   refine QueryWorld.spec_bind_ok hkt ?_
-  refine spec_bind (known_loop0_spec hC1 (held.mono hx1) hrep1 hlab hgd hgc hat
+  refine spec_bind (graphCall (known_loop0_spec hC1 (held.mono hx1) hrep1 hlab hgd hgc hat
     (N0 := a.nodes + runCharge (edgeRuns a) + 1) (by omega) (by omega)
-    (lp_init (knownSel w.ctx a) .Fallback (TW W w.ctx L.rows) hw1 hok h0 hc2 hkte hktw)) ?_
-  rintro y ⟨heap', b', walked', rfl, hLP⟩
+    (lp_init (knownSel w.ctx a) .Fallback (TW W w.ctx L.rows) hw1 hok h0 hc2 hkte hktw))) ?_
+  rintro y ⟨loopEq,heap', b', walked', rfl, hLP⟩
   show (do
     let known3 ← eval.query.graph.known_graph_loop1 heap' spelled W.ctx.program
       W.ctx.annotations W.ctx.tables W.ctx.request.values W.ctx.request.entries
@@ -313,17 +345,19 @@ theorem known_graph_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
   have cap : rowParts (emittedPool w.ctx L a) direct ≤ rowBudget w.ctx L a := rowParts_le _
   have budget := givenBudget_mono (gs := a.givens) (sel := knownSel w.ctx a) (sel' := allSel)
     (List.Subset.refl _) (Nat.le_refl _) (fun _ _ _ => rfl) w.ctx (TW W w.ctx L.rows)
-  refine spec_bind (known_loop1_spec (ctx := W.ctx) hLP.hw hreq' hfin hkey spelled hwf
+  refine spec_bind (graphCall (known_loop1_spec (ctx := W.ctx) hLP.hw hreq' hfin hkey spelled hwf
     (N1 := a.nodes + runCharge (edgeRuns a) + 1 + givenBudget (knownSel w.ctx a) w.ctx (TW W w.ctx L.rows) a.givens + rowParts (emittedPool w.ctx L a) direct) (by omega)
     ⟨Nat.zero_le _, [], [], A, by simpa using I, by simpa using hS, by simp, List.nodup_nil,
-      by simp⟩) ?_
-  rintro b3 ⟨-, dq, ks, A3, I3, sizes, hdq, nd, hks⟩
-  refine spec_bind (finish_spells_size I3.rep) ?_
-  rintro kg ⟨size, hwfk, hkg⟩
+      by simp⟩)) ?_
+  rintro b3 ⟨entriesEq,-, dq, ks, A3, I3, sizes, hdq, nd, hks⟩
+  refine spec_bind (graphCall (finish_spells_size I3.rep)) ?_
+  rintro kg ⟨finishEq, size, hwfk, hkg⟩
   rw [spec_ok]
   have supplied := sum_le_reqParts hfin nd (fun k hk => by
     obtain ⟨⟨j, -, e, he, hp⟩, -⟩ := (hks k).mp hk
     exact (entry_iff_req hreq' k).mp ⟨j, e, he, hp⟩)
+  refine ⟨⟨spelled,heap1,b,av,b2,kt,b',walked',b3,A3,reachEq,reachBuild,hwf,hb,hc,hkt,loopEq,
+    hLP,hreq',entriesEq,I3.rep,I3.ends_le,sizes.mono (by omega),finishEq⟩,?_⟩
   refine ⟨rfl, hx', hLP.hw, by dsimp only; omega, ?_, hwfk, fun k => ?_⟩
   · have := sizes.nodes
     have := sizes.edges
@@ -351,6 +385,23 @@ theorem known_graph_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
     · exact Or.inr (Or.inl (Or.inl ⟨g, hg, h⟩))
     · exact Or.inr (Or.inr ⟨g, hg, h⟩)
     · exact Or.inr (Or.inl (Or.inr h))
+
+theorem known_graph_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld heap a)
+    (hrep : ClosedRep W.ctx.request.values.val heap ps cl a) (hok : a.GraphOK)
+    (hkind : a.kind = .reaches) (h0 : ∀ e ∈ a.edges, e.2.2 ≠ 0)
+    (hlab : ∀ g ∈ a.givens, g.label < nameLimit)
+    (hgd : ∀ g ∈ a.givens, g.place.frame.instance.definition = g.definition)
+    (hgc : ∀ g ∈ a.givens, ∀ rv, g.supplied = some rv → ∃ k, w.ctx.req k = some rv)
+    (hroom : a.nodes + runCharge (edgeRuns a) + 1 + givenBudget allSel w.ctx (TW W w.ctx L.rows) a.givens + rowBudget w.ctx L a + reqParts w.ctx.req + 6 ≤
+      Usize.max)
+    (hheap : heap.cells.val.length <
+      Usize.max) :
+    eval.query.graph.known_graph W heap cl ⦃ r =>
+      r.2.1 = W ∧ HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧
+      r.2.2.cells.val.length ≤ heap.cells.val.length ∧
+      (decodeGraph r.1).size ≤ knownSize w.ctx L (TW W w.ctx L.rows) a ∧
+      GraphWf r.1 ∧ ∀ k, (decodeGraph r.1).Spells k ↔ KnownSpells w.ctx L a k ⦄ :=
+  spec_mono (known_graph_spec_build hC held hrep hok hkind h0 hlab hgd hgc hroom hheap) fun _ h => h.2
 
 end Known
 

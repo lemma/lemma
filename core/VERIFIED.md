@@ -161,11 +161,11 @@ The [heapBytes theorem](lean/Proofs/Theorems.lean) lists byte bounds for evaluat
 
 The [query byte theorems](lean/Proofs/Theorems.lean) cover specific states of the translated operations.
 
-- `queryBytes` follows both closure results, their worlds, the heap and the initial graph construction from each closure.
+- `queryBytes` follows both closure results, their worlds and the heap. It covers the [Needed, Reach and Known builders](lean/Proofs/Machine/BytesGraphBuild.lean), their indexes, [pruning buffers and returned graph vectors](lean/Proofs/Machine/BytesGraphFinish.lean). It also covers the Reach graph retained during Known construction and the flags used to check supplied keys.
 - `mustBytes` covers the accepting machine’s returned heap, world and key set. The all-keys result needs no key buffer.
 - `queryStateBytes` covers the base heap, total memo and selected intermediate buffers. Search and step bounds apply at states satisfying the stated loop and accounting invariants.
 
-The [vector model](lean/Specification/Link/Functions.lean) bounds each allocation against the 64-bit signed byte limit using element sizes and a growth allowance. Retained capacity can require a bound on earlier lengths even after a vector shrinks. Layout and growth assumptions are external to the translation. These results do not yet cover the full graph builders, pruning, returned graph vectors or every temporary allocation. They give no bound on total simultaneous memory use.
+The [vector model](lean/Specification/Link/Functions.lean) bounds each allocation against the 64-bit signed byte limit using element sizes and a growth allowance. Retained capacity can require a bound on earlier lengths even after a vector shrinks. Layout and growth assumptions are external to the translation. Coverage of temporary allocations is incomplete. Open cases include the private site, row and unit helpers, arithmetic and intermediate operations inside the query and must loops. They give no bound on total simultaneous memory use.
 
 ## Trusted without proof
 

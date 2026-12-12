@@ -273,10 +273,26 @@ theorem lp_init {nodes : List ir.program.Node} {w : World} {L : Limits} {heap : 
     hwf, fun d l => ?_, by simp [hwe]⟩
   simp [QueryWorld.keyGet_nil hwe]
 
+/-- The Reach producer retains its own walked table through the loop.
+The Rust result discards it and keeps the pruned graph. -/
+def ReachBuild (nodes : List ir.program.Node) (W : eval.query.world.World) (w : World) (L : Limits)
+    (heap : eval.heap.Heap) (cl : eval.query.machine.Closed) (a : AClosed)
+    (g : eval.query.graph.KeyGraph) (last : eval.heap.Heap)
+    (start : eval.query.graph.GraphBuilder) (av : alloc.vec.Vec Usize)
+    (ctx : eval.query.graph.GraphBuilder) (kt : eval.table.KeyTable) (raw : eval.query.graph.GraphBuilder) : Prop :=
+  ∃ walked, eval.query.graph.GraphBuilder.new = ok start ∧
+    eval.query.graph.contexts heap start cl = ok (av,ctx) ∧ eval.table.KeyTable.new = ok kt ∧
+    eval.query.graph.reach_graph_loop W.ctx.program W.ctx.annotations W.ctx.tables
+      W.ctx.request W.kind W.rows_limit W.depth_limit W.table W.canon W.swaps W.finished W.waiting
+      W.asked W.wanted W.runs W.gives W.classes W.reached W.renamer W.depths W.globals W.global_sets
+      heap cl.givens ctx av kt 0#usize = ok (RD W last raw) ∧
+    LP nodes w L heap a allSel .All (TW W w.ctx L.rows) (a.nodes + runCharge (edgeRuns a) + 1)
+      a.givens.length last raw walked ∧ eval.query.graph.GraphBuilder.finish raw = ok g
+
 /-- **`reach_graph`** keeps the world and the heap size, and
 builds a well formed graph that spells exactly `ReachSpells` of the closure `Reaches` that
 `ClosedRep` relates to `a`. -/
-theorem reach_graph_spec (hC : CEnv nodes W w L heap ps)
+theorem reach_graph_spec_build (hC : CEnv nodes W w L heap ps)
     (hrep : ClosedRep W.ctx.request.values.val heap ps cl a) (hok : a.GraphOK)
     (hkind : a.kind = .reaches) (h0 : ∀ e ∈ a.edges, e.2.2 ≠ 0)
     (hlab : ∀ g ∈ a.givens, g.label < nameLimit)
@@ -285,6 +301,8 @@ theorem reach_graph_spec (hC : CEnv nodes W w L heap ps)
     (hroom : a.nodes + runCharge (edgeRuns a) + 1 + givenBudget allSel w.ctx (TW W w.ctx L.rows) a.givens + rowBudget w.ctx L a + 6 ≤ Usize.max)
     (hheap : heap.cells.val.length < Usize.max) :
     eval.query.graph.reach_graph W heap cl ⦃ r =>
+      (∃ start av ctx kt raw,
+        ReachBuild nodes W w L heap cl a r.1 r.2.2 start av ctx kt raw) ∧
       r.2.1 = W ∧ HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧
       r.2.2.cells.val.length ≤ heap.cells.val.length ∧
       GraphWf r.1 ∧ ∀ k, (decodeGraph r.1).Spells k ↔ ReachSpells w.ctx L a k ⦄ := by
@@ -313,20 +331,35 @@ theorem reach_graph_spec (hC : CEnv nodes W w L heap ps)
   rw [hkt]
   change (Std.bind (ok kt) _) ⦃ _ ⦄
   rw [bind_ok]
-  refine spec_bind (reach_loop_spec hC hrep hlab hgd hgc hat hroom hheap
-    (lp_init allSel .All (TW W w.ctx L.rows) hC.hw hok h0 hc2 hkte hktw)) ?_
-  rintro y ⟨heap', b', walked', rfl, hLP⟩
+  refine spec_bind (graphCall (reach_loop_spec hC hrep hlab hgd hgc hat hroom hheap
+    (lp_init allSel .All (TW W w.ctx L.rows) hC.hw hok h0 hc2 hkte hktw))) ?_
+  rintro y ⟨loopEq, heap', b', walked', rfl, hLP⟩
   show (do
     let kg ← eval.query.graph.GraphBuilder.finish b'
     ok (kg, W, heap')) ⦃ _ ⦄
   obtain ⟨A, hA, hsp⟩ := lp_spells hLP
-  refine spec_bind (finish_spells hA) ?_
-  rintro kg ⟨hwf, hk⟩
+  refine spec_bind (graphCall (finish_spells hA)) ?_
+  rintro kg ⟨finishEq, hwf, hk⟩
   rw [spec_ok]
+  refine ⟨⟨b,av,b2,kt,b',walked',hb,hc,hkt,loopEq,hLP,finishEq⟩,?_⟩
   refine ⟨rfl, hLP.hx, hLP.hw, hLP.cells,
     hwf, fun k => ?_⟩
   rw [hk k, hsp k]
   rfl
+
+theorem reach_graph_spec (hC : CEnv nodes W w L heap ps)
+    (hrep : ClosedRep W.ctx.request.values.val heap ps cl a) (hok : a.GraphOK)
+    (hkind : a.kind = .reaches) (h0 : ∀ e ∈ a.edges, e.2.2 ≠ 0)
+    (hlab : ∀ g ∈ a.givens, g.label < nameLimit)
+    (hgd : ∀ g ∈ a.givens, g.place.frame.instance.definition = g.definition)
+    (hgc : ∀ g ∈ a.givens, ∀ rv, g.supplied = some rv → ∃ k, w.ctx.req k = some rv)
+    (hroom : a.nodes + runCharge (edgeRuns a) + 1 + givenBudget allSel w.ctx (TW W w.ctx L.rows) a.givens + rowBudget w.ctx L a + 6 ≤ Usize.max)
+    (hheap : heap.cells.val.length < Usize.max) :
+    eval.query.graph.reach_graph W heap cl ⦃ r =>
+      r.2.1 = W ∧ HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧
+      r.2.2.cells.val.length ≤ heap.cells.val.length ∧
+      GraphWf r.1 ∧ ∀ k, (decodeGraph r.1).Spells k ↔ ReachSpells w.ctx L a k ⦄ :=
+  spec_mono (reach_graph_spec_build hC hrep hok hkind h0 hlab hgd hgc hroom hheap) fun _ h => h.2
 
 /-- The `given`s of a closure have the definition of the instance of their place, and each supplied value comes from a request key. -/
 theorem givens_ok {c : Ctx} {A : Annotations} {L : Limits} {a : AClosed} {π₀ : Place}

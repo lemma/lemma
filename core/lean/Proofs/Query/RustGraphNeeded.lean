@@ -348,16 +348,28 @@ theorem needed_loop_spec {nodes : List ir.program.Node} {vals : List eval.reques
     · exact hb.pats
     · exact hb.edges
 
+/-- Actual pre-pruning state of the Pending producer. -/
+def NeededBuild (heap : eval.heap.Heap) (cl : eval.query.machine.Closed) (a : AClosed)
+    (g : eval.query.graph.KeyGraph)
+    (start : eval.query.graph.GraphBuilder) (av : alloc.vec.Vec Usize)
+    (ctx raw : eval.query.graph.GraphBuilder) : Prop :=
+  ∃ A E, eval.query.graph.GraphBuilder.new = ok start ∧
+    eval.query.graph.contexts heap start cl = ok (av,ctx) ∧
+    eval.query.graph.needed_graph_loop heap cl.givens ctx av 0#usize = ok raw ∧
+    NeedInv a a.givens.length raw A E ∧ eval.query.graph.GraphBuilder.finish raw = ok g
+
 /-- **`needed_graph` refines `closedGraph a neededSel`** (C6a): from the closure `Pending` that
 `ClosedRep` relates to `a`, with the chains of `a` well formed (`GraphOK`, a field of `ClosedSem`),
 the labels of its `given`s names, and room for its size, the graph returned is well formed and spells
 exactly the keys that `closedGraph a neededSel` spells, the graph of `closed_needed`. -/
-theorem needed_graph_spec {nodes : List ir.program.Node} {vals : List eval.request.ReqVal}
+theorem needed_graph_spec_build {nodes : List ir.program.Node} {vals : List eval.request.ReqVal}
     {heap : eval.heap.Heap} {ps : List Place} {cl : eval.query.machine.Closed} {a : AClosed}
     (hw : WfHeap nodes heap) (hrep : ClosedRep vals heap ps cl a) (hok : a.GraphOK)
     (hkind : a.kind = .pending) (hlab : ∀ g ∈ a.givens, g.label < nameLimit)
     (hroom : NeededCapacity a) :
     eval.query.graph.needed_graph heap cl ⦃ g =>
+      (∃ start av ctx raw,
+        NeededBuild heap cl a g start av ctx raw) ∧
       (∃ E, (decodeGraph g).size ≤ neededSize a E) ∧
       GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ (closedGraph a neededSel).Spells k ⦄ := by
   have contextRoom := needed_prefix_capacity hroom 0 0
@@ -389,10 +401,11 @@ theorem needed_graph_spec {nodes : List ir.program.Node} {vals : List eval.reque
     eval.query.graph.GraphBuilder.finish b3) ⦃ _ ⦄
   rw [hc, bind_ok]
   dsimp only
-  refine spec_bind (needed_loop_spec hw hrep hok hlab hroom hat hc2) ?_
-  rintro b3 ⟨A, E, I⟩
-  refine spec_mono (finish_spells_size I.rep) ?_
-  rintro g ⟨size, hwf, hsp⟩
+  refine spec_bind (graphCall (needed_loop_spec hw hrep hok hlab hroom hat hc2)) ?_
+  rintro b3 ⟨loopEq, A, E, I⟩
+  refine spec_mono (graphCall (finish_spells_size I.rep)) ?_
+  rintro g ⟨finishEq, size, hwf, hsp⟩
+  refine ⟨⟨b,av,b2,b3,A,E,hb,hc,loopEq,I,finishEq⟩,?_⟩
   have hruns := I.runs
   have hnone := I.none
   rw [List.take_length] at hruns hnone
@@ -413,8 +426,30 @@ theorem needed_graph_spec {nodes : List ir.program.Node} {vals : List eval.reque
       exact absurd hs (by simpa using this g hg)
     | some m => rw [(I.some m hkb).2]; simp
 
+theorem needed_graph_spec {nodes : List ir.program.Node} {vals : List eval.request.ReqVal}
+    {heap : eval.heap.Heap} {ps : List Place} {cl : eval.query.machine.Closed} {a : AClosed}
+    (hw : WfHeap nodes heap) (hrep : ClosedRep vals heap ps cl a) (hok : a.GraphOK)
+    (hkind : a.kind = .pending) (hlab : ∀ g ∈ a.givens, g.label < nameLimit)
+    (hroom : NeededCapacity a) :
+    eval.query.graph.needed_graph heap cl ⦃ g =>
+      (∃ E, (decodeGraph g).size ≤ neededSize a E) ∧
+      GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ (closedGraph a neededSel).Spells k ⦄ :=
+  spec_mono (needed_graph_spec_build hw hrep hok hkind hlab hroom) fun _ h => h.2
+
 /-- `needed_graph_spec` from what `close` establishes for the closure `Pending` (`ClosedSem`): its
 kind and the well-formed chains are fields of `ClosedCore`. -/
+theorem needed_graph_closed_build {nodes : List ir.program.Node} {vals : List eval.request.ReqVal}
+    {heap : eval.heap.Heap} {ps : List Place} {cl : eval.query.machine.Closed} {a : AClosed}
+    {w : World} {π₀ : Place} (hw : WfHeap nodes heap) (hrep : ClosedRep vals heap ps cl a)
+    (hcl : ClosedSem w a π₀ .pending) (hlab : ∀ g ∈ a.givens, g.label < nameLimit)
+    (hroom : NeededCapacity a) :
+    eval.query.graph.needed_graph heap cl ⦃ g =>
+      (∃ start av ctx raw, NeededBuild heap cl a g start av ctx raw) ∧
+      (∃ E, (decodeGraph g).size ≤ neededSize a E) ∧
+      GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ (closedGraph a neededSel).Spells k ⦄ := by
+  obtain ⟨_, _, hc⟩ := hcl
+  exact needed_graph_spec_build hw hrep hc.graph hc.kindEq hlab hroom
+
 theorem needed_graph_closed {nodes : List ir.program.Node} {vals : List eval.request.ReqVal}
     {heap : eval.heap.Heap} {ps : List Place} {cl : eval.query.machine.Closed} {a : AClosed}
     {w : World} {π₀ : Place} (hw : WfHeap nodes heap) (hrep : ClosedRep vals heap ps cl a)
@@ -422,8 +457,7 @@ theorem needed_graph_closed {nodes : List ir.program.Node} {vals : List eval.req
     (hroom : NeededCapacity a) :
     eval.query.graph.needed_graph heap cl ⦃ g =>
       (∃ E, (decodeGraph g).size ≤ neededSize a E) ∧
-      GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ (closedGraph a neededSel).Spells k ⦄ := by
-  obtain ⟨_, _, hc⟩ := hcl
-  exact needed_graph_spec hw hrep hc.graph hc.kindEq hlab hroom
+      GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ (closedGraph a neededSel).Spells k ⦄ :=
+  spec_mono (needed_graph_closed_build hw hrep hcl hlab hroom) fun _ h => h.2
 
 end Lemma.Link.QueryGraph

@@ -24,6 +24,14 @@ namespace Lemma.Link.QueryGraph
 
 open Lemma.Ir Lemma.Link Lemma.Link.TableSpec Lemma.Link.HeapSpec Lemma.Link.QueryTable
 
+/-- Keep the producer equation alongside its postcondition when a
+subsequent pass consumes or discards the output. -/
+theorem graphCall {α : Type} {x : Result α} {P : α → Prop} (h : x ⦃ P ⦄) :
+    x ⦃ y => x = ok y ∧ P y ⦄ := by
+  obtain ⟨y, call, post⟩ := spec_imp_exists h
+  rw [call, spec_ok]
+  exact ⟨rfl,post⟩
+
 /-! ## Marks -/
 
 /-- A list of lists of nodes, one per node, each below `n`. -/
@@ -1047,12 +1055,12 @@ theorem edges_kept_spec (pats : alloc.vec.Vec eval.query.graph.SegPat)
   · exact ⟨by simp, by simp, fun t => by simp⟩
 
 /-- `finish`, loop 10: the ends reached from the start, by their numbers. -/
-theorem ends_kept_spec (items : alloc.vec.Vec Usize) (ahead behind : alloc.vec.Vec Bool)
+theorem ends_kept_count (items : alloc.vec.Vec Usize) (ahead behind : alloc.vec.Vec Bool)
     (number : alloc.vec.Vec (Option Usize)) {n kept : Nat}
     (ha : ahead.val.length = n) (hitems : ∀ x ∈ items.val, x.val < n ∧ behind.val[x.val]? = some true)
     (hnum : NumInv ahead.val behind.val n number.val kept n) :
     eval.query.graph.GraphBuilder.finish_loop8 items ahead number (alloc.vec.Vec.new Usize)
-      0#usize ⦃ r => ∀ m, m ∈ r.val ↔
+      0#usize ⦃ r => r.val.length ≤ items.val.length ∧ ∀ m, m ∈ r.val ↔
         ∃ x ∈ items.val, ahead.val[x.val]? = some true ∧ number.val[x.val]? = some (some m) ⦄ := by
   unfold eval.query.graph.GraphBuilder.finish_loop8
   apply loop.spec_decr_nat
@@ -1107,16 +1115,52 @@ theorem ends_kept_spec (items : alloc.vec.Vec Usize) (ahead behind : alloc.vec.V
     · simp only [hlt, ↓reduceIte, spec_ok]
       have := vec_len_ge items j hj hlt
       rw [this, List.take_length] at hout
-      exact hout
+      exact ⟨hol.trans hj, hout⟩
   · exact ⟨by simp, by simp, fun m => by simp⟩
+
+theorem ends_kept_spec (items : alloc.vec.Vec Usize) (ahead behind : alloc.vec.Vec Bool)
+    (number : alloc.vec.Vec (Option Usize)) {n kept : Nat}
+    (ha : ahead.val.length = n) (hitems : ∀ x ∈ items.val, x.val < n ∧ behind.val[x.val]? = some true)
+    (hnum : NumInv ahead.val behind.val n number.val kept n) :
+    eval.query.graph.GraphBuilder.finish_loop8 items ahead number (alloc.vec.Vec.new Usize)
+      0#usize ⦃ r => ∀ m, m ∈ r.val ↔
+        ∃ x ∈ items.val, ahead.val[x.val]? = some true ∧ number.val[x.val]? = some (some m) ⦄ :=
+  spec_mono (ends_kept_count items ahead behind number ha hitems hnum) fun _ h => h.2
 
 /-! ## `finish` -/
 
+open eval.query.graph in
+/-- The actual scratch vectors, including the empty but retained stack between
+the traversals. Both flag allocations have the same generated call. -/
+def FinishTrace (b : GraphBuilder) (g : eval.query.graph.KeyGraph) : Prop :=
+  ∃ outs ins forward backward blank st ahead empty seeded marked behind initial number,
+    GraphBuilder.finish_loop0 b.nodes (alloc.vec.Vec.new (alloc.vec.Vec Usize))
+      (alloc.vec.Vec.new (alloc.vec.Vec Usize)) 0#usize = ok (outs,ins) ∧
+    GraphBuilder.finish_loop1 b.edges outs ins 0#usize = ok (forward,backward) ∧
+    AdjOf b.edges.val true forward.val b.nodes.val b.edges.val.length ∧
+    AdjOf b.edges.val false backward.val b.nodes.val b.edges.val.length ∧
+    alloc.vec.from_elem core.clone.CloneBool false b.nodes = ok blank ∧
+    blank.val = List.replicate b.nodes.val false ∧
+    alloc.vec.Vec.push (alloc.vec.Vec.new Usize) 0#usize = ok st ∧
+    DfsInv forward.val b.nodes.val (blank.val.set 0 true) st.val none ∧
+    GraphBuilder.finish_loop2 forward (alloc.vec.Vec.set blank 0#usize true) st = ok (ahead,empty) ∧
+    ahead.val.length = b.nodes.val ∧ empty.val = [] ∧
+    GraphBuilder.finish_loop3 b.ends empty blank 0#usize = ok (b.ends.items,seeded,marked) ∧
+    DfsInv backward.val b.nodes.val marked.val seeded.val none ∧
+    GraphBuilder.finish_loop4 backward seeded marked = ok behind ∧ behind.val.length = b.nodes.val ∧
+    GraphBuilder.finish_loop5 b.nodes (alloc.vec.Vec.new (Option Usize)) = ok initial ∧
+    GraphBuilder.finish_loop6 b.nodes ahead behind initial 0#usize 0#usize = ok (number,g.nodes) ∧
+    NumInv ahead.val behind.val b.nodes.val number.val g.nodes.val b.nodes.val ∧
+    GraphBuilder.finish_loop7 b.pats b.edges ahead behind number
+      (alloc.vec.Vec.new (Usize × eval.query.graph.SegPat × Usize)) 0#usize = ok g.edges ∧
+    GraphBuilder.finish_loop8 b.ends.items ahead number (alloc.vec.Vec.new Usize) 0#usize = ok g.ends
+
 /-- **`GraphBuilder::finish` (G9)**: the graph is well formed and spells exactly the keys that the
 graph of the builder spells. -/
-theorem finish_spec {b : eval.query.graph.GraphBuilder} {A : Built} (h : BuilderRep b A) :
+theorem finish_counts {b : eval.query.graph.GraphBuilder} {A : Built} (h : BuilderRep b A) :
     eval.query.graph.GraphBuilder.finish b ⦃ g =>
-      (decodeGraph g).size ≤ b.nodes.val + b.edges.val.length ∧
+      g.nodes.val ≤ b.nodes.val ∧ g.edges.val.length ≤ b.edges.val.length ∧
+      g.ends.val.length ≤ b.ends.items.val.length ∧ FinishTrace b g ∧
       GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ (builderGraph b).Spells k ⦄ := by
   have ht := builderRep_tables h
   have hN := h.start.1
@@ -1227,13 +1271,15 @@ theorem finish_spec {b : eval.query.graph.GraphBuilder} {A : Built} (h : Builder
     hal hbl ht.edges_lt hnum)
   rw [hr7, bind_ok]
   rw [hv3]
-  obtain ⟨r8, hr8, hends⟩ := spec_imp_exists (ends_kept_spec b.ends.items ahead behind number hal
+  obtain ⟨r8, hr8, hendCount, hends⟩ := spec_imp_exists (ends_kept_count b.ends.items ahead behind number hal
     (fun x hx => ⟨hitems x hx, hbends x hx⟩) hnum)
   rw [hr8, bind_ok, spec_ok]
+  have trace : FinishTrace b ⟨kept,r7,r8⟩ := by
+    rw [hv3] at hr3
+    exact ⟨outs,ins,outs1,ins1,ah,st,ahead,stack1,stack2,behind1,behind,num0,number,
+      hr0,hr1,hout,hin,hah,hahv,hst,hI0,hr2,hal,hstk,hr3,hI3,hbr,hbl,hnum0,hr6,hnum,hr7,hr8⟩
   obtain ⟨hnl, hkx, hall, hsome, hinj, hz⟩ := hnum
-  refine ⟨?_, ?_⟩
-  · simp only [KeyGraph.size, decodeGraph, List.length_map]
-    exact Nat.add_le_add hkx hedgeCount
+  refine ⟨hkx, hedgeCount, hendCount, trace, ?_⟩
   -- the marks are closed under the edges
   have hahead : ∀ e ∈ b.edges.val, ahead.val[e.1.val]? = some true →
       ahead.val[e.2.2.val]? = some true := by
@@ -1335,6 +1381,14 @@ theorem finish_spec {b : eval.query.graph.GraphBuilder} {A : Built} (h : Builder
     simp only [Option.some.injEq] at hm
     rw [← hm] at hFm
     simpa [KeyGraph.Spells] using hFm
+
+theorem finish_spec {b : eval.query.graph.GraphBuilder} {A : Built} (h : BuilderRep b A) :
+    eval.query.graph.GraphBuilder.finish b ⦃ g =>
+      (decodeGraph g).size ≤ b.nodes.val + b.edges.val.length ∧
+      GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ (builderGraph b).Spells k ⦄ := by
+  refine spec_mono (finish_counts h) ?_
+  rintro g ⟨hn, he, -, -, wf, sem⟩
+  exact ⟨by simpa [KeyGraph.size, decodeGraph] using Nat.add_le_add hn he, wf, sem⟩
 
 /-- **The keys of a finished builder**: what the builder has been given spells them. -/
 theorem finish_spells_size {b : eval.query.graph.GraphBuilder} {A : Built} (h : BuilderRep b A) :

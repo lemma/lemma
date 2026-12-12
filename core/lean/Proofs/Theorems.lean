@@ -398,8 +398,10 @@ theorem heapBytes : EvalBytes ∧ SweepBytes ∧ TotalBytes ∧ ExplainBytes ∧
     Lemma.Machine.explainStatesBytes stepRefines stepCursor_proof determinism,
     Lemma.Machine.stepStatesBytes, Lemma.Machine.preparedBytes⟩
 
-/-- The returned heap, both closures and their context builders at the calls building
-Needed and Known. GraphSizes is a logical output bound. -/
+/-- The returned heap and closures, the Needed, Reach and Known builder histories,
+their pruning scratch, the retained Reach graph and its spelling flags, and both
+returned graphs. QueryBuffers gives per-vector byte bounds under the VecFits
+growth model. GraphSizes gives the logical output bound. -/
 theorem queryBytes : QueryTop.QueryWithBytes :=
   QueryTop.queryWithBytes stepRefines stepCursor_proof determinism
 

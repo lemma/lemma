@@ -184,6 +184,33 @@ an answer that `ClosedRep` relates to `a` (`ClosedSem`, what `close` establishes
 `known_graph` builds spells exactly the keys that `Known` gives for the place. The room is of Lean
 sizes: the context and member suffixes, first edges and distinct walked members (`givenBudget`), the parts of the keys the request supplies
 (`reqParts`), and the distinct supplied paths used for row chains. The given keys are already held in the heap. -/
+theorem known_graph_closed_build {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
+    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
+    (hcl : ClosedSem (c.widening A L) a e.place .reaches)
+    (hC : CEnv nodes W (c.widening A L) L heap ps) (held : OwnKeysHeld heap a)
+    (hrep : ClosedRep W.ctx.request.values.val heap ps cl a)
+    (hlab : ∀ g ∈ a.givens, g.label < nameLimit)
+    (hroom : a.nodes + runCharge (edgeRuns a) + 1 + givenBudget allSel c (TWL c.prog c.ann L.rows) a.givens + rowBudget c L a + reqParts c.req + 6 ≤
+      Usize.max)
+    (hheap : heap.cells.val.length <
+      Usize.max) :
+    eval.query.graph.known_graph W heap cl ⦃ r =>
+      (∃ spelled mid start av ctx kt fallback walked raw,
+        KnownBuild nodes W (c.widening A L) L heap cl a r.1 r.2.2 spelled mid start av ctx kt fallback walked raw) ∧
+      r.2.1 = W ∧ HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧
+      r.2.2.cells.val.length ≤ heap.cells.val.length ∧
+      (decodeGraph r.1).size ≤ knownSize c L (TWL c.prog c.ann L.rows) a ∧
+      GraphWf r.1 ∧ ∀ k, (decodeGraph r.1).Spells k ↔ Known c A L e.place k ⦄ := by
+  have hK := closed_known hS hT he hcl
+  obtain ⟨time, etime, hc⟩ := hcl
+  obtain ⟨hgd, hgc⟩ := givens_ok hc
+  have steps := tw_eq hC
+  refine spec_mono (known_graph_spec_build hC held hrep hc.graph hc.kindEq (closed_edge0 hc) hlab hgd hgc
+    (by rw [steps]; exact hroom) hheap) ?_
+  rintro r ⟨built,h1, h2, h3, h4, size, h5, h6⟩
+  rw [steps] at size
+  exact ⟨built,h1, h2, h3, h4, size, h5, fun k => (h6 k).trans (hK k).symm⟩
+
 theorem known_graph_closed {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
     (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
     (hcl : ClosedSem (c.widening A L) a e.place .reaches)
@@ -198,16 +225,8 @@ theorem known_graph_closed {c : Ctx} {A : Annotations} {es : List Entry} {e : En
       r.2.1 = W ∧ HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧
       r.2.2.cells.val.length ≤ heap.cells.val.length ∧
       (decodeGraph r.1).size ≤ knownSize c L (TWL c.prog c.ann L.rows) a ∧
-      GraphWf r.1 ∧ ∀ k, (decodeGraph r.1).Spells k ↔ Known c A L e.place k ⦄ := by
-  have hK := closed_known hS hT he hcl
-  obtain ⟨time, etime, hc⟩ := hcl
-  obtain ⟨hgd, hgc⟩ := givens_ok hc
-  have steps := tw_eq hC
-  refine spec_mono (known_graph_spec hC held hrep hc.graph hc.kindEq (closed_edge0 hc) hlab hgd hgc
-    (by rw [steps]; exact hroom) hheap) ?_
-  rintro r ⟨h1, h2, h3, h4, size, h5, h6⟩
-  rw [steps] at size
-  exact ⟨h1, h2, h3, h4, size, h5, fun k => (h6 k).trans (hK k).symm⟩
+      GraphWf r.1 ∧ ∀ k, (decodeGraph r.1).Spells k ↔ Known c A L e.place k ⦄ :=
+  spec_mono (known_graph_closed_build hS hT he hcl hC held hrep hlab hroom hheap) fun _ h => h.2
 
 end Known
 

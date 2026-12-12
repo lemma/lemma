@@ -264,9 +264,13 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     unfold Lemma.Machine.KnownCount
     rw [tw_eq hCE]
     exact Lemma.Machine.knownCount hS hT he inv2 hsem2 F.repr
+  have limits : Lemma.Machine.ConsultLimits c L a2 := by
+    refine ⟨fun active => ?_,fun k hk => Lemma.Machine.emittedLength hS hT he inv2 hsem2 hk⟩
+    rw [hS.ann]
+    exact (graphUnitLimits hS.planned (terminal_walk_amount hS hT he inv2 hsem2 active)).1
   have storageK := Lemma.Machine.knownStorage h64 reachesGraph.1 hCE hrep2' M2.small
     (Lemma.Machine.VecFits.mono (Lemma.Machine.ledgerIndexFits hq)
-      (Lemma.Machine.world_counts hst2.stateL).1 le_rfl) capK builtK
+      (Lemma.Machine.world_counts hst2.stateL).1 le_rfl) limits capK builtK
   have eqCells := hext3.1.eq_of_length (Nat.le_antisymm hext3.1.length_le hle3)
   have small3 : CellsSmall heap3 := by
     unfold CellsSmall

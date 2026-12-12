@@ -115,6 +115,21 @@ variable {nodes : List ir.program.Node} {W : eval.query.world.World} {w : World}
   {a : AClosed} {gsel : List AGiven} {direct : List BRun} {walks : List WPart}
   {b : eval.query.graph.GraphBuilder} {A : Built} {E : Nat}
 
+/-- The private calls made for a newly walked member. The empty-unit
+and unmarked-root branches never allocate traversal tables. -/
+def SiteRun (W : eval.query.world.World) (c : Ctx) (L : Limits) (d l : Nat)
+    (ends : eval.query.graph.Ends) (out : eval.query.graph.GraphBuilder) : Prop :=
+  ∃ (du lu : Usize), ∃ units edges leads start,
+    du.val = d ∧ lu.val = l ∧
+    eval.query.graph.nameable_units W.ctx du lu = ok units ∧
+    eval.query.graph.site_edges W.ctx = ok edges ∧
+    eval.query.graph.leads_to_units edges.deref units.deref = ok leads ∧
+    EdgesWf edges leads ∧
+    eval.query.graph.site_walk W.ctx start 0#usize units.deref W.rows_limit ends = ok out ∧
+    ((units.deref.val = [] ∨ leads.val[W.ctx.program.root.val]? = some false) ∨
+      WalkSite c d l ∧ ∃ A, WalkOut start A 0 c.prog.root edges leads L.rows
+        (min L.rows (Room.rhoU c.prog c.ann L.rows)) (EndsSel c.prog ends) out)
+
 /-- **The site walk of a member in `consults_rows`.** -/
 theorem open_walk_spec (hC : CEnv nodes W w L heap ps) {d l : Usize}
     (hdl : ∃ D m, w.ctx.prog.definitions[d.val]? = some D ∧ D.member l.val = some m) (op : Bool)
@@ -133,6 +148,7 @@ theorem open_walk_spec (hC : CEnv nodes W w L heap ps) {d l : Usize}
       else ok (W0, heapX, b, walked1))
     else ok (W0, heapX, b, walked)) ⦃ r =>
       r.1 = W0 ∧ r.2.1 = heapX ∧
+      (op = true → keyGet walked d.val l.val 0 = none → SiteRun W w.ctx L d.val l.val ends r.2.2.1) ∧
       (∃ wnew A' E', PState a gsel direct (walks ++ wnew) w.ctx.prog.root L.rows r.2.2.1 A' E' ∧
         Sz r.2.2.1 (N + walkCharge w.ctx d.val l.val op (keyGet walked d.val l.val 0 = none) (TW W w.ctx L.rows)) ∧
         ∀ k, (∃ w' ∈ wnew, WSem w'.Ed L.rows w'.sel w.ctx.prog.root 0 k) ↔
@@ -149,7 +165,7 @@ theorem open_walk_spec (hC : CEnv nodes W w L heap ps) {d l : Usize}
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [spec_ok]
-    exact ⟨rfl, rfl, ⟨[], A, E, hkeepI, hS3, fun k => by simp⟩, hwk, fun d' l' => by simp,
+    exact ⟨rfl, rfl, by simp, ⟨[], A, E, hkeepI, hS3, fun k => by simp⟩, hwk, fun d' l' => by simp,
       Nat.le_succ _⟩
   | true =>
     simp only [↓reduceIte]
@@ -257,8 +273,8 @@ theorem open_walk_spec (hC : CEnv nodes W w L heap ps) {d l : Usize}
         refine ⟨by omega, by omega, by omega, by omega, by omega, by omega⟩
       have hrl : W.ctx.program.root.val < Ew.val.length := by
         rw [hel, hrt]; exact hAc.htyped.1
-      refine spec_bind (site_walk_spec W.ctx b A 0#usize (alloc.vec.Vec.deref units)
-        W.rows_limit ends (sel := EndsSel w.ctx.prog ends) hE1 hL1 hW hrl I.wstart ?_ ?_ bound hroomW) ?_
+      refine spec_bind (graphCall (site_walk_spec W.ctx b A 0#usize (alloc.vec.Vec.deref units)
+        W.rows_limit ends (sel := EndsSel w.ctx.prog ends) hE1 hL1 hW hrl I.wstart ?_ ?_ bound hroomW)) ?_
       · intro d' l' h
         cases ends with
         | All => trivial
@@ -267,10 +283,11 @@ theorem open_walk_spec (hC : CEnv nodes W w L heap ps) {d l : Usize}
         cases ends with
         | All => cases h
         | Fallback => exact has_fallback_spec V.prog V.tables dU l'
-      intro b3 hb3
+      rintro b3 ⟨site, hb3⟩
       rw [spec_ok]
       rcases hb3 with ⟨rfl, hno⟩ | ⟨hne, hroot, hWO⟩
-      · refine ⟨rfl, rfl, ⟨[], A, E, hkeepI, hS3, fun k => ?_⟩, hwk1, fun d' l' => ?_, hlen1⟩
+      · refine ⟨rfl, rfl, fun _ _ => ⟨d,l,units,Ew,lv,b3,rfl,rfl,hU1,hE1,hL1,hW,site,.inl hno⟩,
+          ⟨[], A, E, hkeepI, hS3, fun k => ?_⟩, hwk1, fun d' l' => ?_, hlen1⟩
         · simp only [List.not_mem_nil, false_and, exists_false, false_iff, not_and, true_and]
           intro hk _
           obtain ⟨hg, hws⟩ := (openWalk_nugate hdl _ k).mp hk
@@ -305,7 +322,8 @@ theorem open_walk_spec (hC : CEnv nodes W w L heap ps) {d l : Usize}
         have := hS.nodes; have := hS.keys; have := hS.pats; have := hS.edges
         have hS' : Sz b3 (N + 3 * TW W w.ctx L.rows) :=
           ⟨by omega, by omega, by omega, by omega⟩
-        refine ⟨rfl, rfl, ⟨[w'], _, E', hP, by simpa [walkCharge, hnone, active hne hroot] using hS', fun k => ?_⟩,
+        refine ⟨rfl, rfl, fun _ _ => ⟨d,l,units,Ew,lv,b,rfl,rfl,hU1,hE1,hL1,hW,site,
+          .inr ⟨active hne hroot,A,hWO⟩⟩, ⟨[w'], _, E', hP, by simpa [walkCharge, hnone, active hne hroot] using hS', fun k => ?_⟩,
           hwk1, fun d' l' => hwal d' l', hlen1⟩
         simp only [List.mem_singleton, exists_eq_left, hEdw, hsel, true_and, hnone, and_true]
         rw [wsem_iff hEd hrootL, openWalk_nugate hdl]
@@ -318,7 +336,7 @@ theorem open_walk_spec (hC : CEnv nodes W w L heap ps) {d l : Usize}
       change (if (false : Bool) = true then _ else ok (W0, heapX, b, walked1)) ⦃ _ ⦄
       simp only [Bool.false_eq_true, ↓reduceIte]
       rw [spec_ok]
-      refine ⟨rfl, rfl, ⟨[], A, E, hkeepI, hS3, fun k => ?_⟩, hwk1, fun d' l' => ?_, Nat.le_succ _⟩
+      refine ⟨rfl, rfl, fun _ h => (hsome h).elim, ⟨[], A, E, hkeepI, hS3, fun k => ?_⟩, hwk1, fun d' l' => ?_, Nat.le_succ _⟩
       · simp only [List.not_mem_nil, false_and, exists_false, true_and, false_iff, not_and]
         intro _ h; exact hsome h
       · constructor

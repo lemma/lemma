@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesGraphFinish
+public import Proofs.Machine.BytesGraphRows
 
 /-! Storage at the query calls, including the Reach graph retained by Known. -/
 
@@ -199,13 +199,84 @@ theorem requestPrefixes (cap : KnownCount W w L a) (req : RequestRep last W.ctx.
   unfold KnownCount at cap
   exact ⟨A,I.rep,sz.mono (by omega),I.ends_le⟩
 
+/-- The issued calls, including both sides of the walked insertion.
+Copies at a row-loop prefix cover the extra site lookup on a fallback. -/
+structure ConsultBuffers (nodes : List ir.program.Node) (W : eval.query.world.World)
+    (w : World) (L : Limits) (ends : Ends) (first : eval.table.KeyTable)
+    (v : Consultation) : Prop where
+  prior : IndexHistory first v.walked
+  updated : IndexHistory first v.updated
+  rows : RowVisit nodes W w.ctx v
+  sites : SiteVisit W w.ctx L ends v
+  copies : ∀ h, HeapExtends v.heap h → WfHeap nodes h →
+    h.cells.val.length ≤ v.heap.cells.val.length →
+    ∀ id : Usize, ∀ k, PathRep h id.val k → PathCopy h id k
+
+def ConsultStorage (nodes : List ir.program.Node) (W : eval.query.world.World) (w : World)
+    (L : Limits) (base : eval.heap.Heap) (cl : eval.query.machine.Closed) (a : AClosed)
+    (ends : Ends) (first : eval.table.KeyTable) (last : eval.heap.Heap)
+    (updated : eval.table.KeyTable) : Prop :=
+  (∃ ps, CEnv nodes W w L base ps) ∧ (∃ edges, SiteStorage W edges) ∧
+  Consultations nodes W w L base cl a ends first (ConsultBuffers nodes W w L ends first)
+    a.givens.length last updated ∧ IndexHistory first updated
+
+/-- Use a concrete given index to select a call, even when the same
+member was reached in more than one context. -/
+theorem ConsultStorage.atIndex {first last ends updated}
+    (calls : ConsultStorage nodes W w L base cl a ends first last updated)
+    (i : Nat) (hi : i < a.givens.length) :
+    ∃ v, v.index = i ∧ Consulted nodes W w L base cl a ends v ∧
+      ConsultBuffers nodes W w L ends first v := by
+  obtain ⟨-,-,visits,-⟩ := calls
+  generalize a.givens.length = n at visits hi
+  induction visits with
+  | start => omega
+  | step v prev issued buffers ih =>
+    by_cases h : v.index = i
+    · exact ⟨v,h,issued,buffers⟩
+    exact ih (by omega)
+
+theorem consultStorage {ps first ends updated} (word : Usize.max = 2 ^ 64 - 1)
+    (env : CEnv nodes W w L base ps) (limits : ConsultLimits w.ctx L a)
+    (cap : KnownCount W w L a) (new : eval.table.KeyTable.new = ok first)
+    (ext : HeapExtends heap base) (cells : base.cells.val.length ≤ heap.cells.val.length)
+    (small : CellsSmall heap) (fit : VecFits heap.cells.val.length keyedIndexBytes)
+    (visits : Consultations nodes W w L base cl a ends first (fun _ => True)
+      a.givens.length last updated) : ConsultStorage nodes W w L base cl a ends first last updated := by
+  obtain ⟨edges,sites⟩ := siteStorage env
+  refine ⟨⟨ps,env⟩,⟨edges,sites⟩,?_⟩
+  generalize a.givens.length = n at visits ⊢
+  induction visits with
+  | start =>
+    obtain ⟨t,eq,empty,-⟩ := spec_imp_exists Lemma.Bytes.table_new_slots_spec
+    rw [new,Result.ok.injEq] at eq
+    subst t
+    exact ⟨.start,indexHistory word new .refl (by simp [empty])⟩
+  | step v prev issued check ih =>
+    obtain ⟨path,prior⟩ := ih
+    obtain ⟨-,ins,len⟩ := Growth.consult issued.call
+    have le := issued.prior.2.2.trans (List.length_take_le ..)
+    have lt := (List.getElem?_eq_some_iff.mp issued.abstractGiven).1
+    have total := givenLimit cap
+    have next := indexHistory word new (prior.1.trans ins) (by omega)
+    have hx := heapExtends_trans ext issued.ext
+    have sz := issued.cells.trans cells
+    have bytes := sameCellsBytes hx issued.wf sz small fit
+    have mem := List.mem_of_getElem? issued.abstractGiven
+    refine ⟨.step v path issued ⟨prior,next,
+      rowVisit word (env.mono issued.ext issued.wf) limits bytes mem issued.supplied issued.source,
+      siteVisit word limits sites mem issued.site,?_⟩,next⟩
+    intro h more wf size id k hp
+    exact pathCopy wf (sameCellsBytes (heapExtends_trans hx more) wf (size.trans sz) small fit) hp
+
 def ReachStorage (nodes : List ir.program.Node) (W : eval.query.world.World) (w : World) (L : Limits)
     (heap : eval.heap.Heap) (cl : eval.query.machine.Closed) (a : AClosed)
     (g : eval.query.graph.KeyGraph) (mid : eval.heap.Heap) : Prop :=
   GivenPrefixes nodes W w L heap cl a ∧ ∃ start av ctx kt raw,
     ReachBuild nodes W w L heap cl a g mid start av ctx kt raw ∧
     StartStorage heap cl start av ctx ∧ Growth ctx raw ∧ WalkStorage kt cl.givens.val.length ∧
-    Finished start raw g
+    Finished start raw g ∧
+    ∃ updated, ConsultStorage nodes W w L heap cl a .All kt mid updated
 
 def KnownStorage (nodes : List ir.program.Node) (W : eval.query.world.World) (w : World) (L : Limits)
     (heap : eval.heap.Heap) (cl : eval.query.machine.Closed) (a : AClosed)
@@ -215,21 +286,23 @@ def KnownStorage (nodes : List ir.program.Node) (W : eval.query.world.World) (w 
     ReachStorage nodes W w L heap cl a spelled mid ∧ FilterStorage last W spelled ∧
     GivenPrefixes nodes W w L mid cl a ∧ StartStorage mid cl start av ctx ∧
     WalkStorage kt cl.givens.val.length ∧ Growth ctx fallback ∧ RawStorage start fallback ∧
-    RequestPrefixes W w L last a ∧ Growth fallback raw ∧ Finished start raw g
+    RequestPrefixes W w L last a ∧ Growth fallback raw ∧ Finished start raw g ∧
+    ConsultStorage nodes W w L mid cl a .Fallback kt last walked
 
 theorem knownStorage {ps} (word : Usize.max = 2 ^ 64 - 1) (initial : GraphStart nodes heap cl)
     (env : CEnv nodes W w L heap ps) (rep : ClosedRep W.ctx.request.values.val heap ps cl a)
     (small : CellsSmall heap) (fit : VecFits heap.cells.val.length keyedIndexBytes)
-    (cap : KnownCount W w L a) (built : ∃ spelled mid start av ctx kt fallback walked raw,
+    (limits : ConsultLimits w.ctx L a) (cap : KnownCount W w L a)
+    (built : ∃ spelled mid start av ctx kt fallback walked raw,
       KnownBuild nodes W w L heap cl a g last spelled mid start av ctx kt fallback walked raw) :
     KnownStorage nodes W w L heap cl a g last := by
   obtain ⟨spelled,mid,start,av,ctx,kt,fallback,walked,raw,run⟩ := built
   refine ⟨cap,spelled,mid,start,av,ctx,kt,fallback,walked,raw,run,?_⟩
-  obtain ⟨A,-,⟨first,ids,ready,table,builder,reach⟩,wf,new,call,init,loopEq,lp,req,entryEq,
+  obtain ⟨A,-,⟨first,ids,ready,table,builder,reach⟩,wf,new,call,init,loopEq,lp,visits,req,entryEq,
     hrep,ends,sz,done⟩ := run
   have len := rep.givens.length_eq.le.trans (givenLimit cap)
   have pre := givenPrefixes word initial cap (heapExtends_refl _) le_rfl small fit
-  obtain ⟨wk,newR,callR,initR,loopR,lpR,doneR⟩ := reach
+  obtain ⟨wk,newR,callR,initR,loopR,lpR,visitsR,doneR⟩ := reach
   have walkR := Growth.reach initR loopR
   have walkK := Growth.fallback init loopEq
   have bytes := heapBytes_of_cells env.hw small fit
@@ -243,10 +316,13 @@ theorem knownStorage {ps} (word : Usize.max = 2 ^ 64 - 1) (initial : GraphStart 
   obtain ⟨B,repB,szB,endsB⟩ := lpSize cap lp
   obtain ⟨S,sub,-⟩ := env.set.intake.2.2
   have pass := Growth.supplied entryEq
-  refine ⟨⟨pre,first,ids,ready,table,builder,⟨wk,newR,callR,initR,loopR,lpR,doneR⟩,startR,
-    walkR.1,walkStorage word initR len walkR,finR⟩,filterStorage lp.hw bytesL req wf finR.spelling,
+  refine ⟨⟨pre,first,ids,ready,table,builder,⟨wk,newR,callR,initR,loopR,lpR,visitsR,doneR⟩,startR,
+    walkR.1,walkStorage word initR len walkR,finR,wk,
+    consultStorage word env limits cap initR (heapExtends_refl _) le_rfl small fit visitsR⟩,
+    filterStorage lp.hw bytesL req wf finR.spelling,
     givenPrefixes word initial cap lpR.hx lpR.cells small fit,startK,walkStorage word init len walkK,
     walkK.1,rawStorage word new path repB szB endsB,requestPrefixes cap req ⟨S,sub⟩,pass,
-    finished word new (path.trans pass) hrep (sz.mono cap) ends done⟩
+    finished word new (path.trans pass) hrep (sz.mono cap) ends done,
+    consultStorage word (env.mono lpR.hx lpR.hw) limits cap init lpR.hx lpR.cells small fit visits⟩
 
 end Lemma.Machine

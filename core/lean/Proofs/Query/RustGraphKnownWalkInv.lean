@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.Inserts
 public import Proofs.Query.RustGraphKnownWalkSem
 public import Proofs.Query.RustGraphClosedCommon
 
@@ -63,6 +64,7 @@ structure WC (b : eval.query.graph.GraphBuilder) (ta tf : eval.table.KeyTable) (
   n0 : b0.nodes.val ≤ b.nodes.val
   wat : WfKeyTable ta
   waf : WfKeyTable tf
+  history : ∃ t, eval.table.KeyTable.new = ok t ∧ Machine.Inserts t ta ∧ Machine.Inserts t tf
   root : Mk ta root 0 fr
   mkb : ∀ d r x, Mk ta d r x → d < E.val.length ∧ r ≤ Lr ∧ x < b.nodes.val ∧
     (x = fr ∨ b0.nodes.val ≤ x)
@@ -136,7 +138,7 @@ theorem wc_edge (h : WC b0 A0 fr root E lv Lr sel b ta tf R Es) {x y : Usize}
   refine ⟨⟨by simpa [List.append_assoc] using hrep, by rw [hEN]; exact h.es,
     by rw [hEN]; exact h.esm, fun a c d hn' => by rw [hk]; exact h.keys a c d hn',
     fun e he => by rw [hEN]; exact h.en0 e he, by rw [hEN]; exact h.enl, by rw [hn]; exact h.n0,
-    h.wat, h.waf, h.root, by rw [hn]; exact h.mkb, h.mk_inj, by rw [hn]; exact h.nk, h.nk_inj,
+    h.wat, h.waf, h.history, h.root, by rw [hn]; exact h.mkb, h.mk_inj, by rw [hn]; exact h.nk, h.nk_inj,
     h.nk_mk, by rw [hEN]; exact h.en_mk, by rw [hEN]; exact h.en_nk, ?_⟩, hn, hk, hpl, hel⟩
   rw [hEN]
   intro q hq
@@ -160,7 +162,7 @@ theorem wc_fresh (h : WC b0 A0 fr root E lv Lr sel b ta tf R Es)
   have hEN : EN r.2 = EN b := by funext e; unfold EN; rw [hk]
   refine ⟨⟨hrep, by rw [hEN]; exact h.es, by rw [hEN]; exact h.esm,
     fun a c d hn' => by rw [hk]; exact h.keys a c d hn', fun e he => by rw [hEN]; exact h.en0 e he,
-    by rw [hEN]; exact h.enl, by have := h.n0; omega, h.wat, h.waf, h.root, fun d r' x hx => ?_,
+    by rw [hEN]; exact h.enl, by have := h.n0; omega, h.wat, h.waf, h.history, h.root, fun d r' x hx => ?_,
     h.mk_inj, fun x l a ha => ?_, h.nk_inj, h.nk_mk, by rw [hEN]; exact h.en_mk,
     by rw [hEN]; exact h.en_nk, by rw [hEN]; exact h.sound⟩, by rw [h1], h2, hk, hp, he⟩
   · obtain ⟨a1, a2, a3, a4⟩ := h.mkb d r' x hx
@@ -214,8 +216,9 @@ theorem wc_insert_at (h : WC b0 A0 fr root E lv Lr sel b ta tf R Es) {f r' y : U
       WC b0 A0 fr root E lv Lr sel b p.2 tf R Es ∧
       p.2.entries.val.length = ta.entries.val.length + 1 ∧
       ∀ d r x, Mk p.2 d r x ↔ Mk ta d r x ∨ (d = f.val ∧ r = r'.val ∧ x = y.val) ⦄ := by
-  refine spec_mono (insert_spec ta _ y h.wat (fun _ => hroom)) ?_
-  rintro p ⟨hi, hw⟩
+  obtain ⟨p, call, hi, hw⟩ := spec_imp_exists (insert_spec ta (f, r', 0#usize) y h.wat (fun _ => hroom))
+  rw [call, spec_ok]
+  obtain ⟨t, new, first, second⟩ := h.history
   have hg := get_ins hi (by simpa using hnone)
   have hM : ∀ d r x, Mk p.2 d r x ↔ Mk ta d r x ∨ (d = f.val ∧ r = r'.val ∧ x = y.val) := by
     intro d r x
@@ -223,7 +226,8 @@ theorem wc_insert_at (h : WC b0 A0 fr root E lv Lr sel b ta tf R Es) {f r' y : U
     rw [hg]
     simp
   have hup : ∀ d r x, Mk ta d r x → Mk p.2 d r x := fun d r x hx => (hM d r x).mpr (Or.inl hx)
-  refine ⟨⟨h.rep, h.es, h.esm, h.keys, h.en0, h.enl, h.n0, hw, h.waf, hup _ _ _ h.root,
+  refine ⟨⟨h.rep, h.es, h.esm, h.keys, h.en0, h.enl, h.n0, hw, h.waf,
+    ⟨t, new, first.step call, second⟩, hup _ _ _ h.root,
     fun d r x hx => ?_, fun d r d' r' x h1 h2 => ?_, fun x l a ha => ?_, h.nk_inj,
     fun x l a d r ha hx => ?_, fun e d r he' hx => ?_, h.en_nk,
     fun q hq => wrun_mono hup (fun _ _ _ hh => hh) (fun _ hh => hh) (h.sound q hq)⟩,
@@ -256,8 +260,9 @@ theorem wc_insert_after (h : WC b0 A0 fr root E lv Lr sel b ta tf R Es) {x l y :
       WC b0 A0 fr root E lv Lr sel b ta p.2 R Es ∧
       p.2.entries.val.length = tf.entries.val.length + 1 ∧
       ∀ x' l' a, Nk p.2 x' l' a ↔ Nk tf x' l' a ∨ (x' = x.val ∧ l' = l.val ∧ a = y.val) ⦄ := by
-  refine spec_mono (insert_spec tf _ y h.waf (fun _ => hroom)) ?_
-  rintro p ⟨hi, hw⟩
+  obtain ⟨p, call, hi, hw⟩ := spec_imp_exists (insert_spec tf (x, l, 0#usize) y h.waf (fun _ => hroom))
+  rw [call, spec_ok]
+  obtain ⟨t, new, first, second⟩ := h.history
   have hg := get_ins hi (by simpa using hnone)
   have hN : ∀ x' l' a, Nk p.2 x' l' a ↔ Nk tf x' l' a ∨ (x' = x.val ∧ l' = l.val ∧ a = y.val) := by
     intro x' l' a
@@ -265,7 +270,8 @@ theorem wc_insert_after (h : WC b0 A0 fr root E lv Lr sel b ta tf R Es) {x l y :
     rw [hg]
     simp
   have hup : ∀ x l a, Nk tf x l a → Nk p.2 x l a := fun x l a ha => (hN x l a).mpr (Or.inl ha)
-  refine ⟨⟨h.rep, h.es, h.esm, h.keys, h.en0, h.enl, h.n0, h.wat, hw, h.root, h.mkb, h.mk_inj,
+  refine ⟨⟨h.rep, h.es, h.esm, h.keys, h.en0, h.enl, h.n0, h.wat, hw,
+    ⟨t, new, first, second.step call⟩, h.root, h.mkb, h.mk_inj,
     fun x' l' a ha => ?_, fun x1 l1 x2 l2 a h1 h2 => ?_, fun x' l' a d r ha hx' => ?_, h.en_mk,
     fun e x' l' he' ha => ?_,
     fun q hq => wrun_mono (fun _ _ _ hh => hh) hup (fun _ hh => hh) (h.sound q hq)⟩,
@@ -336,7 +342,7 @@ theorem wc_end (h : WC b0 A0 fr root E lv Lr sel b ta tf R Es)
       rw [hne]
       exact ⟨by omega, by omega⟩
   refine ⟨⟨_, ⟨hrep, ?_, ?_, hkeys, fun e' he' => hEN0 e' (h.en0 e' he'), fun e' he' => ?_,
-    by have := h.n0; omega, h.wat, h.waf, h.root, fun d r' x hx => ?_, h.mk_inj,
+    by have := h.n0; omega, h.wat, h.waf, h.history, h.root, fun d r' x hx => ?_, h.mk_inj,
     fun x l a ha => ?_, h.nk_inj, h.nk_mk, fun e' d r' he' hx => ?_, fun e' x l he' ha => ?_,
     fun q hq => wrun_mono (fun _ _ _ hh => hh) (fun _ _ _ hh => hh) hEN0 (h.sound q hq)⟩⟩,
     (hENr _).mpr rfl, hEN0, hcnt.1, hcnt.2, hp, he⟩

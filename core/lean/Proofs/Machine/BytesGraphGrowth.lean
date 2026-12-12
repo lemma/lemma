@@ -12,10 +12,6 @@ open Lemma.eval.query.graph Lemma.eval.table
 
 namespace Lemma.Machine
 
-inductive Inserts (t : KeyTable) : KeyTable → Prop
-  | refl : Inserts t t
-  | step {u v key value added} : Inserts t u → u.insert key value = ok (added,v) → Inserts t v
-
 theorem Inserts.trans {t u v : KeyTable} (h : Inserts t u) (k : Inserts u v) : Inserts t v := by
   induction k with
   | refl => exact h

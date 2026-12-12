@@ -83,7 +83,9 @@ theorem known_loop0_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
     eval.query.graph.known_graph_loop0 W.ctx.program W.ctx.annotations W.ctx.tables W.ctx.request W.kind W.rows_limit W.depth_limit W.table W.canon W.swaps W.finished W.waiting W.asked W.wanted W.runs W.gives W.classes W.reached W.renamer W.depths W.globals W.global_sets heap cl W.ctx.program W.ctx.annotations W.ctx.tables W.ctx.request b0 av walked0 0#usize ⦃ y =>
       ∃ heap' b' walked', y = RD W heap' b' ∧
         LP nodes w L heap a (knownSel w.ctx a) .Fallback (TW W w.ctx L.rows) N0 a.givens.length
-          heap' b' walked' ⦄ := by
+          heap' b' walked' ∧
+        Consultations nodes W w L heap cl a .Fallback walked0 (fun _ => True) a.givens.length
+          heap' walked' ⦄ := by
   have hGl : cl.givens.val.length = a.givens.length := hrep.givens.length_eq
   have hnl : a.givens.length ≤ givenBudget allSel w.ctx (TW W w.ctx L.rows) a.givens :=
     by unfold givenBudget; omega
@@ -93,8 +95,9 @@ theorem known_loop0_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
     (inv := fun s => ∃ (heap' : eval.heap.Heap) (b' : eval.query.graph.GraphBuilder)
       (walked' : eval.table.KeyTable) (i : Usize), s = RS W heap' b' walked' i ∧
       LP nodes w L heap a (knownSel w.ctx a) .Fallback (TW W w.ctx L.rows) N0 i.val heap' b'
-        walked')
-  · rintro s ⟨heap', b', walked', i, rfl, hI⟩
+        walked' ∧
+      Consultations nodes W w L heap cl a .Fallback walked0 (fun _ => True) i.val heap' walked')
+  · rintro s ⟨heap', b', walked', i, rfl, hI, visits⟩
     simp only [RS]
     unfold eval.query.graph.known_graph_loop0.body
     have hmax : 4294967295 ≤ Usize.max := by scalar_tac
@@ -192,9 +195,9 @@ theorem known_loop0_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
           rintro b2 ⟨I2, sizes⟩
           exact ⟨_, I2, sizes⟩
       rintro b2 ⟨A2, I2, hS2⟩
-      refine spec_bind (cons_step (hC.mono hx hw) hg hgm (hgd g hgm) (hgc g hgm) .Fallback hwk
-        (by simp; omega) I2 (hS2.mono (by omega) : Sz _ (N0 + givenBudget (knownSel w.ctx a) w.ctx (TW W w.ctx L.rows) (a.givens.take i.val) + memberDebit (knownSel w.ctx a) (a.givens.take i.val) g + rowParts (emittedPool w.ctx L a) direct)) hD hW (by omega) (by omega)) ?_
-      rintro ⟨W', heap3, b3, walked3⟩ ⟨hW', hx3, hw3, hc3, direct', walks', A', E', I3, hS3, hD3,
+      refine spec_bind (graphCall (cons_step (hC.mono hx hw) hg hgm (hgd g hgm) (hgc g hgm) .Fallback hwk
+        (by simp; omega) I2 (hS2.mono (by omega) : Sz _ (N0 + givenBudget (knownSel w.ctx a) w.ctx (TW W w.ctx L.rows) (a.givens.take i.val) + memberDebit (knownSel w.ctx a) (a.givens.take i.val) g + rowParts (emittedPool w.ctx L a) direct)) hD hW (by omega) (by omega))) ?_
+      rintro ⟨W', heap3, b3, walked3⟩ ⟨call, hW', hx3, hw3, hc3, site, direct', walks', A', E', I3, hS3, hD3,
         hW3, hwk3⟩
       dsimp only at hW' hx3 hw3 hc3 I3 hS3 hD3 hW3 hwk3 ⊢
       subst hW'
@@ -206,23 +209,26 @@ theorem known_loop0_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
       rw [bind_ok, spec_ok]
       have hi7' : i7.val = i.val + 1 := by simpa using hi7v
       refine ⟨⟨heap3, b3, walked3, i7, rfl, ⟨by omega, heapExtends_trans hx hx3, hw3, ?_,
-        ⟨direct', walks', A', E', ?_, ?_, ?_, ?_⟩, ?_⟩⟩, ?_⟩
+        ⟨direct', walks', A', E', ?_, ?_, ?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩
       · exact hc3.trans hcl
       · rw [hi7']; exact I3
       · rw [hi7', hsG]; exact hS3.mono (by omega)
       · rw [hi7', htk]; exact hD3
       · rw [hi7', htk]; exact hW3
       · rw [hi7', htk]; exact hwk3
+      · rw [hi7']
+        exact .step ⟨i.val,x,g,heap',b2,walked',heap3,b3,walked3⟩ visits
+          ⟨hxg,hgi,hx,hcl,hw,hg.2.2.2.2.2.2.1,hgc g hgm,hwk,call,site⟩ trivial
       · show a.givens.length - i7.val < a.givens.length - i.val
         omega
     · simp only [hc, ↓reduceIte, spec_ok]
       have : i.val = a.givens.length := by
         have : ¬ i.val < cl.givens.val.length := by simpa [alloc.vec.Vec.len] using hc
         omega
-      rw [this] at I hS hD hW hwk
+      rw [this] at I hS hD hW hwk visits
       exact ⟨heap', b', walked', rfl, ⟨le_refl _, hx, hw, hcl, ⟨direct, walks, A, E, I, hS, hD, hW⟩,
-        hwk⟩⟩
-  · exact ⟨heap, b0, walked0, 0#usize, rfl, I0⟩
+        hwk⟩, visits⟩
+  · exact ⟨heap, b0, walked0, 0#usize, rfl, I0, .start⟩
 
 end Loop
 

@@ -71,6 +71,13 @@ theorem no_supKeys_of_mismatch {c : Ctx} {L : Limits} {g : AGiven} {D : Definiti
   rw [sup] at sup'; cases sup'
   exact mismatch shape
 
+def ConsultSite (W : eval.query.world.World) (c : Ctx) (L : Limits) (g : AGiven)
+    (ends : eval.query.graph.Ends) (walked : eval.table.KeyTable)
+    (out : eval.query.graph.GraphBuilder) : Prop :=
+  (∃ D m, c.prog.definitions[g.definition]? = some D ∧ D.member g.label = some m) →
+    g.opens = true → keyGet walked g.definition g.label 0 = none →
+      SiteRun W c L g.definition g.label ends out
+
 /-- The heap is held throughout. The distinct direct keys and the site walk pay for the graph. -/
 def ConsOut (nodes : List ir.program.Node) (W : eval.query.world.World) (w : World) (L : Limits)
     (heap : eval.heap.Heap) (g : AGiven) (ends : eval.query.graph.Ends)
@@ -80,6 +87,7 @@ def ConsOut (nodes : List ir.program.Node) (W : eval.query.world.World) (w : Wor
       eval.table.KeyTable) : Prop :=
   r.1 = W ∧ HeapExtends heap r.2.1 ∧ WfHeap nodes r.2.1 ∧
     r.2.1.cells.val.length ≤ heap.cells.val.length ∧
+    ConsultSite W w.ctx L g ends walked r.2.2.1 ∧
     (∃ dnew wnew A' E', PState a gsel (direct ++ dnew) (walks ++ wnew) w.ctx.prog.root L.rows
         r.2.2.1 A' E' ∧
       Sz r.2.2.1 (N + rowParts (emittedPool w.ctx L a) (direct ++ dnew) + walkCharge w.ctx g.definition g.label g.opens (keyGet walked g.definition g.label 0 = none) (TW W w.ctx L.rows)) ∧
@@ -107,7 +115,7 @@ theorem consOut_none {g : AGiven} (hw : WfHeap nodes heap)
     (ends : eval.query.graph.Ends) (walked : eval.table.KeyTable) (hwk : WfKeyTable walked)
     (I : PState a gsel direct walks w.ctx.prog.root L.rows b A E) {N : Nat} (hS : Sz b (N + rowParts (emittedPool w.ctx L a) direct)) :
     ConsOut nodes W w L heap g ends walked a gsel direct walks N (W, heap, b, walked) := by
-  refine ⟨rfl, heapExtends_refl _, hw, le_refl _,
+  refine ⟨rfl, heapExtends_refl _, hw, le_refl _, fun h => (hno h).elim,
     ⟨[], [], A, E, by simpa using I, (by simpa only [List.append_nil] using hS.mono (Nat.le_add_right _ _)), fun k => ?_, fun k => ?_⟩, hwk,
     fun d' l' => ?_, Nat.le_succ _⟩
   · simp only [List.not_mem_nil, false_and, exists_false, false_iff, not_and]
@@ -153,9 +161,9 @@ theorem consOut_walk {g : AGiven} (hC : CEnv nodes W w L heap ps)
   have cap : rowParts (emittedPool w.ctx L a) (direct ++ dnew) ≤ rowBudget w.ctx L a := rowParts_le _
   subst op
   refine spec_mono (open_walk_spec hC hdl g.opens ends walked hwk hwkl I hS (by simpa only [hd, hl] using (show N + rowParts (emittedPool w.ctx L a) (direct ++ dnew) + _ + 4 ≤ Usize.max by omega)) heapX W) ?_
-  rintro r ⟨h1, h2, ⟨wnew, A', E', hP, hS', hsem⟩, hwk', hwal, hlen⟩
+  rintro r ⟨h1, h2, site, ⟨wnew, A', E', hP, hS', hsem⟩, hwk', hwal, hlen⟩
   refine ⟨h1, by rw [h2]; exact hx, by rw [h2]; exact hwX, by rw [h2]; exact hcX,
-    ⟨dnew, wnew, A', E', by simpa using hP, by simpa only [hd, hl] using hS', hdn, fun k => ?_⟩, hwk', fun d' l' => ?_, hlen⟩
+    fun _ => by simpa only [hd, hl] using site, ⟨dnew, wnew, A', E', by simpa using hP, by simpa only [hd, hl] using hS', hdn, fun k => ?_⟩, hwk', fun d' l' => ?_, hlen⟩
   · rw [hsem k, hd, hl]
   · rw [hwal d', hd, hl]
     constructor

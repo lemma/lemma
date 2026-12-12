@@ -147,6 +147,45 @@ structure LP (nodes : List ir.program.Node) (w : World) (L : Limits) (heap0 : ev
     DirSem w L (a.givens.take i) ends direct ∧ WalkSem w L (a.givens.take i) ends walks
   wk : WalkedSem w (a.givens.take i) walked
 
+/-- The state at a call to consults_rows, after the optional own chain. -/
+structure Consultation where
+  index : Nat
+  x : eval.query.machine.GivenAt
+  givenAt : AGiven
+  heap : eval.heap.Heap
+  before : eval.query.graph.GraphBuilder
+  walked : eval.table.KeyTable
+  last : eval.heap.Heap
+  out : eval.query.graph.GraphBuilder
+  updated : eval.table.KeyTable
+
+structure Consulted (nodes : List ir.program.Node) (W : eval.query.world.World) (w : World)
+    (L : Limits) (base : eval.heap.Heap) (cl : eval.query.machine.Closed) (a : AClosed)
+    (ends : eval.query.graph.Ends) (v : Consultation) : Prop where
+  concrete : cl.givens.val[v.index]? = some v.x
+  abstractGiven : a.givens[v.index]? = some v.givenAt
+  ext : HeapExtends base v.heap
+  cells : v.heap.cells.val.length ≤ base.cells.val.length
+  wf : WfHeap nodes v.heap
+  supplied : SuppliedRep W.ctx.request.values.val v.heap v.x.supplied v.givenAt.supplied
+  source : ∀ rv, v.givenAt.supplied = some rv → ∃ k, w.ctx.req k = some rv
+  prior : WalkedSem w (a.givens.take v.index) v.walked
+  call : eval.query.graph.consults_rows W v.heap v.before v.x v.walked ends =
+    ok (W,v.last,v.out,v.updated)
+  site : ConsultSite W w.ctx L v.givenAt ends v.walked v.out
+
+/-- Every consultation, in order, threading the actual heap and walked index.
+The first builder argument of each call already includes its own member step. -/
+inductive Consultations (nodes : List ir.program.Node) (W : eval.query.world.World) (w : World)
+    (L : Limits) (base : eval.heap.Heap) (cl : eval.query.machine.Closed) (a : AClosed)
+    (ends : eval.query.graph.Ends) (first : eval.table.KeyTable) (P : Consultation → Prop) :
+    Nat → eval.heap.Heap → eval.table.KeyTable → Prop
+  | start : Consultations nodes W w L base cl a ends first P 0 base first
+  | step (v : Consultation) :
+      Consultations nodes W w L base cl a ends first P v.index v.heap v.walked →
+      Consulted nodes W w L base cl a ends v → P v →
+      Consultations nodes W w L base cl a ends first P (v.index + 1) v.last v.updated
+
 section Loop
 
 variable {nodes : List ir.program.Node} {W : eval.query.world.World} {w : World} {L : Limits}
@@ -165,7 +204,9 @@ theorem reach_loop_spec (hC : CEnv nodes W w L heap ps)
     (I0 : LP nodes w L heap a allSel .All (TW W w.ctx L.rows) N0 0 heap b0 walked0) :
     eval.query.graph.reach_graph_loop W.ctx.program W.ctx.annotations W.ctx.tables W.ctx.request W.kind W.rows_limit W.depth_limit W.table W.canon W.swaps W.finished W.waiting W.asked W.wanted W.runs W.gives W.classes W.reached W.renamer W.depths W.globals W.global_sets heap cl.givens b0 av walked0 0#usize ⦃ y =>
       ∃ heap' b' walked', y = RD W heap' b' ∧
-        LP nodes w L heap a allSel .All (TW W w.ctx L.rows) N0 a.givens.length heap' b' walked' ⦄ := by
+        LP nodes w L heap a allSel .All (TW W w.ctx L.rows) N0 a.givens.length heap' b' walked' ∧
+        Consultations nodes W w L heap cl a .All walked0 (fun _ => True) a.givens.length
+          heap' walked' ⦄ := by
   have hGl : cl.givens.val.length = a.givens.length := hrep.givens.length_eq
   have hnl : a.givens.length ≤ givenBudget allSel w.ctx (TW W w.ctx L.rows) a.givens :=
     by unfold givenBudget; omega
@@ -174,8 +215,9 @@ theorem reach_loop_spec (hC : CEnv nodes W w L heap ps)
     (measure := fun s => a.givens.length - s.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.val)
     (inv := fun s => ∃ (heap' : eval.heap.Heap) (b' : eval.query.graph.GraphBuilder)
       (walked' : eval.table.KeyTable) (i : Usize), s = RS W heap' b' walked' i ∧
-      LP nodes w L heap a allSel .All (TW W w.ctx L.rows) N0 i.val heap' b' walked')
-  · rintro s ⟨heap', b', walked', i, rfl, hI⟩
+      LP nodes w L heap a allSel .All (TW W w.ctx L.rows) N0 i.val heap' b' walked' ∧
+      Consultations nodes W w L heap cl a .All walked0 (fun _ => True) i.val heap' walked')
+  · rintro s ⟨heap', b', walked', i, rfl, hI, visits⟩
     simp only [RS]
     unfold eval.query.graph.reach_graph_loop.body
     have hmax : 4294967295 ≤ Usize.max := by scalar_tac
@@ -201,9 +243,9 @@ theorem reach_loop_spec (hC : CEnv nodes W w L heap ps)
       have idx := Lists.path_lt hg.2.2.1
       refine own_step_k hw hg hgm (hlab g hgm) hat I hS (by omega) (by omega) ?_
       rintro b2 ⟨I2, hS2⟩
-      refine spec_bind (cons_step (hC.mono hx hw) hg hgm (hgd g hgm) (hgc g hgm) .All hwk
-        (by simp; omega) I2 (hS2.mono (by omega) : Sz _ (N0 + givenBudget allSel w.ctx (TW W w.ctx L.rows) (a.givens.take i.val) + memberDebit allSel (a.givens.take i.val) g + rowParts (emittedPool w.ctx L a) direct)) hD hW (by omega) (by omega)) ?_
-      rintro ⟨W', heap3, b3, walked3⟩ ⟨hW', hx3, hw3, hc3, direct', walks', A', E', I3, hS3, hD3,
+      refine spec_bind (graphCall (cons_step (hC.mono hx hw) hg hgm (hgd g hgm) (hgc g hgm) .All hwk
+        (by simp; omega) I2 (hS2.mono (by omega) : Sz _ (N0 + givenBudget allSel w.ctx (TW W w.ctx L.rows) (a.givens.take i.val) + memberDebit allSel (a.givens.take i.val) g + rowParts (emittedPool w.ctx L a) direct)) hD hW (by omega) (by omega))) ?_
+      rintro ⟨W', heap3, b3, walked3⟩ ⟨call, hW', hx3, hw3, hc3, site, direct', walks', A', E', I3, hS3, hD3,
         hW3, hwk3⟩
       dsimp only at hW' hx3 hw3 hc3 I3 hS3 hD3 hW3 hwk3 ⊢
       subst hW'
@@ -215,23 +257,26 @@ theorem reach_loop_spec (hC : CEnv nodes W w L heap ps)
       rw [bind_ok, spec_ok]
       have hi7' : i7.val = i.val + 1 := by simpa using hi7v
       refine ⟨⟨heap3, b3, walked3, i7, rfl, ⟨by omega, heapExtends_trans hx hx3, hw3, ?_,
-        ⟨direct', walks', A', E', ?_, ?_, ?_, ?_⟩, ?_⟩⟩, ?_⟩
+        ⟨direct', walks', A', E', ?_, ?_, ?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩
       · exact hc3.trans hcl
       · rw [hi7', hfil]; exact I3
       · rw [hi7', hsG]; exact hS3.mono (by omega)
       · rw [hi7', htk]; exact hD3
       · rw [hi7', htk]; exact hW3
       · rw [hi7', htk]; exact hwk3
+      · rw [hi7']
+        exact .step ⟨i.val,x,g,heap',b2,walked',heap3,b3,walked3⟩ visits
+          ⟨hxg,hgi,hx,hcl,hw,hg.2.2.2.2.2.2.1,hgc g hgm,hwk,call,site⟩ trivial
       · show a.givens.length - i7.val < a.givens.length - i.val
         omega
     · simp only [hc, ↓reduceIte, spec_ok]
       have : i.val = a.givens.length := by
         have : ¬ i.val < cl.givens.val.length := by simpa [alloc.vec.Vec.len] using hc
         omega
-      rw [this] at I hS hD hW hwk
+      rw [this] at I hS hD hW hwk visits
       exact ⟨heap', b', walked', rfl, ⟨le_refl _, hx, hw, hcl, ⟨direct, walks, A, E, I, hS, hD, hW⟩,
-        hwk⟩⟩
-  · exact ⟨heap, b0, walked0, 0#usize, rfl, I0⟩
+        hwk⟩, visits⟩
+  · exact ⟨heap, b0, walked0, 0#usize, rfl, I0, .start⟩
 
 /-- The keys of the parts of a loop of all the `given`s: the closure graph of the own keys that
 `sel` keeps, the row keys and the open walks with the ends. -/
@@ -287,7 +332,9 @@ def ReachBuild (nodes : List ir.program.Node) (W : eval.query.world.World) (w : 
       W.asked W.wanted W.runs W.gives W.classes W.reached W.renamer W.depths W.globals W.global_sets
       heap cl.givens ctx av kt 0#usize = ok (RD W last raw) ∧
     LP nodes w L heap a allSel .All (TW W w.ctx L.rows) (a.nodes + runCharge (edgeRuns a) + 1)
-      a.givens.length last raw walked ∧ eval.query.graph.GraphBuilder.finish raw = ok g
+      a.givens.length last raw walked ∧
+    Consultations nodes W w L heap cl a .All kt (fun _ => True) a.givens.length last walked ∧
+    eval.query.graph.GraphBuilder.finish raw = ok g
 
 /-- **`reach_graph`** keeps the world and the heap size, and
 builds a well formed graph that spells exactly `ReachSpells` of the closure `Reaches` that
@@ -333,7 +380,7 @@ theorem reach_graph_spec_build (hC : CEnv nodes W w L heap ps)
   rw [bind_ok]
   refine spec_bind (graphCall (reach_loop_spec hC hrep hlab hgd hgc hat hroom hheap
     (lp_init allSel .All (TW W w.ctx L.rows) hC.hw hok h0 hc2 hkte hktw))) ?_
-  rintro y ⟨loopEq, heap', b', walked', rfl, hLP⟩
+  rintro y ⟨loopEq, heap', b', walked', rfl, hLP, visits⟩
   show (do
     let kg ← eval.query.graph.GraphBuilder.finish b'
     ok (kg, W, heap')) ⦃ _ ⦄
@@ -341,7 +388,7 @@ theorem reach_graph_spec_build (hC : CEnv nodes W w L heap ps)
   refine spec_bind (graphCall (finish_spells hA)) ?_
   rintro kg ⟨finishEq, hwf, hk⟩
   rw [spec_ok]
-  refine ⟨⟨b,av,b2,kt,b',walked',hb,hc,hkt,loopEq,hLP,finishEq⟩,?_⟩
+  refine ⟨⟨b,av,b2,kt,b',walked',hb,hc,hkt,loopEq,hLP,visits,finishEq⟩,?_⟩
   refine ⟨rfl, hLP.hx, hLP.hw, hLP.cells,
     hwf, fun k => ?_⟩
   rw [hk k, hsp k]

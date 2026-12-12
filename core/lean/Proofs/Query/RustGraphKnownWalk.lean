@@ -182,6 +182,7 @@ theorem site_walk_spec (ctx : eval.context.Ctx) (b : eval.query.graph.GraphBuild
     have hwc : WC b A0 fr.val ctx.program.root.val E lv RL.val sel b p1.2 t0 [] A0.ends := by
       refine ⟨by simpa using hs.rep, Or.inl rfl, fun n => ⟨Or.inl, fun h => h.elim id (hEN n)⟩,
         fun _ _ _ _ => rfl, fun _ h => h, fun _ h => Or.inl h, le_rfl, hw1, hw0,
+        ⟨t0, ht0, .step .refl hp1, .refl⟩,
         (hM _ _ _).mpr ⟨rfl, rfl, rfl⟩, fun d r x hx => ?_, fun d r d' r' x h1 h2 => ?_,
         fun x l a h => absurd h (hNk x l a), fun x l x' l' a h => absurd h (hNk x l a),
         fun x l a d r h => absurd h (hNk x l a), fun e d r he hx => ?_,

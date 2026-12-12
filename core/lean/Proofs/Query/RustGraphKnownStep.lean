@@ -209,6 +209,7 @@ theorem cons_step (hC : CEnv nodes W w L heap ps)
     eval.query.graph.consults_rows W heap b x walked ends ⦃ r =>
       r.1 = W ∧ HeapExtends heap r.2.1 ∧ WfHeap nodes r.2.1 ∧
       r.2.1.cells.val.length ≤ heap.cells.val.length ∧
+      ConsultSite W w.ctx L g ends walked r.2.2.1 ∧
       ∃ direct' walks' A' E', PState a gsel direct' walks' w.ctx.prog.root L.rows r.2.2.1 A' E' ∧
         Sz r.2.2.1 (B + rowParts (emittedPool w.ctx L a) direct' + walkCharge w.ctx g.definition g.label g.opens (keyGet walked g.definition g.label 0 = none) (TW W w.ctx L.rows)) ∧
         DirSem w L (gs ++ [g]) ends direct' ∧ WalkSem w L (gs ++ [g]) ends walks' ∧
@@ -216,8 +217,8 @@ theorem cons_step (hC : CEnv nodes W w L heap ps)
   obtain ⟨hwf, hwg, hwl⟩ := hwk
   refine spec_mono (consults_rows_spec hC hg inClosure hgd hgc ends walked hwf (by omega) I hS hroom
     hheap) ?_
-  rintro r ⟨h1, hx, hw, hc, ⟨dnew, wnew, A', E', hP, hS', hdn, hwn⟩, hwf', hwg', hwl'⟩
-  refine ⟨h1, hx, hw, hc, direct ++ dnew, walks ++ wnew, A', E', hP, hS', fun k => ?_,
+  rintro r ⟨h1, hx, hw, hc, site, ⟨dnew, wnew, A', E', hP, hS', hdn, hwn⟩, hwf', hwg', hwl'⟩
+  refine ⟨h1, hx, hw, hc, site, direct ++ dnew, walks ++ wnew, A', E', hP, hS', fun k => ?_,
     fun k => ?_, hwf', fun d l => ?_, by simp; omega⟩
   · rw [exists_mem_append', hD k, hdn k]
     simp only [List.mem_append, List.mem_singleton]

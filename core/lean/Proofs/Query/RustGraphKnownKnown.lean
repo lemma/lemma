@@ -278,6 +278,7 @@ def KnownBuild (nodes : List ir.program.Node) (W : eval.query.world.World) (w : 
         ok (RD W last fallback) ∧
     LP nodes w L mid a (knownSel w.ctx a) .Fallback (TW W w.ctx L.rows)
       (a.nodes + runCharge (edgeRuns a) + 1) a.givens.length last fallback walked ∧
+    Consultations nodes W w L mid cl a .Fallback kt (fun _ => True) a.givens.length last walked ∧
     RequestRep last W.ctx.request w.ctx.req ∧
     eval.query.graph.known_graph_loop1 last spelled W.ctx.program W.ctx.annotations W.ctx.tables
       W.ctx.request.values W.ctx.request.entries W.ctx.request.first fallback 0#usize = ok raw ∧
@@ -325,7 +326,7 @@ theorem known_graph_spec_build (hC : CEnv nodes W w L heap ps) (held : OwnKeysHe
   refine spec_bind (graphCall (known_loop0_spec hC1 (held.mono hx1) hrep1 hlab hgd hgc hat
     (N0 := a.nodes + runCharge (edgeRuns a) + 1) (by omega) (by omega)
     (lp_init (knownSel w.ctx a) .Fallback (TW W w.ctx L.rows) hw1 hok h0 hc2 hkte hktw))) ?_
-  rintro y ⟨loopEq,heap', b', walked', rfl, hLP⟩
+  rintro y ⟨loopEq,heap', b', walked', rfl, hLP, visits⟩
   show (do
     let known3 ← eval.query.graph.known_graph_loop1 heap' spelled W.ctx.program
       W.ctx.annotations W.ctx.tables W.ctx.request.values W.ctx.request.entries
@@ -357,7 +358,7 @@ theorem known_graph_spec_build (hC : CEnv nodes W w L heap ps) (held : OwnKeysHe
     obtain ⟨⟨j, -, e, he, hp⟩, -⟩ := (hks k).mp hk
     exact (entry_iff_req hreq' k).mp ⟨j, e, he, hp⟩)
   refine ⟨⟨spelled,heap1,b,av,b2,kt,b',walked',b3,A3,reachEq,reachBuild,hwf,hb,hc,hkt,loopEq,
-    hLP,hreq',entriesEq,I3.rep,I3.ends_le,sizes.mono (by omega),finishEq⟩,?_⟩
+    hLP,visits,hreq',entriesEq,I3.rep,I3.ends_le,sizes.mono (by omega),finishEq⟩,?_⟩
   refine ⟨rfl, hx', hLP.hw, by dsimp only; omega, ?_, hwfk, fun k => ?_⟩
   · have := sizes.nodes
     have := sizes.edges

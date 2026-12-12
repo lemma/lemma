@@ -69,7 +69,17 @@ The empty graphs can miss reads. In [the junction counterexample](lean/Proofs/Qu
 
 ### Graph size
 
-Graph size counts nodes and edges. [The returned graph bounds](lean/Proofs/Theorems.lean) apply to the actual Rust query at a place in the total answer.
+Graph size counts nodes and edges. For the actual graphs returned by Rust at a place in the total answer, [query_graph_weight_with_paths](lean/Proofs/Theorems.lean) proves
+
+```text
+size(Needed) + size(Known) ≤ F(program, annotations) × queryWeight + 4 × suppliedPathWeight
+```
+
+[The input weight](lean/Specification/Ir/Query.lean) sums the lengths in segments of distinct supplied keys and row keys named by supplied values within the allowed row depth. Repeated factors share a charge. This conservative measure includes unread values and row keys in ill-shaped values. It can be determined from the input before running the query.
+
+Neither charge uses a fixed machine-size ceiling. Rust calls still require representability. For arbitrary semantic requests, [KeyGraphsWithPaths](lean/Proofs/QueryGraphsWithPaths.lean) proves the same guarantee by constructing exact graphs with a stronger coefficient of two for supplied paths. Its program-dependent catalogue can be large. Rust does not enumerate it.
+
+Two other [returned graph bounds](lean/Proofs/Theorems.lean) serve different purposes.
 
 - `query_graph_sizes` counts closure nodes, first edges, [shared suffixes per destination, site walks and request paths](lean/Proofs/Query/GraphSize.lean). This bound exposes how the input affects the output.
 - `query_graph_weight` bounds the combined size by a program-dependent factor times `queryWeight`. The factor uses the representability ceilings for rows and request paths. It gives no linear scaling guarantee independent of those ceilings.

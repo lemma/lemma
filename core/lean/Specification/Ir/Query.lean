@@ -191,6 +191,25 @@ def KeyGraphs (P : Program) (A : Annotations) : Prop :=
         (∀ k, Needed c A L e.place k ↔ gn.Spells k) ∧ (∀ k, Known c A L e.place k ↔ gk.Spells k) ∧
         gn.size + gk.size ≤ F * queryWeight c A L es
 
+/-- Input paths charged once each. Include every supplied key and every row key through
+the allowed depth named by a supplied value, even if the value is ill shaped or never read. -/
+def Ctx.SuppliedPath (c : Ctx) (L : Limits) (k : Key) : Prop :=
+  c.req k ≠ none ∨ ∃ K rv, c.req K = some rv ∧ ReqVal.RowKey rv k ∧ Key.rows k ≤ L.rows
+
+/-- Total length of the distinct input paths. Under intake the set of sums is a singleton,
+since the request has finite support and each value names finitely many rows. -/
+noncomputable def suppliedPathWeight (c : Ctx) (L : Limits) : Nat :=
+  sSup {n | ∃ ks : Finset Key, (∀ k, k ∈ ks ↔ c.SuppliedPath L k) ∧ n = ∑ k ∈ ks, k.length}
+
+/-- Compactness accounting for supplied paths. The two direct passes may each spend
+one node and one edge per part. Only the original world weight needs a program factor. -/
+def KeyGraphsWithPaths (P : Program) (A : Annotations) : Prop :=
+  ∃ F : Nat, ∀ (c : Ctx) (L : Limits) (es : List Entry), c.prog = P → Setup c A L →
+    TotalLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es,
+      ∃ gn gk : KeyGraph,
+        (∀ k, Needed c A L e.place k ↔ gn.Spells k) ∧ (∀ k, Known c A L e.place k ↔ gk.Spells k) ∧
+        gn.size + gk.size ≤ F * queryWeight c A L es + 4 * suppliedPathWeight c L
+
 /-! ## The theorems (RFC §7) -/
 
 /-- The key that a `present` source names: the path of its subject, then its member. -/

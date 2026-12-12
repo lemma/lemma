@@ -1,11 +1,12 @@
 module
-public import Proofs.Query.RoomLedgerGraph
+public import Proofs.Query.GraphPathSize
 public import Proofs.QueryIrrelevance
 
 /-! Charges for the two graphs returned by query. The bound by producers keeps
 the actual closures and their shared suffixes. The static version replaces
 those counts by planner quantities and bounds the distinct direct paths
-separately. Only the last step uses the representability ceilings. -/
+separately. The supplied-path estimate uses no representability ceilings.
+The original estimate below still uses both ceilings. -/
 
 @[expose] public section
 
@@ -21,10 +22,6 @@ variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
 noncomputable def closureCharge (P : Program) (A : Annotations) (N : Nat) : Nat :=
   1 + 2 * Dc P A N + 1 + (Hpath P A N + 3 * routeRoom P A N + Dc P A N * Kq P A N) +
     edgesC P A N + meets P A N
-
-/-- Distinct open members walk the site catalogue at most once each. -/
-noncomputable def siteCharge (P : Program) (A : Annotations) (N : Nat) : Nat :=
-  memBefore P P.definitions.length * (3 * TWL P A N)
 
 /-- Counts for either closure. The selected keys need at most one copy of
 each proper suffix of each distinct canonical member place. -/
@@ -54,7 +51,9 @@ def GraphSizes (c : Ctx) (A : Annotations) (L : Limits) (π : Place) (gn gk : Ke
     gn.size ≤ neededSize a E ∧
     gk.size ≤ knownSize c L (TWL c.prog A L.rows) b ∧
     gn.size + gk.size ≤ 4 * closureCharge c.prog A L.rows +
-      2 * (siteCharge c.prog A L.rows + rowBudget c L b + QueryGraphKnown.reqParts c.req)
+      2 * (siteCharge c.prog A L.rows + rowBudget c L b + QueryGraphKnown.reqParts c.req) ∧
+    gn.size + gk.size ≤ producerCharge c.prog A L.rows +
+      2 * (rowBudget c L b + QueryGraphKnown.reqParts c.req)
 
 theorem graphSizes_of {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx}
     {W heap ps T M a V heap' qs S M' b E gn gk}
@@ -69,15 +68,29 @@ theorem graphSizes_of {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.con
   refine ⟨a, b, E, sem, sem', hn, hk, ?_⟩
   have n := closure_charge hS hT he inv sem neededSel E
   have k := closure_charge hS hT he inv' sem' (knownSel c b) 0
+  have n' := path_closure_charge hS hT he inv sem neededSel E
+  have k' := path_closure_charge hS hT he inv' sem' (knownSel c b) 0
   obtain ⟨t, et, core⟩ := sem'
-  rw [runSlots_append, Finset.card_union_of_disjoint (terminal_slots_disjoint (closed_edge0 core) _)] at k
+  rw [runSlots_append, Finset.card_union_of_disjoint (terminal_slots_disjoint (closed_edge0 core) _)] at k k'
   have walks := Nat.mul_le_mul_right (3 * TWL c.prog A L.rows) (walkSites_count c b.givens)
   have gs := List.length_filter_le neededSel a.givens
-  simp only [neededSize, knownSize, givenBudget, siteCharge, runCharge, List.length_append,
+  simp only [neededSize, knownSize, givenBudget, producerCharge, siteCharge, runCharge, List.length_append,
     show (edgeRuns a).length = a.edges.length by simp [edgeRuns],
     show (edgeRuns b).length = b.edges.length by simp [edgeRuns],
     show (givenRuns E (a.givens.filter neededSel)).length =
       (a.givens.filter neededSel).length by simp [givenRuns]] at hn hk ⊢
+  constructor <;> omega
+
+/-- Two passes over the direct paths suffice, even when both sets overlap.
+The producer counts are independent of request and row representability. -/
+theorem GraphSizes.weightWithPaths {π : Place} {gn gk : KeyGraph}
+    (sizes : GraphSizes c A L π gn gk) (hs : Setup c A L) (he : HasEntry es π) :
+    gn.size + gk.size ≤ pathFactor c.prog A * queryWeight c A L es + 4 * suppliedPathWeight c L := by
+  obtain ⟨a, b, E, -, sem, -, -, -, charge⟩ := sizes
+  have direct := direct_paths hs sem
+  obtain ⟨e, mem, -⟩ := he
+  have pos : 1 ≤ queryWeight c A L es := (List.length_pos_of_mem mem).trans_le (Nat.le_add_right ..)
+  have static := (producer_le_factor hs).trans (Nat.le_mul_of_pos_right _ pos)
   omega
 
 /-- Maximum length of a request key or of a consulted row key at depth N. -/
@@ -152,7 +165,7 @@ theorem GraphSizes.weight {c : Ctx} {A : Annotations} {L : Limits} {es : List En
     (hs : Setup c A L) (hl : L.Representable) (he : HasEntry es π)
     {B : Nat} (paths : ∃ ps : List Key, ps.length ≤ B ∧ ∀ k ∈ c.reqPaths, k ∈ ps) :
     gn.size + gk.size ≤ graphFactor c.prog A B * queryWeight c A L es := by
-  obtain ⟨a, b, E, -, -, -, -, charge⟩ := sizes
+  obtain ⟨a, b, E, -, -, -, -, charge, -⟩ := sizes
   have direct := direct_charge hs paths b
   have paid : gn.size + gk.size ≤ graphCharge c.prog A B L.rows := by unfold graphCharge; omega
   let D := 1 + c.prog.definitions.length * (L.rows + 1) * c.prog.occurrences A

@@ -188,16 +188,27 @@ theorem closeInvL_metDc {π₀ : Place} {kind : ClosureKind} {vals : List eval.r
 
 /-- **The `given`s of a state of the loop of `close` are at most `meets`** (LC's
 `givens_le_meets`). -/
+theorem close_givens_of_entries {π₀ : Place} {kind : ClosureKind} {vals : List eval.request.ReqVal}
+    {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}
+    {M : eval.query.machine.Machine} {a : AClosed} {wid : Bool}
+    (hI : CloseInvL nodes Λ ctx w wid π₀ vals kind W heap ps T M a)
+    {P : Program} {A : Annotations} {N : Nat}
+    (canon : ∀ s : Finset Place, (∀ σ ∈ s, ∃ ρ, VisitOrigin w π₀ T ρ σ) → s.card ≤ Dc P A N)
+    (entries : ∃ Ent : Key → Finset Place, (∀ R, (Ent R).card ≤ entMax P A N) ∧
+      ∀ n c, n < a.nodes → a.entry n = some c → c ∈ Ent (a.base n)) :
+    M.out.givens.val.length ≤ meets P A N := by
+  obtain ⟨D, hDc, hD⟩ := closeInvL_metDc hI canon
+  obtain ⟨Ent, hEnt, hen⟩ := entries
+  exact RoomCount.givens_le_meets hI.mach hI.world.wf hI.world.rep.table.2.1 hI.givensOne hDc hD
+    Ent hEnt hen hI.nodeBases
+
 theorem closeCounts_givens {π₀ : Place} {kind : ClosureKind} {vals : List eval.request.ReqVal}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}
     {M : eval.query.machine.Machine} {a : AClosed} {wid : Bool}
     (hI : CloseInvL nodes Λ ctx w wid π₀ vals kind W heap ps T M a)
     {P : Program} {A : Annotations} {N : Nat} (hC : CloseCounts P A N w π₀ T M a) :
-    M.out.givens.val.length ≤ meets P A N := by
-  obtain ⟨D, hDc, hD⟩ := closeInvL_metDc hI hC.canon
-  obtain ⟨Ent, hEnt, hen⟩ := hC.ents
-  exact RoomCount.givens_le_meets hI.mach hI.world.wf hI.world.rep.table.2.1 hI.givensOne hDc hD
-    Ent hEnt hen hI.nodeBases
+    M.out.givens.val.length ≤ meets P A N :=
+  close_givens_of_entries hI hC.canon hC.ents
 
 /-- **The work list of a state of the loop of `close` is at most `meets`** (LC's
 `work_le_meets`). -/
@@ -215,17 +226,18 @@ theorem closeCounts_work {π₀ : Place} {kind : ClosureKind} {vals : List eval.
 /-- **The nodes of a state of the loop of `close`** are at most `1 + 2 Dc` (`nodes_le_room`): the
 entries have both a slot and a visit origin (`ein`, `met`, `sources`), so these are places that
 `CloseCounts.canon` counts. -/
-theorem closeInvL_nodes {π₀ : Place} {kind : ClosureKind} {vals : List eval.request.ReqVal}
+theorem closeInvL_nodes_of_canon {π₀ : Place} {kind : ClosureKind} {vals : List eval.request.ReqVal}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}
     {M : eval.query.machine.Machine} {a : AClosed}
     (hI : CloseInvL nodes Λ ctx w true π₀ vals kind W heap ps T M a)
-    {P : Program} {A : Annotations} {N : Nat} (hC : CloseCounts P A N w π₀ T M a) :
+    {P : Program} {A : Annotations} {N : Nat}
+    (canon : ∀ s : Finset Place, (∀ σ ∈ s, ∃ ρ, VisitOrigin w π₀ T ρ σ) → s.card ≤ Dc P A N) :
     T.length ≤ Sw P A N → a.nodes ≤ 1 + 2 * Dc P A N := by
   intro hlen
   set sE : Finset Place :=
     ps.toFinset.filter fun σ => ∃ ρ, VisitOrigin w π₀ T ρ σ with hsE
   have hcard : sE.card ≤ Dc P A N :=
-    hC.canon sE fun σ hσ => (Finset.mem_filter.mp hσ).2
+    canon sE fun σ hσ => (Finset.mem_filter.mp hσ).2
   have hE : ∀ n π, n < a.nodes → a.entry n = some π → π ∈ sE := by
     intro n π hn he
     obtain ⟨m, hm, hπ⟩ := hI.ein n π hn he
@@ -234,6 +246,14 @@ theorem closeInvL_nodes {π₀ : Place} {kind : ClosureKind} {vals : List eval.r
   obtain ⟨sC, hsC, hCl⟩ := closeInvL_classes hI hlen
   exact RoomCount.nodes_le_room hI.mach hI.world.wf hI.world.rep.table.2.1 hI.eb sE sC hcard hsC
     hE hCl
+
+theorem closeInvL_nodes {π₀ : Place} {kind : ClosureKind} {vals : List eval.request.ReqVal}
+    {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}
+    {M : eval.query.machine.Machine} {a : AClosed}
+    (hI : CloseInvL nodes Λ ctx w true π₀ vals kind W heap ps T M a)
+    {P : Program} {A : Annotations} {N : Nat} (hC : CloseCounts P A N w π₀ T M a) :
+    T.length ≤ Sw P A N → a.nodes ≤ 1 + 2 * Dc P A N :=
+  closeInvL_nodes_of_canon hI hC.canon
 
 /-- **`VRoomL` at a state of the loop of `close`** from its counts (`CloseCounts`), the reads of a
 record at most `rrmax` and the planner's acceptance on a 64-bit platform. -/

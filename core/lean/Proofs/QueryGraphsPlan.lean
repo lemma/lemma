@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryGraphsCex
+public import Proofs.QueryGraphPaths
 
 /-! A closed counterexample to KeyGraphs. Admission is checked against the
 unchanged planner, including the query room and Hermite normal form. The
@@ -383,5 +384,46 @@ theorem unbounded (n : Nat) :
 /-- The universal statement fails for this admitted program. -/
 theorem counterexample : ¬ KeyGraphs prog ann :=
   not_keyGraphs layout planned le_rfl
+
+/-- The extra charge on the original counterexample counts the single
+request key, the common first list key, and one second list key per factor. -/
+theorem sparse_input_weight (n : Nat) :
+    suppliedPathWeight (supply ctx n) ⟨15, 1⟩ = 2 + 3 * (2*n+1) := by
+  obtain ⟨ks, mem, wt⟩ := PatternGraph.input_paths (unbounded n).1
+  let next (i : Nat) := key (2*i+2)
+  let rest := (Finset.range (2*n+1)).image next
+  have req : (supply ctx n).req [.label 0] = some (.amount 1 (factors n)) := by simp [supply]
+  have support : ks = insert [.label 0] (insert [.label 1] rest) := by
+    ext k
+    rw [mem, Finset.mem_insert, Finset.mem_insert, Finset.mem_image]
+    constructor
+    · rintro (hk | ⟨K, v, givenKey, row, -⟩)
+      · exact .inl (by simpa [supply] using hk)
+      simp only [supply] at givenKey
+      split at givenKey
+      · cases givenKey
+        cases row with
+        | amount hf part =>
+          obtain ⟨i, hi, p, -⟩ := factor_mem hf
+          rw [p] at part
+          obtain ⟨rfl, rfl | rfl⟩ := split_path part
+          · exact .inr (.inl rfl)
+          · exact .inr (.inr ⟨i, Finset.mem_range.mpr (by omega), rfl⟩)
+      · contradiction
+    · rintro (rfl | rfl | ⟨i, hi, rfl⟩)
+      · exact .inl (by simp [req])
+      · obtain ⟨f, hf, pathEq⟩ := factor_at (Nat.zero_le (2*n))
+        exact .inr ⟨_, _, req, .amount (q := []) (l := 1) (j := 2)
+          (rest := [.label 1, .position 1]) hf pathEq, Nat.zero_le _⟩
+      · obtain ⟨f, hf, pathEq⟩ := factor_at (Nat.le_of_lt_succ (Finset.mem_range.mp hi))
+        exact .inr ⟨_, _, req, .amount (q := [.label 1, .position (2*i+2)])
+          (l := 1) (j := 1) (rest := []) hf pathEq, le_rfl⟩
+  have inj : Function.Injective next := by
+    intro i j h
+    simp [next, key] at h
+    omega
+  rw [wt, support, Finset.sum_insert (by simp [rest, next, key]),
+    Finset.sum_insert (by simp [rest, next, key]), Finset.sum_image inj.injOn]
+  simp [next, key, Nat.mul_comm, ← Nat.add_assoc]
 
 end Lemma.Ir.SparseRows.Witness

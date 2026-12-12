@@ -81,6 +81,7 @@ public import Proofs.StabilityTotal
 public import Proofs.QueryTheorems
 public import Proofs.QueryEmptyCex
 public import Proofs.QueryGraphs
+public import Proofs.QueryGraphsWithPaths
 public import Proofs.QueryGraphsPlan
 public import Proofs.QueryIrrelevance
 public import Proofs.QueryUnavoidable
@@ -311,6 +312,10 @@ theorem answering : Answering rustFunctions :=
     (QueryTop.mustRefines stepRefines stepCursor_proof determinism)
     Encode.encodeExists faithful_δRust determinism sweepInTotal
 
+/-- Exact graphs for arbitrary accepted requests, including supplied paths in the size bound. -/
+theorem key_graphs_with_paths (P : Program) (A : Annotations) : KeyGraphsWithPaths P A :=
+  PatternGraph.keyGraphsWithPaths P A
+
 /-- For the graphs returned on an entry of total, count the two terminal
 closures, shared suffixes, distinct walks and direct key chains. -/
 theorem query_graph_sizes {c : Ctx} {A : Annotations} {L : Limits} {π : Place}
@@ -347,6 +352,16 @@ theorem query_graph_sizes {c : Ctx} {A : Annotations} {L : Limits} {π : Place}
   simp only
   rw [dite_eq_left place, okOpt_eq_some.mpr query]
   exact sizes
+
+/-- The actual Rust graphs satisfy the supplied-path estimate. Representability
+is needed for the Rust call. Neither the factor nor the path cost uses its ceilings. -/
+theorem query_graph_weight_with_paths {c : Ctx} {A : Annotations} {L : Limits} {π : Place}
+    (hδ : c.δ = rustFunctions.precision) (hc : c.Representable) (hl : L.Representable)
+    (hs : Setup c A L) (he : HasEntry (rustFunctions.total c A L) π) :
+    let g := rustFunctions.query c A L π
+    g.1.size + g.2.size ≤ QueryTop.pathFactor c.prog A * queryWeight c A L (rustFunctions.total c A L) +
+      4 * suppliedPathWeight c L :=
+  (query_graph_sizes hδ hc hl hs he).weightWithPaths hs he
 
 /-- A factor depending on the program and annotations alone at public
 Rust calls. It uses both the request-path and row representability ceilings.

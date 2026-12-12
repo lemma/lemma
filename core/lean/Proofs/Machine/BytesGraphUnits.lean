@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesGraphWide
+public import Proofs.Machine.BytesHnfMember
 public import Proofs.Room.Q35Small
 
 /-! The two site computations in a consultation agree by determinism.
@@ -151,6 +151,33 @@ theorem vectorStorage (env : CEnv nodes W w L heap ps) {edges} (sites : SiteStor
   obtain ⟨v,hv,call⟩ := Lemma.Link.forall₂_getElem? rows hi
   exact sized v (List.mem_of_getElem? hv) x call
 
+/-- The test result is determined by the two dense inputs in this unit run.
+This refinement also applies to a nameable_units call outside a graph pass. -/
+def SpanStorage (W : eval.query.world.World) (c : Ctx) (d l : Usize)
+    (dim : Slice (Usize × I64)) (u : UnitVectors) : Prop :=
+  VectorStorage W c d l dim u ∧ (∀ x, ∃ w, WideInput x w) ∧
+  ∃ b, HnfBytes.MemberStorage u.vectors u.target b
+
+theorem SpanStorage.member {c d l dim u b} (s : SpanStorage W c d l dim u)
+    (test : eval.query.hnf.member u.vectors.deref u.target.deref = ok b) :
+    HnfBytes.MemberStorage u.vectors u.target b := by
+  obtain ⟨-,-,result,stored⟩ := s
+  rw [stored.1,Result.ok.injEq] at test
+  exact test ▸ stored
+
+theorem spanStorage {c : Ctx} {d l out} (limit : Room.U c.prog < nameLimit)
+    (run : NameRun W.ctx c.prog c.ann d l out (VectorStorage W c d l)) :
+    NameRun W.ctx c.prog c.ann d l out (SpanStorage W c d l) := by
+  obtain ⟨D,m,rm,hd,hm,lookup,decl,skip | amount⟩ := run
+  · exact ⟨D,m,rm,hd,hm,lookup,decl,.inl skip⟩
+  obtain ⟨dimv,dim,u,b,ad,am,rep,call,trace,storage,names,rows,target,room,test,value,eq⟩ := amount
+  refine ⟨D,m,rm,hd,hm,lookup,decl,.inr ⟨dimv,dim,u,b,ad,am,rep,call,trace,⟨storage,wideInput,b,?_⟩,
+    names,rows,target,room,test,value,eq⟩⟩
+  obtain ⟨count,-,edges,flags,first,seen,dims,sparse,cols,-,-,-,-,-,-,-,-,-,-,-,-,-,-,
+    width,-,len,-,-,-,-,size⟩ := storage
+  exact HnfBytes.memberStorage (len.le.trans (count.trans limit.le)) (size.1.le.trans width)
+    rows target (unitVectors_width c.prog c.ann d.val l.val dim) room test
+
 /-- Consultations that return early, consultations that reuse an earlier
 walk, and the actual call for a fresh open member. The member lookup is
 on the concrete given of this pass, before any test on the span. -/
@@ -162,7 +189,7 @@ def UnitVisit (W : eval.query.world.World) (c : Ctx) (ends : Ends) (v : Consulta
       (v.x.open = false ∨ (v.x.open = true ∧ keyGet v.walked d.val l.val 0 ≠ none) ∨
         (v.x.open = true ∧ keyGet v.walked d.val l.val 0 = none ∧
         ∃ units start, nameable_units W.ctx d l = ok units ∧ GraphRoom units.val.length 24 ∧
-          NameRun W.ctx c.prog c.ann d l units (VectorStorage W c d l) ∧
+          NameRun W.ctx c.prog c.ann d l units (SpanStorage W c d l) ∧
           site_walk W.ctx start 0#usize units.deref W.rows_limit ends = ok v.out))
 
 theorem unitVisit (env : CEnv nodes W w L heap ps) {edges} (sites : SiteStorage W edges)
@@ -201,7 +228,8 @@ theorem unitVisit (env : CEnv nodes W w L heap ps) {edges} (sites : SiteStorage 
         subst out
         have size := units_length_le names
         rw [unitCatalogue] at size
-        exact ⟨units,start,call,nameRoom (size.trans V.rep.2.2.1.2.2.2.2.1.le) (by decide),run,walk⟩
+        exact ⟨units,start,call,nameRoom (size.trans V.rep.2.2.1.2.2.2.2.1.le) (by decide),
+          spanStorage V.rep.2.2.1.2.2.2.2.1 run,walk⟩
       exact .inl ⟨op,fresh⟩
     exact .inl (by simpa using op)
 

@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesGraphSites
+public import Proofs.Machine.BytesNatural
 
 /-! Storage of the sparse dimensions computed for a unit. The fuel loop
 keeps the previous generation alive while it builds the next one.
@@ -40,6 +40,90 @@ theorem sparseRoom {n B v} (limit : n ≤ nameLimit) (ok : WDimOk n B v) (small 
   exact ⟨le,nameRoom (le.trans limit) (by decide),fun p hp =>
     wideRoom (ok.2 p hp).2.1 (ok.2 p hp).2.2.2 small⟩
 
+/-- Machine exponents in both the target and the measure factors.
+The two pushes precede normalization, even for zero. -/
+def WideInput (x : I64) (w : plan.measures.Wide) : Prop :=
+  plan.measures.wide_of x = ok w ∧ ∃ n lo hi first raw,
+    math.rationals.magnitude x = ok n ∧ math.naturals.from_u64 n = ok w.magnitude ∧
+    math.vectors.pushed (alloc.vec.Vec.new _) lo = ok first ∧ first.val.length = 1 ∧
+    LimbBytes.Space first ∧ math.vectors.pushed first hi = ok raw ∧ raw.val.length = 2 ∧
+    LimbBytes.NormalSpace raw w.magnitude
+
+theorem wideInput (x : I64) : ∃ w, WideInput x w := by
+  obtain ⟨w,call,-⟩ := spec_imp_exists (wide_of_spec x)
+  refine ⟨w,call,?_⟩
+  unfold plan.measures.wide_of at call
+  obtain ⟨n,mag,h⟩ := (HeapSpec.bind_eq_ok _ _ _).mp call
+  obtain ⟨a,fromN,eq⟩ := (HeapSpec.bind_eq_ok _ _ _).mp h
+  rw [Result.ok.injEq] at eq
+  subst w
+  have source := fromN
+  unfold math.naturals.from_u64 at source
+  obtain ⟨lo,-,tail⟩ := (HeapSpec.bind_eq_ok _ _ _).mp source
+  obtain ⟨first,push,tail⟩ := (HeapSpec.bind_eq_ok _ _ _).mp tail
+  obtain ⟨high,-,tail⟩ := (HeapSpec.bind_eq_ok _ _ _).mp tail
+  obtain ⟨hi,-,tail⟩ := (HeapSpec.bind_eq_ok _ _ _).mp tail
+  obtain ⟨raw,push2,normal⟩ := (HeapSpec.bind_eq_ok _ _ _).mp tail
+  have init := with_spec (alloc.vec.Vec.new _) lo (by simp [alloc.vec.Vec.new]; scalar_tac)
+  rw [push,spec_ok] at init
+  have l1 : first.val.length = 1 := by simp [init,alloc.vec.Vec.new]
+  have next := with_spec first hi (by rw [l1]; scalar_tac)
+  rw [push2,spec_ok] at next
+  have l2 : raw.val.length = 2 := by simp [next,l1]
+  exact ⟨n,lo,hi,first,raw,mag,fromN,push,l1,graphRoomOf (l1.le.trans (by decide)) (by decide),
+    push2,l2,LimbBytes.normalSpace (l2.le.trans (by decide)) normal⟩
+
+theorem wideProduct {a b r : plan.measures.Wide} (hp : Platform64)
+    (la : MagnitudeRoom a.magnitude) (lb : MagnitudeRoom b.magnitude)
+    (call : plan.measures.wide_mul a b = ok r) :
+    LimbBytes.ProductSpace a.magnitude b.magnitude r.magnitude := by
+  have limit := usize_max_64 hp
+  have count := Nat.add_le_add la.1 lb.1
+  unfold plan.measures.wide_mul at call
+  obtain ⟨m,mul,tail⟩ := (HeapSpec.bind_eq_ok _ _ _).mp call
+  have space := LimbBytes.productSpace (count.trans (by decide)) (by omega) mul
+  split_ifs at tail
+  · obtain ⟨z,-,eq⟩ := (HeapSpec.bind_eq_ok _ _ _).mp tail
+    rw [Result.ok.injEq] at eq
+    subst r
+    exact space
+  rw [Result.ok.injEq] at tail
+  subst r
+  exact space
+
+theorem wideSum {a b r : plan.measures.Wide} (hp : Platform64)
+    (la : MagnitudeRoom a.magnitude) (lb : MagnitudeRoom b.magnitude)
+    (call : plan.measures.wide_add a b = ok r) :
+    LimbBytes.SumSpace a.negative b.negative a.magnitude b.magnitude r.magnitude := by
+  have limit := usize_max_64 hp
+  have ma := la.1
+  have mb := lb.1
+  have hi : 2^34 + 1 ≤ graphLimit := by decide
+  unfold plan.measures.wide_add at call
+  unfold LimbBytes.SumSpace
+  split_ifs at call ⊢
+  · obtain ⟨m,sum,eq⟩ := (HeapSpec.bind_eq_ok _ _ _).mp call
+    rw [Result.ok.injEq] at eq
+    subst r
+    exact (LimbBytes.addSpace (by omega) (by omega) (by omega) (by omega) sum)
+  obtain ⟨o,cmp,branch⟩ := (HeapSpec.bind_eq_ok _ _ _).mp call
+  cases o with
+  | Less =>
+    obtain ⟨m,sub,eq⟩ := (HeapSpec.bind_eq_ok _ _ _).mp branch
+    rw [Result.ok.injEq] at eq
+    subst r
+    exact .inr (.inl ⟨cmp,LimbBytes.subSpace (by omega) sub⟩)
+  | Greater =>
+    obtain ⟨m,sub,eq⟩ := (HeapSpec.bind_eq_ok _ _ _).mp branch
+    rw [Result.ok.injEq] at eq
+    subst r
+    exact .inl ⟨cmp,LimbBytes.subSpace (by omega) sub⟩
+  | Equal =>
+    obtain ⟨m,cz,eq⟩ := (HeapSpec.bind_eq_ok _ _ _).mp branch
+    rw [Result.ok.injEq] at eq
+    subst r
+    exact .inr (.inr ⟨cmp,cz,LimbBytes.zeroSpace cz⟩)
+
 /-- At each merge position the partial sum is zero or an entry of d.
 Retain the product and sum even when cancellation skips the push. -/
 def MergeWork (n Bd Be K : Nat) (d e : Slice (Usize × plan.measures.Wide))
@@ -50,10 +134,15 @@ def MergeWork (n Bd Be K : Nat) (d e : Slice (Usize × plan.measures.Wide))
   (∃ z, math.naturals.zero = ok z ∧ MagnitudeRoom z ∧
     ∀ i : Usize, ∀ fromD : Bool, (fromD = true → i.val < d.val.length) →
       ∃ a, axpy_stage1 d i fromD z = ok a ∧ Natural.Wf a.2.magnitude ∧
-        (wint a.2).natAbs ≤ Bd ∧ MagnitudeRoom a.2.magnitude) ∧
+        (wint a.2).natAbs ≤ Bd ∧ MagnitudeRoom a.2.magnitude ∧
+        (fromD = true → ∃ p, d.val[i.val]? = some p ∧
+          plan.measures.wide_add {negative := false, magnitude := z} p.2 = ok a.2 ∧
+          LimbBytes.SumSpace false p.2.negative z p.2.magnitude a.2.magnitude)) ∧
   ∀ p ∈ e.val, ∃ prod, plan.measures.wide_mul k p.2 = ok prod ∧ MagnitudeRoom prod.magnitude ∧
+    LimbBytes.ProductSpace k.magnitude p.2.magnitude prod.magnitude ∧
     ∀ a : plan.measures.Wide, Natural.Wf a.magnitude → (wint a).natAbs ≤ Bd →
-      ∃ sum, plan.measures.wide_add a prod = ok sum ∧ MagnitudeRoom sum.magnitude
+      ∃ sum, plan.measures.wide_add a prod = ok sum ∧ MagnitudeRoom sum.magnitude ∧
+        LimbBytes.SumSpace a.negative prod.negative a.magnitude prod.magnitude sum.magnitude
 
 theorem mergeWork {n Bd Be K : Nat} {d e : Slice (Usize × plan.measures.Wide)}
     {k : plan.measures.Wide} (hp : Platform64) (limit : n ≤ nameLimit)
@@ -71,7 +160,19 @@ theorem mergeWork {n Bd Be K : Nat} {d e : Slice (Usize × plan.measures.Wide)}
     intro i fromD valid
     obtain ⟨a,step,-,wa,-,la⟩ := spec_imp_exists (axpy_stage1_spec hp d i fromD z wz eq Bd sd
       valid (fun p h => ⟨(hd.2 p h).2.1,(hd.2 p h).2.2.2⟩))
-    exact ⟨a,step,wa,la,wideRoom wa la sd⟩
+    refine ⟨a,step,wa,la,wideRoom wa la sd,?_⟩
+    intro active
+    subst fromD
+    have mem := List.getElem_mem (valid rfl)
+    have get := List.getElem?_eq_getElem (valid rfl)
+    unfold axpy_stage1 at step
+    simp only [↓reduceIte,HeapSpec.slice_index_ok get,bind_ok] at step
+    obtain ⟨first,add,tail⟩ := (HeapSpec.bind_eq_ok _ _ _).mp step
+    obtain ⟨j,-,ea⟩ := (HeapSpec.bind_eq_ok _ _ _).mp tail
+    rw [Result.ok.injEq] at ea
+    subst a
+    exact ⟨_,get,add,wideSum hp (magnitudeRoom wz (by rw [eq]; exact small_le sd (Nat.zero_le _)))
+      (wideRoom (hd.2 _ mem).2.1 (hd.2 _ mem).2.2.2 sd) add⟩
   intro p mem
   obtain ⟨-,wf,-,bound⟩ := he.2 p mem
   obtain ⟨prod,mul,wp,-,eq⟩ := spec_imp_exists (wide_mul_spec hp k p.2 hk wf
@@ -79,11 +180,13 @@ theorem mergeWork {n Bd Be K : Nat} {d e : Slice (Usize × plan.measures.Wide)}
     (by rw [← wint_natAbs]; exact small_le se bound))
   have lp := eq.le.trans (Nat.mul_le_mul le bound)
   have sp := small_le s (lp.trans (Nat.le_add_left ..))
-  refine ⟨prod,mul,wideRoom wp le_rfl sp,?_⟩
+  have sm := wideRoom wp le_rfl sp
+  refine ⟨prod,mul,sm,wideProduct hp (wideRoom hk le sk) (wideRoom wf bound se) mul,?_⟩
   intro a wa la
   obtain ⟨sum,add,ws,-,ls⟩ := spec_imp_exists (wide_add_spec hp a prod wa wp
     (by rw [← wint_natAbs]; exact small_le sd la) (by rw [← wint_natAbs]; exact sp))
-  exact ⟨sum,add,wideRoom ws (ls.trans (Nat.add_le_add la lp)) s⟩
+  exact ⟨sum,add,wideRoom ws (ls.trans (Nat.add_le_add la lp)) s,
+    wideSum hp (wideRoom wa la sd) sm add⟩
 
 def GenerationRoom (n : Nat) (ids : alloc.vec.Vec Usize) (cur : Generation) : Prop :=
   cur.val.length = ids.val.length ∧ GraphRoom cur.val.length 24 ∧

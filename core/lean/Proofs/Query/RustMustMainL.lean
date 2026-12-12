@@ -70,6 +70,7 @@ theorem must_specL
     {place : eval.outcome.Place} {π : Place} (hM : MWorldL nodes Λ ctx w false G W heap ps T)
     (hp : PlaceRep nodes heap place π) (hA : Ask T π) (hS : Stk T π) :
     eval.query.machine.must W heap place ⦃ r =>
+      (∃ ps' T', MWorldL nodes Λ ctx w false G r.2.1 r.2.2 ps' T') ∧
       ∃ ks, r.1 = mkOf ks ∧ KSet r.2.2 ks (mustSet w A π) ⦄ := by
   have hk : W.kind = .Accepting := by
     have := hM.rep.kind
@@ -141,11 +142,11 @@ theorem must_specL
     | All =>
       show (ok (eval.query.machine.MustKeys.All, W2, heap3) : Result _) ⦃ _ ⦄
       rw [spec_ok]
-      exact ⟨.All, rfl, hks⟩
+      exact ⟨⟨ps', T', hst'.stateL⟩, .All, rfl, hks⟩
     | Keys s =>
       show (ok (eval.query.machine.MustKeys.Keys s.items, W2, heap3) : Result _) ⦃ _ ⦄
       rw [spec_ok]
-      exact ⟨.Keys s, rfl, hks⟩
+      exact ⟨⟨ps', T', hst'.stateL⟩, .Keys s, rfl, hks⟩
   | Err x =>
     exfalso
     obtain ⟨c, -, hc, hkc, -⟩ := herr x rfl

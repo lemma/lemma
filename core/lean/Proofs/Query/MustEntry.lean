@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesMust
 public import Proofs.Query.QueryEntry
 public import Proofs.Query.RustMustEntry
 public import Proofs.QueryFamily
@@ -158,6 +159,8 @@ theorem must_top_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
       (starts := fun T => AskedMust (c.accepting A L) T e.place))
     (hroom : MustRoom hS hT he K) :
     eval.must ctx heap memo place rows ⦃ r =>
+      (c.prog.queryRoom A N ≤ Room.roomCap →
+        Lemma.Machine.MustBuffers (mustCtx ctx) heap place rows r.1 r.2) ∧
       match r.1 with
       | .All => ∀ k, Must c A L e.place k
       | .Keys ks => (∃ xs, List.Forall₂ (fun i k => PathRep r.2 i.val k) ks.val xs) ∧
@@ -229,6 +232,9 @@ theorem must_top_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
   have hW0e' : eval.query.world.World.new { ctx with request := emptyRequest }
       eval.query.world.Kind.Accepting rows depth = ok W0 := hW0e
   simp only [request_new_eq, hd, hW0e', hmu, bind_ok, uncurry_apply_pair, spec_ok]
-  exact hpost
+  obtain ⟨⟨ps,T,state⟩,⟨ks,eq,keys⟩,post⟩ := hpost
+  refine ⟨fun plan => ?_,post⟩
+  have world := Lemma.Machine.worldBytes state hwe (representable_none F.repr) plan
+  exact ⟨depth,W0,W1,ks,hW0e,hmu,world,eq,Lemma.Machine.keySetRoom keys world.buffers.heap⟩
 
 end Lemma.Link.QueryTop

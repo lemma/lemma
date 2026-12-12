@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesClosure
 public import Proofs.Query.RoomLedgerEntryPrefix
 public import Proofs.Query.RoomCountRun
 public import Proofs.Query.RoomCountCntVisitReadsAll
@@ -131,6 +132,7 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
       (∀ k, Needed c A L e.place k ↔ (decodeGraph r.1.1).Spells k) ∧
       (∀ k, Known c A L e.place k ↔ (decodeGraph r.1.2).Spells k) ∧
       GraphSizes c A L e.place (decodeGraph r.1.1) (decodeGraph r.1.2) ∧
+      Lemma.Machine.QueryBuffers ctx heap place rows r.1.1 r.1.2 r.2 ∧
       ∃ W0 depth cl1 W1 heap1 ps1 T1 cl2 W2 heap2 ps2 T2,
         eval.query.world.World.new ctx .Widening rows depth = ok W0 ∧
         eval.query.machine.close W0 heap place .Pending = ok (cl1,W1,heap1) ∧
@@ -246,9 +248,23 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     · rw [M2.rep.rowsLimit]; rfl
   have hrep2' : ClosedRep W2.ctx.request.values.val heap2 ps2 cl2 a2 := by
     rw [M2.hctx]; exact hrep2
-  obtain ⟨⟨gk, W3, heap3⟩, hgk, -, -, -, -, sizeK, -, hspK⟩ := spec_imp_exists (known_graph_closed hS hT he
+  obtain ⟨⟨gk, W3, heap3⟩, hgk, -, hext3, hw3, hle3, sizeK, -, hspK⟩ := spec_imp_exists (known_graph_closed hS hT he
     hsem2 hCE held hrep2' (label_of_closed M2.rep hrep2 hsem2) hroomK (by omega))
   rw [hS.ann] at sizeK
+  have bytes1 := Lemma.Machine.closureBytes hS hT he hwe F.repr inv1 hq
+  have bytes2 := Lemma.Machine.closureBytes hS hT he hwe F.repr inv2 hq
+  have pendingGraph := Lemma.Machine.graphStart hS hT he h64 inv1 hsem1 hrep1
+    (label_of_closed hst1.state.rep hrep1 hsem1)
+  have reachesGraph := Lemma.Machine.graphStart hS hT he h64 inv2 hsem2 hrep2
+    (label_of_closed hst2.state.rep hrep2 hsem2)
+  have eqCells := hext3.1.eq_of_length (Nat.le_antisymm hext3.1.length_le hle3)
+  have small3 : CellsSmall heap3 := by
+    unfold CellsSmall
+    rw [← eqCells]
+    exact M2.small
+  have last := Lemma.Machine.prefixBytes hw3 small3
+    (Lemma.Machine.VecFits.mono (Lemma.Machine.ledgerIndexFits hq)
+      (hle3.trans (Lemma.Machine.world_counts hst2.stateL).1) le_rfl)
   -- the run
   unfold eval.query
   rw [ho, bind_ok]
@@ -259,6 +275,9 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
   simp only [hd, hW0e, hc1, hgn, hc2, hgk, bind_ok, uncurry_apply_pair, spec_ok]
   exact ⟨fun k => (closed_needed hS hT he hsem1 k).trans (hspN k).symm, fun k => (hspK k).symm,
     graphSizes_of hS hT he inv1 hsem1 inv2 hsem2 sizeN sizeK,
+    ⟨last,depth,W0,cl1,W1,heap1,cl2,W2,heap2,W3,hW0e,hc1,hgn,hc2,hgk,
+      bytes1.1,bytes1.2.2 _ hrep1,bytes2.1,bytes2.2.2 _ hrep2,hw1,hw2,hst1.ext,hst2.ext,hext3,
+      pendingGraph.1,reachesGraph.1⟩,
     W0,depth,cl1,W1,heap1,ps1,T1,cl2,W2,heap2,ps2,T2,hW0e,hc1,hc2,hst1.state.rep,hst2.state.rep,
     hst2.pre,hst2.tpre,start1.emptyCharge (env_widening hS) met good region,
     pending,reaches,pendingGlobals,reachesGlobals,ready1,ready2⟩

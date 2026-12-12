@@ -159,6 +159,14 @@ What a rule reads is in `Step`: an answer is a sequence of places each with the 
 
 The [heapBytes theorem](lean/Proofs/Theorems.lean) lists byte bounds for evaluation, sweep, total, explanation, the specified machine and step states, and preparation. The query refinements check planner charges, vector lengths and index arithmetic in the translated model. The scope of each byte bound is given by its own statement. None of these guarantees that the host has enough free memory.
 
+The [query byte theorems](lean/Proofs/Theorems.lean) cover specific states of the translated operations.
+
+- `queryBytes` follows both closure results, their worlds, the heap and the initial graph construction from each closure.
+- `mustBytes` covers the accepting machine’s returned heap, world and key set. The all-keys result needs no key buffer.
+- `queryStateBytes` covers the base heap, total memo and selected intermediate buffers. Search and step bounds apply at states satisfying the stated loop and accounting invariants.
+
+The [vector model](lean/Specification/Link/Functions.lean) bounds each allocation against the 64-bit signed byte limit using element sizes and a growth allowance. Retained capacity can require a bound on earlier lengths even after a vector shrinks. Layout and growth assumptions are external to the translation. These results do not yet cover the full graph builders, pruning, returned graph vectors or every temporary allocation. They give no bound on total simultaneous memory use.
+
 ## Trusted without proof
 
 Charon, Aeneas, the Rust compiler and Lean's kernel. Running out of memory beyond what the bounds of `Representable` count is outside every theorem. `Specification` is read by people: it is the statement.

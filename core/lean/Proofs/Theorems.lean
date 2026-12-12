@@ -12,6 +12,7 @@ public import Proofs.Machine.BytesCalls
 public import Proofs.Machine.BytesStep
 public import Proofs.Machine.BytesPrepared
 public import Proofs.Machine.BytesStarts
+public import Proofs.Machine.BytesEntry
 public import Proofs.Machine.BytesSizes
 public import Proofs.Machine.BytesQuery
 public import Proofs.Bytes.Supply
@@ -396,5 +397,21 @@ theorem heapBytes : EvalBytes ∧ SweepBytes ∧ TotalBytes ∧ ExplainBytes ∧
     Lemma.Machine.runStatesBytes determinism, Lemma.Machine.totalStatesBytes determinism,
     Lemma.Machine.explainStatesBytes stepRefines stepCursor_proof determinism,
     Lemma.Machine.stepStatesBytes, Lemma.Machine.preparedBytes⟩
+
+/-- The returned heap, both closures and their context builders at the calls building
+Needed and Known. GraphSizes is a logical output bound. -/
+theorem queryBytes : QueryTop.QueryWithBytes :=
+  QueryTop.queryWithBytes stepRefines stepCursor_proof determinism
+
+/-- The returned heap, world and key set of the accepting machine. -/
+theorem mustBytes : QueryTop.MustWithBytes :=
+  QueryTop.mustWithBytes stepRefines stepCursor_proof determinism
+
+/-- The total memo and the buffers of the entry loops in both worlds,
+including keyed scans, charged searches and the steps at their live nodes. -/
+theorem queryStateBytes : Lemma.Machine.EntryBytes ∧ Lemma.Machine.DepthBuffers ∧
+    Lemma.Machine.RehashBytes :=
+  ⟨Lemma.Machine.entryBytes_of_step stepRefines stepCursor_proof determinism,
+    Lemma.Machine.depthBuffers, Lemma.Machine.rehashBytes⟩
 
 end Lemma.Proofs

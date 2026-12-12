@@ -115,6 +115,9 @@ theorem must_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.ro
       (c.accepting A L) false (MRun c A L e) W heap ps T)
     (hp : PlaceRep nodes heap place e.place) :
     eval.query.machine.must W heap place ⦃ r =>
+      (∃ ps' T', MWorldL nodes ⟨P, A, N, U, heapB, Dr, QueryAStep.StepDone (c.accepting A L)⟩ ctx
+        (c.accepting A L) false (MRun c A L e) r.2.1 r.2.2 ps' T') ∧
+      (∃ ks, r.1 = mkOf ks ∧ KSet r.2.2 ks (mustSet (c.accepting A L) A e.place)) ∧
       match r.1 with
       | .All => ∀ k, Must c A L e.place k
       | .Keys ks => (∃ xs, List.Forall₂ (fun i k => PathRep r.2.2 i.val k) ks.val xs) ∧
@@ -131,7 +134,8 @@ theorem must_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.ro
       T, σ, hG, List.prefix_refl T, hσ, hd⟩
   refine spec_mono (must_specL hn hc hens hcan (mprem_must hS hT he hlen)
     hDT hroom hKm (fun _ _ _ hp h => askedMust_prefix hp h) hM hp .entry .entry) ?_
-  rintro ⟨mk, W', heap'⟩ ⟨ks, hmk, hks⟩
+  rintro ⟨mk, W', heap'⟩ ⟨world, ks, hmk, hks⟩
+  refine ⟨world, ⟨ks, hmk, hks⟩, ?_⟩
   dsimp only at hmk hks ⊢
   subst hmk
   have h := mustKeys_of_kSet hks

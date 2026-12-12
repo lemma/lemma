@@ -24,6 +24,9 @@ missing report. -/
 #print axioms Lemma.Ir.SparseRows.Witness.counterexample
 #print axioms Lemma.Ir.SparseRows.Witness.sparse_input_weight
 #print axioms Lemma.Proofs.heapBytes
+#print axioms Lemma.Proofs.queryBytes
+#print axioms Lemma.Proofs.mustBytes
+#print axioms Lemma.Proofs.queryStateBytes
 #print axioms Lemma.Proofs.Answering.explain_swept
 #print axioms Lemma.Proofs.Answering.explain_placed
 #print axioms Lemma.Proofs.Answering.query_exact

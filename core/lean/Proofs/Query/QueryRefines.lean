@@ -282,8 +282,8 @@ theorem total_facts (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determi
   obtain ⟨rfl, rfl⟩ : m2 = m3 ∧ h2 = h3 := by simpa using hev3
   exact ⟨hlaw es hm, henv.1, henv.2.1, henv.2.2.2.2.2.2.2.2.1⟩
 
-/-- **`query` refines `Needed` and `Known`**. -/
-theorem queryRefinesSized (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
+/-- The actual graphs and their producer states, on exactly the inputs of QueryRefines. -/
+def QueryWithBytes : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx) (L : Limits)
     (rl : plan.reports.Limits) (memo : eval.outcome.Memo) (es : List Entry)
     (place : eval.outcome.Place) (π : Place),
@@ -295,7 +295,11 @@ theorem queryRefinesSized (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, D
     ∃ gn gk heap2, eval.query ctx heap1 memo place rl.rows = .ok ((gn, gk), heap2) ∧
       (∀ k, Needed c c.ann L π k ↔ (decodeGraph gn).Spells k) ∧
       (∀ k, Known c c.ann L π k ↔ (decodeGraph gk).Spells k) ∧
-      GraphSizes c c.ann L π (decodeGraph gn) (decodeGraph gk) := by
+      GraphSizes c c.ann L π (decodeGraph gn) (decodeGraph gk) ∧
+      Lemma.Machine.QueryBuffers ctx heap1 place rl.rows gn gk heap2
+
+theorem queryWithBytes (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
+    QueryWithBytes := by
   intro ctx heap heap1 c L rl memo es place π hr hw hi hc hδ hS hL hLr htot hwf hm hp hπ
   obtain ⟨e, he, rfl⟩ := hπ
   obtain ⟨hT, hr1, hw1, hcs1⟩ := total_facts hSR hC hdet hr hw hi hc hδ hS htot hm
@@ -402,7 +406,26 @@ theorem queryRefinesSized (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, D
         exact entry_readsCover hS hT he s ks units hR ha hd b inner read ⟨own,inSites⟩))
     (routeCover_zero U [] e.place) currentCounts
     (fun _ r => queryRecordCounts hS hc.2.2 hT he r (fun _ _ h => h)) rfl)
-  exact ⟨gn, gk, heap2, hq, hpost.1, hpost.2.1, hpost.2.2.1⟩
+  exact ⟨gn, gk, heap2, hq, hpost.1, hpost.2.1, hpost.2.2.1, hpost.2.2.2.1⟩
+
+/-- **`query` refines `Needed` and `Known`**. -/
+theorem queryRefinesSized (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
+  ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx) (L : Limits)
+    (rl : plan.reports.Limits) (memo : eval.outcome.Memo) (es : List Entry)
+    (place : eval.outcome.Place) (π : Place),
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap → c.Representable → c.δ = δRust →
+    Setup c c.ann L → LimitsRep rl L → L.Representable →
+    eval.total ctx heap = .ok (memo, heap1) → WfHeap ctx.program.exprs.nodes.val heap1 →
+    MemoRep c ctx.program.exprs.nodes.val heap1 memo es →
+    PlaceRep ctx.program.exprs.nodes.val heap1 place π → HasEntry es π →
+    ∃ gn gk heap2, eval.query ctx heap1 memo place rl.rows = .ok ((gn, gk), heap2) ∧
+      (∀ k, Needed c c.ann L π k ↔ (decodeGraph gn).Spells k) ∧
+      (∀ k, Known c c.ann L π k ↔ (decodeGraph gk).Spells k) ∧
+      GraphSizes c c.ann L π (decodeGraph gn) (decodeGraph gk) := by
+  intro ctx heap heap1 c L rl memo es place π hr hw hi hc hδ hS hL hLr htot hwf hm hp hπ
+  obtain ⟨gn,gk,heap2,run,hn,hk,sizes,-⟩ := queryWithBytes hSR hC hdet ctx heap heap1 c L rl
+    memo es place π hr hw hi hc hδ hS hL hLr htot hwf hm hp hπ
+  exact ⟨gn,gk,heap2,run,hn,hk,sizes⟩
 
 theorem queryRefines (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
     : QueryRefines := by
@@ -411,9 +434,27 @@ theorem queryRefines (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determ
     memo es place π hr hw hi hc hδ hS hL hLr htot hwf hm hp hπ
   exact ⟨gn, gk, heap2, hq, hn, hk⟩
 
-/-- **`must` refines `Must`**. -/
-theorem mustRefines (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
-    : MustRefines := by
+/-- The accepting state and the key buffer of the same execution that decides Must. -/
+def MustWithBytes : Prop :=
+  ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx) (L : Limits)
+    (rl : plan.reports.Limits) (memo : eval.outcome.Memo) (es : List Entry)
+    (place : eval.outcome.Place) (π : Place),
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap → c.Representable → c.δ = δRust →
+    Setup c c.ann L → LimitsRep rl L → L.Representable →
+    eval.total ctx heap = .ok (memo, heap1) → WfHeap ctx.program.exprs.nodes.val heap1 →
+    MemoRep c ctx.program.exprs.nodes.val heap1 memo es →
+    PlaceRep ctx.program.exprs.nodes.val heap1 place π → HasEntry es π →
+    ∃ mk heap2, eval.must ctx heap1 memo place rl.rows = .ok (mk, heap2) ∧
+      Lemma.Machine.MustBuffers (mustCtx ctx) heap1 place rl.rows mk heap2 ∧
+      match mk with
+      | .All => ∀ k, Must c c.ann L π k
+      | .Keys ks =>
+        (∃ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs) ∧
+        ∀ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs →
+          ∀ k, Must c c.ann L π k ↔ k ∈ xs
+
+theorem mustWithBytes (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
+    MustWithBytes := by
   intro ctx heap heap1 c L rl memo es place π hr hw hi hc hδ hS hL hLr htot hwf hm hp hπ
   obtain ⟨e, he, rfl⟩ := hπ
   obtain ⟨hT, hr1, hw1, hcs1⟩ := total_facts hSR hC hdet hr hw hi hc hδ hS htot hm
@@ -503,6 +544,14 @@ theorem mustRefines (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determi
       robj := objects }
   obtain ⟨⟨mk, heap2⟩, hq, hpost⟩ := spec_imp_exists (must_top_spec hS hT he F hwf hcs1 hm hp
     hL.2.1 hLr.2 hB.keysM hB.len hrun (mustRoom_of (by rw [Lemma.Machine.usizeMax_of hc]; decide)))
-  exact ⟨mk, heap2, hq, hpost⟩
+  exact ⟨mk, heap2, hq, hpost.1 hS.planned.hroom, hpost.2⟩
+
+/-- **`must` refines `Must`**. -/
+theorem mustRefines (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+    : MustRefines := by
+  intro ctx heap heap1 c L rl memo es place π hr hw hi hc hδ hS hL hLr htot hwf hm hp hπ
+  obtain ⟨mk,heap2,run,-,post⟩ := mustWithBytes hSR hC hdet ctx heap heap1 c L rl
+    memo es place π hr hw hi hc hδ hS hL hLr htot hwf hm hp hπ
+  exact ⟨mk,heap2,run,post⟩
 
 end Lemma.Link.QueryTop

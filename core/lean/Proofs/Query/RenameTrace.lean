@@ -110,6 +110,7 @@ def MaterialRun (P : Program) (A : Annotations) (N limit : Nat) (W : eval.query.
     eval.query.world.places_in W.table src.reads = ok d ∧
     MatMoves P A N a id (W,h,r,e,f,d,v.len) (tup X (q.2,r',e',f',d')) ∧
     X.ids_of f'.deref = ok (is,Y) ∧ Y.ids_of d'.deref = ok (js,Z) ∧
+    q.1.renamer = X.renamer ∧ q.1.classes = W.classes ∧ q.1.reached = W.reached ∧
     q.1.table.records.val[id.val]? = some {src with rep := r', elems := e', families := is, reads := js} ∧
     q.2.cells.val.length ≤ Hcells P A N ∧ out.length ≤ limit ∧
     RecordRep nodes q.2 out {src with rep := r', elems := e', families := is, reads := js} b

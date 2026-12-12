@@ -73,7 +73,7 @@ theorem materialize_entry_origins {ctx : eval.context.Ctx} {wid : Bool} {P N U D
     {v : alloc.vec.Vec eval.query.canon.Swap} (swaps : W.swaps.val[id.val]? = some v)
     (slot : ps[id.val]? = some src) (source : PrefixEns kind w entry G T src)
     (room : 4 * S P A N + 2 ≤ Usize.max) :
-    W.materialize heap id c ⦃ q => ∃ out a, ps <+: out ∧
+    W.materialize heap id c ⦃ q => MaterialRun P A N (Pid P A N) W heap id c q ∧ ∃ out a, ps <+: out ∧
       WorldLedger ctx.program.exprs.nodes.val P A N U base q.2 q.1 w wid out T rs ob out.toFinset images ∧
       EntryRunRec ctx w wid G src a ∧ FinRec ctx.program.exprs.nodes.val q.1 q.2 out src a ∧
       out.toFinset = ps.toFinset ∪ (a.families ++ a.reads).toFinset ∧
@@ -88,14 +88,14 @@ theorem materialize_entry_origins {ctx : eval.context.Ctx} {wid : Bool} {P N U D
     (limit := Pid P A N) (by unfold S at room; omega)
     (fun ks a r sw stored rep => inverse_funds E state.rep state.fams run slots counts
       decided finished swaps slot source sw stored rep) room) ?_
-  · rintro q ⟨-,_,wfOut,_,⟨grown,table,growth,shape,_⟩,out,pre,ledger,_,ks,r,a,raw,_,_,_,stored,fin,places⟩
+  · rintro q ⟨work,_,wfOut,_,⟨grown,table,growth,shape,_⟩,out,pre,ledger,_,ks,r,a,raw,_,_,_,stored,fin,places⟩
     cases Option.some.inj (stored.symm.trans slot)
     have ctxOut : q.1.ctx = ctx := by
       obtain ⟨_,_,_,_,_,_,_,rfl,_⟩ := growth
       rw [shape]
       exact context
     have selected := entryFinRec_of_ledger ledger ctxOut run wfOut fin
-    refine ⟨out,_,pre,ledger,selected,fin,places,?_⟩
+    refine ⟨work,out,_,pre,ledger,selected,fin,places,?_⟩
     intro Tf ext adm p inside
     have mem := List.mem_toFinset.mpr inside
     rw [places] at mem
@@ -459,7 +459,7 @@ structure AllocationReady (ctx : eval.context.Ctx) (Λ : QueryMust.Ledg) (w : Wo
   inverse : ∀ (id c : Usize) v src, W.canon.val[id.val]? = some (some c) →
     W.finished.val[id.val]? = some false → W.finished.val[c.val]? = some true →
     W.swaps.val[id.val]? = some v → ps[id.val]? = some src → PrefixEns kind w entry G T src →
-    W.materialize heap id c ⦃ q => ∃ out a rs ob, ps <+: out ∧
+    W.materialize heap id c ⦃ q => MaterialRun Λ.P Λ.A Λ.N (Pid Λ.P Λ.A Λ.N) W heap id c q ∧ ∃ out a rs ob, ps <+: out ∧
       WorldLedger ctx.program.exprs.nodes.val Λ.P Λ.A Λ.N Λ.U Λ.heapB q.2 q.1 w wid out T rs ob out.toFinset Set.univ ∧
       EntryRunRec ctx w wid G src a ∧ FinRec ctx.program.exprs.nodes.val q.1 q.2 out src a ∧
       out.toFinset = ps.toFinset ∪ (a.families ++ a.reads).toFinset ∧
@@ -486,8 +486,8 @@ theorem allocation_ready {ctx : eval.context.Ctx} {Λ : QueryMust.Ledg} {wid W h
     refine spec_mono (materialize_entry_origins E ok.h64 ok.fits wf
       state.wf state.small ledger state.hctx state.run slots images decided pending finished swaps
       slot source ok.walkRoom) ?_
-    rintro q ⟨out,a,pre,result⟩
-    exact ⟨out,a,rs,ob,pre,result⟩
+    rintro q ⟨work,out,a,pre,result⟩
+    exact ⟨work,out,a,rs,ob,pre,result⟩
 
 /-- Forget only the restriction to this invocation's table extensions.
 Every allocating turn retains its own table and executed advance. -/
@@ -546,8 +546,8 @@ theorem globLedgerRun_prefix {Λ : QueryMust.Ledg} {ctx : eval.context.Ctx}
     refine spec_mono (QueryMust.ensure_runL (ens σ need.demand)
       before (fun u pre _ p mem => Λ.U.slotsMono t u pre (inside run ready.slots p mem))
       place ⟨asked,fun _ => caller⟩) ?_
-    rintro r ⟨after,final,step,_,id,finished⟩
-    refine ⟨after,final,step,?_,id,finished⟩
+    rintro r ⟨after,final,step,trace,_,id,finished⟩
+    refine ⟨after,final,step,trace,?_,id,finished⟩
     exact OrdinaryBalance.ensure balance
       (ensureProduction_of_subrun (before.hctx ▸ step.allocations) (fun _ valid => (gr _ valid).1))
       caller step.tpre run step.pre E met good region

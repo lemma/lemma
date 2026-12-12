@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.RoomLedgerAdvance
-public import Proofs.Query.RustWorldEnsure2
+public import Proofs.Query.PrivateEnsure
 
 /-! The room of the pushes of `ensure`, route B, layer 3 (rd-run-7): `push_need` and the loop that
 pushes the places wanted, in the ledger form. Every retry has a slot in the current table. The push keeps that table
@@ -143,6 +143,7 @@ theorem push_loop_ledger_spec {Dr : Place → Nat} (hf : UnivFits P A N U Dr hea
       W1.waiting W1.asked W1.wanted W1.runs W1.gives W1.classes W1.reached W1.renamer W1.depths
       W1.globals W1.global_sets stack more k ⦃ r => ∃ (W' : eval.query.world.World)
         (st' : alloc.vec.Vec Usize) (Ls : List Usize), r = tup W' st' ∧
+      PushPrefix (ledgerCheck P A N) more W1 stack k W' st' 0 ∧
       Grown W1 W' ∧ W'.renamer = W1.renamer ∧
       (∃ kk, W'.finished.val = W1.finished.val ++ List.replicate kk false) ∧
       WorldLedger nodes P A N U heap1 heap W' w wid ps1 T rs ob ∧
@@ -155,6 +156,7 @@ theorem push_loop_ledger_spec {Dr : Place → Nat} (hf : UnivFits P A N U Dr hea
   apply loop.spec_decr_nat (measure := fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.val)
     (inv := fun x => ∃ (W' : eval.query.world.World) (st' : alloc.vec.Vec Usize) (k' : Usize)
       (Ls : List Usize), x = tup W' (st', k') ∧ k'.val ≤ k.val ∧
+      PushPrefix (ledgerCheck P A N) more W1 stack k W' st' k'.val ∧
       Grown W1 W' ∧ W'.renamer = W1.renamer ∧
       (∃ kk, W'.finished.val = W1.finished.val ++ List.replicate kk false) ∧
       WorldLedger nodes P A N U heap1 heap W' w wid ps1 T rs ob ∧
@@ -163,7 +165,7 @@ theorem push_loop_ledger_spec {Dr : Place → Nat} (hf : UnivFits P A N U Dr hea
       Ls.length + k'.val = k.val ∧ (∀ i ∈ Ls, ∃ σ, Pr σ ∧ ps1[i.val]? = some σ) ∧
       ∀ (j : Nat) (x : eval.outcome.Place), k'.val ≤ j → j < k.val → more.val[j]? = some x →
         ∃ u ∈ Ls, ∃ σ, PlaceRep nodes heap x σ ∧ ps1[u.val]? = some σ)
-  · rintro x ⟨W', st', k', Ls, rfl, hk', hg, hr, ⟨kk, hkk⟩, h', hst', hsn', hsl', hLs, hLi,
+  · rintro x ⟨W', st', k', Ls, rfl, hk', path, hg, hr, ⟨kk, hkk⟩, h', hst', hsn', hsl', hLs, hLi,
       hLm⟩
     dsimp only [tup]
     unfold eval.query.world.World.ensure_loop0_loop0.body
@@ -179,9 +181,10 @@ theorem push_loop_ledger_spec {Dr : Place → Nat} (hf : UnivFits P A N U Dr hea
       have hxm := List.mem_of_getElem? hx
       obtain ⟨σ, hσ, hPr, slot, hnw0⟩ := hrep x hxm
       have hnw' := notWaiting_grown hg h1.rep.waitingLen (List.prefix_refl _) hnw0
-      refine spec_bind (push_need_indexed hf hn hw h' hσ slot hnw' hsn' hsl' hroom) ?_
-      rintro ⟨W2, st2⟩ ⟨i, hi, h2, hpad, hst2, hsn2, hsl2⟩
-      refine (spec_ok _).mpr ⟨⟨W2, st2, k2, Ls ++ [i], ?_, by omega, grown_trans hg
+      refine spec_bind (with_call (push_need_indexed hf hn hw h' hσ slot hnw' hsn' hsl' hroom)) ?_
+      rintro ⟨W2, st2⟩ ⟨call,i, hi, h2, hpad, hst2, hsn2, hsl2⟩
+      refine (spec_ok _).mpr ⟨⟨W2, st2, k2, Ls ++ [i], ?_, by omega, .next (by rw [show k2.val + 1 = k'.val by omega]; exact path) hx call hpad hst2
+        ⟨hsn2,(nodup_lt_length_le hsn2 hsl2).trans ((RoomLedger.length_le_card h2.ledger.psNodup h2.ledger.places).trans hf.places)⟩, grown_trans hg
         (grown_padded hpad), ?_, ?_, h2, ?_, hsn2, hsl2, by simp; omega, ?_, ?_⟩, ?_⟩
       · rfl
       · obtain ⟨t, c, s, f, wt, a, rfl, -⟩ := hpad
@@ -212,9 +215,9 @@ theorem push_loop_ledger_spec {Dr : Place → Nat} (hf : UnivFits P A N U Dr hea
       have hk0 : k'.val = 0 := by
         have : ¬ 0 < k'.val := by simpa using hpos
         omega
-      exact ⟨W', st', Ls, rfl, hg, hr, ⟨kk, hkk⟩, h', hst', hsn', hsl', by omega, hLi,
+      exact ⟨W', st', Ls, rfl, hk0 ▸ path, hg, hr, ⟨kk, hkk⟩, h', hst', hsn', hsl', by omega, hLi,
         fun j y hj hy => hLm j y (by omega) hj hy⟩
-  · exact ⟨W1, stack, k, [], rfl, le_rfl, grown_refl W1, rfl, ⟨0, by simp⟩, h1,
+  · exact ⟨W1, stack, k, [], rfl, le_rfl, .start, grown_refl W1, rfl, ⟨0, by simp⟩, h1,
       by simp, hsn, hsl, by simp, by simp, fun j y h1 h2 => absurd h2 (by omega)⟩
 
 end Push

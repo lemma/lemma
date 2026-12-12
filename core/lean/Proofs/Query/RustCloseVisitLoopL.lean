@@ -49,7 +49,7 @@ theorem visit_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : S
       W0.waiting W0.asked W0.wanted W0.runs W0.gives W0.classes W0.reached W0.renamer W0.depths
       W0.globals W0.global_sets heap0 node r 0#usize ⦃ res => ∃ M' W' heap' ps' T' a',
       res = (M', tup W' (heap', r.global)) ∧
-      MStepL nodes Λ ctx w wid G W0 heap0 ps0 T0 W' heap' ps' T' ∧ MemoKeep W0 W' ∧
+      MStepL nodes Λ ctx w wid G W0 heap0 ps0 T0 W' heap' ps' T' ∧ PrivateKeep W0 heap0 W' heap' ∧
       VisitCalls nodes ctx w wid G (MayReadOwn w π) ps0 T0 ps' T' ∧
       MachRep vals heap' ps' M' a' ∧ EntryBase a' ∧ NodesFixed w T' a' ∧
       WorkMet ps' M0.work.val M'.work.val a0 a' ∧ AExt a0 a' ∧
@@ -74,7 +74,7 @@ theorem visit_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : S
     (inv := fun q => ∃ (W1 : eval.query.world.World) (heap1 : eval.heap.Heap) (i : Usize)
       (ps1 : List Place) (T1 : List Key) (a1 : AClosed),
       q.2 = tup W1 (heap1, i) ∧ i.val ≤ n ∧
-      MStepL nodes Λ ctx w wid G W0 heap0 ps0 T0 W1 heap1 ps1 T1 ∧ MemoKeep W0 W1 ∧
+      MStepL nodes Λ ctx w wid G W0 heap0 ps0 T0 W1 heap1 ps1 T1 ∧ PrivateKeep W0 heap0 W1 heap1 ∧
       VisitCalls nodes ctx w wid G (MayReadOwn w π) ps0 T0 ps1 T1 ∧
       MachRep vals heap1 ps1 q.1 a1 ∧ EntryBase a1 ∧ NodesFixed w T1 a1 ∧
       WorkMet ps1 M0.work.val q.1.work.val a0 a1 ∧ AExt a0 a1 ∧
@@ -227,7 +227,7 @@ theorem visit_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : S
       rw [List.take_length] at hdone hnew hedg
       exact ⟨M1, W1, heap1, ps1, T1, a1, rfl, hst, memo, history, hM1, hE1, hFx1, hWM, hAE, ha1n, hwk, hcl,
         hgv, hcs, hne, hee, hve, hcl1, hei1, hor1, hnew, hedg, hdone⟩
-  · exact ⟨W0, heap0, 0#usize, ps0, T0, a0, rfl, by simp, MStepL.refl hW, MemoKeep.refl W0, (fun _ initial _ => initial),
+  · exact ⟨W0, heap0, 0#usize, ps0, T0, a0, rfl, by simp, MStepL.refl hW, PrivateKeep.refl W0 heap0, (fun _ initial _ => initial),
       h, hE, hFx, workMet_refl _ _ _, AExt.refl _, by simp, by simp, rfl, rfl, rfl, by simp,
       by simp, by simp, hcl0, hei0, horig, fun n σ hn hσ => Or.inl ⟨hn, hσ⟩, fun e he => Or.inl he,
       by simp⟩

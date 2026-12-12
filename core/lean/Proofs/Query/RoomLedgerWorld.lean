@@ -1151,6 +1151,7 @@ theorem materialize_ledger_physical {w : World} {A' : Annotations} {L : Limits}
     exact capacity
   refine ⟨⟨nodes,ps,ps3,v,r,a0,rep1,el1,fa1,rd1,W',rep',el',fa',rd',is,W2,is1,W3,_,hv,swaps,
     hr,source,cells,initial,hfl0,hrl0,callrep1,callel1,callfa1,callrd1,moves,familyIds,readIds,
+    hren3.trans hren2,by obtain ⟨_,_,_,_,_,_,_,rfl,_⟩ := hG; rfl,grown_reached (W' := W3) hG,
     htid,ledger_cells hl' hw' (Dr := Dr) {hf with},slots,hrec'⟩,he, hw', hcs', ⟨W3, t, hG, rfl, htp, hti, ⟨_, htr⟩⟩, ps3, hps', ?_, hfin,
     ks,r,a0,π,hks,hr,?_,hπ,⟨id.val,_,hπ1,hfin,htid,hrec'⟩,occupied⟩
   · rw [occupied]
@@ -1258,7 +1259,7 @@ theorem materialize_ledger_slots {w : World} {A' : Annotations} {L : Limits}
       RecordRep nodes heap ps r a0 → MatCover nodes (U.atMemo T) (Kq P A N) ks a0)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.materialize W heap id c ⦃ q =>
-      HeapExtends heap q.2 ∧ WfHeap nodes q.2 ∧ CellsSmall q.2 ∧
+      MaterialRun P A N (Pid P A N) W heap id c q ∧ HeapExtends heap q.2 ∧ WfHeap nodes q.2 ∧ CellsSmall q.2 ∧
       (∃ W' t, Grown W W' ∧ q.1 = { W' with table := t, finished := W'.finished.set id true } ∧
         t.places = W'.table.places ∧ t.index = W'.table.index ∧
         ∃ r', t.records.val = W'.table.records.val.set id.val r') ∧
@@ -1274,8 +1275,8 @@ theorem materialize_ledger_slots {w : World} {A' : Annotations} {L : Limits}
     intro p mem
     exact (Finset.mem_union.mp mem).elim (fun old => h.ledger.places p (List.mem_toFinset.mp old))
       (fun image => images p (List.mem_toFinset.mp image))
-  · rintro q ⟨-,ext,wf,small,growth,out,pre,state,fin,ks,r,a0,raw,sw,rec,rep,slot,record,occupied⟩
-    refine ⟨ext,wf,small,growth,out,pre,state.withSlots ?_,fin,raw,_,slot,record,occupied⟩
+  · rintro q ⟨work,ext,wf,small,growth,out,pre,state,fin,ks,r,a0,raw,sw,rec,rep,slot,record,occupied⟩
+    refine ⟨work,ext,wf,small,growth,out,pre,state.withSlots ?_,fin,raw,_,slot,record,occupied⟩
     intro p mem
     have inside := List.mem_toFinset.mpr mem
     rw [occupied] at inside
@@ -1304,7 +1305,7 @@ theorem materialize_ledger_spec {w : World} {A' : Annotations} {L : Limits}
       ∃ ps', ps <+: ps' ∧ WorldLedger nodes P A N U heap1 q.2 q.1 w wid ps' T rs G ∧
         q.1.finished.val[id.val]? = some true ⦄ := by
   apply spec_mono (materialize_ledger_slots E h64 hf hwe hw hcs h hc hfid hfc hv hcov hroom)
-  rintro q ⟨ext,wf,small,growth,out,pre,state,fin,-⟩
+  rintro q ⟨-,ext,wf,small,growth,out,pre,state,fin,-⟩
   exact ⟨ext,wf,small,growth,out,pre,state,fin⟩
 
 /-- A world padded by no place is the world. -/

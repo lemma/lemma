@@ -36,7 +36,7 @@ theorem record_metL {Ask : List Key → Place → Prop} (hwe : WfExprs nodes)
     (hi : ps[i]? = some π) (hens : EnsureAtL nodes Λ.P Λ.A Λ.N Λ.U Λ.heapB ctx w A wid Λ.SD G Ask π)
     {origin : Prop} (hrec : W.finished.val[i]? = some true ∨ Ask T π ∧ origin) :
     eval.query.world.World.record W heap p ⦃ r => ∃ ps' T' a,
-      MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ MemoKeep W r.2.1 ∧ ((ps' = ps ∧ T' = T) ∨ origin ∧ ∃ id, EnsureProduction nodes ctx w wid G ps ps' T T' id π) ∧ π ∈ ps' ∧
+      MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ PrivateKeep W heap r.2.1 r.2.2 ∧ ((ps' = ps ∧ T' = T) ∨ origin ∧ ∃ id, EnsureProduction nodes ctx w wid G ps ps' T T' id π) ∧ π ∈ ps' ∧
       RecordRep nodes r.2.2 ps' r.1 a ∧ ARec.Rep w π a ∧ FinRec nodes r.2.1 r.2.2 ps' π a ⦄ := by
   rcases hrec with hfin | ⟨hA,src⟩
   · refine spec_mono (record_finL hwe hM hp hi hfin) ?_
@@ -44,7 +44,7 @@ theorem record_metL {Ask : List Key → Place → Prop} (hwe : WfExprs nodes)
     exact ⟨ps', T, a, h1,memo,.inl ⟨same,rfl⟩, h2, h3, h4, h5⟩
   · refine spec_mono (record_allocationsL hwe hens hM hp hA) ?_
     rintro r ⟨out,tf,a,id,step,slot,rep,exactRecord,fin⟩
-    exact ⟨out,tf,a,step.toMStepL,step.memo,.inr ⟨src,id,hM.hctx ▸ step.allocations⟩,
+    exact ⟨out,tf,a,step.toMStepL,step.trail,.inr ⟨src,id,hM.hctx ▸ step.allocations⟩,
       List.mem_of_getElem? slot,rep,exactRecord,fin⟩
 
 /-- **The keys `compute` interned at a canonical place it finished are held** (rd-run-24): a

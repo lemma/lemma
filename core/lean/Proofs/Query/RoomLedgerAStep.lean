@@ -805,7 +805,7 @@ def RunStateL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
         AStepRunsOk SD π rs0 gs0 gs (rs ++ [(π, u)])
   | _, some x => (∃ σ, PlaceRep nodes heap x σ ∧ MayReadOwn w π σ ∧ Unfin W ps σ) ∧
       (∀ y ∈ W.wanted.val, ∃ σ', PlaceRep nodes heap y σ' ∧ MayReadOwn w π σ' ∧ σ' ∈ ps) ∧
-      FinOr nodes heap W ps Av.val (x :: W.wanted.val) ∧
+      W.wanted.val.length ≤ Av.val.length ∧ FinOr nodes heap W ps Av.val (x :: W.wanted.val) ∧
       ∃ rs, WL nodes P A N U heapB w wid T rs W heap ps ∧ AStepRunsErr SD π rs0 gs0 gs rs
 
 /-- The state of loop 1 of `astep` in the ledger. -/
@@ -1108,7 +1108,7 @@ theorem astep_loop1_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
         refine ⟨⟨{ W3 with wanted := v14 }, heap3, ps3, reps3, none, some x0, gs ++ σ' :: σs', v,
           rfl, aStpF_rewanted hS3 hwant3 v14, hcs3, hv, hgs3, hgnn, hgd3,
           hpre.trans (List.prefix_append _ _), offset', origins3, (fun leaf => (nonleaf leaf).elim),
-          ⟨τ0, hr0', own τ0 hτ0, unfin_of hnd3 hk0 hf0⟩, ?_, ?_,
+          ⟨τ0, hr0', own τ0 hτ0, unfin_of hnd3 hk0 hf0⟩, ?_, ?_, ?_,
           rs ++ [(π, 0 + Da π)], wl_world hl3 (worldRep_wanted hN.rep v14) rfl rfl rfl rfl rfl rfl,
           runsFrom_mono (runsFrom_open hrf _) (by
             have := hpre.length_le
@@ -1117,6 +1117,10 @@ theorem astep_loop1_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
           rw [hv14v] at hy
           obtain ⟨τ, hτ, hr, j, get, -⟩ := hmiss y (by rw [hxr]; exact List.mem_cons_of_mem _ hy)
           exact ⟨τ, hr, own τ hτ, List.mem_of_getElem? get⟩
+        · change v14.val.length ≤ v.val.length
+          rw [hv14v,hgs3.length_eq,List.length_append]
+          rw [hxr,List.length_cons] at hmlen
+          omega
         · intro p' hp'
           rw [hvv] at hp'
           rcases List.mem_append.mp hp' with hp' | hp'
@@ -1177,7 +1181,7 @@ abbrev AStepWPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations
     | .Err x => (∃ σ, PlaceRep nodes r.2.2 x σ ∧ MayReadOwn w π σ ∧ Unfin r.2.1 ps' σ) ∧
         (∀ y ∈ r.2.1.wanted.val, ∃ σ', PlaceRep nodes r.2.2 y σ' ∧ MayReadOwn w π σ' ∧ σ' ∈ ps') ∧
         (∀ v : alloc.vec.Vec eval.outcome.Place, r.2.1.asked.val[id]? = some v →
-          FinOr nodes r.2.2 r.2.1 ps' v.val (x :: r.2.1.wanted.val)) ∧
+          r.2.1.wanted.val.length ≤ v.val.length ∧ FinOr nodes r.2.2 r.2.1 ps' v.val (x :: r.2.1.wanted.val)) ∧
         ∃ rs, WL nodes P A N U heapB w wid T rs r.2.1 r.2.2 ps' ∧
           AskedRuns w π nodes W heap id r.2.1 r.2.2 fun gs0 gs => AStepRunsErr SD π rs0 gs0 gs rs
 
@@ -1279,12 +1283,12 @@ theorem astep_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : Pl
       (ok (core.result.Result.Err x, W3, heap3) : Result _)
         ⦃ AStepWPostL nodes P A N U heapB w wid T Da (QueryAStep.StepDone w) rs π W heap ps ⦄ := by
     intro x hst
-    obtain ⟨hσ, hwd, hfo, rs', hl, hre⟩ := hst
+    obtain ⟨hσ, hwd, size, hfo, rs', hl, hre⟩ := hst
     rw [spec_ok]
     refine ⟨id.val, ps3, hpid, origins, leafSlots, hc, hcs3, hσ, hwd, fun v hv => ?_, rs', hl, hAR _ hre⟩
     rw [hAv] at hv
     cases hv
-    exact hfo
+    exact ⟨size,hfo⟩
   cases need with
   | none =>
     cases out with

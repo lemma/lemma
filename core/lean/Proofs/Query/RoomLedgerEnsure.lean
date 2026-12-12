@@ -688,6 +688,7 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
     (hx : EnsInv nodes w A' wid G Ask D π (memoRoom W0 (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G)) W0 heap1 ps1 T1 a0 id0
       (W, heap, stack) m) :
     eval.query.world.World.ensure_loop0.body W heap stack ⦃ y =>
+      EnsureTurn (ledgerCheck P A N) (W,heap,stack) y ∧
       match y with
       | .done z => ∃ (W' : eval.query.world.World) (heap' : eval.heap.Heap) (ps : List Place)
           (T : List Key) (aw : Nat → Nat) (e : Nat), z = tup W' heap' ∧
@@ -699,6 +700,14 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
   have hroom4 : 4 * S P A N + 2 ≤ Usize.max := by omega
   obtain ⟨st, ps, T, aw, e, hst, I, hbot, rfl⟩ := hx
   dsimp only at hst I hbot
+  have charges : (ledgerCheck P A N).heap heap ∧ (ledgerCheck P A N).stack stack.val := by
+    obtain ⟨rs,ob,eg,ledger,-⟩ := I.room.2.1
+    have slots := (RoomLedger.length_le_card ledger.psNodup ledger.places).trans (bound T)
+    have size := nodup_lt_length_le I.nodup (n := ps.length) fun i hi => by
+      obtain ⟨σ,found,-⟩ := I.entries i hi
+      exact (List.getElem?_eq_some_iff.mp found).1
+    rw [hst]
+    exact ⟨ledgerHeap ledger I.wf I.cs (hf.current bound T).toStaticFits,I.nodup,size.trans slots⟩
   unfold eval.query.world.World.ensure_loop0.body
   rcases List.eq_nil_or_concat st with rfl | ⟨st0, t, rfl⟩
   · -- the stack is empty: the entry is finished
@@ -708,7 +717,7 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
     simp only [↓reduceIte, spec_ok]
     rcases hbot with h | ⟨-, hf⟩
     · simp at h
-    · exact ⟨W, heap, ps, T, aw, e, rfl, I, hf⟩
+    · exact ⟨⟨charges.1,charges.2,hst,rfl⟩,W, heap, ps, T, aw, e, rfl, I, hf⟩
   · simp only [List.concat_eq_append] at hst I hbot
     obtain ⟨memo,-,⟨frames,history⟩,allocations,framesAt⟩ := I.room
     have hlen : stack.val.length = st0.length + 1 := by rw [hst]; simp
@@ -831,7 +840,7 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
         (by show SiteSpec nodes W.ctx w; rw [I.ctx]; exact hsite)
         I.wf I.cs hWL0 hghW heg0 I.good tables hρ hMa hwait I.wanted hwt1 hask hroom)
       simp only [call,bind_ok,Std.uncurry_apply_pair]
-      obtain ⟨hext, hwfy, hcsy, hctxy, memoY, hk, hrk, hak, psy, Ty, rsy, oby, hpy, hTy, stable, hGy, produced, hLy, eg',
+      obtain ⟨physical,wantedBound,hext, hwfy, hcsy, hctxy, memoY, hk, hrk, hak, psy, Ty, rsy, oby, hpy, hTy, stable, hGy, produced, hLy, eg',
         hghy, heqy, hres⟩ := hpost
       have keptY : MemoKeep W0 Wy := memo.trans memoY
       have hrepy := hLy.rep
@@ -856,7 +865,8 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
           exact List.getElem?_set_self hwtl
         step with index_mut_usize_spec' hwy1 as ⟨q3, hq3⟩
         subst hq3
-        refine spec_bind (hrsz stack rfl) fun s hs => ?_
+        refine spec_bind (with_call (hrsz stack rfl)) ?_
+        rintro s ⟨resize,hs⟩
         refine (spec_ok _).mpr ?_
         have hwyw : ∀ i : Nat, i ≠ t.val → Wy.waiting.val[i]? = some true →
             W.waiting.val[i]? = some true := fun i hi h => by
@@ -881,7 +891,8 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
               hfy hρ heqy⟩
         obtain ⟨J, hlex⟩ := turn_ok hAskP hD I hfb hv0v hext hwfy hcsy hctxy hk hpy hTy hGy hrepy
           hwant hfy hak hrk (v := Wy.waiting.set t false) (by simp) ⟨keptY,hRy,⟨_,history.next (i := t) (by simp) (.pop hrepy.table.2.1 hρ hpy stable growth)⟩,nextAlloc,fun u hu => oldFrame u (List.mem_append_left _ hu)⟩
-        exact ⟨_, ⟨st0, psy, Ty, aw, e + 1, hs, J, bot_pop hbot hfy, rfl⟩,
+        exact ⟨⟨charges.1,charges.2,i,t,_,hi,hti,call,physical,s,resize,
+          by change s.val = stack.val.take i.val; rw [hs,hst,hiv']; simp,rfl⟩,_, ⟨st0, psy, Ty, aw, e + 1, hs, J, bot_pop hbot hfy, rfl⟩,
           by rw [List.concat_eq_append]; exact hlex⟩
       | Err q =>
         obtain ⟨σq, hσq, hunf, hsubq, hfo, hcase⟩ := hres
@@ -913,9 +924,9 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
             ∀ i : Nat, psy[i]? = some σ → Wy.waiting.val[i]? ≠ some true :=
           fun σ hσ => pushable_notWaiting I hρ (fun i hi h => ((hflags.1 i hi).mp h)) hcanWy hpy
             hrepy.table.2.1 hσ
-        step with alloc.slice.Slice.to_vec_spec eval.outcome.Place.Insts.CoreCloneClone
-          (alloc.vec.Vec.deref Wy.wanted) (fun x _ => rfl) as
-          ⟨more, hmore⟩
+        step with with_call (alloc.slice.Slice.to_vec_spec eval.outcome.Place.Insts.CoreCloneClone
+          (alloc.vec.Vec.deref Wy.wanted) (fun x _ => rfl)) as
+          ⟨more, copy, hmore⟩
         have hmv : more.val = Wy.wanted.val := by
           have := congrArg Slice.val hmore
           simpa [alloc.vec.Vec.deref, alloc.vec.Vec.val] using this.symm
@@ -939,7 +950,7 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
             exact ⟨σ, hσ, ⟨hpσ,own⟩, slot, hnw σ hpσ⟩)
           stack hsn hsl (alloc.vec.Vec.len more) (by rw [hml, hmv]) hroom4 as
           ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12,
-            x13, x14, x15, x16, x17, x18, x19, x20, x21, x22, W', st', Ls, hx, hg, hr, kk, hfk,
+            x13, x14, x15, x16, x17, x18, x19, x20, x21, x22, W', st', Ls, hx, pushes, hg, hr, kk, hfk,
             h', hst', hsn', hsl', hLs, hLi, hLm⟩
         simp only [tup, Prod.mk.injEq] at hx
         obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
@@ -953,8 +964,8 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
           · obtain ⟨_,_,_,j,slot,_⟩ := decided
             exact List.mem_of_getElem? slot
           · exact hunf.mem
-        refine spec_bind (push_need_indexed (hf.current bound Ty) hn hwfy h' hσq occupied hnwq hsn' hsl' hroom4) ?_
-        rintro ⟨Wf, stack2⟩ ⟨iq, hiq, hLf, hpad, hstf, -, -⟩
+        refine spec_bind (with_call (push_need_indexed (hf.current bound Ty) hn hwfy h' hσq occupied hnwq hsn' hsl' hroom4)) ?_
+        rintro ⟨Wf, stack2⟩ ⟨push,iq, hiq, hLf, hpad, hstf, -, -⟩
         have hrepf := hLf.rep
         obtain ⟨pctx, pwant, -, pren, pcan, ⟨kf, hkf⟩, ⟨kw2, hkw2⟩⟩ :=
           push_facts hg hr ⟨kk, hfk⟩ hpad
@@ -1088,7 +1099,9 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
           · exact h
           · simp at h
         refine (spec_ok _).mpr ?_
-        exact ⟨_, ⟨(Ls ++ [iq]).foldl pushTop (st0 ++ [t]), psy, Ty, _, e + 1, hst2, J,
+        exact ⟨⟨charges.1,charges.2,i,t,_,hi,hti,call,physical,more,W',x22,iq,copy,hmv,
+          by rw [hmv]; exact wantedBound,pushes,push,
+          hpad,hstf,rfl⟩,_, ⟨(Ls ++ [iq]).foldl pushTop (st0 ++ [t]), psy, Ty, _, e + 1, hst2, J,
           Or.inl hbot2, rfl⟩,
           by rw [List.concat_eq_append]; exact hlex⟩
     · rw [advance_finished (W := { W with waiting := W.waiting.set t true }) hfb, bind_ok]
@@ -1096,7 +1109,8 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
         rw [hv0v]; exact List.getElem?_set_self hwtl
       step with index_mut_usize_spec' hw1 as ⟨q1, hq1⟩
       subst hq1
-      refine spec_bind (hrsz stack rfl) fun s hs => ?_
+      refine spec_bind (with_call (hrsz stack rfl)) ?_
+      rintro s ⟨resize,hs⟩
       refine (spec_ok _).mpr ?_
       have hv1 : ((W.waiting.set t true).set t false).val = W.waiting.val.set t.val false := by simp
       obtain ⟨rs0, ob0, eg0, hL0, hD0, hF0, hgh0, hf20⟩ := I.room.2.1
@@ -1119,7 +1133,8 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
               exact h)
             (fun a ha h => h) hfb hρ (fun _ _ => rfl)⟩
       obtain ⟨J, hlex⟩ := turn_fin I hfb hv1 ⟨memo,hR1,⟨_,history.next (i := t) (by simp) (.pop I.rep.table.2.1 hρ (List.prefix_refl _) (fun _ => rfl) (fun _ _ _ mem => .inl mem))⟩,allocations,fun u hu => framesAt u (List.mem_append_left _ hu)⟩
-      exact ⟨_, ⟨st0, ps, T, aw, e, hs, J, bot_pop hbot hfb, rfl⟩,
+      exact ⟨⟨charges.1,charges.2,i,t,_,hi,hti,advance_finished hfb,.hit hfb,s,resize,
+          by change s.val = stack.val.take i.val; rw [hs,hst,hiv']; simp,rfl⟩,_, ⟨st0, ps, T, aw, e, hs, J, bot_pop hbot hfb, rfl⟩,
         by rw [List.concat_eq_append]; exact hlex⟩
 
 /-- **The loop of `ensure` in the ledger**, from the invariant. -/
@@ -1139,17 +1154,18 @@ theorem ensure_loop_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
     (hx : EnsInv nodes w A' wid G Ask D π (memoRoom W0 (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G)) W0 heap1 ps1 T1 a0 id0
       (W, heap, stack) m) :
     eval.query.world.World.ensure_loop0 W heap stack ⦃ z =>
+      Lemma.Machine.History ensureBody (EnsureTurn (ledgerCheck P A N)) (W,heap,stack) z ∧
       ∃ (W' : eval.query.world.World) (heap' : eval.heap.Heap) (ps : List Place)
           (T : List Key) (aw : Nat → Nat) (e : Nat), z = tup W' heap' ∧
           EInv nodes w A' wid G Ask D π (memoRoom W0 (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G)) W0 heap1 ps1 T1 a0 W' heap'
             [] ps T aw e ∧
           W'.finished.val[id0.val]? = some true ⦄ := by
   unfold eval.query.world.World.ensure_loop0
-  refine loop_ghost lex3_wf
-    (EnsInv nodes w A' wid G Ask D π (memoRoom W0 (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G)) W0 heap1 ps1 T1 a0 id0) _ _
-    (fun x d hx => ?_) m (W, heap, stack) hx
+  refine historyGhost lex3_wf
+    (EnsInv nodes w A' wid G Ask D π (memoRoom W0 (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G)) W0 heap1 ps1 T1 a0 id0) _ ensureBody (EnsureTurn (ledgerCheck P A N)) (W,heap,stack)
+    (fun x d hx => ?_) m hx
   obtain ⟨W, heap, stack⟩ := x
-  dsimp only
+  simp only [ensureBody]
   refine spec_mono (ensure_body_ledger_spec hn E h64 hf bound hC hwalk hsite hAskP hS tables hD hM fund hroom hx) ?_
   intro y hy
   cases y <;> exact hy
@@ -1191,7 +1207,7 @@ theorem ensure_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr : Pl
     (hwant : W0.wanted.val = []) (hroom : 18 * S P A N + 2 ^ 34 ≤ Usize.max) :
     eval.query.world.World.ensure W0 heap0 p ⦃ r =>
       HeapExtends heap0 r.2.2 ∧ WfHeap nodes r.2.2 ∧ CellsSmall r.2.2 ∧ r.2.1.ctx = W0.ctx ∧
-      MemoKeep W0 r.2.1 ∧ KeepsW W0 r.2.1 ∧ RecKeep W0 r.2.1 ∧ r.2.1.wanted.val = [] ∧
+      (MemoKeep W0 r.2.1 ∧ EnsureRun (ledgerCheck P A N) W0 heap0 p r.1 r.2.1 r.2.2) ∧ KeepsW W0 r.2.1 ∧ RecKeep W0 r.2.1 ∧ r.2.1.wanted.val = [] ∧
       ∃ ps T rs ob eg, ps0 <+: ps ∧ T0 <+: T ∧ G T ∧
         EnsureControl w ps0 ps T0 T r.1 π ∧
         EnsureProduction nodes W0.ctx w wid G ps0 ps T0 T r.1 π ∧
@@ -1212,7 +1228,7 @@ theorem ensure_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr : Pl
     · exact (fresh (List.mem_of_getElem? hid)).elim
     · exact ⟨W0,heap0,ps0,p,id0,W1,rfl,h.rep,hp,lookup,fresh,hid,rep1⟩
   have h1 := worldLedger_padded h rep1 hpad hpre (budgetSlots T0 (List.prefix_refl _) hG)
-  step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) id0 (by simp; omega) as ⟨stk, hstk⟩
+  step with with_call (alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) id0 (by simp; omega)) as ⟨stk, push, hstk⟩
   have hstk' : stk.val = [id0] := by rw [hstk]; rfl
   -- the world after `id`
   have hrk1 := (keepsR_padded hpad).2.1
@@ -1278,7 +1294,7 @@ theorem ensure_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr : Pl
     (W := W1) (heap := heap0) (stack := stk)
     ⟨[id0], ps1, T0, fun _ => 0, 0, hstk', I0, Or.inl rfl, rfl⟩ as
     ⟨y0, y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15, y16, y17, y18, y19, y20,
-      y21, y22, Wf, heapf, psf, Tf, awf, ef, hz, J, hfinf⟩
+      y21, y22, trace, Wf, heapf, psf, Tf, awf, ef, hz, J, hfinf⟩
   simp only [tup, Prod.mk.injEq] at hz
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, rfl, rfl, rfl⟩ := hz
@@ -1312,7 +1328,7 @@ theorem ensure_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr : Pl
     | nil => rfl
     | cons f fs => exact (List.not_mem_nil (history.pending (frame := f) List.mem_cons_self).1).elim
   subst frames
-  exact ⟨J.ext, J.wf, J.cs, J.ctx, memo, hkeep, J.recs, J.wanted, psf, Tf, rsf, obf, egf,
+  exact ⟨J.ext, J.wf, J.cs, J.ctx,  memo,⟨W1,stk,lookup,push,hstk',trace⟩, hkeep, J.recs, J.wanted, psf, Tf, rsf, obf, egf,
     hpre.trans J.psPre, J.TPre, J.good, ⟨⟨ps1,change,hid,history⟩,stable⟩, ⟨ps1,change,hid,allocated,allocations⟩, hLf, hghf, getElem?_of_prefix J.psPre hid, hfinf⟩
 
 end Ensure

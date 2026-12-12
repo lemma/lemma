@@ -51,10 +51,43 @@ def Visit (walk : RootWork) (work : RenameCheck) (z : CState) : Prop :=
   ∃ W h cur swaps start more, z = ctup W h cur swaps start more ∧ GraphRoom swaps.val.length 16 ∧
     (more = true → Scan walk work W h cur swaps start)
 
+def scanWorld (z : CState) : eval.query.world.World :=
+  let (p,a,t,r,k,i,j,pt,v,w,b,c,d,e,f,g,x,y,rn,dt,q,gs,_,_,_,_,_) := z
+  ⟨⟨p,a,t,r⟩,k,i,j,pt,v,w,b,c,d,e,f,g,x,y,rn,dt,q,gs⟩
+
+def scanTarget (step : ControlFlow CState CanonAnswer) : eval.query.world.World :=
+  match step with
+  | .done q => q.2.1
+  | .cont u => scanWorld u
+
+/-- The selected class call and any following rename end at the actual
+indices of this turn, even when class_root requests another place. -/
+inductive ScanChange (walk : RootWork) (work : RenameCheck) :
+    CState → ControlFlow CState CanonAnswer → Prop where
+  | finish {W h cur swaps start step} :
+      ScanChange walk work (ctup W h cur swaps start false) step
+  | skip {W h cur swaps start} :
+      ScanChange walk work (ctup W h cur swaps start true) (.cont (ctup W h cur swaps start false))
+  | suspend {W h cur swaps start hx root p V hv} :
+      eval.query.world.World.class_root W hx root = ok (.Err p,V,hv) → ClassTrace walk W hx root →
+      ScanChange walk work (ctup W h cur swaps start true) (.done (.Err p,V,hv))
+  | select {W h cur swaps start hx root i V hv j} :
+      eval.query.world.World.class_root W hx root = ok (.Ok i,V,hv) → ClassTrace walk W hx root →
+      ScanChange walk work (ctup W h cur swaps start true) (.cont (ctup V hv cur swaps j true))
+  | rename {W h cur swaps start hx root i V hv j s rn last p ss} :
+      eval.query.world.World.class_root W hx root = ok (.Ok i,V,hv) → ClassTrace walk W hx root →
+      work V.renamer hv s cur.frame rn last →
+      ScanChange walk work (ctup W h cur swaps start true)
+        (.cont (ctup {V with renamer := rn} last p ss j true))
+
+def CanonFrame (P : Program) (A : Annotations) (N : Nat) (z : CState)
+    (step : ControlFlow CState CanonAnswer) : Prop :=
+  Visit RootRun (RenameRun P A N) z ∧ ScanChange RootRun (RenameRun P A N) z step
+
 def CanonRun (P : Program) (A : Annotations) (N : Nat) (W : eval.query.world.World)
     (h : eval.heap.Heap) (id : Usize) (q : CanonAnswer) : Prop :=
   ∃ cur, W.table.place id = ok cur ∧
-    History (visitBody id) (fun z _ => Visit RootRun (RenameRun P A N) z)
+    History (visitBody id) (CanonFrame P A N)
       (ctup W h cur (alloc.vec.Vec.new _) 0#usize true) q
 
 theorem readSegments {nodes h k v} {path : Usize} (hw : WfHeap nodes h) (hp : PathRep h path.val k)

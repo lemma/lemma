@@ -49,7 +49,7 @@ def CanonSpace (W : eval.query.world.World) (h : eval.heap.Heap) (id : Usize) (q
 theorem canonicalSpace {W h id q} (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomCap)
     (run : CanonRun P A N W h id q) : CanonSpace W h id q := by
   obtain ⟨cur,read,trace⟩ := run
-  exact ⟨fun _ _ _ => belowSpace word,cur,read,chargeSteps trace (fun _ _ => visitSpace word plan)⟩
+  exact ⟨fun _ _ _ => belowSpace word,cur,read,chargeSteps trace (fun _ _ tag => visitSpace word plan tag.1)⟩
 
 theorem moveSpace {id z step} (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomCap)
     (run : MatMove (RenameRun P A N) id z step) : MatMove RenameSpace id z step := by

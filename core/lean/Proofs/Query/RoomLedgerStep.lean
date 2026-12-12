@@ -320,6 +320,18 @@ def StoredCopy (nodes : List ir.program.Node) (W : eval.query.world.World) (heap
   ∃ i : Nat, ∃ src : eval.query.table.Record, ps[i]? = some π ∧ W.finished.val[i]? = some true ∧
     W.table.records.val[i]? = some src ∧ RecordRep nodes heap ps src a ∧ src.copy = ok r
 
+
+/-- The lookup is shared by the hit, pending and inverse-copy branches. -/
+def RecallRun (P : Program) (A : Annotations) (N : Nat) (W : eval.query.world.World)
+    (heap : eval.heap.Heap) (p : eval.outcome.Place)
+    (q : core.result.Result eval.query.table.Record eval.outcome.Place × eval.query.world.World × eval.heap.Heap) : Prop :=
+  ∃ (i : Usize) (V : eval.query.world.World), W.id p = ok (i,V) ∧
+    ((V.finished.val[i.val]? = some true ∧ q.2 = (V,heap)) ∨
+     (V.finished.val[i.val]? = some false ∧ q = (.Err p,V,heap)) ∨
+     ∃ c : Usize, V.finished.val[i.val]? = some false ∧ V.canon.val[i.val]? = some (some c) ∧
+       V.finished.val[c.val]? = some true ∧ V.materialize heap i c = ok q.2 ∧
+       MaterialRun P A N (Pid P A N) V heap i c q.2)
+
 /-- **`World::recall` in the ledger**, with what the rules read of it (`recall_walk`): the world
 keeps what `ensure` relies on and the records of the finished places (`StpF`), an `Ok` is the exact
 record of the place, finished (`FinRec`), an `Err` names the place, not finished, and the only place
@@ -335,7 +347,7 @@ theorem recall_copy_slots_L {images : Finset Place} {w : World} {A' : Annotation
     (fixed : images ≠ U.places → ∀ {V : eval.query.world.World} {out} {i c : Usize},
       WorldRep nodes heap V w wid out T → out[i.val]? = some π →
       V.canon.val[i.val]? = some (some c) → c.val = i.val := by intro ne; exact (ne rfl).elim) :
-    eval.query.world.World.recall W heap p ⦃ q => CellsSmall q.2.2 ∧ ∃ ps',
+    eval.query.world.World.recall W heap p ⦃ q => RecallRun P A N W heap p q ∧ CellsSmall q.2.2 ∧ ∃ ps',
       RecallSlots nodes w wid T W q.2.1 q.2.2 ps ps' π ∧
       StpF nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
       WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' images ∧
@@ -381,7 +393,7 @@ theorem recall_copy_slots_L {images : Finset Place} {w : World} {A' : Annotation
     rw [(vec_index_usize_eq_ok_iff _ _ _).mpr ho, bind_ok]
     cases o with
     | none =>
-      refine (spec_ok _).mpr ⟨hcs, ps1, justRaw, hsf1, hmem, ⟨ob, h1⟩,
+      refine (spec_ok _).mpr ⟨⟨id,W1,lookup,.inr (.inl ⟨hb,rfl⟩)⟩,hcs, ps1, justRaw, hsf1, hmem, ⟨ob, h1⟩,
         fun r e => ?_, fun e he => ?_, fun i h0 h1' => ?_⟩
       · cases e
       · injection he with he
@@ -398,7 +410,7 @@ theorem recall_copy_slots_L {images : Finset Place} {w : World} {A' : Annotation
       rw [(vec_index_usize_eq_ok_iff _ _ _).mpr hb1, bind_ok]
       cases b1
       · simp only [Bool.false_eq_true, ↓reduceIte]
-        refine (spec_ok _).mpr ⟨hcs, ps1, justRaw, hsf1, hmem, ⟨ob, h1⟩,
+        refine (spec_ok _).mpr ⟨⟨id,W1,lookup,.inr (.inl ⟨hb,rfl⟩)⟩,hcs, ps1, justRaw, hsf1, hmem, ⟨ob, h1⟩,
           fun r e => ?_, fun e he => ?_, fun i h0 h1' => ?_⟩
         · cases e
         · injection he with he
@@ -412,7 +424,7 @@ theorem recall_copy_slots_L {images : Finset Place} {w : World} {A' : Annotation
           rw [same,hb] at hb1
           cases hb1
         subst images
-        obtain ⟨⟨W2,heap2⟩,call,he2,hw2,hcs2,⟨W',t,hgr,hW2,-,-,r',hrec⟩,ps2,hps2,h2,hf2,src,image,atSrc,imageRec,images⟩ :=
+        obtain ⟨⟨W2,heap2⟩,call,work,he2,hw2,hcs2,⟨W',t,hgr,hW2,-,-,r',hrec⟩,ps2,hps2,h2,hf2,src,image,atSrc,imageRec,images⟩ :=
           spec_imp_exists (materialize_ledger_slots E h64 hf hwe hw hcs h1 ho hb hb1 hv
             (matCover_of_inv h1 ho hb1 (fun e => by rw [e, hb] at hb1; cases hb1) hv) hroom)
         simp only [call,bind_ok,Std.uncurry_apply_pair]
@@ -478,7 +490,7 @@ theorem recall_copy_slots_L {images : Finset Place} {w : World} {A' : Annotation
               · exact (raw q present).imp_right Or.inl
               · exact .inr (.inr ⟨image,⟨W1,heap,ps1,id,c,h1.rep,hid,call,hps2,present,ho,hcne,fresh_slot_index hps2 present mem⟩,imageRec,
                   List.mem_append.mpr (List.mem_append.mp (List.mem_toFinset.mp made)).symm⟩)
-        refine (spec_ok _).mpr ⟨hcs2, ps2, actual, hsf1.trans hsf2, List.mem_of_getElem? hid2,
+        refine (spec_ok _).mpr ⟨⟨id,W1,lookup,.inr (.inr ⟨c,hb,ho,hb1,call,work⟩)⟩,hcs2, ps2, actual, hsf1.trans hsf2, List.mem_of_getElem? hid2,
           ⟨ob, h2⟩, fun r' e => ?_, fun e he => ?_, fun i h0 h1' => ?_⟩
         · injection e with e
           subst e
@@ -500,7 +512,7 @@ theorem recall_copy_slots_L {images : Finset Place} {w : World} {A' : Annotation
     obtain ⟨hsz, hsz'⟩ := recSize_le hra
     obtain ⟨r1,copy,hr1⟩ := spec_imp_exists (record_copy_spec hra (by omega))
     rw [copy,bind_ok]
-    refine (spec_ok _).mpr ⟨hcs, ps1, justRaw, hsf1, hmem, ⟨ob, h1⟩,
+    refine (spec_ok _).mpr ⟨⟨id,W1,lookup,.inl ⟨hb,rfl⟩⟩,hcs, ps1, justRaw, hsf1, hmem, ⟨ob, h1⟩,
       fun r' e => ?_, fun e he => ?_, fun i h0 h1' => ?_⟩
     · injection e with e
       subst e
@@ -530,7 +542,7 @@ theorem recall_slots_L {images : Finset Place} {w : World} {A' : Annotations} {L
       (∀ i : Nat, W.finished.val[i]? = some false → q.2.1.finished.val[i]? = some true →
         ps'[i]? = some π) ⦄ := by
   refine spec_mono (recall_copy_slots_L E h64 hf hwe hw hcs h hp hπ hroom fund fixed) ?_
-  rintro q ⟨small,out,slots,step,mem,ledger,success,rest⟩
+  rintro q ⟨-,small,out,slots,step,mem,ledger,success,rest⟩
   refine ⟨small,out,slots,step,mem,ledger,fun r eq => ?_,rest⟩
   obtain ⟨a,rep,exactRecord,fin,-⟩ := success r eq
   exact ⟨a,rep,exactRecord,fin⟩

@@ -210,7 +210,7 @@ def CompPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     | .Err x => (∃ σ, PlaceRep nodes r.2.2 x σ ∧ (DemE w π σ ∧ OperandNeed w π σ) ∧ Unfin r.2.1 ps' σ) ∧
         (∀ y ∈ r.2.1.wanted.val, ∃ σ', PlaceRep nodes r.2.2 y σ' ∧ MayReadOwn w π σ' ∧ σ' ∈ ps') ∧
         ∀ v : alloc.vec.Vec eval.outcome.Place, r.2.1.asked.val[id]? = some v →
-          FinOr nodes r.2.2 r.2.1 ps' v.val (x :: r.2.1.wanted.val)
+          r.2.1.wanted.val.length ≤ v.val.length ∧ FinOr nodes r.2.2 r.2.1 ps' v.val (x :: r.2.1.wanted.val)
 
 /-- `compErr` in the ledger. -/
 theorem compErrL {T : List Key} {W : eval.query.world.World} {heap : eval.heap.Heap}
@@ -254,6 +254,7 @@ theorem compErrL {T : List Key} {W : eval.query.world.World} {heap : eval.heap.H
     have h0 : W1.asked.val[id]? = some W1.asked.val[id] := List.getElem?_eq_getElem hil
     have e := (hS.1.keeps.1.2 id _ trivial h0).symm.trans hv
     cases e
+    refine ⟨by change Wz.wanted.val.length ≤ _; rw [hwz,hW0]; exact Nat.zero_le _,?_⟩
     exact finOr_of_allFin (allFin_mono hS.1.ext hS.1.pre hS.1.keeps.1.1.1 (hfa _ h0)) _
 
 /-- `compOkPost` in the ledger. -/
@@ -816,7 +817,36 @@ theorem computeLedger_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     exact getElem?_append_of (hwt id hi0)
   refine ⟨hA.ext, hA.wf, hcs', hA.ctx, hA.memo, hA.keeps, hA.fm, hA.nd, hA.recs, fun i v' hi hv' => hA.asked i v'
     (fun he => hi (by rw [he]; exact hi0)) hv', ps', rs', ob', hA.pre,
-    hl', ⟨raw,atRaw,source⟩, ?_⟩
+    hl', ⟨raw,atRaw,source⟩, ?_, ?_⟩
+  · intro j slot
+    have eq := hidx j slot
+    subst j
+    have nd := forall₂_placeRep_nodup hH.wfExprs hA.wf hgs (hl'.rep.askedNodup id v hv)
+    have cap := (RoomLedger.length_le_card hl'.ledger.psNodup hl'.ledger.places).trans (bound T)
+    refine ⟨v,hv,?_,?_⟩
+    · cases r with
+      | Ok rc => rw [hres.2.1,hwant]; exact Nat.zero_le _
+      | Err x => exact (hres.2.2 v hv).1
+    rw [hgs.length_eq]
+    refine le_trans (nd.length_le_of_subset ?_) cap
+    intro σ mem
+    obtain ⟨x,inside,rep⟩ := QueryAStep.forall₂_mem_right' hgs mem
+    cases r with
+    | Ok rc =>
+      obtain ⟨τ,j,rp,atJ,-⟩ := hres.2.2.1 v hv x inside
+      cases placeRep_eq rep rp
+      exact List.mem_of_getElem? atJ
+    | Err q =>
+      rcases (hres.2.2 v hv).2 x inside with need | ⟨τ,j,rp,atJ,-⟩
+      · rcases List.mem_cons.mp need with rfl | more
+        · obtain ⟨τ,rp,_,u⟩ := hres.1
+          cases placeRep_eq rep rp
+          exact u.mem
+        obtain ⟨τ,rp,_,atT⟩ := hres.2.1 x more
+        cases placeRep_eq rep rp
+        exact atT
+      cases placeRep_eq rep rp
+      exact List.mem_of_getElem? atJ
   cases r with
   | Ok rc =>
     obtain ⟨leafSlots, hwq, hfin, hgv, C, rds, hsets, hok⟩ := hres
@@ -845,7 +875,7 @@ theorem computeLedger_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     obtain ⟨⟨σ, hσ, hdσ, hu⟩, hy, hfo⟩ := hres
     refine ⟨σ, hσ, hdσ, hu, fun y hy' => Or.inr (hy y hy'), fun i v' hi hv' => ?_, ?_⟩
     · rw [hidx i hi] at hv'
-      exact hfo v' hv'
+      exact (hfo v' hv').2
     change AStepRunsErr (QueryAStep.StepDone w) π rs gs0 gs rs' ∨
       (AStepRunsOk (QueryAStep.StepDone w) π rs gs0 gs rs' ∧ ∀ σ', PlaceRep nodes heap' x σ' → σ' ∉ gs) at hQ
     rcases hQ with ⟨hRFe, hnsd⟩ | ⟨⟨hRFo, hsd, hsd0'⟩, hnot⟩

@@ -59,7 +59,7 @@ def EnsureAtL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     W0.wanted.val = [] → 18 * S P A N + 2 ^ 34 ≤ Usize.max →
     eval.query.world.World.ensure W0 heap0 p ⦃ r =>
       HeapExtends heap0 r.2.2 ∧ WfHeap nodes r.2.2 ∧ CellsSmall r.2.2 ∧ r.2.1.ctx = W0.ctx ∧
-      MemoKeep W0 r.2.1 ∧ KeepsW W0 r.2.1 ∧ RecKeep W0 r.2.1 ∧ r.2.1.wanted.val = [] ∧
+      (MemoKeep W0 r.2.1 ∧ EnsureRun (ledgerCheck P A N) W0 heap0 p r.1 r.2.1 r.2.2) ∧ KeepsW W0 r.2.1 ∧ RecKeep W0 r.2.1 ∧ r.2.1.wanted.val = [] ∧
       ∃ ps T rs ob eg, ps0 <+: ps ∧ T0 <+: T ∧ G T ∧
         EnsureControl w ps0 ps T0 T r.1 π ∧
         EnsureProduction nodes W0.ctx w wid G ps0 ps T0 T r.1 π ∧

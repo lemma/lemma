@@ -699,7 +699,7 @@ theorem ordinary_ensure_return {ctx : eval.context.Ctx} {Λ : QueryMust.Ledg}
         debt ⊆ placesE counts.canon ∪ placesE (counts.joint.union counts.sup) →
           QueryMust.MStepL ctx.program.exprs.nodes.val Λ ctx w wid G W heap old T r.2.1 r.2.2 out final .physical ⦄ := by
   refine spec_mono (QueryMust.ensure_runL ensure state.physical state.prefixSlots place ask) ?_
-  rintro r ⟨out,final,physical,paid,slot,finished⟩
+  rintro r ⟨out,final,physical,-,paid,slot,finished⟩
   have step := physical.indexed paid
   have balance := ensured_balance state step caller prior E met good region
   exact ⟨out,final,step,slot,finished,balance,
@@ -785,13 +785,13 @@ theorem closeLoopAt_empty {W heap} {M : eval.query.machine.Machine} (empty : M.w
 of this close loop. The raw entry and incoming world identify the invocation. -/
 def CloseLoopEntry (W : eval.query.world.World) (heap : eval.heap.Heap) (raw : eval.outcome.Place)
     (k : eval.query.machine.Closure) (V : eval.query.world.World) (h : eval.heap.Heap)
-    (M : eval.query.machine.Machine) : Prop :=
+    (M : eval.query.machine.Machine) (keep : SpanCheck := PrivateKeep) : Prop :=
   ∃ cs ids pl kt b W1 h1,
     alloc.vec.Vec.push (alloc.vec.Vec.new eval.query.machine.Context)
       ⟨none,0#usize,0#usize,W.ctx.program.root,0#usize⟩ = ok cs ∧
     eval.query.table.IdSet.new = ok ids ∧ alloc.vec.Vec.push (alloc.vec.Vec.new _) ids = ok pl ∧
     eval.table.KeyTable.new = ok kt ∧ eval.query.machine.starts W heap raw k = ok (b,W1,h1) ∧
-    MemoKeep W W1 ∧ MemoKeep W1 V ∧
+    keep W heap W1 h1 ∧ keep W1 h1 V h ∧
     let initial : eval.query.machine.Machine :=
       { out := { closure := k, contexts := cs, edges := alloc.vec.Vec.new _, givens := alloc.vec.Vec.new _, places := pl },
         nodes := kt, edge_index := kt, classes := kt, work := alloc.vec.Vec.new _ }
@@ -865,7 +865,7 @@ theorem starts_prefix {ctx : eval.context.Ctx} {Λ : QueryMust.Ledg} {wid W heap
     (place : PlaceRep ctx.program.exprs.nodes.val heap raw entry) (ask : Ask T entry) :
     eval.query.machine.starts W heap raw k ⦃ r => ∃ out final,
       QueryMust.MStepL ctx.program.exprs.nodes.val Λ ctx w wid G W heap old T r.2.1 r.2.2 out final ∧
-      MemoKeep W r.2.1 ∧ (r.1 = true ↔ Closure.Follows w kind entry) ∧
+      PrivateKeep W heap r.2.1 r.2.2 ∧ (r.1 = true ↔ Closure.Follows w kind entry) ∧
       (∀ debt, OrdinaryBalance ctx w wid entry .query G T old debt →
         OrdinaryBalance ctx w wid entry .query G final out debt) ∧
       StartsPrefix ctx w wid entry G W heap raw k old T out final ⦄ := by

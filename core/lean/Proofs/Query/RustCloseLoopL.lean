@@ -147,7 +147,7 @@ theorem close_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
       MStepL nodes Λ ctx w wid (GR w π₀) W0 heap0 ps0 T0 W heap ps T .physical ∧
       CloseInvL nodes Λ ctx w wid π₀ ctx.request.values.val kind W heap ps T M a ∧
       (∃ calls, VisitSequence nodes ctx w wid π₀ ps0 T0 ps T calls ∧
-        ClosePrefix W0 heap0 M0 W heap M calls) ∧
+        ClosePrefix PrivateKeep W0 heap0 M0 W heap M calls) ∧
       QueryTop.OrdinaryBalance ctx w wid π₀ .query (GR w π₀) T ps ∅ ∧ ∃ tm et clk, CloseOrd w π₀ kind a tm et clk)
   · rintro x ⟨W, heap, ps, T, M, a, rfl, hst, hI, ⟨seen,history,path⟩, current, tm, et, clk, hO⟩
     simp only [tup]

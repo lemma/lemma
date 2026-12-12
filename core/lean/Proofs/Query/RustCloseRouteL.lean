@@ -66,7 +66,7 @@ theorem route_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
     (hroomE : M.edge_index.entries.val.length + 2 ≤ Usize.max)
     (hroomV : M.out.edges.val.length < Usize.max) (hroomW : M.work.val.length < Usize.max) :
     eval.query.machine.Machine.route M W heap node q ⦃ r => ∃ ps' T' π' a',
-      MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ MemoKeep W r.2.1 ∧ Done w T' ρ π' ∧ π' ∈ ps' ∧
+      MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ PrivateKeep W heap r.2.1 r.2.2 ∧ Done w T' ρ π' ∧ π' ∈ ps' ∧
       (∃ c : Nat, ps'[c]? = some π' ∧ r.2.1.finished.val[c]? = some true) ∧
       MachRep vals r.2.2 ps' r.1 a' ∧ EntryBase a' ∧ NodesFixed w T' a' ∧ RouteStep a node.val ρ π' a' ∧
       WorkStep M.work.val r.1.work.val a a' ∧ WorkMet ps' M.work.val r.1.work.val a a' ∧
@@ -246,7 +246,7 @@ theorem route_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
         v.val.length ≤ M.out.edges.val.length + 1 →
         eval.query.machine.Machine.meet
           { M1 with out := { M1.out with edges := v }, edge_index := kt } t c1 ⦃ r => ∃ ps' T' π'' a',
-          MStepL nodes Λ ctx w wid G W heap ps T W2 heap3 ps' T' ∧ MemoKeep W W2 ∧ Done w T' ρ π'' ∧ π'' ∈ ps' ∧
+          MStepL nodes Λ ctx w wid G W heap ps T W2 heap3 ps' T' ∧ PrivateKeep W heap W2 heap3 ∧ Done w T' ρ π'' ∧ π'' ∈ ps' ∧
           (∃ c : Nat, ps'[c]? = some π'' ∧ W2.finished.val[c]? = some true) ∧
           MachRep vals heap3 ps' r a' ∧ EntryBase a' ∧ NodesFixed w T' a' ∧
           RouteStep a node.val ρ π'' a' ∧ WorkStep M.work.val r.work.val a a' ∧
@@ -261,7 +261,7 @@ theorem route_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
       refine spec_mono (meet_spec hMe hnd1 (by simp [cEdge]; exact ht) hc1 (by omega)
         (by simp; rw [g5]; exact hroomW)) ?_
       rintro M' ⟨hM', ⟨s1', s2', s3', s4', s5', s6', s7'⟩, hwork⟩
-      refine ⟨ps1, T1, π', cMeet (cEdge a1 (node.val, P, t.val)) t.val π', hst3, memo, hdone,
+      refine ⟨ps1, T1, π', cMeet (cEdge a1 (node.val, P, t.val)) t.val π', hst3, memo.extend (heapExtends_trans hext2 hext3), hdone,
         List.mem_of_getElem? hc1, ⟨_, hc1, hfc1⟩, hM', ?_, ?_, ?_, ?_, ?_, ?_,
         by rw [s1']; exact g1, by rw [s4']; exact g3, by rw [s6']; exact hcl,
         by rw [s5']; exact hne, by rw [s7']; exact hklen, by rw [s3']; exact hvl,allocatedId,produced⟩

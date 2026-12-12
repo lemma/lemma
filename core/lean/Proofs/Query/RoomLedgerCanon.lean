@@ -702,7 +702,7 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
       W.ctx.tables W.ctx.request W.kind W.rows_limit W.depth_limit W.table W.canon W.swaps
       W.finished W.waiting W.asked W.wanted W.runs W.gives W.classes W.reached W.renamer W.depths
       W.globals W.global_sets heap cur swaps start true ⦃ r =>
-      (P.queryRoom A N ≤ roomCap → Visit RootRun (RenameRun P A N) (ctup W heap cur swaps start true)) ∧
+      (P.queryRoom A N ≤ roomCap → CanonFrame P A N (ctup W heap cur swaps start true) r) ∧
       match r with
       | .done y => CPostL nodes P A N U heap1 w wid G ρ id W0 heap0 ps0 initial rs y
       | .cont x' => (∃ W' heap' cur' swaps' start' more', x' = ctup W' heap' cur' swaps' start' more' ∧
@@ -739,9 +739,9 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
   cases o with
   | none =>
     rw [spec_ok]
-    refine ⟨fun plan => ⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
+    refine ⟨fun plan => ⟨⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
         ⟨i4,path,segs,i5,_,frameCall,pathCall,readSegments hw hpath (cells_budget plan cells) segments,
-          hi5,firstCall,trivial⟩⟩,⟨W, heap, cur, swaps, start, false, rfl, hext, hw, hcs, hctx, hkp, ps, T, ob, π, ks,
+          hi5,firstCall,trivial⟩⟩,.skip⟩,⟨W, heap, cur, swaps, start, false, rfl, hext, hw, hcs, hctx, hkp, ps, T, ob, π, ks,
       hps, hG, h, hcur, hsw, hcan, hok, trace, fun _ n hr => ?_, hst, hm, hks, hacc, hρl⟩, ?_⟩
     · have := hnone rfl n hr
       omega
@@ -791,9 +791,10 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
     | Err q =>
       obtain ⟨h2, σ, hσ, hwd, hun⟩ := hres
       simp only [branch_err', bind_ok, from_residual_err', spec_ok]
-      exact ⟨fun plan => ⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
+      exact ⟨fun plan => ⟨⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
         ⟨i4,path,segs,i5,_,frameCall,pathCall,readSegments hw hpath (cells_budget plan cells) segments,
-          hi5,firstCall,s1,root,heap1',_,self,heap2,borrow,intern,called,classRun plan,trivial⟩⟩,hhe2, hw2, hcs2, hctx2.trans hctx, cpost_of_keepsF (keepsF_trans hkp hkp2), ps', T, ob',
+          hi5,firstCall,s1,root,heap1',_,self,heap2,borrow,intern,called,classRun plan,trivial⟩⟩,
+        .suspend called (classRun plan)⟩,hhe2, hw2, hcs2, hctx2.trans hctx, cpost_of_keepsF (keepsF_trans hkp hkp2), ps', T, ob',
         hps.trans hps', trace.tables, hG, h2, π, start.val, len.val, σ, ps, trace, hps', hf',
         ⟨⟨W,heap1',root,h1.rep,hroot,called⟩,h2.rep.table.2.1,growth,sited_iff.mpr hex,hwd,hσ,hun⟩⟩
     | Ok val =>
@@ -828,10 +829,11 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
         rw [next_self hrep, hrep, hRlen] at selected
         have selected' : CanonPrefix w initial ps0 id ρ (ins w T ((Place.path π).take len.val)) ps'
             (alloc.vec.Vec.len v7).val π := by rw [hv7len]; exact selected
-        refine ⟨fun plan => ⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
+        refine ⟨fun plan => ⟨⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
         ⟨i4,path,segs,i5,_,frameCall,pathCall,readSegments hw hpath (cells_budget plan cells) segments,
           hi5,firstCall,s1,val,heap1',_,self,heap2,borrow,intern,called,classRun plan,.inl ⟨rfl,v7,
-          readSegments hw2 hval (cells_budget plan cells2) nextCall⟩⟩⟩,⟨self, heap2, cur, swaps, alloc.vec.Vec.len v7, true, rfl, hhe2, hw2, hcs2,
+          readSegments hw2 hval (cells_budget plan cells2) nextCall⟩⟩⟩,
+          .select called (classRun plan)⟩,⟨self, heap2, cur, swaps, alloc.vec.Vec.len v7, true, rfl, hhe2, hw2, hcs2,
           hctx2.trans hctx, keepsF_trans hkp hkp2, ps', ins w T ((Place.path π).take len.val),
           ob', π, ks, hps.trans hps', hG', h2, hcur2, hsw2, hcan, hok, selected',
           fun h => absurd h (by simp), by omega, by omega, by omega, hacc,
@@ -899,12 +901,13 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
           have := cells_budget plan cells
           rw [hsws2,List.length_append,List.length_singleton]
           exact Lemma.Machine.graphRoom (by unfold Lemma.Link.VecFits Lemma.Link.isizeMax; omega) (by decide)
-        refine ⟨fun plan => ⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
+        refine ⟨fun plan => ⟨⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
         ⟨i4,path,segs,i5,_,frameCall,pathCall,readSegments hw hpath (cells_budget plan cells) segments,
           hi5,firstCall,s1,root,heap1',_,self,heap2,borrow,intern,called,classRun plan,.inr ⟨hvr,
           ⟨nodes,_,hw2,hs2,hroot2,cells_budget plan cells2,belowCall,below⟩,
           swaps2,cur2,r3,heap4,v7,pushed,outRoom plan,placeCall,rename,
-          readSegments hw4 hval4 (cells_budget plan cells4) nextCall⟩⟩⟩,⟨{ self with renamer := r3 }, heap4, cur2, swaps2, alloc.vec.Vec.len v7, true, rfl,
+          readSegments hw4 hval4 (cells_budget plan cells4) nextCall⟩⟩⟩,
+          .rename called (classRun plan) rename⟩,⟨{ self with renamer := r3 }, heap4, cur2, swaps2, alloc.vec.Vec.len v7, true, rfl,
           heapExtends_trans hhe2 hext4, hw4, hcs4, hctx2.trans hctx,
           keepsF_trans hkp (keepsF_trans hkp2 (keepsF_same rfl rfl rfl rfl rfl rfl rfl rfl)), ps',
           ins w T ((Place.path π).take len.val), ob', rP (swapK ((Place.path π).take len.val)
@@ -1063,7 +1066,7 @@ theorem canonicalize_ledger_spec (hn : WfExprs nodes) {w : World} {A' : Annotati
     (inv := fun x => ∃ W' heap' cur' swaps' start' more', x = ctup W' heap' cur' swaps' start' more' ∧
       CInvL nodes P A N U heap1 w wid G ρ W heap ps T id rs W' heap' cur' swaps' start' more')
     (CPostL nodes P A N U heap1 w wid G ρ id W heap ps T rs)
-    (visitBody id) (fun z _ => Visit RootRun (RenameRun P A N) z)
+    (visitBody id) (CanonFrame P A N)
     (ctup W heap cur (alloc.vec.Vec.new _) 0#usize true) ?_ ?_) ?_
   · rintro x ⟨W', heap', cur', swaps', start', more', rfl, hI⟩
     dsimp only [ctup]
@@ -1082,9 +1085,9 @@ theorem canonicalize_ledger_spec (hn : WfExprs nodes) {w : World} {A' : Annotati
         obtain ⟨-,wf,-,-,-,ps1,T1,ob1,π,ks,-,-,state,-,sw,-,-,-,-,-,-,k,-,lt⟩ := hI
         have := cells_budget plan (ledger_cells state.ledger wf (hf.current bound T1).toStaticFits)
         have := sw.length_eq
-        exact ⟨W',heap',cur',swaps',start',false,rfl,
+        exact ⟨⟨W',heap',cur',swaps',start',false,rfl,
           Lemma.Machine.graphRoom (by unfold Lemma.Link.VecFits Lemma.Link.isizeMax; omega) (by decide),
-          fun bad => by cases bad⟩
+          fun bad => by cases bad⟩,.finish⟩
   · refine ⟨W, heap, cur, alloc.vec.Vec.new eval.query.canon.Swap, 0#usize, true, rfl,
       heapExtends_refl heap, hw, hcs, rfl, keepsF_refl W, ps, T, ob, ρ, [],
       List.prefix_refl _, hG, h, hcur, .nil, rfl, trivial, beginAt, fun h => absurd h (by simp),

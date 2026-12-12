@@ -156,7 +156,7 @@ theorem EntrySets.ledgerOk (s : EntrySets) (places : Finset Place) {w : World} {
       exact (Nat.add_le_add (Finset.sum_le_sum_of_subset sub)
         (Finset.card_le_card (normObjs_mono sub))).trans (hcharges t)
   refine ⟨h64, reserveSlots_bound _ counts, ⟨hbase, runCost, fun _ _ => le_rfl, hU.obj_card (L := L) units hobj,
-    reserveMemo_card (s.universe places E hr ks units kind) E hr met bound, le_rfl⟩, ?_, hU.reqSub⟩
+    reserveMemo_card (s.universe places E hr ks units kind) E hr met bound, le_rfl⟩, ?_, hU.reqSub,hq⟩
   change 18 * S w.ctx.prog A L.rows + 2 ^ 34 ≤ Usize.max
   have hs := four_S_le_roomCap hq
   unfold roomCap at hs

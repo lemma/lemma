@@ -168,7 +168,7 @@ theorem close_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
     show (ok (M3.out, W3, heap3) : Result _) ⦃ _ ⦄
     rw [spec_ok]
     exact ⟨ps3, T3, M3, a3, hst1.trans hst3, hI3, hO3, rfl, hwk3, start.extend hst3.pre hst3.tpre,
-      QueryTop.VisitInputBalance.ofLoop ⟨cs,s,pl,kt,false,W1,heap1,hcs,idsCall,hpl,ktCall,startCall,keep1,MemoKeep.refl W1,rfl,rfl,rfl⟩
+      QueryTop.VisitInputBalance.ofLoop ⟨cs,s,pl,kt,false,W1,heap1,hcs,idsCall,hpl,ktCall,startCall,keep1,PrivateKeep.refl W1 heap1,rfl,rfl,rfl⟩
         loopCall hst1.state.rep hst3.state.rep hst3.pre hst3.tpre (fun _ => rfl) visitHistory paid⟩
   | true =>
     simp only [↓reduceIte, Std.bind_assoc]

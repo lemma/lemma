@@ -162,19 +162,19 @@ theorem attemptsStorage (word : Usize.max = 2^64-1) (env : CEnv nodes ref w L ba
     (mem : ∃ D m, w.ctx.prog.definitions[d.val]? = some D ∧ D.member l.val = some m)
     {ni ng np} (limits : LimitsFit ni ng np) {X hx out}
     (calls : Attempts w ni ng np d l W h X hx out) (cap : ∀ g, out = some g → SmallOutput g) :
-    CheckedAttempts (AttemptStorage w.ctx d l) d l W h X hx out := by
+    CheckedAttempts Recorded (AttemptStorage w.ctx d l) d l W h X hx out := by
   induction calls with
   | start => exact .start
-  | retry _ ctx call run ensure keep ih =>
+  | retry _ ctx call run ensure keep trace ih =>
     exact .retry (ih fun _ eq => by cases eq) ctx call
-      (attemptStorage word env (ctx.trans same) mem limits run (fun _ eq => by cases eq)) ensure keep
+      (attemptStorage word env (ctx.trans same) mem limits run (fun _ eq => by cases eq)) ensure keep trace
   | finish _ ctx call run ih =>
     exact .finish (ih fun _ eq => by cases eq) ctx call
       (attemptStorage word env (ctx.trans same) mem limits run (fun g eq => by cases eq; exact cap _ rfl))
 
 def VisitStorage (w : Lemma.Ir.World) (v : GlobalVisitInput) : Prop :=
   ∃ g X hx, v.world.global_reads v.heap v.definition v.member = ok (g,X,hx) ∧
-    OutputSpace g ∧ CheckedAttempts (AttemptStorage w.ctx v.definition v.member)
+    OutputSpace g ∧ CheckedAttempts Recorded (AttemptStorage w.ctx v.definition v.member)
       v.definition v.member v.world v.heap X hx (some g)
 
 theorem visitStorage (word : Usize.max = 2^64-1) (env : CEnv nodes ref w L base ps)

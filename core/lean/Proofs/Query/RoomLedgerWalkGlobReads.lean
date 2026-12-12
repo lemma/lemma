@@ -147,7 +147,7 @@ def ResumeGlobal (prior : List Key → List Place → Prop) (nodes : List ir.pro
     AttemptSlots prior w d l t ps → PlaceRep nodes heap q σ → GlobalWalkNeed w d l t σ →
     Unfin V ps σ → Ask t σ →
     eval.query.world.World.ensure V heap q ⦃ r => ∃ out final,
-      EnsuredStepL nodes Λ ctx w wid G V heap ps t r.2.1 r.2.2 out final r.1 σ .physical ∧ prior final out ∧
+      EnsuredStepL nodes Λ ctx w wid G V heap ps t r.2.1 r.2.2 out final r.1 σ .physical ∧ Recorded V heap q r.1 r.2.1 r.2.2 ∧ prior final out ∧
       out[r.1.val]? = some σ ∧ r.2.1.finished.val[r.1.val]? = some true ⦄
 
 /-- On either return every physical index is inherited or was allocated at a

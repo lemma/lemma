@@ -298,7 +298,7 @@ theorem global_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         obtain ⟨σ, hσ, need, hun⟩ := herr q rfl
         have hdem := need.demand
         have hM1 := hS1.stateL
-        obtain ⟨⟨i,W2,heap2⟩,ensured,ps2,T2,hS2,restart,hi2,hf2⟩ :=
+        obtain ⟨⟨i,W2,heap2⟩,ensured,ps2,T2,hS2,trace,restart,hi2,hf2⟩ :=
           spec_imp_exists (hens hM1 last hσ need hun (hask T1 σ hM1.run hdem))
         simp only [Std.uncurry_apply_pair,ensured,bind_ok]
         dsimp only at hS2 hi2 hf2
@@ -329,7 +329,7 @@ theorem global_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         have hle := Finset.card_le_card (finishedSlots_mono (W' := W1) hS1.keeps.1 hS1.pre)
         have cap := finishedSlots_bound hS2.stateL.rep
         refine ⟨Usize.max - (finishedSlots W2 ps2).card + 1, ⟨ps2, _, (hS.trans hS1).trans hS2.toMStepL, ensuredSlots,
-            .retry calls (hMx.hctx.trans hM.hctx.symm) attempt ⟨produced,inputMemo,outputMemo⟩ ensured hS2.memo, restart, rfl⟩, ?_⟩
+            .retry calls (hMx.hctx.trans hM.hctx.symm) attempt ⟨produced,inputMemo,outputMemo⟩ ensured hS2.trail.memo trace, restart, rfl⟩, ?_⟩
         rw [hx]
         omega
   · rintro _ ⟨W', heap', g, ps', T', rfl, hS', last, slots, calls, hg⟩

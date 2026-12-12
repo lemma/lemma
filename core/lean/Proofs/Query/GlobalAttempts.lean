@@ -1,6 +1,7 @@
 module
 public import Proofs.Query.RoomLedgerWalkGlobTour
 public import Proofs.Query.RustWorldGlobalOf
+public import Proofs.Query.PrivateEnsure
 
 /-! A retry starts at the world returned by ensure. The memo write and
 the returned globals are different allocations with one representation. -/
@@ -61,22 +62,22 @@ def AttemptRun (ni ng np : Nat) (W : eval.query.world.World) (h : eval.heap.Heap
        (units.val ≠ [] ∧ WalkRun ni ng np W h d l units.deref leads.deref initial r)))
 
 /-- The input of the next attempt is fixed by the ensure equation. -/
-inductive CheckedAttempts
+inductive CheckedAttempts (charge : EnsureCheck)
     (check : eval.query.world.World → eval.heap.Heap → AttemptResult → Prop) (d l : Usize) (W : eval.query.world.World) (h : eval.heap.Heap) :
     eval.query.world.World → eval.heap.Heap → Option Globals → Prop where
-  | start : CheckedAttempts check d l W h W h none
-  | retry {V hv q X hx i Y hy} : CheckedAttempts check d l W h V hv none → V.ctx = W.ctx →
+  | start : CheckedAttempts charge check d l W h W h none
+  | retry {V hv q X hx i Y hy} : CheckedAttempts charge check d l W h V hv none → V.ctx = W.ctx →
       V.global_reads_of hv d l = ok (.Err q,X,hx) → check V hv (.Err q,X,hx) →
-      X.ensure hx q = ok (i,Y,hy) → MemoKeep X Y → CheckedAttempts check d l W h Y hy none
-  | finish {V hv g X hx} : CheckedAttempts check d l W h V hv none → V.ctx = W.ctx →
+      X.ensure hx q = ok (i,Y,hy) → MemoKeep X Y → charge X hx q i Y hy → CheckedAttempts charge check d l W h Y hy none
+  | finish {V hv g X hx} : CheckedAttempts charge check d l W h V hv none → V.ctx = W.ctx →
       V.global_reads_of hv d l = ok (.Ok g,X,hx) → check V hv (.Ok g,X,hx) →
-      CheckedAttempts check d l W h X hx (some g)
+      CheckedAttempts charge check d l W h X hx (some g)
 
 def MemoState (w : Lemma.Ir.World) (W : eval.query.world.World) (h : eval.heap.Heap) : Prop :=
   ∃ ps T, GlobalsMemo h W w ps T
 
 abbrev Attempts (w : Lemma.Ir.World) (ni ng np : Nat) (d l : Usize) :=
-  CheckedAttempts (fun V hv r => AttemptRun ni ng np V hv d l r ∧
+  CheckedAttempts Recorded (fun V hv r => AttemptRun ni ng np V hv d l r ∧
     MemoState w V hv ∧ MemoState w r.2.1 r.2.2) d l
 
 def GlobalProduction (w : Lemma.Ir.World) (W : eval.query.world.World) (h : eval.heap.Heap)

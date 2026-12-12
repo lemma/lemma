@@ -47,6 +47,7 @@ structure LedgOk (Λ : Ledg) : Prop where
   fits : StaticFits Λ.P Λ.A Λ.N Λ.U Λ.Dr Λ.heapB
   room : 18 * S Λ.P Λ.A Λ.N + 2 ^ 34 ≤ Usize.max
   reqSub : ∀ o ∈ Λ.U.req, o ∈ Λ.U.obj
+  plan : Λ.P.queryRoom Λ.A Λ.N ≤ Room.roomCap
 
 /-- **The room of the walks** (`4 S + 2`, `walkLedger_holds`) from the room of the ledger. -/
 theorem LedgOk.walkRoom {Λ : Ledg} (h : LedgOk Λ) : 4 * S Λ.P Λ.A Λ.N + 2 ≤ Usize.max := by
@@ -243,7 +244,7 @@ structure EnsuredStepL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.co
     (ps' : List Place) (T' : List Key) (id : Usize) (operand : Place)
     (account : SlotAccount := .indexed) : Prop
     extends MStepL nodes Λ ctx w wid G W heap ps T W' heap' ps' T' account where
-  memo : MemoKeep W W'
+  trail : PrivateKeep W heap W' heap'
   control : EnsureControl w ps ps' T T' id operand
   allocations : EnsureProduction nodes W.ctx w wid G ps ps' T T' id operand
 
@@ -252,7 +253,7 @@ theorem EnsuredStepL.indexed {W heap ps T W' heap' out final id π}
     (paid : PrefixSlots G (fun t p => p ∈ Λ.U.slots t) final out) :
     EnsuredStepL nodes Λ ctx w wid G W heap ps T W' heap' out final id π :=
   ⟨⟨step.toMStep,(indexedState step.stateL (paid _ (List.prefix_refl _) step.state.run)).led,
-    step.ok⟩,step.memo,step.control,step.allocations⟩
+    step.ok⟩,step.trail,step.control,step.allocations⟩
 
 theorem globalClassOperand {w d l T R π A L} (E : Env w A L)
     (root : GlobalRootAt w d l T R) (operand : WalkDem w (ToRoot R) π) :
@@ -293,12 +294,12 @@ theorem ensure_runL {Ask : List Key → Place → Prop} {W : eval.query.world.Wo
     (slots : PrefixSlots G (fun t p => p ∈ Λ.U.slots t) T ps) (hp : PlaceRep nodes heap p π) (hA : Ask T π) :
     eval.query.world.World.ensure W heap p ⦃ r => ∃ ps' T',
       EnsuredStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' r.1 π .physical ∧
-      PrefixSlots G (fun t p => p ∈ Λ.U.slots t) T' ps' ∧ ps'[r.1.val]? = some π ∧
+      Recorded W heap p r.1 r.2.1 r.2.2 ∧ PrefixSlots G (fun t p => p ∈ Λ.U.slots t) T' ps' ∧ ps'[r.1.val]? = some π ∧
       r.2.1.finished.val[r.1.val]? = some true ⦄ := by
   obtain ⟨⟨rs0, ob0, eg0, hl0, hgh0⟩,-⟩ := hM.led
-  refine spec_mono (hens W heap ps T rs0 ob0 eg0 p hM.hctx hM.req hM.wf hM.small hl0 slots hgh0 hM.run hp
-    hA (fun i σ hi _ => absurd hi (hM.idle i)) hM.wanted hM.ok.room) ?_
-  rintro ⟨id, W1, heap1⟩ ⟨hext, hwf1, hsm1, hctx1, memo, hkw, hrk, hwant1, ps1, T1, rs1, ob1, eg1, hpre,
+  refine spec_mono (with_call (hens W heap ps T rs0 ob0 eg0 p hM.hctx hM.req hM.wf hM.small hl0 slots hgh0 hM.run hp
+    hA (fun i σ hi _ => absurd hi (hM.idle i)) hM.wanted hM.ok.room)) ?_
+  rintro ⟨id, W1, heap1⟩ ⟨call,hext, hwf1, hsm1, hctx1, ⟨memo,trace⟩, hkw, hrk, hwant1, ps1, T1, rs1, ob1, eg1, hpre,
     htpre, hG1, control, allocations, hl1, paid, hgh1, hid, hfin⟩
   dsimp only at *
   exact ⟨ps1, T1, ⟨⟨⟨hext, hpre, htpre, hkw, hrk, ⟨hctx1.trans hM.hctx,
@@ -306,7 +307,7 @@ theorem ensure_runL {Ask : List Key → Place → Prop} {W : eval.query.world.Wo
     Lemma.Machine.wfRequest_mono hext hM.wfReq, hwf1, hsm1, hl1.rep, hG1,
     idle_of_keeps hM.idle hkw.2.2.1, hwant1⟩⟩, ⟨⟨rs1, ob1, eg1, hl1, hgh1⟩,
       (RoomLedger.length_le_card hl1.rep.table.2.1 (paid _ (List.prefix_refl _) hG1)).trans
-        (hM.ok.bound T1)⟩, hM.ok⟩, memo, control, allocations⟩, paid, hid, hfin⟩
+        (hM.ok.bound T1)⟩, hM.ok⟩, ⟨memo,.call call ⟨Λ.P,Λ.A,Λ.N,hM.ok.plan,trace⟩⟩, control, allocations⟩, ⟨Λ.P,Λ.A,Λ.N,hM.ok.plan,trace⟩, paid, hid, hfin⟩
 
 /-! ## `canonical_of` -/
 
@@ -323,11 +324,11 @@ theorem canonical_of_specLQ {Ask : List Key → Place → Prop} {W : eval.query.
     eval.query.machine.canonical_of W heap p ⦃ r => ∃ ps' T' π',
       MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ ps'[r.1.val]? = some π' ∧
       Done w T' π π' ∧ r.2.1.canon.val[r.1.val]? = some (some r.1) ∧
-      MemoKeep W r.2.1 ∧ ∃ id : Usize, Q (id, r.2.1, r.2.2) ∧ r.2.1.canon.val[id.val]? = some (some r.1) ∧
+      PrivateKeep W heap r.2.1 r.2.2 ∧ ∃ id : Usize, Q (id, r.2.1, r.2.2) ∧ r.2.1.canon.val[id.val]? = some (some r.1) ∧
         EnsureProduction nodes W.ctx w wid G ps ps' T T' id π ⦄ := by
   unfold eval.query.machine.canonical_of
   refine spec_bind (Lemma.Link.QueryWorld.spec_and (ensure_runL hens hM.physical hM.prefixSlots hp hA) hQ) ?_
-  rintro ⟨id, W1, heap1⟩ ⟨⟨ps1, T1, phys, paid, hid, hfin⟩, hq⟩
+  rintro ⟨id, W1, heap1⟩ ⟨⟨ps1, T1, phys, -, paid, hid, hfin⟩, hq⟩
   have hst1 := phys.indexed paid
   dsimp only at hst1 hid hfin hq
   have hM1 := hst1.stateL
@@ -361,7 +362,7 @@ theorem canonical_of_specLQ {Ask : List Key → Place → Prop} {W : eval.query.
   obtain ⟨π0, π', v, ks, h0, h1, -, -, -, -, hjj, hdone⟩ := hM1.rep.canon id2.val j hj
   rw [hid] at h0
   cases h0
-  exact ⟨ps2, T1, π', hst1, h1, hdone, hjj, hst1.memo, ⟨_, hq, hj, hst1.allocations⟩⟩
+  exact ⟨ps2, T1, π', hst1, h1, hdone, hjj, hst1.trail, ⟨_, hq, hj, hst1.allocations⟩⟩
 
 /-- **`canonical_of`** of a place asked for, in the ledger. -/
 theorem canonical_of_specL {Ask : List Key → Place → Prop} {W : eval.query.world.World}
@@ -388,7 +389,7 @@ theorem canonical_of_allocationsLF {Ask : List Key → Place → Prop} {W : eval
       MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ ps'[r.1.val]? = some π' ∧
       Done w T' π π' ∧ r.2.1.canon.val[r.1.val]? = some (some r.1) ∧
       r.2.1.finished.val[r.1.val]? = some true ∧
-      MemoKeep W r.2.1 ∧ ∃ id, EnsureProduction nodes W.ctx w wid G ps ps' T T' id π ⦄ := by
+      PrivateKeep W heap r.2.1 r.2.2 ∧ ∃ id, EnsureProduction nodes W.ctx w wid G ps ps' T T' id π ⦄ := by
   obtain ⟨rs0, ob0, eg0, hl0, hgh0⟩ := hM.led
   have hF := ensureAtL_finCanon hens W heap ps T rs0 ob0 eg0 p hM.hctx hM.req hM.wf hM.small hl0
     hgh0 hM.run hp hA (fun i σ hi _ => absurd hi (hM.idle i)) hM.wanted hM.ok.room
@@ -499,7 +500,7 @@ theorem record_allocationsL
       RecordRep nodes r.2.2 ps' r.1 a ∧ ARec.Rep w π a ∧ FinRec nodes r.2.1 r.2.2 ps' π a ⦄ := by
   unfold eval.query.world.World.record
   refine spec_bind (ensure_runL hens hM.physical hM.prefixSlots hp hA) ?_
-  rintro ⟨id,W1,heap1⟩ ⟨out,T',physical,paid,slot,finished⟩
+  rintro ⟨id,W1,heap1⟩ ⟨out,T',physical,-,paid,slot,finished⟩
   have step := physical.indexed paid
   dsimp only at step slot finished
   have state := step.stateL

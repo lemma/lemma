@@ -142,6 +142,7 @@ def MaterialSpace (work : RenameCheck) (W : eval.query.world.World) (h : eval.he
     MatStorage work id (W,h,r,e,f,d,v.len) (tup X (q.2,r',e',f',d')) ∧
     X.ids_of f'.deref = ok (is,Y) ∧ Y.ids_of d'.deref = ok (js,Z) ∧
     Retained is ∧ Retained js ∧
+    q.1.renamer = X.renamer ∧ q.1.classes = W.classes ∧ q.1.reached = W.reached ∧
     q.1.table.records.val[id.val]? = some {src with rep := r', elems := e', families := is, reads := js} ∧
     RecordRoom {src with rep := r', elems := e', families := is, reads := js}
 
@@ -149,7 +150,7 @@ theorem materialSpace {P : Program} {A N W h id c q} (word : Usize.max = 2^64-1)
     (plan : P.queryRoom A N ≤ roomCap) (run : MaterialRun P A N (Pid P A N) W h id c q) :
     MaterialSpace (RenameRun P A N) W h id c q := by
   obtain ⟨nodes,ps,out,v,src,a,r,e,f,d,X,r',e',f',d',is,Y,js,Z,b,slot,sw,stored,rep,cells,places,
-    fam,reads,cr,ce,cf,cd,path,fi,di,write,last,dest,final⟩ := run
+    fam,reads,cr,ce,cf,cd,path,fi,di,memo,classes,reach,write,last,dest,final⟩ := run
   have cap := (limitsFit plan).places
   have size := places.trans cap
   have before := recordRoom_of_rep rep ((cells_budget plan cells).trans (by decide)) (size.trans (by decide))
@@ -158,6 +159,6 @@ theorem materialSpace {P : Program} {A N W h id c q} (word : Usize.max = 2^64-1)
     (repStart cr) (copyBuilt ce)
   exact ⟨v,src,r,e,f,d,X,r',e',f',d',is,Y,js,Z,slot,wideRoomOf (cells_budget plan sw) (by decide),
     stored,before,cr,repCopies word cr init.1,ce,copiedIndex word ce init.2.2.1.1.1,cf,cd,trace,
-    fi,di,retainSet word after.2.2.1 (idsBuilt fi),retainSet word after.2.2.2 (idsBuilt di),write,after⟩
+    fi,di,retainSet word after.2.2.1 (idsBuilt fi),retainSet word after.2.2.2 (idsBuilt di),memo,classes,reach,write,after⟩
 
 end Lemma.Machine.GlobalBytes

@@ -1,6 +1,7 @@
 module
 public import Proofs.Query.RustCloseRecord
 public import Proofs.Query.RoomLedgerWorld
+public import Proofs.Query.PrivateEnsure
 
 /-! Part C10a of goal 5, run 3: **`World::ensure` of a place already finished**, and `record` and
 `follows` of such a place, with no place asked for.
@@ -49,16 +50,20 @@ theorem ensure_finished_spec (hwe : WfExprs nodes) {heap : eval.heap.Heap}
     (hp : PlaceRep nodes heap p π) {i : Nat} (hi : ps[i]? = some π)
     (hfin : W.finished.val[i]? = some true) (hwt : W.waiting.val[i]? = some false)
     (hroom : ps.length + 2 ≤ Usize.max) :
-    eval.query.world.World.ensure W heap p ⦃ r => r.1.val = i ∧ r.2.1 = W ∧ r.2.2 = heap ⦄ := by
+    eval.query.world.World.ensure W heap p ⦃ r => r.1.val = i ∧ r.2.1 = W ∧ r.2.2 = heap ∧
+      ∀ check : PrivateCheck, check.heap heap → check.stack [r.1] → check.stack [] →
+        EnsureRun check W heap p r.1 W heap ⦄ := by
   unfold eval.query.world.World.ensure
-  refine spec_bind (world_id_of_slot hwe hw h hp hi hroom) ?_
-  rintro ⟨id,W1⟩ ⟨hide,hW1⟩
+  refine spec_bind (with_call (world_id_of_slot hwe hw h hp hi hroom)) ?_
+  rintro ⟨id,W1⟩ ⟨lookup,hide,hW1⟩
   subst hW1 hide
-  step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) id (by simp; omega) as ⟨stk, hstk⟩
+  step with with_call (alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) id (by simp; omega)) as ⟨stk, push, hstk⟩
   have hstk' : stk.val = [id] := by rw [hstk]; rfl
   unfold eval.query.world.World.ensure_loop0
   have hbodyS : eval.query.world.World.ensure_loop0.body W1 heap stk ⦃ y =>
-      y = cont (W1, heap, alloc.vec.Vec.new Usize) ⦄ := by
+      y = cont (W1, heap, alloc.vec.Vec.new Usize) ∧
+      ∀ check : PrivateCheck, check.heap heap → check.stack [id] →
+        EnsureTurn check (W1,heap,stk) y ⦄ := by
     unfold eval.query.world.World.ensure_loop0.body
     have hb : alloc.vec.Vec.is_empty stk = ok false := by
       simp [alloc.vec.Vec.is_empty, hstk']
@@ -82,15 +87,23 @@ theorem ensure_finished_spec (hwe : WfExprs nodes) {heap : eval.heap.Heap}
       simp [alloc.vec.Vec.set_val_eq, List.getElem?_set_self hl]
     step with index_mut_usize_spec' hwt1 as ⟨q1, hq1⟩
     subst hq1
-    refine spec_bind (alloc.vec.Vec.resize_spec _ stk z 0#usize rfl) fun s hs => ?_
+    refine spec_bind (with_call (alloc.vec.Vec.resize_spec _ stk z 0#usize rfl)) ?_
+    rintro s ⟨resize,hs⟩
     rw [spec_ok]
     have hs0 : s = alloc.vec.Vec.new Usize := by
       apply alloc.vec.Vec.ext
       rw [hs, hstk', hz0, resize_take _ _ _ (by simp)]
       rfl
     subst hs0
-    simp only [set_set_back hwt]
-  obtain ⟨y, hy, hyv⟩ := spec_imp_exists hbodyS
+    rw [set_set_back hwt]
+    refine ⟨rfl,fun check paid one => ⟨paid,?_,z,id,_,hz,htop,advance_finished hfin',.hit hfin',
+      _,resize,?_,?_⟩⟩
+    · change check.stack stk.val
+      rw [hstk']
+      exact one
+    · rw [hz0]; rfl
+    · simp only [set_set_back hwt]
+  obtain ⟨y, hy, hyv, turn⟩ := spec_imp_exists hbodyS
   subst hyv
   have hy' : (fun x : eval.query.world.World × eval.heap.Heap × alloc.vec.Vec Usize =>
       match x with
@@ -109,7 +122,9 @@ theorem ensure_finished_spec (hwe : WfExprs nodes) {heap : eval.heap.Heap}
       | (a, b, c) => eval.query.world.World.ensure_loop0.body a b c)
       (W1, heap, alloc.vec.Vec.new Usize) = ok (done (tup W1 heap)) := hbody2
   rw [Lists.lc_loop_done hb2', bind_ok]
-  exact (spec_ok _).mpr ⟨rfl, rfl, rfl⟩
+  exact (spec_ok _).mpr ⟨rfl,rfl,rfl,fun check paid one empty =>
+    ⟨W1,stk,lookup,push,hstk',.more hy (turn check paid one)
+      (.stop hbody2 ⟨paid,empty,rfl,rfl⟩)⟩⟩
 
 /-- The flag `waiting` of a place of the world in the run of `close` is `false`. -/
 theorem cworld_waiting {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}

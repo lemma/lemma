@@ -100,13 +100,13 @@ def RetainedAttempt (c : Ctx) (d l : Usize) (W : eval.query.world.World) (h : ev
 
 theorem attemptsMemo (word : Usize.max = 2^64-1) {c X hx out}
     (history : MemoHistory W)
-    (calls : CheckedAttempts (AttemptStorage c d l) d l W h X hx out) :
-    MemoHistory X ∧ CheckedAttempts (RetainedAttempt c d l) d l W h X hx out := by
+    (calls : CheckedAttempts Recorded (AttemptStorage c d l) d l W h X hx out) :
+    MemoHistory X ∧ CheckedAttempts Recorded (RetainedAttempt c d l) d l W h X hx out := by
   induction calls with
   | start => exact ⟨history,.start⟩
-  | retry _ ctx call run ensure keep ih =>
+  | retry _ ctx call run ensure keep trace ih =>
     have suspended := attemptMemo word ih.1 run
-    exact ⟨suspended.keep keep,.retry ih.2 ctx call ⟨run,ih.1,suspended⟩ ensure keep⟩
+    exact ⟨suspended.keep keep,.retry ih.2 ctx call ⟨run,ih.1,suspended⟩ ensure keep trace⟩
   | finish _ ctx call run ih =>
     have final := attemptMemo word ih.1 run
     exact ⟨final,.finish ih.2 ctx call ⟨run,ih.1,final⟩⟩
@@ -127,7 +127,7 @@ theorem retainedHit {c k} (run : RetainedAttempt c d l W h r)
 def RetainedVisit (w : Lemma.Ir.World) (v : GlobalVisitInput) : Prop :=
   MemoHistory v.world ∧ ∃ g X hx,
     v.world.global_reads v.heap v.definition v.member = ok (g,X,hx) ∧
-    MemoHistory X ∧ CheckedAttempts (RetainedAttempt w.ctx v.definition v.member)
+    MemoHistory X ∧ CheckedAttempts Recorded (RetainedAttempt w.ctx v.definition v.member)
       v.definition v.member v.world v.heap X hx (some g)
 
 theorem turnMemo (word : Usize.max = 2^64-1) {M node id result calls}
@@ -135,13 +135,13 @@ theorem turnMemo (word : Usize.max = 2^64-1) {M node id result calls}
     (charged : ∀ v ∈ calls, VisitStorage w v) :
     MemoHistory result.2.1 ∧ ∀ v ∈ calls, RetainedVisit w v := by
   obtain ⟨p,r,V,hv,N,h1,P,X,hx,-,-,keep1,-,-,keep2,branch⟩ := turn
-  have input := (prior.keep keep1).keep keep2
+  have input := (prior.keep keep1.memo).keep keep2.memo
   split at branch
   · obtain ⟨slots,table,d,u,fb,-,rfl,i,g,Y,hy,-,-,call,-,keep⟩ := branch
     obtain ⟨out,Z,hz,other,-,chain⟩ := charged _ (List.mem_singleton_self _)
     cases Result.ok_injective (other.symm.trans call)
     obtain ⟨after,checked⟩ := attemptsMemo word input chain
-    refine ⟨after.keep keep,?_⟩
+    refine ⟨after.keep keep.memo,?_⟩
     intro v mem
     cases List.mem_singleton.mp mem
     exact ⟨input,_,_,_,call,after,checked⟩
@@ -149,7 +149,7 @@ theorem turnMemo (word : Usize.max = 2^64-1) {M node id result calls}
     exact ⟨input,by simp⟩
 
 theorem prefixMemo (word : Usize.max = 2^64-1) {M X hx N visits}
-    (prior : MemoHistory W) (path : ClosePrefix W h M X hx N visits)
+    (prior : MemoHistory W) (path : ClosePrefix PrivateKeep W h M X hx N visits)
     (charged : ∀ v ∈ visits, VisitStorage w v) :
     MemoHistory X ∧ ∀ v ∈ visits, RetainedVisit w v := by
   induction path with
@@ -182,7 +182,7 @@ theorem retainedPass (word : Usize.max = 2^64-1) {ctx entry raw kind X hx cl out
   obtain ⟨V,hv,M,slots,t,final,calls,start,loop,rep,seq,trace,paid,all⟩ := run
   have initial : MemoHistory V := by
     obtain ⟨cs,ids,pl,kt,b,W1,h1,-,-,-,-,-,keep1,keep2,-⟩ := start
-    exact (prior.keep keep1).keep keep2
+    exact (prior.keep keep1.memo).keep keep2.memo
   have path := prefixMemo (w := w) word initial trace.choose_spec.1 (fun v hv => (all v hv).2)
   exact ⟨prior,path.1,V,hv,M,slots,t,final,calls,start,loop,rep,seq,trace,paid,
     fun v hv => ⟨(all v hv).1,(all v hv).2,path.2 v hv⟩⟩

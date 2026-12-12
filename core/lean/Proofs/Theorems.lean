@@ -398,7 +398,9 @@ theorem heapBytes : EvalBytes ∧ SweepBytes ∧ TotalBytes ∧ ExplainBytes ∧
     Lemma.Machine.explainStatesBytes stepRefines stepCursor_proof determinism,
     Lemma.Machine.stepStatesBytes, Lemma.Machine.preparedBytes⟩
 
-/-- The returned heap and closures, the Needed, Reach and Known builder histories,
+/-- The returned heap and closures, ordered global visits in Pending and
+Reaches with their attempts, child batches, indexes, span tests and copies,
+the Needed, Reach and Known builder histories,
 the site, row and unit buffers of every consultation in both passes (including
 wide dimensions, both outcomes of the span test, the HNF loop histories
 and temporary magnitude allocations), pruning

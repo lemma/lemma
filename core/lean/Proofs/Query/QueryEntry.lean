@@ -291,7 +291,9 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     graphSizes_of hS hT he inv1 hsem1 inv2 hsem2 sizeN sizeK,
     ⟨last,depth,W0,cl1,W1,heap1,cl2,W2,heap2,W3,hW0e,hc1,hgn,hc2,hgk,
       bytes1.1,bytes1.2.2 _ hrep1,bytes2.1,bytes2.2.2 _ hrep2,hw1,hw2,hst1.ext,hst2.ext,hext3,
-      pendingGraph.1,reachesGraph.1,sameW,c.widening A L,L,ps1,ps2,a1,a2,hrep1,hrep2,storageN,storageK⟩,
+      pendingGraph.1,reachesGraph.1,sameW,c.widening A L,L,ps1,ps2,a1,a2,hrep1,hrep2,
+      ⟨e.place,hp,Lemma.Machine.GlobalBytes.passStorage h64 hCE M2.hctx rfl pendingGlobals,
+        Lemma.Machine.GlobalBytes.passStorage h64 hCE M2.hctx rfl reachesGlobals⟩,storageN,storageK⟩,
     W0,depth,cl1,W1,heap1,ps1,T1,cl2,W2,heap2,ps2,T2,hW0e,hc1,hc2,hst1.state.rep,hst2.state.rep,
     hst2.pre,hst2.tpre,start1.emptyCharge (env_widening hS) met good region,
     pending,reaches,pendingGlobals,reachesGlobals,ready1,ready2⟩

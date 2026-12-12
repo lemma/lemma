@@ -43,7 +43,7 @@ def GlobalCall (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ct
     (∀ T' σ, G T' → GlobalDem w d.val l.val σ → Ask T' σ) →
     eval.query.world.World.global_reads W heap d l ⦃ r => ∃ ps' T',
       MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' .physical ∧
-      suffix d.val l.val T' ps' ∧ GlobalPhysical w π₀ ps ps' T' ∧
+      suffix d.val l.val T' ps' ∧ GlobalProduction w W heap d l r ∧ GlobalPhysical w π₀ ps ps' T' ∧
       ∃ P Es, GlobalsRep r.2.2 r.1 P Es ∧ EdgesWf w Es ∧ PlacesWf w ps' T' P Es ∧
         EdgesFirstMet w T' Es ∧ (∀ ρ, GlobalRead w d.val l.val ρ ↔ GlobalsHold ps' P Es ρ) ∧
         (∀ e ∈ Es, e.1 = [] ∨ e.1 ∈ T') ∧
@@ -195,7 +195,7 @@ theorem visit_global_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) {π₀ :
     (fun _ h' => h') ⟨Φ, fb, ρ, hdv.symm, hu.symm ▸ hog, hu.symm ▸ src⟩
     (fun T' h' => hGM T' h'.1) hWr paid (by rw [hdv]; exact hD) (by rw [hu]; exact hm) hGc
     (fun σ _ => ensureAtL_restrict (hEns σ) T) (fun T' σ h' hσ => hdem T' σ h'.2 hσ))) ?_
-  rintro ⟨gl, W2, heap2⟩ ⟨globalCall,ps2, T2, hRK, inside, physical, P, Es, hGR, hEW, hPW, hEF, hiff, hfrom, hrootAt, hEsS, hPD⟩
+  rintro ⟨gl, W2, heap2⟩ ⟨globalCall,ps2, T2, hRK, inside, produced, physical, P, Es, hGR, hEW, hPW, hEF, hiff, hfrom, hrootAt, hEsS, hPD⟩
   dsimp only at hRK hGR hPW hEF hiff hfrom hEsS hPD
   simp only [Std.uncurry_apply_pair]
   have hS2 : MStepL nodes Λ W.ctx w wid (GR w π₀) W heap ps T W2 heap2 ps2 T2 :=
@@ -239,7 +239,7 @@ theorem visit_global_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) {π₀ :
   have charged : VisitTransfer nodes W.ctx w wid π₀ ps T ps3 T3 := by
     let v : GlobalVisitInput := ⟨W,heap,ps,T,dd,u⟩
     have occurred : v.Occurred nodes W.ctx w wid π₀ :=
-      ⟨rfl,hW.rep,hW.run,⟨Φ,fb,ρ,hdv.symm,hu.symm ▸ hog,hu.symm ▸ src⟩,_,globalCall⟩
+      ⟨rfl,hW.rep,hW.run,⟨Φ,fb,ρ,hdv.symm,hu.symm ▸ hog,hu.symm ▸ src⟩,_,globalCall,produced⟩
     refine ⟨[v],?_⟩
     intro H law seen initial
     apply history (H (seen ++ [v])) (law.global v occurred hS2.tpre hS2.pre physical initial)

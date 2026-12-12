@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesWorld
+public import Proofs.Machine.BytesGlobalReads
 public import Proofs.Machine.BytesGraphBuild
 public import Proofs.Query.GraphSize
 public import Proofs.Query.QueryClose
@@ -102,6 +102,9 @@ def QueryBuffers (ctx : eval.context.Ctx) (base : eval.heap.Heap) (place : eval.
     GraphStart ctx.program.exprs.nodes.val h2 cl2 ∧ W3 = W2 ∧
     ∃ w L ps1 ps2 a1 a2,
       ClosedRep ctx.request.values.val h1 ps1 cl1 a1 ∧ ClosedRep ctx.request.values.val h2 ps2 cl2 a2 ∧
+      (∃ entry, PlaceRep ctx.program.exprs.nodes.val base place entry ∧
+        GlobalBytes.PassStorage ctx w entry W0 base place .Pending W1 h1 cl1 ps1 ∧
+        GlobalBytes.PassStorage ctx w entry W1 h1 place .Reaches W2 h2 cl2 ps2) ∧
       NeededStorage h1 cl1 a1 gn ∧ KnownStorage ctx.program.exprs.nodes.val W2 w L h2 cl2 a2 gk last
 
 end Lemma.Machine

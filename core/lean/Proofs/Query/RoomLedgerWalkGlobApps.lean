@@ -72,7 +72,9 @@ def AppsPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
           ∃ x ∈ r.2.2.2.val, InstanceRep nodes r.2.2.1 x.«instance».val J) ∧
       (∀ x ∈ r.2.2.2.val, ReadsFrom r.2.1 s.reads x.reads) ∧
       r.2.2.2.val.length ≤ (entries.filter fun e => decide (AppLeadE w leads d I e)).length) ∧
-    (∀ e, r.1 = .Err e → ∃ σ, PlaceRep nodes r.2.2.1 e σ ∧
+    (∀ e, r.1 = .Err e → ReadsAll ps' r.2.2.2.val ∧
+      r.2.2.2.val.length ≤ (entries.filter fun e => decide (AppLeadE w leads d I e)).length ∧
+      ∃ σ, PlaceRep nodes r.2.2.1 e σ ∧
       (∃ n, AppliesLead w leads I.definition n ∧ AppPlace w I n σ) ∧ Unfin r.2.1 ps' σ)
 
 /-- **The loop of `World::global_apps` in the ledger**: `global_apps_loop_spec` with `WS` for the
@@ -176,7 +178,8 @@ theorem global_apps_loop_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' 
             refine ⟨ps1, hS.trans hS1, fun hh => (by cases hh), fun e he => ?_⟩
             injection he with he
             subst he
-            exact ⟨σ, hσ, ⟨i1.val, hal, hdem⟩, hu⟩
+            exact ⟨readsAll_mono hS1.stp.pre hra,
+              hcnt.trans ((List.take_sublist _ _).filter _).length_le,σ,hσ,⟨i1.val,hal,hdem⟩,hu⟩
           | Ok out =>
             simp only [uncurry_apply_pair]
             rw [branch_ok', bind_ok]

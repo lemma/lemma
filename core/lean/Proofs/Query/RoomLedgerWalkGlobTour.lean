@@ -1,5 +1,5 @@
 module
-public import Proofs.Query.RoomLedgerWalkGlobSteps
+public import Proofs.Query.GlobalTrace
 public import Proofs.Query.RoomLedgerWalkGlobBound
 public import Proofs.Query.RustWorldGlobalTour
 
@@ -236,12 +236,15 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
     (hinv : TourInvL d l nodes P A N U heapB w wid rs G A' L.rows leads.val units.val W0 heap0 ps0 T0
       gw0 out0 W heap ps T gw out k.val) :
     eval.query.world.World.global_walk_loop W heap units leads gw out k ⦃ res =>
+      TourTrace (Ins w.ctx.prog A' L.rows)
+        (Gst w.ctx.prog A' L.rows + gw0.steps.val.length + out0.edges.val.length)
+        (Pid P A N) units leads (W,heap,gw,out,k) res ∧
       TourPostL nodes P A N U heapB w wid rs G A' L.rows d l leads.val units.val W0 heap0 ps0 T0 gw0
         out0 res ⦄ := by
   set Ni := Ins w.ctx.prog A' L.rows with hNi
   set Ng := Gst w.ctx.prog A' L.rows with hNg
   unfold eval.query.world.World.global_walk_loop
-  apply loop.spec_decr_nat (measure := fun s => Ni - s.2.2.2.2.val)
+  apply Lemma.Machine.history (measure := fun s => Ni - s.2.2.2.2.val)
     (inv := fun s => ∃ W heap gw out k ps T, s = (W, heap, gw, out, k) ∧
       TourInvL d l nodes P A N U heapB w wid rs G A' L.rows leads.val units.val W0 heap0 ps0 T0 gw0
         out0 W heap ps T gw out k.val)
@@ -269,8 +272,8 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
       have hcI : stepCost w.ctx.prog A' L.rows I.definition ≤ Ng := by omega
       have hcIe : stepCost w.ctx.prog A' L.rows I.definition = appsOf w.ctx.prog A' I.definition +
           rowLists w.ctx.prog I.definition * (L.rows + 1) := rfl
-      step with gv_instance_path hIr as ⟨path, hpath⟩
-      step with idSet_new_spec as ⟨mine, hmine⟩
+      step with (with_call (gv_instance_path hIr)) as ⟨path, pathCall, hpath⟩
+      step with (with_call idSet_new_spec) as ⟨mine, fresh, hmine⟩
       have hcW : WCtx nodes W.ctx w := by rw [hctx]; exact hc
       have hsiteW : SiteSpec nodes W.ctx w := by rw [hctx]; exact hsite
       have hreqW : RequestRep heap W.ctx.request w.ctx.req := by
@@ -281,7 +284,7 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
         ⟨⟨ob,hl.rep,{hl.ledger with places := inside},hl.mat,hl.fams⟩,
           fun _ slot => (globPlace_path slot.2).symm ▸ hRF⟩
       have hGCi := memberCover s (fun p slot => add p ⟨I,hWI,hRF,slot⟩)
-      refine spec_bind (global_children_L (U := B) E h64 (fits_slots hf cap) hn hcW hsiteW hreqW hw hcs funded hIr hWI hD
+      refine spec_bind (with_call (global_children_L (U := B) E h64 (fits_slots hf cap) hn hcW hsiteW hreqW hw hcs funded hIr hWI hD
         (hnl _ _ hD) units huo leads (fun n l' f' args h => hll _ n l' f' args h)
         (fun n h => hal _ n h) ⟨[], hmine, by simp⟩ hroom (by rw [hctx]; exact hents)
         (by omega)
@@ -300,8 +303,8 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
           refine ⟨key, fun D' m hd hm hr => ?_⟩
           obtain ⟨frame, paid⟩ := members D' m hd hm hr
           exact ⟨frame, paid, .rows hd hm hr⟩)
-        hZi) ?_
-      rintro ⟨res, W1, heap1, mine1⟩ ⟨ps1, hS1, hok1, herr1⟩
+        hZi)) ?_
+      rintro ⟨res, W1, heap1, mine1⟩ ⟨childrenCall,slotsUsed,parts,slotsCap, ps1, hS1, hok1, herr1⟩
       dsimp only at hS1 hok1 herr1
       obtain ⟨ob1,localLedger⟩ := hS1.wl.1
       have hl1 : WorldLedger nodes P A N U heapB heap1 W1 w wid ps1 T rs ob1 ps1.toFinset :=
@@ -321,7 +324,9 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
         simp only [uncurry_apply_pair]
         rw [branch_err', bind_ok]
         simp only [from_residual_err', bind_ok, spec_ok]
-        refine ⟨ps1, T, hst1, ?_⟩
+        refine ⟨.inr ⟨i1,mine,.Err e,W1,heap1,mine1,hi1g,fresh,childrenCall,
+            ⟨slotsUsed,stepCost w.ctx.prog A' L.rows I.definition,slotsCap,by omega,parts⟩,rfl,rfl⟩,
+          ps1, T, hst1, ?_⟩
         rcases herr1 e rfl with ⟨σ, hσ, ⟨n, hal', hap⟩, hun⟩ | ⟨σ, hσ, ⟨mm, hmm, hrd⟩, hun⟩
         · exact ⟨σ, hσ, .application hWI hRF hap (globalDem_of_app E hok hall hu hne hleads hWI hal' hap), hun⟩
         · exact ⟨σ, hσ, .row hWI hRF hrd (globalDem_of_row E hok hall hu hne hleads hWI hD hmm hrd), hun⟩
@@ -346,7 +351,7 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
             (hgch ch hy) (hra ch hy) (hrf ch hy)
         have hcl' : (alloc.vec.Vec.deref chs).val.length = chs.val.length := by
           simp [alloc.vec.Vec.deref]
-        refine spec_bind (global_steps_L hn E h64 hf (G := G) (d := d) (l := l)
+        refine spec_bind (with_call (global_steps_L hn E h64 hf (G := G) (d := d) (l := l)
           (hS1.stp.ctx ▸ hcW)
           (by rw [hctx1]; exact gv_requestRep_ext (heapExtends_trans he he1) hreq)
           (by rw [hctx1]; exact hsite) hS1.stp.wf hS1.small hl1 hG hGM hGc hReach
@@ -356,10 +361,10 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
           out hix hmd hroom
           (by show gw.insts.val.length + _ + 2 ≤ _; rw [hcl']; omega)
           (by show gw.steps.val.length + _ + 2 ≤ _; rw [hcl']; omega)
-          (by rw [hcl']; omega)) ?_
-        rintro ⟨r1, W2, heap2, gw2, out2⟩ hgi
-        obtain ⟨he2, hw2, hcs2, hctx2, hK2, ps2, T2, ob2, hps2, hT2, slots2, hTl2, hG2, hl2, hown2, hpl2,
-          hix2, hmd2, hip2, hil2, hep2, hel2, hek2, news, hst2, hnl2, hnews2, hnew2, hfin2⟩ := hgi
+          (by rw [hcl']; omega))) ?_
+        rintro ⟨r1, W2, heap2, gw2, out2⟩ ⟨stepsCall,hgi⟩
+        obtain ⟨he2, hw2, hcs2, hctx2, hK2, ps2, T2, ob2, hps2, hT2, slots2, hTl2, hG2, hl2, growIx, growMade, hown2, hpl2,
+          hix2, hmd2, hip2, hil2, hep2, hel2, hek2, news, hst2, hnl2, built, hnews2, hnew2, hfin2⟩ := hgi
         dsimp only at he2 hw2 hcs2 hctx2 hK2 hl2 hown2 hpl2 hix2 hmd2 hip2 hil2 hep2 hel2 hst2 hnews2 hnew2 hfin2
         rw [hcl'] at hTl2 hil2 hel2 hnl2
         have he12 : HeapExtends heap heap2 := heapExtends_trans he1 he2
@@ -368,13 +373,33 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
             keepsF_trans (keepsF_trans hKF hS1.keepsF) hK2, (hps.trans hS1.stp.pre).trans hps2,
             hT.trans hT2, slots1.trans hT2 (fun π mem => (slots2 π mem).imp_right (fun h => ⟨h.1.ofEmpty,h.2⟩)),
             hG2, ob2, hl2⟩
+        have batch : Batch Ni (Ng + gw0.steps.val.length + out0.edges.val.length)
+            (Pid P A N) gw out gw2 out2 mine1 chs := by
+          have bound := ((hcov.1 T hG).advance slots1).length hl1.rep.table.2.1
+          have ownEq : gw2.own.val = gw.own.val ++ [mine1] := by rw [hown2]; exact hvv
+          have len : gw2.steps.val.length = gw.steps.val.length + news.length := by
+            rw [hst2,List.length_append]
+          refine ⟨⟨ps1,bound,hmok,hra,news,hst2,hnl2,?_⟩,by omega,ownEq,
+            by rw [ownEq,List.length_append]; simp; omega,hip2,by omega,by omega,hep2,hpl2,
+            by omega,hix2,hmd2,growIx,growMade⟩
+          intro st mem
+          refine ⟨?_,built st mem⟩
+          obtain ⟨j,hj⟩ := List.getElem?_of_mem mem
+          obtain ⟨ch,-,-,I',xs,-,-,-,ys,rep,canon⟩ := hnews2 j st hj
+          refine ⟨ys,rep,fun y hy => ?_⟩
+          obtain ⟨x,-,id,atId,rfl⟩ := (canon y).mp hy
+          obtain ⟨π,ks,-,-,slot,-⟩ := (canonFacts_of_rep hS1.stp.rep).1 x id atId
+          exact (List.getElem?_eq_some_iff.mp slot).1
         cases r1 with
         | Err e =>
           simp only [uncurry_apply_pair]
           rw [branch_err', bind_ok]
           simp only [from_residual_err', bind_ok, spec_ok, TourPostL]
           obtain ⟨σ, rep, ⟨R, root, operand⟩, unfinished⟩ := hfin2
-          exact ⟨ps2, T2, hstate2, σ, rep, .classRoot root operand, unfinished⟩
+          exact ⟨.inr ⟨i1,mine,.Ok chs,W1,heap1,mine1,hi1g,fresh,childrenCall,
+            ⟨slotsUsed,stepCost w.ctx.prog A' L.rows I.definition,slotsCap,by omega,parts⟩,
+            path,v,.Err e,W2,heap2,pathCall,hv,stepsCall,batch⟩,
+            ps2, T2, hstate2, σ, rep, .classRoot root operand, unfinished⟩
         | Ok u =>
           simp only [uncurry_apply_pair]
           rw [branch_ok', bind_ok]
@@ -386,7 +411,10 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
           have hipl := hip2.length_le
           have hstl2 : gw2.steps.val.length = gw.steps.val.length + chs.val.length := by
             rw [hst2]; simp [hnewsl]
-          refine ⟨⟨W2, heap2, gw2, out2, k1, ps2, T2, rfl, ⟨by omega, hstate2, hix2, hmd2,
+          refine ⟨.inr ⟨i1,mine,.Ok chs,W1,heap1,mine1,hi1g,fresh,childrenCall,
+            ⟨slotsUsed,stepCost w.ctx.prog A' L.rows I.definition,slotsCap,by omega,parts⟩,
+            path,v,.Ok u,W2,heap2,pathCall,hv,stepsCall,batch⟩,
+            ⟨W2, heap2, gw2, out2, k1, ps2, T2, rfl, ⟨by omega, hstate2, hix2, hmd2,
             hip.trans hip2, hep.trans hep2, hpl2.trans hpl, ?_, ?_, ?_, ?_, ?_, by omega,
             Ls ++ [news], by simp [hLs, hk1'], by rw [hst2, hst]; simp, ?_, ?_⟩⟩, ?_⟩
           · -- every new edge has the keys `EdgesOk` asks
@@ -498,7 +526,7 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
       have hke : k.val = gw.insts.val.length := by
         have : ¬ k.val < gw.insts.val.length := by simpa using hlt
         omega
-      exact ⟨ps, T, by omega, ⟨he, hw, hcs, hctx, hKF, hps, hT, oldSlots, hG, ob, hl⟩, hix, hmd, hip, hep,
+      exact ⟨.inl ⟨hke,rfl⟩,ps, T, by omega, ⟨he, hw, hcs, hctx, hKF, hps, hT, oldSlots, hG, ob, hl⟩, hix, hmd, hip, hep,
         hpl, hek, hins, hspl, hnew, by omega, hecnt, Ls, by omega, hst, hLb, hwk⟩
   · exact ⟨W, heap, gw, out, k, ps, T, rfl, hinv⟩
 
@@ -534,6 +562,9 @@ theorem global_walk_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {L : L
     (hinv : TourInvL d l nodes P A N U heapB w wid rs G A' L.rows leads.val units.val W0 heap0 ps0 T0
       gw0 out0 W0 heap0 ps0 T0 gw0 out0 0) :
     eval.query.world.World.global_walk W0 heap0 units leads gw0 out0 ⦃ res =>
+      TourTrace (Ins w.ctx.prog A' L.rows)
+        (Gst w.ctx.prog A' L.rows + gw0.steps.val.length + out0.edges.val.length)
+        (Pid P A N) units leads (W0,heap0,gw0,out0,0#usize) res ∧
       TourPostL nodes P A N U heapB w wid rs G A' L.rows d l leads.val units.val W0 heap0 ps0 T0 gw0
         out0 res ⦄ := by
   unfold eval.query.world.World.global_walk

@@ -361,7 +361,7 @@ theorem globLedgerRun_holds {A' : Annotations} {L : Limits} (E : Demand.Env w A'
         h.2 (hGR t h.1).1 (counts t (hGR t h.1).1) (hdef.symm ▸ hu)
   refine spec_mono (global_reads_L E hrq hrr hc hpr hann hwann hnodes hReach hAR
     hH (fun T => Or.inr (root_mem_walk_robj E hU T)) hroomG hGM hD hm hGc hcov retry.2 hask hM retry.1) ?_
-  rintro res ⟨ps', T', hS, last, slots, hok⟩
+  rintro res ⟨ps', T', hS, last, slots, calls, hok⟩
   have hGT := hGM T' hS.stateL.run
   obtain ⟨hensured, hcanonical⟩ := visitOrigin_ens_canon E hGT hg hF (src.prefix hS.tpre)
   have hc' := glob_counts_at E hGM (globRootsReached_of E hrr hrq hU.reached) hS hok (by
@@ -370,7 +370,10 @@ theorem globLedgerRun_holds {A' : Annotations} {L : Limits} (E : Demand.Env w A'
     exact globReturnedPlaces_at E (hcanon T' hGT) hensured hcanonical hopen hGT
       (fun _ _ => rfl) hE.1 hPwf (hdef.symm ▸ hreads))
   obtain ⟨P, Es, h1, h2, h3, h4, h5, h6, -, rootAt⟩ := hok
-  refine ⟨ps', T', hS, last, ?_, P, Es, h1, h2, h3, h4, h5, h6, rootAt, hc' P Es h1⟩
+  refine ⟨ps', T', hS, last, ?_, ?_, P, Es, h1, h2, h3, h4, h5, h6, rootAt, hc' P Es h1⟩
+  · have size := hc' P Es h1
+    rw [hPe,hAe,hNe] at calls size
+    exact ⟨A',L.rows,Dd,m,P,Es,hD,hm,hq,calls,h1,size⟩
   exact QueryTop.globalRun_physical E hg hF src hS.tpre hopen (hdef.symm ▸ slots)
 
 end Lemma.Link.QueryWorld

@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.RoomLedgerReadSlots
 public import Proofs.Query.RoomLedgerWalkGlobApps
 
 /-! The room of the walks, route B, layer 5 (rw-run-4, job 2): **the rows of the members of a
@@ -48,7 +49,7 @@ def GMemPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
           w.RowsRead I l m ∧ ρ = ⟨I.frame l, m.expr⟩)) ∧
       ∃ Js : List Instance, Js.Nodup ∧ r.val.length ≤ Js.length ∧
         ∀ J ∈ Js, Go ∧ RowOf w I l none J) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Go ∧ RowDem w I l σ ∧
+    (∀ e, q.1 = .Err e → ReadsOk ps' q.2.2.2 ∧ ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Go ∧ RowDem w I l σ ∧
       Unfin q.2.1 ps' σ)
 
 theorem memPostL_congr {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
@@ -171,7 +172,7 @@ theorem first_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
             · exact Or.inl h
             · rw [hD] at hD'; cases hD'; rw [hm] at hm'; cases hm'; exact Or.inr rfl
       · obtain ⟨σ, hσ, hdem, hu⟩ := herr e he
-        exact ⟨σ, hσ, trivial, hdem, hu⟩
+        exact ⟨readsOk_mono hS3.stp.pre hro,σ, hσ, trivial, hdem, hu⟩
 
 /-- **`World::global_rows` in the ledger** of the member at `mi` (`mm`) of the definition `D` of a
 canonical instance `i` (`I`). -/
@@ -277,7 +278,16 @@ def MRInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : N
       ((D.members.take q.2.2.2.2.val).filter fun m => decide (RowList m)).length * (Nr + 1) ∧
     MRFacts nodes w leads atSite D I ps0 mine0 q.1 q.2.1 ps' q.2.2.1 q.2.2.2.1.val q.2.2.2.2.val
 
-/-- What `global_member_rows` gives in the ledger. -/
+/-- At a failed member the local vector is discarded. Its exact state is
+the input of the terminating generated body call. -/
+def RowStop (ps : List Place) (r : core.result.Result (alloc.vec.Vec eval.query.world.Reached)
+    eval.outcome.Place × eval.query.world.World × eval.heap.Heap × eval.query.table.IdSet)
+    (ch : alloc.vec.Vec eval.query.world.Reached) : Prop :=
+  ReadsOk ps r.2.2.2 ∧ ReadsAll ps ch.val ∧
+    ∃ i atSite leads count V h prior k,
+      eval.query.world.World.global_member_rows_loop.body i atSite leads count V h prior ch k =
+        ok (.done r) ∧ ReadsOk ps prior
+
 def MRPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : Nat) (U : WalkBudget)
     (heapB : eval.heap.Heap) (w : World) (wid : Bool) (T : List Key) (rs : Runs) (Nr : Nat)
     (leads : List Bool) (atSite : Bool) (D : Definition) (I : Instance)
@@ -290,7 +300,9 @@ def MRPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : 
       out.val.length ≤ (D.members.filter fun m => decide (RowList m)).length * (Nr + 1) ∧
       MRFacts nodes w leads atSite D I ps0 mine0 r.2.1 r.2.2.1 ps' r.2.2.2 out.val
         D.members.length) ∧
-    (∀ e, r.1 = .Err e → MRErr nodes w leads atSite D I r.2.1 r.2.2.1 ps' e)
+    (∀ e, r.1 = .Err e → (∃ ch, RowStop ps' r ch ∧
+      ch.val.length ≤ (D.members.filter fun m => decide (RowList m)).length * (Nr + 1)) ∧
+      MRErr nodes w leads atSite D I r.2.1 r.2.2.1 ps' e)
 
 /-- **The loop of `World::global_member_rows` in the ledger**: over the members of the definition
 `D` of a canonical instance `i` (`I`, a walked instance), the rows of each member walked
@@ -331,9 +343,9 @@ theorem global_member_rows_loop_L {A' : Annotations} {L : Limits} (E : Demand.En
       have hreq' : RequestRep heap W.ctx.request w.ctx.req := by
         rw [hS.stp.ctx]; exact gv_requestRep_ext hS.stp.ext hreq
       have hI' := gv_instanceRep_ext hS.stp.ext hI
-      refine spec_bind (global_rows_L E h64 hf hwe hc' hreq' hS.stp.wf hS.small hS.wl hI' hD hmm
-        (hnl mm (List.mem_of_getElem? hmm)) atSite leads hro hroom (hU k.val mm hmm) hAI) ?_
-      rintro ⟨r, W1, heap1, mine1⟩ ⟨ps1, hS1, hok, herr⟩
+      refine spec_bind (with_call (global_rows_L E h64 hf hwe hc' hreq' hS.stp.wf hS.small hS.wl hI' hD hmm
+        (hnl mm (List.mem_of_getElem? hmm)) atSite leads hro hroom (hU k.val mm hmm) hAI)) ?_
+      rintro ⟨r, W1, heap1, mine1⟩ ⟨rowCall,ps1, hS1, hok, herr⟩
       dsimp only at hS1 hok herr ⊢
       cases r with
       | Err e =>
@@ -343,8 +355,12 @@ theorem global_member_rows_loop_L {A' : Annotations} {L : Limits} (E : Demand.En
         refine ⟨ps1, hS.trans hS1, fun o ho => (by cases ho), fun e' he' => ?_⟩
         injection he' with he'
         subst he'
-        obtain ⟨σ, hσ, hgo, hdem, hu⟩ := herr e rfl
-        exact ⟨σ, hσ, ⟨mm, ⟨k.val, hk', hmm, hgo⟩, hdem⟩, hu⟩
+        obtain ⟨mineOk,σ, hσ, hgo, hdem, hu⟩ := herr e rfl
+        refine ⟨⟨ch,⟨mineOk,readsAll_mono hS1.stp.pre hrs,i,atSite,leads,count,W,heap,mine,k,?_,
+          readsOk_mono hS1.stp.pre hro⟩,hcl.trans (Nat.mul_le_mul_right _
+            ((List.take_sublist _ _).filter _).length_le)⟩,σ,hσ,⟨mm,⟨k.val,hk',hmm,hgo⟩,hdem⟩,hu⟩
+        simp only [eval.query.world.World.global_member_rows_loop.body,hlt,↓reduceIte,rowCall,
+          bind_ok,uncurry_apply_pair,branch_err',from_residual_err']
       | Ok val =>
         simp only [uncurry_apply_pair]
         rw [branch_ok', bind_ok]

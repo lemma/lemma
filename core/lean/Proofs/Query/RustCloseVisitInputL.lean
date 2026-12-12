@@ -121,7 +121,8 @@ def GlobalVisitInput.Occurred (nodes : List ir.program.Node) (ctx : eval.context
   v.world.ctx = ctx ∧ WorldRep nodes v.heap v.world w wid v.slots v.table ∧ GR w entry v.table ∧
   (∃ (Φ : Frame), ∃ fb raw, Φ.instance.definition = v.definition.val ∧
     OpenGiven w ⟨Φ,.given v.member.val fb⟩ ∧ VisitOrigin w entry v.table raw ⟨Φ,.given v.member.val fb⟩) ∧
-  ∃ result, v.world.global_reads v.heap v.definition v.member = ok result
+  ∃ result, v.world.global_reads v.heap v.definition v.member = ok result ∧
+    GlobalProduction w v.world v.heap v.definition v.member result
 
 /-- The accounting operations a closure visit performs. The raw operand has
 its actual visit origin, or is an own read of that origin's canonical place. -/

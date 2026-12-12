@@ -553,9 +553,9 @@ theorem globLedgerRun_prefix {Λ : QueryMust.Ledg} {ctx : eval.context.Ctx}
       caller step.tpre run step.pre E met good region
   refine spec_mono (base held G Ask W heap ps T d l Dd m gr ⟨Φ,fb,ρ,eq,opened,src⟩ gm state.physical
     paid defn member gc ⟨paid,resume⟩ ask) ?_
-  rintro r ⟨ps',T',step,last,physical,P,Es,rep,edges,slots,first,reads,bases,roots,size,-⟩
+  rintro r ⟨ps',T',step,last,produced,physical,P,Es,rep,edges,slots,first,reads,bases,roots,size,-⟩
   have returned := OrdinaryBalance.prefixSlots (ordinary step.state.run last) E met good region
-  refine ⟨ps',T',step,inside (gr _ step.state.run).1 returned,physical,P,Es,rep,edges,slots,first,reads,bases,roots,size,?_⟩
+  refine ⟨ps',T',step,inside (gr _ step.state.run).1 returned,produced,physical,P,Es,rep,edges,slots,first,reads,bases,roots,size,?_⟩
   intro Tf ext run
   have count := (counts Tf run).canon
   have cover : ∀ x ∈ P, ∃ π ∈ placesE count, ps'[x]? = some π := by

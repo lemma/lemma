@@ -1,6 +1,5 @@
 module
-public import Proofs.Query.RoomLedgerWalkGlobTour
-public import Proofs.Query.RustWorldGlobalOf
+public import Proofs.Query.GlobalAttempts
 public import Proofs.Query.RustMustGetL
 
 /-! The room of the walks, route B, layer 5 (rw-run-4, job 2): **`World::global_reads_of` in the
@@ -194,7 +193,8 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
       Usize.max)
     (hM : MWorldL nodes Λ ctx w wid G W heap ps T .physical) :
     eval.query.world.World.global_reads_of W heap d l ⦃
-      GReadsOfPostL nodes Λ ctx w wid G d.val l.val W heap ps T ⦄ := by
+      fun r => AttemptRun (Ins w.ctx.prog A' L.rows) (Gst w.ctx.prog A' L.rows)
+        (Pid Λ.P Λ.A Λ.N) W heap d l r ∧ GReadsOfPostL nodes Λ ctx w wid G d.val l.val W heap ps T r ⦄ := by
   have hctxW := hM.hctx
   subst hctxW
   subst hnodes
@@ -228,9 +228,10 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
     dsimp only
     rw [alloc.vec.Vec.index_slice_index, (vec_index_usize_eq_ok_iff _ _ _).mpr h1, bind_ok]
     have hlP : P.length ≤ ps.length := length_le_of_rep h2.1 h3
-    refine spec_bind (globals_copy_spec h2 (by omega)) fun g hg => ?_
+    refine spec_bind (with_call (globals_copy_spec h2 (by omega))) ?_
+    rintro g ⟨copyCall,hg⟩
     rw [spec_ok]
-    refine ⟨ps, T, MStepL.refl hM, (fun _ _ h => .inl h), fun g' hg' => ?_, fun e he => by simp at he⟩
+    refine ⟨.inl ⟨k,G0,g,hO,h1,⟨copyCall,P,E0,h2,hg⟩,rfl⟩,ps, T, MStepL.refl hM, (fun _ _ h => .inl h), fun g' hg' => ?_, fun e he => by simp at he⟩
     simp only [core.result.Result.Ok.injEq] at hg'
     subst hg'
     exact ⟨P, E0, hg, h5, h6, h7, h4, h8, h9, h10⟩
@@ -262,13 +263,14 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
     obtain ⟨is, hI1, his⟩ := spec_imp_exists idSet_new_spec
     rw [hI1, bind_ok]
     rw [show alloc.vec.Vec.is_empty units = ok (decide (units.val.length = 0)) from rfl, bind_ok]
+    have leadsLen : leads.val.length = edges.val.length := by simpa using hll
     have hroomG0 := globals_room h.globals hc.repr h64
     by_cases hue : units.val = []
     · -- no unit: no global read
       have hdec : decide (units.val.length = 0) = true := by simp [hue]
       simp only [hdec, ↓reduceIte]
-      step with insert_spec W.globals (d, l, 0#usize) (alloc.vec.Vec.len W.global_sets)
-        h.globals.1 (fun _ => by omega) as ⟨added, kt, hins, hwf⟩
+      step with (with_call (insert_spec W.globals (d, l, 0#usize) (alloc.vec.Vec.len W.global_sets)
+        h.globals.1 (fun _ => by omega))) as ⟨added, kt, write, hins, hwf⟩
       have hGr : GlobalsRep heap
           { places := is, edges := alloc.vec.Vec.new (Usize × Usize × Usize) } [] [] :=
         ⟨his, by simp⟩
@@ -291,7 +293,9 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
         (W' := { W with globals := kt, global_sets := v }) hvv hg0 (by simp) hEw0 hPw0 hEF0
         (fun e he => by cases he) List.nodup_nil (fun e he => by cases he) hiff
       have hl0 := worldLedger_memo hl hM0
-      refine ⟨ps, T, mstepL_grow hM hgh (heapExtends_refl _) hw hcs rfl (keepsA_refl W)
+      refine ⟨.inr ⟨hO,units,edges,leads,is,hU1,hE1,hL1,leadsLen,hI1,
+        .inl ⟨hue,added,kt,g0,v,write,⟨hC1,[],[],hGr,hg0⟩,hv1,rfl⟩⟩,
+        ps, T, mstepL_grow hM hgh (heapExtends_refl _) hw hcs rfl (keepsA_refl W)
         (recKeep_same rfl) (List.prefix_refl _) (List.prefix_refl _) hG hl0 bound, (fun _ _ h => .inl h),
         fun g hg => ?_, fun e he => by simp at he⟩
       simp only [core.result.Result.Ok.injEq] at hg
@@ -317,8 +321,8 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
       rw [hkt, bind_ok]
       obtain ⟨v, hv1, hvv⟩ := vpush_ok (alloc.vec.Vec.new Usize) root (by simp [h64])
       rw [hv1, bind_ok]
-      step with insert_spec kt (root, 0#usize, 0#usize) 0#usize hktw
-        (fun _ => by rw [hkte, h64]; simp) as ⟨added, kt1, hins1, hwf1⟩
+      step with (with_call (insert_spec kt (root, 0#usize, 0#usize) 0#usize hktw
+        (fun _ => by rw [hkte, h64]; simp))) as ⟨added, kt1, rootInsert, hins1, hwf1⟩
       have hext1 : HeapExtends heap heap1 := hS1.stp.ext
       have hw1 : WfHeap W.ctx.program.exprs.nodes.val heap1 := hS1.stp.wf
       have hcs1 : CellsSmall heap1 := hS1.small
@@ -348,7 +352,7 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
         rwa [Lemma.Proofs.deref_val] at this
       have hlen' : (alloc.vec.Vec.deref leads).val.length = w.ctx.prog.definitions.length := by
         rw [Lemma.Proofs.deref_val, hll, Lemma.Proofs.deref_val, hel]
-      obtain ⟨R, hR, hpost⟩ := spec_imp_exists (global_walk_L hn E hrq hrr h64 hf (rs := rs)
+      obtain ⟨R, hR, trace, hpost⟩ := spec_imp_exists (global_walk_L hn E hrq hrr h64 hf (rs := rs)
         hc hreq1 hsite hGM hGc hReach hok' hall (alloc.vec.Vec.deref units) hu' hne'
         (fun sd => by rw [Lemma.Proofs.deref_val]; exact unitsOk_of hc hu sd)
         (alloc.vec.Vec.deref leads) hleads' hlen' (hcov _ hu') _ _ hroom hNE
@@ -376,11 +380,14 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
         rw [from_residual_err', bind_ok, spec_ok]
         obtain ⟨ps2, T2, ⟨he2, hw2, hcs2, hctx2, hKF2, hps2, hT2, newSlots, hG2, ob2, hl2⟩, σ, hσ, hdem,
           hun⟩ := hpost
-        refine ⟨ps2, T2, mstepL_grow hM hgh (heapExtends_trans hext1 he2) hw2 hcs2 hctx2
+        refine ⟨.inr ⟨hO,units,edges,leads,is,hU1,hE1,hL1,leadsLen,hI1,.inr ⟨hue,
+          root,heap1,kt,v,added,kt1,_,_,_,hmk,hkt,hv1,rootInsert,rfl,rfl,hR,trace,
+          hKF2.1.2.2,?_⟩⟩,ps2, T2, mstepL_grow hM hgh (heapExtends_trans hext1 he2) hw2 hcs2 hctx2
           hKF2.1.1 hKF2.1.2.1 hps2 hT2 hG2 hl2
             (((hcov _ hu').1 T2 hG2).advance newSlots |>.length hl2.rep.table.2.1),
           (fun _ _ h => indices newSlots hps2 hl2.ledger.psNodup h),
           fun g hg => by simp at hg, fun e' he' => ?_⟩
+        · rfl
         simp only [core.result.Result.Err.injEq] at he'
         subst he'
         exact ⟨σ, hσ, hdem, hun⟩
@@ -398,31 +405,31 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
         have hst' : gw.steps.val = Ls.flatten := by rw [hst]; simp
         have hM2 : 2 * ps2.length + 2 ≤ Usize.max := by omega
         have hP0 : IdSetRep out.places [] := by rw [hpl]; exact his
-        step with wanted_own_spec self1 gw.own hM2 (fun s hs => tour_own hLs' hwk hs) out
+        step with (with_call (wanted_own_spec self1 gw.own hM2 (fun s hs => tour_own hLs' hwk hs) out
           (alloc.vec.Vec.new Bool) 0#usize (by simp) hP0 (by simp) (by simp)
-          (fun j s ys hj => by simp at hj) as ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12,
-            c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23, c24, out1, wanted', hr0, hed1,
+          (fun j s ys hj => by simp at hj))) as ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12,
+            c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23, c24, ownCall, out1, wanted', hr0, hed1,
             hwl1, hwv1, P1, hP1, hP1M, hP1i⟩
         simp only [wdone, Prod.mk.injEq] at hr0
         obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
           rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hr0
         have hTS := fun st (hs : st ∈ gw.steps.val) => tour_step hLs' hwk (hst' ▸ hs)
-        step with wanted_closure_spec c24.val gw.steps
+        step with (with_call (wanted_closure_spec c24.val gw.steps
           (fun st hs => by
             obtain ⟨h1, h2, -⟩ := hTS st hs
             rw [hwl1, hol]; exact ⟨by rw [← hol]; exact h1, h2⟩)
-          c24 true rfl (fun _ h => h) (fun _ h => Wanted.own h) (fun h => by cases h)
-          as ⟨wanted1, hwl2, hwv2⟩
-        step with wanted_steps_spec c23 gw.steps wanted1 hM2
+          c24 true rfl (fun _ h => h) (fun _ h => Wanted.own h) (fun h => by cases h)))
+          as ⟨wanted1, closureCall, hwl2, hwv2⟩
+        step with (with_call (wanted_steps_spec c23 gw.steps wanted1 hM2
           (fun st hs => by
             obtain ⟨-, h2, ys, hys, hysM⟩ := hTS st hs
             exact ⟨by rw [hwl2, hwl1, hol]; exact h2, ys, hys, hysM⟩)
-          0#usize (by simp) hP1 hP1M as ⟨out2, hed2, P2, hP2, hP2M, hP2i⟩
+          0#usize (by simp) hP1 hP1M)) as ⟨out2, stepsCall, hed2, P2, hP2, hP2M, hP2i⟩
         have hmiss1 : keyGet self1.globals d.val l.val 0 = none := by
           rw [hKF2.1.2.2.1]; exact hmiss
         have hroomG2 := globals_room hrep2.globals hc.repr h64
-        step with insert_spec self1.globals (d, l, 0#usize) (alloc.vec.Vec.len self1.global_sets)
-          hrep2.globals.1 (fun _ => by omega) as ⟨added2, kt5, hins5, hwf5⟩
+        step with (with_call (insert_spec self1.globals (d, l, 0#usize) (alloc.vec.Vec.len self1.global_sets)
+          hrep2.globals.1 (fun _ => by omega))) as ⟨added2, kt5, write, hins5, hwf5⟩
         have hek' : ∀ e ∈ out.edges.val, EdgeKeyOk w T2 heap2 e ∧ EdgeRoot T2 heap2 e :=
           fun e he => (hek e he).resolve_left (by simp)
         have h0 : ∃ ci, gw.insts.val[0]? = some ci ∧
@@ -474,7 +481,7 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
         have hEr : ∀ e ∈ Es, e.1 = [] ∨ e.1 ∈ T2 :=
           keys_of_edgeRoots (G := out) ⟨hP0, hEs⟩ fun e he => (hek' e he).2
         have hP2l : P2.length ≤ ps2.length := length_le_of_rep hP2 hP2M
-        step with globals_copy_spec hGR (by omega) as ⟨g8, hg8⟩
+        step with (with_call (globals_copy_spec hGR (by omega))) as ⟨g8, copyCall, hg8⟩
         obtain ⟨v8, hv8, hvv8⟩ := vpush_ok self1.global_sets g8
           (by rw [hrep2.globals.2.1]; omega)
         rw [hv8, bind_ok, spec_ok]
@@ -484,9 +491,13 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
           (keys_nodup_of_rep hw2 hEs (edges_nodup_of_table htab))
           (keys_globalRoot_of_rep hEs fun e he => (hek' e he).1) hiff
         have hl8 := worldLedger_memo hl2 hM8
-        refine ⟨ps2, T2, mstepL_grow hM hgh (heapExtends_trans hext1 he2) hw2 hcs2 hctx2
+        refine ⟨.inr ⟨hO,units,edges,leads,is,hU1,hE1,hL1,leadsLen,hI1,.inr ⟨hue,
+          root,heap1,kt,v,added,kt1,_,_,_,hmk,hkt,hv1,rootInsert,rfl,rfl,hR,trace,
+          hKF2.1.2.2,?_⟩⟩,ps2, T2, mstepL_grow hM hgh (heapExtends_trans hext1 he2) hw2 hcs2 hctx2
           hKF2.1.1 hKF2.1.2.1 hps2 hT2 hG2 hl8 bound2,
           (fun _ _ h => indices newSlots hps2 hl2.ledger.psNodup h), fun g hg => ?_, fun e he => by simp at he⟩
+        · exact ⟨out2,⟨c23,c24,wanted1,ps2,ownCall,closureCall,stepsCall,hwl1,hwl2,hed1,hed2,
+            ⟨P1,hP1,hP1M⟩,bound2⟩,added2,kt5,g8,v8,write,⟨copyCall,P2,Es,hGR,hg8⟩,hv8,rfl⟩
         simp only [core.result.Result.Ok.injEq] at hg
         subst hg
         exact ⟨P2, Es, hGR, hEw, hPw, hEF, hiff, hEr,

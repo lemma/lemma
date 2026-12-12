@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.History
 public import Proofs.Machine.BytesGraphSites
 
 /-! Raw limb allocations, before removal of high zeros. A carry is
@@ -8,35 +9,6 @@ appended even when zero. A product grows once per left input limb. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link Lemma.Ir
 open Lemma.math.naturals
-
-namespace Lemma.Machine
-
-/-- Each state, including the last, has a storage witness for its actual body result. -/
-inductive History {S T : Type} (body : S → Result (ControlFlow S T))
-    (work : S → ControlFlow S T → Prop) : S → T → Prop where
-  | stop {s t} : body s = ok (.done t) → work s (.done t) → History body work s t
-  | more {s u t} : body s = ok (.cont u) → work s (.cont u) →
-      History body work u t → History body work s t
-
-theorem history {S T : Type} (measure : S → Nat) (inv : S → Prop)
-    (post : T → Prop) (body : S → Result (ControlFlow S T)) (work : S → ControlFlow S T → Prop)
-    (start : S)
-    (step : ∀ s, inv s → body s ⦃ r => work s r ∧ match r with
-        | .done t => post t
-        | .cont u => inv u ∧ measure u < measure s ⦄)
-    (init : inv start) :
-    loop body start ⦃ t => History body work start t ∧ post t ⦄ := by
-  apply loop.spec_decr_nat measure (fun s => inv s ∧
-    ∀ t, History body work s t → History body work start t)
-  · rintro s ⟨hs,pre⟩
-    obtain ⟨r,eq,cost,h⟩ := spec_imp_exists (step s hs)
-    rw [eq,spec_ok]
-    cases r with
-    | done t => exact ⟨pre t (.stop eq cost),h⟩
-    | cont u => exact ⟨⟨h.1,fun t tail => pre t (.more eq cost tail)⟩,h.2⟩
-  exact ⟨init,fun _ h => h⟩
-
-end Lemma.Machine
 
 namespace Lemma.Machine.LimbBytes
 

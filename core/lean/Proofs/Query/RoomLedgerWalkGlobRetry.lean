@@ -160,15 +160,16 @@ theorem finishedSlots_bound {nodes heap W w wid ps T} (rep : WorldRep nodes heap
 the start; with no `Globals` yet, the ghost is one more than the physical capacity less the number of
 finished places; with one, the ghost is `0` and the `Globals` is right. -/
 def GReadsInvL (prior : List Key → List Place → Prop) (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (w : World)
-    (wid : Bool) (G : List Key → Prop) (d l : Nat) (W0 : eval.query.world.World)
+    (wid : Bool) (G : List Key → Prop) (d l : Usize) (ni ng : Nat) (W0 : eval.query.world.World)
     (heap0 : eval.heap.Heap) (ps0 : List Place) (T0 : List Key)
     (x : eval.query.world.World × eval.heap.Heap × Option eval.query.world.Globals) (n : Nat) :
     Prop :=
   ∃ ps T, MStepL nodes Λ ctx w wid G W0 heap0 ps0 T0 x.1 x.2.1 ps T .physical ∧
-    GlobalRunSlots nodes w d l ps0 ps T ∧
+    GlobalRunSlots nodes w d.val l.val ps0 ps T ∧
+    Attempts w ni ng (Pid Λ.P Λ.A Λ.N) d l W0 heap0 x.1 x.2.1 x.2.2 ∧
     match x.2.2 with
     | none => prior T ps ∧ n = Usize.max - (finishedSlots x.1 ps).card + 1
-    | some g => n = 0 ∧ AttemptSlots prior w d l T ps ∧ GReadsOk w d l x.2.1 ps T g
+    | some g => n = 0 ∧ AttemptSlots prior w d.val l.val T ps ∧ GReadsOk w d.val l.val x.2.1 ps T g
 
 /-- The outstanding operand is a fixed leaf in each of the three suspension branches.
 Ensuring it returns to the tour's table, including when a class walk retried internally. -/
@@ -243,17 +244,22 @@ theorem global_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
     (hM : MWorldL nodes Λ ctx w wid G W heap ps T .physical) (initial : inv T ps) :
     eval.query.world.World.global_reads W heap d l ⦃ res => ∃ ps' T',
       MStepL nodes Λ ctx w wid G W heap ps T res.2.1 res.2.2 ps' T' .physical ∧
-      AttemptSlots inv w d.val l.val T' ps' ∧ GlobalRunSlots nodes w d.val l.val ps ps' T' ∧ GReadsOk w d.val l.val res.2.2 ps' T' res.1 ⦄ := by
+      AttemptSlots inv w d.val l.val T' ps' ∧ GlobalRunSlots nodes w d.val l.val ps ps' T' ∧
+      Attempts w (Ins w.ctx.prog A' L.rows) (Gst w.ctx.prog A' L.rows) (Pid Λ.P Λ.A Λ.N) d l W heap
+        res.2.1 res.2.2 (some res.1) ∧ GReadsOk w d.val l.val res.2.2 ps' T' res.1 ⦄ := by
   unfold eval.query.world.World.global_reads
   rw [global_reads_loop_eq]
   refine spec_bind (loop_ghost (r := (· < ·)) wellFounded_lt
-    (GReadsInvL inv nodes Λ ctx w wid G d.val l.val W heap ps T)
+    (GReadsInvL inv nodes Λ ctx w wid G d l
+      (Ins w.ctx.prog A' L.rows) (Gst w.ctx.prog A' L.rows) W heap ps T)
     (fun z => ∃ W' heap' g ps' T', z = tup W' (heap', some g) ∧
-      MStepL nodes Λ ctx w wid G W heap ps T W' heap' ps' T' .physical ∧ AttemptSlots inv w d.val l.val T' ps' ∧ GlobalRunSlots nodes w d.val l.val ps ps' T' ∧ GReadsOk w d.val l.val heap' ps' T' g)
+      MStepL nodes Λ ctx w wid G W heap ps T W' heap' ps' T' .physical ∧ AttemptSlots inv w d.val l.val T' ps' ∧ GlobalRunSlots nodes w d.val l.val ps ps' T' ∧
+        Attempts w (Ins w.ctx.prog A' L.rows) (Gst w.ctx.prog A' L.rows) (Pid Λ.P Λ.A Λ.N) d l W heap
+          W' heap' (some g) ∧ GReadsOk w d.val l.val heap' ps' T' g)
     _ (fun x n hx => ?_) (Usize.max - (finishedSlots W ps).card + 1) _
-    ⟨ps, T, MStepL.refl hM, fun _ _ h => .inl h, initial, rfl⟩) ?_
+    ⟨ps, T, MStepL.refl hM, fun _ _ h => .inl h, .start, initial, rfl⟩) ?_
   · obtain ⟨Wx, heapx, out⟩ := x
-    obtain ⟨psx, Tx, hS, prior, hx⟩ := hx
+    obtain ⟨psx, Tx, hS, prior, calls, hx⟩ := hx
     unfold retryBody
     dsimp only at hx hS ⊢
     cases out with
@@ -261,14 +267,14 @@ theorem global_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
       obtain ⟨-, last, hg⟩ := hx
       simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
         spec_ok]
-      exact ⟨Wx, heapx, g, psx, Tx, rfl, hS, last, prior, hg⟩
+      exact ⟨Wx, heapx, g, psx, Tx, rfl, hS, last, prior, calls, hg⟩
     | none =>
       simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte]
       obtain ⟨before,hx⟩ := hx
       have hMx := hS.stateL
       have input : MWorldL nodes Λ ctx w wid (fun t => G t ∧ Tx <+: t) Wx heapx psx Tx .physical :=
         {hMx with run := ⟨hMx.run,List.prefix_refl _⟩}
-      obtain ⟨⟨res,W1,heap1⟩,attempt,ps1,T1,atPrefix,walkSlots,hok,herr⟩ :=
+      obtain ⟨⟨res,W1,heap1⟩,attempt,produced,ps1,T1,atPrefix,walkSlots,hok,herr⟩ :=
         spec_imp_exists (global_reads_of_L E hrq hrr hc hpr hann hwann hnodes
           (fun t ok => hGM t ok.1) hReach hAR hH hroot hD hm
           (fun t R ok root => ⟨hGc t R ok.1 root,ok.2.trans (ins_prefix ..)⟩)
@@ -278,12 +284,15 @@ theorem global_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
       rw [attempt,bind_ok]
       dsimp only at hS1 hok herr
       have last : AttemptSlots inv w d.val l.val T1 ps1 := ⟨psx,hS1.pre,⟨Tx,hS1.tpre,before⟩,walkSlots⟩
+      have inputMemo : MemoState w Wx heapx := ⟨psx,Tx,hMx.rep.globals⟩
+      have outputMemo : MemoState w W1 heap1 := ⟨ps1,T1,hS1.stateL.rep.globals⟩
       have slots := prior.walk hS1.tpre hS1.pre walkSlots
       cases res with
       | Ok g =>
         show (ok (cont (W1, heap1, some g)) : Result _) ⦃ _ ⦄
         rw [spec_ok]
-        refine ⟨0, ⟨ps1, T1, hS.trans hS1, slots, rfl, last, hok g rfl⟩, by omega⟩
+        refine ⟨0, ⟨ps1, T1, hS.trans hS1, slots,
+          .finish calls (hMx.hctx.trans hM.hctx.symm) attempt ⟨produced,inputMemo,outputMemo⟩, rfl, last, hok g rfl⟩, by omega⟩
       | Err q =>
         obtain ⟨σ, hσ, need, hun⟩ := herr q rfl
         have hdem := need.demand
@@ -318,13 +327,14 @@ theorem global_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         have hlt := Finset.card_lt_card more
         have hle := Finset.card_le_card (finishedSlots_mono (W' := W1) hS1.keeps.1 hS1.pre)
         have cap := finishedSlots_bound hS2.stateL.rep
-        refine ⟨Usize.max - (finishedSlots W2 ps2).card + 1, ⟨ps2, _, (hS.trans hS1).trans hS2.toMStepL, ensuredSlots, restart, rfl⟩, ?_⟩
+        refine ⟨Usize.max - (finishedSlots W2 ps2).card + 1, ⟨ps2, _, (hS.trans hS1).trans hS2.toMStepL, ensuredSlots,
+            .retry calls (hMx.hctx.trans hM.hctx.symm) attempt ⟨produced,inputMemo,outputMemo⟩ ensured, restart, rfl⟩, ?_⟩
         rw [hx]
         omega
-  · rintro _ ⟨W', heap', g, ps', T', rfl, hS', last, slots, hg⟩
+  · rintro _ ⟨W', heap', g, ps', T', rfl, hS', last, slots, calls, hg⟩
     show (ok (g, _, heap') : Result _) ⦃ _ ⦄
     rw [spec_ok]
-    exact ⟨ps', T', hS', last, slots, hg⟩
+    exact ⟨ps', T', hS', last, slots, calls, hg⟩
 
 /-! ## The named premise `GlobLedger` -/
 
@@ -451,7 +461,7 @@ theorem globLedger_holds {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
   refine spec_mono (global_reads_L E hrq hrr hc hpr hann hwann hnodes hReach hAR
     hH hroot hroomG hGM hD hm hGc (fun state _ _ _ units hu => walkGCover_mono (fun t ok => hGM t ok.1) (hcov d.val l.val units hu _ state.led.2))
     hens hask hM initial) ?_
-  rintro res ⟨ps', T', hS, -, -, hok⟩
+  rintro res ⟨ps', T', hS, -, -, -, hok⟩
   have hc' := glob_counts E hGM hRR hPl hS hok
   obtain ⟨P, Es, h1, h2, h3, h4, h5, h6, -⟩ := hok
   exact ⟨ps', T', hS, P, Es, h1, h2, h3, h4, h5, h6, hc' P Es h1⟩

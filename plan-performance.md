@@ -1,6 +1,22 @@
 # Performance plan for the core
 
-Written 2026-12-04, for later. Nothing of it is started. It covers `core/src/eval`, `core/src/math` and their proofs in `core/lean`. Revised the same day after a dry run of the code against the plan (see "Dry run").
+## Historical plan and implementation review
+
+The plan below records the design of 2026-12-04. Its timings describe the earlier implementation. Use [the proof index](core/VERIFIED.md) for guarantees at the verified checkpoint `445a940f`.
+
+| Step | Evidence in the checkout |
+|---|---|
+| 1. Arithmetic | [Rational](core/src/math/rationals.rs) uses small and large forms. Small operands can still produce a large result. |
+| 2. Heap | [Heap](core/src/eval/heap.rs) interns cells through an index and keeps variable-length data in shared storage. |
+| 3. Resumption | [The machine](core/src/eval/machine.rs) saves the cursor when it pushes a missing dependency. |
+| 4. Memo | [Memo](core/src/eval/outcome.rs) indexes place and outcome pairs. [Explanation](core/src/eval/mod.rs) reconstructs reads on demand. |
+| 5. Reuse | [Prepared](core/src/eval/context.rs) holds program tables across requests. [Request](core/src/eval/request.rs) indexes keys. |
+| 6. Conflicts | [Key checks](core/src/eval/keyed.rs) report conflicting keys in row order. [Requirement](core/lean/Specification/Ir/Values.lean) holds one key per conflict source. |
+| 7. Other hot paths | [Lists](core/src/eval/lists.rs) use stable merge sort. Table lookup, [source deduplication](core/src/eval/outcomes.rs) and [expression interning](core/src/ir/program.rs) use indexes. |
+
+The plan is retired as an implementation sequence. Keep the following as measurement targets when evaluating changes. Check million-row workloads against current admission limits, measure allocations on the small-number path and check temporary buffers on long scans. The proof of semantic correctness alone establishes none of these performance targets. In particular, [operand conversion](core/src/eval/cells.rs) still materializes owned values and [heap reads](core/src/eval/heap.rs) copy large rational limbs. The original zero-copy and single-scratch-buffer goals should not be assumed.
+
+## Original proposal
 
 ## Requirements
 

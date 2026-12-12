@@ -1,6 +1,6 @@
 # RFC: Violations in the Lemma IR
 
-Status: sections 1 to 4 and 9 are adopted, implemented and proven (`VERIFIED.md`). Sections 5 to 7 (the static `may` and `must`, the query with a partial request, and their theorems) are not adopted yet. Scope: the IR only.
+The [Lean definitions](lean/Specification/Ir/Query.lean) and [proved contract](VERIFIED.md) govern the IR. The core implements violations, the partial-request query and `must`. Section 5 records the original static analysis proposal. The public operations are `query` and `must`. A standalone static `may` operation remains outside the contract.
 
 ## 1. Summary
 
@@ -8,7 +8,7 @@ The IR gets one outcome without a value, `violation(S)`. It replaces `veto` and 
 
 ## 2. Motivation
 
-| Today | Proposed |
+| Earlier design | Adopted design |
 |---|---|
 | A veto names the first fault read | A violation lists every source read |
 | The origin is a place in the IR | The subject is a member of an instance |
@@ -70,6 +70,8 @@ There is one rule: a violation lists every source it read, in the order of first
 
 ## 5. Static may and must
 
+This table motivates the analysis. Only the `Must` relation has a dedicated operation for the accepting world. A query on an empty request still uses the widening world. Its fallback choices matter. Overriding a fallback can expose a branch hidden from that query.
+
 ```
 fee = choose(mul(weight, rate); is_member ⇒ flat_fee)
 ```
@@ -94,7 +96,7 @@ A supplied amount may also need the sizes of any unit it can name. These are in 
 
 ## 6. Querying with a partial request
 
-`may(answer, σ)` returns what may still be needed.
+`query` on a place of the total answer under σ returns two key graphs. In this RFC, `may(answer, σ)` denotes that query. The graphs represent key sets by paths, including patterns for unknown rows.
 
 1. A value, or a violation without a `present` source, needs nothing.
 2. A `present` violation is followed into what can still matter:
@@ -127,16 +129,16 @@ The result is two sets: `needed`, the keys without a value (no fallback, not sup
 |---|---|
 | Soundness | a violation has every type |
 | Provenance | each source is raised where its requirement fails on the values read, or passed on unchanged; `present` names an unsupplied `given` without fallback |
-| Stability | under extension a value stays; a violation whose sources are all final keeps them among the new ones |
+| Stability | under extension, a shared place with a value or a violation whose sources are all final keeps exactly its outcome |
 | Finality | a final source read is a source of the result, unless an operand of `and`, `or`, `any` or `all` decides it |
 | Determinism | the same sources in the same order |
 | Covering | every `present` source under an extension names a key of the earlier `needed` set |
 | Shrinking | under extension `needed` gains nothing, and `needed ∪ known` gains only keys of the reach of σ that had no value and that the extension supplies; rows becoming concrete are no gain |
 | Irrelevance | a request that agrees with σ on `needed ∪ known` gives the same outcome |
 | Done | `needed` is empty exactly when the answer has no `present` source |
-| Unavoidable | no extension that leaves a `must` key unsupplied gives a value |
+| Unavoidable | no accepted request of the same program, precision and annotations that leaves a `must` key unsupplied gives a value at that place |
 
-Covering needs stability for places in branches that evaluation does not reach.
+The proofs cover places of `total`, including branches that ordinary evaluation does not reach. See [the theorem index](lean/Proofs/Theorems.lean) and [exact stability](lean/Proofs/StabilityTotal.lean).
 
 ## 8. Use cases
 
@@ -165,10 +167,10 @@ Gained: collecting every failed requirement, by `and` over checks that are true 
 - Paths and subjects carry binder positions.
 - Strict operators no longer stop at the first veto.
 - Commitment 7 becomes "a final source is final".
-- `may` and `must` become functions of the specification.
+- `query` and `must` are functions of the [specification](lean/Specification/Ir/Answering.lean).
 
-## 10. Open questions
+## 10. Decisions
 
-1. Are the values listed per requirement in section 3 the right ones? They are first proposed here.
+1. The payloads of each requirement are fixed in [Requirement](lean/Specification/Ir/Values.lean).
 2. How does the query report optional keys? Decided 2026-12-03 and 2026-12-04: `may(answer, σ)` returns two sets. `needed` holds the keys without a fallback that nothing supplies; `known` holds the keys that have a value, supplied or by a fallback. Each holds the keys that the answer reads or that a `present` branch may still read. A request that agrees with σ on `needed ∪ known` gives the same outcome (Irrelevance). Under extension `needed` gains nothing, and `needed ∪ known` gains only keys of the reach of σ that had no value and that the extension supplies; rows becoming concrete are no gain (§7).
-3. Two identical requirements in one member give one source. I propose accepting this, since distinct goals separate them.
+3. Identical sources appear once, in first-read order. A different subject or a different goal distinguishes sources.

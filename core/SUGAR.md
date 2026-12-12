@@ -56,14 +56,23 @@ A measure type is a measure of the program (`Program`) and the tables of it that
 | `data money: measure` | The measure `money`, with a dimension of its own. The declaring definition holds a table of it. |
 | `-> unit eur: 1.00` | A row `eur` of that table, with the size `1.00`. |
 | `-> unit gbp: rate` (a data or rule of type number) | A row `gbp` of that table, with the size `rate`, an expression of the declaring definition. The size is data, and may differ per instance. |
-| `-> unit eur_per_hour: eur/hour`, `-> unit kilonewton: 1000 kilogram * meter / second^2` | A row of the table of a derived measure. The front end takes the factors and the exponents of the derived measure from the factors of its compound units (the measures of the units named, each to its exponent, negative after `/`), and a coefficient is the number written, 1 when none. The size of such a row is the combination of the units named, `unit(...)`, or the coefficient times it, `mul(n, unit(...))`, an amount of the derived measure; its factors are those of the measure, in any order (`Program.FactorSize`, required by `Program.SizeOk`). |
+| `-> unit eur_per_hour: eur/hour`, `-> unit kilonewton: 1000 kilogram * meter / second^2` | A row of a derived measure. Resolve and normalize the factors as described below. Write the size as `unit(fs)` or `mul(n, unit(fs))`, where `n` is the numeric coefficient. |
 | `-> trait duration`, `-> trait calendar` | The table is of the measure of the duration, or of the calendar period, whose units `second`, with `microsecond`, and `month` have the sizes of 6.4. Without a trait a measure is a measure of its own dimension. |
 | A child that adds units to a parent type | The same measure. The child's table has the parent's rows and the ones it adds. A value of the child type is of the parent type, and shows only the parent's units in a response. |
 | `data price: shop.money` | The measure of that declaration, so the same measure: its tables in different instances are linked by the shared unit (`Program.Linked`). |
 
-Every measure has a unit of constant size: a plain number, or a combination of such units (`Program.Linked`). A measure whose units all take their sizes from data is rejected by the IR (`WellTyped`); the front end reports it with its span. A size that is not greater than zero is the violation `scalePositive` where it is read.
+**Base measures.** For a measure with its own dimension, [Program.Linked](lean/Specification/Ir/Static.lean) requires a constant numeric unit if there are any tables. The tables must connect by shared unit names with the same literal size, possibly through other tables. This also applies across versions. A nonpositive literal size fails planning. A computed size that is not positive raises `scalePositive` when read.
 
-**Versions of a table.** The tables of one measure in different versions of a spec share at least one unit of one name and one constant size, directly or through a chain (`Program.Linked`). A measure whose versions have no such unit is a front-end error that names the versions.
+**Derived measures.** The following is the lowering contract to implement and prove. The IR already checks [MeasureOk, FactorSize and SizeOk](lean/Specification/Ir/Static.lean). A derived measure has one list of measure and exponent pairs. Each row must use that list up to permutation, including multiplicity. Matching dimensions alone do not satisfy this check.
+
+1. Resolve each occurrence to its defining instance, measure and unit before expansion. Keep the original occurrence and declaration spans. Detect a cycle in the definitions used for expansion and report its path. A reference to an earlier unit of the same measure need not be a cycle.
+2. Compute a canonical **dimension** for comparison. Expand derived measures down to measures of their own dimension, multiply exponents along each path, negate divisor exponents, add exponents of equal base measures and remove zero totals. Order this comparison vector by resolved base measure identity. Check the existing IR bounds, including the nonempty dimension of a derived measure. Compare all rows of a measure against the same vector.
+3. Separately construct the **ordered size expression**. Use one common factor multiset for the table. Preserve each row’s written evaluation order and the full instance of each unit. A decimal coefficient is exact. When expanding an unconditionally constant abbreviation, raise its coefficient to the enclosing exponent and combine it with the outer coefficient using exact arithmetic. Only fold operations proved to succeed within the IR limits. Keep an unexpanded factor when it is already in the common form and expanding it would lose a read.
+4. Emit the row with the common factor list and the row's actual unit references. Generate the corresponding annotations and lower unit ranks on dependencies. Pass the result through ordinary planning. The front end has to justify every rewrite that changes the order, number or identity of reads, the first arithmetic failure or the subject of a violation. A dimension equality is insufficient. Report the conflicting rows and spans if there is no semantics-preserving common form. Never substitute a constant for a data-dependent size.
+
+For example, with `newton = kilogram * meter / second^2` and constant positive base sizes, the abbreviation `kilonewton = 1000 newton` expands to the same factors with coefficient 1000. Likewise `newton * meter` and `kilogram * meter^2 / second^2` have the same dimension. Combining the two meter factors requires the same resolved unit and proof that the rewrite preserves arithmetic limits and observable dependencies. The product in [unit_product](src/eval/units.rs) can fail at an intermediate power or multiplication.
+
+For a counterexample to cancellation by dimension alone, consider two units of money with different exchange rates. Their quotient has zero money exponent, yet its value still depends on both rates. Even dividing a unit by itself can read a missing or invalid rate. Keep those reads and their order in the emitted expression. The front-end proof must cover supplied, missing and invalid rates, nested powers, alias cycles, distinct instances and exact-limit failures, as well as equality on successful constant examples.
 
 **Full names.** The IR names every unit in full: instance, measure and unit (`Expr.unit`). The front end writes the full name for every shorthand by the rules of 6.1, and never leaves a name for the IR to resolve.
 
@@ -215,7 +224,7 @@ The IR has no date and no time (`VERIFIED.md`, Decisions). The surface has the t
 
 **Arithmetic.** `d + x` and `d - x` for a date or a time `d` and a duration `x` is `r = add(⟦d⟧, ⟦x⟧)` or `sub(⟦d⟧, ⟦x⟧)` under `choose(r; invalid_range(r) ⇒ violate(date_out_of_range, [r]); not_whole(r) ⇒ violate(not_whole_microseconds, [r]))`, with the range of a time for a time and the goal `time_out_of_range`. A difference `a - b` of two dates, or of two times, is `sub(⟦a⟧, ⟦b⟧)`, a duration. So a computed date is valid or a violation, wherever it is made.
 
-**The calendar.** A program that reads dates or calendar periods has these definitions, which the front end synthesizes and calls by an application closed below (`Program.ClosedBelow`); each definition that reads `unit(self, duration, second)` or `unit(self, period, month)` has its table of the duration or of the calendar period. Their meaning is the calendar's own, proven of the lowering in work of its own.
+**The calendar.** A program that reads dates or calendar periods has these definitions, which the front end must synthesize and call by an application closed below (`Program.ClosedBelow`); each definition that reads `unit(self, duration, second)` or `unit(self, period, month)` has its table of the duration or of the calendar period. Their meaning is the calendar's own, proven of the lowering in work of its own.
 
 `Calendar(at, offset)`, with `at` a `date` and `offset` a number, has the members:
 
@@ -274,6 +283,8 @@ An instant of a local day `k` and clock `σ` is `(86400 · k + σ - 60 · offset
 | `-> key a, b` on a list expression | The key lowering of section 3. |
 
 ## 7. Temporal versions
+
+Implementation and proof of version selection are deferred. This section records the proposed lowering for later work.
 
 A spec name `n` has dated versions `n@d₁ … n@dₖ`, ordered by their effective-from dates `d₁ < … < dₖ`, and at most one version without a date, `n@-`, which starts at the beginning of time. `V(n)` is the set of all versions of `n`: the dated ones, and `n@-` when it exists. Versions are different specs: each version is one IR definition, and nothing ties two versions together except a use that selects among them.
 
@@ -458,5 +469,5 @@ The IR checker returns every violated premise of its derivation, per expression 
 
 | Gap | Needed |
 |---|---|
-| The size of a row of a derived measure's table | `Program.SizeOk` gives sizes that are numbers, and a combination of units is an amount. A decision on how a named compound unit's size is written (2.1). |
+| Derived-unit lowering | Implement and prove the normalization contract in 2.1. The IR already admits amount-valued sizes for derived measures. |
 | The offset of a date or time written without one, and of a date written as a day in a request | A decision: data, supplied by the host or written by the author (1, 9). |

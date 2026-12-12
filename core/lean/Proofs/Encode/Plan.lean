@@ -20,13 +20,16 @@ theorem encodeLimits : EncodeLimits := by
 /-- Rust data stand for the program, the annotations and the limits. -/
 theorem exists_planData (P : Program) (A : Annotations) (L : Limits) (hP : P.Representable)
     (hA : Annotations.Representable P A) (hL : L.Representable) :
-    ∃ d : PlanData, PlanRep d P A L ∧ d.program.exprs.nodes.val.length < nameLimit := by
-  obtain ⟨rp, hrep, hwf, hlen⟩ := exists_program hP.1 P hP.2.1 hP.2.2.1
+    ∃ d : PlanData, PlanRep d P A L ∧ d.program.exprs.nodes.val.length < nameLimit ∧
+      d.program.exprs.slots.val.length ≤ max 16 (4 * d.program.exprs.nodes.val.length) := by
+  obtain ⟨rp, hrep, hwf, hlen, hsl⟩ := exists_program hP.1 P hP.2.1 hP.2.2.1
   obtain ⟨ra, har, hwa, hsp⟩ := exists_annotations hP.1 P A hP.2.1 hP.2.2.1 hA
   obtain ⟨rl, hrl⟩ := encodeLimits L hL
-  exact ⟨⟨rp, ra, rl⟩, ⟨hrep, hwf, har, hwa, hsp, hrl⟩, hlen⟩
+  exact ⟨⟨rp, ra, rl⟩, ⟨hrep, hwf, har, hwa, hsp, hrl⟩, hlen, hsl⟩
 
-theorem encodePlan : EncodePlan := fun P A L hP hA hL => exists_planData P A L hP hA hL
+theorem encodePlan : EncodePlan := fun P A L hP hA hL =>
+  let ⟨d, hd, hlen, _⟩ := exists_planData P A L hP hA hL
+  ⟨d, hd, hlen⟩
 
 theorem encodeStatic : EncodeStatic := ⟨encodePlan, encodeLimits⟩
 

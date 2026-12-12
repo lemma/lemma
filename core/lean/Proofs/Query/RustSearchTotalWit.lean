@@ -249,7 +249,7 @@ theorem witnesses_ext_step (H : Hyp w A L) (hRF : RowsFixed w) {R : Place → AR
     {rs : List Place} {N : Memo} (hW : WitMemo w.ctx R m rs N)
     (hdom : ∀ ρ x, N ρ = some x → ρ ∈ rs) (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ))
     (hg : ∀ ρ ∈ rs, GoodP w A ρ) {π : Place} (hgπ : GoodP w A π) (hel : ¬ π.IsElement)
-    (hfam : Searched π.expr ∨ Folded π.expr)
+    (hfam : SearchFam π.expr)
     (hst : m = .cond → (∃ os, π.expr = .and os ∨ π.expr = .or os) ∨
       ∃ d bs ty, π.expr = .choose d bs ty)
     (hsize : ∀ mm u, π.expr = .sizeOf mm u → π.frame = π.frame.instance.sizeFrame ∧

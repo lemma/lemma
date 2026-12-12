@@ -54,7 +54,10 @@ theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L
       omega
     obtain ⟨⟨s, heap1⟩, hrun, hgrew, rs, o, hs, hdone⟩ := s1_spec_exists
       (step_apply_char hI heap place d n (alloc.vec.Vec.deref args) fl nl ars Φ hwf hwe
-        (by simpa using hlen) hfr hd hnn (by simpa [s1_deref_val] using ha))
+        (by simpa using hlen) hfr hd hnn (by simpa [s1_deref_val] using ha)
+        (by
+          rw [s1_deref_val, hal]
+          simpa [Expr.parts] using hR.1.2.2.1.2.2.2.2.2.2.2.1 _ hhas))
     simp only at hgrew hs hdone
     subst hs
     have hexec : eval.steps.step ctx heap memo place 0#usize = ok (.Done rs o, heap1) := by

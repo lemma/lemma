@@ -870,14 +870,15 @@ theorem elemList?_isElement {π lp : Place} (h : elemList? π = some lp) : π.Is
 /-- Every outcome of a place is in the closure of the outcomes of its rules, when the outcomes of
 its abstract step are in `S` or those of `given_rules`. -/
 theorem mayOut_rule {π : Place} {S : Outcome → Prop}
-    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o) :
+    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ PickOut w π o) :
     ∀ {o}, MayOut w π o → Clo (RuleOut w S π) o := by
   intro o h
   match h with
   | .step hA hr =>
-    rcases hS2 _ ⟨_, _, hA, hr⟩ with h | h
+    rcases hS2 _ ⟨_, _, hA, hr⟩ with h | h | h
     · exact clo_sub (Or.inl (Or.inl (Or.inl (Or.inl h))))
     · exact clo_sub (Or.inl (Or.inl (Or.inl (Or.inr h))))
+    · exact clo_sub (Or.inl (Or.inr h))
   | .free h₁ hp hv => exact clo_free (mayOut_rule hS2 h₁) hp hv
   | .split h₁ h₂ ha hv => exact clo_split (mayOut_rule hS2 h₁) (mayOut_rule hS2 h₂) ha hv
   | .opened hb hD hm hs hv =>
@@ -921,7 +922,7 @@ theorem rule_mayOut {π : Place} {S : Outcome → Prop} (hS1 : ∀ o, S o → Ma
 
 /-- **The outcomes of a place** are the closure of the outcomes of its rules. -/
 theorem mayOut_iff {π : Place} {S : Outcome → Prop} (hS1 : ∀ o, S o → MayOut w π o)
-    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o) (o : Outcome) :
+    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ PickOut w π o) (o : Outcome) :
     MayOut w π o ↔ Clo (RuleOut w S π) o := by
   refine ⟨mayOut_rule hS2, ?_⟩
   rintro (h | ⟨hs, hv⟩)
@@ -1232,7 +1233,7 @@ outcomes of `π` that holds every outcome of `AStep` but those that `given_rules
 records it reads are exact. -/
 theorem aComputeRep_exact {π : Place} {S : Outcome → Prop} {st : ARep} {R : Place → ARec}
     (hst : Exact (Clo S) st) (hS1 : ∀ o, S o → MayOut w π o)
-    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o) (hR : ReadsExact w R π) :
+    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ PickOut w π o) (hR : ReadsExact w R π) :
     Exact (MayOut w π) (aComputeRep w st R π) :=
   exact_congr (fun o => (mayOut_iff hS1 hS2 o).symm)
     (bodyRep_exact hR (pickRep_exact hR (elementRep_exact hR (givenRep_exact hst))))
@@ -1241,7 +1242,7 @@ theorem aComputeRep_exact {π : Place} {S : Outcome → Prop} {st : ARep} {R : P
 `ARec.Rep` for the rep that `compute` builds. -/
 theorem aComputeRep_top {π : Place} {S : Outcome → Prop} {st : ARep} {R : Place → ARec}
     (hst : Exact (Clo S) st) (hS1 : ∀ o, S o → MayOut w π o)
-    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o) (hR : ReadsExact w R π) :
+    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ PickOut w π o) (hR : ReadsExact w R π) :
     ((∃ p, aComputeRep w st R π = .top p) ↔ MayBePresent w π) ∧
     (∀ r, aComputeRep w st R π = .single r → r.Rigid ∧ ∀ o, MayOut w π o ↔ o = .val r) ∧
     (∀ f p, aComputeRep w st R π = .plain f p →

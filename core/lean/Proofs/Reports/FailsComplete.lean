@@ -59,19 +59,20 @@ theorem failsComplete : FailsComplete := by
     · intro h
       by_cases h1 : P.bound A L.rows ≤ L.steps
       · by_cases h2 : P.bound A L.rows ≤ longest
-        · by_cases h3 : P.queryRoom A L.rows ≤ Room.roomCap
+        · by_cases h3 : RankedProgram P A → P.queryRoom A L.rows ≤ Room.roomCap
           · have h4 : ¬ P.HnfRoom A := fun h4 => h ⟨h1, h2, h3, h4⟩
             simp only [Program.HnfRoom, not_forall] at h4
             obtain ⟨d, l, D, m, dim, hD, hm, hdim, hr⟩ := h4
             exact ⟨.unitSpanTooLarge d l,
               Or.inr (Or.inr (Or.inr ⟨d, l, D, m, dim, rfl, hD, hm, hdim, hr⟩))⟩
-          · exact ⟨.roomAboveLimit, Or.inr (Or.inr (Or.inl ⟨rfl, h3⟩))⟩
+          · obtain ⟨hr, h3⟩ := not_imp.mp h3
+            exact ⟨.roomAboveLimit, Or.inr (Or.inr (Or.inl ⟨rfl, hr, h3⟩))⟩
         · exact ⟨.boundAboveLongest, Or.inr (Or.inl ⟨rfl, h2⟩)⟩
       · exact ⟨.boundAboveSteps, Or.inl ⟨rfl, h1⟩⟩
-    · rintro ⟨c, ⟨rfl, h1⟩ | ⟨rfl, h2⟩ | ⟨rfl, h3⟩ | ⟨d, l, D, m, dim, rfl, hD, hm, hdim, hr⟩⟩ h
+    · rintro ⟨c, ⟨rfl, h1⟩ | ⟨rfl, h2⟩ | ⟨rfl, hk, h3⟩ | ⟨d, l, D, m, dim, rfl, hD, hm, hdim, hr⟩⟩ h
       · exact h1 h.1
       · exact h2 h.2.1
-      · exact h3 h.2.2.1
+      · exact h3 (h.2.2.1 hk)
       · exact hr (h.2.2.2 d l D m dim hD hm hdim)
   | .scope, .member d l =>
     simp only [Spot.Holds, Spot.Fails]
@@ -81,10 +82,10 @@ theorem failsComplete : FailsComplete := by
       apply h
       intro D m hD hm
       by_contra hq
-      obtain ⟨c, hc⟩ := (Program.not_scopeOk_iff P d m.expr (A.member d l)).mp hq
+      obtain ⟨c, hc⟩ := (Program.not_scopeOk_iff P A d m.expr (A.member d l)).mp hq
       exact h' ⟨c, D, m, hD, hm, hc⟩
     · rintro ⟨c, D, m, hD, hm, hc⟩ h
-      exact (Program.not_scopeOk_iff P d m.expr (A.member d l)).mpr ⟨c, hc⟩ (h D m hD hm)
+      exact (Program.not_scopeOk_iff P A d m.expr (A.member d l)).mpr ⟨c, hc⟩ (h D m hD hm)
   | .ranking, .member d l =>
     simp only [Spot.Holds, Spot.Fails]
     constructor
@@ -133,10 +134,10 @@ theorem failsComplete : FailsComplete := by
       apply h
       intro D t r hD ht hm hr hn
       by_contra hq
-      obtain ⟨c, hc⟩ := (Program.not_scopeOk_iff P d r.size (A.size d m u)).mp hq
+      obtain ⟨c, hc⟩ := (Program.not_scopeOk_iff P A d r.size (A.size d m u)).mp hq
       exact h' ⟨c, D, t, r, hD, ht, hm, hr, hn, hc⟩
     · rintro ⟨c, D, t, r, hD, ht, hm, hr, hn, hc⟩ h
-      exact (Program.not_scopeOk_iff P d r.size (A.size d m u)).mpr ⟨c, hc⟩ (h D t r hD ht hm hr hn)
+      exact (Program.not_scopeOk_iff P A d r.size (A.size d m u)).mpr ⟨c, hc⟩ (h D t r hD ht hm hr hn)
   | .ranking, .size d m u =>
     simp only [Spot.Holds, Spot.Fails]
     constructor

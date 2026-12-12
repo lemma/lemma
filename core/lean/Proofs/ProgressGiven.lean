@@ -550,12 +550,52 @@ end Framing
 
 /-! ## The step of a `given` -/
 
-theorem stepEx_given {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop}
-    {π : Place} {M : Memo} (E : PEnvB c A L Lower Fr Inv π M) (hW : WalkRules c M) {Φ : Frame} {e : Expr}
-    {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩)
-    (h : At c A Φ e d Γ ns a T) (hf : Fam.given e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
-  obtain ⟨l, fb, rfl⟩ : ∃ l fb, e = .given l fb := by
-    cases e <;> first | exact ⟨_, _, rfl⟩ | exact hf.elim
+/-- What the step of a `given` reads: the member it is of, the place of an argument that is an
+expression, the fallback when nothing is supplied, and the walk of a supplied value, each place read
+obeying `Rd`. -/
+structure GivenReads (c : Ctx) (M : Memo) (Rd : Place → Prop) (Φ : Frame) (l : Nat)
+    (fb : Option Expr) : Prop where
+  member : ∃ (D : Definition) (m : MemberDecl), c.prog.definitions[Φ.instance.definition]? = some D ∧
+    D.member l = some m
+  argument : ∀ (e' : Expr) (Φ' : Frame), Φ.instance.argument l = some (.pending e' Φ') →
+    Rd ⟨Φ', e'⟩ ∧ ∃ o, M ⟨Φ', e'⟩ = some o
+  fallback : ∀ f, fb = some f → Φ.instance.argument l = none →
+    c.req (Φ.instance.path ++ [.label l]) = none → Rd ⟨Φ, f⟩ ∧ ∃ o, M ⟨Φ, f⟩ = some o
+  supplied : ∀ (rv : ReqVal) (D : Definition) (m : MemberDecl), Φ.instance.argument l = none →
+    c.req (Φ.instance.path ++ [.label l]) = some rv →
+    c.prog.definitions[Φ.instance.definition]? = some D → D.member l = some m →
+    ∃ rr o, ReadsSup c M Φ Φ.instance l m.ty m.ty rv rr o ∧ ∀ r ∈ rr, Rd r
+
+theorem stepG_given {c : Ctx} {M : Memo} {Rd : Place → Prop} {Φ : Frame} {l : Nat}
+    {fb : Option Expr} (G : GivenReads c M Rd Φ l fb) :
+    ∃ rs o, Step c M ⟨Φ, .given l fb⟩ rs o ∧ ∀ r ∈ rs, Rd r := by
+  obtain ⟨D, m, hD, hmem⟩ := G.member
+  cases harg : Φ.instance.argument l with
+  | some t =>
+    cases t with
+    | ready v => exact ⟨[], _, Step.givenBound harg Forces.ready, by simp⟩
+    | pending e' Φ' =>
+      obtain ⟨hr, o, ho⟩ := G.argument e' Φ' harg
+      exact ⟨[⟨Φ', e'⟩], o, Step.givenBound harg (Forces.pending ho), by simpa using hr⟩
+  | none =>
+    cases hr : c.req (Φ.instance.path ++ [.label l]) with
+    | none =>
+      cases fb with
+      | none => exact ⟨[], _, Step.givenPresent harg hr, by simp⟩
+      | some e1 =>
+        obtain ⟨hl, o, ho⟩ := G.fallback e1 rfl harg hr
+        exact ⟨[⟨Φ, e1⟩], o, Step.givenFallback harg hr ho, by simpa using hl⟩
+    | some rv =>
+      obtain ⟨rr, o, hrs, hR⟩ := G.supplied rv D m harg hr hD hmem
+      exact ⟨rr, o, Step.givenSupplied harg hD hmem hr hrs, hR⟩
+
+/-- **What the step of a framed `given` reads**, from `PEnvB` and the walk of the memo. -/
+theorem PEnvB.givenReads {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop}
+    {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place} {M : Memo}
+    (E : PEnvB c A L Lower Fr Inv π M) (hW : WalkRules c M) {Φ : Frame} {l : Nat}
+    {fb : Option Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty}
+    (hπ : π = ⟨Φ, .given l fb⟩) (h : At c A Φ (.given l fb) d Γ ns a T) :
+    GivenReads c M (fun r => Lower r π ∧ Fr r) Φ l fb := by
   subst hπ
   have hAt := h
   obtain ⟨hF, hocc, ht⟩ := h
@@ -571,87 +611,91 @@ theorem stepEx_given {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place →
   obtain ⟨T', -, hP⟩ := Typed.principal ht
   cases hP with
   | given hT hfb =>
-    cases harg : Φ.instance.argument l with
-    | some t =>
-      cases t with
-      | ready v => exact ⟨[], _, Step.givenBound harg Forces.ready, by simp⟩
-      | pending e' Φ' =>
-        have hth := argument_ty hF hD hmem harg
-        have hfr : FramedG c A ⟨Φ', e'⟩ := by
-          cases hth with
-          | pending hf' ho ht' _ _ => exact FramedG.of_typed ⟨_, _, _, _, hf', ho, _, ht'⟩
-        have hl : Lower ⟨Φ', e'⟩ ⟨Φ, .given l fb⟩ ∧ Fr ⟨Φ', e'⟩ :=
-          E.spec.argument Φ l fb e' Φ' D m d ⟨d, []⟩ [] a T M E.inv E.minv hAt harg hDi hmem
-            hth
-        obtain ⟨o, ho, -⟩ := E.get hfr hl.2 hl.1
-        refine ⟨[⟨Φ', e'⟩], o, Step.givenBound harg (Forces.pending ho), ?_⟩
-        intro r hr; simp at hr; subst hr; exact hl
-    | none =>
-      cases hr : c.req (Φ.instance.path ++ [.label l]) with
-      | none =>
-        cases fb with
-        | none => exact ⟨[], _, Step.givenPresent harg hr, by simp⟩
-        | some e1 =>
-          obtain ⟨pa, hpa⟩ : ∃ pa, a.parts = [pa] := by
-            obtain ⟨F, bb, hLong⟩ := infra.occLong c A L d ⟨d, []⟩ [] (.given l (some e1)) a
-              E.setup hocc
-            have hlenfb : (some e1).toList.length = a.parts.length := by
-              cases hLong with
-              | node hlen hloc h => simpa [Expr.parts] using hlen.symm
-            match hpl : a.parts, hlenfb with
-            | [pa], _ => exact ⟨pa, rfl⟩
-          have hfr : FramedG c A ⟨Φ, e1⟩ :=
-            FramedG.of_typed ⟨d, ⟨d, []⟩, pa, [], hF, Occ.fallback hocc (by simp [hpa]), _,
-              hfb e1 rfl⟩
-          have hl : Lower ⟨Φ, e1⟩ ⟨Φ, .given l (some e1)⟩ ∧ Fr ⟨Φ, e1⟩ :=
-            E.spec.fallback Φ l e1 d ⟨d, []⟩ [] a T M E.inv E.minv hAt harg hr
-          obtain ⟨o, ho, -⟩ := E.get hfr hl.2 hl.1
-          refine ⟨[⟨Φ, e1⟩], o, Step.givenFallback harg hr ho, ?_⟩
-          intro r hr'; simp at hr'; subst hr'; exact hl
-      | some rv =>
-        have hsnd : SoundIn c A M := OkO.sound fun π' o ho => (E.memo.2 π' o ho).2
-        let Pf : Key → Prop := fun q => ∃ q0, rv.NamesKey q0 ∧ q <+: q0
-        let SzD : Key → Nat → Nat → Prop := fun q m u => rv.NamesUnit q m u
-        have hpc : ∀ p r, Pf (p ++ r) → Pf p := fun p r ⟨q0, hq0, hpre⟩ =>
-          ⟨q0, hq0, (List.prefix_append p r).trans hpre⟩
-        have hApp : ∀ p i rs n l' f args, Pf (p ++ [.application n]) → InstanceAt c M p i rs →
-            c.evidence.application i.definition n = some (l', .apply f n args) →
-            ∃ o, M ⟨i.frameOf l', .apply f n args⟩ = some o := by
-          intro p i rs n l' f args ⟨q0, hq0, hpre⟩ hi happ
-          have hiT := infra.instanceAtTyped c A L M p i rs E.setup hsnd hi
-          have hl := E.spec.suppliedApp Φ l fb rv d ⟨d, []⟩ [] a T M E.inv E.minv q0 p i rs n l' f args
-            hAt E.memo harg hr hq0 hpre hi hiT happ
-          obtain ⟨o, ho, -⟩ := E.get (app_place_framed E.setup hiT happ) hl.2 hl.1
-          exact ⟨o, ho⟩
-        have hRow : ∀ p i rs l' j D' m', Pf (p ++ [.label l', .position j]) → InstanceAt c M p i rs →
-            c.prog.definitions[i.definition]? = some D' → D'.member l' = some m' →
-            ((∃ k, c.req (p ++ [.label l']) = some (.rows k)) ∨ (c.req (p ++ [.label l']) = none ∧ m'.expr = .given l' none)) →
-            i.argument l' = none →
-            ∃ o, M ⟨i.frame l', m'.expr⟩ = some o := by
-          intro p i rs l' j D' m' ⟨q0, hq0, hpre⟩ hi hD' hm' hcond hargn
-          have hiT := infra.instanceAtTyped c A L M p i rs E.setup hsnd hi
-          have hl := E.spec.suppliedRow Φ l fb rv d ⟨d, []⟩ [] a T M E.inv E.minv q0 p i rs l' j D' m'
-            hAt E.memo harg hr hq0 hpre hi hiT hD' hm' hcond hargn
-          obtain ⟨o, ho, -⟩ := E.get (row_place_framed E.setup hiT hD' hm') hl.2 hl.1
-          exact ⟨o, ho⟩
-        have hsz : SizesDefinedOn c M Φ.instance.definition l SzD := by
-          intro q j rs m' u dd e' hnu hi hsite hsize hrank
-          have hiT := infra.instanceAtTyped c A L M q j rs E.setup hsnd hi
-          have hdj := instanceAt_definition infra E.setup hsnd hi dd hsite
-          have hl := E.spec.suppliedSize Φ l fb rv d ⟨d, []⟩ [] a T M E.inv E.minv q j rs m' u dd e'
-            hAt E.memo harg hr hnu hi hiT hsite hsize hrank hdj
-          obtain ⟨D'', hD'', hszz⟩ := Option.bind_eq_some_iff.mp hsize
-          obtain ⟨o, ho, hok⟩ := E.get (Or.inr ⟨m', u, j, rfl, hiT, D'', e', by rw [hdj]; exact hD'', hszz⟩) hl.2 hl.1
-          exact ⟨o, ho, fun v hv => hok.2.2 j.sizeFrame m' u v rfl hv⟩
-        have hPf : ∀ n' fs, rv.HasAmount n' fs → ∀ f ∈ fs, Pf f.1 ∧ SzD f.1 f.2.1 f.2.2.1 := by
-          intro n' fs hh f hfm
-          refine ⟨⟨f.1, ⟨n', fs, hh, List.mem_map_of_mem hfm⟩, List.prefix_refl _⟩,
-            ⟨n', fs, f.2.2.2, hh, hfm⟩⟩
-        obtain ⟨rr, o, hrs⟩ := readsSup_exists' E.setup hW Pf hpc SzD hApp hRow Φ Φ.instance l
-          m.ty hsz (sizeOf rv + 1) rv m.ty (Nat.lt_succ_self _) hPf
-        refine ⟨rr, o, Step.givenSupplied harg hDi hmem hr hrs, ?_⟩
-        intro r hr'
-        obtain ⟨o', ho'⟩ := readsSup_defd hrs r hr'
-        exact ⟨lower_of_some E.memo.1 ho', E.memoFr _ _ ho'⟩
+  refine ⟨⟨D, m, hDi, hmem⟩, ?_, ?_, ?_⟩
+  · intro e' Φ' harg
+    have hth := argument_ty hF hD hmem harg
+    have hfr : FramedG c A ⟨Φ', e'⟩ := by
+      cases hth with
+      | pending hf' ho ht' _ _ => exact FramedG.of_typed ⟨_, _, _, _, hf', ho, _, ht'⟩
+    have hl : Lower ⟨Φ', e'⟩ ⟨Φ, .given l fb⟩ ∧ Fr ⟨Φ', e'⟩ :=
+      E.spec.argument Φ l fb e' Φ' D m d ⟨d, []⟩ [] a T M E.inv E.minv hAt harg hDi hmem hth
+    obtain ⟨o, ho, -⟩ := E.get hfr hl.2 hl.1
+    exact ⟨hl, o, ho⟩
+  · intro e1 hfb1 harg hr
+    subst hfb1
+    obtain ⟨pa, hpa⟩ : ∃ pa, a.parts = [pa] := by
+      obtain ⟨F, bb, hLong⟩ := infra.occLong c A L d ⟨d, []⟩ [] (.given l (some e1)) a
+        E.setup hocc
+      have hlenfb : (some e1).toList.length = a.parts.length := by
+        cases hLong with
+        | node hlen hloc h => simpa [Expr.parts] using hlen.symm
+      match hpl : a.parts, hlenfb with
+      | [pa], _ => exact ⟨pa, rfl⟩
+    have hfr : FramedG c A ⟨Φ, e1⟩ :=
+      FramedG.of_typed ⟨d, ⟨d, []⟩, pa, [], hF, Occ.fallback hocc (by simp [hpa]), _,
+        hfb e1 rfl⟩
+    have hl : Lower ⟨Φ, e1⟩ ⟨Φ, .given l (some e1)⟩ ∧ Fr ⟨Φ, e1⟩ :=
+      E.spec.fallback Φ l e1 d ⟨d, []⟩ [] a T M E.inv E.minv hAt harg hr
+    obtain ⟨o, ho, -⟩ := E.get hfr hl.2 hl.1
+    exact ⟨hl, o, ho⟩
+  · intro rv D' m' harg hr hD' hm'
+    rw [hDi] at hD'
+    cases hD'
+    rw [hmem] at hm'
+    cases hm'
+    have hsnd : SoundIn c A M := OkO.sound fun π' o ho => (E.memo.2 π' o ho).2
+    let Pf : Key → Prop := fun q => ∃ q0, rv.NamesKey q0 ∧ q <+: q0
+    let SzD : Key → Nat → Nat → Prop := fun q m u => rv.NamesUnit q m u
+    have hpc : ∀ p r, Pf (p ++ r) → Pf p := fun p r ⟨q0, hq0, hpre⟩ =>
+      ⟨q0, hq0, (List.prefix_append p r).trans hpre⟩
+    have hApp : ∀ p i rs n l' f args, Pf (p ++ [.application n]) → InstanceAt c M p i rs →
+        c.evidence.application i.definition n = some (l', .apply f n args) →
+        ∃ o, M ⟨i.frameOf l', .apply f n args⟩ = some o := by
+      intro p i rs n l' f args ⟨q0, hq0, hpre⟩ hi happ
+      have hiT := infra.instanceAtTyped c A L M p i rs E.setup hsnd hi
+      have hl := E.spec.suppliedApp Φ l fb rv d ⟨d, []⟩ [] a T M E.inv E.minv q0 p i rs n l' f args
+        hAt E.memo harg hr hq0 hpre hi hiT happ
+      obtain ⟨o, ho, -⟩ := E.get (app_place_framed E.setup hiT happ) hl.2 hl.1
+      exact ⟨o, ho⟩
+    have hRow : ∀ p i rs l' j D' m', Pf (p ++ [.label l', .position j]) → InstanceAt c M p i rs →
+        c.prog.definitions[i.definition]? = some D' → D'.member l' = some m' →
+        ((∃ k, c.req (p ++ [.label l']) = some (.rows k)) ∨ (c.req (p ++ [.label l']) = none ∧ m'.expr = .given l' none)) →
+        i.argument l' = none →
+        ∃ o, M ⟨i.frame l', m'.expr⟩ = some o := by
+      intro p i rs l' j D' m' ⟨q0, hq0, hpre⟩ hi hD' hm' hcond hargn
+      have hiT := infra.instanceAtTyped c A L M p i rs E.setup hsnd hi
+      have hl := E.spec.suppliedRow Φ l fb rv d ⟨d, []⟩ [] a T M E.inv E.minv q0 p i rs l' j D' m'
+        hAt E.memo harg hr hq0 hpre hi hiT hD' hm' hcond hargn
+      obtain ⟨o, ho, -⟩ := E.get (row_place_framed E.setup hiT hD' hm') hl.2 hl.1
+      exact ⟨o, ho⟩
+    have hsz : SizesDefinedOn c M Φ.instance.definition l SzD := by
+      intro q j rs m' u dd e' hnu hi hsite hsize hrank
+      have hiT := infra.instanceAtTyped c A L M q j rs E.setup hsnd hi
+      have hdj := instanceAt_definition infra E.setup hsnd hi dd hsite
+      have hl := E.spec.suppliedSize Φ l fb rv d ⟨d, []⟩ [] a T M E.inv E.minv q j rs m' u dd e'
+        hAt E.memo harg hr hnu hi hiT hsite hsize hrank hdj
+      obtain ⟨D'', hD'', hszz⟩ := Option.bind_eq_some_iff.mp hsize
+      obtain ⟨o, ho, hok⟩ := E.get (Or.inr ⟨m', u, j, rfl, hiT, D'', e', by rw [hdj]; exact hD'', hszz⟩) hl.2 hl.1
+      exact ⟨o, ho, fun v hv => hok.2.2 j.sizeFrame m' u v rfl hv⟩
+    have hPf : ∀ n' fs, rv.HasAmount n' fs → ∀ f ∈ fs, Pf f.1 ∧ SzD f.1 f.2.1 f.2.2.1 := by
+      intro n' fs hh f hfm
+      refine ⟨⟨f.1, ⟨n', fs, hh, List.mem_map_of_mem hfm⟩, List.prefix_refl _⟩,
+        ⟨n', fs, f.2.2.2, hh, hfm⟩⟩
+    obtain ⟨rr, o, hrs⟩ := readsSup_exists' E.setup hW Pf hpc SzD hApp hRow Φ Φ.instance l
+      m.ty hsz (sizeOf rv + 1) rv m.ty (Nat.lt_succ_self _) hPf
+    refine ⟨rr, o, hrs, ?_⟩
+    intro r hr'
+    obtain ⟨o', ho'⟩ := readsSup_defd hrs r hr'
+    exact ⟨lower_of_some E.memo.1 ho', E.memoFr _ _ ho'⟩
+
+theorem stepEx_given {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop}
+    {π : Place} {M : Memo} (E : PEnvB c A L Lower Fr Inv π M) (hW : WalkRules c M) {Φ : Frame} {e : Expr}
+    {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩)
+    (h : At c A Φ e d Γ ns a T) (hf : Fam.given e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
+  obtain ⟨l, fb, rfl⟩ : ∃ l fb, e = .given l fb := by
+    cases e <;> first | exact ⟨_, _, rfl⟩ | exact hf.elim
+  have G := E.givenReads hW hπ h
+  subst hπ
+  exact stepG_given G
 
 end Lemma.Ir

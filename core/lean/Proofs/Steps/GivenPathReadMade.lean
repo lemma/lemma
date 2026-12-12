@@ -3,6 +3,7 @@ public import Proofs.Steps.GivenPathReadSound
 public import Proofs.Steps.GivenPathReadSite
 public import Proofs.Machine.PrefixSup
 public import Proofs.Steps.ListsIntern
+public import Proofs.Steps.GrowSite
 
 /-! Package F2-C1: `path_read` of a path that the request makes (`PathClass::Made`). -/
 
@@ -56,13 +57,16 @@ def PrSound (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : Lis
           PathRead c (Memo.ofEntries es) k o' rs'
     | .Err p => ∃ πp, PlaceRep ctx.program.exprs.nodes.val heap' p πp
 
-/-- `PrSound` with the growth of the heap (three cells for each part of the key and three more) and
-the cells small. -/
+/-- `PrSound` with the growth of the heap (three cells for each part of the key and three more), the
+cells small, and no cell besides the objects of the factor (`factorObjs`) when the key is the path of
+a site (sl-run-16: then the instances the walk finds are those `instPath` walks to, `iOk_of_site`). -/
 def PrSoundG (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : List Entry) (k : Key)
     (r : core.result.Result ((alloc.vec.Vec eval.outcome.Place) × eval.outcome.Outcome)
       eval.outcome.Place) (heap' : eval.heap.Heap) : Prop :=
   PrSound ctx heap c es k r heap' ∧ heap'.cells.val.length ≤ heap.cells.val.length + 3 * k.length + 3 ∧
-    (CellsSmall heap → CellsSmall heap')
+    (CellsSmall heap → CellsSmall heap') ∧
+    ((∃ d, c.evidence.site k = some d) → ∀ S : List RoomLedger.SObj,
+      (∀ x ∈ RoomCount.factorObjs c k, x ∈ S) → Grow ctx.program.exprs.nodes.val S 0 heap heap')
 
 /-- What `path_read` gives for every `PathRead` of an extension of the memo: the places and the
 outcome when the memo has every place that it reads, and otherwise the first place that it reads
@@ -90,15 +94,20 @@ theorem gv_made_sound (hSegs : GvPathSegments) (hApp : GvApplication)
     ∀ r heap', eval.given.path_read ctx heap memo q .Made = .ok (r, heap') →
       PrSoundG ctx heap c es k r heap' := by
   intro r heap' hr
+  have hIOk : (∃ d, c.evidence.site k = some d) → IOk c (Memo.ofEntries es) k := by
+    rintro ⟨d, hd⟩
+    obtain ⟨-, -, -, -, hSet, -, hAns⟩ := hE
+    exact iOk_of_site hSet hAns ((Ctx.sitesRight c k d).mp hd) hM
   unfold eval.given.path_read at hr
   obtain ⟨⟨ia, heap1⟩, hia, hr⟩ := gv_bind_elim hr
-  obtain ⟨⟨hext, hlen, hwf, hnodes⟩, hsm⟩ := gv_instance_at_sound_small hSegs hApp hE hq hroom _ hia
+  obtain ⟨⟨hext, hlen, hwf, hnodes⟩, hsm, hgr⟩ := gv_instance_at_sound_small hSegs hApp hE hq hroom _ hia
   simp only [uncurry] at hr
   cases ia with
   | Need p =>
     simp only [ok.injEq, Prod.mk.injEq] at hr
     obtain ⟨rfl, rfl⟩ := hr
-    exact ⟨⟨hext, hwf, hnodes⟩, by simp only at hlen; omega, hsm⟩
+    exact ⟨⟨hext, hwf, hnodes⟩, by simp only at hlen; omega, hsm, fun hs S hS =>
+      hgr (hIOk hs) S fun x hx => hS x (walkObjs_sub_factorObjs c k x hx)⟩
   | Found j reads =>
     obtain ⟨I, rs'', hI, hrs, hat, -⟩ := hnodes
     obtain ⟨⟨i1, heap2⟩, hvi, hr⟩ := gv_bind_elim hr
@@ -114,7 +123,10 @@ theorem gv_made_sound (hSegs : GvPathSegments) (hApp : GvApplication)
     obtain ⟨rfl, rfl⟩ := hr
     have hrs' := gv_placesRep_ext hgrew.1 hrs
     refine ⟨⟨(HeapSpec.heapExtends_trans hext hgrew.1), hgrew.2.1, ⟨rs'', .val (.inst I), hrs', .val hvr⟩, ?_⟩,
-      by have := hgrew.2.2.1; simp only at hlen this ⊢; omega, fun hc => hgrew.2.2.2 (hsm hc)⟩
+      by have := hgrew.2.2.1; simp only at hlen this ⊢; omega, fun hc => hgrew.2.2.2 (hsm hc),
+      fun hs S hS => grow_trans (hgr (hIOk hs) S fun x hx => hS x (walkObjs_sub_factorObjs c k x hx))
+        (spec_at (Apply.value_inst_grow heap1 j I hwf (by simp only at hlen; omega) hI
+          (hS _ (inst_mem_factorObjs (hIOk hs k [] I rs'' (by simp) hat)))) hvi).2.2⟩
     intro rs' o' ⟨hrs2, ho2⟩
     obtain rfl := Lists.placesFun hrs' hrs2
     obtain rfl := Lists.outcomeFun (.val hvr) ho2

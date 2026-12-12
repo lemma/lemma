@@ -32,7 +32,8 @@ theorem keeps_finish (W : eval.query.world.World) (t : eval.query.table.PlaceTab
 
 /-- What a call of `recall` gives: the world keeps what the walk keeps, the place is in the table,
 the load grows by at most `recF g`, an `Ok` is the exact record of the place, and an `Err` names the
-place, which is not finished. -/
+place, which is not finished. (`recall_walk` gives more: the record of an `Ok` is that of the place,
+finished, in the world after it, `FinRec`.) -/
 def RecallPost (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : List Key) (g : Nat → Nat)
     (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
     (p : eval.outcome.Place) (π : Place) {α : Type} (P : α → Prop)
@@ -42,7 +43,20 @@ def RecallPost (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : List
     load q.2.1 q.2.2 ps' ≤ recF g (load W heap ps) ∧
     (∀ r, q.1 = .Ok r → P r) ∧ (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π)
 
-/-- **`World::recall`** in the walk. -/
+/-- The padding of `World::id` keeps the finished bits of the places before it. -/
+theorem finished_padded {W W' : eval.query.world.World} {k : Nat} (h : Padded W W' k) {i : Nat}
+    {b : Bool} (hi : W.finished.val[i]? = some b) : W'.finished.val[i]? = some b := by
+  obtain ⟨t, c, s, f, wt, a, rfl, -, -, hf, -⟩ := h
+  exact getElem?_of_prefix (by rw [hf]; exact List.prefix_append _ _) hi
+
+/-- A grown world keeps the finished bits of the places before it. -/
+theorem finished_grown {W W' : eval.query.world.World} (h : Grown W W') {i : Nat} {b : Bool}
+    (hi : W.finished.val[i]? = some b) : W'.finished.val[i]? = some b := by
+  obtain ⟨t, c, s, f, wt, a, r, rfl, -, -, hf, -⟩ := h
+  exact getElem?_of_prefix hf hi
+
+/-- **`World::recall`** in the walk: besides the record, the only place that it finishes is the
+place itself, and it keeps the heap small (`CellsSmall`). -/
 theorem recall_walk {nodes : List ir.program.Node} {w : World} {A : Annotations} {L : Limits}
     (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g)
     (hwe : WfExprs nodes) {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
@@ -51,8 +65,12 @@ theorem recall_walk {nodes : List ir.program.Node} {w : World} {A : Annotations}
     (hroom : recF g (load W heap ps) + 2 ≤ Usize.max) :
     eval.query.world.World.recall W heap p ⦃ q => ∃ ps', Stp nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧
       π ∈ ps' ∧ load q.2.1 q.2.2 ps' ≤ recF g (load W heap ps) ∧
-      (∀ r, q.1 = .Ok r → ∃ a, RecordRep nodes q.2.2 ps' r a ∧ ARec.Rep w π a) ∧
-      (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ⦄ := by
+      (∀ r, q.1 = .Ok r → ∃ a, RecordRep nodes q.2.2 ps' r a ∧ ARec.Rep w π a ∧
+        FinRec nodes q.2.1 q.2.2 ps' π a) ∧
+      (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ∧
+      (∀ i : Nat, W.finished.val[i]? = some false → q.2.1.finished.val[i]? = some true →
+        ps'[i]? = some π) ∧
+      (CellsSmall heap → CellsSmall q.2.2) ⦄ := by
   unfold recF at hroom
   have hS := grows_stepF hg
   have hpl : ps.length ≤ load W heap ps := by unfold load; omega
@@ -81,7 +99,7 @@ theorem recall_walk {nodes : List ir.program.Node} {w : World} {A : Annotations}
     omega
   have hst1 : Stp nodes w wid T W heap ps W1 heap ps1 := by
     obtain ⟨t, cc, ss, ff, wt, aa, rfl, -⟩ := _root_.id hpad
-    exact ⟨heapExtends_refl _, hw, rfl, keeps_padded hpad, rfl, rfl, hpre, h1⟩
+    exact ⟨heapExtends_refl _, hw, rfl, keepsR_padded hpad, rfl, rfl, hpre, h1⟩
   have hc1 : heap.cells.val.length + ps1.length ≤ load W1 heap ps1 := by unfold load; omega
   have hidl : id.val < ps1.length := (List.getElem?_eq_some_iff.mp hid).1
   have hmem : π ∈ ps1 := List.mem_of_getElem? hid
@@ -97,10 +115,12 @@ theorem recall_walk {nodes : List ir.program.Node} {w : World} {A : Annotations}
     cases o with
     | none =>
       refine (spec_ok _).mpr ⟨ps1, hst1, hmem, (hL1.trans hle3).trans hle6, fun r e => ?_,
-        fun e he => ?_⟩
+        fun e he => ?_, fun i h0 h1 => ?_, fun h => h⟩
       · cases e
       · injection he with he
         exact ⟨he.symm, unfin_of hnd hid hb⟩
+      · rw [finished_padded hpad h0] at h1
+        cases h1
     | some c =>
       dsimp only
       obtain ⟨π0, π', v, ks, hπ0, hπ', hv, -, -, -, -, -⟩ := h1.canon id.val c ho
@@ -112,10 +132,12 @@ theorem recall_walk {nodes : List ir.program.Node} {w : World} {A : Annotations}
       cases b1
       · simp only [Bool.false_eq_true, ↓reduceIte]
         refine (spec_ok _).mpr ⟨ps1, hst1, hmem, (hL1.trans hle3).trans hle6, fun r e => ?_,
-          fun e he => ?_⟩
+          fun e he => ?_, fun i h0 h1 => ?_, fun h => h⟩
         · cases e
         · injection he with he
           exact ⟨he.symm, unfin_of hnd hid hb⟩
+        · rw [finished_padded hpad h0] at h1
+          cases h1
       · simp only [↓reduceIte]
         have hvS : v.val.length ≤ load W heap ps := by
           have h1 := h1.swapsLe id.val π v hid hv
@@ -130,15 +152,21 @@ theorem recall_walk {nodes : List ir.program.Node} {w : World} {A : Annotations}
             (stepF g)^[load W heap ps * (4 * (load W heap ps + 1)) + 3] (load W heap ps + 1) :=
           (iterate_mono hS _ hL1).trans (iterate_le_iterate hS hk _)
         refine spec_bind (materialize_spec E hg hK hwe hw h1 ho hb1 hv (by omega)) ?_
-        rintro ⟨W2, heap2⟩ ⟨he2, hw2, ⟨W', t, hgr, hW2, -⟩, ps2, hps2, h2, hl2, hf2⟩
-        dsimp only at he2 hw2 hps2 h2 hl2 hf2 hW2
+        rintro ⟨W2, heap2⟩ ⟨he2, hw2, hcs2, ⟨W', t, hgr, hW2, -, -, r', hrec⟩, ps2, hps2, h2, hl2,
+          hf2⟩
+        dsimp only at he2 hw2 hcs2 hps2 h2 hl2 hf2 hW2
         have hid2 : ps2[id.val]? = some π := getElem?_of_prefix hps2 hid
         have hidl2 : id.val < ps2.length := (List.getElem?_eq_some_iff.mp hid2).1
+        have hfW' : W'.finished.val[id.val]? = some false := by
+          obtain ⟨t', c', s', f', wt', a', r'', hW', -, -, hf', -⟩ := hgr
+          rw [hW']
+          exact getElem?_of_prefix hf' hb
         have hst2 : Stp nodes w wid T W1 heap ps1 W2 heap2 ps2 := by
+          have hk := keepsR_trans (keepsR_grown hgr) (keepsR_finish hfW' hrec)
+          rw [← hW2] at hk
           obtain ⟨t', c', s', f', wt', a', r', rfl, -⟩ := _root_.id hgr
           subst hW2
-          exact ⟨he2, hw2, rfl, keeps_trans (keeps_grown hgr) (keeps_finish _ _ _), rfl, rfl,
-            hps2, h2⟩
+          exact ⟨he2, hw2, rfl, hk, rfl, rfl, hps2, h2⟩
         refine spec_bind (placeTable_record_spec h2.table hidl2) ?_
         intro r hr
         obtain ⟨a, hra, har⟩ := h2.finished id.val π r hid2 hf2 hr
@@ -148,11 +176,19 @@ theorem recall_walk {nodes : List ir.program.Node} {w : World} {A : Annotations}
         refine spec_bind (record_copy_spec hra (by omega)) ?_
         intro r1 hr1
         refine (spec_ok _).mpr ⟨ps2, hst1.trans hst2, List.mem_of_getElem? hid2,
-          (hl2.trans hm3).trans hle6, fun r' e => ?_, fun e he => ?_⟩
+          (hl2.trans hm3).trans hle6, fun r' e => ?_, fun e he => ?_, fun i h0 h1 => ?_, hcs2⟩
         · injection e with e
           subst e
-          exact ⟨a, hr1, har⟩
+          exact ⟨a, hr1, har, id.val, r, hid2, hf2, hr, hra⟩
         · cases he
+        · have h0' := finished_grown hgr (finished_padded hpad h0)
+          by_cases e : id.val = i
+          · subst e
+            exact hid2
+          · rw [hW2] at h1
+            simp only [alloc.vec.Vec.set_val_eq] at h1
+            rw [List.getElem?_set_ne e, h0'] at h1
+            cases h1
   · simp only [↓reduceIte]
     refine spec_bind (placeTable_record_spec h1.table hidl) ?_
     intro r hr
@@ -161,11 +197,13 @@ theorem recall_walk {nodes : List ir.program.Node} {w : World} {A : Annotations}
     refine spec_bind (record_copy_spec hra (by omega)) ?_
     intro r1 hr1
     refine (spec_ok _).mpr ⟨ps1, hst1, hmem, (hL1.trans hle3).trans hle6, fun r' e => ?_,
-      fun e he => ?_⟩
+      fun e he => ?_, fun i h0 h1 => ?_, fun h => h⟩
     · injection e with e
       subst e
-      exact ⟨a, hr1, har⟩
+      exact ⟨a, hr1, har, id.val, r, hid, hb, hr, hra⟩
     · cases he
+    · rw [finished_padded hpad h0] at h1
+      cases h1
 
 /-- **`World::rep`** in the walk: the rep of the exact record of the place. -/
 theorem rep_walk {nodes : List ir.program.Node} {w : World} {A : Annotations} {L : Limits}
@@ -176,23 +214,25 @@ theorem rep_walk {nodes : List ir.program.Node} {w : World} {A : Annotations} {L
     (hroom : recF g (load W heap ps) + 2 ≤ Usize.max) :
     eval.query.world.World.rep W heap p ⦃ q => ∃ ps', Stp nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧
       π ∈ ps' ∧ load q.2.1 q.2.2 ps' ≤ recF g (load W heap ps) ∧
-      (∀ r, q.1 = .Ok r → ∃ a, RepRep nodes q.2.2 r a.rep ∧ ARec.Rep w π a) ∧
-      (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ⦄ := by
+      (∀ r, q.1 = .Ok r → ∃ a, RepRep nodes q.2.2 r a.rep ∧ ARec.Rep w π a ∧
+        FinRec nodes q.2.1 q.2.2 ps' π a) ∧
+      (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ∧ (CellsSmall heap → CellsSmall q.2.2) ⦄ := by
   unfold eval.query.world.World.rep
-  step with recall_walk E hg hK hwe hw h hp hroom as ⟨r, W1, heap1, ps1, hst, hmem, hl, hok, herr⟩
+  step with recall_walk E hg hK hwe hw h hp hroom as
+    ⟨r, W1, heap1, ps1, hst, hmem, hl, hok, herr, _, hsm⟩
   cases r with
   | Ok v =>
     rw [branch_ok', bind_ok]
-    obtain ⟨a, hra, har⟩ := hok v rfl
-    refine (spec_ok _).mpr ⟨ps1, hst, hmem, hl, fun r e => ?_, fun e he => ?_⟩
+    obtain ⟨a, hra, har, hfin⟩ := hok v rfl
+    refine (spec_ok _).mpr ⟨ps1, hst, hmem, hl, fun r e => ?_, fun e he => ?_, hsm⟩
     · injection e with e
       subst e
-      exact ⟨a, hra.1, har⟩
+      exact ⟨a, hra.1, har, hfin⟩
     · cases he
   | Err e =>
     rw [branch_err', bind_ok]
     simp only [from_residual_err', bind_ok]
-    refine (spec_ok _).mpr ⟨ps1, hst, hmem, hl, fun r e => ?_, fun e' he => ?_⟩
+    refine (spec_ok _).mpr ⟨ps1, hst, hmem, hl, fun r e => ?_, fun e' he => ?_, hsm⟩
     · cases e
     · injection he with he
       subst he

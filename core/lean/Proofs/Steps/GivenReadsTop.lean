@@ -54,7 +54,7 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
     (hShapeElem : GvShapeElem) (hShapeTop : GvShapeTop) (hAmount : Helper.readsAmountNamed)
     (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize) :
     Helper.readsTop := by
-  intro ctx heap c L memo es s id Φ I l T rv hE hPd hSz hMem hS hrv hdim hc32 hroom hcs
+  intro ctx heap c L memo es s id Φ I l T rv hE hPd hSz hMem hS hrv hdim hc32 hnm hroom hcs
   obtain ⟨hP, hWP, hwf, hδ, hT⟩ := gvr_env_parts hE
   have hcost := gvr_cost_ge rv
   have hElem := helper_readsElem_proof hRaise hShapeLeaf hShapeElem hAmount hPrim hRU
@@ -78,7 +78,7 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
         rw [HeapSpec.copy_elem_ok]
         simp only [bind_ok]
         exact hElem ctx heap c L memo es _ e id Φ I l (.elem E) E rv hE hPd hSz hMem hS hty hrv hdim
-          hc32 hroom hcs
+          hc32 hnm hroom hcs
       | list _ => simp [TyRep] at hty
       | keyed _ _ => simp [TyRep] at hty
     | List e =>
@@ -107,10 +107,13 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
               have := gs_mem_cost hy
               simp only [ReqVal.cost] at hc32
               omega
+            have hnall : ∀ y ∈ xs, y.Named := by
+              cases hnm with
+              | list hi _ => exact hi
             exact rsf_of_parts
               (fun st heap' hrun => (gvr_list_loop_sound hElem hE hPd hSz hMem hS hel hdimE hit hshape0
-                htot2 hn hall hcs st heap' hrun).1)
-              (gvr_list_loop_complete hElem hE hPd hSz hMem hS hel hdimE hit hshape0 htot2 hn hall hcs)
+                htot2 hn hall hnall hcs st heap' hrun).1)
+              (gvr_list_loop_complete hElem hE hPd hSz hMem hS hel hdimE hit hshape0 htot2 hn hall hnall hcs)
         | @rowsInst dd n0 =>
           cases hrv with
           | @rows _ n' nl h hn' =>

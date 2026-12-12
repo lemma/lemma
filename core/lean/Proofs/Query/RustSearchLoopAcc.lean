@@ -102,11 +102,15 @@ theorem acc_done (hn : WfExprs nodes) (hw : WfHeap nodes heap) {fs : List LFrame
     (hk : K fs = .leaf (.done rs' o')) (hdl : o'.DepthLE lim)
     {reads : Slice eval.outcome.Place} (hr : List.Forall₂ (PlaceRep nodes heap) reads.val rs')
     {o : eval.outcome.Outcome} (ho : OutcomeRep nodes heap o o')
-    (hrs : rs'.length ≤ Cr) (hroomA : n + 3 ≤ Usize.max) (hroomR : n * Cr + Cr + 2 ≤ Usize.max)
+    (hrs : rs'.dedup.length ≤ Cr) (hroomA : n + 3 ≤ Usize.max)
+    (hroomR : ∀ rs : List Place, (∀ ρ, ρ ∈ rs ↔ DoneRead K lim V ρ) → rs.Nodup →
+      rs.length ≤ n * Cr → rs.length + Cr + 2 ≤ Usize.max)
     (h : AccAt nodes heap K lim Cr n V g missing seen) :
     eval.query.astep.Gathered.add g heap reads o ⦃ g' =>
       AccAt nodes heap K lim Cr (n + 1) V' g' missing seen ⦄ := by
   obtain ⟨a, rs, any, ms, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := h
+  have hR := hroomR rs h3 h1.2.1.2.1 h8
+  have hlen := length_readsAdd_distinct h1.2.1.2.1 rs'
   refine spec_mono (gathered_add_spec hn hw h1 hr ho (by omega) (by omega)) ?_
   rintro g' ⟨C, hC, hs⟩
   have heqv : ∀ r s : Value, r.Rigid → s.Rigid →
@@ -144,8 +148,7 @@ theorem acc_done (hn : WfExprs nodes) (hw : WfHeap nodes heap) {fs : List LFrame
     exact ⟨o', (doneOut_insert hV o').mpr (Or.inr ⟨rs', hk, hdl⟩)⟩
   · rw [h6 q, missed_insert hV q, hk]
     simp
-  · have := length_readsAdd rs rs'
-    rw [Nat.succ_mul]
+  · rw [Nat.succ_mul]
     omega
 
 /-- **A place missing**: `missing` gets it once (`KeyTable::insert`, then `Vec::push` when new). -/

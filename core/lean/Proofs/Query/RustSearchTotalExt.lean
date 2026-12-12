@@ -5,7 +5,7 @@ public import Proofs.Query.RustSearchFold
 /-! Part C7a of goal 5 (`SearchTotal`), the extension: a memo `N` (the memo of a node of the search)
 is extended at every place it has not by an outcome that the rule of the place gives from any memo
 reading nothing (`fill`), or else by a violation. Over the extension, a place of the families that
-`search` steps (`Searched`, `Folded`) has a step, and its outcome is of bounded dimension, when `N`
+`search` steps (`SearchFam`) has a step, and its outcome is of bounded dimension, when `N`
 is typed, gives literals their numbers, holds positive sizes and values of bounded dimension, and
 holds at the places of the walk to an instance what their rules give (`WalkN`). -/
 
@@ -247,13 +247,20 @@ theorem step_dim (H : Hyp w A L) {M : Memo} (hM : MemoTyW w.ctx.prog A M) (hlit 
     · exact dim_of_outAll H (rigidStepTS H M π rs v h hel hr hM hlit) hP hs
     · exact dim_of_not_rigid hr
 
+/-- The families of the places that `search` steps: those of `abstract_step` (`Searched`) and `map`
+(`body_operator` of `astep/lists.rs`), the folded makers (`Folded`), `first` and `last` (`end`
+of `astep/lists.rs`), and `lookup` (`lookup` of `astep/lists.rs`). -/
+def SearchFam (e : Expr) : Prop :=
+  (AbsStep.Searched e ∨ ∃ l b, e = .map l b) ∨ AbsStep.Folded e ∨ (∃ l, e = .first l) ∨
+    (∃ l, e = .last l) ∨ ∃ t ks, e = .lookup t ks
+
 /-- **The step over the extension**, for the families that `search` steps but `choose` and the size
 of a unit: a typed memo `N` of a node (`NodeOk`) has an extension with a step at a well-typed place,
 of bounded dimension. -/
 theorem ext_step (H : Hyp w A L) {N : Memo} (hN : NodeOk w.ctx N)
     (hty : ∀ ρ v, N ρ = some (.val v) → OutAll w A ρ v) {π : Place} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} (hP : PlaceTyW w.ctx.prog A π d Γ ns a) (hel : ¬ π.IsElement)
-    (hfam : AbsStep.Searched π.expr ∨ AbsStep.Folded π.expr)
+    (hfam : SearchFam π.expr)
     (hc : ∀ dd bs ty, π.expr ≠ .choose dd bs ty) (hs : ¬ π.expr.IsSizeOf) :
     ∃ rs o, Step w.ctx (extend w.ctx N) π rs o ∧ o.DimBounded := by
   have htot := extend_total w.ctx N
@@ -291,7 +298,17 @@ theorem ext_step (H : Hyp w A L) {N : Memo} (hN : NodeOk w.ctx N)
   | top => exact total_top H htot hM hP
   | choose => exact absurd rfl (hc _ _ _)
   | sizeOf => exact absurd trivial hs
-  | _ => simp [AbsStep.Searched, AbsStep.Folded] at hfam
+  | first => exact total_end H htot hM hP (Or.inl ⟨_, rfl⟩)
+  | last => exact total_end H htot hM hP (Or.inr ⟨_, rfl⟩)
+  | map =>
+    obtain ⟨rs, o, h, -⟩ := stepG_iter (worldReads H htot hM (fun _ _ he => by cases he)
+      (fun _ he => by cases he) hP hs) trivial
+    exact ⟨rs, o, h⟩
+  | lookup =>
+    obtain ⟨rs, o, h, -⟩ := ProgressKeyed.stepG_lookup (worldReads H htot hM
+      (fun _ _ he => by cases he) (fun _ he => by cases he) hP hs)
+    exact ⟨rs, o, h⟩
+  | _ => simp [SearchFam, AbsStep.Searched, AbsStep.Folded] at hfam
 
 /-- **The step of `choose` over the extension**: `N` holds booleans at the conditions (`hB`) and
 values of bounded dimension (`hdim`). -/
@@ -380,10 +397,19 @@ theorem ext_step_sizeOf (H : Hyp w A L) {N : Memo} (hN : NodeOk w.ctx N)
   have hTe : ¬ (Place.expr ⟨j.sizeFrame, e⟩).IsSizeOf := by
     obtain ⟨t, r, ht, hr, hm, hu, rfl⟩ := Definition.size_spec he
     exact ((H.setup.planned.haccepted.htyped.2.2 _ D hD).2.2 t ht r hr).1.not_sizeOf
-  obtain ⟨oe, hoe⟩ := extend_total w.ctx N ⟨j.sizeFrame, e⟩
-  obtain ⟨o, ho⟩ := sizeOut_isSome (c := w.ctx) (Φ := j.sizeFrame) (m := m) (u := u) (oe := oe)
-    (fun v hv => hnum v (by rw [hoe, hv]))
-  refine ⟨_, o, Step.sizeOf rfl hD he hoe ho, ?_⟩
+  obtain ⟨rs, o, h⟩ := total_sizeOf (extend_total w.ctx N) ⟨D, e, hD, he⟩
+    fun D' e' hD' he' v hv => by
+      rw [hD] at hD'
+      cases hD'
+      rw [he] at he'
+      cases he'
+      exact hnum v hv
+  refine ⟨rs, o, h, ?_⟩
+  cases h with
+  | @sizeOf _ _ _ D' _ oe _ _ hD' he' hoe ho =>
+  obtain rfl : D' = D := Option.some.inj (hD'.symm.trans hD)
+  rw [he] at he'
+  cases he'
   cases oe with
   | violation => simp [sizeOut] at ho; subst ho; simp [Outcome.DimBounded]
   | val v =>

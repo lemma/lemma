@@ -169,6 +169,21 @@ def FindErr (nodes : List ir.program.Node) (heap : eval.heap.Heap) (gv : List Pl
      ((∀ ρ ∈ fScan R πs, ρ ∈ gv) ∧ ∃ k, PendAt (findPrefix (πs.map fun ρ => (R ρ).rep)) ts k π ∧
         ∀ j ρ', j < k → PendAt (findPrefix (πs.map fun ρ => (R ρ).rep)) ts j ρ' → ρ' ∈ gv))
 
+/-- **`find` ends `Ok`**: every place the scan looks at is given, and every place of an element
+looked at whose condition may be `true` is given. -/
+def FindDone (gv : List Place) (R : Place → ARec) (πs : List Place) (ts : List Thunk) : Prop :=
+  (∀ ρ ∈ fScan R πs, ρ ∈ gv) ∧
+  ∀ j ρ, PendAt (findPrefix (πs.map fun ρ => (R ρ).rep)) ts j ρ → ρ ∈ gv
+
+/-- `FindErr` contradicts `FindDone`. -/
+theorem findDone_not_err {nodes : List ir.program.Node} {heap : eval.heap.Heap} {gv : List Place}
+    {R : Place → ARec} {πs : List Place} {ts : List Thunk} {q : eval.outcome.Place}
+    (hD : FindDone gv R πs ts) (hE : FindErr nodes heap gv R πs ts q) : False := by
+  obtain ⟨π, -, hπ, hk⟩ := hE
+  rcases hk with ⟨k, hk, -⟩ | ⟨-, k, hp, -⟩
+  · exact hπ (hD.1 π (List.mem_of_getElem? hk))
+  · exact hπ (hD.2 k π hp)
+
 /-- What `find` gives when every place it needs is given: the rep is exact for the closure of what
 it had joined with the outcomes of the abstract step, the size, and the reads. -/
 abbrev FindOk (nodes : List ir.program.Node) (w : World) (R : Place → ARec) (Φ : Ir.Frame)
@@ -257,9 +272,7 @@ theorem find_tail_spec {w : World} {«at» : eval.query.astep.lists.At}
     {g : eval.query.astep.Gathered} {Ag : ARep} {rs : List Place} {any : Bool}
     {T : Outcome → Prop} (hg : GatheredRep nodes heap g Ag rs any) (hAg : Exact (Clo T) Ag)
     (hroomR : rs.length + 2 * ts.length + 3 ≤ Usize.max)
-    (hroomA : Ag.size + FSz R ts (foundAt
-        ((elementPlaces (.find l cond) Φ ts cond).map fun ρ => (R ρ).rep) (ts.map (forcesB R)))
-        ts.length + (ARep.ofOutcome (w.ctx.raise Φ (.match_ []))).size + 2 ≤ Usize.max) :
+    (hroomC : 6 * (heap.cells.val.length + 3) + 2 ≤ Usize.max) :
     findTail heap «at» ps reps forced found m g ⦃ r => r.1 = .Ok () ∧ Grew nodes heap r.2.1 3 ∧
       FindOk nodes w R Φ l cond ts Ag rs T r.2.1 r.2.2 ⦄ := by
   subst hN
@@ -388,12 +401,16 @@ theorem find_tail_spec {w : World} {«at» : eval.query.astep.lists.At}
         (eval.heap.Requirement.Match (alloc.vec.Vec.new Usize)) (.match_ []) := by
       simp [Lists.RequirementRep, ids, alloc.vec.Vec.new]
     obtain ⟨o, heap3, hr3, hx3, hl3, hsm3, hw3, ho3⟩ := raise_one hE hw hsm hroomH hΦ hreq
+      (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens])
     rw [hr3, bind_ok]
     simp only [Std.uncurry_apply_pair]
     obtain ⟨r, hr4, hr4v⟩ := spec_imp_exists (rep_of_outcome_spec hw3 ho3)
     rw [hr4, bind_ok]
     obtain ⟨g3, hg3, C3, hg3r, hC3, hC3s⟩ := spec_imp_exists (gathered_join_rep_spec hw3
-      (gatheredRep_mono hx3 hg2r) hr4v (by omega) hC
+      (gatheredRep_mono hx3 hg2r) hr4v (by
+        have := repRep_size_le_cells (gatheredRep_mono hx3 hg2r).1
+        have := repRep_size_le_cells hr4v
+        omega) hC
       (exact_clo (aRep_ofOutcome_exact (w.ctx.raise Φ (.match_ [])))))
     rw [hg3, bind_ok, spec_ok]
     refine ⟨rfl, ⟨hx3, hw3, hl3, fun _ => hsm3⟩, C3, _, gatheredRep_any hg3r, ?_, ?_, hnodup,

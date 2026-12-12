@@ -390,7 +390,7 @@ theorem s1_strict_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
   have hps := s1_places_rep hfr hexp
   exact s1_stepAt_phase henv reads (by rw [hrl]; exact hps) f (fun h => S1FinishK h kind)
     (by rw [hnode]; exact s1_strict_exec heap memo place kind _ reads hreads)
-    (s1_hfin_of_gives f (S1FinishK heap kind) hg) hrule hinv
+    (fun vs ys hvs _ => s1_hfin_of_gives f (S1FinishK heap kind) hg vs ys hvs) hrule hinv
 
 theorem s1_vals_of {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {vs : alloc.vec.Vec Usize} {ys : List Value}

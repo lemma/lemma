@@ -40,12 +40,12 @@ def SeenRep (v : List eval.outcome.Entry) (seen : eval.outcome.Memo) (X : List N
     List.Forall₂ (fun x j => v[j]? = some x) seen.entries.val T ∧ T.Nodup ∧ ∀ j, j ∈ T ↔ j ∈ X
 
 /-- The state of the walk: the indices `D` visited and `S` on the stack (the bottom first), each
-seen once, all below `n`. -/
+seen once, all below `n`; `seen` only pushes, so its index is `Doubled`. -/
 def Walk (v : List eval.outcome.Entry) (n : Nat) (seen : eval.outcome.Memo)
     (stack : eval.stacks.PlaceStack) (D S : List Nat) : Prop :=
   SeenRep v seen (D ++ S) ∧ StackOk stack n ∧
     List.Forall₂ (fun p j => RustAt v p.place j) (stackOf stack) S ∧ (D ++ S).Nodup ∧
-    ∀ j ∈ D ++ S, j < n
+    (∀ j ∈ D ++ S, j < n) ∧ Lemma.Bytes.MemoDoubled seen
 
 /-- The cost of the entry at an index. -/
 noncomputable def costAt (c : Ctx) (es : List Entry) (k : Nat) : Nat :=
@@ -199,7 +199,7 @@ theorem walk_reads_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {memo : 
           obtain ⟨e', he', hpe', -⟩ := walk_entry F hext hat
           have he'ρ : e'.place = ρ := placeFun hpe' hr
           have hjX := seen_none hWk.1 ho hat
-          obtain ⟨hseen, hok, hstk, hnd, hbd⟩ := hWk
+          obtain ⟨hseen, hok, hstk, hnd, hbd, hdbl⟩ := hWk
           have hX : (D ++ (S0 ++ N) ++ [j'.val]).Nodup :=
             List.nodup_append.mpr ⟨hnd, List.nodup_singleton _, by
               intro a ha b hb hab; simp only [List.mem_singleton] at hb; subst hb hab; exact hjX ha⟩
@@ -217,13 +217,14 @@ theorem walk_reads_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {memo : 
           simp only [List.length_append, List.length_singleton] at hXl hsl hstl'
           dsimp only
           rw [(vec_index_usize_eq_ok_iff _ _ _).mpr hx', bind_ok]
-          step with MemoSpec.push_spec sn x' hseen.1
-            (fun i y hy => by rw [hx'r]; exact ho i y hy) (by omega) as ⟨sn2, hsn2v, hsn2x⟩
+          step with Lemma.Bytes.push_slots_spec sn x' hseen.1
+            (fun i y hy => by rw [hx'r]; exact ho i y hy) (by omega) as ⟨sn2, hsn2v, hsn2x, hsn2s⟩
           step with stack_push st es.length { place := r, cursor := 0#usize } hok (by omega)
             (by omega) as ⟨st2, hok2, htop2, hst2⟩
           simp only [bind_ok, hk1, spec_ok]
           have hk1' : k1.val = k.val + 1 := by simpa using hk1v
-          refine ⟨by omega, ⟨N ++ [j'.val], ⟨?_, hok2, ?_, ?_, ?_⟩, ?_, ?_⟩, by omega⟩
+          refine ⟨by omega, ⟨N ++ [j'.val], ⟨?_, hok2, ?_, ?_, ?_,
+            hdbl.push hseen.1 hsn2v hsn2s (by omega)⟩, ?_, ?_⟩, by omega⟩
           · have := seen_push hseen hx' hsn2v hsn2x hjX
             simpa only [List.append_assoc] using this
           · rw [hst2, ← List.append_assoc]
@@ -298,11 +299,12 @@ def WalkInv (ctx : eval.context.Ctx) (c : Ctx) (memo : eval.outcome.Memo) (es : 
     (∀ k ∈ D, ∀ e, es[k]? = some e → ∀ r ∈ e.reads,
       ∃ j ∈ D ++ S, ∃ e', es[j]? = some e' ∧ e'.place = r) ∧
     (∀ k ∈ D ++ S, ∀ e, es[k]? = some e → Reached es π e.place) ∧
-    (∃ k ∈ D ++ S, ∃ e, es[k]? = some e ∧ e.place = π)
+    (∃ k ∈ D ++ S, ∃ e, es[k]? = some e ∧ e.place = π) ∧
+    q.1.lookups = h0.lookups
 
 /-- What the walk leaves: the indices `D` visited, each once, closed under the reads and reached
 from the root, with their places, their indices and the places their rules read. -/
-def WalkOut (ctx : eval.context.Ctx) (memo : eval.outcome.Memo) (es : List Entry)
+def WalkOut (ctx : eval.context.Ctx) (c : Ctx) (memo : eval.outcome.Memo) (es : List Entry)
     (h0 : eval.heap.Heap) (π : Place)
     (q : eval.heap.Heap × alloc.vec.Vec eval.outcome.Place × alloc.vec.Vec Usize ×
       alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)) : Prop :=
@@ -315,7 +317,9 @@ def WalkOut (ctx : eval.context.Ctx) (memo : eval.outcome.Memo) (es : List Entry
     (∀ k ∈ D, ∀ e, es[k]? = some e → ∀ r ∈ e.reads,
       ∃ j ∈ D, ∃ e', es[j]? = some e' ∧ e'.place = r) ∧
     (∀ k ∈ D, ∀ e, es[k]? = some e → Reached es π e.place) ∧
-    (∃ k ∈ D, ∃ e, es[k]? = some e ∧ e.place = π)
+    (∃ k ∈ D, ∃ e, es[k]? = some e ∧ e.place = π) ∧
+    q.1.cells.val.length ≤ h0.cells.val.length + (D.map (costAt c es)).sum ∧
+    q.1.lookups = h0.lookups
 
 /-- The walk visits the entries reached from the root, each once. -/
 theorem walk_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {memo : eval.outcome.Memo}
@@ -324,7 +328,7 @@ theorem walk_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {memo : eval.o
       alloc.vec.Vec Usize × alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place) ×
       eval.stacks.PlaceStack) (hq : WalkInv ctx c memo es h0 π q) :
     eval.machine.explain_place_loop0 ctx.program ctx.annotations ctx.tables ctx.request q.1 memo.entries memo.slots q.2.1 q.2.2.1 q.2.2.2.1
-      q.2.2.2.2.1 q.2.2.2.2.2 ⦃ r => WalkOut ctx memo es h0 π r ⦄ := by
+      q.2.2.2.2.1 q.2.2.2.2.2 ⦃ r => WalkOut ctx c memo es h0 π r ⦄ := by
   have hmax := usizeMax_of F.env.2.2.1
   have hn : WfExprs ctx.program.exprs.nodes.val := F.env.2.1.1.1
   have hA : IsAnswer c es := F.env.2.2.2.2.2.2.1
@@ -337,10 +341,10 @@ theorem walk_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {memo : eval.o
       eval.stacks.PlaceStack => es.length - q.2.2.2.1.val.length)
     (inv := WalkInv ctx c memo es h0 π)
   · rintro ⟨heap, sn, places, indices, reads_of, st⟩
-      ⟨D, S, hW, hext, hw, hcs, hlen, hind, hpl, hro, hcl, hre, hrt⟩
-    dsimp only at hW hext hw hcs hlen hind hpl hro hcl hre hrt ⊢
+      ⟨D, S, hW, hext, hw, hcs, hlen, hind, hpl, hro, hcl, hre, hrt, hlk⟩
+    dsimp only at hW hext hw hcs hlen hind hpl hro hcl hre hrt hlk ⊢
     have hDl : indices.val.length = D.length := by rw [← hind, List.length_map]
-    have hDS : (D ++ S).length ≤ es.length := nodup_length_le hW.2.2.2.1 hW.2.2.2.2
+    have hDS : (D ++ S).length ≤ es.length := nodup_length_le hW.2.2.2.1 hW.2.2.2.2.1
     have hSl : S.length = st.top.val := by
       rw [← List.Forall₂.length_eq hW.2.2.1, stackOf_length hW.2.1]
     unfold eval.machine.explain_place_loop0.body
@@ -352,7 +356,8 @@ theorem walk_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {memo : eval.o
       subst hS
       simp only [ite_true, spec_ok]
       simp only [List.append_nil] at hW hcl hre hrt
-      exact ⟨D, by simpa using hW.2.2.2.1, by simpa using hW.2.2.2.2, hext, hw, hcs, hind, hpl, hro, hcl, hre, hrt⟩
+      exact ⟨D, by simpa using hW.2.2.2.1, by simpa using hW.2.2.2.2.1, hext, hw, hcs, hind, hpl, hro,
+        hcl, hre, hrt, hlen, hlk⟩
     · have hbf : b = false := by simpa using hbt
       subst hbf
       simp only [Bool.false_eq_true, ite_false]
@@ -360,7 +365,7 @@ theorem walk_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {memo : eval.o
         intro h0
         have : (false = decide (st.top.val = 0)) := hb
         simp [h0] at this
-      obtain ⟨hseen, hok, hstk, hnd, hbd⟩ := hW
+      obtain ⟨hseen, hok, hstk, hnd, hbd, hdbl⟩ := hW
       step with stack_pop st es.length hok hne as ⟨p, st1, hr1, hr2, hr3⟩
       rw [hr3] at hstk
       obtain ⟨S1, j, rfl, hstk1, hpj⟩ := forall₂_snoc_inv hstk
@@ -385,9 +390,11 @@ theorem walk_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {memo : eval.o
           cost_sub_le es (explCost c) (List.nodup_append.mp hnd).1
             (fun k hk => hbd k (List.mem_append_left _ hk))
         have henv : AnswerEnv ctx heap c L memo es :=
-          stepEnv_extend F.env hext hw hm hA (by unfold HeapRoom; omega) hcs
-        obtain ⟨rs, o, heap1, hst, hext1, hw1, hcs1, hrs, hlen1⟩ :=
+          stepEnv_extend F.env hext hw hm hA (by unfold HeapRoom; omega) hcs F.env.doubled
+        obtain ⟨rs, o, heap1, hst, hext1, hw1, hcs1, hrs, hout1, hlen1⟩ :=
           explain_step F.step F.det F.ansE F.allE F.db F.num F.has F.sub henv hj hpe
+        have hlk1 : heap1.lookups = h0.lookups :=
+          (step_done_lookups hst hext1 hw1 henv.2.2.2.2.2.1 hj hout1).trans hlk
         rw [hst, bind_ok]
         have hext01 : HeapExtends h0 heap1 := HeapSpec.heapExtends_trans hext hext1
         have hjD : ∀ k, k ∈ D ++ (S1 ++ [j]) ↔ k ∈ D ++ [j] ++ S1 := by
@@ -398,7 +405,7 @@ theorem walk_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {memo : eval.o
           exact List.Perm.append_left D List.perm_append_comm
         have hW1 : Walk memo.entries.val es.length sn st1 (D ++ [j]) S1 :=
           ⟨seenRep_congr hseen hjD, ⟨by rw [hr1]; have := hok.1; omega, by rw [hr1]; exact hok.2⟩,
-            hstk1, hnd', fun k hk => hbd k ((hjD k).mpr hk)⟩
+            hstk1, hnd', fun k hk => hbd k ((hjD k).mpr hk), hdbl⟩
         have hreach : Reached es π e.place := hre j (by simp) e hj
         step with walk_reads_spec F hext01 hw1 hj hreach rs hrs (D ++ [j]) S1 sn st1 hW1 as
           ⟨sn2, st2, N, hW2, hcov2, hreN⟩
@@ -407,7 +414,7 @@ theorem walk_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {memo : eval.o
         step with alloc.vec.Vec.push_spec indices i (by omega) as ⟨indices1, hind1⟩
         step with alloc.vec.Vec.push_spec reads_of rs
           (by rw [List.Forall₂.length_eq hro]; omega) as ⟨reads_of1, hro1⟩
-        refine ⟨⟨D ++ [j], S1 ++ N, hW2, hext01, hw1, hcs1, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+        refine ⟨⟨D ++ [j], S1 ++ N, hW2, hext01, hw1, hcs1, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hlk1⟩, ?_⟩
         · have hc : costAt c es j = explCost c e := by simp [costAt, hj]
           dsimp only
           rw [List.map_append, List.sum_append, List.map_singleton, List.sum_singleton, hc]
@@ -544,14 +551,17 @@ theorem explain_out_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {memo :
   · exact ⟨by simp, by simp [entriesAt]⟩
 
 /-- `explain_place` on the memo of an answer and a place with an entry gives the entries reached
-from the place, each with its reads, as an explanation (`ExplainLaw`). -/
+from the place, each with its reads, as an explanation (`ExplainLaw`), in a heap that has at most
+the cells that the rules of the entries add more (`explCost`; the walk visits each entry once) and
+the indexes of the tables with keys of the first (`step_done_lookups`). -/
 theorem explain_place_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es E : List Entry} {h0 : eval.heap.Heap} {π : Place}
     (F : WalkFix ctx c L memo es E h0) (root : eval.outcome.Place)
     (hroot : PlaceRep ctx.program.exprs.nodes.val h0 root π) (hπ : HasEntry es π) :
     eval.machine.explain_place ctx h0 memo root ⦃ r =>
-      WfHeap ctx.program.exprs.nodes.val r.2 ∧
-      ∃ es', List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val r.2) r.1.val es' ∧
+      WfHeap ctx.program.exprs.nodes.val r.2 ∧ CellsSmall r.2 ∧
+      r.2.cells.val.length ≤ h0.cells.val.length + (es.map (explCost c)).sum ∧
+      r.2.lookups = h0.lookups ∧ ∃ es', List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val r.2) r.1.val es' ∧
         ExplainLaw c π es' ⦄ := by
   have hmax := usizeMax_of F.env.2.2.1
   have hn : WfExprs ctx.program.exprs.nodes.val := F.env.2.1.1.1
@@ -560,7 +570,7 @@ theorem explain_place_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
   have hA : IsAnswer c es := F.env.2.2.2.2.2.2.1
   have hsmall := F.small
   unfold eval.machine.explain_place
-  step with MemoSpec.new_spec as ⟨seen0, hs0, hs0x⟩
+  step with Lemma.Bytes.memo_new_slots_spec as ⟨seen0, hs0, hs0x, hs0s⟩
   step with stack_new as ⟨st0, hst0, htop0, hitems0⟩
   step with MemoSpec.index_of_spec memo root hm0.2.2 as ⟨o, ho⟩
   cases o with
@@ -580,17 +590,24 @@ theorem explain_place_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
     have hvl : memo.entries.val.length = es.length := List.Forall₂.length_eq hm0.1
     have hi0 : i0.val < es.length := by rw [← hvl]; exact (List.getElem?_eq_some_iff.mp hx).1
     rw [(vec_index_usize_eq_ok_iff _ _ _).mpr hx, bind_ok]
-    step with MemoSpec.push_spec seen0 x hs0x (fun i y hy => by simp [hs0] at hy)
-      (by rw [hs0]; simp; omega) as ⟨seen1, hs1, hs1x⟩
+    step with Lemma.Bytes.push_slots_spec seen0 x hs0x (fun i y hy => by simp [hs0] at hy)
+      (by rw [hs0]; simp; omega) as ⟨seen1, hs1, hs1x, hs1s⟩
+    have hdb0 : Lemma.Bytes.MemoDoubled seen0 := by
+      unfold Lemma.Bytes.MemoDoubled
+      rw [hs0, hs0s]
+      exact Lemma.Bytes.doubled_new
+    have hdb1 : Lemma.Bytes.MemoDoubled seen1 :=
+      hdb0.push hs0x hs1 hs1s (by rw [hs0]; simp; omega)
     have hok0 : StackOk st0 es.length := ⟨by simp [htop0], by simp [hitems0]⟩
     step with stack_push st0 es.length { place := root, cursor := 0#usize } hok0 (by omega)
       (by omega) as ⟨st1, hok1, htop1, hstk1⟩
     have hinv : WalkInv ctx c memo es h0 π (h0, seen1, alloc.vec.Vec.new eval.outcome.Place,
         alloc.vec.Vec.new Usize, alloc.vec.Vec.new (alloc.vec.Vec eval.outcome.Place), st1) := by
       refine ⟨[], [i0.val], ⟨⟨hs1x, [i0.val], ?_, List.nodup_singleton _, fun j => Iff.rfl⟩, hok1,
-        ?_, List.nodup_singleton _, ?_⟩, HeapSpec.heapExtends_refl _, hw0, F.env.2.2.2.2.2.2.2.2,
+        ?_, List.nodup_singleton _, ?_, hdb1⟩, HeapSpec.heapExtends_refl _, hw0,
+        F.env.2.2.2.2.2.2.2.2.1,
         by simp, by simp [alloc.vec.Vec.new], by simp [alloc.vec.Vec.new],
-        by simp [alloc.vec.Vec.new], by simp, ?_, ?_⟩
+        by simp [alloc.vec.Vec.new], by simp, ?_, ?_, rfl⟩
       · rw [hs1, hs0]
         exact List.Forall₂.cons hx List.Forall₂.nil
       · rw [hstk1, hst0]
@@ -608,8 +625,8 @@ theorem explain_place_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
         exact Reached.here
       · exact ⟨i0.val, by simp, e0, he0, he0π⟩
     step with walk_spec F _ hinv as ⟨heapF, places, indices, reads_of, hq⟩
-    obtain ⟨D, hDnd, hDl, hextF, hwF, hcsF, hind, hpl, hro, hcl, hre, hrt⟩ := hq
-    dsimp only at hextF hwF hcsF hind hpl hro ⊢
+    obtain ⟨D, hDnd, hDl, hextF, hwF, hcsF, hind, hpl, hro, hcl, hre, hrt, hcellsF, hlkF⟩ := hq
+    dsimp only at hextF hwF hcsF hind hpl hro hcellsF hlkF ⊢
     step with order_by_keys_spec (alloc.vec.Vec.deref indices) as ⟨order, hperm, hsorted⟩
     have hdv : (alloc.vec.Vec.deref indices).val = indices.val := by simp [alloc.vec.Vec.deref]
     rw [hdv] at hperm hsorted
@@ -620,7 +637,9 @@ theorem explain_place_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
       rw [List.mem_range] at this
       omega
     step with explain_out_spec F hextF places indices reads_of hind hpl hro order hord as ⟨xs, hxs⟩
-    refine ⟨hwF, _, hxs, ?_⟩
+    have hsumD : (D.map (costAt c es)).sum ≤ (es.map (explCost c)).sum :=
+      cost_sub_le es (explCost c) hDnd hDl
+    refine ⟨hwF, hcsF, by omega, hlkF, _, hxs, ?_⟩
     -- the indices of the explanation are those visited, in increasing order
     have hD : (List.range indices.val.length).map
         (fun t : Nat => (indices.val[t]?.getD 0#usize).val) = D := by

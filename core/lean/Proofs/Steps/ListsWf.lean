@@ -123,7 +123,7 @@ theorem wf_push {nodes : List ir.program.Node} {h h' : eval.heap.Heap} {cell : e
     (hcells : h'.cells.val = h.cells.val ++ [cell])
     (hparts : ∀ j ∈ cellParts h' cell, j < h.cells.val.length)
     (hvalid : CellValid h' cell) (hrange : CellInRange h' nodes.length cell)
-    (hidx : IndexAgrees h') (hfew : ChunksFew h') (hlook : LookupsAgree h')
+    (hidx : IndexAgrees h') (hfew : ChunksFew h') (hlook : LookupsAgree h') (hsized : HeapSized h')
     (hview : ∀ (j : Nat) (c : eval.heap.Cell), h.cells.val[j]? = some c →
       eval.heap.view h' c ≠ eval.heap.view h' cell)
     (hpath : ∀ j k, j < h.cells.val.length → PathRep h' h.cells.val.length k →
@@ -144,7 +144,7 @@ theorem wf_push {nodes : List ir.program.Node} {h h' : eval.heap.Heap} {cell : e
       SourcesRep nodes h' j ss → False) :
     WfHeap nodes h' := by
   have hs := spansIn_of_wf hwf
-  obtain ⟨h0, hb, hp, hv, ht, hi, hf, hsj, hr, hrs, hva, hra, hix0, -, hvw, -⟩ := hwf
+  obtain ⟨h0, hb, hp, hv, ht, hi, hf, hsj, hr, hrs, hva, hra, hix0, -, hvw, -, -⟩ := hwf
   have hlen : h'.cells.val.length = h.cells.val.length + 1 := by simp [hcells]
   have hnew : ∀ (i : Nat) (c : eval.heap.Cell), h'.cells.val[i]? = some c →
       ¬ i < h.cells.val.length → c = cell := by
@@ -154,7 +154,7 @@ theorem wf_push {nodes : List ir.program.Node} {h h' : eval.heap.Heap} {cell : e
     subst this
     rw [hcells] at hic
     simpa using hic.symm
-  refine ⟨he.cell h0, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hidx, hfew, ?_, hlook⟩
+  refine ⟨he.cell h0, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hidx, hfew, ?_, hlook, hsized⟩
   · intro i c hic j hj
     by_cases hlt : i < h.cells.val.length
     · have c0 := getElem?_old he.cells hlt hic

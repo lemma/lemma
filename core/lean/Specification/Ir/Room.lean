@@ -8,8 +8,8 @@ program, and the bytes of the vectors of its run. Planning rejects a program who
 what a request supplies is counted once against the request's own cap (`reqCap`).
 
 A count bounds the record of a place: its values, the instances that the elements of its lists may
-force to, its element thunks, its families, and the instances that one element may force to.
-Supplied data count one: they stay unknown. -/
+force to, its element thunks, its families, the instances that one element may force to, and the
+families of the place of one element. Supplied data count one: they stay unknown. -/
 
 @[expose] public section
 
@@ -21,23 +21,29 @@ namespace Room
 
 /-- Bounds on the record of a place: `v` its values (the rigid value of a single record, the lists,
 tables, instances and other values of its parts), `ei` the instances that the elements of its lists
-may force to, `el` its element thunks, `fa` its families, `ee` the instances that one element of its
-lists may force to. -/
+may force to, `el` its element thunks, `fa` its families (its own place, and the families of every
+place whose value or elements flow into it: `Place.Flows`, the members a projection reads, the
+elements a binder or a pick takes, the fallback of a `given`), `ee` the instances that one element
+of its lists may force to, `fe` the families of the place of one element of its lists. -/
 structure Cnt where
   v : Nat
   ei : Nat
   el : Nat
   fa : Nat
   ee : Nat
+  fe : Nat
 
-def Cnt.zero : Cnt := ⟨0, 0, 0, 0, 0⟩
-def Cnt.one : Cnt := ⟨1, 0, 0, 0, 0⟩
+def Cnt.zero : Cnt := ⟨0, 0, 0, 0, 0, 0⟩
+def Cnt.one : Cnt := ⟨1, 0, 0, 0, 0, 0⟩
 def Cnt.add (x y : Cnt) : Cnt :=
-  ⟨x.v + y.v, x.ei + y.ei, x.el + y.el, x.fa + y.fa, max x.ee y.ee⟩
+  ⟨x.v + y.v, x.ei + y.ei, x.el + y.el, x.fa + y.fa, max x.ee y.ee, max x.fe y.fe⟩
 def Cnt.sup (x y : Cnt) : Cnt :=
-  ⟨max x.v y.v, max x.ei y.ei, max x.el y.el, max x.fa y.fa, max x.ee y.ee⟩
-/-- `k` records of the count `x`: one element of a list of one of them forces to at most `x.ee`. -/
-def Cnt.scale (k : Nat) (x : Cnt) : Cnt := ⟨k * x.v, k * x.ei, k * x.el, k * x.fa, x.ee⟩
+  ⟨max x.v y.v, max x.ei y.ei, max x.el y.el, max x.fa y.fa, max x.ee y.ee, max x.fe y.fe⟩
+/-- `k` records of the count `x`: one element of a list of one of them forces to at most `x.ee`,
+and its place has at most `x.fe` families. -/
+def Cnt.scale (k : Nat) (x : Cnt) : Cnt := ⟨k * x.v, k * x.ei, k * x.el, k * x.fa, x.ee, x.fe⟩
+/-- A count with the place itself among its families. -/
+def Cnt.own (x : Cnt) : Cnt := ⟨x.v, x.ei, x.el, x.fa + 1, x.ee, x.fe⟩
 
 /-- The greatest of counts, part by part. -/
 def Cnt.supL (xs : List Cnt) : Cnt := xs.foldr Cnt.sup Cnt.zero
@@ -45,7 +51,7 @@ def Cnt.supL (xs : List Cnt) : Cnt := xs.foldr Cnt.sup Cnt.zero
 /-- The greatest of the counts of a finite set, part by part. -/
 def Cnt.supOver (s : Finset Nat) (f : Nat → Cnt) : Cnt :=
   ⟨s.sup fun x => (f x).v, s.sup fun x => (f x).ei, s.sup fun x => (f x).el,
-    s.sup fun x => (f x).fa, s.sup fun x => (f x).ee⟩
+    s.sup fun x => (f x).fa, s.sup fun x => (f x).ee, s.sup fun x => (f x).fe⟩
 
 /-- The world constant of `must` (accepting), at least that of `query` (widening, 1). -/
 def Cm : Nat := 3
@@ -58,9 +64,19 @@ def len (a : Ann) : Nat := a.length + 1
 holds at most `N` request rows and the row at the position `0`, each one instance. -/
 def supplied (P : Program) (N d l : Nat) : Cnt :=
   match P.memberTy d l with
-  | some (.list (.row _)) => ⟨1, N + 1, N + 1, 1, 1⟩
-  | some (.list (.inst s)) => if s.card = 1 then ⟨1, N + 1, N + 1, 1, 1⟩ else Cnt.one
+  | some (.list (.row _)) => ⟨1, N + 1, N + 1, 1, 1, 0⟩
+  | some (.list (.inst s)) => if s.card = 1 then ⟨1, N + 1, N + 1, 1, 1, 0⟩ else Cnt.one
   | _ => Cnt.one
+
+/-- The element of the list `[row0]` that a supplied list of rows, or of instances of one
+definition, holds while a request may still supply it (`AStep.supplied`): one element, of one
+instance. In the world of `must` every member key may be supplied, so a `given` with a fallback
+holds it together with the elements of its fallback (`ElemFrom.fallback`). -/
+def rowZero (P : Program) (d l : Nat) : Cnt :=
+  match P.memberTy d l with
+  | some (.list (.row _)) => ⟨0, 1, 1, 0, 1, 0⟩
+  | some (.list (.inst s)) => if s.card = 1 then ⟨0, 1, 1, 0, 1, 0⟩ else Cnt.zero
+  | _ => Cnt.zero
 
 /-- What the counts of an expression read: its definition, the counts of the operands of the
 enclosing list operators (innermost first), the counts of members of a lower rank (`low`), of members
@@ -80,9 +96,16 @@ noncomputable def projCnt (A : Annotations) (E : Env) (l : Nat) (s : Finset Nat)
   Cnt.supOver s fun dd => if (A.member dd l).rank < a.rank then E.low dd l else E.row dd l
 
 /-- The count of an expression with its evidence, with fuel (`cntB` gives enough). `kid i` is the
-count of the part `i`; the body of `map` is counted with the operand pushed. `conc` counts a place
-whose enclosing list operators are all at a position other than `0`: a binder there is one element,
-which forces to at most `ee` instances; otherwise it is the unknown element (`ei`). -/
+count of the part `i`; the body of `map` and of `product` is counted with the operand pushed. `conc`
+counts a place whose enclosing list operators are all at a position other than `0`: a binder there
+is one element, which forces to at most `ee` instances and whose place has at most `fe` families;
+otherwise it is the unknown element (`ei`, and the families of the places of the `el` elements). A
+`map` whose operand may change has one element, its body at the unknown element (`ElemFrom.map`),
+so its body is counted abstractly too (`bodyA`): with `conc` its `binder 0` is any element of any
+list of the operand. A `product` holds the families of its body at each position of each list of
+its operand, or at the unknown element when its operand may change (`bodyA`). Every place holds its
+own place among its families (`fa`), and the families of the places whose value or elements flow
+into it. -/
 noncomputable def cntF (P : Program) (A : Annotations) (N : Nat) (conc : Bool) :
     Nat → Env → Expr → Ann → Cnt
   | 0, _, _, _ => Cnt.zero
@@ -94,29 +117,41 @@ noncomputable def cntF (P : Program) (A : Annotations) (N : Nat) (conc : Bool) :
     match e with
     | .list es _ =>
       ⟨1, ((List.range es.length).map fun i => (kid i).v).sum, es.length, 1,
-        ((List.range es.length).map fun i => (kid i).v).foldr max 0⟩
+        ((List.range es.length).map fun i => (kid i).v).foldr max 0,
+        ((List.range es.length).map fun i => (kid i).fa).foldr max 0⟩
     | .append _ _ =>
       ⟨1, (kid 0).ei + (kid 1).ei, (kid 0).el + (kid 1).el, (kid 0).fa + (kid 1).fa + 1,
-        max (kid 0).ee (kid 1).ee⟩
+        max (kid 0).ee (kid 1).ee, max (kid 0).fe (kid 1).fe⟩
     | .map _ b =>
       let al := a.parts.getD 0 default
       let body := cntF P A N conc k (E.push (kid 0)) b (a.parts.getD 1 default)
-      ⟨1, len al * body.v, len al, 1, body.v⟩
+      let bodyA := cntF P A N false k (E.push (kid 0)) b (a.parts.getD 1 default)
+      ⟨1, max (len al * body.v) bodyA.v, len al, 1, max body.v bodyA.v, max body.fa bodyA.fa⟩
+    | .product _ b =>
+      let al := a.parts.getD 0 default
+      let body := cntF P A N conc k (E.push (kid 0)) b (a.parts.getD 1 default)
+      let bodyA := cntF P A N false k (E.push (kid 0)) b (a.parts.getD 1 default)
+      ⟨1, 0, 0, 1 + max ((kid 0).v * len al * body.fa) bodyA.fa, 0, 0⟩
     | .filter _ _ | .sort _ _ _ | .top _ _ | .index _ =>
-      ⟨1, (kid 0).ei, (kid 0).el, (kid 0).fa + 1, (kid 0).ee⟩
-    | .first _ | .last _ | .find _ _ => ⟨1 + (kid 0).ei, 0, 0, 0, 0⟩
-    | .lookup _ _ => ⟨1 + min (kid 0).ei (len (a.parts.getD 0 default)), 0, 0, 0, 0⟩
-    | .choose _ bs _ => ((List.range bs.length).map fun i => kid (2 * i + 2)).foldl Cnt.add (kid 0)
-    | .name l => E.low E.d l
+      ⟨1, (kid 0).ei, (kid 0).el, (kid 0).fa + 1, (kid 0).ee, (kid 0).fe⟩
+    | .first _ | .last _ | .find _ _ | .lookup _ _ =>
+      ⟨1 + (kid 0).ei, 0, 0, 1 + (kid 0).el * (kid 0).fe, 0, 0⟩
+    | .choose _ bs _ =>
+      (((List.range bs.length).map fun i => kid (2 * i + 2)).foldl Cnt.add (kid 0)).own
+    | .name l => (E.low E.d l).own
     | .binder j =>
-      ⟨1 + (if conc then (E.ops.getD j Cnt.zero).ee else (E.ops.getD j Cnt.zero).ei), 0, 0, 0, 0⟩
+      ⟨1 + (if conc then (E.ops.getD j Cnt.zero).ee else (E.ops.getD j Cnt.zero).ei), 0, 0,
+        1 + (if conc then (E.ops.getD j Cnt.zero).fe
+          else (E.ops.getD j Cnt.zero).el * (E.ops.getD j Cnt.zero).fe), 0, 0⟩
     | .given l fb =>
       let c := Cnt.sup (Cnt.sup (match fb with
-        | some _ => kid 0
+        | some _ => Cnt.add (kid 0) (rowZero P E.d l)
         | none => Cnt.zero) (E.arg E.d l)) (supplied P N E.d l)
-      ⟨max c.v 1, c.ei, c.el, c.fa + 1, c.ee⟩
-    | .project _ l s _ => Cnt.sup (Cnt.scale (kid 0).v (projCnt A E l s a)) Cnt.one
-    | _ => Cnt.one
+      ⟨max c.v 1, c.ei, c.el, c.fa + 1, c.ee, c.fe⟩
+    | .project _ l s _ => (Cnt.sup (Cnt.scale (kid 0).v (projCnt A E l s a)) Cnt.one).own
+    | .range _ _ => ⟨1, 0, 0, (kid 0).fa + (kid 1).fa + 1, 0, 0⟩
+    | .lower _ | .upper _ => ⟨1, 0, 0, (kid 0).fa + 1, 0, 0⟩
+    | _ => ⟨1, 0, 0, 1, 0, 0⟩
 
 /-- The count of an expression with its evidence in an environment, abstract (`false`) or concrete
 (`true`). -/
@@ -163,36 +198,53 @@ noncomputable def argCnt (P : Program) (A : Annotations) (N : Nat) (M : Nat → 
         else Cnt.zero
       | _ => Cnt.zero)))
 
-/-- The counts of the member `l` of `d`, with fuel `k` for the ranks and `n` for the rows left. -/
-noncomputable def mc (P : Program) (A : Annotations) (N : Nat) : Nat → Nat → Nat → Nat → Cnt
-  | 0, _, _, _ => Cnt.zero
-  | k + 1, n, d, l =>
-    let E : Env :=
-      { d := d
-        ops := []
-        low := mc P A N k (N + 1)
-        row := fun dd l' => match n with
-          | 0 => Cnt.zero
-          | n' + 1 => mc P A N (k + 1) n' dd l'
-        arg := argCnt P A N (mc P A N k (N + 1)) }
-    match (P.definitions[d]?).bind (·.member l) with
-    | some m => cnt P A N E m.expr (A.member d l)
-    | none => Cnt.zero
-termination_by k n => (k, n)
-
-/-- Enough fuel: one more than the occurrences of the program. -/
-noncomputable def fuel (P : Program) (A : Annotations) : Nat :=
-  ((P.definitions.zipIdx).map fun p => (p.1.occs A p.2 0).length).sum + 1
+/-- The counts of the member `l` of `d` with `n` rows left, by well-founded recursion on the rank
+of its evidence, the rows left and its layer. It reads the members of a lower rank with `N + 1` rows
+left (`low`, and the arguments), those of its rank and a lower layer with `n` (`low`: the members
+below it, `Ann.Below`),
+and those of a rank not above it with `n - 1` (`row`, none at `n = 0`); any other member it reads is
+zero. On a ranking (`RankedProgram`) a member reads no other. -/
+noncomputable def mc (P : Program) (A : Annotations) (N n d l : Nat) : Cnt :=
+  let E : Env :=
+    { d := d
+      ops := []
+      low := fun dd l' =>
+        if h : (A.member dd l').Below (A.member d l) then
+          mc P A N (if (A.member dd l').rank < (A.member d l).rank then N + 1 else n) dd l'
+        else Cnt.zero
+      row := fun dd l' =>
+        if h : 0 < n ∧ (A.member dd l').rank ≤ (A.member d l).rank then mc P A N (n - 1) dd l'
+        else Cnt.zero
+      arg := argCnt P A N fun dd l' =>
+        if h : (A.member dd l').rank < (A.member d l).rank then mc P A N (N + 1) dd l'
+        else Cnt.zero }
+  match (P.definitions[d]?).bind (·.member l) with
+  | some m => cnt P A N E m.expr (A.member d l)
+  | none => Cnt.zero
+termination_by ((A.member d l).rank, n, (A.member d l).layer)
+decreasing_by
+  · by_cases hr : (A.member dd l').rank < (A.member d l).rank
+    · exact Prod.Lex.left _ _ hr
+    · rcases h with h | h
+      · exact absurd h hr
+      · simp only [hr, ↓reduceDIte]
+        rw [h.1]
+        exact Prod.Lex.right _ (Prod.Lex.right _ h.2)
+  · rcases Nat.lt_or_eq_of_le h.2 with hr | hr
+    · exact Prod.Lex.left _ _ hr
+    · rw [hr]
+      exact Prod.Lex.right _ (Prod.Lex.left _ _ (by omega))
+  · exact Prod.Lex.left _ _ h
 
 /-- The counts of a member. -/
 noncomputable def member (P : Program) (A : Annotations) (N d l : Nat) : Cnt :=
-  mc P A N (fuel P A) (N + 1) d l
+  mc P A N (N + 1) d l
 
-/-- The environment of a root of `d` at full fuel. -/
+/-- The environment of a root of `d`. -/
 noncomputable def rootEnv (P : Program) (A : Annotations) (N d : Nat) : Env :=
   { d := d, ops := [], low := member P A N, row := member P A N, arg := argCnt P A N (member P A N) }
 
-/-- Every sub-occurrence of every root, with its definition and its environment at full fuel. -/
+/-- Every sub-occurrence of every root, with its definition and its environment. -/
 noncomputable def allOcc (P : Program) (A : Annotations) (N : Nat) : List (Nat × Env × Expr × Ann) :=
   (P.definitions.zipIdx).flatMap fun p => (p.1.roots A p.2).flatMap fun r =>
     (occE P A N (rootEnv P A N p.2) r.1 r.2).map fun o => (p.2, o)
@@ -241,15 +293,91 @@ noncomputable def Λ (P : Program) (A : Annotations) (N : Nat) (conc : Bool) (E 
   | .first _ | .last _ => 2 + (cntB P A N conc E e a).v
   | _ => 1
 
-/-- The distinct places one run of the abstract step may read, the reads of a supplied amount aside
-(`Rreq`). -/
+/-! ## The reads of a supplied value -/
+
+/-- The applications in the expressions of a definition. -/
+noncomputable def appsOf (P : Program) (A : Annotations) (d : Nat) : Nat :=
+  match P.definitions[d]? with
+  | some D => ((D.occs A d 0).filter fun o => o.1 matches .apply _ _ _).length
+  | none => 0
+
+/-- The given members of `q` that are lists of rows or of instances of one definition: the lists
+whose rows a path may pass (`Evidence.site`). -/
+noncomputable def rowLists (P : Program) (q : Nat) : Nat :=
+  match P.definitions[q]? with
+  | some D => (D.members.filter fun m =>
+      decide (∃ dd, m.expr.IsGiven ∧ (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)))).length
+  | none => 0
+
+/-- The given members of `q` that are lists of rows or of instances of `dd`: each makes the roots
+of instances of `dd` that a request supplies. -/
+noncomputable def rowMembers (P : Program) (q dd : Nat) : Nat :=
+  match P.definitions[q]? with
+  | some D => (D.members.filter fun m =>
+      decide (m.expr.IsGiven ∧ (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)))).length
+  | none => 0
+
+/-- The occurrences of applications from `p` to `g`. Each may extend a site once. -/
+noncomputable def siteApps (P : Program) (A : Annotations) (p g : Nat) : Nat :=
+  match P.definitions[p]? with
+  | none => 0
+  | some D => ((D.occs A p 0).filterMap fun o => match o.1 with
+      | .apply f _ _ => some f
+      | _ => none).count g
+
+/-- All children of the parent instances, counted once per edge (including sibling row labels
+with the same target definition). -/
+def siteChildren (n : Nat) (edges : Nat → Nat → Nat) (parents : Nat → Nat) (g : Nat) : Nat :=
+  ((List.range n).map fun p => edges p g * parents p).sum
+
+/-- The new rows and the applications reached from them. Applications are acyclic. -/
+def siteApplications (n : Nat) (apps : Nat → Nat → Nat) (seeds : Nat → Nat) : Nat → Nat → Nat
+  | 0 => fun _ => 0
+  | k + 1 => fun g => seeds g + siteChildren n apps (siteApplications n apps seeds k) g
+
+/-- All concrete sites, and the sites with at most `k` unknown rows. Split a nonconcrete
+path at its last zero. The preceding instance contributes one zero row per row member,
+and the suffix consists entirely of applications. -/
+noncomputable def siteLayers (P : Program) (A : Annotations) (N : Nat) : Nat → Nat → Nat
+  | 0 => P.framesOf A N
+  | k + 1 => fun g => P.framesOf A N g +
+      siteApplications P.definitions.length (siteApps P A)
+        (siteChildren P.definitions.length (rowMembers P) (siteLayers P A N k)) P.definitions.length g
+
+/-- The site instances before canonicalization. Every unknown row consumes a row of the limit. -/
+noncomputable def siteFrames (P : Program) (A : Annotations) (N : Nat) := siteLayers P A N N
+
+/-- The places that the paths of supplied amounts may read (`InstanceAt`, `PathRead`): in every
+instance of every definition, the place of each of its applications and the list of each of its
+row members. -/
+noncomputable def pathPlaces (P : Program) (A : Annotations) (N : Nat) : Nat :=
+  ((List.range P.definitions.length).map fun q =>
+    siteFrames P A N q * (appsOf P A q + rowLists P q)).sum
+
+/-- The size places of the units that an amount of the shape of the member `l` of `d` may name
+(`Hnf.nameableUnits`), one in every instance of the definition of each. -/
+noncomputable def unitPlaces (P : Program) (A : Annotations) (N d l : Nat) : Nat :=
+  ((Hnf.nameableUnits P A d l).map fun x => siteFrames P A N x.1).sum
+
+/-- The distinct places that reading a supplied value of the member `l` of `d` may read
+(`ReadsSup`): an amount reads the places on the path of each unit it names and the size of the
+unit in its instance (`ReadsSup.amount`), also in a range and in a list; a value of another type
+reads nothing. -/
+noncomputable def supRd (P : Program) (A : Annotations) (N d l : Nat) : Nat :=
+  match (P.definitions[d]?).bind (·.member l) with
+  | some m => if (Hnf.amountDim m.ty).isSome then unitPlaces P A N d l + pathPlaces P A N else 0
+  | none => 0
+
+/-- The distinct places one run of the abstract step may read; at a `given`, its argument or its
+fallback, or what reading a supplied value may read (`supRd`). -/
 noncomputable def rd (P : Program) (A : Annotations) (N : Nat) (conc : Bool) (E : Env) (e : Expr)
     (a : Ann) : Nat :=
   let kid := kidCnt P A N conc E e a
   let al := a.parts.getD 0 default
   match e with
   | .boolean _ | .number _ | .text _ | .self | .apply _ _ _ | .list _ _ => 0
-  | .name _ | .binder _ | .given _ _ | .sizeOf _ _ | .map _ _ => 1
+  | .name _ | .binder _ | .sizeOf _ _ | .map _ _ => 1
+  | .given l _ => max 1 (supRd P A N E.d l)
   | .project _ _ _ _ => 1 + (kid 0).v
   | .unit fs => fs.length + ((List.range fs.length).map fun j => (kid j).v).sum
   | .prim _ _ | .violate _ _ _ | .range _ _ | .lower _ | .upper _ | .member _ _ | .and _ | .or _
@@ -319,8 +447,10 @@ structure Occ where
 
 /-- Every occurrence of an expression and of its parts, by fuel. The body of a list operator has the
 counts of its operand pushed, `al.total + F` frames (`Expr.children`; in a region, `reg`, the
-frames of one instance: `F * (len al + 1)`), a new abstract frame of `F` places, and the abstract
-frames around it multiplied by the positions of the operand. -/
+frames of one instance: `F * (len al + 1)`), a new abstract frame of `F` places whose binder is
+bound to at most `F * el` elements (the element thunks of the operand in each place, which may
+hold the lists of several branches, so not one list's length), and the abstract frames around it
+multiplied by the positions of the operand. -/
 noncomputable def occWF (P : Program) (A : Annotations) (N : Nat) (reg : Bool) :
     Nat → Nat → Env → Env → List Abs → Bool → Nat → Expr → Ann → List Occ
   | 0, _, _, _, _, _, _, _, _ => []
@@ -330,7 +460,7 @@ noncomputable def occWF (P : Program) (A : Annotations) (N : Nat) (reg : Bool) :
       | some _, [l, body], [al, ab] =>
         let m := len al + 1
         let el := (cnt P A N W l al).el
-        let t := if reg then F * el else min (F * el) (al.total + 2 * F)
+        let t := F * el
         let Fb := if reg then F * m else al.total + F
         let xs' := (⟨F, t⟩ : Abs) :: xs.map fun x => (⟨x.a * m, x.t * m⟩ : Abs)
         occWF P A N reg k d W C xs false F l al ++
@@ -382,10 +512,10 @@ noncomputable def rcC : Nat := o.F * rc P A N true o.C o.e o.a + rd1 P o.e * o.L
 noncomputable def rdW : Nat := rd0 P A N false o.W o.e o.a + rd1 P o.e * len o.al
 noncomputable def rcW : Nat := rc P A N false o.W o.e o.a + rd1 P o.e * len o.al
 
-/-- The element thunks of the operand over the places together. -/
-noncomputable def elS : Nat :=
-  if reg then o.F * (o.kidW P A N 0).el
-  else min (o.F * (o.kidW P A N 0).el) (o.al.total + 2 * o.F)
+/-- The element thunks of the operand over the places together: at each place those of `cnt`, which
+counts the lists of every branch a place may hold (in the world of `query` a `choose` whose
+condition is not known holds them all), so not one list's length. -/
+noncomputable def elS : Nat := o.F * (o.kidW P A N 0).el
 
 /-- The elements a binder `j` is bound to over the places together. -/
 def absT (j : Nat) : Nat := ((o.abs[j]?).map (·.t)).getD 0
@@ -414,18 +544,24 @@ noncomputable def rrOne : Nat :=
   o.rdW P A N +
     (match o.e with
       | .binder j => (o.W.ops.getD j Cnt.zero).el
-      | .first _ | .last _ | .find _ _ => (o.kidW P A N 0).el
+      | .first _ | .last _ | .find _ _ | .lookup _ _ => (o.kidW P A N 0).el
       | .unique _ | .index _ => (o.kidW P A N 0).el + (o.kidW P A N 0).ei * κ P
       | _ => 0) +
     (if o.e.bodyOp?.isSome then 2 else 0)
+
+/-- The runs of the abstract step at one place of the occurrence: a run ends at a place with no set
+yet, which has its set before the next run, and a rule of the record that ends at a place with no
+record runs the step again; no place ends a run twice, and each is a place the record reads
+(`rrOne`). -/
+noncomputable def runs : Nat := 1 + o.rrOne P A N
 
 /-- The reads of the records at the places of the occurrence together. -/
 noncomputable def rr : Nat :=
   o.rdC P A N false + o.sa * o.rdW P A N +
     (match o.e with
       | .binder j => o.absT j
-      | .first _ | .last _ | .find _ _ => o.elS P A N false
-      | .unique _ | .index _ => o.elS P A N false + o.F * ((o.kidW P A N 0).ei * κ P)
+      | .first _ | .last _ | .find _ _ | .lookup _ _ => o.elS P A N
+      | .unique _ | .index _ => o.elS P A N + o.F * ((o.kidW P A N 0).ei * κ P)
       | _ => 0) +
     (if o.e.bodyOp?.isSome then 2 * o.F else 0)
 
@@ -463,9 +599,9 @@ noncomputable def Occ.mat (P : Program) (A : Annotations) (N : Nat) (o : Occ) : 
   | .project _ l s _ =>
     (o.F * (o.kidC P A N 0).v + o.sa * (o.kidW P A N 0).v) * (1 + s.sup fun dd => memRF P A N dd l)
   | .binder j => o.absT j * e1
-  | .first _ | .last _ | .find _ _ => o.elS P A N false * e1
+  | .first _ | .last _ | .find _ _ | .lookup _ _ => o.elS P A N * e1
   | .unique _ | .index _ =>
-    o.elS P A N false * e1 + o.F * ((o.kidW P A N 0).ei * κ P) * (1 + memMax P A N)
+    o.elS P A N * e1 + o.F * ((o.kidW P A N 0).ei * κ P) * (1 + memMax P A N)
   | _ => 0
 
 /-- The query's cells at a place that checks the size of a unit (no binder in scope). -/
@@ -473,15 +609,12 @@ noncomputable def cellsSize (P : Program) (A : Annotations) (N : Nat) : Nat :=
   Occ.cells P A N false
     ⟨P.root, rootEnv P A N P.root, rootEnv P A N P.root, .sizeOf 0 0, default, 1, [], false⟩
 
-/-! ## The rows on a key and the regions of the roots -/
+/-- The runs of the abstract step at a place that checks the size of a unit (`runsSize_eq`). -/
+noncomputable def runsSize (P : Program) (A : Annotations) (N : Nat) : Nat :=
+  Occ.runs P A N
+    ⟨P.root, rootEnv P A N P.root, rootEnv P A N P.root, .sizeOf 0 0, default, 1, [], false⟩
 
-/-- The given members of `q` that are lists of rows or of instances of `dd`: each makes the roots
-of instances of `dd` that a request supplies. -/
-noncomputable def rowMembers (P : Program) (q dd : Nat) : Nat :=
-  match P.definitions[q]? with
-  | some D => (D.members.filter fun m =>
-      decide (m.expr.IsGiven ∧ (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)))).length
-  | none => 0
+/-! ## The rows on a key and the regions of the roots -/
 
 /-- The definitions as fuel for the fixpoints below: a path has at most `N` rows. -/
 def depthFuel (P : Program) (N : Nat) : Nat := (N + 1) * (P.definitions.length + 1)
@@ -504,9 +637,23 @@ noncomputable def rhoF (P : Program) (A : Annotations) (N : Nat) : Nat → Nat �
 noncomputable def rho (P : Program) (A : Annotations) (N d : Nat) : Nat :=
   min N (rhoF P A N (depthFuel P N) d)
 
-/-- The parts of a key with `r` rows: two per row and at most one application per definition
-between rows. -/
+/-- The parts of the key of a site with `r` rows: two per row and at most one application per
+definition between rows (an application at a site is outside the bodies of list operators,
+`Program.applicationsAt`, so it adds no position). -/
 def Kd (P : Program) (r : Nat) : Nat := 2 * r + (r + 1) * P.definitions.length
+
+/-- The most binders around an application: the instance of an application is at the key of its
+frame, the application, and one position per binder of the frame (`Step.apply`), and the binders
+of a frame are the list operators whose bodies hold the place. -/
+noncomputable def bmax (P : Program) (A : Annotations) (N : Nat) : Nat :=
+  maxOcc P A N fun E e _ => match e with
+    | .apply _ _ _ => E.ops.length
+    | _ => 0
+
+/-- The parts of a key with `r` rows below a root, with at most `b` binders around an application:
+those of `Kd`, and after each application on it (at most one per definition between rows) one
+position per binder of its frame. -/
+def Kb (P : Program) (b r : Nat) : Nat := Kd P r + (r + 1) * (P.definitions.length * b)
 
 noncomputable def rhoMax (P : Program) (A : Annotations) (N : Nat) : Nat :=
   ((List.range P.definitions.length).map (rho P A N)).foldr max 0
@@ -570,12 +717,6 @@ noncomputable def ownF (P : Program) (A : Annotations) (N dd : Nat) : Nat → Na
 noncomputable def ownFrames (P : Program) (A : Annotations) (N dd : Nat) : Nat → Nat :=
   ownF P A N dd (P.definitions.length + 1)
 
-/-- The applications in the expressions of a definition. -/
-noncomputable def appsOf (P : Program) (A : Annotations) (d : Nat) : Nat :=
-  match P.definitions[d]? with
-  | some D => ((D.occs A d 0).filter fun o => o.1 matches .apply _ _ _).length
-  | none => 0
-
 /-- The places of an instance of a definition that a place of another region may read: its member
 places (a projection, a key, the list of rows a walk reads), its size places (a unit), and its
 application places (a walk of a supplied amount). -/
@@ -603,15 +744,30 @@ noncomputable def entMax (P : Program) (A : Annotations) (N : Nat) : Nat :=
 noncomputable def Ins (P : Program) (A : Annotations) (N : Nat) : Nat :=
   Cm * ((List.range P.definitions.length).map (P.framesOf A N)).sum
 
-/-- The cells of the global walks: per instance, its path with the position `0` made `1` (two
-parts), its size frame, the frame of each member, and the frame and the path of each application;
-per root met, the parts from the root above it. The walks of the members are of one set of
+/-- The steps of a global walk (`global_walk`): per canonical instance, one step for each child it
+reads, also one canonical to an instance met before; at most one per application of its definition
+and `N + 1` per given list of rows of it (the rows of the request and the row `0`). -/
+noncomputable def Gst (P : Program) (A : Annotations) (N : Nat) : Nat :=
+  Cm * ((List.range P.definitions.length).map fun q =>
+    P.framesOf A N q * (appsOf P A q + rowLists P q * (N + 1))).sum
+
+/-- The cells of the global walks and of the paths of the edges of a closure: per instance, its path
+with the position `0` made `1` (two parts), its size frame, the frame of each member, and the frame
+and the path of each application; per root met, the parts from each root on its key, and from the
+empty key, to it (`canonical_child` interns those from the root above it, `Machine::route` those
+from the root of a node, which may be several regions above): at most `rho + 1` keys of at most `Kd`
+parts; per root met, the keys below it at the `given`s of its node (`Machine::visit_given`): the key
+of an instance of its own region below the root ends with an application and at most `bmax`
+positions, so each instance adds at most `1 + bmax` keys. The walks of the members are of one set of
 instances, hash-consed. -/
 noncomputable def Hglob (P : Program) (A : Annotations) (N : Nat) : Nat :=
   ((List.range P.definitions.length).map fun d =>
     Cm * P.framesOf A N d *
       (3 + ((P.definitions[d]?).map (·.members.length)).getD 0 + 2 * appsOf P A d)).sum +
-  ((List.range P.definitions.length).map fun dd => rootsMet P A N dd * Kd P (rho P A N dd)).sum
+  ((List.range P.definitions.length).map fun dd =>
+    rootsMet P A N dd * ((rho P A N dd + 1) * Kd P (rho P A N dd))).sum +
+  (1 + bmax P A N) * ((List.range P.definitions.length).map fun dd =>
+    rootsMet P A N dd * ((List.range P.definitions.length).map (ownFrames P A N dd)).sum).sum
 
 /-! ## The request -/
 
@@ -700,7 +856,8 @@ noncomputable def occs : List Occ := occW P A N false (P.framesOf A N)
 /-- Canonical places of `query` and `must`. -/
 noncomputable def Dc : Nat := Cm * P.bound A N
 
-/-- The reads of the records of the canonical places together. -/
+/-- The read sum over ordinary program occurrences. A synthetic size reads its own row in the
+same region, so that read contributes no route edge. -/
 noncomputable def rrSum : Nat := ((occs P A N).map (Occ.rr P A N)).sum
 
 /-- The ids that the canonical places materialize together. -/
@@ -710,12 +867,19 @@ noncomputable def matSum : Nat := ((occs P A N).map (Occ.mat P A N)).sum
 materialized from them with their reads and families, and the places the supplied amounts read. -/
 noncomputable def Pid : Nat := Dc P A N + Cm * (rrSum P A N + matSum P A N) + 3 * Rreq P A N
 
-/-- The reads of every record together. -/
+/-- The ordinary and supplied read contributions to the closure edge budget. -/
 noncomputable def SumRR : Nat := Cm * rrSum P A N + Rreq P A N
 
-/-- The most reads of one run of the abstract step and of one record. -/
-noncomputable def rdmax : Nat := ((occs P A N).map (Occ.rdW P A N)).foldr max 0
-noncomputable def rrmax : Nat := ((occs P A N).map (Occ.rrOne P A N)).foldr max 0
+/-- A synthetic unit size reads its declared row. A program with no unit rows has no such site. -/
+def sizeReads (P : Program) : Nat := min 1 (U P)
+
+/-- The most reads of one step, over the program occurrences and the synthetic size sites. -/
+noncomputable def rdmax : Nat :=
+  max (((occs P A N).map (Occ.rdW P A N)).foldr max 0) (sizeReads P)
+
+/-- The most distinct reads in one finished record, including a synthetic size record. -/
+noncomputable def rrmax : Nat :=
+  max (((occs P A N).map (Occ.rrOne P A N)).foldr max 0) (sizeReads P)
 
 /-- The swaps of the renamer: one per root met. -/
 noncomputable def Sw : Nat := ((List.range P.definitions.length).map (rootsMet P A N)).sum
@@ -729,22 +893,28 @@ supplied amount below a root) once per node of the region; the class edges of th
 entry. -/
 noncomputable def edgesC : Nat := SumRR P A N + entMax P A N * (Cm * rrSum P A N) + Sw P A N + 1
 
-/-- The query's cells of the steps. -/
+/-- The query's cells of the steps: the cells at the places of each occurrence for every run of the
+step at a place (`Occ.runs`). -/
 noncomputable def Hq0 : Nat :=
-  Cm * (((occs P A N).map (Occ.cells P A N false)).sum + sized P (P.framesOf A N) * cellsSize P A N)
+  Cm * (((occs P A N).map fun o => o.runs P A N * o.cells P A N false).sum +
+    sized P (P.framesOf A N) * (runsSize P A N * cellsSize P A N))
 
 /-- The cells of canonical paths: one per root met. -/
 noncomputable def Hpath : Nat :=
   ((List.range P.definitions.length).map fun dd =>
     rootsMet P A N dd * (3 * Kd P (rho P A N dd) + 4)).sum
 
-/-- The cells (and memo entries) of the renamer: for each root met, the images of its region. -/
+/-- The entries of the renamer's memo: for each root met, the images of its region. -/
 noncomputable def Hren : Nat :=
   ((List.range P.definitions.length).map fun dd => 3 * rootsMet P A N dd * regC P A N dd).sum
 
-/-- The query's heap cells. -/
+/-- The query's heap cells. The renamer adds at most `1 + 3 * Kb P (bmax P A N) (rhoMax P A N)`
+cells per entry of its memo: the cell renamed and, for a key, the parts of the two roots of the swap
+and of the key renamed, at most `Kb P (bmax P A N) (rhoMax P A N)` each (a key below a root has the
+positions of the binders after its applications). -/
 noncomputable def Hq : Nat :=
-  Hq0 P A N + Hsup P + Hureq P A N + Hpath P A N + Hren P A N + Hglob P A N
+  Hq0 P A N + Hsup P + Hureq P A N + Hpath P A N +
+    Hren P A N * (1 + 3 * Kb P (bmax P A N) (rhoMax P A N)) + Hglob P A N
 
 /-- The cells of the machine's heap per entry and per entry of the law (`total_run_cells`,
 `sweep_run_cells`, Proofs/Machine/Eval.lean): at most `2^30 + 2^26 + 28` per entry (it is
@@ -806,7 +976,7 @@ noncomputable def Program.queryRoom (P : Program) (A : Annotations) (N : Nat) : 
     -- the musts
     Dc * bKeySet, (Dc + Cm * rrSum P A N) * bPlace,
     -- the global sets and a global walk
-    Mg P * bIdSet, Sw P A N * bClassEdge, I * bUsize, I * bIdSet, I * bGlobalStep,
+    Mg P * bIdSet, Sw P A N * bClassEdge, I * bUsize, I * bIdSet, Gst P A N * bGlobalStep,
     I * bKeyEntry, tableBytes I, Dc * bPlace,
     -- the Hermite normal form
     U P * bVec, P.measures.length * bInteger, Hnf.roomLimbs * bLimb ].foldr max 0
@@ -842,5 +1012,13 @@ theorem cellsSize_eq (P : Program) (A : Annotations) (N : Nat) : cellsSize P A N
   simp [cellsSize, Occ.cells, Occ.keyFrames, Λ, s0, shape, Occ.rcC, Occ.rdC, rc, rd0, rd, rd1,
     Occ.R, Occ.L, Occ.sa, len, rootEnv]
   rfl
+
+/-- The key of a site is a key below a root: `Kd` is at most `Kb`. -/
+theorem kd_le_kb (P : Program) (b r : Nat) : Kd P r ≤ Kb P b r := by
+  unfold Kb
+  omega
+
+theorem runsSize_eq (P : Program) (A : Annotations) (N : Nat) : runsSize P A N = 2 := by
+  simp [runsSize, Occ.runs, Occ.rrOne, Occ.rdW, rd0, rd, rd1, len, Expr.bodyOp?]
 
 end Lemma.Ir.Room

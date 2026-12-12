@@ -20,25 +20,6 @@ namespace Lemma.Link.F1
 
 open Lemma.Ir
 
-/-- A strictly increasing list below `n` has at most `n` elements. -/
-theorem pairwise_lt_length_le {l : List Nat} {n : Nat} (h : l.Pairwise (· < ·))
-    (hl : ∀ a ∈ l, a < n) : l.length ≤ n := by
-  have hnd : l.Nodup := h.imp (fun {a b} hab hba => by rw [hba] at hab; exact lt_irrefl _ hab)
-  have hsub : l.toFinset ⊆ Finset.range n := by
-    intro a ha
-    simpa using hl a (List.mem_toFinset.mp ha)
-  have := Finset.card_le_card hsub
-  rwa [List.toFinset_card_of_nodup hnd, Finset.card_range] at this
-
-/-- The length of a dimension of the heap. -/
-theorem dimListRep_length {v : List (Usize × I64)} {d : Dimension} (h : DimListRep v d) :
-    v.length ≤ nameLimit := by
-  have h1 := pairwise_lt_length_le (n := nameLimit) h.1 (by
-    intro a ha
-    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ha
-    exact (h.2.1 p hp).1)
-  simpa using h1
-
 /-- A dimension of the heap that is bounded has every exponent of its list within the bound. -/
 theorem dimBound_of_rep {v : List (Usize × I64)} {d : Dimension} (h : DimListRep v d)
     (hb : ∀ m, (d m).natAbs ≤ 2 ^ 40) : DimBound v := by
@@ -56,7 +37,7 @@ def OperandOf (x : Value) (o : primitives.Operand) : Prop :=
 
 /-- What a primitive reads of the value of a cell. -/
 theorem operand_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : Usize}
-    {x : Value} (hv : ValueRep nodes heap v.val x) :
+    {x : Value} (hsm : CellsSmall heap) (hv : ValueRep nodes heap v.val x) :
     eval.cells.operand_of heap v ⦃ r =>
       match Ir.view x with
       | none => r = none
@@ -101,7 +82,7 @@ theorem operand_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {
         rw [hsl] at hc
         simp [Ir.view, OperandOf, primitives.Operand.Ok, primitives.Sc.Valid, primitives.Sc.IsNum,
           primitives.Operand.view, primitives.Sc.toIr, hv, hq, hc, hsh,
-          dimListRep_length hd]
+          HeapSpec.dimListRep_length hd]
         refine ⟨fun a b hab => hlt (a, b) hab, ?_⟩
         intro hb
         exact dimBound_of_rep hd hb
@@ -111,8 +92,13 @@ theorem operand_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {
     have hcopy := kd_copy_words_spec sl
     step with hcopy as ⟨c, hc⟩
     rw [hsl] at hc
+    have htl : (spanOf heap.words.val s).length < nameLimit := by
+      have h1 := hsm _ (List.mem_of_getElem? h)
+      simp only [CellSmall] at h1
+      rw [HeapSpec.spanOf_length hs]
+      exact h1
     simp [Ir.view, OperandOf, primitives.Operand.Ok, primitives.Sc.Valid, primitives.Sc.IsNum, DimShape,
-      DimBound, alloc.vec.Vec.new, primitives.Operand.view, primitives.Sc.toIr, dimOf, hc, hp]
+      DimBound, alloc.vec.Vec.new, primitives.Operand.view, primitives.Sc.toIr, dimOf, hc, hp, htl]
   | range h hx hy =>
     rw [given_index_cell heap v _ h]
     simp [Ir.view]
@@ -177,7 +163,8 @@ theorem value_of_operand_spec {nodes : List ir.program.Node} {heap : eval.heap.H
       (by simp)
     rw [hi]
     simp only [spec_ok]
-    exact ⟨⟨hint.1, hint.2.1, hint.2.2.2.1, fun hs => s1_small_of_interned hs hint trivial⟩, hrep⟩
+    exact ⟨⟨hint.1, hint.2.1, hint.2.2.2.1, fun hs => s1_small_of_interned hs hint
+      (by simpa [HeapSpec.DraftSmall, s1_deref_val, primitives.Sc.Valid] using hsc)⟩, hrep⟩
 
 theorem forall₂_snoc' {α β : Type} {R : α → β → Prop} {l : List α} {m : List β} {a : α} {b : β}
     (h : List.Forall₂ R l m) (hab : R a b) : List.Forall₂ R (l ++ [a]) (m ++ [b]) :=
@@ -206,7 +193,7 @@ theorem forall₂_getElem?' {α β : Type} {R : α → β → Prop} {l : List α
 
 /-- What the loop of `operands_of` gives. -/
 theorem operands_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {vs : Slice Usize} {xs : List Value} (hvs : ValuesRep nodes heap vs xs)
+    {vs : Slice Usize} {xs : List Value} (hvs : ValuesRep nodes heap vs xs) (hsm : CellsSmall heap)
     (operands : alloc.vec.Vec primitives.Operand) (i : Usize) (hi : i.val ≤ xs.length)
     (hops : List.Forall₂ OperandOf (xs.take i.val) operands.val) :
     eval.outcomes.operands_of_loop heap vs operands i ⦃ r =>
@@ -234,7 +221,7 @@ theorem operands_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.H
       have i0 : Slice.index_usize vs j = ok a := by simp [Slice.index_usize, ha]
       rw [i0]
       simp only [bind_ok]
-      have hop := operand_of_spec (heap := heap) hyrep
+      have hop := operand_of_spec (heap := heap) hsm hyrep
       obtain ⟨o, ho, hop2⟩ := s1_spec_exists hop
       simp only [ho, bind_ok]
       cases hvw : Ir.view y with
@@ -275,11 +262,11 @@ theorem operands_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.H
 /-- What `operands_of` gives for the values of the slice: no operands when a value is none of a
 number, a boolean, a text, and one operand for each value otherwise. -/
 theorem operands_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
-    {xs : List Value} (hvs : ValuesRep nodes heap vs xs) :
+    {xs : List Value} (hvs : ValuesRep nodes heap vs xs) (hsm : CellsSmall heap) :
     eval.outcomes.operands_of heap vs ⦃ r =>
       (r = none ∧ ∃ x ∈ xs, Ir.view x = none) ∨
         ∃ ops, r = some ops ∧ List.Forall₂ OperandOf xs ops.val ⦄ := by
   unfold eval.outcomes.operands_of
-  exact operands_of_loop_spec hvs _ 0#usize (by simp) (by simp [alloc.vec.Vec.new])
+  exact operands_of_loop_spec hvs hsm _ 0#usize (by simp) (by simp [alloc.vec.Vec.new])
 
 end Lemma.Link.F1

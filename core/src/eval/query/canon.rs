@@ -196,6 +196,73 @@ fn kids(heap: &Heap, id: usize) -> Vec<usize> {
     out
 }
 
+/// The number of cells a cell holds (`kids`), without building them.
+fn kid_count(heap: &Heap, id: usize) -> usize {
+    match heap.cells[id] {
+        Cell::PathEnd
+        | Cell::PathPush(_, _)
+        | Cell::Bool(_)
+        | Cell::Num(_)
+        | Cell::Amount(_, _)
+        | Cell::Text(_) => 0,
+        Cell::Range(_, _) => 2,
+        Cell::List(s) => heap.ids_of(s).len(),
+        Cell::Inst(_) => 1,
+        Cell::Keyed(r, v) => heap.rows_of(r).len() + heap.ids_of(v).len(),
+        Cell::Ready(_) => 1,
+        Cell::Pending(_, _) => 1,
+        Cell::Instance(_, _, s) => 1 + heap.args_of(s).len(),
+        Cell::FrameRoot(_, _) => 1,
+        Cell::Frame(_, _, _, _) => 3,
+        Cell::Subject(_, _, _) | Cell::Source(_, _) | Cell::Violation(_) => {
+            panic!("BUG: a record and a place hold no violation, so none is renamed")
+        }
+    }
+}
+
+/// The cell at the index `k` of the cells a cell holds (`kids`), for `k` below `kid_count`.
+fn kid_at(heap: &Heap, id: usize, k: usize) -> usize {
+    match heap.cells[id] {
+        Cell::Range(a, b) => {
+            if k == 0 {
+                a
+            } else {
+                b
+            }
+        }
+        Cell::List(s) => heap.ids_of(s)[k],
+        Cell::Inst(i) => i,
+        Cell::Keyed(r, v) => {
+            let rows = heap.rows_of(r);
+            if k < rows.len() {
+                rows[k].instance
+            } else {
+                heap.ids_of(v)[k - rows.len()]
+            }
+        }
+        Cell::Ready(v) => v,
+        Cell::Pending(_, f) => f,
+        Cell::Instance(_, p, s) => {
+            if k == 0 {
+                p
+            } else {
+                heap.args_of(s)[k - 1].thunk
+            }
+        }
+        Cell::FrameRoot(i, _) => i,
+        Cell::Frame(i, _, b, parent) => {
+            if k == 0 {
+                i
+            } else if k == 1 {
+                b.thunk
+            } else {
+                parent
+            }
+        }
+        _ => panic!("BUG: a kid is of a cell that holds cells"),
+    }
+}
+
 /// The swaps of cells made so far: (first root, second root, cell) to the swapped cell, with the
 /// roots in increasing order (the swap of `a` and `b` is that of `b` and `a`).
 pub struct Renamer {
@@ -207,6 +274,11 @@ impl Renamer {
         Renamer {
             memo: KeyTable::new(),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn memo_len(&self) -> usize {
+        self.memo.entries.len()
     }
 
     fn key(s: Swap, id: usize) -> (usize, usize, usize) {
@@ -293,31 +365,33 @@ impl Renamer {
         }
     }
 
-    /// The swap of a cell: a value, a thunk, an instance, a frame or a key.
+    /// The swap of a cell: a value, a thunk, an instance, a frame or a key. A walk in depth over
+    /// the cells not yet swapped: `path` is the way from `id` to the cell on top, each cell with
+    /// the index of its next kid. A cell holds only older cells, so the path holds each cell once
+    /// and is no longer than the heap has cells.
     pub fn cell(&mut self, heap: &mut Heap, s: Swap, id: usize) -> usize {
-        let mut stack = Vec::new();
-        stack.push(id);
-        while !stack.is_empty() {
-            let n = stack.len();
-            let top = stack[n - 1];
-            if self.memo.get(Renamer::key(s, top)).is_some() {
-                stack.resize(n - 1, 0);
+        let mut path: Vec<usize> = Vec::new();
+        let mut next: Vec<usize> = Vec::new();
+        if self.memo.get(Renamer::key(s, id)).is_none() {
+            path.push(id);
+            next.push(0);
+        }
+        while !path.is_empty() {
+            let n = path.len();
+            let top = path[n - 1];
+            let k = next[n - 1];
+            if k < kid_count(heap, top) {
+                next[n - 1] = k + 1;
+                let kid = kid_at(heap, top, k);
+                if self.memo.get(Renamer::key(s, kid)).is_none() {
+                    path.push(kid);
+                    next.push(0);
+                }
             } else {
-                let ks = kids(heap, top);
-                let mut missing = false;
-                let mut k = 0;
-                while k < ks.len() {
-                    if self.memo.get(Renamer::key(s, ks[k])).is_none() {
-                        stack.push(ks[k]);
-                        missing = true;
-                    }
-                    k += 1;
-                }
-                if !missing {
-                    let x = self.build(heap, s, top);
-                    self.memo.insert(Renamer::key(s, top), x);
-                    stack.resize(n - 1, 0);
-                }
+                let x = self.build(heap, s, top);
+                self.memo.insert(Renamer::key(s, top), x);
+                path.resize(n - 1, 0);
+                next.resize(n - 1, 0);
             }
         }
         self.get(s, id)
@@ -340,28 +414,41 @@ impl Default for Renamer {
 
 /// Whether every instance that a cell holds, at any depth, is at a key below the root (Lean
 /// `oP (Below ..)` for the place of a region): the premise of `world_rename` for a place renamed.
+/// A walk in depth over the cells not yet seen, as `Renamer::cell`: the path holds each cell once.
 pub fn all_below(heap: &Heap, id: usize, root: usize) -> bool {
     let pre = path_segments(heap, root);
     let mut seen = KeyTable::new();
-    let mut stack = Vec::new();
-    stack.push(id);
+    let mut path: Vec<usize> = Vec::new();
+    let mut next: Vec<usize> = Vec::new();
     let mut ok = true;
-    while ok && !stack.is_empty() {
-        let n = stack.len();
-        let top = stack[n - 1];
-        stack.resize(n - 1, 0);
-        if seen.insert((top, 0, 0), 0) {
-            if let Cell::Instance(_, p, _) = heap.cells[top] {
-                ok = starts_with(&pre, &path_segments(heap, p));
-            }
-            if !matches!(heap.cells[top], Cell::PathEnd | Cell::PathPush(_, _)) {
-                let ks = kids(heap, top);
-                let mut k = 0;
-                while k < ks.len() {
-                    stack.push(ks[k]);
-                    k += 1;
+    seen.insert((id, 0, 0), 0);
+    path.push(id);
+    next.push(0);
+    if let Cell::Instance(_, p, _) = heap.cells[id] {
+        ok = starts_with(&pre, &path_segments(heap, p));
+    }
+    while ok && !path.is_empty() {
+        let n = path.len();
+        let top = path[n - 1];
+        let k = next[n - 1];
+        let count = if matches!(heap.cells[top], Cell::PathEnd | Cell::PathPush(_, _)) {
+            0
+        } else {
+            kid_count(heap, top)
+        };
+        if k < count {
+            next[n - 1] = k + 1;
+            let kid = kid_at(heap, top, k);
+            if seen.insert((kid, 0, 0), 0) {
+                if let Cell::Instance(_, p, _) = heap.cells[kid] {
+                    ok = starts_with(&pre, &path_segments(heap, p));
                 }
+                path.push(kid);
+                next.push(0);
             }
+        } else {
+            path.resize(n - 1, 0);
+            next.resize(n - 1, 0);
         }
     }
     ok

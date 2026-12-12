@@ -34,13 +34,14 @@ inductive Spot where
 deriving DecidableEq
 
 /-- The names of an expression resolve, and the applications in it are of definitions of the program,
-and closed in the body of a list operator. -/
-def Program.ScopeOk (P : Program) (d : Nat) (e : Expr) (a : Ann) : Prop :=
+and closed below (`Program.ClosedBelow`) in the body of a list operator. -/
+def Program.ScopeOk (P : Program) (A : Annotations) (d : Nat) (e : Expr) (a : Ann) : Prop :=
   Ann.Fits a e ∧ P.Resolves ⟨d, []⟩ e ∧ ∀ o ∈ Expr.occ 0 a e, ∀ f n args, o.1 = .apply f n args →
-    f < P.definitions.length ∧ (o.2.2.1 = true → P.Closed f args)
+    f < P.definitions.length ∧ (o.2.2.1 = true → P.ClosedBelow A f args)
 
 /-- The premises of one kind hold at a spot, for a program, its evidence and its limits. A spot
-that is not in the program has none to fail. -/
+that is not in the program has none to fail. The room of the query is a premise of a ranking only
+(`Room.mc` counts by the ranks): the ranking spots reject evidence that is none. -/
 def Spot.Holds (P : Program) (A : Annotations) (L : Limits) : Rejection → Spot → Prop
   | .scope, .definition d => ∀ D, P.definitions[d]? = some D → (D.names A d).Nodup
   | .typing, .definition d => ∀ D, P.definitions[d]? = some D → P.ShapeOk D
@@ -49,9 +50,9 @@ def Spot.Holds (P : Program) (A : Annotations) (L : Limits) : Rejection → Spot
   | .scope, .program => P.Acyclic A
   | .size, .program => ¬ TooLarge P A
   | .steps, .program => P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest ∧
-    P.queryRoom A L.rows ≤ Room.roomCap ∧ P.HnfRoom A
+    (RankedProgram P A → P.queryRoom A L.rows ≤ Room.roomCap) ∧ P.HnfRoom A
   | .scope, .member d l =>
-    ∀ D m, P.definitions[d]? = some D → D.member l = some m → P.ScopeOk d m.expr (A.member d l)
+    ∀ D m, P.definitions[d]? = some D → D.member l = some m → P.ScopeOk A d m.expr (A.member d l)
   | .ranking, .member d l =>
     ∀ D m, P.definitions[d]? = some D → D.member l = some m →
       Ranked P A ⟨d, []⟩ [] m.expr (A.member d l)
@@ -63,7 +64,7 @@ def Spot.Holds (P : Program) (A : Annotations) (L : Limits) : Rejection → Spot
         P.TotalOk A L.rows d m
   | .scope, .size d m u =>
     ∀ D t r, P.definitions[d]? = some D → t ∈ D.tables → t.measure = m → r ∈ t.rows → r.name = u →
-      P.ScopeOk d r.size (A.size d m u)
+      P.ScopeOk A d r.size (A.size d m u)
   | .ranking, .size d m u =>
     ∀ D t r, P.definitions[d]? = some D → t ∈ D.tables → t.measure = m → r ∈ t.rows → r.name = u →
       Ranked P A ⟨d, []⟩ [] r.size (A.size d m u) ∧ (A.size d m u).rank < A.unitRank d m u
@@ -116,8 +117,9 @@ inductive Reason where
   | duplicateArgument (path : List Nat)
   /-- scope: the application binds a member that is not a `given` of its definition. -/
   | argumentNotGiven (path : List Nat)
-  /-- scope: the application is in the body of a list operator and does not bind every `given` of
-  its definition. -/
+  /-- scope: the application is in the body of a list operator and is not closed below: it does not
+  bind every `given` of its definition, or an application in a definition that it reaches through
+  applications does not bind every `given` of its own (`Program.ClosedBelow`). -/
   | applicationOpen (path : List Nat)
   /-- ranking: the evidence is not a ranking at the sub-expression, by the rule of its form. -/
   | rank (path : List Nat)
@@ -214,7 +216,9 @@ inductive Reason where
   | boundAboveSteps
   /-- steps, program: the bound is above `longest`. -/
   | boundAboveLongest
-  /-- steps, program: the room of the query is above `roomCap`. -/
+  /-- steps, program: the evidence is a ranking (`RankedProgram`) and the room of the query is above
+  `roomCap`. The room is counted for a ranking only: evidence that is none is rejected with its
+  ranking reports. -/
   | roomAboveLimit
   /-- steps, program: the Hermite normal form of the units that an amount of the shape of the member
   of the definition with the label may name meets an integer of more than `Hnf.roomLimbs` limbs. -/
@@ -401,7 +405,8 @@ def Long.SecondaryAt (P : Program) (A : Annotations) (N d : Nat) (e : Expr) (a :
 
 /-- The clauses of `Program.ScopeOk` of the expression `e` of the definition `d` with the evidence
 `a` that fail, at their paths. -/
-def Program.ScopeFails (P : Program) (d : Nat) (e : Expr) (a : Ann) : Reason → Prop
+def Program.ScopeFails (P : Program) (A : Annotations) (d : Nat) (e : Expr) (a : Ann) :
+    Reason → Prop
   | .annotationShape ns =>
     Walk.FailsAt Expr.AnnStep (fun _ n => Ann.Fits n.2 n.1) false (e, a) ns
   | .unresolvedName ns =>
@@ -419,7 +424,7 @@ def Program.ScopeFails (P : Program) (d : Nat) (e : Expr) (a : Ann) : Reason →
       ¬ ∀ a ∈ args, ((P.definitions[f]?).bind (·.member a.1)).any (·.expr.IsGiven)
   | .applicationOpen ns =>
     ∃ x xa f n args, Walk Expr.AnnStep ns false (e, a) true (x, xa) ∧ x = .apply f n args ∧
-      ¬ P.Closed f args
+      ¬ P.ClosedBelow A f args
   | _ => False
 
 /-- The clauses of the ranking of a member or of the size of a unit that fail, at their paths. -/
@@ -517,13 +522,13 @@ def Spot.Fails (P : Program) (A : Annotations) (L : Limits) : Rejection → Spot
   | .steps, .program, c =>
     (c = .boundAboveSteps ∧ ¬ P.bound A L.rows ≤ L.steps) ∨
       (c = .boundAboveLongest ∧ ¬ P.bound A L.rows ≤ longest) ∨
-      (c = .roomAboveLimit ∧ ¬ P.queryRoom A L.rows ≤ Room.roomCap) ∨
+      (c = .roomAboveLimit ∧ RankedProgram P A ∧ ¬ P.queryRoom A L.rows ≤ Room.roomCap) ∨
       (∃ d l D m dim, c = .unitSpanTooLarge d l ∧ P.definitions[d]? = some D ∧
         D.member l = some m ∧ Hnf.amountDim m.ty = some dim ∧
         ¬ Hnf.MemberRoom (Hnf.unitVectors P A d l dim) (Hnf.unitTarget P A d l dim))
   | .scope, .member d l, c =>
     ∃ D m, P.definitions[d]? = some D ∧ D.member l = some m ∧
-      P.ScopeFails d m.expr (A.member d l) c
+      P.ScopeFails A d m.expr (A.member d l) c
   | .ranking, .member d l, c =>
     ∃ D m, P.definitions[d]? = some D ∧ D.member l = some m ∧
       P.RankFails A d m.expr (A.member d l) c
@@ -535,7 +540,7 @@ def Spot.Fails (P : Program) (A : Annotations) (L : Limits) : Rejection → Spot
         (c = .total ∧ ¬ P.TotalOk A L.rows d m))
   | .scope, .size d m u, c =>
     ∃ D t r, P.definitions[d]? = some D ∧ t ∈ D.tables ∧ t.measure = m ∧ r ∈ t.rows ∧
-      r.name = u ∧ P.ScopeFails d r.size (A.size d m u) c
+      r.name = u ∧ P.ScopeFails A d r.size (A.size d m u) c
   | .ranking, .size d m u, c =>
     ∃ D t r, P.definitions[d]? = some D ∧ t ∈ D.tables ∧ t.measure = m ∧ r ∈ t.rows ∧
       r.name = u ∧

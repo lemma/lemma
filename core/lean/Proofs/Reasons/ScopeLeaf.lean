@@ -4,6 +4,7 @@ public import Proofs.Plan.ScopeMain
 public import Proofs.Plan.ScopeNames
 public import Proofs.Plan.ScopeOk2
 public import Proofs.Plan.ScopeLoops
+public import Proofs.Plan.Sealed
 
 /-! The checks of one node of `core/src/plan/scope_reasons.rs`: `unknown_application`,
 `open_application`, `duplicate_arguments`, `ungiven_arguments` and `unresolved_name`, as the clauses of
@@ -51,11 +52,12 @@ theorem unknown_application_spec {rp : ir.program.Program} {P : Program} (hP : P
     cases n <;> first | (exfalso; exact h1 _ _ _ rfl) | simp_all
 
 
-theorem open_application_spec {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P)
+theorem open_application_spec {rp : ir.program.Program} {P : Program} {A : Annotations}
+    (hP : ProgramRep rp P) (sealed : Slice Bool) (hS : SealedRep sealed.val P A)
     {i : Nat} {e : Expr} {n : ir.program.Node} (hE : ExprRep rp.exprs.nodes.val i e)
     (hn : rp.exprs.nodes.val[i]? = some n) :
-    plan.scope_reasons.open_application rp n ⦃ r =>
-      r = true ↔ ∃ f m args, e = .apply f m args ∧ ¬ P.Closed f args ⦄ := by
+    plan.scope_reasons.open_application rp sealed n ⦃ r =>
+      r = true ↔ ∃ f m args, e = .apply f m args ∧ ¬ P.ClosedBelow A f args ⦄ := by
   have hlen := hP.1.length_eq
   rcases exprRep_isApply hE hn with ⟨d, m, args, dl, ml, ars, rfl, rfl, hd, hm, ha⟩ | ⟨h1, h2⟩
   · unfold plan.scope_reasons.open_application
@@ -64,7 +66,7 @@ theorem open_application_spec {rp : ir.program.Program} {P : Program} (hP : Prog
     · have hlt' : d.val < rp.definitions.val.length := by
         have := (vec_len_lt rp.definitions d).mp hlt; omega
       simp only [hlt, ↓reduceIte]
-      step with scopeA_closed hP d hlt' (alloc.vec.Vec.deref args) ars
+      step with scopeA_closed_below hP sealed hS d hlt' (alloc.vec.Vec.deref args) ars
         (by simpa [alloc.vec.Vec.deref] using ha) as ⟨b, hb⟩
       simp only [Expr.apply.injEq]
       constructor
@@ -80,14 +82,13 @@ theorem open_application_spec {rp : ir.program.Program} {P : Program} (hP : Prog
     · simp only [hlt, ↓reduceIte, spec_ok, Bool.false_eq_true, false_iff, Expr.apply.injEq]
       rintro ⟨f, m', a', ⟨rfl, rfl, rfl⟩, h⟩
       apply h
-      intro D hD
-      exfalso
-      have : P.definitions[d.val]? = none := by
-        rw [hd1]
-        apply List.getElem?_eq_none
+      have hge : P.definitions.length ≤ d.val := by
         have : ¬ d.val < rp.definitions.val.length := fun h => hlt ((vec_len_lt rp.definitions d).mpr h)
         omega
-      rw [hd1] at this
+      rw [← hd1]
+      refine ⟨fun D hD => ?_, sealed_of_ge hge⟩
+      exfalso
+      have : P.definitions[d.val]? = none := List.getElem?_eq_none hge
       simp [this] at hD
   · unfold plan.scope_reasons.open_application
     cases n <;> first | (exfalso; exact h1 _ _ _ rfl) | simp_all

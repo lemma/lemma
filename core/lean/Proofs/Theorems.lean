@@ -7,11 +7,42 @@ public import Proofs.Encode.IntakeTop
 public import Proofs.Encode.New
 public import Proofs.F1.StepPrim
 public import Proofs.Machine.Bytes
+public import Proofs.Machine.BytesExplain
+public import Proofs.Machine.BytesCalls
+public import Proofs.Machine.BytesStep
+public import Proofs.Machine.BytesPrepared
+public import Proofs.Machine.BytesStarts
+public import Proofs.Machine.BytesSizes
+public import Proofs.Machine.BytesQuery
+public import Proofs.Bytes.Supply
 public import Proofs.Machine.Explain
 public import Proofs.Math.LinkApproximate
 public import Proofs.Plan.Decisions
+public import Proofs.Room.Decide
+public import Proofs.Room.SuppliedSteps
+public import Proofs.Room.ReadMax
+public import Proofs.Room.GstBound
+public import Proofs.Room.RouteObjs
+public import Proofs.Room.GivenRelObjs
+public import Proofs.Room.GivenRelCover
 public import Proofs.Steps.CursorFinal
 public import Proofs.Steps.GivenFinal
+public import Proofs.Steps.GrowGiven
+public import Proofs.Steps.GrowGivenFinal
+public import Proofs.Steps.GrowUnit
+public import Proofs.Steps.GrowLists
+public import Proofs.Steps.GrowTop
+public import Proofs.Steps.GrowMap
+public import Proofs.Steps.GrowEnd
+public import Proofs.Steps.GrowQuant
+public import Proofs.Steps.GrowElementwise
+public import Proofs.Steps.GrowFold
+public import Proofs.Steps.GrowFind
+public import Proofs.Steps.GrowKeyed
+public import Proofs.Steps.GrowLookup
+public import Proofs.Steps.GrowJunction
+public import Proofs.Steps.GrowPhase
+public import Proofs.Steps.GrowStrict
 public import Proofs.Steps.ListsAProofs
 public import Proofs.Steps.ListsBProofs
 public import Proofs.Steps.ListsCProofs
@@ -22,7 +53,9 @@ public import Proofs.Steps.StepKeyedFinal
 public import Proofs.Steps.StepLookup
 public import Proofs.Steps.StepStrict
 public import Proofs.Steps.StepViolate
+public import Proofs.StepRefinesAll
 public import Proofs.Bound
+public import Proofs.Query.QueryRefines
 public import Proofs.Explains
 public import Proofs.FramesSited
 public import Proofs.ListKeys
@@ -48,11 +81,88 @@ public import Proofs.StabilityTotal
 public import Proofs.QueryTheorems
 public import Proofs.QueryIrrelevance
 public import Proofs.QueryUnavoidable
+public import Proofs.Query.RoomLedgerTail
+public import Proofs.Query.RoomLedgerAStep
+public import Proofs.Query.RoomLedgerCompute
+public import Proofs.Query.RoomLedgerEnsureAt
+public import Proofs.Query.RoomLedgerWalk
+public import Proofs.Query.RoomLedgerWalkUniv
+public import Proofs.Query.RoomLedgerWalkGlob
+public import Proofs.Query.RoomLedgerWalkGlobSizes
+public import Proofs.Query.RoomLedgerWalkGlobCover
+public import Proofs.Query.RoomLedgerWalkChildren
+public import Proofs.Query.RoomLedgerWalkApp
+public import Proofs.Query.RoomLedgerWalkStep
+public import Proofs.Query.RoomLedgerWalkGlobCount
+public import Proofs.Query.RoomLedgerWalkGlobApps
+public import Proofs.Query.RoomLedgerWalkGlobMembers
+public import Proofs.Query.RoomLedgerWalkGlobChildren
+public import Proofs.Query.RoomLedgerWalkGlobChild
+public import Proofs.Query.RoomLedgerWalkGlobSteps
+public import Proofs.Query.RoomLedgerWalkGlobBound
+public import Proofs.Query.RoomLedgerWalkGlobTour
+public import Proofs.Query.RoomLedgerWalkGlobReads
+public import Proofs.Query.RoomLedgerWalkGlobRetry
+public import Proofs.Query.RoomLedgerWalkGlobEdges
+public import Proofs.Query.RoomLedgerWalkGlobChoice
+public import Proofs.Query.RoomLedgerWalkGlobKids
+public import Proofs.Query.RoomCountCntFin
+public import Proofs.Query.RoomCountCntLen
+public import Proofs.Query.RoomCountCntMc
+public import Proofs.Query.RoomCountCntArg
+public import Proofs.Query.RoomCountCntFamRec
+public import Proofs.Query.RoomCountCntOccW
+public import Proofs.Query.RoomCountCntReach
+public import Proofs.Query.RoomCountCntFamRen
+public import Proofs.Query.RoomCountCntRunFams
+public import Proofs.Query.RoomLedgerMatCanon
+public import Proofs.Query.RoomCountCntPos
+public import Proofs.Query.RoomCountCntReads
+public import Proofs.Query.RoomCountCntReadBounds
+public import Proofs.Query.RoomCountCntWeights
+public import Proofs.Query.RoomCountCntEdges
+public import Proofs.Query.RoomCountCntMustNodes
+public import Proofs.Query.RoomCountRenKb
+public import Proofs.Query.RoomCountRenCount
+public import Proofs.Query.RoomCountReqObjs
+public import Proofs.Query.RoomCountWalkObj
+public import Proofs.Query.RustSearchOneWit
+public import Proofs.Query.RustSearchReadPlace
+public import Proofs.Steps.GrowApply
+public import Proofs.Query.RustAStepDoneFam
+public import Proofs.Query.RustAStepFormHeld
+public import Proofs.Query.QueryAStepOther
+public import Proofs.Query.QueryAStepCover
+public import Proofs.Query.QueryAStepCover1
+public import Proofs.Query.QueryAStepCover2
+public import Proofs.Query.QueryAStepCover3
+public import Proofs.Query.QueryAStepCover4
+public import Proofs.Query.RoomCountRenObjs
+public import Proofs.Query.RoomCountRenRegion
+public import Proofs.Query.RoomCountCloseTerms
+public import Proofs.Query.RoomCountCloseRoom
+public import Proofs.Query.RoomLedgerCloseRoom
+public import Proofs.Query.RoomCountMustRoom
+public import Proofs.Query.RoomCountMustRoomL
+public import Proofs.Query.RoomCountRenOwn
+public import Proofs.Query.RoomCountCloseMeets
+public import Proofs.Query.RoomCountMustCanon
+public import Proofs.Query.RoomCountUnivT
+public import Proofs.Query.RoomCountEntRoots
+public import Proofs.Query.RoomCountEntClose
+public import Proofs.Query.RoomCountRenGlob
+public import Proofs.Query.RoomCountRenGlobSwap
+public import Proofs.Query.RoomCountRenGlobSwapRun
+public import Proofs.Query.RoomCountRenOwnM
+public import Proofs.Steps.GrowAll
+public import Proofs.Query.RoomCountCntMustSplitRun
+public import Proofs.Query.RoomCountCntMustSplitPosition
+public import Proofs.Query.RoomCountCntMustSplitForce
+public import Proofs.Query.RoomCountCntMustSplitCarrier
 
 /-! The theorems of the core. The final theorem, theorem 0, is `answering`: the functions of the Rust
-meet `Answering`, from the proven refinements of every function, with the refinements of `query` and
-`must` (`QueryRefines`, `MustRefines`) as its two hypotheses until they are proven. The others are
-proven of the Lean semantics, and `Proofs/Axioms.lean` prints the axioms of each:
+meet `Answering` by the refinements of every function, including `query` and `must`. The
+others are proven of the Lean semantics, and `Proofs/Axioms.lean` prints the axioms of each:
 
 | # | Theorem | Lean |
 |---|---|---|
@@ -77,17 +187,6 @@ proven of the Lean semantics, and `Proofs/Axioms.lean` prints the axioms of each
 open Lemma.Link Lemma.Ir
 
 namespace Lemma.Proofs
-
-/-- The rule of every place refines the Lean: the 22 families, each proven. -/
-theorem stepRefines : StepRefines :=
-  ⟨StepRefines.leaf_proof, StepRefines.nameBinder_proof, StepRefines.project_proof,
-    stepRefines_apply_proof, StepRefines.given_proof, stepRefines_unitSize_proof,
-    StepRefines.prim_proof, StepRefines.strictOps_proof, StepRefines.junction_proof,
-    StepRefines.choose_proof, StepRefines.violate_proof, StepRefines.listAppend_proof,
-    StepRefines.map_proof, StepRefines.filter_proof, StepRefines.sort_proof,
-    StepRefines.find_proof, StepRefines.anyAll_proof,
-    StepRefines.sumProduct_proof, StepRefines.top_proof,
-    StepRefines.firstLast_proof, Lists.stepRefines_keyed_proof, Lists.stepAt_lookup⟩
 
 /-- Functions that meet `Answering` give the explanation of every swept place: a swept place has an
 entry in the answer of `sweep` (`SweepLaw`). -/
@@ -130,21 +229,38 @@ theorem Answering.must_exact {F : Functions} (h : Answering F) {c : Ctx} {A : An
     | .keys ks => ∀ k, Must c A L π k ↔ k ∈ ks :=
   h.2.2.2.2.2.2.2.2.2.2.2 c A L π hδ hc hL hS hπ
 
-/-- The functions of the Rust answer every representable request as the laws say, when `query` and
-`must` of the Rust refine their Lean sets of keys (`QueryRefines`, `MustRefines`, not yet proven),
-and the plan decides and reports the room of the query (`Decide.room`: the Rust does not check the
-room yet). -/
-theorem answering (hq : QueryRefines) (hmu : MustRefines) (hRoom : Decide.room) :
-    Answering rustFunctions :=
+/-- The Rust functions answer every representable request as the laws specify.
+The query and must refinements derive their ledgers from the admitted plan
+and the law of the total answer. -/
+theorem answering : Answering rustFunctions :=
   have hm := Lemma.Machine.machine_of_step stepRefines
     stepCursor_proof Encode.newRefines determinism
-  answering_of_refines Encode.newRefines (planRefines hRoom) Encode.intakeRefines hm.1 hm.2.1 hm.2.2.1
-    hm.2.2.2 hq hmu Encode.encodeExists faithful_δRust determinism sweepInTotal
+  answering_of_refines Encode.newRefines (planRefines RoomDecide.room_proof) Encode.intakeRefines
+    hm.1 hm.2.1 hm.2.2.1 hm.2.2.2
+    (QueryTop.queryRefines stepRefines stepCursor_proof determinism)
+    (QueryTop.mustRefines stepRefines stepCursor_proof determinism)
+    Encode.encodeExists faithful_δRust determinism sweepInTotal
 
-/-- The heaps and memos that `eval`, `sweep` and `total` of the Rust return fit in the bytes of a
-Rust `Vec` (`HeapBytes`): within `longest`, no vector that the room of the heap counts passes
-`isize::MAX` bytes as it grows. -/
-theorem heapBytes : EvalBytes ∧ SweepBytes ∧ TotalBytes :=
-  Lemma.Machine.bytes_of_step stepRefines stepCursor_proof determinism
+/-- The heaps and memos that `eval`, `sweep` and `total` of the Rust return, and the heap that
+`explain` returns after `total`, fit in the bytes of a Rust `Vec` (`HeapBytes`): within `longest`,
+no vector that the room of the heap counts passes `isize::MAX` bytes as it grows. So does every
+vector of every state of the loops of the machine that their specs bound: of `eval` and `sweep`
+(`RunStatesBytes`), of `total` (`TotalStatesBytes`), each at every call that the code makes: the
+runs of the machine, the loops of `placed_from`, the scans of values and `swept_by_value`; and of
+`explain` (`ExplainStatesBytes`), the explanation it builds included; and of `step` at every call on
+a heap that fits (`StepStatesBytes`): the chains of earlier cells and the vectors of `unique` and
+`index`; and of `intern_sizes` and `Prepared::new` for a program within the caps of the planner
+(`PreparedBytes`). -/
+theorem heapBytes : EvalBytes ∧ SweepBytes ∧ TotalBytes ∧ ExplainBytes ∧
+    Lemma.Machine.RunStatesBytes ∧ Lemma.Machine.TotalStatesBytes ∧
+    Lemma.Machine.ExplainStatesBytes ∧ Lemma.Machine.StepStatesBytes ∧
+    Lemma.Machine.PreparedBytes :=
+  ⟨(Lemma.Machine.bytes_of_step stepRefines stepCursor_proof determinism).1,
+    (Lemma.Machine.bytes_of_step stepRefines stepCursor_proof determinism).2.1,
+    (Lemma.Machine.bytes_of_step stepRefines stepCursor_proof determinism).2.2,
+    Lemma.Machine.explain_bytes stepRefines stepCursor_proof determinism,
+    Lemma.Machine.runStatesBytes determinism, Lemma.Machine.totalStatesBytes determinism,
+    Lemma.Machine.explainStatesBytes stepRefines stepCursor_proof determinism,
+    Lemma.Machine.stepStatesBytes, Lemma.Machine.preparedBytes⟩
 
 end Lemma.Proofs

@@ -96,12 +96,12 @@ theorem ok_spec_eq {α : Type} {x : α} {m : Result α} (h : m = ok x) : m ⦃ r
 `m`: `EInv` for some ghost data, the entry `id0` at the bottom of the stack or finished. -/
 def EnsInv (nodes : List ir.program.Node) (w : World) (A : Annotations) (wid : Bool)
     (G : List Key → Prop) (Ask : List Key → Place → Prop) (D : Finset Place) (π : Place)
-    (gc : Nat → Nat) (W0 : eval.query.world.World) (heap1 : eval.heap.Heap) (ps1 : List Place)
-    (T1 : List Key) (a0 Q0 : Nat) (id0 : Usize)
+    (Rm : ERoom) (W0 : eval.query.world.World) (heap1 : eval.heap.Heap) (ps1 : List Place)
+    (T1 : List Key) (a0 : Nat) (id0 : Usize)
     (x : eval.query.world.World × eval.heap.Heap × alloc.vec.Vec Usize) (m : Nat × Nat × Nat) :
     Prop :=
   ∃ (st : List Usize) (ps : List Place) (T : List Key) (aw : Nat → Nat) (e : Nat),
-    x.2.2.val = st ∧ EInv nodes w A wid G Ask D π gc W0 heap1 ps1 T1 a0 Q0 x.1 x.2.1 st ps T aw e ∧
+    x.2.2.val = st ∧ EInv nodes w A wid G Ask D π Rm W0 heap1 ps1 T1 a0 x.1 x.2.1 st ps T aw e ∧
     (st.head? = some id0 ∨ (st = [] ∧ x.1.finished.val[id0.val]? = some true)) ∧
     emeas D W0 x.1 ps aw st = m
 
@@ -126,8 +126,9 @@ theorem bot_pop {st : List Usize} {t : Usize} {f : List Bool} {P : Prop}
 
 /-- **A turn of the loop of `ensure`.** -/
 theorem ensure_body_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Monotone gc)
+    (h64 : Usize.max = 2 ^ 64 - 1)
     (hC : ComputeSpec nodes W0.ctx w A wid gc G (CompP w A Ask π))
-    (hwalk : WalkSpec nodes W0.ctx w wid kidsG) (hsite : SiteSpec nodes W0.ctx w)
+    (hwalk : WalkSpec nodes W0.ctx w wid ensG) (hsite : SiteSpec nodes W0.ctx w)
     (hAskP : ∀ T T' σ, T <+: T' → Ask T σ → Ask T' σ) (hS : AskSteps w A G Ask)
     (hD : ∀ T σ, G T → OnStack w Ask T σ → σ ∈ D)
     (hM : ∀ T ρ, G T → Ask T ρ →
@@ -135,14 +136,14 @@ theorem ensure_body_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Mono
     (hroom : (ensH gc)^[ensN D.card] Q0 + 3 ≤ Usize.max)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {stack : alloc.vec.Vec Usize}
     {m : Nat × Nat × Nat}
-    (hx : EnsInv nodes w A wid G Ask D π gc W0 heap1 ps1 T1 a0 Q0 id0 (W, heap, stack) m) :
+    (hx : EnsInv nodes w A wid G Ask D π (loadRm gc Q0) W0 heap1 ps1 T1 a0 id0 (W, heap, stack) m) :
     eval.query.world.World.ensure_loop0.body W heap stack ⦃ y =>
       match y with
       | .done z => ∃ (W' : eval.query.world.World) (heap' : eval.heap.Heap) (ps : List Place)
           (T : List Key) (aw : Nat → Nat) (e : Nat), z = tup W' heap' ∧
-          EInv nodes w A wid G Ask D π gc W0 heap1 ps1 T1 a0 Q0 W' heap' [] ps T aw e ∧
+          EInv nodes w A wid G Ask D π (loadRm gc Q0) W0 heap1 ps1 T1 a0 W' heap' [] ps T aw e ∧
           W'.finished.val[id0.val]? = some true
-      | .cont x' => ∃ m', EnsInv nodes w A wid G Ask D π gc W0 heap1 ps1 T1 a0 Q0 id0 x' m' ∧
+      | .cont x' => ∃ m', EnsInv nodes w A wid G Ask D π (loadRm gc Q0) W0 heap1 ps1 T1 a0 id0 x' m' ∧
           Lex3 m' m ⦄ := by
   obtain ⟨st, ps, T, aw, e, hst, I, hbot, rfl⟩ := hx
   dsimp only at hst I hbot
@@ -188,16 +189,17 @@ theorem ensure_body_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Mono
     cases fb
     · -- the top is not finished: `advance`
       have hE : e + 1 ≤ ensN D.card := top_room hD I hfb
-      have hIL := I.load
+      have hIL : load W heap ps + (st0 ++ [t]).length + T.length + W.reached.entries.val.length ≤
+          (ensH gc)^[e] Q0 := I.room
       simp only [List.length_append, List.length_singleton] at hIL
       have hHX : ensH gc ((ensH gc)^[e] Q0) ≤ (ensH gc)^[ensN D.card] Q0 := by
         rw [← Function.iterate_succ_apply' (ensH gc) e Q0]
         exact iterate_le_iterate (grows_ensH hgc) hE Q0
-      have hBX : advB kidsG gc (load W heap ps) ≤ advB kidsG gc ((ensH gc)^[e] Q0) :=
-        advB_mono grows_kidsG hgc (by omega)
+      have hBX : advB ensG gc (load W heap ps) ≤ advB ensG gc ((ensH gc)^[e] Q0) :=
+        advB_mono grows_ensG hgc (by omega)
       have hHe : ensH gc ((ensH gc)^[e] Q0) =
-          (ensH gc)^[e] Q0 + 4 * advB kidsG gc ((ensH gc)^[e] Q0) + 2 := rfl
-      have hLB := advB_ge (gc := gc) grows_kidsG (load W heap ps)
+          (ensH gc)^[e] Q0 + 4 * advB ensG gc ((ensH gc)^[e] Q0) + 2 := rfl
+      have hLB := advB_ge (gc := gc) grows_ensG (load W heap ps)
       have hwait : WaitLe w A { W with waiting := W.waiting.set t true } ps ρ := by
         intro j σ hj hσ
         change (W.waiting.set t true).val[j]? = some true at hj
@@ -230,21 +232,41 @@ theorem ensure_body_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Mono
         · exact ⟨hρπ, ρ', hAskP _ _ _ hT' ha, done_prefix hT' hd⟩
       have hC' : ComputeSpec nodes W.ctx w A wid gc G (CompP w A Ask π) := by
         rw [I.ctx]; exact hC
-      step with advance_spec hn E grows_kidsG hgc (kidsSpec_holds nodes) (ρ := ρ) hC'
+      have hwt1 : (W.waiting.set t true).val[t.val]? = some true := by
+        rw [hv0v]; exact List.getElem?_set_self hwtl
+      have hask : ∀ v : alloc.vec.Vec eval.outcome.Place, W.asked.val[t.val]? = some v →
+          AllFin nodes heap W ps v.val := by
+        intro v hv
+        obtain ⟨bb, hbb⟩ : ∃ b, W.waiting.val[t.val]? = some b :=
+          ⟨_, List.getElem?_eq_getElem hwtl⟩
+        cases bb
+        · exact I.rep.askedFin t.val v hbb hfb hv
+        · have hk : st0.length < (st0 ++ [t]).length := by simp
+          have e : (st0 ++ [t])[st0.length] = t := by simp
+          intro p hp
+          obtain ⟨ρ', j, h1, h2, h3⟩ := I.askTop st0.length hk v (by rw [e]; exact hbb)
+            (by rw [e]; exact hfb) (by rw [e]; exact hv) p hp
+          refine ⟨ρ', j, h1, h2, ?_⟩
+          rcases h3 with h3 | ⟨q, hq, hkq, -⟩
+          · exact h3
+          · simp at hq; omega
+      step with advance_spec hn E grows_ensG hgc (kidsSpec_ensG nodes) h64 (ρ := ρ) hC'
         (W := { W with waiting := W.waiting.set t true }) (heap := heap) (ps := ps) (T := T) hPa
-        (by show WalkSpec nodes W.ctx w wid kidsG; rw [I.ctx]; exact hwalk)
+        (by show WalkSpec nodes W.ctx w wid ensG; rw [I.ctx]; exact hwalk)
         (by show RequestRep heap W.ctx.request w.ctx.req; rw [I.ctx]; exact I.req)
         (by show SiteSpec nodes W.ctx w; rw [I.ctx]; exact hsite)
-        I.wf (worldRep_waiting I.rep (by rw [hv0v, List.length_set]; exact I.rep.waitingLen))
-        I.good hρ hMa hwait I.wanted
-        (by show advB kidsG gc (load W heap ps) + 2 ≤ _; omega)
+        I.wf I.cs (worldRep_waiting I.rep (by rw [hv0v, List.length_set]; exact I.rep.waitingLen)
+          (by rw [hv0v]; exact waitFlag_set hwtl (Or.inl rfl)))
+        I.good hρ hMa hwait I.wanted hwt1 hask
+        (by show advB ensG gc (load W heap ps) + 2 ≤ _; omega)
         (by show T.length + load W heap ps + 3 ≤ _; omega)
         (by show W.reached.entries.val.length + load W heap ps + 3 ≤ _; omega) as
         ⟨r, Wy, heapy, hpost⟩
-      obtain ⟨hext, hwfy, hctxy, hk, psy, Ty, hpy, hTy, hGy, hrepy, hly, hTly, hres⟩ := hpost
-      have hly' : load Wy heapy psy ≤ advB kidsG gc (load W heap ps) := hly
+      obtain ⟨hext, hwfy, hcsy, hctxy, hk, hrk, hak, psy, Ty, hpy, hTy, hGy, hrepy, hly, hTly, hres⟩ :=
+        hpost
+      have hly' : load Wy heapy psy ≤ advB ensG gc (load W heap ps) := hly
       have hTly' : Ty.length + Wy.reached.entries.val.length ≤
-          T.length + W.reached.entries.val.length + advB kidsG gc (load W heap ps) := hTly
+          T.length + W.reached.entries.val.length + advB ensG gc (load W heap ps) := hTly
       have hwy : ∃ k, Wy.waiting.val = (W.waiting.set t true).val ++ List.replicate k false :=
         hk.2.2.1
       cases r with
@@ -259,19 +281,20 @@ theorem ensure_body_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Mono
         subst hq3
         refine spec_bind (hrsz stack rfl) fun s hs => ?_
         refine (spec_ok _).mpr ?_
-        obtain ⟨J, hlex⟩ := turn_ok hAskP hD hgc I hfb hv0v hext hwfy hctxy hk hpy hTy hGy hrepy hly
-          hTly hwant hfy (v := Wy.waiting.set t false) (by simp)
+        obtain ⟨J, hlex⟩ := turn_ok hAskP hD I hfb hv0v hext hwfy hcsy hctxy hk hpy hTy hGy hrepy
+          hwant hfy hak hrk (v := Wy.waiting.set t false) (by simp)
+          (turn_ok_load hgc I hly hTly _)
         exact ⟨_, ⟨st0, psy, Ty, aw, e + 1, hs, J, bot_pop hbot hfy, rfl⟩,
           by rw [List.concat_eq_append]; exact hlex⟩
       | Err q =>
-        obtain ⟨σq, hσq, hunf, hcase⟩ := hres
+        obtain ⟨σq, hσq, hunf, hfo, hcase⟩ := hres
         dsimp only
         obtain ⟨kw, hkw⟩ := hwy
         have hflags := flags_err hv0v hwtl hkw
         have hcanWy : ∀ (i : Nat) (j : Usize), W.canon.val[i]? = some (some j) →
             Wy.canon.val[i]? = some (some j) := hk.2.1
         obtain ⟨hpq, hBw, hpw⟩ := err_pushable hAskP hS I hρ hk hpy hTy hGy
-          (B := advB kidsG gc (load W heap ps)) hcase
+          (B := advB ensG gc (load W heap ps)) hcase
         have hnw : ∀ σ, Pushable w A Ask Wy psy Ty t.val ρ σ →
             ∀ i : Nat, psy[i]? = some σ → Wy.waiting.val[i]? ≠ some true :=
           fun σ hσ => pushable_notWaiting I hρ (fun i hi h => ((hflags.1 i hi).mp h)) hcanWy hpy
@@ -283,7 +306,7 @@ theorem ensure_body_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Mono
           have := congrArg Slice.val hmore
           simpa [alloc.vec.Vec.deref, alloc.vec.Vec.val] using this.symm
         have hlpsy : psy.length ≤ load Wy heapy psy := by unfold load; omega
-        have hBw' : Wy.wanted.val.length ≤ advB kidsG gc (load W heap ps) := hBw
+        have hBw' : Wy.wanted.val.length ≤ advB ensG gc (load W heap ps) := hBw
         have hml : (alloc.vec.Vec.len more).val = Wy.wanted.val.length := by
           rw [← hmv]; simp
         step with push_loop_spec (W1 := { Wy with wanted := alloc.vec.Vec.new eval.outcome.Place })
@@ -297,7 +320,7 @@ theorem ensure_body_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Mono
           (by rw [hml]; clear hly hTly hBw hcase; omega)
           (by rw [hml, hlen]; clear hly hTly hBw hcase; omega) as ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12,
             x13, x14, x15, x16, x17, x18, x19, x20, x21, x22, W', st', ps', Ls, hx, hg, hr, kk, hfk,
-            h', hpp, hpl, hst', hLs, hLi⟩
+            h', hpp, hpl, hst', hLs, hLi, hLm⟩
         simp only [tup, Prod.mk.injEq] at hx
         obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
           rfl, rfl, rfl, rfl, rfl⟩ := hx
@@ -305,7 +328,11 @@ theorem ensure_body_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Mono
         have hnwq : ∀ i : Nat, ps'[i]? = some σq → W'.waiting.val[i]? ≠ some true :=
           notWaiting_grown hg hrepy.waitingLen hpp (hnw σq hpq)
         step with push_need_spec (W := W') hn hwfy h' hσq hnwq (by rw [hklen] at hpl; omega)
-          (by rw [hst', List.length_append, hLs, hklen, hlen]; omega) as
+          (by
+            have := length_foldl_pushTop_le Ls stack.val
+            rw [hst']
+            rw [hLs, hklen, hlen] at this
+            omega) as
           ⟨Wf, stack2, psf, iq, hpsf, hiq, hrepf, hpad, hpf, hstf⟩
         obtain ⟨pctx, pwant, preach, pren, pcan, ⟨kf, hkf⟩, ⟨kw2, hkw2⟩⟩ :=
           push_facts hg hr ⟨kk, hfk⟩ hpad
@@ -331,20 +358,52 @@ theorem ensure_body_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Mono
           · rw [List.mem_singleton] at hu
             subst hu
             exact ⟨σq, hiq, hpq⟩
-        obtain ⟨J, hlex⟩ := turn_err hAskP hD hgc I hρ (Wy := Wy) (Wf := Wf) hext hwfy
+        have hkyf : ∀ S : Nat → Prop, AskedKeep Wy Wf S := fun S =>
+          askedKeep_trans (W' := { Wy with wanted := alloc.vec.Vec.new eval.outcome.Place })
+            (askedKeep_same rfl S) (askedKeep_trans (askedKeep_grown hg S) (askedKeep_padded hpad S))
+        have htly : t.val < Wy.asked.val.length := by
+          rw [hrepy.askedLen]; exact lt_of_lt_of_le htl hpy.length_le
+        have haskt : ∀ v : alloc.vec.Vec eval.outcome.Place, Wf.asked.val[t.val]? = some v →
+            ∀ p ∈ v.val, ∃ (ρ' : Place) (j : Nat), PlaceRep nodes heapy p ρ' ∧ psf[j]? = some ρ' ∧
+              (Wf.finished.val[j]? = some true ∨ ∃ u ∈ Ls ++ [iq], u.val = j) := by
+          intro v hv p hp
+          have h0 : Wy.asked.val[t.val]? = some Wy.asked.val[t.val] := List.getElem?_eq_getElem htly
+          have e := (hkyf (fun _ => True) _ _ trivial h0).symm.trans hv
+          cases e
+          rcases hfo _ h0 p hp with hpq | ⟨ρ', j, h1, h2, h3⟩
+          · rcases List.mem_cons.mp hpq with rfl | hpw
+            · exact ⟨σq, iq.val, hσq, hiq, Or.inr ⟨iq, by simp, rfl⟩⟩
+            · rw [← hmv] at hpw
+              obtain ⟨m, hm, hmp⟩ := List.getElem_of_mem hpw
+              obtain ⟨u, hu, σ, hσ, hσu⟩ := hLm m p (by rw [hml, ← hmv]; exact hm)
+                (by rw [← hmp]; exact List.getElem?_eq_getElem hm)
+              exact ⟨σ, u.val, hσ, getElem?_of_prefix hpf hσu,
+                Or.inr ⟨u, List.mem_append_left _ hu, rfl⟩⟩
+          · exact ⟨ρ', j, h1, getElem?_of_prefix (hpp.trans hpf) h2, Or.inl (fin_of_pad hfinWy j h3)⟩
+        have hrkyf : RecKeep Wy Wf := fun i r hi hr =>
+          (keepsR_padded hpad).2.1 i r ((keeps_grown hg).1 i hi) ((keepsR_grown hg).2.1 i r hi hr)
+        obtain ⟨J, hlex, hhead⟩ := turn_err hAskP hD I hρ (Wy := Wy) (Wf := Wf) hext hwfy hcsy
           (pctx.trans hctxy)
           (fun i h => fin_of_pad hfinWy i (hk.1 i h)) hcanWy
           (fun i j h => canon_of_prefix pcan i j h)
           (flags_pad hwtl (by rw [hwaitWf, hv0v])) (by rw [pwant]; rfl) hpy (hpp.trans hpf) hTy hGy
-          hrepf hN hiq (notFin_pad hunf hrepy.finishedLen (hpp.trans hpf) hfinWy) hly' hTly'
-          (by rw [hLs, hklen]; exact hBw') hlf preach
-        have hst2 : stack2.val = st0 ++ [t] ++ (Ls ++ [iq]) := by
-          rw [hstf, hst', hst, List.append_assoc]
-        have hbot2 : (st0 ++ [t] ++ (Ls ++ [iq])).head? = some id0 := by
+          hrepf (S' := (Ls ++ [iq]).foldl pushTop (st0 ++ [t]))
+          (foldl_pushTop (st0 ++ [t]) I.nodup (Ls ++ [iq])) hN hiq
+          (notFin_pad hunf hrepy.finishedLen (hpp.trans hpf) hfinWy)
+          (turn_err_load hgc I (foldl_pushTop (st0 ++ [t]) I.nodup (Ls ++ [iq])) hly' hTly'
+            (by rw [hLs, hklen]; exact hBw') hlf preach)
+          (askedKeep_trans (askedKeep_sub hak fun _ h => h) (hkyf _))
+          (recKeep_trans hrk hk.1 hrkyf)
+          haskt
+        have hst2 : stack2.val = (Ls ++ [iq]).foldl pushTop (st0 ++ [t]) := by
+          rw [hstf, hst', hst, List.foldl_append, List.foldl_cons, List.foldl_nil]
+        have hbot2 : ((Ls ++ [iq]).foldl pushTop (st0 ++ [t])).head? = some id0 := by
+          rw [hhead]
           rcases hbot with h | ⟨h, -⟩
-          · rw [List.head?_append, h]; rfl
+          · exact h
           · simp at h
-        exact ⟨_, ⟨st0 ++ [t] ++ (Ls ++ [iq]), psf, Ty, _, e + 1, hst2, J, Or.inl hbot2, rfl⟩,
+        exact ⟨_, ⟨(Ls ++ [iq]).foldl pushTop (st0 ++ [t]), psf, Ty, _, e + 1, hst2, J,
+          Or.inl hbot2, rfl⟩,
           by rw [List.concat_eq_append]; exact hlex⟩
     · rw [advance_finished (W := { W with waiting := W.waiting.set t true }) hfb, bind_ok]
       have hw1 : (W.waiting.set t true).val[t.val]? = some true := by
@@ -354,7 +413,7 @@ theorem ensure_body_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Mono
       refine spec_bind (hrsz stack rfl) fun s hs => ?_
       refine (spec_ok _).mpr ?_
       have hv1 : ((W.waiting.set t true).set t false).val = W.waiting.val.set t.val false := by simp
-      obtain ⟨J, hlex⟩ := turn_fin I hfb hv1
+      obtain ⟨J, hlex⟩ := turn_fin I hfb hv1 (turn_fin_load I _)
       exact ⟨_, ⟨st0, ps, T, aw, e, hs, J, bot_pop hbot hfb, rfl⟩,
         by rw [List.concat_eq_append]; exact hlex⟩
 

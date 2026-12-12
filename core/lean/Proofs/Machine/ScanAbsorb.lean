@@ -77,36 +77,43 @@ theorem scan_forall₂_mem_right {α β : Type} {R : α → β → Prop} {l1 : L
     · obtain ⟨a, ha, hab⟩ := ih hb
       exact ⟨a, List.mem_cons_of_mem _ ha, hab⟩
 
-/-- The instances of the walk: each once, below `N`, and their table holds them. -/
+/-- The instances of the walk: each once, below `N`, and their table holds them, in at most 16
+slots or four times its entries. -/
 def InstsOk (scan : eval.machine.Scan) (N : Nat) : Prop :=
   IdsRep scan.instance_index scan.instances.val ∧ scan.instances.val.Nodup ∧
-    ∀ y ∈ scan.instances.val, y.val < N
+    (∀ y ∈ scan.instances.val, y.val < N) ∧
+    scan.instance_index.slots.val.length ≤ max 16 (4 * scan.instance_index.entries.val.length)
 
-/-- The values that the walk has reached, `S`: each once, below `N`, and their table holds them;
-the stack holds no more values than them. -/
+/-- The values that the walk has reached, `S`: each once, below `N`, and their table holds them,
+in at most 16 slots or four times its entries; the stack holds no more values than them. -/
 def SeenOk (scan : eval.machine.Scan) (N : Nat) (S : List Usize) : Prop :=
   IdsRep scan.seen S ∧ S.Nodup ∧ (∀ y ∈ S, y.val < N) ∧ IdStackOk scan.work N ∧
-    (idsOf scan.work).length ≤ S.length
+    (idsOf scan.work).length ≤ S.length ∧
+    scan.seen.slots.val.length ≤ max 16 (4 * scan.seen.entries.val.length)
 
 theorem add_instance_spec (N : Nat) (hN : N < Usize.max) (scan : eval.machine.Scan) (j : Usize)
     (hj : j.val < N) (hI : InstsOk scan N) :
     eval.machine.add_instance scan j ⦃ r =>
       r.places = scan.places ∧ r.seen = scan.seen ∧ r.work = scan.work ∧ InstsOk r N ∧
       ∀ y, y ∈ r.instances.val ↔ y ∈ scan.instances.val ∨ y = j ⦄ := by
-  obtain ⟨hIr, hnd, hlt⟩ := hI
+  obtain ⟨hIr, hnd, hlt, hsl⟩ := hI
   unfold eval.machine.add_instance
   have hroom : j ∉ scan.instances.val → scan.instances.val.length + 2 ≤ Usize.max := by
     intro hout
     have := scan_snoc_length hnd hlt hj hout
     omega
   step with idsRep_insert scan.instance_index scan.instances.val j hIr hroom as ⟨b, kt, hins⟩
-  rcases hins with ⟨rfl, hout, hkt⟩ | ⟨rfl, hin, rfl⟩
+  rcases hins with ⟨rfl, hout, hkt, hsa⟩ | ⟨rfl, hin, rfl⟩
   · simp only [↓reduceIte]
     have := hroom hout
     obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec scan.instances j (by omega))
     rw [hv, bind_ok, spec_ok]
-    refine ⟨rfl, rfl, rfl, ⟨by rw [hvv]; exact hkt, by rw [hvv]; exact scan_nodup_snoc hnd hout, ?_⟩,
-      fun y => ?_⟩
+    have hup : kt.slots.val.length ≤ max scan.instance_index.slots.val.length
+        (4 * (scan.instance_index.entries.val.length + 1)) := hsa.le_max
+    have hke : kt.entries.val.length = scan.instance_index.entries.val.length + 1 := by
+      rw [tableHolds_length hkt, tableHolds_length hIr]; simp
+    refine ⟨rfl, rfl, rfl, ⟨by rw [hvv]; exact hkt, by rw [hvv]; exact scan_nodup_snoc hnd hout, ?_,
+      by dsimp only; rw [hke]; omega⟩, fun y => ?_⟩
     · intro y hy
       rw [hvv] at hy
       rcases List.mem_append.mp hy with hy | hy
@@ -116,7 +123,7 @@ theorem add_instance_spec (N : Nat) (hN : N < Usize.max) (scan : eval.machine.Sc
       simp
   · simp only [Bool.false_eq_true, ↓reduceIte]
     rw [spec_ok]
-    refine ⟨rfl, rfl, rfl, ⟨hIr, hnd, hlt⟩, fun y => ⟨Or.inl, ?_⟩⟩
+    refine ⟨rfl, rfl, rfl, ⟨hIr, hnd, hlt, hsl⟩, fun y => ⟨Or.inl, ?_⟩⟩
     rintro (h | rfl)
     · exact h
     · exact hin
@@ -128,21 +135,25 @@ theorem add_element_ready_spec (N : Nat) (hN : N < Usize.max) (scan : eval.machi
       r.instance_index = scan.instance_index ∧
       ∃ new, ((new = [] ∧ v ∈ S) ∨ (new = [v] ∧ v ∉ S)) ∧ SeenOk r N (S ++ new) ∧
         idsOf r.work = idsOf scan.work ++ new ⦄ := by
-  obtain ⟨hSr, hnd, hlt, hok, hW⟩ := hS
+  obtain ⟨hSr, hnd, hlt, hok, hW, hsl⟩ := hS
   unfold eval.machine.add_element
   have hroom : v ∉ S → S.length + 2 ≤ Usize.max := by
     intro hout
     have := scan_snoc_length hnd hlt hv hout
     omega
   step with idsRep_insert scan.seen S v hSr hroom as ⟨b, kt, hins⟩
-  rcases hins with ⟨rfl, hout, hkt⟩ | ⟨rfl, hin, rfl⟩
+  rcases hins with ⟨rfl, hout, hkt, hsa⟩ | ⟨rfl, hin, rfl⟩
   · simp only [↓reduceIte]
+    have hup : kt.slots.val.length ≤ max scan.seen.slots.val.length
+        (4 * (scan.seen.entries.val.length + 1)) := hsa.le_max
+    have hke : kt.entries.val.length = scan.seen.entries.val.length + 1 := by
+      rw [tableHolds_length hkt, tableHolds_length hSr]; simp
     have hl := scan_snoc_length hnd hlt hv hout
     have hw := scan_idsOf_length scan.work N hok
     obtain ⟨w1, hw1, hok1, htop1, hids1⟩ := spec_imp_exists (idstack_push scan.work N v hok (by omega) hN)
     rw [hw1, bind_ok, spec_ok]
     refine ⟨rfl, rfl, rfl, [v], Or.inr ⟨rfl, hout⟩,
-      ⟨hkt, scan_nodup_snoc hnd hout, ?_, hok1, ?_⟩, hids1⟩
+      ⟨hkt, scan_nodup_snoc hnd hout, ?_, hok1, ?_, by dsimp only; rw [hke]; omega⟩, hids1⟩
     · intro y hy
       rcases List.mem_append.mp hy with hy | hy
       · exact hlt y hy
@@ -153,7 +164,7 @@ theorem add_element_ready_spec (N : Nat) (hN : N < Usize.max) (scan : eval.machi
   · simp only [Bool.false_eq_true, ↓reduceIte]
     rw [spec_ok]
     refine ⟨rfl, rfl, rfl, [], Or.inl ⟨rfl, hin⟩, ⟨by simpa using hSr, by simpa using hnd,
-      by simpa using hlt, hok, by simpa using hW⟩, by simp⟩
+      by simpa using hlt, hok, by simpa using hW, hsl⟩, by simp⟩
 
 theorem add_element_pending_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hn : WfExprs nodes) (hw : WfHeap nodes heap) (scan : eval.machine.Scan) (e f : Usize)

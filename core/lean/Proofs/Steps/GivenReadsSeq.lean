@@ -38,7 +38,7 @@ def SeqCall (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : Lis
     (ids : List Usize) (xs : List ReqVal) : Prop :=
   ∀ (k : Nat) (u : Usize) (x : ReqVal) (hk : eval.heap.Heap), ids[k]? = some u → xs[k]? = some x →
     ReqValRep ctx.request.values.val heap u.val x → HeapExtends heap hk →
-    WfHeap ctx.program.exprs.nodes.val hk → CellsSmall hk → x.cost + 64 ≤ 2 ^ 32 →
+    WfHeap ctx.program.exprs.nodes.val hk → CellsSmall hk → x.cost + 64 ≤ 2 ^ 32 → x.Named →
     hk.cells.val.length + x.cost + 8 < Usize.max →
     ReadsSupAtF ctx hk c es Φ I l Tm (.elem E) x (F u hk)
 
@@ -46,7 +46,7 @@ def SeqCall (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : Lis
 def SeqReq (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (ids : List Usize)
     (xs : List ReqVal) : Prop :=
   ∀ (k : Nat) (u : Usize) (x : ReqVal), ids[k]? = some u → xs[k]? = some x →
-    ReqValRep ctx.request.values.val heap u.val x ∧ x.cost + 64 ≤ 2 ^ 32
+    ReqValRep ctx.request.values.val heap u.val x ∧ x.cost + 64 ≤ 2 ^ 32 ∧ x.Named
 
 /-- After `k` readings: what the Rust holds stands for the readings of the first `k` items. -/
 def SoundSt (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : List Entry)
@@ -82,7 +82,8 @@ theorem seq_step_sound {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
   obtain ⟨hext, hwf, hcs, hlen, rs', os', hrs, hos, hitems⟩ := hst
   have hc1 := gvr_costs_take_succ hx
   have hle := gvr_costs_take_le xs (k + 1)
-  have hRS := hcall k u x hk hu hx (hreq k u x hu hx).1 hext hwf hcs (hreq k u x hu hx).2 (by omega)
+  have hRS := hcall k u x hk hu hx (hreq k u x hu hx).1 hext hwf hcs (hreq k u x hu hx).2.1
+    (hreq k u x hu hx).2.2 (by omega)
   obtain ⟨h1, h2, h3, h4, hmatch⟩ := hRS.1 s heap1 hrun
   cases s with
   | Need q _ => exact ⟨(HeapSpec.heapExtends_trans hext h1), h2, h3, by omega, hmatch⟩
@@ -137,7 +138,8 @@ theorem seq_step_complete {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
   obtain ⟨rk, ko, hrk, hko, hsup⟩ := hper k x hx
   have hc1 := gvr_costs_take_succ hx
   have hle := gvr_costs_take_le xs (k + 1)
-  have hRS := hcall k u x hk hu hx (hreq k u x hu hx).1 hext hwf hcs (hreq k u x hu hx).2 (by omega)
+  have hRS := hcall k u x hk hu hx (hreq k u x hu hx).1 hext hwf hcs (hreq k u x hu hx).2.1
+    (hreq k u x hu hx).2.2 (by omega)
   obtain ⟨hd1, hd2⟩ := hRS.2 M' rk ko hM hsup (hdb _ (List.mem_of_getElem? hko))
   refine ⟨rk, ko, hrk, hko, ?_, ?_⟩
   · intro hall

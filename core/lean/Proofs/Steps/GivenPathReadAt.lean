@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.GivenPathReadAtBase
+public import Proofs.Steps.GrowWalk
 
 /-! Package F2-C1: `instance_at` is sound. Whenever it ends, the instance it gives is the instance
 that `InstanceAt` finds in the memo, with the places it read, and the place it needs is a place. It
@@ -23,6 +24,7 @@ structure AtSInv (nodes : List ir.program.Node) (c : Ctx) (es : List Entry) (k :
   len : st.1.cells.val.length ≤ heap.cells.val.length + 3 * st.2.2.2.2.val + 1
   wf : WfHeap nodes st.1
   small : CellsSmall heap → CellsSmall st.1
+  grow : AtGrow nodes c (Memo.ofEntries es) k heap st.1
   ex : ∃ (pre rest : Key) (I : Instance) (rs0 : List Place),
     k = pre ++ rest ∧ pre.length = st.2.2.2.2.val ∧
     InstanceAt c (Memo.ofEntries es) pre I rs0 ∧
@@ -42,10 +44,11 @@ def AtSPost (nodes : List ir.program.Node) (c : Ctx) (es : List Entry) (k : Key)
         InstanceAt c (Memo.ofEntries es) k I rs'' ∧ rs'.val.length ≤ k.length
     | .Need p => ∃ πp, PlaceRep nodes r.2 p πp
 
-/-- `AtSPost` with the cells small. -/
+/-- `AtSPost` with the cells small and the growth relative to the objects of the walk. -/
 def AtSPostS (nodes : List ir.program.Node) (c : Ctx) (es : List Entry) (k : Key)
     (heap : eval.heap.Heap) (r : eval.given.InstanceAt × eval.heap.Heap) : Prop :=
-  AtSPost nodes c es k heap r ∧ (CellsSmall heap → CellsSmall r.2)
+  AtSPost nodes c es k heap r ∧ (CellsSmall heap → CellsSmall r.2) ∧
+    AtGrow nodes c (Memo.ofEntries es) k heap r.2
 
 /-- What a step of the loop of `instance_at` gives. -/
 def AtSStep (nodes : List ir.program.Node) (c : Ctx) (es : List Entry) (k : Key)
@@ -76,9 +79,9 @@ theorem gv_atS_application (hApp : GvApplication)
   have hE' := hE
   obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
-  obtain ⟨hle, hext, hlen, hwf, hsm, pre, rest, I, rs0, hk, hpre, hat, hinst, hpath, hreads, hrl⟩ :=
-    hinv
-  simp only at hle hext hlen hwf hsm hpre hinst hpath hreads hrl
+  obtain ⟨hle, hext, hlen, hwf, hsm, hgr, pre, rest, I, rs0, hk, hpre, hat, hinst, hpath, hreads,
+    hrl⟩ := hinv
+  simp only at hle hext hlen hwf hsm hgr hpre hinst hpath hreads hrl
   have hseg := gv_seg_split hsegs hk hpre
   rcases hseg with ⟨hrest, hl⟩ | ⟨s, g, rest', hs', hsr, hrest, -⟩
   · have := (List.getElem?_eq_some_iff.mp hs).1
@@ -123,6 +126,12 @@ theorem gv_atS_application (hApp : GvApplication)
     simp only [Prod.mk.injEq] at hfe
     obtain ⟨rfl, rfl⟩ := hfe
     simp only [uncurry] at hr
+    have hkk : k = pre ++ Segment.application u.val :: rest' := by rw [hk, hrest]
+    have hgr2 : AtGrow ctx.program.exprs.nodes.val c (Memo.ofEntries es) k heap heap2' := by
+      refine hgr.trans fun hIOk S hS => ?_
+      have hip := hIOk pre _ I rs0 hkk hat
+      exact grow_at (make_frame_grow hwf hr1 hinst hol
+        (hS _ (seg_mem_walkObjs c hkk (segObj_app hip hev')))) hmk'
     have hpl : PlaceRep ctx.program.exprs.nodes.val heap2'
         ({ frame := frame', expr := e1' } : eval.outcome.Place) ⟨I.frameOf ol, x⟩ :=
       ⟨by simpa [Instance.frameOf] using hfr, hex⟩
@@ -136,7 +145,7 @@ theorem gv_atS_application (hApp : GvApplication)
       simp only [ok.injEq] at hr
       subst hr
       exact ⟨⟨hext02, (by show heap2'.cells.val.length ≤ _; omega), hwf2, _, hpl⟩,
-        fun hc => hsm2 (hsm hc)⟩
+        fun hc => hsm2 (hsm hc), hgr2⟩
     | some o2 =>
       obtain ⟨o', hor, hmo⟩ := ho1
       cases o2 with
@@ -159,6 +168,11 @@ theorem gv_atS_application (hApp : GvApplication)
             obtain ⟨path1, heap3, hpp, hext3, hlen3, hwf3, hpr, hsm3⟩ :=
               gv_path_push_imp hI hwf2 hr2 (gv_pathRep_ext hext2 hpath)
                 hsr
+            have hgr3 : AtGrow ctx.program.exprs.nodes.val c (Memo.ofEntries es) k heap heap3 := by
+              refine hgr2.trans fun hIOk S hS => ?_
+              exact (spec_at (Apply.path_push_grow hwf2 hr2 (gv_pathRep_ext hext2 hpath) hsr
+                (hS _ (key_mem_walkObjs c (show k = (pre ++ [Segment.application u.val]) ++ rest' by
+                  rw [hkk]; simp)))) hpp).2.2
             rw [hpp] at hr
             simp only [bind_ok, uncurry] at hr
             have hjext3 := gv_instanceRep_ext hext3 hj
@@ -180,7 +194,7 @@ theorem gv_atS_application (hApp : GvApplication)
                 (rs0 ++ [⟨I.frameOf ol, x⟩]) :=
               InstanceAt.app hat hev' hmo hJp rfl
             refine ⟨⟨by dsimp only; omega, hext03, by dsimp only; omega, hwf3,
-              fun hc => hsm3 (hsm2 (hsm hc)),
+              fun hc => hsm3 (hsm2 (hsm hc)), hgr3,
               pre ++ [Segment.application u.val], rest', J, rs0 ++ [⟨I.frameOf ol, x⟩],
               ?_, ?_, hat', hjext3, hpr, ?_, ?_⟩, by dsimp only; omega⟩
             · rw [hk, hrest]; simp

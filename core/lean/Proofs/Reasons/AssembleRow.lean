@@ -17,7 +17,7 @@ namespace Lemma.Link
 /-- The premise of a kind at the size of a unit that `Spot.Holds` quantifies over. -/
 def RowHolds (P : Program) (A : Annotations) (L : Limits) (dl ml ul : Nat) (T : Table)
     (R : UnitRow) : Rejection → Prop
-  | .scope => P.ScopeOk dl R.size (A.size dl ml ul)
+  | .scope => P.ScopeOk A dl R.size (A.size dl ml ul)
   | .ranking => Ranked P A ⟨dl, []⟩ [] R.size (A.size dl ml ul) ∧
       (A.size dl ml ul).rank < A.unitRank dl ml ul
   | .typing => P.SizeOk A dl T R
@@ -34,8 +34,9 @@ theorem holds_size_iff (P : Program) (A : Annotations) (L : Limits) (dl ml ul : 
 
 /-- The body of `holds_row`, with the tuple taken apart. -/
 theorem holds_row_eq (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (lens : plan.lengths.Lengths) (Fv : U128) (d m u t r : Usize) (k : plan.reports.Rejection) :
-    plan.holds_row rp ra lens Fv (d, m, u, t, r) k = (do
+    (sealed : Slice Bool) (lens : plan.lengths.Lengths) (Fv : U128) (d m u t r : Usize)
+    (k : plan.reports.Rejection) :
+    plan.holds_row rp ra sealed lens Fv (d, m, u, t, r) k = (do
       let a ← plan.size_ann ra d m u
       let d1 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
         ir.program.Definition) rp.definitions d
@@ -46,7 +47,7 @@ theorem holds_row_eq (rp : ir.program.Program) (ra : ir.annotations.Annotations)
       match k with
       | plan.reports.Rejection.Scope =>
         let occs ← plan.occurrences.occurrences rp ra 0#u128 ur.size a
-        plan.scope.scope_ok rp ra d ur.size a (alloc.vec.Vec.deref occs)
+        plan.scope.scope_ok rp ra sealed d ur.size a (alloc.vec.Vec.deref occs)
       | plan.reports.Rejection.Ranking =>
         let b ← plan.ranking.ranked rp ra d ur.size a
         if b then
@@ -61,14 +62,15 @@ theorem holds_row_eq (rp : ir.program.Program) (ra : ir.annotations.Annotations)
 
 theorem holds_row_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} {L : Limits} {rl : plan.reports.Limits} {sh : plan.Shared}
-    (E : Env rp ra P A L rl sh) (lens : plan.lengths.Lengths) (hlens : LengthsRep lens rp ra P A L.rows)
+    (E : Env rp ra P A L rl sh) (sealed : Slice Bool) (hSe : SealedRep sealed.val P A)
+    (lens : plan.lengths.Lengths) (hlens : LengthsRep lens rp ra P A L.rows)
     (Fv : U128) (d m u t r : Usize) (dl ml ul : Nat) (D : Definition) (T : Table) (R : UnitRow)
     (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul) (hD : P.definitions[dl]? = some D)
     (hT : D.tables[t.val]? = some T) (hR : T.rows[r.val]? = some R)
     (hTm : T.measure = ml) (hRu : R.name = ul) (hFv : Fv.val = Nat.min (P.framesOf A L.rows dl) planCap)
     (k : plan.reports.Rejection)
     (hprev : ∀ k', KindBefore k' (rejectionIr k) → RowHolds P A L dl ml ul T R k') :
-    ∃ b, plan.holds_row rp ra lens Fv (d, m, u, t, r) k = ok b ∧
+    ∃ b, plan.holds_row rp ra sealed lens Fv (d, m, u, t, r) k = ok b ∧
       (b = true ↔ RowHolds P A L dl ml ul T R (rejectionIr k)) := by
   have hin := E.hin
   obtain ⟨hprog, hwp, hann, hwa, hrep, harep⟩ := hin
@@ -102,8 +104,8 @@ theorem holds_row_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
       E.hin hhas rfl hex ha
     rw [hv]
     simp only [bind_ok]
-    exact E.hy.scopeOk rp ra P A d rr.size a (alloc.vec.Vec.deref v) dl R.size (A.size dl ml ul)
-      E.hin hhas hd hdlt hex ha (by simpa using hvr)
+    exact E.hy.scopeOk rp ra P A sealed d rr.size a (alloc.vec.Vec.deref v) dl R.size
+      (A.size dl ml ul) E.hin hSe hhas hd hdlt hex ha (by simpa using hvr)
   | Ranking =>
     simp only [rejectionIr, RowHolds]
     have hsc := hprev Rejection.scope ⟨0, 1, rfl, rfl, by omega⟩

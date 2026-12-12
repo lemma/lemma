@@ -2,6 +2,7 @@ module
 public import Proofs.Machine.Parts
 public import Proofs.Machine.Reps
 public import Proofs.Table.Insert
+public import Proofs.Bytes.TableSlots
 
 /-! Package M (the machine): the tables of keys of the sweep (`core/src/eval/machine.rs`): a
 `KeyTable` that holds the keys of a list of places or of ids, each once, in the order they were
@@ -29,11 +30,13 @@ def TableHolds (t : eval.table.KeyTable) (ks : List (Usize × Usize × Usize)) :
 /-- A table of keys holds the ids `l`, in order. -/
 def IdsRep (t : eval.table.KeyTable) (l : List Usize) : Prop := TableHolds t (l.map idKey)
 
-/-- A set of places holds the places `ps` of the Lean, in order: its places stand for them, and its
-table holds their keys. -/
+/-- A set of places holds the places `ps` of the Lean, in order: its places stand for them, its
+table holds their keys, and the index of its table has at most 16 slots or four times its entries
+(`KeyTable::insert`). -/
 def PlaceSetRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (s : eval.machine.PlaceSet)
     (ps : List Place) : Prop :=
-  List.Forall₂ (PlaceRep nodes heap) s.places.val ps ∧ TableHolds s.index (s.places.val.map placeKey)
+  List.Forall₂ (PlaceRep nodes heap) s.places.val ps ∧ TableHolds s.index (s.places.val.map placeKey) ∧
+    s.index.slots.val.length ≤ max 16 (4 * s.index.entries.val.length)
 
 theorem tableHolds_length {t : eval.table.KeyTable} {ks : List (Usize × Usize × Usize)}
     (h : TableHolds t ks) : t.entries.val.length = ks.length := by
@@ -51,10 +54,11 @@ theorem tableHolds_insert (t : eval.table.KeyTable) (ks : List (Usize × Usize �
     (key : Usize × Usize × Usize) (h : TableHolds t ks)
     (hroom : key ∉ ks → ks.length + 2 ≤ Usize.max) :
     eval.table.KeyTable.insert t key 0#usize ⦃ r =>
-      (r.1 = true ∧ key ∉ ks ∧ TableHolds r.2 (ks ++ [key])) ∨
+      (r.1 = true ∧ key ∉ ks ∧ TableHolds r.2 (ks ++ [key]) ∧
+        Lemma.Bytes.SlotsAdd t.entries.val.length t.slots.val.length r.2.slots.val.length) ∨
       (r.1 = false ∧ key ∈ ks ∧ r.2 = t) ⦄ := by
   have hlen := tableHolds_length h
-  refine spec_mono (TableSpec.insert_spec t key 0#usize h.1 (fun hne => ?_)) ?_
+  refine spec_mono (Lemma.Bytes.insert_slots_spec t key 0#usize h.1 (fun hne => ?_)) ?_
   · have hk : key ∉ ks := by
       rw [← h.2]
       intro hm
@@ -62,9 +66,9 @@ theorem tableHolds_insert (t : eval.table.KeyTable) (ks : List (Usize × Usize �
       exact hne e he hek
     have := hroom hk
     omega
-  · rintro ⟨added, t'⟩ ⟨hins, hw'⟩
+  · rintro ⟨added, t'⟩ ⟨hins, hw', hsa⟩
     rcases hins with ⟨rfl, hne, he'⟩ | ⟨rfl, ⟨e, he, hek⟩, rfl⟩
-    · refine Or.inl ⟨rfl, ?_, hw', ?_⟩
+    · refine Or.inl ⟨rfl, ?_, ⟨hw', ?_⟩, hsa rfl⟩
       · rw [← h.2]
         intro hm
         obtain ⟨e, he, hek⟩ := List.mem_map.mp hm
@@ -85,19 +89,22 @@ theorem idKey_mem {l : List Usize} {y : Usize} : idKey y ∈ l.map idKey ↔ y �
     exact List.mem_map.mpr ⟨y, hm, rfl⟩
 
 /-- A new table holds no ids. -/
-theorem idsRep_new : eval.table.KeyTable.new ⦃ t => IdsRep t [] ⦄ :=
-  spec_mono tableHolds_new fun _ h => h
+theorem idsRep_new : eval.table.KeyTable.new ⦃ t => IdsRep t [] ∧ t.slots.val.length = 16 ⦄ :=
+  spec_mono Lemma.Bytes.table_new_slots_spec fun _ ⟨he, hw, hs⟩ =>
+    ⟨⟨hw, by rw [he]; rfl⟩, hs⟩
 
 /-- `KeyTable::insert` of the key of an id: whether the id is new, and the ids after. -/
 theorem idsRep_insert (t : eval.table.KeyTable) (l : List Usize) (y : Usize) (h : IdsRep t l)
     (hroom : y ∉ l → l.length + 2 ≤ Usize.max) :
     eval.table.KeyTable.insert t (y, 0#usize, 0#usize) 0#usize ⦃ r =>
-      (r.1 = true ∧ y ∉ l ∧ IdsRep r.2 (l ++ [y])) ∨ (r.1 = false ∧ y ∈ l ∧ r.2 = t) ⦄ := by
+      (r.1 = true ∧ y ∉ l ∧ IdsRep r.2 (l ++ [y]) ∧
+        Lemma.Bytes.SlotsAdd t.entries.val.length t.slots.val.length r.2.slots.val.length) ∨
+      (r.1 = false ∧ y ∈ l ∧ r.2 = t) ⦄ := by
   refine spec_mono (tableHolds_insert t (l.map idKey) (idKey y) h (fun hn => by
     have := hroom (fun hm => hn (idKey_mem.mpr hm))
     simpa using this)) ?_
-  rintro r (⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩)
-  · refine Or.inl ⟨h1, fun hm => h2 (idKey_mem.mpr hm), ?_⟩
+  rintro r (⟨h1, h2, h3, h4⟩ | ⟨h1, h2, h3⟩)
+  · refine Or.inl ⟨h1, fun hm => h2 (idKey_mem.mpr hm), ?_, h4⟩
     unfold IdsRep
     rw [List.map_append]
     exact h3
@@ -145,7 +152,8 @@ theorem places_insert_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π)
     (hroom : π ∉ ps → ps.length + 2 ≤ Usize.max) :
     eval.table.KeyTable.insert t (p.frame, p.expr, 0#usize) 0#usize ⦃ r =>
-      (r.1 = true ∧ π ∉ ps ∧ TableHolds r.2 ((rs ++ [p]).map placeKey)) ∨
+      (r.1 = true ∧ π ∉ ps ∧ TableHolds r.2 ((rs ++ [p]).map placeKey) ∧
+        Lemma.Bytes.SlotsAdd t.entries.val.length t.slots.val.length r.2.slots.val.length) ∨
       (r.1 = false ∧ π ∈ ps ∧ r.2 = t) ⦄ := by
   have hkm := placeKey_mem hn hw hrs hp
   have hl : (rs.map placeKey).length = ps.length := by
@@ -153,8 +161,8 @@ theorem places_insert_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
   refine spec_mono (tableHolds_insert t (rs.map placeKey) (placeKey p) ht (fun hn' => by
     have := hroom (fun hm => hn' (hkm.mpr hm))
     omega)) ?_
-  rintro r (⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩)
-  · refine Or.inl ⟨h1, fun hm => h2 (hkm.mpr hm), ?_⟩
+  rintro r (⟨h1, h2, h3, h4⟩ | ⟨h1, h2, h3⟩)
+  · refine Or.inl ⟨h1, fun hm => h2 (hkm.mpr hm), ?_, h4⟩
     rw [List.map_append]
     exact h3
   · exact Or.inr ⟨h1, hkm.mp h2, h3⟩
@@ -163,9 +171,9 @@ theorem places_insert_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
 theorem placeSet_new_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) :
     eval.machine.PlaceSet.new ⦃ s => PlaceSetRep nodes heap s [] ∧ s.places.val = [] ⦄ := by
   unfold eval.machine.PlaceSet.new
-  step with tableHolds_new as ⟨kt, hkt⟩
-  refine ⟨⟨by simp [alloc.vec.Vec.new], by simpa [alloc.vec.Vec.new] using hkt⟩, by
-    simp [alloc.vec.Vec.new]⟩
+  step with Lemma.Bytes.table_new_slots_spec as ⟨kt, hkt0, hkw, hks⟩
+  refine ⟨⟨by simp [alloc.vec.Vec.new], ⟨hkw, by simp [hkt0, alloc.vec.Vec.new]⟩, by
+    dsimp only; omega⟩, by simp [alloc.vec.Vec.new]⟩
 
 /-- `PlaceSet::add`: a place that the set has keeps the set; a new place is added after its
 places. -/
@@ -178,16 +186,21 @@ theorem placeSet_add_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       (r.2.places.val = s.places.val ++ [p] ∧ π ∉ ps ∧ PlaceSetRep nodes heap r.2 (ps ++ [π])) ⦄ := by
   unfold eval.machine.PlaceSet.add
   have hl : s.places.val.length = ps.length := List.Forall₂.length_eq hs.1
-  step with places_insert_spec hn hw s.index hs.1 hs.2 hp hroom as ⟨added, kt, hins⟩
-  rcases hins with ⟨rfl, hout, hkt⟩ | ⟨rfl, hin, rfl⟩
+  step with places_insert_spec hn hw s.index hs.1 hs.2.1 hp hroom as ⟨added, kt, hins⟩
+  rcases hins with ⟨rfl, hout, hkt, hsa⟩ | ⟨rfl, hin, rfl⟩
   · simp only [ite_true]
     have hroom' := hroom hout
     step with alloc.vec.Vec.push_spec s.places p (by omega) as ⟨v, hv⟩
-    refine Or.inr ⟨hv, hout, ?_, ?_⟩
+    have hke : kt.entries.val.length = s.index.entries.val.length + 1 := by
+      rw [tableHolds_length hkt, tableHolds_length hs.2.1]; simp
+    refine Or.inr ⟨hv, hout, ?_, ?_, ?_⟩
     · rw [hv]
       exact List.rel_append hs.1 (List.Forall₂.cons hp List.Forall₂.nil)
     · rw [hv]
       exact hkt
+    · dsimp only
+      rw [hke]
+      exact hsa.up hs.2.2
   · simp only [Bool.false_eq_true, ite_false, spec_ok]
     exact Or.inl ⟨by simp, hin⟩
 
@@ -196,5 +209,19 @@ theorem placeSetRep_mono {nodes : List ir.program.Node} {heap heap' : eval.heap.
     (hext : HeapExtends heap heap') {s : eval.machine.PlaceSet} {ps : List Place}
     (hs : PlaceSetRep nodes heap s ps) : PlaceSetRep nodes heap' s ps :=
   ⟨Lists.placesMono hext hs.1, hs.2⟩
+
+/-- The vectors of a set of places fit in bytes when it holds at most `2 ^ 56` places: its places,
+the entries of its table and the slots of its index. -/
+theorem PlaceSetRep.bytes {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {s : eval.machine.PlaceSet} {ps : List Place} (hs : PlaceSetRep nodes heap s ps)
+    (hn : ps.length ≤ 2 ^ 56) :
+    VecFits s.places.val.length placeBytes ∧ VecFits s.index.entries.val.length keyEntryBytes ∧
+      VecFits s.index.slots.val.length slotBytes := by
+  have hl : s.places.val.length = ps.length := List.Forall₂.length_eq hs.1
+  have he : s.index.entries.val.length = ps.length := by
+    rw [tableHolds_length hs.2.1, List.length_map, hl]
+  have hsl := hs.2.2
+  unfold VecFits placeBytes keyEntryBytes slotBytes isizeMax
+  omega
 
 end Lemma.Machine

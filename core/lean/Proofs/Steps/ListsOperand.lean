@@ -33,7 +33,7 @@ theorem ListRoom.len {heap : eval.heap.Heap} (h : ListRoom heap) (k : Nat) (hk :
 theorem ListRoom.keyed {heap : eval.heap.Heap} (h : ListRoom heap) {i : Nat}
     {s : eval.heap.Span} {v : eval.heap.Span} (hi : heap.cells.val[i]? = some (.Keyed s v)) :
     s.len.val ≤ 2 ^ 30 :=
-  h.2 _ (List.mem_of_getElem? hi)
+  (h.2 _ (List.mem_of_getElem? hi)).1
 
 theorem ListRoom.list {heap : eval.heap.Heap} (h : ListRoom heap) {i : Nat}
     {s : eval.heap.Span} (hi : heap.cells.val[i]? = some (.List s)) :

@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.PremisesGlue
+public import Proofs.Plan.Sealed
 
 /-! `Facts.new` against `Program.OpenTo`. -/
 
@@ -133,8 +134,10 @@ theorem PremFacts_lean (hApps : Produce.applications) {rp : ir.program.Program}
       rcases (PremDirect_lean hP hrep hlab hD hm).mp hdir with hr | ⟨x, hx, hxd, hxn⟩
       · rw [← hr]; exact Program.OpenTo.root _
       · exact Program.OpenTo.applied d m.label x hx hxd hxn)
-    (PremInv_closed hP)
-  obtain ⟨F, hF, hF1, hF2, hF3, hF4, hF5, hF6, hF7⟩ := PremSpec_ok hcore
+    (PremInv_closed hP) (fun _ => True)
+    (spec_mono (sealed_spec hP (alloc.vec.Vec.deref apps) (by rw [scopeA_deref_val]; exact hrep))
+      (fun _ _ => trivial))
+  obtain ⟨F, hF, hF1, hF2, hF3, hF4, hF5, hF6, hF7, -⟩ := PremSpec_ok hcore
   have hFa : F.applications = apps := hF1
   refine ⟨F, hF, ?_, ?_, ?_, hF4, ?_⟩
   · rw [hFa]; exact hrep
@@ -175,5 +178,22 @@ theorem PremFacts_lean (hApps : Produce.applications) {rp : ir.program.Program}
           have hgv := (PremGv_iff hP hD hm).mpr hg
           exact hF7 d'' hdlt rd a1 j hjl hon d' hrows idx hgv
       exact key d m.label ho D m i hD hm rfl hg
+
+/-- `Facts.new` decides `Program.Sealed` of every definition. -/
+theorem PremFacts_sealed (hApps : Produce.applications) {rp : ir.program.Program}
+    {ra : ir.annotations.Annotations} {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
+    (F : plan.premises.Facts) (hF : plan.premises.Facts.new rp ra = .ok F) :
+    SealedRep F.sealed.val P A := by
+  obtain ⟨apps, happs, hrep⟩ := hApps rp ra P A hI
+  have hP := hI.1
+  have hcore := PremFactsNew_core rp ra (PremWf_of_rep hP) apps happs (PremAppsOk_of_rep hrep)
+    (fun _ _ => True) (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => trivial)
+    (SealedRep · P A)
+    (sealed_spec hP (alloc.vec.Vec.deref apps) (by rw [scopeA_deref_val]; exact hrep))
+  obtain ⟨F', hF', -, -, -, -, -, -, -, hS⟩ := PremSpec_ok hcore
+  rw [hF] at hF'
+  have hFF : F = F' := by simpa using hF'
+  rw [hFF]
+  exact hS
 
 end Lemma.Link

@@ -68,7 +68,7 @@ theorem kr_intern_source {nodes : List ir.program.Node}
     (hsm1 : CellsSmall heap1)
     (hroom : heap1.cells.val.length + 2 ≤ Usize.max) {s : Usize} {req : eval.heap.Requirement}
     {rr : Requirement} (hsr : SubjectRep nodes heap1 s.val (c.subject Φ))
-    (hreq : Lists.RequirementRep nodes heap1 req rr) :
+    (hreq : Lists.RequirementRep nodes heap1 req rr) (hrs : ReqSmall rr) :
     ∃ rd id heap2, eval.heap.req_draft req = ok rd ∧
       eval.heap.Heap.intern heap1 (.Source s rd) = ok (id, heap2) ∧
       HeapExtends heap1 heap2 ∧ WfHeap nodes heap2 ∧
@@ -91,7 +91,7 @@ theorem kr_intern_source {nodes : List ir.program.Node}
   have hsrc : SourceRep nodes heap2 id.val ⟨c.subject Φ, rr⟩ :=
     (sourceRep_iff_view hc hcv).mpr ⟨Lists.subjectMono hint2.1 hsr, hrdr2⟩
   refine ⟨rd, id, heap2, hrd, hi, hint2.1, hint2.2.1, hint2.2.2.2.1,
-    s1_small_of_interned hsm1 hint2 trivial, hsrc, ?_⟩
+    s1_small_of_interned hsm1 hint2 (s1_req_draft_small hrdr2 hrs), hsrc, ?_⟩
   rintro ⟨i, hiS⟩
   have hilt : i < heap1.cells.val.length := by
     cases hiS with
@@ -112,7 +112,7 @@ theorem kr_source_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       heap.cells.val.length + 3 ≤ Usize.max)
     (hsm : CellsSmall heap) {frame : Usize}
     (hfr : FrameRep nodes heap frame.val Φ) {req : eval.heap.Requirement}
-    {rr : Requirement} (hreq : Lists.RequirementRep nodes heap req rr) :
+    {rr : Requirement} (hreq : Lists.RequirementRep nodes heap req rr) (hrs : ReqSmall rr) :
     eval.outcomes.source ctx heap frame req ⦃ id heap' =>
       HeapExtends heap heap' ∧ WfHeap nodes heap' ∧
       heap'.cells.val.length ≤ heap.cells.val.length + 2 ∧ CellsSmall heap' ∧
@@ -129,7 +129,7 @@ theorem kr_source_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
     simp only [bind_ok]
     subst hh
     obtain ⟨rd, id, heap2, hrd, hi, hext, hwf2, hl, hsm2, hsrc, hfd⟩ :=
-      kr_intern_source (c := c) (Φ := Φ) hwf hsm hroom1 hsr hreq
+      kr_intern_source (c := c) (Φ := Φ) hwf hsm hroom1 hsr hreq hrs
     simp only [hrd, bind_ok]
     show eval.heap.Heap.intern _ (eval.heap.Draft.Source s rd) ⦃ _ _ => _ ⦄
     rw [hi]
@@ -150,7 +150,7 @@ theorem kr_source_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
     have hl1 := hint.2.2.2.1
     obtain ⟨rd, id, heap2, hrd, hi, hext2, hwf2, hl2, hsm2, hsrc, -⟩ :=
       kr_intern_source (c := c) (Φ := Φ) hint.2.1 hsm1 (by omega) hsr
-        (s1_requirementMono hext hreq)
+        (s1_requirementMono hext hreq) hrs
     simp only [hrd, bind_ok]
     show eval.heap.Heap.intern _ (eval.heap.Draft.Source s rd) ⦃ _ _ => _ ⦄
     rw [hi]

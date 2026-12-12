@@ -8,9 +8,12 @@ cell holds, at any depth, is at a key below the root.
 
 `all_below_spec` proves it exactly against a statement of the heap (`AllBelow`): every `Instance`
 cell that the cell reaches through the cells that `kids` gives (`Reach`) has a key that the root
-begins. The search is depth first with a table of the cells seen: a cell is popped, and the first
-time it is seen its key is checked and the cells it holds are pushed. The measure is the number of
-cells not seen, then the length of the stack. -/
+begins. The search is depth first with a table of the cells seen and a path: the kid at the next
+index of the top is looked at, and the first time it is seen its key is checked and it is pushed;
+the top is popped once its kids are looked at. Each cell of the path is a kid of the one before it
+(`BChain`), so the path strictly decreases and holds at most `id + 1` cells (the room of each push is
+the cell count). The measure is the number of cells not seen, then the length of the path and the
+kids of the path still to look at. -/
 
 @[expose] public section
 
@@ -20,13 +23,7 @@ namespace Lemma.Link.QueryCanon
 
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren
 
-/-! ## Reaching cells -/
-
-/-- The cell `j` is the cell `i` or, at any depth, a cell that `kids` gives for it. -/
-inductive Reach (heap : eval.heap.Heap) : Nat → Nat → Prop where
-  | refl (i : Nat) : Reach heap i i
-  | step {i k j : Nat} {c : eval.heap.Cell} (hc : heap.cells.val[i]? = some c)
-      (hk : k ∈ cellKids heap c) (hr : Reach heap k j) : Reach heap i j
+/-! ## Reaching cells (`Reach`, `reach_snoc`: `RustCanonCell.lean`) -/
 
 /-- An `Instance` cell has a key that the root `R` begins. -/
 def InstBelow (heap : eval.heap.Heap) (R : Key) (j : Nat) : Prop :=
@@ -39,13 +36,6 @@ def AllBelow (heap : eval.heap.Heap) (R : Key) (i : Nat) : Prop :=
 section Reach
 
 variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-
-theorem reach_snoc {i m k : Nat} {c : eval.heap.Cell} (h : Reach heap i m)
-    (hc : heap.cells.val[m]? = some c) (hk : k ∈ cellKids heap c) : Reach heap i k := by
-  revert hc hk
-  induction h with
-  | refl => intro hc hk; exact .step hc hk (.refl _)
-  | step hc' hk' _ ih => intro hc hk; exact .step hc' hk' (ih hc hk)
 
 theorem reach_stands (hw : WfHeap nodes heap) {i j : Nat} (h : Reach heap i j)
     (hs : Stands nodes heap i) : Stands nodes heap j := by
@@ -168,223 +158,93 @@ theorem seen_insert {seen : eval.table.KeyTable} {top : Usize} {p : Bool × eval
       simp [hu]
     · simp [e]
 
-/-! ## The loop that pushes the cells a cell holds -/
+/-! ## The path of the search -/
 
-theorem all_below_loop0_loop0_spec (stack ks : alloc.vec.Vec Usize)
-    (hroom : stack.val.length + ks.val.length ≤ Usize.max) :
-    eval.query.canon.all_below_loop0_loop0 stack ks 0#usize ⦃ res =>
-      res.val = stack.val ++ ks.val ⦄ := by
-  unfold eval.query.canon.all_below_loop0_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize) => ks.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ ks.val.length ∧ q.1.val = stack.val ++ ks.val.take q.2.val)
-  · rintro ⟨st, k⟩ ⟨hk, hst⟩
-    simp only at hk hst ⊢
-    unfold eval.query.canon.all_below_loop0_loop0.body
-    by_cases hlt : k < alloc.vec.Vec.len ks
-    · have hlt' : k.val < ks.val.length := by simpa using hlt
-      simp only [hlt, ↓reduceIte]
-      step as ⟨j, hj⟩
-      have hsl : st.val.length < Usize.max := by rw [hst]; simp; omega
-      step as ⟨st1, hst1⟩
-      step as ⟨k1, hk1⟩
-      refine ⟨by omega, ?_, by omega⟩
-      rw [hst1, hst, hk1, List.take_add_one, List.getElem?_eq_getElem hlt', hj]
-      simp
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have hks : k.val = ks.val.length := by
-        have : ¬ k.val < ks.val.length := by simpa using hlt
-        omega
-      rw [hst, hks, List.take_length]
-  · exact ⟨by simp, by simp⟩
+/-- Each cell of the path is the kid of the one before it, at the index before its next one. -/
+def BChain (heap : eval.heap.Heap) : List (Nat × Nat) → Prop
+  | [] => True
+  | [_] => True
+  | f :: g :: rest => (0 < f.2 ∧ (kidsAt heap f.1)[f.2 - 1]? = some g.1) ∧ BChain heap (g :: rest)
+
+section Chain
+
+variable {heap : eval.heap.Heap}
+
+theorem bchain_snoc :
+    ∀ {l : List (Nat × Nat)} {x y : Nat × Nat}, BChain heap (l ++ [x]) →
+      (0 < x.2 ∧ (kidsAt heap x.1)[x.2 - 1]? = some y.1) → BChain heap (l ++ [x] ++ [y])
+  | [], _, _, _, h => ⟨h, trivial⟩
+  | [_], _, _, ⟨ha, _⟩, h => ⟨ha, h, trivial⟩
+  | _ :: b :: rest, _, _, ⟨ha, hr⟩, h => ⟨ha, bchain_snoc (l := b :: rest) hr h⟩
+
+theorem bchain_set :
+    ∀ {l : List (Nat × Nat)} {t k k' : Nat}, BChain heap (l ++ [(t, k)]) →
+      BChain heap (l ++ [(t, k')])
+  | [], _, _, _, _ => trivial
+  | [_], _, _, _, ⟨h, _⟩ => ⟨h, trivial⟩
+  | _ :: b :: rest, _, _, _, ⟨h, hr⟩ => ⟨h, bchain_set (l := b :: rest) hr⟩
+
+theorem bchain_init :
+    ∀ {l : List (Nat × Nat)} {x : Nat × Nat}, BChain heap (l ++ [x]) → BChain heap l
+  | [], _, _ => trivial
+  | [_], _, _ => trivial
+  | _ :: b :: rest, _, ⟨h, hr⟩ => ⟨h, bchain_init (l := b :: rest) hr⟩
+
+/-- The path strictly decreases: a cell holds only older cells. -/
+theorem bchain_lt {nodes : List ir.program.Node} (hw : WfHeap nodes heap) :
+    ∀ {fs : List (Nat × Nat)}, BChain heap fs → (fs.map (·.1)).Pairwise (fun x y => y < x)
+  | [], _ => by simp
+  | [_], _ => by simp
+  | a :: b :: rest, ⟨h, hr⟩ => by
+    have ih := bchain_lt hw (fs := b :: rest) hr
+    have hba : b.1 < a.1 := kidsAt_lt hw (List.mem_of_getElem? h.2)
+    simp only [List.map_cons] at ih ⊢
+    rw [List.pairwise_cons]
+    refine ⟨?_, ih⟩
+    intro y hy
+    rw [List.mem_cons] at hy
+    rcases hy with rfl | hy
+    · exact hba
+    · exact lt_trans ((List.pairwise_cons.mp ih).1 y hy) hba
+
+end Chain
 
 /-! ## The search -/
 
-/-- What the search keeps: the cells seen and the cells of the stack are reached; the entries and
-the stack are counted by the cells not seen; while every key so far is below the root, the cells
-seen have keys below the root, the cells they hold are seen or on the stack, and so is the cell;
-once a key is not, the cell is not all below. -/
-def DfsInv (heap : eval.heap.Heap) (R : Key) (id : Nat)
-    (q : eval.table.KeyTable × alloc.vec.Vec Usize × Bool) : Prop :=
+/-- What the search keeps: the cells seen are reached, and counted with the cells not seen; the
+cell is seen; the path goes from the cell down, each cell of it seen, with the kids before its next
+index seen; a cell seen and not on the path has its kids seen; while every key so far is below the
+root, the cells seen have keys below the root, and once one is not, the cell is not all below. -/
+def BelowInv (heap : eval.heap.Heap) (R : Key) (id : Nat)
+    (q : eval.table.KeyTable × alloc.vec.Vec Usize × alloc.vec.Vec Usize × Bool) : Prop :=
   WfKeyTable q.1 ∧
   (∀ j, unseenAt q.1 j = false → j < heap.cells.val.length ∧ Reach heap id j) ∧
-  (∀ x ∈ q.2.1.val, Reach heap id x.val) ∧
   q.1.entries.val.length + wsum (fun _ => 1) (unseenAt q.1) heap.cells.val.length =
     heap.cells.val.length ∧
-  q.2.1.val.length + wsum (fun j => (kidsAt heap j).length) (unseenAt q.1) heap.cells.val.length ≤
-    1 + kidsSum heap heap.cells.val.length ∧
-  (q.2.2 = true →
-    (∀ j, unseenAt q.1 j = false → InstBelow heap R j) ∧
-    (∀ j, unseenAt q.1 j = false → ∀ c, heap.cells.val[j]? = some c → ∀ k ∈ cellKids heap c,
-      unseenAt q.1 k = false ∨ ∃ x ∈ q.2.1.val, x.val = k) ∧
-    (unseenAt q.1 id = false ∨ ∃ x ∈ q.2.1.val, x.val = id)) ∧
-  (q.2.2 = false → ¬ AllBelow heap R id)
+  unseenAt q.1 id = false ∧
+  (∃ fs : List (Nat × Nat), q.2.1.val.map (·.val) = fs.map (·.1) ∧
+    q.2.2.1.val.map (·.val) = fs.map (·.2) ∧ (fs = [] ∨ (fs.map (·.1)).head? = some id) ∧
+    BChain heap fs ∧
+    (∀ f ∈ fs, unseenAt q.1 f.1 = false ∧ f.2 ≤ (kidsAt heap f.1).length ∧
+      ∀ k < f.2, ∀ j, (kidsAt heap f.1)[k]? = some j → unseenAt q.1 j = false) ∧
+    (∀ j, unseenAt q.1 j = false → (∀ f ∈ fs, f.1 ≠ j) →
+      ∀ k ∈ kidsAt heap j, unseenAt q.1 k = false)) ∧
+  (q.2.2.2 = true → ∀ j, unseenAt q.1 j = false → InstBelow heap R j) ∧
+  (q.2.2.2 = false → ¬ AllBelow heap R id)
 
-/-- The measure of the search: the cells not seen, then the length of the stack. -/
-def dfsMeasure (heap : eval.heap.Heap) (q : eval.table.KeyTable × alloc.vec.Vec Usize × Bool) :
-    Nat :=
-  wsum (fun _ => 1) (unseenAt q.1) heap.cells.val.length * (Usize.max + 1) + q.2.1.val.length
+/-- The measure of the search: the cells not seen, then the length of the path and the kids of the
+path still to look at. -/
+def belowMeasure (heap : eval.heap.Heap)
+    (q : eval.table.KeyTable × alloc.vec.Vec Usize × alloc.vec.Vec Usize × Bool) : Nat :=
+  wsum (fun _ => 1) (unseenAt q.1) heap.cells.val.length *
+      (kidsSum heap heap.cells.val.length + 2) +
+    q.2.1.val.length + restOf heap (framesOf q.2.1 q.2.2.1)
 
 section Dfs
 
 variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
-/-- A cell seen for the first time: its key is checked and the cells it holds are pushed. -/
-theorem dfs_new (hw : WfHeap nodes heap) {id : Nat} (hs : Stands nodes heap id) {R : Key}
-    {seen seen1 : eval.table.KeyTable} {stack stack1 stack2 : alloc.vec.Vec Usize} {top : Usize}
-    {c : eval.heap.Cell} {ok2 : Bool}
-    (hinv : DfsInv heap R id (seen, stack, true)) (hwk1 : WfKeyTable seen1)
-    (hsplit : stack.val = stack1.val ++ [top]) (hu : unseenAt seen top.val = true)
-    (hu1 : ∀ j, unseenAt seen1 j = (unseenAt seen j && decide (j ≠ top.val)))
-    (hlen1 : seen1.entries.val.length = seen.entries.val.length + 1)
-    (hc : heap.cells.val[top.val]? = some c)
-    (hok2 : ok2 = true ↔ InstBelow heap R top.val)
-    {ks : List Usize} (hks : ks.map (·.val) = cellKids heap c)
-    (hst2 : stack2.val = stack1.val ++ ks) :
-    DfsInv heap R id (seen1, stack2, ok2) ∧
-      dfsMeasure heap (seen1, stack2, ok2) < dfsMeasure heap (seen, stack, true) := by
-  obtain ⟨-, hseen, hstk, hent, hroom, hok, -⟩ := hinv
-  simp only at hseen hstk hent hroom hok
-  obtain ⟨hib, hcl, hid⟩ := hok trivial
-  have hrt : Reach heap id top.val := hstk top (by rw [hsplit]; simp)
-  have hN : top.val < heap.cells.val.length := stands_lt (reach_stands hw hrt hs)
-  have hsame : ∀ j, j ≠ top.val → unseenAt seen1 j = unseenAt seen j := by
-    intro j hj; rw [hu1]; simp [hj]
-  have ht1 : unseenAt seen1 top.val = false := by rw [hu1]; simp
-  have hw1 := wsum_drop (f := fun _ => 1) hsame hu ht1 _ hN
-  have hwk := wsum_drop (f := fun j => (kidsAt heap j).length) hsame hu ht1 _ hN
-  have hka : (kidsAt heap top.val).length = ks.length := by
-    have e : kidsAt heap top.val = cellKids heap c := by unfold kidsAt; rw [hc]
-    rw [e, ← hks]; simp
-  have hl : stack.val.length = stack1.val.length + 1 := by rw [hsplit]; simp
-  have hl2 : stack2.val.length = stack1.val.length + ks.length := by rw [hst2]; simp
-  have hseen1 : ∀ j, unseenAt seen1 j = false → j = top.val ∨ unseenAt seen j = false := by
-    intro j hj
-    by_cases e : j = top.val
-    · exact Or.inl e
-    · rw [hsame j e] at hj; exact Or.inr hj
-  have hks' : ∀ x ∈ ks, Reach heap id x.val := by
-    intro x hx
-    exact reach_snoc hrt hc (by rw [← hks]; exact List.mem_map_of_mem hx)
-  have hmax : ks.length ≤ Usize.max := by
-    have := stack2.property
-    simp only [hl2] at this
-    omega
-  refine ⟨⟨hwk1, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
-  · intro j hj
-    rcases hseen1 j hj with rfl | hj
-    · exact ⟨hN, hrt⟩
-    · exact hseen j hj
-  · intro x hx
-    simp only at hx
-    rw [hst2, List.mem_append] at hx
-    rcases hx with hx | hx
-    · exact hstk x (by rw [hsplit]; simp [hx])
-    · exact hks' x hx
-  · simp only
-    omega
-  · simp only
-    omega
-  · intro hok2t
-    simp only
-    have hib' : InstBelow heap R top.val := hok2.mp hok2t
-    refine ⟨?_, ?_, ?_⟩
-    · intro j hj
-      rcases hseen1 j hj with rfl | hj
-      · exact hib'
-      · exact hib j hj
-    · intro j hj c' hc' k hk
-      rw [hst2]
-      rcases hseen1 j hj with rfl | hj
-      · cases Lists.cell_eq hc hc'
-        right
-        rw [← hks] at hk
-        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hk
-        exact ⟨x, by simp [hx], rfl⟩
-      · rcases hcl j hj c' hc' k hk with hk' | ⟨x, hx, rfl⟩
-        · by_cases e : k = top.val
-          · left; rw [e]; exact ht1
-          · left; rw [hsame k e]; exact hk'
-        · rw [hsplit, List.mem_append] at hx
-          rcases hx with hx | hx
-          · right; exact ⟨x, by simp [hx], rfl⟩
-          · left
-            simp only [List.mem_singleton] at hx
-            rw [hx]; exact ht1
-    · rcases hid with hid | ⟨x, hx, rfl⟩
-      · left
-        by_cases e : id = top.val
-        · rw [e]; exact ht1
-        · rw [hsame id e]; exact hid
-      · rw [hsplit, List.mem_append] at hx
-        rcases hx with hx | hx
-        · right; exact ⟨x, by simp [hst2, hx], rfl⟩
-        · left
-          simp only [List.mem_singleton] at hx
-          rw [hx]; exact ht1
-  · intro hf hall
-    simp only at hf
-    rw [hf] at hok2
-    exact absurd (hok2.mpr (hall _ hrt)) (by simp)
-  · unfold dfsMeasure
-    simp only
-    have e : wsum (fun _ => 1) (unseenAt seen) heap.cells.val.length * (Usize.max + 1) =
-        wsum (fun _ => 1) (unseenAt seen1) heap.cells.val.length * (Usize.max + 1) +
-          (Usize.max + 1) := by
-      rw [← hw1, Nat.succ_mul]
-    omega
-
-/-- A cell seen before: it is dropped. -/
-theorem dfs_old {id : Nat} {R : Key} {seen seen1 : eval.table.KeyTable}
-    {stack stack1 : alloc.vec.Vec Usize} {top : Usize}
-    (hinv : DfsInv heap R id (seen, stack, true)) (hwk1 : WfKeyTable seen1)
-    (hsplit : stack.val = stack1.val ++ [top]) (hu : unseenAt seen top.val = false)
-    (hu1 : ∀ j, unseenAt seen1 j = (unseenAt seen j && decide (j ≠ top.val)))
-    (hlen1 : seen1.entries.val.length = seen.entries.val.length) :
-    DfsInv heap R id (seen1, stack1, true) ∧
-      dfsMeasure heap (seen1, stack1, true) < dfsMeasure heap (seen, stack, true) := by
-  have hf : unseenAt seen1 = unseenAt seen := by
-    funext j
-    rw [hu1]
-    by_cases e : j = top.val
-    · subst e; simp [hu]
-    · simp [e]
-  obtain ⟨-, hseen, hstk, hent, hroom, hok, -⟩ := hinv
-  simp only at hseen hstk hent hroom hok
-  obtain ⟨hib, hcl, hid⟩ := hok trivial
-  have hl : stack.val.length = stack1.val.length + 1 := by rw [hsplit]; simp
-  have hmem : ∀ x ∈ stack.val, x ∈ stack1.val ∨ unseenAt seen x.val = false := by
-    intro x hx
-    rw [hsplit, List.mem_append] at hx
-    rcases hx with hx | hx
-    · exact Or.inl hx
-    · simp only [List.mem_singleton] at hx
-      rw [hx]; exact Or.inr hu
-  refine ⟨⟨hwk1, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
-  · simp only [hf]; exact hseen
-  · intro x hx; exact hstk x (by rw [hsplit]; simp [hx])
-  · simp only [hf]; omega
-  · simp only [hf]; omega
-  · intro _
-    simp only [hf]
-    refine ⟨hib, ?_, ?_⟩
-    · intro j hj c hc k hk
-      rcases hcl j hj c hc k hk with h | ⟨x, hx, rfl⟩
-      · exact Or.inl h
-      · rcases hmem x hx with h | h
-        · exact Or.inr ⟨x, h, rfl⟩
-        · exact Or.inl h
-    · rcases hid with h | ⟨x, hx, rfl⟩
-      · exact Or.inl h
-      · rcases hmem x hx with h | h
-        · exact Or.inr ⟨x, h, rfl⟩
-        · exact Or.inl h
-  · intro h; simp at h
-  · unfold dfsMeasure
-    simp only [hf]
-    omega
-
-/-- With an empty stack, every cell the cell reaches is seen. -/
+/-- With an empty path, every cell the cell reaches is seen. -/
 theorem dfs_closed {id : Nat} {seen : eval.table.KeyTable}
     (hcl : ∀ j, unseenAt seen j = false → ∀ c, heap.cells.val[j]? = some c →
       ∀ k ∈ cellKids heap c, unseenAt seen k = false)
@@ -394,32 +254,6 @@ theorem dfs_closed {id : Nat} {seen : eval.table.KeyTable}
   | refl => exact hid
   | step hc hk _ ih => exact ih (hcl _ hid _ hc _ hk)
 
-end Dfs
-
-section Loop
-
-variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-
-/-- `kids` then the loop that pushes them. -/
-theorem push_case {P : ControlFlow (eval.table.KeyTable × alloc.vec.Vec Usize × Bool) Bool → Prop}
-    (top : Usize) {c : eval.heap.Cell} (hc : heap.cells.val[top.val]? = some c)
-    (hko : KidsOk heap c) (stack1 : alloc.vec.Vec Usize)
-    (hroom : stack1.val.length + (cellKids heap c).length + 1 ≤ Usize.max)
-    (seen1 : eval.table.KeyTable) (ok2 : Bool)
-    (h : ∀ (stack2 : alloc.vec.Vec Usize) (ks : List Usize), ks.map (·.val) = cellKids heap c →
-      stack2.val = stack1.val ++ ks → P (cont (seen1, stack2, ok2))) :
-    (do
-      let ks ← eval.query.canon.kids heap top
-      let stack2 ← eval.query.canon.all_below_loop0_loop0 stack1 ks 0#usize
-      ok (cont (seen1, stack2, ok2))) ⦃ P ⦄ := by
-  refine spec_bind (kids_spec heap top hc hko (by omega)) ?_
-  intro ks hks
-  have hl : ks.val.length = (cellKids heap c).length := by rw [← hks]; simp
-  refine spec_bind (all_below_loop0_loop0_spec stack1 ks (by omega)) ?_
-  intro st2 hst2
-  simp only [spec_ok]
-  exact h st2 ks.val hks hst2
-
 theorem instBelow_not {R : Key} {j : Nat} {c : eval.heap.Cell} (hc : heap.cells.val[j]? = some c)
     (hn : cellKind c ≠ 3) : InstBelow heap R j := by
   intro d p sp h
@@ -427,196 +261,456 @@ theorem instBelow_not {R : Key} {j : Nat} {c : eval.heap.Cell} (hc : heap.cells.
   cases h
   simp [cellKind] at hn
 
+theorem instBelow_inst {R : Key} {j : Nat} {d p : Usize} {sp : eval.heap.Span} {k : Key}
+    (hc : heap.cells.val[j]? = some (.Instance d p sp)) (hpk : PathRep heap p.val k) :
+    InstBelow heap R j ↔ R <+: k := by
+  constructor
+  · intro h
+    exact h d p sp hc k hpk
+  · intro h d' p' sp' hc' k' hk'
+    rw [hc] at hc'
+    cases hc'
+    rw [← Lists.pathFun hpk _ hk']
+    exact h
+
+end Dfs
+
+section Loop
+
+variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+
+theorem unseen_lt {seen : eval.table.KeyTable} {j : Nat} (hu : unseenAt seen j = true)
+    (hj : j < heap.cells.val.length) :
+    1 ≤ wsum (fun _ => 1) (unseenAt seen) heap.cells.val.length := by
+  have := wsum_drop (f := fun _ => 1) (p' := fun x => unseenAt seen x && decide (x ≠ j))
+    (fun x hx => by simp [hx]) hu (by simp) _ hj
+  omega
+
 /-- The search of `all_below`. -/
-theorem all_below_loop0_spec (hw : WfHeap nodes heap) {id : Nat} (hs : Stands nodes heap id)
+theorem all_below_loop_spec (hw : WfHeap nodes heap) {id : Nat} (hs : Stands nodes heap id)
     {R : Key} (pre : alloc.vec.Vec eval.heap.Seg) (hpre : List.Forall₂ SegRep pre.val R)
-    (hroomK : kidsSum heap heap.cells.val.length + 1 ≤ Usize.max)
-    (hroomN : heap.cells.val.length + 1 ≤ Usize.max)
-    (seen : eval.table.KeyTable) (stack : alloc.vec.Vec Usize) (ok1 : Bool)
-    (hinv : DfsInv heap R id (seen, stack, ok1)) :
-    eval.query.canon.all_below_loop0 heap pre seen stack ok1 ⦃ b =>
-      (b = true ↔ AllBelow heap R id) ⦄ := by
-  unfold eval.query.canon.all_below_loop0
-  apply loop.spec_decr_nat (measure := dfsMeasure heap) (inv := DfsInv heap R id)
-  · rintro ⟨seen, st, ok1⟩ hinv
-    unfold eval.query.canon.all_below_loop0.body
+    (hroomK : KidsFit heap (id + 1) 0)
+    (seen : eval.table.KeyTable) (path next : alloc.vec.Vec Usize) (ok1 : Bool)
+    (hinv : BelowInv heap R id (seen, path, next, ok1)) :
+    eval.query.canon.all_below_loop heap.cells heap.ids heap.words heap.dims heap.rows heap.args
+      heap.enclosings heap.types heap.index heap.lookups heap.lookup_of pre seen path next ok1
+      ⦃ b => (b = true ↔ AllBelow heap R id) ⦄ := by
+  unfold eval.query.canon.all_below_loop
+  have hid : id < heap.cells.val.length := stands_lt hs
+  have hcap : heap.cells.val.length ≤ Usize.max := heap.cells.property
+  apply loop.spec_decr_nat (measure := belowMeasure heap) (inv := BelowInv heap R id)
+  · rintro ⟨seen, P, N, ok1⟩ hinv
+    unfold eval.query.canon.all_below_loop.body
+    obtain ⟨hwk, hseen, hent, hidS, ⟨fs, hP, hN, hhd, hB, hfr, hcl⟩, hok, hnok⟩ := hinv
+    simp only at hwk hseen hent hidS hP hN hhd hB hfr hcl hok hnok
     cases ok1 with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      have := hinv.2.2.2.2.2.2 rfl
-      simpa using this
+      simpa using hnok rfl
     | true =>
       simp only [↓reduceIte]
-      have hemp : alloc.vec.Vec.is_empty st = ok (decide (st.length = 0)) := rfl
+      have hemp : alloc.vec.Vec.is_empty P = ok (decide (P.length = 0)) := rfl
       rw [hemp, bind_ok]
-      have hinv' := hinv
-      obtain ⟨hwk, hseen, hstk, hent, hroom, hok, -⟩ := hinv
-      simp only at hwk hseen hstk hent hroom hok
-      obtain ⟨hib, hcl, hid⟩ := hok trivial
-      by_cases he : st.val = []
-      · have hd : decide (st.length = 0) = true := by simp [alloc.vec.Vec.length, he]
+      have hib := hok rfl
+      rcases List.eq_nil_or_concat fs with rfl | ⟨pre0, ft, hfs⟩
+      · -- the path is empty: every cell the cell reaches is seen
+        have he : P.val = [] := by simpa using hP
+        have hd : decide (P.length = 0) = true := by simp [alloc.vec.Vec.length, he]
         simp only [hd, ↓reduceIte, spec_ok, true_iff]
         have hcl' : ∀ j, unseenAt seen j = false → ∀ c, heap.cells.val[j]? = some c →
             ∀ k ∈ cellKids heap c, unseenAt seen k = false := by
           intro j hj c hc k hk
-          rcases hcl j hj c hc k hk with h | ⟨x, hx, -⟩
-          · exact h
-          · rw [he] at hx; cases hx
-        have hid' : unseenAt seen id = false := by
-          rcases hid with h | ⟨x, hx, -⟩
-          · exact h
-          · rw [he] at hx; cases hx
+          exact hcl j hj (by simp) k (by rw [kidsAt_of hc]; exact hk)
         intro j hj
-        exact hib j (dfs_closed hcl' hid' j hj)
-      have hd : decide (st.length = 0) = false := by simp [alloc.vec.Vec.length, he]
+        exact hib j (dfs_closed hcl' hidS j hj)
+      rw [List.concat_eq_append] at hfs
+      subst hfs
+      obtain ⟨t, k⟩ := ft
+      obtain ⟨hPl, tx, htx, htxv⟩ := last_of_map (show P.val.map (·.val) = pre0.map (·.1) ++ [t]
+        by rw [hP]; simp)
+      obtain ⟨hNl, kx, hkx, hkxv⟩ := last_of_map (show N.val.map (·.val) = pre0.map (·.2) ++ [k]
+        by rw [hN]; simp)
+      simp only [List.length_map] at hPl hNl htx hkx
+      have hd : decide (P.length = 0) = false := by simp [alloc.vec.Vec.length, hPl]
       simp only [hd, Bool.false_eq_true, ↓reduceIte]
-      have hlen1 : 1 ≤ st.val.length := by
-        cases h : st.val with
-        | nil => exact absurd h he
-        | cons => simp
       step as ⟨i, hi⟩
-      step as ⟨top, htop⟩
-      have hi' : i.val = st.val.length - 1 := by simpa using hi
-      obtain ⟨st1, hst1, hst1v⟩ := spec_imp_exists
-        (alloc.vec.Vec.resize_spec core.clone.CloneUsize st i 0#usize (by rfl))
-      rw [hst1, bind_ok]
-      rw [cellResize_take _ _ _ (by omega), hi'] at hst1v
-      have hsplit : st.val = st1.val ++ [top] := by
-        rw [hst1v]
-        have hx : st.val[i.val]? = some top := by
-          rw [htop]; exact List.getElem?_eq_getElem (by omega)
-        rw [hi'] at hx
-        have hl' : st.val.length - 1 < st.val.length := by omega
-        conv_lhs => rw [← List.take_append_drop (st.val.length - 1) st.val]
-        rw [List.drop_eq_getElem_cons hl',
-          List.drop_eq_nil_of_le (show st.val.length ≤ st.val.length - 1 + 1 by omega)]
-        rw [List.getElem?_eq_getElem hl'] at hx
-        simp only [Option.some.injEq] at hx
-        rw [hx]
-      have hrt : Reach heap id top.val := hstk top (by rw [hsplit]; simp)
-      have hts : Stands nodes heap top.val := reach_stands hw hrt hs
-      have hN : top.val < heap.cells.val.length := stands_lt hts
-      refine spec_bind (insert_spec seen (top, 0#usize, 0#usize) 0#usize hwk ?_) ?_
-      · intro hnew
-        have hn : keyGet seen top.val 0 0 = none ↔
-            ∀ e ∈ seen.entries.val, e.key ≠ (top, 0#usize, 0#usize) :=
-          keyGet_none_iff seen (top, 0#usize, 0#usize)
-        have hu : unseenAt seen top.val = true := by
-          unfold unseenAt
-          rw [hn.mpr hnew]
-          rfl
-        have := wsum_drop (f := fun _ => 1) (p' := fun j => unseenAt seen j && decide (j ≠ top.val))
-          (fun j hj => by simp [hj]) hu (by simp) _ hN
+      have hi' : i.val = pre0.length := by scalar_tac
+      rw [walk_index_usize (show P.val[i.val]? = some tx by rw [hi']; exact htx), bind_ok,
+        walk_index_usize (show N.val[i.val]? = some kx by rw [hi']; exact hkx), bind_ok]
+      -- the top of the path
+      have hpw := bchain_lt hw hB
+      have hhead : ((pre0 ++ [(t, k)]).map (·.1)).head? = some id := by
+        rcases hhd with h | h
+        · simp at h
+        · exact h
+      obtain ⟨hbnd, hlen⟩ := head_bound hpw hhead
+      have htid : t ≤ id := hbnd t (by simp)
+      obtain ⟨htS, htk, htkids⟩ := hfr (t, k) (by simp)
+      simp only at htS htk htkids
+      obtain ⟨htN, htR⟩ := hseen t htS
+      have hts : Stands nodes heap t := reach_stands hw htR hs
+      obtain ⟨c, hc⟩ : ∃ c, heap.cells.val[t]? = some c := ⟨_, List.getElem?_eq_getElem htN⟩
+      obtain ⟨hko, hkst⟩ := stands_kids hw hts hc
+      have hka : kidsAt heap t = cellKids heap c := kidsAt_of hc
+      rw [← htxv] at hc
+      rw [walk_index_usize hc, bind_ok]
+      have hK : (kidsAt heap t).length ≤ kidsSum heap heap.cells.val.length := kidsAt_le heap htN
+      have hmeas0 : belowMeasure heap (seen, P, N, true) =
+          wsum (fun _ => 1) (unseenAt seen) heap.cells.val.length *
+            (kidsSum heap heap.cells.val.length + 2) + (pre0.length + 1) + restOf heap pre0 +
+            ((kidsAt heap t).length - k) := by
+        unfold belowMeasure framesOf
+        simp only
+        rw [hP, hN, zip_map_fst_snd, restOf_snoc, hPl]
+        simp only
         omega
-      rintro ⟨b1, seen1⟩ ⟨hins, hwk1⟩
-      obtain ⟨hb1, hu1, hl1⟩ := seen_insert hins
-      simp only at hb1 hu1 hl1
-      simp only [uncurry_apply_pair]
-      cases hb : unseenAt seen top.val with
-      | false =>
-        rw [hb] at hb1
-        subst hb1
-        simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-        exact dfs_old hinv' hwk1 hsplit hb hu1 (by simpa [hb] using hl1)
-      | true =>
-        rw [hb] at hb1
-        subst hb1
-        simp only [↓reduceIte]
-        obtain ⟨c, hc⟩ : ∃ c, heap.cells.val[top.val]? = some c :=
-          ⟨_, List.getElem?_eq_getElem hN⟩
-        have hix : alloc.vec.Vec.index_usize heap.cells top = ok c := by
-          simpa [alloc.vec.Vec.index_slice_index] using vec_index_ok hc
-        rw [hix, bind_ok]
-        obtain ⟨hko, -⟩ := stands_kids hw hts hc
-        have hwkt := wsum_drop (f := fun j => (kidsAt heap j).length)
-          (p' := fun j => unseenAt seen j && decide (j ≠ top.val))
-          (fun j hj => by simp [hj]) hb (by simp) _ hN
-        have hka : kidsAt heap top.val = cellKids heap c := by unfold kidsAt; rw [hc]
-        rw [hka] at hwkt
-        have hkl : st1.val.length + (cellKids heap c).length + 1 ≤ Usize.max := by
-          have : st.val.length = st1.val.length + 1 := by rw [hsplit]; simp
-          have := wsum_le (fun j => (kidsAt heap j).length)
-            (fun j => unseenAt seen j && decide (j ≠ top.val)) heap.cells.val.length
-          rw [kidsSum_eq] at this
+      refine spec_bind (Pₘ := fun b1 => b1 = true → cellKids heap c = []) ?_ ?_
+      · cases c <;> simp [cellKids, cellParts]
+      intro b1 hb1
+      refine spec_bind (Pₘ := fun n => n.val = (kidsAt heap t).length) ?_ ?_
+      · cases b1 with
+        | true =>
+          simp only [↓reduceIte, spec_ok]
+          rw [hka, hb1 rfl]; rfl
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          refine spec_mono (kid_count_spec heap tx hc hko ?_) ?_
+          · have := hroomK t (by omega) c (by rw [htxv] at hc; exact hc) hko
+            omega
+          · intro n hn; rw [hn, hka]
+      intro cnt hcnt
+      by_cases hlt : kx < cnt
+      · have hlt' : k < (kidsAt heap t).length := by
+          have : kx.val < cnt.val := by scalar_tac
           omega
-        have hnew := fun ok2 (hok2 : ok2 = true ↔ InstBelow heap R top.val)
-          (stack2 : alloc.vec.Vec Usize) (ks : List Usize)
-          (hks : ks.map (·.val) = cellKids heap c) (hst2 : stack2.val = st1.val ++ ks) =>
-          dfs_new hw hs hinv' hwk1 hsplit hb hu1 (by simpa [hb] using hl1) hc hok2 hks hst2
-        cases c
-        all_goals simp only [bind_ok, ↓reduceIte, Bool.false_eq_true]
-        case PathEnd | PathPush =>
-          simp only [spec_ok]
-          exact hnew true (iff_of_true rfl (instBelow_not hc (by simp [cellKind]))) st1 []
-            (by simp [cellKids, cellParts]) (by simp)
-        case Subject | Source | Violation => simp [KidsOk] at hko
-        case Instance d p sp =>
-          obtain ⟨k, hpk⟩ := stands_instance hts hc
-          refine spec_bind (Pₘ := fun ok2 => ok2 = decide (R <+: k))
-            (spec_bind (Encode.path_segments_spec heap hw p k hpk) fun v hv =>
-              starts_with_spec (pre := alloc.vec.Vec.deref pre) (segs := alloc.vec.Vec.deref v)
-                (by simpa [alloc.vec.Vec.deref] using hpre)
+        simp only [hlt, ↓reduceIte]
+        step as ⟨i2, hi2⟩
+        have hi2v : i2.val = k + 1 := by omega
+        rw [walk_idx_mut i (show N.val[i.val]? = some kx by rw [hi']; exact hkx), bind_ok]
+        refine spec_bind (kid_at_spec heap tx kx hc hko (by rw [← hka, hkxv]; exact hlt')) ?_
+        intro kid hkid
+        rw [← hka, hkxv] at hkid
+        have hkidlt : kid.val < t := kidsAt_lt hw (List.mem_of_getElem? hkid)
+        have hkidN : kid.val < heap.cells.val.length := by omega
+        have hkidR : Reach heap id kid.val :=
+          reach_snoc htR (by rw [htxv] at hc; exact hc) (by rw [← hka]; exact List.mem_of_getElem? hkid)
+        have hNs : (N.set i i2).val.map (·.val) = pre0.map (·.2) ++ [k + 1] := by
+          rw [set_last_map i i2 (show N.val.map (·.val) = pre0.map (·.2) ++ [k] by rw [hN]; simp)
+            (by simpa using hi'), hi2v]
+        refine spec_bind (insert_spec' seen (kid, 0#usize, 0#usize) 0#usize hwk ?_) ?_
+        · intro hnew
+          have h0 : keyGet seen kid.val 0 0 = none :=
+            (keyGet_none_iff seen (kid, 0#usize, 0#usize)).mpr hnew
+          have hu : unseenAt seen kid.val = true := by
+            unfold unseenAt
+            rw [h0]
+            rfl
+          have := unseen_lt hu hkidN
+          omega
+        rintro ⟨b2, seen1⟩ ⟨hins, hwk1⟩
+        obtain ⟨hb2, hu1, hl1⟩ := seen_insert hins
+        simp only at hb2 hu1 hl1
+        simp only [uncurry_apply_pair]
+        have hmono : ∀ j, unseenAt seen j = false → unseenAt seen1 j = false := by
+          intro j hj; rw [hu1, hj]; rfl
+        have hkid1 : unseenAt seen1 kid.val = false := by rw [hu1]; simp
+        have hseen1 : ∀ j, unseenAt seen1 j = false → j = kid.val ∨ unseenAt seen j = false := by
+          intro j hj
+          by_cases e : j = kid.val
+          · exact Or.inl e
+          · right; rw [hu1] at hj; simpa [e] using hj
+        cases hbk : unseenAt seen kid.val with
+        | true =>
+          rw [hbk] at hb2
+          subst hb2
+          simp only [↓reduceIte]
+          have hkS : Stands nodes heap kid.val := reach_stands hw hkidR hs
+          obtain ⟨c1, hc1⟩ : ∃ c, heap.cells.val[kid.val]? = some c :=
+            ⟨_, List.getElem?_eq_getElem hkidN⟩
+          rw [walk_index_usize hc1, bind_ok]
+          refine spec_bind (Pₘ := fun q => q.1 = N.set i i2 ∧
+            (q.2 = true ↔ InstBelow heap R kid.val)) ?_ ?_
+          · cases c1
+            case Instance d p sp =>
+              obtain ⟨kk, hpk⟩ := stands_instance hkS hc1
+              dsimp only
+              refine spec_bind (Encode.path_segments_spec heap hw p kk hpk) ?_
+              intro v hv
+              refine spec_bind (starts_with_spec (pre := alloc.vec.Vec.deref pre)
+                (segs := alloc.vec.Vec.deref v) (by simpa [alloc.vec.Vec.deref] using hpre)
                 (by simpa [alloc.vec.Vec.deref] using hv.1)) ?_
-          intro ok2 hok2
-          refine push_case top hc hko st1 hkl seen1 ok2 fun stack2 ks hks hst2 =>
-            hnew ok2 ?_ stack2 ks hks hst2
-          rw [hok2, decide_eq_true_iff]
-          constructor
-          · intro h d' p' sp' hc' k' hk'
-            rw [hc] at hc'
-            cases hc'
-            rw [← Lists.pathFun hpk _ hk']
-            exact h
-          · intro h
-            exact h d p sp hc k hpk
-        all_goals
-          exact push_case top hc hko st1 hkl seen1 true (fun stack2 ks hks hst2 =>
-            hnew true (iff_of_true rfl (instBelow_not hc (by simp [cellKind]))) stack2 ks hks hst2)
+              intro b hb
+              exact (spec_ok _).mpr ⟨rfl, by rw [hb, decide_eq_true_iff, instBelow_inst hc1 hpk]⟩
+            all_goals
+              dsimp only
+              exact (spec_ok _).mpr
+                ⟨rfl, iff_of_true rfl (instBelow_not hc1 (by simp [cellKind]))⟩
+          rintro ⟨next1, ok2⟩ ⟨hn1, hok2⟩
+          simp only at hn1 hok2
+          subst hn1
+          have hB2 : BChain heap (pre0 ++ [(t, k + 1)] ++ [(kid.val, 0)]) :=
+            bchain_snoc (bchain_set hB) ⟨by simp, by simpa using hkid⟩
+          have hpw2 := bchain_lt hw hB2
+          have hhead2 : ((pre0 ++ [(t, k + 1)] ++ [(kid.val, 0)] : List (Nat × Nat)).map (·.1)).head? = some id := by
+            rw [← hhead]; cases pre0 <;> simp
+          have hlen2 : pre0.length + 2 ≤ id + 1 := by
+            have := (head_bound hpw2 hhead2).2
+            simpa using this
+          refine spec_bind (alloc.vec.Vec.push_spec P kid (by omega)) ?_
+          intro P2 hP2
+          refine spec_bind (alloc.vec.Vec.push_spec (N.set i i2) 0#usize (by simp; omega)) ?_
+          intro N2 hN2
+          simp only [spec_ok]
+          have hP2m : P2.val.map (·.val) = (pre0 ++ [(t, k + 1)] ++ [(kid.val, 0)] : List (Nat × Nat)).map (·.1) := by
+            rw [hP2, List.map_append, hP]; simp
+          have hN2m : N2.val.map (·.val) = (pre0 ++ [(t, k + 1)] ++ [(kid.val, 0)] : List (Nat × Nat)).map (·.2) := by
+            rw [hN2, List.map_append, hNs]; simp
+          have hfun : unseenAt seen1 = fun j => unseenAt seen j && decide (j ≠ kid.val) := by
+            funext j; exact hu1 j
+          have hws := wsum_drop (f := fun _ => 1) (p := unseenAt seen) (p' := unseenAt seen1)
+            (fun j hj => by rw [hfun]; simp [hj]) hbk hkid1 _ hkidN
+          rw [hbk] at hl1
+          simp only [↓reduceIte] at hl1
+          refine ⟨⟨hwk1, ?_, ?_, hmono id hidS,
+            ⟨pre0 ++ [(t, k + 1)] ++ [(kid.val, 0)], hP2m, hN2m, Or.inr hhead2, hB2, ?_, ?_⟩,
+            ?_, ?_⟩, ?_⟩
+          · intro j hj
+            rcases hseen1 j hj with rfl | hj
+            · exact ⟨hkidN, hkidR⟩
+            · exact hseen j hj
+          · simp only
+            omega
+          · intro f hf
+            rw [List.mem_append, List.mem_append, List.mem_singleton, List.mem_singleton] at hf
+            rcases hf with (hf | rfl) | rfl
+            · obtain ⟨a, b, c⟩ := hfr f (by simp [hf])
+              exact ⟨hmono _ a, b, fun k' hk' j hj => hmono j (c k' hk' j hj)⟩
+            · refine ⟨hmono _ htS, by simp; omega, ?_⟩
+              intro k' hk' j hj
+              by_cases e : k' = k
+              · subst e; rw [hkid] at hj; cases hj; exact hkid1
+              · exact hmono j (htkids k' (by simp at hk'; omega) j hj)
+            · exact ⟨hkid1, by simp, fun k' hk' => absurd hk' (Nat.not_lt_zero _)⟩
+          · intro j hj hnot k' hk'
+            rcases hseen1 j hj with rfl | hj'
+            · exact absurd rfl (hnot (kid.val, 0) (by simp))
+            · exact hmono k' (hcl j hj' (fun f hf => by
+                rw [List.mem_append, List.mem_singleton] at hf
+                rcases hf with hf | rfl
+                · exact hnot f (by simp [hf])
+                · exact hnot (t, k + 1) (by simp)) k' hk')
+          · intro h2 j hj
+            rcases hseen1 j hj with rfl | hj
+            · exact hok2.mp h2
+            · exact hib j hj
+          · intro h2 hall
+            simp only at h2
+            have := hok2.mpr (hall _ hkidR)
+            rw [h2] at this
+            cases this
+          · have hKk : (kidsAt heap kid.val).length ≤ kidsSum heap heap.cells.val.length :=
+              kidsAt_le heap hkidN
+            have hm2 : belowMeasure heap (seen1, P2, N2, ok2) =
+                wsum (fun _ => 1) (unseenAt seen1) heap.cells.val.length *
+                  (kidsSum heap heap.cells.val.length + 2) + (pre0.length + 2) + restOf heap pre0 +
+                  ((kidsAt heap t).length - (k + 1)) + (kidsAt heap kid.val).length := by
+              unfold belowMeasure framesOf
+              simp only
+              rw [hP2m, hN2m, zip_map_fst_snd, restOf_snoc, restOf_snoc, hP2]
+              simp only [List.length_append, List.length_singleton, hPl]
+              omega
+            rw [hm2, hmeas0]
+            have e : wsum (fun _ => 1) (unseenAt seen) heap.cells.val.length *
+                (kidsSum heap heap.cells.val.length + 2) =
+                wsum (fun _ => 1) (unseenAt seen1) heap.cells.val.length *
+                  (kidsSum heap heap.cells.val.length + 2) + (kidsSum heap heap.cells.val.length + 2) := by
+              rw [← hws, Nat.succ_mul]
+            omega
+        | false =>
+          rw [hbk] at hb2
+          subst hb2
+          have hsame : unseenAt seen1 = unseenAt seen := by
+            funext j
+            rw [hu1]
+            by_cases e : j = kid.val
+            · subst e; simp [hbk]
+            · simp [e]
+          simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
+          rw [hbk] at hl1
+          simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at hl1
+          refine ⟨⟨hwk1, by rw [hsame]; exact hseen, by rw [hsame, hl1]; exact hent,
+            by rw [hsame]; exact hidS, ⟨pre0 ++ [(t, k + 1)], ?_, ?_, ?_, ?_, ?_, ?_⟩,
+            fun _ => by rw [hsame]; exact hib, fun h => absurd h (by simp)⟩, ?_⟩
+          · rw [hP]; simp
+          · rw [hNs]; simp
+          · right; rw [← hhead]; cases pre0 <;> simp
+          · exact bchain_set hB
+          · intro f hf
+            rw [hsame]
+            rw [List.mem_append, List.mem_singleton] at hf
+            rcases hf with hf | rfl
+            · exact hfr f (by simp [hf])
+            · refine ⟨htS, by simp; omega, ?_⟩
+              intro k' hk' j hj
+              by_cases e : k' = k
+              · subst e; rw [hkid] at hj; cases hj; rw [← hsame]; exact hkid1
+              · exact htkids k' (by simp at hk'; omega) j hj
+          · intro j hj hnot
+            rw [hsame] at hj ⊢
+            exact hcl j hj (fun f hf => by
+              rw [List.mem_append, List.mem_singleton] at hf
+              rcases hf with hf | rfl
+              · exact hnot f (by simp [hf])
+              · exact hnot (t, k + 1) (by simp))
+          · have hm2 : belowMeasure heap (seen1, P, N.set i i2, true) =
+                wsum (fun _ => 1) (unseenAt seen) heap.cells.val.length *
+                  (kidsSum heap heap.cells.val.length + 2) + (pre0.length + 1) + restOf heap pre0 +
+                  ((kidsAt heap t).length - (k + 1)) := by
+              unfold belowMeasure
+              simp only [hsame]
+              rw [framesOf_eq (show P.val.map (·.val) = pre0.map (·.1) ++ [t] by rw [hP]; simp) hNs,
+                restOf_snoc, hPl]
+              simp only
+              omega
+            rw [hm2, hmeas0]
+            omega
+      · have hk_eq : k = (kidsAt heap t).length := by
+          have : ¬ kx.val < cnt.val := fun h => hlt (by scalar_tac)
+          omega
+        simp only [hlt, ↓reduceIte]
+        obtain ⟨P3, hP3, hP3v⟩ := spec_imp_exists
+          (alloc.vec.Vec.resize_spec core.clone.CloneUsize P i 0#usize (by rfl))
+        rw [hP3, bind_ok]
+        obtain ⟨N3, hN3, hN3v⟩ := spec_imp_exists
+          (alloc.vec.Vec.resize_spec core.clone.CloneUsize N i 0#usize (by rfl))
+        rw [hN3, bind_ok, spec_ok]
+        rw [cellResize_take _ _ _ (by omega), hi'] at hP3v hN3v
+        have hP3m : P3.val.map (·.val) = pre0.map (·.1) := by
+          rw [hP3v]; simpa using take_last_map (show P.val.map (·.val) = pre0.map (·.1) ++ [t] by
+            rw [hP]; simp)
+        have hN3m : N3.val.map (·.val) = pre0.map (·.2) := by
+          rw [hN3v]; simpa using take_last_map (show N.val.map (·.val) = pre0.map (·.2) ++ [k] by
+            rw [hN]; simp)
+        have hgt : ∀ f ∈ pre0, t < f.1 := by
+          intro f hf
+          have hpw' : (pre0.map (·.1) ++ [t]).Pairwise (fun x y => y < x) := by simpa using hpw
+          exact (List.pairwise_append.mp hpw').2.2 f.1 (List.mem_map_of_mem hf) t (by simp)
+        refine ⟨⟨hwk, hseen, hent, hidS, ⟨pre0, hP3m, hN3m, ?_, bchain_init hB,
+          fun f hf => hfr f (by simp [hf]), ?_⟩, fun _ => hib, fun h => absurd h (by simp)⟩, ?_⟩
+        · rcases List.eq_nil_or_concat pre0 with rfl | ⟨pre2, f, hpre⟩
+          · exact Or.inl rfl
+          · rw [List.concat_eq_append] at hpre
+            subst hpre
+            right; rw [← hhead]; cases pre2 <;> simp
+        · intro j hj hnot k' hk'
+          by_cases e : j = t
+          · subst e
+            obtain ⟨m, hm, hmj⟩ := List.getElem_of_mem hk'
+            exact htkids m (by omega) k' (by rw [List.getElem?_eq_getElem hm, hmj])
+          · exact hcl j hj (fun f hf => by
+              rw [List.mem_append, List.mem_singleton] at hf
+              rcases hf with hf | rfl
+              · exact hnot f hf
+              · exact Ne.symm e) k' hk'
+        · have hP3l : P3.val.length = pre0.length := by
+            have := congrArg List.length hP3m; simpa using this
+          have hm3 : belowMeasure heap (seen, P3, N3, true) =
+              wsum (fun _ => 1) (unseenAt seen) heap.cells.val.length *
+                (kidsSum heap heap.cells.val.length + 2) + pre0.length + restOf heap pre0 := by
+            unfold belowMeasure framesOf
+            simp only
+            rw [hP3m, hN3m, zip_map_fst_snd, hP3l]
+          rw [hm3, hmeas0, hk_eq, Nat.sub_self]
+          omega
   · exact hinv
 
+end Loop
+
 /-- `all_below`: whether every `Instance` cell that the cell reaches has a key that the root
-begins (`AllBelow`), for a cell that stands for something. -/
+begins (`AllBelow`), for a cell that stands for something. The room of the walk is the cell count;
+each cell up to the cell needs only that its kids fit (`KidsFit`). -/
 theorem all_below_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) (id root : Usize) (hs : Stands nodes heap id.val) {R : Key}
     (hR : PathRep heap root.val R)
-    (hroomK : kidsSum heap heap.cells.val.length + 1 ≤ Usize.max)
-    (hroomN : heap.cells.val.length + 1 ≤ Usize.max) :
+    (hroomK : KidsFit heap (id.val + 1) 0) :
     eval.query.canon.all_below heap id root ⦃ b => (b = true ↔ AllBelow heap R id.val) ⦄ := by
   unfold eval.query.canon.all_below
   refine spec_bind (Encode.path_segments_spec heap hw root R hR) ?_
   rintro pre ⟨hpre, -⟩
   obtain ⟨seen, hseen, hse, hwk⟩ := spec_imp_exists new_spec
   rw [hseen, bind_ok]
-  step as ⟨st, hst⟩
-  have hstv : st.val = [id] := by simpa [alloc.vec.Vec.new] using hst
+  have hid : id.val < heap.cells.val.length := stands_lt hs
+  have hcap : heap.cells.val.length ≤ Usize.max := heap.cells.property
+  refine spec_bind (insert_spec' seen (id, 0#usize, 0#usize) 0#usize hwk
+    (fun _ => by rw [hse]; simp; omega)) ?_
+  rintro ⟨b0, seen1⟩ ⟨hins, hwk1⟩
+  obtain ⟨-, hu1, hl1⟩ := seen_insert hins
+  simp only at hu1 hl1
+  simp only [uncurry_apply_pair]
   have hun : unseenAt seen = fun _ => true := by
     funext j
     simp [unseenAt, keyGet_eq, hse]
-  apply all_below_loop0_spec hw hs pre hpre hroomK hroomN seen st true
-  refine ⟨hwk, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro j hj
-    rw [hun] at hj
-    cases hj
-  · intro x hx
-    rw [hstv, List.mem_singleton] at hx
-    rw [hx]
-    exact .refl _
-  · simp only [hun, hse, List.length_nil, wsum_one]
-    omega
-  · simp only [hun, hstv, kidsSum_eq, List.length_singleton]
-    omega
-  · intro _
-    refine ⟨?_, ?_, Or.inr ⟨id, by simp [hstv], rfl⟩⟩
+  rw [hun] at hl1
+  simp only [↓reduceIte, hse, List.length_nil, Nat.zero_add] at hl1
+  have hfun : unseenAt seen1 = fun j => decide (j ≠ id.val) := by
+    funext j; rw [hu1, hun]; simp
+  refine spec_bind (alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) id
+    (by simp [alloc.vec.Vec.new]; scalar_tac)) ?_
+  intro P hP
+  refine spec_bind (alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) 0#usize
+    (by simp [alloc.vec.Vec.new]; scalar_tac)) ?_
+  intro N hN
+  obtain ⟨c, hc⟩ : ∃ c, heap.cells.val[id.val]? = some c := ⟨_, List.getElem?_eq_getElem hid⟩
+  rw [vec_index_ok hc, bind_ok]
+  have hws := wsum_drop (f := fun _ => 1) (p := fun _ => true) (p' := unseenAt seen1)
+    (fun j hj => by rw [hfun]; simp [hj]) rfl (by rw [hfun]; simp) _ hid
+  rw [wsum_one] at hws
+  have hinv : ∀ ok1 : Bool, (ok1 = true ↔ InstBelow heap R id.val) →
+      BelowInv heap R id.val (seen1, P, N, ok1) := by
+    intro ok1 hok1
+    refine ⟨hwk1, ?_, by simp only; omega, by simp only; rw [hfun]; simp,
+      ⟨[(id.val, 0)], by simp [hP, alloc.vec.Vec.new], by simp [hN, alloc.vec.Vec.new],
+        Or.inr rfl, trivial, ?_, ?_⟩, ?_, ?_⟩
     · intro j hj
-      rw [hun] at hj
-      cases hj
-    · intro j hj
-      rw [hun] at hj
-      cases hj
-  · intro h
-    cases h
-
-end Loop
+      rw [hfun] at hj
+      have : j = id.val := by simpa using hj
+      subst this
+      exact ⟨hid, .refl _⟩
+    · intro f hf
+      rw [List.mem_singleton] at hf
+      subst hf
+      exact ⟨by rw [hfun]; simp, by simp, fun k hk => absurd hk (Nat.not_lt_zero _)⟩
+    · intro j hj hnot
+      rw [hfun] at hj
+      have : j = id.val := by simpa using hj
+      exact absurd this.symm (hnot (id.val, 0) (by simp))
+    · intro h j hj
+      rw [hfun] at hj
+      have : j = id.val := by simpa using hj
+      subst this
+      exact hok1.mp h
+    · intro h hall
+      simp only at h
+      have := hok1.mpr (hall _ (.refl _))
+      rw [h] at this
+      cases this
+  refine spec_bind (Pₘ := fun ok1 => ok1 = true ↔ InstBelow heap R id.val) ?_ ?_
+  · cases c
+    case Instance d p sp =>
+      obtain ⟨kk, hpk⟩ := stands_instance hs hc
+      dsimp only
+      refine spec_bind (Encode.path_segments_spec heap hw p kk hpk) ?_
+      intro v hv
+      refine spec_mono (starts_with_spec (pre := alloc.vec.Vec.deref pre)
+        (segs := alloc.vec.Vec.deref v) (by simpa [alloc.vec.Vec.deref] using hpre)
+        (by simpa [alloc.vec.Vec.deref] using hv.1)) ?_
+      intro b hb
+      rw [hb, decide_eq_true_iff, instBelow_inst hc hpk]
+    all_goals
+      dsimp only
+      exact (spec_ok _).mpr (iff_of_true rfl (instBelow_not hc (by simp [cellKind])))
+  intro ok1 hok1
+  exact all_below_loop_spec hw hs pre hpre hroomK seen1 P N ok1 (hinv ok1 hok1)
 
 /-! ## `AllBelow` and `oP (Below R R)`
 
@@ -702,6 +796,173 @@ variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
 theorem below_self (R k : Key) : Below R R k ↔ R <+: k := by simp [Below]
 
+set_option hygiene false in
+/-- The cases of the induction of `frame_allBelow` and `inst_allBelow` over the mutual `FrameRep`
+(the recursors of the mutual types share their minor premises; the motives are those of the two
+theorems). Not hygienic: it reads the `R`, `heap` and `hw` of the theorem. -/
+local macro "allBelow_cases" : tactic => `(tactic| (
+    case k_bool =>
+      intro i b h
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, cellParts, List.not_mem_nil, false_imp_iff, imp_true_iff,
+        iff_true] at e
+      exact ⟨fun _ => e, fun _ _ => by simp [oV]⟩
+    case k_num =>
+      intro i x r q h _ _ _
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, cellParts, List.not_mem_nil, false_imp_iff, imp_true_iff,
+        iff_true] at e
+      exact ⟨fun _ => e, fun _ _ => by simp [oV]⟩
+    case k_amt =>
+      intro i x r m q n h _ _ _ _
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, cellParts, List.not_mem_nil, false_imp_iff, imp_true_iff,
+        iff_true] at e
+      exact ⟨fun _ => e, fun _ _ => by simp [oV]⟩
+    case k_text =>
+      intro i s ps h _ _
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, cellParts, List.not_mem_nil, false_imp_iff, imp_true_iff,
+        iff_true] at e
+      exact ⟨fun _ => e, fun _ _ => by simp [oV]⟩
+    case k_range =>
+      intro i a b x y h _ _ ihx ihy
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false,
+        forall_eq_or_imp, forall_eq] at e
+      simp only [oV_range]
+      exact ⟨fun ⟨h1, h2⟩ => e.mpr ⟨ihx.1 h1, ihy.1 h2⟩,
+        fun ⟨h1, h2⟩ hab => ⟨ihx.2 h1 (e.mp hab).1, ihy.2 h2 (e.mp hab).2⟩⟩
+    case k_list =>
+      intro i s ts h _ _ ih
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, cellParts] at e
+      simp only [oV]
+      exact ⟨fun h1 => e.mpr (ih.1 h1), fun h1 hab => ih.2 h1 (e.mp hab)⟩
+    case k_inst =>
+      intro i j I h _ ih
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false, forall_eq] at e
+      simp only [oV_inst]
+      exact ⟨fun h1 => e.mpr (ih.1 h1), fun h1 hab => ih.2 h1 (e.mp hab)⟩
+    case k_keyed =>
+      intro i s v rl h _ _ hr ih
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, cellParts, List.mem_append, List.mem_map] at e
+      have hl : KeyedLayout heap 0 (spanOf heap.rows.val s) (spanIds heap v) := hw.inv.valid i _ h
+      have hcov := layout_cover (VS := spanIds heap v) _ 0 (by simpa using hl)
+      simp only [List.drop_zero] at hcov
+      simp only [oV]
+      constructor
+      · rintro ⟨h1, -⟩
+        obtain ⟨hri, hrk⟩ := ih.1 h1
+        refine e.mpr fun k hk => ?_
+        rcases hk with ⟨r, hr, rfl⟩ | hk
+        · exact hri r hr
+        · obtain ⟨r, hr, hx | hx⟩ := hcov k hk
+          · rw [allBelow_kids hx (by simp [cellKind])]
+            simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false, forall_eq]
+            exact hri r hr
+          · exact hrk r hr k hx
+      · rintro ⟨h1, hd⟩ hab
+        have hk := e.mp hab
+        refine ⟨ih.2 h1 (fun r hr => hk _ (Or.inl ⟨r, hr, rfl⟩)) (fun r _ x hx => hk x (Or.inr ?_)),
+          hd⟩
+        exact (List.drop_subset _ _) ((List.take_subset _ _) hx)
+    case k_ready =>
+      intro i v x h _ ih
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false, forall_eq] at e
+      simp only [oT_ready]
+      exact ⟨fun h1 => e.mpr (ih.1 h1), fun h1 hab => ih.2 h1 (e.mp hab)⟩
+    case k_pending =>
+      intro i e' f x Φ h _ _ ih
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false, forall_eq] at e
+      simp only [oT_pending]
+      exact ⟨fun h1 => e.mpr (ih.1 h1), fun h1 hab => ih.2 h1 (e.mp hab)⟩
+    case k_mk =>
+      intro i d p s dl k al h _ hp _ _ ih
+      have e := allBelow_cell (R := R) h
+      simp only [cellKids, cellParts, List.mem_cons, List.mem_map, forall_eq_or_imp,
+        forall_exists_index, and_imp, forall_apply_eq_imp_iff₂] at e
+      have hib : InstBelow heap R i ↔ R <+: k := by
+        constructor
+        · intro hb
+          exact hb _ _ _ h k hp
+        · intro hk d' p' s' hc' k' hk'
+          rw [h] at hc'
+          cases hc'
+          rw [← Lists.pathFun hp _ hk']
+          exact hk
+      have hpa : AllBelow heap R p.val := allBelow_path hp
+      simp only [oI_mk, below_self]
+      rw [e, hib]
+      have hargs : oArgs (Below R R) al ↔ ∀ a ∈ al, oT (Below R R) a.2 := oArgs_iff _ al
+      have hargsT : oArgs (fun _ => True) al ↔ ∀ a ∈ al, oT (fun _ => True) a.2 := oArgs_iff _ al
+      constructor
+      · rintro ⟨h1, h2⟩
+        exact ⟨h1, hpa, ih.1 (hargs.mpr h2)⟩
+      · rintro ⟨-, h2⟩ ⟨h1, -, h3⟩
+        exact ⟨h1, hargs.mp (ih.2 (hargsT.mpr h2) h3)⟩
+    case k_root =>
+      intro i j o I ol h _ _ ihj
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false, forall_eq] at e
+      simp only [oF, oBs, and_true]
+      exact ⟨fun h1 => e.mpr (ihj.1 h1), fun h1 hab => ihj.2 h1 (e.mp hab)⟩
+    case k_cons =>
+      intro i j p o b I bl ol t n e' h _ _ _ _ _ _ ihj iht ihp
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false,
+        forall_eq_or_imp, forall_eq] at e
+      simp only [oF, oBs] at ihp ⊢
+      constructor
+      · rintro ⟨h1, h2, h3⟩
+        exact e.mpr ⟨ihj.1 h1, iht.1 h2, ihp.1 ⟨h1, h3⟩⟩
+      · rintro ⟨h1, h2, h3⟩ hab
+        obtain ⟨a1, a2, a3⟩ := e.mp hab
+        have hI := ihj.2 h1 a1
+        exact ⟨hI, iht.2 h2 a2, (ihp.2 ⟨h1, h3⟩ a3).2⟩
+    case k_argsNil =>
+      refine ⟨fun _ a ha => ?_, fun _ _ => by simp [oArgs]⟩
+      cases ha
+    case k_argsCons =>
+      intro a xs l t rest _ _ _ iht ihr
+      simp only [oArgs, List.mem_cons, forall_eq_or_imp]
+      exact ⟨fun ⟨h1, h2⟩ => ⟨iht.1 h1, ihr.1 h2⟩,
+        fun ⟨h1, h2⟩ ⟨a1, a2⟩ => ⟨iht.2 h1 a1, ihr.2 h2 a2⟩⟩
+    case k_rowsNil =>
+      intro vs
+      refine ⟨fun _ => ⟨fun r hr => ?_, fun r hr => ?_⟩, fun _ _ _ => by simp [oRows]⟩
+      · cases hr
+      · cases hr
+    case k_rowsCons =>
+      intro vs r xs I ks rest _ _ _ _ ihi ihk ihr
+      simp only [oRows, List.mem_cons, forall_eq_or_imp]
+      constructor
+      · rintro ⟨⟨h1, h2⟩, h3⟩
+        obtain ⟨a1, a2⟩ := ihr.1 h3
+        exact ⟨⟨ihi.1 h1, a1⟩, ⟨ihk.1 h2, a2⟩⟩
+      · rintro ⟨⟨h1, h2⟩, h3⟩ ⟨b1, b2⟩ ⟨c1, c2⟩
+        exact ⟨⟨ihi.2 h1 b1, ihk.2 h2 c1⟩, ihr.2 h3 b2 c2⟩
+    case k_thNil =>
+      refine ⟨fun _ x hx => ?_, fun _ _ => by simp [oTs]⟩
+      cases hx
+    case k_thCons =>
+      intro a b l1 l2 _ _ ih1 ih2
+      simp only [oTs, List.mem_cons, forall_eq_or_imp]
+      exact ⟨fun ⟨h1, h2⟩ => ⟨ih1.1 h1, ih2.1 h2⟩,
+        fun ⟨h1, h2⟩ ⟨a1, a2⟩ => ⟨ih1.2 h1 a1, ih2.2 h2 a2⟩⟩
+    case k_vNil =>
+      refine ⟨fun _ x hx => ?_, fun _ _ => by simp [oVs]⟩
+      cases hx
+    case k_vCons =>
+      intro a b l1 l2 _ _ ih1 ih2
+      simp only [oVs, List.mem_cons, forall_eq_or_imp]
+      exact ⟨fun ⟨h1, h2⟩ => ⟨ih1.1 h1, ih2.1 h2⟩,
+        fun ⟨h1, h2⟩ ⟨a1, a2⟩ => ⟨ih1.2 h1 a1, ih2.2 h2 a2⟩⟩))
+
 /-- A frame below the root is all below, and a frame whose tables are distinct is below the root
 when it is all below. -/
 theorem frame_allBelow (hw : WfHeap nodes heap) (R : Key) {i : Nat} {Φ : Frame}
@@ -733,167 +994,40 @@ theorem frame_allBelow (hw : WfHeap nodes heap) (R : Key) {i : Nat} {Φ : Frame}
     ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
     ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
     ?k_vCons h
-  case k_bool =>
-    intro i b h
-    have e := allBelow_kids (R := R) h (by simp [cellKind])
-    simp only [cellKids, cellParts, List.not_mem_nil, false_imp_iff, imp_true_iff,
-      iff_true] at e
-    exact ⟨fun _ => e, fun _ _ => by simp [oV]⟩
-  case k_num =>
-    intro i x r q h _ _ _
-    have e := allBelow_kids (R := R) h (by simp [cellKind])
-    simp only [cellKids, cellParts, List.not_mem_nil, false_imp_iff, imp_true_iff,
-      iff_true] at e
-    exact ⟨fun _ => e, fun _ _ => by simp [oV]⟩
-  case k_amt =>
-    intro i x r m q n h _ _ _ _
-    have e := allBelow_kids (R := R) h (by simp [cellKind])
-    simp only [cellKids, cellParts, List.not_mem_nil, false_imp_iff, imp_true_iff,
-      iff_true] at e
-    exact ⟨fun _ => e, fun _ _ => by simp [oV]⟩
-  case k_text =>
-    intro i s ps h _ _
-    have e := allBelow_kids (R := R) h (by simp [cellKind])
-    simp only [cellKids, cellParts, List.not_mem_nil, false_imp_iff, imp_true_iff,
-      iff_true] at e
-    exact ⟨fun _ => e, fun _ _ => by simp [oV]⟩
-  case k_range =>
-    intro i a b x y h _ _ ihx ihy
-    have e := allBelow_kids (R := R) h (by simp [cellKind])
-    simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false,
-      forall_eq_or_imp, forall_eq] at e
-    simp only [oV_range]
-    exact ⟨fun ⟨h1, h2⟩ => e.mpr ⟨ihx.1 h1, ihy.1 h2⟩,
-      fun ⟨h1, h2⟩ hab => ⟨ihx.2 h1 (e.mp hab).1, ihy.2 h2 (e.mp hab).2⟩⟩
-  case k_list =>
-    intro i s ts h _ _ ih
-    have e := allBelow_kids (R := R) h (by simp [cellKind])
-    simp only [cellKids, cellParts] at e
-    simp only [oV]
-    exact ⟨fun h1 => e.mpr (ih.1 h1), fun h1 hab => ih.2 h1 (e.mp hab)⟩
-  case k_inst =>
-    intro i j I h _ ih
-    have e := allBelow_kids (R := R) h (by simp [cellKind])
-    simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false, forall_eq] at e
-    simp only [oV_inst]
-    exact ⟨fun h1 => e.mpr (ih.1 h1), fun h1 hab => ih.2 h1 (e.mp hab)⟩
-  case k_keyed =>
-    intro i s v rl h _ _ hr ih
-    have e := allBelow_kids (R := R) h (by simp [cellKind])
-    simp only [cellKids, cellParts, List.mem_append, List.mem_map] at e
-    have hl : KeyedLayout heap 0 (spanOf heap.rows.val s) (spanIds heap v) := hw.inv.valid i _ h
-    have hcov := layout_cover (VS := spanIds heap v) _ 0 (by simpa using hl)
-    simp only [List.drop_zero] at hcov
-    simp only [oV]
-    constructor
-    · rintro ⟨h1, -⟩
-      obtain ⟨hri, hrk⟩ := ih.1 h1
-      refine e.mpr fun k hk => ?_
-      rcases hk with ⟨r, hr, rfl⟩ | hk
-      · exact hri r hr
-      · obtain ⟨r, hr, hx | hx⟩ := hcov k hk
-        · rw [allBelow_kids hx (by simp [cellKind])]
-          simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false, forall_eq]
-          exact hri r hr
-        · exact hrk r hr k hx
-    · rintro ⟨h1, hd⟩ hab
-      have hk := e.mp hab
-      refine ⟨ih.2 h1 (fun r hr => hk _ (Or.inl ⟨r, hr, rfl⟩)) (fun r _ x hx => hk x (Or.inr ?_)),
-        hd⟩
-      exact (List.drop_subset _ _) ((List.take_subset _ _) hx)
-  case k_ready =>
-    intro i v x h _ ih
-    have e := allBelow_kids (R := R) h (by simp [cellKind])
-    simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false, forall_eq] at e
-    simp only [oT_ready]
-    exact ⟨fun h1 => e.mpr (ih.1 h1), fun h1 hab => ih.2 h1 (e.mp hab)⟩
-  case k_pending =>
-    intro i e' f x Φ h _ _ ih
-    have e := allBelow_kids (R := R) h (by simp [cellKind])
-    simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false, forall_eq] at e
-    simp only [oT_pending]
-    exact ⟨fun h1 => e.mpr (ih.1 h1), fun h1 hab => ih.2 h1 (e.mp hab)⟩
-  case k_mk =>
-    intro i d p s dl k al h _ hp _ _ ih
-    have e := allBelow_cell (R := R) h
-    simp only [cellKids, cellParts, List.mem_cons, List.mem_map, forall_eq_or_imp,
-      forall_exists_index, and_imp, forall_apply_eq_imp_iff₂] at e
-    have hib : InstBelow heap R i ↔ R <+: k := by
-      constructor
-      · intro hb
-        exact hb _ _ _ h k hp
-      · intro hk d' p' s' hc' k' hk'
-        rw [h] at hc'
-        cases hc'
-        rw [← Lists.pathFun hp _ hk']
-        exact hk
-    have hpa : AllBelow heap R p.val := allBelow_path hp
-    simp only [oI_mk, below_self]
-    rw [e, hib]
-    have hargs : oArgs (Below R R) al ↔ ∀ a ∈ al, oT (Below R R) a.2 := oArgs_iff _ al
-    have hargsT : oArgs (fun _ => True) al ↔ ∀ a ∈ al, oT (fun _ => True) a.2 := oArgs_iff _ al
-    constructor
-    · rintro ⟨h1, h2⟩
-      exact ⟨h1, hpa, ih.1 (hargs.mpr h2)⟩
-    · rintro ⟨-, h2⟩ ⟨h1, -, h3⟩
-      exact ⟨h1, hargs.mp (ih.2 (hargsT.mpr h2) h3)⟩
-  case k_root =>
-    intro i j o I ol h _ _ ihj
-    have e := allBelow_kids (R := R) h (by simp [cellKind])
-    simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false, forall_eq] at e
-    simp only [oF, oBs, and_true]
-    exact ⟨fun h1 => e.mpr (ihj.1 h1), fun h1 hab => ihj.2 h1 (e.mp hab)⟩
-  case k_cons =>
-    intro i j p o b I bl ol t n e' h _ _ _ _ _ _ ihj iht ihp
-    have e := allBelow_kids (R := R) h (by simp [cellKind])
-    simp only [cellKids, cellParts, List.mem_cons, List.not_mem_nil, or_false,
-      forall_eq_or_imp, forall_eq] at e
-    simp only [oF, oBs] at ihp ⊢
-    constructor
-    · rintro ⟨h1, h2, h3⟩
-      exact e.mpr ⟨ihj.1 h1, iht.1 h2, ihp.1 ⟨h1, h3⟩⟩
-    · rintro ⟨h1, h2, h3⟩ hab
-      obtain ⟨a1, a2, a3⟩ := e.mp hab
-      have hI := ihj.2 h1 a1
-      exact ⟨hI, iht.2 h2 a2, (ihp.2 ⟨h1, h3⟩ a3).2⟩
-  case k_argsNil =>
-    refine ⟨fun _ a ha => ?_, fun _ _ => by simp [oArgs]⟩
-    cases ha
-  case k_argsCons =>
-    intro a xs l t rest _ _ _ iht ihr
-    simp only [oArgs, List.mem_cons, forall_eq_or_imp]
-    exact ⟨fun ⟨h1, h2⟩ => ⟨iht.1 h1, ihr.1 h2⟩,
-      fun ⟨h1, h2⟩ ⟨a1, a2⟩ => ⟨iht.2 h1 a1, ihr.2 h2 a2⟩⟩
-  case k_rowsNil =>
-    intro vs
-    refine ⟨fun _ => ⟨fun r hr => ?_, fun r hr => ?_⟩, fun _ _ _ => by simp [oRows]⟩
-    · cases hr
-    · cases hr
-  case k_rowsCons =>
-    intro vs r xs I ks rest _ _ _ _ ihi ihk ihr
-    simp only [oRows, List.mem_cons, forall_eq_or_imp]
-    constructor
-    · rintro ⟨⟨h1, h2⟩, h3⟩
-      obtain ⟨a1, a2⟩ := ihr.1 h3
-      exact ⟨⟨ihi.1 h1, a1⟩, ⟨ihk.1 h2, a2⟩⟩
-    · rintro ⟨⟨h1, h2⟩, h3⟩ ⟨b1, b2⟩ ⟨c1, c2⟩
-      exact ⟨⟨ihi.2 h1 b1, ihk.2 h2 c1⟩, ihr.2 h3 b2 c2⟩
-  case k_thNil =>
-    refine ⟨fun _ x hx => ?_, fun _ _ => by simp [oTs]⟩
-    cases hx
-  case k_thCons =>
-    intro a b l1 l2 _ _ ih1 ih2
-    simp only [oTs, List.mem_cons, forall_eq_or_imp]
-    exact ⟨fun ⟨h1, h2⟩ => ⟨ih1.1 h1, ih2.1 h2⟩,
-      fun ⟨h1, h2⟩ ⟨a1, a2⟩ => ⟨ih1.2 h1 a1, ih2.2 h2 a2⟩⟩
-  case k_vNil =>
-    refine ⟨fun _ x hx => ?_, fun _ _ => by simp [oVs]⟩
-    cases hx
-  case k_vCons =>
-    intro a b l1 l2 _ _ ih1 ih2
-    simp only [oVs, List.mem_cons, forall_eq_or_imp]
-    exact ⟨fun ⟨h1, h2⟩ => ⟨ih1.1 h1, ih2.1 h2⟩,
-      fun ⟨h1, h2⟩ ⟨a1, a2⟩ => ⟨ih1.2 h1 a1, ih2.2 h2 a2⟩⟩
+  allBelow_cases
+
+/-- **An instance below the root is all below** (the instance case of `frame_allBelow`), and an
+instance whose tables are distinct is below the root when it is all below. -/
+theorem inst_allBelow (hw : WfHeap nodes heap) (R : Key) {i : Nat} {I : Instance}
+    (h : InstanceRep nodes heap i I) :
+    (oI (Below R R) I → AllBelow heap R i) ∧
+      (oI (fun _ => True) I → AllBelow heap R i → oI (Below R R) I) := by
+  refine InstanceRep.rec
+    (motive_1 := fun i x _ => (oV (Below R R) x → AllBelow heap R i) ∧
+      (oV (fun _ => True) x → AllBelow heap R i → oV (Below R R) x))
+    (motive_2 := fun i x _ => (oT (Below R R) x → AllBelow heap R i) ∧
+      (oT (fun _ => True) x → AllBelow heap R i → oT (Below R R) x))
+    (motive_3 := fun i x _ => (oI (Below R R) x → AllBelow heap R i) ∧
+      (oI (fun _ => True) x → AllBelow heap R i → oI (Below R R) x))
+    (motive_4 := fun i x _ => (oF (Below R R) x → AllBelow heap R i) ∧
+      (oF (fun _ => True) x → AllBelow heap R i → oF (Below R R) x))
+    (motive_5 := fun xs al _ => (oArgs (Below R R) al → ∀ a ∈ xs, AllBelow heap R a.thunk.val) ∧
+      (oArgs (fun _ => True) al → (∀ a ∈ xs, AllBelow heap R a.thunk.val) →
+        oArgs (Below R R) al))
+    (motive_6 := fun vs rs rl _ => (oRows (Below R R) rl →
+        (∀ r ∈ rs, AllBelow heap R r.instance.val) ∧
+        ∀ r ∈ rs, ∀ x ∈ (vs.drop r.key_start.val).take r.key_len.val, AllBelow heap R x) ∧
+      (oRows (fun _ => True) rl → (∀ r ∈ rs, AllBelow heap R r.instance.val) →
+        (∀ r ∈ rs, ∀ x ∈ (vs.drop r.key_start.val).take r.key_len.val, AllBelow heap R x) →
+        oRows (Below R R) rl))
+    (motive_7 := fun a b _ => (oTs (Below R R) b → ∀ x ∈ a, AllBelow heap R x) ∧
+      (oTs (fun _ => True) b → (∀ x ∈ a, AllBelow heap R x) → oTs (Below R R) b))
+    (motive_8 := fun a b _ => (oVs (Below R R) b → ∀ x ∈ a, AllBelow heap R x) ∧
+      (oVs (fun _ => True) b → (∀ x ∈ a, AllBelow heap R x) → oVs (Below R R) b))
+    ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+    ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
+    ?k_vCons h
+  allBelow_cases
 
 /-- A place below the root is all below: the premise of `world_rename` passes the check. -/
 theorem allBelow_of_oP (hw : WfHeap nodes heap) {R : Key} {p : eval.outcome.Place} {π : Place}

@@ -35,7 +35,7 @@ theorem shape_primary {s : Spot} (hn : ¬ Spot.RootFits P A s) (hT : ¬ P.TooMan
 evidence does not fit and the shape cause is. -/
 theorem scope_member {d l : Nat} {D : Definition} {m : MemberDecl} {c : Reason}
     (hD : P.definitions[d]? = some D) (hm : D.member l = some m)
-    (hf : P.ScopeFails d m.expr (A.member d l) c) (hT : ¬ P.TooManyOccurrences A) :
+    (hf : P.ScopeFails A d m.expr (A.member d l) c) (hT : ¬ P.TooManyOccurrences A) :
     ∃ r ∈ Reports P A L, r.secondary = false := by
   by_cases hfit : Spot.RootFits P A (.member d l)
   · exact mk_primary (L := L) (s := .member d l) (k := .scope) ⟨D, m, hD, hm, hf⟩ (fun _ => hT)
@@ -46,7 +46,7 @@ theorem scope_member {d l : Nat} {D : Definition} {m : MemberDecl} {c : Reason}
 evidence does not fit and the shape cause is. -/
 theorem scope_size {d m u : Nat} {D : Definition} {t : Table} {r : UnitRow} {c : Reason}
     (hD : P.definitions[d]? = some D) (ht : t ∈ D.tables) (hm : t.measure = m) (hr : r ∈ t.rows)
-    (hu : r.name = u) (hf : P.ScopeFails d r.size (A.size d m u) c) (hT : ¬ P.TooManyOccurrences A) :
+    (hu : r.name = u) (hf : P.ScopeFails A d r.size (A.size d m u) c) (hT : ¬ P.TooManyOccurrences A) :
     ∃ r ∈ Reports P A L, r.secondary = false := by
   by_cases hfit : Spot.RootFits P A (.size d m u)
   · exact mk_primary (L := L) (s := .size d m u) (k := .scope) ⟨D, t, r, hD, ht, hm, hr, hu, hf⟩
@@ -206,7 +206,7 @@ theorem sizeTypeMismatch_secondary {d m u : Nat}
 of a `given` does not resolve. Both are scope causes, which are never secondary. -/
 theorem long_secondary {d : Nat} {e : Expr} {a : Ann} {ns : List Nat}
     (h : Long.SecondaryAt P A L.rows d e a ns) :
-    ∃ c, c.InExpression ∧ P.ScopeFails d e a c := by
+    ∃ c, c.InExpression ∧ P.ScopeFails A d e a c := by
   rcases h with ⟨-, c, n, hw, -, hq⟩ | ⟨-, -, hnb⟩
   · have hnf : ¬ Ann.Fits a e :=
       not_fits_root (fun _ _ _ _ _ hs => ⟨hs.1, hs.2.1⟩) hw hq

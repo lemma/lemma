@@ -84,9 +84,9 @@ theorem gv_member_given_label {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {d l
 
 /-- What the instance at the path of a site is, in the memo of an answer: it is of the definition of
 the site, and an argument of it is one that the application that makes it binds. -/
-theorem gv_instanceAt_site {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {es : List Entry}
-    (hA : Lemma.Link.MemoOk c es) {q : Key} {i : Instance} {rs : List Place}
-    (h : InstanceAt c (Memo.ofEntries es) q i rs) :
+theorem gv_instanceAt_siteM {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {M : Memo}
+    (hE : ∀ π o, M π = some o → Lemma.Link.EntryOk c π o) {q : Key} {i : Instance} {rs : List Place}
+    (h : InstanceAt c M q i rs) :
     ∀ {d : Nat}, Site c.prog c.evidence q d → c.PathMade q →
       i.definition = d ∧ ∀ l t, i.argument l = some t → c.evidence.Sealed q l := by
   induction h with
@@ -106,7 +106,7 @@ theorem gv_instanceAt_site {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {es : L
     obtain ⟨hl, he'⟩ : l' = l ∧ Expr.apply f n args = e := by simpa using he
     subst hl; subst he'
     subst hfd
-    obtain ⟨M0, rs0, hst⟩ := (gv_memo_entry hA h).1 _ _ _ rfl
+    obtain ⟨M0, rs0, hst⟩ := (hE _ _ h).1 _ _ _ rfl
     have hpath := hi.path
     cases hst
     refine ⟨rfl, ?_⟩
@@ -139,7 +139,7 @@ theorem gv_instanceAt_site {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {es : L
       cases hex : m0.expr <;> simp [Expr.IsGiven]
     have hll : l' = l := gv_member_given_label hS hD0 hm0 hgm
     subst hll
-    obtain ⟨M0, rs0, hst⟩ := (gv_memo_entry hA hm).2 l' fb ts (by rw [hgm]) rfl
+    obtain ⟨M0, rs0, hst⟩ := (hE _ _ hm).2 l' fb ts (by rw [hgm]) rfl
     rw [hgm] at hst
     have hnotsealed : ¬ c.evidence.Sealed p l' := by
       obtain ⟨p', l2, d2, D2, m2, hk2, -, -, -, -, -, hns⟩ :=
@@ -198,5 +198,13 @@ theorem gv_instanceAt_site {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {es : L
       have hr' : c.req (i.path ++ [.label l']) = none := hr
       rw [hpi, hn] at hr'
       simp at hr'
+
+/-- `gv_instanceAt_siteM` over the memo of entries of `MemoOk`. -/
+theorem gv_instanceAt_site {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {es : List Entry}
+    (hA : Lemma.Link.MemoOk c es) {q : Key} {i : Instance} {rs : List Place}
+    (h : InstanceAt c (Memo.ofEntries es) q i rs) :
+    ∀ {d : Nat}, Site c.prog c.evidence q d → c.PathMade q →
+      i.definition = d ∧ ∀ l t, i.argument l = some t → c.evidence.Sealed q l :=
+  gv_instanceAt_siteM hS (fun _ _ h => gv_memo_entry hA h) h
 
 end Lemma.Ir

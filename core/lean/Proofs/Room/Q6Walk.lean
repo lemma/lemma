@@ -35,13 +35,122 @@ theorem is_list_spec {nodes : List ir.program.Node} {id : Nat} {e : Expr}
     plan.room.is_list n = ok (isListE e) := by
   cases he <;> (rename_i h; rw [h] at hn; cases hn) <;> rfl
 
-/-- An item of the walk of the Lean: the operands in scope, the expression, its evidence, and the
-node of the Rust. -/
+/-- `is_map` of a node. -/
+def isMapN : ir.program.Node → Bool
+  | .Map _ _ => true
+  | _ => false
+
+theorem is_map_node (n : ir.program.Node) : plan.room.is_map n = ok (isMapN n) := by
+  cases n <;> rfl
+
+theorem isMapN_eq {nodes : List ir.program.Node} {id : Nat} {e : Expr}
+    (he : ExprRep nodes id e) {n : ir.program.Node} (hn : nodes[id]? = some n) :
+    isMapN n = isMapE e := by
+  cases he <;> (rename_i h; rw [h] at hn; cases hn) <;> rfl
+
+theorem counts_body_spec {nodes : List ir.program.Node} {id : Nat} {e : Expr}
+    (he : ExprRep nodes id e) {n : ir.program.Node} (hn : nodes[id]? = some n) :
+    plan.room.counts_body n = ok (bodyE e) := by
+  cases he <;> (rename_i h; rw [h] at hn; cases hn) <;> rfl
+
+/-- `counts_body` of a node. -/
+def bodyN : ir.program.Node → Bool
+  | .Map _ _ | .Product _ _ => true
+  | _ => false
+
+theorem counts_body_node (n : ir.program.Node) : plan.room.counts_body n = ok (bodyN n) := by
+  cases n <;> rfl
+
+theorem bodyN_eq {nodes : List ir.program.Node} {id : Nat} {e : Expr}
+    (he : ExprRep nodes id e) {n : ir.program.Node} (hn : nodes[id]? = some n) :
+    bodyN n = bodyE e := by
+  cases he <;> (rename_i h; rw [h] at hn; cases hn) <;> rfl
+
+/-- A `map` or a `product`. -/
+theorem bodyE_cases {e : Expr} (h : bodyE e = true) : ∃ l b, e = .map l b ∨ e = .product l b := by
+  cases e <;> simp [bodyE] at h
+  · exact ⟨_, _, Or.inl rfl⟩
+  · exact ⟨_, _, Or.inr rfl⟩
+
+/-- `count_parts`: the parts that the walk of a count takes of a node, the body of a `map` or a
+`product` again in a concrete count. -/
+def xnp (c : Bool) (n : ir.program.Node) : List Nat :=
+  if c && bodyN n then nodeParts n ++ (nodeParts n).drop 1 else nodeParts n
+
+/-- The parts that the walk of a count takes of an expression. -/
+def xparts (c : Bool) (e : Expr) : List Expr :=
+  if c && bodyE e then e.parts ++ e.parts.drop 1 else e.parts
+
+/-- The evidence of the part `k`: the body taken again has the evidence of the body. -/
+def xidx (e : Expr) (k : Nat) : Nat := if bodyE e && decide (k = 2) then 1 else k
+
+/-- Whether the part `k` is counted concretely: not the body taken again. -/
+def xc (c : Bool) (e : Expr) (k : Nat) : Bool := c && !(bodyE e && decide (k = 2))
+
+theorem xparts_rep {nodes : List ir.program.Node} {id : Nat} {e : Expr}
+    (he : ExprRep nodes id e) {n : ir.program.Node} (hn : nodes[id]? = some n) (c : Bool) :
+    List.Forall₂ (ExprRep nodes) (xnp c n) (xparts c e) := by
+  have h := ExprRep.parts_rep he hn
+  unfold xnp xparts
+  rw [bodyN_eq he hn]
+  split
+  · exact List.rel_append h (List.forall₂_drop 1 h)
+  · exact h
+
+theorem mem_xparts {c : Bool} {e p : Expr} (h : p ∈ xparts c e) : p ∈ e.parts := by
+  unfold xparts at h
+  split at h
+  · rcases List.mem_append.mp h with h | h
+    · exact h
+    · exact List.mem_of_mem_drop h
+  · exact h
+
+theorem xparts_map {c : Bool} {e : Expr} (h : c = true ∧ bodyE e = true) :
+    ∃ l b, (e = .map l b ∨ e = .product l b) ∧ xparts c e = [l, b, b] := by
+  obtain ⟨hc, hm⟩ := h
+  cases e <;> simp [bodyE] at hm
+  · rename_i l b
+    exact ⟨l, b, Or.inl rfl, by simp [xparts, hc, bodyE, Expr.parts]⟩
+  · rename_i l b
+    exact ⟨l, b, Or.inr rfl, by simp [xparts, hc, bodyE, Expr.parts]⟩
+
+theorem xparts_len_28 {c : Bool} {e : Expr} (h : e.parts.length ≤ 2 ^ 28) :
+    (xparts c e).length ≤ 2 ^ 28 := by
+  by_cases hm : c = true ∧ bodyE e = true
+  · obtain ⟨l, b, -, hx⟩ := xparts_map hm
+    rw [hx]; simp
+  · unfold xparts
+    have : (c && bodyE e) = false := by
+      cases hc : c <;> cases hme : bodyE e <;> simp_all
+    simp only [this, Bool.false_eq_true, ↓reduceIte]
+    exact h
+
+theorem parts_le_xparts (c : Bool) (e : Expr) : e.parts.length ≤ (xparts c e).length := by
+  unfold xparts; split <;> simp
+
+theorem xnp_len (c : Bool) (n : ir.program.Node) : (xnp c n).length ≤ (nodeParts n).length + 1 := by
+  unfold xnp
+  split
+  · rename_i h
+    cases n <;> simp [bodyN] at h <;> simp [nodeParts]
+  · simp
+
+theorem xnp_sub {c : Bool} {n : ir.program.Node} {k : Nat} (h : k ∈ xnp c n) : k ∈ nodeParts n := by
+  unfold xnp at h
+  split at h
+  · rcases List.mem_append.mp h with h | h
+    · exact h
+    · exact List.mem_of_mem_drop h
+  · exact h
+
+/-- An item of the walk of the Lean: the operands in scope, the expression, its evidence, the node
+of the Rust, and whether it is counted concretely. -/
 structure LFr where
   ops : List Cnt
   e : Expr
   x : Ann
   n : ir.program.Node
+  c : Bool
 
 /-- The environment of an item. -/
 def envOf (E0 : Env) (L : LFr) : Env := { E0 with ops := L.ops }
@@ -51,12 +160,12 @@ variable (P : Program) (A : Annotations) (N : Nat) (conc : Bool) (E0 : Env)
 /-- The count that the walk keeps for the part `k` of an item: the count of the part where the
 count of the expression reads it, zero otherwise. -/
 noncomputable def want (L : LFr) (k : Nat) : Cnt :=
-  if needsL L.e k then kidB P A N conc (envOf E0 L) L.e L.x k else Cnt.zero
+  if needsL L.e k then kidB P A N L.c (envOf E0 L) L.e L.x k else Cnt.zero
 
 /-- The operands in scope of the parts of an item from its next part on: its operand pushed when
-it is a `map` whose body has been started. -/
+it is a `map` or a `product` whose body has been started. -/
 noncomputable def opsAfter (f : plan.room.Part) (L : LFr) : List Cnt :=
-  if f.pushed then partB P A N conc (envOf E0 L) L.e L.x 0 :: L.ops else L.ops
+  if f.pushed then partB P A N L.c (envOf E0 L) L.e L.x 0 :: L.ops else L.ops
 
 /-- An item of the stack of the Rust stands for an item of the Lean. `B` is the number of the
 operands the walk starts with. -/
@@ -66,20 +175,22 @@ structure FrOk (rp : ir.program.Program) (ra : ir.annotations.Annotations) (B : 
   expr : ExprRep rp.exprs.nodes.val f.expr.val L.e
   ann : AnnRefRep ra f.ann L.x
   has : P.HasExpr L.e
-  count : f.count.val = L.e.parts.length
+  count : f.count.val = (xparts L.c L.e).length
   next : f.next.val ≤ f.count.val
-  pushed : f.pushed = (isMapE L.e && decide (2 ≤ f.next.val))
+  pushed : f.pushed = (bodyE L.e && decide (2 ≤ f.next.val))
   vs : f.vals.val ≤ f.start.val
   opsl : L.ops.length ≤ B + f.start.val
+  conc : f.conc = L.c
 
 /-- The item `q` is the part of `p` being counted. -/
 def Linked (p q : plan.room.Part × LFr) : Prop :=
   1 ≤ p.1.next.val ∧ needsL p.2.e (p.1.next.val - 1) = true ∧
-    p.2.e.parts[p.1.next.val - 1]? = some q.2.e ∧
-    q.2.x = p.2.x.parts.getD (p.1.next.val - 1) default ∧
-    q.2.ops = opsAfter P A N conc E0 p.1 p.2 ∧
+    (xparts p.2.c p.2.e)[p.1.next.val - 1]? = some q.2.e ∧
+    q.2.x = p.2.x.parts.getD (xidx p.2.e (p.1.next.val - 1)) default ∧
+    q.2.ops = opsAfter P A N E0 p.1 p.2 ∧
     q.1.start.val = p.1.start.val + p.1.count.val ∧
-    q.1.vals.val = p.1.vals.val + (p.1.next.val - 1)
+    q.1.vals.val = p.1.vals.val + (p.1.next.val - 1) ∧
+    q.2.c = xc p.2.c p.2.e (p.1.next.val - 1)
 
 /-- What an item below another holds of `ids` and `vals` lies below. -/
 def Before (p q : plan.room.Part × LFr) : Prop :=
@@ -87,23 +198,23 @@ def Before (p q : plan.room.Part × LFr) : Prop :=
 
 /-- The counts of the first `done` parts of an item. -/
 def ValsOk (vals : List plan.room.Cnt) (f : plan.room.Part) (L : LFr) (done : Nat) : Prop :=
-  ∀ k < done, ∃ h : f.vals.val + k < vals.length, CntRep vals[f.vals.val + k] (want P A N conc E0 L k)
+  ∀ k < done, ∃ h : f.vals.val + k < vals.length, CntRep vals[f.vals.val + k] (want P A N E0 L k)
 
 /-- The parts of an item. -/
 def IdsOk (ids : List Usize) (f : plan.room.Part) (L : LFr) : Prop :=
-  ((ids.drop f.start.val).take f.count.val).map (·.val) = nodeParts L.n
+  ((ids.drop f.start.val).take f.count.val).map (·.val) = xnp L.c L.n
 
 /-! ## The depth of the walk -/
 
-/-- The parts of a node of the table, none where there is no node. -/
-def partsAt (nodes : List ir.program.Node) (i : Nat) : List Nat :=
+/-- The parts that the walk takes of a node of the table, none where there is no node. -/
+def partsAt (nodes : List ir.program.Node) (i : Nat) (c : Bool) : List Nat :=
   match nodes[i]? with
-  | some n => nodeParts n
+  | some n => xnp c n
   | none => []
 
 /-- What is left of an item: the parts from the next on, each weighed twice, and the item. -/
 def frameM (nodes : List ir.program.Node) (f : plan.room.Part) : Nat :=
-  1 + (((partsAt nodes f.expr.val).drop f.next.val).map fun u => 2 * wt u).sum
+  1 + (((partsAt nodes f.expr.val f.conc).drop f.next.val).map fun u => 2 * wt u).sum
 
 /-- The parts of an item of the walk are of an expression of the program: no more than `2^28`. -/
 theorem hasExpr_parts_28 {P : Program} (hrep : P.Representable) {e : Expr} (h : P.HasExpr e) :
@@ -130,8 +241,9 @@ theorem chain_length_le {P : Program} (hrep : P.Representable) (L : List Expr)
 
 /-- The first item of the walk is the expression counted, with its evidence and the operands the
 walk starts with, and nothing before it in `ids` and `vals`. -/
-def HeadOk (Z : List (plan.room.Part × LFr)) (e0 : Expr) (x0 : Ann) : Prop :=
-  ∃ h ∈ Z.head?, h.1.start.val = 0 ∧ h.1.vals.val = 0 ∧ h.2.e = e0 ∧ h.2.x = x0 ∧ h.2.ops = E0.ops
+def HeadOk (Z : List (plan.room.Part × LFr)) (e0 : Expr) (x0 : Ann) (c0 : Bool) : Prop :=
+  ∃ h ∈ Z.head?, h.1.start.val = 0 ∧ h.1.vals.val = 0 ∧ h.2.e = e0 ∧ h.2.x = x0 ∧ h.2.ops = E0.ops ∧
+    h.2.c = c0
 
 /-- The state of the walk of `count_of`: done with the count of the expression in `res`, or the
 items `pre` below the item `ft` being counted. -/
@@ -143,26 +255,26 @@ def CInv (rp : ir.program.Program) (ra : ir.annotations.Annotations) (B : Nat) (
   (0 < top.val ∧ ∃ (pre : List (plan.room.Part × LFr)) (ft : plan.room.Part) (Lt : LFr),
     stack.val.take top.val = pre.map (·.1) ++ [ft] ∧
     (∀ p ∈ pre ++ [(ft, Lt)], FrOk P rp ra B p.1 p.2 ∧ IdsOk ids.val p.1 p.2) ∧
-    (∀ p ∈ pre, ValsOk P A N conc E0 vals.val p.1 p.2 (p.1.next.val - 1)) ∧
-    ValsOk P A N conc E0 vals.val ft Lt ft.next.val ∧
-    (pre ++ [(ft, Lt)]).IsChain (Linked P A N conc E0) ∧ (pre ++ [(ft, Lt)]).Pairwise Before ∧
-    HeadOk E0 (pre ++ [(ft, Lt)]) e0 x0 ∧
+    (∀ p ∈ pre, ValsOk P A N E0 vals.val p.1 p.2 (p.1.next.val - 1)) ∧
+    ValsOk P A N E0 vals.val ft Lt ft.next.val ∧
+    (pre ++ [(ft, Lt)]).IsChain (Linked P A N E0) ∧ (pre ++ [(ft, Lt)]).Pairwise Before ∧
+    HeadOk E0 (pre ++ [(ft, Lt)]) e0 x0 conc ∧
     ids.val.length = ft.start.val + ft.count.val ∧ vals.val.length = ft.vals.val + ft.next.val ∧
-    OpsRep ops.val (opsAfter P A N conc E0 ft Lt) ∧ top.val ≤ stack.val.length ∧
+    OpsRep ops.val (opsAfter P A N E0 ft Lt) ∧ top.val ≤ stack.val.length ∧
     stack.val.length ≤ 2 ^ 28)
 
 /-! ## Facts of the items -/
 
-theorem linked_parts {p q : plan.room.Part × LFr} (h : Linked P A N conc E0 p q) :
-    q.2.e ∈ p.2.e.parts := List.mem_of_getElem? h.2.2.1
+theorem linked_parts {p q : plan.room.Part × LFr} (h : Linked P A N E0 p q) :
+    q.2.e ∈ p.2.e.parts := mem_xparts (List.mem_of_getElem? h.2.2.1)
 
 /-- Items linked one to the next: at most `2^28`. -/
 theorem items_length_le {rp : ir.program.Program} {ra : ir.annotations.Annotations} {B : Nat}
     (hrep : P.Representable) (Z : List (plan.room.Part × LFr))
-    (hc : Z.IsChain (Linked P A N conc E0)) (hf : ∀ p ∈ Z, FrOk P rp ra B p.1 p.2) :
+    (hc : Z.IsChain (Linked P A N E0)) (hf : ∀ p ∈ Z, FrOk P rp ra B p.1 p.2) :
     Z.length ≤ 2 ^ 28 := by
   have hc' : (Z.map (·.2.e)).IsChain (fun a b => b ∈ a.parts) :=
-    List.isChain_map_of_isChain _ (fun p q h => linked_parts P A N conc E0 h) hc
+    List.isChain_map_of_isChain _ (fun p q h => linked_parts P A N E0 h) hc
   have := chain_length_le hrep _ hc' (by
     intro e he
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp he
@@ -173,7 +285,7 @@ theorem items_length_le {rp : ir.program.Program} {ra : ir.annotations.Annotatio
 theorem items_start_le {rp : ir.program.Program} {ra : ir.annotations.Annotations} {B : Nat}
     (hrep : P.Representable) :
     ∀ (Z : List (plan.room.Part × LFr)) (z : plan.room.Part × LFr),
-      (Z ++ [z]).IsChain (Linked P A N conc E0) → (∀ p ∈ Z ++ [z], FrOk P rp ra B p.1 p.2) →
+      (Z ++ [z]).IsChain (Linked P A N E0) → (∀ p ∈ Z ++ [z], FrOk P rp ra B p.1 p.2) →
       ∀ h ∈ (Z ++ [z]).head?, z.1.start.val ≤ h.1.start.val + 2 ^ 28 * Z.length := by
   intro Z
   induction Z with
@@ -187,19 +299,19 @@ theorem items_start_le {rp : ir.program.Program} {ra : ir.annotations.Annotation
       simp only [List.nil_append, List.cons_append, List.isChain_cons_cons] at hc
       have hl := hc.1
       have hcnt := (hf a (by simp)).count
-      have h28 := hasExpr_parts_28 hrep (hf a (by simp)).has
+      have h28 := xparts_len_28 (c := a.2.c) (hasExpr_parts_28 hrep (hf a (by simp)).has)
       simp only [List.length_cons, List.length_nil]
       have := hl.2.2.2.2.2.1
       omega
     | cons b Z =>
-      have hc' : (b :: Z ++ [z]).IsChain (Linked P A N conc E0) := by
+      have hc' : (b :: Z ++ [z]).IsChain (Linked P A N E0) := by
         simp only [List.cons_append] at hc ⊢; exact hc.tail
-      have hl : Linked P A N conc E0 a b := by
+      have hl : Linked P A N E0 a b := by
         simp only [List.cons_append, List.isChain_cons_cons] at hc; exact hc.1
       have := ih z hc' (fun p hp => hf p (by simp only [List.cons_append, List.mem_cons] at hp ⊢; tauto))
         b (by simp)
       have hcnt := (hf a (by simp)).count
-      have h28 := hasExpr_parts_28 hrep (hf a (by simp)).has
+      have h28 := xparts_len_28 (c := a.2.c) (hasExpr_parts_28 hrep (hf a (by simp)).has)
       have h3 := hl.2.2.2.2.2.1
       simp only [List.length_cons] at this ⊢
       have hm : 2 ^ 28 * (Z.length + 1 + 1) = 2 ^ 28 * (Z.length + 1) + 2 ^ 28 := by ring
@@ -210,64 +322,101 @@ theorem items_start_le {rp : ir.program.Program} {ra : ir.annotations.Annotation
 
 /-- The operands in scope after an item: at most one more than before it. -/
 theorem opsAfter_length (f : plan.room.Part) (L : LFr) :
-    (opsAfter P A N conc E0 f L).length ≤ L.ops.length + 1 := by
+    (opsAfter P A N E0 f L).length ≤ L.ops.length + 1 := by
   unfold opsAfter; split <;> simp
 
 theorem envOf_head (L : LFr) (h : L.ops = E0.ops) : envOf E0 L = E0 := by
   unfold envOf; rw [h]
 
 theorem kidB_eq_partB (E : Env) (e : Expr) (a : Ann) (i : Nat)
-    (h : ¬ (isMapE e = true ∧ i = 1)) : kidB P A N conc E e a i = partB P A N conc E e a i := by
+    (h : ¬ (bodyE e = true ∧ (i = 1 ∨ i = 2))) : kidB P A N conc E e a i = partB P A N conc E e a i := by
   cases e <;> simp only [kidB]
-  case map l b => simp only [isMapE, true_and] at h; simp [h]
+  case map l b =>
+    simp only [bodyE, true_and] at h
+    have h1 : i ≠ 1 := fun h' => h (Or.inl h')
+    have h2 : i ≠ 2 := fun h' => h (Or.inr h')
+    simp [h1, h2]
+  case product l b =>
+    simp only [bodyE, true_and] at h
+    have h1 : i ≠ 1 := fun h' => h (Or.inl h')
+    have h2 : i ≠ 2 := fun h' => h (Or.inr h')
+    simp [h1, h2]
 
 /-- What the count of an item reads of the part being counted is the count of the item above. -/
-theorem linked_value (p q : plan.room.Part × LFr) (h : Linked P A N conc E0 p q)
-    (hp : p.1.pushed = (isMapE p.2.e && decide (2 ≤ p.1.next.val))) :
-    kidB P A N conc (envOf E0 p.2) p.2.e p.2.x (p.1.next.val - 1) =
-      cntB P A N conc (envOf E0 q.2) q.2.e q.2.x := by
-  obtain ⟨h1, -, hpart, hx, hops, -, -⟩ := h
+theorem linked_value (p q : plan.room.Part × LFr) (h : Linked P A N E0 p q)
+    (hp : p.1.pushed = (bodyE p.2.e && decide (2 ≤ p.1.next.val))) :
+    kidB P A N p.2.c (envOf E0 p.2) p.2.e p.2.x (p.1.next.val - 1) =
+      cntB P A N q.2.c (envOf E0 q.2) q.2.e q.2.x := by
+  obtain ⟨h1, -, hpart, hx, hops, -, -, hc⟩ := h
   obtain ⟨fp, Lp⟩ := p
   obtain ⟨fq, Lq⟩ := q
-  simp only at h1 hpart hx hops hp ⊢
-  by_cases hm : isMapE Lp.e = true ∧ fp.next.val - 1 = 1
-  · obtain ⟨hm1, hi⟩ := hm
-    obtain ⟨l, b, he⟩ : ∃ l b, Lp.e = .map l b := by
-      cases he : Lp.e <;> rw [he] at hm1 <;> simp [isMapE] at hm1
-      exact ⟨_, _, rfl⟩
-    have h2 : fp.next.val = 2 := by omega
-    have hpu : fp.pushed = true := by rw [hp, h2, hm1]; simp
-    unfold opsAfter at hops
-    simp only [hpu, ↓reduceIte] at hops
-    rw [he] at hpart
-    simp only [Expr.parts, hi, List.getElem?_cons_succ, List.getElem?_cons_zero,
-      Option.some.injEq] at hpart
-    rw [he]
-    simp only [kidB, hi, ↓reduceIte]
-    rw [hx, hi, ← hpart]
-    congr 1
-    unfold envOf Env.push
-    rw [hops, he]
-    rfl
-  · rw [kidB_eq_partB P A N conc _ _ _ _ hm]
-    have hpu : fp.pushed = false := by
-      rw [hp]
-      by_cases hm1 : isMapE Lp.e = true
-      · have : ¬ 2 ≤ fp.next.val := by
-          intro h2
-          have hlt : fp.next.val - 1 < Lp.e.parts.length := (List.getElem?_eq_some_iff.mp hpart).1
-          obtain ⟨l, b, he⟩ : ∃ l b, Lp.e = .map l b := by
-            cases he : Lp.e <;> rw [he] at hm1 <;> simp [isMapE] at hm1
-            exact ⟨_, _, rfl⟩
-          rw [he] at hlt; simp [Expr.parts] at hlt
-          exact hm ⟨hm1, by omega⟩
-        simp [hm1, this]
-      · simp at hm1; simp [hm1]
+  simp only at h1 hpart hx hops hc hp ⊢
+  cases hm : bodyE Lp.e
+  · have hxp : xparts Lp.c Lp.e = Lp.e.parts := by simp [xparts, hm]
+    have hpu : fp.pushed = false := by rw [hp, hm]; rfl
+    rw [kidB_eq_partB P A N _ _ _ _ _ (by simp [hm])]
     unfold opsAfter at hops
     simp only [hpu, Bool.false_eq_true, ↓reduceIte] at hops
+    rw [hxp] at hpart
+    have hc' : Lq.c = Lp.c := by rw [hc]; simp [xc, hm]
+    have hx' : Lq.x = Lp.x.parts.getD (fp.next.val - 1) default := by rw [hx]; simp [xidx, hm]
     unfold partB
-    rw [hpart, hx]
+    rw [hpart, hx', hc']
     unfold envOf; rw [hops]
+  · obtain ⟨l, b, he | he⟩ := bodyE_cases hm <;>
+    (have hlen : (xparts Lp.c Lp.e).length ≤ 3 := by
+       rw [he]; unfold xparts; split <;> simp [Expr.parts]
+     have hlt := (List.getElem?_eq_some_iff.mp hpart).1
+     unfold opsAfter at hops
+     have hk : fp.next.val - 1 = 0 ∨ fp.next.val - 1 = 1 ∨ fp.next.val - 1 = 2 := by omega
+     rcases hk with hk | hk | hk
+     · have hpu : fp.pushed = false := by rw [hp, hm]; simp; omega
+       simp only [hpu, Bool.false_eq_true, ↓reduceIte] at hops
+       rw [hk] at hpart hx hc ⊢
+       have hq : Lq.e = l := by
+         rw [he] at hpart; unfold xparts at hpart
+         split at hpart <;> simp [Expr.parts] at hpart <;> exact hpart.symm
+       have hc' : Lq.c = Lp.c := by rw [hc]; simp [xc]
+       have hx' : Lq.x = Lp.x.parts.getD 0 default := by rw [hx]; simp [xidx]
+       rw [he]
+       simp only [kidB, partB, Expr.parts, show (0 : Nat) ≠ 1 by decide,
+         show (0 : Nat) ≠ 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
+       rw [hq, hx', hc']
+       unfold envOf; rw [hops]
+     · have hpu : fp.pushed = true := by rw [hp, hm]; simp; omega
+       simp only [hpu, ↓reduceIte] at hops
+       rw [hk] at hpart hx hc ⊢
+       have hq : Lq.e = b := by
+         rw [he] at hpart; unfold xparts at hpart
+         split at hpart <;> simp [Expr.parts] at hpart <;> exact hpart.symm
+       have hc' : Lq.c = Lp.c := by rw [hc]; simp [xc]
+       have hx' : Lq.x = Lp.x.parts.getD 1 default := by rw [hx]; simp [xidx]
+       rw [he]
+       simp only [kidB, ↓reduceIte]
+       rw [hq, hx', hc']
+       congr 1
+       unfold envOf Env.push
+       rw [hops, he]
+       rfl
+     · have hpu : fp.pushed = true := by rw [hp, hm]; simp; omega
+       simp only [hpu, ↓reduceIte] at hops
+       rw [hk] at hpart hx hc ⊢
+       have hcp : Lp.c = true := by
+         by_contra hcn
+         have : xparts Lp.c Lp.e = Lp.e.parts := by simp [xparts, hcn]
+         rw [this, he] at hlt; simp [Expr.parts] at hlt; omega
+       have hq : Lq.e = b := by
+         rw [he, hcp] at hpart
+         simp [xparts, bodyE, Expr.parts] at hpart; exact hpart.symm
+       have hc' : Lq.c = false := by rw [hc, he]; simp [xc, bodyE]
+       have hx' : Lq.x = Lp.x.parts.getD 1 default := by rw [hx, he]; simp [xidx, bodyE]
+       rw [he]
+       simp only [kidB, show (2 : Nat) ≠ 1 by decide, ↓reduceIte]
+       rw [hq, hx', hc']
+       congr 1
+       unfold envOf Env.push
+       rw [hops, he]
+       rfl)
 
 /-! ## The measure of the walk -/
 
@@ -276,13 +425,13 @@ theorem frameM_pos (nodes : List ir.program.Node) (f : plan.room.Part) : 1 ≤ f
 
 /-- Taking the part `i` of an item: its measure less twice the weight of the part. -/
 theorem frameM_next (nodes : List ir.program.Node) (f f' : plan.room.Part) (c : Nat)
-    (he : f'.expr = f.expr) (hn : f'.next.val = f.next.val + 1)
-    (hc : (partsAt nodes f.expr.val)[f.next.val]? = some c) :
+    (he : f'.expr = f.expr) (hcn : f'.conc = f.conc) (hn : f'.next.val = f.next.val + 1)
+    (hc : (partsAt nodes f.expr.val f.conc)[f.next.val]? = some c) :
     frameM nodes f = frameM nodes f' + 2 * wt c := by
   unfold frameM
   have hlt := (List.getElem?_eq_some_iff.mp hc).1
-  rw [he, hn, List.drop_eq_getElem_cons hlt]
-  have : (partsAt nodes f.expr.val)[f.next.val] = c := (List.getElem?_eq_some_iff.mp hc).2
+  rw [he, hcn, hn, List.drop_eq_getElem_cons hlt]
+  have : (partsAt nodes f.expr.val f.conc)[f.next.val] = c := (List.getElem?_eq_some_iff.mp hc).2
   rw [this]
   simp only [List.map_cons, List.sum_cons]
   omega
@@ -290,13 +439,13 @@ theorem frameM_next (nodes : List ir.program.Node) (f f' : plan.room.Part) (c : 
 /-- A new item for the part `c`: less than twice its weight. -/
 theorem frameM_new (nodes : List ir.program.Node) (hwf : WfExprs nodes) (g : plan.room.Part)
     (c : Nat) (nc : ir.program.Node) (hg : g.expr.val = c) (hg0 : g.next.val = 0)
-    (hnc : nodes[c]? = some nc) (hl : (nodeParts nc).length ≤ Usize.max) :
+    (hnc : nodes[c]? = some nc) (hl : (xnp g.conc nc).length ≤ Usize.max) :
     frameM nodes g < 2 * wt c := by
   unfold frameM partsAt
   rw [hg, hg0, hnc]
   simp only [List.drop_zero]
-  have h := wt_sum_lt c (nodeParts nc) (fun k hk => hwf.1 c nc hnc k hk) hl
-  have : ((nodeParts nc).map fun u => 2 * wt u).sum = 2 * ((nodeParts nc).map wt).sum := by
+  have h := wt_sum_lt c (xnp g.conc nc) (fun k hk => hwf.1 c nc hnc k (xnp_sub hk)) hl
+  have : ((xnp g.conc nc).map fun u => 2 * wt u).sum = 2 * ((xnp g.conc nc).map wt).sum := by
     rw [← List.sum_map_mul_left]
   omega
 
@@ -315,21 +464,21 @@ theorem idsOk_take (ids : List Usize) (m : Nat) (f : plan.room.Part) (L : LFr) (
   exact h
 
 theorem valsOk_append (vals more : List plan.room.Cnt) (f : plan.room.Part) (L : LFr) (d : Nat)
-    (h : ValsOk P A N conc E0 vals f L d) : ValsOk P A N conc E0 (vals ++ more) f L d := by
+    (h : ValsOk P A N E0 vals f L d) : ValsOk P A N E0 (vals ++ more) f L d := by
   intro k hk
   obtain ⟨h1, h2⟩ := h k hk
   exact ⟨by simp; omega, by rw [List.getElem_append_left h1]; exact h2⟩
 
 theorem valsOk_take (vals : List plan.room.Cnt) (m : Nat) (f : plan.room.Part) (L : LFr) (d : Nat)
-    (h : ValsOk P A N conc E0 vals f L d) (hm : f.vals.val + d ≤ m) :
-    ValsOk P A N conc E0 (vals.take m) f L d := by
+    (h : ValsOk P A N E0 vals f L d) (hm : f.vals.val + d ≤ m) :
+    ValsOk P A N E0 (vals.take m) f L d := by
   intro k hk
   obtain ⟨h1, h2⟩ := h k hk
   exact ⟨by simp; omega, by rw [List.getElem_take]; exact h2⟩
 
 theorem valsOk_congr (vals : List plan.room.Cnt) (f f' : plan.room.Part) (L : LFr) (d d' : Nat)
-    (h : ValsOk P A N conc E0 vals f L d) (hv : f'.vals = f.vals) (hd : d' ≤ d) :
-    ValsOk P A N conc E0 vals f' L d' := by
+    (h : ValsOk P A N E0 vals f L d) (hv : f'.vals = f.vals) (hd : d' ≤ d) :
+    ValsOk P A N E0 vals f' L d' := by
   intro k hk
   rw [hv]
   exact h k (by omega)
@@ -337,16 +486,16 @@ theorem valsOk_congr (vals : List plan.room.Cnt) (f f' : plan.room.Part) (L : LF
 /-- The last item replaced by one with the same place in `ids` and `vals` and the same item of the
 Lean. -/
 theorem chain_last (pre : List (plan.room.Part × LFr)) (x y : plan.room.Part × LFr)
-    (h : (pre ++ [x]).IsChain (Linked P A N conc E0)) (hs : y.1.start = x.1.start)
-    (hv : y.1.vals = x.1.vals) (hL : y.2 = x.2) : (pre ++ [y]).IsChain (Linked P A N conc E0) := by
+    (h : (pre ++ [x]).IsChain (Linked P A N E0)) (hs : y.1.start = x.1.start)
+    (hv : y.1.vals = x.1.vals) (hL : y.2 = x.2) : (pre ++ [y]).IsChain (Linked P A N E0) := by
   rw [List.isChain_append] at h ⊢
   refine ⟨h.1, List.isChain_singleton _, ?_⟩
   intro a ha b hb
   simp only [List.head?_cons, Option.mem_def, Option.some.injEq] at hb
   subst hb
   have := h.2.2 a ha x (by simp)
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := this
-  exact ⟨h1, h2, hL ▸ h3, hL ▸ h4, hL ▸ h5, hs ▸ h6, hv ▸ h7⟩
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := this
+  exact ⟨h1, h2, hL ▸ h3, hL ▸ h4, hL ▸ h5, hs ▸ h6, hv ▸ h7, hL ▸ h8⟩
 
 theorem pairwise_last (pre : List (plan.room.Part × LFr)) (x y : plan.room.Part × LFr)
     (h : (pre ++ [x]).Pairwise Before) (hs : y.1.start = x.1.start) (hv : y.1.vals = x.1.vals) :
@@ -360,18 +509,18 @@ theorem pairwise_last (pre : List (plan.room.Part × LFr)) (x y : plan.room.Part
   exact ⟨hs ▸ this.1, hv ▸ this.2⟩
 
 theorem headOk_last (pre : List (plan.room.Part × LFr)) (x y : plan.room.Part × LFr) (e0 : Expr)
-    (x0 : Ann) (h : HeadOk E0 (pre ++ [x]) e0 x0) (hs : y.1.start = x.1.start)
-    (hv : y.1.vals = x.1.vals) (hL : y.2 = x.2) : HeadOk E0 (pre ++ [y]) e0 x0 := by
+    (x0 : Ann) {c0 : Bool} (h : HeadOk E0 (pre ++ [x]) e0 x0 c0) (hs : y.1.start = x.1.start)
+    (hv : y.1.vals = x.1.vals) (hL : y.2 = x.2) : HeadOk E0 (pre ++ [y]) e0 x0 c0 := by
   cases pre with
   | nil =>
-    obtain ⟨h0, hh, h1, h2, h3, h4, h5⟩ := h
+    obtain ⟨h0, hh, h1, h2, h3, h4, h5, h6⟩ := h
     simp only [List.nil_append, List.head?_cons, Option.mem_def, Option.some.injEq] at hh
     subst hh
-    exact ⟨y, by simp, hs ▸ h1, hv ▸ h2, hL ▸ h3, hL ▸ h4, hL ▸ h5⟩
+    exact ⟨y, by simp, hs ▸ h1, hv ▸ h2, hL ▸ h3, hL ▸ h4, hL ▸ h5, hL ▸ h6⟩
   | cons a pre => simpa [HeadOk] using h
 
-theorem headOk_append (Z more : List (plan.room.Part × LFr)) (e0 : Expr) (x0 : Ann)
-    (h : HeadOk E0 Z e0 x0) : HeadOk E0 (Z ++ more) e0 x0 := by
+theorem headOk_append (Z more : List (plan.room.Part × LFr)) (e0 : Expr) (x0 : Ann) {c0 : Bool}
+    (h : HeadOk E0 Z e0 x0 c0) : HeadOk E0 (Z ++ more) e0 x0 c0 := by
   obtain ⟨hd, hh, rest⟩ := h
   cases Z with
   | nil => simp at hh

@@ -43,7 +43,7 @@ def RankUnsupportedPrimary : Prop :=
 /-- The cases of a secondary ranking: by `Ranked.Unsupported`, or a scope cause. -/
 theorem rank_secondary {d : Nat} {e : Expr} {a : Ann} {ns : List Nat}
     (h : Ranked.SecondaryAt P A ⟨d, []⟩ e a ns) :
-    RankUnsupported P A d e a ns ∨ ∃ c, c.InExpression ∧ P.ScopeFails d e a c := by
+    RankUnsupported P A d e a ns ∨ ∃ c, c.InExpression ∧ P.ScopeFails A d e a c := by
   rcases h with ⟨hnr, c, n, hw, hi, hq⟩ | ⟨-, -, hnb⟩
   · rcases hq with hq | hq
     · exact Or.inl ⟨hnr, c, n, hw, hi, hq⟩

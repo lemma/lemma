@@ -73,7 +73,8 @@ def Loop1Inv (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
     (∀ π ∈ pL, HasEntry es π ∧ π ∈ qL) ∧
     (∀ (k : Nat) (π : Place), k < st.2.2.2.2.val → qL[k]? = some π → π ∈ pL) ∧
     (∀ π ∈ pL, ∀ w, Memo.ofEntries es π = some (.val w) → ∀ π', FoundBy c w π' → π' ∈ qL) ∧
-    (∀ π ∈ psR, π ∈ qL) ∧ st.2.2.1.val.length ≤ psR.length + pL.length * E.length
+    (∀ π ∈ psR, π ∈ qL) ∧ st.2.2.1.val.length ≤ psR.length + pL.length * E.length ∧
+    st.2.2.2.1.slots.val.length ≤ max 16 (4 * st.2.2.2.1.entries.val.length)
 
 /-- What the loop over the queue ends with. -/
 def Loop1Post (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
@@ -108,8 +109,8 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
     (inv := Loop1Inv ctx c L E heap0 psR)
   · rintro ⟨heap, memo, queue, processed, head⟩ hinv'
     obtain ⟨hh, es, qL, pL, hext, hgrow, henv, hsub, hcl, hq, hp, hpnd, hsw, hpE, hprev, hclos,
-      hroot, hqlen⟩ := hinv'
-    simp only at hh hext hgrow henv hsub hcl hq hp hprev hqlen ⊢
+      hroot, hqlen, hslP⟩ := hinv'
+    simp only at hh hext hgrow henv hsub hcl hq hp hprev hqlen hslP ⊢
     unfold eval.machine.run_loop1.body
     have hn : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
     have hw : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
@@ -153,12 +154,12 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
         omega
       obtain ⟨rs, hrs, hrt⟩ := hp
       step with places_insert_spec hn hw processed hrs hrt hprep hroomP as ⟨b, processed1, hins⟩
-      rcases hins with ⟨rfl, hnot, hkt1⟩ | ⟨rfl, hmem, rfl⟩
+      rcases hins with ⟨rfl, hnot, hkt1, hsa⟩ | ⟨rfl, hmem, rfl⟩
       swap
       · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
         have hA1 : head1.val ≤ queue.val.length := by omega
         refine ⟨⟨hA1, es, qL, pL, hext, hgrow, henv, hsub, hcl, hq, ⟨rs, hrs, hrt⟩, hpnd, hsw, hpE, ?_,
-          hclos, hroot, hqlen⟩, Nat.add_lt_add_left (by omega) _⟩
+          hclos, hroot, hqlen, hslP⟩, Nat.add_lt_add_left (by omega) _⟩
         intro k π' hk hk'
         simp only at hk
         by_cases hkh : k = head.val
@@ -201,7 +202,8 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
           rw [tableHolds_length hkt1, tableHolds_length hrt]; simp
         have hhd1 : head1.val = head.val + 1 := hh1
         refine ⟨⟨?_, es', qL ++ ps, pL ++ [π], HeapSpec.heapExtends_trans hext hext1, ?_, henv1,
-          hdone.2.2.1, claimedSwept_extend hswept hcl hdone, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+          hdone.2.2.1, claimedSwept_extend hswept hcl hdone, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩,
+          ?_⟩
         · dsimp only; omega
         · dsimp only; simp only [List.length_append, List.length_singleton]; rw [hmul1]; omega
         · rw [hq1]; simp only [List.drop_zero]
@@ -243,6 +245,11 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
             exact List.mem_append_right _ ((hiff x').mpr ⟨w, hxw, hx'⟩)
         · intro x hx; exact List.mem_append_left _ (hroot x hx)
         · simp only [List.length_append, List.length_singleton]; rw [hqq, hfl']; rw [hmul1]; omega
+        · have hup : processed1.slots.val.length ≤ max processed.slots.val.length
+              (4 * (processed.entries.val.length + 1)) := hsa.le_max
+          dsimp only
+          rw [hpr1]
+          omega
         · have hmeq : (E.length - processed.entries.val.length) * (Q + 1) =
               (E.length - processed1.entries.val.length) * (Q + 1) + (Q + 1) := by
             have : E.length - processed.entries.val.length =

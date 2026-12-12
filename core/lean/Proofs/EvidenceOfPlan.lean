@@ -188,24 +188,24 @@ theorem Program.ApplicationAt.unique {P : Program} {A : Annotations}
 
 /-- The applications of the evidence of a plan are those of the program, in a planned program
 (`Evidence.ofPlan`). -/
-theorem Evidence.ofPlan_application {P : Program} {A : Annotations}
+theorem Evidence.ofPlan_application {P : Program} {A : Annotations} (hsh : Shaped P A)
     (hn : ∀ (d : Nat) (D : Definition), P.definitions[d]? = some D → (D.names A d).Nodup)
     (d n : Nat) (l : Option Nat) (e : Expr) :
     (Evidence.ofPlan P A).application d n = some (l, e) ↔ P.ApplicationAt A d n l e := by
   change P.application A d n = some (l, e) ↔ _
   constructor
-  · exact Program.application_at
+  · exact Program.application_at hsh
   · intro h
-    obtain ⟨x, hx⟩ := Program.application_isSome h
-    have := Program.ApplicationAt.unique hn (Program.application_at (l := x.1) (e := x.2) hx) h
+    obtain ⟨x, hx⟩ := Program.application_isSome hsh h
+    have := Program.ApplicationAt.unique hn (Program.application_at hsh (l := x.1) (e := x.2) hx) h
     rw [hx]
     exact congrArg some (Prod.ext this.1 this.2)
 
 /-- The evidence of a plan agrees with the annotations (`Evidence.Agrees`): the ranks are those of the annotations
 and the application of a name is that of the program. -/
-theorem Evidence.ofPlan_agrees {P : Program} {A : Annotations} (hs : Scoped P A) :
-    (Evidence.ofPlan P A).Agrees P A :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl, Evidence.ofPlan_application hs.1⟩
+theorem Evidence.ofPlan_agrees {P : Program} {A : Annotations} (hsh : Shaped P A)
+    (hs : Scoped P A) : (Evidence.ofPlan P A).Agrees P A :=
+  ⟨fun _ _ => rfl, fun _ _ _ => rfl, Evidence.ofPlan_application hsh hs.1⟩
 
 /-! ## The setup -/
 
@@ -215,7 +215,7 @@ theorem Setup.agrees {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
   have h := hS.ann
   unfold Ctx.evidence
   rw [h]
-  exact Evidence.ofPlan_agrees hS.planned.haccepted.hscope
+  exact Evidence.ofPlan_agrees hS.planned.haccepted.hshaped hS.planned.haccepted.hscope
 
 /-- The sites of the evidence of the plan of a context are the sites of its program. -/
 theorem Ctx.sitesRight (c : Ctx) : c.evidence.SitesRight c.prog :=

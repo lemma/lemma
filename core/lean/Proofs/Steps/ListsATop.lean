@@ -18,9 +18,9 @@ open Classical
 
 /-- `raise`, from the proof of package S1 (`s1_raise`). -/
 theorem gvRaise_proof : GvRaise := by
-  intro ctx heap c frame Φ r q hp hΦ hreq hlen hsm
+  intro ctx heap c frame Φ r q hp hΦ hreq hrs hlen hsm
   obtain ⟨hP, hWP, hwf, hδ, hT⟩ := hp
-  have h := s1_raise hP hT rfl hwf hWP.1 (by omega) hsm hΦ hreq
+  have h := s1_raise hP hT rfl hwf hWP.1 (by omega) hsm hΦ hreq hrs
   obtain ⟨o, heap', hr, hx⟩ := s1_spec_exists_pair h
   exact ⟨o, heap', hr, hx.1, hx.2.2.1, hx.2.2.2.1, hx.2.1, hx.2.2.2.2⟩
 
@@ -197,7 +197,8 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
             have hnex : ¬ ∃ n : ℕ, (n : ℚ) = q := by rw [← hqx]; exact hcm
             have hreq : RequirementRep ctx.program.exprs.nodes.val heap
                 (eval.heap.Requirement.CountWhole b) (.countWhole (.num q)) := hyr
-            step with s1_raise hP hT rfl hwf hWP.1 (by omega) hsm hΦ hreq as
+            step with s1_raise hP hT rfl hwf hWP.1 (by omega) hsm hΦ hreq
+                (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens]) as
               ⟨o1, heap1, hext1, hw1, hlen1, hcs1, hor⟩
             have hout : Ir.topOut c Φ [x, .num q] = some (c.raise Φ (.countWhole (.num q))) := by
               simp [Ir.topOut, hxa, hnex]

@@ -49,7 +49,8 @@ theorem tyDec_facts : Decide.facts := by
   intro rp ra P A hI
   obtain ⟨F, hF, hF1, hF2, hF3, hF4, hF5⟩ := PremFacts_lean Produce.applications_proof hI
   have hFO : PremFactsOk rp ra P A F := ⟨hF1, hF2, hF3, hF4, hF5⟩
-  refine ⟨F, hF, hF1, fun d dl hd hdl => ?_, fun d mi dl D m hd hD hm hfit => ?_⟩
+  refine ⟨F, hF, hF1, PremFacts_sealed Produce.applications_proof hI F hF, fun d dl hd hdl => ?_,
+    fun d mi dl D m hd hD hm hfit => ?_⟩
   · have hs := PremRequestRows_spec rp F hF4 d
     refine PremDecides_of_spec (spec_mono hs ?_)
     intro b hb

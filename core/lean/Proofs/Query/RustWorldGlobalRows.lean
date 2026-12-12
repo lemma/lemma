@@ -190,13 +190,14 @@ def ForcedOk (nodes : List ir.program.Node) (w : World) (heap : eval.heap.Heap) 
   (∀ x ∈ fs, ∃ J, InstanceRep nodes heap x.1.val J ∧ ForceOut w τ (.val (.inst J))) ∧
   (∀ J, ForceOut w τ (.val (.inst J)) → ∃ x ∈ fs, InstanceRep nodes heap x.1.val J) ∧
   (∀ x ∈ fs, ∀ p, x.2 = some p → ∃ e Ψ, τ = .pending e Ψ ∧ PlaceRep nodes heap p ⟨Ψ, e⟩) ∧
-  fs.length ≤ heap.cells.val.length
+  fs.length ≤ heap.cells.val.length ∧
+  (∀ x ∈ fs, x.2 = none → τ.reads = [])
 
 theorem forcedOk_mono {nodes : List ir.program.Node} {w : World} {heap heap' : eval.heap.Heap}
     {τ : Thunk} {fs : List (Usize × Option eval.outcome.Place)} (he : HeapExtends heap heap')
     (h : ForcedOk nodes w heap τ fs) : ForcedOk nodes w heap' τ fs := by
-  obtain ⟨h1, h2, h3, h4⟩ := h
-  refine ⟨fun x hx => ?_, fun J hJ => ?_, fun x hx p hp => ?_, h4.trans he.1.length_le⟩
+  obtain ⟨h1, h2, h3, h4, h5⟩ := h
+  refine ⟨fun x hx => ?_, fun J hJ => ?_, fun x hx p hp => ?_, h4.trans he.1.length_le, h5⟩
   · obtain ⟨J, hJ, hf⟩ := h1 x hx
     exact ⟨J, gv_instanceRep_ext he hJ, hf⟩
   · obtain ⟨x, hx, hr⟩ := h2 J hJ
@@ -215,7 +216,8 @@ theorem forced_insts_walk {nodes : List ir.program.Node} {w : World} {A : Annota
       Stp nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ load q.2.1 q.2.2 ps' ≤ recF g (load W heap ps) ∧
       (∀ fs, q.1 = .Ok fs → ForcedOk nodes w q.2.2 τ fs.val) ∧
       (∀ e, q.1 = .Err e → ∃ x Ψ, τ = .pending x Ψ ∧ PlaceRep nodes q.2.2 e ⟨Ψ, x⟩ ∧
-        Unfin q.2.1 ps' ⟨Ψ, x⟩) ⦄ := by
+        Unfin q.2.1 ps' ⟨Ψ, x⟩) ∧ (CellsSmall heap → CellsSmall q.2.2) ∧
+      (∀ fs, q.1 = .Ok fs → ∀ x Ψ, τ = .pending x Ψ → ∃ a, FinRec nodes q.2.1 q.2.2 ps' ⟨Ψ, x⟩ a) ⦄ := by
   have hle : load W heap ps ≤ recF g (load W heap ps) := (grows_recF hg).2 _
   unfold eval.query.world.World.forced_insts
   cases ht with
@@ -231,11 +233,12 @@ theorem forced_insts_walk {nodes : List ir.program.Node} {w : World} {A : Annota
       obtain ⟨out, ho, hov⟩ := vpush_ok (alloc.vec.Vec.new (Usize × Option eval.outcome.Place))
         (j', none) (by simp; omega)
       rw [ho, bind_ok, spec_ok]
-      refine ⟨ps, Stp.refl hw h, hle, fun fs hfs => ?_, fun e he => by cases he⟩
+      refine ⟨ps, Stp.refl hw h, hle, fun fs hfs => ?_, fun e he => (by cases he), id,
+        fun _ _ _ _ hτ => by cases hτ⟩
       injection hfs with hfs
       subst hfs
       rw [hov]
-      refine ⟨fun y hy => ?_, fun J hJ => ?_, fun y hy p hp => ?_, ?_⟩
+      refine ⟨fun y hy => ?_, fun J hJ => ?_, fun y hy p hp => ?_, ?_, fun _ _ _ => rfl⟩
       · simp at hy
         subst hy
         exact ⟨I, hjr', .ready⟩
@@ -248,41 +251,48 @@ theorem forced_insts_walk {nodes : List ir.program.Node} {w : World} {A : Annota
         simp
         omega
     · rw [instance_of_value_none hv (fun I e => hx ⟨I, e⟩), bind_ok, spec_ok]
-      refine ⟨ps, Stp.refl hw h, hle, fun fs hfs => ?_, fun e he => by cases he⟩
+      refine ⟨ps, Stp.refl hw h, hle, fun fs hfs => ?_, fun e he => (by cases he), id,
+        fun _ _ _ _ hτ => by cases hτ⟩
       injection hfs with hfs
       subst hfs
-      refine ⟨fun y hy => by simp at hy, fun J hJ => ?_, fun y hy => by simp at hy, by simp⟩
+      refine ⟨fun y hy => by simp at hy, fun J hJ => ?_, fun y hy => by simp at hy, by simp,
+        fun y hy => by simp at hy⟩
       cases hJ
       exact absurd ⟨J, rfl⟩ hx
   | @pending _ e f x Φ hc hex hf =>
     rw [given_index_cell heap t _ hc, bind_ok]
     dsimp only
     have hp : PlaceRep nodes heap { frame := f, expr := e } ⟨Φ, x⟩ := ⟨hf, hex⟩
-    step with rep_walk E hg hK hwe hw h hp hroom as ⟨r, W1, heap1, ps1, hst, hmem, hl, hok, herr⟩
+    step with rep_walk E hg hK hwe hw h hp hroom as
+      ⟨r, W1, heap1, ps1, hst, hmem, hl, hok, herr, hsm⟩
     cases r with
     | Err q =>
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
       obtain ⟨rfl, hu⟩ := herr q rfl
-      refine ⟨ps1, hst, hl, fun fs hfs => ?_, fun e' he' => ?_⟩
+      refine ⟨ps1, hst, hl, fun fs hfs => ?_, fun e' he' => ?_, hsm, fun fs hfs => by cases hfs⟩
       · cases hfs
       · injection he' with he'
         subst he'
         exact ⟨x, Φ, rfl, gv_placeRep_ext hst.ext hp, hu⟩
     | Ok val =>
       rw [branch_ok', bind_ok]
-      obtain ⟨a, hra, har⟩ := hok val rfl
+      obtain ⟨a, hra, har, hfin⟩ := hok val rfl
       step with insts_of_spec hra as ⟨js, hjs, hjsl⟩
       refine spec_bind (forced_loop_spec W1 f e js) ?_
       rintro _ ⟨out, rfl, hov⟩
       simp only [tup]
-      refine (spec_ok _).mpr ⟨ps1, hst, hl, fun fs hfs => ?_, fun e he => by cases he⟩
+      refine (spec_ok _).mpr ⟨ps1, hst, hl, fun fs hfs => ?_, fun e he => (by cases he), hsm,
+        fun _ _ x' Ψ' hτ => by cases hτ; exact ⟨a, hfin⟩⟩
       injection hfs with hfs
       subst hfs
       dsimp only
       rw [hov]
       have hpr1 : PlaceRep nodes heap1 { frame := f, expr := e } ⟨Φ, x⟩ := gv_placeRep_ext hst.ext hp
-      refine ⟨fun y hy => ?_, fun J hJ => ?_, fun y hy p hp' => ?_, ?_⟩
+      refine ⟨fun y hy => ?_, fun J hJ => ?_, fun y hy p hp' => ?_, ?_, fun y hy hn => ?_⟩
+      rotate_right
+      · obtain ⟨j, -, rfl⟩ := List.mem_map.mp hy
+        cases hn
       · obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hy
         obtain ⟨k, hk⟩ := List.getElem?_of_mem hj
         have hkl : k < js.val.length := (List.getElem?_eq_some_iff.mp hk).1

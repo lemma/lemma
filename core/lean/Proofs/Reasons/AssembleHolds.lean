@@ -90,6 +90,7 @@ theorem holds_program_spec {rp ra P A L rl sh} (E : Env rp ra P A L rl sh)
     simp only [decide_eq_true_eq, rejectionIr, Spot.Holds]
     exact not_congr hbi
   | Steps =>
-    exact E.hy.holdsSteps rp ra P A L rl sh E.hin E.hL ⟨occsRep_zipIdx E.hsh.occs, E.hsh.frames⟩
+    exact E.hy.holdsSteps rp ra P A L rl sh E.hin E.hA E.hL
+      ⟨occsRep_zipIdx E.hsh.occs, E.hsh.frames⟩
 
 end Lemma.Link

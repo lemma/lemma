@@ -36,12 +36,13 @@ def HeapInv (nodes : List ir.program.Node) (heap : eval.heap.Heap) : Prop :=
 
 theorem wfHeap_iff {nodes : List ir.program.Node} {heap : eval.heap.Heap} :
     WfHeap nodes heap ↔
-      heap.cells.val[0]? = some .PathEnd ∧ HeapInv nodes heap ∧ LookupsAgree heap := by
+      heap.cells.val[0]? = some .PathEnd ∧ HeapInv nodes heap ∧ LookupsAgree heap ∧
+        HeapSized heap := by
   constructor
-  · rintro ⟨a, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, l⟩
-    exact ⟨a, ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14⟩, l⟩
-  · rintro ⟨a, ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14⟩, l⟩
-    exact ⟨a, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, l⟩
+  · rintro ⟨a, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, l, z⟩
+    exact ⟨a, ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14⟩, l, z⟩
+  · rintro ⟨a, ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14⟩, l, z⟩
+    exact ⟨a, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, l, z⟩
 
 section Parts
 
@@ -86,11 +87,15 @@ theorem _root_.Lemma.Link.WfHeap.inv (hw : WfHeap nodes heap) : HeapInv nodes he
   (wfHeap_iff.mp hw).2.1
 /-- Every table with keys of a well formed heap has its index. -/
 theorem _root_.Lemma.Link.WfHeap.lookups (hw : WfHeap nodes heap) : LookupsAgree heap :=
-  (wfHeap_iff.mp hw).2.2
-/-- A heap well formed but for the indexes of its tables with keys, which agree. -/
+  (wfHeap_iff.mp hw).2.2.1
+/-- The vectors of a well formed heap are no longer than its contents need. -/
+theorem _root_.Lemma.Link.WfHeap.sized (hw : WfHeap nodes heap) : HeapSized heap :=
+  (wfHeap_iff.mp hw).2.2.2
+/-- A heap well formed but for the indexes of its tables with keys, which agree, and for its sizes,
+which hold. -/
 theorem _root_.Lemma.Link.WfHeap.mk (h0 : heap.cells.val[0]? = some .PathEnd)
-    (hi : HeapInv nodes heap) (hl : LookupsAgree heap) : WfHeap nodes heap :=
-  wfHeap_iff.mpr ⟨h0, hi, hl⟩
+    (hi : HeapInv nodes heap) (hl : LookupsAgree heap) (hs : HeapSized heap) : WfHeap nodes heap :=
+  wfHeap_iff.mpr ⟨h0, hi, hl, hs⟩
 
 /-- A cell of a heap whose index agrees with it is a draft of the heap. -/
 theorem _root_.Lemma.Link.IndexAgrees.view (hx : IndexAgrees heap) {i : Nat} {c : eval.heap.Cell}
@@ -624,7 +629,7 @@ theorem wfHeap_extend_nodes {nodes nodes' : List ir.program.Node} {heap : eval.h
   have hi := hw.inv
   have hd := hi.down_nodes hext hwe.1
   refine ⟨hw.pathEnd, hi.below, hi.path, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hi.valid, ?_, hi.index, hi.few,
-    hi.views, hw.lookups⟩
+    hi.views, hw.lookups, hw.sized⟩
   · intro i j v a b; exact hi.value i j v (hd.value a a.lt) (hd.value b b.lt)
   · intro i j v a b; exact hi.thunk i j v (hd.thunk a a.lt) (hd.thunk b b.lt)
   · intro i j v a b; exact hi.inst i j v (hd.inst a a.lt) (hd.inst b b.lt)

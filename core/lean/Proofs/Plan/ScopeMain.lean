@@ -40,12 +40,13 @@ theorem scopeA_typedWF : scopeA_TypedWF :=
 
 theorem scopeA_scope_ok_decides (hL : Decide.leastType) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (d expr : Usize) (a : plan.AnnRef)
+    (hin : PlanInputs rp ra P A) (sealed : Slice Bool) (hS : SealedRep sealed.val P A)
+    (d expr : Usize) (a : plan.AnnRef)
     (occs : Slice plan.occurrences.Occurrence) (dl : Nat) (e : Expr) (x : Ann)
     (hHE : P.HasExpr e) (hd : NatRep d dl) (hE : ExprRep rp.exprs.nodes.val expr.val e)
     (hX : AnnRefRep ra a x)
     (hF : List.Forall₂ (OccurrenceRep rp ra) occs.val (Expr.occ 0 x e)) :
-    Decides (plan.scope.scope_ok rp ra d expr a occs) (P.ScopeOk dl e x) := by
+    Decides (plan.scope.scope_ok rp ra sealed d expr a occs) (P.ScopeOk A dl e x) := by
   have hmax := pl2_usize_max_64 hin.2.2.2.2.1.1
   have hsz := AnnRefRep.size_lt hin.2.2.2.1 hX
   unfold plan.scope.scope_ok
@@ -76,7 +77,7 @@ theorem scopeA_scope_ok_decides (hL : Decide.leastType) {rp : ir.program.Program
     | true =>
       simp only [ite_true]
       have hres : P.Resolves ⟨dl, []⟩ e := hriff.mp rfl
-      have hl := scopeA_scope_ok_loop hin.1 occs _ hF
+      have hl := scopeA_scope_ok_loop hin.1 sealed hS occs _ hF
       obtain ⟨b, hb', hbiff⟩ := scopeA_spec_ex hl
       refine ⟨b, hb', ?_⟩
       rw [hbiff]
@@ -99,7 +100,7 @@ theorem Decide.resolves_proof_of (hL : Decide.leastType) : Decide.resolves := by
 
 /-- `Decide.scopeOk`, from the least type. -/
 theorem Decide.scopeOk_proof_of (hL : Decide.leastType) : Decide.scopeOk := by
-  intro rp ra P A d expr a occs dl e x hin hHE hd _ hE hX hF
-  exact scopeA_scope_ok_decides hL hin d expr a occs dl e x hHE hd hE hX hF
+  intro rp ra P A sealed d expr a occs dl e x hin hS hHE hd _ hE hX hF
+  exact scopeA_scope_ok_decides hL hin sealed hS d expr a occs dl e x hHE hd hE hX hF
 
 end Lemma.Link

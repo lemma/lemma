@@ -123,14 +123,15 @@ theorem sweep_place_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
       intro π hπ
       exact hEL π (Swept.mono hlesE (swept_of_found hsw hw1 hπ))
     have hroom1 : HeapRoom heap1 := henv1.2.2.2.2.2.2.2.1
-    step with hsv heap1 x w henv1.2.1 henv1.1 henv1.2.2.2.2.2.2.2.2 hvr (hid es hdone w hw1) hfound hB
+    step with hsv heap1 x w henv1.2.1 henv1.1 henv1.2.2.2.2.2.2.2.2.1 hvr (hid es hdone w hw1) hfound hB
       (by unfold HeapRoom at hroom1; omega) as ⟨v1, heap2, hext2, hlen2, hwf2, hcs2, ps, hps, hnd, hiff⟩
     have hroom2 : HeapRoom heap2 := by
       unfold HeapRoom
       have := hnewle
       omega
     refine ⟨es, hdone, HeapSpec.heapExtends_trans hext hext2, by omega,
-      stepEnv_extend henv1 hext2 hwf2 (memoRep_mono' hext2 hm) hA hroom2 hcs2, ps, hps, hnd,
+      stepEnv_extend henv1 hext2 hwf2 (memoRep_mono' hext2 hm) hA hroom2 hcs2
+        henv1.doubled, ps, hps, hnd,
       fun π hπ => hfound π ((hiff π).mp hπ), ?_⟩
     intro π
     rw [hiff π]

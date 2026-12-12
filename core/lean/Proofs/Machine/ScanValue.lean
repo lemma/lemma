@@ -350,11 +350,11 @@ theorem scan_value_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
       ∀ j, j ∈ r.instances.val ↔ ∃ y, ReadyReach heap x y ∧ j ∈ heldInstsOf heap y ⦄ := by
   unfold eval.machine.scan_value
   step with placeSet_new_spec nodes heap as ⟨ps0, hps0, hps0n⟩
-  step with idsRep_new as ⟨kt, hkt⟩
+  step with idsRep_new as ⟨kt, hkt, hkts⟩
   step with idstack_new as ⟨is, his, htop, hitems⟩
   have hxN : x.val < heap.cells.val.length := value_lt hx
   step with idsRep_insert kt [] x hkt (fun _ => by simp; omega) as ⟨b, kt1, hins⟩
-  rcases hins with ⟨-, -, hkt1⟩ | ⟨-, hin, -⟩
+  rcases hins with ⟨-, -, hkt1, hsa1⟩ | ⟨-, hin, -⟩
   swap
   · simp at hin
   obtain ⟨cell, hcell, hth⟩ := scan_valueRep_cell hx
@@ -386,8 +386,14 @@ theorem scan_value_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
        seen := kt1, work := is } : eval.machine.Scan) x true cell hcell
     (spansIn_of_wf hw _ _ hcell) hth (ps := []) (pl := pl) hps0 List.nodup_nil hpl hProom
     ⟨by simpa [alloc.vec.Vec.new] using hkt, by simp [alloc.vec.Vec.new],
-      by simp [alloc.vec.Vec.new]⟩ hpI (S := [x])
-    ⟨by simpa using hkt1, List.nodup_singleton x, by simpa using hxN, hokis, by simp [his]⟩ hpv
+      by simp [alloc.vec.Vec.new], by dsimp only; rw [hkts]; omega⟩ hpI (S := [x])
+    ⟨by simpa using hkt1, List.nodup_singleton x, by simpa using hxN, hokis, by simp [his],
+      by
+        have hup : kt1.slots.val.length ≤ max kt.slots.val.length (4 * (kt.entries.val.length + 1)) :=
+          hsa1.le_max
+        have h0 : kt.entries.val.length = 0 := by rw [tableHolds_length hkt]; rfl
+        dsimp only
+        omega⟩ hpv
   obtain ⟨scan0, he0, ⟨ps1, hps1, hnd1, hmem1⟩, -, hI0, himem, new, hsS0, hnew, hall, hwork⟩ :=
     spec_imp_exists habs
   rw [he0, bind_ok]

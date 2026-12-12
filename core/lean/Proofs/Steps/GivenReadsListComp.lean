@@ -45,7 +45,8 @@ theorem gvr_list_loop_complete (hElem : Helper.readsElem)
     (hit : List.Forall₂ (ReqValRep ctx.request.values.val heap) (ids items) xs)
     (hshape : Shape c I.definition l (.list E) (.list xs))
     (htot2 : heap.cells.val.length + 16 + 2 * xs.length + ReqVal.costs xs + 8 < Usize.max)
-    (hn : xs.length ≤ 2 ^ 30) (hall : ∀ y ∈ xs, y.cost + 64 ≤ 2 ^ 32) (hcs : CellsSmall heap) :
+    (hn : xs.length ≤ 2 ^ 30) (hall : ∀ y ∈ xs, y.cost + 64 ≤ 2 ^ 32) (hnall : ∀ y ∈ xs, y.Named)
+    (hcs : CellsSmall heap) :
     RsfCompleteC ctx c es Φ I l (.list E) (.list E) (.list xs)
       (eval.given.reads_top_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
         ctx.request.entries ctx.request.first heap memo f i d lb e items e 0#usize) := by
@@ -59,7 +60,7 @@ theorem gvr_list_loop_complete (hElem : Helper.readsElem)
     have := given_forall₂_getElem? hit k
     have e1 : (ids items)[k]? = some u.val := by simp [ids, hu]
     rw [e1, hx'] at this
-    exact ⟨this, hall x' (List.mem_of_getElem? hx')⟩
+    exact ⟨this, hall x' (List.mem_of_getElem? hx'), hnall x' (List.mem_of_getElem? hx')⟩
   have hcge := gvr_costs_ge xs
   intro M' rs' o' hM hd hdb
   cases hd with
@@ -110,7 +111,7 @@ theorem gvr_list_loop_complete (hElem : Helper.readsElem)
             have hc1 := gvr_costs_take_succ hxj
             have hle := gvr_costs_take_le xs (j.val + 1)
             have hRS := hcall j.val _ xj h1 hx hxj (hreq j.val _ xj hx hxj).1 hext1 hwf1 hcs1
-              (hreq j.val _ xj hx hxj).2 (by omega)
+              (hreq j.val _ xj hx hxj).2.1 (hreq j.val _ xj hx hxj).2.2 (by omega)
             obtain ⟨rk2, ko2, hrk2, hko2, hsup⟩ := hper j.val xj hxj
             rw [hrk] at hrk2
             rw [hko] at hko2

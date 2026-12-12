@@ -21,16 +21,18 @@ open Ren QueryDepthW QueryDepthW.Rank
 
 /-- What the proofs of the demand use of a world: it is ranked, every good place reads finitely many
 places and has finitely many elements, instances and lists, and the swap of two roots of one class
-is a renaming of it, with the places that change in it; its program is scoped by its annotations;
-it may supply only keys of members. -/
+is a renaming of it, with the places that change in it; its program is scoped by its annotations,
+which have the shape of its expressions; it may supply only keys of members; it is well typed. -/
 structure Env (w : World) (A : Annotations) (L : Limits) : Prop where
   hyp : TS.Hyp w A L
   ranked : RankedWorld w A
   branch : finBranch w A
   wlaws : ∀ {R1 R2 : Key} {dd : Nat}, OneClass w R1 R2 dd → WLaws w (swapK R1 R2) (Below R1 R2)
   scope : Scoped w.ctx.prog A
+  shaped : Shaped w.ctx.prog A
   ann : w.ctx.ann = A
   openKey : ∀ k, w.Open k → w.ctx.evidence.KeyOf w.ctx.prog k
+  typed : WellTyped w.ctx.prog A
 
 variable {w : World} {A : Annotations} {L : Limits} {ch : Key → Key}
 

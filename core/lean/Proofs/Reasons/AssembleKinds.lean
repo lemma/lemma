@@ -69,7 +69,7 @@ theorem scopeStep (hS : Decide.reasonsScope) {d : PlanData} {P : Program} {A : A
   obtain ⟨b, hb, hbi⟩ := holds_spec X.env s S hs hin plan.reports.Rejection.Scope
     (fun k' hk' => absurd hk' (not_kindBefore_scope k'))
   obtain ⟨out', hout', new, hnew, h1, h2, h3⟩ := hS d.program d.annotations d.limits sh P A L s S out
-    X.inputs X.rep.2.2.2.2.2 X.occs hs (by omega) ⟨b, hb, hbi⟩
+    X.inputs X.rep.2.2.2.2.2 X.occs X.env.hsh.sealed hs (by omega) ⟨b, hb, hbi⟩
   refine ⟨out', new, hout', hnew, fun r hr => ?_, fun x hx hxs hxk => h2 x hx hxk hxs, h3⟩
   obtain ⟨x, hx, hrx, hk, hsp⟩ := h1 r hr
   exact ⟨x, hx, hsp, hk, hrx⟩

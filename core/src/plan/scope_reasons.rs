@@ -19,7 +19,7 @@ use crate::plan::occurrences::{body_op, children, node_parts, Occurrence};
 use crate::plan::ranking::list_element;
 use crate::plan::reports::{Reason, Rejection, Report, Spot};
 use crate::plan::scope::{
-    arguments_given, closed, copy_scope, fits, labels_distinct, name_ok, push_scope,
+    arguments_given, closed_below, copy_scope, fits, labels_distinct, name_ok, push_scope,
 };
 use crate::plan::typing::{least_type, Scope};
 use crate::plan::{ann_parts_len, member_ann, size_ann, AnnRef, Shared};
@@ -228,10 +228,13 @@ fn unknown_application(program: &Program, node: &Node) -> bool {
     }
 }
 
-/// The expression is an application of a definition of the program that is not closed.
-fn open_application(program: &Program, node: &Node) -> bool {
+/// The expression is an application of a definition of the program that is not closed below
+/// (`sealed`, the decisions of `Program.Sealed`).
+fn open_application(program: &Program, sealed: &[bool], node: &Node) -> bool {
     match node {
-        Node::Apply(f, _, args) => *f < program.definitions.len() && !closed(program, *f, args),
+        Node::Apply(f, _, args) => {
+            *f < program.definitions.len() && !closed_below(program, sealed, *f, args)
+        }
         _ => false,
     }
 }
@@ -268,7 +271,7 @@ fn unresolved_name(program: &Program, scope: &Scope, node: &Node) -> bool {
 }
 
 /// The reasons at one position of the walk of the evidence of an expression of the definition `d`
-/// with the root `expr`: `AnnotationShape` where the evidence of the spot does not fit, `ApplicationOpen`,
+/// with the root `expr`: `AnnotationShape` where the evidence of the spot does not fit,
 /// `UnknownDefinition` where it fits (`Reports.lean`: `UnknownDefinition`, `UnresolvedName`,
 /// `DuplicateArgument` and `ArgumentNotGiven` walk the expression alone, `Reason.WalksExpression`),
 /// and where it fits the reasons of the names in the scope that the walk of the names has there.
@@ -292,8 +295,6 @@ fn position_reasons(
         unknown,
         Reason::UnknownDefinition(pos.path.to_vec()),
     );
-    let open = pos.in_body && open_application(program, node);
-    out = add(out, at, open, Reason::ApplicationOpen(pos.path.to_vec()));
     if fit {
         if let Some(scope) = scope_at(program, d, expr, &pos.path) {
             let unresolved = unresolved_name(program, &scope, node);
@@ -329,10 +330,12 @@ fn too_many_occurrences(program: &Program, shared: &Shared) -> bool {
 }
 
 /// The reasons of the scope in the expression `expr` of the definition `d` with the evidence `ann`;
-/// those of the names only where the evidence of the spot fits (`fit`).
+/// those of the names only where the evidence of the spot fits (`fit`). At each position, those of
+/// `position_reasons`, then `ApplicationOpen` (`sealed`, the decisions of `Program.Sealed`).
 fn expression_reasons(
     program: &Program,
     annotations: &Annotations,
+    sealed: &[bool],
     root: (usize, usize, AnnRef),
     at: (Spot, usize),
     fit: bool,
@@ -343,6 +346,14 @@ fn expression_reasons(
     let mut i = 0;
     while i < positions.len() {
         out = position_reasons(program, annotations, (d, expr), at, fit, &positions[i], out);
+        let node = &program.exprs.nodes[positions[i].expr];
+        let open = positions[i].in_body && open_application(program, sealed, node);
+        out = add(
+            out,
+            at,
+            open,
+            Reason::ApplicationOpen(positions[i].path.to_vec()),
+        );
         i += 1;
     }
     out
@@ -378,6 +389,7 @@ fn sizes_fit(program: &Program, annotations: &Annotations, unit: (usize, usize, 
 fn size_reasons_of(
     program: &Program,
     annotations: &Annotations,
+    sealed: &[bool],
     at: (Spot, usize),
     unit: (usize, usize, usize),
     mut out: Vec<Report>,
@@ -392,7 +404,15 @@ fn size_reasons_of(
             while r < program.definitions[d].tables[t].rows.len() {
                 if program.definitions[d].tables[t].rows[r].name == u {
                     let size = program.definitions[d].tables[t].rows[r].size;
-                    out = expression_reasons(program, annotations, (d, size, ann), at, fit, out);
+                    out = expression_reasons(
+                        program,
+                        annotations,
+                        sealed,
+                        (d, size, ann),
+                        at,
+                        fit,
+                        out,
+                    );
                 }
                 r += 1;
             }
@@ -435,6 +455,7 @@ pub(super) fn scope_failures(
                     out = expression_reasons(
                         program,
                         annotations,
+                        &shared.facts.sealed,
                         (d, expr, ann),
                         (spot, start),
                         fit,
@@ -445,7 +466,14 @@ pub(super) fn scope_failures(
         }
         Spot::Size(d, m, u) => {
             if !too_many_occurrences(program, shared) {
-                out = size_reasons_of(program, annotations, (spot, start), (d, m, u), out);
+                out = size_reasons_of(
+                    program,
+                    annotations,
+                    &shared.facts.sealed,
+                    (spot, start),
+                    (d, m, u),
+                    out,
+                );
             }
         }
         Spot::Measure(_) => {}

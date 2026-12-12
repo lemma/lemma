@@ -14,8 +14,8 @@ class (`oneClass_iff`). So a table of a run has at most `2 * rowLimit * |RootDef
 `run_good`.
 
 With that, the tables of a run are finitely many (**`run_tables_finite`**): a table with one more
-root is the table of a shorter one with a root met by the loop of a place it asks for, and those
-are finitely many (`meets_finite`). So the places on the stack of `ensure` over the whole run, the
+root is the table of a shorter one with a root met by the loop of a place it asks for, or by the
+global walk, and those are finitely many (`meets_finite`, `globalRoot_finite`). So the places on the stack of `ensure` over the whole run, the
 places asked for and their canonical places, are finitely many (**`stack_finite`**). -/
 
 @[expose] public section
@@ -121,6 +121,7 @@ theorem run_distinct {T : List Key} (h : Run w Ask T) :
   induction h with
   | nil => exact List.Pairwise.nil
   | meet _ _ _ _ ih => exact ins_distinct ih _
+  | global _ _ _ _ _ _ _ _ _ ih => exact ins_distinct ih _
 
 variable (E : Env w A L)
   (hAsk : ∀ T, GoodMet w T → ∀ ρ, Ask T ρ → GoodP w A ρ ∧ HoldF (Region w) ρ.frame)
@@ -155,6 +156,16 @@ theorem run_rows {T : List Key} (h : Run w Ask T) : ∀ R ∈ T, Key.rows R ≤ 
       have hch := firstMet_choice E (goodMet_roots hG)
       have hm := run_meets E hAsk hT hρ hl hf
       exact (meets_props E hch hm).2.2.trans (finC_good_rows (hAsk T hG ρ hρ).1)
+  | @global T ρ c f κ i rs n hT _ _ _ hi hs hn _ _ ih =>
+    intro x hx
+    have hx' : x ∈ T ∨ x = κ.take n := by
+      unfold ins at hx
+      split at hx
+      · exact Or.inl hx
+      · simpa using hx
+    rcases hx' with hx' | rfl
+    · exact ih x hx'
+    · exact (globalRoot_good E hi hs hn).2.2
 
 /-- The class key of a root: its definition, its rows, whether it is reached. -/
 noncomputable def classOf (w : World) (R : Key) : Nat × Nat × Bool :=
@@ -201,10 +212,10 @@ theorem run_length_le {T : List Key} (h : Run w Ask T) :
       rw [Nat.add_sub_cancel]; ring
 
 /-- A table of a run with `k + 1` roots is the table of a shorter one with a root that the loop of
-a place it asks for meets. -/
+a place it asks for meets, or a root that the global walk meets. -/
 theorem run_succ {T' : List Key} (h : Run w Ask T') : ∀ k, T'.length = k + 1 →
-    ∃ T ρ R, Run w Ask T ∧ T.length ≤ k ∧ Ask T ρ ∧ Meets w (firstMet w T) 0 ρ R ∧
-      T' = ins w T R := by
+    ∃ T ρ R, Run w Ask T ∧ T.length ≤ k ∧ Ask T ρ ∧
+      (Meets w (firstMet w T) 0 ρ R ∨ GlobalRoot w R) ∧ T' = ins w T R := by
   induction h with
   | nil => intro k hk; simp at hk
   | @meet T ρ π s n hT hρ hl hf ih =>
@@ -216,7 +227,17 @@ theorem run_succ {T' : List Key} (h : Run w Ask T') : ∀ k, T'.length = k + 1 �
     · have e : ins w T ((Place.path π).take n) = T ++ [(Place.path π).take n] := by
         unfold ins; simp [hin]
       have hl' : T.length = k := by rw [e] at hk; simpa using hk
-      exact ⟨T, ρ, _, hT, hl'.le, hρ, run_meets E hAsk hT hρ hl hf, rfl⟩
+      exact ⟨T, ρ, _, hT, hl'.le, hρ, Or.inl (run_meets E hAsk hT hρ hl hf), rfl⟩
+  | @global T ρ c f κ i rs n hT hρ _ _ hi hs hn _ _ ih =>
+    intro k hk
+    by_cases hin : InT w T (κ.take n)
+    · have e : ins w T (κ.take n) = T := by unfold ins; simp [hin]
+      rw [e] at hk ⊢
+      exact ih k hk
+    · have e : ins w T (κ.take n) = T ++ [κ.take n] := by
+        unfold ins; simp [hin]
+      have hl' : T.length = k := by rw [e] at hk; simpa using hk
+      exact ⟨T, ρ, _, hT, hl'.le, hρ, Or.inr ⟨κ, i, rs, n, hi, hs, hn, rfl⟩, rfl⟩
 
 /-- **The tables of a run are finitely many**, when it asks for finitely many places under each. -/
 theorem run_tables_finite (hfin : ∀ T, GoodMet w T → {ρ | Ask T ρ}.Finite) :
@@ -229,15 +250,16 @@ theorem run_tables_finite (hfin : ∀ T, GoodMet w T → {ρ | Ask T ρ}.Finite)
       rintro T ⟨-, hl⟩
       simpa using hl
     | succ k ih =>
-      refine (ih.union (ih.biUnion fun T hT => (hfin T (run_goodMet E hAsk hT.1)).biUnion
+      refine ((ih.union (ih.biUnion fun T hT => (hfin T (run_goodMet E hAsk hT.1)).biUnion
         fun ρ _ => (meets_finite (w := w) (ch := firstMet w T) (Place.path ρ).length 0 ρ (by omega)).image
-          (ins w T))).subset ?_
+          (ins w T))).union (ih.biUnion fun T _ => (globalRoot_finite E).image (ins w T))).subset ?_
       rintro T' ⟨hT', hl⟩
       rcases Nat.lt_or_ge T'.length (k + 1) with hlt | hge
-      · exact Or.inl ⟨hT', by omega⟩
-      · obtain ⟨T, ρ, R, hT, hTl, hρ, hm, rfl⟩ := run_succ E hAsk hT' k (by omega)
-        refine Or.inr (Set.mem_biUnion (x := T) ⟨hT, hTl⟩ (Set.mem_biUnion (x := ρ) hρ ?_))
-        exact ⟨R, hm, rfl⟩
+      · exact Or.inl (Or.inl ⟨hT', by omega⟩)
+      · obtain ⟨T, ρ, R, hT, hTl, hρ, hm | hm, rfl⟩ := run_succ E hAsk hT' k (by omega)
+        · refine Or.inl (Or.inr (Set.mem_biUnion (x := T) ⟨hT, hTl⟩ (Set.mem_biUnion (x := ρ) hρ ?_)))
+          exact ⟨R, hm, rfl⟩
+        · exact Or.inr (Set.mem_biUnion (x := T) ⟨hT, hTl⟩ ⟨R, hm, rfl⟩)
   refine (hS (2 * w.rowLimit * (rootDefs_finite w).toFinset.card)).subset ?_
   intro T hT
   exact ⟨hT, run_length_le E hAsk hT⟩

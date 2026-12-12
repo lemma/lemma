@@ -24,7 +24,7 @@ theorem s1_room_succ {heap : eval.heap.Heap} (h : S1Room heap) :
 
 /-- The rule of `boolean`, `number`, `text` and `self`, for a heap with room. -/
 theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
-  rintro ctx heap c L memo es place π henv hroom hπ hfam hfit -
+  rintro ctx heap c L memo es place π henv hroom hπ hfam hfit hHas
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have hroom' := s1_room_succ hroom
   obtain ⟨Φ, e⟩ := π
@@ -79,7 +79,15 @@ theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
         rw [hv']
         simp only [bind_ok]
         rfl
-      refine s1_stepAt_const hexec hint.1 hint.2.1 (by have := hint.2.2.2.1; omega) (s1_small_of_interned (s1_env_small henv) hint trivial) hrep (fun M => Step.text) ?_
+      have hlen : ps.length < nameLimit := by
+        rcases hHas with hH | ⟨m, u, hmu⟩
+        · exact (henv.2.2.1.1.2.2.1.2.2.2.2.2.2.1 _ hH).2
+        · cases hmu
+      have hsm : HeapSpec.DraftSmall heap.cells.val.length (.Text (alloc.vec.Vec.deref s)) := by
+        simp only [HeapSpec.DraftSmall, s1_deref_val]
+        rw [← hp, List.length_map] at hlen
+        exact hlen
+      refine s1_stepAt_const hexec hint.1 hint.2.1 (by have := hint.2.2.2.1; omega) (s1_small_of_interned (s1_env_small henv) hint hsm) hrep (fun M => Step.text) ?_
       intro M rs' o' hs
       cases hs
       exact ⟨rfl, rfl⟩

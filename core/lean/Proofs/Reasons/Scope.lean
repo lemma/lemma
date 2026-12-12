@@ -39,7 +39,7 @@ theorem scope_failures_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
     (hocc : List.Forall₂
       (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
         List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) sh.occs.val
-      P.definitions.zipIdx)
+      P.definitions.zipIdx) (hSe : SealedRep sh.facts.sealed.val P A)
     (spot : plan.reports.Spot) (s : Spot) (hspot : SpotRep spot s)
     (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ 2 ^ 62)
     (hnH : ¬ Spot.Holds P A L .scope s) :
@@ -63,11 +63,11 @@ theorem scope_failures_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
     exact scope_failures_definition P A L d dl out hout0 hmax hnH
   | Member d l =>
     cases s <;> simp only [SpotRep] at hspot
-    exact scope_failures_member scopeR_leastType TypesCloneTy_proof hin L sh hocc d l _ _ hspot.1
+    exact scope_failures_member scopeR_leastType TypesCloneTy_proof hin L sh hocc hSe d l _ _ hspot.1
       hspot.2 out hout0 hnH
   | Size d m u =>
     cases s <;> simp only [SpotRep] at hspot
-    exact scope_failures_size scopeR_leastType TypesCloneTy_proof hin L sh hocc d m u _ _ _
+    exact scope_failures_size scopeR_leastType TypesCloneTy_proof hin L sh hocc hSe d m u _ _ _
       hspot.1 hspot.2.1 hspot.2.2 out hout0 hnH
 
 
@@ -117,7 +117,7 @@ open Lemma.Ir Classical
 
 /-- `Decide.reasonsScope`. -/
 theorem reasonsScope_proof : Decide.reasonsScope := by
-  intro rp ra rl sh P A L spot s out hin hlim hocc hspot hout0 hhold
+  intro rp ra rl sh P A L spot s out hin hlim hocc hSe hspot hout0 hhold
   obtain ⟨b, hb, hiff⟩ := hhold
   unfold plan.reasons.scope_reasons
   rw [hb]
@@ -135,7 +135,7 @@ theorem reasonsScope_proof : Decide.reasonsScope := by
   · have hbF : b = false := by simpa using hbt
     have hnH : ¬ Spot.Holds P A L .scope s := fun h => hbt (hiff.mpr h)
     simp only [hbF, Bool.false_eq_true, ↓reduceIte]
-    obtain ⟨out', hout', new, hq, hS⟩ := scopeA_spec_ex (SC.scope_failures_spec hin L sh hocc spot s hspot out hout0 hnH)
+    obtain ⟨out', hout', new, hq, hS⟩ := scopeA_spec_ex (SC.scope_failures_spec hin L sh hocc hSe spot s hspot out hout0 hnH)
     refine ⟨out', hout', new, hq, SC.scope_final P A L spot s hspot new _ hS (fun c => Iff.rfl)⟩
 
 end Lemma.Link

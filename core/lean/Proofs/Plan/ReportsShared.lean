@@ -109,6 +109,7 @@ structure SharedRep (rp : ir.program.Program) (ra : ir.annotations.Annotations) 
     NatRep d dl → P.definitions[dl]? = some D → D.members[mi.val]? = some m →
     (∃ a : Ann, Ann.Fits a m.expr ∧ a.size < nameLimit) →
     Decides (plan.premises.member_ok_with rp ra sh.facts d mi) (P.MemberOk A dl m)
+  sealed : SealedRep sh.facts.sealed.val P A
 
 theorem shared_new_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (P : Program) (A : Annotations) (L : Limits) (rl : plan.reports.Limits)
@@ -116,7 +117,7 @@ theorem shared_new_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
     (hocc : Produce.definitionOccurrences) (hfacts : Decide.facts) (hfr : Decide.framesOfAll) :
     ∃ sh, plan.Shared.new rp ra rl = .ok sh ∧ SharedRep rp ra P A L sh := by
   have hin' := hin
-  obtain ⟨F, hF1, hF2, hF3, hF4⟩ := hfacts rp ra P A hin
+  obtain ⟨F, hF1, hF2, hFs, hF3, hF4⟩ := hfacts rp ra P A hin
   unfold plan.Shared.new
   dsimp only
   rw [hF1]
@@ -136,6 +137,6 @@ theorem shared_new_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
     SharedRep rp ra P A L sh
   rw [hfr1]
   simp only [bind_ok]
-  exact ⟨_, rfl, ⟨hocr, hF2, hfr2, hF4⟩⟩
+  exact ⟨_, rfl, ⟨hocr, hF2, hfr2, hF4, hFs⟩⟩
 
 end Lemma.Link

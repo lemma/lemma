@@ -28,7 +28,12 @@ def RowsPinned (w : World) : Prop :=
 
 /-- What `aRecord_rep` takes: the world, a good place, the rep `st` of the abstract step exact for
 the closure of a set `S` of outcomes of the place that holds every outcome of `AStep` but those of
-`given_rules` (B6a), the reads `sr` of the abstract step (`AStepOwn`: every rule but `openReads`),
+`given_rules` and of `pick_rules` (B6a; at `first`/`last` of a list that may be present the
+abstract step gives the outcomes with a `present` source, the rest are `PickOut`), the reads `sr` of
+the abstract step (read by `AStepOwn`: every rule but `openReads`; every such read is in `sr` or is
+the place of a pending element of a list picked from that `pick_rules` reads, or a place
+`KeyElemRead` that `key_rules` reads: an element or a key place of the list of `unique` or `index`
+when it may be present),
 the places `ur` that the units a supplied value names read (`MayRead'.supplied`), and exact records
 for the places that `compute` recalls. -/
 structure Hyp (w : World) (A : Annotations) (L : Limits) (S : Outcome → Prop) (st : ARep)
@@ -38,8 +43,10 @@ structure Hyp (w : World) (A : Annotations) (L : Limits) (S : Outcome → Prop) 
   rows : RowsPinned w
   st : Exact (Clo S) st
   S1 : ∀ o, S o → MayOut w π o
-  S2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o
-  sr : ∀ ρ, ρ ∈ sr ↔ ∃ M rs o, AStepOwn w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs
+  S2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ RecordJoin.PickOut w π o
+  srAll : ∀ M rs o ρ, AStepOwn w M π rs o → Valid w M rs → ρ ∈ rs →
+    ρ ∈ sr ∨ PickElemRead w π ρ ∨ KeyElemRead w π ρ
+  sr : ∀ ρ ∈ sr, ∃ M rs o, AStepOwn w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs
   ur : ∀ ρ, ρ ∈ ur ↔ SupRead w π ρ
   uses : Uses w R π
 
@@ -111,7 +118,7 @@ theorem rep_exact' (H : Hyp w A L S st sr ur R π) : Exact (MayOut w π) (aCompu
 
 theorem reads_mem (H : Hyp w A L S st sr ur R π) {ρ : Place} (h : MayRead' w π ρ)
     (hn : ¬ OpenGiven w π) : ρ ∈ readsOf w sr ur R π := by
-  rcases reads_complete H.F H.uses H.sr H.ur h with h | h
+  rcases reads_complete H.F H.uses.toUsesL H.srAll H.ur h with h | h
   · exact h
   · exact absurd (openRead_openGiven h) hn
 
@@ -170,6 +177,7 @@ theorem foundAt_iff {Φ : Frame} {l c : Expr} {ts : List Thunk} {k : Nat} {e : E
       ARec.Rep w (condPlace ⟨Φ, .find l c⟩ c t k) (R (condPlace ⟨Φ, .find l c⟩ c t k)))
     (helem : (∀ k' t', k' < k → ts[k']? = some t' →
         MayOut w (condPlace ⟨Φ, .find l c⟩ c t' k') (.val (.bool false))) →
+      MayOut w (condPlace ⟨Φ, .find l c⟩ c (.pending e Ψ) k) (.val (.bool true)) →
       ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) :
     foundAt (ts.mapIdx fun k t => (R (condPlace ⟨Φ, .find l c⟩ c t k)).rep)
         (ts.map (forcedB R)) k = true ↔
@@ -200,10 +208,11 @@ theorem foundAt_iff {Φ : Frame} {l c : Expr} {ts : List Thunk} {k : Nat} {e : E
   constructor
   · rintro ⟨h1, h2, h3⟩
     have hr := hcond k _ hk h1
-    exact ⟨h1, (Decide.rep_mayBool hr true).mp h2, (isEmptyB_false (helem h1)).mp h3⟩
+    have hc := (Decide.rep_mayBool hr true).mp h2
+    exact ⟨h1, hc, (isEmptyB_false (helem h1 hc)).mp h3⟩
   · rintro ⟨h1, h2, h3⟩
     have hr := hcond k _ hk h1
-    exact ⟨h1, (Decide.rep_mayBool hr true).mpr h2, (isEmptyB_false (helem h1)).mpr h3⟩
+    exact ⟨h1, (Decide.rep_mayBool hr true).mpr h2, (isEmptyB_false (helem h1 h2)).mpr h3⟩
 
 theorem mem_foundIn {Φ : Frame} {l c : Expr} {ts : List Thunk} {p : Place} :
     p ∈ foundIn R ⟨Φ, .find l c⟩ c ts ↔ ∃ k, ts[k]? = some (.pending p.expr p.frame) ∧
@@ -292,7 +301,7 @@ theorem member_ok (H : Hyp w A L S st sr ur R π) {ρ : Place}
 
 theorem picked_ok (H : Hyp w A L S st sr ur R π) {ρ : Place} (h : ρ ∈ pickedSrc R π) :
     ARec.Rep w ρ (R ρ) ∧ (∀ t, ElemFrom w ρ t → ElemFrom w π t) ∧ MayReadOwn w π ρ := by
-  have hown : MayReadOwn w π ρ := pickReads_own H.uses h
+  have hown : MayReadOwn w π ρ := pickReads_own H.uses.toUsesL h
   unfold pickedSrc pickReads at h
   rcases hx : π.expr.picksFrom? with _ | l
   · rw [hx] at h
@@ -389,10 +398,10 @@ theorem found_ok (H : Hyp w A L S st sr ur R π) {ρ : Place} (h : ρ ∈ foundS
     subst heq
     obtain ⟨k, hk, hf⟩ := mem_foundIn.mp hρ
     have hcond := fun k t ht hpre => H.uses.findCond l c v ts k t rfl hn hmv hts ht hpre
-    have helem := fun hpre => H.uses.findElem l c v ts k ρ.expr ρ.frame rfl hn hmv hts hk hpre
+    have helem := fun hpre hc => H.uses.findElem l c v ts k ρ.expr ρ.frame rfl hn hmv hts hk hpre hc
     obtain ⟨h1, h2, o, ho⟩ := (foundAt_iff hk hcond helem).mp hf
     have hch : ¬ w.Changes ⟨Φ, l⟩ := fun hc => hn (H.F.changes _ hc)
-    exact ⟨helem h1, fun t ht => ElemFrom.found hmv hts hk h1 h2 hch ho ht,
+    exact ⟨helem h1 h2, fun t ht => ElemFrom.found hmv hts hk h1 h2 hch ho ht,
       .step (.found hmv hts hk h1 h2 (one_forces o) hch) (one_valid ho _) (by simp)⟩
   · cases h
 
@@ -558,7 +567,7 @@ theorem found_mem (H : Hyp w A L S st sr ur R π) {Φ : Frame} {l cond e : Expr}
   have hn : ¬ MayBePresent w ⟨Φ, l⟩ := fun hm => hch ((H.F.fix _ hgl).mpr hm)
   have hvl : v ∈ listsOf (R ⟨Φ, l⟩).rep := (listsOf_rep hr).mpr ⟨hl, ⟨ts, hv⟩, hn⟩
   have hcond := fun k t ht hpre => H.uses.findCond l cond v ts k t rfl hn hl hv ht hpre
-  have helem := fun hpre => H.uses.findElem l cond v ts k e Ψ rfl hn hl hv hk hpre
+  have helem := fun hpre hc => H.uses.findElem l cond v ts k e Ψ rfl hn hl hv hk hpre hc
   have hfa := (foundAt_iff hk hcond helem).mpr ⟨hf, hc, o, ho⟩
   simp only [srcs, List.mem_append]
   refine Or.inr ?_
@@ -760,7 +769,7 @@ theorem aRecord_rep {A : Annotations} {L : Limits} {S : Outcome → Prop} {st : 
   ARec.Rep.ofExact (rep_exact' H)
     (fun t => ⟨elems_mp H, elems_mpr H⟩)
     (families_top H)
-    (reads_iff H.F H.good H.uses H.sr H.ur)
+    (reads_iff H.F H.good H.uses H.sr H.srAll H.ur)
     (by simp [aCompute])
     (reads_own H.F H.good H.uses H.sr H.ur)
     (readyCovered' H)

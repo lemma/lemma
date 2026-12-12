@@ -108,8 +108,9 @@ theorem kidsSpec_holds (nodes : List ir.program.Node) : KidsSpec nodes kidsG := 
     show kidsSum heap' heap'.cells.val.length ≤ _ + 1 + 3 * (_ * _ * _)
     omega
   · intro r heap s id Ra Rb hw hwe hr ha hb hinc hs hroomS hroomC hroomM
-    refine spec_mono (cell_kids_spec hw hwe hr ha hb hinc id hs hroomS hroomC hroomM) ?_
-    rintro q ⟨he, -, -, -, -, hlen, -, hnk⟩
+    refine spec_mono (cell_kids_spec hw hwe hr ha hb hinc id hs
+      (kidsFit_of_kidsSum (by omega)) hroomC hroomM) ?_
+    rintro q ⟨he, -, -, -, -, hlen, -, hnk, -⟩
     have hbd := kidsSum_bound hw he hnk
     have hid : id.val < heap.cells.val.length := stands_lt hs
     have hRa : Ra.length < heap.cells.val.length :=

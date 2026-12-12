@@ -131,9 +131,11 @@ theorem ewTailSpec_product {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   obtain ⟨T, hside⟩ := hside
   exact ewTail_product hP place Φ ts vs reads1 xs hΦ hvs T hside
 
-theorem stepAt_filter : StepRefines.filter := by
-  apply lb_stepAt_of_body
-  intro ctx heap c L memo es place π hE hpl hfam
+theorem filter_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
+    (hE : StepEnv ctx heap c L memo es)
+    (hpl : PlaceRep ctx.program.exprs.nodes.val heap place π) (hfam : Fam.filter π.expr)
+    : StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap := by
   obtain ⟨Φ, e⟩ := π
   have hΦ := hpl.1
   simp only at hΦ
@@ -148,9 +150,20 @@ theorem stepAt_filter : StepRefines.filter := by
         (fun _ _ _ _ _ _ _ _ => trivial)
         (step_eq_filter hn) (fun M rs o => ew_filter_iff c M Φ le ce rs o)
 
-theorem stepAt_sort : StepRefines.sort := by
-  apply lb_stepAt_of_body_prem
-  intro ctx heap c L memo es place π hE hpl hfam hEx
+theorem stepAt_filter : StepRefines.filter := by
+  apply lb_stepAt_of_body
+  intro ctx heap c L memo es place π hE hpl hfam
+  exact filter_body hE hpl hfam
+
+theorem sort_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
+    (hE : StepEnv ctx heap c L memo es)
+    (hpl : PlaceRep ctx.program.exprs.nodes.val heap place π) (hfam : Fam.sort π.expr)
+  (sort : ∀ l k dir, π.expr = .sort l k dir → ∀ (x : Value) (ts : List Thunk) (os : List Outcome)
+    (xs : List Value), Memo.ofEntries es ⟨π.frame, l⟩ = some (.val x) → x.asList? = some ts →
+    Gets (Memo.ofEntries es) (elementPlaces (.sort l k dir) π.frame ts k) os → os.mapM Outcome.value? = some xs →
+    ∃ K : Elem, K.Ordered ∧ ∀ x ∈ xs, x.OfElem K)
+    : StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap := by
   obtain ⟨Φ, e⟩ := π
   have hΦ := hpl.1
   simp only at hΦ
@@ -166,18 +179,33 @@ theorem stepAt_sort : StepRefines.sort := by
         exact ew_stepBody hE place Φ (.sort le ke (directionIr .Asc)) le ke _ _
           (eval.steps_lists.Kind.Sort false) _ _
           hΦ hop hx hy (fun n => by omega) _ (ewTailSpec_sort (lb_pureEnv_self hE) place false)
-          (hEx.sort _ _ _ rfl)
+          (sort _ _ _ rfl)
           (step_eq_sort hn) (fun M rs o => ew_sort_iff c M Φ le ke (directionIr .Asc) rs o)
       | Desc =>
         exact ew_stepBody hE place Φ (.sort le ke (directionIr .Desc)) le ke _ _
           (eval.steps_lists.Kind.Sort true) _ _
           hΦ hop hx hy (fun n => by omega) _ (ewTailSpec_sort (lb_pureEnv_self hE) place true)
-          (hEx.sort _ _ _ rfl)
+          (sort _ _ _ rfl)
           (step_eq_sort hn) (fun M rs o => ew_sort_iff c M Φ le ke (directionIr .Desc) rs o)
 
-theorem stepAt_sumProduct : StepRefines.sumProduct := by
+theorem stepAt_sort : StepRefines.sort := by
   apply lb_stepAt_of_body_prem
   intro ctx heap c L memo es place π hE hpl hfam hEx
+  exact sort_body hE hpl hfam hEx.sort
+
+theorem sumProduct_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
+    (hE : StepEnv ctx heap c L memo es)
+    (hpl : PlaceRep ctx.program.exprs.nodes.val heap place π) (hfam : Fam.sumProduct π.expr)
+  (sum : ∀ l b ty, π.expr = .sum l b ty → ∀ (x : Value) (ts : List Thunk) (os : List Outcome)
+    (xs : List Value), Memo.ofEntries es ⟨π.frame, l⟩ = some (.val x) → x.asList? = some ts →
+    Gets (Memo.ofEntries es) (elementPlaces (.sum l b ty) π.frame ts b) os → os.mapM Outcome.value? = some xs →
+    Lists.FoldSide .add ty xs)
+  (product : ∀ l b, π.expr = .product l b → ∀ (x : Value) (ts : List Thunk) (os : List Outcome)
+    (xs : List Value), Memo.ofEntries es ⟨π.frame, l⟩ = some (.val x) → x.asList? = some ts →
+    Gets (Memo.ofEntries es) (elementPlaces (.product l b) π.frame ts b) os → os.mapM Outcome.value? = some xs →
+    ∃ T, Lists.FoldSide .mul T xs)
+    : StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap := by
   obtain ⟨Φ, e⟩ := π
   have hΦ := hpl.1
   simp only at hΦ
@@ -191,7 +219,7 @@ theorem stepAt_sumProduct : StepRefines.sumProduct := by
         (fun _ vs => sumOut c Φ ty vs) (fun n => 4 * n + 1)
         hΦ hop hx hy (fun n => by omega) _
         (ewTailSpec_sum (lb_pureEnv_self hE) place Φ _ ty hΦ ht)
-        (hEx.sum _ _ _ rfl)
+        (sum _ _ _ rfl)
         (step_eq_sum hn) (fun M rs o => ew_sum_iff c M Φ le be ty rs o)
   case product le be =>
     have hop := hpl.2
@@ -202,7 +230,12 @@ theorem stepAt_sumProduct : StepRefines.sumProduct := by
         (fun _ vs => productOut c Φ vs) (fun n => 4 * n + 3)
         hΦ hop hx hy (fun n => by omega) _
         (ewTailSpec_product (lb_pureEnv_self hE) place Φ hΦ)
-        (hEx.product _ _ rfl)
+        (product _ _ rfl)
         (step_eq_product hn) (fun M rs o => ew_product_iff c M Φ le be rs o)
+
+theorem stepAt_sumProduct : StepRefines.sumProduct := by
+  apply lb_stepAt_of_body_prem
+  intro ctx heap c L memo es place π hE hpl hfam hEx
+  exact sumProduct_body hE hpl hfam hEx.sum hEx.product
 
 end Lemma.Link.Lists

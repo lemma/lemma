@@ -23,10 +23,10 @@ theorem gvr_range_call (hLeaf : Helper.readsLeaf)
     (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm)
     (hel : ElemRep en E) (hnr : ∀ r, E ≠ .range r) (ids : List Usize) (xs : List ReqVal) :
     SeqCall ctx heap c es Φ I l Tm E (fun u hk => eval.given.reads_leaf ctx hk memo s en u) ids xs := by
-  intro k u x hk hu hx hreq hext hwf hcs hbd hroom
+  intro k u x hk hu hx hreq hext hwf hcs hbd hnm hroom
   have hE' := gvr_stepEnv_ext hE hext hwf
   exact hLeaf ctx hk c L memo es s en u Φ I l Tm E x hE' hPd hSz hMem (gvr_supRep_ext hext hS) hel hnr
-    (gv_reqValRep_ext hext hreq) hbd hroom hcs
+    (gv_reqValRep_ext hext hreq) hbd hnm hroom hcs
 
 
 theorem gvr_dim_range {rr : RangeOf} (h : GvDimElem (.range rr)) : GvDimElem rr.elem := by
@@ -46,7 +46,7 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
     (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm)
     (hEl : ElemRep (.Range r) (.range rr))
     (hrv : ReqValRep ctx.request.values.val heap id.val rv) (hdim : GvDimElem (.range rr))
-    (hc32 : rv.cost + 64 ≤ 2 ^ 32)
+    (hc32 : rv.cost + 64 ≤ 2 ^ 32) (hnm : rv.Named)
     (hroom : heap.cells.val.length + rv.cost + 8 < Usize.max) (hcs : CellsSmall heap) :
     ReadsSupAtF ctx heap c es Φ I l Tm (.elem (.range rr)) rv
       (eval.given.reads_elem ctx heap memo s (.Range r) id) := by
@@ -82,10 +82,10 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
           match k, hu, hx' with
           | 0, hu, hx' =>
             simp at hu hx'; subst hu hx'
-            exact ⟨hx, by simp only [ReqVal.cost] at hc32; omega⟩
+            exact ⟨hx, by simp only [ReqVal.cost] at hc32; omega, by cases hnm; assumption⟩
           | 1, hu, hx' =>
             simp at hu hx'; subst hu hx'
-            exact ⟨hy, by simp only [ReqVal.cost] at hc32; omega⟩
+            exact ⟨hy, by simp only [ReqVal.cost] at hc32; omega, by cases hnm; assumption⟩
           | k + 2, hu, hx' => simp at hu
         have htot : heap.cells.val.length + ReqVal.costs [x, y] + 8 < Usize.max := by
           simp only [ReqVal.cost, ReqVal.costs] at hroom ⊢; omega
@@ -271,13 +271,13 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
 theorem helper_readsElem_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
     (hShapeElem : GvShapeElem) (hAmount : Helper.readsAmountNamed) (hPrim : GvPrimOutSBounded)
     (hRU : GvRatioUnitSize) : Helper.readsElem := by
-  intro ctx heap c L memo es s e id Φ I l Tm E rv hE hPd hSz hMem hS hEl hrv hdim hc32 hroom hcs
+  intro ctx heap c L memo es s e id Φ I l Tm E rv hE hPd hSz hMem hS hEl hrv hdim hc32 hnm hroom hcs
   by_cases hr : ∃ rr, E = .range rr
   · obtain ⟨rr, rfl⟩ := hr
     cases e with
     | Range r =>
       exact gvr_reads_range hRaise (helper_readsLeaf_proof hRaise hShapeLeaf hAmount hPrim hRU)
-        hShapeElem gvRangeOut_proof hE hPd hSz hMem hS hEl hrv hdim hc32 hroom hcs
+        hShapeElem gvRangeOut_proof hE hPd hSz hMem hS hEl hrv hdim hc32 hnm hroom hcs
     | _ => simp [ElemRep] at hEl
   · have hnr : ∀ r, E ≠ .range r := fun r h => hr ⟨r, h⟩
     have hne : ∀ r, e ≠ .Range r := by
@@ -287,6 +287,6 @@ theorem helper_readsElem_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
       exact hr ⟨_, rfl⟩
     rw [gvr_elem_leaf hne]
     exact helper_readsLeaf_proof hRaise hShapeLeaf hAmount hPrim hRU ctx heap c L memo es s e id Φ
-      I l Tm E rv hE hPd hSz hMem hS hEl hnr hrv hc32 hroom hcs
+      I l Tm E rv hE hPd hSz hMem hS hEl hnr hrv hc32 hnm hroom hcs
 
 end Lemma.Link

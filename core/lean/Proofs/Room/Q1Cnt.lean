@@ -123,12 +123,13 @@ structure CntRep (c : plan.room.Cnt) (x : Room.Cnt) : Prop where
   el : c.el.val = cl x.el
   fa : c.fa.val = cl x.fa
   ee : c.ee.val = cl x.ee
+  fe : c.fe.val = cl x.fe
 
 theorem cnt_zero_spec : plan.room.cnt_zero ⦃ r => CntRep r Room.Cnt.zero ⦄ := by
   unfold plan.room.cnt_zero
   simp only [spec_ok]
   exact ⟨by simp [cl, Room.Cnt.zero], by simp [cl, Room.Cnt.zero], by simp [cl, Room.Cnt.zero],
-    by simp [cl, Room.Cnt.zero], by simp [cl, Room.Cnt.zero]⟩
+    by simp [cl, Room.Cnt.zero], by simp [cl, Room.Cnt.zero], by simp [cl, Room.Cnt.zero]⟩
 
 theorem cl_one : cl 1 = 1 := cl_of_le (by unfold planCap; omega)
 theorem cl_zero : cl 0 = 0 := cl_of_le (Nat.zero_le _)
@@ -138,7 +139,7 @@ theorem cnt_one_spec : plan.room.cnt_one ⦃ r => CntRep r Room.Cnt.one ⦄ := b
   simp only [spec_ok]
   exact ⟨by simp [cl_one, Room.Cnt.one], by simp [cl_zero, Room.Cnt.one],
     by simp [cl_zero, Room.Cnt.one], by simp [cl_zero, Room.Cnt.one],
-    by simp [cl_zero, Room.Cnt.one]⟩
+    by simp [cl_zero, Room.Cnt.one], by simp [cl_zero, Room.Cnt.one]⟩
 
 theorem cnt_add_spec (x y : plan.room.Cnt) (X Y : Room.Cnt) (hx : CntRep x X) (hy : CntRep y Y) :
     plan.room.cnt_add x y ⦃ r => CntRep r (X.add Y) ⦄ := by
@@ -148,7 +149,8 @@ theorem cnt_add_spec (x y : plan.room.Cnt) (X Y : Room.Cnt) (hx : CntRep x X) (h
   step with sat_add_cl x.el y.el X.el Y.el hx.el hy.el as ⟨c, hc⟩
   step with sat_add_cl x.fa y.fa X.fa Y.fa hx.fa hy.fa as ⟨d, hd⟩
   step with max_cl x.ee y.ee X.ee Y.ee hx.ee hy.ee as ⟨e, he⟩
-  exact ⟨ha, hb, hc, hd, he⟩
+  step with max_cl x.fe y.fe X.fe Y.fe hx.fe hy.fe as ⟨f, hf⟩
+  exact ⟨ha, hb, hc, hd, he, hf⟩
 
 theorem cnt_sup_spec (x y : plan.room.Cnt) (X Y : Room.Cnt) (hx : CntRep x X) (hy : CntRep y Y) :
     plan.room.cnt_sup x y ⦃ r => CntRep r (X.sup Y) ⦄ := by
@@ -158,7 +160,8 @@ theorem cnt_sup_spec (x y : plan.room.Cnt) (X Y : Room.Cnt) (hx : CntRep x X) (h
   step with max_cl x.el y.el X.el Y.el hx.el hy.el as ⟨c, hc⟩
   step with max_cl x.fa y.fa X.fa Y.fa hx.fa hy.fa as ⟨d, hd⟩
   step with max_cl x.ee y.ee X.ee Y.ee hx.ee hy.ee as ⟨e, he⟩
-  exact ⟨ha, hb, hc, hd, he⟩
+  step with max_cl x.fe y.fe X.fe Y.fe hx.fe hy.fe as ⟨f, hf⟩
+  exact ⟨ha, hb, hc, hd, he, hf⟩
 
 theorem cnt_scale_spec (k : U128) (K : Nat) (hk : k.val = cl K) (x : plan.room.Cnt) (X : Room.Cnt)
     (hx : CntRep x X) : plan.room.cnt_scale k x ⦃ r => CntRep r (Room.Cnt.scale K X) ⦄ := by
@@ -167,6 +170,14 @@ theorem cnt_scale_spec (k : U128) (K : Nat) (hk : k.val = cl K) (x : plan.room.C
   step with sat_mul_cl k x.ei K X.ei hk hx.ei as ⟨b, hb⟩
   step with sat_mul_cl k x.el K X.el hk hx.el as ⟨c, hc⟩
   step with sat_mul_cl k x.fa K X.fa hk hx.fa as ⟨d, hd⟩
-  exact ⟨ha, hb, hc, hd, hx.ee⟩
+  exact ⟨ha, hb, hc, hd, hx.ee, hx.fe⟩
+
+/-- `own` is `Cnt.own`: the place itself is one more family. -/
+theorem own_spec (x : plan.room.Cnt) (X : Room.Cnt) (hx : CntRep x X) :
+    plan.room.own x ⦃ r => CntRep r X.own ⦄ := by
+  unfold plan.room.own
+  have h1 : (1#u128).val = cl 1 := by simp [cl_one]
+  step with sat_add_cl x.fa 1#u128 X.fa 1 hx.fa h1 as ⟨d, hd⟩
+  exact ⟨hx.v, hx.ei, hx.el, hd, hx.ee, hx.fe⟩
 
 end Lemma.Link.RoomQ

@@ -20,19 +20,38 @@ def Program.ApplicationAt (P : Program) (A : Annotations) (d n : Nat) (l : Optio
   ∃ (D : Definition), P.definitions[d]? = some D ∧ ∃ r ∈ D.rootsOf A d, r.1 = l ∧
     ∃ o ∈ Expr.occ 0 r.2.2 r.2.1, o.2.2.1 = false ∧ o.1 = e ∧ ∃ f args, e = .apply f n args
 
+/-- The parts of an expression outside the bodies of list operators: the list operand of a list
+operator with a body, the parts of any other expression. -/
+def Expr.outsideParts (e : Expr) : List Expr :=
+  match e.bodyOp? with
+  | some (l, _) => [l]
+  | none => e.parts
+
+/-- The expressions of an expression outside the bodies of list operators: the expression before
+its parts, the parts in their order (`Expr.outsideParts`). The fuel is the size of the expression. -/
+def Expr.outsideFuel : Nat → Expr → List Expr
+  | 0, _ => []
+  | fuel + 1, e => e :: e.outsideParts.flatMap (Expr.outsideFuel fuel)
+
+/-- The expressions of an expression outside the bodies of list operators, in their order. -/
+noncomputable def Expr.outside (e : Expr) : List Expr :=
+  Expr.outsideFuel (SizeOf.sizeOf e + 1) e
+
 /-- The applications with the name `n` in the definition `d`, each with the member whose expression
 it is in (none for the size of a unit), in the order of the search of the plan: the roots of the
 definition in their order (`Definition.rootsOf`: the expressions of the members, then the sizes of
-the units of the tables), and in a root the occurrences outside the bodies of list operators in
-their order (`Expr.occ`: an expression before its parts, the parts in their order). -/
+the units of the tables), and in a root the expressions outside the bodies of list operators in
+their order (`Expr.outside`: an expression before its parts, the parts in their order). The search
+reads the expressions only, not their evidence: for evidence of the shape of the expressions these
+are the applications of `Program.ApplicationAt`. -/
 noncomputable def Program.applicationsAt (P : Program) (A : Annotations) (d n : Nat) :
     List (Option Nat × Expr) :=
   match P.definitions[d]? with
   | none => []
-  | some D => (D.rootsOf A d).flatMap fun r => (Expr.occ 0 r.2.2 r.2.1).filterMap fun o =>
-      match o.2.2.1, o.1 with
-      | false, .apply f n' args => if n' = n then some (r.1, .apply f n' args) else none
-      | _, _ => none
+  | some D => (D.rootsOf A d).flatMap fun r => r.2.1.outside.filterMap fun x =>
+      match x with
+      | .apply f n' args => if n' = n then some (r.1, .apply f n' args) else none
+      | _ => none
 
 /-- The application with a name in a definition, if there is one: the first one in the order of
 the search (`Program.applicationsAt`), which is the one the Rust takes (`Ctx::application`, the

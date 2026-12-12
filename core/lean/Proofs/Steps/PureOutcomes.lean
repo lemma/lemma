@@ -199,7 +199,7 @@ theorem s1_all_sources_loop {heap : eval.heap.Heap} (h0 : heap.cells.val[0]? = s
 /-- `violation_of`: none for no sources, otherwise the id of a violation cell of them. -/
 theorem s1_violation_of {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length + 2 ≤ Usize.max)
-    (v : Slice Usize) {ss : List Source} (h : S1Srcs nodes heap v.val ss) :
+    (v : Slice Usize) {ss : List Source} (h : S1Srcs nodes heap v.val ss) (hnd : v.val.Nodup) :
     eval.outcomes.violation_of heap v ⦃ r heap' =>
       Lists.Grew nodes heap heap' 1 ∧ OptOutcomeRep nodes heap' r (violationOf ss) ⦄ := by
   unfold eval.outcomes.violation_of
@@ -212,6 +212,7 @@ theorem s1_violation_of {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       intro h0; apply hs; simpa [h0] using hlen.symm
     obtain ⟨id, heap', hi, hext, hwf', hl, hsr, hsm, -⟩ :=
       HeapSpec.intern_violation_spec heap v hwf hroom (s1_srcs_ids h)
+        (hnd.map (fun a b h => UScalar.eq_of_val_eq h))
     have hrep : OptOutcomeRep nodes heap' (some (eval.outcome.Outcome.Violation id))
         (violationOf ss) := by
       simp only [violationOf, hs, ↓reduceDIte, OptOutcomeRep]
@@ -265,16 +266,19 @@ theorem s1_all_sources {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (os : Slice eval.outcome.Outcome) {os' : List Outcome}
     (h : List.Forall₂ (OutcomeRep nodes heap) os.val os') :
     eval.outcomes.all_sources heap os ⦃ r =>
-      S1Srcs nodes heap r.val (Sources.dedup (os'.flatMap Outcome.sources)) ⦄ := by
+      S1Srcs nodes heap r.val (Sources.dedup (os'.flatMap Outcome.sources)) ∧ r.val.Nodup ⦄ := by
   unfold eval.outcomes.all_sources
   step with s1_seen_new as ⟨seen, hseen⟩
   have := s1_all_sources_loop hwf.1 hroom os (s1_outcomes_ok h) (s1_outcomes_pool h)
     (alloc.vec.Vec.new Usize) seen (by simpa [alloc.vec.Vec.new] using hseen)
     (by simp [alloc.vec.Vec.new]) (by simp [alloc.vec.Vec.new]) 0#usize (by simp)
-  refine spec_mono this (fun r hr => ?_)
-  rw [hr, s1_dedup_fold_eq]
-  simpa [alloc.vec.Vec.new] using
-    s1_dedup_rep (s1_wf_source_inj hwf) (s1_outcomes_srcs h) (accU := []) (accS := []) .nil
+  refine spec_mono this (fun r hr => ⟨?_, ?_⟩)
+  · rw [hr, s1_dedup_fold_eq]
+    simpa [alloc.vec.Vec.new] using
+      s1_dedup_rep (s1_wf_source_inj hwf) (s1_outcomes_srcs h) (accU := []) (accS := []) .nil
+  · rw [hr]
+    exact (s1_foldl_keep (fun _ => True) _ _ (by simp [alloc.vec.Vec.new]) (by simp)
+      (by simp)).1
 
 /-- `combined`: the violation of the operands, every source they hold, interned. -/
 theorem s1_combined {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -283,10 +287,11 @@ theorem s1_combined {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (h : List.Forall₂ (OutcomeRep nodes heap) os.val os') :
     eval.outcomes.combined heap os ⦃ r heap' =>
       Lists.Grew nodes heap heap' 1 ∧ OptOutcomeRep nodes heap' r (Outcome.combined os') ⦄ := by
-  obtain ⟨all, hall, hsr⟩ := s1_spec_exists (s1_all_sources hwf hroom os h)
+  obtain ⟨all, hall, hsr, hnd⟩ := s1_spec_exists (s1_all_sources hwf hroom os h)
   unfold eval.outcomes.combined
   simp only [hall, bind_ok]
   exact s1_violation_of hwf hroom (alloc.vec.Vec.deref all) (by rw [s1_deref_val]; exact hsr)
+    (by rw [s1_deref_val]; exact hnd)
 
 theorem s1_pure_room {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (henv : PureEnv ctx heap c) : heap.cells.val.length + 2 ≤ Usize.max := by

@@ -19,7 +19,8 @@ def TableHolds (P : Program) (A : Annotations) (L : Limits) (dl ml ul : Nat) (T 
 
 theorem holds_table_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} {L : Limits} {rl : plan.reports.Limits} {sh : plan.Shared}
-    (E : Env rp ra P A L rl sh) (lens : plan.lengths.Lengths)
+    (E : Env rp ra P A L rl sh) (sealed : Slice Bool) (hSe : SealedRep sealed.val P A)
+    (lens : plan.lengths.Lengths)
     (hlens : LengthsRep lens rp ra P A L.rows) (Fv : U128) (d m u t : Usize)
     (dl ml ul : Nat) (D : Definition) (T : Table) (rd : ir.program.Definition)
     (rt : ir.program.Table) (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul)
@@ -28,7 +29,7 @@ theorem holds_table_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
     (htrep : TableRep rp.exprs.nodes.val rt T) (hTm : T.measure = ml)
     (hFv : Fv.val = Nat.min (P.framesOf A L.rows dl) planCap) (k : plan.reports.Rejection)
     (hprev : ∀ k', KindBefore k' (rejectionIr k) → TableHolds P A L dl ml ul T k') :
-    plan.holds_table_loop rp.exprs rp.definitions rp.measures rp.root ra lens.program
+    plan.holds_table_loop rp.exprs rp.definitions rp.measures rp.root ra sealed lens.program
       lens.annotations lens.apps lens.rows Fv k d m u t 0#usize ⦃ b =>
       b = true ↔ TableHolds P A L dl ml ul T (rejectionIr k) ⦄ := by
   unfold plan.holds_table_loop plan.holds_table_loop.body
@@ -58,7 +59,7 @@ theorem holds_table_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
         have hRu : R.name = ul := by
           have := (rep_natrep_eq hrrep.1 hu).mp hname
           exact this
-        have hrow := holds_row_spec E lens hlens Fv d m u t r dl ml ul D T R hd hm hu hD hT hR hTm
+        have hrow := holds_row_spec E sealed hSe lens hlens Fv d m u t r dl ml ul D T R hd hm hu hD hT hR hTm
           hRu hFv k (fun k' hk' => by
             have := hprev k' hk'
             unfold TableHolds at this
@@ -106,25 +107,27 @@ theorem holds_table_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
   · exact ⟨by simp, fun j hj => by simp at hj⟩
 
 theorem holds_table_eq (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (lens : plan.lengths.Lengths) (Fv : U128) (d m u t : Usize) (k : plan.reports.Rejection) :
-    plan.holds_table rp ra lens Fv (d, m, u, t) k = (do
+    (sealed : Slice Bool) (lens : plan.lengths.Lengths) (Fv : U128) (d m u t : Usize)
+    (k : plan.reports.Rejection) :
+    plan.holds_table rp ra sealed lens Fv (d, m, u, t) k = (do
       let d1 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
         ir.program.Definition) rp.definitions d
       let t1 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
         ir.program.Table) d1.tables t
       (if t1.measure != m then ok true
-        else plan.holds_table_loop rp.exprs rp.definitions rp.measures rp.root ra lens.program
+        else plan.holds_table_loop rp.exprs rp.definitions rp.measures rp.root ra sealed lens.program
           lens.annotations lens.apps lens.rows Fv k d m u t 0#usize)) := rfl
 
 theorem holds_table_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} {L : Limits} {rl : plan.reports.Limits} {sh : plan.Shared}
-    (E : Env rp ra P A L rl sh) (lens : plan.lengths.Lengths)
+    (E : Env rp ra P A L rl sh) (sealed : Slice Bool) (hSe : SealedRep sealed.val P A)
+    (lens : plan.lengths.Lengths)
     (hlens : LengthsRep lens rp ra P A L.rows) (Fv : U128) (d m u t : Usize)
     (dl ml ul : Nat) (D : Definition) (T : Table) (hd : NatRep d dl) (hm : NatRep m ml)
     (hu : NatRep u ul) (hD : P.definitions[dl]? = some D) (hT : D.tables[t.val]? = some T)
     (hFv : Fv.val = Nat.min (P.framesOf A L.rows dl) planCap) (k : plan.reports.Rejection)
     (hprev : ∀ k', KindBefore k' (rejectionIr k) → TableHolds P A L dl ml ul T k') :
-    ∃ b, plan.holds_table rp ra lens Fv (d, m, u, t) k = ok b ∧
+    ∃ b, plan.holds_table rp ra sealed lens Fv (d, m, u, t) k = ok b ∧
       (b = true ↔ TableHolds P A L dl ml ul T (rejectionIr k)) := by
   obtain ⟨hprog, -⟩ := E.hin
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hprog hd hD
@@ -141,7 +144,7 @@ theorem holds_table_spec {rp : ir.program.Program} {ra : ir.annotations.Annotati
     have hne : ¬ (rt.measure != m) = true := by simp [hmt]
     simp only [hne, Bool.false_eq_true, ↓reduceIte]
     obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists
-      (holds_table_loop_spec E lens hlens Fv d m u t dl ml ul D T rd rt hd hm hu hD hT hrd hrt
+      (holds_table_loop_spec E sealed hSe lens hlens Fv d m u t dl ml ul D T rd rt hd hm hu hD hT hrd hrt
         htrep hTm hFv k hprev)
     exact ⟨b, hb, hbi⟩
   · have hTm : T.measure ≠ ml := fun h => hmt ((rep_natrep_eq htrep.1 hm).mpr h)

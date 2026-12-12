@@ -63,8 +63,8 @@ theorem tab_mark {rp : ir.program.Program} {d : Nat} {R : List (Option Usize × 
     {x : Nat} {node : ir.program.Node} (h : TabInv rp d R K kt apps seen)
     (hx : rp.exprs.nodes.val[x]? = some node) (hnone : appName node = none) (u : Usize) :
     TabInv rp d R K kt apps (seen.set x u) := by
-  obtain ⟨hw, hl, hfin, hgt, hc, hpart⟩ := h
-  refine ⟨hw, hl, hfin, hgt, hc, fun n => ?_⟩
+  obtain ⟨hw, hl, hsl, hfin, hgt, hc, hpart⟩ := h
+  refine ⟨hw, hl, hsl, hfin, hgt, hc, fun n => ?_⟩
   have := hpart n
   unfold KeyPartial at this ⊢
   split
@@ -91,11 +91,15 @@ theorem tab_insert {rp : ir.program.Program} {d k : Nat} {R : List (Option Usize
       (outsideOrder rp.exprs.nodes.val ρ.val).find? (isApplicationNamed rp.exprs.nodes.val nm.val) =
         some x.val)
     (hdu : du.val = d) (hlu : lu.val = apps.length)
-    (hins : Inserted kt (du, nm, 0#usize) lu (b1, kt2)) (hw2 : WfKeyTable kt2) (u : Usize) :
+    (hins : Inserted kt (du, nm, 0#usize) lu (b1, kt2)) (hw2 : WfKeyTable kt2)
+    (hsa : b1 = true → Lemma.Bytes.SlotsAdd kt.entries.val.length kt.slots.val.length
+      kt2.slots.val.length) (u : Usize) :
     TabInv rp d R (k + 1) kt2
       (if b1 then apps ++ [({ owner := owner, expr := x } : eval.context.Application)] else apps)
       (seen.set x.val u) ∧ kt2.entries.val.length ≤ kt.entries.val.length + 1 := by
-  obtain ⟨hw, hl, hfin, hgt, hc, hpart⟩ := h
+  obtain ⟨hw, hl, hsl, hfin, hgt, hc, hpart⟩ := h
+  have hsl2 : kt2.slots.val.length ≤ max 16 (4 * kt2.entries.val.length) :=
+    Lemma.Bytes.Inserted.slots_le (p := (b1, kt2)) hins hsa hsl
   have hpre : apps <+: (if b1 then apps ++ [({ owner := owner, expr := x } :
       eval.context.Application)] else apps) := by
     split
@@ -112,7 +116,7 @@ theorem tab_insert {rp : ir.program.Program} {d k : Nat} {R : List (Option Usize
     · simp only [Bool.false_eq_true, ↓reduceIte]
       show _ = kt2.entries.val.length ∧ kt2.entries.val.length ≤ _
       rw [he]; omega
-  refine ⟨⟨hw2, hlen.1, fun a n c ha => keyFinal_mono (hfin a n c ha) (hother a n c (by omega)) hpre,
+  refine ⟨⟨hw2, hlen.1, hsl2, fun a n c ha => keyFinal_mono (hfin a n c ha) (hother a n c (by omega)) hpre,
     fun a n c ha => by rw [hother a n c (by omega)]; exact hgt a n c ha,
     fun n c hc0 => by rw [hother d n c (by omega)]; exact hc n c hc0, fun n => ?_⟩, hlen.2⟩
   have hp := hpart n

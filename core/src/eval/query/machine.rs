@@ -97,6 +97,45 @@ fn place_segments(heap: &Heap, p: Place) -> Vec<Seg> {
     path_segments(heap, instance_path(heap, frame_instance(heap, p.frame)))
 }
 
+#[cfg(test)]
+thread_local! {
+    static ROUTE_SEEN: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+#[cfg(test)]
+thread_local! {
+    static GIVEN_REL_SEEN: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// The cells that the key below the root of the node of a `given` added to the heap in
+/// `visit_given` on the thread, and the visits of a `given` that no argument binds (tests), and
+/// reset.
+#[cfg(test)]
+pub(crate) fn take_given_rel_seen() -> (usize, usize) {
+    GIVEN_REL_SEEN.with(|r| r.replace((0, 0)))
+}
+
+/// The cells that the paths of the edges of `route` added to the heap on the thread, and the most
+/// roots such a path held (tests), and reset.
+#[cfg(test)]
+pub(crate) fn take_route_seen() -> (usize, usize) {
+    ROUTE_SEEN.with(|r| r.replace((0, 0)))
+}
+
+/// The roots of a key that end after `from` parts and at most `to` parts (tests).
+#[cfg(test)]
+fn roots_between(segs: &[Seg], from: usize, to: usize) -> usize {
+    let mut n = 0;
+    let mut i = from;
+    while i + 1 < to {
+        if matches!(segs[i], Seg::Label(_)) && matches!(segs[i + 1], Seg::Position(0)) {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
 /// The canonical id of a place, once its record is computed.
 fn canonical_of(world: &mut World, heap: &mut Heap, p: Place) -> usize {
     world.ensure(heap, p);
@@ -181,7 +220,15 @@ impl Machine {
             }
             self.meet(node, c);
         } else {
+            #[cfg(test)]
+            let before = heap.cells.len();
             let path = path_of(heap, &segs[base_len..len]);
+            #[cfg(test)]
+            ROUTE_SEEN.with(|r| {
+                let (cells, deep) = r.get();
+                let roots = roots_between(&segs, base_len, len);
+                r.set((cells + heap.cells.len() - before, deep.max(roots)));
+            });
             let to = self.node_of(world, heap, c);
             if self
                 .edge_index
@@ -309,7 +356,14 @@ impl Machine {
             if instance_argument(heap, instance, *l).is_none() {
                 let segs = place_segments(heap, p);
                 let base_len = self.out.contexts[node].base_len;
+                #[cfg(test)]
+                let before = heap.cells.len();
                 let rel = path_of(heap, &segs[base_len..]);
+                #[cfg(test)]
+                GIVEN_REL_SEEN.with(|r| {
+                    let (cells, visits) = r.get();
+                    r.set((cells + heap.cells.len() - before, visits + 1));
+                });
                 if has_zero(heap, rel) {
                     panic!("BUG: below the root of its node a place has no root");
                 }

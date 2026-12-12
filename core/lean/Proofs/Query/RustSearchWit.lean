@@ -233,12 +233,13 @@ theorem raise_one {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap.Heap} (hE
     (hwf : WfHeap ctx.program.exprs.nodes.val heap) (hsm : CellsSmall heap)
     (hroom : heap.cells.val.length + 3 < Usize.max) {frame : Usize} {Φ : Frame}
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ) {r : eval.heap.Requirement}
-    {q : Requirement} (hq : Lists.RequirementRep ctx.program.exprs.nodes.val heap r q) :
+    {q : Requirement} (hq : Lists.RequirementRep ctx.program.exprs.nodes.val heap r q)
+    (hqs : HeapSpec.ReqSmall q) :
     ∃ o heap', eval.outcomes.raise ctx heap frame r = .ok (o, heap') ∧ HeapExtends heap heap' ∧
       heap'.cells.val.length ≤ heap.cells.val.length + 3 ∧ CellsSmall heap' ∧
       WfHeap ctx.program.exprs.nodes.val heap' ∧
       OutcomeRep ctx.program.exprs.nodes.val heap' o (c.raise Φ q) :=
-  Lists.gvRaise_proof ctx heap c frame Φ r q ⟨hE.1, hE.2.1, hwf, hE.2.2.1, hE.2.2.2⟩ hΦ hq hroom hsm
+  Lists.gvRaise_proof ctx heap c frame Φ r q ⟨hE.1, hE.2.1, hwf, hE.2.2.1, hE.2.2.2⟩ hΦ hq hqs hroom hsm
 
 theorem vpush_ok {α : Type} (v : alloc.vec.Vec α) (x : α) (h : v.val.length < Usize.max) :
     ∃ w : alloc.vec.Vec α, alloc.vec.Vec.push v x = ok w ∧ w.val = v.val ++ [x] := by
@@ -260,7 +261,7 @@ theorem present_witness_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.hea
       heap'.cells.val.length ≤ heap.cells.val.length + 3 ∧ CellsSmall heap' ∧
       WfHeap ctx.program.exprs.nodes.val heap' ∧
       OutcomeRep ctx.program.exprs.nodes.val heap' o (presentWitness c ρ) :=
-  raise_one hE hwf hsm hroom hΦ (q := .present) trivial
+  raise_one hE hwf hsm hroom hΦ (q := .present) trivial (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens])
 
 /-- `final_witness`: `AbsStep.finalWitness`. -/
 theorem final_witness_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap.Heap}
@@ -271,7 +272,7 @@ theorem final_witness_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap.
       heap'.cells.val.length ≤ heap.cells.val.length + 3 ∧ CellsSmall heap' ∧
       WfHeap ctx.program.exprs.nodes.val heap' ∧
       OutcomeRep ctx.program.exprs.nodes.val heap' o (finalWitness c ρ) :=
-  raise_one hE hwf hsm hroom hΦ (q := .listNotEmpty) trivial
+  raise_one hE hwf hsm hroom hΦ (q := .listNotEmpty) trivial (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens])
 
 /-- What `push_witnesses` keeps of the heap and gives: the heap grows by at most five cells and the
 witnesses pushed stand for `AbsStep.witnesses`. -/

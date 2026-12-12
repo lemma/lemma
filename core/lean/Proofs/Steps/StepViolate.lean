@@ -79,8 +79,11 @@ theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
     {gl : Nat} {xs : List Expr} {ty : Ty} (henv : StepEnv ctx heap c L memo es)
     (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
-    (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.violate gl xs ty)) :
+    (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.violate gl xs ty))
+    (hHas : c.prog.HasExpr (.violate gl xs ty)) :
     S1Body ctx heap c memo es place ⟨Φ, .violate gl xs ty⟩ := by
+  have hxs : xs.length ≤ 2 ^ 28 := by
+    simpa [Expr.parts] using henv.2.2.1.1.2.2.1.2.2.2.2.2.2.2.1 _ hHas
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have hp : ProgramRep ctx.program c.prog := henv.1.1
   have hT : TablesRep ctx.program ctx.annotations ctx.tables := henv.2.1.2.2.2.2
@@ -124,11 +127,15 @@ theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
           simp
         | Violation o => rfl
       | Need p => rfl
-    · intro vs xs' hvs
+    · intro vs xs' hvs hxl
       have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
           (eval.heap.Requirement.Stated g vs) (.stated gl xs') := ⟨hg, hvs⟩
+      have hrs : HeapSpec.ReqSmall (.stated gl xs') := by
+        simp only [List.length_map] at hxl
+        simp only [HeapSpec.ReqSmall, HeapSpec.reqValueLens, List.mem_singleton, forall_eq]
+        omega
       obtain ⟨o, heap', hr, hpost⟩ := s1_spec_exists_pair
-        (s1_raise hp hT rfl hwf hwe hroom (s1_env_small henv) hfr hreq)
+        (s1_raise hp hT rfl hwf hwe hroom (s1_env_small henv) hfr hreq hrs)
       refine ⟨?_, ?_⟩
       · intro o2 heap2 h2
         simp only [finish] at h2
@@ -151,11 +158,12 @@ theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
       | violate hgets ho => exact ⟨_, rfl, hgets, ho⟩
 
 theorem StepRefines.violate_proof : StepRefines.violate :=
-  fun ctx heap c L memo es place π henv hπ hfam _ _ _ => by
+  fun ctx heap c L memo es place π henv hπ hfam _ hHas _ => by
   obtain ⟨Φ, e⟩ := π
   obtain ⟨hfr, hex⟩ := hπ
   cases e with
-  | violate g es ty => exact s1_stepAt_violate henv hfr hex
+  | violate g es ty =>
+    exact s1_stepAt_violate henv hfr hex (hHas.resolve_right (by rintro ⟨_, _, h⟩; cases h))
   | _ => exact absurd hfam (by simp [Fam.violate])
 
 end Lemma.Link

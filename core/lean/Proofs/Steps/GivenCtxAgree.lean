@@ -80,6 +80,6 @@ theorem gvApplication_proof : GvApplication := by
       simp only [Option.map_some] at hl
       subst hl
       refine ⟨rfl, ?_⟩
-      have hApp := (Evidence.ofPlan_application hca.nodup _ _ _ _).mp hev
+      have hApp := (Evidence.ofPlan_application hca.shaped hca.nodup _ _ _ _).mp hev
       obtain ⟨D, hD, r, hr, hrl, _⟩ := hApp
       exact gvOwner_name hP hD hr hrl

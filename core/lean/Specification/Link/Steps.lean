@@ -1,6 +1,7 @@
 module
 public import Specification.Link.Answering
 public import Specification.Ir.Soundness
+public import Specification.Link.Objects
 
 /-! The rule of a place, and the pure functions it uses, as refinements of the Lean.
 
@@ -434,6 +435,402 @@ theorem familiesCover : FamiliesCover := by
     Fam.prim, Fam.strictOps, Fam.junction, Fam.choose, Fam.violate, Fam.listAppend, Fam.map,
     Fam.filter, Fam.sort, Fam.find, Fam.anyAll, Fam.sumProduct, Fam.top, Fam.firstLast,
     Fam.keyed, Fam.lookup]
+
+/-! ## The cells a rule adds, relative to the objects it interns
+
+A heap is hash-consed (`WfHeap`): every cell stands for one object of the model (`RoomLedger.SObj`),
+and an object has at most one cell. So the cells a rule adds are counted by the objects it interns
+that the heap did not hold (`Grow`), and a search that steps many rules pays each shared object once,
+whatever the number of rules that intern it. `StepGrowAt objs flat fam` is that count for the
+places whose expression is of the form `fam`: the step adds at most `flat c π` cells besides the
+objects of `objs c M π` it newly holds, for every list `S` that holds those objects. `objs` lists the
+objects that the Rust rule interns (read off `eval/steps.rs`, `eval/steps_lists.rs`,
+`eval/given.rs`, `eval/cells.rs`), from the memo `M` of the entries so far, and `flat` the cells it
+adds that are no such object. `StepRefinesGrow.<family>` is it for one family. -/
+
+/-- **The cells a rule adds, relative to the objects it interns.** -/
+def StepGrowAt (objs : Ctx → Memo → Place → List RoomLedger.SObj) (flat : Ctx → Place → Nat)
+    (fam : Expr → Prop) : Prop :=
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+    (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
+    StepEnv ctx heap c L memo es →
+    PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
+    (∀ q, π.expr = .number q → Fits q) →
+    (c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) →
+    StepSide c (Memo.ofEntries es) π →
+    ∀ s heap', eval.steps.step ctx heap memo place 0#usize = .ok (s, heap') →
+      ∀ S : List RoomLedger.SObj, (∀ x ∈ objs c (Memo.ofEntries es) π, x ∈ S) →
+        Grow ctx.program.exprs.nodes.val S (flat c π) heap heap'
+
+/-- The objects of `boolean`, `number`, `text` and `self`: the value (`value_bool`, `value_num`,
+`Draft::Text`, `value_inst` of the instance of the frame). -/
+def GrowObjs.leaf (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .boolean b => [.val (.bool b)]
+  | .number q => [.val (.num q)]
+  | .text s => [.val (.text s)]
+  | .self => [.val (.inst π.frame.instance)]
+  | _ => []
+
+/-- The objects of `name` and `binder`: the frame of the member a name reads (`member_place`); a
+binder forces its thunk, which interns nothing. -/
+def GrowObjs.nameBinder (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .name l => [.frame (π.frame.instance.frame l)]
+  | _ => []
+
+/-- The objects of `project`: the frame of the member of the instance that the operand is
+(`member_place`), once the memo has the operand; nothing before, or when it is no value. -/
+def GrowObjs.project (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .project e l _ _ =>
+    match M ⟨π.frame, e⟩ with
+    | some (.val (.inst j)) => [.frame (j.frame l)]
+    | _ => []
+  | _ => []
+
+/-- The objects of `apply`: the path of the frame's instance with the application, then with each
+of the positions of the frame (`path_push`), the pending thunk of each argument (`thunk_pending`),
+the instance (`make_instance`) and its value (`value_inst`). -/
+def GrowObjs.apply (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .apply f n args =>
+    (List.range (π.frame.positions.length + 1)).map (fun k => .key (π.frame.instance.path ++
+      [.application n] ++ (π.frame.positions.take k).map Segment.position)) ++
+    args.map (fun a => .thunk (.pending a.2 π.frame)) ++
+    [.inst (OutcomeChain.appInstW π.frame f n args),
+      .val (.inst (OutcomeChain.appInstW π.frame f n args))]
+  | _ => []
+
+def StepRefinesGrow.leaf : Prop := StepGrowAt (fun _ _ π => GrowObjs.leaf π) (fun _ _ => 0) Fam.leaf
+def StepRefinesGrow.nameBinder : Prop :=
+  StepGrowAt (fun _ _ π => GrowObjs.nameBinder π) (fun _ _ => 0) Fam.nameBinder
+def StepRefinesGrow.project : Prop :=
+  StepGrowAt (fun _ M π => GrowObjs.project M π) (fun _ _ => 0) Fam.project
+def StepRefinesGrow.apply : Prop :=
+  StepGrowAt (fun _ _ π => GrowObjs.apply π) (fun _ _ => 0) Fam.apply
+
+/-- `choose` reads its conditions and a body and interns nothing (`step_choose` takes the heap
+unchanged). -/
+def StepRefinesGrow.choose : Prop := StepGrowAt (fun _ _ _ => []) (fun _ _ => 0) Fam.choose
+
+/-- The objects of `prim`, `range`, `lower`, `upper`, `member`, `and`, `or` and `violate`: those of
+their outcome (`stepObjs`): the value, the violation of the sources of the operands (`strict`,
+`junction`), or a raise (`prim_out`, `raise` of `violate`); nothing before the memo has what they
+read (`gather`, `junction_reads` take the heap unchanged). -/
+def StepRefinesGrow.prim : Prop := StepGrowAt stepObjs (fun _ _ => 0) Fam.prim
+def StepRefinesGrow.strictOps : Prop := StepGrowAt stepObjs (fun _ _ => 0) Fam.strictOps
+def StepRefinesGrow.junction : Prop := StepGrowAt stepObjs (fun _ _ => 0) Fam.junction
+def StepRefinesGrow.violate : Prop := StepGrowAt stepObjs (fun _ _ => 0) Fam.violate
+
+/-- The objects of `unit` before the sizes are read: the size frame of each instance that an
+operand is (`size_places`, `make_frame`), once the memo has the operand. -/
+def GrowObjs.unitFrames (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .unit fs => fs.filterMap fun f => match M ⟨π.frame, f.1⟩ with
+    | some (.val (.inst j)) => some (.frame j.sizeFrame)
+    | _ => none
+  | _ => []
+
+/-- The objects of `unit` and `sizeOf`: the size frames of `unit`, and those of the outcome
+(`unit_out`, `size_out`). -/
+def StepRefinesGrow.unitSize : Prop :=
+  StepGrowAt (fun c M π => GrowObjs.unitFrames M π ++ stepObjs c M π) (fun _ _ => 0) Fam.unitSize
+
+/-- The objects of `given` (`step_given`, `eval/given.rs`): the key of the member and the objects of
+reading the value the request supplies there (`reqObjs`), read in the frame of the `given` at the
+type of the member. Bound by an argument, the rule forces its thunk, which interns nothing. -/
+noncomputable def GrowObjs.given (c : Ctx) (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .given l _ =>
+    match π.frame.instance.argument l with
+    | some _ => []
+    | none =>
+      match (c.prog.definitions[π.frame.instance.definition]?).bind (·.member l) with
+      | some m => RoomCount.reqObjs c M ⟨π.frame, l, m.ty⟩ (π.frame.instance.path ++ [.label l])
+      | none => []
+  | _ => []
+
+/-- `given` adds at most 7 cells besides its objects: the raises of a reading, all of the subject of
+the frame of the `given` (`wrong` and a wrong path of a factor raise `shape` of the type of the
+member, `reads_ratio` and `supplied_out` raise `withinExactLimit` of `mul` or `pow`, which are the
+only faults of a product of numbers): one subject, three sources and the violation of each. With no
+value supplied, the key and the raise of `present` are 4; a fallback adds the key only. -/
+def StepRefinesGrow.given : Prop := StepGrowAt GrowObjs.given (fun _ _ => 7) Fam.given
+
+/-! ### The list families -/
+
+/-- The elements of the list operand `l` in the frame `Φ`, from the memo `M`: the thunks of the
+list, or of the rows of a table (`Value.asList?`); none when the memo has no list there. -/
+def GrowObjs.listOf (M : Memo) (Φ : Frame) (l : Expr) : List Thunk :=
+  match M ⟨Φ, l⟩ with
+  | some (.val v) =>
+    match v.asList? with
+    | some ts => ts
+    | none => []
+  | _ => []
+
+/-- The objects of taking the elements `ts` of a list (`element`, cells.rs): the thunk of each
+element, and for a row of a table the value of its instance (`value_inst`, `thunk_ready`); the
+thunks of a list are cells the heap has. -/
+def GrowObjs.elems (ts : List Thunk) : List RoomLedger.SObj :=
+  ts.flatMap fun t => match t with
+    | .ready v => [.val v, .thunk t]
+    | .pending .. => [.thunk t]
+
+/-- The objects of `list` and `append`: the pending thunk of each element of `list`
+(`step_list`, `thunk_pending`), and the elements of both lists of `append` (`append_out`). -/
+def GrowObjs.listAppend (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .list xs _ => xs.map fun e => .thunk (.pending e π.frame)
+  | .append a b => GrowObjs.elems (GrowObjs.listOf M π.frame a) ++
+      GrowObjs.elems (GrowObjs.listOf M π.frame b)
+  | _ => []
+
+/-- The objects of `list` and `append`, and those of their outcome (`value_list`, `strict`). -/
+def StepRefinesGrow.listAppend : Prop :=
+  StepGrowAt (fun c M π => GrowObjs.listAppend M π ++ stepObjs c M π) (fun _ _ => 0) Fam.listAppend
+
+/-- The objects of `top`: the elements of the list that it keeps (`top_out`, `as_list_prefix`). -/
+def GrowObjs.top (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .top l _ => GrowObjs.elems (GrowObjs.listOf M π.frame l)
+  | _ => []
+
+/-- The objects of `top`, and those of its outcome (`value_list`, `raise`, `strict`). -/
+def StepRefinesGrow.top : Prop :=
+  StepGrowAt (fun c M π => GrowObjs.top M π ++ stepObjs c M π) (fun _ _ => 0) Fam.top
+
+/-- The frames of the elements `ts` of a list that the operator `op` reads in (`frame_extend`,
+`element_place`), as `elementPlaces`. -/
+def GrowObjs.extFrames (op : Expr) (Φ : Frame) (ts : List Thunk) : List Frame :=
+  ts.mapIdx fun j t => Φ.extend op t (j + 1)
+
+/-- The objects of `map`: the elements of the list, and for each the frame of the element and the
+pending thunk of the body there (`step_map`, `frame_extend`, `thunk_pending`). -/
+def GrowObjs.map (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .map l body => GrowObjs.elems (GrowObjs.listOf M π.frame l) ++
+      (GrowObjs.extFrames π.expr π.frame (GrowObjs.listOf M π.frame l)).flatMap fun Φ' =>
+        [.frame Φ', .thunk (.pending body Φ')]
+  | _ => []
+
+/-- The objects of `map`, and those of its outcome (`value_list`). -/
+def StepRefinesGrow.map : Prop :=
+  StepGrowAt (fun c M π => GrowObjs.map M π ++ stepObjs c M π) (fun _ _ => 0) Fam.map
+
+/-- The objects of `first` and `last`: the element they take (`element`); forcing its thunk
+interns nothing. -/
+def GrowObjs.firstLast (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .first l | .last l => GrowObjs.elems (GrowObjs.listOf M π.frame l)
+  | _ => []
+
+/-- The objects of `first` and `last`, and those of their outcome (the raise of `listNotEmpty`). -/
+def StepRefinesGrow.firstLast : Prop :=
+  StepGrowAt (fun c M π => GrowObjs.firstLast M π ++ stepObjs c M π) (fun _ _ => 0) Fam.firstLast
+
+/-- The objects of `any` and `all`: the elements of the list (`element`) and the frame of each
+element that the condition is read in (`element_place`, `junction_stop`, `element_reads`). -/
+def GrowObjs.anyAll (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .any l _ | .all l _ => GrowObjs.elems (GrowObjs.listOf M π.frame l) ++
+      (GrowObjs.extFrames π.expr π.frame (GrowObjs.listOf M π.frame l)).map .frame
+  | _ => []
+
+/-- The objects of `any` and `all`, and those of their outcome (`junction`). -/
+def StepRefinesGrow.anyAll : Prop :=
+  StepGrowAt (fun c M π => GrowObjs.anyAll M π ++ stepObjs c M π) (fun _ _ => 0) Fam.anyAll
+
+/-- The objects of `filter` and `sort`: the elements of the list (`element`) and the frame of each
+element that the condition or the key is read in (`element_place`, `first_missing`,
+`element_reads`); `keep` and `sort_thunks` intern nothing. -/
+def GrowObjs.filterSort (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .filter l _ | .sort l _ _ => GrowObjs.elems (GrowObjs.listOf M π.frame l) ++
+      (GrowObjs.extFrames π.expr π.frame (GrowObjs.listOf M π.frame l)).map .frame
+  | _ => []
+
+/-- The objects of `filter`, and those of its outcome (`value_list`, `strict`). -/
+def StepRefinesGrow.filter : Prop :=
+  StepGrowAt (fun c M π => GrowObjs.filterSort M π ++ stepObjs c M π) (fun _ _ => 0) Fam.filter
+
+/-- The objects of `sort`, and those of its outcome (`value_list`, `strict`). -/
+def StepRefinesGrow.sort : Prop :=
+  StepGrowAt (fun c M π => GrowObjs.filterSort M π ++ stepObjs c M π) (fun _ _ => 0) Fam.sort
+
+/-- The objects of `find`: the elements of the list (`element`) and the frame of each element that
+the condition is read in (`frame_extend`, `find_reads`); forcing the element found interns
+nothing. -/
+def GrowObjs.find (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .find l _ => GrowObjs.elems (GrowObjs.listOf M π.frame l) ++
+      (GrowObjs.extFrames π.expr π.frame (GrowObjs.listOf M π.frame l)).map .frame
+  | _ => []
+
+/-- The objects of `find`, and those of its outcome (the raise of `match`). -/
+def StepRefinesGrow.find : Prop :=
+  StepGrowAt (fun c M π => GrowObjs.find M π ++ stepObjs c M π) (fun _ _ => 0) Fam.find
+
+/-- The values of the outcomes of the places `ps` in the memo `M`, in order; a place without a
+value gives none. -/
+def GrowObjs.values (M : Memo) (ps : List Place) : List Value :=
+  ps.filterMap fun p => match M p with
+    | some (.val v) => some v
+    | _ => none
+
+/-- The accumulator of the left fold of `op` from `acc` over `vs` at its first failing step, which
+`fold_out` interns (`value_of_operand`) for the requirement that names it; none when no step
+fails. -/
+noncomputable def GrowObjs.foldFault (c : Ctx) (op : Op) : Value → List Value → List RoomLedger.SObj
+  | _, [] => []
+  | acc, v :: vs =>
+    match op.apply c.δ [acc, v] with
+    | some (.ok r) => GrowObjs.foldFault c op r vs
+    | some (.error _) => [.val acc]
+    | none => []
+
+/-- The objects of a sum of the values `xs` besides its outcome: the zero of its type (`zero_of`)
+and the accumulator of the fold at its failing step. -/
+noncomputable def GrowObjs.sumObjs (c : Ctx) (ty : Elem) (xs : List Value) : List RoomLedger.SObj :=
+  match zeroOf ty with
+  | some z => .val z :: GrowObjs.foldFault c .add z xs
+  | none => []
+
+/-- The objects of a product of the values `xs` besides its outcome: the accumulator of the fold
+at its failing step. -/
+noncomputable def GrowObjs.productObjs (c : Ctx) : List Value → List RoomLedger.SObj
+  | v :: vs => GrowObjs.foldFault c .mul v vs
+  | [] => []
+
+/-- The objects of `sum` and `product`: the elements of the list (`element`), the frame of each
+element that the body is read in (`element_place`), and the objects of the fold of the values of
+the body (`sum_out`, `product_out`). -/
+noncomputable def GrowObjs.sumProduct (c : Ctx) (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .sum l body ty => GrowObjs.elems (GrowObjs.listOf M π.frame l) ++
+      (GrowObjs.extFrames π.expr π.frame (GrowObjs.listOf M π.frame l)).map .frame ++
+      GrowObjs.sumObjs c ty
+        (GrowObjs.values M (elementPlaces π.expr π.frame (GrowObjs.listOf M π.frame l) body))
+  | .product l body => GrowObjs.elems (GrowObjs.listOf M π.frame l) ++
+      (GrowObjs.extFrames π.expr π.frame (GrowObjs.listOf M π.frame l)).map .frame ++
+      GrowObjs.productObjs c
+        (GrowObjs.values M (elementPlaces π.expr π.frame (GrowObjs.listOf M π.frame l) body))
+  | _ => []
+
+/-- The objects of `sum` and `product`, and those of their outcome (`value_of_operand`, `raise`,
+`strict`). -/
+def StepRefinesGrow.sumProduct : Prop :=
+  StepGrowAt (fun c M π => GrowObjs.sumProduct c M π ++ stepObjs c M π) (fun _ _ => 0)
+    Fam.sumProduct
+
+/-! ### The keyed families -/
+
+/-- The instance that the element `t` of a list is, from the memo `M`: the value of a ready thunk,
+or the outcome of the place of a pending one (`Forces`), when it is an instance. -/
+def GrowObjs.forcedInst (M : Memo) : Thunk → Option Instance
+  | .ready (.inst j) => some j
+  | .pending e Φ =>
+    match M ⟨Φ, e⟩ with
+    | some (.val (.inst j)) => some j
+    | _ => none
+  | _ => none
+
+/-- The frames of the members of the key of the instance `j` (`keyPlaces`; `key_place`,
+`member_place`, `make_frame`). -/
+def GrowObjs.keyFrames (c : Ctx) (j : Instance) : List Frame :=
+  match c.prog.definitions[j.definition]? with
+  | some D => D.key.map j.frame
+  | none => []
+
+/-- The objects of `unique` and `index` (`step_keyed`, `eval/steps_lists.rs`): the frame of each
+member of the key of each element that is an instance (`key_read`, `key_place`, made when the member
+is read), and for the rows of a table the value of the instance of each row (`item_outcomes`,
+`value_inst`). The elements of a list are cells the heap has (`element_source`), so they intern
+nothing. -/
+def GrowObjs.keyed (c : Ctx) (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .unique l | .index l =>
+    (match M ⟨π.frame, l⟩ with
+     | some (.val (.keyed rows)) => rows.map fun r => .val (.inst r.1)
+     | _ => []) ++
+    (GrowObjs.listOf M π.frame l).flatMap fun t =>
+      match GrowObjs.forcedInst M t with
+      | some j => (GrowObjs.keyFrames c j).map .frame
+      | none => []
+  | _ => []
+
+open Classical in
+/-- The parts of a violation whose sources are all about the frame `Φ`: the subject of the frame
+and each source. A raise of several requirements (`raise_all`, `Ctx.raiseAll`) interns them;
+`outObjs` has the violation itself. -/
+noncomputable def GrowObjs.violParts (c : Ctx) (Φ : Frame) : Outcome → List RoomLedger.SObj
+  | .violation S _ =>
+    if ∀ s ∈ S, s.subject = c.subject Φ then .subj (c.subject Φ) :: S.map .src else []
+  | .val _ => []
+
+/-- The parts of the violation that the rule of `π` gives (`violParts`), when it gives one. -/
+noncomputable def GrowObjs.raiseAll (c : Ctx) (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match stepOut c M π with
+  | some o => GrowObjs.violParts c π.frame o
+  | none => []
+
+/-- The objects of `unique` and `index`, the parts of the violation of their keys, and the objects
+of their outcome (`value_bool`, `intern_table`, `raise_all`, `strict`). -/
+def StepRefinesGrow.keyed : Prop :=
+  StepGrowAt (fun c M π => GrowObjs.keyed c M π ++ GrowObjs.raiseAll c M π ++ stepObjs c M π)
+    (fun _ _ => 0) Fam.keyed
+
+/-- `lookup` reads its table and keys and interns nothing before the memo has them (`gather`);
+its objects are those of its outcome (`lookup_out`: `value_inst` of the instance of the row found,
+or the raise of `match`; `strict`). -/
+def StepRefinesGrow.lookup : Prop := StepGrowAt stepObjs (fun _ _ => 0) Fam.lookup
+
+/-! ### Every place -/
+
+/-- **The objects that the rule of a place interns**, by the family of its expression: those of
+`StepRefinesGrow.<family>`. -/
+noncomputable def GrowObjs.all (c : Ctx) (M : Memo) (π : Place) : List RoomLedger.SObj :=
+  match π.expr with
+  | .boolean _ | .number _ | .text _ | .self => GrowObjs.leaf π
+  | .name _ | .binder _ => GrowObjs.nameBinder π
+  | .project .. => GrowObjs.project M π
+  | .apply .. => GrowObjs.apply π
+  | .given .. => GrowObjs.given c M π
+  | .unit _ | .sizeOf .. => GrowObjs.unitFrames M π ++ stepObjs c M π
+  | .prim .. | .range .. | .lower _ | .upper _ | .member .. | .and _ | .or _ | .violate ..
+  | .lookup .. => stepObjs c M π
+  | .choose .. => []
+  | .list .. | .append .. => GrowObjs.listAppend M π ++ stepObjs c M π
+  | .map .. => GrowObjs.map M π ++ stepObjs c M π
+  | .filter .. | .sort .. => GrowObjs.filterSort M π ++ stepObjs c M π
+  | .find .. => GrowObjs.find M π ++ stepObjs c M π
+  | .any .. | .all .. => GrowObjs.anyAll M π ++ stepObjs c M π
+  | .sum .. | .product .. => GrowObjs.sumProduct c M π ++ stepObjs c M π
+  | .top .. => GrowObjs.top M π ++ stepObjs c M π
+  | .first _ | .last _ => GrowObjs.firstLast M π ++ stepObjs c M π
+  | .unique _ | .index _ => GrowObjs.keyed c M π ++ GrowObjs.raiseAll c M π ++ stepObjs c M π
+
+/-- **The cells that the rule of a place adds besides its objects**: the 7 of the raises of a
+`given` (`StepRefinesGrow.given`), none at any other place. -/
+def growFlat (π : Place) : Nat :=
+  match π.expr with
+  | .given .. => 7
+  | _ => 0
+
+/-- **The cells of the rule of every place, relative to the objects it interns.** -/
+def StepRefinesGrow : Prop :=
+  StepRefinesGrow.leaf ∧ StepRefinesGrow.nameBinder ∧ StepRefinesGrow.project ∧
+  StepRefinesGrow.apply ∧ StepRefinesGrow.given ∧ StepRefinesGrow.unitSize ∧ StepRefinesGrow.prim ∧
+  StepRefinesGrow.strictOps ∧ StepRefinesGrow.junction ∧ StepRefinesGrow.choose ∧
+  StepRefinesGrow.violate ∧ StepRefinesGrow.listAppend ∧ StepRefinesGrow.map ∧
+  StepRefinesGrow.filter ∧ StepRefinesGrow.sort ∧ StepRefinesGrow.find ∧ StepRefinesGrow.anyAll ∧
+  StepRefinesGrow.sumProduct ∧ StepRefinesGrow.top ∧ StepRefinesGrow.firstLast ∧
+  StepRefinesGrow.keyed ∧ StepRefinesGrow.lookup
+
+/-- **The cells of the rule of any place**: `StepGrowAt` at the objects `GrowObjs.all` and the flat
+charge `growFlat`, for every expression. -/
+def StepGrowAll : Prop := StepGrowAt GrowObjs.all (fun _ π => growFlat π) (fun _ => True)
 
 /-! ## The helpers of the rule that read the memo -/
 

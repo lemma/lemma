@@ -146,9 +146,12 @@ inductive Demands (w : World) : Place → Place → Prop where
       (hw : WalkDem w (ToUnit f.1) ρ) : Demands w π ρ
 
 /-- One step of the demand from a place whose record is asked for: what its canonical place
-demands, or a walk to a root that canonicalizing it meets. -/
+demands, a walk to a root that canonicalizing it meets, or the canonical place of a global read
+of its canonical place (`OpenRead`; `close` records it, `Machine::globals`: the places of a
+`Globals` are the canonical places of the global reads, at the first roots of their classes). -/
 def Step (w : World) (ch : Key → Key) (ρ σ : Place) : Prop :=
-  (∃ π, Canon w ch 0 ρ π ∧ Demands w π σ) ∨ (∃ R, Meets w ch 0 ρ R ∧ WalkDem w (ToRoot R) σ)
+  (∃ π, Canon w ch 0 ρ π ∧ Demands w π σ) ∨ (∃ R, Meets w ch 0 ρ R ∧ WalkDem w (ToRoot R) σ) ∨
+    (∃ π τ, Canon w ch 0 ρ π ∧ OpenRead w π τ ∧ Canon w ch 0 τ σ)
 
 /-- The places whose records `query` (`close`, both closures: `Pending` follows a subset of the
 reads that `Reaches` follows, and routes every read) and `ensure` ask for, from the entry `π₀`. -/

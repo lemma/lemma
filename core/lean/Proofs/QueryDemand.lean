@@ -112,8 +112,10 @@ theorem env_widening (hS : Setup c A L) : Env (c.widening A L) A L where
   branch := QueryFinite.finW_branch hS
   wlaws h := wlaws_widening hS h
   scope := hS.ann ▸ hS.planned.haccepted.hscope
+  shaped := hS.ann ▸ hS.planned.haccepted.hshaped
   ann := hS.ann
   openKey _ hk := hk.2.2
+  typed := hS.planned.haccepted.htyped
 
 theorem env_accepting (hS : Setup c A L) : Env (c.accepting A L) A L where
   hyp := TS.hyp_accepting hS _
@@ -121,8 +123,10 @@ theorem env_accepting (hS : Setup c A L) : Env (c.accepting A L) A L where
   branch := QueryFinite.finW_branchA hS
   wlaws h := wlaws_accepting h
   scope := hS.ann ▸ hS.planned.haccepted.hscope
+  shaped := hS.ann ▸ hS.planned.haccepted.hshaped
   ann := hS.ann
   openKey _ hk := hk
+  typed := hS.planned.haccepted.htyped
 
 /-- **G1 for the demand, the widening world**: from the place of an entry of an answer, the places
 whose records `query` asks for, the canonical places it computes, and the places whose records

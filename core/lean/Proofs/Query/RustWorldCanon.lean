@@ -174,7 +174,7 @@ def CInv (nodes : List ir.program.Node) (w : World) (wid : Bool) (g : Nat → Na
     (ps0 : List Place) (T0 : List Key) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (cur : eval.outcome.Place) (swaps : alloc.vec.Vec eval.query.canon.Swap) (start : Usize)
     (more : Bool) : Prop :=
-  HeapExtends heap0 heap ∧ WfHeap nodes heap ∧ W.ctx = W0.ctx ∧ Keeps W0 W ∧
+  HeapExtends heap0 heap ∧ WfHeap nodes heap ∧ CellsSmall heap ∧ W.ctx = W0.ctx ∧ KeepsR W0 W ∧
   ∃ ps T π ks, ps0 <+: ps ∧ G T ∧ WorldRep nodes heap W w wid ps T ∧ PlaceRep nodes heap cur π ∧
     SwapsRep heap swaps.val ks ∧ canonOf ks ρ = π ∧ SwapsOk w ks ρ ∧ Loop w T 0 ρ start.val π ∧
     (more = false → ∀ n, RootAt (Place.path π) n → n ≤ start.val) ∧
@@ -195,7 +195,8 @@ def CPost (nodes : List ir.program.Node) (w : World) (wid : Bool) (g : Nat → N
     (heap0 : eval.heap.Heap) (ps0 : List Place) (T0 : List Key)
     (y : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap) :
     Prop :=
-  HeapExtends heap0 y.2.2 ∧ WfHeap nodes y.2.2 ∧ y.2.1.ctx = W0.ctx ∧ Keeps W0 y.2.1 ∧
+  HeapExtends heap0 y.2.2 ∧ WfHeap nodes y.2.2 ∧ CellsSmall y.2.2 ∧ y.2.1.ctx = W0.ctx ∧
+  KeepsR W0 y.2.1 ∧
   ∃ ps T, ps0 <+: ps ∧ G T ∧ WorldRep nodes y.2.2 y.2.1 w wid ps T ∧
     load y.2.1 y.2.2 ps ≤ (turnF g)^[(Place.path ρ).length + 1] (load W0 heap0 ps0) ∧
     T.length ≤ T0.length + (Place.path ρ).length + 1 ∧
@@ -211,7 +212,8 @@ theorem worldRep_renamer {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (h : WorldRep nodes heap W w wid ps T) {r : eval.query.canon.Renamer}
     (hr : RenamerRep nodes heap r) : WorldRep nodes heap { W with renamer := r } w wid ps T :=
   ⟨h.kind, h.table, h.canonLen, h.swapsLen, h.finishedLen, h.waitingLen, h.askedLen, h.undecided,
-    h.canon, h.finished, h.classes, h.reached, hr, h.swapsLe⟩
+    h.canon, h.finished, h.classes, h.reached, hr, h.swapsLe, h.askedDem, h.askedFin, h.depths,
+    h.rowsLimit, h.depthLimit, h.askedNodup, h.globals, h.finCanon, h.canonFin⟩
 
 /-! ## A turn of the loop -/
 
@@ -225,7 +227,7 @@ with a place of the walk to it, or swaps it for its representative when they dif
 after the representative. -/
 theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World} {wid : Bool}
     {g : Nat → Nat} {G : List Key → Prop} {ρ : Place} (hg : Grows g)
-    (hK : KidsSpec nodes g)
+    (hK : KidsSpec nodes g) (h64 : Usize.max = 2 ^ 64 - 1)
     (hM : CanonModel w wid G ρ) {W0 : eval.query.world.World} {heap0 : eval.heap.Heap}
     {ps0 : List Place} {T0 : List Key} (hwalk : WalkSpec nodes W0.ctx w wid g)
     (hreq : RequestRep heap0 W0.ctx.request w.ctx.req) (hsite : SiteSpec nodes W0.ctx w)
@@ -244,8 +246,8 @@ theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : Worl
       | .cont x' => (∃ W' heap' cur' swaps' start' more', x' = ctup W' heap' cur' swaps' start' more' ∧
           CInv nodes w wid g G ρ W0 heap0 ps0 T0 W' heap' cur' swaps' start' more') ∧
           cmeasure nodes x' < cmeasure nodes (ctup W heap cur swaps start true) ⦄ := by
-  obtain ⟨hext, hw, hctx, hkp, ps, T, π, ks, hps, hG, h, hcur, hsw, hcan, hok, hl, -, hst, hm, hload,
-    hT, hR, hks⟩ := hI
+  obtain ⟨hext, hw, hcs, hctx, hkp, ps, T, π, ks, hps, hG, h, hcur, hsw, hcan, hok, hl, -, hst, hm,
+    hload, hT, hR, hks⟩ := hI
   have hF := grows_turnF hg
   have hS := grows_stepF hg
   have hk1 : (Place.path ρ).length - ((Place.path π).length - start.val) ≤
@@ -288,7 +290,7 @@ theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : Worl
   cases o with
   | none =>
     rw [spec_ok]
-    refine ⟨⟨W, heap, cur, swaps, start, false, rfl, hext, hw, hctx, hkp, ps, T, π, ks, hps, hG, h,
+    refine ⟨⟨W, heap, cur, swaps, start, false, rfl, hext, hw, hcs, hctx, hkp, ps, T, π, ks, hps, hG, h,
       hcur,
       hsw, hcan, hok, hl, fun _ n hr => ?_, hst, hm, hload, hT, hR, hks⟩, ?_⟩
     · have := hnone rfl n hr
@@ -309,10 +311,11 @@ theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : Worl
       rw [hs1v]
       simpa [List.slice] using List.forall₂_take len.val hsegs
     have hs1len : s1.val.length = len.val := by simpa using hs1l
-    have hpo := spec_and (path_of_spec heap hw s1 _ hs1 (by omega))
+    have hpo := spec_and (path_of_small_spec heap hw s1 _ hs1 (by omega))
       (hK.1 heap s1 _ hw hs1 (by omega))
     refine spec_bind hpo ?_
-    rintro ⟨root, heap1⟩ ⟨⟨hext1, hw1, hroot, hlen1⟩, hk1⟩
+    rintro ⟨root, heap1⟩ ⟨⟨hext1, hw1, hroot, hlen1, hcs1⟩, hk1⟩
+    replace hcs1 := hcs1 hcs
     change HeapExtends heap heap1 at hext1
     change WfHeap nodes heap1 at hw1
     change PathRep heap1 root.val _ at hroot
@@ -330,11 +333,12 @@ theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : Worl
         stepF g (stepF g (stepF g (stepF g (load W heap ps)))) := hS.1 (hS.1 (hS.1 hld1))
     have hcr5 : stepF g (stepF g (stepF g (load W heap1 ps))) ≤ turnF g (load W heap ps) := by
       rw [hT5]; exact le_trans hcr hL5
-    step with class_root_spec hn hg hK hw1 (by rw [hctx]; exact hwalk)
+    step with class_root_small_spec hn hg hK hw1 (by rw [hctx]; exact hwalk)
       (by rw [hctx]; exact gv_requestRep_ext (heapExtends_trans hext hext1) hreq)
       (by rw [hctx]; exact hsite) h1 hroot hex hwid'
-      (by omega) (by omega) (by omega) as ⟨r2, self, heap2, hext2, hw2, hctx2, hkp2, hrl2, ps', hps',
-        hlen2, hres⟩
+      (by omega) (by omega) (by omega) as ⟨r2, self, heap2, hext2, hw2, hcs2, hctx2, hkp2, hrl2, ps',
+        hps', hlen2, hres⟩
+    replace hcs2 := hcs2 hcs1
     have hhe2 := heapExtends_trans hext (heapExtends_trans hext1 hext2)
     have hL2l : load self heap2 ps' ≤ stepF g (stepF g (stepF g (stepF g (load W heap ps)))) := by
       omega
@@ -349,7 +353,7 @@ theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : Worl
     | Err q =>
       obtain ⟨h2, σ, hσ, hwd, hun⟩ := hres
       simp only [branch_err', bind_ok, from_residual_err', spec_ok]
-      exact ⟨hhe2, hw2, hctx2.trans hctx, keeps_trans hkp hkp2, ps', T, hps.trans hps', hG, h2,
+      exact ⟨hhe2, hw2, hcs2, hctx2.trans hctx, keepsR_trans hkp hkp2, ps', T, hps.trans hps', hG, h2,
         hroom2, hT2, hR2, π,
         start.val, len.val, σ, hl, hf, hσ, hwd, hun⟩
     | Ok val =>
@@ -382,8 +386,8 @@ theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : Worl
         rw [next_self hrep, hrep, hRlen] at hloop
         have hloop' : Loop w (ins w T ((Place.path π).take len.val)) 0 ρ
             (alloc.vec.Vec.len v7).val π := by rw [hv7len]; exact hloop
-        refine ⟨⟨self, heap2, cur, swaps, alloc.vec.Vec.len v7, true, rfl, hhe2, hw2,
-          hctx2.trans hctx, keeps_trans hkp hkp2, ps', ins w T ((Place.path π).take len.val), π, ks,
+        refine ⟨⟨self, heap2, cur, swaps, alloc.vec.Vec.len v7, true, rfl, hhe2, hw2, hcs2,
+          hctx2.trans hctx, keepsR_trans hkp hkp2, ps', ins w T ((Place.path π).take len.val), π, ks,
           hps.trans hps', hG',
           h2, hcur2, hsw2, hcan, hok, hloop', fun h => absurd h (by simp), by omega, by omega,
           ?_, by omega, by omega, by omega⟩, ?_⟩
@@ -408,7 +412,11 @@ theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : Worl
           rw [hT5]; exact hS.1 hL2l
         have hs2 : Stands nodes heap2 cur.frame.val :=
           Or.inr (Or.inr (Or.inr (Or.inr ⟨_, hcur2.1⟩)))
-        step with all_below_spec hw2 cur.frame root hs2 hroot2 (by omega) (by omega) as ⟨b, hb⟩
+        have hkA : kidsSum heap2 heap2.cells.val.length + 1 ≤ Usize.max := by omega
+        have hkF : kidsSum heap2 (cur.frame.val + 1) ≤ kidsSum heap2 heap2.cells.val.length :=
+          kidsSum_mono heap2 (show cur.frame.val + 1 ≤ heap2.cells.val.length from stands_lt hs2)
+        step with all_below_spec hw2 cur.frame root hs2 hroot2
+          (kidsFit_mono (kidsFit_of_small h64 hcs2 _) le_rfl (Nat.zero_le 2)) as ⟨b, hb⟩
         have hbt : b = true := hb.mpr (allBelow_of_oP hw2 hcur2 hbR)
         subst hbt
         simp only [massert, ↓reduceIte, bind_ok]
@@ -440,9 +448,9 @@ theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : Worl
         have hrM : self.renamer.memo.entries.val.length + cur.frame.val + 2 ≤ Usize.max := by omega
         have hinc := Ren.incomparable hOne
         refine spec_bind (spec_and (place_spec (s := { a := root, b := val }) hw2 hn h2.renamer
-          hroot2 hval hinc hcur2 hrS hrC hrM) (kids_place hK (s := { a := root, b := val }) hw2 hn
+          hroot2 hval hinc hcur2 (kidsFit_of_small h64 hcs2 _) hrC hrM) (kids_place hK (s := { a := root, b := val }) hw2 hn
           h2.renamer hroot2 hval hinc hcur2 hrS hrC hrM)) ?_
-        rintro ⟨cur2, r3, heap4⟩ ⟨⟨hext4, hw4, hr4, -, hcur4, hlen4, hmem4⟩, hk4⟩
+        rintro ⟨cur2, r3, heap4⟩ ⟨⟨hext4, hw4, hr4, -, hcur4, hlen4, hmem4, hcs4⟩, hk4⟩
         have hval4 := heapExtends_path hext4 hval
         step with Encode.path_segments_spec heap4 hw4 val _ hval4 as ⟨v7, hv7, hv7l⟩
         have hv7len : (alloc.vec.Vec.len v7).val =
@@ -492,8 +500,8 @@ theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : Worl
         have hT4 : (ins w T ((Place.path π).take len.val)).length ≤
             T0.length + ((Place.path ρ).length - ((Place.path π).length - len.val)) := by omega
         refine ⟨⟨{ self with renamer := r3 }, heap4, cur2, swaps2, alloc.vec.Vec.len v7, true, rfl,
-          heapExtends_trans hhe2 hext4, hw4, hctx2.trans hctx,
-          keeps_trans hkp (keeps_trans hkp2 (keeps_same rfl rfl rfl rfl)), ps',
+          heapExtends_trans hhe2 hext4, hw4, hcs4 hcs2, hctx2.trans hctx,
+          keepsR_trans hkp (keepsR_trans hkp2 (keepsR_same rfl rfl rfl rfl rfl rfl rfl rfl)), ps',
           ins w T ((Place.path π).take len.val), rP (swapK ((Place.path π).take len.val)
             (firstMet w (ins w T ((Place.path π).take len.val)) ((Place.path π).take len.val))) π,
           ks ++ [((Place.path π).take len.val,
@@ -606,7 +614,8 @@ theorem worldRep_decide {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     by_contra h4
     exact h3 (by rw [hCo i h1 h4]; exact h2)
   refine ⟨h.kind, h.table, ?_, ?_, h.finishedLen, h.waitingLen, h.askedLen, ?_, ?_, h.finished,
-    h.classes, h.reached, h.renamer, ?_⟩
+    h.classes, h.reached, h.renamer, ?_, h.askedDem, h.askedFin, h.depths, h.rowsLimit,
+    h.depthLimit, h.askedNodup, h.globals, ?_, ?_⟩
   · show C.val.length = ps.length
     rw [hC]; split <;> simp [h.canonLen]
   · show S.val.length = ps.length
@@ -684,6 +693,34 @@ theorem worldRep_decide {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       exact hks
     · rw [hSo i h1] at hv
       exact h.swapsLe i π1 v hπ1 hv
+  · intro i hfi
+    show ∃ j : Usize, C.val[i]? = some (some j)
+    by_cases h1 : i = id.val
+    · subst h1; exact ⟨c, hCid⟩
+    · by_cases h2 : i = c.val
+      · subst h2; exact ⟨c, hCc⟩
+      · rw [hCo i h1 h2]; exact h.finCanon i hfi
+  · intro i j hfi hcj
+    change C.val[i]? = some (some j) at hcj
+    show W.finished.val[j.val]? = some true
+    by_cases h1 : i = id.val
+    · subst h1
+      rw [hCid] at hcj
+      cases hcj
+      obtain ⟨j0, hj0⟩ := h.finCanon id.val hfi
+      obtain ⟨π1, π2, -, -, e1, e2, -, -, -, -, -, hd'⟩ := h.canon id.val j0 hj0
+      rw [hid] at e1
+      cases e1
+      have e : c = j0 := id_eq_of_place hnd hc (by rw [done_unique hd hd']; exact e2)
+      subst e
+      exact h.canonFin id.val c hfi hj0
+    · by_cases h2 : i = c.val
+      · subst h2
+        rw [hCc] at hcj
+        cases hcj
+        exact hfi
+      · rw [hCo i h1 h2] at hcj
+        exact h.canonFin i j hfi hcj
 
 /-- The decision of `canonicalize` keeps what `ensure` relies on: a place decided before is
 decided as it was (the place `ρ` of `id` as its canonical place, by `done_unique`). -/
@@ -691,15 +728,19 @@ theorem keeps_decide {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {W W1 : eval.query.world.World} {w : World} {wid : Bool} {ps : List Place} {T : List Key}
     (h : WorldRep nodes heap W1 w wid ps T) {id c : Usize} {ρ π : Place}
     (hid : ps[id.val]? = some ρ) (hc : ps[c.val]? = some π) (hd : Done w T ρ π)
-    (hk : Keeps W W1) {C : alloc.vec.Vec (Option Usize)}
+    (hk : KeepsR W W1) {C : alloc.vec.Vec (Option Usize)}
     (hC : C.val = if (W1.canon.val.set id.val (some c))[c.val]? = some none then
       (W1.canon.val.set id.val (some c)).set c.val (some c) else W1.canon.val.set id.val (some c))
     {W2 : eval.query.world.World} (h1 : W2.finished = W1.finished) (h2 : W2.canon = C)
-    (h3 : W2.waiting = W1.waiting) (h4 : W2.wanted = W1.wanted) : Keeps W W2 := by
+    (h3 : W2.waiting = W1.waiting) (h4 : W2.wanted = W1.wanted) (h5 : W2.asked = W1.asked)
+    (h6 : W2.table.records = W1.table.records) (h7 : W2.globals = W1.globals)
+    (h8 : W2.global_sets = W1.global_sets) :
+    KeepsR W W2 := by
   have hnd := h.table.2.1
-  obtain ⟨k1, k2, ⟨k, k3⟩, k4⟩ := hk
-  refine ⟨fun i hi => by rw [h1]; exact k1 i hi, fun i j hi => ?_, ⟨k, by rw [h3]; exact k3⟩,
-    by rw [h4]; exact k4⟩
+  obtain ⟨⟨⟨k1, k2, ⟨k, k3⟩, k4⟩, k5⟩, k6, k7, k8⟩ := hk
+  refine ⟨⟨⟨fun i hi => by rw [h1]; exact k1 i hi, fun i j hi => ?_, ⟨k, by rw [h3]; exact k3⟩,
+    by rw [h4]; exact k4⟩, fun i v hi hv => by rw [h5]; exact k5 i v hi hv⟩,
+    fun i r hi hr => by rw [h6]; exact k6 i r hi hr, h7.trans k7, h8.trans k8⟩
   have hi1 := k2 i j hi
   rw [h2]
   have hidl : id.val < W1.canon.val.length := by
@@ -746,8 +787,8 @@ theorem canon_end {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World
       match r with
       | .done y => CPost nodes w wid g G ρ id W0 heap0 ps0 T0 y
       | .cont _ => False ⦄ := by
-  obtain ⟨hext, hw, hctx, hkp, ps, T, π, ks, hps, hG, h, hcur, hsw, hcan, hok, hl, hroots, hst, hm,
-    hload, hT, hR, hks⟩ := hI
+  obtain ⟨hext, hw, hcs, hctx, hkp, ps, T, π, ks, hps, hG, h, hcur, hsw, hcan, hok, hl, hroots, hst,
+    hm, hload, hT, hR, hks⟩ := hI
   have hF := grows_turnF hg
   have hd : Done w T ρ π := ⟨start.val, hl, hroots rfl⟩
   have hcc := hM.2 T π hG hd
@@ -770,7 +811,7 @@ theorem canon_end {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World
   unfold eval.query.world.World.canonicalize_loop.body
   simp only [Bool.false_eq_true, ↓reduceIte]
   step with world_id_spec hn hw h hcur (by omega) as ⟨c, W1, ps2, hps2, hc2, h1, hpad, hpre⟩
-  have hkpad := keeps_padded hpad
+  have hkpad := keepsR_padded hpad
   obtain ⟨t, cc, ss, f, wt, a, rfl, hcc', hss', -⟩ := hpad
   have hid2 : ps2[id.val]? = some ρ :=
     getElem?_of_prefix (hps.trans hpre) hid
@@ -824,7 +865,8 @@ theorem canon_end {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World
           (cc.val.set id.val (some c)).set c.val (some c) else cc.val.set id.val (some c) := by
       rw [alloc.vec.Vec.set_val_eq, alloc.vec.Vec.set_val_eq]
       simp only [ho, ↓reduceIte]
-    refine ⟨hext, hw, hctx, keeps_trans hkp (keeps_decide h1 hid2 hc2 hd hkpad hC rfl rfl rfl rfl),
+    refine ⟨hext, hw, hcs, hctx,
+      keeps_decide h1 hid2 hc2 hd (keepsR_trans hkp hkpad) hC rfl rfl rfl rfl rfl rfl rfl rfl,
       ps2, T, hps.trans hpre, hG, worldRep_decide h1 hid2 hc2 hd hcc hsw
       hcan hok hks' hC hS, hroom', hT', hR', π, c, hd, ?_, hc2⟩
     show (alloc.vec.Vec.set (alloc.vec.Vec.set cc id (some c)) c (some c)).val[id.val]? = _
@@ -837,7 +879,8 @@ theorem canon_end {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World
       rw [alloc.vec.Vec.set_val_eq, ho]
       simp
     rw [spec_ok]
-    refine ⟨hext, hw, hctx, keeps_trans hkp (keeps_decide h1 hid2 hc2 hd hkpad hC rfl rfl rfl rfl),
+    refine ⟨hext, hw, hcs, hctx,
+      keeps_decide h1 hid2 hc2 hd (keepsR_trans hkp hkpad) hC rfl rfl rfl rfl rfl rfl rfl rfl,
       ps2, T, hps.trans hpre, hG, worldRep_decide h1 hid2 hc2 hd hcc hsw
       hcan hok hks' hC hS, hroom', hT', hR', π, c, hd, ?_, hc2⟩
     show (alloc.vec.Vec.set cc id (some c)).val[id.val]? = _
@@ -850,11 +893,11 @@ theorem canon_end {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World
 met at a state of it, within the room. -/
 theorem canonicalize_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World}
     {wid : Bool} {g : Nat → Nat} {G : List Key → Prop} {ρ : Place} (hg : Grows g)
-    (hK : KidsSpec nodes g)
+    (hK : KidsSpec nodes g) (h64 : Usize.max = 2 ^ 64 - 1)
     (hM : CanonModel w wid G ρ) {W : eval.query.world.World} {heap : eval.heap.Heap}
     {ps : List Place} {T : List Key} (hwalk : WalkSpec nodes W.ctx w wid g)
     (hreq : RequestRep heap W.ctx.request w.ctx.req)
-    (hsite : SiteSpec nodes W.ctx w) (hw : WfHeap nodes heap)
+    (hsite : SiteSpec nodes W.ctx w) (hw : WfHeap nodes heap) (hcs : CellsSmall heap)
     (h : WorldRep nodes heap W w wid ps T) (hG : G T) {id : Usize} (hid : ps[id.val]? = some ρ)
     (hroomF : (turnF g)^[(Place.path ρ).length + 1] (load W heap ps) + 2 ≤ Usize.max)
     (hroomT : T.length + (Place.path ρ).length + 3 ≤ Usize.max)
@@ -870,7 +913,7 @@ theorem canonicalize_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) {w
     dsimp only [ctup]
     cases more' with
     | true =>
-      refine spec_mono (canon_turn hn hg hK hM hwalk hreq hsite hroomF hroomT hroomR id hI) ?_
+      refine spec_mono (canon_turn hn hg hK h64 hM hwalk hreq hsite hroomF hroomT hroomR id hI) ?_
       rintro (y | x') hr
       · exact hr
       · dsimp only [ctup] at hr
@@ -881,7 +924,7 @@ theorem canonicalize_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) {w
       · exact hy.elim
       · exact hy
   · refine ⟨W, heap, cur, alloc.vec.Vec.new eval.query.canon.Swap, 0#usize, true, rfl,
-      heapExtends_refl heap, hw, rfl, keeps_refl W, ps, T, ρ, [], List.prefix_refl _, hG, h, hcur,
+      heapExtends_refl heap, hw, hcs, rfl, keepsR_refl W, ps, T, ρ, [], List.prefix_refl _, hG, h, hcur,
       .nil, rfl,
       trivial, .refl, fun h => absurd h (by simp), by simp, by simp, ?_, by simp, by simp, by simp⟩
     simp

@@ -77,8 +77,8 @@ theorem defRoots_length (D : ir.program.Definition) :
 theorem binv_zero_roots {rp : ir.program.Program} {d base : Nat}
     {R R' : List (Option Usize × Usize)} {S : eval.context.ApplicationSearch}
     (h : BInv rp d R 0 base S) : BInv rp d R' 0 base S := by
-  obtain ⟨⟨hw, hl, hfin, hgt, hc, hpart⟩, hcnt, hlen, hle, hiff, htop, hok⟩ := h
-  refine ⟨⟨hw, hl, hfin, hgt, hc, fun n => ?_⟩, hcnt, hlen, hle, fun e => ?_, htop, hok⟩
+  obtain ⟨⟨hw, hl, hsl, hfin, hgt, hc, hpart⟩, hcnt, hlen, hle, hiff, htop, hok, hits⟩ := h
+  refine ⟨⟨hw, hl, hsl, hfin, hgt, hc, fun n => ?_⟩, hcnt, hlen, hle, fun e => ?_, htop, hok, hits⟩
   · have := hpart n
     unfold KeyPartial at this ⊢
     split
@@ -121,7 +121,7 @@ theorem binv_next {rp : ir.program.Program} {d : Nat} {D : ir.program.Definition
     {S : eval.context.ApplicationSearch} (hD : rp.definitions.val[d]? = some D)
     (h : BInv rp d (defRoots D) (defRoots D).length (prefixCount rp d) S) :
     BInv rp (d + 1) [] 0 (prefixCount rp (d + 1)) S := by
-  obtain ⟨⟨hw, hl, hfin, hgt, hc, hpart⟩, hcnt, hlen, hle, hiff, htop, hok⟩ := h
+  obtain ⟨⟨hw, hl, hsl, hfin, hgt, hc, hpart⟩, hcnt, hlen, hle, hiff, htop, hok, hits⟩ := h
   have hC : stampW S.seen.val (d + 1) (fun _ => 1) ≤ reachedCount rp.exprs.nodes.val (defRoots D) :=
     stampW_le_count hlen fun e he => by
       obtain ⟨r, hr, hre⟩ := (hiff e).mp he
@@ -134,9 +134,9 @@ theorem binv_next {rp : ir.program.Program} {d : Nat} {D : ir.program.Definition
     cases hx : S.seen.val[e]? with
     | none => rw [hx] at he; simp at he
     | some x => rw [hx] at he; simp at he; have := hle e x hx; omega
-  refine ⟨⟨hw, hl, fun a n c ha => ?_, fun a n c ha => hgt a n c (by omega),
+  refine ⟨⟨hw, hl, hsl, fun a n c ha => ?_, fun a n c ha => hgt a n c (by omega),
     fun n c hc0 => hgt _ n c (by omega), fun n => ?_⟩, ?_, hlen,
-    fun e x hx => by have := hle e x hx; omega, fun e => ?_, htop, hok⟩
+    fun e x hx => by have := hle e x hx; omega, fun e => ?_, htop, hok, hits⟩
   · rcases Nat.lt_succ_iff_lt_or_eq.mp ha with ha | rfl
     · exact hfin a n c ha
     · have hp := hpart n
@@ -346,7 +346,8 @@ theorem defs_loop_spec (rp : ir.program.Program) (hok : SearchOk rp)
 /-- The search before any walk. -/
 theorem binv_init (rp : ir.program.Program) (kt : eval.table.KeyTable)
     (hkt : kt.entries.val = []) (hw : WfKeyTable kt) (seen : alloc.vec.Vec Usize)
-    (hseen : seen.val = List.replicate rp.exprs.nodes.val.length 0#usize) :
+    (hseen : seen.val = List.replicate rp.exprs.nodes.val.length 0#usize)
+    (hsl : kt.slots.val.length = 16) :
     BInv rp 0 [] 0 (prefixCount rp 0)
       { table := kt, applications := alloc.vec.Vec.new eval.context.Application, seen := seen,
         stack := { items := alloc.vec.Vec.new Usize, top := 0#usize } } := by
@@ -357,9 +358,10 @@ theorem binv_init (rp : ir.program.Program) (kt : eval.table.KeyTable)
     intro e he
     simp only [Stamped, hseen, List.getElem?_replicate] at he
     split at he <;> simp at he
-  refine ⟨⟨hw, by simp [hkt], fun a n c ha => absurd ha (Nat.not_lt_zero _),
+  refine ⟨⟨hw, by simp [hkt], by rw [hsl, hkt]; simp, fun a n c ha => absurd ha (Nat.not_lt_zero _),
     fun a n c _ => hnone a n c, fun n c _ => hnone 0 n c, fun n => ?_⟩, by simp [hkt],
-    by simp [hseen], fun e x hx => ?_, fun e => ?_, rfl, by simp [StackOk]⟩
+    by simp [hseen], fun e x hx => ?_, fun e => ?_, rfl, by simp [StackOk],
+    by simp [alloc.vec.Vec.new, stackCap]⟩
   · unfold KeyPartial
     rw [hnone]
     intro e he
@@ -377,7 +379,7 @@ theorem applicationsRep_of_binv {rp : ir.program.Program} {S : eval.context.Appl
     (h : BInv rp rp.definitions.val.length [] 0 (prefixCount rp rp.definitions.val.length) S)
     (t : eval.context.Tables) (ht : t.application_of = S.table)
     (ha : t.applications = S.applications) : ApplicationsRep rp t := by
-  obtain ⟨⟨hw, -, hfin, hgt, hc, hpart⟩, -⟩ := h
+  obtain ⟨⟨hw, -, -, hfin, hgt, hc, hpart⟩, -⟩ := h
   unfold ApplicationsRep
   rw [ht]
   refine ⟨hw, fun a n c => ?_⟩
@@ -420,7 +422,7 @@ theorem application_table_spec (rp : ir.program.Program) (hok : SearchOk rp) :
     rw [hsv]; simp
   simp only [eval.stacks.IdStack.new, bind_ok]
   step with defs_loop_spec rp hok _ 0#usize (by simp)
-    (binv_init rp kt hkte hktw seen hsv') as ⟨S, hS⟩
+    (binv_init rp kt hkte hktw seen hsv' (Lemma.Bytes.table_new_slots_of_eq hkt)) as ⟨S, hS⟩
   exact applicationsRep_of_binv hS
 
 /-! ## The tables of a prepared program -/

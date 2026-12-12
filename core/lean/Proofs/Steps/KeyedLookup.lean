@@ -1111,7 +1111,7 @@ theorem kd_lookup_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (c : Ctx) (frame : Usize) (Φ : Frame) (vs : Slice Usize) (xs : List Value)
     (hpe : PureEnv ctx heap c)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
-    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
+    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) (hxl : xs.length ≤ 2 ^ 51)
     (hD : ∀ rows vs', xs = .keyed rows :: vs' → Distinct rows)
     (hlast : ∀ rows vs', xs = .keyed rows :: vs' → ∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2) :
     eval.keyed.lookup_out ctx heap frame vs ⦃ r =>
@@ -1241,9 +1241,9 @@ theorem kd_lookup_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
             rw [hrsv, hwsv]; exact hr
           have hsmall : rs.val.length ≤ 2 ^ 30 := by
             have := hsm _ (List.mem_of_getElem? h)
-            simp only at this
+            simp only [CellSmall] at this
             rw [hrsv, HeapSpec.spanOf_length hs]
-            exact this
+            exact this.1
           have hroom : rs.val.length + 2 ≤ Usize.max := by
             have : 2 ^ 30 + 2 ≤ Usize.max := by scalar_tac
             omega
@@ -1267,6 +1267,10 @@ theorem kd_lookup_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
               rw [hv1]
               exact hkv
             obtain ⟨o1, heap1, hr1', hg1, hout⟩ := kdRaise1_proof ctx heap c frame Φ _ _ hpe hΦ hreq
+              (by
+                simp only [List.length_cons] at hxl
+                simp only [HeapSpec.ReqSmall, HeapSpec.reqValueLens, List.mem_singleton, forall_eq]
+                omega)
             rw [hr1']
             refine spec_bind (Pₘ := fun x => x = (o1, heap1)) ((spec_ok _).mpr rfl) ?_
             intro x hx

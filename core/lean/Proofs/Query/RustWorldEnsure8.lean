@@ -1,6 +1,7 @@
 module
 public import Proofs.Query.RustWorldEnsure7
 public import Proofs.Query.RustWorldModel
+public import Proofs.Query.RustWorldElemOp
 
 /-! Part C9a of goal 5, run 5: **`ensure` for the places that the run asks for, and the induction
 on `ν` that joins it with `compute`.**
@@ -78,17 +79,30 @@ noncomputable def QD (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
     (he : e ∈ es) : Finset Place :=
   (stack_finite_query hS hT he).toFinset
 
+/-- **The canonical place of a place asked for in the run of `query` is reached and good.** -/
+theorem reachedGood_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+    (he : e ∈ es) (T : List Key) (a c' : Place) (hR : QRun c A L e T) (ha : QAsk c A L e T a)
+    (hd : Done (c.widening A L) T a c') :
+    OutcomeReach.Reached (c.widening A L) A c' ∧ GoodP (c.widening A L) A c' := by
+  have E := env_widening hS
+  obtain ⟨hg, hF⟩ := (asked_query hS hT he).1 T (run_query hS hT he hR).1 e.place .entry
+  obtain ⟨hG, hch, -, -, -, hcan, -⟩ := run_query hS hT he hR
+  exact ⟨⟨c, L, es, e, hS, Or.inl rfl, hT, he, OutcomeReach.reaching_demCanon hch (hcan a c' ha hd).1⟩,
+    (same_canon E hG hg hF ha hd).1⟩
+
 /-- **The steps of `advance` in the run of `query`**: a place on the walk of a place asked for is
 asked for and lower; a canonical place is as high; what a canonical place demands is asked for and
 lower. -/
 theorem askSteps_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : AskSteps (c.widening A L) A (QRun c A L e) (QAsk c A L e) := by
+    (he : e ∈ es)
+    (hP : ElemProv (c.widening A L) (QRun c A L e) (QAsk c A L e)) :
+    AskSteps (c.widening A L) A (QRun c A L e) (QAsk c A L e) := by
   have E := env_widening hS
   have hgF : ∀ T, QRun c A L e T → GoodP (c.widening A L) A e.place ∧
       HoldF (Region (c.widening A L)) e.place.frame := fun T hR =>
     (asked_query hS hT he).1 T (run_query hS hT he hR).1 e.place .entry
   refine ⟨fun T ρ π σ s n hR hρ hl hf hw => ?_, fun T ρ c' hR hρ hd => ?_,
-    fun T ρ c' σ hR hρ hd _ hq => ?_⟩
+    fun T ρ c' σ hR hρ hd _ hq => ?_, fun T ρ c' σ hR hρ hd _ hq => ?_⟩
   · obtain ⟨hg, hF⟩ := hgF T hR
     exact ⟨.walk hρ hl hf hw, (lower_walk E (run_query hS hT he hR).1 hg hF hρ hl hf hw).2⟩
   · obtain ⟨hg, hF⟩ := hgF T hR
@@ -97,13 +111,17 @@ theorem askSteps_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.row
     obtain ⟨hG, hch, -, -, -, hcan, -⟩ := run_query hS hT he hR
     have hgc := (same_canon E hG hg hF hρ hd).1
     exact ⟨.demand hρ hd hq, (step_props E hch hgc (Or.inl ⟨_, (hcan ρ c' hρ hd).2, hq⟩)).2⟩
+  · exact elem_step E (fun T a c' σ _ ha hd hq => .demand ha hd hq) hP
+      (reachedGood_query hS hT he)
+      (fun T ρ hR hρ => ((asked_query hS hT he).1 T (run_query hS hT he hR).1 ρ hρ).1) hR hρ hd hq
 
 /-- **The places asked for in the run of `query` are as `ensure_spec` needs them.** -/
 theorem askOk_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) :
+    (he : e ∈ es)
+    (hP : ElemProv (c.widening A L) (QRun c A L e) (QAsk c A L e)) :
     AskOk (c.widening A L) A true (QRun c A L e) (QAsk c A L e) (QD hS hT he) where
   mono _ _ _ hp h := asked_prefix hp h
-  steps := askSteps_query hS hT he
+  steps := askSteps_query hS hT he hP
   inD T _ hG hσ := (Set.Finite.mem_toFinset _).mpr ⟨T, hG, hσ⟩
   model _ ρ hG hρ := ⟨_, canonModel_query hS hT he ρ, ⟨hG, hρ⟩, fun _ h => h.1⟩
 
@@ -145,9 +163,28 @@ noncomputable def MD (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
     (he : e ∈ es) : Finset Place :=
   (stack_finite_must hS hT he).toFinset
 
+/-- **The canonical place of a place asked for in the run of `must` is reached and good.** -/
+theorem reachedGood_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+    (he : e ∈ es) (T : List Key) (a c' : Place) (hR : MRun c A L e T) (ha : MAsk c A L e T a)
+    (hd : Done (c.accepting A L) T a c') :
+    OutcomeReach.Reached (c.accepting A L) A c' ∧ GoodP (c.accepting A L) A c' := by
+  have E := env_accepting hS
+  have hg : GoodP (c.accepting A L) A e.place :=
+    Lemma.Ir.QueryDepthW.Rank.answer_good_accepting hS _ hT e he
+  have hF := entry_region_accepting hS hT he
+  obtain ⟨hG, hch, -, -, -, hcan, -⟩ := run_must hS hT he hR
+  obtain ⟨σ', hσ', hc'⟩ := (hcan a c' ha hd).1
+  obtain ⟨ρ0, h1, h2⟩ := ha
+  obtain ⟨hg0, hF0⟩ := mustChain_region E hG (firstMet_choice E (goodMet_roots hG)) hg hF
+    (askedMust_chain E hG hg hF h1)
+  exact ⟨⟨c, L, es, e, hS, Or.inr rfl, hT, he,
+    .canon hch (OutcomeReach.reaching_mustDem hch hσ') hc'⟩, (same_canon E hG hg0 hF0 h2 hd).1⟩
+
 /-- **The steps of `advance` in the run of `must`.** -/
 theorem askSteps_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : AskSteps (c.accepting A L) A (MRun c A L e) (MAsk c A L e) := by
+    (he : e ∈ es)
+    (hP : ElemProv (c.accepting A L) (MRun c A L e) (MAsk c A L e)) :
+    AskSteps (c.accepting A L) A (MRun c A L e) (MAsk c A L e) := by
   have E := env_accepting hS
   have hg : GoodP (c.accepting A L) A e.place :=
     Lemma.Ir.QueryDepthW.Rank.answer_good_accepting hS _ hT e he
@@ -157,7 +194,12 @@ theorem askSteps_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
     mustChain_region E hG (firstMet_choice E (goodMet_roots hG)) hg hF
       (askedMust_chain E hG hg hF h1)
   refine ⟨fun T ρ π σ s n hR hρ hl hf hw => ?_, fun T ρ c' hR hρ hd => ?_,
-    fun T ρ c' σ hR hρ hd _ hq => ?_⟩
+    fun T ρ c' σ hR hρ hd _ hq => ?_, fun T ρ c' σ hR hρ hd _ hq => ?_⟩
+  rotate_left 3
+  · refine elem_step E (fun T a c' σ _ ha hd hq => ?_) hP (reachedGood_must hS hT he)
+      (fun T ρ hR hρ => ((asked_must hS hT he).1 T (run_must hS hT he hR).1 ρ hρ).1) hR hρ hd hq
+    obtain ⟨ρ0, h1, h2⟩ := ha
+    exact ⟨ρ0, h1, .demand h2 hd hq⟩
   · have hG := (run_must hS hT he hR).1
     obtain ⟨ρ0, h1, h2⟩ := hρ
     obtain ⟨hg0, hF0⟩ := hgF T ρ0 hG h1
@@ -175,10 +217,11 @@ theorem askSteps_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
 
 /-- **The places asked for in the run of `must` are as `ensure_spec` needs them.** -/
 theorem askOk_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) :
+    (he : e ∈ es)
+    (hP : ElemProv (c.accepting A L) (MRun c A L e) (MAsk c A L e)) :
     AskOk (c.accepting A L) A false (MRun c A L e) (MAsk c A L e) (MD hS hT he) where
   mono _ _ _ hp h := askedM_prefix hp h
-  steps := askSteps_must hS hT he
+  steps := askSteps_must hS hT he hP
   inD T _ hG hσ := (Set.Finite.mem_toFinset _).mpr ⟨T, hG, hσ⟩
   model _ ρ hG hρ := ⟨_, canonModel_must hS hT he ρ, ⟨hG, hρ⟩, fun _ h => h.1⟩
 
@@ -195,14 +238,14 @@ variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {wid : Bool}
 world of the context `ctx`): from a world of the model under a table of `G` with `π` asked for,
 the places waiting higher than `π` and no place wanted, with room, it gives the id of `π`,
 finished, in a world of the model under a larger table of `G`; it keeps the finished places, the
-decisions and the places waiting, leaves no place wanted, and keeps the load, the roots met and the
-table `reached` within `(ensH gc)^[ensN |D|]` of the start. -/
+decisions, the places waiting and the records of the finished places, leaves no place wanted, and
+keeps the load, the roots met and the table `reached` within `(ensH gc)^[ensN |D|]` of the start. -/
 def EnsureAt (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (w : World)
     (A : Annotations) (wid : Bool) (gc : Nat → Nat) (G : List Key → Prop)
     (Ask : List Key → Place → Prop) (D : Finset Place) (π : Place) : Prop :=
   ∀ (W0 : eval.query.world.World) (heap0 : eval.heap.Heap) (ps0 : List Place) (T0 : List Key)
     (p : eval.outcome.Place), W0.ctx = ctx → RequestRep heap0 ctx.request w.ctx.req →
-    WfHeap nodes heap0 → WorldRep nodes heap0 W0 w wid ps0 T0 → G T0 →
+    WfHeap nodes heap0 → CellsSmall heap0 → WorldRep nodes heap0 W0 w wid ps0 T0 → G T0 →
     PlaceRep nodes heap0 p π → Ask T0 π →
     (∀ (i : Nat) (σ : Place), W0.waiting.val[i]? = some true → ps0[i]? = some σ →
       ν w A π < ν w A σ) →
@@ -210,8 +253,8 @@ def EnsureAt (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (w : World)
     (ensH gc)^[ensN D.card] (load W0 heap0 ps0 + 2 + T0.length +
       W0.reached.entries.val.length) + 3 ≤ Usize.max →
     eval.query.world.World.ensure W0 heap0 p ⦃ r =>
-      HeapExtends heap0 r.2.2 ∧ WfHeap nodes r.2.2 ∧ r.2.1.ctx = W0.ctx ∧ KeepsW W0 r.2.1 ∧
-      r.2.1.wanted.val = [] ∧
+      HeapExtends heap0 r.2.2 ∧ WfHeap nodes r.2.2 ∧ CellsSmall r.2.2 ∧ r.2.1.ctx = W0.ctx ∧
+      KeepsW W0 r.2.1 ∧ RecKeep W0 r.2.1 ∧ r.2.1.wanted.val = [] ∧
       ∃ ps T, ps0 <+: ps ∧ T0 <+: T ∧ G T ∧ WorldRep nodes r.2.2 r.2.1 w wid ps T ∧
         ps[r.1.val]? = some π ∧ r.2.1.finished.val[r.1.val]? = some true ∧
         load r.2.1 r.2.2 ps + T.length + r.2.1.reached.entries.val.length ≤
@@ -221,14 +264,38 @@ def EnsureAt (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (w : World)
 /-- `ensure` is right for a place when `compute` is right for the places at most as high that it
 computes (`ensure_spec`, with the premises on the places asked for as `AskOk`). -/
 theorem ensureAt_of (hn : WfExprs nodes) (E : Demand.Env w A L) {gc : Nat → Nat}
-    (hgc : Monotone gc) {π : Place}
+    (hgc : Monotone gc) (h64 : Usize.max = 2 ^ 64 - 1) {π : Place}
     (hC : ComputeSpec nodes ctx w A wid gc G (CompP w A Ask π))
-    (hwalk : WalkSpec nodes ctx w wid kidsG) (hsite : SiteSpec nodes ctx w)
+    (hwalk : WalkSpec nodes ctx w wid ensG) (hsite : SiteSpec nodes ctx w)
     (hA : AskOk w A wid G Ask D) : EnsureAt nodes ctx w A wid gc G Ask D π := by
-  intro W0 heap0 ps0 T0 p hctx hreq hw h hG hp hAsk hwait hwant hroom
+  intro W0 heap0 ps0 T0 p hctx hreq hw hcs h hG hp hAsk hwait hwant hroom
   subst hctx
-  exact ensure_spec hn E hgc hC hwalk hsite hA.mono hA.steps hA.inD hA.model hw h hreq hG hp hAsk
+  exact ensure_spec hn E hgc h64 hC hwalk hsite hA.mono hA.steps hA.inD hA.model hw hcs h hreq hG hp
+    hAsk
     hwait hwant hroom
+
+/-- **The canonical place of the place that `ensure` finished is finished** (C10a's
+`EnsureFinCanon`): under the premises of `EnsureAt`, the id returned has a canonical place, and
+every canonical place it has is finished (`WorldRep.canonFin` of the world after the call, at the
+finished id returned). -/
+theorem ensureAt_finCanon {gc : Nat → Nat} {G : List Key → Prop} {Ask : List Key → Place → Prop}
+    {D : Finset Place} {π : Place} {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
+    {wid : Bool} (h : EnsureAt nodes ctx w A wid gc G Ask D π) :
+    ∀ (W0 : eval.query.world.World) (heap0 : eval.heap.Heap) (ps0 : List Place) (T0 : List Key)
+      (p : eval.outcome.Place), W0.ctx = ctx → RequestRep heap0 ctx.request w.ctx.req →
+      WfHeap nodes heap0 → CellsSmall heap0 → WorldRep nodes heap0 W0 w wid ps0 T0 → G T0 →
+      PlaceRep nodes heap0 p π → Ask T0 π →
+      (∀ (i : Nat) (σ : Place), W0.waiting.val[i]? = some true → ps0[i]? = some σ →
+        ν w A π < ν w A σ) →
+      W0.wanted.val = [] →
+      (ensH gc)^[ensN D.card] (load W0 heap0 ps0 + 2 + T0.length +
+        W0.reached.entries.val.length) + 3 ≤ Usize.max →
+      eval.query.world.World.ensure W0 heap0 p ⦃ r => ∀ j : Usize,
+        r.2.1.canon.val[r.1.val]? = some (some j) → r.2.1.finished.val[j.val]? = some true ⦄ := by
+  intro W0 heap0 ps0 T0 p hctx hreq hw hcs hrep hG hp hAsk hwait hwant hroom
+  refine spec_mono (h W0 heap0 ps0 T0 p hctx hreq hw hcs hrep hG hp hAsk hwait hwant hroom) ?_
+  rintro r ⟨-, -, -, -, -, -, -, ps, T, -, -, -, hr, -, hfin, -⟩ j hj
+  exact hr.canonFin r.1.val j hfin hj
 
 /-! ## The rank of a place -/
 
@@ -252,6 +319,20 @@ theorem rk_lt {σ π : Place} (hσ : σ ∈ D) (h : ν w A σ < ν w A π) : rk 
     rw [Finset.mem_filter] at this
     exact lt_irrefl _ this.2
 
+/-- **What a place computed in a run demands is a place of `D`** (C9b run 14, the room of
+`compute`): the canonical place `π` of a place asked for demands only places asked for
+(`AskSteps.demand`), which are in `D` (`AskOk.inD`). So the places that `World::astep` at `π` asks
+for, distinct and demanded, are at most `D.card` (`astep_spec` with `F := D`). -/
+theorem demands_mem_D (hA : AskOk w A wid G Ask D) {T : List Key} {ρ π σ : Place} (hG : G T)
+    (hρ : Ask T ρ) (hd : Done w T ρ π) (hdd : Done w T π π) (hσ : Demands w π σ) : σ ∈ D :=
+  hA.inD T σ hG (Or.inl (hA.steps.demand T ρ π σ hG hρ hd hdd hσ).1)
+
+/-- At an unknown element, the list place that `compute` recalls is a place of `D`. -/
+theorem elemList_mem_D (hA : AskOk w A wid G Ask D) {T : List Key} {ρ π σ : Place} (hG : G T)
+    (hρ : Ask T ρ) (hd : Done w T ρ π) (hdd : Done w T π π)
+    (hσ : RecordJoin.elemList? π = some σ) : σ ∈ D :=
+  hA.inD T σ hG (Or.inl (hA.steps.elem T ρ π σ hG hρ hd hdd hσ).1)
+
 /-! ## The joint statement -/
 
 /-- **`compute` is right for the place `π`** with the bound `gc`: `ComputeSpec` for `π` alone, the
@@ -266,19 +347,19 @@ def ComputeAt (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (w : World
 theorem computeSpec_mono {gc gc' : Nat → Nat} {P P' : List Key → Place → Prop}
     (hle : ∀ x, gc x ≤ gc' x) (hP : ∀ T π, P' T π → P T π)
     (h : ComputeSpec nodes ctx w A wid gc G P) : ComputeSpec nodes ctx w A wid gc' G P' := by
-  intro W heap ps T p π hctx hreq hw hr hG hp hmem hd hPπ hwait hwant hroom
+  intro W heap ps T p π hctx hreq hw hcs hr hG hp hmem hd hPπ hwait hwant hwt hask hroom
   have hl := hle (load W heap ps)
-  refine spec_mono (h W heap ps T p π hctx hreq hw hr hG hp hmem hd (hP T π hPπ) hwait hwant
-    (by omega)) fun y hy => ?_
+  refine spec_mono (h W heap ps T p π hctx hreq hw hcs hr hG hp hmem hd (hP T π hPπ) hwait hwant
+    hwt hask (by omega)) fun y hy => ?_
   obtain ⟨r, W', heap'⟩ := y
   dsimp only at hy ⊢
-  obtain ⟨h1, h2, h3, h4, ps', T', h5, h6, h7, h8, h9, h10, h11⟩ := hy
-  refine ⟨h1, h2, h3, h4, ps', T', h5, h6, h7, h8, h9.trans hl, by omega, ?_⟩
+  obtain ⟨h1, h2, h2s, h3, h4, h4r, h4', ps', T', h5, h6, h7, h8, h9, h10, h11⟩ := hy
+  refine ⟨h1, h2, h2s, h3, h4, h4r, h4', ps', T', h5, h6, h7, h8, h9.trans hl, by omega, ?_⟩
   cases r with
   | Ok rc => exact h11
   | Err q =>
-    obtain ⟨σ, a1, a2, a3, a4, a5⟩ := h11
-    exact ⟨σ, a1, a2, a3, a4.trans hl, a5⟩
+    obtain ⟨σ, a1, a2, a3, a4, a5, a6⟩ := h11
+    exact ⟨σ, a1, a2, a3, a4.trans hl, a5, a6⟩
 
 /-- **The step that part C9b proves**: `compute` of a place `π` of `D` of rank `n`, with the bound
 `gcs n`, given `ensure` for every place of a rank at most `m < n`, with the bound `gcs m` (a place
@@ -297,17 +378,18 @@ entry of a rank at most `n`. -/
 theorem computeSpec_of_at {gc : Nat → Nat} {n : Nat}
     (h : ∀ τ, rk w A D τ ≤ n → ComputeAt nodes ctx w A wid gc G Ask τ) {π : Place}
     (hπ : rk w A D π ≤ n) : ComputeSpec nodes ctx w A wid gc G (CompP w A Ask π) := by
-  intro W heap ps T p τ hctx hreq hw hr hG hp hmem hd hP hwait hwant hroom
-  exact h τ ((rk_mono hP.1).trans hπ) W heap ps T p τ hctx hreq hw hr hG hp hmem hd ⟨rfl, hP.2⟩
-    hwait hwant hroom
+  intro W heap ps T p τ hctx hreq hw hcs hr hG hp hmem hd hP hwait hwant hwt hask hroom
+  exact h τ ((rk_mono hP.1).trans hπ) W heap ps T p τ hctx hreq hw hcs hr hG hp hmem hd ⟨rfl, hP.2⟩
+    hwait hwant hwt hask hroom
 
 variable {gcs : Nat → Nat → Nat}
 
 /-- **The induction**: from the step, `compute` is right for every place of a rank at most `n`,
 with the bound `gcs n`. -/
 theorem computeAt_all (hn : WfExprs nodes) (E : Demand.Env w A L) (hmono : ∀ n, Monotone (gcs n))
+    (h64 : Usize.max = 2 ^ 64 - 1)
     (hlev : ∀ m n, m ≤ n → ∀ x, gcs m x ≤ gcs n x)
-    (hwalk : WalkSpec nodes ctx w wid kidsG) (hsite : SiteSpec nodes ctx w)
+    (hwalk : WalkSpec nodes ctx w wid ensG) (hsite : SiteSpec nodes ctx w)
     (hA : AskOk w A wid G Ask D) (hstep : ComputeStep nodes ctx w A wid G Ask D gcs) :
     ∀ n π, rk w A D π ≤ n → ComputeAt nodes ctx w A wid (gcs n) G Ask π := by
   intro n
@@ -315,27 +397,28 @@ theorem computeAt_all (hn : WfExprs nodes) (E : Demand.Env w A L) (hmono : ∀ n
   | _ n ih =>
     have hens : ∀ (m : Nat) (σ : Place), m < n → rk w A D σ ≤ m →
         EnsureAt nodes ctx w A wid (gcs m) G Ask D σ := fun m σ hm hσ =>
-      ensureAt_of hn E (hmono m) (computeSpec_of_at (ih m hm) hσ) hwalk hsite hA
+      ensureAt_of hn E (hmono m) h64 (computeSpec_of_at (ih m hm) hσ) hwalk hsite hA
     intro π hπ
     rcases Nat.lt_or_ge (rk w A D π) n with hlt | hge
     · exact computeSpec_mono (hlev _ _ hlt.le) (fun _ _ h => h) (ih _ hlt π le_rfl)
     · have e : rk w A D π = n := le_antisymm hπ hge
-      intro W heap ps T p τ hctx hreq hw hr hG hp hmem hd hP hwait hwant hroom
+      intro W heap ps T p τ hctx hreq hw hcs hr hG hp hmem hd hP hwait hwant hroom
       obtain ⟨hτ, ρ, hρ, hdρ⟩ := hP
       subst hτ
       have hD : τ ∈ D := hA.inD T τ hG (Or.inr ⟨ρ, hρ, hdρ⟩)
-      exact hstep n τ hD e hens W heap ps T p τ hctx hreq hw hr hG hp hmem hd ⟨rfl, ρ, hρ, hdρ⟩
+      exact hstep n τ hD e hens W heap ps T p τ hctx hreq hw hcs hr hG hp hmem hd ⟨rfl, ρ, hρ, hdρ⟩
         hwait hwant hroom
 
 /-- **`ensure` finishes every place asked for, from the step alone** (no premise on `compute`),
 with the bound of the rank of the place. -/
 theorem ensureAt_all (hn : WfExprs nodes) (E : Demand.Env w A L) (hmono : ∀ n, Monotone (gcs n))
+    (h64 : Usize.max = 2 ^ 64 - 1)
     (hlev : ∀ m n, m ≤ n → ∀ x, gcs m x ≤ gcs n x)
-    (hwalk : WalkSpec nodes ctx w wid kidsG) (hsite : SiteSpec nodes ctx w)
+    (hwalk : WalkSpec nodes ctx w wid ensG) (hsite : SiteSpec nodes ctx w)
     (hA : AskOk w A wid G Ask D) (hstep : ComputeStep nodes ctx w A wid G Ask D gcs) (π : Place) :
     EnsureAt nodes ctx w A wid (gcs (rk w A D π)) G Ask D π :=
-  ensureAt_of hn E (hmono _)
-    (computeSpec_of_at (computeAt_all hn E hmono hlev hwalk hsite hA hstep _) le_rfl) hwalk hsite hA
+  ensureAt_of hn E (hmono _) h64
+    (computeSpec_of_at (computeAt_all hn E hmono h64 hlev hwalk hsite hA hstep _) le_rfl) hwalk hsite hA
 
 end Joint
 
@@ -349,50 +432,62 @@ variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {c : Lemma.Ir.C
 /-- **`World::ensure` finishes a place that the run of `query` asks for**, when `compute` is right
 (`ensure_spec` with the premises on `Asked` proven). -/
 theorem ensure_asked_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) (hn : WfExprs nodes) (hgc : Monotone gc) {π : Place}
+    (he : e ∈ es) (hn : WfExprs nodes) (hgc : Monotone gc) (h64 : Usize.max = 2 ^ 64 - 1)
+    {π : Place}
     (hC : ComputeSpec nodes ctx (c.widening A L) A true gc (QRun c A L e)
       (CompP (c.widening A L) A (QAsk c A L e) π))
-    (hwalk : WalkSpec nodes ctx (c.widening A L) true kidsG)
-    (hsite : SiteSpec nodes ctx (c.widening A L)) :
+    (hc : WCtx nodes ctx (c.widening A L))
+    (hsite : SiteSpec nodes ctx (c.widening A L))
+    (hP : ElemProv (c.widening A L) (QRun c A L e) (QAsk c A L e)) :
     EnsureAt nodes ctx (c.widening A L) A true gc (QRun c A L e) (QAsk c A L e) (QD hS hT he) π :=
-  ensureAt_of hn (env_widening hS) hgc hC hwalk hsite (askOk_query hS hT he)
+  ensureAt_of hn (env_widening hS) hgc h64 hC
+    (walkSpec_kidsG (env_widening hS) hn hc true) hsite (askOk_query hS hT he hP)
 
 /-- **`World::ensure` finishes a place that the run of `must` asks for**, when `compute` is
 right. -/
 theorem ensure_askedM_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) (hn : WfExprs nodes) (hgc : Monotone gc) {π : Place}
+    (he : e ∈ es) (hn : WfExprs nodes) (hgc : Monotone gc) (h64 : Usize.max = 2 ^ 64 - 1)
+    {π : Place}
     (hC : ComputeSpec nodes ctx (c.accepting A L) A false gc (MRun c A L e)
       (CompP (c.accepting A L) A (MAsk c A L e) π))
-    (hwalk : WalkSpec nodes ctx (c.accepting A L) false kidsG)
-    (hsite : SiteSpec nodes ctx (c.accepting A L)) :
+    (hc : WCtx nodes ctx (c.accepting A L))
+    (hsite : SiteSpec nodes ctx (c.accepting A L))
+    (hP : ElemProv (c.accepting A L) (MRun c A L e) (MAsk c A L e)) :
     EnsureAt nodes ctx (c.accepting A L) A false gc (MRun c A L e) (MAsk c A L e) (MD hS hT he) π :=
-  ensureAt_of hn (env_accepting hS) hgc hC hwalk hsite (askOk_must hS hT he)
+  ensureAt_of hn (env_accepting hS) hgc h64 hC
+    (walkSpec_kidsG (env_accepting hS) hn hc false) hsite (askOk_must hS hT he hP)
 
 /-- **`World::ensure` finishes a place that the run of `query` asks for, from the step of
 `compute`** (part C9b), with the bound of the rank of the place. -/
 theorem ensure_asked_step (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (hn : WfExprs nodes) (hmono : ∀ n, Monotone (gcs n))
+    (h64 : Usize.max = 2 ^ 64 - 1)
     (hlev : ∀ m n, m ≤ n → ∀ x, gcs m x ≤ gcs n x)
-    (hwalk : WalkSpec nodes ctx (c.widening A L) true kidsG)
+    (hc : WCtx nodes ctx (c.widening A L))
     (hsite : SiteSpec nodes ctx (c.widening A L))
     (hstep : ComputeStep nodes ctx (c.widening A L) A true (QRun c A L e) (QAsk c A L e)
-      (QD hS hT he) gcs) (π : Place) :
+      (QD hS hT he) gcs)
+    (hP : ElemProv (c.widening A L) (QRun c A L e) (QAsk c A L e)) (π : Place) :
     EnsureAt nodes ctx (c.widening A L) A true (gcs (rk (c.widening A L) A (QD hS hT he) π))
       (QRun c A L e) (QAsk c A L e) (QD hS hT he) π :=
-  ensureAt_all hn (env_widening hS) hmono hlev hwalk hsite (askOk_query hS hT he) hstep π
+  ensureAt_all hn (env_widening hS) hmono h64 hlev
+    (walkSpec_kidsG (env_widening hS) hn hc true) hsite (askOk_query hS hT he hP) hstep π
 
 /-- **`World::ensure` finishes a place that the run of `must` asks for, from the step of
 `compute`**, with the bound of the rank of the place. -/
 theorem ensure_askedM_step (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (hn : WfExprs nodes) (hmono : ∀ n, Monotone (gcs n))
+    (h64 : Usize.max = 2 ^ 64 - 1)
     (hlev : ∀ m n, m ≤ n → ∀ x, gcs m x ≤ gcs n x)
-    (hwalk : WalkSpec nodes ctx (c.accepting A L) false kidsG)
+    (hc : WCtx nodes ctx (c.accepting A L))
     (hsite : SiteSpec nodes ctx (c.accepting A L))
     (hstep : ComputeStep nodes ctx (c.accepting A L) A false (MRun c A L e) (MAsk c A L e)
-      (MD hS hT he) gcs) (π : Place) :
+      (MD hS hT he) gcs)
+    (hP : ElemProv (c.accepting A L) (MRun c A L e) (MAsk c A L e)) (π : Place) :
     EnsureAt nodes ctx (c.accepting A L) A false (gcs (rk (c.accepting A L) A (MD hS hT he) π))
       (MRun c A L e) (MAsk c A L e) (MD hS hT he) π :=
-  ensureAt_all hn (env_accepting hS) hmono hlev hwalk hsite (askOk_must hS hT he) hstep π
+  ensureAt_all hn (env_accepting hS) hmono h64 hlev
+    (walkSpec_kidsG (env_accepting hS) hn hc false) hsite (askOk_must hS hT he hP) hstep π
 
 end Specs
 

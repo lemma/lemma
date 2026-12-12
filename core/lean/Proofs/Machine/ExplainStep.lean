@@ -3,6 +3,7 @@ public import Proofs.Machine.Start
 public import Proofs.Steps.SideAnswer
 public import Proofs.Machine.ExplainSub
 public import Proofs.Machine.OrderKeys
+public import Proofs.Bytes.StepLookups
 
 /-! Package M (the machine): what the explanation of a place reads of the finished memo. The rule of
 an entry of the memo, stepped on the memo with the cursor 0, is done and gives the reads of the entry
@@ -36,6 +37,7 @@ theorem explain_step (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.he
     ∃ rs o heap1, eval.steps.step ctx heap memo p 0#usize = .ok (.Done rs o, heap1) ∧
       HeapExtends heap heap1 ∧ WfHeap ctx.program.exprs.nodes.val heap1 ∧ CellsSmall heap1 ∧
       List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1) rs.val e.reads ∧
+      OutcomeRep ctx.program.exprs.nodes.val heap1 o e.outcome ∧
       heap1.cells.val.length ≤ heap.cells.val.length + explCost c e := by
   have hA : IsAnswer c es := henv.2.2.2.2.2.2.1
   have he : e ∈ es := List.mem_of_getElem? hk
@@ -60,9 +62,45 @@ theorem explain_step (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.he
     (hcomp (Memo.ofEntries es) e.reads e.outcome (fun _ _ h => h) hstep hDBe).1 hall
   obtain ⟨hext, hwf, hcs, hsd⟩ := hsound _ _ hst
   have hb := (hsd.2 _ _ hdone).2
-  refine ⟨rs, o, heap1, hst, hext, hwf, hcs, hdone.1, ?_⟩
+  refine ⟨rs, o, heap1, hst, hext, hwf, hcs, hdone.1, hdone.2, ?_⟩
   unfold explCost
   omega
+
+/-- An outcome that stands for a value is a cell that stands for it. -/
+theorem outcomeRep_val_inv {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {o : eval.outcome.Outcome} {x : Value} (h : OutcomeRep nodes heap o (.val x)) :
+    ∃ v : Usize, o = .Val v ∧ ValueRep nodes heap v.val x := by
+  cases h with
+  | val hv => exact ⟨_, rfl, hv⟩
+
+/-- A cell that is an outcome stands for a value. -/
+theorem outcomeRep_Val_inv {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {v : Usize} {o : Outcome} (h : OutcomeRep nodes heap (.Val v) o) :
+    ∃ x : Value, o = .val x ∧ ValueRep nodes heap v.val x := by
+  cases h with
+  | val hv => exact ⟨_, rfl, hv⟩
+
+/-- The rule of an entry of a memo, stepped again, adds no index of a table with keys: a rule adds
+one only when it is done with a table that is a new cell (`step_lookups`), and the table it is done
+with is the outcome of the entry, which the heap already holds (no two cells stand for one value). -/
+theorem step_done_lookups {c : Ctx} {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
+    {heap heap1 : eval.heap.Heap} {memo : eval.outcome.Memo} {p : eval.outcome.Place}
+    {rs : alloc.vec.Vec eval.outcome.Place} {o : eval.outcome.Outcome} {es : List Entry} {k : Nat}
+    {e : Entry} (hst : eval.steps.step ctx heap memo p 0#usize = .ok (.Done rs o, heap1))
+    (hext : HeapExtends heap heap1) (hw1 : WfHeap nodes heap1) (hm : MemoRep c nodes heap memo es)
+    (hk : es[k]? = some e) (ho : OutcomeRep nodes heap1 o e.outcome) :
+    heap1.lookups = heap.lookups := by
+  rcases Lemma.Bytes.Lk.step_lookups hst with h | ⟨rs', v, hs, hv⟩
+  · exact h
+  · exfalso
+    obtain ⟨-, rfl⟩ : rs = rs' ∧ o = .Val v := by simpa using hs
+    obtain ⟨x, -, -, hxo⟩ := forall₂_getElem?_right hm.1 hk
+    obtain ⟨y, hy, hv1⟩ := outcomeRep_Val_inv ho
+    rw [hy] at hxo
+    obtain ⟨u, -, hu⟩ := outcomeRep_val_inv hxo
+    have hlt := hu.lt
+    have e1 := hw1.inv.value _ _ _ (HeapSpec.valueRep_mono (HeapSpec.nodesMono_refl _) hext hu) hv1
+    omega
 
 /-- Two entries of the memo of an answer with one place are one entry. -/
 theorem memo_index_unique {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap.Heap}

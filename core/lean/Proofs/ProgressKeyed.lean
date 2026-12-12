@@ -279,9 +279,9 @@ theorem keyPart_elem (kp : KeyPart) :
   | plain h => cases h <;> simp [KeyPart.elem, Part.elem]
   | range h => cases h <;> simp [KeyPart.elem, Part.elem]
 
-theorem mapM_scOf_exists {Φ : Frame} {out : Expr → Outcome} :
+theorem mapM_scOf_exists {out : Expr → Outcome} :
     ∀ (ks : List Expr) (ps : List KeyPart), ks.length = ps.length →
-      (∀ p ∈ ks.zip ps, ∃ n, OutcomeTy c.prog A Φ (.elem p.2.elem) n (out p.1)) →
+      (∀ p ∈ ks.zip ps, ∀ v, out p.1 = .val v → VSh v (.elem p.2.elem)) →
       ∀ vs, (ks.map out).mapM Outcome.value? = some vs → ∃ r, vs.mapM scOf = some r := by
   intro ks
   induction ks with
@@ -307,42 +307,36 @@ theorem mapM_scOf_exists {Φ : Frame} {out : Expr → Outcome} :
           rw [hr] at hm
           simp at hm
           subst hm
-          obtain ⟨n, hn⟩ := hty (k, kp) (by simp)
-          rw [ho] at hn
-          have hw : w.OfElem kp.elem := by
-            have hE : (∀ s, kp.elem ≠ .inst s) ∧ ∀ d, kp.elem ≠ .row d := by
-              rcases keyPart_elem kp with h | h | h | ⟨m, h⟩ <;> rw [h] <;> simp
-            exact ValTy.ofElem hn hE
+          have hw : w.OfElem kp.elem :=
+            (hty (k, kp) (by simp) w ho).ofElem
+              (by rcases keyPart_elem kp with h | h | h | ⟨m, h⟩ <;> rw [h] <;> simp [Elem.NoInstance])
           obtain ⟨x, hx⟩ := scOf_isSome hw (keyPart_elem kp)
           obtain ⟨r, hr'⟩ := ih ps (by simpa using hl)
             (fun p hp => hty p (List.mem_cons_of_mem _ hp)) vs' hr
           exact ⟨x :: r, by simp [List.mapM_cons, hx, hr']⟩
 
-theorem lookup_ex (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {t : Expr} {ks : List Expr} {d : Nat}
-    {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, .lookup t ks⟩)
-    (h : At c A Φ (.lookup t ks) d Γ ns a T) :
-    ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
-  subst hπ
-  have hπ : (⟨Φ, .lookup t ks⟩ : Place) = ⟨Φ, .lookup t ks⟩ := rfl
-  have hn : (Expr.lookup t ks).bodyOp? = none := rfl
-  have hg : ¬ (Expr.lookup t ks).IsGiven := by simp [Expr.IsGiven]
-  obtain ⟨T', -, hP⟩ := Typed.principal h.2.2
+/-- **The step of `lookup`**, over what it reads: the table is a table and every key a scalar, so
+`lookupOut` has an outcome on the values. -/
+theorem stepG_lookup {Rd : Place → Prop} {Φ : Frame} {t : Expr} {ks : List Expr} {Γ : Scope}
+    (G : StepReads c M Rd Φ (.lookup t ks) Γ) :
+    ∃ rs o, Step c M ⟨Φ, .lookup t ks⟩ rs o ∧ ∀ r ∈ rs, Rd r := by
+  obtain ⟨T, ht⟩ := G.typed
+  obtain ⟨T', -, hP⟩ := Typed.principal ht
   cases hP with
-  | @lookup _ _ s ps ht hl hk hw =>
-    obtain ⟨out, hout⟩ := E.parts_out hπ h hn hg (fun f n args h => by simp at h)
-    have hmem : ∀ p ∈ t :: ks, p ∈ (Expr.lookup t ks).parts := fun p hp => by simpa [Expr.parts] using hp
+  | @lookup _ _ s ps htT hl hk hw =>
+    obtain ⟨out, hout⟩ := G.parts_out rfl (by simp [Expr.IsGiven]) (fun f n args h => by simp at h)
+    have hmem : ∀ p ∈ t :: ks, p ∈ (Expr.lookup t ks).parts := fun p hp => by
+      simpa [Expr.parts] using hp
     have hgets : Gets M ((⟨Φ, t⟩ : Place) :: ks.map fun e => ⟨Φ, e⟩) ((t :: ks).map out) :=
-      gets_map (fun p hp => (hout p (hmem p hp)).1)
+      gets_map (fun p hp => (hout p (hmem p hp)).2.1)
     have hex : ∃ o, strict ((t :: ks).map out) (lookupOut c Φ) = some o := by
       apply strict_exists
       intro vs hm
-      obtain ⟨pa, Tp, hat⟩ := part_at E.setup h hn hg (hmem t (by simp))
-      have h0 := (hout t (hmem t (by simp))).2 pa _ hat.2.1 ht
       simp only [List.map_cons, List.mapM_cons] at hm
       cases ho : out t with
       | violation S hS' => rw [ho] at hm; simp [Outcome.value?] at hm
       | val v0 =>
-        rw [ho] at hm h0
+        rw [ho] at hm
         simp only [Outcome.value?] at hm
         cases hr : (ks.map out).mapM Outcome.value? with
         | none => rw [hr] at hm; simp at hm
@@ -350,23 +344,27 @@ theorem lookup_ex (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {t : Expr} {k
           rw [hr] at hm
           simp at hm
           subst hm
-          simp only [OutcomeTy] at h0
-          cases h0 with
-          | keyed _ _ _ _ _ _ =>
-            obtain ⟨r, hr'⟩ := mapM_scOf_exists (c := c) (A := A) (Φ := Φ) (out := out) ks ps hl
-              (fun p hp => by
-                have hk' : p.1 ∈ ks := (List.of_mem_zip hp).1
-                obtain ⟨pa', Tp', hat'⟩ := part_at E.setup h hn hg (hmem p.1 (List.mem_cons_of_mem _ hk'))
-                exact ⟨_, (hout p.1 (hmem p.1 (List.mem_cons_of_mem _ hk'))).2 pa' _ hat'.2.1 (hk p hp)⟩)
-              vs' hr
-            simp only [lookupOut, hr', Option.map_some]
-            exact ⟨_, rfl⟩
+          obtain ⟨rows, rfl⟩ := (hout t (hmem t (by simp))).2.2 v0 ho _ htT
+          obtain ⟨r, hr'⟩ := mapM_scOf_exists (out := out) ks ps hl
+            (fun p hp v hv => (hout p.1 (hmem p.1 (List.mem_cons_of_mem _ (List.of_mem_zip hp).1))).2.2
+              v hv _ (hk p hp))
+            vs' hr
+          simp only [lookupOut, hr', Option.map_some]
+          exact ⟨_, rfl⟩
     obtain ⟨o, ho⟩ := hex
     refine ⟨_, o, Step.lookup hgets ho, ?_⟩
     intro r hr
     have hr' : r ∈ (t :: ks).map fun e => (⟨Φ, e⟩ : Place) := by simpa using hr
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hr'
-    exact E.spec.part Φ _ p d Γ ns a T M E.inv E.minv h hn hg (fun f n args h => by simp at h) (hmem p hp)
+    exact (hout p (hmem p hp)).1
+
+theorem lookup_ex (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {t : Expr} {ks : List Expr} {d : Nat}
+    {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, .lookup t ks⟩)
+    (h : At c A Φ (.lookup t ks) d Γ ns a T) :
+    ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
+  have G := E.reads hπ h
+  subst hπ
+  exact stepG_lookup G
 
 /-! ## The keyed operations -/
 

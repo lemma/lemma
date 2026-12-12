@@ -488,7 +488,8 @@ theorem find_end {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L :
       (eval.heap.Requirement.Match (alloc.vec.Vec.new Usize)) (.match_ []) := by
     simp [Lists.RequirementRep, ids, alloc.vec.Vec.new]
   obtain ⟨o, heap1, hr, hext, hwf1, hlen1, hsm1, hout⟩ := s1_spec_exists_pair
-    (s1_raise hE.1.1 hE.2.1.2.2.2.2 rfl hwf hprog hroom2 hE.2.2.2.2.2.2.2.2 hΦ hreq)
+    (s1_raise hE.1.1 hE.2.1.2.2.2.2 rfl hwf hprog hroom2 hE.2.2.2.2.2.2.2.2 hΦ hreq
+      (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens]))
   simp only [hrr, hr, Std.bind_ok, uncurry]
   refine (spec_ok _).mpr ?_
   show ScanPost _ heap2 _ _ (eval.outcome.Stepped.Done reads o, heap1)

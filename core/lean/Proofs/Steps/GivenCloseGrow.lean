@@ -34,19 +34,19 @@ theorem gvClassifyGrow_proof (hSite : GvSite) (hSealed : GvSealed) : GvClassifyG
   exact hcl.2.symm
 
 /-- `path_read` of a classified path that is read adds at most three cells for each part of the key
-and three more, and the cells stay small. -/
+and three more, and the cells stay small; at the path of a site, no cell besides `factorObjs`. -/
 theorem gvPathReadGrow_proof (hSegs : GvPathSegments) (hApp : GvApplication) : GvPathReadGrow := by
   intro ctx heap c L memo es q k cls hE hP hq hCls hMP hsm hroom r heap' hr
   have hroom' : heap.cells.val.length + 3 * k.length + 8 < Usize.max := by omega
   cases cls with
   | Made =>
-    obtain ⟨-, hlen, hsmall⟩ := gv_made_sound hSegs hApp hE hq hroom' hCls r heap' hr
-    exact ⟨hlen, hsmall hsm⟩
+    obtain ⟨-, hlen, hsmall, hgr⟩ := gv_made_sound hSegs hApp hE hq hroom' hCls r heap' hr
+    exact ⟨hlen, hsmall hsm, hgr⟩
   | Pending b lb =>
     obtain ⟨q', l, j, rest, hb, hlb, hk, hmade, hreq, hpend⟩ := hCls
-    obtain ⟨-, hlen, hsmall⟩ :=
+    obtain ⟨-, hlen, hsmall, hgr⟩ :=
       gv_pending_sound hSegs hApp hE hP hb hlb hk hmade hreq hpend hroom' r heap' hr
-    exact ⟨hlen, hsmall hsm⟩
+    exact ⟨hlen, hsmall hsm, hgr⟩
   | Wrong =>
     exact absurd hMP hCls
 

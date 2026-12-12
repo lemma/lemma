@@ -500,18 +500,120 @@ def foldFlags (xs : List ARep) : Bool × Bool × Bool × Bool :=
 def FirstMissing (ps : List Place) (πs : List Place) (k : Nat) : Prop :=
   (∃ π, πs[k]? = some π ∧ π ∉ ps) ∧ ∀ j < k, ∀ π, πs[j]? = some π → π ∈ ps
 
-/-- **The first loop of `strict_fold`**: the flags of the operands when all are given, else the
-first operand not given. -/
+/-- A place stops a strict rule that reads in order: its set is given and empty (no run reads past
+it). -/
+def Stops (gs : List Place) (R : Place → ARec) (π : Place) : Prop :=
+  π ∈ gs ∧ (R π).rep.isEmptyB = true
+
+open Classical in
+/-- **The places a strict rule reads in order** (`strict_fold`, `need_in_order`), the sets of the
+places `gs` given: up to and with the first place that stops it (`Stops`). -/
+noncomputable def readPrefix (gs : List Place) (R : Place → ARec) : List Place → List Place
+  | [] => []
+  | π :: πs => if Stops gs R π then [π] else π :: readPrefix gs R πs
+
+section ReadPrefix
+
+variable {gs : List Place} {R : Place → ARec}
+
+open Classical in
+theorem readPrefix_append_of {l : List Place} (h : ∀ π ∈ l, ¬ Stops gs R π) (m : List Place) :
+    readPrefix gs R (l ++ m) = l ++ readPrefix gs R m := by
+  induction l with
+  | nil => rfl
+  | cons x l ih =>
+    simp only [List.cons_append, readPrefix, h x List.mem_cons_self, ↓reduceIte]
+    rw [ih fun π hπ => h π (List.mem_cons_of_mem _ hπ)]
+
+open Classical in
+theorem readPrefix_append_stop {l : List Place} (h : ∀ π ∈ l, ¬ Stops gs R π) {ρ : Place}
+    (hs : Stops gs R ρ) (m : List Place) : readPrefix gs R (l ++ ρ :: m) = l ++ [ρ] := by
+  rw [readPrefix_append_of h]
+  simp only [readPrefix, hs, ↓reduceIte]
+
+theorem readPrefix_self {πs : List Place} (h : ∀ π ∈ πs, ¬ Stops gs R π) :
+    readPrefix gs R πs = πs := by
+  have := readPrefix_append_of (gs := gs) (R := R) h []
+  simp only [List.append_nil, readPrefix] at this
+  exact this
+
+open Classical in
+theorem readPrefix_prefix : ∀ πs : List Place, readPrefix gs R πs <+: πs
+  | [] => List.prefix_refl _
+  | π :: πs => by
+    simp only [readPrefix]
+    split
+    · exact ⟨πs, rfl⟩
+    · exact (List.prefix_cons_inj π).mpr (readPrefix_prefix πs)
+
+theorem mem_of_mem_readPrefix {πs : List Place} {ρ : Place} (h : ρ ∈ readPrefix gs R πs) :
+    ρ ∈ πs :=
+  (readPrefix_prefix πs).subset h
+
+open Classical in
+/-- The reads in order are all the places, or end at one that stops them. -/
+theorem readPrefix_self_or_stop : ∀ πs : List Place,
+    readPrefix gs R πs = πs ∨ ∃ ρ ∈ readPrefix gs R πs, Stops gs R ρ
+  | [] => Or.inl rfl
+  | π :: πs => by
+    simp only [readPrefix]
+    split
+    · next h => exact Or.inr ⟨π, List.mem_singleton_self _, h⟩
+    · rcases readPrefix_self_or_stop πs with h | ⟨ρ, hρ, hs⟩
+      · exact Or.inl (by rw [h])
+      · exact Or.inr ⟨ρ, List.mem_cons_of_mem _ hρ, hs⟩
+
+open Classical in
+/-- **The first place read in order without a set**: every place before it is given, with a set
+that is not empty. -/
+theorem readPrefix_first : ∀ {πs : List Place} {σ : Place} {tl : List Place},
+    (readPrefix gs R πs).filter (fun π => π ∉ gs) = σ :: tl →
+    ∃ k : Nat, πs[k]? = some σ ∧ σ ∉ gs ∧
+      ∀ j < k, ∀ π, πs[j]? = some π → π ∈ gs ∧ (R π).rep.isEmptyB = false
+  | [], _, _, h => by simp [readPrefix] at h
+  | π :: πs, σ, tl, h => by
+    simp only [readPrefix] at h
+    by_cases hg : π ∈ gs
+    · have hne : (R π).rep.isEmptyB = false := by
+        by_contra hc
+        simp only [Bool.not_eq_false] at hc
+        simp only [show Stops gs R π from ⟨hg, hc⟩, ↓reduceIte] at h
+        simp [hg] at h
+      have hns : ¬ Stops gs R π := fun hs => by rw [hs.2] at hne; cases hne
+      simp only [hns, ↓reduceIte] at h
+      rw [List.filter_cons_of_neg
+        (by simpa using hg)] at h
+      obtain ⟨k, hk, hσ, hpre⟩ := readPrefix_first h
+      refine ⟨k + 1, by simpa using hk, hσ, fun j hj ρ hρ => ?_⟩
+      rcases j with _ | j
+      · simp only [List.getElem?_cons_zero, Option.some.injEq] at hρ
+        subst hρ
+        exact ⟨hg, hne⟩
+      · exact hpre j (by omega) ρ (by simpa using hρ)
+    · have hns : ¬ Stops gs R π := fun hs => hg hs.1
+      simp only [hns, ↓reduceIte] at h
+      rw [List.filter_cons_of_pos (by simpa using hg)] at h
+      simp only [List.cons.injEq] at h
+      obtain ⟨rfl, -⟩ := h
+      exact ⟨0, rfl, hg, fun j hj => absurd hj (Nat.not_lt_zero _)⟩
+
+end ReadPrefix
+
+open Classical in
+/-- **The first loop of `strict_fold`**: it reads the operands in order and stops at the first one
+not given or with an empty set. When none is missing, the operands it read are the reads in order
+(`readPrefix`), all given, and the flags are theirs; else the first operand not given, every one
+before it given with a set that is not empty. -/
 theorem strict_fold_loop0_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hn : WfExprs nodes) (hw : WfHeap nodes heap) {rr : eval.query.astep.ReadReps}
     {ps : List Place} {R : Place → ARec} (h : ReadRepsRep nodes heap rr ps R)
     {ops : alloc.vec.Vec eval.outcome.Place} {πs : List Place}
     (ho : List.Forall₂ (PlaceRep nodes heap) ops.val πs) :
     eval.query.astep.strict_fold_loop0 rr ops false false false true none 0#usize ⦃ r =>
-      (r.2.2.2.2 = none ↔ ∀ π ∈ πs, π ∈ ps) ∧
-      (r.2.2.2.2 = none → (r.1, r.2.1, r.2.2.1, r.2.2.2.1) =
-        foldFlags (πs.map fun π => (R π).rep)) ∧
-      ∀ q, r.2.2.2.2 = some q → ∃ k, ops.val[k]? = some q ∧ FirstMissing ps πs k ⦄ := by
+      (r.2.2.2.2 = none → (∀ π ∈ readPrefix ps R πs, π ∈ ps) ∧
+        (r.1, r.2.1, r.2.2.1, r.2.2.2.1) = foldFlags ((readPrefix ps R πs).map fun π => (R π).rep)) ∧
+      ∀ q, r.2.2.2.2 = some q → ∃ k, ops.val[k]? = some q ∧ FirstMissing ps πs k ∧
+        ∀ j < k, ∀ π, πs[j]? = some π → (R π).rep.isEmptyB = false ⦄ := by
   have hlen : ops.val.length = πs.length := ho.length_eq
   unfold eval.query.astep.strict_fold_loop0
   apply loop.spec_decr_nat
@@ -520,8 +622,10 @@ theorem strict_fold_loop0_spec {nodes : List ir.program.Node} {heap : eval.heap.
     (inv := fun x => x.2.2.2.2.2.val ≤ πs.length ∧
       (x.2.2.2.2.1 = none → (∀ π ∈ πs.take x.2.2.2.2.2.val, π ∈ ps) ∧
         (x.1, x.2.1, x.2.2.1, x.2.2.2.1) =
-          foldFlags ((πs.take x.2.2.2.2.2.val).map fun π => (R π).rep)) ∧
-      ∀ q, x.2.2.2.2.1 = some q → ∃ k, ops.val[k]? = some q ∧ FirstMissing ps πs k)
+          foldFlags ((πs.take x.2.2.2.2.2.val).map fun π => (R π).rep) ∧
+        (x.1 = true → readPrefix ps R πs = πs.take x.2.2.2.2.2.val)) ∧
+      ∀ q, x.2.2.2.2.1 = some q → ∃ k, ops.val[k]? = some q ∧ FirstMissing ps πs k ∧
+        ∀ j < k, ∀ π, πs[j]? = some π → (R π).rep.isEmptyB = false)
   · rintro ⟨e, t, f, v, need, i⟩ ⟨hi, hnone, hsome⟩
     dsimp only at hi hnone hsome ⊢
     unfold eval.query.astep.strict_fold_loop0.body
@@ -529,80 +633,108 @@ theorem strict_fold_loop0_spec {nodes : List ir.program.Node} {heap : eval.heap.
     | some q =>
       simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
         spec_ok]
-      obtain ⟨k, hk, hf⟩ := hsome q rfl
-      refine ⟨⟨fun h => (nomatch h), fun hall => ?_⟩, fun h => (nomatch h), fun q' hq' => ?_⟩
-      · obtain ⟨⟨π, hπ, hnot⟩, -⟩ := hf
-        exact absurd (hall π (List.mem_of_getElem? hπ)) hnot
-      · cases hq'
-        exact ⟨k, hk, hf⟩
+      exact ⟨fun h => (nomatch h), hsome⟩
     | none =>
-      obtain ⟨hpre, hfl⟩ := hnone rfl
+      obtain ⟨hpre, hfl, hstop⟩ := hnone rfl
       simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte]
-      by_cases hlt : i < alloc.vec.Vec.len ops
-      · have hlt' : i.val < πs.length := by
-          have := alloc.vec.Vec.len_val ops
-          rw [← hlen]; scalar_tac
-        obtain ⟨π, hπ⟩ : ∃ π, πs[i.val]? = some π := ⟨_, List.getElem?_eq_getElem hlt'⟩
-        obtain ⟨p, hp, hpr⟩ := Lists.forall₂_getElem?_right ho hπ
-        simp only [hlt, ↓reduceIte, vec_index_ok hp, bind_ok]
-        obtain ⟨i1, hi1, hi1v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; scalar_tac)
-        have htake : πs.take (i.val + 1) = πs.take i.val ++ [π] := by
-          rw [List.take_add_one, hπ]; rfl
-        obtain ⟨r, hr, hrn, hrs⟩ := spec_imp_exists (operand_kind_spec hn hw h hpr)
-        rw [hr, bind_ok]
-        have hi1' : i1.val = i.val + 1 := by simpa using hi1v
-        rw [hi1]
-        cases r with
-        | none =>
-          simp only [bind_ok]
-          show (ok (cont (e, t, f, v, some p, i1)) : Result _) ⦃ _ ⦄
-          rw [spec_ok]
-          dsimp only
-          refine ⟨⟨by omega, fun h => (nomatch h), fun q hq => ?_⟩, by omega⟩
-          cases hq
-          refine ⟨i.val, hp, ⟨π, hπ, hrn.mp rfl⟩, fun j hj π' hπ' => hpre π' ?_⟩
-          exact List.mem_of_getElem? (by rw [List.getElem?_take_of_lt hj]; exact hπ')
-        | some kind =>
-          obtain ⟨hin, hke, hkt, hkf, hkv⟩ := hrs kind rfl
-          have hmem : ∀ π' ∈ πs.take i1.val, π' ∈ ps := by
-            rw [hi1', htake]
-            intro π' hπ'
-            rcases List.mem_append.mp hπ' with h' | h'
-            · exact hpre π' h'
-            · rw [List.mem_singleton.mp h']
-              exact hin
-          have key : (e || kind.empty, t || kind.top, f || kind.fin, v && kind.values) =
-              foldFlags ((πs.take i1.val).map fun π => (R π).rep) := by
-            rw [hi1', htake]
-            simp only [foldFlags, Prod.mk.injEq] at hfl ⊢
-            obtain ⟨rfl, rfl, rfl, rfl⟩ := hfl
-            simp [List.any_append, List.all_append, hke, hkt, hkf, hkv]
-          refine spec_bind (Pₘ := fun x => x = (e || kind.empty, t || kind.top, f || kind.fin,
-            v && kind.values, none)) ?_ ?_
-          · simp only []
-            refine spec_bind (Pₘ := fun x => x = (kind, e || kind.empty)) (by cases e <;> simp) ?_
-            rintro x rfl
-            refine spec_bind (Pₘ := fun x => x = (kind, t || kind.top)) (by cases t <;> simp) ?_
-            rintro x rfl
-            refine spec_bind (Pₘ := fun x => x = (kind, f || kind.fin)) (by cases f <;> simp) ?_
-            rintro x rfl
-            refine spec_bind (Pₘ := fun x => x = (v && kind.values)) (by cases v <;> simp) ?_
-            rintro x rfl
-            exact (spec_ok _).mpr rfl
-          · rintro x rfl
+      cases e with
+      | true =>
+        simp only [↓reduceIte, spec_ok]
+        exact ⟨fun _ => by rw [hstop rfl]; exact ⟨hpre, hfl⟩, fun q hq => by cases hq⟩
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        have hnoE' : ∀ π ∈ πs.take i.val, ¬ Stops ps R π := by
+          intro π hπ hs
+          simp only [foldFlags, Prod.mk.injEq] at hfl
+          have : (List.map (fun π => (R π).rep) (List.take i.val πs)).any ARep.isEmptyB = true :=
+            List.any_eq_true.mpr ⟨_, List.mem_map_of_mem hπ, hs.2⟩
+          rw [← hfl.1] at this
+          cases this
+        have hneE : ∀ j < i.val, ∀ π, πs[j]? = some π → (R π).rep.isEmptyB = false := by
+          intro j hj π hπ
+          have hm : π ∈ πs.take i.val :=
+            List.mem_of_getElem? (by rw [List.getElem?_take_of_lt hj]; exact hπ)
+          cases hb : (R π).rep.isEmptyB
+          · rfl
+          · exact absurd ⟨hpre π hm, hb⟩ (hnoE' π hm)
+        by_cases hlt : i < alloc.vec.Vec.len ops
+        · have hlt' : i.val < πs.length := by
+            have := alloc.vec.Vec.len_val ops
+            rw [← hlen]; scalar_tac
+          obtain ⟨π, hπ⟩ : ∃ π, πs[i.val]? = some π := ⟨_, List.getElem?_eq_getElem hlt'⟩
+          obtain ⟨p, hp, hpr⟩ := Lists.forall₂_getElem?_right ho hπ
+          simp only [hlt, ↓reduceIte, vec_index_ok hp, bind_ok]
+          obtain ⟨i1, hi1, hi1v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; scalar_tac)
+          have htake : πs.take (i.val + 1) = πs.take i.val ++ [π] := by
+            rw [List.take_add_one, hπ]; rfl
+          obtain ⟨r, hr, hrn, hrs⟩ := spec_imp_exists (operand_kind_spec hn hw h hpr)
+          rw [hr, bind_ok]
+          have hi1' : i1.val = i.val + 1 := by simpa using hi1v
+          rw [hi1]
+          cases r with
+          | none =>
             simp only [bind_ok]
-            show (ok (cont (e || kind.empty, t || kind.top, f || kind.fin, v && kind.values, none,
-              i1)) : Result _) ⦃ _ ⦄
+            show (ok (cont (false, t, f, v, some p, i1)) : Result _) ⦃ _ ⦄
             rw [spec_ok]
             dsimp only
-            exact ⟨⟨by omega, fun _ => ⟨hmem, key⟩, fun q hq => by cases hq⟩, by omega⟩
-      · simp only [hlt, ↓reduceIte, spec_ok]
-        have hge : πs.length ≤ i.val := by
-          have := alloc.vec.Vec.len_val ops
-          rw [← hlen]; scalar_tac
-        rw [List.take_of_length_le hge] at hpre hfl
-        exact ⟨⟨fun _ => hpre, fun _ => trivial⟩, fun _ => hfl, fun q hq => by cases hq⟩
-  · exact ⟨by simp, fun _ => ⟨by simp, by simp [foldFlags]⟩, fun q hq => by cases hq⟩
+            refine ⟨⟨by omega, fun h => (nomatch h), fun q hq => ?_⟩, by omega⟩
+            cases hq
+            refine ⟨i.val, hp, ⟨⟨π, hπ, hrn.mp rfl⟩, fun j hj π' hπ' => hpre π' ?_⟩, hneE⟩
+            exact List.mem_of_getElem? (by rw [List.getElem?_take_of_lt hj]; exact hπ')
+          | some kind =>
+            obtain ⟨hin, hke, hkt, hkf, hkv⟩ := hrs kind rfl
+            have hmem : ∀ π' ∈ πs.take i1.val, π' ∈ ps := by
+              rw [hi1', htake]
+              intro π' hπ'
+              rcases List.mem_append.mp hπ' with h' | h'
+              · exact hpre π' h'
+              · rw [List.mem_singleton.mp h']
+                exact hin
+            have key : (false || kind.empty, t || kind.top, f || kind.fin, v && kind.values) =
+                foldFlags ((πs.take i1.val).map fun π => (R π).rep) := by
+              rw [hi1', htake]
+              simp only [foldFlags, Prod.mk.injEq] at hfl ⊢
+              obtain ⟨h0, rfl, rfl, rfl⟩ := hfl
+              simp [List.any_append, List.all_append, hke, hkt, hkf, hkv]
+              intro y hy hye
+              exfalso
+              have : (List.map (fun π => (R π).rep) (List.take (↑i) πs)).any ARep.isEmptyB = true :=
+                List.any_eq_true.mpr ⟨y, by simpa using hy, hye⟩
+              rw [← h0] at this
+              cases this
+            have hst : (false || kind.empty) = true → readPrefix ps R πs = πs.take i1.val := by
+              intro hk
+              simp only [Bool.false_or] at hk
+              have hs : Stops ps R π := ⟨hin, by rw [← hke]; exact hk⟩
+              rw [hi1', htake]
+              conv_lhs => rw [← List.take_append_drop (i.val + 1) πs, htake, List.append_assoc]
+              exact readPrefix_append_stop hnoE' hs _
+            refine spec_bind (Pₘ := fun x => x = (false || kind.empty, t || kind.top, f || kind.fin,
+              v && kind.values, none)) ?_ ?_
+            · simp only []
+              refine spec_bind (Pₘ := fun x => x = (kind, t || kind.top)) (by cases t <;> simp) ?_
+              rintro x rfl
+              refine spec_bind (Pₘ := fun x => x = (kind, f || kind.fin)) (by cases f <;> simp) ?_
+              rintro x rfl
+              refine spec_bind (Pₘ := fun x => x = (v && kind.values)) (by cases v <;> simp) ?_
+              rintro x rfl
+              exact (spec_ok _).mpr rfl
+            · rintro x rfl
+              simp only [bind_ok]
+              show (ok (cont (false || kind.empty, t || kind.top, f || kind.fin, v && kind.values,
+                none, i1)) : Result _) ⦃ _ ⦄
+              rw [spec_ok]
+              dsimp only
+              exact ⟨⟨by omega, fun _ => ⟨hmem, key, hst⟩, fun q hq => by cases hq⟩, by omega⟩
+        · simp only [hlt, ↓reduceIte, spec_ok]
+          have hge : πs.length ≤ i.val := by
+            have := alloc.vec.Vec.len_val ops
+            rw [← hlen]; scalar_tac
+          rw [List.take_of_length_le hge] at hpre hfl hnoE'
+          rw [readPrefix_self hnoE']
+          exact ⟨fun _ => ⟨hpre, hfl⟩, fun q hq => by cases hq⟩
+  · exact ⟨by simp, fun _ => ⟨by simp, by simp [foldFlags], fun h => by cases h⟩,
+      fun q hq => by cases hq⟩
 
 /-! ## Reading places (`Gathered::read` over a list) -/
 
@@ -662,13 +794,29 @@ theorem length_readsAdd (rs πs : List Place) : (readsAdd rs πs).length ≤ rs.
     · have := ih rs; omega
     · have := ih (rs ++ [x]); simp at this; omega
 
+/-- Every retained prefix fits in the final first-seen list, including when a raw read repeats. -/
+theorem length_readsAdd_take {rs : List Place} (h : rs.Nodup) (πs : List Place) (k : Nat) :
+    (readsAdd rs (πs.take k)).length ≤ (readsAdd rs πs).length := by
+  apply ((nodup_readsAdd h _).subperm ?_).length_le
+  intro ρ hρ
+  exact (mem_readsAdd _ _ _).mpr (((mem_readsAdd _ _ _).mp hρ).imp_right List.mem_of_mem_take)
+
+open Classical in
+/-- Each distinct place in the raw input can add at most one retained place. -/
+theorem length_readsAdd_distinct {rs : List Place} (h : rs.Nodup) (πs : List Place) :
+    (readsAdd rs πs).length ≤ rs.length + πs.dedup.length := by
+  rw [← List.length_append]
+  apply ((nodup_readsAdd h _).subperm ?_).length_le
+  intro ρ hρ
+  simpa only [List.mem_append, List.mem_dedup] using (mem_readsAdd _ _ _).mp hρ
+
 /-- **The second loop of `strict_fold`**: every operand is read, in order. -/
 theorem strict_fold_loop1_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hn : WfExprs nodes) (hw : WfHeap nodes heap) {g : eval.query.astep.Gathered} {a : ARep}
     {rs : List Place} {any : Bool} (hg : GatheredRep nodes heap g a rs any)
     {ops : alloc.vec.Vec eval.outcome.Place} {πs : List Place}
     (ho : List.Forall₂ (PlaceRep nodes heap) ops.val πs)
-    (hroom : rs.length + πs.length + 2 ≤ Usize.max) :
+    (hroom : (readsAdd rs πs).length + 2 ≤ Usize.max) :
     eval.query.astep.strict_fold_loop1 ops g 0#usize ⦃ g' =>
       GatheredRep nodes heap g' a (readsAdd rs πs) any ∧ g'.rep = g.rep ⦄ := by
   have hlen : ops.val.length = πs.length := ho.length_eq
@@ -687,8 +835,7 @@ theorem strict_fold_loop1_spec {nodes : List ir.program.Node} {heap : eval.heap.
       obtain ⟨π, hπ⟩ : ∃ π, πs[i.val]? = some π := ⟨_, List.getElem?_eq_getElem hlt'⟩
       obtain ⟨p, hp, hpr⟩ := Lists.forall₂_getElem?_right ho hπ
       simp only [hlt, ↓reduceIte, vec_index_ok hp, bind_ok]
-      have hl1 := length_readsAdd rs (πs.take i.val)
-      simp only [List.length_take] at hl1
+      have hl1 := length_readsAdd_take hg.2.1.2.1 πs i.val
       obtain ⟨g2, hg2, hg2r, hg2e⟩ := spec_imp_exists (gathered_read_spec hn hw hg1 hpr
         (by omega))
       rw [hg2, bind_ok]
@@ -752,15 +899,45 @@ theorem nodup_fold_reads (any : Bool) (πs : List Place) :
   · exact List.nodup_nil
   · exact nodup_readsAdd List.nodup_nil πs
 
-/-- **`strict_fold`** (B6's premises `st`, `S1`, `S2` and the reads, for a folded maker): when an
-operand is not given, the first one is the error; otherwise the rep is exact for the closure of the
+/-- **Determinism of `strict_fold`**: it ends `Err` exactly when an operand it reads in order
+(`readPrefix`) has no set given. -/
+def FoldDet (ps : List Place) (R : Place → ARec) (πs : List Place)
+    (x : core.result.Result eval.query.astep.AResult eval.outcome.Place) : Prop :=
+  (∀ q, x = .Err q → ∃ ρ ∈ readPrefix ps R πs, ρ ∉ ps) ∧
+    ∀ res, x = .Ok res → ∀ ρ ∈ readPrefix ps R πs, ρ ∈ ps
+
+open Classical in
+/-- The first operand not given, every one before it given with a set that is not empty, is read
+in order. -/
+theorem mem_readPrefix_of_first {ps : List Place} {R : Place → ARec} :
+    ∀ {πs : List Place} {k : Nat} {σ : Place}, πs[k]? = some σ →
+      (∀ j < k, ∀ π, πs[j]? = some π → π ∈ ps ∧ (R π).rep.isEmptyB = false) →
+      σ ∈ readPrefix ps R πs
+  | [], _, _, hk, _ => by simp at hk
+  | π :: πs, 0, σ, hk, _ => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hk
+    subst hk
+    simp only [readPrefix]
+    split <;> simp
+  | π :: πs, k + 1, σ, hk, hpre => by
+    obtain ⟨hπ, hne⟩ := hpre 0 (by omega) π rfl
+    have hns : ¬ Stops ps R π := fun hs => by rw [hs.2] at hne; cases hne
+    simp only [readPrefix, hns, ↓reduceIte, List.mem_cons]
+    exact Or.inr (mem_readPrefix_of_first (by simpa using hk)
+      fun j hj ρ hρ => hpre (j + 1) (by omega) ρ (by simpa using hρ))
+
+open Classical in
+/-- **`strict_fold`** (B6's premises `st`, `S1`, `S2` and the reads, for a folded maker): it reads
+the operands in order and stops at an operand given with an empty set (the maker has no outcome
+then); when an operand before that is not given, the first one is the error, every operand before
+it given with a set that is not empty; otherwise the rep is exact for the closure of the
 outcomes of the maker (`StepOut`) and the reads are its operands, each once, when it has an outcome.
 `hs`: what the search in the mode `values` gives (`SearchOk`, part 5). -/
 theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {depths : eval.query.table.DepthTable} {limit : Usize} {rr : eval.query.astep.ReadReps}
     {ps : List Place} {R : Place → ARec} {place : eval.outcome.Place} {π : Place}
     {fold : eval.query.astep.Fold} {πs : List Place} {w : World}
-    {op : List Outcome → Option Outcome} {f : List Value → Option Outcome}
+    {op : List Outcome → Option Outcome} {f : List Value → Option Outcome} {Gs : Nat}
     (hn : WfExprs ctx.program.exprs.nodes.val) (hw : WfHeap ctx.program.exprs.nodes.val heap)
     (hsm : CellsSmall heap) (hd : DepthRep ctx.program.exprs.nodes.val heap depths)
     (h : ReadRepsRep ctx.program.exprs.nodes.val heap rr ps R)
@@ -770,69 +947,93 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     (hrig : ∀ M rs v, AStep w M π rs (.val v) → Valid w M rs → v.Rigid)
     (hvi : fold.violate = true → ∀ vs, ∃ o, f vs = some o ∧ o.NoValue)
     (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
-    (hs : (∀ ρ ∈ πs, ρ ∈ ps) → (πs.map fun ρ => (R ρ).rep).any ARep.isTop = false →
+    (hs : fold.violate = false → (∀ ρ ∈ πs, ρ ∈ ps) → (πs.map fun ρ => (R ρ).rep).any ARep.isTop = false →
       eval.query.astep.search heap depths { ctx := ctx, reps := rr, limit := limit } place
         .Values (Array.to_slice (Std.Array.empty eval.outcome.Entry))
         (alloc.vec.Vec.new eval.outcome.Place) ⦃ r =>
-        ∃ g, r.1 = .Ok g ∧ SearchOk ctx.program.exprs.nodes.val w R .values π heap r.2.1 r.2.2.1 g ⦄)
-    (hroom : πs.length + 2 ≤ Usize.max) :
+        ∃ g, r.1 = .Ok g ∧ SearchOk ctx.program.exprs.nodes.val w R .values π heap r.2.1 r.2.2.1 g ∧
+          r.2.1.cells.val.length ≤ heap.cells.val.length + Gs ⦄)
+    (hroom : πs.dedup.length + 2 ≤ Usize.max) :
     eval.query.astep.strict_fold ctx heap depths limit rr place fold ⦃ r =>
-      HeapExtends heap r.2.1 ∧ WfHeap ctx.program.exprs.nodes.val r.2.1 ∧ CellsSmall r.2.1 ∧
+      (HeapExtends heap r.2.1 ∧ WfHeap ctx.program.exprs.nodes.val r.2.1 ∧ CellsSmall r.2.1 ∧
       DepthRep ctx.program.exprs.nodes.val r.2.1 r.2.2 ∧
-      (∀ q, r.1 = .Err q → ∃ k, fold.operands.val[k]? = some q ∧ FirstMissing ps πs k) ∧
-      ((∀ ρ ∈ πs, ρ ∈ ps) → ∃ res, r.1 = .Ok res) ∧
+      (∀ q, r.1 = .Err q → ∃ k, fold.operands.val[k]? = some q ∧ FirstMissing ps πs k ∧
+        ∀ j < k, ∀ ρ, πs[j]? = some ρ → (R ρ).rep.isEmptyB = false) ∧
+      (((∀ ρ ∈ πs, ρ ∈ ps) → ∃ res, r.1 = .Ok res) ∧ FoldDet ps R πs r.1) ∧
       ∀ res, r.1 = .Ok res → ∃ a rds, RepRep ctx.program.exprs.nodes.val r.2.1 res.rep a ∧
         Exact (Clo (StepOut w π)) a ∧
         List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) res.reads.val rds ∧ rds.Nodup ∧
-        ∀ ρ, ρ ∈ rds ↔ ∃ M rs o, AStep w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs ⦄ := by
+        ∀ ρ, ρ ∈ rds ↔ ∃ M rs o, AStep w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs) ∧
+      r.2.1.cells.val.length ≤ heap.cells.val.length + Gs ⦄ := by
   unfold eval.query.astep.strict_fold
   refine spec_bind (strict_fold_loop0_spec hn hw h ho) ?_
-  rintro ⟨e, t, fl, v, need⟩ ⟨hnone, hfl, hsome⟩
+  rintro ⟨e, t, fl, v, need⟩ ⟨hnone, hsome⟩
   simp only [Std.uncurry_apply_pair]
   cases need with
   | some q =>
     simp only [spec_ok]
-    refine ⟨heapExtends_refl heap, hw, hsm, hd, fun q' hq' => ?_, fun hall => ?_,
-      fun res hres => nomatch hres⟩
+    refine ⟨⟨heapExtends_refl heap, hw, hsm, hd, fun q' hq' => ?_, ⟨fun hall => ?_, fun q' hq' => ?_,
+      fun res hres => nomatch hres⟩,
+      fun res hres => nomatch hres⟩, Nat.le_add_right _ _⟩
     · cases hq'
       exact hsome q rfl
-    · exact absurd (hnone.mpr hall) (by simp)
+    · obtain ⟨k, -, ⟨⟨π', hπ', hn'⟩, -⟩, -⟩ := hsome q rfl
+      exact absurd (hall π' (List.mem_of_getElem? hπ')) hn'
+    · cases hq'
+      obtain ⟨k, -, ⟨⟨σ, hσ, hσn⟩, hgv⟩, hne⟩ := hsome q rfl
+      exact ⟨σ, mem_readPrefix_of_first hσ fun j hj ρ hρ => ⟨hgv j hj ρ hρ, hne j hj ρ hρ⟩, hσn⟩
   | none =>
-    have hall : ∀ ρ ∈ πs, ρ ∈ ps := hnone.mp rfl
-    have hAπ : ∀ ρ ∈ πs, ARec.Rep w ρ (R ρ) := fun ρ hρ => hA ρ (hall ρ hρ)
-    obtain ⟨he, ht, hfin, hv⟩ : e = (πs.map fun ρ => (R ρ).rep).any ARep.isEmptyB ∧
-        t = (πs.map fun ρ => (R ρ).rep).any ARep.isTop ∧
-        fl = (πs.map fun ρ => (R ρ).rep).any ARep.isFin ∧
-        v = (πs.map fun ρ => (R ρ).rep).all ARep.foldValues := by
-      have := hfl rfl
-      simp only [foldFlags, Prod.mk.injEq] at this
-      exact this
-    have key := fun (sv : ARep) (svAny : Bool) hsv =>
-      foldRep_exact (eqv := fun x y => @decide (x = y) (Classical.propDecidable _))
-        (fun r s _ _ => by simp) hk hR hS hAπ hf hrig fold.violate hvi (sv := sv)
-        (svAny := svAny) hsv
+    obtain ⟨hpre, hfl⟩ := hnone rfl
     obtain ⟨g0, hg0, hg0r⟩ := spec_imp_exists (gathered_new_spec ctx.program.exprs.nodes.val heap)
-    simp only [hg0, bind_ok]
     cases e with
     | true =>
-      simp only [↓reduceIte, eval.query.astep.Gathered.into_result, bind_ok, spec_ok]
-      obtain ⟨hx, hany⟩ := key ARep.empty false (fun he' => by rw [← he] at he'; cases he')
-      have hfr : foldRep (fun x y => @decide (x = y) (Classical.propDecidable _)) (πs.map fun ρ => (R ρ).rep)
-          fold.violate ARep.empty = ARep.empty := by simp [foldRep, ← he]
-      have hfa : foldAny (πs.map fun ρ => (R ρ).rep) fold.violate false = false := by simp [foldAny, ← he]
-      rw [hfr] at hx
-      rw [hfa] at hany
-      refine ⟨heapExtends_refl heap, hw, hsm, hd, fun q hq => (by cases hq), fun _ => ⟨_, rfl⟩,
-        fun res hres => ?_⟩
+      have hfe : ((readPrefix ps R πs).map fun ρ => (R ρ).rep).any ARep.isEmptyB = true := by
+        simp only [foldFlags, Prod.mk.injEq] at hfl
+        exact hfl.1.symm
+      obtain ⟨a, ha, hb⟩ := List.any_eq_true.mp hfe
+      obtain ⟨ρ, hρ, rfl⟩ := List.mem_map.mp ha
+      have hno : ∀ o, ¬ StepOut w π o := fun o ho =>
+        fold_empty (mem_of_mem_readPrefix hρ)
+          (fun x hx => (Decide.rep_isEmpty (hA ρ (hpre ρ hρ))).mp hb ⟨x, hx⟩) o
+          ((stepOut_out hR).mp ho).1
+      simp only [hg0, bind_ok, ↓reduceIte, eval.query.astep.Gathered.into_result, spec_ok]
+      refine ⟨⟨heapExtends_refl heap, hw, hsm, hd, fun q hq => (by cases hq), ⟨fun _ => ⟨_, rfl⟩,
+        fun q hq => (by cases hq), fun _ _ => hpre⟩,
+        fun res hres => ?_⟩, Nat.le_add_right _ _⟩
       cases hres
-      refine ⟨ARep.empty, [], hg0r.1, hx, hg0r.2.1.1, List.nodup_nil, fun ρ => ?_⟩
-      have := fold_reads_iff hR false hany ρ
+      refine ⟨ARep.empty, [], hg0r.1,
+        exact_congr (clo_congr fun o => ⟨False.elim, hno o⟩) exact_empty, hg0r.2.1.1,
+        List.nodup_nil, fun ρ => ?_⟩
+      have := fold_reads_iff hR false (by simpa using hno) ρ
       simpa using this
     | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
+      have hrp : readPrefix ps R πs = πs := by
+        rcases readPrefix_self_or_stop (gs := ps) (R := R) πs with h' | ⟨ρ, hρ, hs⟩
+        · exact h'
+        · exfalso
+          simp only [foldFlags, Prod.mk.injEq] at hfl
+          have : ((readPrefix ps R πs).map fun π => (R π).rep).any ARep.isEmptyB = true :=
+            List.any_eq_true.mpr ⟨_, List.mem_map_of_mem hρ, hs.2⟩
+          rw [← hfl.1] at this
+          cases this
+      rw [hrp] at hpre hfl
+      have hall : ∀ ρ ∈ πs, ρ ∈ ps := hpre
+      have hAπ : ∀ ρ ∈ πs, ARec.Rep w ρ (R ρ) := fun ρ hρ => hA ρ (hall ρ hρ)
+      obtain ⟨he, ht, hfin, hv⟩ : false = (πs.map fun ρ => (R ρ).rep).any ARep.isEmptyB ∧
+          t = (πs.map fun ρ => (R ρ).rep).any ARep.isTop ∧
+          fl = (πs.map fun ρ => (R ρ).rep).any ARep.isFin ∧
+          v = (πs.map fun ρ => (R ρ).rep).all ARep.foldValues := by
+        simp only [foldFlags, Prod.mk.injEq] at hfl
+        exact hfl
+      have key := fun (sv : ARep) (svAny : Bool) hsv =>
+        foldRep_exact (eqv := fun x y => @decide (x = y) (Classical.propDecidable _))
+          (fun r s _ _ => by simp) hk hR hS hAπ hf hrig fold.violate hvi (sv := sv)
+          (svAny := svAny) hsv
+      simp only [hg0, bind_ok, Bool.false_eq_true, ↓reduceIte]
       refine spec_bind (Pₘ := fun x => HeapExtends heap x.1 ∧ WfHeap ctx.program.exprs.nodes.val x.1 ∧ CellsSmall x.1 ∧
-        DepthRep ctx.program.exprs.nodes.val x.1 x.2.1 ∧ ∃ A', GatheredRep ctx.program.exprs.nodes.val x.1 x.2.2 A' [] x.2.2.any ∧
-          Exact (Clo (StepOut w π)) A' ∧ (x.2.2.any = true ↔ ∃ o, StepOut w π o)) ?_ ?_
+        DepthRep ctx.program.exprs.nodes.val x.1 x.2.1 ∧ (∃ A', GatheredRep ctx.program.exprs.nodes.val x.1 x.2.2 A' [] x.2.2.any ∧
+          Exact (Clo (StepOut w π)) A' ∧ (x.2.2.any = true ↔ ∃ o, StepOut w π o)) ∧
+          x.1.cells.val.length ≤ heap.cells.val.length + Gs) ?_ ?_
       · cases t with
         | true =>
           obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec ctx.program.exprs.nodes.val heap)
@@ -843,8 +1044,8 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
           have hfa : foldAny (πs.map fun ρ => (R ρ).rep) fold.violate false = true := by simp [foldAny, ← he, ← ht]
           rw [hfr] at hx
           rw [hfa] at hany
-          exact ⟨heapExtends_refl heap, hw, hsm, hd, .top AParts.empty, ⟨hpr, hg0r.2.1, rfl⟩, hx,
-            by simpa using hany⟩
+          exact ⟨heapExtends_refl heap, hw, hsm, hd, ⟨.top AParts.empty, ⟨hpr, hg0r.2.1, rfl⟩, hx,
+            by simpa using hany⟩, Nat.le_add_right _ _⟩
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte]
           refine spec_bind (Pₘ := fun g2 => GatheredRep ctx.program.exprs.nodes.val heap g2
@@ -869,14 +1070,16 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
                 simp [foldAny, ← he, ← ht, ← hv, ← hfin]
               rw [hfr] at hx
               rw [hfa] at hany
-              refine ⟨heapExtends_refl heap, hw, hsm, hd, _, ⟨hg2.1, hg2.2.1, rfl⟩, hx, ?_⟩
+              refine ⟨heapExtends_refl heap, hw, hsm, hd, ⟨_, ⟨hg2.1, hg2.2.1, rfl⟩, hx, ?_⟩,
+                Nat.le_add_right _ _⟩
               rw [hg2.2.2]
               exact hany
             | true =>
               simp only [↓reduceIte]
               refine spec_bind (Pₘ := fun x => HeapExtends heap x.1 ∧ WfHeap ctx.program.exprs.nodes.val x.1 ∧
-                CellsSmall x.1 ∧ DepthRep ctx.program.exprs.nodes.val x.1 x.2.1 ∧ ∃ A', RepRep ctx.program.exprs.nodes.val x.1 x.2.2.1 A' ∧
-                  Exact (Clo (StepOut w π)) A' ∧ (x.2.2.2 = true ↔ ∃ o, StepOut w π o)) ?_ ?_
+                CellsSmall x.1 ∧ DepthRep ctx.program.exprs.nodes.val x.1 x.2.1 ∧ (∃ A', RepRep ctx.program.exprs.nodes.val x.1 x.2.2.1 A' ∧
+                  Exact (Clo (StepOut w π)) A' ∧ (x.2.2.2 = true ↔ ∃ o, StepOut w π o)) ∧
+                  x.1.cells.val.length ≤ heap.cells.val.length + Gs) ?_ ?_
               · cases hvio : fold.violate with
                 | true =>
                   obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec ctx.program.exprs.nodes.val heap)
@@ -890,13 +1093,13 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
                     simp [foldAny, ← he, ← ht, ← hv, hvio]
                   rw [hfr] at hx
                   rw [hfa] at hany
-                  exact ⟨heapExtends_refl heap, hw, hsm, hd, ARep.plain true AParts.empty, ⟨rfl, hpr⟩,
-                    hx, by simpa using hany⟩
+                  exact ⟨heapExtends_refl heap, hw, hsm, hd, ⟨ARep.plain true AParts.empty, ⟨rfl, hpr⟩,
+                    hx, by simpa using hany⟩, Nat.le_add_right _ _⟩
                 | false =>
                   simp only [Bool.false_eq_true, ↓reduceIte, lift, bind_ok]
-                  refine spec_bind (hs hall (by rw [← ht])) ?_
-                  rintro ⟨r1, heap2, depths2, more2⟩ ⟨g, hr1, hx2, hw2, hsm2, hd2, sv, rs2, hgr, hsx,
-                    -, hsa, hsz⟩
+                  refine spec_bind (hs hvio hall (by rw [← ht])) ?_
+                  rintro ⟨r1, heap2, depths2, more2⟩ ⟨g, hr1, ⟨hx2, hw2, hsm2, hd2, sv, rs2, hgr, hsx,
+                    -, hsa, hsz⟩, hcl2⟩
                   simp only at hr1
                   subst hr1
                   simp only [Std.uncurry_apply_pair]
@@ -917,13 +1120,13 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
                     simp [foldAny, ← he, ← ht, ← hv, hvio, ← hfin]
                   rw [hfr] at hx
                   rw [hfa] at hany
-                  refine ⟨hx2, hw2, hsm2, hd2, C, hC, exact_same (aRep_same_symm hCs) hx, ?_⟩
+                  refine ⟨hx2, hw2, hsm2, hd2, ⟨C, hC, exact_same (aRep_same_symm hCs) hx, ?_⟩, hcl2⟩
                   rw [hg2.2.2]
                   exact hany
-              · rintro ⟨h1, dt, r, b⟩ ⟨hx1, hw1, hsm1, hd1, A', hA', hex, hany⟩
+              · rintro ⟨h1, dt, r, b⟩ ⟨hx1, hw1, hsm1, hd1, ⟨A', hA', hex, hany⟩, hcl1⟩
                 simp only [Std.uncurry_apply_pair, spec_ok]
-                exact ⟨hx1, hw1, hsm1, hd1, A', ⟨hA', seenRep_mono hx1 hg2.2.1, rfl⟩, hex, hany⟩
-      · rintro ⟨heap1, depths1, g1⟩ ⟨hx1, hw1, hsm1, hd1, A', hg1, hex, hany⟩
+                exact ⟨hx1, hw1, hsm1, hd1, ⟨A', ⟨hA', seenRep_mono hx1 hg2.2.1, rfl⟩, hex, hany⟩, hcl1⟩
+      · rintro ⟨heap1, depths1, g1⟩ ⟨hx1, hw1, hsm1, hd1, ⟨A', hg1, hex, hany⟩, hcl1⟩
         simp only [Std.uncurry_apply_pair]
         have ho1 : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1) fold.operands.val πs :=
           ho.imp fun _ _ hp => ⟨Lists.frameMono hx1 hp.1, hp.2⟩
@@ -931,17 +1134,26 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte, eval.query.astep.Gathered.into_result,
             bind_ok, spec_ok]
-          refine ⟨hx1, hw1, hsm1, hd1, fun q hq => (by cases hq), fun _ => ⟨_, rfl⟩, fun res hres => ?_⟩
+          refine ⟨⟨hx1, hw1, hsm1, hd1, fun q hq => (by cases hq), ⟨fun _ => ⟨_, rfl⟩,
+            fun q hq => (by cases hq), fun _ _ ρ hρ => hall ρ (mem_of_mem_readPrefix hρ)⟩,
+            fun res hres => ?_⟩,
+            hcl1⟩
           cases hres
           refine ⟨A', [], hg1.1, hex, hg1.2.1.1, List.nodup_nil, fun ρ => ?_⟩
           have := fold_reads_iff hR false (by simpa [hb] using hany) ρ
           simpa using this
         | true =>
           simp only [↓reduceIte]
-          refine spec_bind (strict_fold_loop1_spec hn hw1 hg1 ho1 (by simp; omega)) ?_
+          refine spec_bind (strict_fold_loop1_spec hn hw1 hg1 ho1 (by
+            have := length_readsAdd_distinct List.nodup_nil πs
+            simp only [List.length_nil, Nat.zero_add] at this
+            omega)) ?_
           rintro g2 ⟨hg2, -⟩
           simp only [eval.query.astep.Gathered.into_result, bind_ok, spec_ok]
-          refine ⟨hx1, hw1, hsm1, hd1, fun q hq => (by cases hq), fun _ => ⟨_, rfl⟩, fun res hres => ?_⟩
+          refine ⟨⟨hx1, hw1, hsm1, hd1, fun q hq => (by cases hq), ⟨fun _ => ⟨_, rfl⟩,
+            fun q hq => (by cases hq), fun _ _ ρ hρ => hall ρ (mem_of_mem_readPrefix hρ)⟩,
+            fun res hres => ?_⟩,
+            hcl1⟩
           cases hres
           refine ⟨A', readsAdd [] πs, hg2.1, hex, hg2.2.1.1, nodup_readsAdd List.nodup_nil πs,
             fun ρ => ?_⟩

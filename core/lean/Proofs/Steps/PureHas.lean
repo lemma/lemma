@@ -3,6 +3,7 @@ public import Proofs.Steps.GivenCells
 public import Proofs.Steps.ListsSrcFun
 public import Proofs.Steps.ListsWf
 public import Proofs.Table.Insert
+public import Proofs.Bytes.TableSlots
 
 /-! Package S1: the loops of `core/src/eval/outcomes.rs` that read lists of ids: `dedup` and the
 table of the ids it has kept (`S1Seen`), also of `all_sources`. -/
@@ -66,14 +67,17 @@ theorem s1_mem_keep {acc : List Usize} {x y : Usize} (hy : y ∈ S1Keep acc x) :
   · simpa using hy
 
 /-- A table of the Rust on ids holds the ids `kept` and no other: an entry keyed `(x, 0, 0)` for
-each, as many entries as ids. -/
+each, as many entries as ids, and at most `max 16 (4 * entries)` slots (it is built by inserts
+alone from `KeyTable::new`). -/
 def S1Seen (seen : eval.table.KeyTable) (kept : List Usize) : Prop :=
   WfKeyTable seen ∧ seen.entries.val.length = kept.length ∧
-    ∀ k, (∃ e ∈ seen.entries.val, e.key = k) ↔ ∃ x ∈ kept, k = (x, 0#usize, 0#usize)
+    (∀ k, (∃ e ∈ seen.entries.val, e.key = k) ↔ ∃ x ∈ kept, k = (x, 0#usize, 0#usize)) ∧
+    seen.slots.val.length ≤ max 16 (4 * seen.entries.val.length)
 
 /-- `KeyTable::new` holds no id. -/
 theorem s1_seen_new : eval.table.KeyTable.new ⦃ t => S1Seen t [] ⦄ :=
-  spec_mono TableSpec.new_spec (fun t ⟨he, hw⟩ => ⟨hw, by simp [he], fun k => by simp [he]⟩)
+  spec_mono Lemma.Bytes.table_new_slots_spec (fun t ⟨he, hw, hs⟩ =>
+    ⟨hw, by simp [he], fun k => by simp [he], by rw [hs, he]; simp⟩)
 
 /-- Inserting an id into a table that holds `kept` says whether the id is new, and holds the ids
 `S1Keep kept x`. -/
@@ -81,9 +85,10 @@ theorem s1_seen_insert (seen : eval.table.KeyTable) (kept : List Usize) (x : Usi
     (hs : S1Seen seen kept) (hroom : kept.length + 2 ≤ Usize.max) :
     eval.table.KeyTable.insert seen (x, 0#usize, 0#usize) 0#usize ⦃ p =>
       (p.1 = true ↔ x ∉ kept) ∧ S1Seen p.2 (S1Keep kept x) ⦄ := by
-  obtain ⟨hw, hl, hk⟩ := hs
-  refine spec_mono (TableSpec.insert_spec seen _ 0#usize hw (fun _ => by omega)) ?_
-  rintro ⟨added, t'⟩ ⟨hins, hw'⟩
+  obtain ⟨hw, hl, hk, hsl⟩ := hs
+  refine spec_mono (Lemma.Bytes.insert_slots_spec seen _ 0#usize hw (fun _ => by omega)) ?_
+  rintro ⟨added, t'⟩ ⟨hins, hw', hsa⟩
+  have hsl' := Lemma.Bytes.Inserted.slots_le hins hsa hsl
   have hmem : (∃ e ∈ seen.entries.val, e.key = (x, 0#usize, 0#usize)) ↔ x ∈ kept := by
     rw [hk]
     constructor
@@ -96,7 +101,7 @@ theorem s1_seen_insert (seen : eval.table.KeyTable) (kept : List Usize) (x : Usi
   · have hx : x ∉ kept := fun h => by
       obtain ⟨e, he1, he2⟩ := hmem.mpr h
       exact hno e he1 he2
-    refine ⟨by simp [hx], hw', ?_, ?_⟩
+    refine ⟨by simp [hx], hw', ?_, ?_, hsl'⟩
     · simp [S1Keep, hx, he, hl]
     · intro k
       have := hk k
@@ -111,7 +116,7 @@ theorem s1_seen_insert (seen : eval.table.KeyTable) (kept : List Usize) (x : Usi
         · exact Or.inl h
         · exact Or.inr h.symm
   · have hx : x ∈ kept := hmem.mp hyes
-    exact ⟨by simp [hx], hw', by simp [S1Keep, hx, hl], by simpa [S1Keep, hx] using hk⟩
+    exact ⟨by simp [hx], hw', by simp [S1Keep, hx, hl], by simpa [S1Keep, hx] using hk, hsl⟩
 
 /-- The loop of `dedup` keeps the ids of the sources in the order of first read, without
 duplicates; the table `seen` holds the ids kept. -/

@@ -19,7 +19,10 @@ use crate::eval::context::{Ctx, Prepared};
 use crate::eval::heap::{Cell, Heap, Seg};
 use crate::eval::outcome::{Entry, Memo, Outcome, Place, Stepped};
 use crate::eval::query::canon::{path_of, zero_to_one};
-use crate::eval::query::graph::{leads_to_units, nameable_units, site_edges};
+use crate::eval::query::graph::{
+    known_graph, leads_to_units, nameable_units, needed_graph, site_edges, KeyGraph, SegPat,
+};
+use crate::eval::query::machine::{close, Closure};
 use crate::eval::query::table::{DepthTable, IdSet, Rep};
 use crate::eval::query::world::flows;
 use crate::eval::reads::element_place;
@@ -532,6 +535,49 @@ fn lists_and_picks_match_the_fixpoint() {
 }
 
 #[test]
+fn a_find_reads_no_element_whose_condition_may_not_be_true() {
+    // the root has `a := 1`, `b := 2`, `xs := [a, b]` and `f := find(xs, false)`: `f` reads the
+    // list and both conditions, never the elements `a` and `b`
+    let mut e = Exprs::new();
+    let n1 = num(&mut e, 1);
+    let n2 = num(&mut e, 2);
+    let name0 = e.intern(Node::Name(0));
+    let name1 = e.intern(Node::Name(1));
+    let name2 = e.intern(Node::Name(2));
+    let xs = e.intern(Node::List(vec![name0, name1], Elem::Number));
+    let no = e.intern(Node::Boolean(false));
+    let f = e.intern(Node::Find(name2, no));
+    let p = prepared(
+        e,
+        vec![def(vec![
+            member(0, num_ty(), n1),
+            member(1, num_ty(), n2),
+            member(2, Ty::List(Elem::Number), xs),
+            member(3, num_ty(), f),
+        ])],
+        no_annotations(),
+    );
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    let mut heap = Heap::new();
+    let roots = ctx.root_places(&mut heap);
+    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
+    w.ensure(&mut heap, roots[3]);
+    let ea = Place {
+        frame: roots[2].frame,
+        expr: name0,
+    };
+    let eb = Place {
+        frame: roots[2].frame,
+        expr: name1,
+    };
+    assert_eq!(w.table.id_of(ea), None);
+    assert_eq!(w.table.id_of(eb), None);
+    assert_eq!(w.table.id_of(roots[0]), None);
+    assert_eq!(w.table.id_of(roots[1]), None);
+}
+
+#[test]
 fn instances_rows_and_keys_match_the_fixpoint() {
     let mut e = Exprs::new();
     let n5 = num(&mut e, 5);
@@ -983,6 +1029,30 @@ fn the_global_reads_are_a_set_the_swap_maps_onto_itself() {
 }
 
 #[test]
+fn the_global_walk_reuses_the_first_row_instance_without_renaming_cells() {
+    let (p, g) = two_lists(false);
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    let mut heap = Heap::new();
+    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
+    let (first, size) = row_places(ctx, &mut heap, 1, &[Seg::Label(0), Seg::Position(0)], g);
+    let rep = instance_path(&heap, frame_instance(&heap, first.frame));
+    let other = key(&mut heap, &[Seg::Label(1), Seg::Position(0)]);
+    let global = w.global_reads(&mut heap, 1, 0);
+    assert_eq!(global.edges, vec![(0, rep, rep), (0, other, rep)]);
+    let roots = ctx.root_places(&mut heap);
+    assert_eq!(
+        global.places.items,
+        vec![w.id(roots[0]), w.id(roots[1]), w.id(size)]
+    );
+    assert_eq!(w.renamer.memo_len(), 0);
+    let cached = w.global_reads(&mut heap, 1, 0);
+    assert_eq!(cached.edges, global.edges);
+    assert_eq!(cached.places.items, global.places.items);
+    assert_eq!(w.renamer.memo_len(), 0);
+}
+
+#[test]
 fn a_supplied_amount_over_a_size_that_may_change_is_top() {
     // SuppliedFamilyCex: `g` is supplied a list of one amount in the unit of the root, whose size
     // reads `s`, which no request supplies and which has no fallback
@@ -1031,6 +1101,61 @@ fn a_supplied_amount_over_a_size_that_may_change_is_top() {
     assert!(r.reads.contains(sid));
     assert!(w.changes(&mut heap, size));
     assert!(w.record(&mut heap, roots[1]).global);
+}
+
+#[test]
+fn the_global_walk_reads_no_place_off_a_way_to_a_unit() {
+    // the root has `a`, a list of rows of `1` (the unit `0` of the measure `0`, and `g`, ranked
+    // above it), `o`, an application of `2`, and `b`, a list of rows of `2`; no unit is of `2`
+    let mut e = Exprs::new();
+    let se = num(&mut e, 100);
+    let fg = num(&mut e, 1);
+    let n3 = num(&mut e, 3);
+    let a = e.intern(Node::Given(0, None));
+    let o = e.intern(Node::Apply(2, 0, Vec::new()));
+    let b = e.intern(Node::Given(2, None));
+    let g = e.intern(Node::Given(0, Some(fg)));
+    let p = prepared(
+        e,
+        vec![
+            def(vec![
+                member(0, Ty::List(Elem::Row(1)), a),
+                member(1, Ty::Elem(Elem::Inst(vec![2])), o),
+                member(2, Ty::List(Elem::Row(2)), b),
+            ]),
+            unit_def(vec![member(0, amount_ty(), g)], se),
+            def(vec![member(0, num_ty(), n3)]),
+        ],
+        ranked(1, 0, 1),
+    );
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    let mut heap = Heap::new();
+    let mut w = World::new(ctx, Kind::Accepting, 4, DEEP);
+    let global = w.global_reads(&mut heap, 1, 0);
+    let root = make_instance(&mut heap, 0, 0, Vec::new());
+    // the list `a` leads to the unit and is read
+    let af = make_frame(&mut heap, root, Some(0));
+    let ap = Place { frame: af, expr: a };
+    let aid = w
+        .table
+        .id_of(ap)
+        .expect("the list of rows of the unit is read");
+    assert!(global.places.contains(aid));
+    // neither the application `o` nor the list `b` leads to a unit: neither is asked
+    let (owner, oe) = ctx.application(0, 0).expect("the application `o`");
+    let of = make_frame(&mut heap, root, owner);
+    assert_eq!(
+        w.table.id_of(Place {
+            frame: of,
+            expr: oe
+        }),
+        None
+    );
+    let bf = make_frame(&mut heap, root, Some(2));
+    assert_eq!(w.table.id_of(Place { frame: bf, expr: b }), None);
+    // what the global reads stand for is what the brute walk reaches
+    concrete_globals(&mut w, &mut heap, 1, 0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1090,4 +1215,257 @@ fn global_reads_grow_polynomially_in_the_rows_limit() {
     // c at N = 1, and the count at N = 10 at most c N^2
     let c = counts[0];
     assert!(counts[9] <= c * 100, "counts {counts:?}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The stack of `ensure`
+
+/// The quote of a shipment priced in tiers (rd-run-4, with `r = 1`): one member `quote` whose
+/// expression nests the tiers `tier_1 > ... > tier_d`, so that every tier is a place of the one
+/// frame of `quote` and the tiers read the same places. Each tier but the last is the next tier
+/// when the shipment is express, else the freight; `express` is a flag that no request supplies
+/// (`Top`, so both branches are searched). So the step of each tier needs the next tier and then
+/// the freight, which is not computed before the last tier, the base price. The member labels:
+/// the freight `0`, the flag `1`, the quote `2`. The tiers, the first first.
+fn tiered_quote_program(tiers: usize) -> (Prepared, Vec<usize>) {
+    let mut e = Exprs::new();
+    let freight = num(&mut e, 12);
+    let express = e.intern(Node::Given(1, None));
+    let freight_name = e.intern(Node::Name(0));
+    let express_name = e.intern(Node::Name(1));
+    // the tiers from the last
+    let mut tier_exprs = vec![num(&mut e, 100)];
+    while tier_exprs.len() < tiers {
+        let next = tier_exprs[tier_exprs.len() - 1];
+        tier_exprs.push(e.intern(Node::Choose(
+            freight_name,
+            vec![Branch {
+                condition: express_name,
+                value: next,
+            }],
+            num_ty(),
+        )));
+    }
+    tier_exprs.reverse();
+    let members = vec![
+        member(0, num_ty(), freight),
+        member(1, Ty::Elem(Elem::Boolean), express),
+        member(2, num_ty(), tier_exprs[0]),
+    ];
+    (
+        prepared(e, vec![def(members)], no_annotations()),
+        tier_exprs,
+    )
+}
+
+#[test]
+fn the_stack_of_ensure_holds_each_place_once() {
+    let tiers = 24;
+    let (p, tier_exprs) = tiered_quote_program(tiers);
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    let mut heap = Heap::new();
+    let roots = ctx.root_places(&mut heap);
+    let quote = roots[2];
+    // from the quote: each tier needs the next tier and then the freight
+    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
+    let r = w.record(&mut heap, quote);
+    // the tiers from the last: no tier needs a place that is not computed yet
+    let mut bottom_up = World::new(ctx, Kind::Widening, 4, DEEP);
+    for k in (0..tiers).rev() {
+        let tier = Place {
+            frame: quote.frame,
+            expr: tier_exprs[k],
+        };
+        bottom_up.ensure(&mut heap, tier);
+    }
+    let expected = bottom_up.record(&mut heap, quote);
+    assert!(Rep::same(&r.rep, &expected.rep));
+    assert_eq!(r.reads.len(), expected.reads.len());
+    // a flag that no request supplies may be `present`
+    assert!(r.rep.is_top());
+    // the runs of the step of a tier need the flag, the next tier and the freight, each once:
+    // within `rd` of a choose of one branch, its three parts (`plan/room.rs`, `reads`)
+    assert!(!w.asked_twice);
+    for (k, expr) in tier_exprs.iter().enumerate().take(tiers - 1) {
+        let tier = Place {
+            frame: quote.frame,
+            expr: *expr,
+        };
+        let id = w.id(tier);
+        assert!(
+            w.asked_peak[id] <= 3,
+            "tier {}: {}",
+            k + 1,
+            w.asked_peak[id]
+        );
+    }
+    let places = w.table.len();
+    assert!(
+        w.stack_peak <= places,
+        "the stack held {} entries for {} places",
+        w.stack_peak,
+        places
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The ids of the place table
+
+/// Two lists of rows `a` and `b` of the item definition `1`, whose lists of rows `k1` and `k2` are
+/// of the line definition `2` (`x = 3`, `y = x`), and `u = s + t` with `s` the `y` of the first
+/// line of `k2` of the first item of `a` and `t` the `y` of the first line of `k1` of the first
+/// item of `b`. The first item of `a` and its first line of `k2` are met first, so the first line
+/// of `k1` of the first item of `b` is two swaps from its canonical place (scratchpad `q5`,
+/// c10_split.md lc-run-4).
+fn two_swap_program() -> Prepared {
+    let mut e = Exprs::new();
+    // root 0: a (0), b (1), s (2), t (3), u (4)
+    let a = e.intern(Node::Given(0, None));
+    let b = e.intern(Node::Given(1, None));
+    let name_a = e.intern(Node::Name(0));
+    let name_b = e.intern(Node::Name(1));
+    let first_a = e.intern(Node::First(name_a));
+    let first_b = e.intern(Node::First(name_b));
+    let k2_of_a = e.intern(Node::Project(first_a, 1, vec![1], Ty::List(Elem::Row(2))));
+    let k1_of_b = e.intern(Node::Project(first_b, 0, vec![1], Ty::List(Elem::Row(2))));
+    let line_a = e.intern(Node::First(k2_of_a));
+    let line_b = e.intern(Node::First(k1_of_b));
+    let s = e.intern(Node::Project(line_a, 1, vec![2], num_ty()));
+    let t = e.intern(Node::Project(line_b, 1, vec![2], num_ty()));
+    let u = e.intern(Node::Prim(Op::Add, vec![s, t]));
+    // 1 (item): k1 (0), k2 (1)
+    let k1 = e.intern(Node::Given(0, None));
+    let k2 = e.intern(Node::Given(1, None));
+    // 2 (line): x (0) = 3, y (1) = x
+    let three = num(&mut e, 3);
+    let y = e.intern(Node::Name(0));
+    prepared(
+        e,
+        vec![
+            def(vec![
+                member(0, Ty::List(Elem::Row(1)), a),
+                member(1, Ty::List(Elem::Row(1)), b),
+                member(2, num_ty(), s),
+                member(3, num_ty(), t),
+                member(4, num_ty(), u),
+            ]),
+            def(vec![
+                member(0, Ty::List(Elem::Row(2)), k1),
+                member(1, Ty::List(Elem::Row(2)), k2),
+            ]),
+            def(vec![member(0, num_ty(), three), member(1, num_ty(), y)]),
+        ],
+        no_annotations(),
+    )
+}
+
+/// The ids of the table that are none of: a place with a canonical place decided (a canonical
+/// place, or a place asked for), a read or a family of a record (of a canonical place, or the final
+/// image of one materialized).
+fn ids_of_no_kind(w: &World) -> Vec<usize> {
+    let n = w.table.len();
+    let mut kind = vec![false; n];
+    let mut i = 0;
+    while i < n {
+        if w.canon[i].is_some() {
+            kind[i] = true;
+        }
+        if w.finished[i] {
+            let r = w.table.record(i);
+            for id in r.reads.items.iter().chain(r.families.items.iter()) {
+                kind[*id] = true;
+            }
+        }
+        i += 1;
+    }
+    (0..n).filter(|i| !kind[*i]).collect()
+}
+
+/// A key graph as text: its nodes, its edges in order, its ends.
+fn graph_text(g: &KeyGraph) -> String {
+    let mut out = format!("nodes {};", g.nodes);
+    for (from, p, to) in &g.edges {
+        let part = match p {
+            SegPat::Label(l) => format!("label {}", l),
+            SegPat::Application(n) => format!("application {}", n),
+            SegPat::Positions(i, j) => format!("positions {}..{}", i, j),
+            SegPat::AnyPosition => "any position".to_string(),
+        };
+        out.push_str(&format!(" {} -{}-> {};", from, part, to));
+    }
+    out.push_str(&format!(" ends {:?}", g.ends));
+    out
+}
+
+#[test]
+fn only_the_final_images_of_a_materialized_place_get_ids() {
+    let p = two_swap_program();
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    let mut heap = Heap::new();
+    let roots = ctx.root_places(&mut heap);
+    let u = roots[4];
+    // as `query` runs
+    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
+    let pending = close(&mut w, &mut heap, u, Closure::Pending);
+    let needed = needed_graph(&heap, &pending);
+    let reaches = close(&mut w, &mut heap, u, Closure::Reaches);
+    let known = known_graph(&mut w, &mut heap, &reaches);
+    let no_kind = ids_of_no_kind(&w);
+    assert!(
+        no_kind.is_empty(),
+        "ids of no kind {:?} of {}",
+        no_kind,
+        w.table.len()
+    );
+    // the place two swaps from its canonical place: the y of the first line of k1 of the first
+    // item of b, canonical the y of the first line of k2 of the first item of a
+    let line_at = |heap: &mut Heap, segs: &[Seg], l: usize, expr: usize| {
+        let k = key(heap, segs);
+        let i = make_instance(heap, 2, k, Vec::new());
+        member_place(heap, i, l, expr)
+    };
+    let (x_expr, y_expr) = match &ctx.program.definitions[2].members[..] {
+        [x, y] => (x.expr, y.expr),
+        _ => panic!("BUG: the line has two members"),
+    };
+    let a_k2 = [
+        Seg::Label(0),
+        Seg::Position(0),
+        Seg::Label(1),
+        Seg::Position(0),
+    ];
+    let a_k1 = [
+        Seg::Label(0),
+        Seg::Position(0),
+        Seg::Label(0),
+        Seg::Position(0),
+    ];
+    let b_k1 = [
+        Seg::Label(1),
+        Seg::Position(0),
+        Seg::Label(0),
+        Seg::Position(0),
+    ];
+    let y_b_k1 = line_at(&mut heap, &b_k1, 1, y_expr);
+    let y_a_k2 = line_at(&mut heap, &a_k2, 1, y_expr);
+    let x_b_k1 = line_at(&mut heap, &b_k1, 0, x_expr);
+    let x_a_k1 = line_at(&mut heap, &a_k1, 0, x_expr);
+    let id_y_b_k1 = w.table.id_of(y_b_k1).expect("y of [b,0,k1,0] has an id");
+    let id_y_a_k2 = w.table.id_of(y_a_k2).expect("y of [a,0,k2,0] has an id");
+    let id_x_b_k1 = w.table.id_of(x_b_k1).expect("x of [b,0,k1,0] has an id");
+    assert_eq!(w.swaps_of(id_y_b_k1).len(), 2);
+    assert_eq!(w.canonical(id_y_b_k1), Some(id_y_a_k2));
+    assert!(w.table.record(id_y_b_k1).reads.contains(id_x_b_k1));
+    // the halfway image, x of [a,0,k1,0], is never needed
+    assert!(w.table.id_of(x_a_k1).is_none());
+    // the answer, the same as when the halfway images got ids: a, b, k1 of an item of b and k2 of
+    // an item of a are needed, nothing is known
+    assert_eq!(
+        graph_text(&needed),
+        "nodes 6; 3 -any position-> 1; 0 -label 1-> 3; 4 -any position-> 2; 0 -label 0-> 4; \
+         1 -label 0-> 5; 0 -label 1-> 5; 2 -label 1-> 5; 0 -label 0-> 5; ends [5]"
+    );
+    assert_eq!(graph_text(&known), "nodes 1; ends []");
 }

@@ -112,7 +112,7 @@ theorem kr_raise_all_loop {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c :
     (hwe : WfExprs nodes) (hsm0 : CellsSmall heap0) {frame : Usize} {Φ : Frame}
     (hfr : FrameRep nodes heap0 frame.val Φ) (reqs : Slice eval.heap.Requirement)
     (rs : List Requirement) (hr : List.Forall₂ (Lists.RequirementRep nodes heap0) reqs.val rs)
-    (hroom : heap0.cells.val.length + 2 + KrD c Φ rs rs.length < Usize.max) :
+    (hrs : ∀ q ∈ rs, HeapSpec.ReqSmall q) (hroom : heap0.cells.val.length + 2 + KrD c Φ rs rs.length < Usize.max) :
     eval.outcomes.raise_all_loop ctx.program ctx.annotations ctx.tables ctx.request heap0 frame reqs (alloc.vec.Vec.new Usize) 0#usize ⦃ r =>
       Grew nodes heap0 r.1 (1 + KrD c Φ rs rs.length) ∧
         S1Srcs nodes r.1 r.2.val (KrSources c Φ rs) ⦄ := by
@@ -174,6 +174,7 @@ theorem kr_raise_all_loop {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c :
           obtain ⟨r0, -, rfl⟩ := List.mem_map.mp hx
           exact ⟨_, _, ha⟩
       have hsrc := kr_source_spec hp hT hnodes hwf hwe hlen1 hroom2 hsm1 hfr' hqr'
+        (hrs _ (List.getElem_mem _))
       step with hsrc as ⟨id, h2, hext2, hwf2, hl2, hsm2, hsrcr, hfound, hfound2⟩
       have hsl' : srcs.val.length < Usize.max := by omega
       step as ⟨srcs', hsrcs'⟩
@@ -235,6 +236,7 @@ def KdRaiseAllD : Prop :=
     (reqs : Slice eval.heap.Requirement) (rs : List Requirement), PureEnv ctx heap c →
     FrameRep ctx.program.exprs.nodes.val heap frame.val Φ →
     List.Forall₂ (Lists.RequirementRep ctx.program.exprs.nodes.val heap) reqs.val rs →
+    (∀ q ∈ rs, HeapSpec.ReqSmall q) →
     heap.cells.val.length + 2 +
       (Sources.dedup (rs.map fun r => (⟨c.subject Φ, r⟩ : Source))).length < Usize.max →
     ∃ o heap', eval.outcomes.raise_all ctx heap frame reqs = .ok (o, heap') ∧
@@ -243,12 +245,12 @@ def KdRaiseAllD : Prop :=
       OptOutcomeRep ctx.program.exprs.nodes.val heap' o (c.raiseAll Φ rs)
 
 theorem kdRaiseAllD_proof : KdRaiseAllD := by
-  intro ctx heap c frame Φ reqs rs hpe hΦ hr hroom
+  intro ctx heap c frame Φ reqs rs hpe hΦ hr hrs hroom
   obtain ⟨hP, hWP, hwf, hδ, hroomH, hsm, hT⟩ := hpe
   have hKD : KrD c Φ rs rs.length = (Sources.dedup (KrSources c Φ rs)).length := by
     unfold KrD; rw [List.take_of_length_le (le_refl _)]
   obtain ⟨⟨heap1, srcs⟩, hl, hg, hS⟩ := s1_spec_exists
-    (kr_raise_all_loop hP hT rfl hwf hWP.1 hsm hΦ reqs rs hr (by rw [hKD]; exact hroom))
+    (kr_raise_all_loop hP hT rfl hwf hWP.1 hsm hΦ reqs rs hr hrs (by rw [hKD]; exact hroom))
   have hsrc : ∀ x ∈ (alloc.vec.Vec.deref srcs).val, x.val < heap1.cells.val.length := by
     intro x hx
     rw [s1_deref_val] at hx
@@ -273,7 +275,9 @@ theorem kdRaiseAllD_proof : KdRaiseAllD := by
       (1 + (Sources.dedup (KrSources c Φ rs)).length) := hg
   obtain ⟨o, heap2, ho, hg2, hop⟩ := s1_spec_exists_pair
     (s1_violation_of hg1.2.1 (by have := hg1.2.2.1; omega) (alloc.vec.Vec.deref v)
-      (by rw [s1_deref_val]; exact hS'))
+      (by rw [s1_deref_val]; exact hS')
+      (by rw [s1_deref_val, hvp]
+          exact (s1_foldl_keep (fun _ => True) _ [] List.nodup_nil (by simp) (by simp)).1))
   refine ⟨o, heap2, ?_, (hg1.trans hg2).mono
     (by show _ ≤ 2 + (Sources.dedup (KrSources c Φ rs)).length; omega), hop⟩
   unfold eval.outcomes.raise_all
@@ -291,17 +295,18 @@ def KdRaiseAll : Prop :=
     (reqs : Slice eval.heap.Requirement) (rs : List Requirement), PureEnv ctx heap c →
     FrameRep ctx.program.exprs.nodes.val heap frame.val Φ →
     List.Forall₂ (Lists.RequirementRep ctx.program.exprs.nodes.val heap) reqs.val rs →
+    (∀ q ∈ rs, HeapSpec.ReqSmall q) →
     heap.cells.val.length + reqs.val.length + 2 < Usize.max →
     ∃ o heap', eval.outcomes.raise_all ctx heap frame reqs = .ok (o, heap') ∧
       Grew ctx.program.exprs.nodes.val heap heap' (reqs.val.length + 2) ∧
       OptOutcomeRep ctx.program.exprs.nodes.val heap' o (c.raiseAll Φ rs)
 
 theorem kdRaiseAll_proof : KdRaiseAll := by
-  intro ctx heap c frame Φ reqs rs hpe hΦ hr hroom
+  intro ctx heap c frame Φ reqs rs hpe hΦ hr hrs hroom
   have hn : reqs.val.length = rs.length := hr.length_eq
   have hle := kr_dedup_le_length (KrSources c Φ rs)
   have hlen : (KrSources c Φ rs).length = rs.length := by simp [KrSources]
-  obtain ⟨o, heap', h1, hg, h3⟩ := kdRaiseAllD_proof ctx heap c frame Φ reqs rs hpe hΦ hr
+  obtain ⟨o, heap', h1, hg, h3⟩ := kdRaiseAllD_proof ctx heap c frame Φ reqs rs hpe hΦ hr hrs
     (by unfold KrSources at hle hlen; omega)
   exact ⟨o, heap', h1, hg.mono (by unfold KrSources at hle hlen; omega), h3⟩
 
@@ -310,15 +315,15 @@ def KdRaise1 : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (frame : Usize) (Φ : Frame)
     (r : eval.heap.Requirement) (q : Requirement),
     PureEnv ctx heap c → FrameRep ctx.program.exprs.nodes.val heap frame.val Φ →
-    Lists.RequirementRep ctx.program.exprs.nodes.val heap r q →
+    Lists.RequirementRep ctx.program.exprs.nodes.val heap r q → HeapSpec.ReqSmall q →
     ∃ o heap', eval.outcomes.raise ctx heap frame r = .ok (o, heap') ∧
       Grew ctx.program.exprs.nodes.val heap heap' 3 ∧
       OutcomeRep ctx.program.exprs.nodes.val heap' o (c.raise Φ q)
 
 theorem kdRaise1_proof : KdRaise1 := by
-  intro ctx heap c frame Φ r q hpe hΦ hreq
+  intro ctx heap c frame Φ r q hpe hΦ hreq hrs
   obtain ⟨hP, hWP, hwf, hδ, hroom, hsm, hT⟩ := hpe
-  have h := s1_raise hP hT rfl hwf hWP.1 (by unfold HeapRoom at hroom; omega) hsm hΦ hreq
+  have h := s1_raise hP hT rfl hwf hWP.1 (by unfold HeapRoom at hroom; omega) hsm hΦ hreq hrs
   obtain ⟨o, heap', hr, hx⟩ := s1_spec_exists_pair h
   exact ⟨o, heap', hr, ⟨hx.1, hx.2.1, hx.2.2.1, fun _ => hx.2.2.2.1⟩, hx.2.2.2.2⟩
 

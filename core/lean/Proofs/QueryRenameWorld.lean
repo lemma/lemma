@@ -430,6 +430,11 @@ theorem aStep_ren {w : World} (hW : WLaws w fk K) {M : Memo} {π : Place} {rs : 
   obtain ⟨ho, M', rs', hA, hr', hc, -⟩ := aStep_ren' hW h hπ hr hih
   exact ⟨ho, M', rs', hA, hr', hc⟩
 
+/-- A global read is a read. -/
+theorem openRead_mayRead {w : World} {π ρ : Place} (h : OpenRead w π ρ) : MayRead' w π ρ := by
+  obtain ⟨Φ, l, fb, D, m, rv, f, us, rfl, hb, hD, hm, hs, hsh, hf, hu, hρ⟩ := h
+  exact .step (M := fun _ => none) (.openReads hb hD hm hs hsh hf hu) (fun _ _ _ h => by cases h) hρ
+
 end Ren
 
 end Lemma.Ir

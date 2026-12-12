@@ -102,13 +102,17 @@ def Decide.resolves : Prop :=
     ExprRep rp.exprs.nodes.val expr.val e → AnnRefRep ra a x → Ann.Fits x e →
     Decides (plan.scope.resolves rp d expr) (P.Resolves ⟨dl, []⟩ e)
 
+/-- The decisions of `Program.Sealed`, one for each definition of the program. -/
+def SealedRep (s : List Bool) (P : Program) (A : Annotations) : Prop :=
+  s.length = P.definitions.length ∧ ∀ f b, s[f]? = some b → (b = true ↔ P.Sealed A f)
+
 def Decide.scopeOk : Prop :=
-  ∀ rp ra P A (d expr : Usize) (a : plan.AnnRef) (occs : Slice plan.occurrences.Occurrence)
-    (dl : Nat) (e : Expr) (x : Ann),
-    PlanInputs rp ra P A → P.HasExpr e → NatRep d dl → dl < P.definitions.length →
-    ExprRep rp.exprs.nodes.val expr.val e → AnnRefRep ra a x →
+  ∀ rp ra P A (sealed : Slice Bool) (d expr : Usize) (a : plan.AnnRef)
+    (occs : Slice plan.occurrences.Occurrence) (dl : Nat) (e : Expr) (x : Ann),
+    PlanInputs rp ra P A → SealedRep sealed.val P A → P.HasExpr e → NatRep d dl →
+    dl < P.definitions.length → ExprRep rp.exprs.nodes.val expr.val e → AnnRefRep ra a x →
     List.Forall₂ (OccurrenceRep rp ra) occs.val (Expr.occ 0 x e) →
-    Decides (plan.scope.scope_ok rp ra d expr a occs) (P.ScopeOk dl e x)
+    Decides (plan.scope.scope_ok rp ra sealed d expr a occs) (P.ScopeOk A dl e x)
 
 def Decide.namesDistinct : Prop :=
   ∀ rp ra P A (occs : Slice plan.occurrences.Occurrence) (dl : Nat) (D : Definition),
@@ -381,12 +385,14 @@ def Decide.stepsHold : Prop :=
 
 /-! ## The reports -/
 
-/-- `Facts::new` succeeds, its applications are those of the program, `request_rows` decides
-`RequestRows`, and `member_ok_with` with them decides `MemberOk`. -/
+/-- `Facts::new` succeeds, its applications are those of the program, it decides `Program.Sealed` of
+every definition, `request_rows` decides `RequestRows`, and `member_ok_with` with them decides
+`MemberOk`. -/
 def Decide.facts : Prop :=
   ∀ rp ra P A, PlanInputs rp ra P A →
     ∃ F : plan.premises.Facts, plan.premises.Facts.new rp ra = .ok F ∧
       List.Forall₂ (ApplicationRep rp ra) F.applications.val (P.applications A) ∧
+      SealedRep F.sealed.val P A ∧
       (∀ (d : Usize) (dl : Nat), NatRep d dl → dl < P.definitions.length →
         Decides (plan.premises.Facts.request_rows F rp d) (P.RequestRows A dl)) ∧
       (∀ (d mi : Usize) (dl : Nat) (D : Definition) (m : MemberDecl),

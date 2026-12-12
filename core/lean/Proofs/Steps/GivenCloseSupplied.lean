@@ -172,7 +172,9 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
         rw [hpr]
         have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
             (eval.heap.Requirement.WithinExactLimit op) (Cause.beyondExact.requirement (opIr op) xs) := rfl
-        step with s1_raise hP hT rfl hwf hW.1 (by omega) hsm hfr hreq as ⟨o2, heap2, h1, h2, h3, h4, h5⟩
+        step with s1_raise hP hT rfl hwf hW.1 (by omega) hsm hfr hreq
+          (by simp [Cause.requirement, HeapSpec.ReqSmall, HeapSpec.reqValueLens])
+          as ⟨o2, heap2, h1, h2, h3, h4, h5⟩
         exact ⟨h1, by omega, h4, h2, h5⟩
 
 theorem gvSuppliedOut_proof : GvSuppliedOut := by

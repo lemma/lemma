@@ -3,6 +3,7 @@ public import Proofs.Query.RustCanon
 public import Proofs.Heap.Complete
 public import Proofs.Heap.InternKeyed
 public import Proofs.Steps.KeyedIndex
+public import Proofs.Bytes.KeyedSize
 public import Proofs.Heap.Frame
 import all Aeneas.Data.Coinductive.ITreeWP.DWLP
 
@@ -721,6 +722,19 @@ theorem newKidsLe_intern {heap heap' : eval.heap.Heap} {id : Usize} {d : eval.he
     rw [← cellParts_view hv]
     exact cellKids_length_le _ _
 
+/-- A heap extended by cells of keys only stays small. -/
+theorem cellsSmall_of_paths {h h' : eval.heap.Heap} (he : HeapExtends h h') (a : NewPaths h h')
+    (hs : CellsSmall h) : CellsSmall h' := by
+  intro c hc
+  obtain ⟨t, ht⟩ := he.1
+  obtain ⟨q, hq⟩ := List.getElem_of_mem hc
+  by_cases hl : q < h.cells.val.length
+  · have e : h'.cells.val[q]? = h.cells.val[q]? := by rw [← ht, List.getElem?_append_left hl]
+    rw [List.getElem?_eq_getElem hq.1, hq.2, List.getElem?_eq_getElem hl] at e
+    exact (Option.some.inj e) ▸ CellSmall.mono (hs _ (List.getElem_mem hl)) he.1.length_le
+  · obtain ⟨p, sg, rfl⟩ := a q c (by omega) (by rw [List.getElem?_eq_getElem hq.1, hq.2])
+    trivial
+
 /-! ## What a renamed draft needs to be interned -/
 
 section Intern
@@ -872,6 +886,47 @@ theorem draftRenamed_kids {c : eval.heap.Cell} {d d' : eval.heap.Draft}
     cases d' <;> simp [DraftRenamed] at hd
   all_goals rw [← cellParts_view hv]; rfl
 
+/-- A draft renamed from the view of a cell of a small heap is small: its lists, tables, texts,
+dimensions and arguments are as long as those of the cell. -/
+theorem draftSmall_renamed {id : Nat} {c : eval.heap.Cell} {d d' : eval.heap.Draft}
+    (hs : CellsSmall heap) (hc : heap.cells.val[id]? = some c)
+    (hv : eval.heap.view heap c = ok d) (hd : DraftRenamed nodes heap fk d d') :
+    DraftSmall heap.cells.val.length d' := by
+  have hsc := hs c (List.mem_of_getElem? hc)
+  have hcd := (view_eq_ok_iff _ _ _).mp hv
+  cases c <;> cases d <;> simp only [CellDraft] at hcd <;> cases d' <;>
+    simp only [DraftRenamed, DraftSmall, reduceCtorEq] at hd ⊢
+  all_goals simp only [CellSmall] at hsc
+  case Amount.Amount.Amount m _ md _ md' =>
+    simp only [eval.heap.Draft.Amount.injEq] at hd
+    rw [hd.2]
+    obtain ⟨-, hm⟩ := hcd
+    cases m <;> cases md <;> simp only [MeasDraftOf] at hm
+    case Ratio.Ratio => trivial
+    case Dimension.Dimension s dd =>
+      show dd.val.length ≤ nameLimit
+      rw [hm.2, spanOf_length hm.1]
+      exact hsc
+  case Text.Text.Text =>
+    simp only [eval.heap.Draft.Text.injEq] at hd
+    subst hd
+    rw [hcd.2, spanOf_length hcd.1]
+    exact hsc
+  case List.List.List =>
+    have e := hd.length_eq
+    simp only [List.length_map] at e
+    rw [← e, hcd.2, spanOf_length hcd.1]
+    exact hsc
+  case Keyed.Keyed.Keyed =>
+    have e := hd.1.length_eq
+    have e' := hd.2.length_eq
+    simp only [List.length_map] at e'
+    rw [← e, ← e', hcd.2.1, spanOf_length hcd.1, hcd.2.2.2, spanOf_length hcd.2.2.1]
+    exact hsc
+  case Instance.Instance.Instance =>
+    rw [← hd.2.2.length_eq, hcd.2.2.2, spanOf_length hcd.2.2.1]
+    exact hsc
+
 /-- `Heap::intern` of a renamed draft that is no table: a cell renamed, in a well formed
 extension of the heap with at most one more cell. -/
 theorem intern_renamed_spec (hw : WfHeap nodes heap) (hwe : WfExprs nodes) {id : Nat}
@@ -882,7 +937,7 @@ theorem intern_renamed_spec (hw : WfHeap nodes heap) (hwe : WfExprs nodes) {id :
     eval.heap.Heap.intern heap d' ⦃ res => HeapExtends heap res.2 ∧ WfHeap nodes res.2 ∧
       CellRenamed nodes res.2 fk id res.1.val ∧
       res.2.cells.val.length ≤ heap.cells.val.length + 1 ∧
-      NewKidsLe heap res.2 (cellKids heap c).length ⦄ := by
+      NewKidsLe heap res.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2) ⦄ := by
   have hval := draftRenamed_valid hd hk ((cellValid_iff_view hv).mp (hw.inv.valid id c hc))
   have hr := draftRenamed_inRange hd ((cellInRange_view hv _).mp (hw.inv.inRange id c hc))
   have hp : ∀ j ∈ draftParts d', j < heap.cells.val.length := fun j hj => by
@@ -893,7 +948,8 @@ theorem intern_renamed_spec (hw : WfHeap nodes heap) (hwe : WfExprs nodes) {id :
   rw [heq, spec_ok]
   exact ⟨hext, hw', renamed_of_views (hext.cell hc) (view_extend hext hv) hc' hv'
     (draftRenamed_extend hext hd) (stands_extend hext hs), hlen,
-    newKidsLe_mono (newKidsLe_intern hc' hv' hcase) (le_of_eq (draftRenamed_kids hv hd))⟩
+    newKidsLe_mono (newKidsLe_intern hc' hv' hcase) (le_of_eq (draftRenamed_kids hv hd)),
+    fun hs0 => cellsSmall_intern hs0 (draftSmall_renamed hs0 hc hv hd) ⟨c', hc', hv'⟩ hcase⟩
 
 end Intern
 
@@ -954,19 +1010,21 @@ theorem forall₂_rowWith {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
 /-- THE SPEC of `Renamer::build`: for a cell that stands for something and every cell of which
 the memo has, the cell renamed by the swap of the roots `Ra` and `Rb`, in a well formed extension
-of the heap; the memo is unchanged. -/
-theorem build_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+of the heap; the memo is unchanged. It adds at most `Kp + max |Ra| |Rb| + 1` cells, for `Kp` a bound
+on the key of the cell, if it is one. -/
+theorem build_kp_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) (hwe : WfExprs nodes) {r : eval.query.canon.Renamer}
     (hr : RenamerRep nodes heap r) {s : eval.query.canon.Swap} {Ra Rb : Key}
     (ha : PathRep heap s.a.val Ra) (hb : PathRep heap s.b.val Rb) (id : Usize)
     {c : eval.heap.Cell} (hc : heap.cells.val[id.val]? = some c) (hs : Stands nodes heap id.val)
     (hkids : ∀ j ∈ cellKids heap c, ∃ x, memoGet r s j = some x)
-    (hroomk : (cellKids heap c).length + 2 ≤ Usize.max)
-    (hroom : heap.cells.val.length + id.val + Ra.length + Rb.length + 2 ≤ Usize.max) :
+    (hroomk : (cellKids heap c).length + 2 ≤ Usize.max) {Kp : Nat}
+    (hKp : ∀ k, PathRep heap id.val k → k.length ≤ Kp)
+    (hroom : heap.cells.val.length + Kp + max Ra.length Rb.length + 2 ≤ Usize.max) :
     eval.query.canon.Renamer.build r heap s id ⦃ res => res.2.1 = r ∧ HeapExtends heap res.2.2 ∧
       WfHeap nodes res.2.2 ∧ CellRenamed nodes res.2.2 (swapK Ra Rb) id.val res.1.val ∧
-      res.2.2.cells.val.length ≤ heap.cells.val.length + id.val + Ra.length + Rb.length + 1 ∧
-      NewKidsLe heap res.2.2 (cellKids heap c).length ⦄ := by
+      res.2.2.cells.val.length ≤ heap.cells.val.length + Kp + max Ra.length Rb.length + 1 ∧
+      NewKidsLe heap res.2.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2.2) ⦄ := by
   unfold eval.query.canon.Renamer.build
   rw [vec_index_ok hc, bind_ok]
   obtain ⟨hko, hkst⟩ := stands_kids hw hs hc
@@ -1000,24 +1058,24 @@ theorem build_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   have fin : ∀ (m : Result (Usize × eval.heap.Heap)), m ⦃ res => HeapExtends heap res.2 ∧
       WfHeap nodes res.2 ∧ CellRenamed nodes res.2 (swapK Ra Rb) id.val res.1.val ∧
       res.2.cells.val.length ≤ heap.cells.val.length + 1 ∧
-      NewKidsLe heap res.2 (cellKids heap c).length ⦄ →
+      NewKidsLe heap res.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2) ⦄ →
       (do let (id1, heap1) ← m; ok (id1, r, heap1)) ⦃ res => res.2.1 = r ∧
         HeapExtends heap res.2.2 ∧ WfHeap nodes res.2.2 ∧
         CellRenamed nodes res.2.2 (swapK Ra Rb) id.val res.1.val ∧
-        res.2.2.cells.val.length ≤ heap.cells.val.length + id.val + Ra.length + Rb.length + 1 ∧
-        NewKidsLe heap res.2.2 (cellKids heap c).length ⦄ := by
+        res.2.2.cells.val.length ≤ heap.cells.val.length + Kp + max Ra.length Rb.length + 1 ∧
+        NewKidsLe heap res.2.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2.2) ⦄ := by
     intro m hm
     refine spec_bind hm ?_
-    rintro ⟨x, h'⟩ ⟨hext, hw', hcr, hlen, hnk⟩
-    exact (spec_ok (x, r, h')).mpr ⟨rfl, hext, hw', hcr, hlen.trans (by omega), hnk⟩
+    rintro ⟨x, h'⟩ ⟨hext, hw', hcr, hlen, hnk, hcs⟩
+    exact (spec_ok (x, r, h')).mpr ⟨rfl, hext, hw', hcr, hlen.trans (by omega), hnk, hcs⟩
   have same_ok : ∀ hk : cellKind c ≠ 0, same = true →
       (ok (id, r, heap) : Result (Usize × eval.query.canon.Renamer × eval.heap.Heap)) ⦃ res =>
         res.2.1 = r ∧ HeapExtends heap res.2.2 ∧ WfHeap nodes res.2.2 ∧
         CellRenamed nodes res.2.2 (swapK Ra Rb) id.val res.1.val ∧
-        res.2.2.cells.val.length ≤ heap.cells.val.length + id.val + Ra.length + Rb.length + 1 ∧
-        NewKidsLe heap res.2.2 (cellKids heap c).length ⦄ :=
+        res.2.2.cells.val.length ≤ heap.cells.val.length + Kp + max Ra.length Rb.length + 1 ∧
+        NewKidsLe heap res.2.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2.2) ⦄ :=
     fun hk h => (spec_ok _).mpr ⟨rfl, heapExtends_refl _, hw, hself h hk,
-      show heap.cells.val.length ≤ _ by omega, newKidsLe_refl _ _⟩
+      show heap.cells.val.length ≤ _ by omega, newKidsLe_refl _ _, fun h => h⟩
   cases c
   case Bool | Num | Amount | Text =>
     have hk0 : ks.val = [] := by simpa [cellKids, cellParts] using hks
@@ -1044,12 +1102,12 @@ theorem build_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         trivial hcl)
   case PathEnd | PathPush =>
     obtain ⟨k, hk⟩ := path_of_stands hc rfl hs
-    have hkl := pathRep_length_le hw hk
+    have hkl := hKp k hk
     refine spec_bind (swap_path_spec heap hw s id ha hb hk (by omega)) ?_
     rintro ⟨x, h'⟩ ⟨hext, hw', hp', hlen, hnp⟩
     refine (spec_ok (x, r, h')).mpr ?_
     exact ⟨rfl, hext, hw', Or.inl ⟨k, heapExtends_path hext hk, hp'⟩, hlen.trans (by omega),
-      newKidsLe_of_paths hnp _⟩
+      newKidsLe_of_paths hnp _, cellsSmall_of_paths hext hnp⟩
   case List sp =>
     simp only
     split
@@ -1230,7 +1288,7 @@ theorem build_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         rw [deref_val, hrows]
         simp only [List.length_zipWith]
         omega
-      obtain ⟨L, hL, -⟩ := spec_imp_exists (kd_keyed_index_spec heap (alloc.vec.Vec.deref rows)
+      obtain ⟨L, hL, hidx⟩ := spec_imp_exists (kd_keyed_index_spec heap (alloc.vec.Vec.deref rows)
         (alloc.vec.Vec.deref values) _ hrows' hlast hrl)
       have hlay : DraftValid heap (.Keyed (alloc.vec.Vec.deref rows) (alloc.vec.Vec.deref values)) :=
         layout_renamed hw (rows_stand _ _ hdrep) hdr.1 hdr.2
@@ -1239,12 +1297,32 @@ theorem build_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           j < heap.cells.val.length := fun j hj => by
         obtain ⟨i, hi⟩ := draftRenamed_parts hdr j hj
         exact cellRenamed_lt hi
-      refine fin _ (spec_mono (intern_keyed_spec heap _ _ hw hcl hlay hp ⟨L, hL⟩) ?_)
+      refine fin _ (spec_mono (intern_keyed_spec heap _ _ hw hcl hlay hp ⟨L, hL, Lemma.Proofs.KdIdx.sized hidx⟩) ?_)
       rintro ⟨x, h'⟩ ⟨table, e, hext, hw', hlen', ⟨c', hc', hv'⟩, -, hcase⟩
       simp only at e hc' hv' hext hw' hlen' hcase ⊢
       subst e
       exact ⟨hext, hw', renamed_of_views (hext.cell hc) (view_extend hext hv) hc' hv'
         (draftRenamed_extend hext hdr) (stands_extend hext hs), hlen',
-        newKidsLe_mono (newKidsLe_intern hc' hv' hcase) (le_of_eq (draftRenamed_kids hv hdr))⟩
+        newKidsLe_mono (newKidsLe_intern hc' hv' hcase) (le_of_eq (draftRenamed_kids hv hdr)),
+        fun hs0 => cellsSmall_intern hs0 (draftSmall_renamed hs0 hc hv hdr) ⟨c', hc', hv'⟩ hcase⟩
+
+
+/-- THE SPEC of `Renamer::build` with the key of the cell bounded by its id
+(`pathRep_length_le`). -/
+theorem build_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : WfHeap nodes heap) (hwe : WfExprs nodes) {r : eval.query.canon.Renamer}
+    (hr : RenamerRep nodes heap r) {s : eval.query.canon.Swap} {Ra Rb : Key}
+    (ha : PathRep heap s.a.val Ra) (hb : PathRep heap s.b.val Rb) (id : Usize)
+    {c : eval.heap.Cell} (hc : heap.cells.val[id.val]? = some c) (hs : Stands nodes heap id.val)
+    (hkids : ∀ j ∈ cellKids heap c, ∃ x, memoGet r s j = some x)
+    (hroomk : (cellKids heap c).length + 2 ≤ Usize.max)
+    (hroom : heap.cells.val.length + id.val + Ra.length + Rb.length + 2 ≤ Usize.max) :
+    eval.query.canon.Renamer.build r heap s id ⦃ res => res.2.1 = r ∧ HeapExtends heap res.2.2 ∧
+      WfHeap nodes res.2.2 ∧ CellRenamed nodes res.2.2 (swapK Ra Rb) id.val res.1.val ∧
+      res.2.2.cells.val.length ≤ heap.cells.val.length + id.val + Ra.length + Rb.length + 1 ∧
+      NewKidsLe heap res.2.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2.2) ⦄ :=
+  spec_mono (build_kp_spec hw hwe hr ha hb id hc hs hkids hroomk
+    (fun _ hk => pathRep_length_le hw hk) (by omega)) fun _ ⟨eq, he, wf, ren, hc', hn, hcs⟩ =>
+      ⟨eq, he, wf, ren, by omega, hn, hcs⟩
 
 end Lemma.Link.QueryCanon

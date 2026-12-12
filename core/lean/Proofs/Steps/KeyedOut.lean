@@ -60,6 +60,29 @@ theorem kd_rows_raise (c : Ctx) (Φ : Frame) (index : Bool) (rl : List (Instance
 noncomputable def KdRowsGrowth (index : Bool) (rl : List (Instance × List Value)) : Nat :=
   2 * (KdReqs index rl).length + 1
 
+theorem kd_key_le_flat {rl : List (Instance × List Value)} {r : Instance × List Value}
+    (h : r ∈ rl) : r.2.length ≤ (rl.flatMap (·.2)).length := by
+  rw [List.length_flatMap]
+  exact List.le_sum_of_mem (List.mem_map_of_mem (f := fun a => a.2.length) h)
+
+/-- The requirements of the rows hold at most `2 ^ 51` values when the parts of the rows are. -/
+theorem kd_reqs_small {index : Bool} {rl : List (Instance × List Value)}
+    (h : (rl.flatMap (·.2)).length ≤ 2 ^ 51) : ∀ q ∈ KdReqs index rl, HeapSpec.ReqSmall q := by
+  intro q hq
+  simp only [KdReqs, List.mem_append, List.mem_map] at hq
+  rcases hq with ⟨v, -, rfl⟩ | hq
+  · simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens]
+  · split at hq
+    · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hq
+      simp only [conflictKeys, List.mem_filterMap] at hk
+      obtain ⟨a, ha, hak⟩ := hk
+      split at hak
+      · cases hak
+        have hm : a.1 ∈ rl := List.fst_mem_of_mem_zipIdx ha
+        simpa [HeapSpec.ReqSmall, HeapSpec.reqValueLens] using le_trans (kd_key_le_flat hm) h
+      · cases hak
+    · cases hq
+
 theorem kd_keyed_rows_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (c : Ctx) (frame : Usize) (Φ : Frame) (index : Bool) (rows : alloc.vec.Vec eval.heap.Row)
     (vs : Slice Usize) (rl : List (Instance × List Value)) (hpe : PureEnv ctx heap c)
@@ -67,8 +90,8 @@ theorem kd_keyed_rows_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (hrows : RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) rows.val rl)
     (hlay : KeyedLayout heap 0 rows.val (vs.val.map (·.val)))
     (hsq : rows.val.length * rows.val.length ≤ Usize.max)
-    (hl30 : rows.val.length ≤ 2 ^ 30)
-    (hparts : (rl.flatMap (·.2)).length ≤ Usize.max)
+    (hl30 : rows.val.length ≤ 2 ^ 30) (hvl : vs.val.length ≤ 2 ^ 51)
+    (hparts : (rl.flatMap (·.2)).length ≤ Usize.max) (hp51 : (rl.flatMap (·.2)).length ≤ 2 ^ 51)
     (hroom : heap.cells.val.length + KdRowsGrowth index rl < Usize.max)
     (hlast : ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
     eval.keyed.keyed_rows ctx heap frame index rows vs ⦃ r =>
@@ -132,7 +155,7 @@ theorem kd_keyed_rows_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
         simp only [KdReqs, ↓reduceIte, List.length_append, List.length_map]
         omega
     obtain ⟨o, heap', hr, hg, ho⟩ := kdRaiseAll_proof ctx heap c frame Φ (alloc.vec.Vec.deref reqs) _
-      hpe hΦ hreqs' (by rw [hd, hlr]; unfold KdRowsGrowth at hroom; omega)
+      hpe hΦ hreqs' (kd_reqs_small hp51) (by rw [hd, hlr]; unfold KdRowsGrowth at hroom; omega)
     rw [hr]
     simp only [spec_ok]
     refine ⟨hg.mono (by rw [hd, hlr]; unfold KdRowsGrowth; omega), ?_⟩
@@ -197,8 +220,8 @@ theorem kd_keyed_rows_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
         have hD : Distinct rl := hdt.mp hdc
         simp only [↓reduceIte]
         rw [kd_rows_keyed c Φ rl hE0 hD]
-        apply spec_mono (kd_keyed_cell_spec heap rows vs rl hwf hlen hl30 hlay hrows hlast)
-        rintro r ⟨hg, table, h1, hv⟩
+        apply spec_mono (kd_keyed_cell_spec heap rows vs rl hwf hlen hl30 hvl hlay hrows hlast)
+        rintro r ⟨hg, table, h1, hv, -⟩
         rw [h1]
         exact ⟨hg.mono hgrow, .val hv⟩
       | false =>
@@ -297,7 +320,8 @@ theorem kd_keyed_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
           _ ≤ Usize.max := hsq
       have hl := hlast rl hpr
       have := kd_keyed_rows_spec ctx heap c frame Φ index rows vs rl hpe hΦ ho.1 ho.2 hsq'
-        (by rw [hrl]; omega) (by omega) hroom' hl
+        (by rw [hrl]; omega) (le_trans hvl (by norm_num)) (by omega)
+        (le_trans hfl (by rw [hlen]; exact le_trans hvl (by norm_num))) hroom' hl
       refine spec_mono this ?_
       intro r hr
       unfold KdOutGrowth

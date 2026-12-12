@@ -95,7 +95,7 @@ theorem position_loop_spec (t : eval.table.KeyTable) (key : Usize × Usize × Us
     (hp : Probed t key H.val steps.val) :
     eval.table.KeyTable.position_loop t.entries t.slots key (alloc.vec.Vec.len t.slots) k none
       steps ⦃ o => PositionFinds t key o ⦄ := by
-  have hn : 0 < t.slots.val.length := by have := hw.2.1; omega
+  have hn : 0 < t.slots.val.length := hw.2.1.1
   unfold eval.table.KeyTable.position_loop
   apply loop.spec_decr_nat
     (measure := fun q : Usize × Option Usize × Usize => t.slots.val.length - q.2.2.val)
@@ -185,7 +185,7 @@ theorem position_loop_spec (t : eval.table.KeyTable) (key : Usize × Usize × Us
 theorem position_spec (t : eval.table.KeyTable) (key : Usize × Usize × Usize)
     (hw : WfKeyTable t) :
     eval.table.KeyTable.position t key ⦃ o => PositionFinds t key o ⦄ := by
-  have hn : 0 < t.slots.val.length := by have := hw.2.1; omega
+  have hn : 0 < t.slots.val.length := hw.2.1.1
   unfold eval.table.KeyTable.position
   obtain ⟨H, hH⟩ := hash_key_ok key
   rw [hH, bind_ok]

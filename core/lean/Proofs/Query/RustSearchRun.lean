@@ -62,12 +62,12 @@ theorem search_loop2_spec (more missing : alloc.vec.Vec eval.outcome.Place)
     rcases missing.val with _ | ⟨x, l⟩ <;> simp
 
 /-- What `search` gives, over the tree of `L.K` with every leaf visited. -/
-def SearchPost (L : LoopEnv) (more : alloc.vec.Vec eval.outcome.Place) :
+def SearchPostAt (L : LoopEnv) (paid : Nat → Nat) (more : alloc.vec.Vec eval.outcome.Place) :
     (core.result.Result eval.query.astep.Gathered eval.outcome.Place) × eval.heap.Heap ×
       eval.query.table.DepthTable × alloc.vec.Vec eval.outcome.Place → Prop
   | (res, heap, depths, more') =>
     HeapExtends L.heap0 heap ∧ WfHeap L.nodes heap ∧ CellsSmall heap ∧ DepthRep L.nodes heap depths ∧
-    heap.cells.val.length ≤ L.heap0.cells.val.length + L.T * (L.Cost + 5) ∧
+    Grow L.nodes L.Ob (paid L.T) L.heap0 heap ∧
     match res with
     | .Ok g => more' = more ∧ (∀ q, ¬ Missed L.K (fun gs => Reach L.K gs ∧ (L.K gs).IsLeaf) q) ∧
         ∃ a rs any, GatheredRep L.nodes heap g a rs any ∧
@@ -77,7 +77,15 @@ def SearchPost (L : LoopEnv) (more : alloc.vec.Vec eval.outcome.Place) :
           a.size ≤ L.T ∧ rs.length ≤ L.T * L.Cr
     | .Err q => ∃ π ms tl, PlaceRep L.nodes heap q π ∧ (π :: ms).Nodup ∧
         (∀ x, x ∈ π :: ms ↔ Missed L.K (fun gs => Reach L.K gs ∧ (L.K gs).IsLeaf) x) ∧
-        more'.val = more.val ++ tl ∧ List.Forall₂ (PlaceRep L.nodes heap) tl ms
+        more'.val = more.val ++ tl ∧ List.Forall₂ (PlaceRep L.nodes heap) tl ms ∧ tl.length < L.T
+
+abbrev SearchPost (L : LoopEnv) := SearchPostAt L (fun n => n * (L.Cost + 5))
+
+theorem searchPostAt_uniform {L : LoopEnv} {paid : Nat → Nat} {more r}
+    (h : SearchPostAt L paid more r) (hle : paid L.T ≤ uniformCharge L L.T) :
+    SearchPost L more r := by
+  obtain ⟨res, heap, depths, more'⟩ := r
+  exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, grow_mono_c h.2.2.2.2.1 hle, h.2.2.2.2.2⟩
 
 theorem nodup_of_forall₂ {α β γ δ : Type} {R : α → β → Prop} {f : α → γ} {g : β → δ}
     (hR : ∀ a a' b b', R a b → R a' b' → f a = f a' → g b = g b') :
@@ -94,10 +102,11 @@ theorem aRep_empty_size : ARep.empty.size = 0 := by
   simp [ARep.size, ARep.empty, ARep.parts, AParts.size, AParts.empty]
 
 /-- **`search`**: over the tree of `L.K`, from the heap `L.heap0`. -/
-theorem search_spec {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
+theorem search_spec_charged {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
     {place : eval.outcome.Place} {mode : eval.query.astep.Mode}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request place
       mode look.reps look.limit)
+    {paid : Nat → Nat} (C : SearchCharge L look.ctx place paid)
     (depths : eval.query.table.DepthTable) (fixed : Slice eval.outcome.Entry)
     (more : alloc.vec.Vec eval.outcome.Place)
     (hfR : fixed.val = L.fixedR) (hw : WfHeap L.nodes L.heap0) (hcs : CellsSmall L.heap0)
@@ -105,24 +114,29 @@ theorem search_spec {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
     (hfx : List.Forall₂ (EntryRep L.nodes L.heap0) L.fixedR L.fixedL)
     (hnd : (L.fixedL.map (·.place)).Nodup)
     (hmore : more.val.length + L.T ≤ Usize.max) :
-    eval.query.astep.search L.heap0 depths look place mode fixed more ⦃ SearchPost L more ⦄ := by
+    eval.query.astep.search L.heap0 depths look place mode fixed more ⦃ SearchPostAt L paid more ⦄ := by
   unfold eval.query.astep.search
   obtain ⟨m0, hm0, hm0e, hm0o⟩ := spec_imp_exists new_ord_spec
+  obtain ⟨m0', hm0', -, -, hm0s⟩ := spec_imp_exists Lemma.Bytes.memo_new_slots_spec
+  obtain rfl := Result.ok_injective (hm0.symm.trans hm0')
+  have hH0 : Lemma.Bytes.MemoHigh m0 0 := ⟨by rw [hm0e]; simp, by rw [hm0s]; simp⟩
   rw [hm0, bind_ok]
   have hndR : (fixed.val.map (·.place)).Nodup := by
     rw [hfR]
     exact nodup_of_forall₂ (fun e e' x x' he he' hee => placeRep_eq (hee ▸ he.1) he'.1) hfx hnd
   obtain ⟨m1, hm1, hm1v⟩ := spec_imp_exists (search_loop0_spec fixed hndR
-    (by have := H.room.fixed; rw [hfR]; omega) ⟨hm0e, hm0o⟩)
+    (by have := H.room.fixed; rw [hfR]; omega) ⟨hm0e, hm0o⟩ hH0)
   rw [hm1, bind_ok]
   obtain ⟨g0, hg0, hg0v⟩ := spec_imp_exists (gathered_new_spec L.nodes L.heap0)
   obtain ⟨k0, hk0, hk0e, hk0w⟩ := spec_imp_exists TableSpec.new_spec
   obtain ⟨c0, hc0e, hc0⟩ : ∃ c0, eval.query.astep.Choices.new = ok c0 ∧ ChoicesRep c0 [] :=
     ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, fun i f hf => by simp at hf⟩
   simp only [hc0e, bind_ok, hg0, hk0]
-  have hinv : LoopInv L (L.heap0, depths, m1, c0, g0, alloc.vec.Vec.new eval.outcome.Place, k0, true) := by
-    refine ⟨heapExtends_refl _, hw, hcs, hD, fun _ => ⟨[], [], ⟨hc0, by rw [← hfR]; exact hm1v, .nil,
-      .nil _, by simpa using hnd, hfx⟩, ?_, by simp [rankAux]⟩, fun h => by cases h⟩
+  have hinv : LoopInvAt L paid (L.heap0, depths, m1, c0, g0, alloc.vec.Vec.new eval.outcome.Place, k0, true) := by
+    refine ⟨heapExtends_refl _, hw, hcs, hD, fun _ => ⟨[], [], ⟨hc0, by rw [← hfR]; exact hm1v.1, .nil,
+      .nil _, by simpa using hnd, hfx⟩, ?_, grow_mono_c (grow_refl L.nodes L.Ob L.heap0) (Nat.zero_le _)⟩, fun h => absurd h (by simp),
+      (Lemma.Bytes.MemoHigh.mono hm1v.2 (by rw [hfR]; omega) :
+        Lemma.Bytes.MemoHigh m1 (L.fixedR.length + L.D))⟩
     have hb : ∀ gs, ¬ Before L.K [] gs := before_root
     have hdo : ∀ o, ¬ DoneOut L.K L.lim (Before L.K []) o := by
       rintro o ⟨gs, rs, hgs, -⟩
@@ -147,14 +161,14 @@ theorem search_spec {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
         exact absurd h List.not_mem_nil
       · rintro ⟨gs, hgs, -⟩
         exact absurd hgs (hb gs)
-    · simp [aRep_empty_size, rankAux]
+    · simp [aRep_empty_size, rankR]
     · simp
     · simp
-  refine spec_bind (search_loop1_spec H _ _ _ _ _ _ _ _ hinv) ?_
+  refine spec_bind (search_loop1_spec_charged H C _ _ _ _ _ _ _ _ hinv) ?_
   rintro ⟨heap1, depths1, g1, missing⟩ ⟨hx1, hw1, hcs1, hD1, seen1, hfin, hcells⟩
   obtain ⟨a, rs, any, ms, hg, hex, hrd, hany, hseen, hmiss, hsz, hrl, hml⟩ := hfin
   simp only [alloc.vec.Vec.is_empty, bind_ok]
-  show (if decide (missing.val.length = 0) = true then _ else _) ⦃ SearchPost L more ⦄
+  show (if decide (missing.val.length = 0) = true then _ else _) ⦃ SearchPostAt L paid more ⦄
   have hlen : missing.val.length = ms.length := hseen.1.length_eq
   by_cases hemp : ms = []
   · subst hemp
@@ -175,12 +189,27 @@ theorem search_spec {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
     rw [hm', bind_ok]
     obtain ⟨x, hx0, hxr⟩ := Lists.forall₂_getElem?_right hseen.1 (i := 0) (b := π) rfl
     rw [vec_index_ok hx0, bind_ok, spec_ok]
-    refine ⟨hx1, hw1, hcs1, hD1, hcells, π, ms', missing.val.drop 1, hxr, hseen.2.1, hmiss, hm'v, ?_⟩
+    refine ⟨hx1, hw1, hcs1, hD1, hcells, π, ms', missing.val.drop 1, hxr, hseen.2.1, hmiss, hm'v, ?_,
+      by simp only [List.length_drop]; simp only [List.length_cons] at hlen hml; omega⟩
     have := hseen.1
     rcases hm : missing.val with _ | ⟨y, l⟩
     · rw [hm] at this; cases this
     · rw [hm] at this
       cases this with
       | cons _ hrest => simpa using hrest
+
+theorem search_spec {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
+    {place : eval.outcome.Place} {mode : eval.query.astep.Mode}
+    (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request place
+      mode look.reps look.limit)
+    (depths : eval.query.table.DepthTable) (fixed : Slice eval.outcome.Entry)
+    (more : alloc.vec.Vec eval.outcome.Place)
+    (hfR : fixed.val = L.fixedR) (hw : WfHeap L.nodes L.heap0) (hcs : CellsSmall L.heap0)
+    (hD : DepthRep L.nodes L.heap0 depths)
+    (hfx : List.Forall₂ (EntryRep L.nodes L.heap0) L.fixedR L.fixedL)
+    (hnd : (L.fixedL.map (·.place)).Nodup)
+    (hmore : more.val.length + L.T ≤ Usize.max) :
+    eval.query.astep.search L.heap0 depths look place mode fixed more ⦃ SearchPost L more ⦄ :=
+  search_spec_charged H (uniform_searchCharge _ _ _) depths fixed more hfR hw hcs hD hfx hnd hmore
 
 end Lemma.Link.QuerySearch

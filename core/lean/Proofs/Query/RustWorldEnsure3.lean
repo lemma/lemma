@@ -1,6 +1,7 @@
 module
 public import Proofs.Query.RustWorldEnsure2
 public import Proofs.Query.RustKids
+public import Proofs.Query.RustWorldGlobalWalk
 
 /-! Part C9a of goal 5, continued: the invariant of the loop of `World::ensure` and what each turn
 keeps of it.
@@ -55,12 +56,53 @@ theorem advB_ge {g gc : Nat → Nat} (hg : Grows g) (L : Nat) : L ≤ advB g gc 
   have h2 := le_iterate (grows_stepF hg) (advM g L * (4 * advM g L) + 3) (advM g L)
   omega
 
+/-- `KidsSpec` with a larger bound (the bound occurs only in the posts). -/
+theorem kidsSpec_mono {nodes : List ir.program.Node} {g g' : Nat → Nat} (hle : ∀ n, g n ≤ g' n)
+    (h : KidsSpec nodes g) : KidsSpec nodes g' := by
+  obtain ⟨h1, h2, h3, h4⟩ := h
+  refine ⟨fun heap segs k a b c => spec_mono (h1 heap segs k a b c) fun _ hy => hy.trans (hle _),
+    fun heap p k a b c => spec_mono (h2 heap p k a b c) fun _ hy => hy.trans (hle _),
+    fun heap d p dl k a b c e => spec_mono (h3 heap d p dl k a b c e) fun _ hy => hy.trans (hle _),
+    fun r heap s id Ra Rb a b c d e f g0 h0 i0 j0 =>
+      spec_mono (h4 r heap s id Ra Rb a b c d e f g0 h0 i0 j0) fun _ hy => hy.trans (hle _)⟩
+
+theorem iterate_ge_one {f : Nat → Nat} (hf : Grows f) {k : Nat} (hk : 1 ≤ k) (n : Nat) :
+    f n ≤ f^[k] n := by
+  simpa using iterate_le_iterate hf hk n
+
+/-- The bound of a walk (`walkG`) is above the bound it is made from. -/
+theorem le_walkG {g : Nat → Nat} (hg : Grows g) (n : Nat) : g n ≤ walkG g n := by
+  have hS := grows_stepF hg
+  have hA := grows_appF hg
+  have hW := grows_stepW hg
+  have h0 : g (n + 3) ≤ stepF g (n + 3) := by unfold stepF; omega
+  have h1 : stepF g (n + 3) ≤ recF g (n + 2) :=
+    iterate_ge_one hS (show 1 ≤ (n + 2) * (4 * (n + 2 + 1)) + 6 by omega) (n + 3)
+  have h2 : appF g (n + 2) ≤ loopF (appF g) (n + 2) := iterate_ge_one hA (by omega) _
+  have h3 : loopF (appF g) (n + 2) ≤ stepW g (n + 2) := by
+    show _ ≤ 4 * (loopF (appF g) (n + 2) + loopF (rowStF g) (n + 2)) + 8
+    omega
+  have h4 : stepW g (n + 2) ≤ walkG g n := iterate_ge_one hW (by omega) _
+  have h5 : g n ≤ g (n + 3) := hg.1 (by omega)
+  have h6 : appF g (n + 2) = recF g (n + 2 + 2) + 3 := rfl
+  have h7 : recF g (n + 2) ≤ recF g (n + 2 + 2) := (grows_recF hg).1 (by omega)
+  omega
+
+/-- The bound of the walks and the steps of `advance` within `ensure`: that of `walkSpec_kidsG`. -/
+def ensG : Nat → Nat := walkG kidsG
+
+theorem grows_ensG : Grows ensG := grows_walkG grows_kidsG
+
+/-- `KidsSpec` at the bound of the walks (`kidsSpec_holds` and `le_walkG`). -/
+theorem kidsSpec_ensG (nodes : List ir.program.Node) : KidsSpec nodes ensG :=
+  kidsSpec_mono (le_walkG grows_kidsG) (kidsSpec_holds nodes)
+
 /-- The growth of the load, the stack, the roots met and the table `reached` in a turn of `ensure`. -/
-def ensH (gc : Nat → Nat) (x : Nat) : Nat := x + 4 * advB kidsG gc x + 2
+def ensH (gc : Nat → Nat) (x : Nat) : Nat := x + 4 * advB ensG gc x + 2
 
 theorem grows_ensH {gc : Nat → Nat} (hgc : Monotone gc) : Grows (ensH gc) := by
   refine ⟨fun a b hab => ?_, fun n => by unfold ensH; omega⟩
-  have := advB_mono grows_kidsG hgc hab
+  have := advB_mono grows_ensG hgc hab
   unfold ensH
   omega
 
@@ -68,6 +110,17 @@ theorem grows_ensH {gc : Nat → Nat} (hgc : Monotone gc) : Grows (ensH gc) := b
 def ensN (n : Nat) : Nat := (n + 1) * n + n
 
 /-! ## The state -/
+
+/-- The room of the loop of `ensure` at a state (world, heap, stack, places, roots met, turns that
+grew the world): a parameter of the invariant. The load-relative form is `loadRm`; the ledger form
+(route B) is in RoomLedgerEnsure. -/
+abbrev ERoom : Type :=
+  eval.query.world.World → eval.heap.Heap → List Usize → List Place → List Key → Nat → Prop
+
+/-- **Transitional** (load-relative; route B form: the ledger room of RoomLedgerEnsure). The load,
+the stack, the roots met and the table `reached` within `(ensH gc)^[e] Q0`. -/
+def loadRm (gc : Nat → Nat) (Q0 : Nat) : ERoom := fun W heap st ps T e =>
+  load W heap ps + st.length + T.length + W.reached.entries.val.length ≤ (ensH gc)^[e] Q0
 
 /-- The id `i` waits because this `ensure` put it on its stack (not an `ensure` around it). -/
 def Ours (W0 W : eval.query.world.World) (i : Nat) : Prop :=
@@ -95,11 +148,12 @@ noncomputable def emeas (D : Finset Place) (W0 W : eval.query.world.World) (ps :
 `W1`, places `ps1` and roots met `T1` after `World::id` of the entry `π`. -/
 structure EInv (nodes : List ir.program.Node) (w : World) (A : Annotations) (wid : Bool)
     (G : List Key → Prop) (Ask : List Key → Place → Prop) (D : Finset Place) (π : Place)
-    (gc : Nat → Nat) (W0 : eval.query.world.World) (heap1 : eval.heap.Heap) (ps1 : List Place)
-    (T1 : List Key) (a0 Q0 : Nat) (W : eval.query.world.World) (heap : eval.heap.Heap)
+    (Rm : ERoom) (W0 : eval.query.world.World) (heap1 : eval.heap.Heap) (ps1 : List Place)
+    (T1 : List Key) (a0 : Nat) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (st : List Usize) (ps : List Place) (T : List Key) (aw : Nat → Nat) (e : Nat) : Prop where
   ext : HeapExtends heap1 heap
   wf : WfHeap nodes heap
+  cs : CellsSmall heap
   ctx : W.ctx = W0.ctx
   req : RequestRep heap W0.ctx.request w.ctx.req
   fin : ∀ i : Nat, W0.finished.val[i]? = some true → W.finished.val[i]? = some true
@@ -123,23 +177,45 @@ structure EInv (nodes : List ir.program.Node) (w : World) (A : Annotations) (wid
   cntLe : unfinCount D W ps ≤ a0
   a0Le : a0 ≤ D.card
   eLe : e ≤ (D.card + 1) * (a0 - unfinCount D W ps) + (fresh W0 W ps aw (unfinCount D W ps)).card
-  load : load W heap ps + st.length + T.length + W.reached.entries.val.length ≤ (ensH gc)^[e] Q0
+  /-- The room of the state (a parameter: `loadRm` or the ledger). -/
+  room : Rm W heap st ps T e
+  askTop : ∀ (k : Nat) (hk : k < st.length) (v : alloc.vec.Vec eval.outcome.Place),
+    W.waiting.val[st[k].val]? = some true → W.finished.val[st[k].val]? = some false →
+    W.asked.val[st[k].val]? = some v → ∀ p ∈ v.val, ∃ (ρ : Place) (j : Nat),
+      PlaceRep nodes heap p ρ ∧ ps[j]? = some ρ ∧
+      (W.finished.val[j]? = some true ∨ ∃ (q : Nat) (hq : q < st.length), k < q ∧ st[q].val = j)
+  recs : RecKeep W0 W
+  /-- The stack holds each id once (`push_need` moves an id on it to the top). -/
+  nodup : st.Nodup
+  /-- The bottom of a stack of more than one entry waits. -/
+  bot : ∀ (b : Usize) (r : List Usize), st = b :: r → r ≠ [] → W.waiting.val[b.val]? = some true
 
 /-! ## Facts of the state -/
 
 theorem worldRep_waiting {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {W : eval.query.world.World} {wid : Bool} {ps : List Place} {T : List Key}
     (h : WorldRep nodes heap W w wid ps T) {v : alloc.vec.Vec Bool}
-    (hv : v.val.length = ps.length) : WorldRep nodes heap { W with waiting := v } w wid ps T :=
+    (hv : v.val.length = ps.length)
+    (hf : ∀ i : Nat, v.val[i]? = some false →
+      W.waiting.val[i]? = some false ∨ W.finished.val[i]? = some true) :
+    WorldRep nodes heap { W with waiting := v } w wid ps T :=
   ⟨h.kind, h.table, h.canonLen, h.swapsLen, h.finishedLen, hv, h.askedLen, h.undecided,
-    h.canon, h.finished, h.classes, h.reached, h.renamer, h.swapsLe⟩
+    h.canon, h.finished, h.classes, h.reached, h.renamer, h.swapsLe, h.askedDem,
+    (fun i u hwi hfi hu => by
+      rcases hf i hwi with h1 | h1
+      · exact h.askedFin i u h1 hfi hu
+      · change W.finished.val[i]? = some false at hfi
+        rw [h1] at hfi
+        cases hfi),
+    h.depths, h.rowsLimit, h.depthLimit, h.askedNodup, h.globals, h.finCanon, h.canonFin⟩
 
 theorem worldRep_wanted {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {W : eval.query.world.World} {wid : Bool} {ps : List Place} {T : List Key}
     (h : WorldRep nodes heap W w wid ps T) (v : alloc.vec.Vec eval.outcome.Place) :
     WorldRep nodes heap { W with wanted := v } w wid ps T :=
   ⟨h.kind, h.table, h.canonLen, h.swapsLen, h.finishedLen, h.waitingLen, h.askedLen, h.undecided,
-    h.canon, h.finished, h.classes, h.reached, h.renamer, h.swapsLe⟩
+    h.canon, h.finished, h.classes, h.reached, h.renamer, h.swapsLe, h.askedDem, h.askedFin,
+    h.depths, h.rowsLimit, h.depthLimit, h.askedNodup, h.globals, h.finCanon, h.canonFin⟩
 
 /-- An entry of the stack stays one in a world that keeps the decisions, with more places and a
 larger table. -/
@@ -241,6 +317,38 @@ theorem waiting_set {v : List Bool} {t i : Nat} {b : Bool} (ht : t < v.length) :
   · rename_i h; subst h; exact List.getElem?_set_self ht
   · rename_i h; exact List.getElem?_set_ne (Ne.symm h)
 
+/-- The flags with the top set to `b` are `false` only where they were, or at the top, which is
+finished when `b` is `false`. -/
+theorem waitFlag_set {v f : List Bool} {t : Nat} {b : Bool} (ht : t < v.length)
+    (hb : b = true ∨ f[t]? = some true) (i : Nat) (hi : (v.set t b)[i]? = some false) :
+    v[i]? = some false ∨ f[i]? = some true := by
+  rw [waiting_set ht] at hi
+  split at hi
+  · rename_i e
+    subst e
+    rcases hb with rfl | h
+    · cases hi
+    · exact Or.inr h
+  · exact Or.inl hi
+
+/-- A place asked for by an entry stays finished or above it when the top, finished, is popped. -/
+theorem above_pop {st : List Usize} {t : Usize} {f0 f : List Bool} {k j : Nat}
+    (hfin : ∀ i : Nat, f0[i]? = some true → f[i]? = some true)
+    (ht : f[t.val]? = some true)
+    (h : f0[j]? = some true ∨ ∃ (q : Nat) (hq : q < (st ++ [t]).length), k < q ∧
+      (st ++ [t])[q].val = j) :
+    f[j]? = some true ∨ ∃ (q : Nat) (hq : q < st.length), k < q ∧ st[q].val = j := by
+  rcases h with h | ⟨q, hq, hkq, hqj⟩
+  · exact Or.inl (hfin j h)
+  · by_cases hql : q < st.length
+    · rw [List.getElem_append_left hql] at hqj
+      exact Or.inr ⟨q, hql, hkq, hqj⟩
+    · have e : q = st.length := by simp at hq; omega
+      subst e
+      simp at hqj
+      rw [← hqj]
+      exact Or.inl ht
+
 /-- The entry of the top is not waiting for an `ensure` around this one. -/
 theorem top_not_outer {Ask : List Key → Place → Prop} {W0 W : eval.query.world.World}
     {ps : List Place} {T : List Key} {π : Place}
@@ -251,20 +359,31 @@ theorem top_not_outer {Ask : List Key → Place → Prop} {W0 W : eval.query.wor
   obtain ⟨σ, hσ, hle, -⟩ := he
   exact absurd (hout t σ h hσ) (not_lt.mpr hle)
 
+/-- The bottom of a stack of more than one entry after its top is popped: the bottom before, of a
+stack of more than one entry, and not the top. -/
+theorem bot_pop_of {st : List Usize} {t : Usize} (hnd : (st ++ [t]).Nodup) {b : Usize}
+    {r : List Usize} (h : st = b :: r) : st ++ [t] = b :: (r ++ [t]) ∧ r ++ [t] ≠ [] ∧
+      b.val ≠ t.val := by
+  subst h
+  refine ⟨rfl, by simp, fun e => ?_⟩
+  have hbt : b = t := UScalar.eq_of_val_eq e
+  subst hbt
+  simp at hnd
+
 section Turn
 
-variable {nodes : List ir.program.Node} {wid : Bool} {gc : Nat → Nat} {G : List Key → Prop}
+variable {nodes : List ir.program.Node} {wid : Bool} {Rm : ERoom} {G : List Key → Prop}
   {Ask : List Key → Place → Prop} {D : Finset Place} {π : Place} {W0 : eval.query.world.World}
-  {heap1 : eval.heap.Heap} {ps1 : List Place} {T1 : List Key} {a0 Q0 : Nat}
+  {heap1 : eval.heap.Heap} {ps1 : List Place} {T1 : List Key} {a0 : Nat}
 
 /-- **A turn at a finished top**: `advance` gives `Ok` at once; the top is popped, and is not fresh,
 so the count and the fresh places stay and the stack is shorter. -/
 theorem turn_fin {W : eval.query.world.World} {heap : eval.heap.Heap} {st : List Usize} {t : Usize}
     {ps : List Place} {T : List Key} {aw : Nat → Nat} {e : Nat}
-    (I : EInv nodes w A wid G Ask D π gc W0 heap1 ps1 T1 a0 Q0 W heap (st ++ [t]) ps T aw e)
+    (I : EInv nodes w A wid G Ask D π Rm W0 heap1 ps1 T1 a0 W heap (st ++ [t]) ps T aw e)
     (hfin : W.finished.val[t.val]? = some true) {v : alloc.vec.Vec Bool}
-    (hv : v.val = W.waiting.val.set t.val false) :
-    EInv nodes w A wid G Ask D π gc W0 heap1 ps1 T1 a0 Q0 { W with waiting := v } heap st ps T aw
+    (hv : v.val = W.waiting.val.set t.val false) (hR : Rm { W with waiting := v } heap st ps T e) :
+    EInv nodes w A wid G Ask D π Rm W0 heap1 ps1 T1 a0 { W with waiting := v } heap st ps T aw
       e ∧ Lex3 (emeas D W0 { W with waiting := v } ps aw st) (emeas D W0 W ps aw (st ++ [t])) := by
   have het : Entry w A Ask W ps T π t.val := I.entries t (by simp)
   have hnout := top_not_outer I.outerHigh het
@@ -295,10 +414,17 @@ theorem turn_fin {W : eval.query.world.World} {heap : eval.heap.Heap} {st : List
       have := ours_top I.ord h1
       omega
   have hfinρ : IsFin W ps ρ := ⟨t.val, hρ, hfin⟩
-  refine ⟨⟨I.ext, I.wf, I.ctx, I.req, I.fin, I.canon, fun i hi => ?_, I.w0len, I.wanted, I.psPre, I.TPre,
-    I.good, worldRep_waiting I.rep (by rw [hv, List.length_set]; exact I.rep.waitingLen),
+  refine ⟨⟨I.ext, I.wf, I.cs, I.ctx, I.req, I.fin, I.canon, fun i hi => ?_, I.w0len, I.wanted, I.psPre, I.TPre,
+    I.good, worldRep_waiting I.rep (by rw [hv, List.length_set]; exact I.rep.waitingLen)
+      (by rw [hv]; exact waitFlag_set htl (Or.inr hfin)),
     fun u hu => I.entries u (List.mem_append_left _ hu), fun i hi => ?_, I.outerHigh,
-    fun i hi => I.awLe i ((hours i).mp hi).1, I.cntLe, I.a0Le, ?_, ?_⟩, ?_⟩
+    fun i hi => I.awLe i ((hours i).mp hi).1, I.cntLe, I.a0Le, ?_, hR, ?_,
+    fun i r h1 h2 => I.recs i r h1 h2, I.nodup.sublist (List.sublist_append_left _ _),
+    fun b r h _ => by
+      obtain ⟨e1, e2, hne⟩ := bot_pop_of I.nodup h
+      show v.val[b.val]? = some true
+      rw [hwv, ite_eq_right hne]
+      exact I.bot b _ e1 e2⟩, ?_⟩
   · show v.val[i]? = some true
     rw [hwv i]
     have : i ≠ t.val := fun he => hnout (he ▸ hi)
@@ -324,12 +450,22 @@ theorem turn_fin {W : eval.query.world.World} {heap : eval.heap.Heap} {st : List
   · show e ≤ _
     rw [hcnt, hfr]
     exact I.eLe
-  · have := I.load
-    simp only [List.length_append, List.length_singleton] at this
-    unfold load at this ⊢
-    show _ ≤ _
-    simp only at this ⊢
-    omega
+  · intro k hk u hwk hfk hu p hp
+    have hk' : k < (st ++ [t]).length := by simp; omega
+    have e : (st ++ [t])[k] = st[k] := List.getElem_append_left hk
+    have hne : st[k].val ≠ t.val := by
+      intro he
+      change v.val[st[k].val]? = some true at hwk
+      rw [hwv, he] at hwk
+      simp at hwk
+    have hwk' : W.waiting.val[(st ++ [t])[k].val]? = some true := by
+      change v.val[st[k].val]? = some true at hwk
+      rw [hwv] at hwk
+      simp only [hne, ↓reduceIte] at hwk
+      rw [e]; exact hwk
+    obtain ⟨ρ', j, h1, h2, h3⟩ := I.askTop k hk' u hwk' (by rw [e]; exact hfk) (by rw [e]; exact hu)
+      p hp
+    exact ⟨ρ', j, h1, h2, above_pop (fun _ h => h) hfin h3⟩
   · unfold emeas Lex3
     rw [hcnt, hfr]
     simp
@@ -338,7 +474,7 @@ theorem turn_fin {W : eval.query.world.World} {heap : eval.heap.Heap} {st : List
 theorem fresh_le {W : eval.query.world.World} {heap : eval.heap.Heap} {st : List Usize}
     {ps : List Place} {T : List Key} {aw : Nat → Nat} {e : Nat}
     (hD : ∀ T σ, G T → OnStack w Ask T σ → σ ∈ D)
-    (I : EInv nodes w A wid G Ask D π gc W0 heap1 ps1 T1 a0 Q0 W heap st ps T aw e) (c : Nat) :
+    (I : EInv nodes w A wid G Ask D π Rm W0 heap1 ps1 T1 a0 W heap st ps T aw e) (c : Nat) :
     (fresh W0 W ps aw c).card ≤ D.card := by
   refine fresh_card_le I.rep.table.2.1 fun i hi => ?_
   have hi' := (Finset.mem_filter.mp hi).2.1
@@ -401,22 +537,21 @@ theorem flags_after {W Wy : eval.query.world.World} {t : Nat} {v0 v : alloc.vec.
 
 /-- **A turn at a top not finished that `advance` finishes**: the top is popped, the count falls. -/
 theorem turn_ok (hAskP : ∀ T T' σ, T <+: T' → Ask T σ → Ask T' σ)
-    (hD : ∀ T σ, G T → OnStack w Ask T σ → σ ∈ D) (hgc : Monotone gc)
+    (hD : ∀ T σ, G T → OnStack w Ask T σ → σ ∈ D)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {st : List Usize} {t : Usize}
     {ps : List Place} {T : List Key} {aw : Nat → Nat} {e : Nat}
-    (I : EInv nodes w A wid G Ask D π gc W0 heap1 ps1 T1 a0 Q0 W heap (st ++ [t]) ps T aw e)
+    (I : EInv nodes w A wid G Ask D π Rm W0 heap1 ps1 T1 a0 W heap (st ++ [t]) ps T aw e)
     (hnf : W.finished.val[t.val]? = some false) {v0 : alloc.vec.Vec Bool}
     (hv0 : v0.val = W.waiting.val.set t.val true)
     {Wy : eval.query.world.World} {heapy : eval.heap.Heap} {ps' : List Place} {T' : List Key}
-    (hext : HeapExtends heap heapy) (hwf : WfHeap nodes heapy) (hctx : Wy.ctx = W.ctx)
-    (hk : KeepsW { W with waiting := v0 } Wy) (hps : ps <+: ps') (hT : T <+: T') (hG : G T')
+    (hext : HeapExtends heap heapy) (hwf : WfHeap nodes heapy) (hcs : CellsSmall heapy)
+    (hctx : Wy.ctx = W.ctx) (hk : KeepsW { W with waiting := v0 } Wy) (hps : ps <+: ps') (hT : T <+: T') (hG : G T')
     (hrep : WorldRep nodes heapy Wy w wid ps' T')
-    (hl : load Wy heapy ps' ≤ advB kidsG gc (load W heap ps))
-    (hTl : T'.length + Wy.reached.entries.val.length ≤
-      T.length + W.reached.entries.val.length + advB kidsG gc (load W heap ps))
     (hwant : Wy.wanted = W.wanted) (hfy : Wy.finished.val[t.val]? = some true)
-    {v : alloc.vec.Vec Bool} (hv : v.val = Wy.waiting.val.set t.val false) :
-    EInv nodes w A wid G Ask D π gc W0 heap1 ps1 T1 a0 Q0 { Wy with waiting := v } heapy st ps' T'
+    (hak : AskedKeep W Wy (fun i => i ≠ t.val)) (hrk : RecKeep { W with waiting := v0 } Wy)
+    {v : alloc.vec.Vec Bool} (hv : v.val = Wy.waiting.val.set t.val false)
+    (hR : Rm { Wy with waiting := v } heapy st ps' T' (e + 1)) :
+    EInv nodes w A wid G Ask D π Rm W0 heap1 ps1 T1 a0 { Wy with waiting := v } heapy st ps' T'
       aw (e + 1) ∧
       Lex3 (emeas D W0 { Wy with waiting := v } ps' aw st) (emeas D W0 W ps aw (st ++ [t])) := by
   have het : Entry w A Ask W ps T π t.val := I.entries t (by simp)
@@ -447,13 +582,22 @@ theorem turn_ok (hAskP : ∀ T T' σ, T <+: T' → Ask T σ → Ask T' σ)
   have hfrW := fresh_le hD I (unfinCount D W ps)
   have hcle := I.cntLe
   have ha0 := I.a0Le
-  refine ⟨⟨heapExtends_trans I.ext hext, hwf, hctx.trans I.ctx, gv_requestRep_ext hext I.req, fun i h => hfin2 i (I.fin i h),
+  refine ⟨⟨heapExtends_trans I.ext hext, hwf, hcs, hctx.trans I.ctx, gv_requestRep_ext hext I.req, fun i h => hfin2 i (I.fin i h),
     fun i j h => hcan2 i j (I.canon i j h), fun i hi => ?_, I.w0len.trans hps.length_le,
     by rw [show W2.wanted = Wy.wanted from rfl, hwant]; exact I.wanted, I.psPre.trans hps,
-    I.TPre.trans hT, hG, worldRep_waiting hrep (by rw [hv, List.length_set]; exact hrep.waitingLen),
+    I.TPre.trans hT, hG, worldRep_waiting hrep (by rw [hv, List.length_set]; exact hrep.waitingLen)
+      (by
+        rw [hv]
+        refine waitFlag_set ?_ (Or.inr hfy)
+        rw [hrep.waitingLen]
+        exact lt_of_lt_of_le (List.getElem?_eq_some_iff.mp hρ).1 hps.length_le),
     fun u hu => entry_mono hAskP hcan2 hps hT (I.entries u (List.mem_append_left _ hu)),
     fun i hi => ?_, outerHigh_mono I.w0len hps I.outerHigh, fun i hi => ?_, hlt.le.trans hcle,
-    ha0, ?_, ?_⟩, Or.inl hlt⟩
+    ha0, ?_, hR, ?_, fun i r h1 h2 => hrk i r (I.fin i h1) (I.recs i r h1 h2),
+    I.nodup.sublist (List.sublist_append_left _ _),
+    fun b r h _ => by
+      obtain ⟨e1, e2, hne⟩ := bot_pop_of I.nodup h
+      exact (hflags.1 b.val hne).mpr (I.bot b _ e1 e2)⟩, Or.inl hlt⟩
   · have : i ≠ t.val := fun he => hnout (he ▸ hi)
     exact (hflags.1 i this).mpr (I.outer i hi)
   · obtain ⟨h1, hne⟩ := (hours i).mp hi
@@ -468,19 +612,77 @@ theorem turn_ok (hAskP : ∀ T T' σ, T <+: T' → Ask T σ → Ask T' σ)
     have := Nat.mul_le_mul_left (D.card + 1) hx
     rw [Nat.mul_add, Nat.mul_one] at this
     omega
-  · have hQ := I.load
-    have hH := grows_ensH hgc
-    have hB : advB kidsG gc (load W heap ps) ≤
-        advB kidsG gc (load W heap ps + (st ++ [t]).length + T.length +
-          W.reached.entries.val.length) := advB_mono grows_kidsG hgc (by omega)
-    rw [Function.iterate_succ_apply']
-    refine le_trans ?_ (hH.1 hQ)
-    have hl2 : load W2 heapy ps' = load Wy heapy ps' := rfl
-    have hr2 : W2.reached = Wy.reached := rfl
-    rw [hl2, hr2]
-    simp only [List.length_append, List.length_singleton] at hTl hB ⊢
-    unfold ensH
-    omega
+  · intro k hk u hwk hfk hu p hp
+    have hk' : k < (st ++ [t]).length := by simp; omega
+    have e : (st ++ [t])[k] = st[k] := List.getElem_append_left hk
+    have hne : st[k].val ≠ t.val := by
+      intro he
+      apply hflags.2
+      rw [← he]
+      exact hwk
+    have hsl : st[k].val < ps.length := by
+      obtain ⟨σ, hσ, -⟩ := I.entries st[k] (List.mem_append_left _ (List.getElem_mem hk))
+      exact (List.getElem?_eq_some_iff.mp hσ).1
+    have hwk' : W.waiting.val[(st ++ [t])[k].val]? = some true := by
+      rw [e]; exact (hflags.1 _ hne).mp hwk
+    have hfk' : W.finished.val[(st ++ [t])[k].val]? = some false := by
+      rw [e]
+      obtain ⟨b, hb⟩ : ∃ b, W.finished.val[st[k].val]? = some b :=
+        ⟨_, List.getElem?_eq_getElem (by rw [I.rep.finishedLen]; exact hsl)⟩
+      cases b
+      · exact hb
+      · have : Wy.finished.val[st[k].val]? = some true := kf _ hb
+        change Wy.finished.val[st[k].val]? = some false at hfk
+        rw [this] at hfk
+        cases hfk
+    obtain ⟨u0, hu0⟩ : ∃ u0, W.asked.val[st[k].val]? = some u0 :=
+      ⟨_, List.getElem?_eq_getElem (by rw [I.rep.askedLen]; exact hsl)⟩
+    have e2 : u0 = u := Option.some.inj ((hak _ _ hne hu0).symm.trans hu)
+    subst e2
+    obtain ⟨ρ', j, h1, h2, h3⟩ := I.askTop k hk' u0 hwk' hfk' (by rw [e]; exact hu0) p hp
+    exact ⟨ρ', j, placeRep_mono (nodesMono_refl nodes) hext h1, getElem?_of_prefix hps h2,
+      above_pop kf hfy h3⟩
+
+/-- **Transitional** (load-relative; route B form: the ledger room of RoomLedgerEnsure). The room
+`loadRm` after a turn at a finished top. -/
+theorem turn_fin_load {gc : Nat → Nat} {Q0 : Nat} {W : eval.query.world.World}
+    {heap : eval.heap.Heap} {st : List Usize} {t : Usize} {ps : List Place} {T : List Key}
+    {aw : Nat → Nat} {e : Nat}
+    (I : EInv nodes w A wid G Ask D π (loadRm gc Q0) W0 heap1 ps1 T1 a0 W heap (st ++ [t]) ps T aw e)
+    (v : alloc.vec.Vec Bool) : loadRm gc Q0 { W with waiting := v } heap st ps T e := by
+  have := I.room
+  unfold loadRm at this ⊢
+  simp only [List.length_append, List.length_singleton] at this
+  unfold load at this ⊢
+  simp only at this ⊢
+  omega
+
+/-- **Transitional** (load-relative; route B form: the ledger room of RoomLedgerEnsure). The room
+`loadRm` after a turn whose `advance` finished the top. -/
+theorem turn_ok_load {gc : Nat → Nat} {Q0 : Nat} (hgc : Monotone gc) {W : eval.query.world.World}
+    {heap : eval.heap.Heap} {st : List Usize} {t : Usize} {ps : List Place} {T : List Key}
+    {aw : Nat → Nat} {e : Nat}
+    (I : EInv nodes w A wid G Ask D π (loadRm gc Q0) W0 heap1 ps1 T1 a0 W heap (st ++ [t]) ps T aw e)
+    {Wy : eval.query.world.World} {heapy : eval.heap.Heap} {ps' : List Place} {T' : List Key}
+    (hl : load Wy heapy ps' ≤ advB ensG gc (load W heap ps))
+    (hTl : T'.length + Wy.reached.entries.val.length ≤
+      T.length + W.reached.entries.val.length + advB ensG gc (load W heap ps))
+    (v : alloc.vec.Vec Bool) : loadRm gc Q0 { Wy with waiting := v } heapy st ps' T' (e + 1) := by
+  have hQ : load W heap ps + (st ++ [t]).length + T.length + W.reached.entries.val.length ≤
+      (ensH gc)^[e] Q0 := I.room
+  have hH := grows_ensH hgc
+  have hB : advB ensG gc (load W heap ps) ≤
+      advB ensG gc (load W heap ps + (st ++ [t]).length + T.length +
+        W.reached.entries.val.length) := advB_mono grows_ensG hgc (by omega)
+  unfold loadRm
+  rw [Function.iterate_succ_apply']
+  refine le_trans ?_ (hH.1 hQ)
+  have hl2 : load { Wy with waiting := v } heapy ps' = load Wy heapy ps' := rfl
+  have hr2 : ({ Wy with waiting := v } : eval.query.world.World).reached = Wy.reached := rfl
+  rw [hl2, hr2]
+  simp only [List.length_append, List.length_singleton] at hTl hB ⊢
+  unfold ensH
+  omega
 
 end Turn
 

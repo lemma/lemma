@@ -131,7 +131,7 @@ def WalkKeys (w : World) (K : Key → Prop) : Prop :=
 /-- A chain whose places are good is at most `finCBound` long. -/
 theorem chain_len (E : Env w A L) {κ : Key} {i : Instance} {rs : List Place}
     (hi : AInstanceAt w κ i rs) (hg : ∀ r ∈ rs, GoodP w A r) : κ.length ≤ finCBound w := by
-  have h1 := finC_inv E.scope E.ann hi
+  have h1 := finC_inv E.shaped E.scope E.ann hi
   have h2 := finC_rows_le hi hg
   have h3 := Nat.mul_le_mul_right (w.ctx.prog.definitions.length + 2) h2
   unfold finCBound

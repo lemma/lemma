@@ -6,6 +6,7 @@ public import Proofs.Steps.GivenArg
 public import Proofs.Steps.GivenWalk
 public import Proofs.Steps.PureOutcomes
 public import Proofs.Steps.ListsSrcFun
+public import Specification.Link.Objects
 
 /-! Package F2-C2: what the proof of `reads_amount` takes from the functions it calls and from the
 heap, and the small facts about `PathRead`, `PathsReadW` and `Gets` that it uses.
@@ -31,7 +32,8 @@ def GvClassifyGrow : Prop :=
     ∀ cls heap', eval.given.classify ctx heap q = .ok (cls, heap') → heap' = heap
 
 /-- `path_read` of a classified path that is read adds at most three cells for each part of the key
-and three more, and the cells stay small. -/
+and three more, and the cells stay small; at the path of a site, it adds no cell besides the objects
+of reading the path (`factorObjs`). -/
 def GvPathReadGrow : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
     (memo : eval.outcome.Memo) (es : List Entry) (q : Usize) (k : Key)
@@ -40,7 +42,9 @@ def GvPathReadGrow : Prop :=
     ClassRep c heap cls k → (c.PathMade k ∨ c.PathPending k) → CellsSmall heap →
     heap.cells.val.length + 8 * (k.length + 3) < Usize.max →
     ∀ r heap', eval.given.path_read ctx heap memo q cls = .ok (r, heap') →
-      heap'.cells.val.length ≤ heap.cells.val.length + 3 * k.length + 3 ∧ CellsSmall heap'
+      heap'.cells.val.length ≤ heap.cells.val.length + 3 * k.length + 3 ∧ CellsSmall heap' ∧
+      ((∃ d, c.evidence.site k = some d) → ∀ S : List RoomLedger.SObj,
+        (∀ x ∈ RoomCount.factorObjs c k, x ∈ S) → Grow ctx.program.exprs.nodes.val S 0 heap heap')
 
 /-- `size_places` keeps the cells small: it adds places and frames with no binder (the premises are
 those of `GvSizePlaces`). -/

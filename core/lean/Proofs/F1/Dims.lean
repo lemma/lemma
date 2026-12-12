@@ -132,7 +132,7 @@ theorem dim_bound {P : Program} (hM : ∀ i, P.MeasureOk i) (m k : Nat) :
 /-- The number of entries of a dimension of the heap. -/
 theorem dim_length {v : List (Usize × I128)} (hs : KSorted (conv v))
     (hv : ∀ p ∈ v, p.1.val < nameLimit) : v.length ≤ nameLimit := by
-  have := pairwise_lt_length_le (n := nameLimit) hs (by
+  have := HeapSpec.pairwise_lt_length_le (n := nameLimit) hs (by
     intro a ha
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ha
     obtain ⟨q, hq, e⟩ := List.mem_map.mp hp

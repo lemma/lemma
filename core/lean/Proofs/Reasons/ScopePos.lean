@@ -13,10 +13,10 @@ namespace Lemma.Link.SC
 
 open Classical
 
-/-- The reasons that hold at a position of the walk of the evidence: the node `x` with its evidence
-and whether it is in a body, at the path `ns`; `fit` says that the evidence of the spot fits its
-expression `e0` of the definition `dl`. -/
-def PosQ (P : Program) (dl : Nat) (e0 : Expr) (fit : Bool) (it : Nd × List Nat) (c : Reason) :
+/-- The reasons that `position_reasons` finds at a position of the walk of the evidence: the node
+`x` with its evidence and whether it is in a body, at the path `ns`; `fit` says that the evidence of
+the spot fits its expression `e0` of the definition `dl`. -/
+def PosN (P : Program) (dl : Nat) (e0 : Expr) (fit : Bool) (it : Nd × List Nat) (c : Reason) :
     Prop :=
   match it with
   | ((x, xa, b), ns) =>
@@ -24,13 +24,24 @@ def PosQ (P : Program) (dl : Nat) (e0 : Expr) (fit : Bool) (it : Nd × List Nat)
       Walk.Innermost Expr.AnnStep (fun _ n => Ann.Fits n.2 n.1) b (x, xa)) ∨
     (fit = true ∧ c = .unknownDefinition ns ∧
       ∃ f m args, x = .apply f m args ∧ ¬ f < P.definitions.length) ∨
-    (b = true ∧ c = .applicationOpen ns ∧ ∃ f m args, x = .apply f m args ∧ ¬ P.Closed f args) ∨
     (fit = true ∧ ∃ Γ x', nameFollow P ns ⟨dl, []⟩ e0 = some (Γ, x') ∧
       ((c = .unresolvedName ns ∧ ¬ P.NameOk Γ x ∧ ∀ f m args, x ≠ .apply f m args) ∨
        (c = .duplicateArgument ns ∧ ∃ f m args, x = .apply f m args ∧
           ¬ (args.map Prod.fst).Nodup) ∨
        (c = .argumentNotGiven ns ∧ ∃ f m args, x = .apply f m args ∧
           ¬ ∀ a ∈ args, ((P.definitions[f]?).bind (·.member a.1)).any (·.expr.IsGiven))))
+
+/-- The reason `ApplicationOpen` at a position of the walk of the evidence (`expression_reasons`
+adds it after `position_reasons`). -/
+def PosO (P : Program) (A : Annotations) (it : Nd × List Nat) (c : Reason) : Prop :=
+  match it with
+  | ((x, _, b), ns) =>
+    b = true ∧ c = .applicationOpen ns ∧ ∃ f m args, x = .apply f m args ∧ ¬ P.ClosedBelow A f args
+
+/-- The reasons that hold at a position of the walk of the evidence. -/
+def PosQ (P : Program) (A : Annotations) (dl : Nat) (e0 : Expr) (fit : Bool) (it : Nd × List Nat)
+    (c : Reason) : Prop :=
+  PosN P dl e0 fit it c ∨ PosO P A it c
 
 theorem path_vec_spec (path : alloc.vec.Vec Usize) (ns : List Nat) (hp : IndexPathRep path ns) :
     alloc.slice.Slice.to_vec core.clone.CloneUsize (alloc.vec.Vec.deref path) ⦃ v =>
@@ -71,16 +82,17 @@ theorem unknown_gate {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp
   · simp only [↓reduceIte, true_and]
     exact unknown_application_spec hP hE hn
 
-theorem open_gate {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P) (inb : Bool)
+theorem open_gate {rp : ir.program.Program} {P : Program} {A : Annotations} (hP : ProgramRep rp P)
+    (sealed : Slice Bool) (hS : SealedRep sealed.val P A) (inb : Bool)
     {i : Nat} {x : Expr} {n : ir.program.Node} (hE : ExprRep rp.exprs.nodes.val i x)
     (hn : rp.exprs.nodes.val[i]? = some n) :
-    (if inb = true then plan.scope_reasons.open_application rp n else ok false) ⦃ b1 =>
-      b1 = true ↔ (inb = true ∧ ∃ f m args, x = .apply f m args ∧ ¬ P.Closed f args) ⦄ := by
+    (if inb = true then plan.scope_reasons.open_application rp sealed n else ok false) ⦃ b1 =>
+      b1 = true ↔ (inb = true ∧ ∃ f m args, x = .apply f m args ∧ ¬ P.ClosedBelow A f args) ⦄ := by
   cases inb
   · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
     simp
   · simp only [↓reduceIte, true_and]
-    exact open_application_spec hP hE hn
+    exact open_application_spec hP sealed hS hE hn
 
 theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
@@ -94,8 +106,8 @@ theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
     (hs : start.val = out0.length) (Q0 : Reason → Prop) (hnew0 : ScAre spot new0 Q0)
     (hroom : out0.length + new0.length + 6 ≤ Usize.max) :
     plan.scope_reasons.position_reasons rp ra (d, expr) (spot, start) fit pos out ⦃ out' =>
-      ∃ new, out'.val = out0 ++ new ∧ new.length ≤ new0.length + 6 ∧
-        ScAre spot new (fun c => Q0 c ∨ PosQ P dl e0 fit it c) ⦄ := by
+      ∃ new, out'.val = out0 ++ new ∧ new.length ≤ new0.length + 5 ∧
+        ScAre spot new (fun c => Q0 c ∨ PosN P dl e0 fit it c) ⦄ := by
   unfold plan.scope_reasons.position_reasons
   obtain ⟨⟨x, xa, b⟩, ns⟩ := it
   obtain ⟨hpE, hpA, hpb, hpp⟩ := hpos
@@ -118,27 +130,19 @@ theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
   step with add_spec out1 spot start b2 (plan.reports.Reason.UnknownDefinition v2)
     (Reason.unknownDefinition ns) hv2 (by simp [IsPathReason]) out0 new1 hout1 hs _ hS1
     (fun _ _ => by rw [hout1]; simp; omega) as ⟨out2, new2, hout2, hl2, hS2⟩
-  step with open_gate hP pos.in_body hpE hn as ⟨b3, hb3⟩
-  step with path_vec_spec pos.path ns hpp as ⟨v3, hv3⟩
-  step with add_spec out2 spot start b3 (plan.reports.Reason.ApplicationOpen v3)
-    (Reason.applicationOpen ns) hv3 (by simp [IsPathReason]) out0 new2 hout2 hs _ hS2
-    (fun _ _ => by rw [hout2]; simp; omega) as ⟨out3, new3, hout3, hl3, hS3⟩
   cases fit
   · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-    refine ⟨new3, hout3, by omega, hS3.congr (fun c => ?_)⟩
-    simp only [PosQ]
+    refine ⟨new2, hout2, by omega, hS2.congr (fun c => ?_)⟩
+    simp only [PosN]
     constructor
-    · rintro (((h | ⟨h1, rfl⟩) | ⟨h2, rfl⟩) | ⟨h3, rfl⟩)
+    · rintro ((h | ⟨h1, rfl⟩) | ⟨h2, rfl⟩)
       · exact Or.inl h
       · exact Or.inr (Or.inl ⟨trivial, rfl, (hb1.mp h1).2⟩)
       · exact absurd (hb2.mp h2).1 (by simp)
-      · obtain ⟨hib, ex⟩ := hb3.mp h3
-        exact Or.inr (Or.inr (Or.inr (Or.inl ⟨by rw [← hpb]; exact hib, rfl, ex⟩)))
-    · rintro (h | ⟨-, rfl, hin'⟩ | ⟨hfalse, -⟩ | ⟨hbb, rfl, ex⟩ | ⟨hfalse, -⟩)
-      · exact Or.inl (Or.inl (Or.inl h))
-      · exact Or.inl (Or.inl (Or.inr ⟨hb1.mpr ⟨rfl, hin'⟩, rfl⟩))
+    · rintro (h | ⟨-, rfl, hin'⟩ | ⟨hfalse, -⟩ | ⟨hfalse, -⟩)
+      · exact Or.inl (Or.inl h)
+      · exact Or.inl (Or.inr ⟨hb1.mpr ⟨rfl, hin'⟩, rfl⟩)
       · exact absurd hfalse (by simp)
-      · exact Or.inr ⟨hb3.mpr ⟨by rw [hpb]; exact hbb, ex⟩, rfl⟩
       · exact absurd hfalse (by simp)
   · simp only [↓reduceIte]
     have hfit0 : Ann.Fits a0 e0 := hfit rfl
@@ -150,22 +154,19 @@ theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
     cases o with
     | none =>
       simp only [spec_ok]
-      refine ⟨new3, hout3, by omega, hS3.congr (fun c => ?_)⟩
-      simp only [PosQ]
+      refine ⟨new2, hout2, by omega, hS2.congr (fun c => ?_)⟩
+      simp only [PosN]
       have ho' : nameFollow P ns ⟨dl, []⟩ e0 = none := ho
       constructor
-      · rintro (((h | ⟨h1, rfl⟩) | ⟨h2, rfl⟩) | ⟨h3, rfl⟩)
+      · rintro ((h | ⟨h1, rfl⟩) | ⟨h2, rfl⟩)
         · exact Or.inl h
         · exact absurd (hb1.mp h1).1 (by simp)
         · obtain ⟨-, ex⟩ := hb2.mp h2
           exact Or.inr (Or.inr (Or.inl ⟨trivial, rfl, ex⟩))
-        · obtain ⟨hib, ex⟩ := hb3.mp h3
-          exact Or.inr (Or.inr (Or.inr (Or.inl ⟨by rw [← hpb]; exact hib, rfl, ex⟩)))
-      · rintro (h | ⟨hfalse, -⟩ | ⟨-, rfl, ex⟩ | ⟨hbb, rfl, ex⟩ | ⟨-, Γ', x'', hnf', -⟩)
-        · exact Or.inl (Or.inl (Or.inl h))
+      · rintro (h | ⟨hfalse, -⟩ | ⟨-, rfl, ex⟩ | ⟨-, Γ', x'', hnf', -⟩)
+        · exact Or.inl (Or.inl h)
         · exact absurd hfalse (by simp)
-        · exact Or.inl (Or.inr ⟨hb2.mpr ⟨rfl, ex⟩, rfl⟩)
-        · exact Or.inr ⟨hb3.mpr ⟨by rw [hpb]; exact hbb, ex⟩, rfl⟩
+        · exact Or.inr ⟨hb2.mpr ⟨rfl, ex⟩, rfl⟩
         · rw [hnf'] at ho'; simp at ho'
     | some scope =>
       obtain ⟨Γ, x', hnf, hrep, hwf, hbl⟩ := ho
@@ -180,9 +181,9 @@ theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
       have hsfit := fitE_of_follow hfit0 hsz hmem
       step with unresolved_name_spec hL env hpE hn hsfit as ⟨b4, hb4⟩
       step with path_vec_spec pos.path ns hpp as ⟨v4, hv4⟩
-      step with add_spec out3 spot start b4 (plan.reports.Reason.UnresolvedName v4)
-        (Reason.unresolvedName ns) hv4 (by simp [IsPathReason]) out0 new3 hout3 hs _ hS3
-        (fun _ _ => by rw [hout3]; simp; omega) as ⟨out4, new4, hout4, hl4, hS4⟩
+      step with add_spec out2 spot start b4 (plan.reports.Reason.UnresolvedName v4)
+        (Reason.unresolvedName ns) hv4 (by simp [IsPathReason]) out0 new2 hout2 hs _ hS2
+        (fun _ _ => by rw [hout2]; simp; omega) as ⟨out4, new4, hout4, hl4, hS4⟩
       step with duplicate_arguments_spec hpE hn as ⟨b5, hb5⟩
       step with path_vec_spec pos.path ns hpp as ⟨v5, hv5⟩
       step with add_spec out4 spot start b5 (plan.reports.Reason.DuplicateArgument v5)
@@ -194,24 +195,21 @@ theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
         (Reason.argumentNotGiven ns) hv6 (by simp [IsPathReason]) out0 new5 hout5 hs _ hS5
         (fun _ _ => by rw [hout5]; simp; omega) as ⟨out6, new6, hout6, hl6, hS6⟩
       refine ⟨new6, hout6, by omega, hS6.congr (fun c => ?_)⟩
-      simp only [PosQ]
+      simp only [PosN]
       constructor
-      · rintro ((((((h | ⟨h1, rfl⟩) | ⟨h2, rfl⟩) | ⟨h3, rfl⟩) | ⟨h4, rfl⟩) | ⟨h5, rfl⟩) | ⟨h6, rfl⟩)
+      · rintro (((((h | ⟨h1, rfl⟩) | ⟨h2, rfl⟩) | ⟨h4, rfl⟩) | ⟨h5, rfl⟩) | ⟨h6, rfl⟩)
         · exact Or.inl h
         · exact absurd (hb1.mp h1).1 (by simp)
         · obtain ⟨-, ex⟩ := hb2.mp h2
           exact Or.inr (Or.inr (Or.inl ⟨trivial, rfl, ex⟩))
-        · obtain ⟨hib, ex⟩ := hb3.mp h3
-          exact Or.inr (Or.inr (Or.inr (Or.inl ⟨by rw [← hpb]; exact hib, rfl, ex⟩)))
         · obtain ⟨hno, hall⟩ := hb4.mp h4
-          exact Or.inr (Or.inr (Or.inr (Or.inr ⟨trivial, Γ, x', hnf, Or.inl ⟨rfl, hno, hall⟩⟩)))
-        · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨trivial, Γ, x', hnf, Or.inr (Or.inl ⟨rfl, hb5.mp h5⟩)⟩)))
-        · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨trivial, Γ, x', hnf, Or.inr (Or.inr ⟨rfl, hb6.mp h6⟩)⟩)))
-      · rintro (h | ⟨hfalse, -⟩ | ⟨-, rfl, ex⟩ | ⟨hbb, rfl, ex⟩ | ⟨-, Γ', x'', hnf', hcase⟩)
-        · exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl h)))))
+          exact Or.inr (Or.inr (Or.inr ⟨trivial, Γ, x', hnf, Or.inl ⟨rfl, hno, hall⟩⟩))
+        · exact Or.inr (Or.inr (Or.inr ⟨trivial, Γ, x', hnf, Or.inr (Or.inl ⟨rfl, hb5.mp h5⟩)⟩))
+        · exact Or.inr (Or.inr (Or.inr ⟨trivial, Γ, x', hnf, Or.inr (Or.inr ⟨rfl, hb6.mp h6⟩)⟩))
+      · rintro (h | ⟨hfalse, -⟩ | ⟨-, rfl, ex⟩ | ⟨-, Γ', x'', hnf', hcase⟩)
+        · exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl h))))
         · exact absurd hfalse (by simp)
-        · exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ⟨hb2.mpr ⟨rfl, ex⟩, rfl⟩))))
-        · exact Or.inl (Or.inl (Or.inl (Or.inr ⟨hb3.mpr ⟨by rw [hpb]; exact hbb, ex⟩, rfl⟩)))
+        · exact Or.inl (Or.inl (Or.inl (Or.inr ⟨hb2.mpr ⟨rfl, ex⟩, rfl⟩)))
         · rw [hnf] at hnf'
           obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hnf')
           rcases hcase with ⟨rfl, hno, hall⟩ | ⟨rfl, ex⟩ | ⟨rfl, ex⟩

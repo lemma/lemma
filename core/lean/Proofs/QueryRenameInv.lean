@@ -112,9 +112,7 @@ that name. -/
 theorem evidence_apply {c : Ctx} {d n : Nat} {l : Option Nat} {e : Expr}
     (h : c.evidence.application d n = some (l, e)) : ∃ f args, e = .apply f n args := by
   change c.prog.application c.ann d n = some (l, e) at h
-  have hs := Program.application_at h
-  obtain ⟨-, -, -, -, -, -, -, -, -, f, args, he⟩ := hs
-  exact ⟨f, args, he⟩
+  exact (Program.application_apply h).2
 
 /-- **An instance that an application may be is the one its rule makes.** -/
 theorem mayOut_apply {w : World} {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)} {j : Instance}

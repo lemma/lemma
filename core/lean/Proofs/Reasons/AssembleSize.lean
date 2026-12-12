@@ -13,7 +13,7 @@ namespace Lemma.Link
 theorem holds_size_eq (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (rl : plan.reports.Limits) (sh : plan.Shared) (d m u : Usize) (k : plan.reports.Rejection) :
     plan.holds_size rp ra rl sh (d, m, u) k =
-      plan.holds_size_loop rp ra sh.frames k d m u rp ra
+      plan.holds_size_loop rp ra sh.facts.sealed sh.frames k d m u rp ra
         (alloc.vec.Vec.deref sh.facts.applications) rl.rows 0#usize := rfl
 
 theorem holds_size_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
@@ -24,7 +24,7 @@ theorem holds_size_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Anno
     (k : plan.reports.Rejection)
     (hprev : ∀ k', KindBefore k' (rejectionIr k) → ∀ T ∈ D.tables,
       TableHolds P A L dl ml ul T k') :
-    plan.holds_size_loop rp ra sh.frames k d m u rp ra
+    plan.holds_size_loop rp ra sh.facts.sealed sh.frames k d m u rp ra
       (alloc.vec.Vec.deref sh.facts.applications) rl.rows 0#usize ⦃ b =>
       b = true ↔ ∀ T ∈ D.tables, TableHolds P A L dl ml ul T (rejectionIr k) ⦄ := by
   unfold plan.holds_size_loop plan.holds_size_loop.body
@@ -50,7 +50,8 @@ theorem holds_size_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Anno
       have hTmem : T ∈ D.tables := List.mem_of_getElem? hT
       rw [vec_idx d (by rw [hd.1]; exact hFv)]
       simp only [bind_ok]
-      obtain ⟨b, hb, hbi⟩ := holds_table_spec E ⟨rp, ra, alloc.vec.Vec.deref sh.facts.applications,
+      obtain ⟨b, hb, hbi⟩ := holds_table_spec E (alloc.vec.Vec.deref sh.facts.sealed)
+        (by simpa using E.hsh.sealed) ⟨rp, ra, alloc.vec.Vec.deref sh.facts.applications,
         rl.rows⟩ hlens Fv d m u t dl ml ul D T hd hm hu hD hT hFvv k
         (fun k' hk' => hprev k' hk' T hTmem)
       rw [hb]

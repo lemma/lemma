@@ -98,15 +98,15 @@ theorem flags_err {W Wf : eval.query.world.World} {t : Nat} {v0 : alloc.vec.Vec 
 
 section Err
 
-variable {nodes : List ir.program.Node} {wid : Bool} {gc : Nat → Nat} {G : List Key → Prop}
+variable {nodes : List ir.program.Node} {wid : Bool} {Rm : ERoom} {G : List Key → Prop}
   {Ask : List Key → Place → Prop} {D : Finset Place} {π : Place} {W0 : eval.query.world.World}
-  {heap1 : eval.heap.Heap} {ps1 : List Place} {T1 : List Key} {a0 Q0 : Nat}
+  {heap1 : eval.heap.Heap} {ps1 : List Place} {T1 : List Key} {a0 : Nat}
 
 /-- **No place pushed waits** after `advance` (whose flags are those of `W`, the top waiting,
 padded). -/
 theorem pushable_notWaiting {W : eval.query.world.World} {heap : eval.heap.Heap}
     {st : List Usize} {t : Usize} {ps : List Place} {T : List Key} {aw : Nat → Nat} {e : Nat}
-    (I : EInv nodes w A wid G Ask D π gc W0 heap1 ps1 T1 a0 Q0 W heap (st ++ [t]) ps T aw e)
+    (I : EInv nodes w A wid G Ask D π Rm W0 heap1 ps1 T1 a0 W heap (st ++ [t]) ps T aw e)
     {Wy : eval.query.world.World} {psy : List Place} {Ty : List Key} {ρ σ : Place}
     (hρ : ps[t.val]? = some ρ)
     (hflags : ∀ i : Nat, i ≠ t.val → Wy.waiting.val[i]? = some true →
@@ -138,7 +138,7 @@ finished and not fresh, so the turns so far are at most `ensN |D| - 1`. -/
 theorem top_room (hD : ∀ T σ, G T → OnStack w Ask T σ → σ ∈ D)
     {W : eval.query.world.World} {heap : eval.heap.Heap}
     {st : List Usize} {t : Usize} {ps : List Place} {T : List Key} {aw : Nat → Nat} {e : Nat}
-    (I : EInv nodes w A wid G Ask D π gc W0 heap1 ps1 T1 a0 Q0 W heap (st ++ [t]) ps T aw e)
+    (I : EInv nodes w A wid G Ask D π Rm W0 heap1 ps1 T1 a0 W heap (st ++ [t]) ps T aw e)
     (hnf : W.finished.val[t.val]? = some false) : e + 1 ≤ ensN D.card := by
   obtain ⟨ρ, hρ, hρD⟩ := entry_mem hD I.good (I.entries t (by simp))
   have hnd := I.rep.table.2.1

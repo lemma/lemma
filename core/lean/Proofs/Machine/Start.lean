@@ -45,13 +45,17 @@ theorem start_env {ctx : eval.context.Ctx} {heap heap1 : eval.heap.Heap} {c : Ct
     (hδ : c.δ = δRust) (hS : Setup c c.ann L) (hext : HeapExtends heap heap1)
     (hwf1 : WfHeap ctx.program.exprs.nodes.val heap1) (hcs1 : CellsSmall heap1)
     (hlen : heap1.cells.val.length ≤ 2 ^ 40 + 2 ^ 32 + 1) {m : eval.outcome.Memo}
-    (hm0 : m.entries.val = []) (hmx : MemoIndexAgrees m) :
+    (hm0 : m.entries.val = []) (hmx : MemoIndexAgrees m) (hms : m.slots.val.length = 16) :
     AnswerEnv ctx heap1 c L m [] := by
   have hmax := usizeMax_of hrepr
-  refine ⟨ctxRep_mono hext hwf hrep, wfCtx_mono hext hwf1 hwf, hrepr, hδ, hS, ?_, ?_, ?_, hcs1⟩
+  refine ⟨ctxRep_mono hext hwf hrep, wfCtx_mono hext hwf1 hwf, hrepr, hδ, hS, ?_, ?_, ?_, hcs1,
+    ?_⟩
   · exact ⟨by rw [hm0]; exact List.Forall₂.nil, fun i e h => by simp at h, hmx⟩
   · exact ⟨List.nodup_nil, fun i e h => by simp at h⟩
   · unfold HeapRoom
     omega
+  · unfold Lemma.Bytes.MemoDoubled
+    rw [hm0, hms]
+    exact Lemma.Bytes.doubled_new
 
 end Lemma.Machine

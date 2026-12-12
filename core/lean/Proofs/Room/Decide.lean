@@ -3,11 +3,14 @@ public import Proofs.Reasons.Size
 public import Proofs.Plan.BoundSize
 public import Proofs.Plan.BoundSum
 public import Proofs.Plan.BoundArith
+public import Proofs.Room.Q52Query
+public import Proofs.Room.RankedProgram
+public import Proofs.Plan.ReportsAnnAll
 
 /-! The premises and the reasons of the kind steps at the program (`Decide.holdsSteps`,
 `Decide.reasonsSteps`) from the two decisions of the room (`Decide.queryRoom`: `query_room` is the
-room saturated; `Decide.unitSpan`: `unit_span_failures` lists where `Program.HnfRoom` fails), and so
-`Decide.room` from them. -/
+room saturated, `RoomQ.queryRoom_proof`; `Decide.unitSpan`: `unit_span_failures` lists where
+`Program.HnfRoom` fails, `RoomUnit.unitSpan_proof`), and so `Decide.room` (`room_proof`). -/
 
 @[expose] public section
 
@@ -28,7 +31,8 @@ def QSpan (P : Program) (A : Annotations) (c : Reason) : Prop :=
 
 /-- The reasons of the room (`room_reports`). -/
 def QRoom (P : Program) (A : Annotations) (L : Limits) (c : Reason) : Prop :=
-  (c = .roomAboveLimit ∧ ¬ P.queryRoom A L.rows ≤ Room.roomCap) ∨ QSpan P A c
+  (c = .roomAboveLimit ∧ RankedProgram P A ∧ ¬ P.queryRoom A L.rows ≤ Room.roomCap) ∨
+    QSpan P A c
 
 theorem qSteps_split (P : Program) (A : Annotations) (L : Limits) (c : Reason) :
     RS.QSteps P A L c ↔ QBound P A L c ∨ QRoom P A L c := by
@@ -188,10 +192,33 @@ theorem label_lt (P : Program) (hP : P.Representable) {d l : Nat} {D : Definitio
   rw [← hl]
   exact ((hnamed.2.2.1 D hDm).1 m hmm).1
 
+/-- No failure of the Hermite normal form is listed exactly when `Program.HnfRoom` holds. -/
+theorem empty_iff_hnf (P : Program) (A : Annotations) (out : alloc.vec.Vec (Usize × Usize))
+    (hiff : ∀ d l, (d, l) ∈ out.val.map (fun p => (p.1.val, p.2.val)) ↔
+      ∃ D m dim, P.definitions[d]? = some D ∧ D.member l = some m ∧
+        Hnf.amountDim m.ty = some dim ∧
+        ¬ Hnf.MemberRoom (Hnf.unitVectors P A d l dim) (Hnf.unitTarget P A d l dim)) :
+    out.val.length = 0 ↔ P.HnfRoom A := by
+  constructor
+  · intro h0 d l D m dim hD hm hdim
+    by_contra hno
+    have := (hiff d l).mpr ⟨D, m, dim, hD, hm, hdim, hno⟩
+    have h0' : out.val = [] := List.length_eq_zero_iff.mp h0
+    rw [h0'] at this
+    simp at this
+  · intro hhnf
+    apply List.length_eq_zero_iff.mpr
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro p hp
+    have hmem : (p.1.val, p.2.val) ∈ out.val.map (fun p => (p.1.val, p.2.val)) :=
+      List.mem_map.mpr ⟨p, hp, rfl⟩
+    obtain ⟨D, m, dim, hD, hm, hdim, hno⟩ := (hiff _ _).mp hmem
+    exact hno (hhnf _ _ D m dim hD hm hdim)
+
 /-- **`holds_program` of the kind steps** decides `Spot.Holds`, from the two decisions of the
-room. -/
+room. The room is computed only for ranked evidence. -/
 theorem holdsSteps_of (hQR : Decide.queryRoom) (hUS : Decide.unitSpan) : Decide.holdsSteps := by
-  intro rp ra P A L rl sh hin hL hsh
+  intro rp ra P A L rl sh hin hAll hL hsh
   simp only [plan.holds_program]
   obtain ⟨b, hb, hbv⟩ := Decide.programBound_proof rp ra P A (alloc.vec.Vec.deref sh.occs)
     (alloc.vec.Vec.deref sh.frames) L.rows hin (by simpa using hsh.occs) (by simpa using hsh.frames)
@@ -201,47 +228,54 @@ theorem holdsSteps_of (hQR : Decide.queryRoom) (hUS : Decide.unitSpan) : Decide.
   rw [hh]
   simp only [bind_ok]
   have hrows : rl.rows.val = L.rows := hL.2.1
+  obtain ⟨out, hout, -, hiff⟩ := hUS rp ra P A hin
+  have hemp := empty_iff_hnf P A out hiff
   by_cases hht : h = true
   · simp only [hht, ↓reduceIte]
-    obtain ⟨r, hr, hrv⟩ := hQR rp ra P A (alloc.vec.Vec.deref sh.occs)
-      (alloc.vec.Vec.deref sh.frames) rl.rows hin (by simpa using hsh.occs)
-      (by rw [hrows]; simpa using hsh.frames)
-    rw [hr]
+    obtain ⟨k, hk, hkv⟩ :=
+      Lemma.Proofs.spec_imp_exists (RankedProg.ranked_program_spec rp ra P A hin hAll)
+    rw [hk]
     simp only [bind_ok]
-    obtain ⟨c, hc, hcv⟩ := Lemma.Proofs.spec_imp_exists ROOM_CAP_spec
-    rw [hc]
-    simp only [bind_ok]
-    have hle := room_le_iff r (P.queryRoom A rl.rows.val) hrv c hcv
-    rw [hrows] at hle
-    by_cases hrc : r ≤ c
-    · simp only [hrc, ↓reduceIte]
-      obtain ⟨out, hout, hnd, hiff⟩ := hUS rp ra P A hin
+    by_cases hkt : k = true
+    · simp only [hkt, ↓reduceIte]
+      have hR : RankedProgram P A := hkv.mp hkt
+      obtain ⟨r, hr, hrv⟩ := hQR rp ra P A (alloc.vec.Vec.deref sh.occs)
+        (alloc.vec.Vec.deref sh.frames) rl.rows hin hR (by simpa using hsh.occs)
+        (by rw [hrows]; simpa using hsh.frames)
+      rw [hr]
+      simp only [bind_ok]
+      obtain ⟨c, hc, hcv⟩ := Lemma.Proofs.spec_imp_exists ROOM_CAP_spec
+      rw [hc]
+      simp only [bind_ok]
+      have hle := room_le_iff r (P.queryRoom A rl.rows.val) hrv c hcv
+      rw [hrows] at hle
+      by_cases hrc : r ≤ c
+      · simp only [hrc, ↓reduceIte]
+        rw [hout]
+        simp only [bind_ok, alloc.vec.Vec.is_empty]
+        refine ⟨_, rfl, ?_⟩
+        simp only [Spot.Holds, decide_eq_true_eq]
+        constructor
+        · intro h0
+          exact ⟨(hhi.mp hht).1, (hhi.mp hht).2, fun _ => hle.mp hrc, hemp.mp h0⟩
+        · rintro ⟨-, -, -, hhnf⟩
+          exact hemp.mpr hhnf
+      · simp only [hrc, ↓reduceIte]
+        refine ⟨false, rfl, ?_⟩
+        simp only [Spot.Holds, Bool.false_eq_true, false_iff]
+        rintro ⟨-, -, h3, -⟩
+        exact hrc (hle.mpr (h3 hR))
+    · have hkf : k = false := by simpa using hkt
+      simp only [hkf, Bool.false_eq_true, ↓reduceIte]
       rw [hout]
       simp only [bind_ok, alloc.vec.Vec.is_empty]
       refine ⟨_, rfl, ?_⟩
       simp only [Spot.Holds, decide_eq_true_eq]
       constructor
       · intro h0
-        refine ⟨(hhi.mp hht).1, (hhi.mp hht).2, hle.mp hrc, ?_⟩
-        intro d l D m dim hD hm hdim
-        by_contra hno
-        have := (hiff d l).mpr ⟨D, m, dim, hD, hm, hdim, hno⟩
-        have h0' : out.val = [] := List.length_eq_zero_iff.mp h0
-        rw [h0'] at this
-        simp at this
+        exact ⟨(hhi.mp hht).1, (hhi.mp hht).2, fun hR => absurd (hkv.mpr hR) hkt, hemp.mp h0⟩
       · rintro ⟨-, -, -, hhnf⟩
-        apply List.length_eq_zero_iff.mpr
-        apply List.eq_nil_iff_forall_not_mem.mpr
-        intro p hp
-        have hmem : (p.1.val, p.2.val) ∈ out.val.map (fun p => (p.1.val, p.2.val)) :=
-          List.mem_map.mpr ⟨p, hp, rfl⟩
-        obtain ⟨D, m, dim, hD, hm, hdim, hno⟩ := (hiff _ _).mp hmem
-        exact hno (hhnf _ _ D m dim hD hm hdim)
-    · simp only [hrc, ↓reduceIte]
-      refine ⟨false, rfl, ?_⟩
-      simp only [Spot.Holds, Bool.false_eq_true, false_iff]
-      rintro ⟨-, -, h3, -⟩
-      exact hrc (hle.mpr h3)
+        exact hemp.mpr hhnf
   · have hf : h = false := by simpa using hht
     simp only [hf, Bool.false_eq_true, ↓reduceIte]
     refine ⟨false, rfl, ?_⟩
@@ -297,6 +331,7 @@ theorem failures_are (P : Program) (A : Annotations) (hP : P.Representable)
 theorem room_reports_spec (hQR : Decide.queryRoom) (hUS : Decide.unitSpan)
     (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (P : Program) (A : Annotations) (L : Limits) (hin : PlanInputs rp ra P A)
+    (hAll : AnnRepAll ra A)
     (rl : plan.reports.Limits) (hrl : LimitsRep rl L) (sh : plan.Shared)
     (hsh : SharedOccsFrames rp ra P A L sh) (Qt : Reason → Prop)
     (out : alloc.vec.Vec plan.reports.Report) (hcap : Cap out.val.length Qt)
@@ -307,22 +342,39 @@ theorem room_reports_spec (hQR : Decide.queryRoom) (hUS : Decide.unitSpan)
   unfold plan.steps_reasons.room_reports
   dsimp only
   have hrows : rl.rows.val = L.rows := hrl.2.1
-  obtain ⟨r, hr, hrv⟩ := hQR rp ra P A (alloc.vec.Vec.deref sh.occs)
-    (alloc.vec.Vec.deref sh.frames) rl.rows hin (by simpa using hsh.occs)
-    (by rw [hrows]; simpa using hsh.frames)
-  rw [hr]
+  obtain ⟨k, hk, hkv⟩ :=
+    Lemma.Proofs.spec_imp_exists (RankedProg.ranked_program_spec rp ra P A hin hAll)
+  rw [hk]
   simp only [bind_ok]
-  obtain ⟨c, hc, hcv⟩ := Lemma.Proofs.spec_imp_exists ROOM_CAP_spec
-  rw [hc]
-  simp only [bind_ok]
-  have hle := room_le_iff r (P.queryRoom A rl.rows.val) hrv c hcv
-  rw [hrows] at hle
-  have hgt : (r > c) ↔ ¬ P.queryRoom A L.rows ≤ Room.roomCap := by
-    rw [← hle]; exact Iff.rfl.trans (by simp only [gt_iff_lt, not_le])
-  let Q1 : Reason → Prop := fun c => c = .roomAboveLimit ∧ ¬ P.queryRoom A L.rows ≤ Room.roomCap
+  let Q1 : Reason → Prop := fun c =>
+    c = .roomAboveLimit ∧ RankedProgram P A ∧ ¬ P.queryRoom A L.rows ≤ Room.roomCap
   have hs1 : ∀ c, Q1 c → Qt c := fun c h => hQt c (Or.inl h)
-  step with RS.push_if_steps Q1 out (r > c) plan.reports.Reason.RoomAboveLimit .roomAboveLimit
-    trivial (fun c' => by simp only [Q1]; rw [hgt]) Qt hcap hs1 as ⟨out1, new1, hout1, hnew1⟩
+  apply spec_bind (Pₘ := fun out1 : alloc.vec.Vec plan.reports.Report => ∃ new1,
+    out1.val = out.val ++ new1 ∧ ReasonsAre plan.reports.Rejection.Steps new1 Q1)
+  · by_cases hkt : k = true
+    · simp only [hkt, ↓reduceIte]
+      have hR : RankedProgram P A := hkv.mp hkt
+      obtain ⟨r, hr, hrv⟩ := hQR rp ra P A (alloc.vec.Vec.deref sh.occs)
+        (alloc.vec.Vec.deref sh.frames) rl.rows hin hR (by simpa using hsh.occs)
+        (by rw [hrows]; simpa using hsh.frames)
+      rw [hr]
+      simp only [bind_ok]
+      obtain ⟨c, hc, hcv⟩ := Lemma.Proofs.spec_imp_exists ROOM_CAP_spec
+      rw [hc]
+      simp only [bind_ok]
+      have hle := room_le_iff r (P.queryRoom A rl.rows.val) hrv c hcv
+      rw [hrows] at hle
+      have hgt : (r > c) ↔ (RankedProgram P A ∧ ¬ P.queryRoom A L.rows ≤ Room.roomCap) := by
+        rw [← hle]
+        simp only [gt_iff_lt, not_le, hR, true_and]
+      exact RS.push_if_steps Q1 out (r > c) plan.reports.Reason.RoomAboveLimit .roomAboveLimit
+        trivial (fun c' => by simp only [Q1]; rw [hgt]) Qt hcap hs1
+    · have hkf : k = false := by simpa using hkt
+      simp only [hkf, Bool.false_eq_true, ↓reduceIte, spec_ok]
+      refine ⟨[], by simp, ?_⟩
+      have hno : ∀ c, ¬ Q1 c := fun c ⟨_, hR, _⟩ => hkt (hkv.mpr hR)
+      exact ⟨by simp, fun c h => absurd h (hno c), List.Pairwise.nil⟩
+  rintro out1 ⟨new1, hout1, hnew1⟩
   obtain ⟨fs, hfs, hnd, hiff⟩ := hUS rp ra P A hin
   rw [hfs]
   simp only [bind_ok]
@@ -349,6 +401,7 @@ theorem reasonsSteps_of (hQR : Decide.queryRoom) (hUS : Decide.unitSpan) :
   intro d P A L hrep hP hA hL sh hsh s x hsx out hroom
   have hin : PlanInputs d.program d.annotations P A :=
     ⟨hrep.1, hrep.2.1, hrep.2.2.1, hrep.2.2.2.1, hP, hA⟩
+  have hAll : AnnRepAll d.annotations A := annRepAll_of hrep.2.2.1 hrep.2.2.2.2.1 hA.2.2
   have hother : x ≠ .program → ∀ y ∈ Reports P A L, y.kind = .steps → y.spot = x → False := by
     intro hx y hy hk hs
     have h := hy.1
@@ -374,7 +427,7 @@ theorem reasonsSteps_of (hQR : Decide.queryRoom) (hUS : Decide.unitSpan) :
       simp only [bind_ok]
       have hcap1 := hcap.after hare1 (fun c h => (qSteps_split P A L c).mpr (Or.inl h))
       have hl1 : out1.val.length = out.val.length + new1.length := by rw [hnew1]; simp
-      have hsp2 := room_reports_spec hQR hUS d.program d.annotations P A L hin d.limits hrl
+      have hsp2 := room_reports_spec hQR hUS d.program d.annotations P A L hin hAll d.limits hrl
         sh hsh (fun c => RS.QSteps P A L c ∧ ¬ QBound P A L c) out1 (by rw [hl1]; exact hcap1)
         (fun c h => ⟨(qSteps_split P A L c).mpr (Or.inr h), fun h' => qBound_qRoom P A L c h' h⟩)
       obtain ⟨out2, hout2, new2, hnew2, hare2⟩ := Lemma.Proofs.spec_imp_exists hsp2
@@ -411,5 +464,8 @@ theorem reasonsSteps_of (hQR : Decide.queryRoom) (hUS : Decide.unitSpan) :
 /-- `Decide.room` from the two decisions of the room. -/
 theorem room_of (hQR : Decide.queryRoom) (hUS : Decide.unitSpan) : Decide.room :=
   ⟨holdsSteps_of hQR hUS, reasonsSteps_of hQR hUS⟩
+
+/-- The Rust decides and reports the room of the query. -/
+theorem room_proof : Decide.room := room_of RoomQ.queryRoom_proof RoomUnit.unitSpan_proof
 
 end Lemma.Link.RoomDecide

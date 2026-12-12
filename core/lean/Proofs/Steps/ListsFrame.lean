@@ -33,8 +33,12 @@ theorem amount_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (hv : Rational.Valid r) (hq : Rational.toQ r = q) (hm : MeasDraftRep md n) :
     eval.heap.Heap.intern heap (.Amount (numDraft r) md) ⦃ s => Grew nodes heap s.2 1 ∧
       ValueRep nodes s.2 s.1.val (.amt q n) ⦄ := by
+  have hs : DraftSmall heap.cells.val.length (.Amount (numDraft r) md) := by
+    cases md <;> cases n <;> simp only [MeasDraftRep] at hm
+    · trivial
+    · exact dimListRep_length hm
   apply spec_mono (intern_grew heap (.Amount (numDraft r) md) hwf (fun h => False.elim h) hroom
-    (by simp [draftParts]) ⟨r, rfl, hv⟩ trivial trivial trivial)
+    (by simp [draftParts]) ⟨r, rfl, hv⟩ trivial trivial hs)
   rintro s ⟨hg, c, hc, hv'⟩
   exact ⟨hg, (valueRep_iff_view hc hv').mpr ⟨⟨r, rfl, hv, hq⟩, hm⟩⟩
 

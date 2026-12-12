@@ -52,7 +52,7 @@ theorem gvr_reqval_get {vals : List eval.request.ReqVal} {heap : eval.heap.Heap}
 theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
     (hAmount : Helper.readsAmountNamed) (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize) :
     Helper.readsLeaf := by
-  intro ctx heap c L memo es s e id Φ I l Tm E rv hE hPd hSz hMem hS hEl hnr hrv hc32 hroom hcs
+  intro ctx heap c L memo es s e id Φ I l Tm E rv hE hPd hSz hMem hS hEl hnr hrv hc32 hnm hroom hcs
   obtain ⟨hP, hWP, hwf, hδ, hT⟩ := gvr_env_parts hE
   have hcost := gvr_cost_ge rv
   have hlen : heap.cells.val.length + 2 ≤ Usize.max := by omega
@@ -116,7 +116,11 @@ theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
           (by rw [deref_val]; exact hp)
         rw [h1]
         simp only [bind_ok, uncurry]
-        refine rsf_const rfl hint.1 hint.2.1 (s1_small_of_interned hcs hint (by simp [HeapSpec.DraftSmall]))
+        have htl : (alloc.vec.Vec.deref v).val.length < nameLimit := by
+          rw [s1_deref_val]
+          cases hnm with
+          | text _ hc => rw [← hp, List.length_map] at hc; exact hc
+        refine rsf_const rfl hint.1 hint.2.1 (s1_small_of_interned hcs hint htl)
           (by have := hint.2.2.2.1; simp [ReqVal.cost]; omega) (.val hrep) (.text hshape0) ?_
         intro M' rs' o' d
         cases d with

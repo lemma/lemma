@@ -26,7 +26,7 @@ def S1Interned (nodes : List ir.program.Node) (heap : eval.heap.Heap) (d : eval.
 
 theorem s1_small_of_interned {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
     {d : eval.heap.Draft} {id : Usize} (hs : CellsSmall heap)
-    (hi : S1Interned nodes heap d id heap') (hd : DraftSmall d) : CellsSmall heap' :=
+    (hi : S1Interned nodes heap d id heap') (hd : DraftSmall heap.cells.val.length d) : CellsSmall heap' :=
   cellsSmall_intern hs hd hi.2.2.1 hi.2.2.2.2.1
 
 theorem s1_intern {nodes : List ir.program.Node} {heap : eval.heap.Heap}

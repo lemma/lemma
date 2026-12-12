@@ -8,7 +8,7 @@ use crate::ir::program::Program;
 use crate::plan::bound::{program_bound, LONGEST};
 use crate::plan::reports::{Limits, Reason, Rejection, Report, Spot};
 use crate::plan::room::{query_room, unit_span_failures, ROOM_CAP};
-use crate::plan::Shared;
+use crate::plan::{ranked_program, Shared};
 
 /// The reports of `out` and one of the kind `Steps` with this reason.
 fn steps_report(out: Vec<Report>, reason: Reason) -> Vec<Report> {
@@ -48,8 +48,9 @@ pub(super) fn steps_reports(
 }
 
 /// The causes of the room of the kind `Steps` that hold at the spot, appended to `out`: there are
-/// causes at the spot of the program only. The room is `Program.queryRoom`, saturated; a member is
-/// reported once, by its label, as `Program.HnfRoom` reads the first member with it.
+/// causes at the spot of the program only. The room is `Program.queryRoom`, saturated, counted
+/// only for evidence that is a ranking (`RankedProgram`); a member is reported once, by its label,
+/// as `Program.HnfRoom` reads the first member with it.
 pub(super) fn room_reports(
     program: &Program,
     annotations: &Annotations,
@@ -60,15 +61,16 @@ pub(super) fn room_reports(
 ) -> Vec<Report> {
     match spot {
         Spot::Program => {
-            let room = query_room(
-                program,
-                annotations,
-                &shared.occs,
-                &shared.frames,
-                limits.rows,
-            );
             let mut out = out;
-            if room > ROOM_CAP {
+            if ranked_program(program, annotations)
+                && query_room(
+                    program,
+                    annotations,
+                    &shared.occs,
+                    &shared.frames,
+                    limits.rows,
+                ) > ROOM_CAP
+            {
                 out = steps_report(out, Reason::RoomAboveLimit);
             }
             let failures = unit_span_failures(program, annotations);

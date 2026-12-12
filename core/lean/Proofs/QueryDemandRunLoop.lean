@@ -126,7 +126,9 @@ def Done (w : World) (T : List Key) (ρ c : Place) : Prop :=
 
 /-- The places that `ensure`, from the entry `π₀`, asks for: the entry; a place on the walk to the
 root that the loop meets (`root_reached`); a place that the record of the canonical place of a place
-asked for demands (`compute`). -/
+asked for demands (`compute`); the canonical place of a global read of the canonical place of a
+place asked for (`close` records it: `Machine::globals` follows the places of the `Globals` of the
+`given`, the canonical places of its global reads). -/
 inductive Asked (w : World) (T : List Key) (π₀ : Place) : Place → Prop where
   | entry : Asked w T π₀ π₀
   | walk {ρ π σ : Place} {s n : Nat} (hρ : Asked w T π₀ ρ) (hl : Loop w T 0 ρ s π)
@@ -134,6 +136,8 @@ inductive Asked (w : World) (T : List Key) (π₀ : Place) : Place → Prop wher
       Asked w T π₀ σ
   | demand {ρ c σ : Place} (hρ : Asked w T π₀ ρ) (hd : Done w T ρ c) (hq : Demands w c σ) :
       Asked w T π₀ σ
+  | global {ρ c τ x : Place} (hρ : Asked w T π₀ ρ) (hd : Done w T ρ c) (hq : OpenRead w c τ)
+      (hx : Done w T τ x) : Asked w T π₀ x
 
 /-- The places on the stack of `must` from the entry `π₀`: the entry, and a place that the rules of
 the canonical place of one need (`push_needs`). -/
@@ -147,12 +151,85 @@ def AskedM (w : World) (T : List Key) (π₀ σ : Place) : Prop :=
   ∃ ρ, AskedMust w T π₀ ρ ∧ Asked w T ρ σ
 
 /-- The tables of a run: `class_root` meets the first root after `start` of a state of the loop of a
-place asked for (`Ask`), and inserts it. -/
+place asked for (`Ask`), and inserts it (`meet`); or the global walk of the `given` of the canonical
+place `c` of a place asked for (`World::global_reads_of`, `canonical_child`) meets a root `R` of an
+instance that `AInstanceAt` reaches at a sited key `κ` on the way to a unit that the `given` reads
+(`UnitKey`, `ToUnit`), the roots of `κ` shorter than `R` the first of the table with their keys
+(the instance is one part below a canonical instance), and inserts it (`global`). -/
 inductive Run (w : World) (Ask : List Key → Place → Prop) : List Key → Prop where
   | nil : Run w Ask []
   | meet {T : List Key} {ρ π : Place} {s n : Nat} (hT : Run w Ask T) (hρ : Ask T ρ)
       (hl : Loop w T 0 ρ s π) (hf : FirstRoot (Place.path π) s n) :
       Run w Ask (ins w T ((Place.path π).take n))
+  | global {T : List Key} {ρ c : Place} {f : Key × Nat × Nat × Int} {κ : Key} {i : Instance}
+      {rs : List Place} {n : Nat} (hT : Run w Ask T) (hρ : Ask T ρ) (hd : Done w T ρ c)
+      (hf : UnitKey w c f) (hi : AInstanceAt w κ i rs) (hs : Sited w κ) (hn : RootAt κ n)
+      (hu : ToUnit f.1 κ)
+      (hfx : ∀ n', RootAt κ n' → n' < n →
+        T.find? (fun y => decide (SameKey w (κ.take n') y)) = some (κ.take n')) :
+      Run w Ask (ins w T (κ.take n))
+
+/-! ## The roots the global walk meets -/
+
+/-- A root of a sited key that `AInstanceAt` reaches. -/
+def GlobalRoot (w : World) (R : Key) : Prop :=
+  ∃ κ i rs n, AInstanceAt w κ i rs ∧ Sited w κ ∧ RootAt κ n ∧ R = κ.take n
+
+theorem aInst_path {κ : Key} {i : Instance} {rs : List Place} (h : AInstanceAt w κ i rs) :
+    i.path = κ := by
+  cases h with
+  | root => rfl
+  | app _ _ _ hp => exact hp
+  | row _ _ _ _ _ _ hp => exact hp
+
+/-- **A root that the global walk meets is a root whose roots are roots, with at most
+`World.rowLimit` rows.** -/
+theorem globalRoot_good (E : Env w A L) {κ : Key} {i : Instance} {rs : List Place} {n : Nat}
+    (hi : AInstanceAt w κ i rs) (hs : Sited w κ) (hn : RootAt κ n) :
+    (∃ dd, IsRoot w (κ.take n) dd) ∧ RootsOK w (κ.take n) ∧ Key.rows (κ.take n) ≤ w.rowLimit := by
+  have hok : RootsOK w κ := by
+    have h := (region_inst (aInst_region E hi hs).1).2.1
+    rwa [aInst_path hi] at h
+  have hgi := (chain_good E hi hs).1
+  have hr : Key.rows i.path ≤ w.rowLimit := by
+    cases hgi with
+    | mk hr _ => exact hr
+  rw [aInst_path hi] at hr
+  exact ⟨hok n hn, rootsOK_take hok hn, (rows_le_prefix (List.take_prefix n κ)).trans hr⟩
+
+/-- **The roots the global walk meets are finitely many.** -/
+theorem globalRoot_finite (E : Env w A L) : {R | GlobalRoot w R}.Finite := by
+  refine ((chains_finite E (finCBound w)).biUnion fun y _ =>
+    (Set.finite_range (fun n : Fin (y.1.length + 1) => y.1.take n))).subset ?_
+  rintro R ⟨κ, i, rs, n, hi, hs, hn, rfl⟩
+  exact Set.mem_biUnion (x := (κ, i, rs))
+    ⟨hi, chain_len E hi fun r hr => ((chain_good E hi hs).2.2.2 r hr).1, hs⟩
+    ⟨⟨n, Nat.lt_succ_of_le hn.le_length⟩, rfl⟩
+
+theorem walkDem_mono {K K' : Key → Prop} (hK : ∀ k, K k → K' k) {σ : Place}
+    (h : WalkDem w K σ) : WalkDem w K' σ := by
+  cases h with
+  | app hi hk he => exact .app hi (hK _ hk) he
+  | list hi hk hD hm hr => exact .list hi (hK _ hk) hD hm hr
+  | elem hi hk hD hm hr ht => exact .elem hi (hK _ hk) hD hm hr ht
+
+/-- A key on the way to a root of a key on the way to a unit is on the way to the unit. -/
+theorem toUnit_of_toRoot {f κ k : Key} {n : Nat} (hu : ToUnit f κ) (hk : ToRoot (κ.take n) k) :
+    ToUnit f k := by
+  obtain ⟨q, hq, hm⟩ := hu
+  have hk : k <+: κ := hk.trans (List.take_prefix n κ)
+  obtain ⟨t, rfl⟩ := hk
+  refine ⟨q.take k.length, (List.take_prefix _ q).trans hq, ?_⟩
+  have h := List.forall₂_take k.length hm
+  rwa [List.take_left] at h
+
+/-- **The walk to a root that the global walk meets is a walk that the `given` demands**: the
+root is on the way to the unit, so the places of `class_root`'s walk to it are places of the walk
+for the key of the unit (`Demands.unit`). -/
+theorem toRoot_demands {c σ : Place} {f : Key × Nat × Nat × Int} {κ : Key} {n : Nat}
+    (hf : UnitKey w c f) (hu : ToUnit f.1 κ) (hw : WalkDem w (ToRoot (κ.take n)) σ) :
+    Demands w c σ :=
+  .unit hf (walkDem_mono (fun _ hk => toUnit_of_toRoot hu hk) hw)
 
 /-! ## Larger tables -/
 
@@ -177,6 +254,7 @@ theorem asked_ins {T : List Key} {R : Key} {π₀ σ : Place} (h : Asked w T π�
   | entry => exact .entry
   | walk _ hl hf hw ih => exact .walk ih (loop_ins hl) hf hw
   | demand _ hd hq ih => exact .demand ih (done_ins hd) hq
+  | global _ hd hq hx ih => exact .global ih (done_ins hd) hq (done_ins hx)
 
 theorem askedMust_ins {T : List Key} {R : Key} {π₀ σ : Place} (h : AskedMust w T π₀ σ) :
     AskedMust w (ins w T R) π₀ σ := by
@@ -301,10 +379,17 @@ theorem asked_demRaw {T : List Key} (E : Env w A L) (hG : GoodMet w T) {π₀ : 
   | entry => exact .refl
   | walk _ hl hf hw ih =>
     have hFρ := (demRaw_metGood E hG hch hg hF ih).1
-    exact .tail ih (Or.inr ⟨_, (state_good E hG hch hl hFρ hf).2.2.2, hw⟩)
+    exact .tail ih (Or.inr (Or.inl ⟨_, (state_good E hG hch hl hFρ hf).2.2.2, hw⟩))
   | demand _ hd hq ih =>
     have hFρ := (demRaw_metGood E hG hch hg hF ih).1
     exact .tail ih (Or.inl ⟨_, done_canon E hG hch hFρ hd, hq⟩)
+  | global _ hd hq hx ih =>
+    have hFρ := (demRaw_metGood E hG hch hg hF ih).1
+    have hc := done_canon E hG hch hFρ hd
+    have hτ : DemRaw w (firstMet w T) π₀ _ :=
+      .tail ih (Or.inl ⟨_, hc, .read (Ren.openRead_mayRead hq)⟩)
+    have hFτ := (demRaw_metGood E hG hch hg hF hτ).1
+    exact .tail ih (Or.inr (Or.inr ⟨_, _, hc, hq, done_canon E hG hch hFτ hx⟩))
 
 /-- The places on the stack of `must` are on its way, under the representatives of the table. -/
 theorem askedMust_chain {T : List Key} (E : Env w A L) (hG : GoodMet w T) {π₀ : Place}
@@ -341,6 +426,14 @@ theorem run_good (E : Env w A L) {Ask : List Key → Place → Prop}
     have hch := firstMet_choice E (goodMet_roots ih)
     obtain ⟨-, ⟨⟨dd, hR⟩, hok, -⟩, hfx, -⟩ := state_good E ih hch hl (hAsk _ ih _ hρ) hf
     exact goodMet_ins ih hR hok hfx
+  | @global T ρ c f κ i rs n _ _ _ _ hi hs hn _ hfx ih =>
+    obtain ⟨⟨dd, hR⟩, hok, -⟩ := globalRoot_good E hi hs hn
+    refine goodMet_ins ih hR hok fun n' hr' hlt => ?_
+    have hle := hn.le_length
+    obtain ⟨hr, -, he⟩ := rootAt_take hle hr'
+    rw [List.length_take, min_eq_left hle] at hlt
+    rw [he]
+    exact hfx n' hr hlt
 
 /-- The panics of the loop at a state of a place asked for, under a table the run keeps: the root
 met is at a site (`class_root`), a root, and the place is below it (`all_below`). -/

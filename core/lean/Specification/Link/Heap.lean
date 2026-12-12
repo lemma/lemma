@@ -447,12 +447,14 @@ def keyGet (t : eval.table.KeyTable) (a b c : Nat) : Option Nat :=
     (·.value.val)
 
 /-- A table of the Rust is well formed: no key has two entries, and the index agrees with the
-entries (as `IndexAgrees` for the heap): its slots are more than the entries, a slot holds none (0)
-or the index of an entry plus one, no index is in two slots, and every entry is in the slot of the
-hash of its key (`hash_key`) or in a later one (cyclically), with no empty slot between. -/
+entries (as `IndexAgrees` for the heap): it has a slot and its slots are at least the entries (a
+table whose slots are all full is well formed: `KeyTable::position` probes every slot at most once),
+a slot holds none (0) or the index of an entry plus one, no index is in two slots, and every entry
+is in the slot of the hash of its key (`hash_key`) or in a later one (cyclically), with no empty slot
+between. -/
 def WfKeyTable (t : eval.table.KeyTable) : Prop :=
   (t.entries.val.map fun e => (e.key.1.val, e.key.2.1.val, e.key.2.2.val)).Nodup ∧
-  t.entries.val.length < t.slots.val.length ∧
+  (0 < t.slots.val.length ∧ t.entries.val.length ≤ t.slots.val.length) ∧
   (∀ (k : Nat) (x : Usize), t.slots.val[k]? = some x → x.val ≤ t.entries.val.length) ∧
   (∀ (k k' : Nat) (x : Usize), t.slots.val[k]? = some x → t.slots.val[k']? = some x →
     x.val ≠ 0 → k = k') ∧
@@ -479,12 +481,115 @@ def LookupsAgree (heap : eval.heap.Heap) : Prop :=
       eval.heap.Heap.rows_of heap r = .ok rs ∧ eval.heap.Heap.ids_of heap v = .ok vs ∧
       eval.keyed.keyed_index heap rs vs = .ok L
 
+/-- The lengths of the ranges of the array of words that a number holds: the limbs of a large
+number. -/
+def numberWordLens : eval.heap.Number → List Nat
+  | .Large _ s _ => [s.len.val]
+  | _ => []
+
+/-- The lengths of the ranges of the array of dimensions that a measure holds. -/
+def measDimLens : eval.heap.Measure → List Nat
+  | .Dimension s => [s.len.val]
+  | _ => []
+
+/-- The lengths of the ranges of the array of ids that a requirement holds. -/
+def reqIdLens : eval.heap.Req → List Nat
+  | .InsideDomain _ s => [s.len.val]
+  | .PrecisionEnough _ s => [s.len.val]
+  | .Match s => [s.len.val]
+  | .KeysDistinct s => [s.len.val]
+  | .Stated _ s => [s.len.val]
+  | _ => []
+
+/-- The lengths of the ranges of the array of words that a requirement holds. -/
+def reqWordLens : eval.heap.Req → List Nat
+  | .ScalePositive _ _ x => numberWordLens x
+  | _ => []
+
+/-- The lengths of the ranges of the array of ids that a cell holds. -/
+def idLens : eval.heap.Cell → List Nat
+  | .List s => [s.len.val]
+  | .Keyed _ v => [v.len.val]
+  | .Violation s => [s.len.val]
+  | .Source _ r => reqIdLens r
+  | _ => []
+
+/-- The lengths of the ranges of the array of words that a cell holds. -/
+def wordLens : eval.heap.Cell → List Nat
+  | .Num x => numberWordLens x
+  | .Amount x _ => numberWordLens x
+  | .Text s => [s.len.val]
+  | .Source _ r => reqWordLens r
+  | _ => []
+
+/-- The lengths of the ranges of the array of dimensions that a cell holds. -/
+def dimLens : eval.heap.Cell → List Nat
+  | .Amount _ m => measDimLens m
+  | _ => []
+
+/-- The lengths of the ranges of the array of rows that a cell holds. -/
+def rowLens : eval.heap.Cell → List Nat
+  | .Keyed r _ => [r.len.val]
+  | _ => []
+
+/-- The lengths of the ranges of the array of arguments that a cell holds. -/
+def argLens : eval.heap.Cell → List Nat
+  | .Instance _ _ s => [s.len.val]
+  | _ => []
+
+/-- The lengths of the ranges of the array of enclosings that a cell holds. -/
+def enclosingLens : eval.heap.Cell → List Nat
+  | .Subject _ _ s => [s.len.val]
+  | _ => []
+
+/-- Every chunk of an array has at most `CHUNK = 65536` elements, or at most as many as a range
+(`lens`) of a cell: `put` appends a range to the last chunk only when that stays within `CHUNK`,
+and otherwise starts a chunk with the range alone. -/
+def ChunksSized {α : Type} (chunks : List (alloc.vec.Vec α)) (cells : List eval.heap.Cell)
+    (lens : eval.heap.Cell → List Nat) : Prop :=
+  ∀ w ∈ chunks, w.val.length ≤ 65536 ∨ ∃ c ∈ cells, ∃ n ∈ lens c, w.val.length ≤ n
+
+/-- The vectors of an index that `keyed_index` makes of `n` rows are no longer than the rows
+need: at most one group, one link of a chain and one place of a range per row, every group at most
+the rows, the first groups of the keys (`firsts`) and the places of the ranges (`place_index`) at
+most one entry per row, and their indexes at most 16 slots or four times their entries
+(`KeyTable::insert`). -/
+def KeyedIndexSized (L : eval.keyed.KeyedIndex) (n : Nat) : Prop :=
+  L.groups.val.length ≤ n ∧ (∀ g ∈ L.groups.val, g.val.length ≤ n) ∧ L.next.val.length ≤ n ∧
+    L.places.val.length ≤ n ∧ L.firsts.entries.val.length ≤ n ∧
+    L.firsts.slots.val.length ≤ max 16 (4 * L.firsts.entries.val.length) ∧
+    L.place_index.entries.val.length ≤ n ∧
+    L.place_index.slots.val.length ≤ max 16 (4 * L.place_index.entries.val.length)
+
+/-- Every index of the tables with keys is that of a table cell of the heap, sized by the rows of
+the table (`KeyedIndexSized`): `intern_table` pushes an index only for a new table cell. -/
+def LookupsSized (heap : eval.heap.Heap) : Prop :=
+  ∀ L ∈ heap.lookups.val, ∃ (i : Nat) (r v : eval.heap.Span),
+    heap.cells.val[i]? = some (.Keyed r v) ∧ KeyedIndexSized L r.len.val
+
+/-- The vectors of the heap are no longer than its contents need: the index has at most 16 slots
+or four times as many as cells (`Heap::intern` doubles it when the cells would fill more than
+half of it), the index of the tables with keys at most 16 or four times its entries
+(`KeyTable::insert`), every index of a table with keys is sized by its rows (`LookupsSized`), and
+every chunk of an array is sized (`ChunksSized`). -/
+def HeapSized (heap : eval.heap.Heap) : Prop :=
+  heap.index.slots.val.length ≤ max 16 (4 * heap.cells.val.length) ∧
+    heap.lookup_of.slots.val.length ≤ max 16 (4 * heap.lookup_of.entries.val.length) ∧
+    LookupsSized heap ∧
+    ChunksSized heap.ids.val heap.cells.val idLens ∧
+    ChunksSized heap.words.val heap.cells.val wordLens ∧
+    ChunksSized heap.dims.val heap.cells.val dimLens ∧
+    ChunksSized heap.rows.val heap.cells.val rowLens ∧
+    ChunksSized heap.args.val heap.cells.val argLens ∧
+    ChunksSized heap.enclosings.val heap.cells.val enclosingLens
+
 /-- The heap is well formed, as the evaluating functions keep it: the empty key is the cell 0, a
 cell holds ids of earlier cells, and no two ids stand for one path, value, thunk, instance, frame,
 subject or source (the heap is hash-consed), the numbers of its cells are valid,
 the expressions that they hold are nodes of the program (`CellInRange`), the index agrees with the
 cells (`IndexAgrees`), the arrays have no more chunks than the heap has cells (`ChunksFew`),
-no two cells have the same view, and every table with keys has its index (`LookupsAgree`). -/
+no two cells have the same view, every table with keys has its index (`LookupsAgree`), and its
+vectors are no longer than its contents need (`HeapSized`). -/
 def WfHeap (nodes : List ir.program.Node) (heap : eval.heap.Heap) : Prop :=
   heap.cells.val[0]? = some .PathEnd ∧
     (∀ i c, heap.cells.val[i]? = some c → ∀ j ∈ cellParts heap c, j < i) ∧
@@ -502,7 +607,7 @@ def WfHeap (nodes : List ir.program.Node) (heap : eval.heap.Heap) : Prop :=
     IndexAgrees heap ∧ ChunksFew heap ∧
     (∀ (i j : Nat) (ci cj : eval.heap.Cell), heap.cells.val[i]? = some ci →
       heap.cells.val[j]? = some cj → eval.heap.view heap ci = eval.heap.view heap cj → i = j) ∧
-    LookupsAgree heap
+    LookupsAgree heap ∧ HeapSized heap
 
 /-- The ids of the table of a request that a value holds. -/
 def reqValParts : eval.request.ReqVal → List Nat

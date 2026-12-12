@@ -172,7 +172,7 @@ theorem endForce_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {rho : eval.outcome.Place} {ρl : Place} (hrho : PlaceRep nodes heap rho ρl)
     {g : eval.query.astep.Gathered} {C : ARep} {rs : List Place} {any : Bool}
     {S : Outcome → Prop} (hg : GatheredRep nodes heap g C rs any) (hC : Exact (Clo S) C)
-    (hroomA : C.size + fSize R t + 2 ≤ Usize.max) (hroomR : rs.length + 4 ≤ Usize.max) :
+    (hroomA : 6 * heap.cells.val.length + 2 ≤ Usize.max) (hroomR : rs.length + 4 ≤ Usize.max) :
     endForce heap look t1 g none rho ⦃ r => r.1 = heap ∧
       (∀ q, r.2.2 = some q → r.2.1 = g ∧ ∃ e Ψ, t = .pending e Ψ ∧ (⟨Ψ, e⟩ : Place) ∉ gv ∧
         PlaceRep nodes heap q ⟨Ψ, e⟩) ∧
@@ -188,7 +188,8 @@ theorem endForce_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     rw [hf, bind_ok]
     simp only [Std.uncurry_apply_pair]
     obtain ⟨g3, hg3, C3, hg3r, hC3, hC3s⟩ := spec_imp_exists (gathered_join_rep_spec hw hg ha
-      (by simpa [fSize] using hroomA) hC (exact_clo (aRep_ofOutcome_exact (.val u))))
+      (by have := repRep_size_le_cells hg.1; have := repRep_size_le_cells ha; omega) hC
+      (exact_clo (aRep_ofOutcome_exact (.val u))))
     simp only [hg3, bind_ok]
     obtain ⟨g4, hg4, hg4r, -⟩ := spec_imp_exists (gathered_read_spec hn hw hg3r hrho (by omega))
     simp only [hg4, bind_ok]
@@ -234,7 +235,8 @@ theorem endForce_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
           · have := hnone.mpr h; cases this
         simp only [Std.uncurry_apply_pair]
         obtain ⟨g3, hg3, C3, hg3r, hC3, hC3s⟩ := spec_imp_exists (gathered_join_rep_spec hw hg hr2
-          (by simpa [fSize] using hroomA) hC (exact_clo (rep_exact hEe)))
+          (by have := repRep_size_le_cells hg.1; have := repRep_size_le_cells hr2; omega) hC
+          (exact_clo (rep_exact hEe)))
         simp only [hg3, bind_ok]
         obtain ⟨g4, hg4, hg4r, -⟩ := spec_imp_exists (gathered_read_spec hn hw hg3r hrho
           (by omega))
@@ -315,7 +317,7 @@ theorem end_round {w : World} (hn : WfExprs nodes)
     {rho : eval.outcome.Place} {ρl : Place} (hrho : PlaceRep nodes heap rho ρl)
     {first : Bool} {vs : List Value} {C : ARep} {rs : List Place} {S : Outcome → Prop} {k : Nat}
     (hkl : k < vs.length)
-    (hroomA : C.size + ESz R first vs vs.length + 2 ≤ Usize.max)
+    (hroomA : 6 * (heap.cells.val.length + 2 * vs.length) + 2 ≤ Usize.max)
     (hroomR : rs.length + 2 * vs.length + 4 ≤ Usize.max)
     {heap1 heap2 : eval.heap.Heap} {g1 : eval.query.astep.Gathered}
     (hI : EndInv nodes heap w gv R ρl first vs C rs S k heap1 g1 none)
@@ -333,8 +335,8 @@ theorem end_round {w : World} (hn : WfExprs nodes)
   have hRl := eReadsL_length ρl R first vs k
   have hRa := length_readsAdd rs (EReadsL ρl R first vs k)
   refine spec_mono (endForce_spec (w := w) hn hG02.2.1 (readRepsRep_mono hx2 hrr) hEx hsz ht
-    (placeRep_mono (nodesMono_refl _) hx2 hrho) (gatheredRep_mono hG2.1 hg) hC (by omega)
-    (by omega)) ?_
+    (placeRep_mono (nodesMono_refl _) hx2 hrho) (gatheredRep_mono hG2.1 hg) hC
+    (by have := hG02.2.2.1; omega) (by omega)) ?_
   rintro ⟨h', g', need'⟩ ⟨rfl, herr, hok⟩
   dsimp only at herr hok ⊢
   refine ⟨hG02, fun q hq => ?_, fun hnone => ?_⟩
@@ -389,7 +391,7 @@ theorem end_loop_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {g : eval.query.astep.Gathered} {C : ARep} {rs : List Place} {any : Bool}
     {S : Outcome → Prop} (hg : GatheredRep nodes heap g C rs any) (hC : Exact (Clo S) C)
     (hroomH : heap.cells.val.length + 2 * vs.length + 2 < Usize.max)
-    (hroomA : C.size + ESz R first vs vs.length + 2 ≤ Usize.max)
+    (hroomA : 6 * (heap.cells.val.length + 2 * vs.length) + 2 ≤ Usize.max)
     (hroomR : rs.length + 2 * vs.length + 4 ≤ Usize.max) :
     eval.query.astep.lists.end_loop heap p a tb rq rr lim i1 l first lists g none 0#usize ⦃ r =>
       EndLoopPost nodes heap w gv R ρl first vs C rs S r ⦄ := by

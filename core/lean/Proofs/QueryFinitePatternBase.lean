@@ -359,11 +359,11 @@ def finPLabels (P : Program) : List Nat :=
 
 /-- The application with a name in a definition, in the evidence of a plan, is an application of a
 definition that the definition applies, and its name is a name of the program. -/
-theorem finP_applies {P : Program} {A : Annotations} {d n : Nat} {l : Option Nat} {e : Expr}
-    (h : (Evidence.ofPlan P A).application d n = some (l, e)) :
+theorem finP_applies {P : Program} {A : Annotations} (hsh : Shaped P A) {d n : Nat}
+    {l : Option Nat} {e : Expr} (h : (Evidence.ofPlan P A).application d n = some (l, e)) :
     (∃ f args, e = .apply f n args ∧ P.Applies A d f) ∧ n ∈ finPNames P A := by
   change P.application A d n = some (l, e) at h
-  have hs := Program.application_at h
+  have hs := Program.application_at hsh h
   obtain ⟨D, hD, r, hr, -, o, ho, -, hoe, f, args, he⟩ := hs
   refine ⟨⟨f, args, he, ⟨(d, f, args, o.2.2.1, o.2.2.2), ?_, rfl, rfl⟩⟩, ?_⟩
   · unfold Program.applications
@@ -395,7 +395,8 @@ def finPAlpha (P : Program) (A : Annotations) (s : Segment) : Prop :=
 
 /-- Sites through a bounded number of rows are short: an application lowers the number of the
 definition (`Program.dnum`), a row adds two parts. -/
-theorem finP_site_len {c : Ctx} {A : Annotations} (hsc : Scoped c.prog A) (hann : c.ann = A)
+theorem finP_site_len {c : Ctx} {A : Annotations} (hsh : Shaped c.prog A) (hsc : Scoped c.prog A)
+    (hann : c.ann = A)
     {x : Key} {d : Nat} (h : Site c.prog c.evidence x d) :
     (x.length + c.prog.dnum A d ≤
         Key.rows x * (c.prog.definitions.length + 2) + c.prog.definitions.length) ∧
@@ -413,7 +414,7 @@ theorem finP_site_len {c : Ctx} {A : Annotations} (hsc : Scoped c.prog A) (hann 
     obtain ⟨l, hl⟩ := ha
     have hl' : (Evidence.ofPlan c.prog A).application d n = some (l, .apply f n args) := by
       rw [← hann]; exact hl
-    obtain ⟨⟨f', args', he, happ⟩, hn⟩ := finP_applies hl'
+    obtain ⟨⟨f', args', he, happ⟩, hn⟩ := finP_applies (hann ▸ hsh) hl'
     simp only [Expr.apply.injEq, true_and] at he
     obtain ⟨hff, -⟩ := he
     subst hff
@@ -481,7 +482,8 @@ theorem finP_lists_finite {α : Type} {S : Set α} (hS : S.Finite) :
 
 /-- The beginnings of sites through at most `N` rows, with their positions forgotten, are
 finitely many. -/
-theorem finP_zero_sites_finite {c : Ctx} {A : Annotations} (hsc : Scoped c.prog A)
+theorem finP_zero_sites_finite {c : Ctx} {A : Annotations} (hsh : Shaped c.prog A)
+    (hsc : Scoped c.prog A)
     (hann : c.ann = A) (N : Nat) :
     {z : Key | ∃ x d y, Site c.prog c.evidence x d ∧ y <+: x ∧ Key.rows y ≤ N ∧
       z = finPZero y}.Finite := by
@@ -498,7 +500,7 @@ theorem finP_zero_sites_finite {c : Ctx} {A : Annotations} (hsc : Scoped c.prog 
   refine (finP_lists_finite hS
     (N * (c.prog.definitions.length + 2) + c.prog.definitions.length + 1)).subset ?_
   rintro z ⟨x, d, y, hs, hy, hN, rfl⟩
-  obtain ⟨-, hlen, hal⟩ := finP_site_len hsc hann hs
+  obtain ⟨-, hlen, hal⟩ := finP_site_len hsh hsc hann hs
   refine ⟨?_, ?_⟩
   · intro s hs'
     obtain ⟨s₀, hs₀, rfl⟩ := List.mem_map.mp hs'

@@ -140,7 +140,7 @@ theorem member_Q_iff (P : Program) (A : Annotations) (L : Limits) (dl ll : Nat) 
     (m : MemberDecl) (hDl : P.definitions[dl]? = some D) (hmem : D.member ll = some m)
     (hT : ¬ P.TooManyOccurrences A) (c : Reason) :
     QScope P A L (.member dl ll) c ↔
-      P.ScopeFails dl m.expr (A.member dl ll) c ∧
+      P.ScopeFails A dl m.expr (A.member dl ll) c ∧
         (c.WalksExpression → Ann.Fits (A.member dl ll) m.expr) := by
   constructor
   · rintro ⟨⟨D', m', hD', hm', hsf⟩, -, hrf⟩
@@ -161,7 +161,7 @@ theorem size_Q_iff (P : Program) (A : Annotations) (L : Limits) (dl ml ul : Nat)
     (hDl : P.definitions[dl]? = some D) (hT : ¬ P.TooManyOccurrences A) (c : Reason) :
     QScope P A L (.size dl ml ul) c ↔
       (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul ∧
-        P.ScopeFails dl rw.size (A.size dl ml ul) c) ∧
+        P.ScopeFails A dl rw.size (A.size dl ml ul) c) ∧
         (c.WalksExpression → FitAll D ml ul (A.size dl ml ul)) := by
   constructor
   · rintro ⟨⟨D', tb, rw, hD', htb, hm, hrw, hn, hsf⟩, -, hrf⟩
@@ -175,8 +175,8 @@ theorem size_Q_iff (P : Program) (A : Annotations) (L : Limits) (dl ml ul : Nat)
     cases hD'
     exact hw hW tb' htb' hm' rw' hrw' hn'
 
-theorem scopeFails_inExpression {P : Program} {d : Nat} {e : Expr} {a : Ann} {c : Reason}
-    (h : P.ScopeFails d e a c) : c.InExpression := by
+theorem scopeFails_inExpression {P : Program} {A : Annotations} {d : Nat} {e : Expr} {a : Ann} {c : Reason}
+    (h : P.ScopeFails A d e a c) : c.InExpression := by
   cases c <;> simp_all [Program.ScopeFails, Reason.InExpression]
 
 theorem scope_failures_member (hL : Decide.leastType) (hCT : TypesCloneTy)
@@ -185,7 +185,7 @@ theorem scope_failures_member (hL : Decide.leastType) (hCT : TypesCloneTy)
     (hocc : List.Forall₂
       (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
         List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) sh.occs.val
-      P.definitions.zipIdx)
+      P.definitions.zipIdx) (hSe : SealedRep sh.facts.sealed.val P A)
     (d l : Usize) (dl ll : Nat) (hd : NatRep d dl) (hl : NatRep l ll)
     (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ 2 ^ 62)
     (hnH : ¬ Spot.Holds P A L .scope (.member dl ll)) :
@@ -235,13 +235,14 @@ theorem scope_failures_member (hL : Decide.leastType) (hCT : TypesCloneTy)
         (A.member dl ll) hin hHE hmrep.2.2.2 hann
       rw [hfitc]
       simp only [bind_ok]
-      step with expression_reasons_spec hL hCT hin m.expr (A.member dl ll) hHE fit
+      step with expression_reasons_spec hL hCT hin (alloc.vec.Vec.deref sh.facts.sealed)
+        (by rw [scopeA_deref_val]; exact hSe) m.expr (A.member dl ll) hHE fit
         (fun h => hfiti.mp h) d rm.expr dl hd hmrep.2.2.2 ann hann (plan.reports.Spot.Member d l)
         out.len out out.val [] (by simp) (by simp) (fun _ => False)
         (by simpa using ScAre.nil (plan.reports.Spot.Member d l)) (by simp; omega) as ⟨out', new, hq, hl', hS⟩
       refine ⟨new, hq, (hS.out).congr (fun c => ?_)⟩
       rw [member_Q_iff P A L dl ll D m hDl hmem hT c]
-      have := exprQ_iff P dl m.expr (A.member dl ll) fit (Ann.Fits (A.member dl ll) m.expr) hfiti
+      have := exprQ_iff P A dl m.expr (A.member dl ll) fit (Ann.Fits (A.member dl ll) m.expr) hfiti
         id c
       constructor
       · rintro (h | h)
@@ -257,7 +258,7 @@ theorem scope_failures_size (hL : Decide.leastType) (hCT : TypesCloneTy)
     (hocc : List.Forall₂
       (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
         List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) sh.occs.val
-      P.definitions.zipIdx)
+      P.definitions.zipIdx) (hSe : SealedRep sh.facts.sealed.val P A)
     (d m u : Usize) (dl ml ul : Nat) (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul)
     (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ 2 ^ 62)
     (hnH : ¬ Spot.Holds P A L .scope (.size dl ml ul)) :
@@ -279,7 +280,8 @@ theorem scope_failures_size (hL : Decide.leastType) (hCT : TypesCloneTy)
   · have hbF : b = false := by simpa using hbT
     simp only [hbF, Bool.false_eq_true, ↓reduceIte]
     have hT : ¬ P.TooManyOccurrences A := fun h => hbT (hb.mpr h)
-    step with size_reasons_of_spec hL hCT hin d m u dl ml ul hd hm hu D hDl
+    step with size_reasons_of_spec hL hCT hin (alloc.vec.Vec.deref sh.facts.sealed)
+      (by rw [scopeA_deref_val]; exact hSe) d m u dl ml ul hd hm hu D hDl
       (plan.reports.Spot.Size d m u) out.len out out.val hout0 rfl (by simp) as ⟨out', new, hq, hS⟩
     refine ⟨new, hq, (hS.out).congr (fun c => ?_)⟩
     rw [size_Q_iff P A L dl ml ul D hDl hT c]

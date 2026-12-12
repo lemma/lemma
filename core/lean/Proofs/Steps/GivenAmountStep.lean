@@ -48,6 +48,23 @@ theorem am_prep (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
     rw [List.take_add_one, hks]
     rfl
 
+/-- The path of every factor is a site (`Shape.amount`). -/
+theorem am_site (A : AmIn) (hOk : AmOk A) {i : Nat} {fli : Key × Nat × Nat × Int}
+    (hfl : A.fl[i]? = some fli) : ∃ d, A.c.evidence.site fli.1 = some d := by
+  obtain ⟨dim, -, -, hu, -⟩ := ga_shape_amount_inv hOk.hShape
+  obtain ⟨dd, -, hd, -⟩ := hu fli (List.mem_of_getElem? hfl)
+  exact ⟨dd, hd⟩
+
+/-- The objects of reading the path of a factor and the raise of `shape` are objects of the
+amount. -/
+theorem am_objs_sub (A : AmIn) {i : Nat} {fli : Key × Nat × Nat × Int}
+    (hfl : A.fl[i]? = some fli) {S : List RoomLedger.SObj} (hS : ∀ x ∈ A.objs, x ∈ S) :
+    ∀ x ∈ RoomCount.factorObjs A.c fli.1 ++ raiseObjs A.c A.Φ (.shape A.Tm), x ∈ S := by
+  intro x hx
+  rcases List.mem_append.mp hx with hx | hx
+  · exact hS x (List.mem_append_left _ (List.mem_flatMap.mpr ⟨fli, List.mem_of_getElem? hfl, hx⟩))
+  · exact hS x (List.mem_append_right _ hx)
+
 /-- One step of the loop keeps the state, or ends with the place that is needed. -/
 theorem am_step_sound (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
     {reads : alloc.vec.Vec eval.outcome.Place} {os : alloc.vec.Vec eval.outcome.Outcome}
@@ -69,6 +86,9 @@ theorem am_step_sound (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
   change amCont reads os i r heap1 = ok r_ at hb2
   obtain ⟨hp1, -⟩ := am_read_factor H hE1 hOk.hPd hS1 hst.small hq hroom
   obtain ⟨hext, hwf, hcs, hlen, hres⟩ := hp1 r heap1 hrf
+  have hgr1 : ∀ S : List RoomLedger.SObj, (∀ x ∈ A.objs, x ∈ S) → Grow A.nodes S 0 A.heap0 heap1 :=
+    fun S hS => grow_trans (hst.grow S hS) (am_read_factor_grow H hE1 hOk.hPd hS1 hst.small hq hroom
+      (am_site A hOk hfl) r heap1 hrf S (am_objs_sub A hfl hS))
   obtain ⟨hf1, hf2⟩ := ga_room_facts A hOk
   have hnfs : A.fl.length ≤ A.fsum := A.length_le_fsum
   have hlen' : heap1.cells.val.length ≤ A.heap0.cells.val.length + A.growth (i.val + 1) := by
@@ -109,7 +129,7 @@ theorem am_step_sound (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
     have e3 : i2 = i2' := Result.ok_injective (hi2.symm.trans hi2')
     subst e1 e2 e3
     have hstate : AmState A heap1 reads1 os1 (i.val + 1) (rjP ++ rs0) (osP ++ [o0]) := by
-      refine ⟨by omega, (HeapSpec.heapExtends_trans hst.ext hext), hwf, hcs, ?_, ?_, ?_, hpaths'⟩
+      refine ⟨by omega, (HeapSpec.heapExtends_trans hst.ext hext), hwf, hcs, ?_, ?_, ?_, hpaths', hgr1⟩
       · omega
       · rw [hv1]
         exact List.rel_append (gv_placesRep_ext hext hst.reads) hdr.1
@@ -136,7 +156,8 @@ theorem am_step_sound (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
       subst hy'
       refine ⟨⟨p, rfl⟩, ?_⟩
       intro _
-      refine ⟨(HeapSpec.heapExtends_trans hst.ext hext), hwf, hcs, ?_, hres⟩
+      refine ⟨(HeapSpec.heapExtends_trans hst.ext hext), hwf, hcs, ?_,
+        fun S hS _ => hgr1 S fun x hx => hS x (List.mem_append_left _ hx), hres⟩
       have := hst.len
       have := A.cost_eq
       show heap1.cells.val.length ≤ A.heap0.cells.val.length + A.cost
@@ -176,6 +197,9 @@ theorem am_step_compl (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
   · intro hall
     obtain ⟨rs, o_r, heap1, hrf, hdr⟩ := hc1 hall
     obtain ⟨hext, hwf, hcs, hlen, hres⟩ := hp1 _ heap1 hrf
+    have hgr1 : ∀ S : List RoomLedger.SObj, (∀ x ∈ A.objs, x ∈ S) → Grow A.nodes S 0 A.heap0 heap1 :=
+      fun S hS => grow_trans (hst.grow S hS) (am_read_factor_grow H hE1 hOk.hPd hS1 hst.small hq
+        hroom (am_site A hOk hfl) _ heap1 hrf S (am_objs_sub A hfl hS))
     have hRWm : ReadW A.c A.M A.w fli.1 o r := hres.2 r o hdr
     have hlen' : heap1.cells.val.length ≤ A.heap0.cells.val.length + A.growth (i.val + 1) := by
       have := hst.len
@@ -207,7 +231,7 @@ theorem am_step_compl (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
     obtain ⟨os1, hos1, hv2⟩ := ga_push os o_r hroomO
     obtain ⟨i2, hi2, hv3⟩ := ga_add_one i hroomI
     have hstate : AmState A heap1 reads1 os1 (i.val + 1) (rjP ++ r) (osP ++ [o]) := by
-      refine ⟨by omega, (HeapSpec.heapExtends_trans hst.ext hext), hwf, hcs, ?_, ?_, ?_, hpaths'⟩
+      refine ⟨by omega, (HeapSpec.heapExtends_trans hst.ext hext), hwf, hcs, ?_, ?_, ?_, hpaths', hgr1⟩
       · omega
       · rw [hv1]
         exact List.rel_append (gv_placesRep_ext hext hst.reads) hdr.1

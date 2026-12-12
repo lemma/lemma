@@ -121,7 +121,7 @@ theorem finP_place_pattern {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup 
     exact Set.mem_biUnion (x := K) (Finset.mem_coe.mpr (hks K (by rw [hK]; simp)))
       ⟨rv, hK, finP_rowKey_mem hr⟩
   have hO : (finPZero '' O).Finite := by
-    refine (finP_zero_sites_finite hsc hann L.rows).subset ?_
+    refine (finP_zero_sites_finite hS.planned.haccepted.hshaped hsc hann L.rows).subset ?_
     rintro z ⟨κ, ⟨Φ, l, fb, c', K, rv, D, m, -, -, hW, -, -, -, -, -, hsh, hr, hN⟩, rfl⟩
     have hsh' : Shape c Φ.instance.definition l m.ty rv :=
       finP_shape_congr hW.1.1 hW.1.2.2.1 hsh

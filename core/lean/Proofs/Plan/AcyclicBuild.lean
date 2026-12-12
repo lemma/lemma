@@ -2,8 +2,8 @@ module
 public import Proofs.Plan.Pl2Base
 public import Proofs.Plan.OccAnn
 
-/-! `acyclic` of `core/src/plan/scope.rs`: the lists of successors and the marks that it starts
-from. -/
+/-! `successors` and `reached` of `core/src/plan/scope.rs`: the lists of successors, and the marks
+that the search starts from. -/
 
 @[expose] public section
 
@@ -35,14 +35,14 @@ def AcSuccRep (n : Nat) (S : Nat → List Nat) (succ : alloc.vec.Vec (alloc.vec.
 theorem ac_loop0 (n : Usize) (succ : alloc.vec.Vec (alloc.vec.Vec Usize)) (d : Usize)
     (hd : d.val ≤ n.val) (hl : succ.val.length = d.val)
     (he : ∀ w ∈ succ.val, w.val = []) :
-    plan.scope.acyclic_loop0 n succ d ⦃ r => r.val.length = n.val ∧ ∀ w ∈ r.val, w.val = [] ⦄ := by
-  unfold plan.scope.acyclic_loop0
+    plan.scope.successors_loop0 n succ d ⦃ r => r.val.length = n.val ∧ ∀ w ∈ r.val, w.val = [] ⦄ := by
+  unfold plan.scope.successors_loop0
   apply loop.spec_decr_nat (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec Usize) × Usize) =>
       n.val - q.2.val)
     (inv := fun q => q.2.val ≤ n.val ∧ q.1.val.length = q.2.val ∧ ∀ w ∈ q.1.val, w.val = [])
   · rintro ⟨o, j⟩ ⟨hj, hl', he'⟩
     simp only at hj hl' he' ⊢
-    unfold plan.scope.acyclic_loop0.body
+    unfold plan.scope.successors_loop0.body
     by_cases hlt : j < n
     · simp only [hlt, ↓reduceIte]
       have hlt' : j.val < n.val := by scalar_tac
@@ -69,15 +69,15 @@ theorem ac_loop1 (apps : Slice plan.occurrences.Application) (n : Usize)
     (hdef : ∀ a ∈ apps.val, a.definition.val < n.val) (succ : alloc.vec.Vec (alloc.vec.Vec Usize))
     (i : Usize) (hi : i.val ≤ apps.val.length)
     (hS : AcSuccRep n.val (acSucc (apps.val.take i.val) n.val) succ) :
-    plan.scope.acyclic_loop1 apps n succ i ⦃ r => AcSuccRep n.val (acSucc apps.val n.val) r ⦄ := by
-  unfold plan.scope.acyclic_loop1
+    plan.scope.successors_loop1 apps n succ i ⦃ r => AcSuccRep n.val (acSucc apps.val n.val) r ⦄ := by
+  unfold plan.scope.successors_loop1
   apply loop.spec_decr_nat (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec Usize) × Usize) =>
       apps.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ apps.val.length ∧
       AcSuccRep n.val (acSucc (apps.val.take q.2.val) n.val) q.1)
   · rintro ⟨o, j⟩ ⟨hj, ho⟩
     simp only at hj ho ⊢
-    unfold plan.scope.acyclic_loop1.body
+    unfold plan.scope.successors_loop1.body
     by_cases hlt : j.val < apps.val.length
     · have hlt' : j < Slice.len apps := (slice_len_lt apps j).mpr hlt
       simp only [hlt', ↓reduceIte]
@@ -139,29 +139,54 @@ theorem ac_loop1 (apps : Slice plan.occurrences.Application) (n : Usize)
       exact ho
   · refine ⟨hi, hS⟩
 
-theorem ac_seen_loop (n : Usize) (seen : alloc.vec.Vec Bool) (d : Usize) (hd : d.val ≤ n.val)
+theorem ac_seen_loop (successors : Slice (alloc.vec.Vec Usize)) (seen : alloc.vec.Vec Bool)
+    (d : Usize) (hd : d.val ≤ successors.val.length)
     (hs : seen.val = List.replicate d.val false) :
-    plan.scope.acyclic_loop2_loop0 n seen d ⦃ r => r.val = List.replicate n.val false ⦄ := by
-  unfold plan.scope.acyclic_loop2_loop0
-  apply loop.spec_decr_nat (measure := fun (q : alloc.vec.Vec Bool × Usize) => n.val - q.2.val)
-    (inv := fun q => q.2.val ≤ n.val ∧ q.1.val = List.replicate q.2.val false)
+    plan.scope.reached_loop0 successors seen d ⦃ r =>
+      r.val = List.replicate successors.val.length false ⦄ := by
+  unfold plan.scope.reached_loop0
+  apply loop.spec_decr_nat (measure := fun (q : alloc.vec.Vec Bool × Usize) =>
+      successors.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ successors.val.length ∧ q.1.val = List.replicate q.2.val false)
   · rintro ⟨o, j⟩ ⟨hj, ho⟩
     simp only at hj ho ⊢
-    unfold plan.scope.acyclic_loop2_loop0.body
-    by_cases hlt : j < n
-    · simp only [hlt, ↓reduceIte]
-      have hlt' : j.val < n.val := by scalar_tac
+    unfold plan.scope.reached_loop0.body
+    by_cases hlt : j.val < successors.val.length
+    · have hlt' : j < Slice.len successors := (slice_len_lt successors j).mpr hlt
+      simp only [hlt', ↓reduceIte]
       have hcap : o.val.length < Usize.max := by
-        have := n.hBounds
+        have := successors.property
         have : o.val.length = j.val := by rw [ho]; simp
-        scalar_tac
+        omega
       step as ⟨o1, ho1⟩
       step as ⟨j1, hj1⟩
       refine ⟨by omega, ?_, by omega⟩
       rw [ho1, ho, hj1, List.replicate_succ']
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have : j.val = n.val := by scalar_tac
+    · have hlt' : ¬ j < Slice.len successors := fun h => hlt ((slice_len_lt successors j).mp h)
+      simp only [hlt', ↓reduceIte, spec_ok]
+      have : j.val = successors.val.length := by omega
       rw [ho, this]
   · exact ⟨hd, hs⟩
+
+/-- `successors`: the successors of every definition of the program, in order. -/
+theorem ac_successors (rp : ir.program.Program) (apps : Slice plan.occurrences.Application)
+    (hdef : ∀ a ∈ apps.val, a.definition.val < rp.definitions.val.length) :
+    plan.scope.successors rp apps ⦃ r =>
+      AcSuccRep rp.definitions.val.length (acSucc apps.val rp.definitions.val.length) r ⦄ := by
+  unfold plan.scope.successors
+  have h0 := ac_loop0 (alloc.vec.Vec.len rp.definitions)
+    (alloc.vec.Vec.new (alloc.vec.Vec Usize)) 0#usize (by simp) (by simp) (by simp)
+  step with h0 as ⟨succ0, hl0, he0⟩
+  have hnl : (alloc.vec.Vec.len rp.definitions).val = rp.definitions.val.length :=
+    alloc.vec.Vec.len_val _
+  have hrep0 : AcSuccRep (alloc.vec.Vec.len rp.definitions).val
+      (acSucc (apps.val.take (0#usize).val) (alloc.vec.Vec.len rp.definitions).val) succ0 := by
+    refine ⟨hl0, fun d hd => ?_⟩
+    obtain ⟨w, hw⟩ : ∃ w, succ0.val[d]? = some w := ⟨_, List.getElem?_eq_getElem (by omega)⟩
+    exact ⟨w, hw, by simp [he0 w (List.mem_of_getElem? hw), acSucc]⟩
+  have h1 := ac_loop1 apps (alloc.vec.Vec.len rp.definitions)
+    (fun a ha => by rw [hnl]; exact hdef a ha) succ0 0#usize (by simp) hrep0
+  rw [hnl] at h1
+  exact h1
 
 end Lemma.Link

@@ -115,7 +115,7 @@ theorem PremNewLoop2_spec (rp : ir.program.Program) (hw : PremWf rp) (Inv : Nat 
   · exact ⟨hS, fun _ _ h => h, hI, fun h => by simp at h⟩
 
 /-- What `Facts.new` gives, for one `Inv` that holds of the members that are open without `row` and is
-closed under `row`. -/
+closed under `row`, and for one `Q` that `sealed` gives. -/
 theorem PremFactsNew_core (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (hw : PremWf rp) (apps : alloc.vec.Vec plan.occurrences.Application)
     (happs : plan.occurrences.applications rp ra = .ok apps) (hA : PremAppsOk rp apps.val)
@@ -124,13 +124,14 @@ theorem PremFactsNew_core (rp : ir.program.Program) (ra : ir.annotations.Annotat
       (∀ k, PremLabelsAt rp apps.val labels k) → ∀ d i, PremGv rp d i →
       PremDirectMem rp apps.val labels d i → Inv d i)
     (hcl : ∀ d i target, Inv d i → PremRowsAt rp d i = some target → ∀ t, PremGv rp target t →
-      Inv target t) :
+      Inv target t) (Q : List Bool → Prop)
+    (hQ : plan.scope.sealed rp (alloc.vec.Vec.deref apps) ⦃ r => Q r.val ⦄) :
     plan.premises.Facts.new rp ra ⦃ F =>
       F.applications = apps ∧ F.labels.val.length = apps.val.length ∧
       (∀ k, PremLabelsAt rp apps.val F.labels.val k) ∧ PremShape rp F.open.val ∧
       (∀ d i, PremGv rp d i → PremDirectMem rp apps.val F.labels.val d i → PremOn F.open.val d i) ∧
       (∀ d i, PremOn F.open.val d i → Inv d i) ∧
-      PremClBelow rp F.open.val rp.definitions.val.length ⦄ := by
+      PremClBelow rp F.open.val rp.definitions.val.length ∧ Q F.sealed.val ⦄ := by
   unfold plan.premises.Facts.new
   rw [happs]
   step with PremNewLoop0_spec rp apps hA as ⟨labels, hl1, hl2⟩
@@ -140,6 +141,7 @@ theorem PremFactsNew_core (rp : ir.program.Program) (ra : ir.annotations.Annotat
     let h' := (hbS.2 d i).mp h
     hbase labels.val hl1 hl2 d i h'.1 h'.2
   step with PremNewLoop2_spec rp hw Inv hcl op hbS.1 hI as ⟨F, hF1, hF2, hF3, hF4⟩
-  refine ⟨hl1, hl2, hF1, fun d i hg hd => hF2 d i ((hbS.2 d i).mpr ⟨hg, hd⟩), hF3, hF4⟩
+  step with hQ as ⟨sealed, hsealed⟩
+  refine ⟨hl1, hl2, hF1, fun d i hg hd => hF2 d i ((hbS.2 d i).mpr ⟨hg, hd⟩), hF3, hF4, hsealed⟩
 
 end Lemma.Link

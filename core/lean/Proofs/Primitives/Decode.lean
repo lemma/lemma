@@ -1,6 +1,7 @@
 module
 public import Proofs.Math.Link
 public import Specification.Ir.Primitives
+public import Specification.Ir.Representable
 
 /-! How the data of `core/src/primitives.rs` decode to the values of
 `Specification.Ir.Primitives`.
@@ -149,10 +150,11 @@ def primitives.Kind.toSc : primitives.Kind → ℚ → Ir.Sc
   | .Num => .num
   | .Ratio => .ratio
 
-/-- A number of a scalar is a valid rational. -/
+/-- A number of a scalar is a valid rational, and a text has fewer than `nameLimit` characters. -/
 def primitives.Sc.Valid : primitives.Sc → Prop
   | .Num r => Rational.Valid r
   | .Ratio r => Rational.Valid r
+  | .Text v => v.val.length < Ir.nameLimit
   | _ => True
 
 /-- Only a number has a dimension. -/

@@ -27,8 +27,8 @@ theorem eval_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determini
   have hmax := usizeMax_of hrepr
   obtain ⟨roots, heap1, psR, hrp, hext, hwf1, hcs1, hlen1, hpsR, hF, hiff⟩ :=
     start_roots hrep hwf hinit hrepr hset
-  obtain ⟨m0, hm0, hm0e, hm0x⟩ := spec_imp_exists MemoSpec.new_spec
-  have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hlen1 hm0e hm0x
+  obtain ⟨m0, hm0, hm0e, hm0x, hm0s⟩ := spec_imp_exists Lemma.Bytes.memo_new_slots_spec
+  have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hlen1 hm0e hm0x hm0s
   have hrun := run_eval_spec hS hC (hdet c) hEl.1 hEl.placedIn hDB hNum hCost hHas hPC hSh hSupE (by omega) henv0 (by omega)
     (roots := alloc.vec.Vec.deref roots) (psR := psR) (by simpa [alloc.vec.Vec.deref] using hF) (fun π h => (hiff π).mpr h)
     (fun π h => hasEntry_idx (hEl.2.1 π (Swept.root ((hiff π).mpr h))))
@@ -71,8 +71,8 @@ theorem sweep_run_cells (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Dete
   have hmax := usizeMax_of hrepr
   obtain ⟨roots, heap1, psR, hrp, hext, hwf1, hcs1, hlen1, hpsR, hF, hiff⟩ :=
     start_roots hrep hwf hinit hrepr hset
-  obtain ⟨m0, hm0, hm0e, hm0x⟩ := spec_imp_exists MemoSpec.new_spec
-  have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hlen1 hm0e hm0x
+  obtain ⟨m0, hm0, hm0e, hm0x, hm0s⟩ := spec_imp_exists Lemma.Bytes.memo_new_slots_spec
+  have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hlen1 hm0e hm0x hm0s
   have hEE : E.length * E.length ≤ 2 ^ 60 := by
     calc E.length * E.length ≤ 2 ^ 30 * 2 ^ 30 := Nat.mul_le_mul hE30 hE30
       _ = 2 ^ 60 := by norm_num
@@ -151,8 +151,8 @@ theorem total_run_cells (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Dete
   have hmax := usizeMax_of hrepr
   obtain ⟨roots, heap1, psR, hrp, hext, hwf1, hcs1, hlen1, hpsR, hF, hiff⟩ :=
     start_roots hrep hwf hinit hrepr hset
-  obtain ⟨m0, hm0, hm0e, hm0x⟩ := spec_imp_exists MemoSpec.new_spec
-  have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hlen1 hm0e hm0x
+  obtain ⟨m0, hm0, hm0e, hm0x, hm0s⟩ := spec_imp_exists Lemma.Bytes.memo_new_slots_spec
+  have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hlen1 hm0e hm0x hm0s
   have hEE : E.length * E.length ≤ 2 ^ 60 := by
     calc E.length * E.length ≤ 2 ^ 30 * 2 ^ 30 := Nat.mul_le_mul hE30 hE30
       _ = 2 ^ 60 := by norm_num

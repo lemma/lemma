@@ -12,6 +12,6 @@ namespace Lemma.Link.Encode
 open Lemma.Link
 
 theorem encodeExists : EncodeExists :=
-  encodeExists_of encodeStatic (encodeRequest_of_plan encodeStatic.1)
+  encodeExists_of encodeStatic (encodeRequest_of_plan exists_planData)
 
 end Lemma.Link.Encode

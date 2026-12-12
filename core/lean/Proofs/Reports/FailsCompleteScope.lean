@@ -77,18 +77,18 @@ theorem Ann.fits_failsAt {e : Expr} {a : Ann} (h : ¬ Ann.Fits a e) :
   Walk.failsAt_exists Expr.AnnStep (fun _ n => Ann.Fits n.2 n.1) (fun n => SizeOf.sizeOf n.1)
     (fun _ _ _ _ _ hs => Expr.sizeOf_lt_of_getElem? hs.1) false (e, a) h
 
-theorem Program.not_scopeOk_iff (P : Program) (d : Nat) (e : Expr) (a : Ann) :
-    ¬ P.ScopeOk d e a ↔ ∃ c, P.ScopeFails d e a c := by
+theorem Program.not_scopeOk_iff (P : Program) (A : Annotations) (d : Nat) (e : Expr) (a : Ann) :
+    ¬ P.ScopeOk A d e a ↔ ∃ c, P.ScopeFails A d e a c := by
   constructor
   · intro hn
     by_cases hf : Ann.Fits a e
     · by_cases hr : P.Resolves ⟨d, []⟩ e
       · have h3 : ¬ ∀ o ∈ Expr.occ 0 a e, ∀ f n args, o.1 = .apply f n args →
-            f < P.definitions.length ∧ (o.2.2.1 = true → P.Closed f args) :=
+            f < P.definitions.length ∧ (o.2.2.1 = true → P.ClosedBelow A f args) :=
           fun h => hn ⟨hf, hr, h⟩
         obtain ⟨o, ho, f, n, args, h1, h2⟩ : ∃ o ∈ Expr.occ 0 a e, ∃ f n args,
             o.1 = .apply f n args ∧ ¬ (f < P.definitions.length ∧
-              (o.2.2.1 = true → P.Closed f args)) := by
+              (o.2.2.1 = true → P.ClosedBelow A f args)) := by
           by_contra hc
           apply h3
           intro o ho f n args h1
@@ -99,7 +99,7 @@ theorem Program.not_scopeOk_iff (P : Program) (d : Nat) (e : Expr) (a : Ann) :
         · have hbt : o.2.2.1 = true := by
             by_contra hbt
             exact h2 ⟨hl, fun h => absurd h hbt⟩
-          have hnc : ¬ P.Closed f args := fun hc => h2 ⟨hl, fun _ => hc⟩
+          have hnc : ¬ P.ClosedBelow A f args := fun hc => h2 ⟨hl, fun _ => hc⟩
           rw [hb] at hbt
           subst hbt
           exact ⟨.applicationOpen ns, x, xa, f, n, args, hw, hx.symm.trans h1, hnc⟩

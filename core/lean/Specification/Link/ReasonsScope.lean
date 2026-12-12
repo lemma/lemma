@@ -5,7 +5,8 @@ public import Specification.Link.Plan
 each once, appended to the reports that come in. The Rust function returns at once where
 the premise of the scope holds at the spot (`plan::holds`), so the statement takes that decision as
 given: it ends and decides `Spot.Holds` of the kind scope. The occurrences that the shared checks hold
-are those of every definition with no frames (`Shared::new`), which the count of occurrences reads. -/
+are those of every definition with no frames (`Shared::new`), which the count of occurrences reads,
+and the facts decide `Program.Sealed` of every definition (`Facts::new`), which `ApplicationOpen` reads. -/
 
 @[expose] public section
 
@@ -25,7 +26,7 @@ def Decide.reasonsScope : Prop :=
     List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
       List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) sh.occs.val
       P.definitions.zipIdx →
-    SpotRep spot s → out.val.length ≤ 2 ^ 62 →
+    SealedRep sh.facts.sealed.val P A → SpotRep spot s → out.val.length ≤ 2 ^ 62 →
     (∃ b, plan.holds rp ra rl sh spot plan.reports.Rejection.Scope = .ok b ∧
       (b = true ↔ Spot.Holds P A L .scope s)) →
     ∃ out', plan.reasons.scope_reasons rp ra rl sh spot out = .ok out' ∧

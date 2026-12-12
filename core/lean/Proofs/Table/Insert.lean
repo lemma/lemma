@@ -31,10 +31,11 @@ def SlotsOf (es : List eval.table.KeyEntry) (slots : List Usize) (i : Nat) : Pro
 def keysOf (es : List eval.table.KeyEntry) : List (Nat × Nat × Nat) :=
   es.map fun e => (e.key.1.val, e.key.2.1.val, e.key.2.2.val)
 
-/-- A table is well formed exactly when its keys are distinct, it has more slots than entries and
-its slots index all the entries. -/
+/-- A table is well formed exactly when its keys are distinct, it has a slot and at least as many
+slots as entries, and its slots index all the entries. -/
 theorem wfKeyTable_iff (t : eval.table.KeyTable) :
-    WfKeyTable t ↔ (keysOf t.entries.val).Nodup ∧ t.entries.val.length < t.slots.val.length ∧
+    WfKeyTable t ↔ (keysOf t.entries.val).Nodup ∧
+      (0 < t.slots.val.length ∧ t.entries.val.length ≤ t.slots.val.length) ∧
       SlotsOf t.entries.val t.slots.val t.entries.val.length := by
   constructor
   · rintro ⟨hn, hl, hle, hd, he⟩
@@ -183,12 +184,12 @@ theorem grow_loop_spec (es : alloc.vec.Vec eval.table.KeyEntry) (slots : alloc.v
       exact ⟨hl, this ▸ hs⟩
   · exact ⟨hi, rfl, hs⟩
 
-/-- `KeyTable::grow` keeps the entries and gives an index with more slots than the entries and one
-more, that indexes them. -/
+/-- `KeyTable::grow` keeps the entries and gives an index with at least the slots of the entries and
+one more, that indexes them. -/
 theorem grow_spec (t : eval.table.KeyTable) (hw : WfKeyTable t)
-    (hroom : t.entries.val.length + 2 ≤ Usize.max) :
+    (hroom : t.entries.val.length + 1 ≤ Usize.max) :
     eval.table.KeyTable.grow t ⦃ t1 => t1.entries = t.entries ∧
-      t.entries.val.length + 1 < t1.slots.val.length ∧ WfKeyTable t1 ⦄ := by
+      t.entries.val.length + 1 ≤ t1.slots.val.length ∧ WfKeyTable t1 ⦄ := by
   have hn := ((wfKeyTable_iff t).mp hw).2.1
   have hnd := ((wfKeyTable_iff t).mp hw).1
   unfold eval.table.KeyTable.grow
@@ -196,7 +197,7 @@ theorem grow_spec (t : eval.table.KeyTable) (hw : WfKeyTable t)
   rw [hhalf, bind_ok]
   obtain ⟨size, hsize, hsv⟩ : ∃ size : Usize,
       (if alloc.vec.Vec.len t.slots ≤ half then alloc.vec.Vec.len t.slots * 2#usize
-        else ok core.num.Usize.MAX) = ok size ∧ t.entries.val.length + 1 < size.val := by
+        else ok core.num.Usize.MAX) = ok size ∧ t.entries.val.length + 1 ≤ size.val := by
     split
     · rename_i hle
       have hle' : t.slots.val.length ≤ Usize.max / 2 := by
@@ -215,7 +216,7 @@ theorem grow_spec (t : eval.table.KeyTable) (hw : WfKeyTable t)
   obtain ⟨s, hs, hsl', hsf⟩ := spec_imp_exists (grow_loop_spec t.entries sl 0#usize (by simp)
     (by rw [hslv]; simp; omega) hs0)
   rw [hs, bind_ok, spec_ok]
-  have hsl2 : t.entries.val.length + 1 < s.val.length := by rw [hsl', hslv]; simp; omega
+  have hsl2 : t.entries.val.length + 1 ≤ s.val.length := by rw [hsl', hslv]; simp; omega
   exact ⟨rfl, hsl2, (wfKeyTable_iff _).mpr ⟨hnd, by dsimp only; omega, hsf⟩⟩
 
 /-! ## Adding an entry -/
@@ -230,10 +231,11 @@ def Inserted (t : eval.table.KeyTable) (key : Usize × Usize × Usize) (value : 
     (added = false ∧ (∃ e ∈ t.entries.val, e.key = key) ∧ t' = t)
 
 /-- `KeyTable::insert` adds the entry of a key that no entry has, after the entries, and keeps the
-table well formed; a table with an entry of the key is kept. -/
-theorem insert_spec (t : eval.table.KeyTable) (key : Usize × Usize × Usize) (value : Usize)
+table well formed; a table with an entry of the key is kept. A new key needs one more entry than
+there are to be counted: the table may then have as many entries as a `usize` counts. -/
+theorem insert_spec' (t : eval.table.KeyTable) (key : Usize × Usize × Usize) (value : Usize)
     (hw : WfKeyTable t)
-    (hroom : (∀ e ∈ t.entries.val, e.key ≠ key) → t.entries.val.length + 2 ≤ Usize.max) :
+    (hroom : (∀ e ∈ t.entries.val, e.key ≠ key) → t.entries.val.length + 1 ≤ Usize.max) :
     eval.table.KeyTable.insert t key value ⦃ p =>
       Inserted t key value p ∧ WfKeyTable p.2 ⦄ := by
   unfold eval.table.KeyTable.insert
@@ -263,13 +265,13 @@ theorem insert_spec (t : eval.table.KeyTable) (key : Usize × Usize × Usize) (v
     rw [hi3, bind_ok]
     obtain ⟨t1, ht1, ht1e, ht1l, ht1w⟩ : ∃ t1, (if i1 > i3 then eval.table.KeyTable.grow t
         else ok t) = ok t1 ∧ t1.entries = t.entries ∧
-        t.entries.val.length + 1 < t1.slots.val.length ∧ WfKeyTable t1 := by
+        t.entries.val.length + 1 ≤ t1.slots.val.length ∧ WfKeyTable t1 := by
       split
       · obtain ⟨t1, h1, h2⟩ := spec_imp_exists (grow_spec t hw hroom)
         exact ⟨t1, h1, h2⟩
       · rename_i hle
         have : i1.val ≤ i3.val := by scalar_tac
-        have := hw.2.1
+        have := hw.2.1.2
         refine ⟨t, rfl, rfl, ?_, hw⟩
         simp only [hlen] at hi1v
         simp only [hslen] at hi3v
@@ -285,7 +287,7 @@ theorem insert_spec (t : eval.table.KeyTable) (key : Usize × Usize × Usize) (v
     rw [ht1e] at hagr
     have hz : ∃ j : Nat, (alloc.vec.Vec.deref t1.slots).val[j]? = some 0#usize := by
       rw [deref_val]
-      exact exists_zero_slot t1.slots.val t.entries.val.length hagr.2.1 hagr.2.2.1 hagr.2.2.2.1
+      exact exists_zero_slot t1.slots.val t.entries.val.length (by omega) hagr.2.2.1 hagr.2.2.2.1
     obtain ⟨k, hk, hkp⟩ := spec_imp_exists (empty_slot_spec (alloc.vec.Vec.deref t1.slots) H hz)
     rw [deref_val] at hkp
     rw [hk, bind_ok]
@@ -315,6 +317,15 @@ theorem insert_spec (t : eval.table.KeyTable) (key : Usize × Usize × Usize) (v
         rw [alloc.vec.Vec.len_val]; simp [alloc.vec.Vec.length, hvv]
       have hs := slotsOf_append hagr.2.2 (le_refl _) [{ key := key, value := value }]
       exact slotsOf_insert _ _ _ hs (e := { key := key, value := value }) (by simp) hH hkp _ hlv
+
+/-- `KeyTable::insert` adds the entry of a key that no entry has, after the entries, and keeps the
+table well formed; a table with an entry of the key is kept. -/
+theorem insert_spec (t : eval.table.KeyTable) (key : Usize × Usize × Usize) (value : Usize)
+    (hw : WfKeyTable t)
+    (hroom : (∀ e ∈ t.entries.val, e.key ≠ key) → t.entries.val.length + 2 ≤ Usize.max) :
+    eval.table.KeyTable.insert t key value ⦃ p =>
+      Inserted t key value p ∧ WfKeyTable p.2 ⦄ :=
+  insert_spec' t key value hw fun h => by have := hroom h; omega
 
 /-- The value of a key in the table that `KeyTable::insert` gives: its value before, and otherwise
 the inserted value when the key is the inserted one. The first value of a key is kept. -/

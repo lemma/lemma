@@ -60,28 +60,6 @@ theorem chooses_exists {M : Memo} {Φ : Frame} {dd : Expr} {out : Expr → Outco
       rw [ho] at hc
       exact ⟨_, _, Chooses.other hc (fun v h' => by cases h')⟩
 
-/-! ## Types of outcomes -/
-
-theorem OutTy.bool {c : Ctx} {A : Annotations} {Φ : Frame} {d : Nat} {Γ : Scope} {ns : List Nat}
-    {p : Expr} {o : Outcome} {pa : Ann} (h : OutTy c A Φ d Γ ns p o)
-    (hocc : Occ c.prog A d Γ ns p pa) (ht : Typed c.prog Γ p (.elem .boolean)) :
-    ∀ v, o = .val v → ∃ x : Bool, v = .bool x := by
-  intro v hv
-  subst hv
-  have := (h pa _ hocc ht : ValTy c.prog A Φ v (.elem .boolean) pa.length)
-  have h2 := this.ofElem ⟨fun s => by simp, fun d => by simp⟩
-  cases v <;> simp [Value.OfElem] at h2
-  exact ⟨_, rfl⟩
-
-theorem OutTy.list {c : Ctx} {A : Annotations} {Φ : Frame} {d : Nat} {Γ : Scope} {ns : List Nat}
-    {p : Expr} {o : Outcome} {pa : Ann} {E : Elem} (h : OutTy c A Φ d Γ ns p o)
-    (hocc : Occ c.prog A d Γ ns p pa) (ht : Typed c.prog Γ p (.list E)) :
-    ∀ v, o = .val v → ∃ ts, v.asList? = some ts := by
-  intro v hv
-  subst hv
-  obtain ⟨ts, hts, -⟩ := (h pa _ hocc ht : ValTy c.prog A Φ v (.list E) pa.length).asList
-  exact ⟨ts, hts⟩
-
 /-! ## The step of the logic -/
 
 variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
@@ -92,205 +70,207 @@ theorem mem_places {Φ : Frame} {es : List Expr} {r : Place}
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp h
   exact ⟨p, hp, rfl⟩
 
-theorem stepEx_logic (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
-    (hf : Fam.logic e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
-  subst hπ
-  obtain ⟨T', -, hP⟩ := Typed.principal h.2.2
-  cases e with
-  | and es =>
-    have hn : (Expr.and es).bodyOp? = none := rfl
-    have hg : ¬ (Expr.and es).IsGiven := fun h => h
-    obtain ⟨out, hout⟩ := E.parts_out rfl h hn hg (fun f n args h => by simp at h)
-    obtain ⟨rs, os, hG⟩ := getJunction_exists (b := false) (out := out) es
-      (fun p hp => (hout p hp).1)
+/-- A memo that has an outcome at each place of a list. -/
+theorem out_of_places {Φ : Frame} {es : List Expr}
+    (h : ∀ p ∈ es, ∃ o, M ⟨Φ, p⟩ = some o) :
+    ∃ out : Expr → Outcome, ∀ p ∈ es, M ⟨Φ, p⟩ = some (out p) := by
+  have : Nonempty Outcome := ⟨.val (.bool true)⟩
+  have key : ∀ p, ∃ o, p ∈ es → M ⟨Φ, p⟩ = some o := by
+    intro p
+    by_cases hp : p ∈ es
+    · obtain ⟨o, ho⟩ := h p hp
+      exact ⟨o, fun _ => ho⟩
+    · exact ⟨.val (.bool true), fun h' => absurd h' hp⟩
+  choose out hout using key
+  exact ⟨out, hout⟩
+
+/-- `and` and `or`: any outcomes of the parts. -/
+theorem stepG_andOr {Rd : Place → Prop} {Φ : Frame} {e : Expr}
+    (he : (∃ es, e = .and es) ∨ ∃ es, e = .or es)
+    (hpart : ∀ p ∈ e.parts, Rd ⟨Φ, p⟩ ∧ ∃ o, M ⟨Φ, p⟩ = some o) :
+    ∃ rs o, Step c M ⟨Φ, e⟩ rs o ∧ ∀ r ∈ rs, Rd r := by
+  rcases he with ⟨es, rfl⟩ | ⟨es, rfl⟩
+  · obtain ⟨out, hout⟩ := out_of_places (Φ := Φ) (es := es) fun p hp =>
+      (hpart p (by simpa [Expr.parts] using hp)).2
+    obtain ⟨rs, os, hG⟩ := getJunction_exists (b := false) (out := out) es hout
     obtain ⟨o, ho⟩ := junction_isSome false os
     refine ⟨rs, o, Step.and hG ho, fun r hr => ?_⟩
     obtain ⟨p, hp, rfl⟩ := mem_places (FRLogic.GetJunction.sub hG r hr)
-    exact E.spec.part Φ _ p d Γ ns a T M E.inv E.minv h hn hg (fun f n args h => by simp at h) hp
-  | or es =>
-    have hn : (Expr.or es).bodyOp? = none := rfl
-    have hg : ¬ (Expr.or es).IsGiven := fun h => h
-    obtain ⟨out, hout⟩ := E.parts_out rfl h hn hg (fun f n args h => by simp at h)
-    obtain ⟨rs, os, hG⟩ := getJunction_exists (b := true) (out := out) es
-      (fun p hp => (hout p hp).1)
+    exact (hpart p (by simpa [Expr.parts] using hp)).1
+  · obtain ⟨out, hout⟩ := out_of_places (Φ := Φ) (es := es) fun p hp =>
+      (hpart p (by simpa [Expr.parts] using hp)).2
+    obtain ⟨rs, os, hG⟩ := getJunction_exists (b := true) (out := out) es hout
     obtain ⟨o, ho⟩ := junction_isSome true os
     refine ⟨rs, o, Step.or hG ho, fun r hr => ?_⟩
     obtain ⟨p, hp, rfl⟩ := mem_places (FRLogic.GetJunction.sub hG r hr)
-    exact E.spec.part Φ _ p d Γ ns a T M E.inv E.minv h hn hg (fun f n args h => by simp at h) hp
+    exact (hpart p (by simpa [Expr.parts] using hp)).1
+
+/-- `choose`: its conditions hold booleans in the memo (`hB`); its branches and default may hold
+anything. -/
+theorem stepG_choose {Rd : Place → Prop} {Φ : Frame} {dd : Expr} {bs : List (Expr × Expr)} {ty : Ty}
+    (hpart : ∀ p ∈ (Expr.choose dd bs ty).parts, Rd ⟨Φ, p⟩ ∧ ∃ o, M ⟨Φ, p⟩ = some o)
+    (hB : ∀ b ∈ bs, ∀ v, M ⟨Φ, b.1⟩ = some (.val v) → ∃ x : Bool, v = .bool x) :
+    ∃ rs o, Step c M ⟨Φ, .choose dd bs ty⟩ rs o ∧ ∀ r ∈ rs, Rd r := by
+  obtain ⟨out, hout⟩ := out_of_places (Φ := Φ) (es := (Expr.choose dd bs ty).parts)
+    fun p hp => (hpart p hp).2
+  have hpd : dd ∈ (Expr.choose dd bs ty).parts := by simp [Expr.parts]
+  have hpb : ∀ b ∈ bs, b.1 ∈ (Expr.choose dd bs ty).parts ∧ b.2 ∈ (Expr.choose dd bs ty).parts := by
+    intro b hb'
+    simp only [Expr.parts, List.mem_cons, List.mem_flatMap, List.not_mem_nil, or_false]
+    exact ⟨Or.inr ⟨b, hb', Or.inl rfl⟩, Or.inr ⟨b, hb', Or.inr rfl⟩⟩
+  obtain ⟨rs, o, hC⟩ := chooses_exists (out := out) (hout dd hpd) bs.reverse (by
+    intro b hb'
+    have hb'' := List.mem_reverse.mp hb'
+    exact ⟨hout _ (hpb b hb'').1, hout _ (hpb b hb'').2,
+      fun v hv => hB b hb'' v (by rw [hout _ (hpb b hb'').1, hv])⟩)
+  refine ⟨rs, o, Step.choose hC, fun r hr => ?_⟩
+  obtain ⟨hfr, hx⟩ := FRLogic.Chooses.sub hC r hr
+  have hr' : r = ⟨Φ, r.expr⟩ := by
+    cases r
+    simp_all
+  rw [hr']
+  refine (hpart _ ?_).1
+  rcases hx with hx | ⟨c', b', hm, hx⟩
+  · rw [hx]; exact hpd
+  · have hm' := List.mem_reverse.mp hm
+    rcases hx with hx | hx
+    · rw [hx]; exact (hpb _ hm').1
+    · rw [hx]; exact (hpb _ hm').2
+
+theorem stepG_logic {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
+    (G : StepReads c M Rd Φ e Γ) (hf : Fam.logic e) :
+    ∃ rs o, Step c M ⟨Φ, e⟩ rs o ∧ ∀ r ∈ rs, Rd r := by
+  obtain ⟨T, ht⟩ := G.typed
+  obtain ⟨T', -, hP⟩ := Typed.principal ht
+  have hpart : e.bodyOp? = none → ¬ e.IsGiven → (∀ f n args, e ≠ .apply f n args) →
+      ∀ p ∈ e.parts, Rd ⟨Φ, p⟩ ∧ ∃ o, M ⟨Φ, p⟩ = some o := fun hn hg hna p hp =>
+    let ⟨hr, o, ho, _⟩ := G.part hn hg hna p hp
+    ⟨hr, o, ho⟩
+  cases e with
+  | and es => exact stepG_andOr (Or.inl ⟨es, rfl⟩) (hpart rfl (fun h => h) (fun f n args h => by simp at h))
+  | or es => exact stepG_andOr (Or.inr ⟨es, rfl⟩) (hpart rfl (fun h => h) (fun f n args h => by simp at h))
   | choose dd bs ty =>
-    have hn : (Expr.choose dd bs ty).bodyOp? = none := rfl
-    have hg : ¬ (Expr.choose dd bs ty).IsGiven := fun h => h
-    obtain ⟨out, hout⟩ := E.parts_out rfl h hn hg (fun f n args h => by simp at h)
-    have hpd : dd ∈ (Expr.choose dd bs ty).parts := by simp [Expr.parts]
-    have hpb : ∀ b ∈ bs, b.1 ∈ (Expr.choose dd bs ty).parts ∧
-        b.2 ∈ (Expr.choose dd bs ty).parts := by
-      intro b hb'
-      simp only [Expr.parts, List.mem_cons, List.mem_flatMap, List.not_mem_nil, or_false]
-      exact ⟨Or.inr ⟨b, hb', Or.inl rfl⟩, Or.inr ⟨b, hb', Or.inr rfl⟩⟩
-    have hcond : ∀ b ∈ bs, Typed c.prog Γ b.1 (.elem .boolean) := by
-      clear hpb hout hpd hg hn
+    have hc : ∀ b ∈ bs, Typed c.prog Γ b.1 (.elem .boolean) := by
       cases hP with
       | choose hd hc hb hw => exact hc
-    obtain ⟨rs, o, hC⟩ := chooses_exists (out := out) (hout dd hpd).1 bs.reverse (by
-      intro b hb'
-      have hb'' := List.mem_reverse.mp hb'
-      refine ⟨(hout _ (hpb b hb'').1).1, (hout _ (hpb b hb'').2).1, ?_⟩
-      obtain ⟨pa, Tp, hat⟩ := part_at E.setup h hn hg (hpb b hb'').1
-      exact OutTy.bool (hout _ (hpb b hb'').1).2 hat.2.1 (hcond b hb''))
-    refine ⟨rs, o, Step.choose hC, fun r hr => ?_⟩
-    obtain ⟨hfr, hx⟩ := FRLogic.Chooses.sub hC r hr
-    have hr' : r = ⟨Φ, r.expr⟩ := by
-      cases r
-      simp_all
-    rw [hr']
-    refine E.spec.part Φ _ r.expr d Γ ns a T M E.inv E.minv h hn hg (fun f n args h => by simp at h) ?_
-    rcases hx with hx | ⟨c', b', hm, hx⟩
-    · rw [hx]; exact hpd
-    · have hm' := List.mem_reverse.mp hm
-      rcases hx with hx | hx
-      · rw [hx]; exact (hpb _ hm').1
-      · rw [hx]; exact (hpb _ hm').2
+    · refine stepG_choose (hpart rfl (fun h => h) (fun f n args h => by simp at h)) ?_
+      intro b hb' v hv
+      have hp : b.1 ∈ (Expr.choose dd bs ty).parts := by
+        simp only [Expr.parts, List.mem_cons, List.mem_flatMap]
+        exact Or.inr ⟨b, hb', Or.inl rfl⟩
+      obtain ⟨-, o, ho, hty⟩ := G.part rfl (fun h => h) (fun f n args h => by simp at h) b.1 hp
+      rw [hv] at ho
+      cases ho
+      exact (hty v rfl _ (hc b hb')).bool
   | append x y =>
     cases hP with
     | append ha hb hw =>
-      have hn : (Expr.append x y).bodyOp? = none := rfl
-      have hg : ¬ (Expr.append x y).IsGiven := fun h => h
-      obtain ⟨out, hout⟩ := E.parts_out rfl h hn hg (fun f n args h => by simp at h)
       have hpx : x ∈ (Expr.append x y).parts := by simp [Expr.parts]
       have hpy : y ∈ (Expr.append x y).parts := by simp [Expr.parts]
-      obtain ⟨pax, _, hatx⟩ := part_at E.setup h hn hg hpx
-      obtain ⟨pay, _, haty⟩ := part_at E.setup h hn hg hpy
-      have hlx := OutTy.list (hout x hpx).2 hatx.2.1 ha
-      have hly := OutTy.list (hout y hpy).2 haty.2.1 hb
-      have hG : Gets M [⟨Φ, x⟩, ⟨Φ, y⟩] [out x, out y] :=
-        Gets.cons (hout x hpx).1 (Gets.cons (hout y hpy).1 Gets.nil)
-      obtain ⟨o, ho⟩ := strict_exists (os := [out x, out y]) (f := appendOut) (by
+      obtain ⟨hrx, ox, hox, htx⟩ := G.part rfl (fun h => h) (fun f n args h => by simp at h) x hpx
+      obtain ⟨hry, oy, hoy, hty⟩ := G.part rfl (fun h => h) (fun f n args h => by simp at h) y hpy
+      have hG : Gets M [⟨Φ, x⟩, ⟨Φ, y⟩] [ox, oy] := Gets.cons hox (Gets.cons hoy Gets.nil)
+      obtain ⟨o, ho⟩ := strict_exists (os := [ox, oy]) (f := appendOut) (by
         intro vs hvs
         obtain ⟨va, vb, h1, h2, rfl⟩ := mapM_value_two hvs
-        obtain ⟨tx, htx⟩ := hlx va h1
-        obtain ⟨ty, hty⟩ := hly vb h2
-        exact ⟨.val (.list (tx ++ ty)), by simp [appendOut, htx, hty]⟩)
+        obtain ⟨tx, htx'⟩ := htx va h1 _ ha
+        obtain ⟨ty', hty'⟩ := hty vb h2 _ hb
+        exact ⟨.val (.list (tx ++ ty')), by simp [appendOut, htx', hty']⟩)
       refine ⟨_, o, Step.append hG ho, fun r hr => ?_⟩
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
       rcases hr with rfl | rfl
-      · exact E.spec.part Φ _ x d Γ ns a T M E.inv E.minv h hn hg (fun f n args h => by simp at h) hpx
-      · exact E.spec.part Φ _ y d Γ ns a T M E.inv E.minv h hn hg (fun f n args h => by simp at h) hpy
+      · exact hrx
+      · exact hry
   | _ => exact hf.elim
+
+theorem stepEx_logic (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
+    (hf : Fam.logic e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
+  have G := E.reads hπ h
+  subst hπ
+  exact stepG_logic G hf
 
 /-! ## The step of the list operators -/
 
-/-- An operator with a body: its operand, its body and their typing. -/
-theorem iter_info {Φ : Frame} {e l b : Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    {T : Ty} (hS : Setup c A L) (h : At c A Φ e d Γ ns a T) (hb : e.bodyOp? = some (l, b)) :
-    ∃ (al ab : Ann) (Ee : Elem) (T0 : Ty), a.parts = [al, ab] ∧
-      At c A Φ l d Γ ns al (.list Ee) ∧ Typed c.prog (Γ.push (.elem Ee)) b T0 := by
-  obtain ⟨hF, hocc, ht⟩ := h
-  obtain ⟨F, b', hLg⟩ := infra.occLong c A L d Γ ns e a hS hocc
-  cases hLg with
-  | node hlen _ _ =>
-    have hparts := Expr.parts_of_bodyOp hb
-    rw [hparts] at hlen
-    obtain ⟨al, ab, hpa⟩ : ∃ al ab, a.parts = [al, ab] := by
-      match hh : a.parts, hlen with
-      | [al, ab], _ => exact ⟨al, ab, rfl⟩
-    obtain ⟨T', -, hP⟩ := Typed.principal ht
-    obtain ⟨E0, T0, hl, hbt⟩ := bodyOp_typed hP hb
-    exact ⟨al, ab, E0, T0, hpa, ⟨hF, Occ.operand hocc hb hpa, hl⟩, hbt⟩
-
-/-- The outcome of the operand of an operator with a body. -/
-theorem iter_operand (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
-    (hb : e.bodyOp? = some (l, b)) :
-    ∃ (al ab : Ann) (Ee : Elem) (T0 : Ty) (o : Outcome), a.parts = [al, ab] ∧
-      At c A Φ l d Γ ns al (.list Ee) ∧ Typed c.prog (Γ.push (.elem Ee)) b T0 ∧
-      M ⟨Φ, l⟩ = some o ∧ OutTy c A Φ d Γ ns l o ∧ (Lower ⟨Φ, l⟩ π ∧ Fr ⟨Φ, l⟩) := by
-  obtain ⟨al, ab, Ee, T0, hpa, hat, hbt⟩ := iter_info E.setup h hb
-  have hl : Lower ⟨Φ, l⟩ π ∧ Fr ⟨Φ, l⟩ := by subst hπ; exact E.spec.operand Φ e l b d Γ ns a T M E.inv E.minv h hb
-  obtain ⟨o, ho, hok⟩ := E.get (FramedG.of_typed ⟨d, Γ, al, ns, hat.1, hat.2.1, _, hat.2.2⟩) hl.2 hl.1
-  exact ⟨al, ab, Ee, T0, o, hpa, hat, hbt, ho,
-    fun pa' T' hocc' ht' => hok.1 d Γ pa' ns T' hat.1 hocc' ht', hl⟩
-
-/-- The body places at the elements of the operand are read. -/
-theorem iter_elems (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
-    (hb : e.bodyOp? = some (l, b)) {al ab : Ann} {Ee : Elem} {T0 : Ty}
-    (hpa : a.parts = [al, ab]) (hat : At c A Φ l d Γ ns al (.list Ee))
-    (hbt : Typed c.prog (Γ.push (.elem Ee)) b T0) {v : Value} {ts : List Thunk}
-    (hm : M ⟨Φ, l⟩ = some (.val v)) (hOut : OutTy c A Φ d Γ ns l (.val v))
+/-- The places of the body at the elements of the list of the operand: each is read, has an outcome
+and a value of the shape of the types of the body. -/
+theorem StepReads.elems {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
+    (G : StepReads c M Rd Φ e Γ) {l b : Expr} (hb : e.bodyOp? = some (l, b)) {v : Value}
+    {ts : List Thunk} {E0 : Elem} (hl : M ⟨Φ, l⟩ = some (.val v)) (hlT : Typed c.prog Γ l (.list E0))
     (hva : v.asList? = some ts) :
-    (∃ os, Gets M (elementPlaces e Φ ts b) os) ∧ ∀ r ∈ elementPlaces e Φ ts b, Lower r π ∧ Fr r := by
-  subst hπ
-  have hO : ValTy c.prog A Φ v (.list Ee) al.length := hOut al _ hat.2.1 hat.2.2
-  have hH : LocalHyp c A L M Φ Γ ns :=
-    ⟨E.setup, h.1, OkO.sound fun π o ho => (E.memo.2 π o ho).2,
-      OkO.lit fun π o ho => (E.memo.2 π o ho).2⟩
-  have hValOk : ValOk c A Φ d Γ ns l v := hOut
-  have hlow : ∀ r ∈ elementPlaces e Φ ts b, Lower r ⟨Φ, e⟩ ∧ Fr r := by
-    intro r hr
-    obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp hr
-    exact E.spec.body Φ e l b d Γ ns a T M E.inv E.minv v ts ts[i] i h hb E.memo hm hValOk hva
-      (List.getElem?_eq_getElem hi)
-  refine ⟨?_, hlow⟩
-  apply gets_exists
+    ∀ r ∈ elementPlaces e Φ ts b, Rd r ∧ ∃ o, M r = some o ∧
+      ∀ u, o = .val u → ∀ T, Typed c.prog (Γ.push (.elem E0)) b T → VSh u T := by
   intro r hr
   obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp hr
-  have hfr : FrameTy c.prog A (Φ.extend e ts[i] (i + 1)) (Γ.push (.elem Ee)) (0 :: ns) :=
-    FIter.body_frame infra hH hat.2.2 hO hva ts[i] (List.getElem_mem hi) (i + 1)
-  have hfg : FramedG c A ⟨Φ.extend e ts[i] (i + 1), b⟩ :=
-    FramedG.of_typed ⟨d, Γ.push (.elem Ee), ab, 0 :: ns, hfr,
-      Occ.body h.2.1 hb hpa hat.2.2 hbt, _, hbt⟩
-  obtain ⟨o, ho, -⟩ := E.get hfg (hlow _ hr).2 (hlow _ hr).1
-  exact ⟨o, ho⟩
+  exact G.body l b v ts i ts[i] E0 hb hl hlT hva (List.getElem?_eq_getElem hi)
+
+/-- The operand of an operator with a body: read, with an outcome; a value is a list, whose
+elements have a typing for the body. -/
+theorem StepReads.iter {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
+    (G : StepReads c M Rd Φ e Γ) {l b : Expr} (hb : e.bodyOp? = some (l, b)) :
+    ∃ (E0 : Elem) (T0 : Ty) (o : Outcome), Typed c.prog Γ l (.list E0) ∧
+      Typed c.prog (Γ.push (.elem E0)) b T0 ∧ Rd ⟨Φ, l⟩ ∧ M ⟨Φ, l⟩ = some o ∧
+      ∀ v, o = .val v → ∃ ts, v.asList? = some ts := by
+  obtain ⟨T, ht⟩ := G.typed
+  obtain ⟨T', -, hP⟩ := Typed.principal ht
+  obtain ⟨E0, T0, hl, hbt⟩ := bodyOp_typed hP hb
+  obtain ⟨hr, o, ho, hty⟩ := G.operand l b hb
+  exact ⟨E0, T0, o, hl, hbt, hr, ho, fun v hv => hty v hv _ hl⟩
+
+theorem stepG_iter {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
+    (G : StepReads c M Rd Φ e Γ) (hf : Fam.iter e) :
+    ∃ rs o, Step c M ⟨Φ, e⟩ rs o ∧ ∀ r ∈ rs, Rd r := by
+  have elems : ∀ {l b : Expr} {v : Value} {ts : List Thunk} {E0 : Elem},
+      e.bodyOp? = some (l, b) → M ⟨Φ, l⟩ = some (.val v) → Typed c.prog Γ l (.list E0) →
+      v.asList? = some ts →
+      (∃ os, Gets M (elementPlaces e Φ ts b) os) ∧ ∀ r ∈ elementPlaces e Φ ts b, Rd r :=
+    fun hb hl hlT hva =>
+      ⟨gets_exists fun r hr => (G.elems hb hl hlT hva r hr).2.imp fun o h => h.1,
+        fun r hr => (G.elems hb hl hlT hva r hr).1⟩
+  cases e with
+  | map l bd =>
+    obtain ⟨E0, T0, o, hlT, hbt, hr, hm, hls⟩ := G.iter (l := l) (b := bd) rfl
+    cases o with
+    | val v =>
+      obtain ⟨ts, hts⟩ := hls v rfl
+      exact ⟨_, _, Step.map hm hts, by simpa using hr⟩
+    | violation S hS =>
+      exact ⟨_, _, Step.mapNone hm (fun v h' => by cases h'), by simpa using hr⟩
+  | filter l cd =>
+    obtain ⟨E0, T0, o, hlT, hbt, hr, hm, hls⟩ := G.iter (l := l) (b := cd) rfl
+    cases o with
+    | val v =>
+      obtain ⟨ts, hts⟩ := hls v rfl
+      obtain ⟨⟨os, hG⟩, hlow⟩ := elems rfl hm hlT hts
+      obtain ⟨o, ho⟩ := strict_exists (os := os)
+        (f := fun vs => some (.val (.list (keep ts vs)))) (fun vs _ => ⟨_, rfl⟩)
+      refine ⟨_, o, Step.filter hm hts hG ho, fun r hr' => ?_⟩
+      rcases List.mem_cons.mp hr' with rfl | hr'
+      · exact hr
+      · exact hlow r hr'
+    | violation S hS =>
+      exact ⟨_, _, Step.filterNone hm (fun v h' => by cases h'), by simpa using hr⟩
+  | sort l ky dir =>
+    obtain ⟨E0, T0, o, hlT, hbt, hr, hm, hls⟩ := G.iter (l := l) (b := ky) rfl
+    cases o with
+    | val v =>
+      obtain ⟨ts, hts⟩ := hls v rfl
+      obtain ⟨⟨os, hG⟩, hlow⟩ := elems rfl hm hlT hts
+      obtain ⟨o, ho⟩ := strict_exists (os := os)
+        (f := fun vs => some (.val (.list (sortThunks (dir == .desc) ts vs)))) (fun vs _ => ⟨_, rfl⟩)
+      refine ⟨_, o, Step.sort hm hts hG ho, fun r hr' => ?_⟩
+      rcases List.mem_cons.mp hr' with rfl | hr'
+      · exact hr
+      · exact hlow r hr'
+    | violation S hS =>
+      exact ⟨_, _, Step.sortNone hm (fun v h' => by cases h'), by simpa using hr⟩
+  | _ => exact hf.elim
 
 theorem stepEx_iter (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.iter e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
-  cases e with
-  | map l bd =>
-    have hb : (Expr.map l bd).bodyOp? = some (l, bd) := rfl
-    obtain ⟨al, ab, Ee, T0, o, hpa, hat, hbt, hm, hOut, hl⟩ := iter_operand E hπ h hb
-    subst hπ
-    cases o with
-    | val v =>
-      obtain ⟨ts, hts⟩ := OutTy.list hOut hat.2.1 hat.2.2 v rfl
-      exact ⟨_, _, Step.map hm hts, by simpa using hl⟩
-    | violation S hS =>
-      exact ⟨_, _, Step.mapNone hm (fun v h' => by cases h'), by simpa using hl⟩
-  | filter l cd =>
-    have hb : (Expr.filter l cd).bodyOp? = some (l, cd) := rfl
-    obtain ⟨al, ab, Ee, T0, o, hpa, hat, hbt, hm, hOut, hl⟩ := iter_operand E hπ h hb
-    cases o with
-    | val v =>
-      obtain ⟨ts, hts⟩ := OutTy.list hOut hat.2.1 hat.2.2 v rfl
-      obtain ⟨⟨os, hG⟩, hlow⟩ := iter_elems E hπ h hb hpa hat hbt hm hOut hts
-      obtain ⟨o, ho⟩ := strict_exists (os := os)
-        (f := fun vs => some (.val (.list (keep ts vs)))) (fun vs _ => ⟨_, rfl⟩)
-      subst hπ
-      refine ⟨_, o, Step.filter hm hts hG ho, fun r hr => ?_⟩
-      rcases List.mem_cons.mp hr with rfl | hr
-      · exact hl
-      · exact hlow r hr
-    | violation S hS =>
-      subst hπ
-      exact ⟨_, _, Step.filterNone hm (fun v h' => by cases h'), by simpa using hl⟩
-  | sort l ky dir =>
-    have hb : (Expr.sort l ky dir).bodyOp? = some (l, ky) := rfl
-    obtain ⟨al, ab, Ee, T0, o, hpa, hat, hbt, hm, hOut, hl⟩ := iter_operand E hπ h hb
-    cases o with
-    | val v =>
-      obtain ⟨ts, hts⟩ := OutTy.list hOut hat.2.1 hat.2.2 v rfl
-      obtain ⟨⟨os, hG⟩, hlow⟩ := iter_elems E hπ h hb hpa hat hbt hm hOut hts
-      obtain ⟨o, ho⟩ := strict_exists (os := os)
-        (f := fun vs => some (.val (.list (sortThunks (dir == .desc) ts vs)))) (fun vs _ => ⟨_, rfl⟩)
-      subst hπ
-      refine ⟨_, o, Step.sort hm hts hG ho, fun r hr => ?_⟩
-      rcases List.mem_cons.mp hr with rfl | hr
-      · exact hl
-      · exact hlow r hr
-    | violation S hS =>
-      subst hπ
-      exact ⟨_, _, Step.sortNone hm (fun v h' => by cases h'), by simpa using hl⟩
-  | _ => exact hf.elim
+  have G := E.reads hπ h
+  subst hπ
+  exact stepG_iter G hf
 
 end Lemma.Ir

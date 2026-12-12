@@ -163,23 +163,65 @@ theorem newPaths_intern {heap heap' : eval.heap.Heap} {id p : Usize} {sg : eval.
     cases c <;> simp only [CellDraft] at hd
     exact ⟨_, _, rfl⟩
 
+/-- The cells that `h'` has and `h` has not are cells of prefixes of the key `k`: what `path_of`,
+`zero_to_one` and `swap_path` add (the cells of a key are hash-consed, so a key made twice adds its
+cells once). -/
+def NewPrefixes (h h' : eval.heap.Heap) (k : Key) : Prop :=
+  ∀ (q : Nat) (c : eval.heap.Cell), h.cells.val.length ≤ q → h'.cells.val[q]? = some c →
+    ∃ k', k' <+: k ∧ PathRep h' q k'
+
+theorem newPrefixes_refl (h : eval.heap.Heap) (k : Key) : NewPrefixes h h k := by
+  intro q c hq hc
+  have := (List.getElem?_eq_some_iff.mp hc).1
+  omega
+
+theorem newPrefixes_mono {h h' : eval.heap.Heap} {k k2 : Key} (a : NewPrefixes h h' k)
+    (hk : k <+: k2) : NewPrefixes h h' k2 := by
+  intro q c hq hc
+  obtain ⟨k', hk', hp⟩ := a q c hq hc
+  exact ⟨k', hk'.trans hk, hp⟩
+
+/-- `Heap::intern` of a part after a key adds at most the cell of that key, a prefix of `k`. -/
+theorem newPrefixes_intern {h h1 h2 : eval.heap.Heap} {k k' : Key} {id : Nat}
+    (he : HeapExtends h1 h2) (hl : h.cells.val.length ≤ h1.cells.val.length)
+    (a : NewPrefixes h h1 k)
+    (hcase : h2 = h1 ∨ ∃ c, h2.cells.val = h1.cells.val ++ [c] ∧ id = h1.cells.val.length)
+    (hid : PathRep h2 id k') (hk : k' <+: k) : NewPrefixes h h2 k := by
+  intro q c hq hc
+  by_cases hq1 : q < h1.cells.val.length
+  · obtain ⟨t, ht⟩ := he.1
+    rw [← ht, List.getElem?_append_left hq1] at hc
+    obtain ⟨k'', hk'', hp⟩ := a q c hq hc
+    exact ⟨k'', hk'', heapExtends_path he hp⟩
+  · rcases hcase with rfl | ⟨c0, hcells, hid'⟩
+    · exact absurd (List.getElem?_eq_some_iff.mp hc).1 hq1
+    · have hq' : q = id := by
+        have := (List.getElem?_eq_some_iff.mp hc).1
+        rw [hcells] at this
+        simp at this
+        omega
+      subst hq'
+      exact ⟨k', hk, hid⟩
+
 /-- `path_of`: the cell of the key of some parts, interned part by part; the cells it adds are
-cells of keys. -/
-theorem path_of_kids_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+cells of keys, each a prefix of the key (`NewPrefixes`). -/
+theorem path_of_new_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (hw : WfHeap nodes heap) (segs : Slice eval.heap.Seg) (k : Key)
     (hs : List.Forall₂ SegRep segs.val k)
     (hroom : heap.cells.val.length + segs.val.length < Usize.max) :
     eval.query.canon.path_of heap segs ⦃ r => HeapExtends heap r.2 ∧
       WfHeap nodes r.2 ∧ PathRep r.2 r.1.val k ∧
-      r.2.cells.val.length ≤ heap.cells.val.length + segs.val.length ∧ NewPaths heap r.2 ⦄ := by
+      r.2.cells.val.length ≤ heap.cells.val.length + segs.val.length ∧ NewPaths heap r.2 ∧
+      NewPrefixes heap r.2 k ⦄ := by
   unfold eval.query.canon.path_of eval.query.canon.path_of_loop
   apply loop.spec_decr_nat
     (measure := fun (q : eval.heap.Heap × Usize × Usize) => segs.val.length - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ segs.val.length ∧ HeapExtends heap q.1 ∧ WfHeap nodes q.1 ∧
       PathRep q.1 q.2.1.val (k.take q.2.2.val) ∧
-      q.1.cells.val.length ≤ heap.cells.val.length + q.2.2.val ∧ NewPaths heap q.1)
-  · rintro ⟨h1, p1, i⟩ ⟨hi, hext, hw1, hp1, hl1, hn1⟩
-    simp only at hi hext hw1 hp1 hl1 hn1 ⊢
+      q.1.cells.val.length ≤ heap.cells.val.length + q.2.2.val ∧ NewPaths heap q.1 ∧
+      NewPrefixes heap q.1 k)
+  · rintro ⟨h1, p1, i⟩ ⟨hi, hext, hw1, hp1, hl1, hn1, hq1⟩
+    simp only at hi hext hw1 hp1 hl1 hn1 hq1 ⊢
     unfold eval.query.canon.path_of_loop.body
     by_cases hlt : i < Slice.len segs
     · have hlt' : i.val < segs.val.length := by simpa using hlt
@@ -194,19 +236,35 @@ theorem path_of_kids_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
         (by simpa [draftParts] using hplt) trivial trivial
       rw [hint, bind_ok]
       step as ⟨i1, hi1⟩
+      have hnew : PathRep heap' id.val (k.take (i.val + 1)) := by
+        rw [List.take_add_one, List.getElem?_eq_getElem hik]
+        exact (pathRep_iff_view hc hv).mpr ⟨_, _, rfl, heapExtends_path hext' hp1, hseg⟩
       refine ⟨by omega, heapExtends_trans hext hext', hwf', ?_, by omega,
-        newPaths_trans hext'.1 hn1 (newPaths_intern hc hv hcase), by omega⟩
-      rw [hi1, List.take_add_one, List.getElem?_eq_getElem hik]
-      exact (pathRep_iff_view hc hv).mpr ⟨_, _, rfl, heapExtends_path hext' hp1, hseg⟩
+        newPaths_trans hext'.1 hn1 (newPaths_intern hc hv hcase),
+        newPrefixes_intern hext' hext.1.length_le hq1 hcase hnew (List.take_prefix _ _), by omega⟩
+      rw [hi1]
+      exact hnew
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : i.val = segs.val.length := by
         have : ¬ i.val < segs.val.length := by simpa using hlt
         omega
       rw [this] at hp1 hl1
       rw [hs.length_eq, List.take_length] at hp1
-      exact ⟨hext, hw1, hp1, hl1, hn1⟩
+      exact ⟨hext, hw1, hp1, hl1, hn1, hq1⟩
   · exact ⟨by simp, heapExtends_refl heap, hw, by simpa using PathRep.nil hw.1, by simp,
-      newPaths_refl heap⟩
+      newPaths_refl heap, newPrefixes_refl heap k⟩
+
+/-- `path_of`: the cell of the key of some parts, interned part by part; the cells it adds are
+cells of keys. -/
+theorem path_of_kids_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+    (hw : WfHeap nodes heap) (segs : Slice eval.heap.Seg) (k : Key)
+    (hs : List.Forall₂ SegRep segs.val k)
+    (hroom : heap.cells.val.length + segs.val.length < Usize.max) :
+    eval.query.canon.path_of heap segs ⦃ r => HeapExtends heap r.2 ∧
+      WfHeap nodes r.2 ∧ PathRep r.2 r.1.val k ∧
+      r.2.cells.val.length ≤ heap.cells.val.length + segs.val.length ∧ NewPaths heap r.2 ⦄ :=
+  spec_mono (path_of_new_spec heap hw segs k hs hroom) fun _ h =>
+    ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1⟩
 
 /-- `path_of`: the cell of the key of some parts, interned part by part. -/
 theorem path_of_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
@@ -473,6 +531,145 @@ def zeroToOne : Segment → Segment
   | .position 0 => .position 1
   | g => g
 
+/-- The segment loop replaces every zero position before the path is interned. -/
+theorem zero_to_one_segments (segs : alloc.vec.Vec eval.heap.Seg) (k : Key)
+    (hs : List.Forall₂ SegRep segs.val k) :
+    eval.query.canon.zero_to_one_loop segs 0#usize ⦃ r =>
+      List.Forall₂ SegRep r.val (k.map zeroToOne) ⦄ := by
+  have hkl := hs.length_eq
+  unfold eval.query.canon.zero_to_one_loop
+  apply loop.spec_decr_nat
+    (measure := fun (q : alloc.vec.Vec eval.heap.Seg × Usize) => k.length - q.2.val)
+    (inv := fun q => q.2.val ≤ k.length ∧ q.1.val.length = k.length ∧
+      ∀ (j : Nat) (hj : j < k.length) (hj' : j < q.1.val.length),
+        SegRep (q.1.val[j]'hj') (if j < q.2.val then zeroToOne (k[j]'hj) else k[j]'hj))
+  · rintro ⟨sg, i⟩ ⟨hi, hl, hr⟩
+    simp only at hi hl hr ⊢
+    unfold eval.query.canon.zero_to_one_loop.body
+    by_cases hlt : i < alloc.vec.Vec.len sg
+    · have hlt' : i.val < sg.val.length := by simpa using hlt
+      simp only [hlt, ↓reduceIte]
+      step as ⟨x, hx⟩
+      have r0 := hr i.val (by omega) hlt'
+      simp only [lt_irrefl, ↓reduceIte] at r0
+      rw [← hx] at r0
+      have keep : ∀ (sg' : alloc.vec.Vec eval.heap.Seg), sg'.val.length = k.length →
+          (∀ (j : Nat) (hj : j < k.length) (hj' : j < sg'.val.length),
+            SegRep (sg'.val[j]'hj')
+              (if j < i.val + 1 then zeroToOne (k[j]'hj) else k[j]'hj)) →
+          ∀ (i2 : Usize), i2.val = i.val + 1 →
+          (i2.val ≤ k.length ∧ sg'.val.length = k.length ∧
+            (∀ (j : Nat) (hj : j < k.length) (hj' : j < sg'.val.length),
+              SegRep (sg'.val[j]'hj') (if j < i2.val then zeroToOne (k[j]'hj) else k[j]'hj)) ∧
+            k.length - i2.val < k.length - i.val) := by
+        intro sg' hl' hr' i2 hi2
+        rw [hi2]
+        exact ⟨by omega, hl', hr', by omega⟩
+      generalize hg : k[i.val]'(by omega) = g at r0
+      cases x with
+      | Label u =>
+        simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
+        step as ⟨i2, hi2⟩
+        refine keep sg hl (fun j hj hj' => ?_) i2 hi2
+        have := hr j hj hj'
+        by_cases hji : j = i.val
+        · subst hji
+          simp only [lt_irrefl, ↓reduceIte, Nat.lt_add_one] at this ⊢
+          rw [hg] at this ⊢
+          cases g <;> simp_all [SegRep, zeroToOne]
+        · by_cases hj2 : j < i.val
+          · simpa [hj2, show j < i.val + 1 by omega] using this
+          · simpa [hj2, show ¬ j < i.val + 1 by omega] using this
+      | Application u =>
+        simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
+        step as ⟨i2, hi2⟩
+        refine keep sg hl (fun j hj hj' => ?_) i2 hi2
+        have := hr j hj hj'
+        by_cases hji : j = i.val
+        · subst hji
+          simp only [lt_irrefl, ↓reduceIte, Nat.lt_add_one] at this ⊢
+          rw [hg] at this ⊢
+          cases g <;> simp_all [SegRep, zeroToOne]
+        · by_cases hj2 : j < i.val
+          · simpa [hj2, show j < i.val + 1 by omega] using this
+          · simpa [hj2, show ¬ j < i.val + 1 by omega] using this
+      | Position u =>
+        cases g with
+        | label _ => simp [SegRep] at r0
+        | application _ => simp [SegRep] at r0
+        | position jj =>
+        simp only [SegRep, NatRep] at r0
+        by_cases hu : u.val = 0
+        · have hjj : jj = 0 := by omega
+          subst hjj
+          simp only [hu, bind_ok, ↓reduceIte]
+          step as ⟨yb, hy, hback⟩
+          obtain ⟨y, back⟩ := yb
+          simp only at hback
+          subst hback
+          step as ⟨i2, hi2⟩
+          refine keep _ (by simp [hl]) (fun j hj hj' => ?_) i2 hi2
+          simp only [alloc.vec.Vec.set_val_eq]
+          by_cases hji : j = i.val
+          · subst hji
+            simp only [List.getElem_set_self, Nat.lt_add_one, ↓reduceIte, hg, zeroToOne]
+            exact ⟨rfl, by simp [nameLimit]⟩
+          · rw [List.getElem_set_ne (Ne.symm hji)]
+            have := hr j hj (by simpa using hj')
+            by_cases hj2 : j < i.val
+            · simpa [hj2, show j < i.val + 1 by omega] using this
+            · simpa [hj2, show ¬ j < i.val + 1 by omega] using this
+        · have hne : ∀ n, u.val = n + 1 → True := fun _ _ => trivial
+          obtain ⟨n, hn⟩ := Nat.exists_eq_succ_of_ne_zero hu
+          simp only [hn, bind_ok, Bool.false_eq_true, ↓reduceIte]
+          step as ⟨i2, hi2⟩
+          refine keep sg hl (fun j hj hj' => ?_) i2 hi2
+          have := hr j hj hj'
+          by_cases hji : j = i.val
+          · subst hji
+            simp only [lt_irrefl, ↓reduceIte, Nat.lt_add_one] at this ⊢
+            rw [hg] at this ⊢
+            simp only [zeroToOne]
+            split
+            · rename_i h0; cases h0; omega
+            · exact this
+          · by_cases hj2 : j < i.val
+            · simpa [hj2, show j < i.val + 1 by omega] using this
+            · simpa [hj2, show ¬ j < i.val + 1 by omega] using this
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      have hik : i.val = k.length := by
+        have : ¬ i.val < sg.val.length := by simpa using hlt
+        omega
+      refine List.forall₂_iff_get.mpr ⟨by simp [hl], fun j h1 h2 => ?_⟩
+      have hjk : j < k.length := by omega
+      have := hr j hjk h1
+      simp only [hik, hjk, ↓reduceIte] at this
+      simpa using this
+  · refine ⟨by simp, by omega, fun j hj hj' => ?_⟩
+    simp only [show (0#usize).val = 0 from rfl, Nat.not_lt_zero, ↓reduceIte]
+    exact forall₂_get hs j hj'
+
+/-- `zero_to_one`: the key with every position `0` made `1`; the cells it adds are cells of
+keys, each a prefix of the key made (`NewPrefixes`). -/
+theorem zero_to_one_new_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+    (hw : WfHeap nodes heap) (path : Usize) (k : Key) (hp : PathRep heap path.val k)
+    (hroom : heap.cells.val.length + k.length < Usize.max) :
+    eval.query.canon.zero_to_one heap path ⦃ r => HeapExtends heap r.2 ∧ WfHeap nodes r.2 ∧
+      PathRep r.2 r.1.val (k.map zeroToOne) ∧
+      r.2.cells.val.length ≤ heap.cells.val.length + k.length ∧ NewPaths heap r.2 ∧
+      NewPrefixes heap r.2 (k.map zeroToOne) ⦄ := by
+  unfold eval.query.canon.zero_to_one
+  refine spec_bind (path_segments_spec heap hw path k hp) ?_
+  rintro segs ⟨hs, -⟩
+  refine spec_bind (zero_to_one_segments segs k hs) ?_
+  intro segs1 hs1
+  have hl1 : segs1.val.length = k.length := by simpa using hs1.length_eq
+  refine spec_mono (path_of_new_spec heap hw (alloc.vec.Vec.deref segs1) (k.map zeroToOne)
+    (by simpa [alloc.vec.Vec.deref] using hs1)
+    (by simpa [alloc.vec.Vec.deref, hl1] using hroom)) ?_
+  rintro r ⟨h1, h2, h3, h4, h5, h6⟩
+  exact ⟨h1, h2, h3, by simpa [hl1] using h4, h5, h6⟩
+
 /-- `zero_to_one`: the key with every position `0` made `1`; the cells it adds are cells of
 keys. -/
 theorem zero_to_one_kids_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
@@ -480,132 +677,9 @@ theorem zero_to_one_kids_spec {nodes : List ir.program.Node} (heap : eval.heap.H
     (hroom : heap.cells.val.length + k.length < Usize.max) :
     eval.query.canon.zero_to_one heap path ⦃ r => HeapExtends heap r.2 ∧ WfHeap nodes r.2 ∧
       PathRep r.2 r.1.val (k.map zeroToOne) ∧
-      r.2.cells.val.length ≤ heap.cells.val.length + k.length ∧ NewPaths heap r.2 ⦄ := by
-  unfold eval.query.canon.zero_to_one
-  refine spec_bind (path_segments_spec heap hw path k hp) ?_
-  rintro segs ⟨hs, -⟩
-  have hkl := hs.length_eq
-  have hloop : eval.query.canon.zero_to_one_loop segs 0#usize ⦃ r =>
-      List.Forall₂ SegRep r.val (k.map zeroToOne) ⦄ := by
-    unfold eval.query.canon.zero_to_one_loop
-    apply loop.spec_decr_nat
-      (measure := fun (q : alloc.vec.Vec eval.heap.Seg × Usize) => k.length - q.2.val)
-      (inv := fun q => q.2.val ≤ k.length ∧ q.1.val.length = k.length ∧
-        ∀ (j : Nat) (hj : j < k.length) (hj' : j < q.1.val.length),
-          SegRep (q.1.val[j]'hj') (if j < q.2.val then zeroToOne (k[j]'hj) else k[j]'hj))
-    · rintro ⟨sg, i⟩ ⟨hi, hl, hr⟩
-      simp only at hi hl hr ⊢
-      unfold eval.query.canon.zero_to_one_loop.body
-      by_cases hlt : i < alloc.vec.Vec.len sg
-      · have hlt' : i.val < sg.val.length := by simpa using hlt
-        simp only [hlt, ↓reduceIte]
-        step as ⟨x, hx⟩
-        have r0 := hr i.val (by omega) hlt'
-        simp only [lt_irrefl, ↓reduceIte] at r0
-        rw [← hx] at r0
-        have keep : ∀ (sg' : alloc.vec.Vec eval.heap.Seg), sg'.val.length = k.length →
-            (∀ (j : Nat) (hj : j < k.length) (hj' : j < sg'.val.length),
-              SegRep (sg'.val[j]'hj')
-                (if j < i.val + 1 then zeroToOne (k[j]'hj) else k[j]'hj)) →
-            ∀ (i2 : Usize), i2.val = i.val + 1 →
-            (i2.val ≤ k.length ∧ sg'.val.length = k.length ∧
-              (∀ (j : Nat) (hj : j < k.length) (hj' : j < sg'.val.length),
-                SegRep (sg'.val[j]'hj') (if j < i2.val then zeroToOne (k[j]'hj) else k[j]'hj)) ∧
-              k.length - i2.val < k.length - i.val) := by
-          intro sg' hl' hr' i2 hi2
-          rw [hi2]
-          exact ⟨by omega, hl', hr', by omega⟩
-        generalize hg : k[i.val]'(by omega) = g at r0
-        cases x with
-        | Label u =>
-          simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
-          step as ⟨i2, hi2⟩
-          refine keep sg hl (fun j hj hj' => ?_) i2 hi2
-          have := hr j hj hj'
-          by_cases hji : j = i.val
-          · subst hji
-            simp only [lt_irrefl, ↓reduceIte, Nat.lt_add_one] at this ⊢
-            rw [hg] at this ⊢
-            cases g <;> simp_all [SegRep, zeroToOne]
-          · by_cases hj2 : j < i.val
-            · simpa [hj2, show j < i.val + 1 by omega] using this
-            · simpa [hj2, show ¬ j < i.val + 1 by omega] using this
-        | Application u =>
-          simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
-          step as ⟨i2, hi2⟩
-          refine keep sg hl (fun j hj hj' => ?_) i2 hi2
-          have := hr j hj hj'
-          by_cases hji : j = i.val
-          · subst hji
-            simp only [lt_irrefl, ↓reduceIte, Nat.lt_add_one] at this ⊢
-            rw [hg] at this ⊢
-            cases g <;> simp_all [SegRep, zeroToOne]
-          · by_cases hj2 : j < i.val
-            · simpa [hj2, show j < i.val + 1 by omega] using this
-            · simpa [hj2, show ¬ j < i.val + 1 by omega] using this
-        | Position u =>
-          cases g with
-          | label _ => simp [SegRep] at r0
-          | application _ => simp [SegRep] at r0
-          | position jj =>
-          simp only [SegRep, NatRep] at r0
-          by_cases hu : u.val = 0
-          · have hjj : jj = 0 := by omega
-            subst hjj
-            simp only [hu, bind_ok, ↓reduceIte]
-            step as ⟨yb, hy, hback⟩
-            obtain ⟨y, back⟩ := yb
-            simp only at hback
-            subst hback
-            step as ⟨i2, hi2⟩
-            refine keep _ (by simp [hl]) (fun j hj hj' => ?_) i2 hi2
-            simp only [alloc.vec.Vec.set_val_eq]
-            by_cases hji : j = i.val
-            · subst hji
-              simp only [List.getElem_set_self, Nat.lt_add_one, ↓reduceIte, hg, zeroToOne]
-              exact ⟨rfl, by simp [nameLimit]⟩
-            · rw [List.getElem_set_ne (Ne.symm hji)]
-              have := hr j hj (by simpa using hj')
-              by_cases hj2 : j < i.val
-              · simpa [hj2, show j < i.val + 1 by omega] using this
-              · simpa [hj2, show ¬ j < i.val + 1 by omega] using this
-          · have hne : ∀ n, u.val = n + 1 → True := fun _ _ => trivial
-            obtain ⟨n, hn⟩ := Nat.exists_eq_succ_of_ne_zero hu
-            simp only [hn, bind_ok, Bool.false_eq_true, ↓reduceIte]
-            step as ⟨i2, hi2⟩
-            refine keep sg hl (fun j hj hj' => ?_) i2 hi2
-            have := hr j hj hj'
-            by_cases hji : j = i.val
-            · subst hji
-              simp only [lt_irrefl, ↓reduceIte, Nat.lt_add_one] at this ⊢
-              rw [hg] at this ⊢
-              simp only [zeroToOne]
-              split
-              · rename_i h0; cases h0; omega
-              · exact this
-            · by_cases hj2 : j < i.val
-              · simpa [hj2, show j < i.val + 1 by omega] using this
-              · simpa [hj2, show ¬ j < i.val + 1 by omega] using this
-      · simp only [hlt, ↓reduceIte, spec_ok]
-        have hik : i.val = k.length := by
-          have : ¬ i.val < sg.val.length := by simpa using hlt
-          omega
-        refine List.forall₂_iff_get.mpr ⟨by simp [hl], fun j h1 h2 => ?_⟩
-        have hjk : j < k.length := by omega
-        have := hr j hjk h1
-        simp only [hik, hjk, ↓reduceIte] at this
-        simpa using this
-    · refine ⟨by simp, by omega, fun j hj hj' => ?_⟩
-      simp only [show (0#usize).val = 0 from rfl, Nat.not_lt_zero, ↓reduceIte]
-      exact forall₂_get hs j hj'
-  refine spec_bind hloop ?_
-  intro segs1 hs1
-  have hl1 : segs1.val.length = k.length := by simpa using hs1.length_eq
-  refine spec_mono (path_of_kids_spec heap hw (alloc.vec.Vec.deref segs1) (k.map zeroToOne)
-    (by simpa [alloc.vec.Vec.deref] using hs1)
-    (by simpa [alloc.vec.Vec.deref, hl1] using hroom)) ?_
-  rintro r ⟨h1, h2, h3, h4, h5⟩
-  exact ⟨h1, h2, h3, by simpa [hl1] using h4, h5⟩
+      r.2.cells.val.length ≤ heap.cells.val.length + k.length ∧ NewPaths heap r.2 ⦄ :=
+  spec_mono (zero_to_one_new_spec heap hw path k hp hroom) fun _ h =>
+    ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1⟩
 
 /-- `zero_to_one`: the key with every position `0` made `1`. -/
 theorem zero_to_one_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
@@ -659,15 +733,16 @@ theorem swap_path_loop1_eq : eval.query.canon.swap_path_loop1 = eval.query.canon
   rfl
 
 /-- `swap_path`: the cell of the key with the prefix of one root swapped for the other
-(`Ren.swapK`). -/
-theorem swap_path_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+(`Ren.swapK`); the cells it adds are cells of keys, each a prefix of the key made
+(`NewPrefixes`). -/
+theorem swap_path_new_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (hw : WfHeap nodes heap) (s : eval.query.canon.Swap) (path : Usize) {Ra Rb k : Key}
     (ha : PathRep heap s.a.val Ra) (hb : PathRep heap s.b.val Rb) (hp : PathRep heap path.val k)
-    (hroom : heap.cells.val.length + k.length + Ra.length + Rb.length < Usize.max) :
+    (hroom : heap.cells.val.length + k.length + max Ra.length Rb.length < Usize.max) :
     eval.query.canon.swap_path heap s path ⦃ r => HeapExtends heap r.2 ∧ WfHeap nodes r.2 ∧
       PathRep r.2 r.1.val (swapK Ra Rb k) ∧
-      r.2.cells.val.length ≤ heap.cells.val.length + k.length + Ra.length + Rb.length ∧
-      NewPaths heap r.2 ⦄ := by
+      r.2.cells.val.length ≤ heap.cells.val.length + k.length + max Ra.length Rb.length ∧
+      NewPaths heap r.2 ∧ NewPrefixes heap r.2 (swapK Ra Rb k) ⦄ := by
   unfold eval.query.canon.swap_path
   refine spec_bind (path_segments_spec heap hw path k hp) ?_
   rintro segs ⟨hs, -⟩
@@ -686,7 +761,7 @@ theorem swap_path_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
         eval.query.canon.path_of heap (alloc.vec.Vec.deref out)) ⦃ r =>
         HeapExtends heap r.2 ∧ WfHeap nodes r.2 ∧ PathRep r.2 r.1.val (Rt ++ k.drop Rf.length) ∧
         r.2.cells.val.length ≤ heap.cells.val.length + k.length + Rt.length ∧
-        NewPaths heap r.2 ⦄ := by
+        NewPaths heap r.2 ∧ NewPrefixes heap r.2 (Rt ++ k.drop Rf.length) ⦄ := by
     intro fr tt Rf Rt hf ht hpre hrt
     have hfl := hf.length_eq
     have htl := ht.length_eq
@@ -700,13 +775,13 @@ theorem swap_path_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
       exact List.rel_append ht (List.forall₂_drop _ hs)
     have hol : out.val.length ≤ k.length + Rt.length := by
       rw [hout, hfr]; simp; omega
-    refine spec_mono (path_of_kids_spec heap hw (alloc.vec.Vec.deref out) (Rt ++ k.drop Rf.length)
+    refine spec_mono (path_of_new_spec heap hw (alloc.vec.Vec.deref out) (Rt ++ k.drop Rf.length)
       (by simpa [alloc.vec.Vec.deref] using hos)
       (by
         have : heap.cells.val.length + out.val.length < Usize.max := by omega
         simpa [alloc.vec.Vec.deref] using this)) ?_
-    rintro r ⟨h1, h2, h3, h4, h5⟩
-    exact ⟨h1, h2, h3, by simp at h4; omega, h5⟩
+    rintro r ⟨h1, h2, h3, h4, h5, h6⟩
+    exact ⟨h1, h2, h3, by simp at h4; omega, h5, h6⟩
   refine spec_bind (starts_with_spec (pre := alloc.vec.Vec.deref a)
     (segs := alloc.vec.Vec.deref segs) (by simpa [alloc.vec.Vec.deref] using has)
     (by simpa [alloc.vec.Vec.deref] using hs)) ?_
@@ -714,8 +789,8 @@ theorem swap_path_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
   by_cases h1 : Ra <+: k
   · simp only [hb1, h1, decide_true, ↓reduceIte]
     refine spec_mono (swap_out a b Ra Rb has hbs h1 (by omega)) ?_
-    rintro r ⟨e1, e2, e3, e4, e5⟩
-    exact ⟨e1, e2, by rw [swap_one h1]; exact e3, by omega, e5⟩
+    rintro r ⟨e1, e2, e3, e4, e5, e6⟩
+    exact ⟨e1, e2, by rw [swap_one h1]; exact e3, by omega, e5, by rw [swap_one h1]; exact e6⟩
   · simp only [hb1, h1, decide_false, Bool.false_eq_true, ↓reduceIte]
     refine spec_bind (starts_with_spec (pre := alloc.vec.Vec.deref b)
       (segs := alloc.vec.Vec.deref segs) (by simpa [alloc.vec.Vec.deref] using hbs)
@@ -725,10 +800,24 @@ theorem swap_path_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     · simp only [hb2, h2, decide_true, ↓reduceIte]
       rw [swap_path_loop1_eq]
       refine spec_mono (swap_out b a Rb Ra hbs has h2 (by omega)) ?_
-      rintro r ⟨e1, e2, e3, e4, e5⟩
-      exact ⟨e1, e2, by rw [swap_two h1 h2]; exact e3, by omega, e5⟩
+      rintro r ⟨e1, e2, e3, e4, e5, e6⟩
+      exact ⟨e1, e2, by rw [swap_two h1 h2]; exact e3, by omega, e5,
+        by rw [swap_two h1 h2]; exact e6⟩
     · simp only [hb2, h2, decide_false, Bool.false_eq_true, ↓reduceIte, spec_ok]
       exact ⟨heapExtends_refl heap, hw, by rw [swap_none h1 h2]; exact hp, by omega,
-        newPaths_refl heap⟩
+        newPaths_refl heap, newPrefixes_refl heap _⟩
+
+/-- `swap_path`: the cell of the key with the prefix of one root swapped for the other
+(`Ren.swapK`). -/
+theorem swap_path_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+    (hw : WfHeap nodes heap) (s : eval.query.canon.Swap) (path : Usize) {Ra Rb k : Key}
+    (ha : PathRep heap s.a.val Ra) (hb : PathRep heap s.b.val Rb) (hp : PathRep heap path.val k)
+    (hroom : heap.cells.val.length + k.length + max Ra.length Rb.length < Usize.max) :
+    eval.query.canon.swap_path heap s path ⦃ r => HeapExtends heap r.2 ∧ WfHeap nodes r.2 ∧
+      PathRep r.2 r.1.val (swapK Ra Rb k) ∧
+      r.2.cells.val.length ≤ heap.cells.val.length + k.length + max Ra.length Rb.length ∧
+      NewPaths heap r.2 ⦄ :=
+  spec_mono (swap_path_new_spec heap hw s path ha hb hp hroom) fun _ h =>
+    ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1⟩
 
 end Lemma.Link.QueryCanon

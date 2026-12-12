@@ -257,15 +257,40 @@ namespace Lemma.Link.QuerySearch
 open Lemma.Ir Lemma.Ir.AbsStep Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
 open Classical
 
+/-- The mode of a rule is `cond` only for `and`, `or` and `choose`. -/
+theorem searched_mode (π : Place) : modeOf π.expr = .cond →
+    (∃ os, π.expr = .and os ∨ π.expr = .or os) ∨ ∃ d bs ty, π.expr = .choose d bs ty := by
+  obtain ⟨Φ, e⟩ := π
+  cases e <;> simp [modeOf]
+
+/-- A searched rule is no size of a unit. -/
+theorem searched_size {w : World} {π : Place} (hk : Searched π.expr) :
+    ∀ mm u, π.expr = .sizeOf mm u → π.frame = π.frame.instance.sizeFrame ∧
+      ∃ (D : Definition) (e : Expr), w.ctx.prog.definitions[π.frame.instance.definition]? = some D ∧
+        D.size mm u = some e := by
+  intro mm u he
+  rw [he] at hk
+  exact hk.elim
+
+/-- **`SearchTotal` of a searched rule** in its mode. -/
+theorem searchTotal_searched {A : Annotations} {LL : Limits} {w : World} (H : TS.Hyp w A LL)
+    (hRF : TS.RowsFixed w) {R : Place → ARec} {ps : List Place} {π : Place}
+    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ ps, GoodP w A ρ) (hgπ : GoodP w A π)
+    (hel : ¬ π.IsElement) (hk : Searched π.expr) :
+    SearchTotal w.ctx π (SK w.ctx R ps (modeOf π.expr) π) [] :=
+  searchTotal_witnesses H hRF hA hg hgπ hel (Or.inl (Or.inl hk)) (searched_mode π) (searched_size hk)
+
 /-- **A valid step reads only places of `ps`** when no leaf of the search misses a place: the
 witnesses of `PartSufficient` lead the walk to a done leaf that reads the same places. -/
-theorem searched_reads_ps {w : World} {R : Place → ARec} {ps : List Place} {π : Place}
+theorem searched_reads_ps {A : Annotations} {LL : Limits} {w : World} (H : TS.Hyp w A LL)
+    (hRF : TS.RowsFixed w) {R : Place → ARec} {ps : List Place} {π : Place}
     (hps : PartSufficient w R ps π) (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
-    (hTot : SearchTotal w.ctx π (SK w.ctx R ps (modeOf π.expr) π) [])
+    (hg : ∀ ρ ∈ ps, GoodP w A ρ) (hgπ : GoodP w A π) (hel : ¬ π.IsElement) (hk : Searched π.expr)
     (hnm : ∀ fs q, Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
       SK w.ctx R ps (modeOf π.expr) π fs ≠ .leaf (.miss q)) :
     ∀ M rs o, Step w.ctx M π rs o → Valid w M rs → ∀ ρ ∈ rs, ρ ∈ ps := by
   intro M rs o hs hV ρ hρ
+  have hTot := searchTotal_searched (R := R) H hRF hA hg hgπ hel hk
   obtain ⟨M', o', hW, hs'⟩ := hps hs hV (fun ρ _ hp => hA ρ hp)
   obtain ⟨gs, hr, hk⟩ := leaf_done_completeF (F := []) hTot hnm
     (fun x v hv => by rw [ofEntries_nil] at hv; cases hv) (fun ρ hρ hp _ x hx => hW ρ hρ hp x hx)
@@ -274,12 +299,13 @@ theorem searched_reads_ps {w : World} {R : Place → ARec} {ps : List Place} {π
   exact (hW' ρ hρ (ofEntries_nil ρ)).1
 
 /-- **The premise `hA` of `searched_exact`**, from the `Ok` of `search` (no miss leaf). -/
-theorem searched_hA {w : World} {R : Place → ARec} {ps : List Place} {π : Place}
+theorem searched_hA {A : Annotations} {LL : Limits} {w : World} (H : TS.Hyp w A LL)
+    (hRF : TS.RowsFixed w) {R : Place → ARec} {ps : List Place} {π : Place}
     (hps : PartSufficient w R ps π) (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
-    (hTot : SearchTotal w.ctx π (SK w.ctx R ps (modeOf π.expr) π) [])
+    (hg : ∀ ρ ∈ ps, GoodP w A ρ) (hgπ : GoodP w A π) (hel : ¬ π.IsElement) (hk : Searched π.expr)
     (hnm : ∀ fs q, Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
       SK w.ctx R ps (modeOf π.expr) π fs ≠ .leaf (.miss q)) :
     ∀ M rs o, Step w.ctx M π rs o → Valid w M rs → ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ) :=
-  fun M rs o hs hV ρ hρ => hA ρ (searched_reads_ps hps hA hTot hnm M rs o hs hV ρ hρ)
+  fun M rs o hs hV ρ hρ => hA ρ (searched_reads_ps H hRF hps hA hg hgπ hel hk hnm M rs o hs hV ρ hρ)
 
 end Lemma.Link.QuerySearch

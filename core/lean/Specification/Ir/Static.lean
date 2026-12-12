@@ -75,6 +75,20 @@ def Program.Applies (P : Program) (A : Annotations) (d f : Nat) : Prop :=
 def Program.Acyclic (P : Program) (A : Annotations) : Prop :=
   ∀ d, ¬ Relation.TransGen (P.Applies A) d d
 
+/-- Every application in the definition `f`, and in every definition that `f` applies, directly or
+through others, binds every member with a `given` of its definition. -/
+def Program.Sealed (P : Program) (A : Annotations) (f : Nat) : Prop :=
+  ∀ g, Relation.ReflTransGen (P.Applies A) f g →
+    ∀ a ∈ P.applications A, a.1 = g → P.Closed a.2.1 a.2.2.1
+
+/-- An application closed below: it binds every member with a `given` of its definition, and so
+does every application in the definitions that it reaches through applications (`Program.Sealed`).
+No request supplies a member of an instance below an application in the body of a list operator,
+as its path has a position after an application: such an application must be closed below. -/
+def Program.ClosedBelow (P : Program) (A : Annotations) (f : Nat) (args : List (Nat × Expr)) :
+    Prop :=
+  P.Closed f args ∧ P.Sealed A f
+
 /-- The order of the definitions that the plan finds from the applications: the number of
 definitions that a definition applies, directly or through others. The program lists its definitions
 in any order and the plan does not sort them: this is a function of the program, and a definition
@@ -86,7 +100,7 @@ noncomputable def Program.dnum (P : Program) (A : Annotations) (d : Nat) : Nat :
 def Scoped (P : Program) (A : Annotations) : Prop :=
   (∀ (d : Nat) (D : Definition), P.definitions[d]? = some D → (D.names A d).Nodup) ∧
   (∀ a ∈ P.applications A, a.2.1 < P.definitions.length) ∧
-  (∀ a ∈ P.applications A, a.2.2.2.1 = true → P.Closed a.2.1 a.2.2.1) ∧
+  (∀ a ∈ P.applications A, a.2.2.2.1 = true → P.ClosedBelow A a.2.1 a.2.2.1) ∧
   (∀ (d : Nat) (D : Definition), P.definitions[d]? = some D →
     ∀ r ∈ D.roots A d, P.Resolves ⟨d, []⟩ r.1) ∧
   P.Acyclic A

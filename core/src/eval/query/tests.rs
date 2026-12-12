@@ -34,7 +34,7 @@ use crate::eval::request::{ReqFactor, ReqVal, Request};
 use crate::eval::{intake, must, query, total};
 use crate::ir::annotations::{AnnNode, Annotations, MemberAnn, SizeAnn, UnitRank};
 use crate::ir::program::{
-    Branch, Definition, Exprs, Factor, MeasureDecl, Member, Node, Program, Table, UnitRow,
+    Argument, Branch, Definition, Exprs, Factor, MeasureDecl, Member, Node, Program, Table, UnitRow,
 };
 use crate::ir::syntax::{Direction, Elem, KeyPart, Meas, Op, Part, RangeOf, Ty};
 use crate::math::rationals;
@@ -45,10 +45,14 @@ use crate::plan::occurrences::{
     applications, body_op, definition_occurrences, node_parts, occurrences, roots_of,
 };
 use crate::plan::premises::Facts;
-use crate::plan::reports::{Limits, Reason, Report, Spot};
+use crate::plan::reports::{Limits, Reason, Rejection, Report, Spot};
+use crate::plan::room::RUNS_SIZE;
 use crate::plan::scope::{copy_scope, push_scope};
 use crate::plan::typing::{least_type, typed_as, Scope};
-use crate::plan::{ann_rank, bound_of, member_ann, plan, unit_rank, AnnRef};
+use crate::plan::{
+    ann_rank, bound_of, concrete_values_of, given_reads_of, member_ann, member_families_of, plan,
+    room_seen_of, run_factors_of, unit_rank, AnnRef,
+};
 
 // ---------------------------------------------------------------------------------------------
 // The evidence of a program
@@ -1394,6 +1398,46 @@ fn outcome_at(memo: &Memo, place: Place) -> &Outcome {
     &memo.entries[i].outcome
 }
 
+/// The runs of the abstract step at every place of a world are at most the planner's factor of
+/// its expression (`Room.Hq0`): `1 + Occ.rrOne` of its occurrences, the greatest of them, and
+/// `RUNS_SIZE` at a place that checks the size of a unit. A run ends `Err(q)` only for a place `q`
+/// with no set yet, which has its set before the next run; a rule of `compute` that ends `Err(x)`
+/// makes the step run again; no place errs twice; so the runs are at most one more than the places
+/// named by an `Err` at the place, which are places the record reads. The places checked, and
+/// those whose runs reach the factor.
+fn check_runs(w: &World, factors: &[(usize, u128)]) -> (usize, usize) {
+    let mut checked = 0;
+    let mut reached = 0;
+    for id in 0..w.table.len() {
+        let runs = w.runs_at[id] as u128;
+        if runs == 0 {
+            continue;
+        }
+        let p = w.table.place(id);
+        let factor = match factors.iter().filter(|f| f.0 == p.expr).map(|f| f.1).max() {
+            Some(f) => f,
+            None => match w.ctx.program.exprs.nodes[p.expr] {
+                Node::SizeOf(_, _) => RUNS_SIZE,
+                _ => panic!(
+                    "a place with runs is of an occurrence or checks a size: expr {}",
+                    p.expr
+                ),
+            },
+        };
+        assert!(
+            runs <= factor,
+            "place (frame {}, expr {}): {} runs, factor {}",
+            p.frame,
+            p.expr,
+            runs,
+            factor
+        );
+        checked += 1;
+        reached += (runs == factor) as usize;
+    }
+    (checked, reached)
+}
+
 /// `query` and `must` at the places of the answer of `total` for a request (at most `most` of
 /// them) against the brute force, and Done and Unavoidable there.
 fn check_request(
@@ -1462,6 +1506,9 @@ fn check_request(
         counts.open += has_present(heap, outcome) as usize;
         counts.places += 1;
     }
+    let factors = run_factors_of(ctx.program, ctx.annotations, rows);
+    check_runs(&w, &factors);
+    check_runs(&wa, &factors);
     counts
 }
 
@@ -2196,6 +2243,33 @@ fn a_long_junction_is_a_scan() {
     assert!(check_covering(&prepared, &mut heap, &empty, &falsy, 0) > 0);
 }
 
+/// The runs of the step at `all` (`and` over 40 `given`s with nothing supplied) reach the planner's
+/// factor `1 + Occ.rrOne = 1 + 40`: each run reads the next `g_i`, which has no set yet, and ends
+/// `Err(g_i)`; the 41st run has every set. At each `name` operand the runs reach `1 + 1`: the first
+/// ends `Err(g_i)`, the second has its set. No place runs more often than its factor.
+#[test]
+fn the_runs_of_a_step_reach_the_planned_factor() {
+    let n = 40;
+    let program = junction_program(n);
+    let annotations = evidence(&program, 0, &[]);
+    let factors = run_factors_of(&program, &annotations, 0);
+    let prepared = planned(program, 0, &[]);
+    let mut heap = Heap::new();
+    let empty = bools(&mut heap, &[]);
+    let ctx = Ctx::new(&prepared, &empty);
+    let depth = bound_of(ctx.program, ctx.annotations, 0) as usize;
+    let roots = ctx.root_places(&mut heap);
+    let mut w = World::new(ctx, Kind::Widening, 0, depth);
+    w.ensure(&mut heap, roots[n]);
+    let all = w.id(roots[n]);
+    assert_eq!(w.runs_at[all], n + 1);
+    let (checked, reached) = check_runs(&w, &factors);
+    // `all` and its 40 operands reach their factors; each of the 40 `given`s, with no value
+    // supplied and no fallback, needs nothing and runs once, below its factor `1 + max 1 0`
+    assert_eq!(reached, 1 + n);
+    assert_eq!(checked, 1 + 2 * n);
+}
+
 /// `or` over `g_0, g_1, g_0, g_2, g_1` is the junction over `g_0, g_1, g_2`: a memo gives a place one
 /// outcome, so a repeated operand decides as its first occurrence did. With `g_0` `true` nothing
 /// else is read; with `g_0` `false` both others are needed; with `g_1` `true` every run gives `true`
@@ -2293,6 +2367,39 @@ fn an_amount_of_many_units_whose_sizes_may_change() {
     assert!(check_covering(&prepared, &mut heap, &supplied, &one_size, 0) > 0);
 }
 
+/// room_design section 2 row 6 bounds `asked` of a place by `rd` (`Room.rd`, `reads` in
+/// `plan/room.rs`). The step of a supplied amount reads the size of every unit it names
+/// (`ReadsSup.amount`), so the abstract step at `g` needs all 40 sizes, each once; `rd` of a `given`
+/// counts the size of every unit an amount of its type may name in every instance (`Room.supRd`):
+/// the 41 units of the root, so 41.
+#[test]
+fn the_places_a_supplied_amount_needs_are_within_the_reads_of_its_given() {
+    let n = 40;
+    let program = many_units_program(n);
+    // `rd` of the `given` at `g` (`plan/room.rs`, `reads`), as the planner counts it
+    let rd = given_reads_of(&program, &evidence(&program, 0, &[(0, 0, 10)]), 0, 0, 0) as usize;
+    let prepared = planned(program, 0, &[(0, 0, 10)]);
+    let mut heap = Heap::new();
+    let factors: Vec<FactorAt> = (0..n).map(|i| (Vec::new(), 0, i, 1)).collect();
+    let supplied = request(&mut heap, &[(vec![l(0)], V::Amount(2, factors))]);
+    let ctx = Ctx::new(&prepared, &supplied);
+    let depth = bound_of(ctx.program, ctx.annotations, 0) as usize;
+    let roots = ctx.root_places(&mut heap);
+    let mut w = World::new(ctx, Kind::Widening, 0, depth);
+    w.ensure(&mut heap, roots[0]);
+    let g = w.id(roots[0]);
+    assert!(
+        !w.asked_twice,
+        "a place was needed twice by the runs of one step"
+    );
+    assert!(
+        w.asked_peak[g] <= rd,
+        "the runs of the step at g needed {} places, rd is {}",
+        w.asked_peak[g],
+        rd
+    );
+}
+
 /// The program of room_design section 5: the root (0) has `items` (0), instances of 1, and `r` (1),
 /// `map(items, x => x.m)`. The item (1) has `kids` (0) and `kids2` (1), rows of 1, `c1` (2) and
 /// `c2` (3), booleans, and `m` (4), `choose(c1: self, c2: first(kids).m, else first(kids2).m)`: the
@@ -2353,15 +2460,15 @@ fn inst_ty(d: usize) -> Ty {
     Ty::Elem(Elem::Inst(vec![d]))
 }
 
-/// The room of the section 5 program grows with the rows: it is planned up to four rows, and from
-/// five on it is rejected for its room alone.
+/// The room of the section 5 program grows with the rows: it is planned up to three rows, and from
+/// four on it is rejected for its room alone (the renamer's cells per entry of its memo included).
 #[test]
 fn the_room_rejects_records_that_grow_with_the_rows() {
     for rows in [1usize, 2, 3, 4, 5, 6, 10] {
         let program = section5_program();
         let a = evidence(&program, rows, &[]);
         let found = plan(&program, &a, &limits(rows));
-        if rows <= 4 {
+        if rows <= 3 {
             assert!(found.is_ok());
         } else {
             let reports = found.expect_err("the program is rejected");
@@ -2403,5 +2510,1634 @@ fn the_sum_over_a_million_rows_is_planned() {
     if let Err(reports) = found {
         let texts: Vec<String> = reports.iter().map(report_text).collect();
         panic!("the program is planned, not: {}", texts.join("; "));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// RQ run 1: the leaves of a search against the planner's `Room.Λ`
+
+/// The witnesses that `search` branches over at a place read in `Mode::Pass` (`push_witnesses`):
+/// a `Top` set gives its `present` witness and its parts, `Single` its value, `Plain` its final
+/// witness (when final) and its parts.
+fn pass_witnesses(rep: &crate::eval::query::table::Rep) -> usize {
+    use crate::eval::query::table::Rep;
+    match rep {
+        Rep::Top(p) => 1 + p.lists.len() + p.insts.len() + p.other.len(),
+        Rep::Single(_) => 1,
+        Rep::Plain(f, p) => usize::from(*f) + p.lists.len() + p.insts.len() + p.other.len(),
+    }
+}
+
+/// The root has `as` (0), `choose(c: backward, else forward)`, where `forward` and `backward` are
+/// lists of two applications of 1 with different arguments, `s` (1), `sum(as, a => first(top(
+/// append(a.x, a.y), a.k)))`, `c` (2), a boolean with no fallback, and `t` (3), the same sum over
+/// a third such list. The definition 1 has `x` (0) and `y` (1), lists of numbers, and `k` (2), a
+/// number, all bound by the arguments. In `s` the operands of `append` and `top` are read at the
+/// unknown element of `as`, which may be any of the four applications; in `t` at each element.
+fn append_over_elements_program() -> Program {
+    use crate::ir::program::Argument;
+    let mut e = Exprs::new();
+    let n1 = num(&mut e, 1);
+    let n2 = num(&mut e, 2);
+    let n3 = num(&mut e, 3);
+    let n4 = num(&mut e, 4);
+    let l1 = e.intern(Node::List(vec![n1], Elem::Number));
+    let l2 = e.intern(Node::List(vec![n2], Elem::Number));
+    let l3 = e.intern(Node::List(vec![n3], Elem::Number));
+    let l4 = e.intern(Node::List(vec![n4], Elem::Number));
+    let gx = e.intern(Node::Given(0, None));
+    let gy = e.intern(Node::Given(1, None));
+    let gk = e.intern(Node::Given(2, None));
+    let mut apps = Vec::new();
+    for (i, (x, y, k)) in [
+        (l1, l3, n1),
+        (l2, l4, n2),
+        (l2, l4, n1),
+        (l1, l3, n2),
+        (l1, l3, n1),
+        (l2, l4, n2),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        apps.push(e.intern(Node::Apply(
+            1,
+            i,
+            vec![
+                Argument { label: 0, expr: x },
+                Argument { label: 1, expr: y },
+                Argument { label: 2, expr: k },
+            ],
+        )));
+    }
+    let forward = e.intern(Node::List(vec![apps[0], apps[1]], Elem::Inst(vec![1])));
+    let backward = e.intern(Node::List(vec![apps[2], apps[3]], Elem::Inst(vec![1])));
+    let gc = e.intern(Node::Given(2, None));
+    let name0 = e.intern(Node::Name(0));
+    let name2 = e.intern(Node::Name(2));
+    let items = e.intern(Node::Choose(
+        forward,
+        vec![Branch {
+            condition: name2,
+            value: backward,
+        }],
+        insts_ty(1),
+    ));
+    let b0 = e.intern(Node::Binder(0));
+    let px = e.intern(Node::Project(b0, 0, vec![1], Ty::List(Elem::Number)));
+    let py = e.intern(Node::Project(b0, 1, vec![1], Ty::List(Elem::Number)));
+    let pk = e.intern(Node::Project(b0, 2, vec![1], num_ty()));
+    let both = e.intern(Node::Append(px, py));
+    let best = e.intern(Node::Top(both, pk));
+    let head = e.intern(Node::First(best));
+    let s = e.intern(Node::Sum(name0, head, Elem::Number));
+    let known = e.intern(Node::List(vec![apps[4], apps[5]], Elem::Inst(vec![1])));
+    let t = e.intern(Node::Sum(known, head, Elem::Number));
+    program(
+        e,
+        vec![
+            def(vec![
+                member(0, insts_ty(1), items),
+                member(1, num_ty(), s),
+                member(2, bool_ty(), gc),
+                member(3, num_ty(), t),
+            ]),
+            def(vec![
+                member(0, Ty::List(Elem::Number), gx),
+                member(1, Ty::List(Elem::Number), gy),
+                member(2, num_ty(), gk),
+            ]),
+        ],
+        Vec::new(),
+    )
+}
+
+/// Finding 1 of C10a run 2: `Room.Λ` of `append` and `top` is 1 (`Room.lean` `Λ`, `_ => 1`;
+/// `plan/room.rs` `leaves`, `_ => 1`), while `search` (`abstract_step`, `_` arm) branches over the
+/// `Mode::Pass` witnesses of both operands. On a planned program whose operands may each be one of
+/// several lists (and numbers), at concrete and at unknown elements, the leaves of the search at
+/// every `append` and `top` place the query's world meets are within the planner's count.
+#[test]
+fn append_and_top_search_within_the_planned_leaves() {
+    let rows = 1;
+    let prepared = planned(append_over_elements_program(), rows, &[]);
+    let request = Request::new();
+    let ctx = Ctx::new(&prepared, &request);
+    let mut heap = Heap::new();
+    let roots = ctx.root_places(&mut heap);
+    let depth = crate::plan::bound_of(ctx.program, ctx.annotations, rows) as usize;
+    let mut w = World::new(ctx, Kind::Widening, rows, depth);
+    for r in [roots[1], roots[3]] {
+        close(&mut w, &mut heap, r, Closure::Pending);
+        close(&mut w, &mut heap, r, Closure::Reaches);
+    }
+    let planner_leaves = 1;
+    let places: Vec<Place> = w.table.places.clone();
+    let mut met = [0usize; 2];
+    let mut abstract_met = 0;
+    for p in places {
+        let (k, a, b) = match &ctx.program.exprs.nodes[p.expr] {
+            Node::Append(a, b) => (0, *a, *b),
+            Node::Top(a, b) => (1, *a, *b),
+            _ => continue,
+        };
+        met[k] += 1;
+        if crate::eval::cells::frame_positions(&heap, p.frame).contains(&0) {
+            abstract_met += 1;
+        }
+        let ra = w.record(
+            &mut heap,
+            Place {
+                frame: p.frame,
+                expr: a,
+            },
+        );
+        let rb = w.record(
+            &mut heap,
+            Place {
+                frame: p.frame,
+                expr: b,
+            },
+        );
+        // a branch per witness of the first operand, then per witness of the second (an empty set
+        // ends the branch: one leaf)
+        let leaves = pass_witnesses(&ra.rep).max(1) * pass_witnesses(&rb.rep).max(1);
+        assert!(
+            leaves <= planner_leaves,
+            "the search at ({}, {}) meets {} leaves, the planner counts {}",
+            p.frame,
+            p.expr,
+            leaves,
+            planner_leaves
+        );
+    }
+    assert!(
+        met[0] >= 3 && met[1] >= 3 && abstract_met >= 2,
+        "{:?} {}",
+        met,
+        abstract_met
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// PL run 1: an application in the body of a list operator is closed below (`Program.ClosedBelow`)
+
+/// The root has `as` (0), instances of 1 that a request supplies, with no fallback, and `s` (1),
+/// `sum(as, a => apply(2).h)` (the application at the path `[1, 0]`). Definition 1 has no member.
+/// For `i < depth`, the definition `2 + i` has `h` (0), `apply(3 + i).h`, or `apply(3 + i).g` for the
+/// last `i`, whose application binds `g` to 5 when `bound` holds. The definition `2 + depth` has `g`
+/// (0), a number with no fallback. An application at the unknown element of `as` makes its instance
+/// at the path `application depth, position 0`, and every instance below it has a position after an
+/// application: no request supplies a member there.
+fn apply_chain_program(depth: usize, bound: bool) -> Program {
+    let mut e = Exprs::new();
+    let gas = e.intern(Node::Given(0, None));
+    let gg = e.intern(Node::Given(0, None));
+    let five = num(&mut e, 5);
+    let name0 = e.intern(Node::Name(0));
+    let mut defs = vec![def(Vec::new()), def(Vec::new())];
+    let mut i = 0;
+    while i < depth {
+        let target = 3 + i;
+        let args = if bound && i + 1 == depth {
+            vec![Argument {
+                label: 0,
+                expr: five,
+            }]
+        } else {
+            Vec::new()
+        };
+        let inner = e.intern(Node::Apply(target, i, args));
+        let projected = e.intern(Node::Project(inner, 0, vec![target], num_ty()));
+        defs.push(def(vec![member(0, num_ty(), projected)]));
+        i += 1;
+    }
+    defs.push(def(vec![member(0, num_ty(), gg)]));
+    let outer = e.intern(Node::Apply(2, depth, Vec::new()));
+    let ph = e.intern(Node::Project(outer, 0, vec![2], num_ty()));
+    let s = e.intern(Node::Sum(name0, ph, Elem::Number));
+    defs[0] = def(vec![member(0, insts_ty(1), gas), member(1, num_ty(), s)]);
+    program(e, defs, Vec::new())
+}
+
+/// The reports of the plan of a program that the plan rejects.
+fn rejected(program: &Program, rows: usize) -> Vec<Report> {
+    let a = evidence(program, rows, &[]);
+    match plan(program, &a, &limits(rows)) {
+        Ok(()) => panic!("the program is planned"),
+        Err(reports) => reports,
+    }
+}
+
+/// The only report is `ApplicationOpen` of the scope at the application in the body of `s`.
+fn assert_open_in_body(found: &[Report]) {
+    let texts: Vec<String> = found.iter().map(report_text).collect();
+    assert_eq!(found.len(), 1, "{}", texts.join("; "));
+    assert!(matches!(found[0].spot, Spot::Member(0, 1)), "{}", texts[0]);
+    assert!(
+        matches!(found[0].rejection, Rejection::Scope),
+        "{}",
+        texts[0]
+    );
+    match &found[0].reason {
+        Reason::ApplicationOpen(path) => assert_eq!(path, &vec![1, 0]),
+        _ => panic!("{}", texts[0]),
+    }
+}
+
+/// The direct case: the application in the body, of the definition 3 with `g`, binds no argument.
+#[test]
+fn an_open_application_in_a_body_is_rejected() {
+    let mut e = Exprs::new();
+    let gas = e.intern(Node::Given(0, None));
+    let gg = e.intern(Node::Given(0, None));
+    let name0 = e.intern(Node::Name(0));
+    let inner = e.intern(Node::Apply(2, 0, Vec::new()));
+    let pg = e.intern(Node::Project(inner, 0, vec![2], num_ty()));
+    let s = e.intern(Node::Sum(name0, pg, Elem::Number));
+    let p = program(
+        e,
+        vec![
+            def(vec![member(0, insts_ty(1), gas), member(1, num_ty(), s)]),
+            def(Vec::new()),
+            def(vec![member(0, num_ty(), gg)]),
+        ],
+        Vec::new(),
+    );
+    assert_open_in_body(&rejected(&p, 1));
+}
+
+/// Finding 2 of C10a run 2 (RQ run 1): the application in the body binds every `given` of its
+/// definition 2, and the one in 2 does not bind `g` of 3. The plan rejects it at the application in
+/// the body; before, it planned it and `close` (`visit_given`) panicked on that `g`.
+#[test]
+fn an_open_application_below_an_application_in_a_body_is_rejected() {
+    assert_open_in_body(&rejected(&apply_chain_program(1, false), 1));
+}
+
+/// Two levels: the body applies 2, 2 applies 3, and 3 applies 4 without binding its `g`.
+#[test]
+fn an_open_application_two_levels_below_an_application_in_a_body_is_rejected() {
+    assert_open_in_body(&rejected(&apply_chain_program(2, false), 1));
+}
+
+/// The program of the finding with `g` bound below the application in the body is planned, and the
+/// query of `s` with nothing supplied returns: it needs the list `as`.
+#[test]
+fn a_bound_given_below_an_application_in_a_body_is_queried() {
+    let rows = 1;
+    let prepared = planned(apply_chain_program(1, true), rows, &[]);
+    let mut heap = Heap::new();
+    let empty = request(&mut heap, &[]);
+    let ctx = Ctx::new(&prepared, &empty);
+    let memo = answer(ctx, &mut heap, rows);
+    let roots = ctx.root_places(&mut heap);
+    let (needed, _) = query(ctx, &mut heap, &memo, roots[1], rows);
+    assert!(needed.spells(&[l(0)]));
+}
+
+/// An instance of the part (2).
+fn part_ty() -> Ty {
+    Ty::Elem(Elem::Inst(vec![2]))
+}
+
+/// A shipment of orders and returns. The root: `orders` (0) and `returns` (1), lists of instances
+/// of the order (1) with no fallback, `order_weight` (2) the `weight` of the `part` of the first
+/// order, and `return_weight` (3) that of the first return. The order: `part` (0), an instance of
+/// the part (2) made under `depth` nested bodies, `first(map([1], x => ... first(map([1], x =>
+/// part())) ...))`. The part: `weight` (0), the number 1.
+fn nested_part_program(depth: usize) -> Program {
+    let mut e = Exprs::new();
+    let one = num(&mut e, 1);
+    let single = e.intern(Node::List(vec![one], Elem::Number));
+    let mut part = e.intern(Node::Apply(2, 0, Vec::new()));
+    for _ in 0..depth {
+        let map = e.intern(Node::Map(single, part));
+        part = e.intern(Node::First(map));
+    }
+    let orders = e.intern(Node::Given(0, None));
+    let returns = e.intern(Node::Given(1, None));
+    let mut weights = Vec::new();
+    for list in 0..2 {
+        let name = e.intern(Node::Name(list));
+        let first = e.intern(Node::First(name));
+        let of_part = e.intern(Node::Project(first, 0, vec![1], part_ty()));
+        weights.push(e.intern(Node::Project(of_part, 0, vec![2], num_ty())));
+    }
+    program(
+        e,
+        vec![
+            def(vec![
+                member(0, insts_ty(1), orders),
+                member(1, insts_ty(1), returns),
+                member(2, num_ty(), weights[0]),
+                member(3, num_ty(), weights[1]),
+            ]),
+            def(vec![member(0, part_ty(), part)]),
+            def(vec![member(0, num_ty(), one)]),
+        ],
+        Vec::new(),
+    )
+}
+
+/// The instance of an application is at the key of its frame, the application and one position
+/// per binder of the frame (`Step.apply`), so a key below a root is longer than the longest key of
+/// a site (`Room.Kd`) by the binders around the applications on it. With one row of each list and
+/// `query` at every root place, the longest key of an instance in the heap is the row, the
+/// application and `depth` positions: longer than `Kd`, and within the planner's bound of the keys
+/// below a root (`Room.Kb`, which the renamer's cells per entry count).
+#[test]
+fn the_keys_below_a_root_count_the_binders_of_their_applications() {
+    // the request makes two rows
+    let rows = 2;
+    let depth = 8;
+    let prepared = planned(nested_part_program(depth), rows, &[]);
+    let mut heap = Heap::new();
+    let both = request(
+        &mut heap,
+        &[(vec![l(0)], V::Rows(1)), (vec![l(1)], V::Rows(1))],
+    );
+    let ctx = Ctx::new(&prepared, &both);
+    let memo = answer(ctx, &mut heap, rows);
+    let roots = ctx.root_places(&mut heap);
+    for place in &roots {
+        query(ctx, &mut heap, &memo, *place, rows);
+    }
+    let mut longest = 0;
+    for id in 0..heap.cells.len() {
+        if let Cell::Instance(_, path, _) = heap.cells[id] {
+            longest = longest.max(path_segments(&heap, path).len() as u128);
+        }
+    }
+    let seen = room_seen_of(ctx.program, ctx.annotations, rows);
+    // the row, the application and one position per body
+    assert_eq!(longest, 2 + 1 + depth as u128);
+    assert!(
+        longest > seen.site_parts,
+        "a key of {} parts, sites of at most {}",
+        longest,
+        seen.site_parts
+    );
+    assert!(
+        longest <= seen.key_parts,
+        "a key of {} parts, the renamer's bound {}",
+        longest,
+        seen.key_parts
+    );
+}
+
+/// A catalogue of shelves. The root: `shelves_i` (`i` in `0..m`), lists of instances of the shelf
+/// (1) with no fallback, `open_i` (`m + i`, `i` in `0..m - 1`), booleans with no fallback, and
+/// `price` (`2m - 1`), `first(choose(open_0: first(shelves_0).prices, ..., else
+/// first(shelves_{m-1}).prices))`. The shelf: `prices` (0), the list `[1, ..., n]`.
+fn shelves_program(m: usize, n: usize) -> Program {
+    let mut e = Exprs::new();
+    let mut items = Vec::new();
+    for j in 0..n {
+        items.push(num(&mut e, j as i64 + 1));
+    }
+    let prices = e.intern(Node::List(items, Elem::Number));
+    let mut root = Vec::new();
+    let mut values = Vec::new();
+    for i in 0..m {
+        let g = e.intern(Node::Given(i, None));
+        root.push(member(i, insts_ty(1), g));
+        let name = e.intern(Node::Name(i));
+        let first = e.intern(Node::First(name));
+        values.push(e.intern(Node::Project(first, 0, vec![1], Ty::List(Elem::Number))));
+    }
+    let mut branches = Vec::new();
+    for (i, value) in values.iter().enumerate().take(m - 1) {
+        let g = e.intern(Node::Given(m + i, None));
+        root.push(member(m + i, bool_ty(), g));
+        let open = e.intern(Node::Name(m + i));
+        branches.push(Branch {
+            condition: open,
+            value: *value,
+        });
+    }
+    let chosen = e.intern(Node::Choose(
+        values[m - 1],
+        branches,
+        Ty::List(Elem::Number),
+    ));
+    let price = e.intern(Node::First(chosen));
+    root.push(member(2 * m - 1, num_ty(), price));
+    program(
+        e,
+        vec![
+            def(root),
+            def(vec![member(0, Ty::List(Elem::Number), prices)]),
+        ],
+        Vec::new(),
+    )
+}
+
+/// In the widening world a `choose` whose conditions are not supplied holds the lists of every
+/// branch, and a pick of it reads the elements of all of them (`ElemFrom.list`, `MayReadOwn.pick`):
+/// `m` lists of `n` prices at the place of `price`. The place table holds no more ids than the
+/// planner's `Room.Pid`, which counts the elements a pick reads by `cnt` (`F * el`), not by the
+/// length of one list.
+#[test]
+fn a_pick_of_a_choose_of_many_lists_is_within_the_place_ids() {
+    let (m, n, rows) = (30, 200, 1);
+    let prepared = planned(shelves_program(m, n), rows, &[]);
+    let mut heap = Heap::new();
+    let empty = request(&mut heap, &[]);
+    let ctx = Ctx::new(&prepared, &empty);
+    answer(ctx, &mut heap, rows);
+    let roots = ctx.root_places(&mut heap);
+    let place = *roots
+        .iter()
+        .find(|q| matches!(&prepared.program.exprs.nodes[q.expr], Node::First(..)))
+        .expect("the root place of the price");
+    let depth = bound_of(ctx.program, ctx.annotations, rows) as usize;
+    let mut w = World::new(ctx, Kind::Widening, rows, depth);
+    close(&mut w, &mut heap, place, Closure::Pending);
+    close(&mut w, &mut heap, place, Closure::Reaches);
+    let mut prices = 0;
+    for id in 0..w.table.len() {
+        let q = w.table.place(id);
+        prices += matches!(&prepared.program.exprs.nodes[q.expr], Node::Number(..)) as usize;
+    }
+    // every price of the first shelf of every list
+    assert_eq!(prices, m * n);
+    let seen = room_seen_of(ctx.program, ctx.annotations, rows);
+    assert!(
+        w.table.len() as u128 <= seen.pid,
+        "{} ids, the planner's Pid {}",
+        w.table.len(),
+        seen.pid
+    );
+}
+
+/// A catalogue of racks of items. The root: `racks_i` (`i` in `0..m`), lists of instances of the
+/// item (1) with no fallback, `open_i` (`m + i`, `i` in `0..m - 1`), booleans with no fallback,
+/// `code` (`2m - 1`), a number with no fallback, and `price` (`2m`), `first(lookup(index(
+/// choose(open_0: racks_0, ..., else racks_{m-1})), code).prices) + 0`. The item, keyed by `code`:
+/// `code` (0), a number with no fallback, and `prices` (1), the list `[1, ..., n]`.
+fn racks_program(m: usize, n: usize) -> Program {
+    let mut e = Exprs::new();
+    let mut items = Vec::new();
+    for j in 0..n {
+        items.push(num(&mut e, j as i64 + 1));
+    }
+    let prices = e.intern(Node::List(items, Elem::Number));
+    let item_code = e.intern(Node::Given(0, None));
+    let mut root = Vec::new();
+    let mut racks = Vec::new();
+    for i in 0..m {
+        let g = e.intern(Node::Given(i, None));
+        root.push(member(i, insts_ty(1), g));
+        racks.push(e.intern(Node::Name(i)));
+    }
+    let mut branches = Vec::new();
+    for (i, rack) in racks.iter().enumerate().take(m - 1) {
+        let g = e.intern(Node::Given(m + i, None));
+        root.push(member(m + i, bool_ty(), g));
+        let open = e.intern(Node::Name(m + i));
+        branches.push(Branch {
+            condition: open,
+            value: *rack,
+        });
+    }
+    let chosen = e.intern(Node::Choose(racks[m - 1], branches, insts_ty(1)));
+    let by_code = e.intern(Node::Index(chosen));
+    let g = e.intern(Node::Given(2 * m - 1, None));
+    root.push(member(2 * m - 1, num_ty(), g));
+    let code = e.intern(Node::Name(2 * m - 1));
+    let item = e.intern(Node::Lookup(by_code, vec![code]));
+    let item_prices = e.intern(Node::Project(item, 1, vec![1], Ty::List(Elem::Number)));
+    let first = e.intern(Node::First(item_prices));
+    let zero = num(&mut e, 0);
+    let price = e.intern(Node::Prim(Op::Add, vec![first, zero]));
+    root.push(member(2 * m, num_ty(), price));
+    let item_def = Definition {
+        members: vec![
+            member(0, num_ty(), item_code),
+            member(1, Ty::List(Elem::Number), prices),
+        ],
+        key: vec![0],
+        tables: Vec::new(),
+    };
+    program(e, vec![def(root), item_def], Vec::new())
+}
+
+/// In the widening world the index of a `choose` whose conditions are not supplied holds the rows
+/// of every branch, and a lookup of it may be any of them (`ElemFrom.list`, `MayOut.pick`): the
+/// first price of `m` items, each with `n` prices, at the place of `price`. The place table holds no
+/// more ids than the planner's `Room.Pid`, which counts the instances a lookup may be by `cnt`
+/// (`1 + ei` of the table), not by the length of one table.
+#[test]
+fn a_lookup_of_an_index_of_many_tables_is_within_the_place_ids() {
+    let (m, n, rows) = (40, 200, 1);
+    let prepared = planned(racks_program(m, n), rows, &[]);
+    let mut heap = Heap::new();
+    let empty = request(&mut heap, &[]);
+    let ctx = Ctx::new(&prepared, &empty);
+    answer(ctx, &mut heap, rows);
+    let roots = ctx.root_places(&mut heap);
+    let place = *roots
+        .iter()
+        .find(|q| matches!(&prepared.program.exprs.nodes[q.expr], Node::Prim(..)))
+        .expect("the root place of the price");
+    let zero = match &prepared.program.exprs.nodes[place.expr] {
+        Node::Prim(_, args) => args[1],
+        _ => unreachable!("BUG: the root place of the price is a sum"),
+    };
+    let depth = bound_of(ctx.program, ctx.annotations, rows) as usize;
+    let mut w = World::new(ctx, Kind::Widening, rows, depth);
+    close(&mut w, &mut heap, place, Closure::Pending);
+    close(&mut w, &mut heap, place, Closure::Reaches);
+    let mut prices = 0;
+    for id in 0..w.table.len() {
+        let q = w.table.place(id);
+        prices += (q.expr != zero
+            && matches!(&prepared.program.exprs.nodes[q.expr], Node::Number(..)))
+            as usize;
+    }
+    // every price of the item of every list
+    assert_eq!(prices, m * n);
+    let seen = room_seen_of(ctx.program, ctx.annotations, rows);
+    assert!(
+        w.table.len() as u128 <= seen.pid,
+        "{} ids, the planner's Pid {}",
+        w.table.len(),
+        seen.pid
+    );
+}
+
+/// A catalogue of coded items. The root: `open_i` (`i` in `0..m - 1`), booleans with no fallback,
+/// `code` (`m - 1`), a number with no fallback, and `item` (`m`), `lookup(index(choose(open_0:
+/// shelf_0, ..., else shelf_{m-1})), code)`, where `shelf_i` is the list of the `n` items with the
+/// codes `i * n + 1` to `i * n + n`. The item, keyed by `code`: `code` (0), a number with no
+/// fallback.
+fn coded_items_program(m: usize, n: usize) -> Program {
+    use crate::ir::program::Argument;
+    let mut e = Exprs::new();
+    let item_code = e.intern(Node::Given(0, None));
+    let mut root = Vec::new();
+    let mut shelves = Vec::new();
+    let mut a = 0;
+    for _ in 0..m {
+        let mut items = Vec::new();
+        for _ in 0..n {
+            let c = num(&mut e, a as i64 + 1);
+            items.push(e.intern(Node::Apply(1, a, vec![Argument { label: 0, expr: c }])));
+            a += 1;
+        }
+        shelves.push(e.intern(Node::List(items, Elem::Inst(vec![1]))));
+    }
+    let mut branches = Vec::new();
+    for (i, shelf) in shelves.iter().enumerate().take(m - 1) {
+        let g = e.intern(Node::Given(i, None));
+        root.push(member(i, bool_ty(), g));
+        let open = e.intern(Node::Name(i));
+        branches.push(Branch {
+            condition: open,
+            value: *shelf,
+        });
+    }
+    let chosen = e.intern(Node::Choose(shelves[m - 1], branches, insts_ty(1)));
+    let by_code = e.intern(Node::Index(chosen));
+    let g = e.intern(Node::Given(m - 1, None));
+    root.push(member(m - 1, num_ty(), g));
+    let code = e.intern(Node::Name(m - 1));
+    let item = e.intern(Node::Lookup(by_code, vec![code]));
+    root.push(member(m, inst_ty(1), item));
+    let item_def = Definition {
+        members: vec![member(0, num_ty(), item_code)],
+        key: vec![0],
+        tables: Vec::new(),
+    };
+    program(e, vec![def(root), item_def], Vec::new())
+}
+
+/// A lookup is a pick (`Expr.picksFrom?`): from a table that may still change it reads every pending
+/// element (`MayRead'.pick`; `pick_rules`, `by_elements`). The index of a `choose` whose conditions
+/// are not supplied holds the items of every shelf, so the record of `item` reads the table, the
+/// code and the `m * n` items. Every record of the world reads no more places than the planner's
+/// `Occ.rrOne` of its expression (one less than its run factor), which counts the element thunks of
+/// the table of a lookup as it does those of the list of `first`, `last` and `find`.
+#[test]
+fn a_lookup_of_an_index_of_many_lists_reads_within_its_record_bound() {
+    let (m, n, rows) = (3, 4, 1);
+    let program = coded_items_program(m, n);
+    let annotations = evidence(&program, rows, &[]);
+    let factors = run_factors_of(&program, &annotations, rows);
+    let prepared = planned(program, rows, &[]);
+    let mut heap = Heap::new();
+    let empty = request(&mut heap, &[]);
+    let ctx = Ctx::new(&prepared, &empty);
+    answer(ctx, &mut heap, rows);
+    let roots = ctx.root_places(&mut heap);
+    let place = *roots
+        .iter()
+        .find(|q| matches!(&prepared.program.exprs.nodes[q.expr], Node::Lookup(..)))
+        .expect("the root place of the item");
+    let depth = bound_of(ctx.program, ctx.annotations, rows) as usize;
+    let mut w = World::new(ctx, Kind::Widening, rows, depth);
+    close(&mut w, &mut heap, place, Closure::Pending);
+    close(&mut w, &mut heap, place, Closure::Reaches);
+    // the table, the code and every item of every shelf
+    let item = w.record(&mut heap, place);
+    assert_eq!(item.reads.items.len(), 2 + m * n);
+    for id in 0..w.table.len() {
+        let q = w.table.place(id);
+        let reads = w.record(&mut heap, q).reads.items.len() as u128;
+        let factor = factors
+            .iter()
+            .filter(|f| f.0 == q.expr)
+            .map(|f| f.1)
+            .max()
+            .expect("a place of the world is of an occurrence");
+        assert!(
+            reads < factor,
+            "place (frame {}, expr {}): {} reads, the planner's rrOne {}",
+            q.frame,
+            q.expr,
+            reads,
+            factor - 1
+        );
+    }
+}
+
+/// A store with two crates of items. The root: `front` (0) and `back` (1), the lists of the items
+/// with the codes `1` to `n` and `n + 1` to `2n`, and `stock` (2), a list of items that a request
+/// may supply, with the fallback `append(front, back)`. The item: `code` (0), a number with no
+/// fallback.
+fn crates_program(n: usize) -> Program {
+    let mut e = Exprs::new();
+    let item_code = e.intern(Node::Given(0, None));
+    let mut crates = Vec::new();
+    let mut a = 0;
+    for _ in 0..2 {
+        let mut items = Vec::new();
+        for _ in 0..n {
+            let c = num(&mut e, a as i64 + 1);
+            items.push(e.intern(Node::Apply(1, a, vec![Argument { label: 0, expr: c }])));
+            a += 1;
+        }
+        crates.push(e.intern(Node::List(items, Elem::Inst(vec![1]))));
+    }
+    let front = e.intern(Node::Name(0));
+    let back = e.intern(Node::Name(1));
+    let both = e.intern(Node::Append(front, back));
+    let stock = e.intern(Node::Given(2, Some(both)));
+    let root = vec![
+        member(0, insts_ty(1), crates[0]),
+        member(1, insts_ty(1), crates[1]),
+        member(2, insts_ty(1), stock),
+    ];
+    program(
+        e,
+        vec![def(root), def(vec![member(0, num_ty(), item_code)])],
+        Vec::new(),
+    )
+}
+
+/// The ids of every set of a record: its elements, families and reads, and the lists, instances
+/// and other values of its outcomes.
+fn record_sets(r: &crate::eval::query::table::Record) -> [usize; 6] {
+    use crate::eval::query::table::Rep;
+    let (lists, insts, other) = match &r.rep {
+        Rep::Top(p) | Rep::Plain(_, p) => (
+            p.lists.items.len(),
+            p.insts.items.len(),
+            p.other.items.len(),
+        ),
+        Rep::Single(_) => (0, 0, 0),
+    };
+    [
+        r.elems.items.len(),
+        r.families.items.len(),
+        r.reads.items.len(),
+        lists,
+        insts,
+        other,
+    ]
+}
+
+/// In the accepting world every member key may be supplied, so a `given` with a fallback is
+/// unsettled: its record holds the elements of its fallback (`ElemFrom.fallback`) and the element
+/// of the list `[row0]` (`supplied`), the `2n` items of both crates and one row. Every set of every
+/// record of the world has no more ids than the planner's `recSet`, which counts the elements of a
+/// `given` as those of its fallback and the row, not the larger of the two.
+#[test]
+fn a_given_with_a_fallback_holds_its_fallback_and_the_row_within_the_record_bound() {
+    let (n, rows) = (3, 1);
+    let prepared = planned(crates_program(n), rows, &[]);
+    let mut heap = Heap::new();
+    let empty = request(&mut heap, &[]);
+    let ctx = Ctx::new(&prepared, &empty);
+    answer(ctx, &mut heap, rows);
+    let roots = ctx.root_places(&mut heap);
+    let place = *roots
+        .iter()
+        .find(|q| matches!(&prepared.program.exprs.nodes[q.expr], Node::Given(2, _)))
+        .expect("the root place of the stock");
+    let depth = bound_of(ctx.program, ctx.annotations, rows) as usize;
+    let mut w = World::new(ctx, Kind::Accepting, rows, depth);
+    // the items of both crates and the row at the position 0
+    let stock = w.record(&mut heap, place);
+    assert_eq!(stock.elems.items.len(), 2 * n + 1);
+    let seen = room_seen_of(ctx.program, ctx.annotations, rows);
+    for id in 0..w.table.len() {
+        let q = w.table.place(id);
+        let sets = record_sets(&w.record(&mut heap, q));
+        for (k, s) in sets.iter().enumerate() {
+            assert!(
+                *s as u128 <= seen.rec_set,
+                "place (frame {}, expr {}), set {}: {} ids, the planner's recSet {}",
+                q.frame,
+                q.expr,
+                k,
+                s,
+                seen.rec_set
+            );
+        }
+    }
+}
+
+/// A warehouse of racks of items. The root: `racks_i` (`i` in `0..m`), lists of instances of the
+/// item (1) with no fallback, `open_i` (`m + i`, `i` in `0..m - 1`), booleans with no fallback, and
+/// `picked` (`2m - 1`), `first(map(choose(open_0: racks_0, ..., else racks_{m-1}), x => x))`. The
+/// item, keyed by `code`: `code` (0), a number with no fallback.
+fn warehouse_program(m: usize) -> Program {
+    let mut e = Exprs::new();
+    let item_code = e.intern(Node::Given(0, None));
+    let mut root = Vec::new();
+    let mut racks = Vec::new();
+    for i in 0..m {
+        let g = e.intern(Node::Given(i, None));
+        root.push(member(i, insts_ty(1), g));
+        racks.push(e.intern(Node::Name(i)));
+    }
+    let mut branches = Vec::new();
+    for (i, rack) in racks.iter().enumerate().take(m - 1) {
+        let g = e.intern(Node::Given(m + i, None));
+        root.push(member(m + i, bool_ty(), g));
+        let open = e.intern(Node::Name(m + i));
+        branches.push(Branch {
+            condition: open,
+            value: *rack,
+        });
+    }
+    let chosen = e.intern(Node::Choose(racks[m - 1], branches, insts_ty(1)));
+    let x = e.intern(Node::Binder(0));
+    let same = e.intern(Node::Map(chosen, x));
+    let picked = e.intern(Node::First(same));
+    root.push(member(2 * m - 1, inst_ty(1), picked));
+    let item_def = Definition {
+        members: vec![member(0, num_ty(), item_code)],
+        key: vec![0],
+        tables: Vec::new(),
+    };
+    program(e, vec![def(root), item_def], Vec::new())
+}
+
+/// The operand of the `map` may change (the conditions of the `choose` are not supplied), so the
+/// `map` has one element, its body at the unknown element (`ElemFrom.map`), whose binder is any
+/// element of any rack (`MayOut.element`): `picked` may be the row at the position `0` of each of
+/// the `m` racks. The record of `picked` at the root, a concrete frame, holds no more values than
+/// `v` of the planner's concrete count of its occurrence, which counts the body of the `map` at the
+/// unknown element too, not only at one element of one list.
+#[test]
+fn a_pick_of_a_map_over_a_changing_list_is_within_its_concrete_count() {
+    use crate::eval::query::table::Rep;
+    let (m, rows) = (10, 1);
+    let program = warehouse_program(m);
+    let annotations = evidence(&program, rows, &[]);
+    let values = concrete_values_of(&program, &annotations, rows);
+    let prepared = planned(program, rows, &[]);
+    let mut heap = Heap::new();
+    let empty = request(&mut heap, &[]);
+    let ctx = Ctx::new(&prepared, &empty);
+    answer(ctx, &mut heap, rows);
+    let roots = ctx.root_places(&mut heap);
+    let place = *roots
+        .iter()
+        .find(|q| matches!(&prepared.program.exprs.nodes[q.expr], Node::First(..)))
+        .expect("the root place of the pick");
+    let depth = bound_of(ctx.program, ctx.annotations, rows) as usize;
+    let mut w = World::new(ctx, Kind::Widening, rows, depth);
+    let picked = w.record(&mut heap, place);
+    let held = match &picked.rep {
+        Rep::Top(p) | Rep::Plain(_, p) => {
+            p.lists.items.len() + p.insts.items.len() + p.other.items.len()
+        }
+        Rep::Single(_) => 1,
+    };
+    // the row at the position 0 of every rack
+    assert_eq!(held, m);
+    let v = values
+        .iter()
+        .filter(|x| x.0 == place.expr)
+        .map(|x| x.1)
+        .max()
+        .expect("the pick is an occurrence of the program");
+    assert!(
+        held as u128 <= v,
+        "the record of the pick holds {} values, the planner's concrete v {}",
+        held,
+        v
+    );
+}
+
+/// Teams that hand their work down a chain of `c` delegates. The root: `teams` (0), instances of
+/// the team (1) with no fallback, and `summary` (1), `first(teams).report`. The team (1): `subteams`
+/// (0), rows of 1, `budget` (1), a number, `keeps` (2), a boolean, `owner` (3),
+/// `choose(first(subteams).delegate_1, [(keeps, self)])`, `delegate_i` (`3 + i`, `i` in `1..=c`),
+/// `delegate_{i+1}`, with `delegate_c := owner`, and `report` (`4 + c`), `delegate_1.budget + 0`.
+/// The delegates and the owner have one rank: a name of the same instance reads the member of a lower
+/// layer, the owner reads `delegate_1` one row deeper.
+fn delegation_program(c: usize) -> Program {
+    let mut e = Exprs::new();
+    let subteams = e.intern(Node::Given(0, None));
+    let budget = e.intern(Node::Given(1, None));
+    let keeps = e.intern(Node::Given(2, None));
+    let name_subteams = e.intern(Node::Name(0));
+    let name_keeps = e.intern(Node::Name(2));
+    let first_subteam = e.intern(Node::First(name_subteams));
+    let deeper = e.intern(Node::Project(
+        first_subteam,
+        4,
+        vec![1],
+        Ty::Elem(Elem::Inst(vec![1])),
+    ));
+    let own = e.intern(Node::SelfInstance);
+    let owner = e.intern(Node::Choose(
+        deeper,
+        vec![Branch {
+            condition: name_keeps,
+            value: own,
+        }],
+        Ty::Elem(Elem::Inst(vec![1])),
+    ));
+    let mut members = vec![
+        member(0, rows_ty(1), subteams),
+        member(1, num_ty(), budget),
+        member(2, bool_ty(), keeps),
+        member(3, Ty::Elem(Elem::Inst(vec![1])), owner),
+    ];
+    for i in 1..=c {
+        let next = if i == c { 3 } else { 4 + i };
+        let delegate = e.intern(Node::Name(next));
+        members.push(member(3 + i, Ty::Elem(Elem::Inst(vec![1])), delegate));
+    }
+    let first_delegate = e.intern(Node::Name(4));
+    let delegated = e.intern(Node::Project(first_delegate, 1, vec![1], num_ty()));
+    let zero = num(&mut e, 0);
+    let report = e.intern(Node::Prim(Op::Add, vec![delegated, zero]));
+    members.push(member(4 + c, num_ty(), report));
+    let teams = e.intern(Node::Given(0, None));
+    let name_teams = e.intern(Node::Name(0));
+    let first_team = e.intern(Node::First(name_teams));
+    let summary = e.intern(Node::Project(first_team, 4 + c, vec![1], num_ty()));
+    program(
+        e,
+        vec![
+            def(vec![
+                member(0, insts_ty(1), teams),
+                member(1, num_ty(), summary),
+            ]),
+            def(members),
+        ],
+        Vec::new(),
+    )
+}
+
+/// `delegate_1` of the team at the depth `d` may be the team of every depth from `d` to the rows
+/// (`keeps` is not supplied, so `owner` is the team itself or `delegate_1` of its first subteam), so
+/// its record holds that many instances and `report` there reads `delegate_1` and the budget of each.
+/// Every record of the world reads fewer places than its run factor (`1 + Occ.rrOne`) and every set
+/// of it has no more ids than the planner's `recSet`: the counts of the members reach their
+/// fixpoint, also along a chain of `c` names of one rank on each row level.
+#[test]
+fn a_long_chain_of_delegates_through_rows_is_within_the_record_bound() {
+    delegates_within_the_record_bound(20, 3);
+}
+
+/// Longer chains and more rows: the counts of the members do not depend on the length of the
+/// chain, and reach the world at every row level.
+#[test]
+fn chains_of_delegates_through_more_rows_are_within_the_record_bound() {
+    delegates_within_the_record_bound(60, 3);
+    delegates_within_the_record_bound(20, 4);
+    delegates_within_the_record_bound(20, 5);
+    delegates_within_the_record_bound(60, 5);
+}
+
+/// The chains of lcn-run-7 (its test `lcn7_same_rank_names_through_rows`): where the planner plans
+/// the program, every record of its world is within the planner's counts.
+#[test]
+fn the_chains_of_lcn_run_7_are_within_the_record_bound_where_planned() {
+    for &(c, rows) in &[(10, 6), (20, 6), (30, 6), (40, 6), (60, 6), (60, 12)] {
+        let program = delegation_program(c);
+        let annotations = evidence(&program, rows, &[]);
+        if plan(&program, &annotations, &limits(rows)).is_ok() {
+            delegates_within_the_record_bound(c, rows);
+        }
+    }
+}
+
+/// The world of `delegation_program(c)` at `rows` rows, closed from the root place of the summary,
+/// is within the planner's counts.
+fn delegates_within_the_record_bound(c: usize, rows: usize) {
+    let program = delegation_program(c);
+    let annotations = evidence(&program, rows, &[]);
+    let factors = run_factors_of(&program, &annotations, rows);
+    let prepared = planned(program, rows, &[]);
+    let mut heap = Heap::new();
+    let empty = request(&mut heap, &[]);
+    let ctx = Ctx::new(&prepared, &empty);
+    answer(ctx, &mut heap, rows);
+    let roots = ctx.root_places(&mut heap);
+    let place = *roots
+        .iter()
+        .find(|q| q.expr == prepared.program.definitions[0].members[1].expr)
+        .expect("the root place of the summary");
+    let depth = bound_of(ctx.program, ctx.annotations, rows) as usize;
+    let mut w = World::new(ctx, Kind::Widening, rows, depth);
+    close(&mut w, &mut heap, place, Closure::Pending);
+    close(&mut w, &mut heap, place, Closure::Reaches);
+    let seen = room_seen_of(ctx.program, ctx.annotations, rows);
+    for id in 0..w.table.len() {
+        let q = w.table.place(id);
+        let r = w.record(&mut heap, q);
+        let factor = factors
+            .iter()
+            .filter(|f| f.0 == q.expr)
+            .map(|f| f.1)
+            .max()
+            .expect("the place is of an occurrence of the program");
+        assert!(
+            (r.reads.items.len() as u128) < factor,
+            "place (frame {}, expr {}): {} reads, the planner's 1 + rrOne {}",
+            q.frame,
+            q.expr,
+            r.reads.items.len(),
+            factor
+        );
+        let sets = record_sets(&r);
+        for (k, s) in sets.iter().enumerate() {
+            assert!(
+                *s as u128 <= seen.rec_set,
+                "place (frame {}, expr {}), set {}: {} ids, the planner's recSet {}",
+                q.frame,
+                q.expr,
+                k,
+                s,
+                seen.rec_set
+            );
+        }
+    }
+}
+
+/// One definition: `x` (0) `first([w])`, `w` (1) `x`, `z` (2) `1`, with the evidence of the
+/// program where `w` is `z`. The evidence is no ranking of `w` (a name must read a member below
+/// it), so the program is rejected at the ranking of `w`, and the room, which is counted only for a
+/// ranking, is not counted: `plan` reports and does not panic.
+#[test]
+fn evidence_that_is_no_ranking_is_rejected_without_a_room() {
+    let program = |cyclic: bool| {
+        let mut e = Exprs::new();
+        let name_w = e.intern(Node::Name(1));
+        let list = e.intern(Node::List(vec![name_w], Elem::Number));
+        let first = e.intern(Node::First(list));
+        let name_z = e.intern(Node::Name(2));
+        let name_x = e.intern(Node::Name(0));
+        let one = num(&mut e, 1);
+        let w = if cyclic { name_x } else { name_z };
+        program(
+            e,
+            vec![def(vec![
+                member(0, num_ty(), first),
+                member(1, num_ty(), w),
+                member(2, num_ty(), one),
+            ])],
+            Vec::new(),
+        )
+    };
+    let ranked = program(false);
+    let annotations = evidence(&ranked, 2, &[]);
+    assert!(plan(&ranked, &annotations, &limits(2)).is_ok());
+    let cyclic = program(true);
+    let texts: Vec<String> = match plan(&cyclic, &annotations, &limits(2)) {
+        Ok(()) => Vec::new(),
+        Err(reports) => reports.iter().map(report_text).collect(),
+    };
+    assert_eq!(texts, vec!["member 1 of 0: Rank".to_string()]);
+}
+
+/// The root has `items` (0), instances of 1 with no fallback, and `r` (1), an amount with no
+/// fallback; the definition 1 is `unit_row` with `a_j` (`1 + j`, `j` in `0..m`), rows of 1 with no
+/// fallback.
+fn many_lists_program(m: usize) -> Program {
+    let mut e = Exprs::new();
+    let gi = e.intern(Node::Given(0, None));
+    let mut ms = Vec::new();
+    for j in 0..m {
+        let ga = e.intern(Node::Given(1 + j, None));
+        ms.push(member(1 + j, rows_ty(1), ga));
+    }
+    let row = unit_row(&mut e, ms);
+    let gr = e.intern(Node::Given(1, None));
+    program(
+        e,
+        vec![
+            def(vec![member(0, insts_ty(1), gi), member(1, amount_ty(), gr)]),
+            row,
+        ],
+        vec![MeasureDecl::Own],
+    )
+}
+
+/// A global walk pushes one step per child of each canonical instance it visits, also when the
+/// child is canonical to one it met before; so the steps of the walk of `r` are the requested rows
+/// plus, per canonical row, the rows of each of its `m` unsettled lists. With 8 lists and 2 rows the
+/// walk makes 18 steps, more than the canonical instances the planner counts (`Room.Ins`, 15); the
+/// planner charges the steps vector `Room.Gst` elements (rw-run-3).
+#[test]
+fn the_steps_of_a_global_walk_are_within_the_planners_count() {
+    let rows = 2;
+    let prepared = planned(many_lists_program(8), rows, &[(0, 1, 60)]);
+    let mut heap = Heap::new();
+    let req = request(&mut heap, &[(vec![l(0)], V::Rows(rows))]);
+    let ctx = Ctx::new(&prepared, &req);
+    let memo = answer(ctx, &mut heap, rows);
+    crate::eval::query::world::take_walk_seen();
+    for place in ctx.root_places(&mut heap) {
+        query(ctx, &mut heap, &memo, place, rows);
+    }
+    let (steps, insts) = crate::eval::query::world::take_walk_seen();
+    let seen = room_seen_of(ctx.program, ctx.annotations, rows);
+    assert!(insts > 0, "the walk of `r` runs");
+    assert!(
+        steps as u128 <= seen.steps,
+        "{steps} steps of a global walk, the planner's steps {}",
+        seen.steps
+    );
+}
+
+/// A chain of `k` regions below the rows of the root: the root has `items` (0), instances of 1, and
+/// `top` (1), the sum of the `out` of its rows; the definition `j` (`1 ≤ j ≤ k`) has `kids` (the
+/// label `10 + j`), instances of `j + 1`; the definition 1 has `out` (0), which reads
+/// `first(.. first(first(self.kids).kids) ..).name` through the `k` lists; the definition `k + 1`
+/// has `name` (0), a number with no fallback. The place `out` of a row of `items` reads `name` `k`
+/// regions below the root of its node (rd-run-22, finding 2).
+fn deep_read_program(k: usize) -> Program {
+    let mut e = Exprs::new();
+    let items = e.intern(Node::Given(0, None));
+    let b0 = e.intern(Node::Binder(0));
+    let outs = e.intern(Node::Project(b0, 0, vec![1], num_ty()));
+    let items_name = e.intern(Node::Name(0));
+    let top = e.intern(Node::Sum(items_name, outs, Elem::Number));
+    let mut cur = e.intern(Node::Name(11));
+    cur = e.intern(Node::First(cur));
+    for j in 2..=k {
+        let p = e.intern(Node::Project(cur, 10 + j, vec![j], insts_ty(j + 1)));
+        cur = e.intern(Node::First(p));
+    }
+    let out = e.intern(Node::Project(cur, 0, vec![k + 1], num_ty()));
+    let name = e.intern(Node::Given(0, None));
+    let mut defs = vec![def(vec![
+        member(0, insts_ty(1), items),
+        member(1, num_ty(), top),
+    ])];
+    for j in 1..=k {
+        let kids = e.intern(Node::Given(10 + j, None));
+        let mut ms = vec![member(10 + j, insts_ty(j + 1), kids)];
+        if j == 1 {
+            ms.insert(0, member(0, num_ty(), out));
+        }
+        defs.push(def(ms));
+    }
+    defs.push(def(vec![member(0, num_ty(), name)]));
+    program(e, defs, Vec::new())
+}
+
+/// `Machine::route` interns the path of an edge from the root of a node to the innermost root of
+/// the place read, with its prefixes, and that path may cross several regions: on
+/// `deep_read_program(k)` with nothing supplied, the place `out` of a row of `items` reads `name`
+/// across `k` regions, and the keys after the first region are new cells (rd-run-22, finding 2).
+/// The planner charges per root met `rho + 1` keys of at most `Kd` parts (the second sum of
+/// `Room.Hglob`), one for each root on its key and the empty key.
+#[test]
+fn the_paths_of_edges_across_regions_are_within_the_planners_charge() {
+    for k in 1..=3 {
+        let rows = 5;
+        let prepared = planned(deep_read_program(k), rows, &[]);
+        let mut heap = Heap::new();
+        let req = request(&mut heap, &[]);
+        let ctx = Ctx::new(&prepared, &req);
+        let memo = answer(ctx, &mut heap, rows);
+        crate::eval::query::machine::take_route_seen();
+        for place in ctx.root_places(&mut heap) {
+            query(ctx, &mut heap, &memo, place, rows);
+        }
+        let (cells, deep) = crate::eval::query::machine::take_route_seen();
+        let seen = room_seen_of(ctx.program, ctx.annotations, rows);
+        assert_eq!(deep, k, "the edge of `out` crosses {k} regions");
+        assert_eq!(
+            cells,
+            2 * k,
+            "the path of that edge and its prefixes are new cells"
+        );
+        assert!(
+            cells as u128 <= seen.rel,
+            "{cells} cells of the paths of edges, the planner's {}",
+            seen.rel
+        );
+    }
+}
+
+/// A chain of `k` applications below the rows of the root: the root has `items` (0), instances of
+/// 1, and `top` (1), the sum of the `out` of its rows; the definition `j` (`1 ≤ j ≤ k`) has `sub`
+/// (5), an instance of `j + 1`; the definition 1 has `out` (0), which reads `self.sub. .. .sub.name`
+/// through the `k` applications; the definition `k + 1` has `name` (0), a number with no fallback.
+/// The place `name` at the end of the chain of a row is a `given` below the root `[items, 0]` of
+/// its node, and the keys below that root, `[sub]`, `[sub, sub]`, .., are held by no cell before
+/// `visit_given` interns them (rd-run-23: `k = 1`).
+fn given_below_root_program(k: usize) -> Program {
+    let mut e = Exprs::new();
+    let items = e.intern(Node::Given(0, None));
+    let b0 = e.intern(Node::Binder(0));
+    let outs = e.intern(Node::Project(b0, 0, vec![1], num_ty()));
+    let items_name = e.intern(Node::Name(0));
+    let top = e.intern(Node::Sum(items_name, outs, Elem::Number));
+    let mut cur = e.intern(Node::Name(5));
+    for j in 2..=k {
+        cur = e.intern(Node::Project(cur, 5, vec![j], inst_ty(j + 1)));
+    }
+    let out = e.intern(Node::Project(cur, 0, vec![k + 1], num_ty()));
+    let name = e.intern(Node::Given(0, None));
+    let mut defs = vec![def(vec![
+        member(0, insts_ty(1), items),
+        member(1, num_ty(), top),
+    ])];
+    for j in 1..=k {
+        let sub = e.intern(Node::Apply(j + 1, j - 1, Vec::new()));
+        let mut ms = vec![member(5, inst_ty(j + 1), sub)];
+        if j == 1 {
+            ms.insert(0, member(0, num_ty(), out));
+        }
+        defs.push(def(ms));
+    }
+    defs.push(def(vec![member(0, num_ty(), name)]));
+    program(e, defs, Vec::new())
+}
+
+/// `Machine::visit_given` interns the key below the root of the node of a `given` that no argument
+/// binds, with its prefixes, and those keys may be new cells: on `given_below_root_program(k)` with
+/// nothing supplied, the `k` keys `[sub]`, .., `[sub, .., sub]` below the root `[items, 0]` are
+/// (rd-run-23). The planner charges per root met, per instance of its own region, the application
+/// and at most `bmax` positions after it (the third sum of `Room.Hglob`): `rootsMet 1 = 3`, the own
+/// region of a root of 1 has the instance of 1 and the `k` instances of the chain, and `bmax = 0`,
+/// so `(1 + 0) * 3 * (k + 1)`.
+#[test]
+fn the_keys_below_the_root_at_a_given_are_within_the_planners_charge() {
+    for k in 1..=3 {
+        let rows = 2;
+        let prepared = planned(given_below_root_program(k), rows, &[]);
+        let mut heap = Heap::new();
+        let req = request(&mut heap, &[]);
+        let ctx = Ctx::new(&prepared, &req);
+        let memo = answer(ctx, &mut heap, rows);
+        crate::eval::query::machine::take_given_rel_seen();
+        for place in ctx.root_places(&mut heap) {
+            query(ctx, &mut heap, &memo, place, rows);
+        }
+        let (cells, visits) = crate::eval::query::machine::take_given_rel_seen();
+        let seen = room_seen_of(ctx.program, ctx.annotations, rows);
+        assert!(visits > 0, "a `given` that no argument binds is visited");
+        assert_eq!(
+            cells, k,
+            "the keys below the root `[items, 0]` are {k} new cells"
+        );
+        assert_eq!(
+            seen.given,
+            3 * (k as u128 + 1),
+            "the planner's charge for the keys below the roots"
+        );
+        assert!(
+            cells as u128 <= seen.given,
+            "{cells} cells of the keys below the root at a `given`, the planner's {}",
+            seen.given
+        );
+    }
+}
+
+/// The root: `x` (0), a number given with no fallback; `z_i` (`i` in 1..=k) `:= z_{i-1}` (a name,
+/// `z_0` is `x`); `y` (k + 1) `:= x + 1`; `f` (k + 2) `:= first([x])`.
+fn families_chain_program(k: usize) -> Program {
+    let mut e = Exprs::new();
+    let x = e.intern(Node::Given(0, None));
+    let mut root = vec![member(0, num_ty(), x)];
+    for i in 1..=k {
+        let z = e.intern(Node::Name(i - 1));
+        root.push(member(i, num_ty(), z));
+    }
+    let nx = e.intern(Node::Name(0));
+    let one = num(&mut e, 1);
+    let y = e.intern(Node::Prim(Op::Add, vec![nx, one]));
+    root.push(member(k + 1, num_ty(), y));
+    let l = e.intern(Node::List(vec![nx], Elem::Number));
+    let f = e.intern(Node::First(l));
+    root.push(member(k + 2, num_ty(), f));
+    program(e, vec![def(root)], Vec::new())
+}
+
+/// The families of the record of every member place of the root, in the widening world with the
+/// empty request, are at most `fa` of the planner's count of the member (`Room.Cnt`: "`fa` its
+/// families").
+#[test]
+fn record_families_within_member_counts() {
+    let (k, rows) = (20, 1);
+    let program = families_chain_program(k);
+    let annotations = evidence(&program, rows, &[]);
+    let fams = member_families_of(&program, &annotations, rows);
+    let prepared = planned(program, rows, &[]);
+    let mut heap = Heap::new();
+    let empty = request(&mut heap, &[]);
+    let ctx = Ctx::new(&prepared, &empty);
+    answer(ctx, &mut heap, rows);
+    let roots = ctx.root_places(&mut heap);
+    let depth = bound_of(ctx.program, ctx.annotations, rows) as usize;
+    let mut w = World::new(ctx, Kind::Widening, rows, depth);
+    let members = &prepared.program.definitions[0].members;
+    let mut over = Vec::new();
+    for (i, m) in members.iter().enumerate() {
+        let r = w.record(&mut heap, roots[i]);
+        let fa = fams[0]
+            .iter()
+            .find(|(l, _)| *l == m.label)
+            .map(|(_, c)| *c)
+            .expect("BUG: every member of the root has a count");
+        eprintln!(
+            "LCN10 member {} top={} families={} fa={}",
+            m.label,
+            r.rep.is_top(),
+            r.families.items.len(),
+            fa
+        );
+        if r.families.items.len() as u128 > fa {
+            over.push((m.label, r.families.items.len(), fa));
+        }
+    }
+    let seen = room_seen_of(ctx.program, ctx.annotations, rows);
+    let most = over.iter().map(|o| o.1).max().unwrap_or(0);
+    eprintln!(
+        "LCN10 k={} rec_set={} most_families={}",
+        k, seen.rec_set, most
+    );
+    assert_eq!(over, Vec::new());
+}
+
+/// `g_i` (0..6) numbers given; `c6`, `c7` (6, 7) booleans given; `l` (8) a `choose` of three
+/// literal lists of two names each; `p` (9) `product(l, x => x)`; `f` (10) `first(l)`; `m` (11)
+/// `map(l, x => x)`; `e` (12) `last(m)`; `a` (13) `append(l, m)`; `h` (14)
+/// `first(filter(a, x => c6))`; `k` (15) `choose(g0, c6 => g1)`.
+fn families_forms_program() -> Program {
+    let mut e = Exprs::new();
+    let mut root = Vec::new();
+    let mut names = Vec::new();
+    for i in 0..6 {
+        let g = e.intern(Node::Given(i, None));
+        root.push(member(i, num_ty(), g));
+        names.push(e.intern(Node::Name(i)));
+    }
+    for i in 6..8 {
+        let g = e.intern(Node::Given(i, None));
+        root.push(member(i, bool_ty(), g));
+    }
+    let n6 = e.intern(Node::Name(6));
+    let n7 = e.intern(Node::Name(7));
+    let l0 = e.intern(Node::List(vec![names[0], names[1]], Elem::Number));
+    let l1 = e.intern(Node::List(vec![names[2], names[3]], Elem::Number));
+    let l2 = e.intern(Node::List(vec![names[4], names[5]], Elem::Number));
+    let ch = e.intern(Node::Choose(
+        l0,
+        vec![
+            Branch {
+                condition: n6,
+                value: l1,
+            },
+            Branch {
+                condition: n7,
+                value: l2,
+            },
+        ],
+        Ty::List(Elem::Number),
+    ));
+    root.push(member(8, Ty::List(Elem::Number), ch));
+    let n8 = e.intern(Node::Name(8));
+    let b0 = e.intern(Node::Binder(0));
+    let p = e.intern(Node::Product(n8, b0));
+    root.push(member(9, num_ty(), p));
+    let f = e.intern(Node::First(n8));
+    root.push(member(10, num_ty(), f));
+    let m = e.intern(Node::Map(n8, b0));
+    root.push(member(11, Ty::List(Elem::Number), m));
+    let n11 = e.intern(Node::Name(11));
+    let last = e.intern(Node::Last(n11));
+    root.push(member(12, num_ty(), last));
+    let a = e.intern(Node::Append(n8, n11));
+    root.push(member(13, Ty::List(Elem::Number), a));
+    let n13 = e.intern(Node::Name(13));
+    let fl = e.intern(Node::Filter(n13, n6));
+    let h = e.intern(Node::First(fl));
+    root.push(member(14, num_ty(), h));
+    let k = e.intern(Node::Choose(
+        names[0],
+        vec![Branch {
+            condition: n6,
+            value: names[1],
+        }],
+        num_ty(),
+    ));
+    root.push(member(15, num_ty(), k));
+    program(e, vec![def(root)], Vec::new())
+}
+
+/// The families of the record of every member place of the root of `families_forms_program`, in
+/// the widening world with the empty request, are at most `fa` of the planner's count of the member:
+/// a `product` holds those of its body, a pick and a binder those of the elements it may take, a
+/// `choose`, `append` and `filter` those of their parts, each its own place too.
+#[test]
+fn record_families_of_the_list_forms_within_member_counts() {
+    let rows = 1;
+    let program = families_forms_program();
+    let annotations = evidence(&program, rows, &[]);
+    let fams = member_families_of(&program, &annotations, rows);
+    let prepared = planned(program, rows, &[]);
+    let mut heap = Heap::new();
+    let empty = request(&mut heap, &[]);
+    let ctx = Ctx::new(&prepared, &empty);
+    answer(ctx, &mut heap, rows);
+    let roots = ctx.root_places(&mut heap);
+    let depth = bound_of(ctx.program, ctx.annotations, rows) as usize;
+    let mut w = World::new(ctx, Kind::Widening, rows, depth);
+    let members = &prepared.program.definitions[0].members;
+    let mut seen = Vec::new();
+    let mut over = Vec::new();
+    for (i, m) in members.iter().enumerate() {
+        let r = w.record(&mut heap, roots[i]);
+        let fa = fams[0]
+            .iter()
+            .find(|(l, _)| *l == m.label)
+            .map(|(_, c)| *c)
+            .expect("BUG: every member of the root has a count");
+        let n = r.families.items.len();
+        seen.push((m.label, n));
+        if n as u128 > fa {
+            over.push((m.label, n, fa));
+        }
+    }
+    assert_eq!(over, Vec::new());
+    // the product holds itself, its body at the unknown element and the twelve families of the six
+    // names its elements may be (a name and its `given` each); `first` holds itself and those
+    // twelve; `last` of the `map` holds itself and the thirteen of the body at the unknown element;
+    // `append` itself and two names of two families each; `first` of the `filter` itself, the
+    // twelve and the body of the `map`; the `choose` of numbers itself and its default and value,
+    // two names
+    assert_eq!(
+        seen,
+        vec![
+            (0, 1),
+            (1, 1),
+            (2, 1),
+            (3, 1),
+            (4, 1),
+            (5, 1),
+            (6, 1),
+            (7, 1),
+            (8, 1),
+            (9, 14),
+            (10, 13),
+            (11, 1),
+            (12, 14),
+            (13, 5),
+            (14, 14),
+            (15, 5),
+        ]
+    );
+}
+
+/// Each named path can reach the unknown row of a different list, even when the request
+/// supplies no rows and every list has the same row definition.
+#[test]
+fn supplied_amount_reads_from_distinct_unknown_row_lists_fit_the_record() {
+    let rows = 1;
+    let lists = 4;
+    let mut exprs = Exprs::new();
+    let given = exprs.intern(Node::Given(0, None));
+    let mut members = vec![member(
+        0,
+        Ty::Elem(Elem::Measure(Meas::Dimension(vec![(0, lists as i64)]))),
+        given,
+    )];
+    for label in 1..=lists {
+        let list = exprs.intern(Node::Given(label, None));
+        members.push(member(label, insts_ty(1), list));
+    }
+    let size = num(&mut exprs, 2);
+    let program = program(
+        exprs,
+        vec![
+            def(members),
+            unit_def(vec![member(0, num_ty(), size)], 0, &[0], size),
+        ],
+        vec![MeasureDecl::Own],
+    );
+    let prepared = planned(program, rows, &[(0, 0, 10)]);
+    let rd = given_reads_of(&prepared.program, &prepared.annotations, rows, 0, 0);
+    let run_factor = run_factors_of(&prepared.program, &prepared.annotations, rows)
+        .into_iter()
+        .find(|(expr, _)| *expr == given)
+        .expect("BUG: the root given has a planner occurrence")
+        .1;
+    let mut heap = Heap::new();
+    let factors = (1..=lists)
+        .map(|label| (vec![l(label), p(1)], 0, 0, 1))
+        .collect();
+    let supplied = request(&mut heap, &[(vec![l(0)], V::Amount(2, factors))]);
+    let ctx = Ctx::new(&prepared, &supplied);
+    assert!(intake(ctx, &mut heap, rows));
+    let root = ctx.root_places(&mut heap)[0];
+    assert_eq!(root.expr, given);
+    let depth = bound_of(ctx.program, ctx.annotations, rows) as usize;
+    let mut world = World::new(ctx, Kind::Widening, rows, depth);
+    let reads = world.record(&mut heap, root).reads.items.len() as u128;
+    assert_eq!(reads, 8);
+    assert!(reads <= rd);
+    assert!(
+        reads < run_factor,
+        "given record reads {reads} distinct places, rrOne is {}, rd is {rd}",
+        run_factor - 1
+    );
+}
+
+/// A supplied outer row leads through an application to two inner lists. A repeated factor
+/// shares its size place, while two units of the same instance read different size places.
+#[test]
+fn supplied_amount_reads_through_nested_rows_and_applications_fit_the_record() {
+    let rows = 2;
+    let mut exprs = Exprs::new();
+    let given = exprs.intern(Node::Given(0, None));
+    let outer = exprs.intern(Node::Given(1, None));
+    let catalogue = exprs.intern(Node::Apply(2, 0, Vec::new()));
+    let other = exprs.intern(Node::Given(2, None));
+    let size = num(&mut exprs, 2);
+    let program = program(
+        exprs,
+        vec![
+            def(vec![
+                member(
+                    0,
+                    Ty::Elem(Elem::Measure(Meas::Dimension(vec![(0, 5)]))),
+                    given,
+                ),
+                member(1, insts_ty(1), outer),
+            ]),
+            def(vec![member(0, Ty::Elem(Elem::Inst(vec![2])), catalogue)]),
+            def(vec![
+                member(1, insts_ty(3), outer),
+                member(2, insts_ty(3), other),
+            ]),
+            unit_def(Vec::new(), 0, &[0, 1], size),
+        ],
+        vec![MeasureDecl::Own],
+    );
+    let prepared = planned(program, rows, &[(0, 0, 10)]);
+    let rd = given_reads_of(&prepared.program, &prepared.annotations, rows, 0, 0);
+    let mut factors = Vec::new();
+    for label in 1..=2 {
+        for unit in 0..=1 {
+            factors.push((vec![l(1), p(1), a(0), l(label), p(1)], 0, unit, 1));
+        }
+    }
+    factors.push(factors[0].clone());
+    for (row_count, expected) in [(None, 8), (Some(1), 8), (Some(0), 6)] {
+        let mut entries = vec![(vec![l(0)], V::Amount(2, factors.clone()))];
+        if let Some(n) = row_count {
+            entries.push((vec![l(1)], V::Rows(1)));
+            entries.push((vec![l(1), p(1), a(0), l(1)], V::Rows(n)));
+        }
+        let mut heap = Heap::new();
+        let supplied = request(&mut heap, &entries);
+        let ctx = Ctx::new(&prepared, &supplied);
+        assert!(intake(ctx, &mut heap, rows));
+        let root = ctx.root_places(&mut heap)[0];
+        let depth = bound_of(ctx.program, ctx.annotations, rows) as usize;
+        let mut world = World::new(ctx, Kind::Widening, rows, depth);
+        let reads = world.record(&mut heap, root).reads.items.len();
+        assert_eq!(reads, expected);
+        assert!(reads as u128 <= rd);
+    }
+}
+
+/// A root member returning its own instance makes total include its unit's synthetic size.
+#[test]
+fn the_synthetic_size_visited_by_reaches_fits_the_record_maximum() {
+    let rows = 0;
+    let mut exprs = Exprs::new();
+    let own = exprs.intern(Node::SelfInstance);
+    let ten = num(&mut exprs, 10);
+    let root = unit_def(vec![member(0, inst_ty(0), own)], 0, &[0], ten);
+    let prepared = planned(
+        program(exprs, vec![root], vec![MeasureDecl::Own]),
+        rows,
+        &[],
+    );
+    let mut heap = Heap::new();
+    let request = Request::new();
+    let ctx = Ctx::new(&prepared, &request);
+    let memo = answer(ctx, &mut heap, rows);
+    let size_expr = ctx.size_of_expr(0, 0);
+    let entry = memo
+        .entries
+        .iter()
+        .find(|entry| entry.place.expr == size_expr)
+        .expect("BUG: total includes the size of the unit of the returned instance")
+        .place;
+
+    drop(query(ctx, &mut heap, &memo, entry, rows));
+    let depth = crate::eval::depth_limit(ctx, rows);
+    let mut world = World::new(ctx, Kind::Widening, rows, depth);
+    let pending = close(&mut world, &mut heap, entry, Closure::Pending);
+    let reaches = close(&mut world, &mut heap, entry, Closure::Reaches);
+    let size = world.id(entry);
+    assert!(!pending.places.iter().any(|ids| ids.items.contains(&size)));
+    assert!(reaches.places.iter().any(|ids| ids.items.contains(&size)));
+    let record = world.record(&mut heap, entry);
+    assert_eq!(record.reads.items.len(), 1);
+    assert_eq!(world.table.place(record.reads.items[0]).expr, ten);
+
+    let seen = room_seen_of(ctx.program, ctx.annotations, rows);
+    let rrmax = seen.rrmax;
+    assert_eq!(seen.rdmax, 1);
+    assert_eq!(rrmax, 1);
+    assert!(
+        record.reads.items.len() as u128 <= rrmax,
+        "Reaches visited the synthetic unit size with {} distinct read, but rrmax = {rrmax}",
+        record.reads.items.len()
+    );
+}
+
+#[test]
+fn a_program_without_unit_rows_and_without_reads_has_zero_read_maxima() {
+    let mut exprs = Exprs::new();
+    let own = exprs.intern(Node::SelfInstance);
+    let root = def(vec![member(0, inst_ty(0), own)]);
+    let prepared = planned(program(exprs, vec![root], Vec::new()), 0, &[]);
+    let seen = room_seen_of(&prepared.program, &prepared.annotations, 0);
+    assert_eq!(seen.rrmax, 0);
+    assert_eq!(seen.rdmax, 0);
+}
+
+/// Two reached roots lead to the same unit site through a list with an empty fallback.
+#[test]
+fn global_swap_below_an_unread_list() {
+    let rows = 2;
+    let mut e = Exprs::new();
+    let a = e.intern(Node::Given(0, None));
+    let b = e.intern(Node::Given(1, None));
+    let amount = e.intern(Node::Given(2, None));
+    let empty = e.intern(Node::List(Vec::new(), Elem::Inst(vec![2])));
+    let inner = e.intern(Node::Given(0, Some(empty)));
+    let size = num(&mut e, 10);
+    let prepared = planned(
+        program(
+            e,
+            vec![
+                def(vec![
+                    member(0, insts_ty(1), a),
+                    member(1, insts_ty(1), b),
+                    member(2, amount_ty(), amount),
+                ]),
+                def(vec![member(0, insts_ty(2), inner)]),
+                unit_def(Vec::new(), 0, &[0], size),
+            ],
+            vec![MeasureDecl::Own],
+        ),
+        rows,
+        &[(0, 2, 60)],
+    );
+    let mut heap = Heap::new();
+    let req = Request::new();
+    let ctx = Ctx::new(&prepared, &req);
+    let memo = answer(ctx, &mut heap, rows);
+    let place = ctx.root_places(&mut heap)[2];
+    let (needed, known) = query(ctx, &mut heap, &memo, place, rows);
+    for label in 0..=2 {
+        assert!(needed.spells(&[l(label)]));
+        assert!(!known.spells(&[l(label)]));
+    }
+    for label in 0..=1 {
+        let below = [l(label), p(1), l(0)];
+        assert!(!needed.spells(&below));
+        // The global read consults this fallback key even though it reaches no size.
+        assert!(known.spells(&below));
     }
 }

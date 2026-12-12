@@ -14,12 +14,13 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma Lemma.Ir Lemma.Link
 namespace Lemma.Link.RoomQ
 
 /-- The count zero of the Rust. -/
-def zeroC : plan.room.Cnt := { v := 0#u128, ei := 0#u128, el := 0#u128, fa := 0#u128, ee := 0#u128 }
+def zeroC : plan.room.Cnt :=
+  { v := 0#u128, ei := 0#u128, el := 0#u128, fa := 0#u128, ee := 0#u128, fe := 0#u128 }
 
 theorem zeroC_rep : CntRep zeroC Room.Cnt.zero :=
   ⟨by simp [zeroC, cl_zero, Room.Cnt.zero], by simp [zeroC, cl_zero, Room.Cnt.zero],
     by simp [zeroC, cl_zero, Room.Cnt.zero], by simp [zeroC, cl_zero, Room.Cnt.zero],
-    by simp [zeroC, cl_zero, Room.Cnt.zero]⟩
+    by simp [zeroC, cl_zero, Room.Cnt.zero], by simp [zeroC, cl_zero, Room.Cnt.zero]⟩
 
 theorem cnt_zero_eq : plan.room.cnt_zero = ok zeroC := rfl
 

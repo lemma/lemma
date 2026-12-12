@@ -10,12 +10,17 @@
 //! header of `bound.rs`); `ROOM_CAP` is below `CAP`, so `clamp(x) <= ROOM_CAP` exactly when
 //! `x <= ROOM_CAP`.
 //!
-//! The Lean defines several counts by fuel. Each is a sequence `x (k + 1) = step (x k)` of a step that
+//! `Room.mc n d l`, the counts of a member with `n` rows left, is defined by well-founded recursion
+//! on the rank of its evidence, the rows left and its layer. It reads the members of a lower rank
+//! with `N + 1` rows left (`low`, and the arguments), those of its rank and a lower layer with `n`
+//! (`low`, the names), and those of a rank not above it with `n - 1` (`row`, none at `n = 0`).
+//! `member_counts` counts them in that order: a round for each rank from the lowest counts the
+//! members of that rank and below with `0, 1, ...` rows left, each level from the one before.
+//!
+//! The Lean defines other counts by fuel. Each is a sequence `x (k + 1) = step (x k)` of a step that
 //! reads nothing else, so where a step gives the value it was given, every later step gives it too:
-//! the loops here stop there, and their value is that at the fuel.
-//! - `Room.mc`: the counts of the members by fuel `k` for the ranks and `n` for the rows
-//!   (`member_counts`). `mc (k + 1) n` reads `mc k (N + 1)` (`low`, and the arguments) and
-//!   `mc (k + 1) (n - 1)` (`row`, zero at `n = 0`).
+//! the loops here stop there, and their value is that at the fuel. The levels of a round of
+//! `member_counts` are such a sequence too (`n` to `n + 1`, from `n = 0`).
 //! - `Room.rhoF`, `Room.regionF`, `Room.ownF` (`row_depths`, `region_frames`, `own_frames`).
 //!
 //! `Room.cntF` and `Room.occWF` recurse on the parts of an expression with fuel `sizeOf e + 1`, which
@@ -36,7 +41,8 @@ use crate::plan::bound::{program_bound, row_count, sat_add, sat_mul};
 use crate::plan::measures::member_ty;
 use crate::plan::occurrences::{body_op, children, node_parts, roots_of, Occurrence};
 use crate::plan::{
-    ann_length, ann_part, ann_parts_len, ann_rank, ann_total, is_first_member, member_ann, AnnRef,
+    ann_layer, ann_length, ann_part, ann_parts_len, ann_rank, ann_total, is_first_member,
+    member_ann, AnnRef,
 };
 
 /// The most bytes the room of the query may be (`Room.roomCap`, `2^61`).
@@ -47,6 +53,10 @@ const CM: u128 = 3;
 
 /// `Room.cellsSize`: the cells of a place that checks the size of a unit (`cellsSize_eq`).
 const CELLS_SIZE: u128 = 67;
+
+/// `Room.runsSize`: the runs of the abstract step at a place that checks the size of a unit,
+/// `1 + Occ.rrOne` of it (`runsSize_eq`).
+pub(crate) const RUNS_SIZE: u128 = 2;
 
 /// `Room.kHeap`: the cells of the machine's heap per entry and per entry of its law.
 const K_HEAP: u128 = (1 << 30) + (1 << 26) + 28 + 3;
@@ -80,8 +90,8 @@ const B_RECORD: u128 = 448;
 const B_LIMB: u128 = 4;
 
 /// Bounds on the record of a place (`Room.Cnt`): its values, the instances that the elements of its
-/// lists may force to, its element thunks, its families, and the instances that one element of its
-/// lists may force to.
+/// lists may force to, its element thunks, its families, the instances that one element of its
+/// lists may force to, and the families of the place of one element of its lists.
 #[derive(Clone, Copy)]
 pub struct Cnt {
     pub v: u128,
@@ -89,6 +99,7 @@ pub struct Cnt {
     pub el: u128,
     pub fa: u128,
     pub ee: u128,
+    pub fe: u128,
 }
 
 /// `Cnt.zero`.
@@ -99,6 +110,7 @@ fn cnt_zero() -> Cnt {
         el: 0,
         fa: 0,
         ee: 0,
+        fe: 0,
     }
 }
 
@@ -110,6 +122,7 @@ fn cnt_one() -> Cnt {
         el: 0,
         fa: 0,
         ee: 0,
+        fe: 0,
     }
 }
 
@@ -139,6 +152,7 @@ fn cnt_add(x: Cnt, y: Cnt) -> Cnt {
         el: sat_add(x.el, y.el),
         fa: sat_add(x.fa, y.fa),
         ee: max(x.ee, y.ee),
+        fe: max(x.fe, y.fe),
     }
 }
 
@@ -150,6 +164,7 @@ fn cnt_sup(x: Cnt, y: Cnt) -> Cnt {
         el: max(x.el, y.el),
         fa: max(x.fa, y.fa),
         ee: max(x.ee, y.ee),
+        fe: max(x.fe, y.fe),
     }
 }
 
@@ -161,12 +176,25 @@ fn cnt_scale(k: u128, x: Cnt) -> Cnt {
         el: sat_mul(k, x.el),
         fa: sat_mul(k, x.fa),
         ee: x.ee,
+        fe: x.fe,
+    }
+}
+
+/// `Cnt.own`: a count with the place itself among its families.
+fn own(x: Cnt) -> Cnt {
+    Cnt {
+        v: x.v,
+        ei: x.ei,
+        el: x.el,
+        fa: sat_add(x.fa, 1),
+        ee: x.ee,
+        fe: x.fe,
     }
 }
 
 /// Two counts are equal.
 fn cnt_same(x: Cnt, y: Cnt) -> bool {
-    x.v == y.v && x.ei == y.ei && x.el == y.el && x.fa == y.fa && x.ee == y.ee
+    x.v == y.v && x.ei == y.ei && x.el == y.el && x.fa == y.fa && x.ee == y.ee && x.fe == y.fe
 }
 
 /// Counts by definition and label (`Nat → Nat → Cnt`): for each definition, labels with their
@@ -286,6 +314,12 @@ fn is_map(node: &Node) -> bool {
     matches!(node, Node::Map(_, _))
 }
 
+/// The count of the expression reads the count of its body with its operand pushed, and in a
+/// concrete count also abstractly (`Room.cntF`): a `map` or a `product`.
+fn counts_body(node: &Node) -> bool {
+    matches!(node, Node::Map(_, _) | Node::Product(_, _))
+}
+
 /// The expression is a list expression.
 fn is_list(node: &Node) -> bool {
     matches!(node, Node::List(_, _))
@@ -311,6 +345,7 @@ fn supplied(program: &Program, rows: u128, d: usize, l: usize) -> Cnt {
         el: sat_add(rows, 1),
         fa: 1,
         ee: 1,
+        fe: 0,
     };
     match member_ty(program, d, l) {
         Some(Ty::List(Elem::Row(_))) => many,
@@ -322,6 +357,30 @@ fn supplied(program: &Program, rows: u128, d: usize, l: usize) -> Cnt {
             }
         }
         _ => cnt_one(),
+    }
+}
+
+/// `Room.rowZero`: the element of the list `[row0]` that a supplied list of rows, or of instances
+/// of one definition, holds while a request may still supply it: one element, of one instance.
+fn row_zero(program: &Program, d: usize, l: usize) -> Cnt {
+    let one = Cnt {
+        v: 0,
+        ei: 1,
+        el: 1,
+        fa: 0,
+        ee: 1,
+        fe: 0,
+    };
+    match member_ty(program, d, l) {
+        Some(Ty::List(Elem::Row(_))) => one,
+        Some(Ty::List(Elem::Inst(s))) => {
+            if s.len() == 1 {
+                one
+            } else {
+                cnt_zero()
+            }
+        }
+        _ => cnt_zero(),
     }
 }
 
@@ -360,11 +419,16 @@ fn project_count(env: Env, s: &[usize], l: usize, a: AnnRef) -> Cnt {
 }
 
 /// The count of an expression reads the count of its part `i` (`Room.cntF`): every element of a
-/// list, both parts of `append` and `map`, the operand of the other list operators, of a lookup and
-/// of a projection, the default and the values of a `choose`, and the fallback of a `given`.
+/// list, both parts of `append`, `map`, `product` and `range`, the operand of the other list
+/// operators, of a lookup, of a projection and of `lower` and `upper`, the default and the values
+/// of a `choose`, and the fallback of a `given`.
 fn needs_part(node: &Node, i: usize) -> bool {
     match node {
-        Node::List(_, _) | Node::Append(_, _) | Node::Map(_, _) => true,
+        Node::List(_, _)
+        | Node::Append(_, _)
+        | Node::Map(_, _)
+        | Node::Product(_, _)
+        | Node::Range(_, _) => true,
         Node::Filter(_, _)
         | Node::Sort(_, _, _)
         | Node::Top(_, _)
@@ -374,6 +438,8 @@ fn needs_part(node: &Node, i: usize) -> bool {
         | Node::Find(_, _)
         | Node::Lookup(_, _)
         | Node::Project(_, _, _, _)
+        | Node::Lower(_)
+        | Node::Upper(_)
         | Node::Given(_, _) => i == 0,
         Node::Choose(_, _, _) => i == 0 || (i >= 2 && (i / 2) * 2 == i),
         _ => false,
@@ -382,7 +448,7 @@ fn needs_part(node: &Node, i: usize) -> bool {
 
 /// The quantities of an occurrence read the count of its part `i` (`Room.Λ`, `Room.rd`, `Occ.kidW`,
 /// `Occ.kidC`): every factor of a unit, the default and the values of a `choose`, and the operand of
-/// a projection, of `first`, `last`, `find`, `unique` and `index`.
+/// a projection, of `first`, `last`, `find`, `lookup`, `unique` and `index`.
 fn quantities_need_part(node: &Node, i: usize) -> bool {
     match node {
         Node::Unit(_) => true,
@@ -391,6 +457,7 @@ fn quantities_need_part(node: &Node, i: usize) -> bool {
         | Node::First(_)
         | Node::Last(_)
         | Node::Find(_, _)
+        | Node::Lookup(_, _)
         | Node::Unique(_)
         | Node::Index(_) => i == 0,
         _ => false,
@@ -414,10 +481,12 @@ fn node_count(
         Node::List(es, _) => {
             let mut s: u128 = 0;
             let mut e: u128 = 0;
+            let mut f: u128 = 0;
             let mut i = 0;
             while i < es.len() {
                 s = sat_add(s, kids[at + i].v);
                 e = max(e, kids[at + i].v);
+                f = max(f, kids[at + i].fa);
                 i += 1;
             }
             Cnt {
@@ -426,6 +495,7 @@ fn node_count(
                 el: es.len() as u128,
                 fa: 1,
                 ee: e,
+                fe: f,
             }
         }
         Node::Append(_, _) => Cnt {
@@ -434,15 +504,37 @@ fn node_count(
             el: sat_add(kids[at].el, kids[at + 1].el),
             fa: sat_add(sat_add(kids[at].fa, kids[at + 1].fa), 1),
             ee: max(kids[at].ee, kids[at + 1].ee),
+            fe: max(kids[at].fe, kids[at + 1].fe),
         },
         Node::Map(_, _) => {
             let al = len(env.annotations, part_or_default(env.annotations, a, 0));
+            // the body at the unknown element, when the operand may change (`ElemFrom.map`): counted
+            // abstractly, a part of its own in a concrete count
+            let body_a = if conc { kids[at + 2] } else { kids[at + 1] };
             Cnt {
                 v: 1,
-                ei: sat_mul(al, kids[at + 1].v),
+                ei: max(sat_mul(al, kids[at + 1].v), body_a.v),
                 el: al,
                 fa: 1,
-                ee: kids[at + 1].v,
+                ee: max(kids[at + 1].v, body_a.v),
+                fe: max(kids[at + 1].fa, body_a.fa),
+            }
+        }
+        Node::Product(_, _) => {
+            let al = len(env.annotations, part_or_default(env.annotations, a, 0));
+            // the body at each position of each list of the operand, or at the unknown element when
+            // the operand may change: counted abstractly, a part of its own in a concrete count
+            let body_a = if conc { kids[at + 2] } else { kids[at + 1] };
+            Cnt {
+                v: 1,
+                ei: 0,
+                el: 0,
+                fa: sat_add(
+                    1,
+                    max(sat_mul(sat_mul(kids[at].v, al), kids[at + 1].fa), body_a.fa),
+                ),
+                ee: 0,
+                fe: 0,
             }
         }
         Node::Filter(_, _) | Node::Sort(_, _, _) | Node::Top(_, _) | Node::Index(_) => Cnt {
@@ -451,24 +543,16 @@ fn node_count(
             el: kids[at].el,
             fa: sat_add(kids[at].fa, 1),
             ee: kids[at].ee,
+            fe: kids[at].fe,
         },
-        Node::First(_) | Node::Last(_) | Node::Find(_, _) => Cnt {
+        Node::First(_) | Node::Last(_) | Node::Find(_, _) | Node::Lookup(_, _) => Cnt {
             v: sat_add(1, kids[at].ei),
             ei: 0,
             el: 0,
-            fa: 0,
+            fa: sat_add(1, sat_mul(kids[at].el, kids[at].fe)),
             ee: 0,
+            fe: 0,
         },
-        Node::Lookup(_, _) => {
-            let al = len(env.annotations, part_or_default(env.annotations, a, 0));
-            Cnt {
-                v: sat_add(1, min(kids[at].ei, al)),
-                ei: 0,
-                el: 0,
-                fa: 0,
-                ee: 0,
-            }
-        }
         Node::Choose(_, bs, _) => {
             let mut c = kids[at];
             let mut i = 0;
@@ -476,22 +560,28 @@ fn node_count(
                 c = cnt_add(c, kids[at + 2 * i + 2]);
                 i += 1;
             }
-            c
+            own(c)
         }
-        Node::Name(l) => lookup(env.low, env.d, *l),
+        Node::Name(l) => own(lookup(env.low, env.d, *l)),
         Node::Binder(j) => {
             let op = op_at(ops, *j);
             let x = if conc { op.ee } else { op.ei };
+            let f = if conc { op.fe } else { sat_mul(op.el, op.fe) };
             Cnt {
                 v: sat_add(1, x),
                 ei: 0,
                 el: 0,
-                fa: 0,
+                fa: sat_add(1, f),
                 ee: 0,
+                fe: 0,
             }
         }
         Node::Given(l, fb) => {
-            let fallback = if fb.is_some() { kids[at] } else { cnt_zero() };
+            let fallback = if fb.is_some() {
+                cnt_add(kids[at], row_zero(env.program, env.d, *l))
+            } else {
+                cnt_zero()
+            };
             let c = cnt_sup(
                 cnt_sup(fallback, lookup(env.arg, env.d, *l)),
                 supplied(env.program, env.rows, env.d, *l),
@@ -502,13 +592,37 @@ fn node_count(
                 el: c.el,
                 fa: sat_add(c.fa, 1),
                 ee: c.ee,
+                fe: c.fe,
             }
         }
-        Node::Project(_, l, s, _) => cnt_sup(
+        Node::Project(_, l, s, _) => own(cnt_sup(
             cnt_scale(kids[at].v, project_count(env, s, *l, a)),
             cnt_one(),
-        ),
-        _ => cnt_one(),
+        )),
+        Node::Range(_, _) => Cnt {
+            v: 1,
+            ei: 0,
+            el: 0,
+            fa: sat_add(sat_add(kids[at].fa, kids[at + 1].fa), 1),
+            ee: 0,
+            fe: 0,
+        },
+        Node::Lower(_) | Node::Upper(_) => Cnt {
+            v: 1,
+            ei: 0,
+            el: 0,
+            fa: sat_add(kids[at].fa, 1),
+            ee: 0,
+            fe: 0,
+        },
+        _ => Cnt {
+            v: 1,
+            ei: 0,
+            el: 0,
+            fa: 1,
+            ee: 0,
+            fe: 0,
+        },
     }
 }
 
@@ -524,12 +638,26 @@ struct Part {
     next: usize,
     vals: usize,
     pushed: bool,
+    conc: bool,
+}
+
+/// The parts that `count_of` walks of an expression, counted abstractly or concretely (`conc`):
+/// its parts, and the body of a `map` or a `product` again in a concrete count, counted abstractly
+/// (the body at the unknown element).
+fn count_parts(node: &Node, conc: bool) -> Vec<usize> {
+    let mut ps = node_parts(node);
+    if conc && counts_body(node) {
+        let b = ps[1];
+        ps.push(b);
+    }
+    ps
 }
 
 /// `Room.cntB`: the count of an expression with its evidence, abstract or concrete (`conc`), with
 /// the operands of the enclosing list operators `base` (the innermost last). A part that the count
 /// reads is counted with the part of the evidence at its position or the default tree, the body of
-/// a `map` with its operand pushed; a part it does not read stands as zero.
+/// a `map` with its operand pushed (in a concrete count also abstractly, `count_parts`); a part it
+/// does not read stands as zero.
 fn count_of(env: Env, base: &[Cnt], expr: usize, ann: AnnRef, conc: bool) -> Cnt {
     let nodes = &env.program.exprs.nodes;
     let an = env.annotations;
@@ -538,7 +666,7 @@ fn count_of(env: Env, base: &[Cnt], expr: usize, ann: AnnRef, conc: bool) -> Cnt
     let mut ids: Vec<usize> = Vec::new();
     let mut vals: Vec<Cnt> = Vec::new();
     let mut stack: Vec<Part> = Vec::new();
-    let parts = node_parts(&nodes[expr]);
+    let parts = count_parts(&nodes[expr], conc);
     ids.extend_from_slice(&parts);
     stack.push(Part {
         expr,
@@ -548,6 +676,7 @@ fn count_of(env: Env, base: &[Cnt], expr: usize, ann: AnnRef, conc: bool) -> Cnt
         next: 0,
         vals: 0,
         pushed: false,
+        conc,
     });
     // the walk is the first `top` items of the stack; an item above is stale
     let mut top = 1;
@@ -559,20 +688,24 @@ fn count_of(env: Env, base: &[Cnt], expr: usize, ann: AnnRef, conc: bool) -> Cnt
             stack[top - 1].next = i + 1;
             let node = &nodes[f.expr];
             if needs_part(node, i) {
-                if i == 1 && is_map(node) {
+                if i == 1 && counts_body(node) {
                     ops.push(vals[f.vals]);
                     stack[top - 1].pushed = true;
                 }
+                // the body of a `map` or a `product` again, abstractly, with the evidence of the body
+                let again = i == 2 && counts_body(node);
                 let child = ids[f.start + i];
-                let child_parts = node_parts(&nodes[child]);
+                let child_conc = f.conc && !again;
+                let child_parts = count_parts(&nodes[child], child_conc);
                 let g = Part {
                     expr: child,
-                    ann: part_or_default(an, f.ann, i),
+                    ann: part_or_default(an, f.ann, if again { 1 } else { i }),
                     start: ids.len(),
                     count: child_parts.len(),
                     next: 0,
                     vals: vals.len(),
                     pushed: false,
+                    conc: child_conc,
                 };
                 ids.extend_from_slice(&child_parts);
                 if top < stack.len() {
@@ -590,7 +723,7 @@ fn count_of(env: Env, base: &[Cnt], expr: usize, ann: AnnRef, conc: bool) -> Cnt
                 let n = ops.len();
                 ops.resize(n - 1, cnt_zero());
             }
-            let value = node_count(env, &ops, &nodes[f.expr], f.ann, &vals, f.vals, conc);
+            let value = node_count(env, &ops, &nodes[f.expr], f.ann, &vals, f.vals, f.conc);
             vals.resize(f.vals, cnt_zero());
             ids.resize(f.start, 0);
             if top == 0 {
@@ -658,8 +791,17 @@ fn leaves(env: Env, node: &Node, a: AnnRef, kids: &[Cnt], value: Cnt) -> u128 {
     }
 }
 
-/// `Room.rd`: the distinct places one run of the abstract step may read.
-fn reads(annotations: &Annotations, keys: u128, node: &Node, a: AnnRef, kids: &[Cnt]) -> u128 {
+/// `Room.rd`: the distinct places one run of the abstract step may read. At a `given`: the
+/// argument or the fallback, or what reading a supplied value may read (`sup`, `Room.supRd` of its
+/// member).
+fn reads(
+    annotations: &Annotations,
+    keys: u128,
+    node: &Node,
+    a: AnnRef,
+    kids: &[Cnt],
+    sup: u128,
+) -> u128 {
     let al = len(annotations, part_or_default(annotations, a, 0));
     match node {
         Node::Boolean(_)
@@ -668,11 +810,8 @@ fn reads(annotations: &Annotations, keys: u128, node: &Node, a: AnnRef, kids: &[
         | Node::SelfInstance
         | Node::Apply(_, _, _)
         | Node::List(_, _) => 0,
-        Node::Name(_)
-        | Node::Binder(_)
-        | Node::Given(_, _)
-        | Node::SizeOf(_, _)
-        | Node::Map(_, _) => 1,
+        Node::Name(_) | Node::Binder(_) | Node::SizeOf(_, _) | Node::Map(_, _) => 1,
+        Node::Given(_, _) => max(1, sup),
         Node::Project(_, _, _, _) => sat_add(1, kids[0].v),
         Node::Unit(fs) => {
             let mut s = fs.len() as u128;
@@ -727,6 +866,7 @@ fn reads_fixed(
     node: &Node,
     a: AnnRef,
     kids: &[Cnt],
+    sup: u128,
 ) -> u128 {
     match node {
         Node::Filter(_, _)
@@ -738,7 +878,7 @@ fn reads_fixed(
         | Node::Find(_, _)
         | Node::Unique(_)
         | Node::Index(_) => 1,
-        _ => reads(annotations, keys, node, a, kids),
+        _ => reads(annotations, keys, node, a, kids, sup),
     }
 }
 
@@ -779,9 +919,9 @@ fn abs_t(abs: &[Abs], j: usize) -> u128 {
 }
 
 /// What a walk of the occurrences reads: the counts of the members (`low`, `row`) and of the
-/// arguments, `N`, whether the frames are those of a region (`reg`), the most keys, and, for the ids
+/// arguments, `N`, whether the frames are those of a region (`reg`), the most keys, for the ids
 /// that the places materialize, `1 + rrfaE` (`e1`), `memRF` by definition and label (`mem`) and
-/// `memMax`.
+/// `memMax`, and the reads of a supplied value by definition and label (`sup`, `Room.supRd`).
 #[derive(Clone, Copy)]
 struct Walk<'a> {
     program: &'a Program,
@@ -795,14 +935,16 @@ struct Walk<'a> {
     e1: u128,
     mem: &'a [Vec<(usize, u128)>],
     mem_max: u128,
+    sup: &'a [Vec<(usize, u128)>],
 }
 
-/// What the walks of the occurrences fold: the greatest counts, length and parts (`Room.maxOcc`),
+/// What the walks of the occurrences fold: the greatest counts, length, parts and binders around
+/// an application (`Room.maxOcc`),
 /// the greatest reads of a run and of a record (`Room.rdmax`, `Room.rrmax`), the sums of the cells
-/// (`Occ.cells`), of the reads of the records (`Occ.rr`), of the materialized ids (`Occ.mat`) and of
-/// the frames, the greatest reads and families of an element (`Room.rrfaE`), the counts of the
-/// arguments of the applications (`Room.argCnt`), and the reads and families of the last root
-/// (`Room.memRF`).
+/// (`Occ.cells`), of the cells of every run (`Occ.runs` times `Occ.cells`), of the reads of the
+/// records (`Occ.rr`), of the materialized ids (`Occ.mat`) and of the frames, the greatest reads
+/// and families of an element (`Room.rrfaE`), the counts of the arguments of the applications
+/// (`Room.argCnt`), and the reads and families of the last root (`Room.memRF`).
 struct Folds {
     vmax: u128,
     eimax: u128,
@@ -810,15 +952,27 @@ struct Folds {
     famax: u128,
     lmax: u128,
     partsmax: u128,
+    binmax: u128,
     rdmax: u128,
     rrmax: u128,
     cells: u128,
+    cells_runs: u128,
     rr: u128,
     mat: u128,
     places: u128,
     rrfa: u128,
     args: Table,
     root: u128,
+    /// `1 + Occ.rrOne` of the last occurrence folded, and per occurrence of the walk of the
+    /// program its expression with it (tests).
+    #[cfg(test)]
+    last_runs: u128,
+    #[cfg(test)]
+    runs: Vec<(usize, u128)>,
+    /// Per occurrence of the walk of the program its expression with `v` of its concrete count
+    /// (`Room.cntB` with `true` in `Occ.C`) (tests).
+    #[cfg(test)]
+    values: Vec<(usize, u128)>,
 }
 
 /// Folds with nothing folded, for `n` definitions.
@@ -830,15 +984,23 @@ fn new_folds(n: usize) -> Folds {
         famax: 0,
         lmax: 0,
         partsmax: 0,
+        binmax: 0,
         rdmax: 0,
         rrmax: 0,
         cells: 0,
+        cells_runs: 0,
         rr: 0,
         mat: 0,
         places: 0,
         rrfa: 0,
         args: empty_table(n),
         root: 0,
+        #[cfg(test)]
+        last_runs: 0,
+        #[cfg(test)]
+        runs: Vec::new(),
+        #[cfg(test)]
+        values: Vec::new(),
     }
 }
 
@@ -891,8 +1053,13 @@ fn fold(w: Walk, env: Env, s: Site, out: &mut Folds) -> u128 {
     let len_al = len(an, al);
     let total_al = ann_total(an, al) as u128;
     let r1 = reads_per_element(w.keys, node);
-    let fixed_w = reads_fixed(an, w.keys, node, s.a, s.kw);
-    let fixed_c = reads_fixed(an, w.keys, node, s.a, s.kc);
+    // `Room.supRd` of the member of a `given`
+    let sup = match node {
+        Node::Given(l, _) => mem_of(w.sup, env.d, *l),
+        _ => 0,
+    };
+    let fixed_w = reads_fixed(an, w.keys, node, s.a, s.kw, sup);
+    let fixed_c = reads_fixed(an, w.keys, node, s.a, s.kc, sup);
     // `Occ.L`, `Occ.R`
     let big_l = if w.reg {
         sat_mul(f, len_al)
@@ -936,18 +1103,23 @@ fn fold(w: Walk, env: Env, s: Site, out: &mut Folds) -> u128 {
     let body = body_op(node).is_some();
     let extra_one = match node {
         Node::Binder(j) => op_at(s.ops, *j).el,
-        Node::First(_) | Node::Last(_) | Node::Find(_, _) => kw0.el,
+        Node::First(_) | Node::Last(_) | Node::Find(_, _) | Node::Lookup(_, _) => kw0.el,
         Node::Unique(_) | Node::Index(_) => sat_add(kw0.el, sat_mul(kw0.ei, w.keys)),
         _ => 0,
     };
     let rr_one = sat_add(sat_add(rd_w, extra_one), if body { 2 } else { 0 });
+    #[cfg(test)]
+    {
+        out.last_runs = sat_add(1, rr_one);
+    }
     if !w.reg {
-        // `Occ.elS` of the walk of the program
-        let el_s = min(sat_mul(f, kw0.el), sat_add(total_al, sat_mul(2, f)));
+        // `Occ.elS`: the element thunks of the operand over the places (a place may hold the
+        // lists of several branches, so not one list's length)
+        let el_s = sat_mul(f, kw0.el);
         // `Occ.rr`
         let extra = match node {
             Node::Binder(j) => abs_t(s.abs, *j),
-            Node::First(_) | Node::Last(_) | Node::Find(_, _) => el_s,
+            Node::First(_) | Node::Last(_) | Node::Find(_, _) | Node::Lookup(_, _) => el_s,
             Node::Unique(_) | Node::Index(_) => sat_add(el_s, sat_mul(f, sat_mul(kw0.ei, w.keys))),
             _ => 0,
         };
@@ -971,7 +1143,9 @@ fn fold(w: Walk, env: Env, s: Site, out: &mut Folds) -> u128 {
                 )
             }
             Node::Binder(j) => sat_mul(abs_t(s.abs, *j), w.e1),
-            Node::First(_) | Node::Last(_) | Node::Find(_, _) => sat_mul(el_s, w.e1),
+            Node::First(_) | Node::Last(_) | Node::Find(_, _) | Node::Lookup(_, _) => {
+                sat_mul(el_s, w.e1)
+            }
             Node::Unique(_) | Node::Index(_) => sat_add(
                 sat_mul(el_s, w.e1),
                 sat_mul(sat_mul(f, sat_mul(kw0.ei, w.keys)), sat_add(1, w.mem_max)),
@@ -991,8 +1165,16 @@ fn fold(w: Walk, env: Env, s: Site, out: &mut Folds) -> u128 {
         out.famax = max(out.famax, s.vw.fa);
         out.lmax = max(out.lmax, len_a);
         out.partsmax = max(out.partsmax, node_parts(node).len() as u128);
+        // `Room.bmax`: the positions an application adds after it to the key of its instance
+        let binders = match node {
+            Node::Apply(_, _, _) => nops,
+            _ => 0,
+        };
+        out.binmax = max(out.binmax, binders);
     }
     out.cells = sat_add(out.cells, cells);
+    // the cells of every run of the step at a place (`Occ.runs`)
+    out.cells_runs = sat_add(out.cells_runs, sat_mul(sat_add(1, rr_one), cells));
     out.places = sat_add(out.places, f);
     if let Node::Apply(g, _, args) = node {
         if *g < out.args.len() {
@@ -1101,15 +1283,7 @@ fn walk_root(w: Walk, d: usize, root: Occurrence, out: &mut Folds) {
                     j += 1;
                 }
                 let f = v.occ.frames;
-                let el = vals_w[v.vals].el;
-                let t = if w.reg {
-                    sat_mul(f, el)
-                } else {
-                    min(
-                        sat_mul(f, el),
-                        sat_add(ann_total(an, al) as u128, sat_mul(2, f)),
-                    )
-                };
+                let t = sat_mul(f, vals_w[v.vals].el);
                 abs.push(Abs { a: f, t });
             }
             let child = kids[v.kids + i];
@@ -1160,7 +1334,7 @@ fn walk_root(w: Walk, d: usize, root: Occurrence, out: &mut Folds) {
             let mut kc: Vec<Cnt> = Vec::new();
             let mut i = 0;
             while i < parts.len() {
-                let map_body = is_map(node) && i == 1;
+                let map_body = counts_body(node) && i == 1;
                 if i < v.count && (pushed_here || !map_body) {
                     kw.push(vals_w[v.vals + i]);
                     kc.push(vals_c[v.vals + i]);
@@ -1183,7 +1357,25 @@ fn walk_root(w: Walk, d: usize, root: Occurrence, out: &mut Folds) {
                 i += 1;
             }
             let vw = node_count(env, &ops_w, node, a, &kw, 0, false);
-            let vc = node_count(env, &ops_c, node, a, &kc, 0, true);
+            // a `map` or a `product`: its body at the unknown element too, counted abstractly with
+            // the concrete operand pushed (`Room.cntF`)
+            let vc = if counts_body(node) {
+                let mut inner_c: Vec<Cnt> = Vec::new();
+                inner_c.extend_from_slice(&ops_c);
+                inner_c.push(kc[0]);
+                let mut kx: Vec<Cnt> = Vec::new();
+                kx.extend_from_slice(&kc);
+                kx.push(count_of(
+                    env,
+                    &inner_c,
+                    parts[1],
+                    part_or_default(an, a, 1),
+                    false,
+                ));
+                node_count(env, &ops_c, node, a, &kx, 0, true)
+            } else {
+                node_count(env, &ops_c, node, a, &kc, 0, true)
+            };
             let mut sa: u128 = 0;
             let mut j = 0;
             while j < abs.len() {
@@ -1205,6 +1397,11 @@ fn walk_root(w: Walk, d: usize, root: Occurrence, out: &mut Folds) {
                 prod: v.prod,
             };
             let rr_fa = fold(w, env, site, out);
+            #[cfg(test)]
+            if !w.reg {
+                out.runs.push((v.occ.expr, out.last_runs));
+                out.values.push((v.occ.expr, vc.v));
+            }
             vals_w.resize(v.vals, cnt_zero());
             vals_c.resize(v.vals, cnt_zero());
             kids.resize(v.kids, v.occ);
@@ -1259,52 +1456,214 @@ fn walk_all(
     }
 }
 
-/// One level of the counts of the members (`Room.mc (k + 1) n`, with `low = mc k (N + 1)`,
-/// `row = mc (k + 1) (n - 1)` or zero, `arg = argCnt low`): the count of the expression of the first
-/// member of each label of each definition, with its evidence and no operand.
-fn level(
-    program: &Program,
-    annotations: &Annotations,
-    rows: u128,
-    low: &[Vec<(usize, Cnt)>],
-    row: &[Vec<(usize, Cnt)>],
-    arg: &[Vec<(usize, Cnt)>],
-) -> Table {
-    let none: Vec<Cnt> = Vec::new();
+/// A first member of a label of a definition (`Room.mc` counts it): the rank and the layer of its
+/// evidence (`A.member d l`), its definition, its index and its label.
+#[derive(Clone, Copy)]
+struct Key {
+    rank: usize,
+    layer: usize,
+    d: usize,
+    member: usize,
+    label: usize,
+}
+
+/// The first member of each label of each definition with its key, by definition and index.
+fn member_keys(program: &Program, annotations: &Annotations) -> Vec<Key> {
     let mut out = Vec::new();
     let mut d = 0;
     while d < program.definitions.len() {
-        let env = Env {
-            program,
-            annotations,
-            rows,
-            d,
-            low,
-            row,
-            arg,
-        };
-        let mut entries = Vec::new();
         let mut i = 0;
         while i < program.definitions[d].members.len() {
-            member_entry(env, &none, i, &mut entries);
+            if is_first_member(program, d, i) {
+                let label = program.definitions[d].members[i].label;
+                let a = member_ann(annotations, d, label);
+                out.push(Key {
+                    rank: ann_rank(annotations, a),
+                    layer: ann_layer(annotations, a),
+                    d,
+                    member: i,
+                    label,
+                });
+            }
             i += 1;
         }
-        out.push(entries);
         d += 1;
     }
     out
 }
 
-/// The count of the member at the index `i` of the definition of `env`, with its label, pushed on
-/// `entries` when it is the first member with that label.
-fn member_entry(env: Env, none: &[Cnt], i: usize, entries: &mut Vec<(usize, Cnt)>) {
-    let d = env.d;
-    if is_first_member(env.program, d, i) {
-        let label = env.program.definitions[d].members[i].label;
-        let expr = env.program.definitions[d].members[i].expr;
-        let a = member_ann(env.annotations, d, label);
-        entries.push((label, count_of(env, none, expr, a, false)));
+/// The least rank of a key above `last` (of any rank when `first`): whether there is one, and that
+/// rank.
+fn next_rank(keys: &[Key], last: usize, first: bool) -> (bool, usize) {
+    let mut found = false;
+    let mut best = 0;
+    let mut i = 0;
+    while i < keys.len() {
+        let r = keys[i].rank;
+        if (first || last < r) && (!found || r < best) {
+            found = true;
+            best = r;
+        }
+        i += 1;
     }
+    (found, best)
+}
+
+/// The least layer of a key of the rank `rank` above `last` (of any layer when `first`): whether
+/// there is one, and that layer.
+fn next_layer(keys: &[Key], rank: usize, last: usize, first: bool) -> (bool, usize) {
+    let mut found = false;
+    let mut best = 0;
+    let mut i = 0;
+    while i < keys.len() {
+        let y = keys[i].layer;
+        if keys[i].rank == rank && (first || last < y) && (!found || y < best) {
+            found = true;
+            best = y;
+        }
+        i += 1;
+    }
+    (found, best)
+}
+
+/// A count of zero for each of `n` keys.
+fn zero_counts(n: usize) -> Vec<Cnt> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < n {
+        out.push(cnt_zero());
+        i += 1;
+    }
+    out
+}
+
+/// The table of the counts of the keys: the count `v[i]` in the entry of the label of `keys[i]` in
+/// the row of its definition, of `n` definitions.
+fn table_of(keys: &[Key], v: &[Cnt], n: usize) -> Table {
+    let mut t = empty_table(n);
+    let mut i = 0;
+    while i < keys.len() {
+        let k = keys[i];
+        t[k.d].push((k.label, v[i]));
+        i += 1;
+    }
+    t
+}
+
+/// Sets the count of each key of the rank `rank` to its entry in `from`.
+fn take_rank(to: &mut [Cnt], from: &[Vec<(usize, Cnt)>], keys: &[Key], rank: usize) {
+    let mut i = 0;
+    while i < keys.len() {
+        let k = keys[i];
+        if k.rank == rank {
+            to[i] = lookup(from, k.d, k.label);
+        }
+        i += 1;
+    }
+}
+
+/// What one round of the counts of the members reads: the keys, the ranks of the round from the
+/// lowest, the counts of the arguments of each of them (`Room.argCnt` of the members of a lower
+/// rank), and the counts of the members of a rank below the last one (`fin`, with `N + 1` rows
+/// left).
+#[derive(Clone, Copy)]
+struct Round<'a> {
+    program: &'a Program,
+    annotations: &'a Annotations,
+    rows: u128,
+    keys: &'a [Key],
+    ranks: &'a [usize],
+    args: &'a [Table],
+    fin: &'a [Vec<(usize, Cnt)>],
+}
+
+/// The count of each key of the rank `ranks[q]` and the layer `layer` with the tables `low` and
+/// `row` and the arguments of that rank, zero for every other key.
+fn layer_counts(
+    r: Round,
+    q: usize,
+    layer: usize,
+    low: &[Vec<(usize, Cnt)>],
+    row: &[Vec<(usize, Cnt)>],
+) -> Vec<Cnt> {
+    let none: Vec<Cnt> = Vec::new();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < r.keys.len() {
+        let k = r.keys[i];
+        if k.rank == r.ranks[q] && k.layer == layer {
+            let env = Env {
+                program: r.program,
+                annotations: r.annotations,
+                rows: r.rows,
+                d: k.d,
+                low,
+                row,
+                arg: &r.args[q],
+            };
+            let expr = r.program.definitions[k.d].members[k.member].expr;
+            let ann = member_ann(r.annotations, k.d, k.label);
+            out.push(count_of(env, &none, expr, ann, false));
+        } else {
+            out.push(cnt_zero());
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Sets the count in `low` and in `cur` of each key of the rank `rank` and the layer `layer` to
+/// its count in `vals`.
+fn put_layer(
+    low: &mut [Cnt],
+    cur: &mut [Cnt],
+    vals: &[Cnt],
+    keys: &[Key],
+    rank: usize,
+    layer: usize,
+) {
+    let mut i = 0;
+    while i < keys.len() {
+        let k = keys[i];
+        if k.rank == rank && k.layer == layer {
+            low[i] = vals[i];
+            cur[i] = vals[i];
+        }
+        i += 1;
+    }
+}
+
+/// The counts of the members of the ranks of the round with `n` rows left (`Room.mc n`): `prev`
+/// holds those with `n - 1` rows left, and `first` is `n = 0`. A member is counted with `low` the
+/// members of a lower rank with `N + 1` rows left (`fin`) and those of its rank and a lower layer
+/// with `n` (the layers before it), `row` the members of a rank not above it with `n - 1` (none at
+/// `n = 0`), and the arguments of its rank. The counts are kept by key, and made a table for each
+/// layer.
+fn level(r: Round, prev: &[Vec<(usize, Cnt)>], first: bool) -> Table {
+    let n = r.program.definitions.len();
+    let mut cur = zero_counts(r.keys.len());
+    let mut low = zero_counts(r.keys.len());
+    let mut row = zero_counts(r.keys.len());
+    let mut q = 0;
+    while q < r.ranks.len() {
+        let rank = r.ranks[q];
+        if !first {
+            take_rank(&mut row, prev, r.keys, rank);
+        }
+        let (mut more, mut layer) = next_layer(r.keys, rank, 0, true);
+        while more {
+            let low_t = table_of(r.keys, &low, n);
+            let row_t = table_of(r.keys, &row, n);
+            let vals = layer_counts(r, q, layer, &low_t, &row_t);
+            put_layer(&mut low, &mut cur, &vals, r.keys, rank, layer);
+            let (m, y) = next_layer(r.keys, rank, layer, false);
+            more = m;
+            layer = y;
+        }
+        take_rank(&mut low, r.fin, r.keys, rank);
+        q += 1;
+    }
+    table_of(r.keys, &cur, n)
 }
 
 /// `Room.argCnt M`: for each definition and label, the greatest count of an argument of that label
@@ -1315,6 +1674,7 @@ fn argument_counts(
     annotations: &Annotations,
     rows: u128,
     m: &[Vec<(usize, Cnt)>],
+    sup: &[Vec<(usize, u128)>],
 ) -> Table {
     let n = program.definitions.len();
     let mem_none: Vec<Vec<(usize, u128)>> = Vec::new();
@@ -1330,6 +1690,7 @@ fn argument_counts(
         e1: 0,
         mem: &mem_none,
         mem_max: 0,
+        sup,
     };
     let mut folds = new_folds(n);
     let mut mem: Vec<Vec<(usize, u128)>> = Vec::new();
@@ -1337,48 +1698,53 @@ fn argument_counts(
     folds.args
 }
 
-/// `Room.member` for every first member of a label: `Room.mc fuel (N + 1)`, with `fuel` one more
-/// than the occurrences of the program (`occs[p]` are those of the definition `p`). The loops stop
-/// where a step gives the table it was given (see the header).
+/// `Room.member`, `Room.mc (N + 1)` of every first member of a label, in the order of the measure
+/// of `Room.mc` (see the header): one round for each rank of a member, from the lowest, that counts
+/// the members of that rank and below with `0, 1, ...` rows left until a level gives the one before
+/// it or the rows are `N + 1`. The arguments of a rank are counted once, from the members below it.
 fn member_counts(
     program: &Program,
     annotations: &Annotations,
-    occs: &[Vec<Occurrence>],
     rows: u128,
+    sup: &[Vec<(usize, u128)>],
 ) -> Table {
     let n = program.definitions.len();
-    let mut fuel: u128 = 1;
-    let mut p = 0;
-    while p < occs.len() {
-        fuel = sat_add(fuel, occs[p].len() as u128);
-        p += 1;
-    }
-    let none = empty_table(n);
-    let mut low = empty_table(n);
-    let mut k: u128 = 0;
-    let mut stable = false;
-    while !stable && k < fuel {
-        let arg = argument_counts(program, annotations, rows, &low);
-        let mut at = level(program, annotations, rows, &low, &none, &arg);
-        let mut j: u128 = 0;
+    let keys = member_keys(program, annotations);
+    let mut fin = empty_table(n);
+    let mut ranks: Vec<usize> = Vec::new();
+    let mut args: Vec<Table> = Vec::new();
+    let (mut more, mut rank) = next_rank(&keys, 0, true);
+    while more {
+        ranks.push(rank);
+        args.push(argument_counts(program, annotations, rows, &fin, sup));
+        let none = empty_table(n);
+        let r = Round {
+            program,
+            annotations,
+            rows,
+            keys: &keys,
+            ranks: &ranks,
+            args: &args,
+            fin: &fin,
+        };
+        let mut at = level(r, &none, true);
+        let mut k: u128 = 0;
         let mut settled = false;
-        while !settled && j < sat_add(rows, 1) {
-            let next = level(program, annotations, rows, &low, &at, &arg);
+        while !settled && k < sat_add(rows, 1) {
+            let next = level(r, &at, false);
             if same_table(&next, &at) {
                 settled = true;
             } else {
                 at = next;
-                j += 1;
+                k += 1;
             }
         }
-        if same_table(&at, &low) {
-            stable = true;
-        } else {
-            low = at;
-            k += 1;
-        }
+        fin = at;
+        let (m, y) = next_rank(&keys, rank, false);
+        more = m;
+        rank = y;
     }
-    low
+    fin
 }
 
 /// The given members of `p` that are lists of rows or of instances of one definition, each with
@@ -1592,6 +1958,15 @@ fn key_parts(r: u128, definitions: u128) -> u128 {
     sat_add(sat_mul(2, r), sat_mul(sat_add(r, 1), definitions))
 }
 
+/// `Room.Kb`: the parts of a key with `r` rows below a root, `binders` the most binders around an
+/// application: each application on it adds after it one position per binder of its frame.
+fn key_parts_below(r: u128, definitions: u128, binders: u128) -> u128 {
+    sat_add(
+        key_parts(r, definitions),
+        sat_mul(sat_add(r, 1), sat_mul(definitions, binders)),
+    )
+}
+
 /// The members with a `given` (`Room.Mg`), and whether one of them holds amounts (the second part
 /// of `Room.AmountGiven`).
 fn given_members(program: &Program) -> (u128, bool) {
@@ -1647,14 +2022,27 @@ fn greatest(xs: &[u128]) -> u128 {
     m
 }
 
+/// The sum of a list of counts.
+fn total(xs: &[u128]) -> u128 {
+    let mut s: u128 = 0;
+    let mut i = 0;
+    while i < xs.len() {
+        s = sat_add(s, xs[i]);
+        i += 1;
+    }
+    s
+}
+
 /// What the regions of the roots met give (`Room.Hpath`, `Room.Hren`, `Room.Sw`, `Room.entMax`,
-/// the second part of `Room.Hglob`).
+/// the second part of `Room.Hglob`, and the instances of the own regions of the roots met, for its
+/// third part).
 struct Regions {
     hpath: u128,
     hren: u128,
     sw: u128,
     ent_max: u128,
     rel: u128,
+    given: u128,
 }
 
 /// The regions of the roots of each definition that the query may meet.
@@ -1694,6 +2082,7 @@ fn regions(w: Walk, frames: &[u128], occs: &[Vec<Occurrence>], rho: &[u128]) -> 
         sw: 0,
         ent_max: 0,
         rel: 0,
+        given: 0,
     };
     let mut dd = 0;
     while dd < n {
@@ -1726,11 +2115,53 @@ fn regions(w: Walk, frames: &[u128], occs: &[Vec<Occurrence>], rho: &[u128]) -> 
             out.hpath = sat_add(out.hpath, sat_mul(roots_met, sat_add(sat_mul(3, kd), 4)));
             out.hren = sat_add(out.hren, sat_mul(sat_mul(3, roots_met), reg_c));
             out.sw = sat_add(out.sw, roots_met);
-            out.rel = sat_add(out.rel, sat_mul(roots_met, kd));
+            // the keys of an edge of the closure from any root on the key of a root to it: per
+            // root met, at most `rho + 1` of them (the empty key and each root on its key), each
+            // of at most `kd` parts (`Machine::route` interns the path of an edge, which may cross
+            // several regions, with its prefixes)
+            out.rel = sat_add(
+                out.rel,
+                sat_mul(roots_met, sat_mul(sat_add(rho[dd], 1), kd)),
+            );
+            // the instances of the own region of a root met (`Room.ownFrames`), whose keys below
+            // the root `Machine::visit_given` interns at a `given` of the node of the root
+            out.given = sat_add(out.given, sat_mul(roots_met, total(&own)));
         }
         dd += 1;
     }
     out
+}
+
+/// What the last `query_room` of the thread counted (tests): the parts of the longest key of a
+/// site (`Room.Kd` of `Room.rhoMax`), the parts of the longest key the renamer renames, the
+/// ids of the place table (`Room.Pid`), the ids of a set of a record (`recSet`), the
+/// steps of a global walk (`Room.Gst`), the cells of the keys from a root to a root below it
+/// (the second sum of `Room.Hglob`), and the cells of the keys below the innermost root of each
+/// place (the third sum of `Room.Hglob`).
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub(crate) struct RoomSeen {
+    pub(crate) site_parts: u128,
+    pub(crate) key_parts: u128,
+    pub(crate) pid: u128,
+    pub(crate) rec_set: u128,
+    pub(crate) rrmax: u128,
+    pub(crate) rdmax: u128,
+    pub(crate) steps: u128,
+    pub(crate) rel: u128,
+    pub(crate) given: u128,
+}
+
+#[cfg(test)]
+thread_local! {
+    static SEEN: std::cell::Cell<Option<RoomSeen>> = const { std::cell::Cell::new(None) };
+}
+
+/// What the last `query_room` of the thread counted (tests).
+#[cfg(test)]
+pub(crate) fn last_room_seen() -> RoomSeen {
+    SEEN.with(|s| s.get())
+        .expect("BUG: query_room ran on the thread before its counts are read")
 }
 
 /// `Program.queryRoom A N` (saturated at `CAP`): `occs[p]` are the occurrences of the definition `p`
@@ -1746,8 +2177,12 @@ pub fn query_room(
     let dn = n as u128;
     let big_n = rows as u128;
     let keys = most_keys(program);
-    let members = member_counts(program, annotations, occs, big_n);
-    let args = argument_counts(program, annotations, big_n, &members);
+    // the reads of the supplied values (`Room.supRd`)
+    let (applies, rows_of) = definition_edges(program, occs);
+    let sites = site_frames(&applies, &rows_of, frames, big_n);
+    let sup = supplied_reads(program, annotations, occs, &sites);
+    let members = member_counts(program, annotations, big_n, &sup);
+    let args = argument_counts(program, annotations, big_n, &members, &sup);
     let mem_none: Vec<Vec<(usize, u128)>> = Vec::new();
     // the reads and families of the members and the elements (`Room.memRF`, `Room.rrfaE`)
     let first = Walk {
@@ -1762,6 +2197,7 @@ pub fn query_room(
         e1: 0,
         mem: &mem_none,
         mem_max: 0,
+        sup: &sup,
     };
     let mut folds1 = new_folds(n);
     let mut mem: Vec<Vec<(usize, u128)>> = Vec::new();
@@ -1789,6 +2225,7 @@ pub fn query_room(
         e1: sat_add(1, folds1.rrfa),
         mem: &mem,
         mem_max,
+        sup: &sup,
     };
     let mut folds = new_folds(n);
     let mut mem2: Vec<Vec<(usize, u128)>> = Vec::new();
@@ -1797,17 +2234,12 @@ pub fn query_room(
     let dc = sat_mul(CM, bound);
     let hq0 = sat_mul(
         CM,
-        sat_add(folds.cells, sat_mul(sized(program, frames), CELLS_SIZE)),
+        sat_add(
+            folds.cells_runs,
+            sat_mul(sized(program, frames), sat_mul(RUNS_SIZE, CELLS_SIZE)),
+        ),
     );
     // the rows on keys (`Room.rho`, `Room.rhoMax`, `Room.rhoU`)
-    let mut applies: Vec<Vec<usize>> = Vec::new();
-    let mut rows_of: Vec<Vec<usize>> = Vec::new();
-    let mut p = 0;
-    while p < n {
-        applies.push(applied_of(program, &occs[p]));
-        rows_of.push(row_members(program, p));
-        p += 1;
-    }
     let rho = row_depths(&applies, &rows_of, big_n);
     let mut rho_max: u128 = 0;
     let mut rho_u: u128 = 0;
@@ -1820,13 +2252,19 @@ pub fn query_room(
         d += 1;
     }
     let reg = regions(w, frames, occs, &rho);
-    // the global walk (`Room.Ins`, `Room.Hglob`)
+    // the global walk (`Room.Ins`, `Room.Gst`, `Room.Hglob`)
     let mut ins: u128 = 0;
+    let mut gst: u128 = 0;
     let mut hglob: u128 = 0;
     let mut d = 0;
     while d < n {
         let f = sat_mul(CM, frames[d]);
         ins = sat_add(ins, frames[d]);
+        let children = sat_add(
+            applies[d].len() as u128,
+            sat_mul(rows_of[d].len() as u128, sat_add(big_n, 1)),
+        );
+        gst = sat_add(gst, sat_mul(frames[d], children));
         let per = sat_add(
             sat_add(3, program.definitions[d].members.len() as u128),
             sat_mul(2, applies[d].len() as u128),
@@ -1835,10 +2273,17 @@ pub fn query_room(
         d += 1;
     }
     ins = sat_mul(CM, ins);
+    gst = sat_mul(CM, gst);
     hglob = sat_add(hglob, reg.rel);
+    // the keys below the root of a node at its `given`s (`Machine::visit_given`): per root met, per
+    // instance of its own region, its application and at most `bmax` positions after it (the
+    // third sum of `Room.Hglob`)
+    let given = sat_mul(sat_add(1, folds.binmax), reg.given);
+    hglob = sat_add(hglob, given);
     // the request (`Room.Hsup`, `Room.Hureq`, `Room.Rreq`)
     let (mg, amount_member) = given_members(program);
-    let amount_given = units(program) > 0 && amount_member;
+    let unit_count = units(program);
+    let amount_given = unit_count > 0 && amount_member;
     let hsup = if mg > 0 { REQ_CAP } else { 0 };
     let ku = key_parts(rho_u, dn);
     let hureq = if amount_given {
@@ -1869,11 +2314,18 @@ pub fn query_room(
         sat_add(sat_add(sum_rr, sat_mul(reg.ent_max, rr_static)), reg.sw),
         1,
     );
+    // the parts of the longest key of a site (`Room.Kd` of `Room.rhoMax`), which a walk reads
+    let ks = key_parts(rho_max, dn);
+    // the parts of the longest key below a root (`Room.Kb` of `Room.bmax` and `Room.rhoMax`)
+    let kk = key_parts_below(rho_max, dn, folds.binmax);
+    // the cells of the renamer (`Room.Hren` entries of its memo): per entry, the cell renamed and, for
+    // a key, the parts of the two roots of the swap and of the key renamed, at most `kk` each
+    let hren_cells = sat_mul(reg.hren, sat_add(1, sat_mul(3, kk)));
     // the heap (`Room.Hq`, `Room.H0`)
     let hq = sat_add(
         sat_add(
             sat_add(sat_add(sat_add(hq0, hsup), hureq), reg.hpath),
-            reg.hren,
+            hren_cells,
         ),
         hglob,
     );
@@ -1882,12 +2334,27 @@ pub fn query_room(
         sat_mul(2, sat_mul(bound, bound)),
     );
     let v = sat_add(h0, hq);
-    let rdm = folds.rdmax;
+    // A synthetic size reads its declared row in both the step and the finished record.
+    let size_reads = min(1, unit_count);
+    let rdm = max(folds.rdmax, size_reads);
     let vm = folds.vmax;
-    let rrm = folds.rrmax;
-    let kk = key_parts(rho_max, dn);
+    let rrm = max(folds.rrmax, size_reads);
     let nodes = sat_add(1, sat_mul(2, dc));
     let rec_set = max(max(rrm, folds.elmax), max(folds.famax, vm));
+    #[cfg(test)]
+    SEEN.with(|s| {
+        s.set(Some(RoomSeen {
+            site_parts: ks,
+            key_parts: kk,
+            pid,
+            rec_set,
+            rrmax: rrm,
+            rdmax: rdm,
+            steps: gst,
+            rel: reg.rel,
+            given,
+        }))
+    });
     let xs: [u128; 43] = [
         // the heap
         sat_mul(v, B_CELL),
@@ -1913,8 +2380,8 @@ pub fn query_room(
         sat_mul(rho_max, B_SWAP),
         // a walk
         sat_mul(sat_add(rho_max, 1), B_REACHED),
-        table_bytes(sat_add(sat_mul(2, kk), 2)),
-        table_bytes(sat_mul(sat_add(rho_max, 1), sat_add(sat_mul(2, kk), 2))),
+        table_bytes(sat_add(sat_mul(2, ks), 2)),
+        table_bytes(sat_mul(sat_add(rho_max, 1), sat_add(sat_mul(2, ks), 2))),
         // the sets of a record
         table_bytes(rec_set),
         // the closure
@@ -1935,16 +2402,299 @@ pub fn query_room(
         sat_mul(reg.sw, B_CLASS_EDGE),
         sat_mul(ins, B_USIZE),
         sat_mul(ins, B_ID_SET),
-        sat_mul(ins, B_GLOBAL_STEP),
+        sat_mul(gst, B_GLOBAL_STEP),
         sat_mul(ins, B_KEY_ENTRY),
         table_bytes(ins),
         sat_mul(dc, B_PLACE),
         // the Hermite normal form
-        sat_mul(units(program), B_VEC),
+        sat_mul(unit_count, B_VEC),
         sat_mul(program.measures.len() as u128, B_INTEGER),
         sat_mul(ROOM_LIMBS as u128, B_LIMB),
     ];
     greatest(&xs)
+}
+
+/// Application occurrences and given row members retain their multiplicities. Two labels
+/// leading to the same definition create different instance paths.
+fn definition_edges(
+    program: &Program,
+    occs: &[Vec<Occurrence>],
+) -> (Vec<Vec<usize>>, Vec<Vec<usize>>) {
+    let n = program.definitions.len();
+    let mut applies: Vec<Vec<usize>> = Vec::new();
+    let mut rows_of: Vec<Vec<usize>> = Vec::new();
+    let mut p = 0;
+    while p < n {
+        applies.push(applied_of(program, &occs[p]));
+        rows_of.push(row_members(program, p));
+        p += 1;
+    }
+    (applies, rows_of)
+}
+
+/// Add one child for each outgoing edge of every parent instance.
+fn extend_sites(edges: &[Vec<usize>], parents: &[u128], base: &[u128]) -> Vec<u128> {
+    let mut next = base.to_vec();
+    let mut p = 0;
+    while p < edges.len() {
+        put_add_all(&mut next, &edges[p], parents[p]);
+        p += 1;
+    }
+    next
+}
+
+/// All site applications below the new rows. A chain of applications visits each
+/// definition at most once in an accepted program.
+fn site_applications(applies: &[Vec<usize>], seeds: &[u128]) -> Vec<u128> {
+    let mut val = zeros(applies.len());
+    let mut k: u128 = 0;
+    let fuel = applies.len() as u128;
+    let mut stable = false;
+    while !stable && k < fuel {
+        let next = extend_sites(applies, &val, seeds);
+        stable = same_counts(&next, &val);
+        val = next;
+        k += 1;
+    }
+    val
+}
+
+/// Instances at paths with at most one more unknown row. The path before its last
+/// zero determines the list, and only applications can follow it. A request never
+/// supplies a positive row below a zero. The concrete sites are counted separately.
+fn site_row_layer(
+    applies: &[Vec<usize>],
+    rows_of: &[Vec<usize>],
+    frames: &[u128],
+    prev: &[u128],
+) -> Vec<u128> {
+    let seeds = extend_sites(rows_of, prev, &zeros(frames.len()));
+    let mut next = site_applications(applies, &seeds);
+    let mut d = 0;
+    while d < frames.len() {
+        next[d] = sat_add(frames[d], next[d]);
+        d += 1;
+    }
+    next
+}
+
+/// `Room.siteFrames`: the distinct instances a supplied factor may visit before
+/// canonicalization. Each position zero consumes one row of the path limit.
+fn site_frames(
+    applies: &[Vec<usize>],
+    rows_of: &[Vec<usize>],
+    frames: &[u128],
+    rows: u128,
+) -> Vec<u128> {
+    let mut val = frames.to_vec();
+    let mut k: u128 = 0;
+    let mut stable = false;
+    while !stable && k < rows {
+        let next = site_row_layer(applies, rows_of, frames, &val);
+        stable = same_counts(&next, &val);
+        val = next;
+        k += 1;
+    }
+    val
+}
+
+/// `Room.pathPlaces`: the places that the paths of supplied amounts may read, for every instance of
+/// every definition (`Room.siteFrames`): the place of each of its applications (`Room.appsOf`) and
+/// the list of each of its row members (`Room.rowLists`).
+fn path_places(program: &Program, occs: &[Vec<Occurrence>], frames: &[u128]) -> u128 {
+    let mut s: u128 = 0;
+    let mut q = 0;
+    while q < program.definitions.len() {
+        let per = sat_add(
+            applied_of(program, &occs[q]).len() as u128,
+            row_members(program, q).len() as u128,
+        );
+        s = sat_add(s, sat_mul(frames[q], per));
+        q += 1;
+    }
+    s
+}
+
+/// `Room.unitPlaces`: the size places of the units that an amount of the shape of the member `l`
+/// of `d` may name (`Hnf.nameableUnits`, the units of `unit_vectors`), one for every instance of
+/// the definition of each (`Room.siteFrames`).
+fn unit_places(ctx: Ctx, frames: &[u128], d: usize, l: usize, dim: &[(usize, i64)]) -> u128 {
+    let u = unit_vectors(ctx, d, l, dim);
+    let mut s: u128 = 0;
+    let mut i = 0;
+    while i < u.units.len() {
+        s = sat_add(s, frames[u.units[i].0]);
+        i += 1;
+    }
+    s
+}
+
+/// The member at the index `i` of `d`: its label, and the places that reading a supplied value of
+/// its type may read (`Room.supRd`, with `paths` the `Room.pathPlaces`).
+fn member_reads(ctx: Ctx, frames: &[u128], paths: u128, d: usize, i: usize) -> (usize, u128) {
+    let m = &ctx.program.definitions[d].members[i];
+    let mut s: u128 = 0;
+    if let Some(dim) = amount_dimension(&m.ty) {
+        s = sat_add(unit_places(ctx, frames, d, m.label, dim), paths);
+    }
+    (m.label, s)
+}
+
+/// `Room.supRd` by definition and label: for each member of each definition, in order, its label
+/// and the places that reading a supplied value of its type may read (`reads_top`): for a member
+/// that holds amounts, the size of every unit an amount may name in every instance, and the
+/// places on the paths (`unit_places`, `path_places`); none for another.
+fn supplied_reads(
+    program: &Program,
+    annotations: &Annotations,
+    occs: &[Vec<Occurrence>],
+    frames: &[u128],
+) -> Vec<Vec<(usize, u128)>> {
+    let tables = tables_of(program, annotations);
+    let request = Request::new();
+    let ctx = Ctx {
+        program,
+        annotations,
+        tables: &tables,
+        request: &request,
+    };
+    let paths = path_places(program, occs, frames);
+    let mut out: Vec<Vec<(usize, u128)>> = Vec::new();
+    let mut d = 0;
+    while d < program.definitions.len() {
+        let mut row: Vec<(usize, u128)> = Vec::new();
+        let mut i = 0;
+        while i < program.definitions[d].members.len() {
+            row.push(member_reads(ctx, frames, paths, d, i));
+            i += 1;
+        }
+        out.push(row);
+        d += 1;
+    }
+    out
+}
+
+#[cfg(test)]
+fn test_supplied_reads(
+    program: &Program,
+    annotations: &Annotations,
+    occs: &[Vec<Occurrence>],
+    frames: &[u128],
+    rows: usize,
+) -> Vec<Vec<(usize, u128)>> {
+    let (applies, rows_of) = definition_edges(program, occs);
+    let sites = site_frames(&applies, &rows_of, frames, rows as u128);
+    supplied_reads(program, annotations, occs, &sites)
+}
+
+/// `1 + Occ.rrOne` of every occurrence of the program with its expression, for the tests of the
+/// query: the runs of the abstract step at a place of the occurrence.
+#[cfg(test)]
+pub(crate) fn run_factors(
+    program: &Program,
+    annotations: &Annotations,
+    occs: &[Vec<Occurrence>],
+    frames: &[u128],
+    rows: usize,
+) -> Vec<(usize, u128)> {
+    test_folds(program, annotations, occs, frames, rows).runs
+}
+
+/// `v` of the concrete count of every occurrence of the program with its expression, for the tests
+/// of the query: the values the record of a place of the occurrence at a concrete frame may hold.
+#[cfg(test)]
+pub(crate) fn concrete_values(
+    program: &Program,
+    annotations: &Annotations,
+    occs: &[Vec<Occurrence>],
+    frames: &[u128],
+    rows: usize,
+) -> Vec<(usize, u128)> {
+    test_folds(program, annotations, occs, frames, rows).values
+}
+
+/// `fa` of the count of every member (`Room.member`), for the tests of the query: the families the
+/// record of a member place may hold.
+#[cfg(test)]
+pub(crate) fn member_families(
+    program: &Program,
+    annotations: &Annotations,
+    occs: &[Vec<Occurrence>],
+    frames: &[u128],
+    rows: usize,
+) -> Vec<Vec<(usize, u128)>> {
+    let sup = test_supplied_reads(program, annotations, occs, frames, rows);
+    let members = member_counts(program, annotations, rows as u128, &sup);
+    let mut out = Vec::new();
+    let mut d = 0;
+    while d < members.len() {
+        let mut row = Vec::new();
+        let mut i = 0;
+        while i < members[d].len() {
+            row.push((members[d][i].0, members[d][i].1.fa));
+            i += 1;
+        }
+        out.push(row);
+        d += 1;
+    }
+    out
+}
+
+/// The folds of the walk of the program outside the regions (tests).
+#[cfg(test)]
+fn test_folds(
+    program: &Program,
+    annotations: &Annotations,
+    occs: &[Vec<Occurrence>],
+    frames: &[u128],
+    rows: usize,
+) -> Folds {
+    let big_n = rows as u128;
+    let sup = test_supplied_reads(program, annotations, occs, frames, rows);
+    let members = member_counts(program, annotations, big_n, &sup);
+    let args = argument_counts(program, annotations, big_n, &members, &sup);
+    let mem_none: Vec<Vec<(usize, u128)>> = Vec::new();
+    let w = Walk {
+        program,
+        annotations,
+        rows: big_n,
+        low: &members,
+        row: &members,
+        arg: &args,
+        reg: false,
+        keys: most_keys(program),
+        e1: 0,
+        mem: &mem_none,
+        mem_max: 0,
+        sup: &sup,
+    };
+    let mut folds = new_folds(program.definitions.len());
+    let mut mem: Vec<Vec<(usize, u128)>> = Vec::new();
+    walk_all(w, frames, false, &mut mem, &mut folds);
+    folds
+}
+
+/// `Room.rd` of a `given` of the member `l` of `d` (`reads`), for the tests of the query.
+#[cfg(test)]
+pub(crate) fn given_reads(
+    program: &Program,
+    annotations: &Annotations,
+    occs: &[Vec<Occurrence>],
+    frames: &[u128],
+    rows: usize,
+    d: usize,
+    l: usize,
+) -> u128 {
+    let sup = test_supplied_reads(program, annotations, occs, frames, rows);
+    let node = Node::Given(l, None);
+    reads(
+        annotations,
+        0,
+        &node,
+        AnnRef::Default,
+        &[],
+        mem_of(&sup, d, l),
+    )
 }
 
 /// The member at the index `i` of `d` is the first with its label, holds amounts, and its unit

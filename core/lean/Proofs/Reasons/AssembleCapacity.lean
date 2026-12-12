@@ -263,7 +263,7 @@ theorem mem_size_root {A : Annotations} {d m u : Nat} {ns : List Nat}
 
 /-- The scope reasons of an expression with the evidence `a` are at paths of `a`. -/
 theorem scopeFails_mem (P : Program) (d : Nat) (e : Expr) (a : Ann) (c : Reason)
-    (hc : P.ScopeFails d e a c) (hw : c.WalksExpression → Ann.Fits a e) :
+    (hc : P.ScopeFails A d e a c) (hw : c.WalksExpression → Ann.Fits a e) :
     ∃ ns, ns ∈ annPaths a ∧ (c = .annotationShape ns ∨ c = .unresolvedName ns ∨
       c = .unknownDefinition ns ∨ c = .duplicateArgument ns ∨ c = .argumentNotGiven ns ∨
       c = .applicationOpen ns) := by

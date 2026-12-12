@@ -8,6 +8,7 @@ use crate::ir::syntax::{Elem, Meas, Op, Ty};
 use crate::math::rationals;
 use crate::plan::measures::{dim, find_member};
 use crate::plan::occurrences::{applications, argument_labels, occurrences, Application};
+use crate::plan::scope::sealed;
 use crate::plan::types::{contains, inst_defs, ty_wf};
 use crate::plan::typing::{Scope, Typer};
 use crate::plan::{member_ann, size_ann};
@@ -17,11 +18,13 @@ pub fn program_root_ok(program: &Program) -> bool {
     program.root < program.definitions.len()
 }
 
-/// What the premises read of the applications of a program: the applications, the labels each
-/// binds, and which members are open to the request: `open[d][m]` holds when the member `m` of the
+/// What the premises read of the applications of a program: the applications, whether each
+/// definition is sealed (`Program.Sealed`), the labels each binds, and which members are open to
+/// the request: `open[d][m]` holds when the member `m` of the
 /// definition `d` is a `given` and `Program.OpenTo` holds of its label in `d`.
 pub struct Facts {
     pub applications: Vec<Application>,
+    pub sealed: Vec<bool>,
     labels: Vec<Vec<usize>>,
     open: Vec<Vec<bool>>,
 }
@@ -111,8 +114,9 @@ fn open_pass(program: &Program, open: &mut [Vec<bool>]) -> bool {
 }
 
 impl Facts {
-    /// `Program.applications` and `Program.OpenTo`, the latter as the least fixed point of its
-    /// three constructors over the members with a `given`, the only members it is asked of.
+    /// `Program.applications`, `Program.Sealed` of every definition (`sealed`) and `Program.OpenTo`,
+    /// the latter as the least fixed point of its three constructors over the members with a
+    /// `given`, the only members it is asked of.
     pub fn new(program: &Program, annotations: &Annotations) -> Facts {
         let apps = applications(program, annotations);
         let mut labels = Vec::new();
@@ -141,8 +145,10 @@ impl Facts {
         while changed {
             changed = open_pass(program, &mut open);
         }
+        let sealed = sealed(program, &apps);
         Facts {
             applications: apps,
+            sealed,
             labels,
             open,
         }

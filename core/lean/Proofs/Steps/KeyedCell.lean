@@ -4,6 +4,7 @@ public import Proofs.Steps.ListsIntern
 public import Proofs.Heap.Complete
 public import Proofs.Heap.InternKeyed
 public import Proofs.Steps.KeyedIndex
+public import Proofs.Bytes.KeyedSize
 
 /-! A table of rows as a value of the heap: `Heap::intern` of a `Keyed` draft with its index
 (`Grew` is that of `Proofs/Steps/ListsIntern.lean`). -/
@@ -77,7 +78,7 @@ theorem kd_values_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap} {ful
 theorem kd_keyed_cell_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (rows : alloc.vec.Vec eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
     (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length + 2 ≤ Usize.max)
-    (hl30 : rows.val.length ≤ 2 ^ 30)
+    (hl30 : rows.val.length ≤ 2 ^ 30) (hvl : vs.val.length ≤ 2 ^ 51)
     (hlay : KeyedLayout heap 0 rows.val (vs.val.map (·.val)))
     (hr : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
     (hlast : ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
@@ -87,7 +88,9 @@ theorem kd_keyed_cell_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap
       ok (some (eval.outcome.Outcome.Val i), heap1) :
       Result ((Option eval.outcome.Outcome) × eval.heap.Heap)) ⦃ r =>
       Grew nodes heap r.2 1 ∧ ∃ table : Usize, r.1 = some (.Val table) ∧
-        ValueRep nodes r.2 table.val (.keyed rl) ⦄ := by
+        ValueRep nodes r.2 table.val (.keyed rl) ∧
+        (r.2 = heap ∨ ∃ c, r.2.cells.val = heap.cells.val ++ [c] ∧
+          table.val = heap.cells.val.length) ⦄ := by
   have hd1 : (alloc.vec.Vec.deref rows).val = rows.val := s1_deref_val _
   have hlt : ∀ j ∈ draftParts (.Keyed (alloc.vec.Vec.deref rows) vs), j < heap.cells.val.length := by
     intro j hj
@@ -96,13 +99,14 @@ theorem kd_keyed_cell_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap
     · exact kd_rows_instance_lt _ _ hr r (by simpa [hd1] using hr')
     · exact kd_values_lt rows.val 0 rl (by simpa using hlay) hr _
         (by simpa using List.mem_map_of_mem (f := fun x : Usize => x.val) hu)
-  have hk : ∃ L, eval.keyed.keyed_index heap (alloc.vec.Vec.deref rows) vs = ok L := by
+  have hk : ∃ L, eval.keyed.keyed_index heap (alloc.vec.Vec.deref rows) vs = ok L ∧
+      KeyedIndexSized L (alloc.vec.Vec.deref rows).val.length := by
     have h2 : (alloc.vec.Vec.deref rows).val.length + 2 ≤ Usize.max := by
       have : 2 ^ 30 + 2 ≤ Usize.max := by scalar_tac
       rw [hd1]; omega
-    obtain ⟨L, hL, -⟩ := spec_imp_exists (kd_keyed_index_spec heap (nodes := nodes)
+    obtain ⟨L, hL, hidx⟩ := spec_imp_exists (kd_keyed_index_spec heap (nodes := nodes)
       (alloc.vec.Vec.deref rows) vs rl (by rw [hd1]; exact hr) hlast h2)
-    exact ⟨L, hL⟩
+    exact ⟨L, hL, hidx.sized⟩
   refine spec_bind (intern_keyed_spec heap (alloc.vec.Vec.deref rows) vs hwf hroom
     (by simpa [DraftValid, hd1] using hlay) hlt hk) ?_
   rintro ⟨i, heap1⟩ ⟨table, h1, hext, hwf', hlen, ⟨c, hc, hv⟩, -, hcase⟩
@@ -110,7 +114,7 @@ theorem kd_keyed_cell_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap
   subst h1
   simp only [uncurry_apply_pair, spec_ok]
   refine ⟨⟨hext, hwf', hlen, fun hs => cellsSmall_intern hs (d := .Keyed (alloc.vec.Vec.deref rows) vs)
-    (by simpa [DraftSmall, hd1] using hl30) ⟨c, hc, hv⟩ hcase⟩, i, rfl, ?_⟩
+    (by simpa [DraftSmall, hd1] using And.intro hl30 hvl) ⟨c, hc, hv⟩ hcase⟩, i, rfl, ?_, hcase⟩
   exact (valueRep_iff_view hc hv).mpr (by simpa [ValueDraftRep, hd1] using kd_rowsMono hext hr)
 
 end Lemma.Proofs

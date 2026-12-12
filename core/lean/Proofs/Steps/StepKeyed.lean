@@ -227,6 +227,29 @@ theorem keys_os_len {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
     have : (rest.length + 1) * (1 + 2 ^ 32) = rest.length * (1 + 2 ^ 32) + (1 + 2 ^ 32) := by ring
     omega
 
+/-- The outcomes of the keys of a table: at most one and the parts of the key of its definition
+(at most `largest`, a planned program) for each element. -/
+theorem keys_os_len_largest {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+    {M : Memo} {ts : List Thunk} {rs : List Place} {os : List Outcome}
+    (h : Keys c M ts rs os) : os.length ≤ ts.length * (1 + largest) := by
+  induction h with
+  | nil => simp
+  | @cons t rest j ps rt rr oks os hf hp hk hr ih =>
+    obtain ⟨D, hD, hm⟩ := (keyPlaces_iff _ _ _).mp hp
+    have h2 := ListKeysProof.mapM_length_some hm
+    have h3 := key_len_le_largest hE hD
+    have h4 := ListKeysProof.gets_length hk
+    simp only [List.length_cons, List.length_append]
+    have : (rest.length + 1) * (1 + largest) = rest.length * (1 + largest) + (1 + largest) := by
+      ring
+    omega
+  | @none t rest o rt rr os hf hn hr ih =>
+    simp only [List.length_cons]
+    have : (rest.length + 1) * (1 + largest) = rest.length * (1 + largest) + (1 + largest) := by
+      ring
+    omega
+
 theorem conflictKeys_length (rl : List (Instance × List Value)) :
     (conflictKeys rl).length ≤ rl.length := by
   unfold conflictKeys
@@ -255,7 +278,12 @@ theorem tailOk_of {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
     intro rl hp
     obtain ⟨h1, -⟩ := ListKeysProof.keys_rows hk xs xs.length rl hxs le_rfl hp
     omega
-  refine ⟨hrows, ?_, hgr xs hxs, hlast xs hxs⟩
+  have hx51 : xs.length ≤ 2 ^ 51 := by
+    have h1 := keys_os_len_largest hE hk
+    have h2 : ts.length * (1 + largest) ≤ 2 ^ 30 * (1 + largest) := Nat.mul_le_mul hn30 le_rfl
+    unfold largest at h1 h2
+    omega
+  refine ⟨hx51, hrows, ?_, hgr xs hxs, hlast xs hxs⟩
   intro rl hp
   have hrl := hrows rl hp
   have hpl := kd_pr_length c.prog xs.length xs rl le_rfl hp

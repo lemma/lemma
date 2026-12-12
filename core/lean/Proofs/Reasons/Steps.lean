@@ -48,7 +48,7 @@ def QSteps (P : Program) (A : Annotations) (L : Limits) : Reason → Prop := fun
 theorem qSteps_iff (P : Program) (A : Annotations) (L : Limits) (c : Reason) :
     QSteps P A L c ↔ ((c = .boundAboveSteps ∧ ¬ P.bound A L.rows ≤ L.steps) ∨
       (c = .boundAboveLongest ∧ ¬ P.bound A L.rows ≤ longest) ∨
-      (c = .roomAboveLimit ∧ ¬ P.queryRoom A L.rows ≤ Room.roomCap) ∨
+      (c = .roomAboveLimit ∧ RankedProgram P A ∧ ¬ P.queryRoom A L.rows ≤ Room.roomCap) ∨
       (∃ d l D m dim, c = .unitSpanTooLarge d l ∧ P.definitions[d]? = some D ∧
         D.member l = some m ∧ Hnf.amountDim m.ty = some dim ∧
         ¬ Hnf.MemberRoom (Hnf.unitVectors P A d l dim) (Hnf.unitTarget P A d l dim))) := by
@@ -68,7 +68,8 @@ theorem steps_reports_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
     (rl : plan.reports.Limits) (hrl : LimitsRep rl L) (sh : plan.Shared)
     (hsh : SharedOccsFrames rp ra P A L sh) (Qt : Reason → Prop)
     (out : alloc.vec.Vec plan.reports.Report) (hcap : Cap out.val.length Qt)
-    (hQt : ∀ c, QSteps P A L c → Qt c) (hroomOk : P.queryRoom A L.rows ≤ Room.roomCap)
+    (hQt : ∀ c, QSteps P A L c → Qt c)
+    (hroomOk : RankedProgram P A → P.queryRoom A L.rows ≤ Room.roomCap)
     (hhnfOk : P.HnfRoom A) :
     plan.steps_reasons.steps_reports rp rl sh plan.reports.Spot.Program out ⦃ out' =>
       ∃ new, out'.val = out.val ++ new ∧ ReasonsAre plan.reports.Rejection.Steps new (QSteps P A L) ⦄ := by
@@ -125,10 +126,10 @@ theorem steps_reports_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
   · rintro (h | h)
     · exact Or.inl h
     · exact Or.inr (Or.inl h)
-  · rintro (h | h | ⟨-, h⟩ | ⟨d, l, D, m, dim, -, hD, hm, hdim, h⟩)
+  · rintro (h | h | ⟨-, hr, h⟩ | ⟨d, l, D, m, dim, -, hD, hm, hdim, h⟩)
     · exact Or.inl h
     · exact Or.inr h
-    · exact absurd hroomOk h
+    · exact absurd (hroomOk hr) h
     · exact absurd (hhnfOk d l D m dim hD hm hdim) h
 
 end Lemma.Link.RS

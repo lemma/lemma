@@ -74,7 +74,7 @@ theorem intern_grew {nodes : List ir.program.Node} (heap : eval.heap.Heap) (d : 
     (hwf : WfHeap nodes heap) (hwe : NeedsExprs d → WfExprs nodes)
     (hroom : heap.cells.val.length + 2 ≤ Usize.max)
     (hp : ∀ j ∈ draftParts d, j < heap.cells.val.length) (hd : DraftValid heap d)
-    (hr : DraftInRange nodes.length d) (hk : KeysFit d) (hs : DraftSmall d) :
+    (hr : DraftInRange nodes.length d) (hk : KeysFit d) (hs : DraftSmall heap.cells.val.length d) :
     eval.heap.Heap.intern heap d ⦃ r => Grew nodes heap r.2 1 ∧
       ∃ c, r.2.cells.val[r.1.val]? = some c ∧ eval.heap.view r.2 c = ok d ⦄ := by
   obtain ⟨id, heap', hint, hext, hwf', hlen, hcell, -, hcase⟩ :=

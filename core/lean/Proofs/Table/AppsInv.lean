@@ -1,6 +1,7 @@
 module
 public import Proofs.Table.Build
 public import Proofs.Encode.IntakeStack
+public import Proofs.Bytes.TableSlots
 
 /-! What the search for the applications of the definitions (`ApplicationSearch` of
 `eval/context.rs`) keeps: the marks of the nodes that the walks of a definition reached
@@ -183,11 +184,13 @@ def KeyPartial (nodes : List ir.program.Node) (R : List (Option Usize × Usize))
   | none => ∀ e, Stamped seen (d + 1) e → ¬ IsAppNamed nodes n e
 
 /-- The table of applications and the applications, while the search is at the definition `d`
-whose roots are `R`, after the walks from the roots before `k`. -/
+whose roots are `R`, after the walks from the roots before `k`; the table, built by inserts alone
+from `KeyTable::new`, has at most `max 16 (4 * entries)` slots. -/
 def TabInv (rp : ir.program.Program) (d : Nat) (R : List (Option Usize × Usize)) (k : Nat)
     (kt : eval.table.KeyTable) (apps : List eval.context.Application) (seen : List Usize) :
     Prop :=
   WfKeyTable kt ∧ apps.length = kt.entries.val.length ∧
+  kt.slots.val.length ≤ max 16 (4 * kt.entries.val.length) ∧
   (∀ a n c, a < d → KeyFinal rp kt apps a n c) ∧
   (∀ a n c, d < a → keyGet kt a n c = none) ∧
   (∀ n c, c ≠ 0 → keyGet kt d n c = none) ∧

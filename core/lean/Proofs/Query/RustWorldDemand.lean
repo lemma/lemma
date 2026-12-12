@@ -5,7 +5,10 @@ public import Proofs.Query.RustPlaceTable
 public import Proofs.Query.RustCanon
 public import Proofs.Query.RustCanonBelow
 public import Proofs.Query.RustDepth
+public import Proofs.Query.RustSearchWit
 public import Proofs.Machine.Roots
+public import Proofs.Query.RustWorldGlobalMemo
+public import Proofs.Query.RustCanonWalkSmall
 
 /-! Part C9a of goal 5, the demand of `core/src/eval/query/world.rs` (proof plan 2.6): the world of
 the Rust as the state of the Lean model of the run (`Proofs/QueryDemandRunLoop.lean`).
@@ -20,6 +23,11 @@ and the table `T` of the roots that `class_root` met, in the order met (the mode
 - the table `classes` holds the first root of `T` of each key of a class (`ClassesRep`), and the table
   `reached` whether `AInstanceAt` reaches the row of a root (`ReachedRep`);
 - the memo of the renamer holds renamed cells (`RenamerRep`, part C4).
+- every place that the runs of the abstract step of a place asked for (`asked`) is one that the place
+  demands, and is finished when the place is neither finished nor waiting (`AllFin`);
+- the table of depths holds least depths (`DepthRep`), and the limits of the world are those of `w`;
+- the memo of the global reads (`globals`, `global_sets`) gives at a member a `Globals` that stands
+  for exactly its global reads (`GlobalsMemo`, part C9d).
 
 The functions of the Rust that this part does not cover are premises, each a named `Prop`: the site
 of a key (`SiteSpec`) and the walk to a root (`WalkSpec`, part C9d). `Renamer::place` and `all_below`
@@ -68,10 +76,28 @@ def ReachedRep (heap : eval.heap.Heap) (w : World) (t : eval.table.KeyTable) : P
     ∃ R dd, PathRep heap a R ∧ w.ctx.evidence.site (Demand.zeroToOne R) = some dd ∧
       (x = 1 ↔ Ren.Reached w R dd)
 
+/-- Every place of `xs` is a place of the table `ps` that is finished. -/
+def AllFin (nodes : List ir.program.Node) (heap : eval.heap.Heap) (W : eval.query.world.World)
+    (ps : List Place) (xs : List eval.outcome.Place) : Prop :=
+  ∀ p ∈ xs, ∃ (ρ : Place) (j : Nat), PlaceRep nodes heap p ρ ∧ ps[j]? = some ρ ∧
+    W.finished.val[j]? = some true
+
+/-- Every place of `xs` is one of `ys`, or a place of the table `ps` that is finished. -/
+def FinOr (nodes : List ir.program.Node) (heap : eval.heap.Heap) (W : eval.query.world.World)
+    (ps : List Place) (xs ys : List eval.outcome.Place) : Prop :=
+  ∀ p ∈ xs, p ∈ ys ∨ ∃ (ρ : Place) (j : Nat), PlaceRep nodes heap p ρ ∧ ps[j]? = some ρ ∧
+    W.finished.val[j]? = some true
+
+theorem finOr_of_allFin {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {W : eval.query.world.World} {ps : List Place} {xs : List eval.outcome.Place}
+    (h : AllFin nodes heap W ps xs) (ys : List eval.outcome.Place) : FinOr nodes heap W ps xs ys :=
+  fun p hp => Or.inr (h p hp)
+
 /-- The world of the Rust is the state of the model: the places of its table `ps`, the roots met
 `T`, the canonical places decided with their swaps, the exact records of the finished places, the
-tables `classes` and `reached`, and the memo of the renamer. `wid` says whether the world widens
-(`query`) or accepts (`must`). -/
+tables `classes` and `reached`, the memo of the renamer, the places asked for, the table of depths,
+the limits and the memo of the global reads. `wid` says whether the world widens (`query`) or
+accepts (`must`). -/
 structure WorldRep (nodes : List ir.program.Node) (heap : eval.heap.Heap)
     (W : eval.query.world.World) (w : World) (wid : Bool) (ps : List Place) (T : List Key) :
     Prop where
@@ -95,6 +121,26 @@ structure WorldRep (nodes : List ir.program.Node) (heap : eval.heap.Heap)
   renamer : RenamerRep nodes heap W.renamer
   swapsLe : ∀ (i : Nat) (π : Place) (v : alloc.vec.Vec eval.query.canon.Swap), ps[i]? = some π →
     W.swaps.val[i]? = some v → v.val.length ≤ (Place.path π).length
+  askedDem : ∀ (i : Nat) (σ : Place) (v : alloc.vec.Vec eval.outcome.Place), ps[i]? = some σ →
+    W.asked.val[i]? = some v → ∀ p ∈ v.val, ∃ ρ, PlaceRep nodes heap p ρ ∧ Demands w σ ρ
+  askedFin : ∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), W.waiting.val[i]? = some false →
+    W.finished.val[i]? = some false → W.asked.val[i]? = some v → AllFin nodes heap W ps v.val
+  depths : DepthRep nodes heap W.depths
+  rowsLimit : W.rows_limit.val = w.rowLimit
+  depthLimit : W.depth_limit.val = w.depthLimit
+  askedNodup : ∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), W.asked.val[i]? = some v →
+    v.val.Nodup
+  globals : GlobalsMemo heap W w ps T
+  /-- A finished place has its canonical place decided (Rust `world.rs`: `finished[id] = true` is
+  set only by `materialize`, reached under `canon[id] = Some(c)`, and by `advance`, after
+  `canonicalize` decided `canon[id]`; no write sets `canon` back to `None`). -/
+  finCanon : ∀ i : Nat, W.finished.val[i]? = some true → ∃ j : Usize, W.canon.val[i]? = some (some j)
+  /-- The canonical place of a finished place is finished (Rust `world.rs`: `advance` sets
+  `finished[id]` after `compute` only when `canon[id] = Some(id)`, and `materialize` only under
+  `canon[id] = Some(c)` with `finished[c]`; no write resets `finished` or changes a decided
+  `canon`). -/
+  canonFin : ∀ (i : Nat) (j : Usize), W.finished.val[i]? = some true →
+    W.canon.val[i]? = some (some j) → W.finished.val[j.val]? = some true
 
 /-! ## `World::new` -/
 
@@ -118,7 +164,8 @@ supplies nothing. -/
 theorem world_new_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w : World)
     (wid : Bool) (ctx : eval.context.Ctx) (kind : eval.query.world.Kind) (rows depth : Usize)
     (hk : kind = .Widening ↔ wid = true)
-    (hreq : kind = .Accepting → ctx.request.entries.val = []) :
+    (hreq : kind = .Accepting → ctx.request.entries.val = []) (hrows : rows.val = w.rowLimit)
+    (hdepth : depth.val = w.depthLimit) :
     eval.query.world.World.new ctx kind rows depth ⦃ W =>
       WorldRep nodes heap W w wid [] [] ∧ W.ctx = ctx ∧ W.kind = kind ∧ W.rows_limit = rows ∧
         W.depth_limit = depth ∧ W.depths.depths.val = [] ⦄ := by
@@ -147,8 +194,9 @@ theorem world_new_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w
   rw [hreq']
   rw [hpt, bind_ok, ht, bind_ok, hrn, bind_ok, hdt, bind_ok, spec_ok]
   have hctx : ({ ctx with request := ctx.request } : eval.context.Ctx) = ctx := rfl
-  refine ⟨⟨hk, hptr, rfl, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, hrnr, ?_⟩, hctx, rfl, rfl, rfl,
-    hdte⟩
+  refine ⟨⟨hk, hptr, rfl, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, hrnr, ?_, ?_, ?_, ?_, hrows,
+    hdepth, ?_, globalsMemo_nil htw hte rfl, fun i h => by simp at h,
+    fun i j h => by simp at h⟩, hctx, rfl, rfl, rfl, hdte⟩
   · intro i h
     simp at h
   · intro i j h
@@ -163,6 +211,15 @@ theorem world_new_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w
     rw [keyGet_nil hte] at h
     cases h
   · intro i π v h
+    simp at h
+  · intro i σ v h
+    simp at h
+  · intro i v h
+    simp at h
+  · intro i n h
+    rw [hdte] at h
+    simp at h
+  · intro i v h
     simp at h
 
 /-! ## Growing the places -/
@@ -285,6 +342,32 @@ theorem getElem?_take_eq {α : Type} {xs ys : List α} (h : ys.take xs.length = 
   rw [← h, List.getElem?_take] at hx
   simpa [hi] using hx
 
+/-- The places asked for stay finished places of the table with a grown heap, more places and the
+finished places kept. -/
+theorem allFin_mono {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
+    (he : HeapExtends heap heap') {W W' : eval.query.world.World} {ps ps' : List Place}
+    (hp : ps <+: ps')
+    (hf : ∀ i : Nat, W.finished.val[i]? = some true → W'.finished.val[i]? = some true)
+    {xs : List eval.outcome.Place} (h : AllFin nodes heap W ps xs) : AllFin nodes heap' W' ps' xs := by
+  intro p hpx
+  obtain ⟨ρ, j, h1, h2, h3⟩ := h p hpx
+  obtain ⟨t, rfl⟩ := hp
+  exact ⟨ρ, j, placeRep_mono (nodesMono_refl nodes) he h1, getElem?_append_of h2, hf j h3⟩
+
+theorem set_true_of {f : List Bool} (i : Nat) {j : Nat} (h : f[j]? = some true) :
+    (f.set i true)[j]? = some true := by
+  by_cases e : i = j
+  · subst e; exact List.getElem?_set_self (List.getElem?_eq_some_iff.mp h).1
+  · rw [List.getElem?_set_ne e]; exact h
+
+theorem of_set_true {f : List Bool} {i j : Nat} {b : Bool} (h : (f.set i true)[j]? = some false)
+    (hb : f[j]? = some b) : f[j]? = some false := by
+  by_cases e : i = j
+  · subst e
+    rw [List.getElem?_set_self (List.getElem?_eq_some_iff.mp hb).1] at h
+    cases h
+  · rw [List.getElem?_set_ne e] at h; exact h
+
 /-- **`World::id`**: the id of a place; a place that the table lacks is added after its places,
 with no decision, no swap and the empty record, and the world stays a world of the model. -/
 theorem world_id_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hn : WfExprs nodes)
@@ -332,7 +415,10 @@ theorem world_id_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hn
     rw [hk] at e0 e1 e2 e3 e4
     refine ⟨ps ++ [π], Or.inr ⟨hm, rfl⟩, by rw [hid]; simp, ?_, ?_,
       List.prefix_append _ _⟩
-    · refine ⟨h.kind, hrep, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, h.classes, h.reached, h.renamer, ?_⟩
+    · refine ⟨h.kind, hrep, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, h.classes, h.reached, h.renamer, ?_, ?_,
+        ?_, h.depths, h.rowsLimit, h.depthLimit, ?_,
+        globalsMemo_mono (heapExtends_refl heap) (List.prefix_append _ _) (List.prefix_refl _) h.globals, ?_,
+        ?_⟩
       · show c.val.length = _; rw [e0]; simp [h.canonLen]
       · show s.val.length = _; rw [e1]; simp [h.swapsLen]
       · show f.val.length = _; rw [e2]; simp [h.finishedLen]
@@ -397,6 +483,78 @@ theorem world_id_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hn
           simp only [List.getElem_replicate] at this
           rw [← this.2]
           simp [alloc.vec.Vec.new]
+      · intro i ρ v hρ hv
+        change a.val[i]? = some v at hv
+        rw [e4] at hv
+        by_cases hlt : i < ps.length
+        · rw [List.getElem?_append_left (by rw [h.askedLen]; exact hlt)] at hv
+          rw [List.getElem?_append_left hlt] at hρ
+          exact h.askedDem i ρ v hρ hv
+        · rw [List.getElem?_append_right (by rw [h.askedLen]; omega)] at hv
+          have := (List.getElem?_eq_some_iff.mp hv)
+          simp only [List.getElem_replicate] at this
+          rw [← this.2]
+          simp [alloc.vec.Vec.new]
+      · intro i v hwi hfi hv
+        change a.val[i]? = some v at hv
+        change wt.val[i]? = some false at hwi
+        change f.val[i]? = some false at hfi
+        rw [e4] at hv
+        rw [e3] at hwi
+        rw [e2] at hfi
+        by_cases hlt : i < ps.length
+        · rw [List.getElem?_append_left (by rw [h.askedLen]; exact hlt)] at hv
+          rw [List.getElem?_append_left (by rw [h.waitingLen]; exact hlt)] at hwi
+          rw [List.getElem?_append_left (by rw [h.finishedLen]; exact hlt)] at hfi
+          refine allFin_mono (heapExtends_refl heap) (List.prefix_append _ _) (fun j hj => ?_)
+            (h.askedFin i v hwi hfi hv)
+          show f.val[j]? = some true
+          rw [e2]; exact getElem?_append_of hj
+        · rw [List.getElem?_append_right (by rw [h.askedLen]; omega)] at hv
+          have := (List.getElem?_eq_some_iff.mp hv)
+          simp only [List.getElem_replicate] at this
+          rw [← this.2]
+          intro p hp
+          simp [alloc.vec.Vec.new] at hp
+      · intro i v hv
+        change a.val[i]? = some v at hv
+        rw [e4] at hv
+        by_cases hlt : i < ps.length
+        · rw [List.getElem?_append_left (by rw [h.askedLen]; exact hlt)] at hv
+          exact h.askedNodup i v hv
+        · rw [List.getElem?_append_right (by rw [h.askedLen]; omega)] at hv
+          have := (List.getElem?_eq_some_iff.mp hv)
+          simp only [List.getElem_replicate] at this
+          rw [← this.2]
+          simp [alloc.vec.Vec.new]
+      · intro i hfi
+        change f.val[i]? = some true at hfi
+        rw [e2] at hfi
+        have hlt : i < ps.length := by
+          by_contra hc
+          rw [List.getElem?_append_right (by rw [h.finishedLen]; omega)] at hfi
+          have := (List.getElem?_eq_some_iff.mp hfi)
+          simp only [List.getElem_replicate] at this
+          cases this.2
+        rw [List.getElem?_append_left (by rw [h.finishedLen]; exact hlt)] at hfi
+        obtain ⟨j, hj⟩ := h.finCanon i hfi
+        exact ⟨j, show c.val[i]? = _ by rw [e0]; exact getElem?_append_of hj⟩
+      · intro i j hfi hcj
+        change f.val[i]? = some true at hfi
+        change c.val[i]? = some (some j) at hcj
+        rw [e2] at hfi
+        rw [e0] at hcj
+        have hlt : i < ps.length := by
+          by_contra hc
+          rw [List.getElem?_append_right (by rw [h.finishedLen]; omega)] at hfi
+          have := (List.getElem?_eq_some_iff.mp hfi)
+          simp only [List.getElem_replicate] at this
+          cases this.2
+        rw [List.getElem?_append_left (by rw [h.finishedLen]; exact hlt)] at hfi
+        rw [List.getElem?_append_left (by rw [h.canonLen]; exact hlt)] at hcj
+        show f.val[j.val]? = some true
+        rw [e2]
+        exact getElem?_append_of (h.canonFin i j hfi hcj)
     · refine ⟨pt, c, s, f, wt, a, rfl, ?_, ?_, ?_, ?_, ?_, fun h0 => ?_, ?_, ?_⟩
       · rw [e0]; simp
       · rw [e1]; simp
@@ -494,15 +652,22 @@ theorem worldRep_mono {nodes : List ir.program.Node} {heap heap' : eval.heap.Hea
     (he : HeapExtends heap heap') {W : eval.query.world.World} {w : World} {wid : Bool}
     {ps : List Place} {T : List Key} (h : WorldRep nodes heap W w wid ps T) :
     WorldRep nodes heap' W w wid ps T := by
-  obtain ⟨hk, ⟨t1, t2, t3, t4, t5, t6⟩, c1, c2, c3, c4, c5, hu, hc, hf, hcl, hr, hrn, hsl⟩ := h
+  obtain ⟨hk, ⟨t1, t2, t3, t4, t5, t6⟩, c1, c2, c3, c4, c5, hu, hc, hf, hcl, hr, hrn, hsl, had, haf,
+    hdp, hrl, hdl, hnd, hgl, hfc, hcf⟩ := h
   refine ⟨hk, ⟨t1.imp fun _ _ hp => placeRep_mono (nodesMono_refl nodes) he hp, t2, t3, t4, t5, t6⟩,
     c1, c2, c3, c4, c5, hu, fun i j hij => ?_, fun i π r hπ hfi hr' => ?_,
-    classesRep_mono he hcl, reachedRep_mono he hr, renamerRep_extend he hrn, hsl⟩
+    classesRep_mono he hcl, reachedRep_mono he hr, renamerRep_extend he hrn, hsl,
+    fun i σ v hσ hv p hp => ?_,
+    fun i v h1 h2 h3 => allFin_mono he (List.prefix_refl _) (fun _ h => h) (haf i v h1 h2 h3),
+    QuerySearch.depthRep_extend he hdp, hrl, hdl, hnd,
+    globalsMemo_mono he (List.prefix_refl _) (List.prefix_refl _) hgl, hfc, hcf⟩
   · obtain ⟨π1, π2, v, ks, a1, a2, a3, a4, a5, a6, a7, a8⟩ := hc i j hij
     exact ⟨π1, π2, v, ks, a1, a2, a3, a4.imp fun _ _ hp => ⟨heapExtends_path he hp.1,
       heapExtends_path he hp.2⟩, a5, a6, a7, a8⟩
   · obtain ⟨a, ha, hrep⟩ := hf i π r hπ hfi hr'
     exact ⟨a, recordRep_mono he ha, hrep⟩
+  · obtain ⟨ρ, h1, h2⟩ := had i σ v hσ hv p hp
+    exact ⟨ρ, placeRep_mono (nodesMono_refl nodes) he h1, h2⟩
 
 /-- The table of classes at the key of a root gives the path of its representative, and its class
 is in the table. -/
@@ -820,16 +985,135 @@ theorem keeps_padded {W W' : eval.query.world.World} {k : Nat} (h : Padded W W' 
   · show c.val[i]? = some (some j)
     rw [hc]; exact getElem?_append_of hi
 
-/-- The place `σ` is not finished in a world of the places `ps`: it has no id yet, or its id is not
-finished. -/
-def Unfin (W : eval.query.world.World) (ps : List Place) (σ : Place) : Prop :=
-  ∀ i : Nat, ps[i]? = some σ → W.finished.val[i]? = some false
+/-- `W'` keeps the places asked for of `W` at the ids of `S`. -/
+def AskedKeep (W W' : eval.query.world.World) (S : Nat → Prop) : Prop :=
+  ∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), S i → W.asked.val[i]? = some v →
+    W'.asked.val[i]? = some v
+
+theorem askedKeep_refl (W : eval.query.world.World) (S : Nat → Prop) : AskedKeep W W S :=
+  fun _ _ _ h => h
+
+theorem askedKeep_trans {W W' W'' : eval.query.world.World} {S : Nat → Prop}
+    (h : AskedKeep W W' S) (h' : AskedKeep W' W'' S) : AskedKeep W W'' S :=
+  fun i v hi hv => h' i v hi (h i v hi hv)
+
+theorem askedKeep_sub {W W' : eval.query.world.World} {S S' : Nat → Prop}
+    (h : AskedKeep W W' S) (hs : ∀ i, S' i → S i) : AskedKeep W W' S' :=
+  fun i v hi hv => h i v (hs i hi) hv
+
+theorem askedKeep_same {W W' : eval.query.world.World} (h : W'.asked = W.asked) (S : Nat → Prop) :
+    AskedKeep W W' S :=
+  fun _ _ _ hv => by rw [h]; exact hv
+
+theorem askedKeep_padded {W W' : eval.query.world.World} {k : Nat} (h : Padded W W' k)
+    (S : Nat → Prop) : AskedKeep W W' S := by
+  obtain ⟨t, c, s, f, wt, a, rfl, -, -, -, -, ha, -⟩ := h
+  intro i v _ hv
+  show a.val[i]? = some v
+  rw [ha]; exact getElem?_append_of hv
+
+/-- `Keeps`, and the places asked for are kept. -/
+def KeepsA (W W' : eval.query.world.World) : Prop :=
+  Keeps W W' ∧ AskedKeep W W' (fun _ => True)
+
+theorem keepsA_same {W W' : eval.query.world.World} (h1 : W'.finished = W.finished)
+    (h2 : W'.canon = W.canon) (h3 : W'.waiting = W.waiting) (h4 : W'.wanted = W.wanted)
+    (h5 : W'.asked = W.asked) : KeepsA W W' :=
+  ⟨keeps_same h1 h2 h3 h4, askedKeep_same h5 _⟩
+
+theorem keepsA_refl (W : eval.query.world.World) : KeepsA W W :=
+  ⟨keeps_refl W, askedKeep_refl W _⟩
+
+theorem keepsA_trans {W W' W'' : eval.query.world.World} (h : KeepsA W W') (h' : KeepsA W' W'') :
+    KeepsA W W'' :=
+  ⟨keeps_trans h.1 h'.1, askedKeep_trans h.2 h'.2⟩
+
+theorem keepsA_padded {W W' : eval.query.world.World} {k : Nat} (h : Padded W W' k) :
+    KeepsA W W' :=
+  ⟨keeps_padded h, askedKeep_padded h _⟩
+
+/-- `W'` keeps the record of every place finished in `W`. -/
+def RecKeep (W W' : eval.query.world.World) : Prop :=
+  ∀ (i : Nat) (r : eval.query.table.Record), W.finished.val[i]? = some true →
+    W.table.records.val[i]? = some r → W'.table.records.val[i]? = some r
+
+/-- The memo of the global reads (`globals`, `global_sets`) is kept. Of the functions of the
+world, only `World::global_reads_of` writes it (world.rs, at the end of each of its two branches
+that compute), and no function of the world calls `global_reads` or `global_reads_of` (only the
+machine and `global_places` call `global_reads`), so every function that `global_reads_of` calls,
+the walk among them, keeps it. -/
+def MemoKeep (W W' : eval.query.world.World) : Prop :=
+  W'.globals = W.globals ∧ W'.global_sets = W.global_sets
+
+theorem MemoKeep.refl (W : eval.query.world.World) : MemoKeep W W := ⟨rfl, rfl⟩
+
+theorem MemoKeep.trans {W W' W'' : eval.query.world.World} (a : MemoKeep W W')
+    (b : MemoKeep W' W'') : MemoKeep W W'' :=
+  ⟨b.1.trans a.1, b.2.trans a.2⟩
+
+/-- `KeepsA`, the records of the finished places, and the memo of the global reads. -/
+def KeepsR (W W' : eval.query.world.World) : Prop :=
+  KeepsA W W' ∧ RecKeep W W' ∧ MemoKeep W W'
+
+theorem recKeep_same {W W' : eval.query.world.World}
+    (h : W'.table.records = W.table.records) : RecKeep W W' :=
+  fun _ _ _ hr => by rw [h]; exact hr
+
+theorem keepsR_refl (W : eval.query.world.World) : KeepsR W W :=
+  ⟨keepsA_refl W, recKeep_same rfl, MemoKeep.refl W⟩
+
+theorem keepsR_trans {W W' W'' : eval.query.world.World} (h : KeepsR W W') (h' : KeepsR W' W'') :
+    KeepsR W W'' :=
+  ⟨keepsA_trans h.1 h'.1, fun i r hf hr => h'.2.1 i r (h.1.1.1 i hf) (h.2.1 i r hf hr),
+    h.2.2.trans h'.2.2⟩
+
+theorem keepsR_same {W W' : eval.query.world.World} (h1 : W'.finished = W.finished)
+    (h2 : W'.canon = W.canon) (h3 : W'.waiting = W.waiting) (h4 : W'.wanted = W.wanted)
+    (h5 : W'.asked = W.asked) (h6 : W'.table.records = W.table.records)
+    (h7 : W'.globals = W.globals) (h8 : W'.global_sets = W.global_sets) : KeepsR W W' :=
+  ⟨keepsA_same h1 h2 h3 h4 h5, recKeep_same h6, h7, h8⟩
+
+/-- `RecKeep` through a world that keeps the finished places. -/
+theorem recKeep_trans {W W' W'' : eval.query.world.World} (h : RecKeep W W')
+    (hf : ∀ i : Nat, W.finished.val[i]? = some true → W'.finished.val[i]? = some true)
+    (h' : RecKeep W' W'') : RecKeep W W'' :=
+  fun i r hi hr => h' i r (hf i hi) (h i r hi hr)
+
+/-- Setting the record of an id not finished in `W0` keeps the records of `W0`. -/
+theorem recKeep_set {W0 W W' : eval.query.world.World} (h : RecKeep W0 W) {i0 : Nat}
+    {r0 : eval.query.table.Record} (hf0 : W0.finished.val[i0]? = some false)
+    (ht : W'.table.records.val = W.table.records.val.set i0 r0) : RecKeep W0 W' := by
+  intro i r hi hr
+  have hne : i0 ≠ i := by
+    rintro rfl
+    rw [hf0] at hi
+    cases hi
+  rw [ht, List.getElem?_set_ne hne]
+  exact h i r hi hr
+
+theorem keepsR_padded {W W' : eval.query.world.World} {k : Nat} (h : Padded W W' k) :
+    KeepsR W W' := by
+  refine ⟨keepsA_padded h, fun i r _ hr => ?_, ?_⟩
+  · obtain ⟨t, c, s, f, wt, a, rfl, -, -, -, -, -, -, -, ht⟩ := h
+    exact getElem?_take_eq ht hr
+  · obtain ⟨t, c, s, f, wt, a, rfl, -⟩ := h
+    exact MemoKeep.refl W
+
+/-- A miss identifies a physical slot. `recall` interns its argument before testing
+the finished flag, even when it returns immediately. -/
+structure Unfin (W : eval.query.world.World) (ps : List Place) (σ : Place) : Prop where
+  mem : σ ∈ ps
+  flag : ∀ i : Nat, ps[i]? = some σ → W.finished.val[i]? = some false
+
+instance {W : eval.query.world.World} {ps : List Place} {σ : Place} :
+    CoeFun (Unfin W ps σ) (fun _ => ∀ i : Nat, ps[i]? = some σ → W.finished.val[i]? = some false) :=
+  ⟨Unfin.flag⟩
 
 /-- **Premise (part C9d): the walk to a root.** From a world of the model, `walk` (not `wild`) gives
 the instances that `AInstanceAt` reaches at the root, or a place on the walk (`WalkDem`) whose record
 it needs, which is not finished (`recall` gave `Err`); the heap grows, the world stays a world of the model with more places and the same roots
 met, and its context and tables `classes` and `reached` are kept, and what `ensure` relies on
-(`Keeps`). With room for `g` of the load,
+(`Keeps`), and the places asked for (`KeepsA`). With room for `g` of the load,
 the load grows to at most that. The world is of the context `ctx` (the walk reads its program,
 evidence and request), whose request stands for the request of `w` on the heap. -/
 def WalkSpec (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (w : World) (wid : Bool)
@@ -839,7 +1123,8 @@ def WalkSpec (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (w : World)
     WfHeap nodes heap → WorldRep nodes heap W w wid ps T →
     PathRep heap root.val R → g (load W heap ps) + 2 ≤ Usize.max →
     eval.query.world.World.walk W heap root false ⦃ r =>
-      HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ r.2.1.ctx = W.ctx ∧ Keeps W r.2.1 ∧
+      HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ (CellsSmall heap → CellsSmall r.2.2) ∧
+      r.2.1.ctx = W.ctx ∧ KeepsR W r.2.1 ∧
       r.2.1.classes = W.classes ∧ r.2.1.reached = W.reached ∧
       ∃ ps', ps <+: ps' ∧ load r.2.1 r.2.2 ps' ≤ g (load W heap ps) ∧
       WorldRep nodes r.2.2 r.2.1 w wid ps' T ∧
@@ -854,7 +1139,8 @@ theorem worldRep_reached {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (h : WorldRep nodes heap W w wid ps T) {t : eval.table.KeyTable} (ht : ReachedRep heap w t) :
     WorldRep nodes heap { W with reached := t } w wid ps T :=
   ⟨h.kind, h.table, h.canonLen, h.swapsLen, h.finishedLen, h.waitingLen, h.askedLen, h.undecided,
-    h.canon, h.finished, h.classes, ht, h.renamer, h.swapsLe⟩
+    h.canon, h.finished, h.classes, ht, h.renamer, h.swapsLe, h.askedDem, h.askedFin, h.depths,
+    h.rowsLimit, h.depthLimit, h.askedNodup, h.globals, h.finCanon, h.canonFin⟩
 
 /-- `KeyTable::insert` into the table `reached` of whether the row of a root is reached. -/
 theorem reached_insert {heap : eval.heap.Heap} {w : World} {t : eval.table.KeyTable}
@@ -905,7 +1191,8 @@ theorem root_reached_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hroom : stepF g (stepF g (load W heap ps)) + 2 ≤ Usize.max)
     (hroomR : W.reached.entries.val.length + 2 ≤ Usize.max) :
     eval.query.world.World.root_reached W heap root dd ⦃ r =>
-      HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ r.2.1.ctx = W.ctx ∧ Keeps W r.2.1 ∧
+      HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ (CellsSmall heap → CellsSmall r.2.2) ∧
+      r.2.1.ctx = W.ctx ∧ KeepsR W r.2.1 ∧
       r.2.1.classes = W.classes ∧
       r.2.1.reached.entries.val.length ≤ W.reached.entries.val.length + 1 ∧
       ∃ ps', ps <+: ps' ∧
@@ -921,7 +1208,7 @@ theorem root_reached_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   | some x =>
     rw [spec_ok]
     have hS := grows_stepF hg
-    refine ⟨heapExtends_refl _, hw, rfl, keeps_refl W, rfl, Nat.le_succ _, ps, List.prefix_refl _,
+    refine ⟨heapExtends_refl _, hw, id, rfl, keepsR_refl W, rfl, Nat.le_succ _, ps, List.prefix_refl _,
       le_trans (hS.2 _) (hS.2 _), h, ?_⟩
     have hk : keyGet W.reached root.val 0 0 = some x.val := by simpa using ho.symm
     obtain ⟨-, -, hx1, R', dd', hR', hs', hiff⟩ := h.reached.2 _ _ _ _ hk
@@ -941,7 +1228,7 @@ theorem root_reached_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     have hL0 : load W heap ps ≤ stepF g (load W heap ps) := hS.2 _
     have hL1 := hS.2 (stepF g (load W heap ps))
     have hcl : heap.cells.val.length ≤ load W heap ps := by unfold load; omega
-    obtain ⟨target, heap1, hmk, hext1, hlen1, hw1, htgt, -⟩ :=
+    obtain ⟨target, heap1, hmk, hext1, hlen1, hw1, htgt, hsm1, -⟩ :=
       gv_make_instance (Lemma.Machine.gvInternAt_of hn) hw (by omega)
         (dl := dd.val) ⟨rfl, hddl⟩ hp
     have hk1 := hK.2.2.1 heap dd root dd.val R hw (by omega) ⟨rfl, hddl⟩ hp
@@ -959,12 +1246,13 @@ theorem root_reached_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       le_trans (hg.1 hld1) (le_stepF _)
     step with hwalk W heap1 ps T root R rfl (gv_requestRep_ext hext1 hreq) hw1 h1
       (pathRep_mono hext1 hp) (by omega) as
-      ⟨r, W1, heap2, hext2, hw2, hctx, hkp, hcls, hrch, ps', hps', hlen2, h2, hres⟩
+      ⟨r, W1, heap2, hext2, hw2, hsm2, hctx, hkp, hcls, hrch, ps', hps', hlen2, h2, hres⟩
+    have hsm12 : CellsSmall heap → CellsSmall heap2 := fun h => hsm2 (hsm1 h)
     cases r with
     | Err q =>
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      exact ⟨heapExtends_trans hext1 hext2, hw2, hctx, hkp, hcls, by rw [hrch]; omega, ps', hps',
+      exact ⟨heapExtends_trans hext1 hext2, hw2, hsm12, hctx, hkp, hcls, by rw [hrch]; omega, ps', hps',
         by omega, h2, hres⟩
     | Ok val =>
       rw [branch_ok', bind_ok]
@@ -995,7 +1283,8 @@ theorem root_reached_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           hroom2) ?_
         rintro ⟨added, kt3⟩ ⟨hkt3, hkl⟩
         refine (spec_ok _).mpr ?_
-        refine ⟨heapExtends_trans hext1 hext2, hw2, hctx, keeps_trans hkp (keeps_same rfl rfl rfl rfl),
+        refine ⟨heapExtends_trans hext1 hext2, hw2, hsm12, hctx,
+          keepsR_trans hkp (keepsR_same rfl rfl rfl rfl rfl rfl rfl rfl),
           hcls, by rw [← hrch]; exact hkl, ps',
           hps', hlen2.trans hgm, worldRep_reached h2 hkt3, ?_⟩
         show true = decide (Ren.Reached w R dd.val)
@@ -1006,7 +1295,8 @@ theorem root_reached_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           (by simp only [← hiff]; simp [hf]) hroom2) ?_
         rintro ⟨added, kt3⟩ ⟨hkt3, hkl⟩
         refine (spec_ok _).mpr ?_
-        refine ⟨heapExtends_trans hext1 hext2, hw2, hctx, keeps_trans hkp (keeps_same rfl rfl rfl rfl),
+        refine ⟨heapExtends_trans hext1 hext2, hw2, hsm12, hctx,
+          keepsR_trans hkp (keepsR_same rfl rfl rfl rfl rfl rfl rfl rfl),
           hcls, by rw [← hrch]; exact hkl, ps',
           hps', hlen2.trans hgm, worldRep_reached h2 hkt3, ?_⟩
         show false = decide (Ren.Reached w R dd.val)
@@ -1139,6 +1429,12 @@ theorem map_zeroToOne (k : Key) : k.map QueryCanon.zeroToOne = Demand.zeroToOne 
   refine List.map_congr_left (fun s _ => ?_)
   rcases s with l | n | (_ | j) <;> simp [QueryCanon.zeroToOne]
 
+theorem ins_prefix (w : World) (T : List Key) (R : Key) : T <+: ins w T R := by
+  unfold ins
+  split
+  · exact List.prefix_refl _
+  · exact List.prefix_append _ _
+
 /-- A world with another table `classes` that holds the roots met with one more. -/
 theorem worldRep_classes {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {W : eval.query.world.World} {w : World} {wid : Bool} {ps : List Place} {T : List Key}
@@ -1149,13 +1445,16 @@ theorem worldRep_classes {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     fun i j hij => by
       obtain ⟨π1, π2, v, ks, a1, a2, a3, a4, a5, a6, a7, a8⟩ := h.canon i j hij
       exact ⟨π1, π2, v, ks, a1, a2, a3, a4, a5, a6, a7, done_ins a8⟩,
-    h.finished, ht, h.reached, h.renamer, h.swapsLe⟩
+    h.finished, ht, h.reached, h.renamer, h.swapsLe, h.askedDem, h.askedFin, h.depths,
+    h.rowsLimit, h.depthLimit, h.askedNodup,
+    globalsMemo_mono (heapExtends_refl heap) (List.prefix_refl _) (ins_prefix w T R) h.globals,
+    h.finCanon, h.canonFin⟩
 
 /-- **`World::class_root`**: the representative of the class of a root, the first root met of its
 key (`firstMet` of the roots met with it); or a place on the walk to the root whose record the walk
 needs. The site of the root exists and, when the world widens, its row is reached (else the Rust
 panics). -/
-theorem class_root_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+theorem class_root_small_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hn : WfExprs nodes) {w : World} {wid : Bool} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hw : WfHeap nodes heap)
     {W : eval.query.world.World} (hwalk : WalkSpec nodes W.ctx w wid g)
@@ -1170,7 +1469,8 @@ theorem class_root_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hroomR : W.reached.entries.val.length + 2 ≤ Usize.max)
     (hroomT : T.length + 2 ≤ Usize.max) :
     eval.query.world.World.class_root W heap root ⦃ r =>
-      HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ r.2.1.ctx = W.ctx ∧ Keeps W r.2.1 ∧
+      HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ (CellsSmall heap → CellsSmall r.2.2) ∧
+      r.2.1.ctx = W.ctx ∧ KeepsR W r.2.1 ∧
       r.2.1.reached.entries.val.length ≤ W.reached.entries.val.length + 1 ∧
       ∃ ps', ps <+: ps' ∧
       load r.2.1 r.2.2 ps' ≤ stepF g (stepF g (stepF g (load W heap ps))) ∧
@@ -1188,11 +1488,11 @@ theorem class_root_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   have hL2 := hS.2 (stepF g (stepF g (load W heap ps)))
   have hcl : heap.cells.val.length ≤ load W heap ps := by unfold load; omega
   have hsg := stepF_ge g (load W heap ps)
-  have hz := spec_and (zero_to_one_spec heap hw root R hp (by omega))
+  have hz := spec_and (zero_to_one_small_spec heap hw root R hp (by omega))
     (hK.2.1 heap root R hw hp (by omega))
   refine spec_bind hz ?_
-  rintro ⟨one, heap1⟩ ⟨⟨hext1, hw1, hone, hlen1⟩, hk1⟩
-  simp only [uncurry_apply_pair] at hext1 hw1 hone hlen1 hk1 ⊢
+  rintro ⟨one, heap1⟩ ⟨⟨hext1, hw1, hone, hlen1, hsm1⟩, hk1⟩
+  simp only [uncurry_apply_pair] at hext1 hw1 hone hlen1 hsm1 hk1 ⊢
   have hgk : g (heap.cells.val.length + kidsSum heap heap.cells.val.length) ≤
       g (load W heap ps) := hg.1 (by unfold load; omega)
   have hld1 : load W heap1 ps ≤ stepF g (load W heap ps) := by
@@ -1215,14 +1515,15 @@ theorem class_root_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         stepF g (stepF g (stepF g (load W heap ps))) := hS.1 (hS.1 hld1)
     step with root_reached_spec hn hg hK hw1 hwalk (gv_requestRep_ext hext1 hreq)
       (worldRep_mono hext1 h) hp1 hdd (hol d rfl)
-      (by omega) hroomR as ⟨r, W1, heap2, hext2, hw2, hctx, hkp, hcls, hrl, ps', hps', hlen2, h2,
-        hres⟩
+      (by omega) hroomR as ⟨r, W1, heap2, hext2, hw2, hsm2, hctx, hkp, hcls, hrl, ps', hps', hlen2,
+        h2, hres⟩
     have hext12 := heapExtends_trans hext1 hext2
+    have hsm12 : CellsSmall heap → CellsSmall heap2 := fun h => hsm2 (hsm1 h)
     cases r with
     | Err q =>
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      exact ⟨hext12, hw2, hctx, hkp, hrl, ps', hps', by omega, h2, hres⟩
+      exact ⟨hext12, hw2, hsm12, hctx, hkp, hrl, ps', hps', by omega, h2, hres⟩
     | Ok val =>
       simp only at hres
       subst hres
@@ -1246,7 +1547,8 @@ theorem class_root_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         refine spec_bind hget ?_
         rintro o ⟨x, rfl, hx⟩
         simp only [spec_ok]
-        exact ⟨hext12, hw2, hctx, keeps_trans hkp (keeps_same rfl rfl rfl rfl), hrl, ps', hps',
+        exact ⟨hext12, hw2, hsm12, hctx, keepsR_trans hkp (keepsR_same rfl rfl rfl rfl rfl rfl rfl rfl), hrl,
+          ps', hps',
           le_trans hlen2 hgm, worldRep_classes h2 hkt, hx⟩
       · simp only [decide_eq_false hR, Bool.false_eq_true, ↓reduceIte, bind_ok]
         step with classes_insert hcl2 hp2 (hkey 0#usize (by simp [hR]) (by simp)) hroomT as
@@ -1254,7 +1556,36 @@ theorem class_root_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         refine spec_bind hget ?_
         rintro o ⟨x, rfl, hx⟩
         simp only [spec_ok]
-        exact ⟨hext12, hw2, hctx, keeps_trans hkp (keeps_same rfl rfl rfl rfl), hrl, ps', hps',
+        exact ⟨hext12, hw2, hsm12, hctx, keepsR_trans hkp (keepsR_same rfl rfl rfl rfl rfl rfl rfl rfl), hrl,
+          ps', hps',
           le_trans hlen2 hgm, worldRep_classes h2 hkt, hx⟩
+
+/-- **`World::class_root`** (`class_root_small_spec` without the cells kept small). -/
+theorem class_root_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hn : WfExprs nodes) {w : World} {wid : Bool} {g : Nat → Nat} (hg : Grows g)
+    (hK : KidsSpec nodes g) (hw : WfHeap nodes heap)
+    {W : eval.query.world.World} (hwalk : WalkSpec nodes W.ctx w wid g)
+    (hreq : RequestRep heap W.ctx.request w.ctx.req)
+    (hsite : SiteSpec nodes W.ctx w) {ps : List Place} {T : List Key}
+    (h : WorldRep nodes heap W w wid ps T) {root : Usize} {R : Key}
+    (hp : PathRep heap root.val R)
+    (hex : ∃ dd, w.ctx.evidence.site (Demand.zeroToOne R) = some dd)
+    (hwid : wid = true → ∀ dd, w.ctx.evidence.site (Demand.zeroToOne R) = some dd →
+      Ren.Reached w R dd)
+    (hroom : stepF g (stepF g (stepF g (load W heap ps))) + 2 ≤ Usize.max)
+    (hroomR : W.reached.entries.val.length + 2 ≤ Usize.max)
+    (hroomT : T.length + 2 ≤ Usize.max) :
+    eval.query.world.World.class_root W heap root ⦃ r =>
+      HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ r.2.1.ctx = W.ctx ∧ KeepsR W r.2.1 ∧
+      r.2.1.reached.entries.val.length ≤ W.reached.entries.val.length + 1 ∧
+      ∃ ps', ps <+: ps' ∧
+      load r.2.1 r.2.2 ps' ≤ stepF g (stepF g (stepF g (load W heap ps))) ∧
+      match r.1 with
+      | .Ok x => WorldRep nodes r.2.2 r.2.1 w wid ps' (ins w T R) ∧
+          PathRep r.2.2 x.val (firstMet w (ins w T R) R)
+      | .Err q => WorldRep nodes r.2.2 r.2.1 w wid ps' T ∧
+          ∃ σ, PlaceRep nodes r.2.2 q σ ∧ WalkDem w (ToRoot R) σ ∧ Unfin r.2.1 ps' σ ⦄ :=
+  spec_mono (class_root_small_spec hn hg hK hw hwalk hreq hsite h hp hex hwid hroom hroomR hroomT)
+    fun _ h => ⟨h.1, h.2.1, h.2.2.2⟩
 
 end Lemma.Link.QueryWorld

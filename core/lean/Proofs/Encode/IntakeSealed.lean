@@ -152,7 +152,7 @@ theorem sealed_agree {nodes : List ir.program.Node} (self : eval.context.Ctx)
         | some pr =>
           obtain ⟨o', e⟩ := pr
           obtain ⟨l, x, hx, hev, _⟩ := hs1 o' e rfl
-          have hApp := (Evidence.ofPlan_application hca.nodup _ _ _ _).mp hev
+          have hApp := (Evidence.ofPlan_application hca.shaped hca.nodup _ _ _ _).mp hev
           obtain ⟨D, _, r, _, _, o2, _, _, hoe, f, args, rfl⟩ := hApp
           obtain ⟨fr, nr, ars, hnode, hars⟩ := exprRep_apply_args hx
           have hlt2 : e.val < self.program.exprs.nodes.val.length :=

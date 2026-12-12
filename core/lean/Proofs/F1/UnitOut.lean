@@ -268,11 +268,12 @@ theorem unit_product_spec (sizes : Slice math.rationals.Rational) (exps : Slice 
     simp only [spec_ok]
     exact hr
 
-/-- The loop of `sizes_of`. -/
+/-- The loop of `sizes_of`; in every state the sizes are at most the values read (a size is pushed
+only with the read of its value). -/
 theorem sizes_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
     {xs : List Value} (hvs : ValuesRep nodes heap vs xs) (count : Usize)
     (sizes : alloc.vec.Vec math.rationals.Rational) (ok1 : Bool) (i : Usize)
-    (hi : i.val ≤ xs.length)
+    (hi : i.val ≤ xs.length) (hsz : sizes.val.length ≤ i.val)
     (hok : ok1 = true → vs.val.length = count.val ∧ ∃ qs,
       List.Forall₂ (fun x q => numOf x = some q ∧ 0 < q) (xs.take i.val) qs ∧
       List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
@@ -282,27 +283,27 @@ theorem sizes_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
       (r.2 = true → ∃ qs, qsOf xs count.val = some qs ∧
         List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
           Rational.Valid r ∧ Rational.toQ r = q ∧ 0 < q) r.1.val qs) ∧
-      (r.2 = false → qsOf xs count.val = none) ⦄ := by
+      (r.2 = false → qsOf xs count.val = none) ∧ r.1.val.length ≤ xs.length ⦄ := by
   have hlen := hvs.length_eq
   simp only [List.length_map] at hlen
   unfold eval.units.sizes_of_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec math.rationals.Rational × Bool × Usize) =>
       xs.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ xs.length ∧
+    (inv := fun q => q.2.2.val ≤ xs.length ∧ q.1.val.length ≤ q.2.2.val ∧
       (q.2.1 = true → vs.val.length = count.val ∧ ∃ qs,
         List.Forall₂ (fun x q => numOf x = some q ∧ 0 < q) (xs.take q.2.2.val) qs ∧
         List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
           Rational.Valid r ∧ Rational.toQ r = q ∧ 0 < q) q.1.val qs) ∧
       (q.2.1 = false → qsOf xs count.val = none))
-  · rintro ⟨w, o, j⟩ ⟨hj, hok', hbad'⟩
-    simp only at hj hok' hbad' ⊢
+  · rintro ⟨w, o, j⟩ ⟨hj, hwj, hok', hbad'⟩
+    simp only at hj hwj hok' hbad' ⊢
     unfold eval.units.sizes_of_loop.body
     have hl1 := Slice.len_val vs
     cases o with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      exact ⟨(fun h => absurd h (by simp)), fun _ => hbad' rfl⟩
+      exact ⟨(fun h => absurd h (by simp)), fun _ => hbad' rfl, by omega⟩
     | true =>
       simp only [↓reduceIte]
       obtain ⟨hcount, qs, hq1, hq2⟩ := hok' rfl
@@ -327,7 +328,7 @@ theorem sizes_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
           simp only [bind_ok]
           step as ⟨j1, hj1⟩
           have hj1v : j1.val = j.val + 1 := by scalar_tac
-          refine ⟨by omega, (fun h => absurd h (by simp)), fun _ => qsOf_none_of_bad hx (Or.inl hn), by omega⟩
+          refine ⟨by omega, by omega, (fun h => absurd h (by simp)), fun _ => qsOf_none_of_bad hx (Or.inl hn), by omega⟩
         | some q =>
           rw [hn] at ho1
           obtain ⟨r', rfl, hrv, hrq⟩ := ho1
@@ -340,7 +341,7 @@ theorem sizes_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
               have := hzb.mp hz'; rw [hrq] at this; rw [this]; exact lt_irrefl 0
             step as ⟨j1, hj1⟩
             have hj1v : j1.val = j.val + 1 := by scalar_tac
-            refine ⟨by omega, (fun h => absurd h (by simp)), fun _ => qsOf_none_of_bad hx (Or.inr ⟨q, hn, hq0⟩), by omega⟩
+            refine ⟨by omega, by omega, (fun h => absurd h (by simp)), fun _ => qsOf_none_of_bad hx (Or.inr ⟨q, hn, hq0⟩), by omega⟩
           · simp only [hz', Bool.false_eq_true, ↓reduceIte, hng, bind_ok]
             by_cases hng' : ng = true
             · simp only [hng', ↓reduceIte]
@@ -348,7 +349,7 @@ theorem sizes_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
                 have := hngb.mp hng'; rw [hrq] at this; exact not_lt.mpr this.le
               step as ⟨j1, hj1⟩
               have hj1v : j1.val = j.val + 1 := by scalar_tac
-              refine ⟨by omega, (fun h => absurd h (by simp)), fun _ => qsOf_none_of_bad hx (Or.inr ⟨q, hn, hq0⟩), by omega⟩
+              refine ⟨by omega, by omega, (fun h => absurd h (by simp)), fun _ => qsOf_none_of_bad hx (Or.inr ⟨q, hn, hq0⟩), by omega⟩
             · simp only [hng', Bool.false_eq_true, ↓reduceIte]
               have hqpos : 0 < q := by
                 rcases lt_trichotomy 0 q with h | h | h
@@ -366,7 +367,8 @@ theorem sizes_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
               step as ⟨w1, hw1⟩
               step as ⟨j1, hj1⟩
               have hj1v : j1.val = j.val + 1 := by scalar_tac
-              refine ⟨by omega, fun _ => ⟨hcount, qs ++ [q], ?_, ?_⟩, (fun h => absurd h (by simp)), by omega⟩
+              refine ⟨by omega, by simp [hw1]; omega, fun _ => ⟨hcount, qs ++ [q], ?_, ?_⟩,
+                (fun h => absurd h (by simp)), by omega⟩
               · rw [hj1v, htake]
                 exact f1_forall₂_snoc hq1 ⟨hn, hqpos⟩
               · rw [hw1]
@@ -374,12 +376,12 @@ theorem sizes_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
       · have hjl : ¬ j < Slice.len vs := by scalar_tac
         simp only [hjl, ↓reduceIte, spec_ok]
         have hjn : j.val = xs.length := by omega
-        refine ⟨fun _ => ⟨qs, ?_, hq2⟩, (fun h => absurd h (by simp))⟩
+        refine ⟨fun _ => ⟨qs, ?_, hq2⟩, (fun h => absurd h (by simp)), by omega⟩
         rw [qsOf_eq_some]
         rw [hjn, List.take_length] at hq1
         have hql := hq1.length_eq
         exact ⟨hq1, by omega⟩
-  · exact ⟨hi, hok, hbad⟩
+  · exact ⟨hi, hsz, hok, hbad⟩
 
 theorem sizes_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
     {xs : List Value} (hvs : ValuesRep nodes heap vs xs) (count : Usize) :
@@ -394,7 +396,7 @@ theorem sizes_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs
   unfold eval.units.sizes_of
   have hl1 := Slice.len_val vs
   step with sizes_of_loop_spec hvs count (alloc.vec.Vec.new math.rationals.Rational)
-    (decide (Slice.len vs = count)) 0#usize (by simp) (by
+    (decide (Slice.len vs = count)) 0#usize (by simp) (by simp [alloc.vec.Vec.new]) (by
       intro h
       have : Slice.len vs = count := by simpa using h
       refine ⟨by have := congrArg UScalar.val this; simpa [Slice.len_val] using this, [], by simp, by simp [alloc.vec.Vec.new]⟩) (by
@@ -409,7 +411,7 @@ theorem sizes_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs
         have hsl : vs.length = vs.val.length := rfl
         apply hne
         apply UScalar.eq_of_val_eq
-        omega) as ⟨sizes, ok1, hr1, hr2⟩
+        omega) as ⟨sizes, ok1, hr1, hr2, _⟩
   cases ok1 with
   | true =>
     obtain ⟨qs, hq, hrep⟩ := hr1 rfl
@@ -499,7 +501,9 @@ theorem unit_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
             (eval.heap.Requirement.WithinExactLimit op)
             (Cause.beyondExact.requirement (opIr op) xs) := rfl
-        step with s1_raise hp hT rfl hwf hW.1 (by omega) hsm hfr hreq as ⟨o2, heap2, h1, h2, h3, h4, h5⟩
+        step with s1_raise hp hT rfl hwf hW.1 (by omega) hsm hfr hreq
+          (by simp [Cause.requirement, HeapSpec.ReqSmall, HeapSpec.reqValueLens])
+          as ⟨o2, heap2, h1, h2, h3, h4, h5⟩
         exact ⟨⟨h1, h2, h3, fun _ => h4⟩, h5⟩
 
 end Lemma.Link.F1

@@ -1,6 +1,7 @@
 module
 public import Proofs.Steps.RigidStep
 public import Proofs.QueryAbsStepSim
+public import Proofs.QueryOutcomeProgressScope
 
 /-! Part S3 of proof plan q5 (the memo of witnesses): in a world of a plan (`Hyp`: the widening world
 and the accepting world), a memo of witnesses of
@@ -47,13 +48,23 @@ theorem witness_top_of_present {c : Ctx} {ρ : Place} {a : ARep} {m : Mode} {o :
           exact finalWitness_notPresent c ρ hp
       · exact hval p ho
 
+/-- A boolean is typed at a place that every scope of the place types boolean. -/
+theorem outAll_bool_scoped {w : World} {π : Place} {x : Bool}
+    (hb : ∀ d Γ ns a, PlaceTyW w.ctx.prog A π d Γ ns a → ∀ T, TypedP w.ctx.prog Γ π.expr T →
+      T = .elem .boolean) :
+    OutAll w A π (.bool x) :=
+  outAll_of fun d Γ ns a hP T hT => by
+    rw [hb d Γ ns a hP T hT]
+    exact ValTyW.scalar (E := .boolean) trivial
+
 /-- **A witness that is a value is typed** in a world of a plan, at a good place: by `mayOut_ok` when
 it is not rigid, by `pinned_typed` when the place may have no `present` source, and as a boolean of
 the mode `cond` at a place of the type boolean. -/
 theorem witness_typed {w : World} (H : Hyp w A L) {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a)
     (hg : GoodP w A ρ) (c' : Ctx) (m : Mode)
     (hcond : m = .cond → MayBePresent w ρ →
-      ∀ Γ T, TypedP w.ctx.prog Γ ρ.expr T → T = .elem .boolean)
+      ∀ d Γ ns a, PlaceTyW w.ctx.prog A ρ d Γ ns a → ∀ T, TypedP w.ctx.prog Γ ρ.expr T →
+        T = .elem .boolean)
     {v : Value} (ho : .val v ∈ witnesses c' ρ a.rep m) : OutAll w A ρ v := by
   obtain ⟨x, hx, -, hxe⟩ := witness_real h c' m ho
   rw [hxe v rfl] at hx
@@ -84,9 +95,9 @@ theorem witness_typed {w : World} (H : Hyp w A L) {ρ : Place} {a : ARec} (h : A
     rcases ho with ho | ho | ho | ho
     · simp [presentWitness, Ctx.raise] at ho
     · cases ho
-      exact outAll_bool (hcond rfl hp)
+      exact outAll_bool_scoped (hcond rfl hp)
     · cases ho
-      exact outAll_bool (hcond rfl hp)
+      exact outAll_bool_scoped (hcond rfl hp)
     · exact absurd ho hparts
 
 /-- **The memo of witnesses is typed** (`MemoTyW`) in a world of a plan: a memo whose entries are
@@ -97,11 +108,29 @@ theorem memoTyW_witnesses {w : World} (H : Hyp w A L) (c' : Ctx)
     (hW : WitMemo c' R m rs M) (hdom : ∀ ρ x, M ρ = some x → ρ ∈ rs)
     (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, GoodP w A ρ)
     (hcond : m = .cond → ∀ ρ ∈ rs, MayBePresent w ρ →
-      ∀ Γ T, TypedP w.ctx.prog Γ ρ.expr T → T = .elem .boolean) :
+      ∀ d Γ ns a, PlaceTyW w.ctx.prog A ρ d Γ ns a → ∀ T, TypedP w.ctx.prog Γ ρ.expr T →
+        T = .elem .boolean) :
     MemoTyW w.ctx.prog A M := by
   intro ρ v hv
   have hρ := hdom ρ _ hv
   exact witness_typed H (hA ρ hρ) (hg ρ hρ) c' m (fun hm => hcond hm ρ hρ) (hW ρ hρ _ hv)
+
+/-- **The memo of witnesses is typed when the places read in the mode `cond` are conditions**: a
+place read that may have a `present` source is typed boolean in one of its scopes; then every scope
+of it types it boolean (`ScopeSkel.place_boolean`), which discharges `hcond` of
+`memoTyW_witnesses`. -/
+theorem memoTyW_witnesses_of_place {w : World} (H : Hyp w A L) (c' : Ctx)
+    {R : Place → ARec} {m : Mode} {rs : List Place} {M : Memo}
+    (hW : WitMemo c' R m rs M) (hdom : ∀ ρ x, M ρ = some x → ρ ∈ rs)
+    (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, GoodP w A ρ)
+    (hcond : m = .cond → ∀ ρ ∈ rs, MayBePresent w ρ →
+      ∃ d0 Γ0 ns0 a0, PlaceTyW w.ctx.prog A ρ d0 Γ0 ns0 a0 ∧
+        Typed w.ctx.prog Γ0 ρ.expr (.elem .boolean)) :
+    MemoTyW w.ctx.prog A M :=
+  memoTyW_witnesses H c' hW hdom hA hg fun hm ρ hρ hp => by
+    obtain ⟨d0, Γ0, ns0, a0, h0, t0⟩ := hcond hm ρ hρ hp
+    obtain ⟨-, hF⟩ := hg ρ hρ
+    exact ScopeSkel.place_boolean hF h0 t0
 
 /-- **The memo of witnesses of a search not in the mode `cond` is typed**: `search` of `astep.rs`
 reads in the mode `cond` only for `choose`, `and` and `or`, at whose places no field of `StepSide`

@@ -98,6 +98,25 @@ theorem one_read_spec (p : eval.outcome.Place) :
   unfold eval.steps_lists.one_read
   exact one_place_spec p
 
+/-- The initial map lookup returns its operand and exactly the original heap. -/
+theorem step_map_empty_memo {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap}
+    {memo : eval.outcome.Memo} {place : eval.outcome.Place} {a b : Usize} {s : eval.outcome.Stepped}
+    (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Map a b))
+    (hm : MemoEntriesRep ctx.program.exprs.nodes.val heap memo [])
+    (hs : eval.steps.step ctx heap memo place 0#usize = .ok (s, heap')) : heap' = heap := by
+  obtain ⟨idx, hi, hfind⟩ := spec_imp_exists (MemoSpec.index_of_spec memo
+    { frame := place.frame, expr := a } hm.2)
+  have he := List.forall₂_nil_right_iff.mp hm.1
+  cases idx with
+  | none =>
+    rw [step_eq_map hn] at hs
+    simp [eval.steps_lists.step_map, eval.steps_lists.list_operand, eval.reads.get, hi,
+      core.option.Option.map] at hs
+    exact hs.2.symm
+  | some i =>
+    obtain ⟨e, he', -⟩ := hfind
+    simp [he] at he'
+
 theorem step_map_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (a b : Usize)
     (Φ : Frame) (le be : Expr) (hmemo : MemoReads nodes heap memo es)

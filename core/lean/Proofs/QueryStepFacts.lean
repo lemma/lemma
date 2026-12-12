@@ -689,9 +689,7 @@ section
 namespace QuerySimGiven
 theorem application_apply {c : Ctx} {d n : Nat} {l : Option Nat} {e : Expr}
     (h : c.evidence.application d n = some (l, e)) : ∃ f args, e = .apply f n args := by
-  have hs : c.prog.ApplicationAt c.ann d n l e := Program.application_at h
-  obtain ⟨D, -, r, -, -, o, -, -, -, f, args, he⟩ := hs
-  exact ⟨f, args, he⟩
+  exact (Program.application_apply h).2
 end QuerySimGiven
 end
 

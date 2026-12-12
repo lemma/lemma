@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryRenameOpen
+public import Proofs.QueryRenameWorld
 
 /-! `MayRead'` of a place of the regions under the swap of two roots of one class, both ways
 (design A.7, revision 3): a read inside the regions is renamed with the place, and the global reads
@@ -68,11 +69,6 @@ theorem shape_swap {c : Ctx} {d l : Nat} {rv : ReqVal} {f : Key × Nat × Nat ×
       rcases List.mem_cons.mp hy with rfl | hy
       · exact hx'
       · exact hi y hy
-
-/-- A global read is a read. -/
-theorem openRead_mayRead {w : World} {π ρ : Place} (h : OpenRead w π ρ) : MayRead' w π ρ := by
-  obtain ⟨Φ, l, fb, D, m, rv, f, us, rfl, hb, hD, hm, hs, hsh, hf, hu, hρ⟩ := h
-  exact .step (M := fun _ => none) (.openReads hb hD hm hs hsh hf hu) (fun _ _ _ h => by cases h) hρ
 
 section Class
 

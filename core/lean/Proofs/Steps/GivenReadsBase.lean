@@ -81,7 +81,7 @@ theorem gvr_wrong (hRaise : GvRaise) {ctx : eval.context.Ctx} {heap : eval.heap.
   simp only [bind_ok]
   obtain ⟨o, heap', hr, hext, hlen, hcs', hwf', ho⟩ :=
     hRaise ctx heap c s.frame Φ (.Shape s.ty) (.shape Tm) ⟨hP, hWP, hwf, hδ, hT⟩ hS.1
-      (show TyRep s.ty Tm from hS.2.2.2.2.2) hroom hcs
+      (show TyRep s.ty Tm from hS.2.2.2.2.2) (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens]) hroom hcs
   rw [hr]
   simp only [bind_ok]
   exact ⟨o, heap', rfl, hext, hlen, hcs', hwf', ho⟩

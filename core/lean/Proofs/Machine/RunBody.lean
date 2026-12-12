@@ -146,9 +146,9 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
         have hof := Memo.ofEntries_of_mem hA.ans.1 (List.mem_of_getElem? hx)
         rw [hxp, hnone] at hof
         cases hof
-      step with MemoSpec.push_spec memo
+      step with Lemma.Bytes.push_slots_spec memo
         ({ place := p.place, outcome := o } : eval.outcome.Entry) hm.2.2 hnew
-        (by rw [hmlen]; omega) as ⟨m', hv, hix⟩
+        (by rw [hmlen]; omega) as ⟨m', hv, hix, hsadd⟩
       have hsi1h : StackInv ctx c L heap1 m' stack1 ps'
           E.length := stackInv_mono hsi1' hext1 (by rw [hv]; exact List.prefix_append _ _)
       have hentry : EntryRep ctx.program.exprs.nodes.val heap1
@@ -178,7 +178,9 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
       have hSes2 : supSum c (es ++ [(⟨p', o', rs'⟩ : Entry)]) ≤ 2 ^ 40 :=
         le_trans (supSum_le_ref hA2.ans.1 hA2.sub) hSupE
       have hl2 : (es ++ [(⟨p', o', rs'⟩ : Entry)]).length = es.length + 1 := by simp
-      have henv2 := stepEnv_extend henv hext1 hwf1 hmemo hA2.ans (show HeapRoom heap1 by unfold HeapRoom; have := hA2.height; have := Abs.length_lt hA; omega) hcs1
+      have hmd2 : Lemma.Bytes.MemoDoubled m' :=
+        henv.doubled.push hm.2.2 hv hsadd (by rw [hmlen]; omega)
+      have henv2 := stepEnv_extend henv hext1 hwf1 hmemo hA2.ans (show HeapRoom heap1 by unfold HeapRoom; have := hA2.height; have := Abs.length_lt hA; omega) hcs1 hmd2
       have hmeas : (E.length - (memo.entries.val ++ [({ place := p.place, outcome := o } :
             eval.outcome.Entry)]).length) * (E.length + 1) + (E.length - stack1.top.val) <
           (E.length - memo.entries.val.length) * (E.length + 1) + (E.length - stack.top.val) := by
@@ -238,7 +240,8 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
         generalize es.length - es0.length = n at hgrow ⊢
         omega
       refine ⟨⟨es, πq :: p' :: ps', j :: i0 :: is', hext01, hgrow2,
-        stepEnv_extend henv hext1 hwf1 hm1 hA.ans (show HeapRoom heap1 by unfold HeapRoom; have := hA'.height; have := Abs.length_lt hA; omega) hcs1, hA',
+        stepEnv_extend henv hext1 hwf1 hm1 hA.ans (show HeapRoom heap1 by unfold HeapRoom; have := hA'.height; have := Abs.length_lt hA; omega) hcs1
+          henv.doubled, hA',
         stackInv_push2 (p := { p with cursor := k' }) (q := { place := q, cursor := 0#usize })
           hsi1h (placeMono hext1 hprep')
           (CursorFrom.need hcur' henv.step hprep' hst (HeapSpec.heapExtends_refl _) (List.prefix_refl _))

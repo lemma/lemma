@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.AcyclicBuild
 public import Proofs.Plan.ScopeBase
 
-/-! `acyclic` of `core/src/plan/scope.rs`: the search from one definition. The stack holds a
+/-! `reached` of `core/src/plan/scope.rs`: the search from one definition. The stack holds a
 definition once, as it is marked when it is pushed; what is marked is what the search reached. -/
 
 @[expose] public section
@@ -161,7 +161,7 @@ theorem ac_visit_loop {n : Nat} {S : Nat → List Nat} (successors : Slice (allo
   · exact ⟨hk, hinv, h1, h2, h3⟩
 
 /-- The search from one definition: what is marked at the end is what is reached. -/
-theorem ac_bfs_loop {n : Nat} {S : Nat → List Nat} (successors : alloc.vec.Vec (alloc.vec.Vec Usize))
+theorem ac_bfs_loop {n : Nat} {S : Nat → List Nat} (successors : Slice (alloc.vec.Vec Usize))
     (hs : successors.val.length = n)
     (hSucc : ∀ d, d < n → ∃ w, successors.val[d]? = some w ∧ w.val.map (·.val) = S d)
     (hSn : ∀ d, d < n → ∀ y ∈ S d, y < n) (start : Usize)
@@ -171,10 +171,10 @@ theorem ac_bfs_loop {n : Nat} {S : Nat → List Nat} (successors : alloc.vec.Vec
     (h2 : ∀ y ∈ stack.val.map (·.val), Relation.TransGen (fun a b => b ∈ S a) start.val y)
     (h3 : ∀ i, i < next.val → ∀ x, (stack.val.map (·.val))[i]? = some x →
       ∀ y ∈ S x, y ∈ stack.val.map (·.val)) :
-    plan.scope.acyclic_loop2_loop1 successors seen stack next ⦃ r =>
+    plan.scope.reached_loop1 successors seen stack next ⦃ r =>
       r.val.length = n ∧
       ∀ y, y < n → (r.val[y]? = some true ↔ Relation.TransGen (fun a b => b ∈ S a) start.val y) ⦄ := by
-  unfold plan.scope.acyclic_loop2_loop1
+  unfold plan.scope.reached_loop1
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec Bool × alloc.vec.Vec Usize × Usize) => n - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ q.2.1.val.length ∧ AcInv n q.1 q.2.1 ∧
@@ -184,7 +184,7 @@ theorem ac_bfs_loop {n : Nat} {S : Nat → List Nat} (successors : alloc.vec.Vec
         ∀ y ∈ S x, y ∈ q.2.1.val.map (·.val))
   · rintro ⟨sn, stk, j⟩ ⟨hj, hi, hA, hB, hC⟩
     simp only at hj hi hA hB hC ⊢
-    unfold plan.scope.acyclic_loop2_loop1.body
+    unfold plan.scope.reached_loop1.body
     have hlenstk := ac_stack_len hi
     by_cases hjl : j.val < stk.val.length
     · have hjl' : j < alloc.vec.Vec.len stk := (vec_len_lt stk j).mpr hjl
@@ -196,12 +196,7 @@ theorem ac_bfs_loop {n : Nat} {S : Nat → List Nat} (successors : alloc.vec.Vec
       have hxn : x.val < n := hi.2.1 x (List.mem_of_getElem? hx)
       have hxmem : x.val ∈ stk.val.map (·.val) := List.mem_of_getElem? hxv
       step as ⟨next1, hnext1⟩
-      have hsl : (alloc.vec.Vec.deref successors).val.length = n := by
-        rw [scopeA_deref_val]; exact hs
-      have hsucc' : ∀ d, d < n → ∃ w, (alloc.vec.Vec.deref successors).val[d]? = some w ∧
-          w.val.map (·.val) = S d := by
-        intro d hd; rw [scopeA_deref_val]; exact hSucc d hd
-      have hvisit := ac_visit_loop (S := S) (alloc.vec.Vec.deref successors) hsl hsucc' hSn x hxn stk
+      have hvisit := ac_visit_loop (S := S) successors hs hSucc hSn x hxn stk
         sn stk 0#usize (by simp) hi (by simp) (fun y hy => Or.inl hy) (List.prefix_refl _)
       unfold plan.scope.visit_successors
       step with hvisit as ⟨sn1, stk1, hi1, hv1, hv2, hv3⟩
@@ -247,5 +242,34 @@ theorem ac_bfs_loop {n : Nat} {S : Nat → List Nat} (successors : alloc.vec.Vec
       rw [(hi.2.2.2 y hyn)]
       exact ⟨hB y, hcomp y⟩
   · exact ⟨hnext, hinv, h1, h2, h3⟩
+
+/-- `reached`: what is marked is what the definition `start` reaches, in one step or more. -/
+theorem ac_reached {n : Nat} {S : Nat → List Nat} (successors : Slice (alloc.vec.Vec Usize))
+    (hs : successors.val.length = n)
+    (hSucc : ∀ d, d < n → ∃ w, successors.val[d]? = some w ∧ w.val.map (·.val) = S d)
+    (hSn : ∀ d, d < n → ∀ y ∈ S d, y < n) (start : Usize) (hstart : start.val < n) :
+    plan.scope.reached successors start ⦃ r =>
+      r.val.length = n ∧
+      ∀ y, y < n → (r.val[y]? = some true ↔ Relation.TransGen (fun a b => b ∈ S a) start.val y) ⦄ := by
+  unfold plan.scope.reached
+  have hseen0 := ac_seen_loop successors (alloc.vec.Vec.new Bool) 0#usize (by simp)
+    (by simp [alloc.vec.Vec.new])
+  step with hseen0 as ⟨seen, hseen⟩
+  rw [hs] at hseen
+  have hinv0 : AcInv n seen (alloc.vec.Vec.new Usize) := by
+    refine ⟨by simp [hseen], by simp [alloc.vec.Vec.new], by simp [alloc.vec.Vec.new], ?_⟩
+    intro y hy
+    simp [hseen, hy, alloc.vec.Vec.new]
+  have hvisit := ac_visit_loop (S := S) successors hs hSucc hSn start hstart
+    (alloc.vec.Vec.new Usize) seen (alloc.vec.Vec.new Usize) 0#usize (by simp) hinv0 (by simp)
+    (by simp) (List.prefix_refl _)
+  unfold plan.scope.visit_successors
+  step with hvisit as ⟨seen1, stack, hi1, hv1, hv2, hv3⟩
+  exact ac_bfs_loop (S := S) successors hs hSucc hSn start seen1 stack 0#usize (by simp) hi1
+    hv1 (fun y hy => by
+      rcases hv2 y hy with h | h
+      · simp [alloc.vec.Vec.new] at h
+      · exact Relation.TransGen.single h)
+    (fun i' hi' => by simp at hi')
 
 end Lemma.Link

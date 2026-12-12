@@ -8,7 +8,10 @@ public import Proofs.Query.RustSearchLoopAcc
 
 Over the conditions below `m` it reads each condition; an element that may be found (`FA`) gives
 what forcing it may give (`FFound`), read on its own; a condition that may be a violation gives its
-violations (`FViol`). The heap does not change. -/
+violations (`FViol`). The heap does not change. sl-run-21: the room of every join comes from the
+cells of the heap (`repRep_size_le_cells`: both reps are reps of the heap), not from the sizes of
+the reps joined (`FSz`), which have no bound of their own; the size of the result is still within
+`A.size + FSz`. -/
 
 @[expose] public section
 
@@ -127,7 +130,7 @@ theorem find_read_round {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap
       ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩))
     {A : ARep} {rs : List Place} {T : Outcome → Prop} {m k : Usize} (hkm : k.val < m.val)
     (hm : m.val ≤ As.length)
-    (hroomA : A.size + FSz R ts (foundAt As forced.val) m.val + 2 ≤ Usize.max)
+    (hroomC : 6 * heap.cells.val.length + 2 ≤ Usize.max)
     (hroomR : rs.length + 2 * m.val + 2 ≤ Usize.max)
     {g : eval.query.astep.Gathered}
     (hI : FReadInv nodes heap w R πs ts (foundAt As forced.val) A rs T k.val g) :
@@ -144,7 +147,7 @@ theorem find_read_round {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap
   have hEπ := hEc k.val π hkA hπ
   have hlR := length_readsAdd rs (FReadsL πs ts FA k.val)
   have hlF := fReadsL_length πs ts FA k.val
-  have hFk : FSz R ts FA (k.val + 1) ≤ FSz R ts FA m.val := fSz_mono R ts FA (by omega)
+  have hCc := repRep_size_le_cells hgC.1
   unfold eval.query.astep.lists.find_loop2.body
   have hlt : k < m := by scalar_tac
   simp only [hlt, ↓reduceIte, vec_index_ok _ _ _ hpp, bind_ok]
@@ -194,13 +197,13 @@ theorem find_read_round {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap
       have hfS : ((ts[k.val]?).map (fSize R)).getD 0 = fSize R t := by rw [ht]; rfl
       have hFS : FSz R ts FA (k.val + 1) = FSz R ts FA k.val + fSize R t := by
         simp only [FSz, hFk1, ↓reduceIte, hfS]
-      have hroomJ : C.size + fSize R t + 2 ≤ Usize.max := by omega
       cases t with
       | ready u =>
         obtain ⟨r2, rfl, hr2⟩ := (hfr.2 hab).1 u rfl
         simp only [Std.uncurry_apply_pair]
         obtain ⟨g3, hg3, C3, hg3r, hC3, hC3s⟩ := spec_imp_exists (gathered_join_rep_spec hw hg1r
-          hr2 (by simpa [fSize] using hroomJ) hC (exact_clo (aRep_ofOutcome_exact (.val u))))
+          hr2 (by have := repRep_size_le_cells hr2; omega) hC
+          (exact_clo (aRep_ofOutcome_exact (.val u))))
         rw [hg3, bind_ok]
         refine (spec_ok _).mpr ⟨C3, true, ?_, ?_, ?_⟩
         · rw [hFk1, hπ, ht]
@@ -223,7 +226,7 @@ theorem find_read_round {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap
         obtain ⟨hr2, p2, rfl, hp2⟩ := ((hfr.2 hab).2 e Ψ rfl).2 r2 q rfl
         simp only [Std.uncurry_apply_pair]
         obtain ⟨g3, hg3, C3, hg3r, hC3, hC3s⟩ := spec_imp_exists (gathered_join_rep_spec hw hg1r
-          hr2 (by simpa [fSize] using hroomJ) hC (exact_clo (rep_exact hEe)))
+          hr2 (by have := repRep_size_le_cells hr2; omega) hC (exact_clo (rep_exact hEe)))
         rw [hg3, bind_ok]
         obtain ⟨g4, hg4, hg4r, -⟩ := spec_imp_exists (gathered_read_spec hn hw hg3r hp2
           (by omega))
@@ -267,7 +270,8 @@ theorem find_read_round {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap
       obtain ⟨r1, hr1, hr1v⟩ := spec_imp_exists (violation_rep_spec hra)
       rw [hr1, bind_ok]
       obtain ⟨g3, hg3, C3, hg3r, hC3, hC3s⟩ := spec_imp_exists (gathered_join_rep_spec hw hg2r
-        hr1v (by rw [violationRep_size]; omega) hC2 (violationRep_exact hEπ hmv))
+        hr1v (by have := repRep_size_le_cells hg2r.1; rw [violationRep_size]; omega) hC2
+        (violationRep_exact hEπ hmv))
       rw [hg3, bind_ok, hk1, bind_ok]
       refine (spec_ok _).mpr ⟨g3, k1, rfl, hk1v, C3, true, by rw [← hreads]; exact hg3r, ?_, ?_⟩
       · rw [hk1v]
@@ -299,7 +303,7 @@ theorem find_loop2_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap
       ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩))
     {A : ARep} {rs : List Place} {any : Bool} {T : Outcome → Prop} {m : Usize}
     (hm : m.val ≤ As.length)
-    (hroomA : A.size + FSz R ts (foundAt As forced.val) m.val + 2 ≤ Usize.max)
+    (hroomC : 6 * heap.cells.val.length + 2 ≤ Usize.max)
     (hroomR : rs.length + 2 * m.val + 2 ≤ Usize.max)
     {g : eval.query.astep.Gathered} (hg : GatheredRep nodes heap g A rs any)
     (hA : Exact (Clo T) A) :
@@ -314,7 +318,7 @@ theorem find_loop2_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap
     dsimp only at hk hI ⊢
     by_cases hkm : k.val < m.val
     · apply spec_mono (find_read_round hn hw hp hr hfl hdr hdl hAs hAp hfz hEc hEf hkm hm
-        hroomA hroomR hI)
+        hroomC hroomR hI)
       rintro r ⟨g', k', rfl, hk', hI'⟩
       refine ⟨⟨?_, hI'⟩, ?_⟩ <;> simp only <;> omega
     · unfold eval.query.astep.lists.find_loop2.body

@@ -23,7 +23,7 @@ namespace Rank
 /-- The members and expressions of the applications in a definition. -/
 noncomputable def finCApps (P : Program) (A : Annotations) (d : Nat) : List (Option Nat × Expr) :=
   match P.definitions[d]? with
-  | some D => (D.rootsOf A d).flatMap fun r => (Expr.occ 0 r.2.2 r.2.1).map fun o => (r.1, o.1)
+  | some D => (D.rootsOf A d).flatMap fun r => r.2.1.outside.map fun x => (r.1, x)
   | none => []
 
 /-- The application with a name in a definition, in the evidence of a plan, is one of
@@ -31,11 +31,11 @@ noncomputable def finCApps (P : Program) (A : Annotations) (d : Nat) : List (Opt
 theorem finC_app_mem {P : Program} {A : Annotations} {d n : Nat} {l : Option Nat} {e : Expr}
     (h : (Evidence.ofPlan P A).application d n = some (l, e)) : (l, e) ∈ finCApps P A d := by
   change P.application A d n = some (l, e) at h
-  have hs := Program.application_at h
-  obtain ⟨D, hD, r, hr, hrl, o, ho, -, hoe, -⟩ := hs
+  obtain ⟨D, hD, r, hr, hrl, hx, -⟩ :=
+    Program.mem_applicationsAt_outside.mp (List.mem_of_head? h)
   unfold finCApps
   rw [hD]
-  exact List.mem_flatMap.mpr ⟨r, hr, List.mem_map.mpr ⟨o, ho, by rw [hrl, hoe]⟩⟩
+  exact List.mem_flatMap.mpr ⟨r, hr, List.mem_map.mpr ⟨(l, e).2, hx, by rw [hrl]⟩⟩
 
 /-- A member of a definition is in its list of members, with its label. -/
 theorem finC_member_mem {D : Definition} {l : Nat} {m : MemberDecl} (h : D.member l = some m) :
@@ -201,12 +201,12 @@ end Chains
 /-- (c) The chains of the widening world are at most `finCBound` long. -/
 theorem fin_chainLen_widening {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
     finChainLen (c.widening A L) A (finCBound (c.widening A L)) :=
-  finC_chainLen (ranked_widening hS _) (hS.ann ▸ hS.planned.haccepted.hscope) hS.ann
+  finC_chainLen (ranked_widening hS _) (hS.ann ▸ hS.planned.haccepted.hshaped) (hS.ann ▸ hS.planned.haccepted.hscope) hS.ann
 
 /-- (c) The chains of the accepting world are at most `finCBound` long. -/
 theorem fin_chainLen_accepting {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
     finChainLen (c.accepting A L) A (finCBound (c.accepting A L)) :=
-  finC_chainLen (ranked_accepting hS _) (hS.ann ▸ hS.planned.haccepted.hscope) hS.ann
+  finC_chainLen (ranked_accepting hS _) (hS.ann ▸ hS.planned.haccepted.hshaped) (hS.ann ▸ hS.planned.haccepted.hscope) hS.ann
 
 /-- (c) The chains of the widening world are finitely many. -/
 theorem fin_chains_widening {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :

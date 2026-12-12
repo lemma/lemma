@@ -387,7 +387,7 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
         subst hfb'
         obtain ⟨o2, heap2, hraise, hext2, hlen2, hcs2, hwf2, ho2⟩ :=
           hRaise ctx heap1 c place.frame Φ .Present .present ⟨hP, hWP, hwf1, hδ, hT⟩ hΦ1 trivial
-            (by omega) hcs1
+            (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens]) (by omega) hcs1
         rw [hraise]
         simp only [bind_ok]
         exact gv_concl_of_post rfl (gv_post_present hwf2 harg0 hreqn ho2 (HeapSpec.heapExtends_trans hext1 hext2) hcs2 (by omega))
@@ -451,13 +451,13 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
             Φ Φ.instance l md.ty := ⟨hΦ1, hinst1, rfl, hd, hl, hmr.2.1⟩
         have hE1 := gv_stepEnv_ext hE' hext1 hwf1
         have hroomT : heap1.cells.val.length + rv.cost + 8 < Usize.max := by
-          have := hRm.2 _ _ hreqrv
+          have := hRm.2.1 _ _ hreqrv
           rw [h32] at this
           omega
         have hrs := hTop ctx heap1 c L memo es _ v Φ Φ.instance l md.ty rv hE1 hPd
           (sizeNodes_of_program hP) ⟨D, md, hD, hmmd⟩ hsup hrvrep
           (gv_dimTy_of_wf ((hSet.planned.haccepted.htyped.2.2 _ D hD).2.1 md
-            (List.mem_of_find?_eq_some hmmd)).1) (hRm.2 _ _ hreqrv)
+            (List.mem_of_find?_eq_some hmmd)).1) (hRm.2.1 _ _ hreqrv) (hRm.2.2 _ _ hreqrv)
           hroomT hcs1
         exact gv_concl_supplied hext1 hlen1 harg0 hD hmmd hreqrv hrs
 
@@ -478,7 +478,7 @@ theorem stepRefines_given (hRaise : GvRaise) (hTop : Helper.readsTop)
   obtain ⟨l, fb, rfl⟩ := hg
   have hRm : GvHeapRoom heap c := by
     obtain ⟨-, -, hRepr, -, -, -, -, hRoom, -⟩ := hE
-    refine ⟨?_, fun k rv h => hRepr.2.2.2.2.1 k rv h⟩
+    refine ⟨?_, fun k rv h => hRepr.2.2.2.2.1 k rv h, fun k rv h => (hRepr.2.2.2.1 k rv h).2.2⟩
     unfold HeapRoom at hRoom
     have : (2 : Nat) ^ 40 ≤ 2 ^ 45 := by norm_num
     omega

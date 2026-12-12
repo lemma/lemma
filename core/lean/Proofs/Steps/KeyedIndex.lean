@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.KeyedMarks
+public import Proofs.Bytes.TableSlots
 
 /-! `keyed_index` of `core/src/eval/keyed.rs`: the index of the rows of a table for `lookup`. Every
 row whose parts all match some scalar is in one group (`group_of`), of the key of the hash of its
@@ -110,10 +111,11 @@ structure KdChainOk (ks : List (Nat × Nat × Nat)) (nx : List (Option Nat))
   room : firsts.entries.val.length ≤ n
   get : ∀ a b c, keyGet firsts a b c = (kdGk ks (a, b, c)).head?
   next : ∀ (g : Nat) (hg : g < ks.length), nx[g]? = some (kdSucc (kdChain ks ks[g]) g)
+  slots : firsts.slots.val.length ≤ max 16 (4 * firsts.entries.val.length)
 
 theorem kd_chainOk_init (firsts : eval.table.KeyTable) (h0 : firsts.entries.val = [])
-    (hw : WfKeyTable firsts) : KdChainOk [] [] firsts 0 := by
-  refine ⟨rfl, rfl, hw, by simp [h0], fun a b c => ?_, by simp⟩
+    (hw : WfKeyTable firsts) (hs : firsts.slots.val.length ≤ 16) : KdChainOk [] [] firsts 0 := by
+  refine ⟨rfl, rfl, hw, by simp [h0], fun a b c => ?_, by simp, by omega⟩
   simp [keyGet, h0, kdGk]
 
 /-- A key with no group gets a new group, the first of its chain. -/
@@ -123,7 +125,8 @@ theorem kd_chainOk_alone {ks : List (Nat × Nat × Nat)} {nx : List (Option Nat)
     {firsts' : eval.table.KeyTable} (hw' : WfKeyTable firsts')
     (hn' : firsts'.entries.val.length ≤ firsts.entries.val.length + 1)
     (hg' : ∀ a b c, keyGet firsts' a b c = (keyGet firsts a b c).or
-      (if κ.1 = a ∧ κ.2.1 = b ∧ κ.2.2 = c then some n else none)) :
+      (if κ.1 = a ∧ κ.2.1 = b ∧ κ.2.2 = c then some n else none))
+    (hs' : firsts'.slots.val.length ≤ max 16 (4 * firsts'.entries.val.length)) :
     KdChainOk (ks ++ [κ]) (nx ++ [none]) firsts' (n + 1) := by
   have hgk : kdGk ks κ = [] := by
     have := H.get κ.1 κ.2.1 κ.2.2
@@ -132,7 +135,7 @@ theorem kd_chainOk_alone {ks : List (Nat × Nat × Nat)} {nx : List (Option Nat)
   have hkl := H.len_ks
   have hnl := H.len_next
   have hroom := H.room
-  refine ⟨by simp [hkl], by simp [hnl], hw', by omega, fun a b c => ?_, fun g hg => ?_⟩
+  refine ⟨by simp [hkl], by simp [hnl], hw', by omega, fun a b c => ?_, fun g hg => ?_, hs'⟩
   · rw [hg' a b c, H.get a b c, kd_gk_append]
     by_cases hab : κ.1 = a ∧ κ.2.1 = b ∧ κ.2.2 = c
     · obtain ⟨h1, h2, h3⟩ := hab
@@ -187,7 +190,7 @@ theorem kd_chainOk_after {ks : List (Nat × Nat × Nat)} {nx : List (Option Nat)
     simp only [Option.some.injEq] at this
     rw [this]
     simp [kdSucc]
-  refine ⟨by simp [hkl], by simp [hnl], H.wf, by omega, fun a b c => ?_, fun g hg => ?_⟩
+  refine ⟨by simp [hkl], by simp [hnl], H.wf, by omega, fun a b c => ?_, fun g hg => ?_, H.slots⟩
   · rw [H.get a b c, kd_gk_append]
     by_cases hab : κ = (a, b, c)
     · rw [← hab, hgk]; simp
@@ -448,8 +451,9 @@ theorem kd_group_of_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
       step as ⟨next2, hnext2⟩
       have hroomf : index.firsts.entries.val.length + 2 ≤ Usize.max := by
         have := H.room; omega
-      step with insert_spec index.firsts key (alloc.vec.Vec.len index.groups) H.wf
-        (fun _ => hroomf) as ⟨added, fs2, hins, hwq⟩
+      step with Lemma.Bytes.insert_slots_spec index.firsts key (alloc.vec.Vec.len index.groups) H.wf
+        (fun _ => by omega) as ⟨added, fs2, hins, hwq, hsq⟩
+      have hslq := Lemma.Bytes.Inserted.slots_le hins hsq H.slots
       obtain ⟨hnq, -⟩ := kd_inserted_props hins
       have hgq := keyGet_inserted hins
       simp only at hnq hgq hwq ⊢
@@ -457,7 +461,7 @@ theorem kd_group_of_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
           index.next.val.map (·.map (·.val)) ++ [none] := by simp [hnext2]
       refine ⟨ks ++ [kdTv key], ?_, ?_, Or.inr ⟨hg2, rfl, by simp [hGl]⟩⟩
       · rw [hnx, hg2, List.length_append, List.length_singleton]
-        refine kd_chainOk_alone H hhd hwq hnq (fun a b c => ?_)
+        refine kd_chainOk_alone H hhd hwq hnq (fun a b c => ?_) hslq
         rw [hgq a b c]
         simp [kdTv, hGl]
       · rw [List.getElem?_append_right (by simp; omega)]
@@ -632,12 +636,13 @@ structure KdPlacesOk (rl : List (Instance × List Value)) (K : List Nat)
   get : ∀ a b c, keyGet pidx a b c ≠ none → (a, b) ∈ places
   mem : ∀ m ∈ K, ∀ p, kdSpanAt (kdKeyOf rl m) p = true → ((kdKeyOf rl m).length, p) ∈ places
   lt : ∀ q ∈ places, q.2 < q.1
+  slots : pidx.slots.val.length ≤ max 16 (4 * pidx.entries.val.length)
 
 theorem kd_idxInv_init (nodes : List ir.program.Node) (heap : eval.heap.Heap)
     (rl : List (Instance × List Value)) (firsts : eval.table.KeyTable)
-    (h0 : firsts.entries.val = []) (hw : WfKeyTable firsts) :
+    (h0 : firsts.entries.val = []) (hw : WfKeyTable firsts) (hs : firsts.slots.val.length ≤ 16) :
     KdIdxInv nodes heap rl [] [] [] [] firsts :=
-  ⟨kd_chainOk_init firsts h0 hw, by simp, by simp, by simp, by simp⟩
+  ⟨kd_chainOk_init firsts h0 hw hs, by simp, by simp, by simp, by simp⟩
 
 theorem kd_length_le_flatten {gs : List (List Nat)} (hne : ∀ l ∈ gs, l ≠ []) :
     gs.length ≤ gs.flatten.length := by
@@ -871,13 +876,14 @@ theorem kd_hashIs_of {nodes : List ir.program.Node} {heap : eval.heap.Heap} {P :
 theorem kd_placesOk_succ {rl : List (Instance × List Value)} {K : List Nat}
     {places : List (Nat × Nat)} {pidx : eval.table.KeyTable} {i : Nat}
     (H : KdPlacesOk rl K places pidx i) : KdPlacesOk rl K places pidx (i + 1) :=
-  ⟨H.wf, by have := H.room; omega, by have := H.len; omega, H.get, H.mem, H.lt⟩
+  ⟨H.wf, by have := H.room; omega, by have := H.len; omega, H.get, H.mem, H.lt, H.slots⟩
 
 theorem kd_placesOk_plain {rl : List (Instance × List Value)} {K : List Nat}
     {places : List (Nat × Nat)} {pidx : eval.table.KeyTable} {i : Nat}
     (H : KdPlacesOk rl K places pidx i) {x : Nat} (hx : ∀ p, kdSpanAt (kdKeyOf rl x) p = false) :
     KdPlacesOk rl (K ++ [x]) places pidx (i + 1) := by
-  refine ⟨H.wf, by have := H.room; omega, by have := H.len; omega, H.get, fun m hm p hp => ?_, H.lt⟩
+  refine ⟨H.wf, by have := H.room; omega, by have := H.len; omega, H.get, fun m hm p hp => ?_, H.lt,
+    H.slots⟩
   rw [List.mem_append, List.mem_singleton] at hm
   rcases hm with hm | rfl
   · exact H.mem m hm p hp
@@ -890,6 +896,8 @@ theorem kd_placesOk_span {rl : List (Instance × List Value)} {K : List Nat}
     {key : Usize × Usize × Usize} (hkey : key.1.val = (kdKeyOf rl x).length ∧ key.2.1.val = p ∧
       key.2.2.val = 0)
     {added : Bool} {pidx' : eval.table.KeyTable} (hins : Inserted pidx key 0#usize (added, pidx'))
+    (hsa : added = true →
+      Lemma.Bytes.SlotsAdd pidx.entries.val.length pidx.slots.val.length pidx'.slots.val.length)
     (hw' : WfKeyTable pidx') {places' : List (Nat × Nat)}
     (hp' : places' = if added then places ++ [((kdKeyOf rl x).length, p)] else places) :
     KdPlacesOk rl (K ++ [x]) places' pidx' (i + 1) := by
@@ -909,7 +917,8 @@ theorem kd_placesOk_span {rl : List (Instance × List Value)} {K : List Nat}
       rw [ht] at this
       have := H.get _ _ _ this
       rwa [hkey.1, hkey.2.1] at this
-  refine ⟨hw', by omega, ?_, fun a b c hg => ?_, fun m hm k hk => ?_, fun q hq => ?_⟩
+  refine ⟨hw', by omega, ?_, fun a b c hg => ?_, fun m hm k hk => ?_, fun q hq => ?_,
+    Lemma.Bytes.Inserted.slots_le hins hsa H.slots⟩
   · rw [hp']
     split
     · rw [List.length_append, List.length_singleton]; omega
@@ -1005,7 +1014,8 @@ theorem kd_index_rows_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
     (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
     (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
     (hlast : ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) (hroom : rows.val.length + 2 ≤ Usize.max)
-    (kt : eval.table.KeyTable) (hkt0 : kt.entries.val = []) (hwkt : WfKeyTable kt) :
+    (kt : eval.table.KeyTable) (hkt0 : kt.entries.val = []) (hwkt : WfKeyTable kt)
+    (hks : kt.slots.val.length = 16) :
     eval.keyed.keyed_index_loop0 heap rows vs kt (alloc.vec.Vec.new _) (alloc.vec.Vec.new _)
       (alloc.vec.Vec.new _) kt (alloc.vec.Vec.new _) 0#usize ⦃ r =>
         KdLoopInv nodes heap rl rows.val.length r.1 r.2.1 r.2.2.1 r.2.2.2.1 r.2.2.2.2.1
@@ -1225,10 +1235,10 @@ theorem kd_index_rows_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
               rw [hks] at h1
               omega
             simp only [hne, ↓reduceIte, bind_ok]
-            step with insert_spec index.place_index (Slice.len key, p, 0#usize) 0#usize hwp
-              (fun _ => hroomp) as ⟨q, hins, hw2⟩
+            step with Lemma.Bytes.insert_slots_spec index.place_index (Slice.len key, p, 0#usize)
+              0#usize hwp (fun _ => by omega) as ⟨q, hins, hw2, hsa2⟩
             obtain ⟨added, pidx2⟩ := q
-            simp only at hins hw2 ⊢
+            simp only at hins hw2 hsa2 ⊢
             cases added with
             | true =>
               simp only [uncurry_apply_pair, ↓reduceIte]
@@ -1239,7 +1249,7 @@ theorem kd_index_rows_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
               · rw [hi2, hgs]
                 exact kd_loopInv_join H hkk hrk hC hg (Or.inl ⟨he, hks, hsame⟩)
               · rw [hi2, kd_keptUpto_pos hkk]
-                refine kd_placesOk_span (hpl ▸ HP) hx hpk hkey3 (hpi ▸ hins) hw2 ?_
+                refine kd_placesOk_span (hpl ▸ HP) hx hpk hkey3 (hpi ▸ hins) (hpi ▸ hsa2) hw2 ?_
                 simp [hplaces2, kdPv]; exact hlk.symm
             | false =>
               simp only [uncurry_apply_pair, Bool.false_eq_true, ↓reduceIte, bind_ok]
@@ -1249,17 +1259,17 @@ theorem kd_index_rows_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
               · rw [hi2, hgs]
                 exact kd_loopInv_join H hkk hrk hC hg (Or.inl ⟨he, hks, hsame⟩)
               · rw [hi2, kd_keptUpto_pos hkk]
-                refine kd_placesOk_span (hpl ▸ HP) hx hpk hkey3 (hpi ▸ hins) hw2 ?_
+                refine kd_placesOk_span (hpl ▸ HP) hx hpk hkey3 (hpi ▸ hins) (hpi ▸ hsa2) hw2 ?_
                 simp [hpl]
           · have heq : g = spans.len := by
               apply UScalar.eq_of_val_eq; simp; omega
             simp only [heq, ↓reduceIte]
             have hsl : spans.val.length < Usize.max := by omega
             step as ⟨spans2, hspans2⟩
-            step with insert_spec index.place_index (Slice.len key, p, 0#usize) 0#usize hwp
-              (fun _ => hroomp) as ⟨q, hins, hw2⟩
+            step with Lemma.Bytes.insert_slots_spec index.place_index (Slice.len key, p, 0#usize)
+              0#usize hwp (fun _ => by omega) as ⟨q, hins, hw2, hsa2⟩
             obtain ⟨added, pidx2⟩ := q
-            simp only at hins hw2 ⊢
+            simp only at hins hw2 hsa2 ⊢
             have hsp2 : spans2.val.map (·.map (·.val)) = ks'.map kdSpanOf := by
               rw [hspans2, hks]; simp [hsp, kdSpanOf, kdTv, hi4]
             cases added with
@@ -1272,7 +1282,7 @@ theorem kd_index_rows_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
               · rw [hi2, hgs]
                 exact kd_loopInv_join H hkk hrk hC hg (Or.inr ⟨he, hks, hgn⟩)
               · rw [hi2, kd_keptUpto_pos hkk]
-                refine kd_placesOk_span (hpl ▸ HP) hx hpk hkey3 (hpi ▸ hins) hw2 ?_
+                refine kd_placesOk_span (hpl ▸ HP) hx hpk hkey3 (hpi ▸ hins) (hpi ▸ hsa2) hw2 ?_
                 simp [hplaces2, kdPv]; exact hlk.symm
             | false =>
               simp only [uncurry_apply_pair, Bool.false_eq_true, ↓reduceIte, bind_ok]
@@ -1282,16 +1292,17 @@ theorem kd_index_rows_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
               · rw [hi2, hgs]
                 exact kd_loopInv_join H hkk hrk hC hg (Or.inr ⟨he, hks, hgn⟩)
               · rw [hi2, kd_keptUpto_pos hkk]
-                refine kd_placesOk_span (hpl ▸ HP) hx hpk hkey3 (hpi ▸ hins) hw2 ?_
+                refine kd_placesOk_span (hpl ▸ HP) hx hpk hkey3 (hpi ▸ hins) (hpi ▸ hsa2) hw2 ?_
                 simp [hpl]
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : i.val = rows.val.length := by scalar_tac
       rw [this] at H HP
       exact ⟨ks, H, hsp, HP⟩
   · refine ⟨by simp, [], ?_, by simp [alloc.vec.Vec.new], ?_⟩
-    · simpa [kdKeptUpto, kdGs, alloc.vec.Vec.new] using kd_idxInv_init nodes heap rl kt hkt0 hwkt
+    · simpa [kdKeptUpto, kdGs, alloc.vec.Vec.new] using
+        kd_idxInv_init nodes heap rl kt hkt0 hwkt (by omega)
     · refine ⟨hwkt, by simp [hkt0], by simp [alloc.vec.Vec.new], fun a b c h => ?_, by simp [kdKeptUpto],
-        by simp [alloc.vec.Vec.new]⟩
+        by simp [alloc.vec.Vec.new], by rw [hks, hkt0]; simp⟩
       simp [keyGet, hkt0] at h
 
 
@@ -1658,8 +1669,8 @@ theorem kd_keyed_index_spec (heap : eval.heap.Heap) {nodes : List ir.program.Nod
     (hlast : ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) (hroom : rows.val.length + 2 ≤ Usize.max) :
     eval.keyed.keyed_index heap rows vs ⦃ L => KdIdx nodes heap rows.val.length rl L ⦄ := by
   unfold eval.keyed.keyed_index
-  step with new_spec as ⟨kt, hkt0, hwkt⟩
-  step with kd_index_rows_spec heap rows vs rl hrows hlast hroom kt hkt0 hwkt as
+  step with Lemma.Bytes.table_new_slots_spec as ⟨kt, hkt0, hwkt, hks⟩
+  step with kd_index_rows_spec heap rows vs rl hrows hlast hroom kt hkt0 hwkt hks as
     ⟨kt1, v, v1, v2, kt2, spans, hinv⟩
   obtain ⟨ks, H, hsp, HP⟩ := hinv
   have hkl : ks.length = v.val.length := by

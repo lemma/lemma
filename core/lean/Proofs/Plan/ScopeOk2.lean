@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.ScopeOk
 
-/-! `closed` and `scope_ok` of `core/src/plan/scope.rs`. -/
+/-! `closed`, `closed_below` and `scope_ok` of `core/src/plan/scope.rs`. -/
 
 @[expose] public section
 
@@ -111,21 +111,50 @@ theorem scopeA_apply_dec {nodes : List ir.program.Node} {i : Nat} {e : Expr}
     ((∀ f nm args, n ≠ ir.program.Node.Apply f nm args) ∧ ∀ fl nl ars, e ≠ .apply fl nl ars) := by
   cases h <;> simp_all <;> subst_vars <;> simp_all
 
+/-- `closed_below`: with the decisions of `Program.Sealed`, the application of a definition of the
+program is closed below. -/
+theorem scopeA_closed_below {rp : ir.program.Program} {P : Program} {A : Annotations}
+    (hP : ProgramRep rp P) (sealed : Slice Bool) (hS : SealedRep sealed.val P A)
+    (f : Usize) (hf : f.val < rp.definitions.val.length) (args : Slice ir.program.Argument)
+    (ars : List (Nat × Expr)) (hA : ArgsRep rp.exprs.nodes.val args.val ars) :
+    plan.scope.closed_below rp sealed f args ⦃ r => r = true ↔ P.ClosedBelow A f.val ars ⦄ := by
+  unfold plan.scope.closed_below
+  have hcl := scopeA_closed hP f hf args ars hA
+  step with hcl as ⟨b, hb⟩
+  have hfs : f.val < sealed.val.length := by rw [hS.1, ← hP.1.length_eq]; exact hf
+  obtain ⟨c, hc⟩ : ∃ c, sealed.val[f.val]? = some c := ⟨_, List.getElem?_eq_getElem hfs⟩
+  have hciff := hS.2 f.val c hc
+  cases b with
+  | true =>
+    simp only [↓reduceIte]
+    have hix : Slice.index_usize sealed f = ok c := by simp [Slice.index_usize, hc]
+    rw [hix]
+    simp only [spec_ok]
+    unfold Program.ClosedBelow
+    rw [← hciff]
+    exact ⟨fun h => ⟨hb.mp rfl, h⟩, fun h => h.2⟩
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
+    unfold Program.ClosedBelow
+    exact ⟨fun h => absurd h (by simp), fun h => absurd (hb.mpr h.1) (by simp)⟩
+
 /-- Every occurrence that is an application is of a definition of the program and, in the body of
-a list operator, closed. -/
+a list operator, closed below. -/
 theorem scopeA_scope_ok_loop {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} (hP : ProgramRep rp P) (occs : Slice plan.occurrences.Occurrence)
+    {P : Program} {A : Annotations} (hP : ProgramRep rp P) (sealed : Slice Bool)
+    (hS : SealedRep sealed.val P A) (occs : Slice plan.occurrences.Occurrence)
     (L : List (Expr × Nat × Bool × Ann))
     (hF : List.Forall₂ (OccurrenceRep rp ra) occs.val L) :
-    plan.scope.scope_ok_loop rp occs 0#usize ⦃ r => r = true ↔ ∀ o ∈ L,
+    plan.scope.scope_ok_loop rp sealed occs 0#usize ⦃ r => r = true ↔ ∀ o ∈ L,
       ∀ f n args, o.1 = .apply f n args →
-        f < P.definitions.length ∧ (o.2.2.1 = true → P.Closed f args) ⦄ := by
+        f < P.definitions.length ∧ (o.2.2.1 = true → P.ClosedBelow A f args) ⦄ := by
   unfold plan.scope.scope_ok_loop
   have hl := hF.length_eq
   have hlen := hP.1.length_eq
-  have h := scopeA_all_loop (n := occs.val.length) (plan.scope.scope_ok_loop.body rp occs)
+  have h := scopeA_all_loop (n := occs.val.length) (plan.scope.scope_ok_loop.body rp sealed occs)
     (P := fun j => ∀ o, L[j]? = some o → ∀ f n args, o.1 = .apply f n args →
-        f < P.definitions.length ∧ (o.2.2.1 = true → P.Closed f args)) ?_ ?_ 0#usize (by simp)
+        f < P.definitions.length ∧ (o.2.2.1 = true → P.ClosedBelow A f args)) ?_ ?_ 0#usize
+    (by simp)
   · refine spec_mono h ?_
     intro r hr
     rw [hr]
@@ -165,7 +194,7 @@ theorem scopeA_scope_ok_loop {rp : ir.program.Program} {ra : ir.annotations.Anno
           omega
         by_cases hib : o.in_body = true
         · simp only [hib, ite_true]
-          have hcl := scopeA_closed hP f hfl (alloc.vec.Vec.deref args) ars
+          have hcl := scopeA_closed_below hP sealed hS f hfl (alloc.vec.Vec.deref args) ars
             (by simpa [scopeA_deref_val] using ha)
           step with hcl as ⟨b, hb2⟩
           cases b with

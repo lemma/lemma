@@ -110,9 +110,10 @@ theorem holds_member_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
         E.hin hhas rfl hrep2.2.2.2 ha
       rw [hv]
       simp only [bind_ok]
-      obtain ⟨b, hb, hbi⟩ := E.hy.scopeOk rp ra P A d mr.expr a (alloc.vec.Vec.deref v) dl md.expr
-        (A.member dl ll) E.hin hhas hd (List.getElem?_eq_some_iff.mp hD).1 hrep2.2.2.2 ha
-        (by simpa using hvr)
+      obtain ⟨b, hb, hbi⟩ := E.hy.scopeOk rp ra P A (alloc.vec.Vec.deref sh.facts.sealed) d mr.expr
+        a (alloc.vec.Vec.deref v) dl md.expr (A.member dl ll) E.hin
+        (by simpa using E.hsh.sealed) hhas hd (List.getElem?_eq_some_iff.mp hD).1
+        hrep2.2.2.2 ha (by simpa using hvr)
       exact ⟨b, hb, hbi⟩
     | Ranking =>
       simp only [rejectionIr, Spot.Holds]

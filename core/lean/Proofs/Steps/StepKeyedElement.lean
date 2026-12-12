@@ -48,6 +48,30 @@ theorem key_len_lt {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L
   have : nameLimit = 2 ^ 32 := rfl
   omega
 
+/-- The key of a definition of a planned program has at most `largest` parts: they are distinct
+labels of its members (`Program.KeyOk`), at most `largest` (`TooLarge`). -/
+theorem key_len_le_largest {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+    {d : Nat} {D : Definition} (hD : c.prog.definitions[d]? = some D) :
+    D.key.length ≤ largest := by
+  have hset := hE.2.2.2.2.1
+  have hok := (hset.planned.haccepted.htyped.2.2 d D hD).1
+  have hkey := hok.2.2.2
+  have hsub : D.key.Subperm (D.members.map (·.label)) := by
+    refine hkey.1.subperm (fun k hk => ?_)
+    obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp (hkey.2.1 k hk)
+    have hmem := List.mem_of_find?_eq_some hm
+    have hl := List.find?_some hm
+    simp only [decide_eq_true_eq] at hl
+    exact List.mem_map.mpr ⟨m, hmem, hl⟩
+  have hlen := hsub.length_le
+  simp only [List.length_map] at hlen
+  have hsmall := hset.planned.hsmall
+  have hm : D.members.length ≤ largest := by
+    by_contra hgt
+    exact hsmall (Or.inr (Or.inr (Or.inr (Or.inr ⟨d, D, hD, Or.inl (by omega)⟩))))
+  omega
+
 /-- The members of the key of an instance. -/
 theorem key_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
@@ -175,7 +199,8 @@ def ElemReadPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (v : Usi
     eval.steps_lists.ElementRead × eval.heap.Heap → Prop
   | (er, heap1) => Grew nodes heap heap1 1 ∧
     match S, er with
-    | .need q', .Need q => PlaceRep nodes heap1 q q'
+    | .need q', .Need q => PlaceRep nodes heap1 q q' ∧
+        (heap1.cells.val.length = heap.cells.val.length ∨ q.frame.val = heap.cells.val.length)
     | .done rs os, .Got pl item => heap1 = heap ∧
         List.Forall₂ (PlaceRep nodes heap) pl.val rs ∧
         ItemRep nodes heap item os ∧ ItemFrom heap v item
@@ -219,7 +244,7 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
       obtain ⟨e, Φ, hTe, rfl, hM⟩ := hneed q hgr πq hπq
       refine (spec_ok _).mpr ⟨hg0, ?_⟩
       simp only [hTe, elemScan, hM]
-      exact hπq
+      exact ⟨hπq, Or.inl trivial⟩
     | Got rs o =>
       simp only [Std.bind_ok]
       obtain ⟨rs', o', hdr, hfor⟩ := hgot rs o hgr

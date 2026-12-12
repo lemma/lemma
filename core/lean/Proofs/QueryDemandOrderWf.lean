@@ -159,14 +159,6 @@ inductive EnsureStep (w : World) (ch : Key → Key) (π₀ : Place) : Place → 
       (hw : WalkDem w (ToRoot R) σ) : EnsureStep w ch π₀ ρ σ
   | demand {ρ σ : Place} (h : Canon w ch 0 ρ ρ) (hd : Demands w ρ σ) : EnsureStep w ch π₀ ρ σ
 
-theorem ν_eq {π π' : Place} (hl : LeafW w π' ↔ LeafW w π) (hμ : μ w A π' = μ w A π)
-    (hr : Key.rows (Place.path π') = Key.rows (Place.path π)) : ν w A π' = ν w A π := by
-  unfold ν
-  by_cases h : LeafW w π
-  · simp [h, hl.mpr h, hμ, hr]
-  · have h' : ¬ LeafW w π' := fun h' => h (hl.mp h')
-    simp [h, h', hμ]
-
 /-- A step of `ensure` from a good place goes to a good place lower in `ν`, or to its canonical
 place, as high, which is its own canonical place. -/
 theorem ensure_step (E : Env w A L) (hch : ClassChoice w ch)
@@ -178,7 +170,7 @@ theorem ensure_step (E : Env w A L) (hch : ClassChoice w ch)
     obtain ⟨c1, c2, c3, c4⟩ := canon_props E hch hc
     exact ⟨c1.mpr hg, Or.inr ⟨ν_eq c3 c2 c4, canon_idem E hch hfx hc fun R hm => ⟨ρ, hρ, hm⟩⟩⟩
   | walk _ hm hw =>
-    have := step_props E hch hg (Or.inr ⟨_, hm, hw⟩)
+    have := step_props E hch hg (Or.inr (Or.inl ⟨_, hm, hw⟩))
     exact ⟨this.1, Or.inl this.2⟩
   | demand hc hd =>
     have := step_props E hch hg (Or.inl ⟨_, hc, hd⟩)
@@ -193,7 +185,7 @@ theorem ensure_step_canonical (E : Env w A L) (hch : ClassChoice w ch)
   · exact hlt
   · cases h with
     | canon _ hc' hne => exact absurd (canon_unique hc hc') hne
-    | walk _ hm hw => exact (step_props E hch hg (Or.inr ⟨_, hm, hw⟩)).2
+    | walk _ hm hw => exact (step_props E hch hg (Or.inr (Or.inl ⟨_, hm, hw⟩))).2
     | demand hc' hd => exact (step_props E hch hg (Or.inl ⟨_, hc', hd⟩)).2
 
 theorem ensure_chain (E : Env w A L) (hch : ClassChoice w ch)

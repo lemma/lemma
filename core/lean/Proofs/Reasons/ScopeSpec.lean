@@ -23,23 +23,52 @@ theorem nameFollow_follow_eq (P : Program) {a : Ann} {e : Expr} (hf : Ann.Fits a
 
 
 /-- A position that gives a reason of another form than the one asked for is no position of it. -/
-theorem posQ_cases {P : Program} {dl : Nat} {e0 : Expr} {fit : Bool} {x : Expr} {xa : Ann}
-    {b : Bool} {ns : List Nat} {c : Reason} (h : PosQ P dl e0 fit ((x, xa, b), ns) c) :
+theorem posQ_cases {P : Program} {A : Annotations} {dl : Nat} {e0 : Expr} {fit : Bool} {x : Expr}
+    {xa : Ann} {b : Bool} {ns : List Nat} {c : Reason}
+    (h : PosQ P A dl e0 fit ((x, xa, b), ns) c) :
     (fit = false ∧ c = .annotationShape ns ∧
       Walk.Innermost Expr.AnnStep (fun _ n => Ann.Fits n.2 n.1) b (x, xa)) ∨
     (fit = true ∧ c = .unknownDefinition ns ∧
       ∃ f m args, x = .apply f m args ∧ ¬ f < P.definitions.length) ∨
-    (b = true ∧ c = .applicationOpen ns ∧ ∃ f m args, x = .apply f m args ∧ ¬ P.Closed f args) ∨
+    (b = true ∧ c = .applicationOpen ns ∧
+      ∃ f m args, x = .apply f m args ∧ ¬ P.ClosedBelow A f args) ∨
     (fit = true ∧ ∃ Γ x', nameFollow P ns ⟨dl, []⟩ e0 = some (Γ, x') ∧
       ((c = .unresolvedName ns ∧ ¬ P.NameOk Γ x ∧ ∀ f m args, x ≠ .apply f m args) ∨
        (c = .duplicateArgument ns ∧ ∃ f m args, x = .apply f m args ∧
           ¬ (args.map Prod.fst).Nodup) ∨
        (c = .argumentNotGiven ns ∧ ∃ f m args, x = .apply f m args ∧
-          ¬ ∀ a ∈ args, ((P.definitions[f]?).bind (·.member a.1)).any (·.expr.IsGiven)))) := h
+          ¬ ∀ a ∈ args, ((P.definitions[f]?).bind (·.member a.1)).any (·.expr.IsGiven)))) := by
+  rcases h with (h | h | h) | h
+  · exact Or.inl h
+  · exact Or.inr (Or.inl h)
+  · exact Or.inr (Or.inr (Or.inr h))
+  · exact Or.inr (Or.inr (Or.inl h))
 
-theorem exprQ_iff (P : Program) (dl : Nat) (e0 : Expr) (a0 : Ann) (fit : Bool) (Fall : Prop)
+/-- The converse of `posQ_cases`. -/
+theorem posQ_mk {P : Program} {A : Annotations} {dl : Nat} {e0 : Expr} {fit : Bool} {x : Expr}
+    {xa : Ann} {b : Bool} {ns : List Nat} {c : Reason}
+    (h : (fit = false ∧ c = .annotationShape ns ∧
+      Walk.Innermost Expr.AnnStep (fun _ n => Ann.Fits n.2 n.1) b (x, xa)) ∨
+    (fit = true ∧ c = .unknownDefinition ns ∧
+      ∃ f m args, x = .apply f m args ∧ ¬ f < P.definitions.length) ∨
+    (b = true ∧ c = .applicationOpen ns ∧
+      ∃ f m args, x = .apply f m args ∧ ¬ P.ClosedBelow A f args) ∨
+    (fit = true ∧ ∃ Γ x', nameFollow P ns ⟨dl, []⟩ e0 = some (Γ, x') ∧
+      ((c = .unresolvedName ns ∧ ¬ P.NameOk Γ x ∧ ∀ f m args, x ≠ .apply f m args) ∨
+       (c = .duplicateArgument ns ∧ ∃ f m args, x = .apply f m args ∧
+          ¬ (args.map Prod.fst).Nodup) ∨
+       (c = .argumentNotGiven ns ∧ ∃ f m args, x = .apply f m args ∧
+          ¬ ∀ a ∈ args, ((P.definitions[f]?).bind (·.member a.1)).any (·.expr.IsGiven))))) :
+    PosQ P A dl e0 fit ((x, xa, b), ns) c := by
+  rcases h with h | h | h | h
+  · exact Or.inl (Or.inl h)
+  · exact Or.inl (Or.inr (Or.inl h))
+  · exact Or.inr h
+  · exact Or.inl (Or.inr (Or.inr h))
+
+theorem exprQ_iff (P : Program) (A : Annotations) (dl : Nat) (e0 : Expr) (a0 : Ann) (fit : Bool) (Fall : Prop)
     (hfit : fit = true ↔ Fall) (hrow : Fall → Ann.Fits a0 e0) (c : Reason) :
-    ExprQ P dl e0 a0 fit c ↔ P.ScopeFails dl e0 a0 c ∧ (c.WalksExpression → Fall) := by
+    ExprQ P A dl e0 a0 fit c ↔ P.ScopeFails A dl e0 a0 c ∧ (c.WalksExpression → Fall) := by
   cases c with
   | annotationShape ns =>
     have hW : Reason.WalksExpression (.annotationShape ns) ↔ False := Iff.rfl
@@ -55,7 +84,7 @@ theorem exprQ_iff (P : Program) (dl : Nat) (e0 : Expr) (a0 : Ann) (fit : Bool) (
       · cases hc
       · rcases hcs with ⟨hc, -⟩ | ⟨hc, -⟩ | ⟨hc, -⟩ <;> cases hc
     · rintro ⟨hn, b, ⟨x, xa⟩, hw, hin⟩
-      refine ⟨ns, (x, xa, b), (walk_iff _ _ _ _ _ _ _).mp hw, Or.inl ⟨?_, rfl, hin⟩⟩
+      refine ⟨ns, (x, xa, b), (walk_iff _ _ _ _ _ _ _).mp hw, posQ_mk (Or.inl ⟨?_, rfl, hin⟩)⟩
       cases hf : fit
       · rfl
       · exact absurd (hrow (hfit.mp hf)) hn
@@ -79,9 +108,9 @@ theorem exprQ_iff (P : Program) (dl : Nat) (e0 : Expr) (a0 : Ann) (fit : Bool) (
       rcases hs with ⟨Γ, x, f, m, args, hw, hx, hnf⟩ | ⟨b, x, xa, f, m, args, hw, hx, hnf⟩
       · obtain ⟨xa, b, hf⟩ := nameFollow_follow P ns _ e0 Γ x hF false
           ((walk_name_iff P ns _ e0 Γ x).mp hw)
-        exact ⟨ns, (x, xa, b), hf, Or.inr (Or.inl ⟨hfit', rfl, f, m, args, hx, hnf⟩)⟩
+        exact ⟨ns, (x, xa, b), hf, posQ_mk (Or.inr (Or.inl ⟨hfit', rfl, f, m, args, hx, hnf⟩))⟩
       · exact ⟨ns, (x, xa, b), (walk_iff _ _ _ _ _ _ _).mp hw,
-          Or.inr (Or.inl ⟨hfit', rfl, f, m, args, hx, hnf⟩)⟩
+          posQ_mk (Or.inr (Or.inl ⟨hfit', rfl, f, m, args, hx, hnf⟩))⟩
   | applicationOpen ns =>
     have hW : Reason.WalksExpression (.applicationOpen ns) ↔ False := Iff.rfl
     simp only [hW, false_implies, and_true, Program.ScopeFails]
@@ -98,7 +127,7 @@ theorem exprQ_iff (P : Program) (dl : Nat) (e0 : Expr) (a0 : Ann) (fit : Bool) (
       · rcases hcs with ⟨hc, -⟩ | ⟨hc, -⟩ | ⟨hc, -⟩ <;> cases hc
     · rintro ⟨x, xa, f, m, args, hw, hx, hcl⟩
       exact ⟨ns, (x, xa, true), (walk_iff _ _ _ _ _ _ _).mp hw,
-        Or.inr (Or.inr (Or.inl ⟨rfl, rfl, f, m, args, hx, hcl⟩))⟩
+        posQ_mk (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, f, m, args, hx, hcl⟩)))⟩
   | unresolvedName ns =>
     have hW : Reason.WalksExpression (.unresolvedName ns) ↔ True := Iff.rfl
     simp only [hW, true_implies, Program.ScopeFails]
@@ -123,8 +152,8 @@ theorem exprQ_iff (P : Program) (dl : Nat) (e0 : Expr) (a0 : Ann) (fit : Bool) (
       have hF : Ann.Fits a0 e0 := hrow hFall
       have hn := (walk_name_iff P ns _ e0 Γ x).mp hw
       obtain ⟨xa, b, hf⟩ := nameFollow_follow P ns _ e0 Γ x hF false hn
-      exact ⟨ns, (x, xa, b), hf, Or.inr (Or.inr (Or.inr ⟨hfit.mpr hFall, Γ, x, hn,
-        Or.inl ⟨rfl, hno, hall⟩⟩))⟩
+      exact ⟨ns, (x, xa, b), hf, posQ_mk (Or.inr (Or.inr (Or.inr ⟨hfit.mpr hFall, Γ, x, hn,
+        Or.inl ⟨rfl, hno, hall⟩⟩)))⟩
   | duplicateArgument ns =>
     have hW : Reason.WalksExpression (.duplicateArgument ns) ↔ True := Iff.rfl
     simp only [hW, true_implies, Program.ScopeFails]
@@ -149,8 +178,8 @@ theorem exprQ_iff (P : Program) (dl : Nat) (e0 : Expr) (a0 : Ann) (fit : Bool) (
       have hF : Ann.Fits a0 e0 := hrow hFall
       have hn := (walk_name_iff P ns _ e0 Γ x).mp hw
       obtain ⟨xa, b, hf⟩ := nameFollow_follow P ns _ e0 Γ x hF false hn
-      exact ⟨ns, (x, xa, b), hf, Or.inr (Or.inr (Or.inr ⟨hfit.mpr hFall, Γ, x, hn,
-        Or.inr (Or.inl ⟨rfl, f, m, args, hx, hnd⟩)⟩))⟩
+      exact ⟨ns, (x, xa, b), hf, posQ_mk (Or.inr (Or.inr (Or.inr ⟨hfit.mpr hFall, Γ, x, hn,
+        Or.inr (Or.inl ⟨rfl, f, m, args, hx, hnd⟩)⟩)))⟩
   | argumentNotGiven ns =>
     have hW : Reason.WalksExpression (.argumentNotGiven ns) ↔ True := Iff.rfl
     simp only [hW, true_implies, Program.ScopeFails]
@@ -175,8 +204,8 @@ theorem exprQ_iff (P : Program) (dl : Nat) (e0 : Expr) (a0 : Ann) (fit : Bool) (
       have hF : Ann.Fits a0 e0 := hrow hFall
       have hn := (walk_name_iff P ns _ e0 Γ x).mp hw
       obtain ⟨xa, b, hf⟩ := nameFollow_follow P ns _ e0 Γ x hF false hn
-      exact ⟨ns, (x, xa, b), hf, Or.inr (Or.inr (Or.inr ⟨hfit.mpr hFall, Γ, x, hn,
-        Or.inr (Or.inr ⟨rfl, f, m, args, hx, hng⟩)⟩))⟩
+      exact ⟨ns, (x, xa, b), hf, posQ_mk (Or.inr (Or.inr (Or.inr ⟨hfit.mpr hFall, Γ, x, hn,
+        Or.inr (Or.inr ⟨rfl, f, m, args, hx, hng⟩)⟩)))⟩
   | _ =>
     constructor
     · rintro ⟨ns', ⟨x, xa, b⟩, hf, h⟩

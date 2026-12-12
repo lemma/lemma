@@ -241,12 +241,20 @@ pub fn closed(program: &Program, f: usize, args: &[Argument]) -> bool {
     true
 }
 
-/// `Program.ScopeOk P d e a` (`Reports.lean`): the evidence fits, the names resolve, and every
+/// `Program.ClosedBelow P A f args`: the application of the definition `f` of the program is
+/// closed, and `f` is sealed (`sealed`, the decisions of `Program.Sealed`).
+pub fn closed_below(program: &Program, sealed: &[bool], f: usize, args: &[Argument]) -> bool {
+    closed(program, f, args) && sealed[f]
+}
+
+/// `Program.ScopeOk P A d e a` (`Reports.lean`): the evidence fits, the names resolve, and every
 /// application in `occs` (the occurrences of the expression with the evidence) is of a definition
-/// of the program and, in the body of a list operator, closed.
+/// of the program and, in the body of a list operator, closed below (`sealed`, the decisions of
+/// `Program.Sealed`).
 pub fn scope_ok(
     program: &Program,
     annotations: &Annotations,
+    sealed: &[bool],
     d: usize,
     expr: usize,
     a: AnnRef,
@@ -261,7 +269,7 @@ pub fn scope_ok(
             if *f >= program.definitions.len() {
                 return false;
             }
-            if occs[i].in_body && !closed(program, *f, args) {
+            if occs[i].in_body && !closed_below(program, sealed, *f, args) {
                 return false;
             }
         }
@@ -323,11 +331,9 @@ fn visit_successors(
     (seen, stack)
 }
 
-/// `Program.Acyclic`: no definition applies itself, directly or through others. A definition that
-/// is not in the program applies nothing, so it is on no cycle. The definitions that a definition
-/// applies, directly or through others, are marked when they are first reached, so that the stack
-/// holds a definition once.
-pub fn acyclic(program: &Program, apps: &[Application]) -> bool {
+/// The definitions that each definition applies (`Program.Applies`), among the definitions of the
+/// program: a definition that is not in the program applies nothing.
+fn successors(program: &Program, apps: &[Application]) -> Vec<Vec<usize>> {
     let n = program.definitions.len();
     let mut successors: Vec<Vec<usize>> = Vec::new();
     let mut d = 0;
@@ -342,27 +348,86 @@ pub fn acyclic(program: &Program, apps: &[Application]) -> bool {
         }
         i += 1;
     }
+    successors
+}
+
+/// The definitions that the definition `start` applies, directly or through others, marked. They
+/// are marked when they are first reached, so that the stack holds a definition once.
+fn reached(successors: &[Vec<usize>], start: usize) -> Vec<bool> {
+    let mut seen: Vec<bool> = Vec::new();
+    let mut d = 0;
+    while d < successors.len() {
+        seen.push(false);
+        d += 1;
+    }
+    let (mut seen, mut stack) = visit_successors(successors, start, seen, Vec::new());
+    let mut next = 0;
+    while next < stack.len() {
+        let x = stack[next];
+        next += 1;
+        let (seen1, stack1) = visit_successors(successors, x, seen, stack);
+        seen = seen1;
+        stack = stack1;
+    }
+    seen
+}
+
+/// `Program.Acyclic`: no definition applies itself, directly or through others. A definition that
+/// is not in the program applies nothing, so it is on no cycle.
+pub fn acyclic(program: &Program, apps: &[Application]) -> bool {
+    let successors = successors(program, apps);
     let mut start = 0;
-    while start < n {
-        let mut seen: Vec<bool> = Vec::new();
-        let mut d = 0;
-        while d < n {
-            seen.push(false);
-            d += 1;
-        }
-        let (mut seen, mut stack) = visit_successors(&successors, start, seen, Vec::new());
-        let mut next = 0;
-        while next < stack.len() {
-            let x = stack[next];
-            next += 1;
-            let (seen1, stack1) = visit_successors(&successors, x, seen, stack);
-            seen = seen1;
-            stack = stack1;
-        }
-        if seen[start] {
+    while start < successors.len() {
+        if reached(&successors, start)[start] {
             return false;
         }
         start += 1;
     }
     true
+}
+
+/// The application is of a definition of the program and not closed (`Program.Closed`).
+fn open_app(program: &Program, app: &Application) -> bool {
+    match &program.exprs.nodes[app.expr] {
+        Node::Apply(f, _, args) => *f < program.definitions.len() && !closed(program, *f, args),
+        _ => false,
+    }
+}
+
+/// `Program.Sealed` of every definition: every application in it, and in every definition that it
+/// applies, directly or through others, is closed. An application of a definition that is not in
+/// the program is closed (it has no member with a `given`).
+pub fn sealed(program: &Program, apps: &[Application]) -> Vec<bool> {
+    let n = program.definitions.len();
+    let mut open: Vec<bool> = Vec::new();
+    let mut d = 0;
+    while d < n {
+        open.push(false);
+        d += 1;
+    }
+    let mut i = 0;
+    while i < apps.len() {
+        let d = apps[i].definition;
+        if open_app(program, &apps[i]) {
+            open[d] = true;
+        }
+        i += 1;
+    }
+    let successors = successors(program, apps);
+    let mut out = Vec::new();
+    let mut f = 0;
+    while f < n {
+        let seen = reached(&successors, f);
+        let mut ok = !open[f];
+        let mut g = 0;
+        while g < n {
+            if seen[g] && open[g] {
+                ok = false;
+            }
+            g += 1;
+        }
+        out.push(ok);
+        f += 1;
+    }
+    out
 }

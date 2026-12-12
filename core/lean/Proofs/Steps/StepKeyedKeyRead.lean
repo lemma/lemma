@@ -48,7 +48,9 @@ theorem key_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       match r with
       | .done (kr, heap1) => ∃ q q', kr = .Need q ∧ KdKeyPlace D I l = some q' ∧
           Memo.ofEntries es q' = none ∧ Grew ctx.program.exprs.nodes.val heap heap1 1 ∧
-          PlaceRep ctx.program.exprs.nodes.val heap1 q q'
+          PlaceRep ctx.program.exprs.nodes.val heap1 q q' ∧
+          (heap1.cells.val.length = heap.cells.val.length ∨
+            q.frame.val = heap.cells.val.length)
       | .cont (heap1, pl, ou, m') => heap1 = heap ∧ m'.val = m.val + 1 ∧
           ∃ q' o', KdKeyPlace D I l = some q' ∧ Memo.ofEntries es q' = some o' ∧
             List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) pl.val (pp ++ [q']) ∧
@@ -91,7 +93,10 @@ theorem key_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     | none =>
       have hM : Memo.ofEntries es ⟨I.frame l, md.expr⟩ = none := by
         cases hh : Memo.ofEntries es ⟨I.frame l, md.expr⟩ <;> simp_all [OptOutcomeRep]
-      refine (spec_ok _).mpr ⟨q, _, rfl, hkp', hM, hg', hpp'⟩
+      refine (spec_ok _).mpr ⟨q, _, rfl, hkp', hM, hg', hpp', ?_⟩
+      rcases hcs' with h | ⟨-, h2⟩
+      · exact Or.inl (by rw [h])
+      · exact Or.inr h2
     | some o1 =>
       obtain ⟨o', hM, hor⟩ : ∃ o', Memo.ofEntries es ⟨I.frame l, md.expr⟩ = some o' ∧
           OutcomeRep ctx.program.exprs.nodes.val heap1 o1 o' := by
@@ -145,7 +150,8 @@ def KeyReadPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (S : KSca
     eval.steps_lists.KeyRead × eval.heap.Heap → Prop
   | (kr, heap1) => Grew nodes heap heap1 1 ∧
     match S, kr with
-    | .need q', .Need q => PlaceRep nodes heap1 q q'
+    | .need q', .Need q => PlaceRep nodes heap1 q q' ∧
+        (heap1.cells.val.length = heap.cells.val.length ∨ q.frame.val = heap.cells.val.length)
     | .done ps oks, .Got pl ou => heap1 = heap ∧
         List.Forall₂ (PlaceRep nodes heap) pl.val ps ∧
         List.Forall₂ (OutcomeRep nodes heap) ou.val oks
@@ -204,7 +210,7 @@ theorem key_read_loop_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
       | done z =>
         right
         obtain ⟨kr, heap1⟩ := z
-        obtain ⟨q, q', hkr, hkp, hM, hg, hpp⟩ := hpost
+        obtain ⟨q, q', hkr, hkp, hM, hg, hpp, hnew⟩ := hpost
         subst hkr
         have hl' : eval.steps_lists.key_read_loop ctx.program ctx.annotations ctx.tables ctx.request heap memo inst n places outcomes m =
             ok (eval.steps_lists.KeyRead.Need q, heap1) := by
@@ -214,7 +220,7 @@ theorem key_read_loop_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
         refine (spec_ok _).mpr ⟨hg, ?_⟩
         rw [hdrop]
         simp only [keyScan, hkp, hM, KScan.prepend]
-        exact hpp
+        exact ⟨hpp, hnew⟩
       | cont st =>
         obtain ⟨heap1, pl, ou, m'⟩ := st
         obtain ⟨hh, hm', q', o', hkp, hM, hpl', hpo'⟩ := hpost

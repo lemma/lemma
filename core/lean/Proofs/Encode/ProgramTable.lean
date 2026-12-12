@@ -38,7 +38,8 @@ noncomputable def encMeasureDecl : MeasureDecl → ir.program.MeasureDecl
 
 theorem exists_program (hpl : Platform64) (P : Program) (hN : P.Named) (hC : P.Counted) :
     ∃ rp : ir.program.Program, ProgramRep rp P ∧ WfProgram rp ∧
-      rp.exprs.nodes.val.length < nameLimit := by
+      rp.exprs.nodes.val.length < nameLimit ∧
+      rp.exprs.slots.val.length ≤ max 16 (4 * rp.exprs.nodes.val.length) := by
   obtain ⟨nodes, f, hlen, hwf, hrep⟩ := exists_exprTable hpl P hN hC
   obtain ⟨hroot, hmeas, hdefs, -⟩ := hN
   obtain ⟨cdefs, cmeas, cmeasC, cdefsC, -, -, -, -⟩ := hC
@@ -55,7 +56,7 @@ theorem exists_program (hpl : Platform64) (P : Program) (hN : P.Named) (hC : P.C
   obtain ⟨s, hsl, hsf⟩ := exists_exprSlots (mkVec nodes (length_le_max hlen))
     (UScalar.ofNatCore (nodes.length + 1) hsz) (by simp)
   refine ⟨⟨⟨mkVec nodes (length_le_max hlen), s⟩, vecOf (P.definitions.map (encDef f)),
-    vecOf (P.measures.map encMeasureDecl), uz P.root⟩, ⟨?_, ?_, uz_natRep hroot, ?_⟩, ?_, ?_⟩
+    vecOf (P.measures.map encMeasureDecl), uz P.root⟩, ⟨?_, ?_, uz_natRep hroot, ?_⟩, ?_, ?_, ?_⟩
   · show List.Forall₂ _ (vecOf (P.definitions.map (encDef f))).val _
     refine vecOf_forall₂ (hle _ cdefs) fun D hD => ?_
     obtain ⟨hmem, hkey, htab⟩ := hdefs D hD
@@ -90,5 +91,9 @@ theorem exists_program (hpl : Platform64) (P : Program) (hN : P.Named) (hC : P.C
   · show (mkVec nodes _).val.length < nameLimit
     rw [mkVec_val]
     exact hlen
+  · show s.val.length ≤ max 16 (4 * (mkVec nodes _).val.length)
+    rw [hsl, mkVec_val]
+    simp only [UScalar.ofNatCore_val_eq]
+    omega
 
 end Lemma.Link.Encode

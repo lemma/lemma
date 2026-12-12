@@ -168,7 +168,7 @@ theorem demRaw_metGood {T : List Key} (E : Env w A L) (hG : GoodMet w T)
   | refl => exact ⟨hF, fun R hm => meets_good E hG hch hm hF (fixedTo_zero _ _)⟩
   | tail hr hs ih =>
     have hFσ := step_holdD E hch (demCheck_region E hch (repsOK_good hG)) (demRaw_good E hch hg hr)
-      ih.2 ih.1 hs
+      ih.2 (fun _ _ hFτ R hm => meets_good E hG hch hm hFτ (fixedTo_zero _ _)) ih.1 hs
     exact ⟨hFσ, fun R hm => meets_good E hG hch hm hFσ (fixedTo_zero _ _)⟩
 
 /-- **The premises on the representatives hold for `query`.** -/

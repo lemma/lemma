@@ -64,14 +64,17 @@ theorem run_sweep_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
     · exact Or.inl (.root h)
     · exact Or.inr h
   obtain ⟨kt, hkt, hkt0⟩ := spec_imp_exists tableHolds_new
+  obtain ⟨kt2, hkt2, -, -, hkts⟩ := spec_imp_exists Lemma.Bytes.table_new_slots_spec
+  obtain rfl := Result.ok_injective (hkt.symm.trans hkt2)
   rw [hkt, bind_ok]
   refine run_loop1_spec hS hC hdet hE hEall hEL hDB hNum hCost hHas hPC hSh hSupE hB hE30 hsv hTF hpsR hrootsC hbud
     heap1 memo1 queue kt 0#usize ?_
   refine ⟨by simp, es, psR, [], hext, by simpa using hgrow, henv, hsub, hcs, hq,
     ⟨[], List.Forall₂.nil, by simpa using hkt0⟩, List.nodup_nil, ?_, by simp, by simp, by simp,
-    fun π h => h, ?_⟩
+    fun π h => h, ?_, ?_⟩
   · intro π hπ; exact Swept.root (hrootsP π hπ)
   · have := List.Forall₂.length_eq hq; simp [this]
+  · dsimp only; rw [hkts]; omega
 
 /-- The first loop of `run_total`: the queue starts with the roots. -/
 theorem run_total_roots_spec (roots : Slice eval.outcome.Place) (hcap : roots.val.length ≤ Usize.max) :
@@ -133,6 +136,8 @@ theorem run_total_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
   simp only [massert_True, bind_ok]
   step with run_total_roots_spec roots (by omega) as ⟨queue, hq⟩
   obtain ⟨kt, hkt, hkt0⟩ := spec_imp_exists tableHolds_new
+  obtain ⟨kt2, hkt2, -, -, hkts⟩ := spec_imp_exists Lemma.Bytes.table_new_slots_spec
+  obtain rfl := Result.ok_injective (hkt.symm.trans hkt2)
   rw [hkt, bind_ok]
   refine run_placed_loop_spec hS hC hdet hE hEall hEP hDB hNum hCost hHas hPC hSh hSupE hB hTF hpsR
     hrootsC hbud heap0 memo0 (alloc.vec.Vec.new (alloc.vec.Vec eval.outcome.Place)) queue kt
@@ -140,7 +145,7 @@ theorem run_total_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
   refine ⟨by simp, [], psR, [], [], HeapSpec.heapExtends_refl _, by simp, List.nodup_nil, by simp,
     by simp, henv0, by simp [KeptRep, alloc.vec.Vec.new], by simp, fun i e h => by simp at h,
     by rw [hq]; exact hroots, ⟨[], List.Forall₂.nil, by simpa using hkt0⟩, List.nodup_nil, ?_,
-    by simp, by simp, by simp, fun π h => h, by rw [hq]; omega⟩
+    by simp, by simp, by simp, fun π h => h, by rw [hq]; omega, by dsimp only; rw [hkts]; omega⟩
   intro π hπ; exact PlacedIn.root (hrootsP π hπ)
 
 end Lemma.Machine

@@ -106,14 +106,22 @@ theorem gv_pending_sound (hSegs : GvPathSegments) (hApp : GvApplication)
     omega
   unfold eval.given.path_read at hr
   obtain ⟨⟨ia, heap1⟩, hia, hr⟩ := gv_bind_elim hr
-  obtain ⟨⟨hext, hlen, hwf, hnodes⟩, hsm⟩ := gv_instance_at_sound_small hSegs hApp hE' hb hroom' _ hia
+  obtain ⟨⟨hext, hlen, hwf, hnodes⟩, hsm, hgr⟩ := gv_instance_at_sound_small hSegs hApp hE' hb hroom' _ hia
+  have hk1 : k = q' ++ ([Segment.label l, Segment.position j] ++ rest) := by rw [hk]; simp
+  have hk2 : k = q' ++ Segment.label l :: (Segment.position j :: rest) := by rw [hk]; simp
+  have hio : IOk c (Memo.ofEntries es) q' :=
+    iOk_of_site hSet hAns ((Ctx.sitesRight c q' d).mp hsite) hmade
+  have hg1 : (∃ d, c.evidence.site k = some d) → ∀ S : List RoomLedger.SObj,
+      (∀ x ∈ RoomCount.factorObjs c k, x ∈ S) → Grow ctx.program.exprs.nodes.val S 0 heap heap1 :=
+    fun _ S hS => hgr hio S fun x hx =>
+      hS x (walkObjs_sub_factorObjs c k x (walkObjs_prefix c hk1 x hx))
   simp only [uncurry] at hr
   cases ia with
   | Need p =>
     simp only [ok.injEq, Prod.mk.injEq] at hr
     obtain ⟨rfl, rfl⟩ := hr
     have hql : q'.length ≤ k.length := by rw [hk]; simp
-    exact ⟨⟨hext, hwf, hnodes⟩, by simp only at hlen; omega, hsm⟩
+    exact ⟨⟨hext, hwf, hnodes⟩, by simp only at hlen; omega, hsm, hg1⟩
   | Found jj reads =>
     obtain ⟨I, rs'', hI', hrs, hat, hrl⟩ := hnodes
     have hext : HeapExtends heap heap1 := hext
@@ -157,6 +165,11 @@ theorem gv_pending_sound (hSegs : GvPathSegments) (hApp : GvApplication)
       have hmp : eval.cells.member_place heap1 jj lb mm.expr =
           ok ({ frame := frame, expr := mm.expr }, heap2) := by
         simp [eval.cells.member_place, hmk]
+      have hg2 : (∃ d, c.evidence.site k = some d) → ∀ S : List RoomLedger.SObj,
+          (∀ x ∈ RoomCount.factorObjs c k, x ∈ S) → Grow ctx.program.exprs.nodes.val S 0 heap heap2 :=
+        fun hs S hS => grow_trans (hg1 hs S hS) (grow_at (make_frame_grow hwf hr1 hI' hol
+          (hS _ (walkObjs_sub_factorObjs c k _ (seg_mem_walkObjs c hk2
+            (segObj_label (l := l) (hio q' [] I rs'' (by simp) hat)))))) hmk)
       rw [hmp] at hr
       simp only [bind_ok, uncurry] at hr
       have hpl : PlaceRep ctx.program.exprs.nodes.val heap2
@@ -172,7 +185,7 @@ theorem gv_pending_sound (hSegs : GvPathSegments) (hApp : GvApplication)
         simp only [ok.injEq, Prod.mk.injEq] at hr
         obtain ⟨rfl, rfl⟩ := hr
         have hql : q'.length ≤ k.length := by rw [hk]; simp
-        exact ⟨⟨hext02, hwf2, _, hpl⟩, by omega, fun hc => hsm2 (hsm hc)⟩
+        exact ⟨⟨hext02, hwf2, _, hpl⟩, by omega, fun hc => hsm2 (hsm hc), hg2⟩
       | some o3 =>
         obtain ⟨o', hor, hmo⟩ := ho2
         have hrr : reads.val.length < Usize.max := by
@@ -191,7 +204,7 @@ theorem gv_pending_sound (hSegs : GvPathSegments) (hApp : GvApplication)
             (rs'' ++ [⟨I.frame l, m.expr⟩]) (c.raise (I.frame l) .present) :=
           ⟨by rw [hreads1]; exact List.rel_append hrs' (.cons hpl .nil), hor⟩
         have hql : q'.length ≤ k.length := by rw [hk]; simp
-        refine ⟨⟨hext02, hwf2, ⟨_, _, hdone⟩, ?_⟩, by omega, fun hc => hsm2 (hsm hc)⟩
+        refine ⟨⟨hext02, hwf2, ⟨_, _, hdone⟩, ?_⟩, by omega, fun hc => hsm2 (hsm hc), hg2⟩
         intro rs' o' hd
         obtain rfl := Lists.placesFun hdone.1 hd.1
         obtain rfl := Lists.outcomeFun hdone.2 hd.2

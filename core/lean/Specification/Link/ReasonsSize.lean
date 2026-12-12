@@ -52,20 +52,23 @@ def Decide.reasonsSteps : Prop :=
         new.Pairwise (fun r r' => ∀ y, ReportRep r y → ¬ ReportRep r' y)
 
 /-- `holds_program` decides the premises of the kind steps at the program (`Spot.Holds`): the bound
-within the limits, the room of the query within `roomCap`, and the room of the Hermite normal form
-of the query (`Program.HnfRoom`). -/
+within the limits, the room of the query within `roomCap` when the evidence is a ranking, and the
+room of the Hermite normal form of the query (`Program.HnfRoom`). Whether the evidence is a ranking
+reads `A.member` and `A.unitRank` where `AnnRep` says nothing (`AnnRepAll`, as `Decide.ranked`). -/
 def Decide.holdsSteps : Prop :=
   ∀ rp ra (P : Program) (A : Annotations) (L : Limits) (rl : plan.reports.Limits)
-    (sh : plan.Shared), PlanInputs rp ra P A → LimitsRep rl L → SharedOccsFrames rp ra P A L sh →
+    (sh : plan.Shared), PlanInputs rp ra P A → AnnRepAll ra A → LimitsRep rl L →
+    SharedOccsFrames rp ra P A L sh →
     ∃ b, plan.holds_program rp ra rl sh plan.reports.Rejection.Steps = .ok b ∧
       (b = true ↔ Spot.Holds P A L .steps .program)
 
 /-- `query_room` is the room of the query (`Program.queryRoom`) saturated at `planCap`, for the
-occurrences and the frames that `program_bound` reads (`Decide.programBound`) and `N` the rows. -/
+occurrences and the frames that `program_bound` reads (`Decide.programBound`) and `N` the rows, of
+evidence that is a ranking (the planner counts the room of no other). -/
 def Decide.queryRoom : Prop :=
   ∀ rp ra P A (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
     (frames : Slice U128) (rows : Usize),
-    PlanInputs rp ra P A →
+    PlanInputs rp ra P A → RankedProgram P A →
     List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
         List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) occs.val P.definitions.zipIdx →
     List.Forall₂ (fun (f : U128) (d : Nat) => f.val = Nat.min (P.framesOf A rows.val d) planCap)

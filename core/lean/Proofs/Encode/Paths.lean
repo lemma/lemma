@@ -538,7 +538,7 @@ theorem wfHeap_pathHeap {T : List Key} (hg : GoodPaths T) (hl : T.length < Usize
     intro i c h
     rw [hc] at h
     exact pathCells_isPath h
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, indexAgrees_pathHeap T hl, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, indexAgrees_pathHeap T hl, ?_, ?_, ?_, ?_⟩
   · rw [hc, pathCells_getElem?, hg.zero]; rfl
   · intro i c h j hj
     rw [hc, pathCells_getElem?] at h
@@ -616,5 +616,12 @@ theorem wfHeap_pathHeap {T : List Key} (hg : GoodPaths T) (hl : T.length < Usize
   · refine HeapSpec.lookupsAgree_empty (by simp [pathHeap]) TableSpec.emptyKeyTable_entries
       TableSpec.wfKeyTable_empty fun i r v h => ?_
     rcases hisPath h with e | ⟨p, s, e⟩ <;> cases e
+  · -- the slots are one more than the cells, the table with keys is empty, and there are no chunks
+    have hsl : (pathHeap T hl).index.slots.val.length = (pathHeap T hl).cells.val.length + 1 := by
+      rw [pathHeap_slots, hc]
+      simp [(pathSlots_spec T).1, pathCells]
+    refine ⟨by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · simp [pathHeap, TableSpec.emptyKeyTable]
+    all_goals (intro w hw; simp [pathHeap] at hw)
 
 end Lemma.Link.Encode

@@ -15,45 +15,30 @@ open Lemma.Ir Lemma.Proofs
 theorem ac_start_loop {n : Nat} {S : Nat → List Nat}
     (successors : alloc.vec.Vec (alloc.vec.Vec Usize)) (hs : successors.val.length = n)
     (hSucc : ∀ d, d < n → ∃ w, successors.val[d]? = some w ∧ w.val.map (·.val) = S d)
-    (hSn : ∀ d, d < n → ∀ y ∈ S d, y < n) (nn : Usize) (hnn : nn.val = n) :
-    plan.scope.acyclic_loop2 nn successors 0#usize ⦃ r =>
+    (hSn : ∀ d, d < n → ∀ y ∈ S d, y < n) :
+    plan.scope.acyclic_loop successors 0#usize ⦃ r =>
       r = true ↔ ∀ j, j < n → ¬ Relation.TransGen (fun a b => b ∈ S a) j j ⦄ := by
-  unfold plan.scope.acyclic_loop2
+  unfold plan.scope.acyclic_loop
   have h := scopeA_all_loop (n := n)
     (P := fun s => ¬ Relation.TransGen (fun a b => b ∈ S a) s s)
-    (plan.scope.acyclic_loop2.body nn successors) ?_ ?_ 0#usize (by simp)
+    (plan.scope.acyclic_loop.body successors) ?_ ?_ 0#usize (by simp)
   · refine spec_mono h ?_
     intro r hr
     rw [hr]
     simp
   · intro i hi
-    unfold plan.scope.acyclic_loop2.body
-    have hlt : i < nn := by scalar_tac
+    unfold plan.scope.acyclic_loop.body
+    have hlt : i < alloc.vec.Vec.len successors := by
+      have h1 : (alloc.vec.Vec.len successors).val = n := by simpa using hs
+      scalar_tac
     simp only [hlt, ↓reduceIte]
-    have hseen0 := ac_seen_loop nn (alloc.vec.Vec.new Bool) 0#usize (by simp) (by simp [alloc.vec.Vec.new])
-    step with hseen0 as ⟨seen, hseen⟩
     have hsl : (alloc.vec.Vec.deref successors).val.length = n := by
       rw [scopeA_deref_val]; exact hs
     have hsucc' : ∀ d, d < n → ∃ w, (alloc.vec.Vec.deref successors).val[d]? = some w ∧
         w.val.map (·.val) = S d := by
       intro d hd; rw [scopeA_deref_val]; exact hSucc d hd
-    have hstart : i.val < n := hi
-    have hinv0 : AcInv n seen (alloc.vec.Vec.new Usize) := by
-      refine ⟨by simp [hseen, hnn], by simp [alloc.vec.Vec.new], by simp [alloc.vec.Vec.new], ?_⟩
-      intro y hy
-      simp [hseen, hnn, hy, alloc.vec.Vec.new]
-    have hvisit := ac_visit_loop (S := S) (alloc.vec.Vec.deref successors) hsl hsucc' hSn i hstart
-      (alloc.vec.Vec.new Usize) seen (alloc.vec.Vec.new Usize) 0#usize (by simp) hinv0 (by simp)
-      (by simp) (List.prefix_refl _)
-    unfold plan.scope.visit_successors
-    step with hvisit as ⟨seen1, stack, hi1, hv1, hv2, hv3⟩
-    have hbfs := ac_bfs_loop (S := S) successors hs hSucc hSn i seen1 stack 0#usize (by simp) hi1
-      hv1 (fun y hy => by
-        rcases hv2 y hy with h | h
-        · simp [alloc.vec.Vec.new] at h
-        · exact Relation.TransGen.single h)
-      (fun i' hi' => by simp at hi')
-    step with hbfs as ⟨seen2, hl2, hseen2⟩
+    have hr := ac_reached (S := S) (alloc.vec.Vec.deref successors) hsl hsucc' hSn i hi
+    step with hr as ⟨seen2, hl2, hseen2⟩
     have hstart2 : i.val < seen2.val.length := by omega
     obtain ⟨b, hb⟩ : ∃ b, seen2.val[i.val]? = some b := ⟨_, List.getElem?_eq_getElem hstart2⟩
     rw [vec_idx i hb]
@@ -61,17 +46,19 @@ theorem ac_start_loop {n : Nat} {S : Nat → List Nat}
     cases b with
     | true =>
       simp only [↓reduceIte, spec_ok]
-      exact ⟨trivial, fun h => h ((hseen2 i.val hstart).mp hb)⟩
+      exact ⟨trivial, fun h => h ((hseen2 i.val hi).mp hb)⟩
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       step as ⟨i1, hi1'⟩
       refine ⟨hi1', fun h => ?_⟩
-      have := (hseen2 i.val hstart).mpr h
+      have := (hseen2 i.val hi).mpr h
       rw [hb] at this
       cases this
   · intro i hi
-    unfold plan.scope.acyclic_loop2.body
-    have : ¬ i < nn := by scalar_tac
+    unfold plan.scope.acyclic_loop.body
+    have : ¬ i < alloc.vec.Vec.len successors := by
+      have : (alloc.vec.Vec.len successors).val = i.val := by simpa [hi] using hs
+      scalar_tac
     simp [this]
 
 theorem ac_app_def_lt {P : Program} {A : Annotations}
@@ -162,20 +149,13 @@ theorem Decide.acyclic_proof : Decide.acyclic := by
     exact hlt
   have h : plan.scope.acyclic rp apps ⦃ r => r = true ↔ P.Acyclic A ⦄ := by
     unfold plan.scope.acyclic
-    have h0 := ac_loop0 (alloc.vec.Vec.len rp.definitions)
-      (alloc.vec.Vec.new (alloc.vec.Vec Usize)) 0#usize (by simp) (by simp) (by simp)
-    step with h0 as ⟨succ0, hl0, he0⟩
-    have hrep0 : AcSuccRep (alloc.vec.Vec.len rp.definitions).val
-        (acSucc (apps.val.take (0#usize).val) (alloc.vec.Vec.len rp.definitions).val) succ0 := by
-      refine ⟨hl0, fun d hd => ?_⟩
-      obtain ⟨w, hw⟩ : ∃ w, succ0.val[d]? = some w := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-      exact ⟨w, hw, by simp [he0 w (List.mem_of_getElem? hw), acSucc]⟩
-    have h1 := ac_loop1 apps (alloc.vec.Vec.len rp.definitions) hdef succ0 0#usize (by simp) hrep0
-    step with h1 as ⟨succ1, hrep1⟩
+    have hs := ac_successors rp apps (fun a ha => by
+      have := hdef a ha; rwa [alloc.vec.Vec.len_val] at this)
+    step with hs as ⟨succ1, hrep1⟩
     obtain ⟨hl1, hS1⟩ := hrep1
-    rw [hnlen] at hl1 hS1
+    have hnl : rp.definitions.val.length = P.definitions.length := hdefs.length_eq
+    rw [hnl] at hl1 hS1
     have h2 := ac_start_loop (S := acSucc apps.val P.definitions.length) succ1 hl1 hS1 hSn
-      (alloc.vec.Vec.len rp.definitions) hnlen
     refine spec_mono h2 ?_
     intro r hr
     rw [hr]

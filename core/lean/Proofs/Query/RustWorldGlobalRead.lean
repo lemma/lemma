@@ -24,9 +24,8 @@ theorem given_without_fallback_spec (ctx : eval.context.Ctx) (expr l : Usize) {X
   unfold eval.query.world.given_without_fallback
   cases hX <;> rw [gv_index_ok (by assumption)] <;> simp only [bind_ok, spec_ok] <;>
     first
-    | simp
-    | (rename_i hl
-       simp only [NatRep] at hl
+    | (simp; done)
+    | (rename_i hl _
        obtain ⟨hl, -⟩ := hl
        subst hl
        simp only [decide_eq_true_eq, Expr.given.injEq, and_true]
@@ -55,44 +54,48 @@ theorem rows_read_spec {nodes : List ir.program.Node} (hwe : WfExprs nodes) {w :
     (hl : l.val < nameLimit) (hx : ExprRep nodes m_expr.val x)
     (hroom : heap.cells.val.length + 2 ≤ Usize.max) :
     eval.query.world.World.rows_read W heap inst l m_expr ⦃ r =>
-      HeapStep nodes heap r.2 ∧ (r.1 = true ↔ RowsReadE w I l.val x) ⦄ := by
+      HeapStep nodes heap r.2 ∧ (CellsSmall heap → CellsSmall r.2) ∧
+        (r.1 = true ↔ RowsReadE w I l.val x) ⦄ := by
   unfold eval.query.world.World.rows_read
   step with gv_instance_argument hi l as ⟨o, ho⟩
   cases o with
   | some t =>
-    simp only [core.option.Option.is_some, ↓reduceIte, spec_ok]
+    simp only [Option.isSome_some, ↓reduceIte, spec_ok]
     obtain ⟨T, hT, -⟩ := ho
-    refine ⟨HeapGrow.refl hw 2, ?_⟩
+    refine ⟨HeapGrow.refl hw 2, id, ?_⟩
     simp [RowsReadE, hT]
   | none =>
-    simp only [core.option.Option.is_some, Bool.false_eq_true, ↓reduceIte]
+    simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     step with gv_instance_path hi as ⟨path, hpath⟩
     obtain ⟨key, heap1, hpush, hst, hkey⟩ := path_push_step (s := .Label l) (g := .label l.val) hwe hw
       hroom hpath ⟨rfl, hl⟩
+    have hsm := path_push_small hw hroom hpath hpush
     rw [hpush, bind_ok]
     have hreq1 := gv_requestRep_ext hst.1 hreq
     have hx' : ExprRep W.ctx.program.exprs.nodes.val m_expr.val x := hn ▸ hx
     step with given_request_lookup hst.2.1 hreq1 hkey as ⟨o1, ho1⟩
     rcases ho1 with ⟨rfl, hnone⟩ | ⟨v, y, rfl, hy, hsome⟩
     · dsimp only
-      refine spec_mono (given_without_fallback_spec W.ctx m_expr l hx') ?_
+      refine spec_bind (given_without_fallback_spec W.ctx m_expr l hx') ?_
       intro b hb
-      refine ⟨hst, ?_⟩
+      rw [spec_ok]
+      refine ⟨hst, hsm, ?_⟩
       rw [hb]
       simp [RowsReadE, ho, hnone]
     · dsimp only
       obtain ⟨cv, hcv, hrows⟩ := reqVal_rows hy
-      rw [gv_index_ok hcv, bind_ok]
+      rw [(vec_index_usize_eq_ok_iff _ _ _).mpr hcv, bind_ok]
       cases cv with
       | Rows n =>
         simp only [spec_ok]
         obtain ⟨n', rfl⟩ := hrows.mp ⟨n, rfl⟩
-        refine ⟨hst, ?_⟩
+        refine ⟨hst, hsm, ?_⟩
         simp [RowsReadE, ho, hsome]
       | _ =>
-        refine spec_mono (given_without_fallback_spec W.ctx m_expr l hx') ?_
+        refine spec_bind (given_without_fallback_spec W.ctx m_expr l hx') ?_
         intro b hb
-        refine ⟨hst, ?_⟩
+        rw [spec_ok]
+        refine ⟨hst, hsm, ?_⟩
         rw [hb]
         have hnr : ∀ n, y ≠ .rows n := fun n e => by
           obtain ⟨_, e'⟩ := hrows.mpr ⟨n, e⟩
@@ -129,9 +132,11 @@ theorem rows_place_spec {nodes : List ir.program.Node} (hwe : WfExprs nodes) {w 
     (hca : Encode.CtxAgree W.ctx w.ctx.prog w.ctx.ann)
     (hw : WfHeap nodes heap) (hreq : RequestRep heap W.ctx.request w.ctx.req)
     {inst l : Usize} {I : Instance} (hi : InstanceRep nodes heap inst.val I)
-    (hl : l.val < nameLimit) (hroom : heap.cells.val.length + 4 ≤ Usize.max) :
+    (hl : l.val < nameLimit)
+    (hroom : heap.cells.val.length + kidsSum heap heap.cells.val.length + 4 ≤ Usize.max) :
     eval.query.world.World.rows_place W heap inst l ⦃ r =>
-      HeapGrow nodes 4 heap r.2 ∧ RowsPlace nodes w r.2 I l.val r.1 ⦄ := by
+      HeapGrow nodes 4 heap r.2 ∧ (CellsSmall heap → CellsSmall r.2) ∧
+        RowsPlace nodes w r.2 I l.val r.1 ⦄ := by
   unfold eval.query.world.World.rows_place
   step with gv_instance_definition hi as ⟨d, hd⟩
   obtain ⟨hdv, -⟩ := hd
@@ -142,7 +147,7 @@ theorem rows_place_spec {nodes : List ir.program.Node} (hwe : WfExprs nodes) {w 
     rw [hD] at ho
     subst ho
     simp only [spec_ok]
-    exact ⟨HeapGrow.refl hw 4, fun D m h => by simp at h⟩
+    exact ⟨HeapGrow.refl hw 4, id, fun D m h => by rw [hD] at h; cases h⟩
   | some D =>
     rw [hD] at ho
     dsimp only at ho
@@ -151,7 +156,8 @@ theorem rows_place_spec {nodes : List ir.program.Node} (hwe : WfExprs nodes) {w 
       rw [hm] at ho
       subst ho
       simp only [spec_ok]
-      exact ⟨HeapGrow.refl hw 4, fun D' m h => by
+      exact ⟨HeapGrow.refl hw 4, id, fun D' m h => by
+        rw [hD] at h
         simp only [Option.some.injEq] at h
         intro h'; subst h; rw [hm] at h'; cases h'⟩
     | some md =>
@@ -159,11 +165,12 @@ theorem rows_place_spec {nodes : List ir.program.Node} (hwe : WfExprs nodes) {w 
       obtain ⟨m, rfl, hmr⟩ := ho
       dsimp only
       have hx : ExprRep nodes m.expr.val md.expr := hn ▸ hmr.2.2.2
-      step with rows_read_spec hwe hn hw hreq hi hl hx (by omega) as ⟨b, heap1, hst, hb⟩
+      step with rows_read_spec hwe hn hw hreq hi hl hx (by omega) as ⟨b, heap1, hst, hsm1, hb⟩
       cases b with
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-        refine ⟨hst.mono (by omega), fun D' m' hD' hm' hr => ?_⟩
+        refine ⟨hst.mono (by omega), hsm1, fun D' m' hD' hm' hr => ?_⟩
+        rw [hD] at hD'
         simp only [Option.some.injEq] at hD'
         subst hD'
         rw [hm] at hm'
@@ -175,8 +182,10 @@ theorem rows_place_spec {nodes : List ir.program.Node} (hwe : WfExprs nodes) {w 
         have hr1 : heap1.cells.val.length + 2 ≤ Usize.max := by have := hst.2.2; omega
         obtain ⟨fr, heap2, hfr, hst2, hfrr⟩ := make_frame_step (o := some l) (ol := some l.val) hwe
           hst.2.1 hr1 hi1 ⟨rfl, hl⟩
-        rw [hfr, bind_ok, spec_ok]
-        exact ⟨hst.trans hst2, D, md, rfl, hm, hb.mp rfl, hfrr, hx⟩
+        have hsm2 := make_frame_small hwe hst.2.1 hr1 hi1 (o := some l) (ol := some l.val) ⟨rfl, hl⟩ hfr
+        rw [hfr, bind_ok]
+        exact (spec_ok _).mpr ⟨hst.trans hst2, fun h => hsm2 (hsm1 h), D, md, hD, hm, hb.mp rfl,
+          hfrr, hx⟩
 
 /-- What `row_at` decides: the instance is a row of the list at the key, at the position `k` when
 one is given. -/
@@ -187,15 +196,16 @@ theorem row_at_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hw :
       b = true ↔ ∃ j, J.path = K ++ [.position j] ∧ ∀ y, k = some y → j = y.val ⦄ := by
   unfold eval.query.world.row_at
   step with gv_instance_path hi as ⟨p, hp⟩
+  generalize J.path = P at hp ⊢
   cases hp with
   | nil hc =>
-    rw [gv_index_ok hc, bind_ok]
+    rw [(vec_index_usize_eq_ok_iff _ _ _).mpr hc, bind_ok]
     simp only [spec_ok, Bool.false_eq_true, false_iff, not_exists, not_and]
     intro j hj
     rw [hj] at *
     simp at *
   | @push _ b s K' g hc hb hs =>
-    rw [gv_index_ok hc, bind_ok]
+    rw [(vec_index_usize_eq_ok_iff _ _ _).mpr hc, bind_ok]
     cases s with
     | Label u =>
       cases g <;> simp only [SegRep] at hs
@@ -238,6 +248,6 @@ theorem row_at_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hw :
         intro j hj
         have := (List.append_inj' hj rfl).1
         subst this
-        exact hbk (UScalar.eq_of_val_eq (given_pathRep_inj hw hb hk))
+        exact fun _ => hbk (UScalar.eq_of_val_eq (given_pathRep_inj hw hb hk))
 
 end Lemma.Link.QueryWorld

@@ -1,6 +1,7 @@
 module
 public import Proofs.Machine.Reps
 public import Proofs.Steps.ListsDown
+public import Proofs.Bytes.MemoSlots
 
 /-! Package M (the machine): what the rule of a place starts from is kept when the heap grows: the
 representation of the request, the context, and the memo (`StepEnv`). -/
@@ -156,18 +157,26 @@ theorem memoRep_mono' {c : Ctx} {nodes : List ir.program.Node} {heap heap' : eva
   heapExtends_memo hext h
 
 /-- What a rule of the machine starts from: `StepEnv`, with the memo of the Rust for an answer `es`
-of `c`. The machine runs every rule from the memo of an answer. -/
+of `c`, whose index has between twice and four times as many slots as entries, and at least 16
+(`MemoDoubled`: the memo of the machine only pushes). The machine runs every rule from the memo of
+an answer. -/
 def AnswerEnv (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
     (memo : eval.outcome.Memo) (es : List Entry) : Prop :=
   CtxRep ctx heap c ∧ WfCtx ctx heap ∧ c.Representable ∧ c.δ = δRust ∧ Setup c c.ann L ∧
     MemoRep c ctx.program.exprs.nodes.val heap memo es ∧ IsAnswer c es ∧ HeapRoom heap ∧
-    CellsSmall heap
+    CellsSmall heap ∧ Lemma.Bytes.MemoDoubled memo
 
 /-- The memo of an answer is a memo that a rule starts from. -/
 theorem AnswerEnv.step {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (h : AnswerEnv ctx heap c L memo es) :
     StepEnv ctx heap c L memo es :=
   ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, memoEntriesRep_of_memoRep h.2.2.2.2.2.1,
-    memoOk_of_answer h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2⟩
+    memoOk_of_answer h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1⟩
+
+/-- The index of the memo of an answer is `MemoDoubled`. -/
+theorem AnswerEnv.doubled {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {memo : eval.outcome.Memo} {es : List Entry} (h : AnswerEnv ctx heap c L memo es) :
+    Lemma.Bytes.MemoDoubled memo :=
+  h.2.2.2.2.2.2.2.2.2
 
 end Lemma.Machine

@@ -125,6 +125,40 @@ fn need_all(reps: &ReadReps, ps: &[Place], more: &mut Vec<Place>) -> Result<(), 
     Err(missing[0])
 }
 
+/// Whether the set given of a place is empty, when it was given.
+fn given_empty(reps: &ReadReps, place: Place) -> Option<bool> {
+    if let Some(rep) = reps.rep(place) {
+        return Some(rep.is_empty());
+    }
+    None
+}
+
+/// The places of `ps`, read in order by a strict rule: `Ok(true)` when every one has a set given
+/// and none is empty; `Ok(false)` when one has an empty set and every one before it has a set (no
+/// run reads past it, so the places after it are not read); else the first that has no set is the
+/// error, and the later ones that have none, up to the first empty set, go to `more`
+/// (`abstract_step`).
+fn need_in_order(reps: &ReadReps, ps: &[Place], more: &mut Vec<Place>) -> Result<bool, Place> {
+    let mut first = ps.len();
+    let mut empty = false;
+    let mut k = 0;
+    while !empty && k < ps.len() {
+        if let Some(e) = given_empty(reps, ps[k]) {
+            empty = e;
+        } else if first == ps.len() {
+            first = k;
+        } else {
+            more.push(ps[k]);
+        }
+        k += 1;
+    }
+    if first < ps.len() {
+        Err(ps[first])
+    } else {
+        Ok(!empty)
+    }
+}
+
 /// The places of a list, each once, in the order of their first occurrences.
 fn distinct(ps: &[Place]) -> Vec<Place> {
     let mut out = Vec::new();
@@ -508,7 +542,7 @@ fn strict_fold(
     let mut all_values = true;
     let mut need = None;
     let mut i = 0;
-    while need.is_none() && i < operands.len() {
+    while need.is_none() && !any_empty && i < operands.len() {
         match operand_kind(reps, operands[i]) {
             None => need = Some(operands[i]),
             Some(kind) => {

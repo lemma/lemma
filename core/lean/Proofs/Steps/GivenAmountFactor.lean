@@ -44,7 +44,7 @@ theorem am_read_cls (H : AmHyps)
   refine ⟨?_, ?_⟩
   · intro r heap' hrun
     obtain ⟨hext, hwf, hres⟩ := hp1 r heap' hrun
-    obtain ⟨hg, hcs'⟩ := H.pathReadGrow ctx heap c L memo es q k cls hE hPd hq hcr hmp hcs hroom r heap'
+    obtain ⟨hg, hcs', -⟩ := H.pathReadGrow ctx heap c L memo es q k cls hE hPd hq hcr hmp hcs hroom r heap'
       hrun
     refine ⟨hext, hwf, hcs', hg, ?_⟩
     rcases r with ⟨rs, o⟩ | p
@@ -104,7 +104,7 @@ theorem am_read_factor (H : AmHyps)
     have hroom2 : heap.cells.val.length + 3 < Usize.max := by omega
     obtain ⟨o, heap2, hraise, hext, hlen, hcs2, hwf2, hrep⟩ := H.raise ctx heap c s.frame Φ
       (.Shape s.ty) (.shape Tm) ⟨hE.1.1, hE.2.1.1, hE.2.1.2.2.1, hE.2.2.2.1, hE.2.1.2.2.2.2⟩ hS.1 hS.2.2.2.2.2
-      hroom2 hcs
+      (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens]) hroom2 hcs
     rw [hrf, hraise]
     simp only [bind_ok]
     refine ⟨?_, ?_⟩
@@ -140,5 +140,68 @@ theorem am_read_factor (H : AmHyps)
     have hcr0 := hcr
     obtain ⟨q', l', j, rest, -, -, -, -, -, hpp⟩ := hcr0
     exact am_read_cls H hE hPd hcs hq hroom _ hcr (Or.inr hpp)
+
+/-- **`read_factor` at the path of a site adds no cell besides the objects of reading the path
+(`factorObjs`) and the raise of `shape`.** -/
+theorem am_read_factor_grow (H : AmHyps)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {memo : eval.outcome.Memo} {es : List Entry} {s : eval.given.Sup} {Φ : Frame} {I : Instance}
+    {l : Nat} {Tm : Ty}
+    (hE : StepEnvCore ctx heap c L memo es) (hPd : PendingOk c (Memo.ofEntries es))
+    (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm)
+    (hcs : CellsSmall heap) {q : Usize} {k : Key} (hq : PathRep heap q.val k)
+    (hroom : heap.cells.val.length + 8 * (k.length + 3) < Usize.max)
+    (hsite : ∃ d, c.evidence.site k = some d) :
+    ∀ r heap', eval.given.read_factor ctx heap memo s q = .ok (r, heap') →
+      ∀ S : List RoomLedger.SObj,
+        (∀ x ∈ RoomCount.factorObjs c k ++ raiseObjs c Φ (.shape Tm), x ∈ S) →
+          Grow ctx.program.exprs.nodes.val S 0 heap heap' := by
+  intro r heap' hrun S hS'
+  obtain ⟨cls, heap1, hcl, hext1, hwf1, hcr⟩ :=
+    H.classify ctx heap c L memo es q k hE hq hroom
+  have hh1 : heap1 = heap := H.classifyGrow ctx heap c L memo es q k hE hq hcs hroom cls heap1 hcl
+  rw [hh1] at hcl hcr
+  have hfo : ∀ x ∈ RoomCount.factorObjs c k, x ∈ S := fun x hx => hS' x (List.mem_append_left _ hx)
+  cases cls with
+  | Wrong =>
+    have hrf : eval.given.read_factor ctx heap memo s q = (do
+        let (o, heap2) ← eval.outcomes.raise ctx heap s.frame (eval.heap.Requirement.Shape s.ty)
+        ok (core.result.Result.Ok (alloc.vec.Vec.new eval.outcome.Place, o), heap2)) := by
+      unfold eval.given.read_factor
+      rw [hcl]
+      simp [HeapSpec.copy_ty_ok]
+    obtain ⟨⟨hP, -, -⟩, ⟨hWP, -, hWH, -, hT⟩, -⟩ := hE
+    have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
+        (eval.heap.Requirement.Shape s.ty) (.shape Tm) := hS.2.2.2.2.2
+    obtain ⟨⟨o, heap2⟩, hraise, hg⟩ := s1_spec_exists
+      (s1_raise_grow hP hT rfl hWH hWP.1 (by omega) hS.1 hreq)
+    rw [hrf, hraise] at hrun
+    simp only [bind_ok] at hrun
+    change ok (core.result.Result.Ok (alloc.vec.Vec.new eval.outcome.Place, o), heap2) =
+      ok (r, heap') at hrun
+    have e := congrArg Prod.snd (s1_ok_inj hrun)
+    simp only at e
+    subst e
+    exact hg S fun x hx => hS' x (List.mem_append_right _ hx)
+  | Made =>
+    have hrf : eval.given.read_factor ctx heap memo s q =
+        eval.given.path_read ctx heap memo q eval.given.PathClass.Made := by
+      unfold eval.given.read_factor
+      rw [hcl]
+      simp
+    rw [hrf] at hrun
+    exact (H.pathReadGrow ctx heap c L memo es q k _ hE hPd hq hcr (Or.inl hcr) hcs hroom r heap'
+      hrun).2.2 hsite S hfo
+  | Pending b lb =>
+    have hrf : eval.given.read_factor ctx heap memo s q =
+        eval.given.path_read ctx heap memo q (eval.given.PathClass.Pending b lb) := by
+      unfold eval.given.read_factor
+      rw [hcl]
+      simp
+    rw [hrf] at hrun
+    have hcr0 := hcr
+    obtain ⟨q', l', j, rest, -, -, -, -, -, hpp⟩ := hcr0
+    exact (H.pathReadGrow ctx heap c L memo es q k _ hE hPd hq hcr (Or.inr hpp) hcs hroom r heap'
+      hrun).2.2 hsite S hfo
 
 end Lemma.Link

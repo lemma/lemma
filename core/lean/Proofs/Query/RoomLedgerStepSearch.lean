@@ -1,0 +1,117 @@
+module
+public import Proofs.Query.RoomLedgerStepOwn
+public import Proofs.Query.QueryAStepAdd
+
+/-! Own-read origins for the output of the translated abstract step. -/
+
+@[expose] public section
+
+open Classical Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
+
+namespace Lemma.Link.QueryAStep
+
+open Lemma.Link Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Ir Lemma.Ir.AbsStep
+  Lemma.Ir.QueryDepthW Lemma.Ir.Demand Lemma.Link.QuerySearch Lemma.Ir.OutcomeReach
+
+theorem own_of_nonGiven_demand {w : World} {π τ : Place}
+    (ng : ∀ l fb, π.expr ≠ .given l fb) (hd : Demands w π τ) : MayReadOwn w π τ := by
+  cases hd with
+  | unit u _ =>
+    obtain ⟨_,l,fb,_,_,_,rfl,_⟩ := u
+    exact (ng l fb rfl).elim
+  | read h =>
+    cases h with
+    | step hs hv hm => exact .step (aStepOwn_of_notGiven ng hs) hv hm
+    | listOf hb hc => exact .listOf hb hc
+    | body hb h₁ hp => exact .body hb h₁ hp
+    | element hk ht => exact .element hk ht
+    | pick hx h₁ hp ht => exact .pick hx h₁ hp ht
+    | keyElem hx h₁ hp ht => exact .keyElem hx h₁ hp ht
+    | keyPlace hx h₁ hp ht hj hk hm => exact .keyPlace hx h₁ hp ht hj hk hm
+    | supplied hb hD hm hr hs hf hu hρ => exact .supplied hb hD hm hr hs hf hu hρ
+
+/-- Complete the ordinary step through the missing operand. Its read is available
+before the missing place has a record or an ID. -/
+theorem readsAfter_own {w : World} {A : Annotations} {π σ : Place}
+    (hre : Reached w A π) (read : ReadsAfter w π σ) : MayReadOwn w π σ := by
+  have typed (ρ : Place) (hr : ReadsAfter w π ρ) : ∃ o, TypedOut w A ρ o :=
+    (reached_through worldProgressTyped typedPrefix worldDepth readsBelow ρ (reached_reads hre hr)).2
+  obtain ⟨M, rs, o, k, hs, hk, before⟩ := typedPrefix π σ hre read
+  obtain ⟨M', rs', o', hs', outs, mem, _⟩ :=
+    (worldProgressTyped π hre read.1 read.2.1 typed).2 M rs o k hs before
+  have valid := TypedOut.valid outs
+  exact .step (.step hs' read.1 read.2.1 (worldDepth π M' rs' o' hre read.1 read.2.1 hs' valid))
+    valid (mem σ hk)
+
+/-- At a given, the physical miss vector is exactly the missing leaves of the
+ordinary search. The open member's potential global reads play no role here. -/
+theorem given_own_miss {w : World} {A : Annotations} {L : Limits}
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable}
+    {limit : Usize} {rr : eval.query.astep.ReadReps} {gs : List Place} {R : Place → ARec}
+    {p : eval.outcome.Place} {Φ : Ir.Frame} {l : Nat} {fb : Option Expr}
+    {more : alloc.vec.Vec eval.outcome.Place} {Cr Cost Lim : Nat} {Ob : List RoomLedger.SObj}
+    (E : AStepEnv w A L ctx heap depths limit rr gs R)
+    (hp : PlaceRep ctx.program.exprs.nodes.val heap p ⟨Φ,.given l fb⟩)
+    (hre : Reached w A ⟨Φ,.given l fb⟩)
+    (B : SearchRest w ctx heap rr gs R ⟨Φ,.given l fb⟩ more Cr Cost Lim Ob) :
+    eval.query.astep.abstract_step ctx heap depths limit rr p more ⦃ r =>
+      ∀ q, r.1 = .Err q → OwnMiss ctx.program.exprs.nodes.val w ⟨Φ,.given l fb⟩ r.2.1 more r.2.2.2 q ⦄ := by
+  let π : Place := ⟨Φ,.given l fb⟩
+  have hk : Searched π.expr := trivial
+  have hel : ¬ π.IsElement := by rintro ⟨_,h,_⟩; cases h
+  have hnp : ∀ e j ds ty, π.expr ≠ .project e j ds ty := by intros; simp [π]
+  have hao : ∀ es, π.expr ≠ .and es ∧ π.expr ≠ .or es := by simp [π]
+  obtain ⟨b,hb,hbe⟩ := s1_spec_exists (QueryWorld.is_element_spec rfl E.hw E.hroomC hp)
+  obtain rfl : b = false := by cases b <;> first | rfl | exact (hel (hbe.1 rfl)).elim
+  obtain ⟨n,mode,hnode,hs,hmode⟩ := searchNode_of_expr hp.2 hk hnp hao
+  rw [abstract_step_search hb hnode hs]
+  unfold searchRule
+  simp only [lift, bind_ok]
+  have hg := reached_good hre
+  refine spec_bind (search_rule stepAtAll StepRefinesGrow.given_proof stepGrow_project stepGrow_nameBinder E.H E.hann
+    E.hC E.hWf E.hR E.hδ E.hn E.hcs E.hD E.hrr E.hlimit hp trivial B.hfits B.hx hk hnp hel hmode
+    E.hA E.hg hg (qWorld_sufficient E.hW R hk) (qWorld_partSufficient E.hW R gs hk)
+    (qWorld_rowsFixed E.hW) B.hcost (.inl ⟨B.hCost,B.hCostN,B.hOb⟩) B.hCr B.hroom B.hLim B.hmore) ?_
+  rintro ⟨res,heap1,depths1,more1⟩ ⟨hpost,_⟩
+  cases res with
+  | Err q =>
+    simp only [Std.uncurry_apply_pair, QueryWorld.branch_err', bind_ok,
+      QueryWorld.from_residual_err', spec_ok]
+    rintro q' eq
+    cases eq
+    obtain ⟨_,_,_,_,_,σ,ms,tl,hq,_,miss,append,repr,_⟩ := hpost
+    refine ⟨σ,ms,hq,by rw [append, List.drop_left]; exact repr,?_⟩
+    intro τ hτ
+    have read := missed_errRead_searched E.H hk E.hA
+      (searchTotal_searched E.H (qWorld_rowsFixed E.hW) E.hA E.hg hg hel hk) ((miss τ).mp hτ)
+    exact readsAfter_own hre (read.readsAfter hel (by simp [π, Expr.bodyOp?]))
+  | Ok g =>
+    simp only [Std.uncurry_apply_pair, QueryWorld.branch_ok', bind_ok]
+    refine spec_bind (gathered_into_result_spec g) ?_
+    intro a _
+    exact (spec_ok _).mpr (by intro q eq; cases eq)
+
+theorem ownStepSpecG_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : Nat}
+    {Cr Cost Dx Ck : Place → Nat} (F : AStepCtx ctx w)
+    (hplan : w.ctx.prog.queryRoom A N ≤ Room.roomCap) (hmax : Usize.max = 2 ^ 64 - 1)
+    (stat : ∀ π, Reached w A π → ¬ π.IsElement → StepStatic w A N Cr Cost Ck π)
+    (step : AbstractStepSpecG ctx.program.exprs.nodes.val ctx w A N (drAS w Cr Cost Dx Ck) (givenOg w)) :
+    OwnStepSpecG ctx.program.exprs.nodes.val ctx w A N (drAS w Cr Cost Dx Ck) (givenOg w) := by
+  intro heap depths limit rr gs R p π more S objs req wfReq hw cs depth lim reps exacts dem hp hre room cap
+  have orig := step heap depths limit rr gs R p π more S objs req wfReq hw cs depth lim reps exacts dem hp hre room cap
+  by_cases given : ∃ l fb, π.expr = .given l fb
+  · obtain ⟨Φ,x⟩ := π
+    obtain ⟨l,fb,rfl⟩ := given
+    have hel : ¬ Place.IsElement ⟨Φ,.given l fb⟩ := by rintro ⟨_,h,_⟩; cases h
+    obtain ⟨LL,E,DE⟩ := aStepEnv_of F hplan req wfReq hw cs depth lim reps exacts dem hre (by omega) hmax
+    obtain ⟨cr,k,b,B,_⟩ := premG_search (more := more) E (demands_finite DE (reached_good hre))
+      dem hplan hmax (stat _ hre hel) hre hel objs (le_refl _) room cap
+    exact spec_mono (WP.spec_and orig (given_own_miss E hp hre B))
+      fun _ h => ⟨h.1.1,h.1.2.1,h.2,h.1.2.2.2⟩
+  · refine spec_mono orig fun r h => ⟨h.1,h.2.1,?_,h.2.2.2⟩
+    intro q eq
+    obtain ⟨σ,ms,rep,vec,post⟩ := h.2.2.1 q eq
+    exact ⟨σ,ms,rep,vec,fun τ mem => own_of_nonGiven_demand (fun l fb h => given ⟨l,fb,h⟩)
+      (errPost_demands hre post τ mem)⟩
+
+end Lemma.Link.QueryAStep

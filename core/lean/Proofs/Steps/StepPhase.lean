@@ -27,6 +27,21 @@ theorem s1_mapM_all : ∀ {os : List Outcome} {xs : List Value},
       | some ys => simpa [Outcome.IsVal] using s1_mapM_all hh
     | violation S hS => simp [List.mapM_cons, Outcome.value?] at h
 
+theorem s1_mapM_value_length : ∀ {os : List Outcome} {xs : List Value},
+    os.mapM Outcome.value? = some xs → xs.length = os.length
+  | [], xs, h => by simp at h; subst h; rfl
+  | o :: os, xs, h => by
+    cases o with
+    | val v =>
+      simp only [List.mapM_cons, Outcome.value?] at h
+      cases hh : os.mapM Outcome.value? with
+      | none => simp [hh] at h
+      | some ys =>
+        simp [hh] at h
+        subst h
+        simp [s1_mapM_value_length hh]
+    | violation S hS => simp [List.mapM_cons, Outcome.value?] at h
+
 /-- What a rule does after it has read its places: gather, `strict`, and the rest of the rule on
 the heap that `strict` gives. -/
 def S1Phase (memo : eval.outcome.Memo) (reads : alloc.vec.Vec eval.outcome.Place)
@@ -58,7 +73,7 @@ theorem s1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       Result (Option eval.outcome.Outcome × eval.heap.Heap))
     (hexec : eval.steps.step ctx heap memo place 0#usize = S1Phase memo reads heap finish)
     (hfin : ∀ (vs : alloc.vec.Vec Usize) (xs : List Value),
-      List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap) (ids vs) xs →
+      List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap) (ids vs) xs → xs.length = ps'.length →
       (∀ o heap', finish heap vs = ok (some o, heap') →
         HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
         heap'.cells.val.length ≤ heap.cells.val.length + 16 ∧ CellsSmall heap' ∧
@@ -114,7 +129,7 @@ theorem s1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       have hall := s1_mapM_all hmap
       have hstrict : strict os' f = f xs := by
         unfold strict; simp [hall, hmap]
-      have hf := hfin vs xs hvs
+      have hf := hfin vs xs hvs (by rw [s1_mapM_value_length hmap, s1_gets_length hgets])
       have hex : S1Phase memo reads heap finish = (do
           let (out, heap1) ← finish heap vs
           match out with

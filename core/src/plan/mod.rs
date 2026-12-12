@@ -37,7 +37,7 @@ use crate::plan::reasons::{
 };
 use crate::plan::reports::{Limits, Rejection, Report, Spot};
 use crate::plan::room::{query_room, unit_span_failures, ROOM_CAP};
-use crate::plan::scope::{acyclic, names_distinct, scope_ok};
+use crate::plan::scope::{acyclic, fits, names_distinct, scope_ok};
 
 /// An annotation (`Ann`): a node of the table, or the one that the evidence gives no tree for,
 /// which has rank, layer, length and total zero and no parts.
@@ -185,17 +185,53 @@ fn holds_program(
         Rejection::Size => !too_large(program, annotations, &shared.occs),
         Rejection::Steps => {
             steps_hold(program_bound(program, &shared.occs, &shared.frames), limits)
-                && query_room(
-                    program,
-                    annotations,
-                    &shared.occs,
-                    &shared.frames,
-                    limits.rows,
-                ) <= ROOM_CAP
+                && (!ranked_program(program, annotations)
+                    || query_room(
+                        program,
+                        annotations,
+                        &shared.occs,
+                        &shared.frames,
+                        limits.rows,
+                    ) <= ROOM_CAP)
                 && unit_span_failures(program, annotations).is_empty()
         }
         Rejection::Ranking | Rejection::Lengths => true,
     }
+}
+
+/// `RankedProgram`: the evidence is a ranking of every root of every definition, the expression of
+/// each member with the evidence of its label and the size of each unit, and every unit has a
+/// higher rank than its size. A root whose evidence has not its shape is not ranked (`Ranked` asks
+/// the shape at every node), and `ranked` runs only on one that has it.
+pub(crate) fn ranked_program(program: &Program, annotations: &Annotations) -> bool {
+    let mut ok = true;
+    let mut d = 0;
+    while ok && d < program.definitions.len() {
+        let mut i = 0;
+        while ok && i < program.definitions[d].members.len() {
+            let expr = program.definitions[d].members[i].expr;
+            let a = member_ann(annotations, d, program.definitions[d].members[i].label);
+            ok = fits(program, annotations, expr, a) && ranked(program, annotations, d, expr, a);
+            i += 1;
+        }
+        let mut t = 0;
+        while ok && t < program.definitions[d].tables.len() {
+            let m = program.definitions[d].tables[t].measure;
+            let mut r = 0;
+            while ok && r < program.definitions[d].tables[t].rows.len() {
+                let u = program.definitions[d].tables[t].rows[r].name;
+                let size = program.definitions[d].tables[t].rows[r].size;
+                let a = size_ann(annotations, d, m, u);
+                ok = fits(program, annotations, size, a)
+                    && ranked(program, annotations, d, size, a)
+                    && ann_rank(annotations, a) < unit_rank(annotations, d, m, u);
+                r += 1;
+            }
+            t += 1;
+        }
+        d += 1;
+    }
+    ok
 }
 
 /// `Spot.Holds` of the expression of a member of a definition, for a kind. A label that the
@@ -224,7 +260,15 @@ fn holds_member(
     match kind {
         Rejection::Scope => {
             let occs = occurrences(program, annotations, 0, expr, a);
-            scope_ok(program, annotations, d, expr, a, &occs)
+            scope_ok(
+                program,
+                annotations,
+                &shared.facts.sealed,
+                d,
+                expr,
+                a,
+                &occs,
+            )
         }
         Rejection::Ranking => ranked(program, annotations, d, expr, a),
         Rejection::Typing => member_ok_with(program, annotations, &shared.facts, d, mi),
@@ -238,6 +282,7 @@ fn holds_member(
 fn holds_row(
     program: &Program,
     annotations: &Annotations,
+    sealed: &[bool],
     lengths: Lengths,
     frames: u128,
     row: (usize, usize, usize, usize, usize),
@@ -249,7 +294,7 @@ fn holds_row(
     match kind {
         Rejection::Scope => {
             let occs = occurrences(program, annotations, 0, size, a);
-            scope_ok(program, annotations, d, size, a, &occs)
+            scope_ok(program, annotations, sealed, d, size, a, &occs)
         }
         Rejection::Ranking => {
             ranked(program, annotations, d, size, a)
@@ -266,6 +311,7 @@ fn holds_row(
 fn holds_table(
     program: &Program,
     annotations: &Annotations,
+    sealed: &[bool],
     lengths: Lengths,
     frames: u128,
     spot: (usize, usize, usize, usize),
@@ -278,7 +324,15 @@ fn holds_table(
     let mut r = 0;
     while r < program.definitions[d].tables[t].rows.len() {
         if program.definitions[d].tables[t].rows[r].name == u
-            && !holds_row(program, annotations, lengths, frames, (d, m, u, t, r), kind)
+            && !holds_row(
+                program,
+                annotations,
+                sealed,
+                lengths,
+                frames,
+                (d, m, u, t, r),
+                kind,
+            )
         {
             return false;
         }
@@ -309,6 +363,7 @@ fn holds_size(
         if !holds_table(
             program,
             annotations,
+            &shared.facts.sealed,
             lengths,
             shared.frames[d],
             (d, m, u, t),
@@ -446,6 +501,74 @@ pub fn reports(program: &Program, annotations: &Annotations, limits: &Limits) ->
 pub fn bound_of(program: &Program, annotations: &Annotations, rows: usize) -> u128 {
     let shared = Shared::new(program, annotations, &Limits { steps: 0, rows });
     program_bound(program, &shared.occs, &shared.frames)
+}
+
+/// `Room.rd` of a `given` of the member `l` of `d` with `rows` rows, as the planner counts it (tests).
+#[cfg(test)]
+pub(crate) fn given_reads_of(
+    program: &Program,
+    annotations: &Annotations,
+    rows: usize,
+    d: usize,
+    l: usize,
+) -> u128 {
+    let shared = Shared::new(program, annotations, &Limits { steps: 0, rows });
+    room::given_reads(
+        program,
+        annotations,
+        &shared.occs,
+        &shared.frames,
+        rows,
+        d,
+        l,
+    )
+}
+
+/// `1 + Occ.rrOne` of every occurrence of the program with its expression, with `rows` rows, as the
+/// planner counts it (tests).
+#[cfg(test)]
+pub(crate) fn run_factors_of(
+    program: &Program,
+    annotations: &Annotations,
+    rows: usize,
+) -> Vec<(usize, u128)> {
+    let shared = Shared::new(program, annotations, &Limits { steps: 0, rows });
+    room::run_factors(program, annotations, &shared.occs, &shared.frames, rows)
+}
+
+/// `v` of the concrete count of every occurrence of the program with its expression, with `rows`
+/// rows, as the planner counts it (tests).
+#[cfg(test)]
+pub(crate) fn concrete_values_of(
+    program: &Program,
+    annotations: &Annotations,
+    rows: usize,
+) -> Vec<(usize, u128)> {
+    let shared = Shared::new(program, annotations, &Limits { steps: 0, rows });
+    room::concrete_values(program, annotations, &shared.occs, &shared.frames, rows)
+}
+
+/// `fa` of the count of every member, with `rows` rows, as the planner counts it (tests).
+#[cfg(test)]
+pub(crate) fn member_families_of(
+    program: &Program,
+    annotations: &Annotations,
+    rows: usize,
+) -> Vec<Vec<(usize, u128)>> {
+    let shared = Shared::new(program, annotations, &Limits { steps: 0, rows });
+    room::member_families(program, annotations, &shared.occs, &shared.frames, rows)
+}
+
+/// What `Program.queryRoom A rows` counts of the keys and the ids (tests): `room::RoomSeen`.
+#[cfg(test)]
+pub(crate) fn room_seen_of(
+    program: &Program,
+    annotations: &Annotations,
+    rows: usize,
+) -> room::RoomSeen {
+    let shared = Shared::new(program, annotations, &Limits { steps: 0, rows });
+    query_room(program, annotations, &shared.occs, &shared.frames, rows);
+    room::last_room_seen()
 }
 
 /// `Functions.plan`: `Ok(())` exactly when the program is planned (`Planned P A L`), and otherwise

@@ -176,7 +176,121 @@ theorem advance_finished {W : eval.query.world.World} {heap : eval.heap.Heap} {i
 
 /-! ## `push_need` -/
 
-/-- **`push_need`** of a place that is not waiting: its id (`World::id`) is pushed. -/
+/-- **The stack after `push_need` of the id `i`**: `i` moved to the top when it is on the stack,
+else pushed. -/
+def pushTop (st : List Usize) (i : Usize) : List Usize := st.erase i ++ [i]
+
+/-- Erasing the first `a` of a list is removing the entry at its first index. -/
+theorem erase_eq_eraseIdx_first {a : Usize} : ∀ (st : List Usize) (k : Nat) (hk : k < st.length),
+    st[k] = a → (∀ j < k, st[j]? ≠ some a) → st.erase a = st.eraseIdx k
+  | [], _, hk, _, _ => absurd hk (by simp)
+  | b :: r, 0, _, hb, _ => by
+    simp only [List.getElem_cons_zero] at hb
+    subst hb
+    simp
+  | b :: r, k + 1, hk, hb, hne => by
+    have hba : b ≠ a := fun e => hne 0 (by omega) (by simp [e])
+    rw [List.erase_cons_tail (by simpa using hba), List.eraseIdx_cons_succ,
+      erase_eq_eraseIdx_first r k (by simpa using hk) (by simpa using hb)
+        (fun j hj => by simpa using hne (j + 1) (by omega))]
+
+/-- **The first loop of `push_need`**: the first index of `qid` on the stack, or its length. -/
+theorem push_need_loop0_spec (stack : alloc.vec.Vec Usize) (qid n : Usize)
+    (hn : n.val = stack.val.length) (k : Usize) (hk : k.val ≤ n.val)
+    (hne : ∀ j < k.val, stack.val[j]? ≠ some qid) :
+    eval.query.world.World.push_need_loop0 stack qid n k ⦃ r => r.val ≤ n.val ∧
+      (∀ j < r.val, stack.val[j]? ≠ some qid) ∧ (r.val < n.val → stack.val[r.val]? = some qid) ⦄ := by
+  have hnm : n.val ≤ Usize.max := by scalar_tac
+  unfold eval.query.world.World.push_need_loop0
+  apply loop.spec_decr_nat (measure := fun k : Usize => n.val - k.val)
+    (inv := fun k : Usize => k.val ≤ n.val ∧ ∀ j < k.val, stack.val[j]? ≠ some qid)
+  · rintro k ⟨hk, hne⟩
+    unfold eval.query.world.World.push_need_loop0.body
+    by_cases hlt : k < n
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : k.val < n.val := by simpa using hlt
+      have hx : stack.val[k.val]? = some stack.val[k.val] := List.getElem?_eq_getElem (by omega)
+      rw [vec_index_ok hx, bind_ok]
+      by_cases he : stack.val[k.val] = qid
+      · simp only [he, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, spec_ok]
+        exact ⟨hk, hne, fun _ => by rw [hx, he]⟩
+      · have hb : (stack.val[k.val] != qid) = true := by simpa using he
+        simp only [hb, ↓reduceIte]
+        obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; omega)
+        have hk1' : k1.val = k.val + 1 := by simpa using hk1v
+        rw [hk1, bind_ok, spec_ok]
+        refine ⟨⟨by omega, fun j hj => ?_⟩, show n.val - k1.val < n.val - k.val by omega⟩
+        by_cases hjk : j = k.val
+        · subst hjk
+          rw [hx]
+          exact fun e => he (Option.some.inj e)
+        · exact hne j (by omega)
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      exact ⟨hk, hne, fun h => absurd (by simpa using h) hlt⟩
+  · exact ⟨hk, hne⟩
+
+/-- **The second loop of `push_need`**: the entries above the index `k0` move down by one. -/
+theorem push_need_loop1_spec (n : Usize) (st : List Usize) (k0 : Nat) (hn : st.length = n.val)
+    (s : alloc.vec.Vec Usize) (k : Usize)
+    (hI : s.val.length = n.val ∧ k0 ≤ k.val ∧ k.val < n.val ∧ ∀ j, s.val[j]? =
+      if j < k0 then st[j]? else if j < k.val then st[j + 1]? else st[j]?) :
+    eval.query.world.World.push_need_loop1 s n k ⦃ r => r.val.length = n.val ∧ ∀ j, r.val[j]? =
+      if j < k0 then st[j]? else if j < n.val - 1 then st[j + 1]? else st[j]? ⦄ := by
+  have hnm : n.val ≤ Usize.max := by scalar_tac
+  unfold eval.query.world.World.push_need_loop1
+  apply loop.spec_decr_nat
+    (measure := fun x : alloc.vec.Vec Usize × Usize => n.val - x.2.val)
+    (inv := fun x : alloc.vec.Vec Usize × Usize => x.1.val.length = n.val ∧ k0 ≤ x.2.val ∧
+      x.2.val < n.val ∧ ∀ j, x.1.val[j]? =
+        if j < k0 then st[j]? else if j < x.2.val then st[j + 1]? else st[j]?)
+  · rintro ⟨s, k⟩ ⟨hl, hk0, hkn, hs⟩
+    dsimp only at hl hk0 hkn hs ⊢
+    unfold eval.query.world.World.push_need_loop1.body
+    obtain ⟨i, hi, hiv⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; omega)
+    have hi' : i.val = k.val + 1 := by simpa using hiv
+    rw [hi, bind_ok]
+    by_cases hlt : i < n
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : i.val < n.val := by simpa using hlt
+      have hx : s.val[i.val]? = some s.val[i.val] := List.getElem?_eq_getElem (by omega)
+      rw [vec_index_ok hx, bind_ok]
+      have hy : s.val[k.val]? = some s.val[k.val] := List.getElem?_eq_getElem (by omega)
+      rw [vec_index_mut_ok hy, bind_ok]
+      show (ok (cont (s.set k s.val[i.val], i)) : Result _) ⦃ _ ⦄
+      rw [spec_ok]
+      have hxv : s.val[i.val] = st[k.val + 1]'(by omega) := by
+        have h1 := hs i.val
+        rw [hx, ite_eq_right (show ¬ i.val < k0 by omega),
+          ite_eq_right (show ¬ i.val < k.val by omega)] at h1
+        have h2 : st[i.val]? = some (st[k.val + 1]'(by omega)) := by
+          rw [hi']; exact List.getElem?_eq_getElem _
+        exact Option.some.inj (h1.trans h2)
+      refine ⟨⟨by simp [hl], show k0 ≤ i.val by omega, show i.val < n.val by omega, fun j => ?_⟩,
+        show n.val - i.val < n.val - k.val by omega⟩
+      show (s.set k s.val[i.val]).val[j]? =
+        if j < k0 then st[j]? else if j < i.val then st[j + 1]? else st[j]?
+      rw [alloc.vec.Vec.set_val_eq, hxv, hi']
+      by_cases hjk : j = k.val
+      · subst hjk
+        rw [List.getElem?_set_self (by omega), ite_eq_right (show ¬ k.val < k0 by omega),
+          ite_eq_left (show k.val < k.val + 1 by omega), List.getElem?_eq_getElem (by omega)]
+      · rw [List.getElem?_set_ne (Ne.symm hjk), hs j]
+        by_cases h1 : j < k0
+        · simp [h1]
+        · by_cases h2 : j < k.val
+          · rw [ite_eq_right h1, ite_eq_left h2, ite_eq_right h1, ite_eq_left (show j < k.val + 1 by omega)]
+          · rw [ite_eq_right h1, ite_eq_right h2, ite_eq_right h1,
+              ite_eq_right (show ¬ j < k.val + 1 by omega)]
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      have hkn1 : k.val = n.val - 1 := by
+        have : ¬ i.val < n.val := by simpa using hlt
+        omega
+      rw [← hkn1]
+      exact ⟨hl, hs⟩
+  · exact hI
+
+/-- **`push_need`** of a place that is not waiting: its id (`World::id`) moved to the top of the
+stack, or pushed (`pushTop`). -/
 theorem push_need_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hn : WfExprs nodes)
     (hw : WfHeap nodes heap) {W : eval.query.world.World} {wid : Bool}
     {ps : List Place} {T : List Key} (h : WorldRep nodes heap W w wid ps T)
@@ -187,7 +301,7 @@ theorem push_need_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (h
     eval.query.world.World.push_need W q stack ⦃ r => ∃ (ps' : List Place) (i : Usize),
       (ps' = ps ∨ (σ ∉ ps ∧ ps' = ps ++ [σ])) ∧ ps'[i.val]? = some σ ∧
       WorldRep nodes heap r.1 w wid ps' T ∧ Padded W r.1 (ps'.length - ps.length) ∧
-      ps <+: ps' ∧ r.2.val = stack.val ++ [i] ⦄ := by
+      ps <+: ps' ∧ r.2.val = pushTop stack.val i ⦄ := by
   unfold eval.query.world.World.push_need
   step with world_id_spec hn hw h hq hroom as ⟨i, W1, ps', hps', hi, h1, hpad, hpre⟩
   have hil : i.val < W1.waiting.val.length := by
@@ -220,9 +334,228 @@ theorem push_need_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (h
       simp [hk]
   rw [index_usize_ok hwf, bind_ok]
   simp only [Bool.false_eq_true, ↓reduceIte]
-  obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec stack i (by omega))
-  rw [hv, bind_ok, spec_ok]
-  exact ⟨ps', i, hps', hi, h1, hpad, hpre, hvv⟩
+  have hnl : (alloc.vec.Vec.len stack).val = stack.val.length := by simp
+  refine spec_bind (push_need_loop0_spec stack i (alloc.vec.Vec.len stack) hnl 0#usize (by simp)
+    (by simp)) ?_
+  rintro k ⟨hkn, hne, hkq⟩
+  by_cases hlt : k < alloc.vec.Vec.len stack
+  · simp only [hlt, ↓reduceIte]
+    have hlt' : k.val < stack.val.length := by
+      have : k.val < (alloc.vec.Vec.len stack).val := by simpa using hlt
+      omega
+    have hki : stack.val[k.val] = i := by
+      have := hkq (by omega)
+      rw [List.getElem?_eq_getElem hlt'] at this
+      exact Option.some.inj this
+    refine spec_bind (push_need_loop1_spec (alloc.vec.Vec.len stack) stack.val k.val hnl.symm stack k
+      ⟨hnl, le_rfl, by omega, fun j => by split_ifs <;> rfl⟩) ?_
+    rintro s1 ⟨hs1l, hs1⟩
+    obtain ⟨m, hm, hmv⟩ := usize_sub_ok (x := alloc.vec.Vec.len stack) (y := 1#usize)
+      (by simp; omega)
+    have hm' : m.val = stack.val.length - 1 := by simpa using hmv
+    rw [hm, bind_ok]
+    have hy : s1.val[m.val]? = some s1.val[m.val] := List.getElem?_eq_getElem (by omega)
+    have hmut : s1.index_mut_usize m = ok (s1.val[m.val], s1.set m) := by
+      simp only [alloc.vec.Vec.index_mut_usize]
+      rw [(vec_index_usize_eq_ok_iff _ _ _).mpr hy]
+      simp
+    rw [hmut, bind_ok]
+    show (ok (W1, s1.set m i) : Result _) ⦃ _ ⦄
+    rw [spec_ok]
+    refine ⟨ps', i, hps', hi, h1, hpad, hpre, ?_⟩
+    rw [alloc.vec.Vec.set_val_eq]
+    unfold pushTop
+    rw [erase_eq_eraseIdx_first stack.val k.val hlt' hki hne]
+    have hel : (stack.val.eraseIdx k.val).length = stack.val.length - 1 :=
+      List.length_eraseIdx_of_lt hlt'
+    apply List.ext_getElem?
+    intro j
+    by_cases hjm : j = m.val
+    · subst hjm
+      rw [List.getElem?_set_self (by omega), List.getElem?_append_right (by omega)]
+      simp [hel, hm']
+    · rw [List.getElem?_set_ne (Ne.symm hjm), hs1 j]
+      by_cases hjl : j < stack.val.length - 1
+      · rw [List.getElem?_append_left (by omega), List.getElem?_eraseIdx, hnl]
+        by_cases hjk : j < k.val
+        · rw [ite_eq_left hjk, ite_eq_left hjk]
+        · rw [ite_eq_right hjk, ite_eq_right hjk, ite_eq_left hjl]
+      · rw [List.getElem?_append_right (by omega), hnl, ite_eq_right (show ¬ j < k.val by omega),
+          ite_eq_right hjl]
+        have h1' : j - (stack.val.eraseIdx k.val).length ≠ 0 := by omega
+        rw [List.getElem?_eq_none (by omega)]
+        simp only [List.getElem?_singleton]
+        simp [h1']
+  · simp only [hlt, ↓reduceIte]
+    have hkn' : k.val = stack.val.length := by
+      have : ¬ k.val < (alloc.vec.Vec.len stack).val := by simpa using hlt
+      omega
+    have hnm : i ∉ stack.val := by
+      intro hm
+      obtain ⟨j, hj, hji⟩ := List.getElem_of_mem hm
+      exact hne j (by omega) (by rw [List.getElem?_eq_getElem hj, hji])
+    obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec stack i (by omega))
+    rw [hv, bind_ok, spec_ok]
+    refine ⟨ps', i, hps', hi, h1, hpad, hpre, ?_⟩
+    rw [hvv]
+    unfold pushTop
+    rw [List.erase_of_not_mem hnm]
+
+theorem length_pushTop_le (st : List Usize) (i : Usize) : (pushTop st i).length ≤ st.length + 1 := by
+  unfold pushTop
+  have := List.length_erase_le (a := i) (l := st)
+  simp only [List.length_append, List.length_singleton]
+  omega
+
+theorem length_foldl_pushTop_le : ∀ (xs st : List Usize),
+    (xs.foldl pushTop st).length ≤ st.length + xs.length
+  | [], st => by simp
+  | x :: xs, st => by
+    have h1 := length_foldl_pushTop_le xs (pushTop st x)
+    have h2 := length_pushTop_le st x
+    simp only [List.foldl_cons, List.length_cons]
+    omega
+
+/-- **The stack `S` after the ids `N` are moved to the top or pushed** (`pushTop`, in order): the
+entries of `S` not in `N`, in order, then the ids of `N`, each once, the last of `N` on top. -/
+def MovedTop (S N S' : List Usize) : Prop :=
+  ∃ P : List Usize, S' = S.filter (fun u => u ∉ N) ++ P ∧ P.Nodup ∧ (∀ u, u ∈ P ↔ u ∈ N) ∧
+    P.getLast? = N.getLast?
+
+/-- `pushTop` of ids in order, on a stack without repeats, is `MovedTop`. -/
+theorem foldl_pushTop (S : List Usize) (hS : S.Nodup) :
+    ∀ (N : List Usize), MovedTop S N (N.foldl pushTop S) := by
+  intro N
+  induction N using List.reverseRecOn with
+  | nil => exact ⟨[], by simp, List.nodup_nil, by simp, rfl⟩
+  | append_singleton N x ih =>
+    obtain ⟨P, hP, hPnd, hPm, -⟩ := ih
+    rw [List.foldl_append, List.foldl_cons, List.foldl_nil, hP]
+    have hnd1 : (S.filter (fun u => u ∉ N) ++ P).Nodup := by
+      refine List.nodup_append.mpr ⟨hS.filter _, hPnd, fun a ha b hb hab => ?_⟩
+      subst hab
+      have := (List.mem_filter.mp ha).2
+      simp only [decide_eq_true_eq] at this
+      exact this ((hPm a).mp hb)
+    refine ⟨P.filter (fun u => u != x) ++ [x], ?_, ?_, ?_, ?_⟩
+    · unfold pushTop
+      rw [List.Nodup.erase_eq_filter hnd1, List.filter_append, List.filter_filter,
+        List.append_assoc]
+      congr 1
+      refine List.filter_congr fun u _ => ?_
+      have e : (u ∉ N ++ [x]) ↔ (u ∉ N ∧ u ≠ x) := by
+        simp only [List.mem_append, List.mem_singleton, not_or]
+      rw [Bool.eq_iff_iff]
+      simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, e]
+      exact and_comm
+    · refine List.nodup_append.mpr ⟨hPnd.filter _, List.nodup_singleton _, fun a ha b hb hab => ?_⟩
+      rw [List.mem_singleton] at hb
+      subst hb
+      have := (List.mem_filter.mp ha).2
+      simp only [bne_iff_ne] at this
+      exact this hab
+    · intro u
+      simp only [List.mem_append, List.mem_filter, List.mem_singleton, hPm, bne_iff_ne]
+      by_cases h2 : u = x
+      · simp only [h2, ne_eq, not_true_eq_false, and_false, or_true]
+      · simp only [h2, ne_eq, not_false_eq_true, and_true, or_false]
+    · simp
+
+/-- The length of a stack after `MovedTop`. -/
+theorem movedTop_length {S N S' : List Usize} (h : MovedTop S N S') :
+    S'.length ≤ S.length + N.length := by
+  obtain ⟨P, rfl, hPnd, hPm, -⟩ := h
+  have h1 := List.length_filter_le (fun u => decide (u ∉ N)) S
+  have h2 : P.length ≤ N.length :=
+    (hPnd.subperm fun u hu => (hPm u).mp hu).length_le
+  simp only [List.length_append]
+  omega
+
+/-- A stack after `MovedTop` has no repeats. -/
+theorem movedTop_nodup {S N S' : List Usize} (h : MovedTop S N S') (hS : S.Nodup) : S'.Nodup := by
+  obtain ⟨P, rfl, hPnd, hPm, -⟩ := h
+  refine List.nodup_append.mpr ⟨hS.filter _, hPnd, fun a ha b hb hab => ?_⟩
+  subst hab
+  have := (List.mem_filter.mp ha).2
+  simp only [decide_eq_true_eq] at this
+  exact this ((hPm a).mp hb)
+
+/-- The entry after a prefix, and the entries above it. -/
+theorem mid_facts {A B : List Usize} {x : Usize} :
+    (A ++ x :: B)[A.length]? = some x ∧ (A ++ x :: B).drop (A.length + 1) = B := by
+  refine ⟨by simp, ?_⟩
+  rw [show A ++ x :: B = (A ++ [x]) ++ B by simp, List.drop_left' (by simp)]
+
+/-- An entry of `S` not in `N` after `MovedTop`: its index in `S'`, and the entries above it there,
+those above it in `S` not in `N` and those of `N`. -/
+theorem movedTop_pos {S N S' : List Usize} (h : MovedTop S N S') {p : Nat} (hp : p < S.length)
+    (hx : S[p] ∉ N) : ∃ (k : Nat) (hk : k < S'.length), S'[k] = S[p] ∧
+      ∀ u, u ∈ S'.drop (k + 1) ↔ (u ∈ S.drop (p + 1) ∧ u ∉ N) ∨ u ∈ N := by
+  obtain ⟨P, rfl, -, hPm, -⟩ := h
+  have hS : S = S.take p ++ S[p] :: S.drop (p + 1) := by
+    rw [← List.drop_eq_getElem_cons hp, List.take_append_drop]
+  have hS' : S.filter (fun u => u ∉ N) ++ P = (S.take p).filter (fun u => u ∉ N) ++
+      S[p] :: ((S.drop (p + 1)).filter (fun u => u ∉ N) ++ P) := by
+    conv_lhs => rw [hS]
+    rw [List.filter_append, List.filter_cons_of_pos (by simpa using hx), List.append_assoc,
+      List.cons_append]
+  rw [hS']
+  obtain ⟨hg, hd⟩ := mid_facts (A := (S.take p).filter (fun u => u ∉ N))
+    (B := (S.drop (p + 1)).filter (fun u => u ∉ N) ++ P) (x := S[p])
+  have hk : ((S.take p).filter (fun u => u ∉ N)).length < ((S.take p).filter (fun u => u ∉ N) ++
+      S[p] :: ((S.drop (p + 1)).filter (fun u => u ∉ N) ++ P)).length := by simp
+  refine ⟨_, hk, Option.some.inj ((List.getElem?_eq_getElem hk).symm.trans hg), fun u => ?_⟩
+  rw [hd]
+  simp [hPm]
+
+/-- An entry of `S'` not in `N` after `MovedTop`, without repeats: its index in `S`, and the
+entries above it. -/
+theorem movedTop_at {S N S' : List Usize} (h : MovedTop S N S') (hnd : S'.Nodup) {k : Nat}
+    (hk : k < S'.length) (hx : S'[k] ∉ N) : ∃ (p : Nat) (hp : p < S.length), S[p] = S'[k] ∧
+      ∀ u, u ∈ S'.drop (k + 1) ↔ (u ∈ S.drop (p + 1) ∧ u ∉ N) ∨ u ∈ N := by
+  obtain ⟨x, hxk⟩ : ∃ x, S'[k] = x := ⟨_, rfl⟩
+  have hm : x ∈ S' := hxk ▸ List.getElem_mem hk
+  rw [hxk] at hx ⊢
+  have hmS : x ∈ S := by
+    obtain ⟨P, hP, -, hPm, -⟩ := h
+    rw [hP] at hm
+    rcases List.mem_append.mp hm with hm | hm
+    · exact (List.mem_filter.mp hm).1
+    · exact absurd ((hPm x).mp hm) hx
+  obtain ⟨p, hp, hpx⟩ := List.getElem_of_mem hmS
+  obtain ⟨k', hk', hk'x, hd⟩ := movedTop_pos h hp (by rw [hpx]; exact hx)
+  have e : k' = k := (hnd.getElem_inj_iff).mp (hk'x.trans (hpx.trans hxk.symm))
+  subst e
+  exact ⟨p, hp, hpx, hd⟩
+
+/-- The entries above an index, as the entries of the list after it. -/
+theorem above_iff {α : Type} (Lst : List α) (p : Nat) (R : α → Prop) :
+    (∀ (q : Nat) (hq : q < Lst.length), p < q → R Lst[q]) ↔ ∀ u ∈ Lst.drop (p + 1), R u := by
+  constructor
+  · intro h u hu
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hu
+    rw [List.getElem_drop]
+    exact h _ (by simp at hi; omega) (by omega)
+  · intro h q hq hpq
+    have : Lst[q] = (Lst.drop (p + 1))[q - (p + 1)]'(by simp; omega) := by
+      rw [List.getElem_drop]; congr 1; omega
+    rw [this]
+    exact h _ (List.getElem_mem _)
+
+/-- An entry above an index, as an entry of the list after it. -/
+theorem above_ex_iff {α : Type} (Lst : List α) (p : Nat) (R : α → Prop) :
+    (∃ (q : Nat) (hq : q < Lst.length), p < q ∧ R Lst[q]) ↔ ∃ u ∈ Lst.drop (p + 1), R u := by
+  constructor
+  · rintro ⟨q, hq, hpq, hr⟩
+    refine ⟨Lst[q], ?_, hr⟩
+    have : Lst[q] = (Lst.drop (p + 1))[q - (p + 1)]'(by simp; omega) := by
+      rw [List.getElem_drop]; congr 1; omega
+    rw [this]
+    exact List.getElem_mem _
+  · rintro ⟨u, hu, hr⟩
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hu
+    rw [List.getElem_drop] at hr
+    exact ⟨p + 1 + i, by simp at hi; omega, by omega, hr⟩
 
 /-- A place not waiting in a world is not waiting in one grown from it. -/
 theorem notWaiting_grown {W W' : eval.query.world.World} {ps ps' : List Place} {σ : Place}
@@ -262,8 +595,10 @@ theorem push_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (h
       Grown W1 W' ∧ W'.renamer = W1.renamer ∧
       (∃ kk, W'.finished.val = W1.finished.val ++ List.replicate kk false) ∧
       WorldRep nodes heap W' w wid ps' T ∧
-      ps1 <+: ps' ∧ ps'.length ≤ ps1.length + k.val ∧ st'.val = stack.val ++ Ls ∧
-      Ls.length = k.val ∧ ∀ i ∈ Ls, ∃ σ, Pr σ ∧ ps'[i.val]? = some σ ⦄ := by
+      ps1 <+: ps' ∧ ps'.length ≤ ps1.length + k.val ∧ st'.val = Ls.foldl pushTop stack.val ∧
+      Ls.length = k.val ∧ (∀ i ∈ Ls, ∃ σ, Pr σ ∧ ps'[i.val]? = some σ) ∧
+      ∀ (j : Nat) (x : eval.outcome.Place), j < k.val → more.val[j]? = some x →
+        ∃ u ∈ Ls, ∃ σ, PlaceRep nodes heap x σ ∧ ps'[u.val]? = some σ ⦄ := by
   unfold eval.query.world.World.ensure_loop0_loop0
   apply loop.spec_decr_nat (measure := fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.val)
     (inv := fun x => ∃ (W' : eval.query.world.World) (st' : alloc.vec.Vec Usize) (k' : Usize)
@@ -271,9 +606,12 @@ theorem push_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (h
       Grown W1 W' ∧ W'.renamer = W1.renamer ∧
       (∃ kk, W'.finished.val = W1.finished.val ++ List.replicate kk false) ∧
       WorldRep nodes heap W' w wid ps' T ∧
-      ps1 <+: ps' ∧ ps'.length + k'.val ≤ ps1.length + k.val ∧ st'.val = stack.val ++ Ls ∧
-      Ls.length + k'.val = k.val ∧ ∀ i ∈ Ls, ∃ σ, Pr σ ∧ ps'[i.val]? = some σ)
-  · rintro x ⟨W', st', k', ps', Ls, rfl, hk', hg, hr, ⟨kk, hkk⟩, h', hp, hpl, hst', hLs, hLi⟩
+      ps1 <+: ps' ∧ ps'.length + k'.val ≤ ps1.length + k.val ∧ st'.val = Ls.foldl pushTop stack.val ∧
+      Ls.length + k'.val = k.val ∧ (∀ i ∈ Ls, ∃ σ, Pr σ ∧ ps'[i.val]? = some σ) ∧
+      ∀ (j : Nat) (x : eval.outcome.Place), k'.val ≤ j → j < k.val → more.val[j]? = some x →
+        ∃ u ∈ Ls, ∃ σ, PlaceRep nodes heap x σ ∧ ps'[u.val]? = some σ)
+  · rintro x ⟨W', st', k', ps', Ls, rfl, hk', hg, hr, ⟨kk, hkk⟩, h', hp, hpl, hst', hLs, hLi,
+      hLm⟩
     dsimp only [tup]
     unfold eval.query.world.World.ensure_loop0_loop0.body
     by_cases hpos : k' > 0#usize
@@ -288,10 +626,11 @@ theorem push_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (h
       have hxm := List.mem_of_getElem? hx
       obtain ⟨σ, hσ, hPr, hnw0⟩ := hrep x hxm
       have hnw' := notWaiting_grown hg h1.waitingLen hp hnw0
-      refine spec_bind (push_need_spec hn hw h' hσ hnw' (by omega) (by rw [hst']; simp; omega)) ?_
+      refine spec_bind (push_need_spec hn hw h' hσ hnw' (by omega)
+        (by have := length_foldl_pushTop_le Ls stack.val; rw [hst']; omega)) ?_
       rintro ⟨W2, st2⟩ ⟨ps2, i, hps2, hi, h2, hpad, hp2, hst2⟩
       refine (spec_ok _).mpr ⟨⟨W2, st2, k2, ps2, Ls ++ [i], ?_, by omega, grown_trans hg
-        (grown_padded hpad), ?_, ?_, h2, hp.trans hp2, ?_, ?_, by simp; omega, ?_⟩, ?_⟩
+        (grown_padded hpad), ?_, ?_, h2, hp.trans hp2, ?_, ?_, by simp; omega, ?_, ?_⟩, ?_⟩
       · rfl
       · obtain ⟨t, c, s, f, wt, a, rfl, -⟩ := hpad
         exact hr
@@ -302,7 +641,7 @@ theorem push_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (h
       · rcases hps2 with rfl | ⟨-, rfl⟩
         · omega
         · simp only [List.length_append, List.length_singleton]; omega
-      · rw [hst2, hst', List.append_assoc]
+      · rw [hst2, hst', List.foldl_append, List.foldl_cons, List.foldl_nil]
       · intro j hj
         rcases List.mem_append.mp hj with hj | hj
         · obtain ⟨τ, hτ, hτj⟩ := hLi j hj
@@ -310,15 +649,24 @@ theorem push_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (h
         · have : j = i := by simpa using hj
           subst this
           exact ⟨σ, hPr, hi⟩
+      · intro j y hj1 hj2 hy
+        by_cases e : j = k2.val
+        · subst e
+          rw [hx] at hy
+          cases hy
+          exact ⟨i, by simp, σ, hσ, hi⟩
+        · obtain ⟨u, hu, τ, hτ, hτu⟩ := hLm j y (by omega) hj2 hy
+          exact ⟨u, List.mem_append_left _ hu, τ, hτ, getElem?_of_prefix hp2 hτu⟩
       · show k2.val < k'.val
         omega
     · simp only [hpos, ↓reduceIte, spec_ok]
       have hk0 : k'.val = 0 := by
         have : ¬ 0 < k'.val := by simpa using hpos
         omega
-      exact ⟨W', st', ps', Ls, rfl, hg, hr, ⟨kk, hkk⟩, h', hp, by omega, hst', by omega, hLi⟩
+      exact ⟨W', st', ps', Ls, rfl, hg, hr, ⟨kk, hkk⟩, h', hp, by omega, hst', by omega, hLi,
+        fun j y hj hy => hLm j y (by omega) hj hy⟩
   · exact ⟨W1, stack, k, ps1, [], rfl, le_rfl, grown_refl W1, rfl, ⟨0, by simp⟩, h1,
       List.prefix_refl _,
-      le_rfl, by simp, by simp, by simp⟩
+      le_rfl, by simp, by simp, by simp, fun j y h1 h2 => absurd h2 (by omega)⟩
 
 end Lemma.Link.QueryWorld

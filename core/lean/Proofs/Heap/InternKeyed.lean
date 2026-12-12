@@ -50,7 +50,7 @@ theorem intern_keyed_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (hroom : heap.cells.val.length + 2 ≤ Usize.max)
     (hd : DraftValid heap (.Keyed rows vs))
     (hp : ∀ j ∈ draftParts (.Keyed rows vs), j < heap.cells.val.length)
-    (hk : ∃ L, eval.keyed.keyed_index heap rows vs = ok L) :
+    (hk : ∃ L, eval.keyed.keyed_index heap rows vs = ok L ∧ KeyedIndexSized L rows.val.length) :
     eval.keyed.intern_table heap rows vs ⦃ r =>
       ∃ table : Usize, r.1 = table ∧
         HeapExtends heap r.2 ∧ WfHeap nodes r.2 ∧
@@ -62,15 +62,16 @@ theorem intern_keyed_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
         (r.2 = heap ∨ ∃ c, r.2.cells.val = heap.cells.val ++ [c] ∧
           table.val = heap.cells.val.length) ⦄ := by
   unfold eval.keyed.intern_table
-  obtain ⟨L0, hL0⟩ := hk
+  obtain ⟨L0, hL0, hsz0⟩ := hk
   have hla := hw.lookups
   obtain ⟨hwk, ⟨hll, hle, hkb⟩, hlc⟩ := hla
   have hcl : (alloc.vec.Vec.len heap.cells).val = heap.cells.val.length := alloc.vec.Vec.len_val _
-  refine spec_bind (intern_inv_spec heap _ hw.inv (fun h => False.elim h) hroom hd hp trivial
+  refine spec_bind (intern_inv_sized_spec heap _ hw.inv (fun h => False.elim h) hroom hd hp trivial
     trivial) ?_
-  rintro ⟨table, heap1⟩ ⟨hext, hinv, hlen, hcell, hsame, hcase, hlk, hlo⟩
+  rintro ⟨table, heap1⟩ ⟨⟨hext, hinv, hlen, hcell, hsame, hcase, hlk, hlo⟩, hsz⟩
   simp only [uncurry_apply_pair]
-  dsimp only at hext hinv hlen hcell hsame hcase hlk hlo ⊢
+  dsimp only at hext hinv hlen hcell hsame hcase hlk hlo hsz ⊢
+  have hsz1 := hsz hw.sized
   by_cases ht : table = alloc.vec.Vec.len heap.cells
   · simp only [ht, ↓reduceIte]
     -- the cell is new
@@ -111,9 +112,9 @@ theorem intern_keyed_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
       simp only [hcl] at this
       omega
     have hroom' : heap1.lookup_of.entries.val.length + 2 ≤ Usize.max := by rw [hlo]; omega
-    refine spec_bind (TableSpec.insert_spec heap1.lookup_of _ i1 (by rw [hlo]; exact hwk)
-      (fun _ => hroom')) ?_
-    rintro ⟨b1, kt⟩ ⟨hins, hwkt⟩
+    refine spec_bind (Lemma.Bytes.insert_slots_spec heap1.lookup_of _ i1 (by rw [hlo]; exact hwk)
+      (fun _ => by omega)) ?_
+    rintro ⟨b1, kt⟩ ⟨hins, hwkt, hsadd⟩
     have hb1 : b1 = true := by
       rcases hins with ⟨e, -, -⟩ | ⟨-, ⟨e, he, hek⟩, -⟩
       · exact e
@@ -188,8 +189,32 @@ theorem intern_keyed_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
             exact (range_of_eq_ok_iff _ _ _).mpr ⟨hsw, hwv⟩
           · exact keyed_index_extend (heapExtends_trans hext hext') hL0
     have hinv' : HeapInv nodes heap' := by rw [← hh']; exact heapInv_lookups hinv v kt
+    have hS : HeapSized heap' := by
+      have hup : kt.slots.val.length ≤ max heap1.lookup_of.slots.val.length
+          (4 * (heap1.lookup_of.entries.val.length + 1)) := (hsadd rfl).le_max
+      have hl1 := hsz1.2.1
+      have hkc : ∃ r w, c' = .Keyed r w ∧ r.len.val = rows.val.length := by
+        have hd := (view_eq_ok_iff _ _ _).mp hv''
+        cases c' <;> simp only [CellDraft] at hd
+        rename_i r w
+        exact ⟨r, w, rfl, by rw [hd.2.1, spanOf_length hd.1]⟩
+      obtain ⟨r0, w0, hc0, hr0⟩ := hkc
+      have hLS : LookupsSized heap' := by
+        intro L hL
+        rw [hlk'] at hL
+        rcases List.mem_append.mp hL with hL | hL
+        · obtain ⟨i, r, w, hi, hs⟩ := hsz1.2.2.1 L (by rw [hlk]; exact hL)
+          exact ⟨i, r, w, by rw [← hh']; exact hi, hs⟩
+        · rw [List.mem_singleton] at hL
+          subst hL
+          exact ⟨heap.cells.val.length, r0, w0, by rw [hcells', hc0]; simp, by rw [hr0]; exact hsz0⟩
+      refine ⟨by rw [← hh']; exact hsz1.1, ?_, hLS, by rw [← hh']; exact hsz1.2.2.2⟩
+      rw [← hh']
+      show kt.slots.val.length ≤ max 16 (4 * kt.entries.val.length)
+      rw [hent, List.length_append, List.length_singleton]
+      omega
     refine ⟨alloc.vec.Vec.len heap.cells, rfl, heapExtends_trans hext hext',
-      WfHeap.mk ((heapExtends_trans hext hext').cell hw.pathEnd) hinv' hL,
+      WfHeap.mk ((heapExtends_trans hext hext').cell hw.pathEnd) hinv' hL hS,
       by rw [hc1]; simp, ⟨c', by rw [hc1, hcl]; simp, hv''⟩, ?_,
       Or.inr ⟨c', hc1, hcl⟩⟩
     rintro ⟨i, c0, hc0, hv0⟩

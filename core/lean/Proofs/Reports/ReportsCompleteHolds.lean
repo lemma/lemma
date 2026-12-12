@@ -71,7 +71,7 @@ theorem planned_holds {P : Program} {A : Annotations} {L : Limits} (h : Planned 
     ∀ s k, Spot.Holds P A L k s := by
   have hacc := h.haccepted
   have root_scope : ∀ {d : Nat} {D : Definition}, P.definitions[d]? = some D →
-      ∀ r ∈ D.roots A d, P.ScopeOk d r.1 r.2 := by
+      ∀ r ∈ D.roots A d, P.ScopeOk A d r.1 r.2 := by
     intro d D hD r hr
     refine ⟨hacc.hshaped d D hD r hr, hacc.hscope.2.2.2.1 d D hD r hr, ?_⟩
     intro o ho f n args hq
@@ -85,7 +85,7 @@ theorem planned_holds {P : Program} {A : Annotations} {L : Limits} (h : Planned 
     · exact hacc.hscope.2.2.2.2
     · exact hacc.htyped.1
     · exact h.hsmall
-    · exact ⟨h.hsteps, h.hlimit, h.hroom, h.hhnf⟩
+    · exact ⟨h.hsteps, h.hlimit, fun _ => h.hroom, h.hhnf⟩
   | measure m =>
     cases k <;> simp only [Spot.Holds]
     · exact hacc.htyped.2.1 m
@@ -129,12 +129,24 @@ theorem holds_planned {P : Program} {A : Annotations} {L : Limits}
       (D.members.map (·.label)).Nodup := fun {d D} hD =>
     (h (.definition d) .typing D hD).1
   have hroot : ∀ {d : Nat} {D : Definition}, P.definitions[d]? = some D →
-      ∀ r ∈ D.roots A d, P.ScopeOk d r.1 r.2 := by
+      ∀ r ∈ D.roots A d, P.ScopeOk A d r.1 r.2 := by
     intro d D hD r hr
     rcases Definition.mem_roots.mp hr with ⟨m, hm, rfl⟩ | ⟨t, ht, row, hrow, rfl⟩
     · exact h (.member d m.label) .scope D m hD (Definition.member_of_nodup (hn hD) hm)
     · exact h (.size d t.measure row.name) .scope D t row hD ht rfl hrow rfl
-  refine ⟨⟨?_, ⟨?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
+  have hranked : RankedProgram P A := by
+    intro d D hD
+    refine ⟨?_, ?_⟩
+    · intro r hr
+      rcases Definition.mem_roots.mp hr with ⟨m, hm, rfl⟩ | ⟨t, ht, row, hrow, rfl⟩
+      · exact h (.member d m.label) .ranking D m hD (Definition.member_of_nodup (hn hD) hm)
+      · exact (h (.size d t.measure row.name) .ranking D t row hD ht rfl hrow rfl).1
+    · intro t ht r hr
+      exact (h (.size d t.measure r.name) .ranking D t r hD ht rfl hr rfl).2
+  have hsteps : P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest ∧
+      (RankedProgram P A → P.queryRoom A L.rows ≤ Room.roomCap) ∧ P.HnfRoom A :=
+    h .program .steps
+  refine ⟨⟨?_, ⟨?_, ?_, ?_, ?_, ?_⟩, hranked, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
   · intro d D hD r hr
     exact (hroot hD r hr).1
   · intro d D hD
@@ -148,14 +160,6 @@ theorem holds_planned {P : Program} {A : Annotations} {L : Limits}
   · intro d D hD r hr
     exact (hroot hD r hr).2.1
   · exact h .program .scope
-  · intro d D hD
-    refine ⟨?_, ?_⟩
-    · intro r hr
-      rcases Definition.mem_roots.mp hr with ⟨m, hm, rfl⟩ | ⟨t, ht, row, hrow, rfl⟩
-      · exact h (.member d m.label) .ranking D m hD (Definition.member_of_nodup (hn hD) hm)
-      · exact (h (.size d t.measure row.name) .ranking D t row hD ht rfl hrow rfl).1
-    · intro t ht r hr
-      exact (h (.size d t.measure r.name) .ranking D t r hD ht rfl hr rfl).2
   · refine ⟨(h .program .typing : P.root < P.definitions.length), fun i => h (.measure i) .typing, ?_⟩
     intro d D hD
     refine ⟨h (.definition d) .typing D hD, ?_, ?_⟩
@@ -171,14 +175,10 @@ theorem holds_planned {P : Program} {A : Annotations} {L : Limits}
     · intro d D hD m hm
       exact (h (.member d m.label) .lengths D m hD (Definition.member_of_nodup (hn hD) hm)).2
   · exact (h .program .size : ¬ TooLarge P A)
-  · exact (h .program .steps : P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest ∧
-      P.queryRoom A L.rows ≤ Room.roomCap ∧ P.HnfRoom A).1
-  · exact (h .program .steps : P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest ∧
-      P.queryRoom A L.rows ≤ Room.roomCap ∧ P.HnfRoom A).2.1
-  · exact (h .program .steps : P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest ∧
-      P.queryRoom A L.rows ≤ Room.roomCap ∧ P.HnfRoom A).2.2.1
-  · exact (h .program .steps : P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest ∧
-      P.queryRoom A L.rows ≤ Room.roomCap ∧ P.HnfRoom A).2.2.2
+  · exact hsteps.1
+  · exact hsteps.2.1
+  · exact hsteps.2.2.1 hranked
+  · exact hsteps.2.2.2
 
 
 theorem planned_iff_holds {P : Program} {A : Annotations} {L : Limits} :

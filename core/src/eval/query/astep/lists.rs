@@ -19,7 +19,7 @@
 //! `decide`, L.5). A rule reads only in a run that completes: every place it reads has an outcome.
 //! The element places of one list differ by position, so each is its own place.
 
-use super::{need_all, search, AResult, Gathered, Look, Mode};
+use super::{need_in_order, search, AResult, Gathered, Look, Mode};
 use crate::eval::cells::{element, instance_of_value, list_len, value_bool, value_inst};
 use crate::eval::context::Ctx;
 use crate::eval::heap::{Cell, Heap, Requirement};
@@ -50,11 +50,11 @@ fn rep_of<'r>(look: Look<'_, 'r>, p: Place) -> Result<&'r Rep, Place> {
     }
 }
 
-/// The set of outcomes of a place that the caller gave, which `need_all` made sure of.
+/// The set of outcomes of a place that the caller gave, which `need_in_order` made sure of.
 fn given<'r>(look: Look<'_, 'r>, p: Place) -> &'r Rep {
     match look.reps.rep(p) {
         Some(rep) => rep,
-        None => panic!("BUG: a place read has its set once need_all holds"),
+        None => panic!("BUG: a place read has its set once need_in_order holds"),
     }
 }
 
@@ -82,12 +82,16 @@ fn rep_copy(look: Look, p: Place) -> Result<Rep, Place> {
     }
 }
 
-/// Copies of the sets of outcomes of places that the caller gave, or a place, needed.
-fn reps_copy(look: Look, ps: &[Place]) -> Result<Vec<Rep>, Place> {
-    let mut out = Vec::new();
+/// Copies of the sets of outcomes of places read in order, up to and with the first empty one
+/// (no run reads past it); or the first place before it whose set was not given, needed.
+fn reps_in_order(look: Look, ps: &[Place]) -> Result<Vec<Rep>, Place> {
+    let mut out: Vec<Rep> = Vec::new();
+    let mut empty = false;
     let mut k = 0;
-    while k < ps.len() {
-        out.push(rep_copy(look, ps[k])?);
+    while !empty && k < ps.len() {
+        let rep = rep_copy(look, ps[k])?;
+        empty = rep.is_empty();
+        out.push(rep);
         k += 1;
     }
     Ok(out)
@@ -241,8 +245,8 @@ fn over_list(
 /// an element place is `Top`; else a final violation when one may be one, and the values of the
 /// concrete `step` over the values of the elements. The list and every element place are read
 /// when the step gives an outcome within the depth limit (a run reads only when it completes), as
-/// `strict_fold` does. Every element place needs a set whatever the sets of the others are, so when
-/// some have no set given, the first is the error and the others go to `more` (`abstract_step`).
+/// `strict_fold` does. The element places are read in order, so an empty set gives nothing and the
+/// places after it are not read (`need_in_order`).
 fn elementwise(
     heap: &mut Heap,
     depths: &mut DepthTable,
@@ -253,7 +257,9 @@ fn elementwise(
     more: &mut Vec<Place>,
 ) -> Result<(), Place> {
     let (_, ps) = element_places(heap, at.place, v, expr);
-    need_all(at.look.reps, &ps, more)?;
+    if !need_in_order(at.look.reps, &ps, more)? {
+        return Ok(());
+    }
     let mut any_empty = false;
     let mut any_top = false;
     let mut any_final = false;
@@ -618,7 +624,7 @@ fn keys_of_list(
     };
     let mut need = None;
     let mut k = 0;
-    while need.is_none() && k < n {
+    while need.is_none() && run.every && k < n {
         if let Err(q) = element_keys(heap, at, v, k, &mut run) {
             need = Some(q);
         }
@@ -741,8 +747,8 @@ fn choice_of(heap: &mut Heap, at: At, x: usize, run: &mut KeyRun) -> Result<(), 
         keys.push(key_place(at.ctx, heap, instance, m));
         m += 1;
     }
-    let reps = reps_copy(at.look, &keys)?;
-    let mut complete = true;
+    let reps = reps_in_order(at.look, &keys)?;
+    let mut complete = reps.len() == keys.len();
     let mut top = false;
     let mut fin = false;
     let mut values = true;
@@ -910,6 +916,9 @@ pub(super) fn lookup(
         expr: t,
     };
     let table = rep_copy(look, tau)?;
+    if table.is_empty() {
+        return Ok(Gathered::new().into_result());
+    }
     // the distinct key places, and for each position of the key the index of its place
     let mut distinct: Vec<Place> = Vec::new();
     let mut keys: Vec<usize> = Vec::new();
@@ -928,8 +937,8 @@ pub(super) fn lookup(
         keys.push(d);
         i += 1;
     }
-    let key_reps = reps_copy(look, &distinct)?;
-    let mut any_empty = table.is_empty();
+    let key_reps = reps_in_order(look, &distinct)?;
+    let mut any_empty = false;
     let mut any_top = false;
     let mut d = 0;
     while d < key_reps.len() {

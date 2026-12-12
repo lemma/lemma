@@ -315,11 +315,11 @@ theorem add_element_places_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval
             · exact hElemE π h))
         step with hloop as ⟨heap2, places1, hgrew, ps, hps', hnd', hmem⟩
         obtain ⟨hext2, hw2, hlen2, hcs2⟩ := hgrew
-        have hcs2' := hcs2 henv1.2.2.2.2.2.2.2.2
+        have hcs2' := hcs2 henv1.2.2.2.2.2.2.2.2.1
         refine ⟨es1, ⟨new1, hnew1⟩, HeapSpec.heapExtends_trans hext1 hext2,
           ⟨el, helnd, fun x hx => hElemE x (helm x hx), fun x hx => ?_, by omega⟩,
           stepEnv_extend henv1 hext2 hw2 (memoRep_mono' hext2 hm1) hA1
-            (by unfold HeapRoom; omega) hcs2',
+            (by unfold HeapRoom; omega) hcs2' henv1.doubled,
           keptRep_mono hext2 hk1, hsub1, hcl1, hopl, ps, hps', hnd', fun π => ?_⟩
         · obtain ⟨k, t, -, -, rfl⟩ := helm x hx
           exact ⟨t, k + 1, rfl⟩
@@ -615,12 +615,13 @@ theorem placed_from_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
       (FoundBy c w π ∨ SizedBy c w π) → ∃ e ∈ E, e.place = π :=
     fun w π hw h => hstep π (Or.inr ⟨w, hw, h⟩)
   have hp2 := placeMono hext2 hp1
-  step with add_value_places_spec henv2.2.1 henv2.1 henv2.2.2.2.2.2.2.2.2 hm2 hA2.1 hp2 hps2
+  step with add_value_places_spec henv2.2.1 henv2.1 henv2.2.2.2.2.2.2.2.2.1 hm2 hA2.1 hp2 hps2
     hnd2 hps2E hid hin2 (by omega) as ⟨heap3, places2, hext3, hlen3, hw3, hcs3, ps, hps, hnd, hmem⟩
   refine ⟨es2, ⟨new1 ++ new2, by rw [hnew2, hnew1, List.append_assoc]⟩,
     HeapSpec.heapExtends_trans hext1 (HeapSpec.heapExtends_trans hext2 hext3),
     ⟨el, helnd, helE, helO, by omega⟩,
-    stepEnv_extend henv2 hext3 hw3 (memoRep_mono' hext3 hm2) hA2 (by unfold HeapRoom; omega) hcs3,
+    stepEnv_extend henv2 hext3 hw3 (memoRep_mono' hext3 hm2) hA2 (by unfold HeapRoom; omega) hcs3
+      henv2.doubled,
     keptRep_mono hext3 hk2, hsub2, hcl2, he2, hop2, ps, hps.1, hnd, ?_, ?_⟩
   · intro π hπ
     rcases (hmem π).mp hπ with h | h

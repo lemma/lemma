@@ -75,10 +75,11 @@ theorem kk_strict_needed {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true
   unfold strict
   simp only [h, Bool.false_eq_true, ↓reduceIte]
 
-/-- What the cells of the tail of the rule need: the rows of the table that the values are are few,
-the cells that it makes have room, and their keys have a range at most at their last place. -/
+/-- What the cells of the tail of the rule need: the values are at most `2 ^ 51` and the rows of
+the table that they are are few, the cells that it makes have room, and their keys have a range at
+most at their last place. -/
 def TailOk (c : Ctx) (Φ : Frame) (index : Bool) (os : List Outcome) : Prop :=
-  ∀ xs, os.mapM Outcome.value? = some xs →
+  ∀ xs, os.mapM Outcome.value? = some xs → xs.length ≤ 2 ^ 51 ∧
     (∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ 2 ^ 30) ∧
     (∀ rl, c.prog.parseRows xs.length xs = some rl → (KdReqs index rl).length < Usize.max) ∧
     Kd2OutGrowth c Φ index xs + 2 ^ 30 + 1 < 2 ^ 45 ∧
@@ -199,11 +200,11 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
       kk_strict_values hxs _
     have hvr : ValuesRep ctx.program.exprs.nodes.val heap1 (alloc.vec.Vec.deref vs) xs := by
       rw [ValuesRep, s1_deref_val]; exact hvs
-    obtain ⟨hrl, hcap, hgr, hlast⟩ := hOk xs hxs
+    obtain ⟨hx51, hrl, hcap, hgr, hlast⟩ := hOk xs hxs
     dsimp only
     obtain ⟨⟨out, heap2⟩, hr, hg, hrep⟩ := spec_imp_exists
       (kd2_keyed_out_spec hraise ctx heap1 c frame Φ index (alloc.vec.Vec.deref vs) xs hpe1
-        (by omega) hΦ1 hvr hrl hcap (by omega) hlast)
+        (by omega) hΦ1 hvr hx51 hrl hcap (by omega) hlast)
     rw [hr]
     simp only [Std.bind_ok]
     cases out with
@@ -494,7 +495,8 @@ theorem keyed_scan_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       | .done (s, heap1) => ∃ q q', s = .Need q i1 ∧
           elemScan c (Memo.ofEntries es) T = .need q' ∧
           Grew ctx.program.exprs.nodes.val heap heap1 1 ∧
-          PlaceRep ctx.program.exprs.nodes.val heap1 q q'
+          PlaceRep ctx.program.exprs.nodes.val heap1 q q' ∧
+          (heap1.cells.val.length = heap.cells.val.length ∨ q.frame.val = heap.cells.val.length)
       | .cont (heap1, i2) => heap1 = heap ∧ i2.val = i1.val + 1 ∧
           ∃ rs1 os1, elemScan c (Memo.ofEntries es) T = .done rs1 os1 ⦄ := by
   have hk : i1.val < ts.length := by omega
@@ -735,7 +737,7 @@ theorem keyed_loop_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
         rw [hl]
         refine (spec_ok _).mpr ?_
         rw [hfin, hS]
-        exact ⟨hg, hpp⟩
+        exact ⟨hg, hpp.1⟩
       | cont st =>
         obtain ⟨heap1, i2⟩ := st
         obtain ⟨hh, hi2, rs1, os1, hS⟩ := hpost

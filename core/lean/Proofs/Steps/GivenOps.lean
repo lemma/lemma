@@ -16,25 +16,20 @@ open Lemma.Ir Lemma.Machine
 
 theorem gv_vec_new_val {α : Type} : (alloc.vec.Vec.new α).val = [] := rfl
 
-/-- The cell is small (`CellsSmall`): a list or a table has at most `2^30` entries. -/
-def CellOk : eval.heap.Cell → Prop
-  | .List s => s.len.val ≤ 2 ^ 30
-  | .Keyed s _ => s.len.val ≤ 2 ^ 30
-  | _ => True
-
 /-- A heap with at most one cell more has small cells when the new cell is small. -/
 theorem gv_cellsSmall_snoc {heap heap' : eval.heap.Heap} {cell : eval.heap.Cell}
     (hcs : CellsSmall heap)
     (hshape : heap'.cells.val = heap.cells.val ∨ heap'.cells.val = heap.cells.val ++ [cell])
-    (hnew : CellOk cell) : CellsSmall heap' := by
+    (hnew : CellSmall heap.cells.val.length cell) : CellsSmall heap' := by
+  have hn : heap.cells.val.length ≤ heap'.cells.val.length := by
+    rcases hshape with h | h <;> rw [h]; simp
   intro c hc
-  show CellOk c
   rcases hshape with h | h
-  · rw [h] at hc; exact hcs c hc
+  · rw [h] at hc; exact HeapSpec.CellSmall.mono (hcs c hc) hn
   · rw [h] at hc
     rcases List.mem_append.mp hc with h1 | h1
-    · exact hcs c h1
-    · simp at h1; subst h1; exact hnew
+    · exact HeapSpec.CellSmall.mono (hcs c h1) hn
+    · simp at h1; subst h1; exact HeapSpec.CellSmall.mono hnew hn
 
 /-- The path `p` and the part `s`: the cell of the heap stands for the key with the part. -/
 theorem gv_path_push_small {nodes : List ir.program.Node} (hI : GvInternAt nodes) {heap : eval.heap.Heap}

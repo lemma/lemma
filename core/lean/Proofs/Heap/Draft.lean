@@ -64,6 +64,25 @@ theorem numberRep_iff_of_draft {heap : eval.heap.Heap} {x : eval.heap.Number}
   ⟨fun h => numberDraftOf_fun hx ((numberRep_iff _ _ _).mp h),
     fun e => (numberRep_iff _ _ _).mpr (e ▸ hx)⟩
 
+/-- A strictly increasing list below `n` has at most `n` elements. -/
+theorem pairwise_lt_length_le {l : List Nat} {n : Nat} (h : l.Pairwise (· < ·))
+    (hl : ∀ a ∈ l, a < n) : l.length ≤ n := by
+  have hnd : l.Nodup := h.imp (fun {a b} hab hba => by rw [hba] at hab; exact lt_irrefl _ hab)
+  have hsub : l.toFinset ⊆ Finset.range n := by
+    intro a ha
+    simpa using hl a (List.mem_toFinset.mp ha)
+  have := Finset.card_le_card hsub
+  rwa [List.toFinset_card_of_nodup hnd, Finset.card_range] at this
+
+/-- The length of a dimension of the heap. -/
+theorem dimListRep_length {v : List (Usize × I64)} {d : Dimension} (h : DimListRep v d) :
+    v.length ≤ nameLimit := by
+  have h1 := pairwise_lt_length_le (n := nameLimit) h.1 (by
+    intro a ha
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ha
+    exact (h.2.1 p hp).1)
+  simpa using h1
+
 /-- The measure of an amount as a draft. -/
 def MeasDraftRep : eval.heap.MeasDraft → Meas → Prop
   | .Ratio, .ratio => True
@@ -77,6 +96,19 @@ theorem cellMeasRep_iff {heap : eval.heap.Heap} {m : eval.heap.Measure} {md : ev
   exact ⟨fun h => h.2, fun h => ⟨hm.1, h⟩⟩
 
 /-! ## Drafts as representations -/
+
+/-- The lengths of the lists of values a requirement holds. -/
+def reqValueLens : Requirement → List Nat
+  | .insideDomain _ ws => [ws.length]
+  | .precisionEnough _ ws => [ws.length]
+  | .match_ ws => [ws.length]
+  | .keysDistinct k => [k.length]
+  | .stated _ ws => [ws.length]
+  | _ => []
+
+/-- A requirement holds lists of at most `2 ^ 51` values (the operands of a primitive or of a
+`violate`, or the key of a row of a table). -/
+def ReqSmall (q : Requirement) : Prop := ∀ k ∈ reqValueLens q, k ≤ 2 ^ 51
 
 section Reps
 

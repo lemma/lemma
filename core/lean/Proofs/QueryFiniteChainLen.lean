@@ -37,11 +37,11 @@ theorem finC_dnum_le (P : Program) (A : Annotations) (d : Nat) :
 
 /-- The application with a name in a definition, in the evidence of a plan, is an application of a
 definition that the definition applies. -/
-theorem finC_applies {P : Program} {A : Annotations} {d n : Nat} {l : Option Nat} {e : Expr}
-    (h : (Evidence.ofPlan P A).application d n = some (l, e)) :
+theorem finC_applies {P : Program} {A : Annotations} (hsh : Shaped P A) {d n : Nat}
+    {l : Option Nat} {e : Expr} (h : (Evidence.ofPlan P A).application d n = some (l, e)) :
     ∃ f args, e = .apply f n args ∧ P.Applies A d f := by
   change P.application A d n = some (l, e) at h
-  have hs := Program.application_at h
+  have hs := Program.application_at hsh h
   obtain ⟨D, hD, r, hr, -, o, ho, -, hoe, f, args, he⟩ := hs
   refine ⟨f, args, he, ⟨(d, f, args, o.2.2.1, o.2.2.2), ?_, rfl, rfl⟩⟩
   unfold Program.applications
@@ -54,7 +54,8 @@ theorem finC_applies {P : Program} {A : Annotations} {d n : Nat} {l : Option Nat
 
 /-- The rows and applications of the key of a chain: each application lowers the number of the
 definition of the instance, each row adds two parts and at most the number of definitions. -/
-theorem finC_inv {w : World} {A : Annotations} (hsc : Scoped w.ctx.prog A) (hann : w.ctx.ann = A) :
+theorem finC_inv {w : World} {A : Annotations} (hsh : Shaped w.ctx.prog A) (hsc : Scoped w.ctx.prog A)
+    (hann : w.ctx.ann = A) :
     ∀ {κ : Key} {i : Instance} {rs : List Place}, AInstanceAt w κ i rs →
       κ.length + w.ctx.prog.dnum A i.definition ≤
         Key.rows κ * (w.ctx.prog.definitions.length + 2) + w.ctx.prog.definitions.length
@@ -64,10 +65,10 @@ theorem finC_inv {w : World} {A : Annotations} (hsc : Scoped w.ctx.prog A) (hann
     simp only [Key.rows, Key.rowsRev, List.reverse_nil, List.map_nil, Nat.zero_mul]
     omega
   | _, _, _, .app (p := p) (i := i) (j := j) (n := n) hi he h hp => by
-    have ih := finC_inv hsc hann hi
+    have ih := finC_inv hsh hsc hann hi
     unfold Ctx.evidence at he
     rw [hann] at he
-    obtain ⟨f, args, rfl, happ⟩ := finC_applies he
+    obtain ⟨f, args, rfl, happ⟩ := finC_applies hsh he
     have hj := QueryTwo.apply_invC h
     have hjd : j.definition = f := by
       rw [hj]
@@ -76,7 +77,7 @@ theorem finC_inv {w : World} {A : Annotations} (hsc : Scoped w.ctx.prog A) (hann
     rw [hjd, finC_rows_app, List.length_append, List.length_singleton]
     omega
   | _, _, _, .row (p := p) (r := r) (l := l) (k := k) hi _ _ _ _ _ _ => by
-    have ih := finC_inv hsc hann hi
+    have ih := finC_inv hsh hsc hann hi
     have hr := finC_dnum_le w.ctx.prog A r.definition
     rw [finC_rows_row, List.length_append]
     simp only [List.length_cons, List.length_nil]
@@ -124,9 +125,10 @@ def finCBound (w : World) : Nat :=
 /-- (c) In a ranked world of a scoped program, the chains whose places a good place reads are at
 most `finCBound` long. -/
 theorem finC_chainLen {w : World} {A : Annotations} (hR : RankedWorld w A)
-    (hsc : Scoped w.ctx.prog A) (hann : w.ctx.ann = A) : finChainLen w A (finCBound w) := by
+    (hsh : Shaped w.ctx.prog A) (hsc : Scoped w.ctx.prog A) (hann : w.ctx.ann = A) :
+    finChainLen w A (finCBound w) := by
   intro π κ i rs hg hi hrd
-  have h1 := finC_inv hsc hann hi
+  have h1 := finC_inv hsh hsc hann hi
   have h2 := finC_rows_le hi fun ρ hρ => (hR.read hg (hrd ρ hρ)).1
   have h3 := Nat.mul_le_mul_right (w.ctx.prog.definitions.length + 2) h2
   unfold finCBound

@@ -27,7 +27,7 @@ theorem gv_atS_body (hApp : GvApplication)
       reads i = ok r) :
     AtSStep ctx.program.exprs.nodes.val c es k heap segs i r := by
   have hinv' := hinv
-  obtain ⟨hle, hext, hlen, hwf, hsm, pre, rest, I, rs0, hk, hpre, hat, hinst, hpath, hreads, hrl⟩ :=
+  obtain ⟨hle, hext, hlen, hwf, hsm, hgr, pre, rest, I, rs0, hk, hpre, hat, hinst, hpath, hreads, hrl⟩ :=
     hinv'
   simp only at hle hext hlen hwf hsm hpre hinst hpath hreads hrl
   by_cases hlt : i.val < segs.val.length
@@ -51,7 +51,7 @@ theorem gv_atS_body (hApp : GvApplication)
     have hseg := gv_seg_split hsegs hk hpre
     rcases hseg with ⟨hrest, _⟩ | ⟨s, g, rest', hs, _⟩
     · subst hrest
-      refine ⟨⟨hext, ?_, hwf, I, rs0, hinst, hreads, ?_, ?_⟩, hsm⟩
+      refine ⟨⟨hext, ?_, hwf, I, rs0, hinst, hreads, ?_, ?_⟩, hsm, hgr⟩
       · have : pre.length = k.length := by simp [hk]
         show heap1.cells.val.length ≤ _
         omega
@@ -118,7 +118,9 @@ theorem gv_instance_at_sound_small (hSegs : GvPathSegments) (hApp : GvApplicatio
   simp only [bind_ok, uncurry] at hy
   have hinv : AtSInv ctx.program.exprs.nodes.val c es k heap segs
       (heap1, inst, 0#usize, alloc.vec.Vec.new eval.outcome.Place, 0#usize) := by
-    refine ⟨by simp, hext1, by simpa using hlen1, hwf1, hsm1, [], k, .mk c.prog.root [] [], [],
+    refine ⟨by simp, hext1, by simpa using hlen1, hwf1, hsm1, fun _ S hS =>
+      (spec_at (Apply.make_instance_grow hWH hr0 hP.2.2.1 hp0 (by exact .nil) (by simp)
+        (hS _ (root_mem_walkObjs c k))) hmk).2.2, [], k, .mk c.prog.root [] [], [],
       by simp, by simp, InstanceAt.root rfl, hinst, gv_pathRep_ext hext1 hp0, .nil, by simp⟩
   exact gv_atS_loop hApp hE' hsegs hroom heap1 inst 0#usize
     (alloc.vec.Vec.new eval.outcome.Place) 0#usize hinv y hy

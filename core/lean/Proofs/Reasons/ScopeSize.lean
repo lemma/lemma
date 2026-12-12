@@ -16,8 +16,8 @@ open Classical
 def PathsIn (a : Ann) (Q : Reason → Prop) : Prop :=
   ∀ c, Q c → (follow annKids (pth c) a).isSome
 
-theorem exprQ_pathsIn (P : Program) (dl : Nat) (e0 : Expr) (a0 : Ann) (fit : Bool) :
-    PathsIn a0 (ExprQ P dl e0 a0 fit) := by
+theorem exprQ_pathsIn (P : Program) (A : Annotations) (dl : Nat) (e0 : Expr) (a0 : Ann) (fit : Bool) :
+    PathsIn a0 (ExprQ P A dl e0 a0 fit) := by
   rintro c ⟨ns, ⟨x, xa, b⟩, hf, h⟩
   have hpath := follow_annKids ns (e0, a0, false) (x, xa, b) hf
   simp only at hpath
@@ -41,7 +41,8 @@ theorem PathsIn.mono {a : Ann} {Q Q' : Reason → Prop} (h : PathsIn a Q) (hs : 
 /-- The reasons of the rows of one table of the spot. -/
 theorem size_rows_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (d u t : Usize) (dl ml ul : Nat) (hd : NatRep d dl)
+    (hin : PlanInputs rp ra P A) (sealed : Slice Bool) (hSe : SealedRep sealed.val P A)
+    (d u t : Usize) (dl ml ul : Nat) (hd : NatRep d dl)
     (hu : NatRep u ul) (rd : ir.program.Definition) (hrd : rp.definitions.val[d.val]? = some rd)
     (D : Definition) (hDl : P.definitions[dl]? = some D) (tb : Table) (htb : tb ∈ D.tables)
     (rt : ir.program.Table) (hrt : rd.tables.val[t.val]? = some rt) (hmt : tb.measure = ml)
@@ -56,11 +57,11 @@ theorem size_rows_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.pro
     (hr0 : r0.val ≤ tb.rows.length) (out : alloc.vec.Vec plan.reports.Report)
     (new0 : List plan.reports.Report) (hout : out.val = out0 ++ new0)
     (hs : start.val = out0.length) (hnew0 : ScAre spot new0 Q0) :
-    plan.scope_reasons.size_reasons_of_loop0_loop0 rp.exprs rp.definitions rp.measures rp.root ra
+    plan.scope_reasons.size_reasons_of_loop0_loop0 rp.exprs rp.definitions rp.measures rp.root ra sealed
       (spot, start) out d u ann fit t r0 ⦃ out' =>
       ∃ new, out'.val = out0 ++ new ∧
         ScAre spot new (fun c => Q0 c ∨ ∃ j, r0.val ≤ j ∧ ∃ rw, tb.rows[j]? = some rw ∧
-          rw.name = ul ∧ ExprQ P dl rw.size a fit c) ⦄ := by
+          rw.name = ul ∧ ExprQ P A dl rw.size a fit c) ⦄ := by
   unfold plan.scope_reasons.size_reasons_of_loop0_loop0
   have hlen : rt.rows.val.length = tb.rows.length := hrep.2.length_eq
   have hDmem : D ∈ P.definitions := List.mem_of_getElem? hDl
@@ -68,7 +69,7 @@ theorem size_rows_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.pro
     (measure := fun (q : alloc.vec.Vec plan.reports.Report × Usize) => tb.rows.length - q.2.val)
     (inv := fun q => r0.val ≤ q.2.val ∧ q.2.val ≤ tb.rows.length ∧ ∃ new, q.1.val = out0 ++ new ∧
       ScAre spot new (fun c => Q0 c ∨ ∃ j, r0.val ≤ j ∧ j < q.2.val ∧ ∃ rw, tb.rows[j]? = some rw ∧
-        rw.name = ul ∧ ExprQ P dl rw.size a fit c))
+        rw.name = ul ∧ ExprQ P A dl rw.size a fit c))
   · rintro ⟨q, r⟩ ⟨hr1, hr2, new, hq, hS⟩
     simp only at hr1 hr2 hq hS ⊢
     unfold plan.scope_reasons.size_reasons_of_loop0_loop0.body
@@ -94,19 +95,19 @@ theorem size_rows_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.pro
       refine spec_bind (Pₘ := fun out1 : alloc.vec.Vec plan.reports.Report =>
         ∃ new', out1.val = out0 ++ new' ∧ ScAre spot new' (fun c =>
           (Q0 c ∨ ∃ j, r0.val ≤ j ∧ j < r.val ∧ ∃ rw, tb.rows[j]? = some rw ∧
-            rw.name = ul ∧ ExprQ P dl rw.size a fit c) ∨
-          (rr.name = u ∧ ExprQ P dl rw.size a fit c))) ?_ ?_
+            rw.name = ul ∧ ExprQ P A dl rw.size a fit c) ∨
+          (rr.name = u ∧ ExprQ P A dl rw.size a fit c))) ?_ ?_
       · by_cases hname : rr.name = u
         · simp only [hname, ↓reduceIte]
           have hQcur : PathsIn a (fun c => Q0 c ∨ ∃ j, r0.val ≤ j ∧ j < r.val ∧ ∃ rw, tb.rows[j]? = some rw ∧
-              rw.name = ul ∧ ExprQ P dl rw.size a fit c) := by
+              rw.name = ul ∧ ExprQ P A dl rw.size a fit c) := by
             refine hQ0.or ?_
             rintro c ⟨j, -, -, rw', -, -, hE⟩
-            exact exprQ_pathsIn P dl rw'.size a fit c hE
+            exact exprQ_pathsIn P A dl rw'.size a fit c hE
           have hlq := scAre_length_le hS a hQcur
           have hsz' := hsz ⟨rw, hrmem, hnm.mp hname⟩
           have hroom : out0.length + new.length + 6 * 4294967296 ≤ Usize.max := by omega
-          step with expression_reasons_spec hL hCT hin rw.size a hHE fit
+          step with expression_reasons_spec hL hCT hin sealed hSe rw.size a hHE fit
             (fun h => hfit h tb htb hmt rw hrmem (hnm.mp hname)) d rr.size dl hd hrow.2 ann
             (hA ⟨rw, hrmem, hnm.mp hname⟩) spot start q out0 new hq hs _ hS hroom
             as ⟨out1, new1, hq1, hl1, hS1⟩
@@ -165,7 +166,8 @@ theorem size_rows_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.pro
 /-- The reasons of the rows of the tables of the spot, from the table `t0` on. -/
 theorem size_tables_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (d m u : Usize) (dl ml ul : Nat) (hd : NatRep d dl)
+    (hin : PlanInputs rp ra P A) (sealed : Slice Bool) (hSe : SealedRep sealed.val P A)
+    (d m u : Usize) (dl ml ul : Nat) (hd : NatRep d dl)
     (hm : NatRep m ml) (hu : NatRep u ul) (rd : ir.program.Definition)
     (hrd : rp.definitions.val[d.val]? = some rd) (D : Definition)
     (hDl : P.definitions[dl]? = some D) (hdr : DefRep rp.exprs.nodes.val rd D)
@@ -181,10 +183,10 @@ theorem size_tables_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.p
     (t0 : Usize) (ht0 : t0.val ≤ D.tables.length) (out : alloc.vec.Vec plan.reports.Report)
     (new0 : List plan.reports.Report) (hout : out.val = out0 ++ new0)
     (hs : start.val = out0.length) (hnew0 : ScAre spot new0 Q0) :
-    plan.scope_reasons.size_reasons_of_loop0 rp ra (spot, start) out d m u ann fit t0 ⦃ out' =>
+    plan.scope_reasons.size_reasons_of_loop0 rp ra sealed (spot, start) out d m u ann fit t0 ⦃ out' =>
       ∃ new, out'.val = out0 ++ new ∧
         ScAre spot new (fun c => Q0 c ∨ ∃ i, t0.val ≤ i ∧ ∃ tb, D.tables[i]? = some tb ∧
-          tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul ∧ ExprQ P dl rw.size a fit c) ⦄ := by
+          tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul ∧ ExprQ P A dl rw.size a fit c) ⦄ := by
   unfold plan.scope_reasons.size_reasons_of_loop0
   have hlen : rd.tables.val.length = D.tables.length := hdr.2.2.length_eq
   have hDmem : D ∈ P.definitions := List.mem_of_getElem? hDl
@@ -192,7 +194,7 @@ theorem size_tables_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.p
     (measure := fun (q : alloc.vec.Vec plan.reports.Report × Usize) => D.tables.length - q.2.val)
     (inv := fun q => t0.val ≤ q.2.val ∧ q.2.val ≤ D.tables.length ∧ ∃ new, q.1.val = out0 ++ new ∧
       ScAre spot new (fun c => Q0 c ∨ ∃ i, t0.val ≤ i ∧ i < q.2.val ∧ ∃ tb, D.tables[i]? = some tb ∧
-        tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul ∧ ExprQ P dl rw.size a fit c))
+        tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul ∧ ExprQ P A dl rw.size a fit c))
   · rintro ⟨q, t⟩ ⟨ht1, ht2, new, hq, hS⟩
     simp only at ht1 ht2 hq hS ⊢
     unfold plan.scope_reasons.size_reasons_of_loop0.body
@@ -215,11 +217,11 @@ theorem size_tables_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.p
       by_cases hmm : rt.measure = m
       · simp only [hmm, ↓reduceIte]
         have hQcur : PathsIn a (fun c => Q0 c ∨ ∃ i, t0.val ≤ i ∧ i < t.val ∧ ∃ tb, D.tables[i]? = some tb ∧
-            tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul ∧ ExprQ P dl rw.size a fit c) := by
+            tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul ∧ ExprQ P A dl rw.size a fit c) := by
           refine hQ0.or ?_
           rintro c ⟨i, -, -, tb', -, -, rw', -, -, hE⟩
-          exact exprQ_pathsIn P dl rw'.size a fit c hE
-        step with size_rows_spec hL hCT hin d u t dl ml ul hd hu rd hrd D hDl tb htmem rt hrt
+          exact exprQ_pathsIn P A dl rw'.size a fit c hE
+        step with size_rows_spec hL hCT hin sealed hSe d u t dl ml ul hd hu rd hrd D hDl tb htmem rt hrt
           (hmeq.mp hmm) hrep ann a (fun h => hA ⟨tb, htmem, hmeq.mp hmm, h⟩) fit hfit spot start
           out0 hout0 hmax _ hQcur (fun h => hsz ⟨tb, htmem, hmeq.mp hmm, h⟩) 0#usize (by simp) q new hq hs hS
           as ⟨out1, new1, hq1, hS1⟩
@@ -283,15 +285,16 @@ def FitAll (D : Definition) (ml ul : Nat) (a : Ann) : Prop :=
 
 theorem size_reasons_of_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (d m u : Usize) (dl ml ul : Nat) (hd : NatRep d dl)
+    (hin : PlanInputs rp ra P A) (sealed : Slice Bool) (hSe : SealedRep sealed.val P A)
+    (d m u : Usize) (dl ml ul : Nat) (hd : NatRep d dl)
     (hm : NatRep m ml) (hu : NatRep u ul) (D : Definition)
     (hDl : P.definitions[dl]? = some D) (spot : plan.reports.Spot) (start : Usize)
     (out : alloc.vec.Vec plan.reports.Report) (out0 : List plan.reports.Report)
     (hout0 : out0.length ≤ 2 ^ 62) (hout : out.val = out0) (hs : start.val = out0.length) :
-    plan.scope_reasons.size_reasons_of rp ra (spot, start) (d, m, u) out ⦃ out' =>
+    plan.scope_reasons.size_reasons_of rp ra sealed (spot, start) (d, m, u) out ⦃ out' =>
       ∃ new, out'.val = out0 ++ new ∧
         ScAre spot new (fun c => (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows,
-          rw.name = ul ∧ P.ScopeFails dl rw.size (A.size dl ml ul) c) ∧
+          rw.name = ul ∧ P.ScopeFails A dl rw.size (A.size dl ml ul) c) ∧
           (c.WalksExpression → FitAll D ml ul (A.size dl ml ul))) ⦄ := by
   unfold plan.scope_reasons.size_reasons_of
   have hmax := pl2_usize_max_64 hin.2.2.2.2.1.1
@@ -304,13 +307,13 @@ theorem size_reasons_of_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
       (fit = true ↔ FitAll D ml ul (A.size dl ml ul)) →
       ((∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) →
         annSize (A.size dl ml ul) ≤ 4294967295) →
-      plan.scope_reasons.size_reasons_of_loop0 rp ra (spot, start) out d m u ann fit 0#usize ⦃ out' =>
+      plan.scope_reasons.size_reasons_of_loop0 rp ra sealed (spot, start) out d m u ann fit 0#usize ⦃ out' =>
         ∃ new, out'.val = out0 ++ new ∧
           ScAre spot new (fun c => (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows,
-            rw.name = ul ∧ P.ScopeFails dl rw.size (A.size dl ml ul) c) ∧
+            rw.name = ul ∧ P.ScopeFails A dl rw.size (A.size dl ml ul) c) ∧
             (c.WalksExpression → FitAll D ml ul (A.size dl ml ul))) ⦄ := by
     intro ann fit hA hfit hsz
-    refine spec_mono (size_tables_spec hL hCT hin d m u dl ml ul hd hm hu rd hrd' D hDl hdr ann
+    refine spec_mono (size_tables_spec hL hCT hin sealed hSe d m u dl ml ul hd hm hu rd hrd' D hDl hdr ann
       (A.size dl ml ul) hA fit (fun h => hfit.mp h) spot start out0 hout0 hmax (fun _ => False)
       (fun c h => h.elim) hsz 0#usize (by simp) out [] (by simp [hout]) hs
       (by simpa using ScAre.nil spot)) ?_
@@ -321,14 +324,14 @@ theorem size_reasons_of_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
       · exact h.elim
       · have hrow : FitAll D ml ul (A.size dl ml ul) → Ann.Fits (A.size dl ml ul) rw'.size :=
           fun hF => hF tb (List.mem_of_getElem? hb) hm' rw' hrw' hn'
-        obtain ⟨hsf, hw⟩ := (exprQ_iff P dl rw'.size (A.size dl ml ul) fit _ hfit hrow c).mp hE
+        obtain ⟨hsf, hw⟩ := (exprQ_iff P A dl rw'.size (A.size dl ml ul) fit _ hfit hrow c).mp hE
         exact ⟨⟨tb, List.mem_of_getElem? hb, hm', rw', hrw', hn', hsf⟩, hw⟩
     · rintro ⟨⟨tb, htb, hm', rw', hrw', hn', hsf⟩, hw⟩
       obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp htb
       have hrow : FitAll D ml ul (A.size dl ml ul) → Ann.Fits (A.size dl ml ul) rw'.size :=
         fun hF => hF tb htb hm' rw' hrw' hn'
       exact Or.inr ⟨i, by simp, tb, hi, hm', rw', hrw', hn',
-        (exprQ_iff P dl rw'.size (A.size dl ml ul) fit _ hfit hrow c).mpr ⟨hsf, hw⟩⟩
+        (exprQ_iff P A dl rw'.size (A.size dl ml ul) fit _ hfit hrow c).mpr ⟨hsf, hw⟩⟩
   by_cases hex : ∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul
   · obtain ⟨tb, htb, hmt, rw', hrw', hn⟩ := hex
     step with size_ann_rep hin hDl htb hrw' d m u hd.1 (by rw [hm.1, hmt]) (by rw [hu.1, hn])

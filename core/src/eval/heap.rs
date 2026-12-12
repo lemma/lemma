@@ -931,15 +931,26 @@ impl Default for Heap {
 
 #[cfg(test)]
 mod tests {
-    use super::{Arg, Cell, Enclosing, Row};
+    use super::{Arg, Bind, Cell, Enclosing, Requirement, Row, Seg};
+    use crate::eval::context::Application;
     use crate::eval::keyed::KeyedIndex;
-    use crate::eval::outcome::Entry;
+    use crate::eval::outcome::{Entry, Explained, Outcome, Place};
+    use crate::eval::stacks::Pending;
     use crate::eval::table::KeyEntry;
+    use crate::ir::program::Node;
     use crate::ir::syntax::Ty;
+    use crate::math::rationals::Rational;
     use std::mem::size_of;
 
     /// The sizes in bytes of the items of the vectors that the room of the heap counts (Lean
-    /// `cellBytes`, `chunkBytes`, `tyBytes`, `keyedIndexBytes`, `keyEntryBytes`, `entryBytes`):
+    /// `cellBytes`, `chunkBytes`, `tyBytes`, `keyedIndexBytes`, `keyEntryBytes`, `entryBytes`,
+    /// `slotBytes`, `pendingBytes`, and of the items of the chunks: `idBytes`, `wordBytes`,
+    /// `dimBytes`, `rowBytes`, `argBytes`, `enclosingBytes`, `placeBytes` of the queue, and
+    /// `optUsizeBytes`, `pairBytes` of the vectors of a `KeyedIndex`, `explainedBytes` of an
+    /// explanation, `segBytes`, `bindBytes` of the parts of a key and the binders of a frame, and
+    /// `requirementBytes`, `outcomeBytes` of the requirements a table raises and the outcomes it
+    /// reads, `applicationBytes`, `nodeBytes` of the applications and the expressions that
+    /// `Prepared::new` makes, and `rationalBytes` of the sizes of units that `sizes_of` reads):
     /// a change of layout must change the Lean constants, whose proofs fit them below
     /// `isize::MAX`.
     #[test]
@@ -955,5 +966,23 @@ mod tests {
         assert_eq!(size_of::<KeyedIndex>(), 168);
         assert_eq!(size_of::<KeyEntry>(), 32);
         assert_eq!(size_of::<Entry>(), 32);
+        assert_eq!(size_of::<usize>(), 8);
+        assert_eq!(size_of::<Pending>(), 24);
+        assert_eq!(size_of::<u32>(), 4);
+        assert_eq!(size_of::<(usize, i64)>(), 16);
+        assert_eq!(size_of::<Row>(), 24);
+        assert_eq!(size_of::<Arg>(), 16);
+        assert_eq!(size_of::<Enclosing>(), 16);
+        assert_eq!(size_of::<Place>(), 16);
+        assert_eq!(size_of::<Option<usize>>(), 16);
+        assert_eq!(size_of::<(usize, usize)>(), 16);
+        assert_eq!(size_of::<Explained>(), 56);
+        assert_eq!(size_of::<Seg>(), 16);
+        assert_eq!(size_of::<Bind>(), 24);
+        assert_eq!(size_of::<Requirement>(), 80);
+        assert_eq!(size_of::<Outcome>(), 16);
+        assert_eq!(size_of::<Application>(), 24);
+        assert_eq!(size_of::<Node>(), 96);
+        assert_eq!(size_of::<Rational>(), 64);
     }
 }

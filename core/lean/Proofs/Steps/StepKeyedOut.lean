@@ -35,8 +35,8 @@ theorem kd2_keyed_rows_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (hea
     (hrows : RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) rows.val rl)
     (hlay : KeyedLayout heap 0 rows.val (vs.val.map (·.val)))
     (hsq : rows.val.length * rows.val.length ≤ Usize.max)
-    (hl30 : rows.val.length ≤ 2 ^ 30)
-    (hparts : (rl.flatMap (·.2)).length ≤ Usize.max)
+    (hl30 : rows.val.length ≤ 2 ^ 30) (hvl : vs.val.length ≤ 2 ^ 51)
+    (hparts : (rl.flatMap (·.2)).length ≤ Usize.max) (hp51 : (rl.flatMap (·.2)).length ≤ 2 ^ 51)
     (hroom : heap.cells.val.length + Kd2Growth c Φ index rl + 1 < Usize.max)
     (hreqcap : (KdReqs index rl).length < Usize.max)
     (hlast : ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
@@ -91,7 +91,7 @@ theorem kd2_keyed_rows_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (hea
         (alloc.vec.Vec.deref reqs).val (KdReqs index rl) := by rw [hd]; exact hreqs
     have hlr : reqs.val.length = (KdReqs index rl).length := hreqs.length_eq
     obtain ⟨o, heap', hr, hg, ho⟩ := hraise ctx heap c frame Φ (alloc.vec.Vec.deref reqs) _
-      hpe hΦ hreqs' (by unfold Kd2Growth Kd2Srcs at hroom; omega)
+      hpe hΦ hreqs' (kd_reqs_small hp51) (by unfold Kd2Growth Kd2Srcs at hroom; omega)
     rw [hr]
     simp only [spec_ok]
     refine ⟨hg.mono (by unfold Kd2Growth Kd2Srcs; omega), ?_⟩
@@ -155,8 +155,8 @@ theorem kd2_keyed_rows_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (hea
         have hD : Distinct rl := hdt.mp hdc
         simp only [↓reduceIte]
         rw [kd_rows_keyed c Φ rl hE0 hD]
-        apply spec_mono (kd_keyed_cell_spec heap rows vs rl hwf hlen hl30 hlay hrows hlast)
-        rintro r ⟨hg, table, h1, hv⟩
+        apply spec_mono (kd_keyed_cell_spec heap rows vs rl hwf hlen hl30 hvl hlay hrows hlast)
+        rintro r ⟨hg, table, h1, hv, -⟩
         rw [h1]
         exact ⟨hg.mono hgrow, .val hv⟩
       | false =>
@@ -186,7 +186,7 @@ theorem kd2_keyed_out_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (heap
     (c : Ctx) (frame : Usize) (Φ : Frame) (index : Bool) (vs : Slice Usize) (xs : List Value)
     (hpe : PureEnvR ctx heap c) (hbig : 2 ^ 60 ≤ Usize.max)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
-    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
+    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) (hx51 : xs.length ≤ 2 ^ 51)
     (hrl : ∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ 2 ^ 30)
     (hcap : ∀ rl, c.prog.parseRows xs.length xs = some rl → (KdReqs index rl).length < Usize.max)
     (hroom : heap.cells.val.length + Kd2OutGrowth c Φ index xs + 1 < Usize.max)
@@ -227,7 +227,8 @@ theorem kd2_keyed_out_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (heap
           have h1 : rl.length * rl.length ≤ 2 ^ 30 * 2 ^ 30 := Nat.mul_le_mul hrl30 hrl30
           have h2 : (2 : ℕ) ^ 30 * 2 ^ 30 = 2 ^ 60 := by norm_num
           omega)
-        (by rw [hrlen]; exact hrl30) (by omega) hroom' (hcap rl hpr) (hlast rl hpr)
+        (by rw [hrlen]; exact hrl30) (by omega) (by omega) (le_trans hfl hx51) hroom' (hcap rl hpr)
+        (hlast rl hpr)
       refine spec_mono this ?_
       intro r hr
       unfold Kd2OutGrowth

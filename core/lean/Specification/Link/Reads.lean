@@ -70,7 +70,8 @@ def SizeNodes (ctx : eval.context.Ctx) (c : Ctx) : Prop :=
         NatRep uU u
 
 /-- `reads_top` with the bound on the exponents of the type of the member and the cost of the value
-within `2^32` (the lists and tables of the heap stay within `2^30`, `CellsSmall`). -/
+within `2^32` (the lists and tables of the heap stay within `2^30`, `CellsSmall`), of a value whose
+texts are below `nameLimit` (`ReqVal.Named`, a value of a representable request). -/
 def Helper.readsTop : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
     (memo : eval.outcome.Memo) (es : List Entry) (s : eval.given.Sup) (id : Usize) (Φ : Frame)
@@ -80,7 +81,7 @@ def Helper.readsTop : Prop :=
       D.member l = some m) →
     SupRep ctx.program.exprs.nodes.val heap s Φ I l T →
     ReqValRep ctx.request.values.val heap id.val rv → GvDimTy T →
-    rv.cost + 64 ≤ 2 ^ 32 →
+    rv.cost + 64 ≤ 2 ^ 32 → rv.Named →
     heap.cells.val.length + rv.cost + 8 < Usize.max → CellsSmall heap →
     ReadsSupAtF ctx heap c es Φ I l T T rv (eval.given.reads_top ctx heap memo s id 0#usize)
 
@@ -97,7 +98,7 @@ def Helper.readsElem : Prop :=
       D.member l = some m) →
     SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm → ElemRep e E →
     ReqValRep ctx.request.values.val heap id.val rv → GvDimElem E →
-    rv.cost + 64 ≤ 2 ^ 32 →
+    rv.cost + 64 ≤ 2 ^ 32 → rv.Named →
     heap.cells.val.length + rv.cost + 8 < Usize.max → CellsSmall heap →
     ReadsSupAtF ctx heap c es Φ I l Tm (.elem E) rv (eval.given.reads_elem ctx heap memo s e id)
 
@@ -111,7 +112,7 @@ def Helper.readsLeaf : Prop :=
       D.member l = some m) →
     SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm → ElemRep e E →
     (∀ r, E ≠ .range r) →
-    ReqValRep ctx.request.values.val heap id.val rv → rv.cost + 64 ≤ 2 ^ 32 →
+    ReqValRep ctx.request.values.val heap id.val rv → rv.cost + 64 ≤ 2 ^ 32 → rv.Named →
     heap.cells.val.length + rv.cost + 8 < Usize.max → CellsSmall heap →
     ReadsSupAtF ctx heap c es Φ I l Tm (.elem E) rv (eval.given.reads_leaf ctx heap memo s e id)
 

@@ -208,7 +208,8 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
             simp only [hn0, ↓reduceIte]
             obtain ⟨o2, heap2, hr2, hext2, hlen2', hcs2, hw2, hor⟩ :=
               hR ctx heap1 c place.frame Φ eval.heap.Requirement.ListNotEmpty .listNotEmpty
-                ⟨hE.1.1, hE.2.1.1, hwf, hE.2.2.2.1, hE.2.1.2.2.2.2⟩ hΦ trivial hlen2 hroom.2
+                ⟨hE.1.1, hE.2.1.1, hwf, hE.2.2.2.1, hE.2.1.2.2.2.2⟩ hΦ trivial
+                (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens]) hlen2 hroom.2
             rw [hr2]
             simp only [Std.bind_ok]
             refine (spec_ok _).mpr ⟨⟨hext2, hw2, by omega, fun _ => hcs2⟩, ts', hx',
@@ -345,6 +346,35 @@ theorem pickEnd_some (first : Bool) (ts : List Ir.Thunk) (h : ts ≠ []) :
     · exact ⟨_, by simp only [pickEnd, Bool.false_eq_true, ↓reduceIte]; exact List.getLast?_eq_some_getLast (by simp)⟩
     · exact ⟨a, by simp [pickEnd]⟩
 
+
+/-- The generated first/last step adds at most three cells for any successful result,
+including a forwarded list of arbitrary admissible length. -/
+theorem end_cells (hF : Helper.force) (hR : GvRaise) {ctx : eval.context.Ctx}
+    {heap heap' : eval.heap.Heap} {c : Ctx} {L : Limits} {memo : eval.outcome.Memo}
+    {es : List Entry} {place : eval.outcome.Place} {Φ : Frame} {x : Expr} (first : Bool)
+    (hE : StepEnv ctx heap c L memo es)
+    (hpl : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, endExpr first x⟩)
+    {s : eval.outcome.Stepped} (hs : eval.steps.step ctx heap memo place 0#usize = .ok (s, heap')) :
+    heap'.cells.val.length ≤ heap.cells.val.length + 3 := by
+  have hop := hpl.2
+  simp only at hop
+  obtain ⟨a, hle, hRe⟩ : ∃ a, ExprRep ctx.program.exprs.nodes.val a.val x ∧
+      eval.steps.step ctx heap memo place 0#usize = eval.steps_lists.step_end ctx heap memo place a first := by
+    cases first
+    · simp only [endExpr, Bool.false_eq_true, ↓reduceIte] at hop
+      cases hop
+      rename_i a hn hx
+      exact ⟨a, hx, step_eq_last hn⟩
+    · simp only [endExpr, ↓reduceIte] at hop
+      cases hop
+      rename_i a hn hx
+      exact ⟨a, hx, step_eq_first hn⟩
+  rw [hRe] at hs
+  rcases step_end_char hF hR hE place a first Φ x hpl.1 hle (listRoom_of_env hE) with
+    ⟨_, -, -, err, he⟩ | hspec
+  · rw [he] at hs; simp at hs
+  · rw [hs] at hspec
+    exact ((spec_ok _).mp hspec).1.2.2.1
 
 theorem stepAt_firstLast (hF : Helper.force) (hR : GvRaise) : StepRefines.firstLast := by
   apply stepAt_of_body

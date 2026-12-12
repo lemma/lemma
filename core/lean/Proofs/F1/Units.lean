@@ -81,6 +81,7 @@ theorem size_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
             (eval.heap.Requirement.ScalePositive m u r') (.scalePositive ml ul q) := ⟨hm, hu, hrv, hrq⟩
         have := s1_raise hp hT rfl hwf hW.1 hroom hsm hfr hreq
+          (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens])
         refine spec_mono this ?_
         intro ⟨o2, heap2⟩ ⟨h1, h2, h3, h4, h5⟩
         exact ⟨⟨h1, h2, h3, fun _ => h4⟩, h5⟩

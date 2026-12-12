@@ -14,18 +14,6 @@ namespace ProgressUnitPrim
 variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
   {M : Memo}
 
-/-- A value of an outcome of a part that has an element type is of it. -/
-theorem ofElem_of_out (hS : Setup c A L) {Φ : Frame} {e p : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (h : At c A Φ e d Γ ns a T) (hn : e.bodyOp? = none)
-    (hg : ¬ e.IsGiven) (hp : p ∈ e.parts) {Ep : Elem} (hty : Typed c.prog Γ p (.elem Ep))
-    (hni : Ep.NoInstance) {o : Outcome} (ho : OutTy c A Φ d Γ ns p o) :
-    ∀ v, o = .val v → v.OfElem Ep := by
-  obtain ⟨pa, Tp, hat⟩ := part_at hS h hn hg hp
-  intro v hv
-  have := ho pa _ hat.2.1 hty
-  rw [hv] at this
-  exact ValTy.ofElem this ⟨fun s hs => by subst hs; exact hni, fun d hd => by subst hd; exact hni⟩
-
 theorem operands_of {es : List Expr} {ts : List Elem} {out : Expr → Outcome}
     (hl : es.length = ts.length)
     (hv : ∀ x ∈ es.zip ts, ∀ v, out x.1 = .val v → v.OfElem x.2)
@@ -93,13 +81,13 @@ theorem opCmp_some {r : RangeOf} {va vb : Value} (ha : va.OfElem r.elem) (hb : v
   exact ⟨ord, by simp [opCmp, hsa, hsb, hord]⟩
 
 /-- The outcome of a literal number part is that number. -/
-theorem lit_out (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {out : Expr → Outcome} {x : Expr} {q : ℚ}
+theorem lit_out (hlit : LitMemo M) {Φ : Frame} {out : Expr → Outcome} {x : Expr} {q : ℚ}
     (hx : x.lit? = some q) (hm : M ⟨Φ, x⟩ = some (out x)) : out x = .val (.num q) := by
   cases x with
   | number q' =>
     simp only [Expr.lit?, Option.some.injEq] at hx
     subst hx
-    exact (E.memo.2 _ _ hm).2.2.1 Φ q' rfl
+    exact hlit Φ q' _ hm
   | _ => simp [Expr.lit?] at hx
 
 /-- A strict read of values that a list of parts has: `os` is the outcomes of the parts. -/
@@ -109,110 +97,110 @@ theorem mapM_one {o : Outcome} {vs : List Value} (h : [o].mapM Outcome.value? = 
   rename_i v
   exact ⟨v, rfl, h.symm⟩
 
-theorem stepEx_prim (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
-    (hf : Fam.prim e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
-  subst hπ
-  have hS := E.setup
-  obtain ⟨T', -, hP⟩ := Typed.principal h.2.2
+theorem stepG_prim {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
+    (G : StepReads c M Rd Φ e Γ) (hf : Fam.prim e) :
+    ∃ rs o, Step c M ⟨Φ, e⟩ rs o ∧ ∀ r ∈ rs, Rd r := by
+  obtain ⟨T, ht⟩ := G.typed
+  obtain ⟨T', -, hP⟩ := Typed.principal ht
+  have hparts : e.bodyOp? = none → ¬ e.IsGiven → (∀ f n args, e ≠ .apply f n args) →
+      ∃ out : Expr → Outcome, ∀ p ∈ e.parts, Rd ⟨Φ, p⟩ ∧ M ⟨Φ, p⟩ = some (out p) ∧
+        ∀ v, out p = .val v → ∀ T, Typed c.prog Γ p T → VSh v T := G.parts_out
+  have hreads : ∀ (es : List Expr), (∀ p ∈ es, p ∈ e.parts) → ∀ (out : Expr → Outcome),
+      (∀ p ∈ e.parts, Rd ⟨Φ, p⟩ ∧ M ⟨Φ, p⟩ = some (out p) ∧ True) →
+      Gets M (es.map fun x => (⟨Φ, x⟩ : Place)) (es.map out) ∧
+        ∀ r ∈ es.map fun x => (⟨Φ, x⟩ : Place), Rd r := by
+    intro es hes out hout
+    refine ⟨gets_map fun p hp => (hout p (hes p hp)).2.1, fun r hr => ?_⟩
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hr
+    exact (hout x (hes x hx)).1
   cases e with
   | prim op es =>
-    have hn : (Expr.prim op es).bodyOp? = none := by simp [Expr.bodyOp?]
-    have hg : ¬ (Expr.prim op es).IsGiven := by simp [Expr.IsGiven]
-    obtain ⟨out, hout⟩ := E.parts_out rfl h hn hg (fun f n args h => by simp at h)
+    obtain ⟨out, hout⟩ := hparts (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
+      (fun f n args h => by simp at h)
+    obtain ⟨hG, hR⟩ := hreads es (fun p hp => by simpa [Expr.parts] using hp) out
+      (fun p hp => ⟨(hout p hp).1, (hout p hp).2.1, trivial⟩)
     cases hP with
     | @prim _ _ ts E' hl hts ho hw =>
-      have hout' : ∀ p ∈ es, M ⟨Φ, p⟩ = some (out p) ∧ OutTy c A Φ d Γ ns p (out p) := hout
       obtain ⟨o, hso⟩ : ∃ o, strict (es.map out) (primOut c Φ op) = some o := by
         refine strict_exists fun vs hvs => ?_
         have hv : ∀ x ∈ es.zip ts, ∀ v, out x.1 = .val v → v.OfElem x.2 := by
-          intro x hx
-          exact ofElem_of_out hS h hn hg (List.of_mem_zip hx).1 (hts x hx)
-            (FPrim.opType_noinst ho (x.2, x.1.lit?) (zip_swap_mem hx)) (hout' x.1 (List.of_mem_zip hx).1).2
+          intro x hx v hv
+          exact ((hout x.1 (by simpa [Expr.parts] using (List.of_mem_zip hx).1)).2.2 v hv _
+            (hts x hx)).ofElem (FPrim.opType_noinst ho (x.2, x.1.lit?) (zip_swap_mem hx))
         have hlit : ∀ x ∈ es, ∀ q, x.lit? = some q → out x = .val (.num q) :=
-          fun x hx q hq => lit_out E hq (hout' x hx).1
+          fun x hx q hq => lit_out (G.lit op es rfl) hq (hout x (by simpa [Expr.parts] using hx)).2.1
         obtain ⟨r, hr, -⟩ := primitiveSound c.δ op vs ts _ E' (operands_of hl hv hlit vs hvs) ho
         unfold primOut
         rw [hr]
         exact ⟨_, rfl⟩
-      refine ⟨_, o, Step.prim (gets_map fun p hp => (hout' p hp).1) hso, ?_⟩
-      intro r hr
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hr
-      exact E.spec.part Φ _ x d Γ ns a T M E.inv E.minv h hn hg (fun f n args h => by simp at h) hx
+      exact ⟨_, o, Step.prim hG hso, hR⟩
   | range lo hi =>
-    have hn : (Expr.range lo hi).bodyOp? = none := by simp [Expr.bodyOp?]
-    have hg : ¬ (Expr.range lo hi).IsGiven := by simp [Expr.IsGiven]
-    obtain ⟨out, hout⟩ := E.parts_out rfl h hn hg (fun f n args h => by simp at h)
-    have hout' : ∀ p ∈ [lo, hi], M ⟨Φ, p⟩ = some (out p) ∧ OutTy c A Φ d Γ ns p (out p) := hout
+    obtain ⟨out, hout⟩ := hparts (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
+      (fun f n args h => by simp at h)
+    obtain ⟨hG, hR⟩ := hreads [lo, hi] (fun p hp => by simpa [Expr.parts] using hp) out
+      (fun p hp => ⟨(hout p hp).1, (hout p hp).2.1, trivial⟩)
     obtain ⟨o, hso⟩ : ∃ o, strict [out lo, out hi] rangeOut = some o := by
       refine strict_exists fun vs hvs => ?_
       obtain ⟨va, vb, -, -, rfl⟩ := mapM_value_two hvs
       exact ⟨_, rfl⟩
-    refine ⟨_, o, Step.range (gets_map (es := [lo, hi]) fun p hp => (hout' p hp).1) hso, ?_⟩
-    intro r hr
-    have : r ∈ ([lo, hi].map fun x => (⟨Φ, x⟩ : Place)) := hr
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp this
-    exact E.spec.part Φ _ x d Γ ns a T M E.inv E.minv h hn hg (fun f n args h => by simp at h) hx
+    exact ⟨_, o, Step.range hG hso, hR⟩
   | lower e' =>
-    have hn : (Expr.lower e').bodyOp? = none := by simp [Expr.bodyOp?]
-    have hg : ¬ (Expr.lower e').IsGiven := by simp [Expr.IsGiven]
-    obtain ⟨out, hout⟩ := E.parts_out rfl h hn hg (fun f n args h => by simp at h)
-    have hout' : ∀ p ∈ [e'], M ⟨Φ, p⟩ = some (out p) ∧ OutTy c A Φ d Γ ns p (out p) := hout
+    obtain ⟨out, hout⟩ := hparts (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
+      (fun f n args h => by simp at h)
+    obtain ⟨hG, hR⟩ := hreads [e'] (fun p hp => by simpa [Expr.parts] using hp) out
+      (fun p hp => ⟨(hout p hp).1, (hout p hp).2.1, trivial⟩)
     cases hP with
     | lower hty =>
       obtain ⟨o, hso⟩ : ∃ o, strict [out e'] (endOut false) = some o := by
         refine strict_exists fun vs hvs => ?_
         obtain ⟨v, hv, rfl⟩ := mapM_one hvs
-        obtain ⟨lo, hi, rfl, -, -⟩ := FPrim.ofElem_range (ofElem_of_out hS h hn hg
-          (List.mem_singleton_self e') hty (by simp [Elem.NoInstance]) (hout' e' (by simp)).2 v hv)
+        obtain ⟨lo, hi, rfl, -, -⟩ := FPrim.ofElem_range
+          (((hout e' (by simp [Expr.parts])).2.2 v hv _ hty).ofElem (by simp [Elem.NoInstance]))
         exact ⟨_, rfl⟩
-      refine ⟨_, o, Step.lower (gets_map (es := [e']) fun p hp => (hout' p hp).1) hso, ?_⟩
-      intro r hr
-      have : r ∈ ([e'].map fun x => (⟨Φ, x⟩ : Place)) := hr
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp this
-      exact E.spec.part Φ _ x d Γ ns a T M E.inv E.minv h hn hg (fun f n args h => by simp at h) hx
+      exact ⟨_, o, Step.lower hG hso, hR⟩
   | upper e' =>
-    have hn : (Expr.upper e').bodyOp? = none := by simp [Expr.bodyOp?]
-    have hg : ¬ (Expr.upper e').IsGiven := by simp [Expr.IsGiven]
-    obtain ⟨out, hout⟩ := E.parts_out rfl h hn hg (fun f n args h => by simp at h)
-    have hout' : ∀ p ∈ [e'], M ⟨Φ, p⟩ = some (out p) ∧ OutTy c A Φ d Γ ns p (out p) := hout
+    obtain ⟨out, hout⟩ := hparts (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
+      (fun f n args h => by simp at h)
+    obtain ⟨hG, hR⟩ := hreads [e'] (fun p hp => by simpa [Expr.parts] using hp) out
+      (fun p hp => ⟨(hout p hp).1, (hout p hp).2.1, trivial⟩)
     cases hP with
     | upper hty =>
       obtain ⟨o, hso⟩ : ∃ o, strict [out e'] (endOut true) = some o := by
         refine strict_exists fun vs hvs => ?_
         obtain ⟨v, hv, rfl⟩ := mapM_one hvs
-        obtain ⟨lo, hi, rfl, -, -⟩ := FPrim.ofElem_range (ofElem_of_out hS h hn hg
-          (List.mem_singleton_self e') hty (by simp [Elem.NoInstance]) (hout' e' (by simp)).2 v hv)
+        obtain ⟨lo, hi, rfl, -, -⟩ := FPrim.ofElem_range
+          (((hout e' (by simp [Expr.parts])).2.2 v hv _ hty).ofElem (by simp [Elem.NoInstance]))
         exact ⟨_, rfl⟩
-      refine ⟨_, o, Step.upper (gets_map (es := [e']) fun p hp => (hout' p hp).1) hso, ?_⟩
-      intro r hr
-      have : r ∈ ([e'].map fun x => (⟨Φ, x⟩ : Place)) := hr
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp this
-      exact E.spec.part Φ _ x d Γ ns a T M E.inv E.minv h hn hg (fun f n args h => by simp at h) hx
+      exact ⟨_, o, Step.upper hG hso, hR⟩
   | member x r =>
-    have hn : (Expr.member x r).bodyOp? = none := by simp [Expr.bodyOp?]
-    have hg : ¬ (Expr.member x r).IsGiven := by simp [Expr.IsGiven]
-    obtain ⟨out, hout⟩ := E.parts_out rfl h hn hg (fun f n args h => by simp at h)
-    have hout' : ∀ p ∈ [x, r], M ⟨Φ, p⟩ = some (out p) ∧ OutTy c A Φ d Γ ns p (out p) := hout
+    obtain ⟨out, hout⟩ := hparts (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
+      (fun f n args h => by simp at h)
+    obtain ⟨hG, hR⟩ := hreads [x, r] (fun p hp => by simpa [Expr.parts] using hp) out
+      (fun p hp => ⟨(hout p hp).1, (hout p hp).2.1, trivial⟩)
     cases hP with
     | member hx he =>
       rename_i rr
       obtain ⟨o, hso⟩ : ∃ o, strict [out x, out r] memberOut = some o := by
         refine strict_exists fun vs hvs => ?_
         obtain ⟨vx, vr, hvx, hvr, rfl⟩ := mapM_value_two hvs
-        have h1 := ofElem_of_out hS h hn hg (p := x) (show x ∈ (Expr.member x r).parts by simp [Expr.parts]) hx (by cases rr <;> simp [RangeOf.elem, Elem.NoInstance]) (hout' x (by simp)).2 vx hvx
-        have h2 := ofElem_of_out hS h hn hg (p := r) (show r ∈ (Expr.member x r).parts by simp [Expr.parts]) he (by simp [Elem.NoInstance]) (hout' r (by simp)).2 vr hvr
+        have h1 := ((hout x (by simp [Expr.parts])).2.2 vx hvx _ hx).ofElem
+          (by cases rr <;> simp [RangeOf.elem, Elem.NoInstance])
+        have h2 := ((hout r (by simp [Expr.parts])).2.2 vr hvr _ he).ofElem
+          (by simp [Elem.NoInstance])
         obtain ⟨lo, hi, rfl, hlo, hhi⟩ := FPrim.ofElem_range h2
         obtain ⟨o1, h3⟩ := opCmp_some hlo h1
         obtain ⟨o2, h4⟩ := opCmp_some h1 hhi
         simp only [memberOut, h3, h4]
         exact ⟨_, rfl⟩
-      refine ⟨_, o, Step.member (gets_map (es := [x, r]) fun p hp => (hout' p hp).1) hso, ?_⟩
-      intro r' hr
-      have : r' ∈ ([x, r].map fun y => (⟨Φ, y⟩ : Place)) := hr
-      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp this
-      exact E.spec.part Φ _ y d Γ ns a T M E.inv E.minv h hn hg (fun f n args h => by simp at h) hy
+      exact ⟨_, o, Step.member hG hso, hR⟩
   | _ => exact hf.elim
+
+theorem stepEx_prim (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
+    (hf : Fam.prim e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
+  have G := E.reads hπ h
+  subst hπ
+  exact stepG_prim G hf
 
 theorem unitOut_isSome {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value}
@@ -241,76 +229,53 @@ theorem zip_map_eq {α β : Type} {g : α → β} {l : List α} {a : α} {b : β
     · obtain ⟨h1, h2⟩ := ih h
       exact ⟨List.mem_cons_of_mem _ h1, h2⟩
 
-theorem stepEx_unit (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
-    (hf : Fam.unit e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
-  subst hπ
-  have hS := E.setup
-  obtain ⟨T', -, hP⟩ := Typed.principal h.2.2
+theorem stepG_unit {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
+    (G : StepReads c M Rd Φ e Γ) (hf : Fam.unit e) :
+    ∃ rs o, Step c M ⟨Φ, e⟩ rs o ∧ ∀ r ∈ rs, Rd r := by
+  obtain ⟨T, ht⟩ := G.typed
+  obtain ⟨T', -, hP⟩ := Typed.principal ht
   cases e with
   | unit fs =>
-    have hn : (Expr.unit fs).bodyOp? = none := by simp [Expr.bodyOp?]
-    have hg : ¬ (Expr.unit fs).IsGiven := by simp [Expr.IsGiven]
-    obtain ⟨out, hout⟩ := E.parts_out rfl h hn hg (fun f n args h => by simp at h)
-    have hout' : ∀ f ∈ fs, M ⟨Φ, f.1⟩ = some (out f.1) ∧ OutTy c A Φ d Γ ns f.1 (out f.1) :=
+    obtain ⟨out, hout⟩ := G.parts_out (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
+      (fun f n args h => by simp at h)
+    have hout' : ∀ f ∈ fs, Rd ⟨Φ, f.1⟩ ∧ M ⟨Φ, f.1⟩ = some (out f.1) ∧
+        ∀ v, out f.1 = .val v → ∀ T, Typed c.prog Γ f.1 T → VSh v T :=
       fun f hf => hout f.1 (List.mem_map_of_mem hf)
-    have hlowp : ∀ f ∈ fs, Lower ⟨Φ, f.1⟩ ⟨Φ, .unit fs⟩ ∧ Fr ⟨Φ, f.1⟩ := fun f hf =>
-      E.spec.part Φ _ f.1 d Γ ns a T M E.inv E.minv h hn hg (fun f n args h => by simp at h) (List.mem_map_of_mem hf)
     cases hP with
     | unit hne hfs hss hi ht hone hd hw =>
       rename_i ss
-      have hinst : ∀ f ∈ fs, ∀ v, out f.1 = .val v → ∃ j, v = .inst j ∧ InstTy c.prog A j ∧
+      have hinst : ∀ f ∈ fs, ∀ v, out f.1 = .val v → ∃ j, v = .inst j ∧
           ∃ (D : Definition) (e : Expr), c.prog.definitions[j.definition]? = some D ∧
             D.size f.2.1 f.2.2.1 = some e := by
         intro f hf v hv
         obtain ⟨s, hs⟩ := zip_mem' hf hss.symm
-        obtain ⟨pa, Tp, hat⟩ := part_at hS h hn hg (List.mem_map_of_mem hf)
-        have hty := (hout' f hf).2 pa _ hat.2.1 (hi _ hs)
-        rw [hv] at hty
-        simp only [OutcomeTy] at hty
-        cases hty with
-        | scalar h' => cases v <;> simp [Value.OfElem] at h'
-        | inst hi' hjs =>
-          obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp (ht _ hs _ hjs)
-          obtain ⟨D, hD, hsz⟩ := Option.bind_eq_some_iff.mp he
-          exact ⟨_, rfl, hi', D, e, hD, hsz⟩
-      have hvalok : ∀ f ∈ fs, ∀ j, out f.1 = .val (.inst j) →
-          ValOk c A Φ d Γ ns f.1 (.inst j) := by
-        intro f hf j hv al T' ho ht'
-        have := (hout' f hf).2 al T' ho ht'
-        rw [hv] at this
-        exact this
+        obtain ⟨j, rfl, hjs⟩ := ((hout' f hf).2.2 v hv _ (hi _ hs)).2 s rfl
+        obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp (ht _ hs _ hjs)
+        obtain ⟨D, hD, hsz⟩ := Option.bind_eq_some_iff.mp he
+        exact ⟨_, rfl, D, e, hD, hsz⟩
       let os : List Outcome := fs.map fun f => out f.1
       have hGets : Gets M (fs.map fun f => (⟨Φ, f.1⟩ : Place)) os := by
         have := gets_map (M := M) (Φ := Φ) (es := fs.map (·.1)) (out := out) (by
           intro p hp
           obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hp
-          exact (hout' f hf).1)
+          exact (hout' f hf).2.1)
         simpa [os, List.map_map, Function.comp_def] using this
       let names : List (Nat × Nat) := fs.map fun f => (f.2.1, f.2.2.1)
-      have hsz : ∀ p ∈ sizePlaces names os, FramedG c A p ∧ (Lower p ⟨Φ, .unit fs⟩ ∧ Fr p) := by
+      have hdef : ∀ p ∈ sizePlaces names os, Rd p ∧ ∃ o, M p = some o ∧
+          ∀ v, o = .val v → ∃ x, numOf v = some x ∧ 0 < x := by
         intro p hp
         obtain ⟨f, j, hmem, rfl⟩ := mem_sizePlaces_fs (g := fun f : Expr × Nat × Nat × Int =>
           (f.2.1, f.2.2.1)) hp
         obtain ⟨hf, hv⟩ := zip_map_eq (g := fun f : Expr × Nat × Nat × Int => out f.1) hmem
-        obtain ⟨j', hj', hjt, hDe⟩ := hinst f hf _ hv.symm
+        obtain ⟨j', hj', hDe⟩ := hinst f hf _ hv.symm
         have hjj : j' = j := by cases hj'; rfl
         subst hjj
-        exact ⟨Or.inr ⟨f.2.1, f.2.2.1, j', rfl, hjt, hDe⟩, E.spec.unitSize Φ fs f d Γ ns a T M E.inv E.minv j' h E.memo hf (hv.symm ▸ (hout' f hf).1)
-            (hvalok f hf j' hv.symm) hjt hDe⟩
-      have hdef : ∀ p ∈ sizePlaces names os, ∃ o, M p = some o ∧
-          ∀ v, o = .val v → ∃ x, numOf v = some x ∧ 0 < x := by
-        intro p hp
-        obtain ⟨hfg, hlo, hfr⟩ := hsz p hp
-        obtain ⟨o, ho, hok⟩ := E.get hfg hfr hlo
-        obtain ⟨f, j, hmem, rfl⟩ := mem_sizePlaces_fs (g := fun f : Expr × Nat × Nat × Int =>
-          (f.2.1, f.2.2.1)) hp
-        exact ⟨o, ho, fun v hv => hok.2.2 j.sizeFrame _ _ v rfl hv⟩
-      obtain ⟨osS, hG⟩ := gets_exists fun p hp => (hdef p hp).imp fun o h => h.1
+        exact G.unitSize fs f j' rfl hf (hv.symm ▸ (hout' f hf).2.1) hDe
+      obtain ⟨osS, hG⟩ := gets_exists fun p hp => (hdef p hp).2.imp fun o h => h.1
       have hnumS : ∀ o ∈ osS, ∀ v, o = .val v → ∃ x, numOf v = some x ∧ 0 < x := by
         intro o ho v hv
         obtain ⟨p, hp, hm⟩ := hG.mem_out o ho
-        obtain ⟨o', hm', hnn⟩ := hdef p hp
+        obtain ⟨-, o', hm', hnn⟩ := hdef p hp
         rw [hm] at hm'
         cases hm'
         exact hnn v hv
@@ -349,9 +314,16 @@ theorem stepEx_unit (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} 
       intro r hr
       rcases List.mem_append.mp hr with hr | hr
       · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hr
-        exact hlowp f hf
-      · exact (hsz r hr).2
+        exact (hout' f hf).1
+      · exact (hdef r hr).1
   | _ => exact hf.elim
+
+theorem stepEx_unit (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
+    (hf : Fam.unit e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
+  have G := E.reads hπ h
+  subst hπ
+  exact stepG_unit G hf
 
 end ProgressUnitPrim
 

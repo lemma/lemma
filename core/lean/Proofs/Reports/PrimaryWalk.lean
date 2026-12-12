@@ -72,7 +72,7 @@ theorem not_fits_root {C : Type} {step : C → Expr × Ann → Nat → C → Exp
 
 /-- The evidence does not fit the root: the shape cause holds at some path. -/
 theorem annotationShape_of {d : Nat} {P : Program} {e : Expr} {a : Ann} (h : ¬ Ann.Fits a e) :
-    ∃ ns, P.ScopeFails d e a (.annotationShape ns) := by
+    ∃ ns, P.ScopeFails A d e a (.annotationShape ns) := by
   have := exists_failsAt (C := Bool) Expr.AnnStep (fun _ n => Ann.Fits n.2 n.1)
     (fun n => SizeOf.sizeOf n.1)
     (fun b n i b' n' hs => sizeOf_getElem? hs.1) false (e, a) h
@@ -103,7 +103,7 @@ primary: at that path, a name that does not resolve, an application of a definit
 does not have, or an argument that is no `given`. -/
 theorem nameBreaks_scope {P : Program} {d : Nat} {e : Expr} {ns : List Nat} {Q : Expr → Prop}
     (a : Ann) (h : P.NameBreaks ⟨d, []⟩ e ns Q) :
-    ∃ c, c.InExpression ∧ P.ScopeFails d e a c := by
+    ∃ c, c.InExpression ∧ P.ScopeFails A d e a c := by
   obtain ⟨Γ, x, hw, -, hn⟩ := h
   cases x with
   | apply f n args =>

@@ -228,7 +228,7 @@ theorem s1_subject {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hroom : heap.cells.val.length + 2 ≤ Usize.max) {frame : Usize} {Φ : Frame}
     (hfr : FrameRep nodes heap frame.val Φ) :
     eval.outcomes.subject ctx heap frame ⦃ s heap' =>
-      ∃ d, S1Interned nodes heap d s heap' ∧ DraftSmall d ∧
+      ∃ d, S1Interned nodes heap d s heap' ∧ DraftSmall heap.cells.val.length d ∧
         SubjectRep nodes heap' s.val (c.subject Φ) ⦄ := by
   subst hnodes
   unfold eval.outcomes.subject
@@ -241,7 +241,7 @@ theorem s1_subject {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         let enclosing ← eval.cells.frame_enclosing heap frame
         eval.heap.Heap.intern heap (eval.heap.Draft.Subject path member
           (alloc.vec.Vec.deref enclosing))) ⦃ s heap' =>
-        ∃ d, S1Interned ctx.program.exprs.nodes.val heap d s heap' ∧ DraftSmall d ∧
+        ∃ d, S1Interned ctx.program.exprs.nodes.val heap d s heap' ∧ DraftSmall heap.cells.val.length d ∧
           SubjectRep ctx.program.exprs.nodes.val heap' s.val (c.subject Φ) ⦄ := by
     intro member hmr
     step with s1_frame_enclosing heap hwf (by omega) hfr as ⟨en, hen⟩
@@ -258,7 +258,15 @@ theorem s1_subject {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     rw [hi]
     simp only [spec_ok]
     obtain ⟨cl, hc, hv⟩ := hint.2.2.1
-    exact ⟨_, hint, trivial, (subjectRep_iff_view hc hv).mpr
+    have hlen : en.val.length ≤ heap.cells.val.length := by
+      have h1 := List.Forall₂.length_eq hen
+      have h2 := s1_frame_bound_le hwf.2.1 _ hfr
+      have h3 := hfr.lt
+      simp only [Frame.enclosing, Frame.operators, Frame.positions, List.length_zip,
+        List.length_map, min_self] at h1
+      omega
+    exact ⟨_, hint, by simpa [DraftSmall, s1_deref_val] using hlen,
+      (subjectRep_iff_view hc hv).mpr
       ⟨Lists.pathMono hint.1 hpath, hmr, by rw [s1_deref_val]; exact hen⟩⟩
   cases o with
   | none =>
@@ -340,6 +348,17 @@ theorem s1_req_draft {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   case Stated.stated =>
     exact ⟨⟨h.1, (hids h.2).1⟩, (hids h.2).2, fun _ => trivial, fun _ => trivial⟩
 
+/-- The lists of ids of a requirement draft are as long as the lists of values it stands for. -/
+theorem s1_req_draft_small {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {rd : eval.heap.ReqDraft} {q : Requirement} (h : ReqDraftRep nodes heap rd q)
+    (hq : ReqSmall q) : ∀ k ∈ reqDraftIdLens rd, k ≤ 2 ^ 51 := by
+  cases rd <;> cases q <;> simp only [ReqDraftRep] at h <;>
+    simp only [reqDraftIdLens, List.not_mem_nil, false_imp_iff, imp_true_iff, List.mem_singleton,
+      forall_eq] <;> simp only [ReqSmall, reqValueLens, List.mem_singleton, forall_eq] at hq
+  all_goals first
+    | (have := List.Forall₂.length_eq h.2; simp only [List.length_map] at this; omega)
+    | (have := List.Forall₂.length_eq h; simp only [List.length_map] at this; omega)
+
 /-- `Ctx.raise`: the violation of one source, in a frame: the subject, the source and the
 violation cell of the source. -/
 theorem s1_raise {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
@@ -349,7 +368,7 @@ theorem s1_raise {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hwf : WfHeap nodes heap) (hwe : WfExprs nodes)
     (hroom : heap.cells.val.length + 4 ≤ Usize.max) (hsm : CellsSmall heap) {frame : Usize}
     {Φ : Frame} (hfr : FrameRep nodes heap frame.val Φ) {req : eval.heap.Requirement}
-    {rr : Requirement} (hreq : Lists.RequirementRep nodes heap req rr) :
+    {rr : Requirement} (hreq : Lists.RequirementRep nodes heap req rr) (hrs : ReqSmall rr) :
     eval.outcomes.raise ctx heap frame req ⦃ o heap' =>
       HeapExtends heap heap' ∧ WfHeap nodes heap' ∧
       heap'.cells.val.length ≤ heap.cells.val.length + 3 ∧ CellsSmall heap' ∧
@@ -385,12 +404,12 @@ theorem s1_raise {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   have hsl : (Array.to_slice (Array.make 1#usize [id])).val = [id] := rfl
   obtain ⟨vi, heap3, hvi, hext3, hwf3, hl3, hsr3, hsm3, -⟩ :=
     HeapSpec.intern_violation_spec heap2 (Array.to_slice (Array.make 1#usize [id])) hint2.2.1
-      (by omega) (ss := [⟨c.subject Φ, rr⟩]) (by rw [hsl]; exact .cons hsrc .nil)
+      (by omega) (ss := [⟨c.subject Φ, rr⟩]) (by rw [hsl]; exact .cons hsrc .nil) (by rw [hsl]; simp)
   have hfinal : HeapExtends heap heap3 ∧ WfHeap nodes heap3 ∧
       heap3.cells.val.length ≤ heap.cells.val.length + 3 ∧ CellsSmall heap3 ∧
       OutcomeRep nodes heap3 (.Violation vi) (c.raise Φ rr) :=
     ⟨HeapSpec.heapExtends_trans (HeapSpec.heapExtends_trans hext hint2.1) hext3, hwf3,
-      by omega, hsm3 (s1_small_of_interned hsm1 hint2 trivial), .violation (by simp) hsr3⟩
+      by omega, hsm3 (s1_small_of_interned hsm1 hint2 (s1_req_draft_small hrdr2 hrs)), .violation (by simp) hsr3⟩
   simpa [hi, hvi, HeapSpec.lift_ok] using hfinal
 
 end Lemma.Link

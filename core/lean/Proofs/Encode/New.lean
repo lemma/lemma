@@ -1,5 +1,6 @@
 module
 public import Proofs.Encode.Exprs
+public import Proofs.Encode.ExprSlots
 public import Proofs.Encode.TyExists
 public import Proofs.Encode.IntakeLink
 public import Proofs.Table.AppsTable
@@ -21,7 +22,8 @@ open Lemma.Ir
 
 /-! ## The nodes that `intern_sizes` adds -/
 
-/-- The table `E` is the table `E0` with `sizeOf` nodes added at the end, none twice. -/
+/-- The table `E` is the table `E0` with `sizeOf` nodes added at the end, none twice; its index has
+at most 16 slots or four times its nodes. -/
 structure NewInv (E0 E : ir.program.Exprs) : Prop where
   prefix_ : E0.nodes.val <+: E.nodes.val
   sizeOf : ∀ (i : Nat) (n : ir.program.Node), E0.nodes.val.length ≤ i → E.nodes.val[i]? = some n →
@@ -29,8 +31,10 @@ structure NewInv (E0 E : ir.program.Exprs) : Prop where
   distinct : ∀ (i j : Nat) (n : ir.program.Node), E0.nodes.val.length ≤ i → E.nodes.val[i]? = some n →
     E.nodes.val[j]? = some n → i = j
   index : ExprsIndexAgrees E
+  slots : E.slots.val.length ≤ max 16 (4 * E.nodes.val.length)
 
-theorem NewInv.refl (E : ir.program.Exprs) (hx : ExprsIndexAgrees E) : NewInv E E where
+theorem NewInv.refl (E : ir.program.Exprs) (hx : ExprsIndexAgrees E)
+    (hs : E.slots.val.length ≤ max 16 (4 * E.nodes.val.length)) : NewInv E E where
   prefix_ := List.prefix_refl _
   sizeOf := fun i n h1 h2 => by
     exfalso
@@ -41,21 +45,24 @@ theorem NewInv.refl (E : ir.program.Exprs) (hx : ExprsIndexAgrees E) : NewInv E 
     have := (List.getElem?_eq_some_iff.mp h2).1
     omega
   index := hx
+  slots := hs
 
 theorem NewInv.of_eq {E0 E E' : ir.program.Exprs} (h : NewInv E0 E)
-    (he : E'.nodes.val = E.nodes.val) (hx : ExprsIndexAgrees E') : NewInv E0 E' := by
-  obtain ⟨a, b, c, -⟩ := h
-  refine ⟨?_, ?_, ?_, hx⟩ <;> simp only [he]
+    (he : E'.nodes.val = E.nodes.val) (hx : ExprsIndexAgrees E')
+    (hs : E'.slots.val.length ≤ max 16 (4 * E'.nodes.val.length)) : NewInv E0 E' := by
+  obtain ⟨a, b, c, -, -⟩ := h
+  refine ⟨?_, ?_, ?_, hx, hs⟩ <;> simp only [he]
   · exact a
   · exact b
   · exact c
 
 theorem NewInv.intern {E0 E : ir.program.Exprs} {node : ir.program.Node} {r : Usize × ir.program.Exprs}
-    (h : NewInv E0 E) (hs : ∃ m u, node = ir.program.Node.SizeOf m u) (hr : InternSays E node r) :
+    (h : NewInv E0 E) (hs : ∃ m u, node = ir.program.Node.SizeOf m u) (hr : InternSays E node r)
+    (hsl : r.2.slots.val.length ≤ max 16 (4 * r.2.nodes.val.length)) :
     NewInv E0 r.2 := by
   rcases hr.1 with ⟨h1, _⟩ | ⟨h1, _, h3⟩
-  · exact h.of_eq h1 hr.2
-  · refine ⟨?_, ?_, ?_, hr.2⟩
+  · exact h.of_eq h1 hr.2 hsl
+  · refine ⟨?_, ?_, ?_, hr.2, hsl⟩
     · rw [h1]; exact h.prefix_.trans (List.prefix_append _ _)
     · intro i n hi hn
       rw [h1] at hn
@@ -216,10 +223,13 @@ theorem new_loop1_spec (E0 : ir.program.Exprs) (sizes : alloc.vec.Vec (Usize × 
       have hbx : x1.val < nameLimit ∧ x2.val < nameLimit :=
         hb (x1, x2) (by rw [hx]; exact List.getElem_mem hlt)
       have hu := sizeOf_unique (wfExprs_new h0 hin hvv) hbx.1 hbx.2
-      step with exprs_intern_spec e (ir.program.Node.SizeOf x1 x2) hvv trivial hin.index hu hcap' as ⟨id, e1, hI⟩
+      step with spec_and
+        (exprs_intern_spec e (ir.program.Node.SizeOf x1 x2) hvv trivial hin.index hu hcap')
+        (exprs_intern_slots_spec e (ir.program.Node.SizeOf x1 x2) hvv trivial hin.index hu hcap'
+          hin.slots) as ⟨id, e1, hI, hIs⟩
       step as ⟨i', hi'⟩
       have hlen := hI.length
-      have hnew : NewInv E0 e1 := NewInv.intern hin ⟨x1, x2, rfl⟩ hI
+      have hnew : NewInv E0 e1 := NewInv.intern hin ⟨x1, x2, rfl⟩ hI hIs
       refine ⟨by omega, by omega, hnew, hI.valid hvv trivial, hpre.trans hI.prefix_, ?_, ?_, ?_, by omega⟩
       · simp only at hlen ⊢
         omega
@@ -497,6 +507,7 @@ theorem intern_sizes_spec (program : ir.program.Program)
     (hv : ∀ n ∈ program.exprs.nodes.val, NodeValid n) (h0 : WfExprs program.exprs.nodes.val)
     (hb : ∀ p ∈ defsPairs program.definitions.val, p.1.val < nameLimit ∧ p.2.val < nameLimit)
     (hx : ExprsIndexAgrees program.exprs)
+    (hsl : program.exprs.slots.val.length ≤ max 16 (4 * program.exprs.nodes.val.length))
     (hcap : program.exprs.nodes.val.length + (defsPairs program.definitions.val).length + 1 ≤
       Usize.max) :
     eval.context.intern_sizes program ⦃ p =>
@@ -510,7 +521,7 @@ theorem intern_sizes_spec (program : ir.program.Program)
           E.nodes.val[i]? = some (ir.program.Node.SizeOf p.1 p.2) ⦄ := by
   unfold eval.context.intern_sizes
   refine spec_bind (new_loop0_spec program.exprs program.definitions h0 hb program 0#usize rfl (by simp)
-    (NewInv.refl _ hx) hv (by simpa using hcap)) ?_
+    (NewInv.refl _ hx hsl) hv (by simpa using hcap)) ?_
   rintro ⟨e, v, v1, i⟩ ⟨E, hres, hn, hvE, hpre, hlen, hpres⟩
   simp only [Prod.mk.injEq] at hres
   obtain ⟨rfl, rfl, rfl, rfl⟩ := hres
@@ -576,7 +587,7 @@ theorem newBound : NewBound := by
   intro d c hrep hc
   have hp : Platform64 := hc.1.1
   have h1 := usize_max_of_platform hp
-  have h2 : d.program.exprs.nodes.val.length < nameLimit := hrep.2.2.2.2.2.2.2.2
+  have h2 : d.program.exprs.nodes.val.length < nameLimit := hrep.2.2.2.2.2.2.2.2.1
   have h3 := defsPairs_lt hrep.1 hc.1.2.2.1.2.2.2.2.1
   simp only [nameLimit] at h2 h3
   omega
@@ -785,12 +796,12 @@ theorem defsPairs_names {rp : ir.program.Program} {P : Program} (h : ProgramRep 
 theorem newRefines_of (hb : NewBound) : NewRefines := by
   intro d c hrep hc
   have hcap := hb d c hrep hc
-  obtain ⟨hpr, hwp, hann, hwa, hspots, hreq, hwr, hwh, hnl⟩ := hrep
+  obtain ⟨hpr, hwp, hann, hwa, hspots, hreq, hwr, hwh, hnl, hsl⟩ := hrep
   have hv : ∀ n ∈ d.program.exprs.nodes.val, NodeValid n := fun n hn => by
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hn
     exact hwp.1.2.2 i n hi
   obtain ⟨p1, hp1, E, rfl, hinv, hvE, hpre, hlen, -⟩ :=
-    spec_imp_exists (intern_sizes_spec d.program hv hwp.1 (defsPairs_names hpr) hwp.2 hcap)
+    spec_imp_exists (intern_sizes_spec d.program hv hwp.1 (defsPairs_names hpr) hwp.2 hsl hcap)
   have hwE : WfExprs E.nodes.val := wfExprs_new hwp.1 hinv hvE
   have hprE := programRep_mono hpr hpre
   have hP : c.prog.Representable := hc.1

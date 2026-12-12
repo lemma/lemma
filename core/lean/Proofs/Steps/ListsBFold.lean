@@ -116,13 +116,13 @@ theorem lb_copy_operand_spec (x : primitives.Operand) :
 theorem lb_fold_step_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (h2 : 2 * nameLimit < Usize.max) (op : ir.syntax.Op) (m : primitives.Operand)
     (hm : primitives.Operand.Ok m) (hmk : ∀ p ∈ m.dimension.val, p.1.val < nameLimit)
-    (v : Usize) (x : Value) (hv : ValueRep nodes heap v.val x)
+    (v : Usize) (x : Value) (hsm : CellsSmall heap) (hv : ValueRep nodes heap v.val x)
     (hxb : ∀ y ∈ [m.toValue, x], y.DimBounded)
     (hrb : ∀ w, Op.apply δRust op.toIr [m.toValue, x] = some (.ok w) → w.DimBounded) :
     eval.lists.fold_step heap op m v ⦃ a =>
       F1.AppliedOk a (Op.apply δRust op.toIr [m.toValue, x]) ⦄ := by
   unfold eval.lists.fold_step
-  have ho := F1.operand_of_spec hv
+  have ho := F1.operand_of_spec hsm hv
   cases hvx : Ir.view x with
   | none =>
     simp only [hvx] at ho
@@ -214,7 +214,7 @@ theorem lb_fold_loop_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
             [bk, xs[j.val]] := by
           rw [ValuesRep, deref_val, hv2]
           exact .cons (by simpa using hacc) (.cons (by rw [hxj']; simpa using hxj) .nil)
-        step with F1.applied_to_spec h2 op (alloc.vec.Vec.deref v2) [bk, xs[j.val]] hvs2 hxb hrb
+        step with F1.applied_to_spec h2 op (alloc.vec.Vec.deref v2) [bk, xs[j.val]] hvs2 hsm hxb hrb
           as ⟨ap, hap⟩
         obtain ⟨hap, hka, hkf⟩ := hap
         cases ap with
@@ -258,7 +258,7 @@ theorem lb_fold_loop_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
               have hroom2 : heap1.cells.val.length + 4 ≤ Usize.max := by
                 have := hg.2.2.1; omega
               step with s1_raise hpre.1 hpre.2.2.2.2.2 rfl hg.2.1 hpre.2.1.1 hroom2
-                (hg.2.2.2 hsm) (frameMono hg.1 hΦ) hrq
+                (hg.2.2.2 hsm) (frameMono hg.1 hΦ) hrq (F1.cause_req_small _ (by simp))
                 as ⟨o, heap2, h2e, h2w, h2l, h2s, h2o⟩
               refine ⟨⟨HeapSpec.heapExtends_trans hg.1 h2e, h2w, by have := hg.2.2.1; omega,
                 fun _ => h2s⟩, ?_⟩
@@ -279,7 +279,7 @@ theorem lb_fold_loop_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
         have hj1 : 1 ≤ j.val := hmj rfl
         simp only
         step as ⟨xj, hxj'⟩
-        step with lb_fold_step_spec h2 op m hmo hmk' xj xs[j.val] (by rw [hxj']; simpa using hxj)
+        step with lb_fold_step_spec h2 op m hmo hmk' xj xs[j.val] hsm (by rw [hxj']; simpa using hxj)
           hxb hrb as ⟨ap, hap⟩
         obtain ⟨hap, hka, hkf⟩ := hap
         cases ap with
@@ -329,7 +329,8 @@ theorem lb_fold_loop_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
               have hroom2 : heap2.cells.val.length + 4 ≤ Usize.max := by
                 have := hg1.2.2.1; have := hg.2.2.1; omega
               step with s1_raise hpre.1 hpre.2.2.2.2.2 rfl hg.2.1 hpre.2.1.1 hroom2
-                (hg.2.2.2 (hg1.2.2.2 hsm)) (frameMono hg.1 (frameMono hg1.1 hΦ)) hrq as ⟨o, heap3, h3e, h3w, h3l, h3s, h3o⟩
+                (hg.2.2.2 (hg1.2.2.2 hsm)) (frameMono hg.1 (frameMono hg1.1 hΦ)) hrq
+                (F1.cause_req_small _ (by simp)) as ⟨o, heap3, h3e, h3w, h3l, h3s, h3o⟩
               refine ⟨⟨HeapSpec.heapExtends_trans (HeapSpec.heapExtends_trans hg1.1 hg.1) h3e, h3w,
                 by have := hg1.2.2.1; have := hg.2.2.1; omega, fun _ => h3s⟩, ?_⟩
               rw [← hf, hdrop, lb_foldOut_error hR']
@@ -447,7 +448,7 @@ theorem lb_product_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     have hl2 : heap.cells.val.length + 4 ≤ Usize.max := by omega
     have hsr := s1_raise (c := c) (Φ := Φ) (nodes := ctx.program.exprs.nodes.val) hpre.1
       hpre.2.2.2.2.2 rfl hpre.2.2.1 hpre.2.1.1 hl2 hpre.2.2.2.2.1 hΦ (req := eval.heap.Requirement.ListNotEmpty)
-      (rr := Requirement.listNotEmpty) trivial
+      (rr := Requirement.listNotEmpty) trivial (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens])
     step with hsr as ⟨o, heap', hext, hwf', hl, hcs, hrep⟩
     refine ⟨⟨hext, hwf', by simp; omega, fun _ => hcs⟩, ?_⟩
     have hp : productOut c Φ [] = some (c.raise Φ Requirement.listNotEmpty) := rfl

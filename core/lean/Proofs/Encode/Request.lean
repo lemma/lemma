@@ -202,12 +202,16 @@ theorem requestRep_of {c : Ctx} {T : List Key} {V : List ReqVal} {Es : List Key}
     · simpa [hcells, pathCells] using posOf_lt (hk k x hx)
     · simpa [valTable] using posOf_lt (hv k x hx)
 
-/-- The Rust data that stand for a context exist (`EncodeRequest`). -/
-theorem encodeRequest_of_plan (hE : EncodePlan) : EncodeRequest := by
+/-- The Rust data that stand for a context exist (`EncodeRequest`), from data of the plan whose index
+of expressions has at most 16 slots or four times its nodes. -/
+theorem encodeRequest_of_plan (hE : ∀ P A L, P.Representable → Annotations.Representable P A →
+    L.Representable → ∃ d : PlanData, PlanRep d P A L ∧ d.program.exprs.nodes.val.length < nameLimit ∧
+      d.program.exprs.slots.val.length ≤ max 16 (4 * d.program.exprs.nodes.val.length)) :
+    EncodeRequest := by
   intro c hc
   have hs : RequestSized c := requestSized_of hc.2.2
   obtain ⟨hP, hA, hR⟩ := hc
-  obtain ⟨d0, hd0, hn0⟩ := hE c.prog c.ann ⟨0, 0⟩ hP hA
+  obtain ⟨d0, hd0, hn0, hs0⟩ := hE c.prog c.ann ⟨0, 0⟩ hP hA
     (by simp [Limits.Representable, nameLimit])
   obtain ⟨ps, hpl', hps⟩ := hR.2.2.2.1
   have hpl : ps.length ≤ Usize.max := length_le_max hpl'
@@ -234,7 +238,7 @@ theorem encodeRequest_of_plan (hE : EncodePlan) : EncodeRequest := by
   obtain ⟨hr, hw⟩ := requestRep_of hT hV hEnd (fun k => hEm k) hk hv hl1 hl2 hl3
     (pathHeap_cells T hlT)
   refine ⟨⟨d0.program, d0.annotations, ⟨mkVec (valTable T V) hl1, mkVec (Es.map (entryOf c T V)) hl2,
-    mkVec (firstSlots (Es.map (entryOf c T V)) T.length) hl3⟩, pathHeap T hlT⟩, ⟨hd0.1, hd0.2.1, hd0.2.2.1, hd0.2.2.2.1, hd0.2.2.2.2.1, hr, hw, ?_, hn0⟩, ?_, ?_⟩
+    mkVec (firstSlots (Es.map (entryOf c T V)) T.length) hl3⟩, pathHeap T hlT⟩, ⟨hd0.1, hd0.2.1, hd0.2.2.1, hd0.2.2.2.1, hd0.2.2.2.2.1, hr, hw, ?_, hn0, hs0⟩, ?_, ?_⟩
   · exact wfHeap_pathHeap hT hlT _
   · show (pathHeap T hlT).cells.val.length ≤ 2 ^ 40
     rw [pathHeap_cells]

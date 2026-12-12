@@ -114,9 +114,11 @@ theorem kd_mark_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (key : Slice Usize) (kv : List Value)
     (hk : List.Forall₂ (ValueRep nodes heap) (key.val.map (·.val)) kv) (hlast : Lemma.Link.KeyRangeLast kv)
     (marks : eval.table.KeyTable) (hw : WfKeyTable marks)
-    (hroom : marks.entries.val.length + 2 ≤ Usize.max) :
+    (hroom : marks.entries.val.length + 2 ≤ Usize.max)
+    (hsl : marks.slots.val.length ≤ max 16 (4 * marks.entries.val.length)) :
     eval.keyed.conflict_rows_loop0_loop1 heap marks key 0#usize ⦃ m =>
       WfKeyTable m ∧ m.entries.val.length ≤ marks.entries.val.length + 1 ∧
+      m.slots.val.length ≤ max 16 (4 * m.entries.val.length) ∧
       (∀ a b c, keyGet m a b c ≠ none ↔
         (keyGet marks a b c ≠ none ∨ (a = kv.length ∧ b + 1 = kv.length ∧ c = 0 ∧
           ∃ (hb : b < kv.length), kdIsSpan (kdShapeOf kv[b]) = true))) ⦄ := by
@@ -126,11 +128,12 @@ theorem kd_mark_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (measure := fun (s : eval.table.KeyTable × Usize) => key.val.length - s.2.val)
     (inv := fun s => s.2.val ≤ key.val.length ∧ WfKeyTable s.1 ∧
       s.1.entries.val.length ≤ marks.entries.val.length + (if s.2.val < key.val.length then 0 else 1) ∧
+      s.1.slots.val.length ≤ max 16 (4 * s.1.entries.val.length) ∧
       (∀ a b c, keyGet s.1 a b c ≠ none ↔
         (keyGet marks a b c ≠ none ∨ (a = kv.length ∧ b + 1 = kv.length ∧ c = 0 ∧ b < s.2.val ∧
           ∃ (hb : b < kv.length), kdIsSpan (kdShapeOf kv[b]) = true))))
-  · rintro ⟨m1, k⟩ ⟨hk1, hw1, hn1, hg1⟩
-    simp only at hk1 hw1 hn1 hg1 ⊢
+  · rintro ⟨m1, k⟩ ⟨hk1, hw1, hn1, hs1, hg1⟩
+    simp only at hk1 hw1 hn1 hs1 hg1 ⊢
     unfold eval.keyed.conflict_rows_loop0_loop1.body
     by_cases hlt : k < Slice.len key
     · have hlt' : k.val < key.val.length := by simpa [Slice.len_val] using hlt
@@ -164,14 +167,14 @@ theorem kd_mark_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
         simp only [bind_ok]
         step as ⟨k1, hk1'⟩
         have hns : kdIsSpan (kdShapeOf kv[k.val]) = false := by rw [hs0]; rfl
-        refine ⟨by omega, hw1, by split <;> omega, ?_, by omega⟩
+        refine ⟨by omega, hw1, by split <;> omega, hs1, ?_, by omega⟩
         intro a b c; rw [hk1']; exact hkeep hns a b c
       | Never =>
         simp only [KdShapeRep] at hsh
         simp only [bind_ok]
         step as ⟨k1, hk1'⟩
         have hns : kdIsSpan (kdShapeOf kv[k.val]) = false := by rw [hsh]; rfl
-        refine ⟨by omega, hw1, by split <;> omega, ?_, by omega⟩
+        refine ⟨by omega, hw1, by split <;> omega, hs1, ?_, by omega⟩
         intro a b c; rw [hk1']; exact hkeep hns a b c
       | Span lo hi t =>
         obtain ⟨x0, y0, l, h, hv, -, -, hs0, -⟩ := hsh
@@ -179,13 +182,14 @@ theorem kd_mark_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
         have hkl : k.val + 1 = kv.length := by
           by_contra hne
           exact hlast k.val kv[k.val] (by simp) (by omega) x0 y0 hv
-        step with insert_spec m1 (Slice.len key, k, 0#usize) 0#usize hw1 (fun _ => by omega)
-          as ⟨q, hins, hw2⟩
+        step with Lemma.Bytes.insert_slots_spec m1 (Slice.len key, k, 0#usize) 0#usize hw1
+          (fun _ => by omega) as ⟨q, hins, hw2, hsa⟩
+        have hs2 := Lemma.Bytes.Inserted.slots_le hins hsa hs1
         obtain ⟨hn2, hg2⟩ := kd_inserted_props hins
         obtain ⟨added, m2⟩ := q
-        simp only at hn2 hg2 hw2 ⊢
+        simp only at hn2 hg2 hw2 hs2 ⊢
         step as ⟨k1, hk1'⟩
-        refine ⟨by omega, hw2, by split <;> omega, ?_, by omega⟩
+        refine ⟨by omega, hw2, by split <;> omega, hs2, ?_, by omega⟩
         intro a b c
         rw [hg2 a b c, hg1 a b c, hk1']
         simp only [Slice.len_val]
@@ -208,7 +212,7 @@ theorem kd_mark_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     · have hge : ¬ k.val < key.val.length := by simpa [Slice.len_val] using hlt
       simp only [hlt, ↓reduceIte, spec_ok]
       have hke : k.val = key.val.length := by omega
-      refine ⟨hw1, by simpa [hge] using hn1, fun a b c => ?_⟩
+      refine ⟨hw1, by simpa [hge] using hn1, hs1, fun a b c => ?_⟩
       rw [hg1 a b c]
       constructor
       · rintro (h | ⟨h1, h2, h3, -, h5⟩)
@@ -217,7 +221,7 @@ theorem kd_mark_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
       · rintro (h | ⟨h1, h2, h3, h5⟩)
         · exact Or.inl h
         · exact Or.inr ⟨h1, h2, h3, by omega, h5⟩
-  · refine ⟨by simp, hw, ?_, fun a b c => ?_⟩
+  · refine ⟨by simp, hw, ?_, hsl, fun a b c => ?_⟩
     · dsimp only; split <;> omega
     · simp
 
@@ -234,10 +238,11 @@ theorem kd_keep_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
     (hlast : ∀ m, Lemma.Link.KeyRangeLast (kdKeyOf rl m))
     (hsq : rows.val.length * rows.val.length ≤ Usize.max) (marks : eval.table.KeyTable)
-    (hm0 : marks.entries.val = []) (hw0 : WfKeyTable marks) :
+    (hm0 : marks.entries.val = []) (hw0 : WfKeyTable marks) (hs0 : marks.slots.val.length = 16) :
     eval.keyed.conflict_rows_loop0 heap rows vs (alloc.vec.Vec.new Usize) marks 0#usize ⦃ r =>
       r.1.val.map (·.val) = (List.range rows.val.length).filter (kdKeptB rl) ∧
-      WfKeyTable r.2 ∧ KdMarksOk rl r.2 rows.val.length ⦄ := by
+      WfKeyTable r.2 ∧ KdMarksOk rl r.2 rows.val.length ∧
+      r.2.slots.val.length ≤ max 16 (4 * r.2.entries.val.length) ⦄ := by
   have hn := kd_rowsRep_length hrows
   have hroom := kd_room_of_sq hsq
   unfold eval.keyed.conflict_rows_loop0
@@ -246,9 +251,10 @@ theorem kd_keep_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
       rows.val.length - s.2.2.val)
     (inv := fun s => s.2.2.val ≤ rows.val.length ∧
       s.1.val.map (·.val) = (List.range s.2.2.val).filter (kdKeptB rl) ∧
-      WfKeyTable s.2.1 ∧ s.2.1.entries.val.length ≤ s.2.2.val ∧ KdMarksOk rl s.2.1 s.2.2.val)
-  · rintro ⟨kept, mk, i⟩ ⟨hi, hkept, hw, hne, hok⟩
-    simp only at hi hkept hw hne hok ⊢
+      WfKeyTable s.2.1 ∧ s.2.1.entries.val.length ≤ s.2.2.val ∧ KdMarksOk rl s.2.1 s.2.2.val ∧
+      s.2.1.slots.val.length ≤ max 16 (4 * s.2.1.entries.val.length))
+  · rintro ⟨kept, mk, i⟩ ⟨hi, hkept, hw, hne, hok, hsl⟩
+    simp only at hi hkept hw hne hok hsl ⊢
     unfold eval.keyed.conflict_rows_loop0.body
     by_cases hlt : i < Slice.len rows
     · have hlt' : i.val < rows.val.length := by simpa [Slice.len_val] using hlt
@@ -271,10 +277,10 @@ theorem kd_keep_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
       · simp only [hb, ↓reduceIte]
         step as ⟨kept1, hkept1⟩
         have hne' : mk.entries.val.length + 2 ≤ Usize.max := by omega
-        step with kd_mark_spec heap key (kdKeyOf rl i.val) hkey (hlast i.val) mk hw hne' as
-          ⟨mk1, hw1, hn1, hg1⟩
+        step with kd_mark_spec heap key (kdKeyOf rl i.val) hkey (hlast i.val) mk hw hne' hsl as
+          ⟨mk1, hw1, hn1, hsl1, hg1⟩
         step as ⟨i2, hi2⟩
-        refine ⟨by omega, ?_, hw1, by omega, ?_, by omega⟩
+        refine ⟨by omega, ?_, hw1, by omega, ?_, hsl1, by omega⟩
         · rw [hi2, hrange, List.filter_append, hkept1, List.map_append, hkept]
           simp [hkb, hb]
         · rw [hi2]
@@ -304,7 +310,7 @@ theorem kd_keep_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
       · have hb' : ok1 = false := by simpa using hb
         simp only [hb', Bool.false_eq_true, ↓reduceIte]
         step as ⟨i2, hi2⟩
-        refine ⟨by omega, ?_, hw, by omega, ?_, by omega⟩
+        refine ⟨by omega, ?_, hw, by omega, ?_, hsl, by omega⟩
         · rw [hi2, hrange, List.filter_append, hkept]
           simp [hkb, hb']
         · rw [hi2]
@@ -320,8 +326,8 @@ theorem kd_keep_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
       simp only [hlt, ↓reduceIte, spec_ok]
       have hie : i.val = rows.val.length := by omega
       rw [← hie]
-      exact ⟨hkept, hw, hok⟩
-  · refine ⟨by simp, by simp [alloc.vec.Vec.new], hw0, by simp [hm0], ?_⟩
+      exact ⟨hkept, hw, hok, hsl⟩
+  · refine ⟨by simp, by simp [alloc.vec.Vec.new], hw0, by simp [hm0], ?_, by rw [hs0, hm0]; simp⟩
     refine ⟨fun a b c h => ?_, fun m hm => absurd hm (by simp)⟩
     exfalso; apply h
     simp [keyGet, hm0]
@@ -727,6 +733,7 @@ structure KdGroupsInv (nodes : List ir.program.Node) (heap : eval.heap.Heap)
     ¬ kdSame rl marks (kdFirst gs g) (kdFirst gs g')
   wf : WfKeyTable firsts
   room : firsts.entries.val.length ≤ gs.length
+  slots : firsts.slots.val.length ≤ max 16 (4 * firsts.entries.val.length)
   chain : ∃ ks : List (Nat × Nat), ks.length = gs.length ∧
     (∀ (g : Nat) (hg : g < ks.length), KdHashOf nodes heap rl marks (kdFirst gs g) ks[g].1 ∧
       ks[g].2 = (kdKeyOf rl (kdFirst gs g)).length) ∧
@@ -735,9 +742,11 @@ structure KdGroupsInv (nodes : List ir.program.Node) (heap : eval.heap.Heap)
 
 theorem kd_groupsInv_init (nodes : List ir.program.Node) (heap : eval.heap.Heap)
     (rl : List (Instance × List Value)) (marks : eval.table.KeyTable) (K : List Nat)
-    (firsts : eval.table.KeyTable) (h0 : firsts.entries.val = []) (hw : WfKeyTable firsts) :
+    (firsts : eval.table.KeyTable) (h0 : firsts.entries.val = []) (hw : WfKeyTable firsts)
+    (hs : firsts.slots.val.length = 16) :
     KdGroupsInv nodes heap rl marks K 0 [] [] firsts := by
-  refine ⟨rfl, le_rfl, by simp, by simp, by simp, by simp, hw, by simp [h0], [], rfl,
+  refine ⟨rfl, le_rfl, by simp, by simp, by simp, by simp, hw, by simp [h0],
+    by rw [hs, h0]; simp, [], rfl,
     by simp, fun a b c => ?_, by simp⟩
   simp [keyGet, h0, kdGk]
 
@@ -765,7 +774,7 @@ theorem kd_groupsInv_join {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   have hf := kd_first_set hg hne K[i]
   obtain ⟨ks, hkl, hks, hkg, hkn⟩ := H.chain
   refine ⟨by simp [H.len_next], by simp; have := H.le; omega, fun l hl => ?_, ?_,
-    fun g' hg' m hm => ?_, fun a b ha hb hab => ?_, H.wf, by simp; exact H.room,
+    fun g' hg' m hm => ?_, fun a b ha hb hab => ?_, H.wf, by simp; exact H.room, H.slots,
     ks, by simp [hkl], fun g' hg' => ?_, hkg, hkn⟩
   · rcases List.mem_or_eq_of_mem_set hl with hl | hl
     · exact H.ne l hl
@@ -849,6 +858,7 @@ theorem kd_groupsInv_alone {nodes : List ir.program.Node} {heap : eval.heap.Heap
     (hhead : keyGet firsts hv (kdKeyOf rl K[i]).length 0 = none)
     {firsts' : eval.table.KeyTable} (hw' : WfKeyTable firsts')
     (hn' : firsts'.entries.val.length ≤ firsts.entries.val.length + 1)
+    (hs' : firsts'.slots.val.length ≤ max 16 (4 * firsts'.entries.val.length))
     (hg' : ∀ a b c, keyGet firsts' a b c = (keyGet firsts a b c).or
       (if hv = a ∧ (kdKeyOf rl K[i]).length = b ∧ 0 = c then some gs.length else none)) :
     KdGroupsInv nodes heap rl marks K (i + 1) (gs ++ [[K[i]]]) (nx ++ [none]) firsts' := by
@@ -862,7 +872,7 @@ theorem kd_groupsInv_alone {nodes : List ir.program.Node} {heap : eval.heap.Heap
     exact List.head?_eq_none_iff.mp this.symm
   have hroom := H.room
   have hnl := H.len_next
-  refine ⟨by simp [hnl], hl, hne, hperm, hsame, hapart, hw', by simp; omega,
+  refine ⟨by simp [hnl], hl, hne, hperm, hsame, hapart, hw', by simp; omega, hs',
     ks ++ [(hv, (kdKeyOf rl K[i]).length)], by simp [hkl], fun g hg => ?_, fun a b c => ?_,
     fun g hg => ?_⟩
   · rw [List.length_append, List.length_singleton] at hg
@@ -941,7 +951,7 @@ theorem kd_groupsInv_after {nodes : List ir.program.Node} {heap : eval.heap.Heap
     simp only [Option.some.injEq] at this
     rw [this]
     simp [kdSucc]
-  refine ⟨by simp [hnl], hl, hne, hperm, hsame, hapart, H.wf, by simp; omega,
+  refine ⟨by simp [hnl], hl, hne, hperm, hsame, hapart, H.wf, by simp; omega, H.slots,
     ks ++ [κ], by simp [hkl], fun g hg => ?_, fun a b c => ?_, fun g hg => ?_⟩
   · rw [List.length_append, List.length_singleton] at hg
     by_cases hgl : g < ks.length
@@ -1002,7 +1012,8 @@ theorem kd_groups_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (kept : alloc.vec.Vec Usize) (marks : eval.table.KeyTable)
     (hK : kept.val.map (·.val) = (List.range rows.val.length).filter (kdKeptB rl))
     (hwm : WfKeyTable marks) (hok : KdMarksOk rl marks rows.val.length)
-    (firsts : eval.table.KeyTable) (hf0 : firsts.entries.val = []) (hwf : WfKeyTable firsts) :
+    (firsts : eval.table.KeyTable) (hf0 : firsts.entries.val = []) (hwf : WfKeyTable firsts)
+    (hsf : firsts.slots.val.length = 16) :
     eval.keyed.conflict_rows_loop1 heap rows vs kept marks (alloc.vec.Vec.new _)
       (alloc.vec.Vec.new _) firsts 0#usize ⦃ groups =>
         (∀ l ∈ kdGs groups.val, l ≠ []) ∧
@@ -1171,19 +1182,21 @@ theorem kd_groups_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
           step as ⟨next2, hnext2⟩
           have hroomf : fs.entries.val.length + 2 ≤ Usize.max := by
             have := H.room; have := H.le; omega
-          step with insert_spec fs (h, Slice.len key, 0#usize) (alloc.vec.Vec.len groups) H.wf
-            (fun _ => hroomf) as ⟨q, hins, hwq⟩
+          step with Lemma.Bytes.insert_slots_spec fs (h, Slice.len key, 0#usize)
+            (alloc.vec.Vec.len groups) H.wf (fun _ => by have := hroomf; omega)
+            as ⟨q, hins, hwq, hsa⟩
+          have hsq := Lemma.Bytes.Inserted.slots_le hins hsa H.slots
           obtain ⟨hnq, -⟩ := kd_inserted_props hins
           have hgq := keyGet_inserted hins
           obtain ⟨added, fs2⟩ := q
-          simp only at hnq hgq hwq ⊢
+          simp only at hnq hgq hwq hsq ⊢
           step as ⟨i5, hi5⟩
           refine ⟨by omega, ?_, by omega⟩
           rw [hi5, hg2]
           have hnx : (next2.val.map (·.map (·.val))) =
               next.val.map (·.map (·.val)) ++ [none] := by simp [hnext2]
           rw [hnx]
-          refine kd_groupsInv_alone H hlt' hrefl hnone hhash (by rw [hxi]; exact hhd) hwq hnq
+          refine kd_groupsInv_alone H hlt' hrefl hnone hhash (by rw [hxi]; exact hhd) hwq hnq hsq
             (fun a b c => ?_)
           rw [hgq a b c]
           simp [hxi, hGl]
@@ -1229,6 +1242,6 @@ theorem kd_groups_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
       have hp := H.perm
       rw [List.take_length] at hp
       exact ⟨H.ne, hp, H.same, H.apart⟩
-  · exact ⟨by simp, kd_groupsInv_init nodes heap rl marks K firsts hf0 hwf⟩
+  · exact ⟨by simp, kd_groupsInv_init nodes heap rl marks K firsts hf0 hwf hsf⟩
 
 end Lemma.Proofs

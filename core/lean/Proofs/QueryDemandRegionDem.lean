@@ -162,18 +162,27 @@ theorem demands_region (E : Env w A L) {π σ : Place} (hg : GoodP w A π)
     (hF : HoldF (Region w) π.frame) (h : Demands w π σ) : HoldF (Region w) σ.frame :=
   demands_hold E (worldCheck_region E) hg hF h
 
+/-- A step keeps a check that the demand keeps, when the roots that canonicalizing the place, and
+a place one step from it in a frame of the check, meet are of `M`. -/
 theorem step_holdD {C : Check} (E : Env w A L) (hch : ClassChoice w ch)
     (D : DemCheck w A ch C M) {ρ σ : Place} (hg : GoodP w A ρ)
-    (hM : ∀ R, Meets w ch 0 ρ R → M R) (hF : HoldF C ρ.frame) (h : Step w ch ρ σ) :
-    HoldF C σ.frame := by
-  rcases h with ⟨π, hc, hd⟩ | ⟨R, hm, hw⟩
+    (hM : ∀ R, Meets w ch 0 ρ R → M R)
+    (hMs : ∀ τ, Step w ch ρ τ → HoldF C τ.frame → ∀ R, Meets w ch 0 τ R → M R)
+    (hF : HoldF C ρ.frame) (h : Step w ch ρ σ) : HoldF C σ.frame := by
+  rcases h with ⟨π, hc, hd⟩ | ⟨R, hm, hw⟩ | ⟨π, τ, hc, hq, hc'⟩
   · exact demands_hold E D.world ((canon_props E hch hc).1.mpr hg) (canon_hold D hc hM hF) hd
   · exact walk_hold E D.world (toRoot_keys (meets_props E hch hm).1) hw
+  · have hs : Step w ch ρ τ := Or.inl ⟨π, hc, .read (Ren.openRead_mayRead hq)⟩
+    have hFτ : HoldF C τ.frame :=
+      demands_hold E D.world ((canon_props E hch hc).1.mpr hg) (canon_hold D hc hM hF)
+        (.read (Ren.openRead_mayRead hq))
+    exact canon_hold D hc' (hMs τ hs hFτ) hFτ
 
 theorem step_region (E : Env w A L) (hch : ClassChoice w ch) (hreps : RepsOK w ch M)
     {ρ σ : Place} (hg : GoodP w A ρ) (hM : ∀ R, Meets w ch 0 ρ R → M R)
+    (hMs : ∀ τ, Step w ch ρ τ → HoldF (Region w) τ.frame → ∀ R, Meets w ch 0 τ R → M R)
     (hF : HoldF (Region w) ρ.frame) (h : Step w ch ρ σ) : HoldF (Region w) σ.frame :=
-  step_holdD E hch (demCheck_region E hch hreps) hg hM hF h
+  step_holdD E hch (demCheck_region E hch hreps) hg hM hMs hF h
 
 /-- **Every place that `query` asks for from a good place in a frame that satisfies a check that the
 demand keeps is in such a frame**, when the roots that canonicalizing them meets are of `M`. -/
@@ -184,7 +193,8 @@ theorem hold_demRaw {C : Check} (E : Env w A L) (hch : ClassChoice w ch)
   induction h with
   | refl => exact hF
   | tail hr hs ih =>
-    exact step_holdD E hch D (demRaw_good E hch hg hr) (fun R hm => hM _ R hr hm) ih hs
+    exact step_holdD E hch D (demRaw_good E hch hg hr) (fun R hm => hM _ R hr hm)
+      (fun τ hτ _ R hm => hM τ R (.tail hr hτ) hm) ih hs
 
 /-- The roots met from the places that `query` asks for are of `MetBy`. -/
 theorem metBy_of {π₀ ρ : Place} {R : Key} (h : DemRaw w ch π₀ ρ) (hm : Meets w ch 0 ρ R) :

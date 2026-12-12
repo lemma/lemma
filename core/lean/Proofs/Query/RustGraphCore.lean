@@ -945,11 +945,201 @@ theorem end_node_spec (h : BuilderRep b A) (hroom1 : b.nodes.val + 1 ≤ Usize.m
       rw [hS2]; exact hS y hy, by rw [hn3]; exact hn1, by rw [hn3]; exact hn2, by rw [hk3]; exact hkl,
     by rw [hp3, hp], by rw [he3, he]⟩
 
+end Builder
+
+end Lemma.Link.QueryGraph
+
+namespace Lemma.Link.QueryGraphKnown
+
+open Lemma.Link Lemma.Link.HeapSpec Lemma.Ir Lemma.Link.TableSpec Lemma.Link.QueryTable Lemma.Link.QueryGraph
+
+theorem pat_hit {b : eval.query.graph.GraphBuilder} (tables : GraphTables b)
+    {i : Nat} {p : eval.query.graph.SegPat} (atI : b.pats.val[i]? = some p) :
+    ∃ j : Usize, eval.query.graph.GraphBuilder.pat b p = ok (j, b) ∧ j.val = i := by
+  obtain ⟨o, lookup, val⟩ := spec_imp_exists (get_spec b.pat_index (patKeyU p) tables.pat_index)
+  rw [patKeyU_keyGet, tables.pats_find _ _ atI] at val
+  cases o with
+  | none => cases val
+  | some j =>
+    exact ⟨j, by simp [eval.query.graph.GraphBuilder.pat, pat_key_eq, lookup], Option.some.inj val⟩
+
+theorem edge_hit {b : eval.query.graph.GraphBuilder} (tables : GraphTables b)
+    (x y : Usize) (p : eval.query.graph.SegPat)
+    (edge : (x.val, decodeSegPat p, y.val) ∈ (builderGraph b).edges) :
+    eval.query.graph.GraphBuilder.edge b x p y = ok (false, b) := by
+  obtain ⟨e, he, q, hq, ex, ep, ey⟩ := mem_builderGraph_edges.mp edge
+  obtain rfl := decodeSegPat_inj ep
+  obtain ⟨i, pat, pos⟩ := pat_hit tables hq
+  have found : keyGet b.edge_index x.val i.val y.val ≠ none :=
+    (tables.edges_find ..).mpr ⟨e, he, ex.symm, pos.symm, ey.symm⟩
+  have present : ¬ ∀ e ∈ b.edge_index.entries.val, e.key ≠ (x, i, y) :=
+    fun absent => found ((keyGet_none_iff ..).mpr absent)
+  obtain ⟨⟨added, kt⟩, insert, casesI, -⟩ := spec_imp_exists
+    (insert_spec b.edge_index (x,i,y) (alloc.vec.Vec.len b.edges) tables.edge_index
+      (fun absent => (present absent).elim))
+  rcases casesI with ⟨-, absent, -⟩ | ⟨rfl, -, rfl⟩
+  · exact (present absent).elim
+  · obtain ⟨ltx, -, lty⟩ := tables.edges_lt e he
+    rw [← ex] at ltx
+    rw [← ey] at lty
+    simp [eval.query.graph.GraphBuilder.edge, show ¬ x >= b.nodes by scalar_tac,
+      show ¬ y >= b.nodes by scalar_tac, pat, insert]
+
+end Lemma.Link.QueryGraphKnown
+
+namespace Lemma.Link.QueryTop
+
+open Lemma.Link Lemma.Ir Lemma.Link.QueryGraph
+
+/-- Two builder suffix nodes are equal exactly when their remaining patterns and destination
+are equal. In particular the source of the original chain has no effect on a suffix. -/
+theorem interned_suffix_eq {b : eval.query.graph.GraphBuilder} {A : Built} (rep : BuilderRep b A)
+    {x y u v : Nat} {ps qs : List SegPat}
+    (left : SuffixPath (builderGraph b) (IsSuffix b) x ps u)
+    (right : SuffixPath (builderGraph b) (IsSuffix b) y qs v) :
+    x = y ↔ ps = qs ∧ u = v := by
+  constructor
+  · rintro rfl
+    exact suffixPath_unique (builderRep_suffixOK rep) left right
+  · rintro ⟨rfl, rfl⟩
+    induction left generalizing y with
+    | stop => cases right; rfl
+    | @step x next u p ps sx ex tail ih =>
+      cases right with
+      | @step y next' _ _ _ sy ey tail' =>
+        cases ih tail'
+        obtain ⟨a, i, hit⟩ := sx
+        obtain ⟨a', j, hit'⟩ := sy
+        obtain ⟨-, -, q, iq, out⟩ := rep.suffix _ _ _ hit
+        obtain ⟨-, -, q', jq, out'⟩ := rep.suffix _ _ _ hit'
+        obtain ⟨lab, rfl⟩ := (out _ _).mp ex
+        obtain ⟨lab', rfl⟩ := (out' _ _).mp ey
+        cases decodeSegPat_inj (lab.symm.trans lab')
+        cases (builderRep_tables rep).pat_pos iq jq
+        exact Option.some.inj (hit.symm.trans hit')
+
+end Lemma.Link.QueryTop
+
+namespace Lemma.Link.QueryGraph
+
+open Lemma.Ir Lemma.Link Lemma.Link.TableSpec Lemma.Link.HeapSpec Lemma.Link.QueryTable
+
+section Builder
+
+variable {b : eval.query.graph.GraphBuilder} {A : Built}
+
 /-! ## Chains -/
+
+open Classical
+
+/-- Each nonempty tail has one suffix node at this destination. -/
+noncomputable def suffixSlots (z : Nat) : List SegPat → Finset (List SegPat × Nat)
+  | [] => ∅
+  | p :: ps => insert (p :: ps, z) (suffixSlots z ps)
+
+open Classical in
+/-- The suffix nodes needed by the completed runs. Their first edge starts at the source. -/
+noncomputable def runSlots : List (Nat × List SegPat × Nat) → Finset (List SegPat × Nat)
+  | [] => ∅
+  | r :: rs => suffixSlots r.2.2 r.2.1.tail ∪ runSlots rs
+
+theorem suffixSlots_card_le (ps : List SegPat) (z : Nat) : (suffixSlots z ps).card ≤ ps.length := by
+  induction ps with
+  | nil => simp [suffixSlots]
+  | cons p ps ih => exact (Finset.card_insert_le ..).trans (Nat.succ_le_succ ih)
+
+theorem suffixSlots_path {g : KeyGraph} {S : Nat → Prop} {x z : Nat} {ps : List SegPat}
+    (path : SuffixPath g S x ps z) {q : List SegPat × Nat} (mem : q ∈ suffixSlots z ps) :
+    ∃ n, SuffixPath g S n q.1 q.2 := by
+  induction path with
+  | stop => simp [suffixSlots] at mem
+  | step sx edge tail ih =>
+    rcases Finset.mem_insert.mp mem with rfl | m
+    · exact ⟨_, .step sx edge tail⟩
+    · exact ih m
+
+theorem mem_runSlots {q : List SegPat × Nat} {rs : List (Nat × List SegPat × Nat)} :
+    q ∈ runSlots rs ↔ ∃ r ∈ rs, q ∈ suffixSlots r.2.2 r.2.1.tail := by
+  induction rs with
+  | nil => simp [runSlots]
+  | cons r rs ih => simp [runSlots, ih]
+
+theorem runSlots_path (rep : BuilderRep b A) {q : List SegPat × Nat} (mem : q ∈ runSlots A.runs) :
+    ∃ n, SuffixPath (builderGraph b) (IsSuffix b) n q.1 q.2 := by
+  obtain ⟨⟨fr, ps, dst⟩, used, hm⟩ := mem_runSlots.mp mem
+  obtain ⟨p, y, qs, -, path, rfl⟩ := (rep.runs _ (rep.runs_lt _ used).2.2.1 _ _).mpr used
+  exact suffixSlots_path path hm
+
+open Classical in
+/-- Suffixes of this partial chain that had no completed run paying for them at entry. -/
+noncomputable def newSuffixCount (A : Built) (dst : Nat) (ps : List SegPat) : Nat :=
+  (suffixSlots dst ps \ runSlots A.runs).card
+
+theorem newSuffixCount_le (A : Built) (dst : Nat) (ps : List SegPat) :
+    newSuffixCount A dst ps ≤ ps.length :=
+  (Finset.card_le_card Finset.sdiff_subset).trans (suffixSlots_card_le ..)
+
+theorem newSuffixCount_step (A : Built) (dst : Nat) (p : SegPat) (ps : List SegPat) :
+    newSuffixCount A dst ps ≤ newSuffixCount A dst (p :: ps) := by
+  classical
+  exact Finset.card_le_card (Finset.sdiff_subset_sdiff_left _ (Finset.subset_insert ..))
+
+theorem newSuffixCount_fresh (rep : BuilderRep b A) {p : eval.query.graph.SegPat}
+    {cur dst k : Nat} {ps : List SegPat} (pos : b.pats.val[k]? = some p)
+    (tail : SuffixPath (builderGraph b) (IsSuffix b) cur ps dst)
+    (absent : keyGet b.keys 0 cur k = none) :
+    newSuffixCount A dst ps + 1 = newSuffixCount A dst (decodeSegPat p :: ps) := by
+  classical
+  let slot := (decodeSegPat p :: ps, dst)
+  have impossible (path : ∃ n, SuffixPath (builderGraph b) (IsSuffix b) n slot.1 slot.2) : False := by
+    obtain ⟨n, hp⟩ := path
+    change SuffixPath _ _ n (decodeSegPat p :: ps) dst at hp
+    cases hp with
+    | step sn edge rest =>
+      obtain ⟨a, ix, hit⟩ := sn
+      obtain ⟨-, -, q, iq, out⟩ := rep.suffix _ _ _ hit
+      obtain ⟨lab, next⟩ := (out _ _).mp edge
+      cases decodeSegPat_inj lab
+      cases (builderRep_tables rep).pat_pos pos iq
+      have same := (QueryTop.interned_suffix_eq rep rest tail).mpr ⟨rfl, rfl⟩
+      simp_all
+  have fresh : slot ∉ runSlots A.runs := fun hm => impossible (runSlots_path rep hm)
+  have shorter : slot ∉ suffixSlots dst ps := fun hm => impossible (suffixSlots_path tail hm)
+  unfold newSuffixCount
+  change _ = (insert slot (suffixSlots dst ps) \ runSlots A.runs).card
+  rw [Finset.insert_sdiff_of_notMem _ fresh, Finset.card_insert_of_notMem]
+  exact fun h => shorter (Finset.mem_sdiff.mp h).1
+
+theorem suffixSlots_drop_mono (ps : List SegPat) (z i : Nat) :
+    suffixSlots z (ps.drop (i+1)) ⊆ suffixSlots z (ps.drop i) := by
+  by_cases hi : i < ps.length
+  · rw [List.drop_eq_getElem_cons hi]
+    exact Finset.subset_insert ..
+  · simp [List.drop_eq_nil_of_le (by omega : ps.length ≤ i),
+      List.drop_eq_nil_of_le (by omega : ps.length ≤ i + 1)]
+
+theorem newSuffixCount_drop_le (A : Built) (z : Nat) (ps : List SegPat) (i : Nat) :
+    newSuffixCount A z (ps.drop (i+1)) ≤ newSuffixCount A z ps.tail := by
+  induction i with
+  | zero => cases ps <;> rfl
+  | succ i ih =>
+    exact (Finset.card_le_card (Finset.sdiff_subset_sdiff_left _ (suffixSlots_drop_mono ps z (i+1)))).trans ih
+
+/-- Unpaid nodes after the reverse loop has consumed positions strictly above `i`. -/
+noncomputable def suffixGrowth (A : Built) (κ : Key) (dst i : Nat) : Nat :=
+  newSuffixCount A dst ((κ.drop (i+1)).map SegPat.ofSegment)
+
+theorem suffixGrowth_le (A : Built) (κ : Key) (dst i : Nat) :
+    suffixGrowth A κ dst i ≤ suffixGrowth A κ dst 0 := by
+  simpa [suffixGrowth, List.drop_one] using newSuffixCount_drop_le A dst (κ.map SegPat.ofSegment) i
+
+theorem suffixGrowth_length (A : Built) (κ : Key) (dst : Nat) :
+    suffixGrowth A κ dst 0 ≤ κ.length - 1 := by
+  simpa [suffixGrowth] using newSuffixCount_le A dst ((κ.drop 1).map SegPat.ofSegment)
 
 /-- What the loop of `chain_to` keeps, after the parts from `i + 1` on: the builder stands for what
 the first stands for, `cur` has the suffix path of those parts to `dst`, the old nodes and the keys of
-other kinds are kept, the ends are kept, and each list grew by at most one per part. -/
+other kinds are kept, the ends are kept, and each vector grows by at most one per new suffix. -/
 structure ChainInv (b : eval.query.graph.GraphBuilder) (A : Built) (κ : Key) (dst : Nat)
     (bb : eval.query.graph.GraphBuilder) (cur : Nat) (i : Nat) : Prop where
   rep : BuilderRep bb A
@@ -959,10 +1149,10 @@ structure ChainInv (b : eval.query.graph.GraphBuilder) (A : Built) (κ : Key) (d
   old : ∀ y, y < b.nodes.val → (IsSuffix bb y ↔ IsSuffix b y)
   keys : ∀ a c d, a ≠ 0 → keyGet bb.keys a c d = keyGet b.keys a c d
   ends : bb.ends = b.ends
-  nodes : b.nodes.val ≤ bb.nodes.val ∧ bb.nodes.val + i + 1 ≤ b.nodes.val + κ.length
-  entries : bb.keys.entries.val.length + i + 1 ≤ b.keys.entries.val.length + κ.length
-  pats : bb.pats.val.length + i + 1 ≤ b.pats.val.length + κ.length
-  edges : bb.edges.val.length + i + 1 ≤ b.edges.val.length + κ.length
+  nodes : b.nodes.val ≤ bb.nodes.val ∧ bb.nodes.val ≤ b.nodes.val + suffixGrowth A κ dst i
+  entries : bb.keys.entries.val.length ≤ b.keys.entries.val.length + suffixGrowth A κ dst i
+  pats : bb.pats.val.length ≤ b.pats.val.length + suffixGrowth A κ dst i
+  edges : bb.edges.val.length ≤ b.edges.val.length + suffixGrowth A κ dst i
 
 theorem drop_cons_map {κ : Key} {i : Nat} (hi : i < κ.length) :
     (κ.drop i).map SegPat.ofSegment = SegPat.ofSegment κ[i] :: (κ.drop (i + 1)).map SegPat.ofSegment := by
@@ -972,9 +1162,9 @@ theorem drop_cons_map {κ : Key} {i : Nat} (hi : i < κ.length) :
 node of the key (the node after it, the part), with the edge of the part. -/
 theorem chain_to_loop_spec (segs : Slice eval.heap.Seg) {κ : Key}
     (hκ : List.Forall₂ SegRep segs.val κ) {dst : Nat}
-    (hroom : b.nodes.val + κ.length ≤ Usize.max ∧
-      b.keys.entries.val.length + κ.length + 2 ≤ Usize.max ∧
-      b.pats.val.length + κ.length + 2 ≤ Usize.max ∧ b.edges.val.length + κ.length + 2 ≤ Usize.max)
+    (hroom : b.nodes.val + suffixGrowth A κ dst 0 + 1 ≤ Usize.max ∧
+      b.keys.entries.val.length + suffixGrowth A κ dst 0 + 3 ≤ Usize.max ∧
+      b.pats.val.length + suffixGrowth A κ dst 0 + 3 ≤ Usize.max ∧ b.edges.val.length + suffixGrowth A κ dst 0 + 3 ≤ Usize.max)
     (bb : eval.query.graph.GraphBuilder) (cur i : Usize) (hinv : ChainInv b A κ dst bb cur.val i.val) :
     eval.query.graph.GraphBuilder.chain_to_loop bb segs cur i ⦃ r =>
       ChainInv b A κ dst r.1 r.2.val 0 ⦄ := by
@@ -1004,6 +1194,7 @@ theorem chain_to_loop_spec (segs : Slice eval.heap.Seg) {κ : Key}
       rw [hp, bind_ok]
       have hrep := hI.rep
       obtain ⟨hn1, hn2⟩ := hI.nodes
+      have credit := suffixGrowth_le A κ dst i.val
       have he' := hI.edges
       have hpl' := hI.pats
       have hkl' := hI.entries
@@ -1068,9 +1259,24 @@ theorem chain_to_loop_spec (segs : Slice eval.heap.Seg) {κ : Key}
         rw [hi1, bind_ok, spec_ok]
         dsimp only
         have hi1' : i1.val = i.val - 1 := by simpa using hi1v
+        have oldKey : keyGet bb.keys 0 cur.val k.val = some m := by rwa [hpk] at hold'
+        obtain ⟨-, -, oldPat, atPat, -⟩ := hrep.suffix _ _ _ oldKey
+        have atPat' := hpkeep _ _ atPat
+        rw [hpi] at atPat'
+        cases Option.some.inj atPat'
+        have patsSame := hps _ atPat
+        have hit := QueryGraphKnown.edge_hit (builderRep_tables hrep1) before cur p hthere
+        have sameBuilder : b3 = b1 := by
+          have eq := her.symm.trans hit
+          have both : added = false ∧ b3 = b1 := by simpa using eq
+          exact both.2
+        have credit' : suffixGrowth A κ dst i.val ≤ suffixGrowth A κ dst i1.val := by
+          unfold suffixGrowth
+          rw [show i1.val + 1 = i.val by omega, drop_cons_map hil]
+          exact newSuffixCount_step ..
         refine ⟨⟨hrep3, by omega, by rw [hen]; exact hml, ?_, fun y hy => ?_, fun a c d ha => ?_,
           by rw [heen, hpen]; exact hI.ends, ⟨by rw [hen, hpn]; exact hn1, by rw [hen, hpn]; omega⟩,
-          by rw [hek, hpk]; omega, by rw [hb3]; omega, by rw [hpe] at heel; omega⟩, by omega⟩
+          by rw [hek, hpk]; omega, by rw [hb3, patsSame]; omega, by rw [sameBuilder, hpe]; omega⟩, by omega⟩
         · rw [hi1', show i.val - 1 + 1 = i.val by omega, drop_cons_map hil, ← hpv]
           refine .step ⟨cur.val, k.val, by rw [hek]; rw [hbm']; exact hold'⟩
             ((heg _).mpr (Or.inl hthere)) ?_
@@ -1105,6 +1311,10 @@ theorem chain_to_loop_spec (segs : Slice eval.heap.Seg) {κ : Key}
         rw [hi1, bind_ok, spec_ok]
         dsimp only
         have hi1' : i1.val = i.val - 1 := by simpa using hi1v
+        have credit' : suffixGrowth A κ dst i.val + 1 = suffixGrowth A κ dst i1.val := by
+          unfold suffixGrowth
+          rw [show i1.val + 1 = i.val by omega, drop_cons_map hil, ← hpv]
+          exact newSuffixCount_fresh hrep1 hpi hpath1 hnone'
         refine ⟨⟨hrep3, by omega, by rw [hen, hn2', hbn]; omega, ?_, fun y hy => ?_,
           fun a c d ha => ?_, by rw [heen, hen2, hpen]; exact hI.ends,
           ⟨by rw [hen, hn2', hpn]; omega, by rw [hen, hn2', hpn]; omega⟩,
@@ -1131,21 +1341,21 @@ theorem chain_to_loop_spec (segs : Slice eval.heap.Seg) {κ : Key}
 /-- **`GraphBuilder::chain_to`**: the chain of a key of the world (at least one part) from a node to
 a node, neither of a suffix: what the builder has been given gains the run of the parts of the key
 between them. -/
-theorem chain_to_spec (h : BuilderRep b A) {fr dst : Usize} (segs : Slice eval.heap.Seg) {κ : Key}
+theorem chain_to_charged_spec (h : BuilderRep b A) {fr dst : Usize} (segs : Slice eval.heap.Seg) {κ : Key}
     (hκ : List.Forall₂ SegRep segs.val κ) (hne : κ ≠ [])
     (hf : fr.val < b.nodes.val) (hfs : ¬ IsSuffix b fr.val)
     (ht : dst.val < b.nodes.val) (hts : ¬ IsSuffix b dst.val)
-    (hroom : b.nodes.val + κ.length ≤ Usize.max ∧
-      b.keys.entries.val.length + κ.length + 2 ≤ Usize.max ∧
-      b.pats.val.length + κ.length + 2 ≤ Usize.max ∧ b.edges.val.length + κ.length + 2 ≤ Usize.max) :
+    (hroom : b.nodes.val + suffixGrowth A κ dst.val 0 + 1 ≤ Usize.max ∧
+      b.keys.entries.val.length + suffixGrowth A κ dst.val 0 + 3 ≤ Usize.max ∧
+      b.pats.val.length + suffixGrowth A κ dst.val 0 + 3 ≤ Usize.max ∧ b.edges.val.length + suffixGrowth A κ dst.val 0 + 3 ≤ Usize.max) :
     eval.query.graph.GraphBuilder.chain_to b fr segs dst ⦃ b' =>
       BuilderRep b' ⟨A.runs ++ [(fr.val, κ.map SegPat.ofSegment, dst.val)], A.ends⟩ ∧
       (∀ y, y < b.nodes.val → (IsSuffix b' y ↔ IsSuffix b y)) ∧
       (∀ a c d, a ≠ 0 → keyGet b'.keys a c d = keyGet b.keys a c d) ∧
-      b.nodes.val ≤ b'.nodes.val ∧ b'.nodes.val ≤ b.nodes.val + κ.length ∧
-      b'.keys.entries.val.length ≤ b.keys.entries.val.length + κ.length ∧
-      b'.pats.val.length ≤ b.pats.val.length + κ.length ∧
-      b'.edges.val.length ≤ b.edges.val.length + κ.length ⦄ := by
+      b.nodes.val ≤ b'.nodes.val ∧ b'.nodes.val ≤ b.nodes.val + suffixGrowth A κ dst.val 0 ∧
+      b'.keys.entries.val.length ≤ b.keys.entries.val.length + suffixGrowth A κ dst.val 0 ∧
+      b'.pats.val.length ≤ b.pats.val.length + suffixGrowth A κ dst.val 0 + 1 ∧
+      b'.edges.val.length ≤ b.edges.val.length + suffixGrowth A κ dst.val 0 + 1 ⦄ := by
   have hlen : segs.val.length = κ.length := hκ.length_eq
   have hκl : 0 < κ.length := List.length_pos_iff.mpr hne
   unfold eval.query.graph.GraphBuilder.chain_to
@@ -1159,6 +1369,8 @@ theorem chain_to_spec (h : BuilderRep b A) {fr dst : Usize} (segs : Slice eval.h
     (by simp; omega)
   rw [hi1, bind_ok]
   have hi1' : i1.val = κ.length - 1 := by simp at hi1v; omega
+  have initial : suffixGrowth A κ dst.val i1.val = 0 := by
+    simp [suffixGrowth, show i1.val + 1 = κ.length by omega, newSuffixCount, suffixSlots]
   have hinv0 : ChainInv b A κ dst.val b dst.val i1.val := by
     refine ⟨h, by omega, ht, ?_, fun _ _ => Iff.rfl, fun _ _ _ _ => rfl, rfl, ⟨le_refl _, by omega⟩,
       by omega, by omega, by omega⟩
@@ -1204,6 +1416,29 @@ theorem chain_to_spec (h : BuilderRep b A) {fr dst : Usize} (segs : Slice eval.h
     fun a c d ha => by rw [hek]; exact hI.keys a c d ha, by rw [hen]; exact hn1,
     by rw [hen]; omega, by rw [hek]; have := hI.entries; omega, by have := hI.pats; omega,
     by have := hI.edges; omega⟩
+
+/-- Whole-label room also suffices for clients that already count every segment. -/
+theorem chain_to_spec (h : BuilderRep b A) {fr dst : Usize} (segs : Slice eval.heap.Seg) {κ : Key}
+    (hκ : List.Forall₂ SegRep segs.val κ) (hne : κ ≠ [])
+    (hf : fr.val < b.nodes.val) (hfs : ¬ IsSuffix b fr.val)
+    (ht : dst.val < b.nodes.val) (hts : ¬ IsSuffix b dst.val)
+    (hroom : b.nodes.val + κ.length ≤ Usize.max ∧
+      b.keys.entries.val.length + κ.length + 2 ≤ Usize.max ∧
+      b.pats.val.length + κ.length + 2 ≤ Usize.max ∧ b.edges.val.length + κ.length + 2 ≤ Usize.max) :
+    eval.query.graph.GraphBuilder.chain_to b fr segs dst ⦃ b' =>
+      BuilderRep b' ⟨A.runs ++ [(fr.val, κ.map SegPat.ofSegment, dst.val)], A.ends⟩ ∧
+      (∀ y, y < b.nodes.val → (IsSuffix b' y ↔ IsSuffix b y)) ∧
+      (∀ a c d, a ≠ 0 → keyGet b'.keys a c d = keyGet b.keys a c d) ∧
+      b.nodes.val ≤ b'.nodes.val ∧ b'.nodes.val ≤ b.nodes.val + κ.length ∧
+      b'.keys.entries.val.length ≤ b.keys.entries.val.length + κ.length ∧
+      b'.pats.val.length ≤ b.pats.val.length + κ.length ∧
+      b'.edges.val.length ≤ b.edges.val.length + κ.length ⦄ := by
+  have bounded := suffixGrowth_length A κ dst.val
+  have pos := List.length_pos_iff.mpr hne
+  refine spec_mono (chain_to_charged_spec h segs hκ hne hf hfs ht hts
+    ⟨by omega, by omega, by omega, by omega⟩) ?_
+  rintro b' ⟨rep, old, keys, lo, hi, entries, pats, edges⟩
+  exact ⟨rep, old, keys, lo, by omega, by omega, by omega, by omega⟩
 
 /-- **`GraphBuilder::fresh`**: a new node, not of a suffix; the builder stands for what it stood
 for. -/

@@ -1,5 +1,8 @@
 module
 public import Proofs.Steps.GivenAmountNarrow
+public import Proofs.Steps.GrowSite
+public import Proofs.Steps.GrowSize
+public import Proofs.Steps.GrowSupplied
 
 /-! Package F2-C2: what the proof of `reads_amount` fixes and keeps (the data of the call, the
 hypotheses about the functions it calls), the reading of one factor (`ReadW`), the invariant of the
@@ -63,7 +66,21 @@ def growth (A : AmIn) (i : Nat) : Nat := ((A.fl.take i).map fun f => 3 * f.1.len
 /-- The cost of the factors. -/
 def fsum (A : AmIn) : Nat := (A.fl.map fun f => 8 * (f.1.length + 3)).sum
 
+/-- The objects that reading the paths of the factors may intern (`factorObjs`), and the raise of
+`shape` for a path that no request can make. -/
+noncomputable def objs (A : AmIn) : List RoomLedger.SObj :=
+  (A.fl.flatMap fun f => RoomCount.factorObjs A.c f.1) ++ raiseObjs A.c A.Φ (.shape A.Tm)
+
+/-- The raises of `withinExactLimit` that the product of the sizes may give (`supplied_out`). -/
+noncomputable def exactObjs (A : AmIn) : List RoomLedger.SObj :=
+  raiseObjs A.c A.Φ (.withinExactLimit .mul) ++ raiseObjs A.c A.Φ (.withinExactLimit .pow)
+
 end AmIn
+
+/-- The object of an outcome: its value, or its violation. -/
+def voObjs : Outcome → List RoomLedger.SObj
+  | .val v => [.val v]
+  | .violation S _ => [.srcs S]
 
 /-- What a call of `reads_amount` starts from. -/
 structure AmOk (A : AmIn) : Prop where

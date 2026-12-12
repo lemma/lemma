@@ -190,20 +190,34 @@ theorem ν_lt_μ {σ ρ : Place} (hl : ¬ LeafW w σ) (hl' : ¬ LeafW w ρ) (hr 
   unfold ν
   simp [hl, hl', Prod.Lex.toLex_lt_toLex, hr]
 
+theorem ν_eq {π π' : Place} (hl : LeafW w π' ↔ LeafW w π) (hμ : μ w A π' = μ w A π)
+    (hr : Key.rows (Place.path π') = Key.rows (Place.path π)) : ν w A π' = ν w A π := by
+  unfold ν
+  by_cases h : LeafW w π
+  · simp [h, hl.mpr h, hμ, hr]
+  · have h' : ¬ LeafW w π' := fun h' => h (hl.mp h')
+    simp [h, h', hμ]
+
+/-- What the canonical place of a good place demands is good and below it in `ν`. -/
+theorem demandStep_props (E : Env w A L) (hch : ClassChoice w ch) {ρ π σ : Place}
+    (hg : GoodP w A ρ) (hc : Canon w ch 0 ρ π) (hd : Demands w π σ) :
+    GoodP w A σ ∧ ν w A σ < ν w A ρ := by
+  obtain ⟨c1, c2, c3, -⟩ := canon_props E hch hc
+  obtain ⟨hg', hor⟩ := demands_props E (c1.mpr hg) hd
+  refine ⟨hg', ?_⟩
+  rcases hor with ⟨hr, hlt⟩ | ⟨hl, hnl⟩
+  · have hnπ : ¬ LeafW w π := fun hL => leaf_noRead hL hr
+    have hnρ : ¬ LeafW w ρ := fun hL => hnπ (c3.mpr hL)
+    by_cases hl : LeafW w σ
+    · exact ν_lt_leaf hl hnρ
+    · exact ν_lt_μ hl hnρ (c2 ▸ hlt)
+  · exact ν_lt_leaf hl (fun hL => hnl (c3.mpr hL))
+
 /-- **One step of the demand from a good place goes to a good place below it in `ν`.** -/
 theorem step_props (E : Env w A L) (hch : ClassChoice w ch) {ρ σ : Place} (hg : GoodP w A ρ)
     (h : Step w ch ρ σ) : GoodP w A σ ∧ ν w A σ < ν w A ρ := by
-  rcases h with ⟨π, hc, hd⟩ | ⟨R, hm, hw⟩
-  · obtain ⟨c1, c2, c3, -⟩ := canon_props E hch hc
-    obtain ⟨hg', hor⟩ := demands_props E (c1.mpr hg) hd
-    refine ⟨hg', ?_⟩
-    rcases hor with ⟨hr, hlt⟩ | ⟨hl, hnl⟩
-    · have hnπ : ¬ LeafW w π := fun hL => leaf_noRead hL hr
-      have hnρ : ¬ LeafW w ρ := fun hL => hnπ (c3.mpr hL)
-      by_cases hl : LeafW w σ
-      · exact ν_lt_leaf hl hnρ
-      · exact ν_lt_μ hl hnρ (c2 ▸ hlt)
-    · exact ν_lt_leaf hl (fun hL => hnl (c3.mpr hL))
+  rcases h with ⟨π, hc, hd⟩ | ⟨R, hm, hw⟩ | ⟨π, τ, hc, hq, hc'⟩
+  · exact demandStep_props E hch hg hc hd
   · obtain ⟨hs, ⟨q, l, hq⟩, hrows⟩ := meets_props E hch hm
     obtain ⟨hg', hl, hk⟩ := walk_props E (toRoot_keys hs) hw
     refine ⟨hg', ?_⟩
@@ -215,18 +229,29 @@ theorem step_props (E : Env w A L) (hch : ClassChoice w ch) {ρ σ : Place} (hg 
     by_cases hlρ : LeafW w ρ
     · exact ν_lt_rows hl hlρ (by omega)
     · exact ν_lt_leaf hl hlρ
+  · obtain ⟨hgτ, hlt⟩ := demandStep_props E hch hg hc (.read (Ren.openRead_mayRead hq))
+    obtain ⟨c1, c2, c3, c4⟩ := canon_props E hch hc'
+    exact ⟨c1.mpr hgτ, (ν_eq c3 c2 c4).trans_lt hlt⟩
 
 /-- **One step of the demand from a good place goes to finitely many places.** -/
 theorem step_finite (E : Env w A L) (hch : ClassChoice w ch) {ρ : Place} (hg : GoodP w A ρ) :
     {σ | Step w ch ρ σ}.Finite := by
-  refine (((canon_finite 0 ρ).biUnion fun π hπ =>
+  have hO : ∀ π, Canon w ch 0 ρ π → {τ | OpenRead w π τ}.Finite := fun π hπ =>
+    ((E.branch π ((canon_props E hch hπ).1.mpr hg)).1).subset fun _ hτ => Ren.openRead_mayRead hτ
+  have hG : {σ | ∃ π τ, Canon w ch 0 ρ π ∧ OpenRead w π τ ∧ Canon w ch 0 τ σ}.Finite := by
+    refine ((canon_finite 0 ρ).biUnion fun π hπ => (hO π hπ).biUnion fun τ _ =>
+      canon_finite (w := w) (ch := ch) 0 τ).subset ?_
+    rintro σ ⟨π, τ, hc, hq, hc'⟩
+    exact Set.mem_biUnion hc (Set.mem_biUnion hq hc')
+  refine ((((canon_finite 0 ρ).biUnion fun π hπ =>
       demands_finite E ((canon_props E hch hπ).1.mpr hg)).union
     ((meets_finite (Place.path ρ).length 0 ρ (by omega)).biUnion fun R hR =>
-      walk_finite E (toRoot_keys (meets_props E hch hR).1))).subset ?_
+      walk_finite E (toRoot_keys (meets_props E hch hR).1))).union hG).subset ?_
   intro σ hσ
-  rcases hσ with ⟨π, hc, hd⟩ | ⟨R, hm, hw⟩
-  · exact Or.inl (Set.mem_biUnion hc hd)
-  · exact Or.inr (Set.mem_biUnion hm hw)
+  rcases hσ with ⟨π, hc, hd⟩ | ⟨R, hm, hw⟩ | h3
+  · exact Or.inl (Or.inl (Set.mem_biUnion hc hd))
+  · exact Or.inl (Or.inr (Set.mem_biUnion hm hw))
+  · exact Or.inr h3
 
 end Demand
 

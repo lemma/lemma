@@ -87,8 +87,9 @@ theorem part_or_default_spec (ra : ir.annotations.Annotations) (hw : WfAnnotatio
 
 
 theorem many_rep (i : U128) (N : Nat) (hi : i.val = cl (N + 1)) :
-    CntRep { v := 1#u128, ei := i, el := i, fa := 1#u128, ee := 1#u128 } ⟨1, N + 1, N + 1, 1, 1⟩ :=
-  ⟨by simp [cl_one], hi, hi, by simp [cl_one], by simp [cl_one]⟩
+    CntRep { v := 1#u128, ei := i, el := i, fa := 1#u128, ee := 1#u128, fe := 0#u128 }
+      ⟨1, N + 1, N + 1, 1, 1, 0⟩ :=
+  ⟨by simp [cl_one], hi, hi, by simp [cl_one], by simp [cl_one], by simp [cl_zero]⟩
 
 theorem setRep_card (v : alloc.vec.Vec Usize) (s : Finset Nat) (h : SetRep v s) :
     s.card = v.val.length := by
@@ -140,6 +141,54 @@ theorem supplied_spec (rp : ir.program.Program) (P : Program) (hP : ProgramRep r
           exact many_rep i N hi
       | _ => simp only [TyRep] at hT
 
+theorem row_zero_rep :
+    CntRep { v := 0#u128, ei := 1#u128, el := 1#u128, fa := 0#u128, ee := 1#u128, fe := 0#u128 }
+      ⟨0, 1, 1, 0, 1, 0⟩ :=
+  ⟨by simp [cl_zero], by simp [cl_one], by simp [cl_one], by simp [cl_zero], by simp [cl_one],
+    by simp [cl_zero]⟩
+
+/-- `row_zero`: `Room.rowZero`. -/
+theorem row_zero_spec (rp : ir.program.Program) (P : Program) (hP : ProgramRep rp P) (d l : Usize)
+    (dl ll : Nat) (hd : NatRep d dl) (hl : NatRep l ll) :
+    plan.room.row_zero rp d l ⦃ r => CntRep r (Room.rowZero P dl ll) ⦄ := by
+  unfold plan.room.row_zero
+  step with lm_member_ty rp P hP d l dl ll hd hl as ⟨o, ho⟩
+  cases o with
+  | none =>
+    simp only [Room.rowZero, ho]
+    exact cnt_zero_spec
+  | some t =>
+    obtain ⟨T, hT, hmt⟩ := ho
+    simp only [Room.rowZero, hmt]
+    cases t with
+    | Elem e =>
+      cases T <;> simp only [TyRep] at hT
+      exact cnt_zero_spec
+    | Keyed v ps =>
+      cases T <;> simp only [TyRep] at hT
+      exact cnt_zero_spec
+    | List e =>
+      cases T with
+      | list f =>
+        simp only [TyRep] at hT
+        cases e <;> cases f <;> simp only [ElemRep] at hT <;> try exact cnt_zero_spec
+        · -- a list of instances
+          rename_i v s
+          simp only []
+          rw [setRep_card v s hT]
+          by_cases hv : v.val.length = 1
+          · have : alloc.vec.Vec.len v = 1#usize := by
+              apply UScalar.eq_of_val_eq; simp [hv]
+            simp only [this, ↓reduceIte, hv, spec_ok]
+            exact row_zero_rep
+          · have : ¬ alloc.vec.Vec.len v = 1#usize := by
+              intro h; apply hv; have := congrArg UScalar.val h; simpa using this
+            simp only [this, ↓reduceIte, hv]
+            exact cnt_zero_spec
+        · simp only [spec_ok]
+          exact row_zero_rep
+      | _ => simp only [TyRep] at hT
+
 
 /-! ## `project_count` -/
 
@@ -152,7 +201,7 @@ theorem def_member_mem {D : Definition} {l : Nat} {m : MemberDecl} (h : D.member
 def supF (L : List Nat) (f : Nat → Room.Cnt) : Room.Cnt :=
   ⟨(L.map fun x => (f x).v).foldr max 0, (L.map fun x => (f x).ei).foldr max 0,
     (L.map fun x => (f x).el).foldr max 0, (L.map fun x => (f x).fa).foldr max 0,
-    (L.map fun x => (f x).ee).foldr max 0⟩
+    (L.map fun x => (f x).ee).foldr max 0, (L.map fun x => (f x).fe).foldr max 0⟩
 
 theorem foldr_max_toFinset (L : List Nat) (g : Nat → Nat) :
     (L.map g).foldr max 0 = L.toFinset.sup g := by

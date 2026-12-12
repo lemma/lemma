@@ -36,6 +36,35 @@ theorem ga_sizePlaces_fl (A : AmIn) (os : List Outcome) :
   have h2 : A.names.length = A.fl.length := by simp [AmIn.names]
   omega
 
+/-- The instances among the outcomes of the paths of an amount, at sites the request makes, are
+`instPath` of one of the paths. -/
+theorem pathsReadW_inst {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {es : List Entry}
+    (hA : MemoOk c es) {w : Outcome} (hw : ∀ j, w ≠ .val (.inst j)) {ks : List Key}
+    {os : List Outcome} {rj : List Place}
+    (h : PathsReadW c (Memo.ofEntries es) w ks os rj) :
+    (∀ k ∈ ks, ∃ d, c.evidence.site k = some d) →
+      ∀ j, Outcome.val (.inst j) ∈ os → ∃ k ∈ ks, RoomCount.instPath c k = some j := by
+  induction h with
+  | nil => intro _ j hj; simp at hj
+  | @read q rest o os r rr hok hp hr ih =>
+    intro hks j hj
+    rcases List.mem_cons.mp hj with hj | hj
+    · cases hp with
+      | inst hi hm =>
+        obtain ⟨d, hd⟩ := hks q List.mem_cons_self
+        have hio := iOk_of_site hS hA ((Ctx.sitesRight c q d).mp hd) hm
+        cases hj
+        exact ⟨q, List.mem_cons_self, hio q [] _ _ (by simp) hi⟩
+      | missing => simp [Ctx.raise] at hj
+    · obtain ⟨k, hk, hk'⟩ := ih (fun k hk => hks k (List.mem_cons_of_mem _ hk)) j hj
+      exact ⟨k, List.mem_cons_of_mem _ hk, hk'⟩
+  | @wrong q rest os rr hw' hr ih =>
+    intro hks j hj
+    rcases List.mem_cons.mp hj with hj | hj
+    · exact absurd hj.symm (hw j)
+    · obtain ⟨k, hk, hk'⟩ := ih (fun k hk => hks k (List.mem_cons_of_mem _ hk)) j hj
+      exact ⟨k, List.mem_cons_of_mem _ hk, hk'⟩
+
 /-- What the tail of the rule gives, from the state after all the factors. -/
 theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
     {reads : alloc.vec.Vec eval.outcome.Place} {os : alloc.vec.Vec eval.outcome.Outcome}
@@ -100,6 +129,30 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
     omega
   obtain ⟨sizes, heap2, hsp, hext2, hlen2, hwf2, hplaces⟩ := H.sizePlaces A.ctx h1 A.c
     (alloc.vec.Vec.deref names) (alloc.vec.Vec.deref os) osP hpure1 hosr A.names hnl hnodes hroomS
+  have hframes : ∀ j, Outcome.val (.inst j) ∈ osP → RoomLedger.SObj.frame j.sizeFrame ∈ A.objs := by
+    obtain ⟨-, -, -, -, hSet, -, hAns⟩ := hOk.hE
+    obtain ⟨dim, -, -, hu, -⟩ := ga_shape_amount_inv hOk.hShape
+    intro j hj
+    obtain ⟨k, hk, hkj⟩ := pathsReadW_inst hSet hAns (by intro j; simp [AmIn.w, Ctx.raise]) hpre
+      (by
+        intro k hk
+        obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hk
+        obtain ⟨dd, -, hd, -⟩ := hu f hf
+        exact ⟨dd, hd⟩) j hj
+    obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hk
+    exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨f, hf, sizeFrame_mem_factorObjs hkj⟩)
+  have hspg : ∀ S : List RoomLedger.SObj, (∀ x ∈ A.objs, x ∈ S) → Grow A.nodes S 0 A.heap0 heap2 := by
+    intro S hS
+    have hex' : ∀ q ∈ A.names, ∃ i, ExprRep A.nodes i (.sizeOf q.1 q.2) := by
+      intro q hq
+      obtain ⟨i, mU, uU, h, hm, hu⟩ := hnodes q hq
+      exact ⟨i, .sizeOf h hm hu⟩
+    have hspG := size_places_grow (ctx := A.ctx) (heap := h1) hst.wf hE1.2.1.2.2.2.2
+      (alloc.vec.Vec.deref names) (alloc.vec.Vec.deref os) A.names osP hnl hosr (fun _ q _ hq _ _ => hex' q (List.mem_of_getElem? hq)) (by omega) S
+      (fun I hI => hS _ (hframes I hI))
+    have hg2 : Grow A.nodes S 0 h1 heap2 :=
+      spec_at (P := fun r => Grow A.nodes S 0 h1 r.2) hspG hsp
+    exact grow_trans (hst.grow S hS) hg2
   have hcs2 : CellsSmall heap2 := H.sizeSmall A.ctx h1 A.c (alloc.vec.Vec.deref names) (alloc.vec.Vec.deref os) osP hpure1 hosr A.names hnl
     hnodes hroomS sizes heap2 hsp
   have hE2 : StepEnvCore A.ctx heap2 A.c A.L A.memo A.es := ga_stepEnv_ext hE1 hext2 hwf2
@@ -120,7 +173,8 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
       have hy' := Result.ok_injective hy
       subst hy'
       intro _
-      refine ⟨hext02, hwf2, hcs2, ?_, hg5 p hg⟩
+      refine ⟨hext02, hwf2, hcs2, ?_, fun S hS _ => hspg S fun x hx => hS x (List.mem_append_left _ hx),
+        hg5 p hg⟩
       have := hst.len
       have := A.cost_eq
       show heap2.cells.val.length ≤ A.heap0.cells.val.length + A.cost
@@ -192,15 +246,19 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
     have hpreM : ∀ r ∈ sizePlaces A.names osP, A.M r ≠ none := hGetsM.in_memo
     refine ⟨?_, ?_⟩
     · intro y hy
-      obtain ⟨o, heap3, o_l, hyeq, hext3, hwf3, hcs3, hlen3, hrep3, hstrict⟩ := hEnd1 y hy
+      obtain ⟨o, heap3, o_l, hyeq, hext3, hwf3, hcs3, hlen3, hrep3, hstrict, hgr3⟩ := hEnd1 y hy
       subst hyeq
       intro _
       have hr1rep3 := gv_placesRep_ext hext3 hr1rep
-      refine ⟨(HeapSpec.heapExtends_trans hext02 hext3), hwf3, hcs3, ?_, ⟨_, _, hr1rep3, hrep3⟩, ?_⟩
+      refine ⟨(HeapSpec.heapExtends_trans hext02 hext3), hwf3, hcs3, ?_, ?_, ⟨_, _, hr1rep3, hrep3⟩, ?_⟩
       · have := hst.len
         have := A.cost_eq
         show heap3.cells.val.length ≤ A.heap0.cells.val.length + A.cost
         omega
+      · intro S hS hvo
+        have hvo' : ∀ x ∈ voObjs o_l, x ∈ S := hvo o_l hrep3
+        exact grow_trans (hspg S fun x hx => hS x (List.mem_append_left _ hx))
+          (hgr3 S (fun x hx => hS x (List.mem_append_right _ hx)) hvo')
       · intro rs' o'' ⟨hrs, hro⟩
         have e1 := Lists.placesFun hrs hr1rep3
         have e2 := Lists.outcomeFun hro hrep3

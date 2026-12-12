@@ -31,9 +31,9 @@ theorem gv_atS_row
   have hE' := hE
   obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
-  obtain ⟨hle, hext, hlen, hwf, hsm, pre, rest, I, rs0, hk, hpre, hat, hinst, hpath, hreads, hrl⟩ :=
-    hinv
-  simp only at hle hext hlen hwf hsm hpre hinst hpath hreads hrl
+  obtain ⟨hle, hext, hlen, hwf, hsm, hgr, pre, rest, I, rs0, hk, hpre, hat, hinst, hpath, hreads,
+    hrl⟩ := hinv
+  simp only at hle hext hlen hwf hsm hgr hpre hinst hpath hreads hrl
   have hseg := gv_seg_split hsegs hk hpre
   rcases hseg with ⟨hrest, hl⟩ | ⟨s, g, rest', hs', hsr, hrest, -⟩
   · have := (List.getElem?_eq_some_iff.mp hs).1
@@ -117,6 +117,13 @@ theorem gv_atS_row
             ok ({ frame := frame, expr := mm.expr }, heap2) := by
           simp [eval.cells.member_place, hmk]
         simp only [hmp, bind_ok, uncurry] at hr
+        have hkk : k = pre ++ Segment.label ul.val :: Segment.position uj.val :: rest'' := by
+          rw [hk, hrest, hrest']
+        have hgr2 : AtGrow ctx.program.exprs.nodes.val c (Memo.ofEntries es) k heap heap2 := by
+          refine hgr.trans fun hIOk S hS => ?_
+          have hip := hIOk pre _ I rs0 hkk hat
+          exact grow_at (make_frame_grow hwf hr1 hinst hol
+            (hS _ (seg_mem_walkObjs c hkk (segObj_label (l := ul.val) hip)))) hmk
         have hpl : PlaceRep ctx.program.exprs.nodes.val heap2
             ({ frame := frame, expr := mm.expr } : eval.outcome.Place) ⟨I.frame ul.val, md.expr⟩ :=
           ⟨by simpa [Instance.frame] using hfr, hmr.2.2.2⟩
@@ -130,7 +137,7 @@ theorem gv_atS_row
           simp only [ok.injEq] at hr
           subst hr
           exact ⟨⟨hext02, (by show heap2.cells.val.length ≤ _; omega), hwf2, _, hpl⟩,
-            fun hc => hsm2 (hsm hc)⟩
+            fun hc => hsm2 (hsm hc), hgr2⟩
         | some o2 =>
           obtain ⟨o', hor, hmo⟩ := ho1
           cases o2 with
@@ -195,7 +202,7 @@ theorem gv_atS_row
                   simp only [ok.injEq] at hr
                   subst hr
                   exact ⟨⟨hext02, (by show heap2.cells.val.length ≤ _; omega), hwf2, _, hpq⟩,
-                    fun hc => hsm2 (hsm hc)⟩
+                    fun hc => hsm2 (hsm hc), hgr2⟩
                 | Got rt o3 =>
                   obtain ⟨rs', o'', ⟨hrt, hoc⟩, hF⟩ := hf
                   cases o3 with
@@ -233,6 +240,19 @@ theorem gv_atS_row
                           gv_path_push_imp hI hwf3 hr3 hpr1
                             (show SegRep (eval.heap.Seg.Position uj) (Segment.position uj.val)
                               from h1)
+                        have hgr4 : AtGrow ctx.program.exprs.nodes.val c (Memo.ofEntries es) k
+                            heap heap4 := by
+                          refine hgr2.trans fun hIOk S hS => ?_
+                          have g3 := (spec_at (Apply.path_push_grow hwf2 hr2
+                            (gv_pathRep_ext hext2 hpath) hsr (hS _ (key_mem_walkObjs c
+                              (show k = (pre ++ [Segment.label ul.val]) ++
+                                Segment.position uj.val :: rest'' by rw [hkk]; simp)))) hpp1).2.2
+                          have g4 := (spec_at (Apply.path_push_grow hwf3 hr3 hpr1
+                            (show SegRep (eval.heap.Seg.Position uj) (Segment.position uj.val)
+                              from h1) (hS _ (key_mem_walkObjs c
+                              (show k = (pre ++ [Segment.label ul.val] ++
+                                [Segment.position uj.val]) ++ rest'' by rw [hkk]; simp)))) hpp2).2.2
+                          exact grow_trans g3 g4
                         rw [hpp2] at hr
                         simp only [bind_ok, uncurry] at hr
                         have hjext := gv_instanceRep_ext (HeapSpec.heapExtends_trans hext3 hext4) hj1r
@@ -268,7 +288,7 @@ theorem gv_atS_row
                               Segment.position (uj.val - 1 + 1)] := by rw [← hujk]; exact hRp
                           exact InstanceAt.row hat hD hmm hmo' hts' hF' hRp' rfl
                         refine ⟨⟨by dsimp only; omega, hext04, by dsimp only; omega, hwf4,
-                          fun hc => hsm4 (hsm3 (hsm2 (hsm hc))),
+                          fun hc => hsm4 (hsm3 (hsm2 (hsm hc))), hgr4,
                           pre ++ [Segment.label ul.val, Segment.position (uj.val - 1 + 1)],
                           rest'', J1, rs0 ++ [⟨I.frame ul.val, md.expr⟩] ++ rs', ?_, ?_, hRat,
                           hjext, ?_, ?_, ?_⟩, by dsimp only; omega⟩

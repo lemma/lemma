@@ -39,7 +39,7 @@ theorem application_agree (self : eval.context.Ctx) (d nm : Usize) {P : Program}
   cases r with
   | none =>
     refine ⟨fun _ l x hx => ?_, fun o e h => by simp at h⟩
-    have hx' : P.ApplicationAt A d.val nm.val l x := Program.application_at hx
+    have hx' : P.ApplicationAt A d.val nm.val l x := Program.application_at hsh hx
     obtain ⟨Dl, hP, -⟩ := id hx'
     cases hD : self.program.definitions.val[d.val]? with
     | none => rw [hD, hP] at h1; simp at h1
@@ -57,8 +57,7 @@ theorem application_agree (self : eval.context.Ctx) (d nm : Usize) {P : Program}
     | none => rw [hP] at h1; simp at h1
     | some Dl =>
       rw [hP] at h1
-      obtain ⟨X, hX, happ⟩ := application_of_first hb h1 hP
-        (hsh d.val Dl hP) hri hne hfind
+      obtain ⟨X, hX, happ⟩ := application_of_first hb h1 hP hri hne hfind
       exact ⟨_, X, hX, happ, by rw [ho]⟩
 
 theorem exprRep_apply_node {nodes : List ir.program.Node} {j f nm : Nat} {args : List (Nat × Expr)}
@@ -84,7 +83,7 @@ theorem applied_definition_agree (self : eval.context.Ctx) (d nm : Usize) {P : P
   | some p =>
     obtain ⟨o', e⟩ := p
     obtain ⟨l, x, hx, hev, _⟩ := hs o' e rfl
-    have hApp : P.ApplicationAt A d.val nm.val l x := Program.application_at hev
+    have hApp : P.ApplicationAt A d.val nm.val l x := Program.application_at hsh hev
     obtain ⟨D, _, r, _, _, o2, _, _, hoe, f, args, rfl⟩ := hApp
     obtain ⟨fr, nr, ars, hnode, hfr, hnr⟩ := exprRep_apply_node hx
     have hlt : e.val < self.program.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hnode).1

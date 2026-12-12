@@ -1988,3 +1988,148 @@ fn lookup_with_a_top_key_gives_the_rows_one_scalar_may_match() {
     }
     assert_eq!(count, 5 * 6 + 3 * 6);
 }
+
+/// The abstract step of a place with partial sets: its result, or the place it needs, and `more`.
+fn step_partial(
+    ctx: Ctx,
+    heap: &mut Heap,
+    world: &World,
+    place: Place,
+) -> (Result<AResult, Place>, Vec<Place>) {
+    let reps = world.reps(heap);
+    let mut depths = DepthTable::new();
+    let mut more = Vec::new();
+    let r = abstract_step(ctx, heap, &mut depths, DEEP, &reps, place, &mut more);
+    (r, more)
+}
+
+/// Asserts the step gives nothing and reads nothing, needing no place.
+fn gives_nothing(r: (Result<AResult, Place>, Vec<Place>)) {
+    match r {
+        (Ok(a), more) => assert!(a.rep.is_empty() && a.reads.is_empty() && more.is_empty()),
+        (Err(p), _) => panic!(
+            "a strict rule needs no place after an empty set, not ({}, {})",
+            p.frame, p.expr
+        ),
+    }
+}
+
+#[test]
+fn a_strict_rule_needs_no_place_after_an_empty_set() {
+    // folded operands: `x` has no outcome, so `y` is never read
+    let mut e = Exprs::new();
+    let x = e.intern(Node::Name(0));
+    let y = e.intern(Node::Name(1));
+    let add = e.intern(Node::Prim(Op::Add, vec![x, y]));
+    let p = prepared(e, vec![plain(vec![member(0, num_ty(), add)])], Vec::new());
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    let mut heap = Heap::new();
+    let root = make_instance(&mut heap, 0, 0, Vec::new());
+    let f = make_frame(&mut heap, root, Some(0));
+    let mut w = World::new();
+    w.set(Place { frame: f, expr: x }, Vec::new());
+    gives_nothing(step_partial(
+        ctx,
+        &mut heap,
+        &w,
+        Place {
+            frame: f,
+            expr: add,
+        },
+    ));
+
+    // elementwise: the key of the first element has no outcome, so the second is never read
+    let lo = list_ops();
+    let ctx = Ctx::new(&lo.p, &request);
+    let mut heap = Heap::new();
+    let root = make_instance(&mut heap, 0, 0, Vec::new());
+    let f = make_frame(&mut heap, root, Some(0));
+    let sorted = lo.ops[2];
+    let p1 = thunk_pending(&mut heap, lo.x[0], f);
+    let p2 = thunk_pending(&mut heap, lo.x[1], f);
+    let pending = Outcome::Val(value_list(&mut heap, vec![p1, p2]));
+    let qs = body_places(&mut heap, f, sorted, value_of(pending), lo.b);
+    let mut w = World::new();
+    w.set(
+        Place {
+            frame: f,
+            expr: lo.l,
+        },
+        vec![pending],
+    );
+    w.set(qs[0], Vec::new());
+    gives_nothing(step_partial(
+        ctx,
+        &mut heap,
+        &w,
+        Place {
+            frame: f,
+            expr: sorted,
+        },
+    ));
+
+    let ko = keyed_ops();
+    let ctx = Ctx::new(&ko.p, &request);
+    let mut heap = Heap::new();
+    let root = make_instance(&mut heap, 0, 0, Vec::new());
+    let f = make_frame(&mut heap, root, Some(0));
+    // unique: the key of the first element has no outcome, so the key of the second is never read
+    let (i1, j1) = inst(&mut heap, 1, 1);
+    let (_, j2) = inst(&mut heap, 1, 2);
+    let q1 = key_place(ctx, &mut heap, i1, 0);
+    let rj1 = thunk_ready(&mut heap, value_of(j1));
+    let rj2 = thunk_ready(&mut heap, value_of(j2));
+    let both = Outcome::Val(value_list(&mut heap, vec![rj1, rj2]));
+    let rho = Place {
+        frame: f,
+        expr: ko.l,
+    };
+    let mut w = World::new();
+    w.set(rho, vec![both]);
+    w.set(q1, Vec::new());
+    gives_nothing(step_partial(
+        ctx,
+        &mut heap,
+        &w,
+        Place {
+            frame: f,
+            expr: ko.unique,
+        },
+    ));
+    // unique: the first key of an instance has no outcome, so its second key is never read
+    let (i3, j3) = inst(&mut heap, 2, 3);
+    let q3 = key_place(ctx, &mut heap, i3, 0);
+    let rj3 = thunk_ready(&mut heap, value_of(j3));
+    let one = Outcome::Val(value_list(&mut heap, vec![rj3]));
+    let mut w = World::new();
+    w.set(rho, vec![one]);
+    w.set(q3, Vec::new());
+    gives_nothing(step_partial(
+        ctx,
+        &mut heap,
+        &w,
+        Place {
+            frame: f,
+            expr: ko.unique,
+        },
+    ));
+    // lookup: the table has no outcome, so the key is never read
+    let mut w = World::new();
+    w.set(
+        Place {
+            frame: f,
+            expr: ko.t,
+        },
+        Vec::new(),
+    );
+    gives_nothing(step_partial(
+        ctx,
+        &mut heap,
+        &w,
+        Place {
+            frame: f,
+            expr: ko.lookup,
+        },
+    ));
+}

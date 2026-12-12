@@ -27,7 +27,8 @@ variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 that the scan or the forcing needs and that is not given (`FindErr`), with the gathered set
 unchanged; otherwise `FindOk`: the rep is exact for the closure of what it had joined with the
 outcomes of the abstract step at `find`, and the reads are those it had and the reads of the
-abstract step. The heap grows by at most three cells per element and three more. -/
+abstract step. The heap grows by at most three cells per element and three more. sl-run-21: the
+room of the joins is that of the cells of the heap (`hroomC`), not the sizes of the reps joined. -/
 theorem find_spec {w : World} {«at» : eval.query.astep.lists.At}
     (hN : nodes = «at».ctx.program.exprs.nodes.val)
     (hn : WfExprs nodes) (hw : WfHeap nodes heap) (hroom : ListRoom heap)
@@ -43,14 +44,13 @@ theorem find_spec {w : World} {«at» : eval.query.astep.lists.At}
     {g : eval.query.astep.Gathered} {Ag : ARep} {rs : List Place} {any : Bool}
     {T : Outcome → Prop} (hg : GatheredRep nodes heap g Ag rs any) (hAg : Exact (Clo T) Ag)
     (hroomR : rs.length + 2 * ts.length + 3 ≤ Usize.max)
-    (hroomA : Ag.size + FSz R ts (foundAt
-        ((elementPlaces (.find l cond) Φ ts cond).map fun ρ => (R ρ).rep) (ts.map (forcesB R)))
-        ts.length + (ARep.ofOutcome (w.ctx.raise Φ (.match_ []))).size + 2 ≤ Usize.max) :
+    (hroomC : 6 * (heap.cells.val.length + 3 * ts.length + 3) + 2 ≤ Usize.max) :
     eval.query.astep.lists.find heap «at» vI ce g ⦃ r =>
       (∀ q, r.1 = .Err q → r.2.2 = g ∧ Grew nodes heap r.2.1 (3 * ts.length) ∧
         FindErr nodes r.2.1 gv R (elementPlaces (.find l cond) Φ ts cond) ts q) ∧
       (∀ u, r.1 = .Ok u → Grew nodes heap r.2.1 (3 * ts.length + 3) ∧
-        FindOk nodes w R Φ l cond ts Ag rs T r.2.1 r.2.2) ⦄ := by
+        FindOk nodes w R Φ l cond ts Ag rs T r.2.1 r.2.2) ∧
+      (∀ u, r.1 = .Ok u → FindDone gv R (elementPlaces (.find l cond) Φ ts cond) ts) ⦄ := by
   classical
   set πs := elementPlaces (.find l cond) Φ ts cond with hπs
   set A := πs.map fun ρ => (R ρ).rep with hAdef
@@ -81,7 +81,7 @@ theorem find_spec {w : World} {«at» : eval.query.astep.lists.At}
   simp only [Std.uncurry_apply_pair]
   cases need with
   | some q =>
-    refine (spec_ok _).mpr ⟨fun q' hq' => ?_, fun u hu => by cases hu⟩
+    refine (spec_ok _).mpr ⟨fun q' hq' => ?_, fun u hu => (by cases hu), fun u hu => (by cases hu)⟩
     cases hq'
     obtain ⟨k, π, hk, hπg, htk, hq⟩ := hp0.1 q rfl
     have hkl : k < (fScan R πs).length := (List.getElem?_eq_some_iff.mp hk).1
@@ -108,12 +108,15 @@ theorem find_spec {w : World} {«at» : eval.query.astep.lists.At}
     subst heap2
     cases need1 with
     | some q =>
-      refine (spec_ok _).mpr ⟨fun q' hq' => ?_, fun u hu => by cases hu⟩
+      refine (spec_ok _).mpr ⟨fun q' hq' => ?_, fun u hu => (by cases hu), fun u hu => (by cases hu)⟩
       cases hq'
       obtain ⟨k, ρ, -, hpend, hρg, hq, hprev⟩ := herr1 q rfl
       exact ⟨rfl, hG1, ρ, hq, hρg, Or.inr ⟨hgv0, k, hpend, hprev⟩⟩
     | none =>
       obtain ⟨hpg, hfv, hdl, hdr⟩ := hok1 rfl
+      have hdone : FindDone gv R πs ts := ⟨hgv0, fun j ρ hp => hpg j ρ (by
+        obtain ⟨a, -, -, ha, -⟩ := hp
+        exact (List.getElem?_eq_some_iff.mp ha).1) hp⟩
       have hF : ∀ j t e Ψ, j < (fScan R πs).length → ts[j]? = some t → t = .pending e Ψ →
           (R ⟨Φ.extend (.find l cond) t (j + 1), cond⟩).rep.mayBool true = true →
           ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩) := by
@@ -138,13 +141,15 @@ theorem find_spec {w : World} {«at» : eval.query.astep.lists.At}
           ⦃ r => (∀ q, r.1 = .Err q → r.2.2 = g ∧ Grew nodes heap r.2.1 (3 * ts.length) ∧
               FindErr nodes r.2.1 gv R πs ts q) ∧
             (∀ u, r.1 = .Ok u → Grew nodes heap r.2.1 (3 * ts.length + 3) ∧
-              FindOk nodes w R Φ l cond ts Ag rs T r.2.1 r.2.2) ⦄ := by
+              FindOk nodes w R Φ l cond ts Ag rs T r.2.1 r.2.2) ∧
+            (∀ u, r.1 = .Ok u → FindDone gv R πs ts) ⦄ := by
         intro hrun
         refine spec_mono (find_tail_spec (w := w) hN hn hw1 hsm1 hroomH1 hE hpin hv hch hΦ1 hrho1
-          hAx hF hpv hrep0 hfv hdr hdl hmv hrun hg1 hAg hroomR hroomA) ?_
+          hAx hF hpv hrep0 hfv hdr hdl hmv hrun hg1 hAg hroomR (by omega)) ?_
         intro r hr
         obtain ⟨hr1, hr2, hr3⟩ := hr
-        refine ⟨fun q hq => (by rw [hr1] at hq; cases hq), fun u _ => ⟨hG1.trans hr2, hr3⟩⟩
+        refine ⟨fun q hq => (by rw [hr1] at hq; cases hq), fun u _ => ⟨hG1.trans hr2, hr3⟩,
+          fun _ _ => hdone⟩
       by_cases hn0 : alloc.vec.Vec.len pv > 0#usize
       · simp only [hn0, ↓reduceIte]
         have hn0' : 0 < ts.length := by
@@ -153,7 +158,7 @@ theorem find_spec {w : World} {«at» : eval.query.astep.lists.At}
         by_cases hm0 : m = 0#usize
         · have hm0' : m.val = 0 := by rw [hm0]; rfl
           simp only [hm0, ↓reduceIte]
-          refine (spec_ok _).mpr ⟨fun q h => (by cases h), fun u _ => ?_⟩
+          refine (spec_ok _).mpr ⟨fun q h => (by cases h), fun u _ => ?_, fun _ _ => hdone⟩
           have hno : ∀ o, ¬ StepOut w ⟨Φ, .find l cond⟩ o := by
             intro o ho
             unfold StepOut at ho

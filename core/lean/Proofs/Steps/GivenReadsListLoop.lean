@@ -85,10 +85,10 @@ theorem gvr_list_call (hElem : Helper.readsElem)
     (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm)
     (hel : ElemRep e E) (hdim : GvDimElem E) (ids : List Usize) (xs : List ReqVal) :
     SeqCall ctx heap c es Φ I l Tm E (fun u hk => eval.given.reads_elem ctx hk memo s e u) ids xs := by
-  intro k u x hk hu hx hreq hext hwf hcs hbd hroom
+  intro k u x hk hu hx hreq hext hwf hcs hbd hnm hroom
   have hE' := gvr_stepEnv_ext hE hext hwf
   exact hElem ctx hk c L memo es s e u Φ I l Tm E x hE' hPd hSz hMem (gvr_supRep_ext hext hS) hel
-    (gv_reqValRep_ext hext hreq) hdim hbd hroom hcs
+    (gv_reqValRep_ext hext hreq) hdim hbd hnm hroom hcs
 
 theorem gvr_costs_ge (xs : List ReqVal) : 4 * xs.length ≤ ReqVal.costs xs := by
   induction xs with
@@ -240,6 +240,110 @@ def SecondSt (ctx : eval.context.Ctx) (hmid : eval.heap.Heap) (c : Ctx) (es : Li
     List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val hmid) os.val os' ∧
     ReadsItems c (Memo.ofEntries es) Φ I l Tm E (xs.take t) rs' os'
 
+/-- **The second pass over all the items of a list**, after a first pass over all of them that
+left the heap `hk`: the heap stays `hk`, and the places and the outcomes stand for a reading of
+the items (`SecondSt`). -/
+theorem gvr_second_pass_all (hElem : Helper.readsElem)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {memo : eval.outcome.Memo} {es : List Entry} {f i d lb : Usize} {e : ir.syntax.Elem}
+    {items : alloc.vec.Vec Usize} {Φ : Frame} {I : Instance} {l : Nat} {E : Elem}
+    {xs : List ReqVal}
+    (hE : StepEnvCore ctx heap c L memo es) (hPd : PendingOk c (Memo.ofEntries es))
+    (hSz : SizeNodes ctx c)
+    (hMem : ∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
+      D.member l = some m)
+    (hS : SupRep ctx.program.exprs.nodes.val heap
+      (gvrSup f i d lb e) Φ I l (.list E))
+    (hel : ElemRep e E) (hdimE : GvDimElem E)
+    (hit : List.Forall₂ (ReqValRep ctx.request.values.val heap) (ids items) xs)
+    (hall : ∀ y ∈ xs, y.cost + 64 ≤ 2 ^ 32) (hnall : ∀ y ∈ xs, y.Named)
+    (htot : heap.cells.val.length + ReqVal.costs xs + 8 < Usize.max)
+    {hk : eval.heap.Heap} (hext1 : HeapExtends heap hk) (hwf1 : WfHeap ctx.program.exprs.nodes.val hk)
+    (hH : ∀ t < items.val.length, FirstHist ctx heap memo (gvrSup f i d lb e) e items xs t hk) :
+    eval.given.reads_top_loop0_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
+      ctx.request.entries ctx.request.first hk memo f i d lb e items e
+      (alloc.vec.Vec.new eval.outcome.Place) (alloc.vec.Vec.new eval.outcome.Outcome) 0#usize ⦃ r =>
+      r.1 = hk ∧ items.val.length ≤ xs.length ∧
+        SecondSt ctx hk c es Φ I l (.list E) E xs items.val.length r.2.1 r.2.2 ⦄ := by
+  have hcall := gvr_list_call hElem hE hPd hSz hMem hS hel hdimE (ids := items.val) (xs := xs)
+  have hreq : SeqReq ctx heap items.val xs := by
+    intro k u x' hu hx'
+    have := given_forall₂_getElem? hit k
+    have e1 : (ids items)[k]? = some u.val := by simp [ids, hu]
+    rw [e1, hx'] at this
+    exact ⟨this, hall x' (List.mem_of_getElem? hx'), hnall x' (List.mem_of_getElem? hx')⟩
+  have hitl : items.val.length = xs.length := by
+    have := hit.length_eq; simpa [ids] using this
+  have hcge := gvr_costs_ge xs
+  have hE1 := gvr_stepEnv_ext hE hext1 hwf1
+  have hitem : ∀ (t : Nat) (u : Usize), items.val[t]? = some u →
+      ∃ (r : alloc.vec.Vec eval.outcome.Place) (o : eval.outcome.Outcome),
+        eval.given.reads_elem ctx hk memo
+          (gvrSup f i d lb e) e u = ok (.Done r o, hk) := by
+    intro t u hu
+    have htl : t < items.val.length := (List.getElem?_eq_some_iff.mp hu).1
+    obtain ⟨u', ht, ht', r, o, hu', hst', hrun', hx'⟩ := hH t (by omega)
+    rw [hu] at hu'
+    obtain rfl := Option.some.inj hu'
+    exact ⟨r, o, gvr_hist_stable hE hSz hMem hS hel hdimE hit hall htot hu hst' hrun' hx'
+      hE1 (List.prefix_refl _)⟩
+  have hstep : ∀ (t : Nat) (u : Usize) (rd : alloc.vec.Vec eval.outcome.Place)
+      (os : alloc.vec.Vec eval.outcome.Outcome) (r : alloc.vec.Vec eval.outcome.Place)
+      (o : eval.outcome.Outcome), items.val[t]? = some u →
+      (t ≤ xs.length ∧ SecondSt ctx hk c es Φ I l (.list E) E xs t rd os) →
+      eval.given.reads_elem ctx hk memo
+        (gvrSup f i d lb e) e u = ok (.Done r o, hk) →
+      rd.val.length + r.val.length ≤ Usize.max ∧ os.val.length < Usize.max ∧
+      ∀ (rd' : alloc.vec.Vec eval.outcome.Place) (os' : alloc.vec.Vec eval.outcome.Outcome),
+        rd'.val = rd.val ++ r.val → os'.val = os.val ++ [o] →
+        (t + 1 ≤ xs.length ∧ SecondSt ctx hk c es Φ I l (.list E) E xs (t + 1) rd' os') := by
+    intro t u rd os r o hu ⟨htl, rs', os', hrs, hos, hitems⟩ hF
+    have ht : t < items.val.length := (List.getElem?_eq_some_iff.mp hu).1
+    obtain ⟨u', h0, h0', r0, o0, hu', hst0, hrun0, hx0⟩ := hH t (by omega)
+    rw [hu] at hu'
+    obtain rfl := Option.some.inj hu'
+    have hrun1 := gvr_hist_stable hE hSz hMem hS hel hdimE hit hall htot hu hst0 hrun0 hx0
+      hE1 (List.prefix_refl _)
+    rw [hF] at hrun1
+    obtain ⟨rfl, rfl⟩ : r = r0 ∧ o = o0 := by
+      have := Prod.mk.inj (Result.ok_injective hrun1)
+      cases this.1
+      exact ⟨rfl, rfl⟩
+    obtain ⟨xt, hxt⟩ : ∃ xt, xs[t]? = some xt := ⟨_, List.getElem?_eq_getElem (by omega)⟩
+    have hc1 := gvr_costs_take_succ hxt
+    have hle := gvr_costs_take_le xs (t + 1)
+    obtain ⟨hext0, hwf0, hcs0, hlen0⟩ := hst0
+    have hRS := hcall t u xt h0 hu hxt (hreq t u xt hu hxt).1 hext0 hwf0 hcs0
+      (hreq t u xt hu hxt).2.1 (hreq t u xt hu hxt).2.2 (by omega)
+    obtain ⟨-, -, -, -, ⟨r', o', hd0⟩, hsup⟩ := hRS.1 _ h0' hrun0
+    have hd : DoneRep ctx.program.exprs.nodes.val hk r o r' o' :=
+      ⟨Lists.placesMono hx0 hd0.1, Lists.outcomeMono hx0 hd0.2⟩
+    have hitems2 := gvr_items_snoc hitems (hsup r' o' hd0)
+    have hT2 : xs.take (t + 1) = xs.take t ++ [xt] := by rw [List.take_add_one, hxt]; rfl
+    have hrl := gvr_items_reads_len hitems2
+    have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
+    have hcl : ReqVal.costs (xs.take t ++ [xt]) ≤ ReqVal.costs xs := by rw [← hT2]; exact hle
+    refine ⟨?_, ?_, ?_⟩
+    · have h1 := hrs.length_eq
+      have h2 := hd.1.length_eq
+      simp only [List.length_append] at hrl
+      omega
+    · have h1 := hos.length_eq
+      have h2 := gvr_items_length_eq hitems
+      simp only [List.length_take] at h2
+      omega
+    · intro rdv osv hrd hos'
+      refine ⟨by omega, rs' ++ r', os' ++ [o'], ?_, ?_, ?_⟩
+      · rw [hrd]; exact List.rel_append hrs hd.1
+      · rw [hos']; exact List.rel_append hos (.cons hd.2 .nil)
+      · rw [hT2]; exact hitems2
+  exact (gvr_second_pass (ctx := ctx) (memo := memo) (f := f) (i := i) (d := d) (lb := lb)
+      (e := e) (items := items) (hmid := hk)
+      (fun t rd os => t ≤ xs.length ∧ SecondSt ctx hk c es Φ I l (.list E) E xs t rd os)
+      hitem hstep 0#usize (alloc.vec.Vec.new eval.outcome.Place)
+      (alloc.vec.Vec.new eval.outcome.Outcome) (by simp)
+      ⟨by simp, [], [], .nil, .nil, by simpa using ReadsItems.nil⟩)
+
 theorem gvr_list_loop_sound (hElem : Helper.readsElem)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {f i d lb : Usize} {e : ir.syntax.Elem}
@@ -255,7 +359,7 @@ theorem gvr_list_loop_sound (hElem : Helper.readsElem)
     (hit : List.Forall₂ (ReqValRep ctx.request.values.val heap) (ids items) xs)
     (hshape : Shape c I.definition l (.list E) (.list xs))
     (htot2 : heap.cells.val.length + 16 + 2 * xs.length + ReqVal.costs xs + 8 < Usize.max)
-    (hn : xs.length ≤ 2 ^ 30) (hall : ∀ y ∈ xs, y.cost + 64 ≤ 2 ^ 32)
+    (hn : xs.length ≤ 2 ^ 30) (hall : ∀ y ∈ xs, y.cost + 64 ≤ 2 ^ 32) (hnall : ∀ y ∈ xs, y.Named)
     (hcs : CellsSmall heap) (st : eval.outcome.Stepped) (heap' : eval.heap.Heap)
     (hrun : eval.given.reads_top_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
       ctx.request.entries ctx.request.first heap memo f i d lb e items e 0#usize = .ok (st, heap')) :
@@ -272,7 +376,7 @@ theorem gvr_list_loop_sound (hElem : Helper.readsElem)
     have := given_forall₂_getElem? hit k
     have e1 : (ids items)[k]? = some u.val := by simp [ids, hu]
     rw [e1, hx'] at this
-    exact ⟨this, hall x' (List.mem_of_getElem? hx')⟩
+    exact ⟨this, hall x' (List.mem_of_getElem? hx'), hnall x' (List.mem_of_getElem? hx')⟩
   have hcge := gvr_costs_ge xs
   unfold eval.given.reads_top_loop0 at hrun
   refine gvr_loop_partial (fun q => items.val.length - q.2.val)
@@ -299,7 +403,7 @@ theorem gvr_list_loop_sound (hElem : Helper.readsElem)
       have hc1 := gvr_costs_take_succ hxj
       have hle := gvr_costs_take_le xs (j.val + 1)
       have hRS := hcall j.val _ xj hk hx hxj (hreq j.val _ xj hx hxj).1 hext1 hwf1 hcs1
-        (hreq j.val _ xj hx hxj).2 (by omega)
+        (hreq j.val _ xj hx hxj).2.1 (hreq j.val _ xj hx hxj).2.2 (by omega)
       obtain ⟨h1e, h1w, h1c, h1l, hmatch⟩ := hRS.1 s1 h1 hF
       cases s1 with
       | Need p kp =>
@@ -332,75 +436,9 @@ theorem gvr_list_loop_sound (hElem : Helper.readsElem)
       have hjn : j.val = xs.length := by omega
       have hTk : xs.take j.val = xs := by rw [List.take_of_length_le]; omega
       rw [hTk] at hlen1
-      have hE1 := gvr_stepEnv_ext hE hext1 hwf1
-      have hitem : ∀ (t : Nat) (u : Usize), items.val[t]? = some u →
-          ∃ (r : alloc.vec.Vec eval.outcome.Place) (o : eval.outcome.Outcome),
-            eval.given.reads_elem ctx hk memo
-              (gvrSup f i d lb e) e u = ok (.Done r o, hk) := by
-        intro t u hu
-        have htl : t < items.val.length := (List.getElem?_eq_some_iff.mp hu).1
-        obtain ⟨u', ht, ht', r, o, hu', hst', hrun', hx'⟩ := hH t (by omega)
-        rw [hu] at hu'
-        obtain rfl := Option.some.inj hu'
-        exact ⟨r, o, gvr_hist_stable hE hSz hMem hS hel hdimE hit hall htot hu hst' hrun' hx'
-          hE1 (List.prefix_refl _)⟩
-      have hstep : ∀ (t : Nat) (u : Usize) (rd : alloc.vec.Vec eval.outcome.Place)
-          (os : alloc.vec.Vec eval.outcome.Outcome) (r : alloc.vec.Vec eval.outcome.Place)
-          (o : eval.outcome.Outcome), items.val[t]? = some u →
-          (t ≤ xs.length ∧ SecondSt ctx hk c es Φ I l (.list E) E xs t rd os) →
-          eval.given.reads_elem ctx hk memo
-            (gvrSup f i d lb e) e u = ok (.Done r o, hk) →
-          rd.val.length + r.val.length ≤ Usize.max ∧ os.val.length < Usize.max ∧
-          ∀ (rd' : alloc.vec.Vec eval.outcome.Place) (os' : alloc.vec.Vec eval.outcome.Outcome),
-            rd'.val = rd.val ++ r.val → os'.val = os.val ++ [o] →
-            (t + 1 ≤ xs.length ∧ SecondSt ctx hk c es Φ I l (.list E) E xs (t + 1) rd' os') := by
-        intro t u rd os r o hu ⟨htl, rs', os', hrs, hos, hitems⟩ hF
-        have ht : t < items.val.length := (List.getElem?_eq_some_iff.mp hu).1
-        obtain ⟨u', h0, h0', r0, o0, hu', hst0, hrun0, hx0⟩ := hH t (by omega)
-        rw [hu] at hu'
-        obtain rfl := Option.some.inj hu'
-        have hrun1 := gvr_hist_stable hE hSz hMem hS hel hdimE hit hall htot hu hst0 hrun0 hx0
-          hE1 (List.prefix_refl _)
-        rw [hF] at hrun1
-        obtain ⟨rfl, rfl⟩ : r = r0 ∧ o = o0 := by
-          have := Prod.mk.inj (Result.ok_injective hrun1)
-          cases this.1
-          exact ⟨rfl, rfl⟩
-        obtain ⟨xt, hxt⟩ : ∃ xt, xs[t]? = some xt := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-        have hc1 := gvr_costs_take_succ hxt
-        have hle := gvr_costs_take_le xs (t + 1)
-        obtain ⟨hext0, hwf0, hcs0, hlen0⟩ := hst0
-        have hRS := hcall t u xt h0 hu hxt (hreq t u xt hu hxt).1 hext0 hwf0 hcs0
-          (hreq t u xt hu hxt).2 (by omega)
-        obtain ⟨-, -, -, -, ⟨r', o', hd0⟩, hsup⟩ := hRS.1 _ h0' hrun0
-        have hd : DoneRep ctx.program.exprs.nodes.val hk r o r' o' :=
-          ⟨Lists.placesMono hx0 hd0.1, Lists.outcomeMono hx0 hd0.2⟩
-        have hitems2 := gvr_items_snoc hitems (hsup r' o' hd0)
-        have hT2 : xs.take (t + 1) = xs.take t ++ [xt] := by rw [List.take_add_one, hxt]; rfl
-        have hrl := gvr_items_reads_len hitems2
-        have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
-        have hcl : ReqVal.costs (xs.take t ++ [xt]) ≤ ReqVal.costs xs := by rw [← hT2]; exact hle
-        refine ⟨?_, ?_, ?_⟩
-        · have h1 := hrs.length_eq
-          have h2 := hd.1.length_eq
-          simp only [List.length_append] at hrl
-          omega
-        · have h1 := hos.length_eq
-          have h2 := gvr_items_length_eq hitems
-          simp only [List.length_take] at h2
-          omega
-        · intro rdv osv hrd hos'
-          refine ⟨by omega, rs' ++ r', os' ++ [o'], ?_, ?_, ?_⟩
-          · rw [hrd]; exact List.rel_append hrs hd.1
-          · rw [hos']; exact List.rel_append hos (.cons hd.2 .nil)
-          · rw [hT2]; exact hitems2
       obtain ⟨⟨h2, reads, os⟩, hsp, hh2, -, hss⟩ := s1_spec_exists
-        (gvr_second_pass (ctx := ctx) (memo := memo) (f := f) (i := i) (d := d) (lb := lb)
-          (e := e) (items := items) (hmid := hk)
-          (fun t rd os => t ≤ xs.length ∧ SecondSt ctx hk c es Φ I l (.list E) E xs t rd os)
-          hitem hstep 0#usize (alloc.vec.Vec.new eval.outcome.Place)
-          (alloc.vec.Vec.new eval.outcome.Outcome) (by simp)
-          ⟨by simp, [], [], .nil, .nil, by simpa using ReadsItems.nil⟩)
+        (gvr_second_pass_all hElem hE hPd hSz hMem hS hel hdimE hit hall hnall htot hext1 hwf1
+          (fun t ht => hH t (by omega)))
       simp only at hss hh2
       rw [hh2] at hsp
       rw [hsp] at hr

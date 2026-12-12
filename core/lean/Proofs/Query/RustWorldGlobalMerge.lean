@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.History
 public import Proofs.Query.RustWorldGlobalRow
 
 /-! Part C9d of goal 5: `World::merge` of `world.rs`, the instances reached that a step of a walk
@@ -158,18 +159,31 @@ def MergeInv (ps : List Place) (into0 add : List eval.query.world.Reached)
     q.1.val.length ≤ into0.length + q.2.2.val ∧
     ∀ a ρ, RdI ps q.1.val a ρ ↔ RdI ps into0 a ρ ∨ RdI ps (add.take q.2.2.val) a ρ
 
+theorem invariantHistory {S T : Type} (measure : S → Nat) (inv : S → Prop)
+    (post : T → Prop) (body : S → Result (ControlFlow S T)) (start : S)
+    (step : ∀ s, inv s → body s ⦃ r => match r with
+        | .done t => post t
+        | .cont u => inv u ∧ measure u < measure s ⦄)
+    (init : inv start) :
+    loop body start ⦃ t => Lemma.Machine.History body (fun z _ => inv z) start t ∧ post t ⦄ :=
+  Lemma.Machine.history measure inv post body _ start
+    (fun s h => spec_mono (step s h) (fun _ valid => ⟨h,valid⟩)) init
+
 /-- **`World::merge`**: the states of both lists, one per instance, each reading places of the
 table, the states of an instance reading together what those of both lists read. -/
-theorem merge_spec {ps : List Place} (into : alloc.vec.Vec eval.query.world.Reached)
+theorem merge_trace {ps : List Place} (into : alloc.vec.Vec eval.query.world.Reached)
     (index : eval.table.KeyTable) (add : alloc.vec.Vec eval.query.world.Reached)
     (hI : IndexOk into.val index) (hr : ReadsAll ps into.val) (ha : ReadsAll ps add.val)
     (hroom : into.val.length + add.val.length + 2 * ps.length + 2 ≤ Usize.max) :
-    eval.query.world.World.merge into index add ⦃ r => IndexOk r.1.val r.2 ∧ ReadsAll ps r.1.val ∧
+    eval.query.world.World.merge into index add ⦃ r =>
+      Lemma.Machine.History (fun (v,t,k) => eval.query.world.World.merge_loop.body add v t k)
+        (fun z _ => MergeInv ps into.val add.val z) (into,index,0#usize) r ∧
+      IndexOk r.1.val r.2 ∧ ReadsAll ps r.1.val ∧
       (∀ x, x ∈ insts r.1.val ↔ x ∈ insts into.val ∨ x ∈ insts add.val) ∧
       r.1.val.length ≤ into.val.length + add.val.length ∧
       ∀ a ρ, RdI ps r.1.val a ρ ↔ RdI ps into.val a ρ ∨ RdI ps add.val a ρ ⦄ := by
   unfold eval.query.world.World.merge eval.query.world.World.merge_loop
-  apply loop.spec_decr_nat
+  apply invariantHistory
     (measure := fun q : alloc.vec.Vec eval.query.world.Reached × eval.table.KeyTable × Usize =>
       add.val.length + 1 - q.2.2.val)
     (inv := MergeInv ps into.val add.val)
@@ -368,5 +382,15 @@ theorem merge_spec {ps : List Place} (into : alloc.vec.Vec eval.query.world.Reac
       exact ⟨hix, hrs, hset, by rw [← this]; exact hlen, hrd⟩
   · refine ⟨by simp, hI, hr, fun x => by simp [insts], by simp, fun a ρ => ?_⟩
     exact ⟨Or.inl, fun h => h.elim id (fun h' => absurd h' rdI_nil)⟩
+
+theorem merge_spec {ps : List Place} (into : alloc.vec.Vec eval.query.world.Reached)
+    (index : eval.table.KeyTable) (add : alloc.vec.Vec eval.query.world.Reached)
+    (hI : IndexOk into.val index) (hr : ReadsAll ps into.val) (ha : ReadsAll ps add.val)
+    (hroom : into.val.length + add.val.length + 2 * ps.length + 2 ≤ Usize.max) :
+    eval.query.world.World.merge into index add ⦃ r => IndexOk r.1.val r.2 ∧ ReadsAll ps r.1.val ∧
+      (∀ x, x ∈ insts r.1.val ↔ x ∈ insts into.val ∨ x ∈ insts add.val) ∧
+      r.1.val.length ≤ into.val.length + add.val.length ∧
+      ∀ a ρ, RdI ps r.1.val a ρ ↔ RdI ps into.val a ρ ∨ RdI ps add.val a ρ ⦄ := by
+  exact spec_mono (merge_trace into index add hI hr ha hroom) (fun _ h => h.2)
 
 end Lemma.Link.QueryWorld

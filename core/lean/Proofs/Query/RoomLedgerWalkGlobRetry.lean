@@ -217,6 +217,7 @@ edges from the empty key or roots of the table. The loop retries `global_reads_o
 `ensure_runL`; each retry finishes a fresh place, keeping all earlier finishes. Static premises: those
 of `global_reads_of_L`. -/
 theorem global_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
+    (plan : Λ.P.queryRoom Λ.A Λ.N ≤ roomCap)
     {r : Key → Option ReqVal} (hrq : ∀ k v, w.ctx.req k = some v → r k = some v)
     (hrr : ReqRowsIn r L.rows)
     (hc : WCtx nodes ctx w) (hpr : WfProgram ctx.program)
@@ -275,7 +276,7 @@ theorem global_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
       have input : MWorldL nodes Λ ctx w wid (fun t => G t ∧ Tx <+: t) Wx heapx psx Tx .physical :=
         {hMx with run := ⟨hMx.run,List.prefix_refl _⟩}
       obtain ⟨⟨res,W1,heap1⟩,attempt,produced,ps1,T1,atPrefix,walkSlots,hok,herr⟩ :=
-        spec_imp_exists (global_reads_of_L E hrq hrr hc hpr hann hwann hnodes
+        spec_imp_exists (global_reads_of_L E plan hrq hrr hc hpr hann hwann hnodes
           (fun t ok => hGM t ok.1) hReach hAR hH hroot hD hm
           (fun t R ok root => ⟨hGc t R ok.1 root,ok.2.trans (ins_prefix ..)⟩)
           (hcov hMx hS.tpre hS.pre prior) hroomG input)
@@ -458,7 +459,7 @@ theorem globLedger_holds {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
     obtain ⟨hP, hA, hN⟩ := hΛ
     rw [hP, hA, hN]
     exact walk_room_of_queryRoom h64 hq
-  refine spec_mono (global_reads_L E hrq hrr hc hpr hann hwann hnodes hReach hAR
+  refine spec_mono (global_reads_L E (by rw [hΛ.1,hΛ.2.1,hΛ.2.2]; exact hq) hrq hrr hc hpr hann hwann hnodes hReach hAR
     hH hroot hroomG hGM hD hm hGc (fun state _ _ _ units hu => walkGCover_mono (fun t ok => hGM t ok.1) (hcov d.val l.val units hu _ state.led.2))
     hens hask hM initial) ?_
   rintro res ⟨ps', T', hS, -, -, -, hok⟩

@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesKeyWalk
 public import Proofs.Machine.BytesGlobalMemo
 public import Proofs.Machine.BytesGraphBuild
 public import Proofs.Query.GraphSize
@@ -105,6 +106,7 @@ def QueryBuffers (ctx : eval.context.Ctx) (base : eval.heap.Heap) (place : eval.
       (∃ entry, PlaceRep ctx.program.exprs.nodes.val base place entry ∧
         GlobalBytes.RetainedPass ctx w entry W0 base place .Pending W1 h1 cl1 ps1 ∧
         GlobalBytes.RetainedPass ctx w entry W1 h1 place .Reaches W2 h2 cl2 ps2) ∧
+      GlobalBytes.KeyCalls ctx w base L ∧
       NeededStorage h1 cl1 a1 gn ∧ KnownStorage ctx.program.exprs.nodes.val W2 w L h2 cl2 a2 gk last
 
 end Lemma.Machine

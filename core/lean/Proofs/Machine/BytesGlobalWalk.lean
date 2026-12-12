@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.BytesGraphUnits
 public import Proofs.Machine.BytesWorld
-public import Proofs.Machine.BytesGlobalNested
+public import Proofs.Machine.BytesChildBatches
 
 /-! Storage of a single attempt. The step budget includes a child even
 if it led to a previously indexed instance. While processing a batch,
@@ -14,87 +14,22 @@ open Lemma.Link.QueryWorld Lemma.eval.query.world Lemma.eval.query.table Lemma.e
 
 namespace Lemma.Machine.GlobalBytes
 
-structure LimitsFit (ni ng np : Nat) : Prop where
-  own : ni ≤ 2 ^ 55
-  steps : ng ≤ 2 ^ 55
-  places : np ≤ 2 ^ 55
-
-theorem limitsFit {P : Program} {A N} (plan : P.queryRoom A N ≤ roomCap) :
-    LimitsFit (Ins P A N) (Gst P A N) (Pid P A N) := by
-  have own : Ins P A N * bIdSet ≤ P.queryRoom A N := by
-    unfold Program.queryRoom; apply le_foldr_max; simp
-  have steps : Gst P A N * bGlobalStep ≤ P.queryRoom A N := by
-    unfold Program.queryRoom; apply le_foldr_max; simp
-  have places := (RoomCount.queryRoom_terms P A N).2.2.1
-  unfold bIdSet at own
-  unfold bGlobalStep at steps
-  unfold bRecord at places
-  unfold roomCap at plan
-  constructor <;> omega
-
-/-- The budget for the full prefix remains available at every smaller length. -/
-theorem wideRoomOf {n w : Nat} (count : n ≤ 2 ^ 55) (size : w ≤ 96) : GraphRoom n w := by
-  have bound : max 8 (2*n+4) * w ≤ isizeMax :=
-    (Nat.mul_le_mul_right w (show max 8 (2*n+4) ≤ 2 * 2^55 + 8 by omega)).trans
-      ((Nat.mul_le_mul_left _ size).trans (by decide))
-  exact ⟨(Nat.mul_le_mul_right _ (le_max_right ..)).trans bound,
-    fun _ _ h k => ⟨(Nat.mul_le_mul_right _ h).trans bound,(Nat.mul_le_mul_right _ k).trans bound⟩⟩
-
-def SetSpace (s : IdSet) : Prop :=
-  SetRoom s ∧ GraphRoom s.items.val.length idBytes ∧
-  GraphRoom s.index.entries.val.length keyEntryBytes ∧
-  GraphRoom (max 16 (4 * s.index.entries.val.length)) slotBytes
-
-theorem setSpace {s : IdSet} {xs} (rep : IdSetRep s xs) (cap : xs.length ≤ 2^56) : SetSpace s := by
-  have room := setRoom_of_count rep cap
-  exact ⟨room,graphRoom room.1 (by decide),graphRoom room.2.1 (by decide),
-    graphRoom room.2.2 (by decide)⟩
-
-theorem readsSpace {ps s} (size : List.length ps ≤ 2 ^ 55) (h : ReadsOk ps s) : SetSpace s := by
-  obtain ⟨xs,rep,le⟩ := h
-  exact setSpace rep ((length_le_of_rep rep le).trans (size.trans (by decide)))
-
-def Retained (s : IdSet) : Prop :=
-  SetSpace s ∧ ∃ t, KeyTable.new = ok t ∧ IndexHistory t s.index
-
-theorem retained {s ps} (word : Usize.max = 2^64-1) (size : List.length ps ≤ 2^55)
-    (read : ReadsOk ps s) (built : Built s) : Retained s := by
-  obtain ⟨t,new,path⟩ := built
-  refine ⟨readsSpace size read,t,new,indexHistory word new path ?_⟩
-  obtain ⟨xs,rep,ids⟩ := read
-  exact (QueryTable.idSetRep_entries rep).trans
-    ((length_le_of_rep rep ids).trans (size.trans (by decide)))
-
-def ChildCopies (v : alloc.vec.Vec Reached) : Prop :=
-  ∀ x ∈ v.val, (∃ src : IdSet, src.copy = ok x.reads) ∧ Retained x.reads
-
-theorem childCopies {v ps} (word : Usize.max = 2^64-1) (size : List.length ps ≤ 2^55)
-    (copies : Copies v) (reads : ReadsAll ps v.val) : ChildCopies v := by
-  intro x mem
-  obtain ⟨src,copy⟩ := copies x mem
-  exact ⟨⟨src,copy⟩,retained word size (reads x mem) (copyBuilt copy)⟩
-
-def ChildrenSpace (v : alloc.vec.Vec Reached) : Prop :=
-  GraphRoom v.val.length bReached ∧ ∀ x ∈ v.val, SetSpace x.reads
-
-theorem childrenSpace {v : alloc.vec.Vec Reached} {ps}
-    (size : List.length ps ≤ 2^55) (count : v.val.length ≤ 2^55)
-    (reads : ReadsAll ps v.val) : ChildrenSpace v :=
-  ⟨wideRoomOf count (by decide),fun x hx => readsSpace size (reads x hx)⟩
-
 /-- Keep the two separate source buffers before the append, and the partial
 row buffer at the generated body that returned an error. -/
-def ChildStorage (W : eval.query.world.World) (i : Usize) (units : TourUnits) (leads : Slice Bool)
+def ChildStorage (W : eval.query.world.World) (h : eval.heap.Heap) (i : Usize) (units : TourUnits) (leads : Slice Bool)
     (initial : IdSet) (q : core.result.Result (alloc.vec.Vec Reached) eval.outcome.Place ×
       eval.query.world.World × eval.heap.Heap × IdSet) : Prop :=
   Retained q.2.2.2 ∧ ∃ h1 site V h2 sizes d empty status X h3 apps,
-    W.own_sizes h1 i site units initial = ok (V,h2,sizes) ∧ Retained sizes ∧
+    ChildStart W h i d h1 site ∧ W.own_sizes h1 i site units initial = ok (V,h2,sizes) ∧ Retained sizes ∧
     IdSet.new = ok empty ∧ V.global_apps h2 d ⟨i,empty⟩ leads (alloc.vec.Vec.new _) =
-      ok (status,X,h3,apps) ∧ ChildrenSpace apps ∧ ChildCopies apps ∧
+      ok (status,X,h3,apps) ∧ AppBatch V h2 d ⟨i,empty⟩ leads (status,X,h3,apps) ∧
+    ChildrenSpace apps ∧ ChildCopies apps ∧
     match status with
     | .Err e => q = (.Err e,X,h3,sizes)
     | .Ok _ => ∃ atSite res, ∃ rows : alloc.vec.Vec Reached,
-        X.global_member_rows h3 i d atSite leads sizes = ok (res,q.2.1,q.2.2.1,q.2.2.2) ∧
+        atSite = site.isSome ∧ X.global_member_rows h3 i d atSite leads sizes = ok (res,q.2.1,q.2.2.1,q.2.2.2) ∧
+        (∃ count, member_count X.ctx d = ok count ∧
+          MemberBatch X h3 i atSite leads sizes count (res,q.2.1,q.2.2.1,q.2.2.2)) ∧
         GraphRoom (apps.val.length + rows.val.length) bReached ∧ ChildrenSpace rows ∧
         match res with
         | .Err e => q.1 = .Err e ∧ ∃ count V' h prior k,
@@ -105,32 +40,33 @@ def ChildStorage (W : eval.query.world.World) (i : Usize) (units : TourUnits) (l
         | .Ok v => rows = v ∧ ChildCopies rows ∧
             ∃ all, push_reached apps v.deref = ok all ∧ q.1 = .Ok all ∧ Copies all
 
-theorem childStorage {ps cost W i units leads initial q} (size : List.length ps ≤ 2 ^ 55)
+theorem childStorage {ps cost W h i units leads initial q} (size : List.length ps ≤ 2 ^ 55)
     (cap : cost ≤ 2 ^ 55) (word : Usize.max = 2^64-1) (fresh : IdSet.new = ok initial)
-    (parts : ChildParts ps cost W i units leads initial q) :
-    ChildStorage W i units leads initial q := by
-  obtain ⟨h1,site,V,h2,sizes,d,empty,status,X,h3,apps,own,start,call,ss,aa,final,rest⟩ := parts
+    (parts : ChildParts ps cost W h i units leads initial q) :
+    ChildStorage W h i units leads initial q := by
+  obtain ⟨h1,site,V,h2,sizes,d,empty,status,X,h3,apps,beginBatch,own,start,call,⟨n,bound,appPath⟩,ss,aa,final,rest⟩ := parts
   have startPath := (builtNew fresh).more (t := sizes) (sizeGrowth own)
   have built : Built q.2.2.2 := by
     cases status with
     | Err e => rw [rest.2]; exact startPath
     | Ok u =>
-      obtain ⟨b,res,rows,eq,-⟩ := rest
+      obtain ⟨b,res,rows,-,eq,-⟩ := rest
       exact startPath.more (memberGrowth eq).1
   have appsBuilt := appsCopies call
-  refine ⟨retained word size final built,h1,site,V,h2,sizes,d,empty,status,X,h3,apps,own,
-    retained word size ss startPath,start,call,?_,childCopies word size appsBuilt aa,?_⟩
+  refine ⟨retained word size final built,h1,site,V,h2,sizes,d,empty,status,X,h3,apps,beginBatch,own,
+    retained word size ss startPath,start,call,appBatch word start (bound.trans cap) appPath,?_,childCopies word size appsBuilt aa,?_⟩
   · apply childrenSpace size _ aa
     cases status with
     | Err e => exact rest.1.trans cap
     | Ok u =>
-      obtain ⟨b,res,rows,-,len,-⟩ := rest
+      obtain ⟨b,res,rows,-,-,-,len,-⟩ := rest
       omega
   cases status with
   | Err e => exact rest.2
   | Ok u =>
-    obtain ⟨b,res,rows,eq,len,rr,done⟩ := rest
-    refine ⟨b,res,rows,eq,wideRoomOf (len.trans cap) (by decide),childrenSpace size (by omega) rr,?_⟩
+    obtain ⟨b,res,rows,siteEq,eq,⟨m,limit,count,cnt,rowPath⟩,len,rr,done⟩ := rest
+    refine ⟨b,res,rows,siteEq,eq,⟨count,cnt,memberBatch word startPath (limit.trans cap) rowPath⟩,
+      wideRoomOf (len.trans cap) (by decide),childrenSpace size (by omega) rr,?_⟩
     cases res with
     | Ok v =>
       obtain ⟨rfl,all,push,endEq⟩ := done
@@ -199,8 +135,14 @@ def TurnSpace (first : KeyTable) (units : TourUnits) (leads : Slice Bool)
   (k.val = gw.insts.val.length ∨
     ∃ i initial result V h' mine, gw.insts.val[k.val]? = some i ∧ IdSet.new = ok initial ∧
       W.global_children h i units leads initial = ok (result,V,h',mine) ∧
-      ChildStorage W i units leads initial (result,V,h',mine) ∧
-      ∀ chs, result = .Ok chs → ChildrenSpace chs ∧ ChildCopies chs)
+      ChildStorage W h i units leads initial (result,V,h',mine) ∧
+      ∀ chs, result = .Ok chs → PartialStorage chs ∧
+        ∃ path v status X h'',
+          eval.cells.instance_path h i = ok path ∧ gw.own.push mine = ok v ∧
+          V.global_steps h' k path chs.deref {gw with own := v} out =
+            ok (status,X,h'',(tourBuffers r).1,(tourBuffers r).2) ∧
+          CanonPath V h' k path chs.deref {gw with own := v} out
+            (status,X,h'',(tourBuffers r).1,(tourBuffers r).2))
 
 theorem turnSpace (word : Usize.max = 2 ^ 64 - 1) (new : KeyTable.new = ok first)
     (limits : LimitsFit ni ng np) {s r} (turn : TourTurn ni ng np units leads s r)
@@ -215,13 +157,13 @@ theorem turnSpace (word : Usize.max = 2 ^ 64 - 1) (new : KeyTable.new = ok first
     exact ⟨prev,by rw [next.1]; exact prev,.inr ⟨i,initial,.Err q,V,h',mine,atI,fresh,call,work,
       fun _ eq => by cases eq⟩⟩
   | Ok chs =>
-    obtain ⟨path,v,status,X,h'',-,-,-,batch⟩ := next
+    obtain ⟨path,v,status,X,h'',inst,push,steps,batch⟩ := next
     have copies : Copies chs := by
-      obtain ⟨-,h1,site,Y,h2,sizes,d,empty,status,Z,h3,apps,-,-,-,-,-,-,rest⟩ := work
+      obtain ⟨-,h1,site,Y,h2,sizes,d,empty,status,Z,h3,apps,-,-,-,-,-,-,-,-,rest⟩ := work
       cases status with
       | Err e => cases rest
       | Ok a =>
-        obtain ⟨b,res,rows,-,-,-,done⟩ := rest
+        obtain ⟨b,res,rows,-,-,-,-,-,done⟩ := rest
         cases res with
         | Err e => cases done.1
         | Ok v =>
@@ -230,7 +172,7 @@ theorem turnSpace (word : Usize.max = 2 ^ 64 - 1) (new : KeyTable.new = ok first
           exact built
     obtain ⟨after,cs⟩ := batchSpace word new limits prev work.1 copies batch
     exact ⟨prev,after,.inr ⟨i,initial,.Ok chs,V,h',mine,atI,fresh,call,work,
-      fun _ eq => by cases eq; exact cs⟩⟩
+      fun _ eq => by cases eq; exact ⟨destination cs.1 cs.2,path,v,status,X,h'',inst,push,steps,canonPath steps⟩⟩⟩
 
 abbrev TourStorage (first : KeyTable) (units : TourUnits) (leads : Slice Bool) :=
   History (fun (W,h,gw,out,k) => eval.query.world.World.global_walk_loop.body units leads W h gw out k)

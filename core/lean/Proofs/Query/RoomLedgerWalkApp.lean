@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.KeyChildren
 public import Proofs.Query.RoomLedgerWalkChildren
 
 /-! The room of the walks, route B, layer 5 (rd-run-18): the applications a walk goes through
@@ -31,6 +32,7 @@ theorem app_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
     (hs : InstanceRep nodes heap s.«instance».val I) (hsr : ReadsOk ps s.reads) {n : Usize}
     (hn : n.val < nameLimit) (hroom : 4 * S P A N + 2 ≤ Usize.max) (hU : AppCover U w T I n.val) :
     eval.query.world.World.app_children W heap s n ⦃ q =>
+      (P.queryRoom A N ≤ roomCap → AppRun W heap s n q) ∧
       WalkPostL nodes P A N U heapB w wid T rs W heap ps
         (fun heap' ps' (out : alloc.vec.Vec eval.query.world.Reached) =>
           Covers nodes heap' ps' (AppOf w I n.val) out.val ∧
@@ -42,14 +44,14 @@ theorem app_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
           σ = ⟨I.frameOf l, e⟩) q ∧
       (∀ r, q.1 = .Ok r → ∀ y ∈ r.val, ReadsFrom q.2.1 s.reads y.reads) ⦄ := by
   unfold eval.query.world.World.app_children
-  step with gv_instance_definition hs as ⟨d, hd⟩
-  refine spec_bind (app_lookup hc d n) ?_
-  intro o ho
+  step with with_call (gv_instance_definition hs) as ⟨d,defCall, hd⟩
+  refine spec_bind (with_call (app_lookup hc d n)) ?_
+  rintro o ⟨lookup,ho⟩
   cases o with
   | none =>
     dsimp only at ho ⊢
     rw [spec_ok]
-    refine ⟨?_, fun r hr y hy => by
+    refine ⟨fun _ => ⟨d,defCall,.inl ⟨lookup,rfl⟩⟩, ?_, fun r hr y hy => by
       injection hr with hr; subst hr; simp [alloc.vec.Vec.new] at hy⟩
     refine ⟨ps, WS.refl hw h hcs, fun r hr => ?_, fun e he => (by cases he)⟩
     injection hr with hr
@@ -68,37 +70,47 @@ theorem app_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
     refine spec_bind_ok hfr ?_
     have hp : PlaceRep nodes heap1 { frame := frame, expr := e } ⟨I.frameOf l, x⟩ :=
       ⟨hfrr, hx⟩
-    step with rep_W E h64 hf hwe hS1.stp.wf hS1.small hS1.wl hp hUp hroom as
-      ⟨r, W2, heap2, ps2, hS2, hmem2, hok, herr⟩
+    unfold eval.query.world.World.rep
+    obtain ⟨⟨r,W2,heap2⟩,recallCall,ps2,hS2,hmem2,hok,herr⟩ := spec_imp_exists (recall_W E h64 hf hwe hS1.stp.wf hS1.small hS1.wl hp hUp hroom)
+    simp only [uncurry_apply_pair, recallCall, bind_ok]
     cases r with
     | Err q =>
-      rw [branch_err', bind_ok]
-      simp only [from_residual_err', bind_ok, spec_ok]
-      refine ⟨?_, fun r hr => by cases hr⟩
+      simp only [uncurry_apply_pair, branch_err', from_residual_err', bind_ok]
+      rw [spec_ok]
+      refine ⟨fun _ => ⟨d,defCall,.inr ⟨owner,e,frame,heap1,lookup,hfr,recallCall⟩⟩, ?_, fun r hr => by cases hr⟩
       obtain ⟨rfl, hu⟩ := herr _ rfl
       refine ⟨ps2, hS1.trans hS2, fun r hr => (by cases hr), fun e' he' => ?_⟩
       injection he' with he'
       subst he'
       exact ⟨_, gv_placeRep_ext hS2.stp.ext hp, ⟨l, x, hev, rfl⟩, hu⟩
     | Ok val =>
-      rw [branch_ok', bind_ok]
-      obtain ⟨a, hra, har, hfin⟩ := hok val rfl
+      simp only [uncurry_apply_pair, branch_ok', bind_ok]
+      obtain ⟨a, hra, har, hfin, source⟩ := hok val rfl
       have hs2 := gv_instanceRep_ext (heapExtends_trans hS1.stp.ext hS2.stp.ext) hs
-      step with gv_instance_path hs2 as ⟨base, hbase⟩
+      step with with_call (gv_instance_path hs2) as ⟨base,baseCall, hbase⟩
       obtain ⟨path, heap3, hpush, hpath, hS3⟩ := ws_path_pushR (s := .Application n)
         (g := .application n.val) hf hwe hS2.stp.wf hS2.small hS2.wl hroom hbase ⟨rfl, hn⟩ hUk
       rw [hpush, bind_ok]
-      have hra3 := repRep_mono hS3.stp.ext hra
-      step with insts_of_spec hra3 as ⟨js, hjs, hjsl⟩
+      have hra3 := repRep_mono hS3.stp.ext hra.1
+      step with with_call (insts_of_spec hra3) as ⟨js,instances, hjs, hjsl⟩
       have hp3 := gv_placeRep_ext (heapExtends_trans hS2.stp.ext hS3.stp.ext) hp
-      step with id_W hf hwe hS3.stp.wf hS3.small hS3.wl hp3 hUp hroom as ⟨pid, W4, ps4, hpid, hS4⟩
+      step with with_call (id_W hf hwe hS3.stp.wf hS3.small hS3.wl hp3 hUp hroom) as ⟨pid, W4,idCall, ps4, hpid, hS4⟩
       have hsr4 : ReadsOk ps4 s.reads := readsOk_mono (hS2.stp.pre.trans hS4.stp.pre) hsr
       have hL4 := wl_cells_places hf hS4.wl hS4.stp.wf
-      refine spec_bind (app_loop_spec hS3.stp.wf W4 hsr4 hpath hjs hpid (by omega)) ?_
-      rintro _ ⟨out, rfl, hrs, hrd, hin, hcov, hlen⟩
+      refine spec_bind (with_call (app_loop_spec hS3.stp.wf W4 hsr4 hpath hjs hpid (by omega))) ?_
+      rintro _ ⟨loopCall,out, rfl, hrs, hrd, hin, hcov, hlen⟩
       show (ok (core.result.Result.Ok out, W4, heap3) : Result _) ⦃ _ ⦄
       rw [spec_ok]
-      refine ⟨?_, fun r hr y hy => ?_⟩
+      have one := apply_insts_le_one hev (repRep_insts_nodup hS3.stp.wf hra3)
+        (fun J hJ => (har.insts J).mpr hJ)
+      have jsOne := hjs.length_eq.le.trans one
+      have hone := hlen.trans jsOne
+      refine ⟨fun plan => ?_, ?_, fun r hr y hy => ?_⟩
+      · have c2 := walkCounts plan hf hS2.wl hS2.stp.wf
+        have c4 := walkCounts plan hf hS4.wl hS4.stp.wf
+        exact ⟨d,defCall,.inr ⟨owner,e,frame,heap1,lookup,hfr,val,W2,heap2,base,path,js,pid,
+          recallCall,⟨c2.1,nodes,ps2,a,c2.2,hra,_,source⟩,baseCall,hpush,instances,idCall,loopCall,jsOne,
+          hone,fun x hx => ⟨ps4,c4.2,hrs x hx⟩⟩⟩
       rotate_left
       · injection hr with hr
         subst hr
@@ -113,11 +125,6 @@ theorem app_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
       intro r hr
       injection hr with hr
       subst hr
-      have hone : out.val.length ≤ 1 := by
-        have hJs := apply_insts_le_one hev (repRep_insts_nodup hS3.stp.wf hra3)
-          (fun J hJ => (har.insts J).mpr hJ)
-        have := hjs.length_eq
-        omega
       refine ⟨⟨hrs, fun y hy => ?_, fun J hJ => ?_⟩, hlen.trans hjsl, hone, fun y hy ρ => ?_⟩
       · obtain ⟨J, hJ, hJm, hJp⟩ := hin y hy
         refine ⟨J, hJ, l, x, hev, (har.insts J).mpr hJm, ?_⟩
@@ -207,10 +214,11 @@ theorem app_step_loop_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) 
       W0.ctx.request W0.kind W0.rows_limit W0.depth_limit W0.table W0.canon W0.swaps W0.finished
       W0.waiting W0.asked W0.wanted W0.runs W0.gives W0.classes W0.reached W0.renamer W0.depths
       W0.globals W0.global_sets heap0 states n (alloc.vec.Vec.new _) index none 0#usize
-      ⦃ AppStepDoneL nodes P A N U heapB w wid T rs W0 heap0 ps0 states.val n.val ⦄ := by
+      ⦃ q => (P.queryRoom A N ≤ roomCap → KeyAppPath AppRun MergeRun W0 heap0 states n index q) ∧
+        AppStepDoneL nodes P A N U heapB w wid T rs W0 heap0 ps0 states.val n.val q ⦄ := by
   have hmax : states.val.length ≤ Usize.max := states.property
   unfold eval.query.world.World.app_step_loop
-  apply loop.spec_decr_nat
+  apply plannedHistory
     (measure := fun q => if (wx q).2.2.2.1.isSome then 0
       else states.val.length + 1 - (wx q).2.2.2.2.val)
     (inv := AppStepInvL nodes P A N U heapB w wid T rs W0 heap0 ps0 states.val n.val)
@@ -222,6 +230,7 @@ theorem app_step_loop_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) 
     | some p =>
       simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
         spec_ok]
+      refine ⟨fun _ => ⟨W1,heap1,next,idx,some p,k,rfl,.inl ⟨.inl rfl,rfl⟩⟩,?_⟩
       exact ⟨W1, heap1, next, some p, ps1, rfl, hS1, hrs, hsnd, fun h => (nomatch h), hneed,
         hnl, rdSound_imp (fun J ρ h => sq_mono hk h) hsd, fun h => (nomatch h)⟩
     | none =>
@@ -235,8 +244,9 @@ theorem app_step_loop_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) 
         obtain ⟨I, hI⟩ := hst y hym
         have hI1' := gv_instanceRep_ext hS1.stp.ext hI
         have hc1 : WCtx nodes W1.ctx w := hS1.stp.ctx ▸ hc
-        step with app_children_W E h64 hf hwe hc1 hS1.stp.wf hS1.small hS1.wl hI1'
-          (readsOk_mono hS1.stp.pre (hsr y hym)) hn hroom (hU y hym I hI) as ⟨r3, W2, heap2, hpost⟩
+        step with (with_call (app_children_W E h64 hf hwe hc1 hS1.stp.wf hS1.small hS1.wl hI1'
+          (readsOk_mono hS1.stp.pre (hsr y hym)) hn hroom (hU y hym I hI))) as
+        ⟨r3, W2, heap2, child, trace, hpost⟩
         obtain ⟨ps2, hS2, hok, herr⟩ := hpost
         dsimp only at hS2 hok herr
         have hext : HeapExtends heap1 heap2 := hS2.stp.ext
@@ -250,8 +260,8 @@ theorem app_step_loop_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) 
         | Ok c =>
           obtain ⟨⟨hcr, hcs, hcc⟩, hcl2, -, hcrd⟩ := hok c rfl
           dsimp only
-          step with merge_spec next idx c hI1 (readsAll_mono hS2.stp.pre hrs) hcr (by omega) as
-            ⟨r4, hI2, hrs2, hset2, hlen2, hrdi2⟩
+          step with (with_call (merge_spec next idx c hI1 (readsAll_mono hS2.stp.pre hrs) hcr (by omega))) as
+            ⟨r4, mergeCall, hI2, hrs2, hset2, hlen2, hrdi2⟩
           obtain ⟨next2, idx2⟩ := r4
           dsimp only at hI2 hrs2 hset2 hlen2
           show (do
@@ -281,9 +291,17 @@ theorem app_step_loop_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) 
               SQ nodes heap0 ps0 states.val (AppP w n.val) k.val J ρ ∨
                 AppRd w I n.val (Holds ps0 y.reads) J ρ := fun J ρ => by
             rw [hk2']; exact sq_succ hy hI
+          have nextLength : next2.val.length ≤ heap2.cells.val.length := states_length hI2 fun x hx => by
+              obtain ⟨J, hJ, -⟩ := hsnd2 x hx
+              exact ⟨J, hJ⟩
+          refine ⟨fun plan => ?_,?_⟩
+          · obtain ⟨cells,places⟩ := walkCounts plan hf hS2.wl hS2.stp.wf
+            exact ⟨W1,heap1,next,idx,none,k,rfl,.inr ⟨y,.Ok c,W2,heap2,k2,hy,child,trace plan,
+              next2,idx2,⟨mergeCall,nextLength.trans cells,ps2,places,hI1,
+                readsAll_mono hS2.stp.pre hrs,hcr⟩,rfl⟩⟩
           refine ⟨⟨W2, heap2, next2, idx2, none, k2, ps2, rfl, by omega, hS1.trans hS2,
             hI2, hrs2, hsnd2, fun _ k' x I' J hk' hx hxI hJ => ?_,
-            fun p hp => (nomatch hp), ?_,
+            fun p hp => (nomatch hp), nextLength,
             rdSound_imp (fun J ρ h => (hsucc J ρ).mpr h) (rdSound_merge hrdi2 hset2 hsd1 hcS),
             fun _ => rdComplete_imp (fun J ρ h => (hsucc J ρ).mp h)
               (rdComplete_merge hrdi2 hcp1 hcC)⟩, ?_⟩
@@ -300,9 +318,6 @@ theorem app_step_loop_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) 
               obtain ⟨z, hz, hzJ⟩ := hcc J hJ
               obtain ⟨y', hy', e⟩ := hm2 z (Or.inr hz)
               exact ⟨y', hy', e ▸ hzJ⟩
-          · exact states_length hI2 fun x hx => by
-              obtain ⟨J, hJ, -⟩ := hsnd2 x hx
-              exact ⟨J, hJ⟩
           · show (if (none : Option eval.outcome.Place).isSome = true then 0
               else states.val.length + 1 - k2.val) < (if (none : Option eval.outcome.Place).isSome = true
               then 0 else states.val.length + 1 - k.val)
@@ -316,6 +331,8 @@ theorem app_step_loop_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) 
             let k2 ← k + 1#usize
             ok (cont (tup W2 (heap2, next, idx, some q, k2)))) ⦃ _ ⦄
           rw [hk2, bind_ok, spec_ok]
+          refine ⟨fun plan => ⟨W1,heap1,next,idx,none,k,rfl,
+            .inr ⟨y,.Err q,W2,heap2,k2,hy,child,trace plan,rfl⟩⟩,?_⟩
           refine ⟨⟨W2, heap2, next, idx, some q, k2, ps2, rfl, by omega, hS1.trans hS2,
             hI1, readsAll_mono hS2.stp.pre hrs, fun x hx => ?_,
             fun h => (nomatch h), fun p hp => ?_, by omega,
@@ -334,6 +351,7 @@ theorem app_step_loop_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) 
         have hke : k.val = states.val.length := by
           have : ¬ k.val < states.val.length := by simpa using hlt
           omega
+        refine ⟨fun _ => ⟨W1,heap1,next,idx,none,k,rfl,.inl ⟨.inr hlt,rfl⟩⟩,?_⟩
         refine ⟨W1, heap1, next, none, ps1, rfl, hS1, hrs, hsnd, fun _ I J hsI hJ => ?_,
           fun p hp => (nomatch hp), hnl, by rw [← hke]; exact hsd,
           fun h => (by rw [← hke]; exact hcp h)⟩
@@ -358,6 +376,7 @@ theorem app_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
     {n : Usize} (hn : n.val < nameLimit) (hroom : 4 * S P A N + 2 ≤ Usize.max)
     (hU : ∀ x ∈ states.val, ∀ I, InstanceRep nodes heap x.«instance».val I → AppCover U w T I n.val) :
     eval.query.world.World.app_step W heap states n ⦃ q =>
+      (P.queryRoom A N ≤ roomCap → KeyAppRun AppRun MergeRun W heap states n q) ∧
       WalkPostL nodes P A N U heapB w wid T rs W heap ps
         (fun heap' ps' (next : alloc.vec.Vec eval.query.world.Reached) =>
           Covers nodes heap' ps' (fun J => ∃ I, StateOf nodes heap states.val I ∧ AppOf w I n.val J)
@@ -368,13 +387,14 @@ theorem app_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
         (fun σ => ∃ I, StateOf nodes heap states.val I ∧ ∃ l e,
           w.ctx.evidence.application I.definition n.val = some (l, e) ∧ σ = ⟨I.frameOf l, e⟩) q ⦄ := by
   unfold eval.query.world.World.app_step
-  step with new_spec as ⟨index, hix, hwix⟩
+  step with (with_call new_spec) as ⟨index, fresh, hix, hwix⟩
   refine spec_bind (app_step_loop_W E h64 hf hwe hc hw hcs h hst hsr hn hroom hU hix hwix) ?_
-  rintro _ ⟨W', heap', next, need, ps', rfl, hS, hrs, hsnd, hcmp, hneed, hnl, hsd, hcp⟩
+  rintro _ ⟨path, W', heap', next, need, ps', rfl, hS, hrs, hsnd, hcmp, hneed, hnl, hsd, hcp⟩
   cases need with
   | none =>
     show (ok (core.result.Result.Ok next, W', heap') : Result _) ⦃ _ ⦄
     rw [spec_ok]
+    refine ⟨fun plan => ⟨index,next,none,fresh,path plan,rfl⟩,?_⟩
     refine ⟨ps', hS, fun r hr => ?_, fun e he => (by cases he)⟩
     injection hr with hr
     subst hr
@@ -382,6 +402,7 @@ theorem app_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
   | some q =>
     show (ok (core.result.Result.Err q, W', heap') : Result _) ⦃ _ ⦄
     rw [spec_ok]
+    refine ⟨fun plan => ⟨index,next,some q,fresh,path plan,rfl⟩,?_⟩
     refine ⟨ps', hS, fun r hr => (by cases hr), fun e he => ?_⟩
     injection he with he
     subst he

@@ -284,6 +284,11 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     (Lemma.Machine.GlobalBytes.passStorage h64 hCE M2.hctx rfl pendingGlobals)
   have reachesSpace := Lemma.Machine.GlobalBytes.retainedPass h64 pendingSpace.2.1
     (Lemma.Machine.GlobalBytes.passStorage h64 hCE M2.hctx rfl reachesGlobals)
+  have keyCalls : Lemma.Machine.GlobalBytes.KeyCalls ctx (c.widening A L) heap L := by
+    obtain rfl := hS.ann
+    apply Lemma.Machine.GlobalBytes.keyCalls h64 (env_widening hS) hwe (F.wctx hS _) hS.planned.hroom
+    rw [← hNr]
+    exact R.ok.walkRoom
   -- the run
   unfold eval.query
   rw [ho, bind_ok]
@@ -297,7 +302,7 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     ⟨last,depth,W0,cl1,W1,heap1,cl2,W2,heap2,W3,hW0e,hc1,hgn,hc2,hgk,
       bytes1.1,bytes1.2.2 _ hrep1,bytes2.1,bytes2.2.2 _ hrep2,hw1,hw2,hst1.ext,hst2.ext,hext3,
       pendingGraph.1,reachesGraph.1,sameW,c.widening A L,L,ps1,ps2,a1,a2,hrep1,hrep2,
-      ⟨e.place,hp,pendingSpace,reachesSpace⟩,storageN,storageK⟩,
+      ⟨e.place,hp,pendingSpace,reachesSpace⟩,keyCalls,storageN,storageK⟩,
     W0,depth,cl1,W1,heap1,ps1,T1,cl2,W2,heap2,ps2,T2,hW0e,hc1,hc2,hst1.state.rep,hst2.state.rep,
     hst2.pre,hst2.tpre,start1.emptyCharge (env_widening hS) met good region,
     pending,reaches,pendingGlobals,reachesGlobals,ready1,ready2⟩

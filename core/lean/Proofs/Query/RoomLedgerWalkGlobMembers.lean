@@ -78,7 +78,7 @@ theorem memPostL_none {W : eval.query.world.World} {heap : eval.heap.Heap} {ps :
 /-- **`World::first_rows` in the ledger** of the label `l` of a canonical instance `i` (`I`): when
 `lead`, its rows (`lead_rows`, `row_children_W` from a state that reads nothing) and its list in
 `mine`. -/
-theorem first_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : Place → Nat}
+theorem first_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (plan : P.queryRoom A N ≤ roomCap) {Dr : Place → Nat}
     (h64 : Usize.max = 2 ^ 64 - 1) (hf : UnivFits P A N U Dr heapB) (hwe : WfExprs nodes)
     {W : eval.query.world.World} (hc : WCtx nodes W.ctx w) {heap : eval.heap.Heap}
     (hreq : RequestRep heap W.ctx.request w.ctx.req) {ps : List Place}
@@ -87,23 +87,23 @@ theorem first_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
     (hl : l.val < nameLimit) (lead : Bool) {mine : eval.query.table.IdSet}
     (hmine : ReadsOk ps mine) (hroom : 4 * S P A N + 2 ≤ Usize.max)
     (hU : lead = true → RowsCover U w T I l.val) (hAI : ∃ κ rs, AInstanceAt w κ I rs) :
-    eval.query.world.World.first_rows W heap i l lead mine ⦃
-      GMemPostL nodes P A N U heapB w wid T rs W heap ps I l.val (lead = true) mine ⦄ := by
+    eval.query.world.World.first_rows W heap i l lead mine ⦃ fun q =>
+      FirstWork RowRun W heap i l lead mine q ∧ GMemPostL nodes P A N U heapB w wid T rs W heap ps I l.val (lead = true) mine q ⦄ := by
   unfold eval.query.world.World.first_rows
   cases lead with
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-    exact memPostL_none (by simp) hw h hcs hmine
+    exact ⟨.inl ⟨rfl,rfl⟩,memPostL_none (by simp) hw h hcs hmine⟩
   | true =>
     simp only [↓reduceIte]
     have hU' := hU rfl
-    step with rows_place_W hf hwe hc.nodes hc.agree hw hcs h hreq hI hl hroom hU' as
-      ⟨o, heap1, hS1, hRP⟩
+    step with with_call (rows_place_W hf hwe hc.nodes hc.agree hw hcs h hreq hI hl hroom hU') as
+      ⟨o, heap1, placeCall,hS1, hRP⟩
     cases o with
     | none =>
       dsimp only
       rw [spec_ok]
-      refine ⟨ps, hS1, fun r hr => ?_, fun e he => (by cases he)⟩
+      refine ⟨.inr (.inl ⟨_,rfl,placeCall,rfl⟩),ps, hS1, fun r hr => ?_, fun e he => (by cases he)⟩
       injection hr with hr
       subst hr
       refine ⟨⟨fun x hx => by simp at hx, fun x hx => by simp at hx, fun J hJ => ?_⟩, by simp,
@@ -124,30 +124,31 @@ theorem first_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
       have hπU : WalkSlot U ⟨I.frame l.val, m.expr⟩ := (hU'.2 D m hD hm hRR).2
       unfold eval.query.world.World.lead_rows
       have hmine1 := readsOk_mono hS1.stp.pre hmine
-      refine spec_bind (insert_id_W hf hwe hS1.stp.wf hS1.small hS1.wl hpp hπU hmine1 hroom) ?_
-      rintro ⟨W2, mine2⟩ ⟨ps2, hS2, hro, j, xs, xs', hxs, hxs', hj, hmem⟩
+      refine spec_bind (with_call (insert_id_W hf hwe hS1.stp.wf hS1.small hS1.wl hpp hπU hmine1 hroom)) ?_
+      rintro ⟨W2, mine2⟩ ⟨ins,ps2, hS2, hro, j, xs, xs', hxs, hxs', hj, hmem⟩
       dsimp only at hS2 hro hxs' hj
       have hmine2 : ∀ ρ, Holds ps2 mine2 ρ ↔ Holds ps mine ρ ∨ ρ = ⟨I.frame l.val, m.expr⟩ :=
         fun ρ => by
           rw [holds_insert (s := mine2) (a := mine)
             (fun x => by rw [idsOf_eq hxs', idsOf_eq hxs]; exact hmem x) hj,
             holds_iff (hS1.trans hS2).stp.pre hmine]
-      refine spec_bind idSet_new_spec ?_
-      intro is his
+      refine spec_bind (with_call idSet_new_spec) ?_
+      rintro is ⟨fresh,his⟩
       have hI2 := gv_instanceRep_ext (hS1.trans hS2).stp.ext hI
       have hc2 : WCtx nodes W2.ctx w := by rw [hS2.stp.ctx, hS1.stp.ctx]; exact hc
       have hreq2 : RequestRep heap1 W2.ctx.request w.ctx.req := by
         rw [hS2.stp.ctx, hS1.stp.ctx]
         exact gv_requestRep_ext (heapExtends_trans hS1.stp.ext hS2.stp.ext) hreq
-      refine spec_bind (row_children_W E h64 hf hwe hc2
+      refine spec_bind (with_call (row_children_W E h64 hf hwe hc2
         (s := { «instance» := i, reads := is }) hreq2 hS2.stp.wf hS2.small hS2.wl hI2
-        ⟨[], his, by simp⟩ hl none hroom hU' hAI) ?_
-      rintro ⟨r, W3, heap3⟩ ⟨⟨ps3, hS3, hok, herr⟩, hrf⟩
+        ⟨[], his, by simp⟩ hl none hroom hU' hAI)) ?_
+      rintro ⟨r, W3, heap3⟩ ⟨rowCall,run,⟨ps3, hS3, hok, herr⟩, hrf⟩
       dsimp only at hS3 hok herr hrf
       show (ok (r, W3, heap3, mine2) : Result _) ⦃ _ ⦄
       rw [spec_ok]
       have hS := (hS1.trans hS2).trans hS3
-      refine ⟨ps3, hS, fun r' hr' => ?_, fun e he => ?_⟩
+      refine ⟨.inr (.inr ⟨lp,heap1,W2,is,rfl,placeCall,ins,fresh,rowCall,run plan⟩),
+        ps3, hS, fun r' hr' => ?_, fun e he => ?_⟩
       · subst hr'
         obtain ⟨⟨hrs, hsnd, hcmp⟩, hlen, hrd, hcm, Js, hJnd, hJl, hJs⟩ := hok _ rfl
         refine ⟨⟨hrs, fun y hy => ?_, fun J hJ => hcmp J hJ.2⟩, hlen,
@@ -176,7 +177,7 @@ theorem first_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
 
 /-- **`World::global_rows` in the ledger** of the member at `mi` (`mm`) of the definition `D` of a
 canonical instance `i` (`I`). -/
-theorem global_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : Place → Nat}
+theorem global_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (plan : P.queryRoom A N ≤ roomCap) {Dr : Place → Nat}
     (h64 : Usize.max = 2 ^ 64 - 1) (hf : UnivFits P A N U Dr heapB) (hwe : WfExprs nodes)
     {W : eval.query.world.World} (hc : WCtx nodes W.ctx w) {heap : eval.heap.Heap}
     (hreq : RequestRep heap W.ctx.request w.ctx.req) {ps : List Place}
@@ -188,15 +189,16 @@ theorem global_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
     (hroom : 4 * S P A N + 2 ≤ Usize.max)
     (hU : MemGo leads.val atSite D mi.val mm → RowsCover U w T I mm.label)
     (hAI : ∃ κ rs, AInstanceAt w κ I rs) :
-    eval.query.world.World.global_rows W heap i mi atSite leads mine ⦃
+    eval.query.world.World.global_rows W heap i mi atSite leads mine ⦃ fun q =>
+      MemberWork RowRun W heap i mi atSite leads mine q ∧
       GMemPostL nodes P A N U heapB w wid T rs W heap ps I mm.label
-        (MemGo leads.val atSite D mi.val mm) mine ⦄ := by
+        (MemGo leads.val atSite D mi.val mm) mine q ⦄ := by
   unfold eval.query.world.World.global_rows
-  step with gv_instance_definition hI as ⟨d, hd⟩
+  step with with_call (gv_instance_definition hI) as ⟨d, defCall,hd⟩
   have hD' : w.ctx.prog.definitions[d.val]? = some D := by rw [hd.1]; exact hD
   have hmi : mi.val < D.members.length := (List.getElem?_eq_some_iff.mp hmm).1
-  refine spec_bind (member_at_spec hc.agree.prog hc.agree.tables d mi hD' hmi leads) ?_
-  rintro ⟨label, lead, first⟩ ⟨mm', hmm', hlab, hlead, hfirst⟩
+  refine spec_bind (with_call (member_at_spec hc.agree.prog hc.agree.tables d mi hD' hmi leads)) ?_
+  rintro ⟨label, lead, first⟩ ⟨memberCall,mm', hmm', hlab, hlead, hfirst⟩
   rw [hmm] at hmm'
   cases hmm'
   dsimp only at hlab hlead hfirst ⊢
@@ -210,7 +212,7 @@ theorem global_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
       else W.first_rows heap i label false mine)
       else ok (core.result.Result.Ok (alloc.vec.Vec.new _), W, heap, mine)) ⦃ _ ⦄
     simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-    refine memPostL_none (fun hG => ?_) hw h hcs hmine
+    refine ⟨⟨_,_,_,_,defCall,memberCall,.inl ⟨rfl,rfl⟩⟩,memPostL_none (fun hG => ?_) hw h hcs hmine⟩
     exact absurd (hfirst.mpr hG.2.2) (by simp)
   | true =>
     show (if true = true then (if atSite = true then W.first_rows heap i label lead mine
@@ -221,16 +223,18 @@ theorem global_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
     | true =>
       have hU' : lead = true → RowsCover U w T I label.val := fun hle => by
         rw [hlab]; exact hU ⟨rfl, hlead.mp hle, hfirst.mp rfl⟩
-      refine spec_mono (first_rows_L E h64 hf hwe hc hreq hw hcs h hI hlv lead hmine hroom hU'
+      refine spec_mono (first_rows_L E plan h64 hf hwe hc hreq hw hcs h hI hlv lead hmine hroom hU'
         hAI) ?_
-      intro q hq
+      rintro q ⟨work,hq⟩
+      refine ⟨⟨_,_,_,_,defCall,memberCall,.inr ⟨rfl,work⟩⟩,?_⟩
       rw [hcast] at hq
       refine memPostL_congr ?_ hq
       exact ⟨fun h => ⟨rfl, hlead.mp h, hfirst.mp rfl⟩, fun h => hlead.mpr h.2.1⟩
     | false =>
-      refine spec_mono (first_rows_L E h64 hf hwe hc hreq hw hcs h hI hlv false hmine hroom
+      refine spec_mono (first_rows_L E plan h64 hf hwe hc hreq hw hcs h hI hlv false hmine hroom
         (fun hle => by cases hle) hAI) ?_
-      intro q hq
+      rintro q ⟨work,hq⟩
+      refine ⟨⟨_,_,_,_,defCall,memberCall,.inr ⟨rfl,work⟩⟩,?_⟩
       rw [hcast] at hq
       refine memPostL_congr ?_ hq
       exact ⟨fun h => absurd h (by simp), fun h => absurd h.1 (by simp)⟩
@@ -263,19 +267,6 @@ theorem memRows_le (E : Demand.Env w A L) {I : Instance} (hWI : WalkInst w I) {D
     have := rowInsts_le E hai hs hD (member_of_memGo hmm hgo) hty hg hnd
       (fun J' hJ' => (hJs J' hJ').2)
     simpa [hrl] using this
-
-/-- Successful turns before the member at index k. Both mutable buffers
-start at the arguments of the generated loop. -/
-inductive RowPrefix (W : eval.query.world.World) (h : eval.heap.Heap) (i : Usize)
-    (site : Bool) (leads : Slice Bool) (initial : eval.query.table.IdSet) (count : Usize) :
-    eval.query.world.World → eval.heap.Heap → eval.query.table.IdSet →
-    alloc.vec.Vec eval.query.world.Reached → Usize → Prop where
-  | start : RowPrefix W h i site leads initial count W h initial (alloc.vec.Vec.new _) 0#usize
-  | next {V hv prior rows k X hx mine val out j} :
-      RowPrefix W h i site leads initial count V hv prior rows k →
-      k < count → V.global_rows hv i k site leads prior = ok (.Ok val,X,hx,mine) →
-      eval.query.world.push_reached rows val.deref = ok out → k + 1#usize = ok j →
-      RowPrefix W h i site leads initial count X hx mine out j
 
 /-- The invariant of the loop of `global_member_rows` in the ledger. -/
 def MRInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : Nat) (U : WalkBudget)
@@ -323,7 +314,7 @@ def MRPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : 
 /-- **The loop of `World::global_member_rows` in the ledger**: over the members of the definition
 `D` of a canonical instance `i` (`I`, a walked instance), the rows of each member walked
 (`global_rows_L`), at most `N + 1` per list of rows, or the place one of them needs. -/
-theorem global_member_rows_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
+theorem global_member_rows_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (plan : P.queryRoom A N ≤ roomCap)
     {Dr : Place → Nat} (h64 : Usize.max = 2 ^ 64 - 1) (hf : UnivFits P A N U Dr heapB)
     (hwe : WfExprs nodes) {W0 : eval.query.world.World} (hc : WCtx nodes W0.ctx w)
     {heap0 : eval.heap.Heap} (hreq : RequestRep heap0 W0.ctx.request w.ctx.req) {ps0 : List Place}
@@ -339,18 +330,26 @@ theorem global_member_rows_loop_L {A' : Annotations} {L : Limits} (E : Demand.En
     (hU : ∀ mi mm, D.members[mi]? = some mm → MemGo leads.val atSite D mi mm →
       RowsCover U w T I mm.label) :
     eval.query.world.World.global_member_rows_loop W0 heap0 i atSite leads mine0
-      (alloc.vec.Vec.new _) count 0#usize ⦃
-      MRPostL nodes P A N U heapB w wid T rs L.rows i d leads atSite D I W0 heap0 ps0 mine0 ⦄ := by
+      (alloc.vec.Vec.new _) count 0#usize ⦃ fun q =>
+      MemberHistory W0 heap0 i atSite leads mine0 count
+          (rowLists w.ctx.prog I.definition * (L.rows + 1)) q ∧
+      MRPostL nodes P A N U heapB w wid T rs L.rows i d leads atSite D I W0 heap0 ps0 mine0 q ⦄ := by
   set NM := D.members.length with hNM
   have hAI : ∃ κ rs, AInstanceAt w κ I rs := ⟨_, hWI.1⟩
   have hRL := rowLists_eq hD
   unfold eval.query.world.World.global_member_rows_loop
-  apply loop.spec_decr_nat
+  apply Lemma.Machine.history
     (measure := fun q : eval.query.world.World × eval.heap.Heap × eval.query.table.IdSet ×
       alloc.vec.Vec eval.query.world.Reached × Usize => NM + 1 - q.2.2.2.2.val)
     (inv := MRInvL nodes P A N U heapB w wid T rs L.rows i count leads atSite D I W0 heap0 ps0 mine0)
   · rintro ⟨W, heap, mine, ch, k⟩ ⟨ps, hk, hS, hcl, prefixRows, hrs, hsnd, hcmR, hcmp, hfin, hro, hH⟩
     dsimp only at hk hS hcl prefixRows hrs hsnd hcmR hcmp hfin hro hH ⊢
+    have capReads := (walkCounts plan hf hS.wl hS.stp.wf).2
+    have readNow : SmallReads mine := ⟨ps,capReads,hro⟩
+    have part : PartialReads (rowLists w.ctx.prog I.definition * (L.rows + 1)) ch := by
+      rw [hRL]
+      exact ⟨hcl.trans (Nat.mul_le_mul_right _ ((List.take_sublist _ _).filter _).length_le),
+        ps,capReads,hrs⟩
     unfold eval.query.world.World.global_member_rows_loop.body
     by_cases hlt : k < count
     · simp only [hlt, ↓reduceIte]
@@ -360,16 +359,16 @@ theorem global_member_rows_loop_L {A' : Annotations} {L : Limits} (E : Demand.En
       have hreq' : RequestRep heap W.ctx.request w.ctx.req := by
         rw [hS.stp.ctx]; exact gv_requestRep_ext hS.stp.ext hreq
       have hI' := gv_instanceRep_ext hS.stp.ext hI
-      refine spec_bind (with_call (global_rows_L E h64 hf hwe hc' hreq' hS.stp.wf hS.small hS.wl hI' hD hmm
+      refine spec_bind (with_call (global_rows_L E plan h64 hf hwe hc' hreq' hS.stp.wf hS.small hS.wl hI' hD hmm
         (hnl mm (List.mem_of_getElem? hmm)) atSite leads hro hroom (hU k.val mm hmm) hAI)) ?_
-      rintro ⟨r, W1, heap1, mine1⟩ ⟨rowCall,ps1, hS1, hok, herr⟩
+      rintro ⟨r, W1, heap1, mine1⟩ ⟨rowCall,work,ps1, hS1, hok, herr⟩
       dsimp only at hS1 hok herr ⊢
       cases r with
       | Err e =>
         simp only [uncurry_apply_pair]
         rw [branch_err', bind_ok]
         simp only [from_residual_err', bind_ok, spec_ok]
-        refine ⟨ps1, hS.trans hS1, fun o ho => (by cases ho), fun e' he' => ?_⟩
+        refine ⟨⟨prefixRows,readNow,part,.inr ⟨_,_,_,_,rowCall,work,rfl⟩⟩,ps1, hS.trans hS1, fun o ho => (by cases ho), fun e' he' => ?_⟩
         injection he' with he'
         subst he'
         obtain ⟨mineOk,σ, hσ, hgo, hdem, hu⟩ := herr e rfl
@@ -411,7 +410,8 @@ theorem global_member_rows_loop_L {A' : Annotations} {L : Limits} (E : Demand.En
             D'.member mm.label = some m → D.member mm.label = some m := by
           intro D' m h1 h2; rw [hD] at h1; cases h1; exact h2
         have hrsch : ∀ y ∈ ch.val, ReadsOk ps y.reads := hrs
-        refine ⟨⟨ps1, by dsimp only; omega, hS.trans hS1, ?_, prefixRows.next hlt rowCall push hk2, ?_, ?_, ?_, ?_, ?_, hro1, ?_⟩,
+        refine ⟨⟨prefixRows,readNow,part,.inr ⟨_,_,_,_,rowCall,work,ch1,k2,push,rfl⟩⟩,
+          ⟨ps1, by dsimp only; omega, hS.trans hS1, ?_, prefixRows.next hlt rowCall push hk2, ?_, ?_, ?_, ?_, ?_, hro1, ?_⟩,
           by dsimp only; omega⟩
         · -- the count
           show ch1.val.length ≤ _
@@ -485,7 +485,7 @@ theorem global_member_rows_loop_L {A' : Annotations} {L : Limits} (E : Demand.En
         omega
       rw [hie] at hcl hsnd hcmR hcmp hH
       rw [List.take_of_length_le (by omega)] at hcl
-      refine ⟨ps, hS, fun o ho => ?_, fun e he => (by cases he)⟩
+      refine ⟨⟨prefixRows,readNow,part,.inl hlt⟩,ps, hS, fun o ho => ?_, fun e he => (by cases he)⟩
       injection ho with ho
       subst ho
       exact ⟨hcl, hrs, hsnd, hcmR, hcmp, hfin, hro, hH⟩
@@ -499,7 +499,7 @@ theorem global_member_rows_loop_L {A' : Annotations} {L : Limits} (E : Demand.En
       simp at hmi
 
 /-- **`World::global_member_rows` in the ledger** (`global_member_rows_loop_L`). -/
-theorem global_member_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
+theorem global_member_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (plan : P.queryRoom A N ≤ roomCap)
     {Dr : Place → Nat} (h64 : Usize.max = 2 ^ 64 - 1) (hf : UnivFits P A N U Dr heapB)
     (hwe : WfExprs nodes) {W0 : eval.query.world.World} (hc : WCtx nodes W0.ctx w)
     {heap0 : eval.heap.Heap} (hreq : RequestRep heap0 W0.ctx.request w.ctx.req) {ps0 : List Place}
@@ -514,13 +514,17 @@ theorem global_member_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A
     (hcap : rowLists w.ctx.prog I.definition * (L.rows + 1) + 2 * S P A N + 2 ≤ Usize.max)
     (hU : ∀ mi mm, D.members[mi]? = some mm → MemGo leads.val atSite D mi mm →
       RowsCover U w T I mm.label) :
-    eval.query.world.World.global_member_rows W0 heap0 i d atSite leads mine0 ⦃
-      MRPostL nodes P A N U heapB w wid T rs L.rows i d leads atSite D I W0 heap0 ps0 mine0 ⦄ := by
+    eval.query.world.World.global_member_rows W0 heap0 i d atSite leads mine0 ⦃ fun q =>
+      (∃ count, eval.query.world.member_count W0.ctx d = ok count ∧
+        MemberHistory W0 heap0 i atSite leads mine0 count
+          (rowLists w.ctx.prog I.definition * (L.rows + 1)) q) ∧
+      MRPostL nodes P A N U heapB w wid T rs L.rows i d leads atSite D I W0 heap0 ps0 mine0 q ⦄ := by
   unfold eval.query.world.World.global_member_rows
   have hD' : w.ctx.prog.definitions[d.val]? = some D := by rw [hd]; exact hD
   refine spec_bind (with_call (member_count_spec hc.agree.prog d hD')) ?_
   rintro count ⟨countCall,hcount⟩
-  exact global_member_rows_loop_L E h64 hf hwe hc hreq hw0 hcs0 h0 hI hWI hD hnl atSite leads
-    hmine0 countCall hcount hroom hcap hU
+  refine spec_mono (global_member_rows_loop_L E plan h64 hf hwe hc hreq hw0 hcs0 h0 hI hWI hD hnl atSite leads
+    hmine0 countCall hcount hroom hcap hU) ?_
+  exact fun _ post => ⟨⟨count,countCall,post.1⟩,post.2⟩
 
 end Lemma.Link.QueryWorld

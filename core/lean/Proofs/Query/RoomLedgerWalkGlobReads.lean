@@ -173,6 +173,7 @@ under the roots the global reads meet). Premises: the planner facts of
 every canonical instance the walk may meet covered (`WalkGCover`, for the units of the member), and
 the room of the walk (`Ins + Gst + 2 S + 4`). -/
 theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
+    (plan : Λ.P.queryRoom Λ.A Λ.N ≤ roomCap)
     {r : Key → Option ReqVal} (hrq : ∀ k v, w.ctx.req k = some v → r k = some v)
     (hrr : ReqRowsIn r L.rows)
     (hc : WCtx nodes ctx w) (hpr : WfProgram ctx.program) (hann : AnnRep ctx.annotations w.ctx.prog w.ctx.ann)
@@ -352,7 +353,7 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
         rwa [Lemma.Proofs.deref_val] at this
       have hlen' : (alloc.vec.Vec.deref leads).val.length = w.ctx.prog.definitions.length := by
         rw [Lemma.Proofs.deref_val, hll, Lemma.Proofs.deref_val, hel]
-      obtain ⟨R, hR, trace, hpost⟩ := spec_imp_exists (global_walk_L hn E hrq hrr h64 hf (rs := rs)
+      obtain ⟨R, hR, trace, hpost⟩ := spec_imp_exists (global_walk_L hn E plan hrq hrr h64 hf (rs := rs)
         hc hreq1 hsite hGM hGc hReach hok' hall (alloc.vec.Vec.deref units) hu' hne'
         (fun sd => by rw [Lemma.Proofs.deref_val]; exact unitsOk_of hc hu sd)
         (alloc.vec.Vec.deref leads) hleads' hlen' (hcov _ hu') _ _ hroom hNE

@@ -57,22 +57,30 @@ theorem zero_to_one_W {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB)
     worldRep_mono he h.rep⟩, fun _ h => Or.inl h, fun _ _ h => h,
     ⟨⟨_, worldLedger_heap h he hl'⟩,fund⟩, hsm hcs, .refl ..⟩⟩
 
+def ChildStart (W : eval.query.world.World) (h : eval.heap.Heap) (i d : Usize)
+    (h1 : eval.heap.Heap) (site : Option Usize) : Prop :=
+  ∃ path one, eval.cells.instance_definition h i = ok d ∧ eval.cells.instance_path h i = ok path ∧
+    eval.query.canon.zero_to_one h path = ok (one,h1) ∧ W.ctx.site h1 one = ok site
+
 /-- The application vector is still live during the row pass. Preserve both
 allocations even when a child demand aborts the caller before push_reached. -/
-def ChildParts (ps : List Place) (budget : Nat) (W : eval.query.world.World)
+def ChildParts (ps : List Place) (budget : Nat) (W : eval.query.world.World) (h : eval.heap.Heap)
     (i : Usize) (units : Slice (Usize × Usize × Usize)) (leads : Slice Bool)
     (initial : eval.query.table.IdSet)
     (q : core.result.Result (alloc.vec.Vec eval.query.world.Reached) eval.outcome.Place ×
       eval.query.world.World × eval.heap.Heap × eval.query.table.IdSet) : Prop :=
   ∃ h1 site V h2 sizes d empty status X h3 apps,
-    W.own_sizes h1 i site units initial = ok (V,h2,sizes) ∧
+    ChildStart W h i d h1 site ∧ W.own_sizes h1 i site units initial = ok (V,h2,sizes) ∧
     eval.query.table.IdSet.new = ok empty ∧
     V.global_apps h2 d ⟨i,empty⟩ leads (alloc.vec.Vec.new _) = ok (status,X,h3,apps) ∧
+    (∃ n, n ≤ budget ∧ AppHistory V h2 d ⟨i,empty⟩ leads n (status,X,h3,apps)) ∧
     ReadsOk ps sizes ∧ ReadsAll ps apps.val ∧ ReadsOk ps q.2.2.2 ∧
     match status with
     | .Err e => apps.val.length ≤ budget ∧ q = (.Err e,X,h3,sizes)
     | .Ok _ => ∃ atSite res, ∃ rows : alloc.vec.Vec eval.query.world.Reached,
-        X.global_member_rows h3 i d atSite leads sizes = ok (res,q.2.1,q.2.2.1,q.2.2.2) ∧
+        atSite = site.isSome ∧ X.global_member_rows h3 i d atSite leads sizes = ok (res,q.2.1,q.2.2.1,q.2.2.2) ∧
+        (∃ n, n ≤ budget ∧ ∃ count, eval.query.world.member_count X.ctx d = ok count ∧
+          MemberHistory X h3 i atSite leads sizes count n (res,q.2.1,q.2.2.1,q.2.2.2)) ∧
         apps.val.length + rows.val.length ≤ budget ∧ ReadsAll ps rows.val ∧
         match res with
         | .Err e => q.1 = .Err e ∧ RowStop X h3 i d atSite leads sizes ps q rows
@@ -123,6 +131,7 @@ members walked, each reading finished places, and all of them, at most
 `appsOf + rowLists * (N + 1)`; in `mine` its size places and the lists of its members walked; or a
 place needed. -/
 theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
+    (plan : P.queryRoom A N ≤ roomCap)
     {Dr : Place → Nat} (h64 : Usize.max = 2 ^ 64 - 1) (hf : UnivFits P A N U Dr heapB)
     (hwe : WfExprs nodes) {W : eval.query.world.World} (hc : WCtx nodes W.ctx w)
     (hsite : SiteSpec nodes W.ctx w) {heap : eval.heap.Heap}
@@ -149,7 +158,7 @@ theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
     (hZ : ZCover U T I.path) :
     eval.query.world.World.global_children W heap i units leads mine ⦃
       fun q => ∃ ps', ChildParts ps' (appsOf w.ctx.prog A' I.definition +
-        rowLists w.ctx.prog I.definition * (L.rows + 1)) W i units leads mine q ∧
+        rowLists w.ctx.prog I.definition * (L.rows + 1)) W heap i units leads mine q ∧
       ps'.length ≤ Pid P A N ∧ GChildrenPostL nodes P A N U heapB w wid T rs A' L.rows leads.val units.val D I
         W.ctx.tables.application_of.entries.val.length W heap ps mine q ⦄ := by
   have slots {V h' xs} (state : WalkState nodes P A N U heapB w wid T rs V h' xs) :
@@ -157,13 +166,15 @@ theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
     (length_le_card state.1.choose_spec.ledger.psNodup state.1.choose_spec.ledger.places).trans hf.places
   have hroom4 : 4 * S P A N + 2 ≤ Usize.max := by omega
   unfold eval.query.world.World.global_children
-  step with gv_instance_definition hI as ⟨d, hd⟩
-  step with gv_instance_path hI as ⟨path, hpath⟩
-  refine spec_bind (zero_to_one_W hf hw hcs h hroom4 path hpath hZ) ?_
-  rintro ⟨one, heap1⟩ ⟨hone, hS1⟩
+  step with (with_call (gv_instance_definition hI)) as ⟨d, defCall, hd⟩
+  step with (with_call (gv_instance_path hI)) as ⟨path, pathCall, hpath⟩
+  refine spec_bind (with_call (zero_to_one_W hf hw hcs h hroom4 path hpath hZ)) ?_
+  rintro ⟨one, heap1⟩ ⟨zeroCall, hone, hS1⟩
   have hw1 := hS1.stp.wf
-  refine spec_bind (hsite heap1 one (Demand.zeroToOne I.path) hw1 hone) ?_
-  rintro site ⟨hsv, -⟩
+  refine spec_bind (with_call (hsite heap1 one (Demand.zeroToOne I.path) hw1 hone)) ?_
+  rintro site ⟨siteCall,hsv, -⟩
+  have beginBatch : ChildStart W heap i d heap1 site :=
+    ⟨path,one,defCall,pathCall,zeroCall,siteCall⟩
   have hI1 := gv_instanceRep_ext hS1.stp.ext hI
   have hm1 := readsOk_mono hS1.stp.pre hmine
   have hsU : ∀ sd, site = some sd → SizeCover U T I sd units.val := by
@@ -182,10 +193,10 @@ theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
     rw [hS12.stp.ctx]
   have appBound := appLeads_le E hc2 leads.val (d := d) hd.1
   rw [hE2] at appBound
-  refine spec_bind (with_call (global_apps_W E h64 hf hwe hc2 hS2.stp.wf hS2.small hS2.wl
+  refine spec_bind (with_call (global_apps_W E plan h64 hf hwe hc2 hS2.stp.wf hS2.small hS2.wl
     (s := { «instance» := i, reads := is }) hI2 hsr hd.1 leads hll hal hroom
     (by rw [hE2]; exact hents) hApps)) ?_
-  rintro ⟨r, W3, heap3, children⟩ ⟨appCall,ps3, hS3, hok3, herr3⟩
+  rintro ⟨r, W3, heap3, children⟩ ⟨appCall,appPath,ps3, hS3, hok3, herr3⟩
   dsimp only at hS3 hok3 herr3
   rw [hE2] at hok3 herr3
   have hS13 := hS12.trans hS3
@@ -197,7 +208,7 @@ theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
     obtain ⟨appReads,appLen,stop⟩ := herr3 e rfl
     have sizes := readsOk_mono hS3.stp.pre hm2
     refine ⟨ps3,⟨heap1,site,W2,heap2,mine1,d,is,.Err e,W3,heap3,children,
-      sizeCall,emptyCall,appCall,sizes,appReads,sizes,by omega,rfl⟩,slots hS3.wl,ps3, hS13, fun o ho => (by cases ho), fun e' he' => ?_⟩
+      beginBatch,sizeCall,emptyCall,appCall,⟨_,Nat.le_add_right ..,appPath⟩,sizes,appReads,sizes,by omega,rfl⟩,slots hS3.wl,ps3, hS13, fun o ho => (by cases ho), fun e' he' => ?_⟩
     injection he' with he'
     subst he'
     exact .inl stop
@@ -215,10 +226,10 @@ theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
     have hm3 := readsOk_mono hS3.stp.pre hm2
     have hcapM : rowLists w.ctx.prog I.definition * (L.rows + 1) + 2 * S P A N + 2 ≤
         Usize.max := by omega
-    refine spec_bind (with_call (global_member_rows_L E h64 hf hwe hc3 hreq3 hS3.stp.wf hS3.small hS3.wl hI3
+    refine spec_bind (with_call (global_member_rows_L E plan h64 hf hwe hc3 hreq3 hS3.stp.wf hS3.small hS3.wl hI3
       hWI hd.1 hD hnl _ leads hm3 hroom4 hcapM (fun mi mm hmm hgo =>
         hRows mm ⟨mi, (List.getElem?_eq_some_iff.mp hmm).1, hmm, hgo⟩))) ?_
-    rintro ⟨r1, W4, heap4, mine2⟩ ⟨rowsCall,ps4, hS4, hok4, herr4⟩
+    rintro ⟨r1, W4, heap4, mine2⟩ ⟨rowsCall,rowPath,ps4, hS4, hok4, herr4⟩
     dsimp only at hS4 hok4 herr4
     have hS14 := hS13.trans hS4
     cases r1 with
@@ -230,8 +241,8 @@ theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
       obtain ⟨reads,-,-,-,appLen⟩ := hok3 rfl
       rw [← rowLists_eq hD] at limit
       refine ⟨ps4,⟨heap1,site,W2,heap2,mine1,d,is,.Ok u,W3,heap3,children,
-        sizeCall,emptyCall,appCall,readsOk_mono hS4.stp.pre hm3,readsAll_mono hS4.stp.pre reads,
-        part.1,_,.Err e,prefixRows,rowsCall,by omega,part.2.1,rfl,part⟩,slots hS4.wl,ps4, hS14, fun o ho => (by cases ho), fun e' he' => ?_⟩
+        beginBatch,sizeCall,emptyCall,appCall,⟨_,Nat.le_add_right ..,appPath⟩,readsOk_mono hS4.stp.pre hm3,readsAll_mono hS4.stp.pre reads,
+        part.1,_,.Err e,prefixRows,hb.symm,rowsCall,⟨_,Nat.le_add_left ..,rowPath⟩,by omega,part.2.1,rfl,part⟩,slots hS4.wl,ps4, hS14, fun o ho => (by cases ho), fun e' he' => ?_⟩
       injection he' with he'
       subst he'
       exact .inr stop
@@ -268,8 +279,8 @@ theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
             simp only [Option.map_some, Option.some.injEq] at hsd
             exact ⟨sd', rfl, (UScalar.eq_of_val_eq hsd) ▸ hx⟩
       refine ⟨ps4,⟨heap1,site,W2,heap2,mine1,d,is,.Ok u,W3,heap3,children,
-        sizeCall,emptyCall,appCall,readsOk_mono hS4.stp.pre hm3,readsAll_mono hS4.stp.pre hra3,
-        hmo4,_,.Ok val,val,rowsCall,by omega,hra4,rfl,ch1,pushCall,rfl⟩,slots hS4.wl,ps4, hS14, fun out hout => ?_, fun e he => (by cases he)⟩
+        beginBatch,sizeCall,emptyCall,appCall,⟨_,Nat.le_add_right ..,appPath⟩,readsOk_mono hS4.stp.pre hm3,readsAll_mono hS4.stp.pre hra3,
+        hmo4,_,.Ok val,val,hb.symm,rowsCall,⟨_,Nat.le_add_left ..,rowPath⟩,by omega,hra4,rfl,ch1,pushCall,rfl⟩,slots hS4.wl,ps4, hS14, fun out hout => ?_, fun e he => (by cases he)⟩
       injection hout with hout
       subst hout
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, hmo4, fun ρ => ?_⟩

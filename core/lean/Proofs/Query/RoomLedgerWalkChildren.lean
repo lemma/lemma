@@ -1,5 +1,5 @@
 module
-public import Proofs.Query.RoomLedgerWalkRow
+public import Proofs.Query.ChildTrace
 
 /-! The room of the walks, route B, layer 5 (rd-run-18): the rows of a list a walk reads
 (`forced_insts`, `rows_of_element`, `row_children`) in the ledger.
@@ -87,11 +87,12 @@ theorem forced_ready {nodes : List ir.program.Node} {w : World} {W : eval.query.
 abbrev RowsElInvR (nodes : List ir.program.Node) (w : World) (W : eval.query.world.World)
     (heap : eval.heap.Heap) (ps : List Place)
     (s : eval.query.world.Reached) (τ : Thunk) (K : Key) (k : Option Usize) (lp : Place)
-    (fs : List (Usize × Option eval.outcome.Place)) (out : List eval.query.world.Reached)
+    (fs : List (Usize × Option eval.outcome.Place)) (out : List eval.query.world.Reached) (lid : Usize)
     (x : WTup (eval.query.world.Reached × alloc.vec.Vec eval.query.world.Reached × Usize)) :
     Prop :=
   ∃ (out' : alloc.vec.Vec eval.query.world.Reached) (j : Usize) (new : List eval.query.world.Reached),
     x = tup W (s, out', j) ∧ j.val ≤ fs.length ∧ ReadsAll ps out'.val ∧ out'.val = out ++ new ∧
+    (∀ y ∈ new, ReadBuild s.reads lid y.reads) ∧
     (∀ y ∈ new, ∃ J, InstanceRep nodes heap y.«instance».val J ∧ ForceOut w τ (.val (.inst J)) ∧
       RowAt K k J) ∧
     (∀ i y J, i < j.val → fs[i]? = some y → InstanceRep nodes heap y.1.val J → RowAt K k J →
@@ -115,6 +116,7 @@ theorem rows_of_element_R {nodes : List ir.program.Node} {w : World}
     eval.query.world.World.rows_of_element W heap s ra fs out ⦃ r =>
       r.1 = W ∧ r.2.1 = heap ∧ ReadsAll ps r.2.2.val ∧
       ∃ new, r.2.2.val = out.val ++ new ∧
+        (∀ y ∈ new, ReadBuild s.reads ra.lid y.reads) ∧
         (∀ y ∈ new, ∃ J, InstanceRep nodes heap y.«instance».val J ∧
           ForceOut w τ (.val (.inst J)) ∧ RowAt K ra.k J) ∧
         (∀ J, ForceOut w τ (.val (.inst J)) → RowAt K ra.k J →
@@ -126,6 +128,7 @@ theorem rows_of_element_R {nodes : List ir.program.Node} {w : World}
   refine spec_bind (Pₘ := fun x => ∃ (out' : alloc.vec.Vec eval.query.world.Reached)
     (new : List eval.query.world.Reached),
     x = tup W out' ∧ ReadsAll ps out'.val ∧ out'.val = out.val ++ new ∧
+    (∀ y ∈ new, ReadBuild s.reads ra.lid y.reads) ∧
     (∀ y ∈ new, ∃ J, InstanceRep nodes heap y.«instance».val J ∧ ForceOut w τ (.val (.inst J)) ∧
       RowAt K ra.k J) ∧
     (∀ J, ForceOut w τ (.val (.inst J)) → RowAt K ra.k J →
@@ -135,8 +138,8 @@ theorem rows_of_element_R {nodes : List ir.program.Node} {w : World}
   · apply loop.spec_decr_nat
       (measure := fun x => fs.val.length + 1 -
         x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.val)
-      (inv := RowsElInvR nodes w W heap ps s τ K ra.k lp fs.val out.val)
-    · rintro x ⟨out', j, new, rfl, hj, hrs, hov, hnew, hcov, hnl, hhr⟩
+      (inv := RowsElInvR nodes w W heap ps s τ K ra.k lp fs.val out.val ra.lid)
+    · rintro x ⟨out', j, new, rfl, hj, hrs, hov, builds, hnew, hcov, hnl, hhr⟩
       dsimp only [tup]
       unfold eval.query.world.World.rows_of_element_loop.body
       by_cases hlt : j < Slice.len fs
@@ -166,7 +169,7 @@ theorem rows_of_element_R {nodes : List ir.program.Node} {w : World}
             let j1 ← j + 1#usize
             ok (cont (tup W (s, out', j1)))) ⦃ _ ⦄
           rw [hj1, bind_ok, spec_ok]
-          refine ⟨⟨out', j1, new, rfl, by omega, hrs, hov, hnew,
+          refine ⟨⟨out', j1, new, rfl, by omega, hrs, hov, builds, hnew,
             fun i y J' hi hy' hJ' hr => ?_, by omega, hhr⟩,
             show fs.val.length + 1 - j1.val < fs.val.length + 1 - j.val by omega⟩
           by_cases hij : i < j.val
@@ -186,13 +189,13 @@ theorem rows_of_element_R {nodes : List ir.program.Node} {w : World}
           subst ho
           refine spec_bind (Pₘ := fun x => ∃ (out2 : alloc.vec.Vec eval.query.world.Reached)
             (rd : eval.query.table.IdSet), x = tup W (s, out2) ∧
-            ReadsOk ps rd ∧ out2.val = out'.val ++ [{ «instance» := i5, reads := rd }] ∧
+            ReadBuild s.reads ra.lid rd ∧ ReadsOk ps rd ∧ out2.val = out'.val ++ [{ «instance» := i5, reads := rd }] ∧
             ∀ ρ, Holds ps rd ρ ↔ Holds ps s.reads ρ ∨ ρ = lp) ?_ ?_
           · simp only [↓reduceIte]
-            refine spec_bind (idSet_copy_spec hxs (by omega)) ?_
-            intro rd0 hrd0
-            refine spec_bind (idSet_insert_spec hrd0 ra.lid (by omega)) ?_
-            rintro ⟨bb, rd1⟩ ⟨-, hrd1⟩
+            refine spec_bind (with_call (idSet_copy_spec hxs (by omega))) ?_
+            rintro rd0 ⟨copy,hrd0⟩
+            refine spec_bind (with_call (idSet_insert_spec hrd0 ra.lid (by omega))) ?_
+            rintro ⟨bb, rd1⟩ ⟨ins,-, hrd1⟩
             have hrd1ok : ReadsOk ps rd1 := ⟨_, hrd1, fun x hx => by
               split at hx
               · exact hxl x hx
@@ -214,15 +217,20 @@ theorem rows_of_element_R {nodes : List ir.program.Node} {w : World}
               let out2 ← alloc.vec.Vec.push out' { «instance» := i5, reads := rd1 }
               ok (tup W (s, out2))) ⦃ _ ⦄
             rw [ho2, bind_ok, spec_ok]
-            exact ⟨out2, rd1, rfl, hrd1ok, ho2v, hh1⟩
-          · rintro x ⟨out2, rd, rfl, hrd, ho2, hhrd⟩
+            exact ⟨out2, rd1, rfl, ⟨rd0,bb,copy,ins⟩, hrd1ok, ho2v, hh1⟩
+          · rintro x ⟨out2, rd, rfl, made, hrd, ho2, hhrd⟩
             show (do
               let j1 ← j + 1#usize
               ok (cont (tup W (s, out2, j1)))) ⦃ _ ⦄
             rw [hj1, bind_ok, spec_ok]
             have hJ2 : InstanceRep nodes heap i5.val J := hJ
             refine ⟨⟨out2, j1, new ++ [{ «instance» := i5, reads := rd }], rfl, by omega,
-              fun y hy => ?_, by rw [ho2, hov, List.append_assoc], ?_,
+              fun y hy => ?_, by rw [ho2, hov, List.append_assoc],
+              fun y hy => by
+                rcases List.mem_append.mp hy with prev | last
+                · exact builds y prev
+                cases List.mem_singleton.mp last
+                exact made, ?_,
               fun i y J' hi hy' hJ' hr => ?_, by simp; omega, fun y hy ρ => ?_⟩,
               show fs.val.length + 1 - j1.val < fs.val.length + 1 - j.val by omega⟩
             · rw [ho2] at hy
@@ -254,17 +262,17 @@ theorem rows_of_element_R {nodes : List ir.program.Node} {w : World}
         have hje : j.val = fs.val.length := by
           have : ¬ j.val < fs.val.length := by simpa using hlt
           omega
-        refine ⟨out', new, rfl, hrs, hov, hnew, fun J' hJf' hr => ?_, by omega, hhr⟩
+        refine ⟨out', new, rfl, hrs, hov, builds, hnew, fun J' hJf' hr => ?_, by omega, hhr⟩
         obtain ⟨y, hy, hyJ⟩ := hf2 J' hJf'
         obtain ⟨i, hi⟩ := List.getElem?_of_mem hy
         exact hcov i y J' (by rw [hje]; exact (List.getElem?_eq_some_iff.mp hi).1) hi hyJ hr
-    · exact ⟨out, 0#usize, [], rfl, by simp, hout, by simp,
+    · exact ⟨out, 0#usize, [], rfl, by simp, hout, by simp, fun y hy => by simp at hy,
         fun y hy => by simp at hy, fun i y J hi => by simp at hi, by simp,
         fun y hy => by simp at hy⟩
-  · rintro x ⟨out', new, rfl, hrs, hov, hnew, hcov, hnl, hhr⟩
+  · rintro x ⟨out', new, rfl, hrs, hov, builds, hnew, hcov, hnl, hhr⟩
     show (ok (W, heap, out') : Result _) ⦃ _ ⦄
     rw [spec_ok]
-    exact ⟨rfl, rfl, hrs, new, hov, hnew, hcov, hnl, hhr⟩
+    exact ⟨rfl, rfl, hrs, new, hov, builds, hnew, hcov, hnl, hhr⟩
 
 /-! ## Counting the children (rw-run-4) -/
 
@@ -328,10 +336,11 @@ kept, no place is needed, and the rows of the elements before `i`. -/
 abbrev RowLoopInvR (nodes : List ir.program.Node) (w : World) (W0 : eval.query.world.World)
     (heap0 : eval.heap.Heap) (ps0 : List Place)
     (τs : List Thunk) (K : Key) (k : Option Usize) (is : eval.query.table.IdSet)
-    (lp : Place) (lid : Nat)
+    (lp : Place) (lid : Usize) (inst key : Usize) (r0 : eval.query.table.Record)
     (q : eval.query.world.World × eval.heap.Heap × alloc.vec.Vec eval.query.world.Reached ×
       Option eval.outcome.Place × Usize) : Prop :=
-  q.1 = W0 ∧ q.2.1 = heap0 ∧ q.2.2.2.1 = none ∧ q.2.2.2.2.val ≤ τs.length ∧
+  ElementPrefix W0 heap0 ⟨inst,is⟩ ⟨lid,key,k⟩ r0 q.2.2.2.2 q.2.2.1 ∧
+    q.1 = W0 ∧ q.2.1 = heap0 ∧ q.2.2.2.1 = none ∧ q.2.2.2.2.val ≤ τs.length ∧
     ReadsAll ps0 q.2.2.1.val ∧
     (∀ y ∈ q.2.2.1.val, ∃ J, InstanceRep nodes heap0 y.«instance».val J ∧
       (∃ τ ∈ τs, ForceOut w τ (.val (.inst J)) ∧
@@ -341,18 +350,19 @@ abbrev RowLoopInvR (nodes : List ir.program.Node) (w : World) (W0 : eval.query.w
       ∃ z ∈ q.2.2.1.val, InstanceRep nodes heap0 z.«instance».val J ∧
         ∀ ρ, Holds ps0 z.reads ρ ↔ Holds ps0 is ρ ∨ ρ = lp ∨ ρ ∈ τ.reads) ∧
     q.2.2.1.val.length ≤ q.2.2.2.2.val ∧
-    (W0.finished.val[lid]? = some true → ∀ y ∈ q.2.2.1.val, ReadsFrom W0 is y.reads) ∧
+    (W0.finished.val[lid.val]? = some true → ∀ y ∈ q.2.2.1.val, ReadsFrom W0 is y.reads) ∧
     q.2.2.1.val.length ≤ (rowInsts K k (τs.take q.2.2.2.2.val)).length
 
 /-- What the loop of `row_children` over ready elements gives. -/
 abbrev RowLoopDoneR (nodes : List ir.program.Node) (w : World) (W0 : eval.query.world.World)
     (heap0 : eval.heap.Heap) (ps0 : List Place)
     (τs : List Thunk) (K : Key) (k : Option Usize) (is : eval.query.table.IdSet)
-    (lp : Place) (lid : Nat)
+    (lp : Place) (lid : Usize) (inst key : Usize) (r0 : eval.query.table.Record)
     (r : WTup (eval.heap.Heap × alloc.vec.Vec eval.query.world.Reached ×
       Option eval.outcome.Place)) : Prop :=
   ∃ out : alloc.vec.Vec eval.query.world.Reached,
-    r = tup W0 (heap0, out, none) ∧ ReadsAll ps0 out.val ∧
+    r = tup W0 (heap0, out, none) ∧
+    (∃ j : Usize, j.val = r0.elems.items.val.length ∧ ElementPrefix W0 heap0 ⟨inst,is⟩ ⟨lid,key,k⟩ r0 j out) ∧ ReadsAll ps0 out.val ∧
     (∀ y ∈ out.val, ∃ J, InstanceRep nodes heap0 y.«instance».val J ∧
       (∃ τ ∈ τs, ForceOut w τ (.val (.inst J)) ∧
         ∀ ρ, Holds ps0 y.reads ρ ↔ Holds ps0 is ρ ∨ ρ = lp ∨ ρ ∈ τ.reads) ∧ RowAt K k J) ∧
@@ -360,7 +370,7 @@ abbrev RowLoopDoneR (nodes : List ir.program.Node) (w : World) (W0 : eval.query.
       ∃ z ∈ out.val, InstanceRep nodes heap0 z.«instance».val J ∧
         ∀ ρ, Holds ps0 z.reads ρ ↔ Holds ps0 is ρ ∨ ρ = lp ∨ ρ ∈ τ.reads) ∧
     out.val.length ≤ τs.length ∧
-    (W0.finished.val[lid]? = some true → ∀ y ∈ out.val, ReadsFrom W0 is y.reads) ∧
+    (W0.finished.val[lid.val]? = some true → ∀ y ∈ out.val, ReadsFrom W0 is y.reads) ∧
     out.val.length ≤ (rowInsts K k τs).length
 
 /-- **The loop of `row_children` over ready elements**: the world and the heap are kept; the rows
@@ -375,7 +385,7 @@ theorem row_loop_R {nodes : List ir.program.Node} {w : World} {W0 : eval.query.w
     {K : Key} {lp : Place} (hlid : ps0[lid.val]? = some lp) (hkey : PathRep heap0 key.val K)
     (k : Option Usize) (hroom : ps0.length + τs.length + 4 ≤ Usize.max) :
     eval.query.world.World.row_children_loop W0 heap0 inst is k (alloc.vec.Vec.new _) r lid key
-      none 0#usize ⦃ RowLoopDoneR nodes w W0 heap0 ps0 τs K k is lp lid.val ⦄ := by
+      none 0#usize ⦃ RowLoopDoneR nodes w W0 heap0 ps0 τs K k is lp lid inst key r ⦄ := by
   have hlen : r.elems.items.val.length = τs.length := by
     rw [← hτ.length_eq, ← hts.1, List.length_map]
   unfold eval.query.world.World.row_children_loop
@@ -383,8 +393,8 @@ theorem row_loop_R {nodes : List ir.program.Node} {w : World} {W0 : eval.query.w
     (measure := fun q : eval.query.world.World × eval.heap.Heap ×
       alloc.vec.Vec eval.query.world.Reached × Option eval.outcome.Place × Usize =>
       τs.length + 1 - q.2.2.2.2.val)
-    (inv := RowLoopInvR nodes w W0 heap0 ps0 τs K k is lp lid.val)
-  · rintro ⟨W1, heap1, out, need, i⟩ ⟨hW1, hh1, hneed, hi, hrs, hsnd, hcmp, hol, hrf, hcnt⟩
+    (inv := RowLoopInvR nodes w W0 heap0 ps0 τs K k is lp lid inst key r)
+  · rintro ⟨W1, heap1, out, need, i⟩ ⟨path, hW1, hh1, hneed, hi, hrs, hsnd, hcmp, hol, hrf, hcnt⟩
     dsimp only at hW1 hh1 hneed hi hrs hsnd hcmp hol hrf hcnt ⊢
     subst hW1 hh1 hneed
     unfold eval.query.world.World.row_children_loop.body
@@ -402,15 +412,15 @@ theorem row_loop_R {nodes : List ir.program.Node} {w : World} {W0 : eval.query.w
       rw [vec_index_ok hu, bind_ok]
       obtain ⟨v, rfl⟩ := hready τ (List.mem_of_getElem? hτi)
       have htu : ThunkRep nodes heap1 u.val (.ready v) := hut ▸ htτ
-      refine spec_bind (forced_ready (w := w) (W := W1) htu) ?_
-      rintro ⟨q, W2, heap2⟩ ⟨rfl, rfl, fs, rfl, hfs, hfl, hfn⟩
+      refine spec_bind (with_call (forced_ready (w := w) (W := W1) htu)) ?_
+      rintro ⟨q, W2, heap2⟩ ⟨force, rfl, rfl, fs, rfl, hfs, hfl, hfn⟩
       dsimp only
       have hdv : (alloc.vec.Vec.deref fs).val = fs.val := by simp [alloc.vec.Vec.deref]
-      step with rows_of_element_R (s := { «instance» := inst, reads := is })
+      step with with_call (rows_of_element_R (s := { «instance» := inst, reads := is })
         (fs := alloc.vec.Vec.deref fs) (τ := .ready v)
         (ra := { lid := lid, key := key, k := k }) hw0 his hkey hlid (by rw [hdv]; exact hfs)
-        (by rw [hdv]; exact hfn) hrs (by rw [hdv]; omega) as
-        ⟨x3, hW3, hh3, hrs3, new, ho2, hnew, hcov, hnl, hhr⟩
+        (by rw [hdv]; exact hfn) hrs (by rw [hdv]; omega)) as
+        ⟨x3, element, hW3, hh3, hrs3, new, ho2, builds, hnew, hcov, hnl, hhr⟩
       obtain ⟨W3, heap3, out2⟩ := x3
       dsimp only at hW3 hh3 hrs3 ho2 hnew hcov hnl hhr
       subst hW3 hh3
@@ -427,7 +437,8 @@ theorem row_loop_R {nodes : List ir.program.Node} {w : World} {W0 : eval.query.w
         (by have := alloc.vec.Vec.len_ineq r.elems.items; simp; omega)
       have hi2' : i2.val = i.val + 1 := by simpa using hi2v
       rw [hi2, bind_ok, spec_ok]
-      refine ⟨rfl, rfl, rfl, show i2.val ≤ τs.length by omega, hrs3, fun y hy => ?_,
+      refine ⟨ElementPrefix.next path hu force hfl hfn element ⟨new,ho2,builds⟩ hi2 hi2',
+        rfl, rfl, rfl, show i2.val ≤ τs.length by omega, hrs3, fun y hy => ?_,
         fun i' τ' J hi' hτ' hJ hr => ?_, ?_, fun hlf y hy => ?_, ?_, ?_⟩
       rotate_right
       rotate_right
@@ -484,12 +495,12 @@ theorem row_loop_R {nodes : List ir.program.Node} {w : World} {W0 : eval.query.w
       have hie : i.val = τs.length := by
         have : ¬ i.val < τs.length := by rw [← hlen]; simpa using hlt
         omega
-      refine ⟨out, rfl, hrs, hsnd, fun τ hτm J hJ hr => ?_, by omega, hrf, ?_⟩
+      refine ⟨out, rfl, ⟨i,hie.trans hlen.symm,path⟩, hrs, hsnd, fun τ hτm J hJ hr => ?_, by omega, hrf, ?_⟩
       rotate_left
       · rwa [List.take_of_length_le (by omega)] at hcnt
       obtain ⟨n, hn⟩ := List.getElem?_of_mem hτm
       exact hcmp n τ J (by rw [hie]; exact (List.getElem?_eq_some_iff.mp hn).1) hn hJ hr
-  · exact ⟨rfl, rfl, rfl, by simp, fun y hy => by simp at hy, fun y hy => by simp at hy,
+  · exact ⟨.start, rfl, rfl, rfl, by simp, fun y hy => by simp at hy, fun y hy => by simp at hy,
       fun i τ J hi => by simp at hi, by simp, fun _ y hy => by simp at hy, by simp⟩
 
 /-! ## `row_children` -/
@@ -512,6 +523,7 @@ theorem row_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
     (hl : l.val < nameLimit) (k : Option Usize) (hroom : 4 * S P A N + 2 ≤ Usize.max)
     (hU : RowsCover U w T I l.val) (hAI : ∃ κ rs, AInstanceAt w κ I rs) :
     eval.query.world.World.row_children W heap s l k ⦃ q =>
+      (P.queryRoom A N ≤ roomCap → RowRun W heap s l k q) ∧
       WalkPostL nodes P A N U heapB w wid T rs W heap ps
         (fun heap' ps' (out : alloc.vec.Vec eval.query.world.Reached) =>
           Covers nodes heap' ps' (RowOf w I l.val k) out.val ∧
@@ -525,12 +537,12 @@ theorem row_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
         (RowDem w I l.val) q ∧
       (∀ r, q.1 = .Ok r → ∀ y ∈ r.val, ReadsFrom q.2.1 s.reads y.reads) ⦄ := by
   unfold eval.query.world.World.row_children
-  step with rows_place_W hf hwe hc.nodes hc.agree hw hcs h hreq hs hl hroom hU as ⟨o, heap1, hS1, hRP⟩
+  step with with_call (rows_place_W hf hwe hc.nodes hc.agree hw hcs h hreq hs hl hroom hU) as ⟨o, heap1, placeCall, hS1, hRP⟩
   cases o with
   | none =>
     dsimp only
     rw [spec_ok]
-    refine ⟨?_, fun r hr y hy => by
+    refine ⟨fun _ => .inl ⟨placeCall,rfl⟩, ?_, fun r hr y hy => by
       injection hr with hr; subst hr; simp [alloc.vec.Vec.new] at hy⟩
     refine ⟨ps, hS1, fun r hr => ?_, fun e he => (by cases he)⟩
     injection hr with hr
@@ -546,13 +558,13 @@ theorem row_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
     dsimp only
     obtain ⟨D, m, hD, hm, hRR, hpp⟩ := hRP
     have hπ := (hU.2 D m hD hm hRR).2
-    step with recall_W E h64 hf hwe hS1.stp.wf hS1.small hS1.wl hpp hπ hroom as
-      ⟨r, W2, heap2, ps2, hS2, hmem2, hok, herr⟩
+    step with with_call (recall_W E h64 hf hwe hS1.stp.wf hS1.small hS1.wl hpp hπ hroom) as
+      ⟨r, W2, heap2, recallCall, ps2, hS2, hmem2, hok, herr⟩
     cases r with
     | Err q =>
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      refine ⟨?_, fun r hr => by cases hr⟩
+      refine ⟨fun _ => .inr ⟨p,heap1,placeCall,recallCall⟩, ?_, fun r hr => by cases hr⟩
       obtain ⟨rfl, hu⟩ := herr _ rfl
       refine ⟨ps2, hS1.trans hS2, fun r hr => (by cases hr), fun e' he' => ?_⟩
       injection he' with he'
@@ -560,12 +572,12 @@ theorem row_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
       exact ⟨_, gv_placeRep_ext hS2.stp.ext hpp, ⟨D, m, hD, hm, hRR, Or.inl rfl⟩, hu⟩
     | Ok val =>
       rw [branch_ok', bind_ok]
-      obtain ⟨a, hra, har, hfin⟩ := hok val rfl
-      obtain ⟨-, ⟨ts, hts, hτ⟩, -⟩ := hra
+      obtain ⟨a, hra, har, hfin, source⟩ := hok val rfl
+      obtain ⟨ts, hts, hτ⟩ := hra.2.1
       have hp2 := gv_placeRep_ext hS2.stp.ext hpp
-      step with id_W hf hwe hS2.stp.wf hS2.small hS2.wl hp2 hπ hroom as ⟨lid, W3, ps3, hlid, hS3⟩
+      step with with_call (id_W hf hwe hS2.stp.wf hS2.small hS2.wl hp2 hπ hroom) as ⟨lid, W3, idCall, ps3, hlid, hS3⟩
       have hs2 := gv_instanceRep_ext (heapExtends_trans hS1.stp.ext hS2.stp.ext) hs
-      step with gv_instance_path hs2 as ⟨base, hbase⟩
+      step with with_call (gv_instance_path hs2) as ⟨base, baseCall, hbase⟩
       obtain ⟨key, heap4, hpush, hkey, hS4⟩ := ws_path_pushR (s := .Label l) (g := .label l.val) hf
         hwe hS3.stp.wf hS3.small hS3.wl hroom hbase ⟨rfl, hl⟩ (hU.1 hRR.1)
       rw [hpush, bind_ok]
@@ -583,7 +595,7 @@ theorem row_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
       have hready := readReady_of E κ rsA I l.val D m hAI hD hm hRR a har
       refine spec_bind (row_loop_R (w := w) hS4.stp.wf hS4.wl.1.rep.table.2.1 hts hτ4 hready hsr4
         hlid hkey k (by omega)) ?_
-      rintro _ ⟨out, rfl, hrs, hsnd, hcmp, hol, hrf5, hcntR⟩
+      rintro _ ⟨out, rfl, ⟨j,last,events⟩, hrs, hsnd, hcmp, hol, hrf5, hcntR⟩
       have hlf : W3.finished.val[lid.val]? = some true := by
         obtain ⟨i0, hi0, hf0⟩ := pFin_of_finRec hfin
         have hi0' := getElem?_of_prefix hS3.stp.pre hi0
@@ -595,8 +607,13 @@ theorem row_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
       have hS := ((hS1.trans hS2).trans hS3).trans hS4
       show (ok (core.result.Result.Ok out, W3, heap4) : Result _) ⦃ _ ⦄
       rw [spec_ok]
-      refine ⟨?_, fun r hr y hy => by
+      refine ⟨fun plan => ?_, ?_, fun r hr y hy => by
         injection hr with hr; subst hr; exact hrf5 hlf y hy⟩
+      · have c2 := walkCounts plan hf hS2.wl hS2.stp.wf
+        have c4 := walkCounts plan hf hS4.wl hS4.stp.wf
+        exact .inr ⟨p,heap1,placeCall,val,W2,heap2,lid,base,key,j,recallCall,
+          ⟨c2.1,nodes,ps2,a,c2.2,hra,_,source⟩,idCall,baseCall,hpush,last,events,
+          hol.trans (hts_len.trans c4.1),fun x hx => ⟨ps3,c4.2,hrs x hx⟩⟩
       refine ⟨ps3, hS, fun r hr => ?_, fun e he => (by cases he)⟩
       injection hr with hr
       subst hr

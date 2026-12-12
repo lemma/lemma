@@ -314,11 +314,17 @@ def RecallSlots (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : Lis
   ∀ p ∈ out, p ∈ old ∨ (p = src ∧ InternAt nodes W.ctx w wid T src) ∨
     ∃ a, InverseAt nodes w wid T W' heap' out src p ∧ FinRec nodes W' heap' out src a ∧ p ∈ a.reads ++ a.families
 
+/-- The selected finished slot and the exact record copied out of it. -/
+def StoredCopy (nodes : List ir.program.Node) (W : eval.query.world.World) (heap : eval.heap.Heap)
+    (ps : List Place) (π : Place) (r : eval.query.table.Record) (a : ARec) : Prop :=
+  ∃ i : Nat, ∃ src : eval.query.table.Record, ps[i]? = some π ∧ W.finished.val[i]? = some true ∧
+    W.table.records.val[i]? = some src ∧ RecordRep nodes heap ps src a ∧ src.copy = ok r
+
 /-- **`World::recall` in the ledger**, with what the rules read of it (`recall_walk`): the world
 keeps what `ensure` relies on and the records of the finished places (`StpF`), an `Ok` is the exact
 record of the place, finished (`FinRec`), an `Err` names the place, not finished, and the only place
 it finishes is the place itself. The room is `4 * S + 2 ≤ Usize.max`. -/
-theorem recall_slots_L {images : Finset Place} {w : World} {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
+theorem recall_copy_slots_L {images : Finset Place} {w : World} {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
     {wid : Bool} {Dr : Place → Nat} (h64 : Usize.max = 2 ^ 64 - 1)
     (hf : UnivFits P A N U Dr heapB) (hwe : WfExprs nodes) {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} {T : List Key} (hw : WfHeap nodes heap)
@@ -334,7 +340,7 @@ theorem recall_slots_L {images : Finset Place} {w : World} {A' : Annotations} {L
       StpF nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
       WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' images ∧
       (∀ r, q.1 = .Ok r → ∃ a, RecordRep nodes q.2.2 ps' r a ∧ ARec.Rep w π a ∧
-        FinRec nodes q.2.1 q.2.2 ps' π a) ∧
+        FinRec nodes q.2.1 q.2.2 ps' π a ∧ StoredCopy nodes q.2.1 q.2.2 ps' π r a) ∧
       (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ∧
       (∀ i : Nat, W.finished.val[i]? = some false → q.2.1.finished.val[i]? = some true →
         ps'[i]? = some π) ⦄ := by
@@ -453,8 +459,8 @@ theorem recall_slots_L {images : Finset Place} {w : World} {A' : Annotations} {L
         intro r hr
         obtain ⟨a, hra, har⟩ := h2.rep.finished id.val π r hid2 hf2 hr
         obtain ⟨hsz, hsz'⟩ := recSize_le hra
-        refine spec_bind (record_copy_spec hra (by omega)) ?_
-        intro r1 hr1
+        obtain ⟨r1,copy,hr1⟩ := spec_imp_exists (record_copy_spec hra (by omega))
+        rw [copy,bind_ok]
         cases Option.some.inj (atSrc.symm.trans hid)
         have actual : RecallSlots nodes w wid T W W2 heap2 ps ps2 π := by
           refine ⟨fun i atI fin => ?_,fun q mem => ?_⟩
@@ -476,7 +482,8 @@ theorem recall_slots_L {images : Finset Place} {w : World} {A' : Annotations} {L
           ⟨ob, h2⟩, fun r' e => ?_, fun e he => ?_, fun i h0 h1' => ?_⟩
         · injection e with e
           subst e
-          exact ⟨a, hr1, har, id.val, r, hid2, hf2, hr, hra⟩
+          exact ⟨a, hr1, har, ⟨id.val, r, hid2, hf2, hr, hra⟩,
+            id.val,r,hid2,hf2,hr,hra,copy⟩
         · cases he
         · have h0' := finished_grown hgr (finished_padded hpad h0)
           by_cases e : id.val = i
@@ -491,16 +498,42 @@ theorem recall_slots_L {images : Finset Place} {w : World} {A' : Annotations} {L
     intro r hr
     obtain ⟨a, hra, har⟩ := h1.rep.finished id.val π r hid hb hr
     obtain ⟨hsz, hsz'⟩ := recSize_le hra
-    refine spec_bind (record_copy_spec hra (by omega)) ?_
-    intro r1 hr1
+    obtain ⟨r1,copy,hr1⟩ := spec_imp_exists (record_copy_spec hra (by omega))
+    rw [copy,bind_ok]
     refine (spec_ok _).mpr ⟨hcs, ps1, justRaw, hsf1, hmem, ⟨ob, h1⟩,
       fun r' e => ?_, fun e he => ?_, fun i h0 h1' => ?_⟩
     · injection e with e
       subst e
-      exact ⟨a, hr1, har, id.val, r, hid, hb, hr, hra⟩
+      exact ⟨a, hr1, har, ⟨id.val, r, hid, hb, hr, hra⟩,id.val,r,hid,hb,hr,hra,copy⟩
     · cases he
     · rw [finished_padded hpad h0] at h1'
       cases h1'
+
+theorem recall_slots_L {images : Finset Place} {w : World} {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
+    {wid : Bool} {Dr : Place → Nat} (h64 : Usize.max = 2 ^ 64 - 1)
+    (hf : UnivFits P A N U Dr heapB) (hwe : WfExprs nodes) {W : eval.query.world.World}
+    {heap : eval.heap.Heap} {ps : List Place} {T : List Key} (hw : WfHeap nodes heap)
+    (hcs : CellsSmall heap) (h : WL nodes P A N U heapB w wid T rs W heap ps images)
+    {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hπ : π ∈ U.places)
+    (hroom : 4 * S P A N + 2 ≤ Usize.max)
+    (fund : LookupBudget P A N ps π := h.choose_spec.lookupBudget hf hπ)
+    (fixed : images ≠ U.places → ∀ {V : eval.query.world.World} {out} {i c : Usize},
+      WorldRep nodes heap V w wid out T → out[i.val]? = some π →
+      V.canon.val[i.val]? = some (some c) → c.val = i.val := by intro ne; exact (ne rfl).elim) :
+    eval.query.world.World.recall W heap p ⦃ q => CellsSmall q.2.2 ∧ ∃ ps',
+      RecallSlots nodes w wid T W q.2.1 q.2.2 ps ps' π ∧
+      StpF nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
+      WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' images ∧
+      (∀ r, q.1 = .Ok r → ∃ a, RecordRep nodes q.2.2 ps' r a ∧ ARec.Rep w π a ∧
+        FinRec nodes q.2.1 q.2.2 ps' π a) ∧
+      (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ∧
+      (∀ i : Nat, W.finished.val[i]? = some false → q.2.1.finished.val[i]? = some true →
+        ps'[i]? = some π) ⦄ := by
+  refine spec_mono (recall_copy_slots_L E h64 hf hwe hw hcs h hp hπ hroom fund fixed) ?_
+  rintro q ⟨small,out,slots,step,mem,ledger,success,rest⟩
+  refine ⟨small,out,slots,step,mem,ledger,fun r eq => ?_,rest⟩
+  obtain ⟨a,rep,exactRecord,fin,-⟩ := success r eq
+  exact ⟨a,rep,exactRecord,fin⟩
 
 /-- Semantic record and state preservation for callers of recall. -/
 theorem recall_L {w : World} {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)

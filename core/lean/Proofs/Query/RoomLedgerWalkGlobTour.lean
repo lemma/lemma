@@ -200,7 +200,7 @@ theorem steps_room {nodes : List ir.program.Node} {heap : eval.heap.Heap} {insts
 the walk ends (`TourPostL`). Its room is that of the counts: at most `Ins` instances, at most `Gst`
 steps and edges. -/
 theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {L : Limits}
-    (E : Demand.Env w A' L) {r : Key → Option ReqVal}
+    (E : Demand.Env w A' L) (plan : P.queryRoom A N ≤ roomCap) {r : Key → Option ReqVal}
     (hrq : ∀ k v, w.ctx.req k = some v → r k = some v) (hrr : ReqRowsIn r L.rows) {wid : Bool}
     {Dr : Place → Nat} (h64 : Usize.max = 2 ^ 64 - 1) (hf : UnivFits P A N U Dr heapB)
     {G : List Key → Prop} {rs : Runs} {d l : Nat}
@@ -284,7 +284,7 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
         ⟨⟨ob,hl.rep,{hl.ledger with places := inside},hl.mat,hl.fams⟩,
           fun _ slot => (globPlace_path slot.2).symm ▸ hRF⟩
       have hGCi := memberCover s (fun p slot => add p ⟨I,hWI,hRF,slot⟩)
-      refine spec_bind (with_call (global_children_L (U := B) E h64 (fits_slots hf cap) hn hcW hsiteW hreqW hw hcs funded hIr hWI hD
+      refine spec_bind (with_call (global_children_L (U := B) E plan h64 (fits_slots hf cap) hn hcW hsiteW hreqW hw hcs funded hIr hWI hD
         (hnl _ _ hD) units huo leads (fun n l' f' args h => hll _ n l' f' args h)
         (fun n h => hal _ n h) ⟨[], hmine, by simp⟩ hroom (by rw [hctx]; exact hents)
         (by omega)
@@ -533,7 +533,7 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
 /-- **`World::global_walk` in the ledger** from its start (`TourInvL` after no instance):
 `TourPostL`. -/
 theorem global_walk_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {L : Limits}
-    (E : Demand.Env w A' L) {r : Key → Option ReqVal}
+    (E : Demand.Env w A' L) (plan : P.queryRoom A N ≤ roomCap) {r : Key → Option ReqVal}
     (hrq : ∀ k v, w.ctx.req k = some v → r k = some v) (hrr : ReqRowsIn r L.rows) {wid : Bool}
     {Dr : Place → Nat} (h64 : Usize.max = 2 ^ 64 - 1) (hf : UnivFits P A N U Dr heapB)
     {G : List Key → Prop} {rs : Runs} {d l : Nat}
@@ -576,7 +576,7 @@ theorem global_walk_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {L : L
   have hal : ∀ d' n, AppliesLead w leads.val d' n → n < nameLimit := by
     rintro d' n ⟨l', f, args, h, -⟩
     exact app_name_lt hsh hc.repr h
-  exact global_walk_loop_L hn E hrq hrr h64 hf hc hreq hsite hGM hGc hReach hok hall units hu
+  exact global_walk_loop_L hn E plan hrq hrr h64 hf hc hreq hsite hGM hGc hReach hok hall units hu
     hne huo leads hleads hll hal (fun _ _ h => site_def_w E htyped h)
     (fun _ _ hD => label_lt_of_repr hc.repr hD) hcov gw0 out0 hroom hents hroomW W0 heap0 ps0 T0
     gw0 out0 0#usize hinv

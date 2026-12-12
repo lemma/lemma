@@ -51,7 +51,7 @@ def TourTurn (ni ng np : Nat) (units : TourUnits) (leads : Slice Bool)
     ∃ i initial result V h' mine, gw.insts.val[k.val]? = some i ∧ IdSet.new = ok initial ∧
       W.global_children h i units leads initial = ok (result,V,h',mine) ∧
       (∃ (ps : List Place) (cost : Nat), ps.length ≤ np ∧ cost ≤ ng ∧
-        ChildParts ps cost W i units leads initial (result,V,h',mine)) ∧
+        ChildParts ps cost W h i units leads initial (result,V,h',mine)) ∧
       match result with
       | .Err q => next = (gw,out) ∧ r = .done (.Err q,V,h',gw,out)
       | .Ok children => ∃ path v status X h'',

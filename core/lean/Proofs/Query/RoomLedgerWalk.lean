@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.KeyWalk
 public import Proofs.Query.RoomLedgerWalkStep
 
 /-! The room of the walks, route B, layer 5 (rd-run-18): `World::walk` (`walk_step`, `walk_steps`,
@@ -57,8 +58,10 @@ theorem walk_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     {lists : eval.query.table.IdSet} (hls : ReadsOk ps lists)
     (hlr : ∀ ρ, Holds ps lists ρ ↔ LRd w wild R i.val ρ)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) (hU : WalkCover U w wild R) :
-    eval.query.world.World.walk_step W heap segs i states wild lists ⦃
-      WalkStepPostL nodes P A N U heapB w wid T rs W heap ps wild R i.val ⦄ := by
+    eval.query.world.World.walk_step W heap segs i states wild lists ⦃ q =>
+      (P.queryRoom A N ≤ roomCap →
+        StepRun AppRun RowRun MergeRun ListRun W heap segs i states wild lists q) ∧
+      WalkStepPostL nodes P A N U heapB w wid T rs W heap ps wild R i.val q ⦄ := by
   have hRl := hR.length_eq
   have hmax : segs.val.length ≤ Usize.max := segs.property
   have hCW := wl_cells_places hf h hw
@@ -88,7 +91,7 @@ theorem walk_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
   cases s with
   | Position u =>
     simp only [spec_ok]
-    apply hEmpty
+    refine ⟨fun _ => .inl ⟨.inl ⟨u,hs⟩,rfl⟩,hEmpty ?_⟩
     cases gs with
     | position _ => exact noStep_pos hg'
     | label _ => exact absurd hsg id
@@ -100,11 +103,12 @@ theorem walk_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     | label l' =>
     obtain ⟨hul, hl⟩ := hsg
     dsimp only
-    refine spec_bind (position_after_spec hR (by omega)) ?_
-    intro o ⟨ho1, ho2⟩
+    refine spec_bind (with_call (position_after_spec hR (by omega))) ?_
+    intro o ⟨pos,ho1, ho2⟩
     cases o with
     | none =>
       simp only [spec_ok]
+      refine ⟨fun _ => .inl ⟨.inr ⟨u,hs,pos⟩,rfl⟩,?_⟩
       exact hEmpty (noStep_label hg' (fun j' hj' => ho2 rfl j' hj'))
     | some j =>
       have hj := ho1 j rfl
@@ -125,8 +129,8 @@ theorem walk_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       have hkey : R.take (i.val + 2) = R.take i.val ++ [.label l', .position j.val] := by
         rw [show i.val + 2 = (i.val + 1) + 1 by omega, List.take_add_one, List.take_add_one, hg', hj]
         simp
-      step with row_step_W E h64 hf hwe hc hreq hw hcs h hst hat.1.1
-        (l := u) (by omega) j wild hls hroom hUR hAI as ⟨r, W1, heap1, lists1, hpost⟩
+      step with (with_call (row_step_W E h64 hf hwe hc hreq hw hcs h hst hat.1.1
+        (l := u) (by omega) j wild hls hroom hUR hAI)) as ⟨r, W1, heap1, lists1, rowCall, path, hpost⟩
       obtain ⟨ps1, hS1, hls1, hok, herr⟩ := hpost
       dsimp only at hS1 hls1 hok herr
       cases r with
@@ -136,6 +140,7 @@ theorem walk_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
         dsimp only
         rw [hi2e, bind_ok, spec_ok]
         obtain ⟨hcov, hnl, hlists, hsnd, hcmp⟩ := hok next rfl
+        refine ⟨fun plan => .inr (.inr ⟨u,j,.Ok next,hs,pos,rowCall,path plan,i2,rfl⟩),?_⟩
         refine ⟨ps1, hS1, hls1, fun next' i' hr => ?_, fun e he => (by cases he)⟩
         simp only [core.result.Result.Ok.injEq, Prod.mk.injEq] at hr
         obtain ⟨rfl, rfl⟩ := hr
@@ -151,6 +156,7 @@ theorem walk_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       | Err q =>
         dsimp only
         rw [spec_ok]
+        refine ⟨fun plan => .inr (.inr ⟨u,j,.Err q,hs,pos,rowCall,path plan,rfl⟩),?_⟩
         refine ⟨ps1, hS1, hls1, fun next' i' hr => (by cases hr), fun e he => ?_⟩
         injection he with he
         subst he
@@ -177,8 +183,8 @@ theorem walk_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       exact (hU.2 i.val J hi hWJ).1 u.val (by rw [hun]; exact hg') T
     have hkey : R.take (i.val + 1) = R.take i.val ++ [.application n'] := by
       rw [List.take_add_one, hg']; simp
-    step with app_step_W E h64 hf hwe hc hw hcs h hst hat.1.1 (n := u) (by omega) hroom hUA as
-      ⟨r, W1, heap1, hpost⟩
+    step with (with_call (app_step_W E h64 hf hwe hc hw hcs h hst hat.1.1 (n := u) (by omega) hroom hUA)) as
+      ⟨r, W1, heap1, appCall, path, hpost⟩
     obtain ⟨ps1, hS1, hok, herr⟩ := hpost
     dsimp only at hS1 hok herr
     cases r with
@@ -188,6 +194,7 @@ theorem walk_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       dsimp only
       rw [hi2e, bind_ok, spec_ok]
       obtain ⟨hcov, hnl, hsnd, hcmp⟩ := hok next rfl
+      refine ⟨fun plan => .inr (.inl ⟨u,.Ok next,hs,appCall,path plan,rfl,i2,rfl⟩),?_⟩
       refine ⟨ps1, hS1, readsOk_mono hS1.stp.pre hls, fun next' i' hr => ?_,
         fun e he => (by cases he)⟩
       simp only [core.result.Result.Ok.injEq, Prod.mk.injEq] at hr
@@ -204,6 +211,7 @@ theorem walk_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     | Err q =>
       dsimp only
       rw [spec_ok]
+      refine ⟨fun plan => .inr (.inl ⟨u,.Err q,hs,appCall,path plan,rfl,rfl⟩),?_⟩
       refine ⟨ps1, hS1, readsOk_mono hS1.stp.pre hls, fun next' i' hr => (by cases hr),
         fun e he => ?_⟩
       injection he with he
@@ -262,11 +270,13 @@ theorem walk_steps_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
     {lists : eval.query.table.IdSet} (hls : ReadsOk ps lists)
     (hlr : ∀ ρ, Holds ps lists ρ ↔ LRd w wild R 0 ρ)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) (hU : WalkCover U w wild R) :
-    eval.query.world.World.walk_steps W heap segs start wild lists ⦃
-      WalkStepsPostL nodes P A N U heapB w wid T rs W heap ps wild R ⦄ := by
+    eval.query.world.World.walk_steps W heap segs start wild lists ⦃ q =>
+      (P.queryRoom A N ≤ roomCap →
+        KeyPath AppRun RowRun MergeRun ListRun segs wild (W,heap,lists,start,0#usize) q) ∧
+      WalkStepsPostL nodes P A N U heapB w wid T rs W heap ps wild R q ⦄ := by
   have hsR := hR.length_eq
   unfold eval.query.world.World.walk_steps eval.query.world.World.walk_steps_loop
-  apply loop.spec_decr_nat
+  apply plannedHistory
     (measure := fun q : eval.query.world.World × eval.heap.Heap × eval.query.table.IdSet ×
       alloc.vec.Vec eval.query.world.Reached × Usize => R.length + 1 - q.2.2.2.2.val)
     (inv := WalkStepsInvL nodes P A N U heapB w wid T rs W heap ps wild R)
@@ -309,6 +319,7 @@ theorem walk_steps_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
       · have : decide (st.length = 0) = true := by simpa using hemp
         rw [this]
         simp only [↓reduceIte, spec_ok]
+        refine ⟨fun _ => .inl ⟨.inr hemp,rfl⟩,?_⟩
         exact hdone (Or.inr (List.eq_nil_of_length_eq_zero hemp))
       · have : decide (st.length = 0) = false := by simpa using hemp
         rw [this]
@@ -317,8 +328,8 @@ theorem walk_steps_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
         have hreq1 : RequestRep heap1 W1.ctx.request w.ctx.req := by
           rw [hS1.stp.ctx]; exact gv_requestRep_ext hS1.stp.ext hreq
         have hdv : (alloc.vec.Vec.deref st).val = st.val := by simp [alloc.vec.Vec.deref]
-        step with walk_step_W E h64 hf hwe hc1 hreq1 hS1.stp.wf hS1.small hS1.wl hR hz hlt'
-          (hwk hlt') (states := alloc.vec.Vec.deref st) (by rw [hdv]; exact hat1) hls1 hlr1 hroom hU as ⟨r, W2, heap2, lists2, hpost⟩
+        step with (with_call (walk_step_W E h64 hf hwe hc1 hreq1 hS1.stp.wf hS1.small hS1.wl hR hz hlt'
+          (hwk hlt') (states := alloc.vec.Vec.deref st) (by rw [hdv]; exact hat1) hls1 hlr1 hroom hU)) as ⟨r, W2, heap2, lists2, call, path, hpost⟩
         obtain ⟨ps2, hS2, hls2, hok, herr⟩ := hpost
         dsimp only at hS2 hls2 hok herr
         cases r with
@@ -328,12 +339,14 @@ theorem walk_steps_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
           show (ok (cont (W2, heap2, lists2, next, after)) : Result _) ⦃ _ ⦄
           rw [spec_ok]
           obtain ⟨hia, hal, hwa, hata, hnl, hlra⟩ := hok next after rfl
+          refine ⟨fun plan => .inr ⟨.Ok (next,after),W2,heap2,lists2,call,path plan,rfl⟩,?_⟩
           exact ⟨⟨ps2, hal, hwa, hS1.trans hS2, hls2, hata, hnl, hlra⟩,
             show R.length + 1 - after.val < R.length + 1 - i.val by omega⟩
         | Err q =>
           rw [branch_err', bind_ok]
           simp only [from_residual_err', bind_ok, spec_ok]
           obtain ⟨σ, hpσ, hD, hu⟩ := herr q rfl
+          refine ⟨fun plan => .inr ⟨.Err q,W2,heap2,lists2,call,path plan,rfl⟩,?_⟩
           refine ⟨ps2, hS1.trans hS2, hls2, fun st' i' hr => (by cases hr),
             fun e he => ?_⟩
           · injection he with he
@@ -341,6 +354,7 @@ theorem walk_steps_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
             exact ⟨σ, hpσ, hD, hu⟩
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : ¬ i.val < R.length := by rw [← hsR]; simpa using hlt
+      refine ⟨fun _ => .inl ⟨.inl hlt,rfl⟩,?_⟩
       exact hdone (Or.inl (by omega))
   · exact ⟨ps, by simp, fun _ => by simp [walkable], WS.refl hw h hcs, hls,
       by simpa using hat, hsl, fun ρ => (by simpa using hlr ρ)⟩
@@ -374,15 +388,16 @@ theorem walk_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : Pla
     (h : WalkState nodes P A N U heapB w wid T rs W heap ps) {root : Usize} {R : Key}
     (hp : PathRep heap root.val R) {wild : Bool} (hz : wild = true → Segment.position 0 ∉ R)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) (hU : WalkCover U w wild R) :
-    eval.query.world.World.walk W heap root wild ⦃
-      WalkOutL nodes P A N U heapB w wid T rs W heap ps wild R ⦄ := by
+    eval.query.world.World.walk W heap root wild ⦃ q =>
+      (P.queryRoom A N ≤ roomCap → KeyWalkRun AppRun RowRun MergeRun ListRun W heap root wild q) ∧
+      WalkOutL nodes P A N U heapB w wid T rs W heap ps wild R q ⦄ := by
   unfold eval.query.world.World.walk
-  refine spec_bind (Encode.path_segments_spec heap hw root R hp) ?_
-  rintro segs ⟨hR, hsl⟩
+  refine spec_bind (with_call (Encode.path_segments_spec heap hw root R hp)) ?_
+  rintro segs ⟨segments, hR, hsl⟩
   obtain ⟨rid, heap1, hmk, hrid, hS1⟩ := ws_make_instance (p := 0#usize) hf hwe hw hcs h hroom
     hc.agree.prog.2.2.1 (PathRep.nil (by simpa using hw.1)) (hU.1 T)
   rw [hmk, bind_ok]
-  step with idSet_new_spec as ⟨is, his⟩
+  step with (with_call idSet_new_spec) as ⟨is, fresh, his⟩
   obtain ⟨st, hst, hstv⟩ := vpush_ok (alloc.vec.Vec.new eval.query.world.Reached)
     ({ «instance» := rid, reads := is } : eval.query.world.Reached)
     (by simp [alloc.vec.Vec.new]; scalar_tac)
@@ -411,9 +426,9 @@ theorem walk_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : Pla
       cases hρ
   have hstl : st.val.length ≤ heap1.cells.val.length := by
     rw [hstv]; have := instanceRep_lt hrid; simp [alloc.vec.Vec.new]; omega
-  step with walk_steps_W E h64 hf hwe hc (gv_requestRep_ext hS1.stp.ext hreq) hS1.stp.wf hS1.small
+  step with (with_call (walk_steps_W E h64 hf hwe hc (gv_requestRep_ext hS1.stp.ext hreq) hS1.stp.wf hS1.small
     hS1.wl hR' hz hat hstl hrok (fun ρ => ⟨fun h' => absurd h' (holds_empty his ρ),
-      fun h' => absurd h' lRd_zero⟩) hroom hU as ⟨r, W2, heap2, lists, hpost⟩
+      fun h' => absurd h' lRd_zero⟩) hroom hU)) as ⟨r, W2, heap2, lists, call, path, hpost⟩
   obtain ⟨ps2, hS2, hls, hok, herr⟩ := hpost
   dsimp only at hS2 hls hok herr
   have hS := hS1.trans hS2
@@ -426,10 +441,12 @@ theorem walk_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : Pla
       massert (¬ (i > alloc.vec.Vec.len segs))
       ok (core.result.Result.Ok (st1, lists), W2, heap2)) ⦃ _ ⦄
     rw [(massert_ok _).mpr (by have := hR.length_eq; simp; omega), bind_ok, spec_ok]
+    refine ⟨fun plan => ⟨segs,rid,heap1,is,st,.Ok (st1,i),lists,segments,hmk,fresh,hst,call,path plan,rfl⟩,?_⟩
     exact ⟨ps2, hS, hat2, hls, hlr2, hsl2⟩
   | Err q =>
     rw [branch_err', bind_ok]
     simp only [from_residual_err', bind_ok, spec_ok]
+    refine ⟨fun plan => ⟨segs,rid,heap1,is,st,.Err q,lists,segments,hmk,fresh,hst,call,path plan,rfl⟩,?_⟩
     exact ⟨ps2, hS, herr q rfl⟩
 
 /-! ## The premises of layer 5 -/
@@ -451,7 +468,7 @@ theorem walkLedger_transfer {B : WalkBudget} {A' : Annotations} {L : Limits} {Dr
   subst hctx
   refine spec_mono (walk_W (U := B) E h64 hf hwe hc hreq hw hcs ⟨⟨ob, hwl⟩,fund⟩ hp (wild := false)
     (fun h' => by cases h') hroom (hcov R hWk)) ?_
-  rintro ⟨r, W', heap'⟩ ⟨ps', hS, hm⟩
+  rintro ⟨r, W', heap'⟩ ⟨-, ps', hS, hm⟩
   obtain ⟨ob', hwl'⟩ := hS.wl.1
   refine ⟨hS.stp.ext, hS.stp.wf, hS.small, hS.stp.ctx, hS.keepsF, hS.stp.classes, hS.stp.reached,
     ps', ob', transfer T R ps ps' hWk hS.stp.pre hS.growth, hwl', ?_⟩
@@ -488,7 +505,7 @@ theorem walkWildL_holds {U : Univ} {A' : Annotations} {L : Limits} {Dr : Place �
   subst hctx
   refine spec_mono (walk_W (U := (U : WalkBudget)) E h64 hf hwe hc hreq hw hcs ⟨hwl,trivial⟩ hp (wild := true)
     (fun _ => hz) hroom (hcov R hWu)) ?_
-  rintro ⟨r, W', heap'⟩ ⟨ps', hS, hm⟩
+  rintro ⟨r, W', heap'⟩ ⟨-, ps', hS, hm⟩
   refine ⟨hS.small, ps', hS.stp, hS.wl.1, ?_⟩
   cases r with
   | Ok x => exact ⟨hm.1, hm.2.1, hm.2.2.1⟩

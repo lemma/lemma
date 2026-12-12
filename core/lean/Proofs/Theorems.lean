@@ -400,7 +400,9 @@ theorem heapBytes : EvalBytes ∧ SweepBytes ∧ TotalBytes ∧ ExplainBytes ∧
 
 /-- The returned heap and closures, generated close bodies in Pending and
 Reaches with their ordered global calls, retries, discarded member rows,
-retained memo and private indexes, child batches, span tests and copies,
+retained memo and private indexes, child batches and their partial appends,
+forced pairs, record copies, span tests, the canonicalization calls and
+the storage contract for ordinary and wildcard key walks including merges,
 the Needed, Reach and Known builder histories,
 the site, row and unit buffers of every consultation in both passes (including
 wide dimensions, both outcomes of the span test, the HNF loop histories

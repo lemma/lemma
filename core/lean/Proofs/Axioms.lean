@@ -55,6 +55,16 @@ missing report. -/
 #print axioms Lemma.Machine.rowVisit
 #print axioms Lemma.Machine.consultStorage
 #print axioms Lemma.Proofs.queryBytes
+#print axioms Lemma.Machine.GlobalBytes.appBatch
+#print axioms Lemma.Machine.GlobalBytes.memberBatch
+#print axioms Lemma.Machine.GlobalBytes.elementStorage
+#print axioms Lemma.Machine.GlobalBytes.appendPath
+#print axioms Lemma.Machine.GlobalBytes.recordStorage
+#print axioms Lemma.Machine.GlobalBytes.canonPath
+#print axioms Lemma.Machine.GlobalBytes.mergeStorage
+#print axioms Lemma.Machine.GlobalBytes.listStorage
+#print axioms Lemma.Machine.GlobalBytes.keyStorage
+#print axioms Lemma.Machine.GlobalBytes.keyCalls
 #print axioms Lemma.Machine.GlobalBytes.prefixGrowth
 #print axioms Lemma.Machine.GlobalBytes.MemoHistory.keep
 #print axioms Lemma.Machine.GlobalBytes.memoNew

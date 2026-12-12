@@ -456,9 +456,9 @@ theorem recall_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : P
     eval.query.world.World.recall W heap p ⦃ q => ∃ ps',
       WS nodes P A N U heapB w wid T rs W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
       (∀ r, q.1 = .Ok r → ∃ a, RecordRep nodes q.2.2 ps' r a ∧ ARec.Rep w π a ∧
-        FinRec nodes q.2.1 q.2.2 ps' π a) ∧
+        FinRec nodes q.2.1 q.2.2 ps' π a ∧ StoredCopy nodes q.2.1 q.2.2 ps' π r a) ∧
       (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ⦄ := by
-  refine spec_mono (recall_slots_L E h64 hf hwe hw hcs h.1 hp hπ.paid hroom (fixed := h.fixed hπ)) ?_
+  refine spec_mono (recall_copy_slots_L E h64 hf hwe hw hcs h.1 hp hπ.paid hroom (fixed := h.fixed hπ)) ?_
   rintro ⟨r,V,h'⟩ ⟨small,out,slots,step,mem,ledger,success,suspend,_⟩
   have reads := slots.readSlots hπ step.ctx step.wf step.rep ledger.choose_spec.fams
   suffices growth : WalkGrowth U w T ps out from
@@ -493,7 +493,7 @@ theorem rep_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : Plac
   cases r with
   | Ok v =>
     rw [branch_ok', bind_ok]
-    obtain ⟨a, hra, har, haF⟩ := hok v rfl
+    obtain ⟨a, hra, har, haF, -⟩ := hok v rfl
     refine (spec_ok _).mpr ⟨ps1, hst, hmem, fun r e => ?_, fun e he => ?_⟩
     · injection e with e
       subst e

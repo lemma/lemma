@@ -84,17 +84,21 @@ theorem row_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
     (hU : ∀ x ∈ states.val, ∀ I, InstanceRep nodes heap x.«instance».val I → RowsCover U w T I l.val)
     (hAI : ∀ x ∈ states.val, ∀ I, InstanceRep nodes heap x.«instance».val I →
       ∃ κ rs, AInstanceAt w κ I rs) :
-    eval.query.world.World.row_step W heap states l j wild lists ⦃
-      RowStepPostL nodes P A N U heapB w wid T rs W heap ps states.val l.val j wild lists ⦄ := by
+    eval.query.world.World.row_step W heap states l j wild lists ⦃ q =>
+      (P.queryRoom A N ≤ roomCap → KeyRowRun RowRun MergeRun ListRun W heap states l j wild lists q) ∧
+      RowStepPostL nodes P A N U heapB w wid T rs W heap ps states.val l.val j wild lists q ⦄ := by
   have hmax : states.val.length ≤ Usize.max := states.property
   unfold eval.query.world.World.row_step
-  step with new_spec as ⟨index, hix, hwix⟩
+  step with (with_call new_spec) as ⟨index, fresh, hix, hwix⟩
   unfold eval.query.world.World.row_step_loop
-  apply loop.spec_decr_nat
+  refine spec_mono (plannedHistory (P.queryRoom A N ≤ roomCap)
+    (work := KeyRowWork RowRun MergeRun ListRun states l j wild)
+    (post := RowStepPostL nodes P A N U heapB w wid T rs W heap ps states.val l.val j wild lists)
     (measure := fun q : eval.query.world.World × eval.heap.Heap × eval.query.table.IdSet ×
       alloc.vec.Vec eval.query.world.Reached × eval.table.KeyTable × Usize =>
       states.val.length + 1 - q.2.2.2.2.2.val)
-    (inv := RowStepInvL nodes P A N U heapB w wid T rs W heap ps states.val l.val j wild lists)
+    (inv := RowStepInvL nodes P A N U heapB w wid T rs W heap ps states.val l.val j wild lists) (body := _) (start := _) (step := ?_) (init := ?_))
+    (fun _ run => ⟨fun plan => ⟨index,fresh,run.1 plan⟩,run.2⟩)
   · rintro ⟨W1, heap1, lists1, next, idx, k⟩ ⟨ps1, hk, hS1, hls1, hI1, hrs, hsnd, hcmp, hnl,
       hLs, hsd, hcp⟩
     dsimp only at hk hS1 hls1 hI1 hrs hsnd hcmp hnl hLs hsd hcp ⊢
@@ -112,8 +116,8 @@ theorem row_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
         rw [hS1.stp.ctx]; exact gv_requestRep_ext hS1.stp.ext hreq
       have hI1' := gv_instanceRep_ext hS1.stp.ext hI
       have hUI := hU y hym I hI
-      step with list_read_W hf hwe hc1 hreq1 hS1.stp.wf hS1.small hS1.wl hI1'
-        (readsOk_mono hS1.stp.pre (hsr y hym)) hl hls1 hroom hUI as ⟨W2, heap2, lists2, ps2, hS2,
+      step with (with_call (list_read_W hf hwe hc1 hreq1 hS1.stp.wf hS1.small hS1.wl hI1'
+        (readsOk_mono hS1.stp.pre (hsr y hym)) hl hls1 hroom hUI)) as ⟨W2, heap2, lists2, listCall, ps2, hS2,
           hls2, o2, hRP2, xs2, xs2', hxs2, hxs2', hn2, hsm2⟩
       have hL2 : ∀ ρ, Holds ps2 lists2 ρ ↔ Holds ps lists ρ ∨
           SQ nodes heap ps states.val (ListP w l.val) (k.val + 1) J0 ρ := fun ρ => by
@@ -129,20 +133,25 @@ theorem row_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
       have hreq2 : RequestRep heap2 W2.ctx.request w.ctx.req := by
         rw [hS2.stp.ctx]; exact gv_requestRep_ext hS2.stp.ext hreq1
       have hI2' := gv_instanceRep_ext hS2.stp.ext hI1'
-      step with row_children_W E h64 hf hwe hc2 hreq2 hS2.stp.wf hS2.small hS2.wl hI2'
-        (readsOk_mono (hS1.stp.pre.trans hS2.stp.pre) (hsr y hym)) hl (some j) hroom hUI (hAI y hym I hI) as
-        ⟨r1, W3, heap3, hpost3⟩
+      step with (with_call (row_children_W E h64 hf hwe hc2 hreq2 hS2.stp.wf hS2.small hS2.wl hI2'
+        (readsOk_mono (hS1.stp.pre.trans hS2.stp.pre) (hsr y hym)) hl (some j) hroom hUI (hAI y hym I hI))) as
+        ⟨r1, W3, heap3, child3, run3, hpost3⟩
       obtain ⟨ps3, hS3, hok3, herr3⟩ := hpost3
       dsimp only at hS3 hok3 herr3
       have hS13 := (hS1.trans hS2).trans hS3
       have hext13 : HeapExtends heap1 heap3 := heapExtends_trans hS2.stp.ext hS3.stp.ext
       have hC3 := wl_cells_places hf hS3.wl hS3.stp.wf
       have hnl3 : next.val.length ≤ heap3.cells.val.length := hnl.trans hext13.1.length_le
+      have paidList (plan : P.queryRoom A N ≤ roomCap) :
+          ListRun W1 heap1 y l lists1 W2 heap2 lists2 :=
+        ⟨listCall,ps2,(walkCounts plan hf hS2.wl hS2.stp.wf).2,hls2⟩
       cases r1 with
       | Err q =>
         rw [branch_err', bind_ok]
         simp only [from_residual_err', bind_ok, spec_ok]
         obtain ⟨σ, hpσ, hD, hu⟩ := herr3 q rfl
+        refine ⟨fun plan => .inr ⟨y,W2,heap2,lists2,.Err q,W3,heap3,hy,paidList plan,child3,
+          run3 plan,rfl⟩,?_⟩
         refine ⟨ps3, hS13, readsOk_mono hS3.stp.pre hls2, fun r hr => (by cases hr),
           fun e he => ?_⟩
         injection he with he
@@ -159,9 +168,13 @@ theorem row_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
           intro x hx
           obtain ⟨J, hJ, hJI⟩ := hsnd x hx
           exact ⟨J, gv_instanceRep_ext hext13 hJ, hJI⟩
-        step with merge_cover_spec next idx val hI1 (readsAll_mono (hS2.stp.pre.trans hS3.stp.pre) hrs)
-          hsnd3 hcov (by omega) as ⟨next1, idx1, hI4, hrs4, hsn4, hkeep4, hcmp4, hlen4, hrdi4,
+        step with (with_call (merge_cover_spec next idx val hI1 (readsAll_mono (hS2.stp.pre.trans hS3.stp.pre) hrs)
+          hsnd3 hcov (by omega))) as ⟨next1, idx1, merge1, hI4, hrs4, hsn4, hkeep4, hcmp4, hlen4, hrdi4,
             hins4⟩
+        have paidMerge (plan : P.queryRoom A N ≤ roomCap) : MergeRun next idx val next1 idx1 := by
+          obtain ⟨cells,places⟩ := walkCounts plan hf hS3.wl hS3.stp.wf
+          exact ⟨merge1,hlen4.trans cells,ps3,places,hI1,
+            readsAll_mono (hS2.stp.pre.trans hS3.stp.pre) hrs,hcov.1⟩
         have hS4m := rdSound_merge hrdi4 hins4 hsd3 hcS
         have hC4m := rdComplete_merge hrdi4 hcp3 hcC
         have hL3 : ∀ ρ, Holds ps3 lists2 ρ ↔ Holds ps lists ρ ∨
@@ -191,9 +204,9 @@ theorem row_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
           have hreq3 : RequestRep heap3 W3.ctx.request w.ctx.req := by
             rw [hS3.stp.ctx]; exact gv_requestRep_ext hS3.stp.ext hreq2
           have hI3' := gv_instanceRep_ext hS3.stp.ext hI2'
-          step with row_children_W E h64 hf hwe hc3 hreq3 hS3.stp.wf hS3.small hS3.wl hI3'
+          step with (with_call (row_children_W E h64 hf hwe hc3 hreq3 hS3.stp.wf hS3.small hS3.wl hI3'
             (readsOk_mono ((hS1.stp.pre.trans hS2.stp.pre).trans hS3.stp.pre) (hsr y hym)) hl
-            (some 0#usize) hroom hUI (hAI y hym I hI) as ⟨r5, W4, heap4, hpost4⟩
+            (some 0#usize) hroom hUI (hAI y hym I hI))) as ⟨r5, W4, heap4, child4, run4, hpost4⟩
           obtain ⟨ps4, hS4, hok4, herr4⟩ := hpost4
           dsimp only at hS4 hok4 herr4
           have hS14 := hS13.trans hS4
@@ -204,6 +217,9 @@ theorem row_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
             rw [branch_err', bind_ok]
             simp only [from_residual_err', bind_ok, spec_ok]
             obtain ⟨σ, hpσ, hD, hu⟩ := herr4 q rfl
+            refine ⟨fun plan => .inr ⟨y,W2,heap2,lists2,.Ok val,W3,heap3,hy,paidList plan,child3,
+              run3 plan,next1,idx1,paidMerge plan,.inr ⟨⟨rfl,hj1⟩,.Err q,W4,heap4,child4,
+                run4 plan,rfl⟩⟩,?_⟩
             refine ⟨ps4, hS14, readsOk_mono (hS3.stp.pre.trans hS4.stp.pre) hls2,
               fun r hr => (by cases hr), fun e he => ?_⟩
             injection he with he
@@ -221,13 +237,18 @@ theorem row_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
               exact ⟨J, gv_instanceRep_ext hext34 hJ, hJI⟩
             have hlen4' : next1.val.length ≤ heap4.cells.val.length :=
               hlen4.trans hext34.1.length_le
-            step with merge_cover_spec next1 idx1 val1 hI4 (readsAll_mono hS4.stp.pre hrs4)
-              hsn4e hcov1 (by omega) as ⟨next2, idx2, hI6, hrs6, hsn6, hkeep6, hcmp6, hlen6,
+            step with (with_call (merge_cover_spec next1 idx1 val1 hI4 (readsAll_mono hS4.stp.pre hrs4)
+              hsn4e hcov1 (by omega))) as ⟨next2, idx2, merge2, hI6, hrs6, hsn6, hkeep6, hcmp6, hlen6,
                 hrdi6, hins6⟩
             have hS6m := rdSound_merge hrdi6 hins6
               (rdSound_mono hext34 hS4.stp.pre hrs4 hS4m) hcS'
             have hC6m := rdComplete_merge hrdi6 (rdComplete_mono hext34 hS4.stp.pre hC4m) hcC'
             rw [hk1, bind_ok, spec_ok]
+            refine ⟨fun plan => .inr ⟨y,W2,heap2,lists2,.Ok val,W3,heap3,hy,paidList plan,child3,
+              run3 plan,next1,idx1,paidMerge plan,.inr ⟨⟨rfl,hj1⟩,.Ok val1,W4,heap4,child4,
+                run4 plan,next2,idx2,k1,⟨merge2,hlen6.trans (walkCounts plan hf hS4.wl hS4.stp.wf).1,
+                  ps4,(walkCounts plan hf hS4.wl hS4.stp.wf).2,hI4,readsAll_mono hS4.stp.pre hrs4,
+                  hcov1.1⟩,rfl⟩⟩,?_⟩
             refine ⟨⟨ps4, show k1.val ≤ states.val.length by omega, hS14,
               readsOk_mono (hS3.stp.pre.trans hS4.stp.pre) hls2, hI6, hrs6, fun x hx => ?_,
               fun k' x I' J hk' hx hxI hJ => ?_, hlen6, fun ρ => ?_,
@@ -274,6 +295,8 @@ theorem row_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
             | rw [ite_eq_right hw'])
           all_goals
             rw [hk1, bind_ok, spec_ok]
+            refine ⟨fun plan => .inr ⟨y,W2,heap2,lists2,.Ok val,W3,heap3,hy,paidList plan,child3,
+              run3 plan,next1,idx1,paidMerge plan,.inl ⟨hwj,k1,rfl⟩⟩,?_⟩
             refine ⟨⟨ps3, show k1.val ≤ states.val.length by omega, hS13,
               readsOk_mono hS3.stp.pre hls2, hI4, hrs4, hsn4', fun k' x I' J hk' hx hxI hJ => ?_,
               hlen4, fun ρ => by rw [hk1']; exact hL3 ρ,
@@ -305,6 +328,7 @@ theorem row_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
       have hke : k.val = states.val.length := by
         have : ¬ k.val < states.val.length := by simpa using hlt
         omega
+      refine ⟨fun _ => .inl ⟨hlt,rfl⟩,?_⟩
       refine ⟨ps1, hS1, hls1, fun r hr => ?_, fun e he => (by cases he)⟩
       injection hr with hr
       subst hr

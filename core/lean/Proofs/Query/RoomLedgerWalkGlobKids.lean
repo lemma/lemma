@@ -359,7 +359,7 @@ theorem globLedgerRun_holds {A' : Annotations} {L : Limits} (E : Demand.Env w A'
     · intro t h
       exact paid.walkFunds E met hg hF src hopen grown kept (nodes := nodes) (hdef.symm ▸ history)
         h.2 (hGR t h.1).1 (counts t (hGR t h.1).1) (hdef.symm ▸ hu)
-  refine spec_mono (global_reads_L E hrq hrr hc hpr hann hwann hnodes hReach hAR
+  refine spec_mono (global_reads_L E (by rw [hPe,hAe,hNe]; exact hq) hrq hrr hc hpr hann hwann hnodes hReach hAR
     hH (fun T => Or.inr (root_mem_walk_robj E hU T)) hroomG hGM hD hm hGc hcov retry.2 hask hM retry.1) ?_
   rintro res ⟨ps', T', hS, last, slots, calls, hok⟩
   have hGT := hGM T' hS.stateL.run

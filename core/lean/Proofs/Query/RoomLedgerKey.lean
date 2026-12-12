@@ -98,7 +98,7 @@ theorem forced_insts_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.forced_insts W heap t ⦃ q => CellsSmall q.2.2 ∧ ∃ ps',
       ReadSlots nodes W.ctx w wid T (fun q => pendingPlace τ = some q) ps ps' ∧
-      StpF nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' ∧
+      ReadStep P A N nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' ∧
       (∀ fs, q.1 = .Ok fs → ForcedOk nodes w q.2.2 τ fs.val ∧
         ∃ Js : List Instance, List.Forall₂ (fun x J => InstanceRep nodes q.2.2 x.1.val J) fs.val Js ∧
           Js.Nodup ∧ ∀ J, J ∈ Js ↔ ForceOut w τ (.val (.inst J))) ∧
@@ -121,7 +121,7 @@ theorem forced_insts_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
       obtain ⟨out, ho, hov⟩ := vpush_ok (alloc.vec.Vec.new (Usize × Option eval.outcome.Place))
         (j', none) (by simp; omega)
       rw [ho, bind_ok, spec_ok]
-      refine ⟨hcs, ps, (fun _ mem => .inl mem), StpF.refl hw h.rep, h, fun fs hfs => ?_, fun e he => (by cases he),
+      refine ⟨hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, fun fs hfs => ?_, fun e he => (by cases he),
         fun _ _ _ _ hτ => by cases hτ⟩
       injection hfs with hfs
       subst hfs
@@ -144,7 +144,7 @@ theorem forced_insts_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
         · rintro rfl; exact .ready
         · intro hJ; cases hJ; rfl
     · rw [instance_of_value_none hv (fun I e => hx ⟨I, e⟩), bind_ok, spec_ok]
-      refine ⟨hcs, ps, (fun _ mem => .inl mem), StpF.refl hw h.rep, h, fun fs hfs => ?_, fun e he => (by cases he),
+      refine ⟨hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, fun fs hfs => ?_, fun e he => (by cases he),
         fun _ _ _ _ hτ => by cases hτ⟩
       injection hfs with hfs
       subst hfs
@@ -262,7 +262,7 @@ theorem key_inner_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx :
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.key_reads_loop0_loop0 W heap reads ctx.program ctx.annotations
       ctx.tables ctx.request fs j n 0#usize ⦃ s => ∃ W' heap' reads', s = sdone W' heap' reads' ∧
-        CellsSmall heap' ∧ ∃ ps', ReadSlots nodes W.ctx w wid T (· ∈ kps) ps ps' ∧ StpF nodes w wid T W heap ps W' heap' ps' ∧
+        CellsSmall heap' ∧ ∃ ps', ReadSlots nodes W.ctx w wid T (· ∈ kps) ps ps' ∧ ReadStep P A N nodes w wid T W heap ps W' heap' ps' ∧
           ∃ v, v + unheld nodes heap' X ≤ cap ∧
           WL nodes P A N U heapB w wid T (rs ++ [(π, v)]) W' heap' ps' ∧
           PlacesOf ps' reads' (fun σ => S0 σ ∨ σ ∈ kps) ⦄ := by
@@ -273,7 +273,7 @@ theorem key_inner_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx :
     (measure := fun (q : eval.query.world.World × eval.heap.Heap × eval.query.table.IdSet × Usize) =>
       n.val - q.2.2.2.val)
     (inv := fun q => q.2.2.2.val ≤ n.val ∧ CellsSmall q.2.1 ∧ ∃ ps', ReadSlots nodes W.ctx w wid T (· ∈ kps) ps ps' ∧
-      StpF nodes w wid T W heap ps q.1 q.2.1 ps' ∧
+      ReadStep P A N nodes w wid T W heap ps q.1 q.2.1 ps' ∧
       ∃ v, v + unheld nodes q.2.1 X ≤ cap ∧
       WL nodes P A N U heapB w wid T (rs ++ [(π, v)]) q.1 q.2.1 ps' ∧
       PlacesOf ps' q.2.2.1 (fun σ => S0 σ ∨ σ ∈ kps.take q.2.2.2.val))
@@ -296,7 +296,7 @@ theorem key_inner_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx :
       have ekp' : eval.keyed.key_place ⟨ctx.program, ctx.annotations, ctx.tables, ctx.request⟩
           heap1 xa q = ok (kp, heap2) := ekp
       rw [ekp', bind_ok]
-      have hS2 := (stpF_heap hS1.1.rep hst).1
+      have hS2 := ReadStep.of_stp_same (P := P) (A := A) (N := N) (stpF_heap hS1.1.rep hst).1.toStp
       obtain ⟨slot,frame⟩ := hUk _ (List.getElem_mem hqk)
       have spent := key_fresh hst.1 (growthKey X frame) hv
       have hl2 := wl_bump (c := heap2.cells.val.length - heap1.cells.val.length)
@@ -340,7 +340,7 @@ theorem key_inner_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx :
       rw [hqe, List.take_length] at hrd1
       subst hctx
       exact ⟨W1, heap1, reads1, rfl, hcs1, ps1, prior, hS1, v, hv, hl1, hrd1⟩
-  · exact ⟨by simp, hcs, ps, (fun _ mem => .inl mem), StpF.refl hw h.rep, u, paid, h, placesOf_iff hS (fun σ => by simp)⟩
+  · exact ⟨by simp, hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, u, paid, h, placesOf_iff hS (fun σ => by simp)⟩
 
 /-- The forced instance vector uses the same frame account throughout. -/
 theorem key_fs_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx : eval.context.Ctx}
@@ -360,7 +360,7 @@ theorem key_fs_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx : ev
       W.asked W.wanted W.runs W.gives W.classes W.reached W.renamer W.depths W.globals
       W.global_sets heap reads ctx.program ctx.annotations ctx.tables ctx.request fs 0#usize
       ⦃ s => ∃ W' heap' reads', s = sdone W' heap' reads' ∧ CellsSmall heap' ∧
-        ∃ ps', ReadSlots nodes W.ctx w wid T (KeysOf nodes w heap fs.val) ps ps' ∧ StpF nodes w wid T W heap ps W' heap' ps' ∧
+        ∃ ps', ReadSlots nodes W.ctx w wid T (KeysOf nodes w heap fs.val) ps ps' ∧ ReadStep P A N nodes w wid T W heap ps W' heap' ps' ∧
           ∃ v, v + unheld nodes heap' X ≤ cap ∧
           WL nodes P A N U heapB w wid T (rs ++ [(π, v)]) W' heap' ps' ∧
           PlacesOf ps' reads' (fun σ => S0 σ ∨ KeysOf nodes w heap fs.val σ) ⦄ := by
@@ -368,7 +368,7 @@ theorem key_fs_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx : ev
   unfold eval.query.world.World.key_reads_loop0
   apply loop.spec_decr_nat (measure := fun s => fs.val.length - sIdx s)
     (inv := fun s => ∃ W' heap' reads' j, s = stup W' heap' reads' j ∧ j.val ≤ fs.val.length ∧
-      W'.ctx = ctx ∧ CellsSmall heap' ∧ ∃ ps', ReadSlots nodes W.ctx w wid T (KeysOf nodes w heap fs.val) ps ps' ∧ StpF nodes w wid T W heap ps W' heap' ps' ∧
+      W'.ctx = ctx ∧ CellsSmall heap' ∧ ∃ ps', ReadSlots nodes W.ctx w wid T (KeysOf nodes w heap fs.val) ps ps' ∧ ReadStep P A N nodes w wid T W heap ps W' heap' ps' ∧
         ∃ v, v + unheld nodes heap' X ≤ cap ∧
         WL nodes P A N U heapB w wid T (rs ++ [(π, v)])
           W' heap' ps' ∧
@@ -440,7 +440,7 @@ theorem key_fs_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx : ev
         omega
       rw [hje, List.take_length] at hrd1
       exact ⟨W1, heap1, reads1, rfl, hcs1, ps1, prior, hS1, v, hv, hl1, hrd1⟩
-  · exact ⟨W, heap, reads, 0#usize, rfl, by simp, hctx, hcs, ps, (fun _ mem => .inl mem), StpF.refl hw h.rep, u, paid, h,
+  · exact ⟨W, heap, reads, 0#usize, rfl, by simp, hctx, hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, u, paid, h,
       placesOf_iff hS (fun σ => by simp [KeysOf])⟩
 
 /-! ## `key_reads` -/
@@ -462,7 +462,7 @@ theorem key_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     (frames : ∀ J, ForceOut w τ (.val (.inst J)) → ∀ kps, keyPlaces w.ctx.prog J = some kps →
       ∀ σ ∈ kps, SObj.frame σ.frame ∈ X) (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.key_reads W heap t reads ⦃ q => CellsSmall q.2.2.1 ∧ ∃ ps', ReadSlots nodes W.ctx w wid T (KeyReadsF w τ) ps ps' ∧
-      StpF nodes w wid T W heap ps q.2.1 q.2.2.1 ps' ∧
+      ReadStep P A N nodes w wid T W heap ps q.2.1 q.2.2.1 ps' ∧
       ∃ v, v + unheld nodes q.2.2.1 X ≤ cap ∧
       WL nodes P A N U heapB w wid T (rs ++ [(π, v)]) q.2.1 q.2.2.1 ps' ∧
       (q.1 = .Ok () → PlacesOf ps' q.2.2.2 (fun σ => S0 σ ∨ KeyReadsF w τ σ)) ∧
@@ -572,7 +572,7 @@ def KLoopInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     (reads : eval.query.table.IdSet) (k : Usize),
     x = (W, heap, reads, k) ∧ k.val ≤ ts.length ∧
     ReadSlots nodes W0.ctx w wid T (fun q => ∃ t ∈ ts, KeyReadsF w t q) ps0 ps ∧
-    StpF nodes w wid T W0 heap0 ps0 W heap ps ∧ CellsSmall heap ∧
+    ReadStep P A N nodes w wid T W0 heap0 ps0 W heap ps ∧ CellsSmall heap ∧
     ∃ v, v + unheld nodes heap X ≤ cap ∧
     WL nodes P A N U heapB w wid T (rs ++ [(π, v)]) W heap ps ∧
     PlacesOf ps reads (fun σ => S0 σ ∨ ∃ t ∈ ts.take k.val, KeyReadsF w t σ) ∧
@@ -586,7 +586,7 @@ def KLoopPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N
       eval.query.table.IdSet) : Prop :=
   CellsSmall q.2.2.1 ∧ ∃ ps' u', u' ≤ cap ∧
     ReadSlots nodes W0.ctx w wid T (fun q => ∃ t ∈ ts, KeyReadsF w t q) ps0 ps' ∧
-    StpF nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
+    ReadStep P A N nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid T (rs ++ [(π, u')]) q.2.1 q.2.2.1 ps' ∧
     (q.1 = .Ok () → PlacesOf ps' q.2.2.2 (fun σ => S0 σ ∨ ∃ t ∈ ts, KeyReadsF w t σ)) ∧
     (∀ e, q.1 = .Err e → ∃ σ ∈ pendingPlaces ts, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ) ∧
@@ -686,7 +686,7 @@ theorem key_rules_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         omega
       rw [hie, List.take_length] at hrd1 hfn1
       exact ⟨hcs1, ps1, v1, by omega, prior, hS1, hl1, fun _ => hrd1, fun e he => (nomatch he), fun _ => hfn1⟩
-  · refine ⟨W0, heap0, ps0, reads0, 0#usize, rfl, by simp, (fun _ mem => .inl mem), StpF.refl hw0 h0.rep, hcs0,
+  · refine ⟨W0, heap0, ps0, reads0, 0#usize, rfl, by simp, (fun _ mem => .inl mem), ReadStep.refl hw0 h0.rep, hcs0,
       u, paid, h0, ?_, by simp⟩
     exact placesOf_iff hS0 (fun σ => by simp)
 
@@ -716,7 +716,7 @@ def KeyPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N :
       eval.query.table.IdSet) : Prop :=
   CellsSmall q.2.2.1 ∧ ∃ ps' u', u' ≤ u + Dk ∧
     ReadSlots nodes W0.ctx w wid T (fun σ => (∃ l, keyList? π.expr = some l ∧ σ = ⟨π.frame,l⟩) ∨
-      KeyRd w (recOf nodes q.2.1 q.2.2.1 ps') π σ) ps0 ps' ∧ StpF nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
+      KeyRd w (recOf nodes q.2.1 q.2.2.1 ps') π σ) ps0 ps' ∧ ReadStep P A N nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid T (rs ++ [(π, u')]) q.2.1 q.2.2.1 ps' ∧
     (q.1 = .Ok () →
       (∀ l, keyList? π.expr = some l → ∃ a, FinRec nodes q.2.1 q.2.2.1 ps' ⟨π.frame, l⟩ a) ∧
@@ -871,7 +871,7 @@ theorem key_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
   · exact key_list_L E h64 hf hwe hKF hc hw hcs h (l := l) rfl hgπ (Or.inr hN) ⟨hp.1, hl⟩ hS hU hDk
       hu hroom
   · rw [key_rules_other hN hUn hI, spec_ok]
-    refine ⟨hcs, ps, u, by omega, (fun _ mem => .inl mem), StpF.refl hw h.rep, h, fun _ => ⟨fun l hl => ?_, ?_, fun l hl => ?_⟩,
+    refine ⟨hcs, ps, u, by omega, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, fun _ => ⟨fun l hl => ?_, ?_, fun l hl => ?_⟩,
       fun e he => (nomatch he)⟩
     · simp [hnone] at hl
     · refine placesOf_iff hS (fun σ => ?_)

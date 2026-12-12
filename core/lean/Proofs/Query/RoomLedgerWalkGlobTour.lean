@@ -85,6 +85,7 @@ def TourStateL (d l : Nat) (nodes : List ir.program.Node) (P : Program) (A : Ann
     (units : List (Usize × Usize × Usize)) (W0 : eval.query.world.World) (heap0 : eval.heap.Heap) (ps0 : List Place) (T0 : List Key)
     (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place) (T : List Key) : Prop :=
   HeapExtends heap0 heap ∧ WfHeap nodes heap ∧ CellsSmall heap ∧ W.ctx = W0.ctx ∧ KeepsF W0 W ∧
+    CanonChanges (indices W0) (indices W) ∧
     ps0 <+: ps ∧ T0 <+: T ∧ WalkAlloc w d l units T ps0 ps ∧ G T ∧ ∃ ob, WorldLedger nodes P A N U heapB heap W w wid ps T rs ob ps.toFinset
 
 /-- **The invariant of `global_walk` in the ledger after `k` instances** (`TourInv` with
@@ -249,7 +250,7 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
       TourInvL d l nodes P A N U heapB w wid rs G A' L.rows leads.val units.val W0 heap0 ps0 T0 gw0
         out0 W heap ps T gw out k.val)
   · rintro s ⟨W, heap, gw, out, k, ps, T, rfl, hinv⟩
-    obtain ⟨hkl, ⟨he, hw, hcs, hctx, hKF, hps, hT, oldSlots, hG, ob, hl⟩, hix, hmd, hip, hep, hpl, hek, hins,
+    obtain ⟨hkl, ⟨he, hw, hcs, hctx, hKF, changes, hps, hT, oldSlots, hG, ob, hl⟩, hix, hmd, hip, hep, hpl, hek, hins,
       hspl, hnew, hown, hecnt, Ls, hLs, hst, hLb, hwk⟩ := hinv
     obtain ⟨fI, hfI, hsumG, hNil⟩ := walk_insts_room E hrq hrr hw (hGM T hG)
       (instIndex_nodup hix) hins
@@ -316,9 +317,10 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
         · exact .inl was
         · have slot := (hS1.growth (fun τ p => (globPlace_path p).symm ▸ hRF) π mem).resolve_left was
           exact .inr ⟨⟨I,hWI,hRF,slot⟩,(allowed π (localLedger.ledger.places π mem)).resolve_left was⟩)
+      have child := changes.trans (.reads ⟨P,A,N,plan,hS1.reads⟩)
       have hst1 : TourStateL d l nodes P A N U heapB w wid rs G units.val W0 heap0 ps0 T0 W1 heap1 ps1 T :=
         ⟨heapExtends_trans he hS1.stp.ext, hS1.stp.wf, hS1.small, hS1.stp.ctx.trans hctx,
-          keepsF_trans hKF hS1.keepsF, hps.trans hS1.stp.pre, hT, slots1, hG, ob1, hl1⟩
+          keepsF_trans hKF hS1.keepsF, child, hps.trans hS1.stp.pre, hT, slots1, hG, ob1, hl1⟩
       cases res with
       | Err e =>
         simp only [uncurry_apply_pair]
@@ -363,14 +365,14 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
           (by show gw.steps.val.length + _ + 2 ≤ _; rw [hcl']; omega)
           (by rw [hcl']; omega))) ?_
         rintro ⟨r1, W2, heap2, gw2, out2⟩ ⟨stepsCall,canonRun,hgi⟩
-        obtain ⟨he2, hw2, hcs2, hctx2, hK2, ps2, T2, ob2, hps2, hT2, slots2, hTl2, hG2, hl2, growIx, growMade, hown2, hpl2,
+        obtain ⟨he2, hw2, hcs2, hctx2, hK2, classes, ps2, T2, ob2, hps2, hT2, slots2, hTl2, hG2, hl2, growIx, growMade, hown2, hpl2,
           hix2, hmd2, hip2, hil2, hep2, hel2, hek2, news, hst2, hnl2, built, hnews2, hnew2, hfin2⟩ := hgi
         dsimp only at he2 hw2 hcs2 hctx2 hK2 hl2 hown2 hpl2 hix2 hmd2 hip2 hil2 hep2 hel2 hst2 hnews2 hnew2 hfin2
         rw [hcl'] at hTl2 hil2 hel2 hnl2
         have he12 : HeapExtends heap heap2 := heapExtends_trans he1 he2
         have hstate2 : TourStateL d l nodes P A N U heapB w wid rs G units.val W0 heap0 ps0 T0 W2 heap2 ps2 T2 :=
           ⟨heapExtends_trans he he12, hw2, hcs2, hctx2.trans hctx1,
-            keepsF_trans (keepsF_trans hKF hS1.keepsF) hK2, (hps.trans hS1.stp.pre).trans hps2,
+            keepsF_trans (keepsF_trans hKF hS1.keepsF) hK2, child.trans classes, (hps.trans hS1.stp.pre).trans hps2,
             hT.trans hT2, slots1.trans hT2 (fun π mem => (slots2 π mem).imp_right (fun h => ⟨h.1.ofEmpty,h.2⟩)),
             hG2, ob2, hl2⟩
         have batch : Batch Ni (Ng + gw0.steps.val.length + out0.edges.val.length)
@@ -526,7 +528,7 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
       have hke : k.val = gw.insts.val.length := by
         have : ¬ k.val < gw.insts.val.length := by simpa using hlt
         omega
-      exact ⟨.inl ⟨hke,rfl⟩,ps, T, by omega, ⟨he, hw, hcs, hctx, hKF, hps, hT, oldSlots, hG, ob, hl⟩, hix, hmd, hip, hep,
+      exact ⟨.inl ⟨hke,rfl⟩,ps, T, by omega, ⟨he, hw, hcs, hctx, hKF, changes, hps, hT, oldSlots, hG, ob, hl⟩, hix, hmd, hip, hep,
         hpl, hek, hins, hspl, hnew, by omega, hecnt, Ls, by omega, hst, hLb, hwk⟩
   · exact ⟨W, heap, gw, out, k, ps, T, rfl, hinv⟩
 

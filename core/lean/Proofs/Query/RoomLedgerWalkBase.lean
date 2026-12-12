@@ -210,6 +210,7 @@ structure WS (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N :
   dec : NoDec W W'
   wl : WalkState nodes P A N U heapB w wid T rs W' heap' ps'
   small : CellsSmall heap'
+  reads : RecallChain P A N (indices W) (indices W')
   allocations : WalkAllocations nodes W.ctx w wid T U ps ps'
 
 theorem WS.growth {W heap ps V h out} (step : WS nodes P A N U heapB w wid T rs W heap ps V h out) :
@@ -218,14 +219,14 @@ theorem WS.growth {W heap ps V h out} (step : WS nodes P A N U heapB w wid T rs 
 theorem WS.refl {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hw : WfHeap nodes heap) (h : WalkState nodes P A N U heapB w wid T rs W heap ps)
     (hs : CellsSmall heap) : WS nodes P A N U heapB w wid T rs W heap ps W heap ps :=
-  ⟨Stp.refl hw h.1.rep, fun _ h => Or.inl h, fun _ _ h => h, h, hs, .refl ..⟩
+  ⟨Stp.refl hw h.1.rep, fun _ h => Or.inl h, fun _ _ h => h, h, hs, .refl, .refl ..⟩
 
 theorem WS.trans {W W1 W2 : eval.query.world.World} {heap heap1 heap2 : eval.heap.Heap}
     {ps ps1 ps2 : List Place} (a : WS nodes P A N U heapB w wid T rs W heap ps W1 heap1 ps1)
     (b : WS nodes P A N U heapB w wid T rs W1 heap1 ps1 W2 heap2 ps2) :
     WS nodes P A N U heapB w wid T rs W heap ps W2 heap2 ps2 :=
   ⟨a.stp.trans b.stp, (keepsF_trans ⟨a.stp.keeps, a.fin, a.dec⟩ ⟨b.stp.keeps, b.fin, b.dec⟩).2.1,
-    fun i c hc => a.dec i c (b.dec i c hc), b.wl, b.small, ⟨a.growth.trans b.growth,
+    fun i c hc => a.dec i c (b.dec i c hc), b.wl, b.small, a.reads.trans b.reads, ⟨a.growth.trans b.growth,
     a.allocations.reads.trans (a.stp.ctx ▸ b.allocations.reads)⟩⟩
 
 /-- The keeping of a walk function gives `KeepsF`. -/
@@ -265,7 +266,7 @@ theorem ws_newR {W : eval.query.world.World} {heap heap' : eval.heap.Heap} {ps :
     (hX : ∀ o, X o → o ∈ U.obj ∨ o ∈ U.robj T)
     (hs' : CellsSmall heap') : WS nodes P A N U heapB w wid T rs W heap ps W heap' ps :=
   ⟨⟨he, hw', rfl, keepsR_refl W, rfl, rfl, List.prefix_refl _, worldRep_mono he h.1.rep⟩,
-    fun _ h => Or.inl h, fun _ _ h => h, wl_newObjsR h he hn hX, hs', .refl ..⟩
+    fun _ h => Or.inl h, fun _ _ h => h, wl_newObjsR h he hn hX, hs', .refl, .refl ..⟩
 
 /-- **New objects of the universe**: a heap grown by new objects of `U.obj`, nothing else changed. -/
 theorem ws_new {W : eval.query.world.World} {heap heap' : eval.heap.Heap} {ps : List Place}
@@ -407,7 +408,7 @@ theorem id_W {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe : WfExpr
       WS nodes P A N U heapB w wid T rs W heap ps r.2 heap ps' ⦄ := by
   refine spec_mono (with_call (id_slots_L hf hwe hw h.1 hp hπ.paid (by omega))) ?_
   rintro ⟨i,V⟩ ⟨call,out,change,step,slot,ledger⟩
-  exact ⟨out,slot,step.1,step.fm,step.nd,⟨ledger,h.2⟩,hcs,hπ.lookup change,
+  exact ⟨out,slot,step.toStp,step.fm,step.nd,⟨ledger,h.2⟩,hcs,step.reads,hπ.lookup change,
     ReadSlots.ofLookup hπ h.1.rep hp call change slot step.rep⟩
 
 /-- **`World::insert_id` in the walk**: the id of a place of the universe, added to a set. -/
@@ -458,11 +459,11 @@ theorem recall_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : P
       (∀ r, q.1 = .Ok r → ∃ a, RecordRep nodes q.2.2 ps' r a ∧ ARec.Rep w π a ∧
         FinRec nodes q.2.1 q.2.2 ps' π a ∧ StoredCopy nodes q.2.1 q.2.2 ps' π r a) ∧
       (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ⦄ := by
-  refine spec_mono (recall_copy_slots_L E h64 hf hwe hw hcs h.1 hp hπ.paid hroom (fixed := h.fixed hπ)) ?_
-  rintro ⟨r,V,h'⟩ ⟨-,small,out,slots,step,mem,ledger,success,suspend,_⟩
+  refine spec_mono (with_call (recall_copy_slots_L E h64 hf hwe hw hcs h.1 hp hπ.paid hroom (fixed := h.fixed hπ))) ?_
+  rintro ⟨r,V,h'⟩ ⟨call,run,small,out,slots,step,mem,ledger,success,suspend,_⟩
   have reads := slots.readSlots hπ step.ctx step.wf step.rep ledger.choose_spec.fams
   suffices growth : WalkGrowth U w T ps out from
-    ⟨out,⟨step.1,step.fm,step.nd,⟨ledger,h.2⟩,small,growth,reads⟩,mem,success,suspend⟩
+    ⟨out,⟨step.1,step.fm,step.nd,⟨ledger,h.2⟩,small,.read call run,growth,reads⟩,mem,success,suspend⟩
   rcases U with ⟨U, mode, _ | origin⟩
   · trivial
   · intro fixed q inside

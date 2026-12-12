@@ -1,5 +1,5 @@
 module
-public import Proofs.Query.RoomLedgerWorld
+public import Proofs.Query.RecallChain
 public import Proofs.Query.RustWorldRulesBodyRule
 public import Proofs.Steps.ListsWf
 
@@ -261,6 +261,31 @@ section World
 variable {nodes : List ir.program.Node} {P : Program} {A : Annotations} {N : Nat} {U : Univ}
   {heapB : eval.heap.Heap} {rs : Runs}
 
+/-- The semantic step and physical reads have the same endpoints. -/
+structure ReadStep (P : Program) (A : Annotations) (N : Nat)
+    (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : List Key)
+    (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
+    (V : eval.query.world.World) (hv : eval.heap.Heap) (out : List Place) : Prop
+    extends StpF nodes w wid T W heap ps V hv out where
+  reads : RecallChain P A N (indices W) (indices V)
+
+section Reads
+variable {w : World} {wid : Bool} {T : List Key} {W V X : eval.query.world.World}
+  {h hv hx : eval.heap.Heap} {ps mid out : List Place}
+
+theorem ReadStep.refl (hw : WfHeap nodes h) (rep : WorldRep nodes h W w wid ps T) :
+    ReadStep P A N nodes w wid T W h ps W h ps := ⟨StpF.refl hw rep,.refl⟩
+
+theorem ReadStep.of_stp_same (step : Stp nodes w wid T W h ps W hv out) :
+    ReadStep P A N nodes w wid T W h ps W hv out := ⟨.of_stp_same step,.refl⟩
+
+theorem ReadStep.trans (a : ReadStep P A N nodes w wid T W h ps V hv mid)
+    (b : ReadStep P A N nodes w wid T V hv mid X hx out) :
+    ReadStep P A N nodes w wid T W h ps X hx out :=
+  ⟨a.toStpF.trans b.toStpF,a.reads.trans b.reads⟩
+
+end Reads
+
 /-- **`World::id` in the ledger** with `StpF` (`id_R`): the id of a place of the universe of the
 places. -/
 theorem id_slots_L {images : Finset Place} {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe : WfExprs nodes)
@@ -269,7 +294,7 @@ theorem id_slots_L {images : Finset Place} {Dr : Place → Nat} (hf : UnivFits P
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hπ : π ∈ U.places)
     (hroom : S P A N + 2 ≤ Usize.max)
     (fund : LookupBudget P A N ps π := h.choose_spec.lookupBudget hf hπ) :
-    eval.query.world.World.id W p ⦃ r => ∃ ps', (ps' = ps ∨ (π ∉ ps ∧ ps' = ps ++ [π])) ∧ StpF nodes w wid T W heap ps r.2 heap ps' ∧
+    eval.query.world.World.id W p ⦃ r => ∃ ps', (ps' = ps ∨ (π ∉ ps ∧ ps' = ps ++ [π])) ∧ ReadStep P A N nodes w wid T W heap ps r.2 heap ps' ∧
       ps'[r.1.val]? = some π ∧ WL nodes P A N U heapB w wid T rs r.2 heap ps' images ⦄ := by
   obtain ⟨ob, h⟩ := h
   have hL := ledger_load h.ledger hw hf
@@ -281,7 +306,7 @@ theorem id_slots_L {images : Finset Place} {Dr : Place → Nat} (hf : UnivFits P
   dsimp only at e
   subst e
   have hkf := keepsF_padded hpad
-  exact ⟨ps1, change, ⟨⟨heapExtends_refl _, hw, rfl, hkr, rfl, rfl, hpre, h1.rep⟩, hkr.2.1, hkf.2.1, hkf.2.2⟩,
+  exact ⟨ps1, change, ⟨⟨⟨heapExtends_refl _, hw, rfl, hkr, rfl, rfl, hpre, h1.rep⟩, hkr.2.1, hkf.2.1, hkf.2.2⟩,.refl⟩,
     hid, ob, h1⟩
 
 theorem id_hit_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe : WfExprs nodes)
@@ -289,7 +314,7 @@ theorem id_hit_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe : Wf
     {ps : List Place} (hw : WfHeap nodes heap) (h : WL nodes P A N U heapB w wid T rs W heap ps)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hπ : π ∈ U.places)
     (hroom : S P A N + 2 ≤ Usize.max) :
-    eval.query.world.World.id W p ⦃ r => ∃ ps', (π ∈ ps → ps' = ps) ∧ StpF nodes w wid T W heap ps r.2 heap ps' ∧
+    eval.query.world.World.id W p ⦃ r => ∃ ps', (π ∈ ps → ps' = ps) ∧ ReadStep P A N nodes w wid T W heap ps r.2 heap ps' ∧
       ps'[r.1.val]? = some π ∧ WL nodes P A N U heapB w wid T rs r.2 heap ps' ⦄ := by
   refine spec_mono (id_slots_L hf hwe hw h hp hπ hroom) ?_
   rintro r ⟨out,change,step,slot,ledger⟩
@@ -300,7 +325,7 @@ theorem id_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe : WfExpr
     {ps : List Place} (hw : WfHeap nodes heap) (h : WL nodes P A N U heapB w wid T rs W heap ps)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hπ : π ∈ U.places)
     (hroom : S P A N + 2 ≤ Usize.max) :
-    eval.query.world.World.id W p ⦃ r => ∃ ps', StpF nodes w wid T W heap ps r.2 heap ps' ∧
+    eval.query.world.World.id W p ⦃ r => ∃ ps', ReadStep P A N nodes w wid T W heap ps r.2 heap ps' ∧
       ps'[r.1.val]? = some π ∧ WL nodes P A N U heapB w wid T rs r.2 heap ps' ⦄ := by
   refine spec_mono (id_hit_L hf hwe hw h hp hπ hroom) ?_
   rintro r ⟨ps', -, step, slot, ledger⟩
@@ -320,17 +345,6 @@ def StoredCopy (nodes : List ir.program.Node) (W : eval.query.world.World) (heap
   ∃ i : Nat, ∃ src : eval.query.table.Record, ps[i]? = some π ∧ W.finished.val[i]? = some true ∧
     W.table.records.val[i]? = some src ∧ RecordRep nodes heap ps src a ∧ src.copy = ok r
 
-
-/-- The lookup is shared by the hit, pending and inverse-copy branches. -/
-def RecallRun (P : Program) (A : Annotations) (N : Nat) (W : eval.query.world.World)
-    (heap : eval.heap.Heap) (p : eval.outcome.Place)
-    (q : core.result.Result eval.query.table.Record eval.outcome.Place × eval.query.world.World × eval.heap.Heap) : Prop :=
-  ∃ (i : Usize) (V : eval.query.world.World), W.id p = ok (i,V) ∧
-    ((V.finished.val[i.val]? = some true ∧ q.2 = (V,heap)) ∨
-     (V.finished.val[i.val]? = some false ∧ q = (.Err p,V,heap)) ∨
-     ∃ c : Usize, V.finished.val[i.val]? = some false ∧ V.canon.val[i.val]? = some (some c) ∧
-       V.finished.val[c.val]? = some true ∧ V.materialize heap i c = ok q.2 ∧
-       MaterialRun P A N (Pid P A N) V heap i c q.2)
 
 /-- **`World::recall` in the ledger**, with what the rules read of it (`recall_walk`): the world
 keeps what `ensure` relies on and the records of the finished places (`StpF`), an `Ok` is the exact
@@ -534,16 +548,16 @@ theorem recall_slots_L {images : Finset Place} {w : World} {A' : Annotations} {L
       V.canon.val[i.val]? = some (some c) → c.val = i.val := by intro ne; exact (ne rfl).elim) :
     eval.query.world.World.recall W heap p ⦃ q => CellsSmall q.2.2 ∧ ∃ ps',
       RecallSlots nodes w wid T W q.2.1 q.2.2 ps ps' π ∧
-      StpF nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
+      ReadStep P A N nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
       WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' images ∧
       (∀ r, q.1 = .Ok r → ∃ a, RecordRep nodes q.2.2 ps' r a ∧ ARec.Rep w π a ∧
         FinRec nodes q.2.1 q.2.2 ps' π a) ∧
       (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ∧
       (∀ i : Nat, W.finished.val[i]? = some false → q.2.1.finished.val[i]? = some true →
         ps'[i]? = some π) ⦄ := by
-  refine spec_mono (recall_copy_slots_L E h64 hf hwe hw hcs h hp hπ hroom fund fixed) ?_
-  rintro q ⟨-,small,out,slots,step,mem,ledger,success,rest⟩
-  refine ⟨small,out,slots,step,mem,ledger,fun r eq => ?_,rest⟩
+  refine spec_mono (with_call (recall_copy_slots_L E h64 hf hwe hw hcs h hp hπ hroom fund fixed)) ?_
+  rintro q ⟨call,run,small,out,slots,step,mem,ledger,success,rest⟩
+  refine ⟨small,out,slots,⟨step,.read call run⟩,mem,ledger,fun r eq => ?_,rest⟩
   obtain ⟨a,rep,exactRecord,fin,-⟩ := success r eq
   exact ⟨a,rep,exactRecord,fin⟩
 
@@ -556,7 +570,7 @@ theorem recall_L {w : World} {A' : Annotations} {L : Limits} (E : Demand.Env w A
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hπ : π ∈ U.places)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.recall W heap p ⦃ q => CellsSmall q.2.2 ∧ ∃ ps',
-      StpF nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
+      ReadStep P A N nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
       WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' ∧
       (∀ r, q.1 = .Ok r → ∃ a, RecordRep nodes q.2.2 ps' r a ∧ ARec.Rep w π a ∧
         FinRec nodes q.2.1 q.2.2 ps' π a) ∧
@@ -577,7 +591,7 @@ theorem rep_L {w : World} {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hπ : π ∈ U.places)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.rep W heap p ⦃ q => CellsSmall q.2.2 ∧ ∃ ps',
-      StpF nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
+      ReadStep P A N nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
       WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' ∧
       (∀ r, q.1 = .Ok r → ∃ a, RepRep nodes q.2.2 r a.rep ∧ FinRec nodes q.2.1 q.2.2 ps' π a) ∧
       (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ⦄ := by

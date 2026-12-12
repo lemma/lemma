@@ -44,7 +44,7 @@ def WalkRun (ni ng np : Nat) (W : eval.query.world.World) (h : eval.heap.Heap)
     empty = (⟨initial,alloc.vec.Vec.new _⟩ : Globals) ∧
     W.global_walk h1 units leads start empty = ok result ∧
     TourTrace ni ng np units leads (W,h1,start,empty,0#usize) result ∧
-    MemoKeep W result.2.1 ∧
+    CanonChanges (indices W) (indices result.2.1) ∧ MemoKeep W result.2.1 ∧
     match result.1 with
     | .Err q => r = (.Err q,result.2.1,result.2.2.1)
     | .Ok _ => ∃ g, WantRun np result.2.1 result.2.2.2.1 result.2.2.2.2 g ∧

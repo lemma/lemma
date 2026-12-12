@@ -64,7 +64,7 @@ def EndInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : 
     (heapB : eval.heap.Heap) (w : World) (wid : Bool) (rs : Runs) (π0 : Place) (u0 : Nat)
     (c : EndCtx) (ps : List Place) (Wk : eval.query.world.World) (hk : eval.heap.Heap)
     (ek : eval.query.world.Elems) (k : Nat) : Prop :=
-  StpF nodes w wid c.T c.W1 c.heap1 c.ps1 Wk hk ps ∧ k ≤ c.vs.length ∧ CellsSmall hk ∧
+  ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 Wk hk ps ∧ k ≤ c.vs.length ∧ CellsSmall hk ∧
     WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u0 + endS (c.vs.take k))]) Wk hk ps ∧
     FinRec nodes Wk hk ps c.lp c.a ∧
     ReadSlots nodes c.W1.ctx w wid c.T (· ∈ endPends c.first c.vs) c.ps1 ps ∧
@@ -82,7 +82,7 @@ def EndPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N :
     (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.world.Elems) : Prop :=
   CellsSmall q.2.2.1 ∧ ∃ ps' u', u' ≤ u0 + endS c.vs ∧
-    StpF nodes w wid c.T c.W1 c.heap1 c.ps1 q.2.1 q.2.2.1 ps' ∧
+    ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u')]) q.2.1 q.2.2.1 ps' ∧
     FinRec nodes q.2.1 q.2.2.1 ps' c.lp c.a ∧
     ReadSlots nodes c.W1.ctx w wid c.T (· ∈ endPends c.first c.vs) c.ps1 ps' ∧
@@ -125,8 +125,8 @@ theorem endTurnL_cont_of {π0 : Place} {u0 : Nat} {c : EndCtx} {k : Nat}
 theorem endInvL_stable {π0 : Place} {u0 : Nat} {c : EndCtx} {ps : List Place}
     {Wk : eval.query.world.World} {hk : eval.heap.Heap} {ek : eval.query.world.Elems} {k : Nat}
     (h : EndInvL nodes P A N U heapB w wid rs π0 u0 c ps Wk hk ek k) {W' : eval.query.world.World}
-    {h' : eval.heap.Heap} {ps' : List Place} (hS : StpF nodes w wid c.T Wk hk ps W' h' ps') :
-    StpF nodes w wid c.T c.W1 c.heap1 c.ps1 W' h' ps' ∧ FinRec nodes W' h' ps' c.lp c.a ∧
+    {h' : eval.heap.Heap} {ps' : List Place} (hS : ReadStep P A N nodes w wid c.T Wk hk ps W' h' ps') :
+    ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 W' h' ps' ∧ FinRec nodes W' h' ps' c.lp c.a ∧
     (∀ ρ ∈ (c.vs.take k).filterMap (endPend c.first), ∃ b, FinRec nodes W' h' ps' ρ b) ∧
     ThunksOf nodes h' ek.elems (fun t => c.E0 t ∨ ∃ ρ,
       EndSrc (recOf nodes W' h' ps') c.first (c.vs.take k) ρ ∧
@@ -152,7 +152,7 @@ theorem endInvL_stable {π0 : Place} {u0 : Nat} {c : EndCtx} {ps : List Place}
 theorem end_skip_L {π0 : Place} {u0 : Nat} {c : EndCtx} {ps : List Place}
     {Wk : eval.query.world.World} {hk : eval.heap.Heap} {ek : eval.query.world.Elems} {k : Nat}
     (h : EndInvL nodes P A N U heapB w wid rs π0 u0 c ps Wk hk ek k) (hkl : k < c.vs.length)
-    {heap' : eval.heap.Heap} (hS' : StpF nodes w wid c.T Wk hk ps Wk heap' ps)
+    {heap' : eval.heap.Heap} (hS' : ReadStep P A N nodes w wid c.T Wk hk ps Wk heap' ps)
     (hcs : CellsSmall heap')
     (hl : WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u0 + endS (c.vs.take (k + 1)))])
       Wk heap' ps)
@@ -175,7 +175,7 @@ theorem end_add_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {π0 : P
     (hkm : k.val + 1 ≤ Usize.max) (hroom : 4 * S P A N + 2 ≤ Usize.max)
     {W2 : eval.query.world.World} {h2 : eval.heap.Heap} {ps2 : List Place}
     (seen : ReadSlots nodes c.W1.ctx w wid c.T (· ∈ endPends c.first c.vs) c.ps1 ps2)
-    (hS : StpF nodes w wid c.T Wk hk ps W2 h2 ps2) (hcs : CellsSmall h2)
+    (hS : ReadStep P A N nodes w wid c.T Wk hk ps W2 h2 ps2) (hcs : CellsSmall h2)
     (hl2 : WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u0 + endS (c.vs.take (k.val + 1)))])
       W2 h2 ps2) {π : Place}
     (hπ : endPend c.first c.vs[k.val] = some π) {val : eval.query.table.Record} {a2 : ARec}
@@ -225,7 +225,7 @@ theorem end_recall_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
     {ek : eval.query.world.Elems} {k : Usize}
     (h : EndInvL nodes P A N U heapB w wid rs π0 u0 c ps Wk hk ek k.val) (hkl : k.val < c.vs.length)
     (hkm : k.val + 1 ≤ Usize.max) (hroom : 4 * S P A N + 2 ≤ Usize.max) {hk1 : eval.heap.Heap}
-    (hS1 : StpF nodes w wid c.T Wk hk ps Wk hk1 ps) (hcs1 : CellsSmall hk1)
+    (hS1 : ReadStep P A N nodes w wid c.T Wk hk ps Wk hk1 ps) (hcs1 : CellsSmall hk1)
     (hl1 : WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u0 + endS (c.vs.take (k.val + 1)))])
       Wk hk1 ps)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes hk1 p π)
@@ -337,7 +337,7 @@ theorem end_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
         have hn : endPend c.first c.vs[k.val] = none := by
           rw [hpend, hts0]; cases c.first <;> rfl
         have hec : endCost c.vs[k.val] = 0 := by simp [endCost, hve, hts0]
-        exact endTurnL_cont_of hk' hkl ⟨ps, end_skip_L h hkl (StpF.refl hwk hrk) hcsk
+        exact endTurnL_cont_of hk' hkl ⟨ps, end_skip_L h hkl (ReadStep.refl hwk hrk) hcsk
           (by rw [hes, hec, Nat.add_zero]; exact hlk) hn⟩
   · simp only [spec_ok]
     have hke : k.val = c.vs.length := by scalar_tac
@@ -391,7 +391,7 @@ theorem end_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
   obtain ⟨n, hn, hcase⟩ := endNode_of_expr hp.2
   rcases hcase with ⟨hk, hb⟩ | ⟨l, ul, first, hk, hb, hul⟩
   · rw [end_elements_none (hN ▸ hn) hb, spec_ok]
-    refine ⟨⟨hcs, ps, u, by omega, StpF.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
+    refine ⟨⟨hcs, ps, u, by omega, ReadStep.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
       fun e he => nomatch he⟩,fun out rep => ?_⟩
     · simp [endFin_of_none hk]
     · exact thunksOf_iff hE fun t => by simp [endSrc_of_none hk]
@@ -437,7 +437,7 @@ theorem end_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         (c := ⟨T, W1, heap1, ps1, 0, ⟨π.frame, l⟩, a, first, listsOf a.rep, E0, F0⟩)
         E h64 hf hwe hls hLL (fun σ hσ => hU σ ⟨l, first, hk, Or.inr ⟨a, hAR, hσ⟩⟩)
         (by dsimp only; omega) hroom
-        (W1, heap1, el, 0#usize) ⟨ps1, StpF.refl hw1 hr1, Nat.zero_le _, hcs1,
+        (W1, heap1, el, 0#usize) ⟨ps1, ReadStep.refl hw1 hr1, Nat.zero_le _, hcs1,
           by simpa [endS] using hl1, hFa, (fun _ m => .inl m), by simp, ?_, ?_⟩) ?_
       · refine thunksOf_iff (thunksOf_mono hS1.1.ext hE) fun t => ?_
         simp [EndSrc]

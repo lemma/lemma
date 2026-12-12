@@ -41,7 +41,7 @@ theorem force_rep_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.force_rep W heap t ⦃ q => CellsSmall q.2.2 ∧ ∃ ps',
       ReadSlots nodes W.ctx w wid T (fun q => pendingPlace τ = some q) ps ps' ∧
-      StpF nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' ∧
+      ReadStep P A N nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' ∧
       (∀ r po, q.1 = .Ok (r, po) →
         RepRep nodes q.2.2 r (forceRep (recOf nodes q.2.1 q.2.2 ps') τ) ∧
         ForcedAt nodes q.2.1 q.2.2 ps' τ po) ∧
@@ -54,7 +54,7 @@ theorem force_rep_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     dsimp only
     refine spec_bind (rep_of_outcome_spec hw (OutcomeRep.val hv)) ?_
     intro r hr
-    refine (spec_ok _).mpr ⟨hcs, ps, (fun _ mem => .inl mem), StpF.refl hw (h.rep), h,
+    refine (spec_ok _).mpr ⟨hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw (h.rep), h,
       fun r' po e => ?_, fun e he => ?_⟩
     · injection e with e
       injection e with e1 e2
@@ -110,7 +110,7 @@ abbrev ByInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     (rep : eval.query.table.Rep) (reads : eval.query.table.IdSet) (i : Usize),
     x = tup W (heap, rep, reads, i) ∧ i.val ≤ ts.length ∧
     ReadSlots nodes W0.ctx w wid T (· ∈ pendingPlaces ts) ps0 ps ∧
-    StpF nodes w wid T W0 heap0 ps0 W heap ps ∧ CellsSmall heap ∧
+    ReadStep P A N nodes w wid T W0 heap0 ps0 W heap ps ∧ CellsSmall heap ∧
     WL nodes P A N U heapB w wid T rs W heap ps ∧
     (∃ C, RepRep nodes heap rep C ∧
       ARep.Same C (joinForced (recOf nodes W heap ps) (ts.take i.val) A0)) ∧
@@ -126,7 +126,7 @@ def ByPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : 
     (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.table.Rep × eval.query.table.IdSet) : Prop :=
   CellsSmall q.2.2.1 ∧ ∃ ps', ReadSlots nodes W0.ctx w wid T (· ∈ pendingPlaces ts) ps0 ps' ∧
-    StpF nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
+    ReadStep P A N nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid T rs q.2.1 q.2.2.1 ps' ∧
     (q.1 = .Ok () →
       (∃ C, RepRep nodes q.2.2.1 q.2.2.2.1 C ∧
@@ -330,7 +330,7 @@ theorem by_elements_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' 
         omega
       rw [hie, List.take_length] at hC1s hfin1 hrd1
       exact ⟨hcs1, ps1, prior, hS1, hl1, fun _ => ⟨⟨C1, hC1, hC1s⟩, hfin1, hrd1⟩, fun e he => (nomatch he)⟩
-  · refine ⟨W0, heap0, ps0, rep0, reads0, 0#usize, rfl, by simp, (fun _ mem => .inl mem), StpF.refl hw0 h0rep, hcs0, h0,
+  · refine ⟨W0, heap0, ps0, rep0, reads0, 0#usize, rfl, by simp, (fun _ mem => .inl mem), ReadStep.refl hw0 h0rep, hcs0, h0,
       ⟨A0, hA0, by simpa [joinForced] using ARep.Same.refl A0⟩, by simp [pendingPlaces], ?_⟩
     simpa [pendingPlaces] using hS0
 
@@ -363,7 +363,7 @@ def RulePostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.table.Rep × eval.query.table.IdSet) : Prop :=
   CellsSmall q.2.2.1 ∧ ∃ ps', ReadSlots nodes W0.ctx w wid T (Er (recOf nodes q.2.1 q.2.2.1 ps')) ps0 ps' ∧
-    StpF nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
+    ReadStep P A N nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid T rs q.2.1 q.2.2.1 ps' ∧
     (q.1 = .Ok () →
       (∃ C, RepRep nodes q.2.2.1 q.2.2.2.1 C ∧ ARep.Same C (F (recOf nodes q.2.1 q.2.2.1 ps'))) ∧
@@ -429,7 +429,7 @@ theorem element_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) 
       rw [ho1 v rfl]
       simp only [spec_ok]
       have hnone := elemList_ready hτ
-      refine ⟨hcs, ps, (fun _ mem => .inl mem), StpF.refl hw h0rep, h, fun _ => ⟨⟨C1, hC1, ?_⟩, ?_, ?_⟩,
+      refine ⟨hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h0rep, h, fun _ => ⟨⟨C1, hC1, ?_⟩, ?_, ?_⟩,
         fun e he => (nomatch he)⟩
       · have hel' : (⟨Φ, .binder k⟩ : Place).IsElement := ⟨k, rfl, hpos⟩
         simp only [elementRep, hnone, hel', ↓reduceIte]
@@ -490,7 +490,7 @@ theorem element_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) 
       | none => rfl
       | some lp => exact absurd (hb.mpr (elemList_isElement e)) hbt
     have hne : ¬ (⟨Φ, x⟩ : Place).IsElement := fun h' => hbt (hb.mpr h')
-    refine ⟨hcs, ps, (fun _ mem => .inl mem), StpF.refl hw h0rep, h, fun _ => ⟨⟨A0, hA, ?_⟩, ?_, ?_⟩,
+    refine ⟨hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h0rep, h, fun _ => ⟨⟨A0, hA, ?_⟩, ?_, ?_⟩,
       fun e he => (nomatch he)⟩
     · simp only [elementRep, hnone, hne, ↓reduceIte]; exact ARep.Same.refl _
     · simp [hnone, elemReads]
@@ -527,7 +527,7 @@ theorem pick_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
   step with hpk as ⟨o, ho⟩
   rcases ho with ⟨rfl, hnone⟩ | ⟨u, l, rfl, hsome, hl⟩
   · simp only [spec_ok]
-    refine ⟨hcs, ps, (fun _ mem => .inl mem), StpF.refl hw h0rep, h, fun _ => ⟨⟨A0, hA, ?_⟩, ?_, ?_⟩,
+    refine ⟨hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h0rep, h, fun _ => ⟨⟨A0, hA, ?_⟩, ?_, ?_⟩,
       fun e he => (nomatch he)⟩
     · simp only [pickRep]; rw [hnone]; exact ARep.Same.refl _
     · simp [hnone, pickReads]

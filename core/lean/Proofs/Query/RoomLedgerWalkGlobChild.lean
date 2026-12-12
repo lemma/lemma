@@ -91,6 +91,16 @@ def CChildPostL (images : Finset Place) (nodes : List ir.program.Node) (P : Prog
       | .Ok x => ChildOut nodes w T' Kp I r.2.2 x
       | .Err q => ∃ σ, PlaceRep nodes r.2.2 q σ ∧ (∃ R, GlobalRootAt w d l T' R ∧ WalkDem w (ToRoot R) σ) ∧ Unfin r.2.1 ps' σ
 
+/-- Global children can recall operands, select classes or leave all
+three indices unchanged. Only calls that actually returned are joined. -/
+inductive CanonChanges : CanonIndices → CanonIndices → Prop
+  | refl {a} : CanonChanges a a
+  | reads {a b} : FundedReads a b → CanonChanges a b
+  | select {W : eval.query.world.World} {h root r V hv} :
+      W.class_root h root = ok (r,V,hv) → ClassTrace RootRun W h root →
+      CanonChanges (indices W) (indices V)
+  | trans {a b c} : CanonChanges a b → CanonChanges b c → CanonChanges a c
+
 /-- The borrowed prefix only exists for a new root. The class lookup may
 itself stop at a missing operand. -/
 def ChildCanon (work : RootWork) (W : eval.query.world.World) (h : eval.heap.Heap)
@@ -128,7 +138,8 @@ theorem canonical_child_L {images : Finset Place} (hn : WfExprs nodes) {w : Worl
     (hroom : 18 * S P A N + 2 ^ 34 ≤ Usize.max)
     (hcov : GlobCoverAt P A N U w d l T Kp I) (allowed : ∀ p ∈ U.places, p ∈ ps ∨ GlobalDem w d l p ∨ GlobalRead w d l p) :
     eval.query.world.World.canonical_child W heap parent child ⦃ r =>
-      (P.queryRoom A N ≤ roomCap → ChildCanon RootRun W heap parent child) ∧
+      (P.queryRoom A N ≤ roomCap → ChildCanon RootRun W heap parent child ∧
+        CanonChanges (indices W) (indices r.2.1)) ∧
       CChildPostL images nodes P A N U heapB w wid d l rs W heap ps T Kp I r ⦄ := by
   have hL := ledger_load h.ledger hw hf
   unfold wlR at hL
@@ -165,7 +176,7 @@ theorem canonical_child_L {images : Finset Place} (hn : WfExprs nodes) {w : Worl
   by_cases hle : cb ≤ pb
   · simp only [hle, ↓reduceIte]
     rw [spec_ok]
-    refine ⟨fun plan => ⟨ip,segs,v,pb,cb,ipCall,(buffers plan).1,(buffers plan).2,pbCall,cbCall,.inl hle⟩,
+    refine ⟨fun plan => ⟨⟨ip,segs,v,pb,cb,ipCall,(buffers plan).1,(buffers plan).2,pbCall,cbCall,.inl hle⟩,.refl⟩,
       heapExtends_refl _, hw, hcs, rfl, keepsF_same rfl rfl rfl rfl rfl rfl rfl rfl, ps, T,
       ob, List.prefix_refl _, List.prefix_refl _, (fun _ mem => .inl mem), Or.inl rfl, h, pb.val, cb.val, hpbI, hcbI,
       fun _ => ⟨rfl, hi⟩, fun h' => by have : cb.val ≤ pb.val := hle; omega⟩
@@ -211,12 +222,14 @@ theorem canonical_child_L {images : Finset Place} (hn : WfExprs nodes) {w : Worl
       intro plan
       exact ⟨ip,segs,v,pb,cb,ipCall,(buffers plan).1,(buffers plan).2,pbCall,cbCall,
         .inr ⟨hle,s2,root,heap1,_,prefixCall,pathCall,classCall,classRun plan⟩⟩
+    have change (plan : P.queryRoom A N ≤ roomCap) : CanonChanges (indices W) (indices self) :=
+      .select classCall (classRun plan)
     cases r2 with
     | Err q =>
       obtain ⟨h2, σ, hσ, hwd, hun⟩ := hres
       simp only [branch_err', bind_ok, from_residual_err']
       rw [spec_ok]
-      exact ⟨paid,hhe2, hw2, hcs2, hctx2, hkp2, ps', T, ob', hps', List.prefix_refl _, newSlots, Or.inl rfl,
+      exact ⟨fun plan => ⟨paid plan,change plan⟩,hhe2, hw2, hcs2, hctx2, hkp2, ps', T, ob', hps', List.prefix_refl _, newSlots, Or.inl rfl,
         h2, σ, hσ, ⟨_, hGR, hwd⟩, hun⟩
     | Ok val =>
       obtain ⟨h2, hval⟩ := hres
@@ -297,7 +310,7 @@ theorem canonical_child_L {images : Finset Place} (hn : WfExprs nodes) {w : Worl
             WorldLedger nodes P A N U heapB heap6 self w wid ps' T' rs ob6 U.places images)
           (fun _ _ _ ob6 a b c d e f => ⟨ob6, a, b, c, d, e, f⟩)) ?_
         rintro r ⟨heap6, fr, rel, rfl, ob6, he6, hw6, hcs6, hfr, hrel, h6⟩
-        refine ⟨paid,heapExtends_trans hhe2 he6, hw6, hcs6, hctx2, hkp2, ps', T', ob6, hps', hinsT,
+        refine ⟨fun plan => ⟨paid plan,change plan⟩,heapExtends_trans hhe2 he6, hw6, hcs6, hctx2, hkp2, ps', T', ob6, hps', hinsT,
           (fun π mem => (newSlots π mem).imp_right (fun h => ⟨h.1.extend hinsT,h.2⟩)), Or.inr ⟨_, hGR, rfl⟩, h6, pb.val, cb.val, hpbI, hcbI, fun h => absurd h (by omega),
           fun _ => ⟨inT_ins_self _ _, ?_, fr, rel, val, rfl, hfr, hrel,
             heapExtends_path he6 hval⟩⟩
@@ -329,7 +342,7 @@ theorem canonical_child_L {images : Finset Place} (hn : WfExprs nodes) {w : Worl
             WorldLedger nodes P A N U heapB heap6 self w wid ps' T' rs ob6 U.places images)
           (fun _ _ _ ob6 a b c d e f => ⟨ob6, a, b, c, d, e, f⟩)) ?_
         rintro r ⟨heap6, fr, rel, rfl, ob6, he6, hw6, hcs6, hfr, hrel, h6⟩
-        refine ⟨paid,heapExtends_trans (heapExtends_trans hhe2 hext4) he6, hw6, hcs6, hctx2,
+        refine ⟨fun plan => ⟨paid plan,change plan⟩,heapExtends_trans (heapExtends_trans hhe2 hext4) he6, hw6, hcs6, hctx2,
           hkp2, ps', T', ob6, hps',
           hinsT, (fun π mem => (newSlots π mem).imp_right (fun h => ⟨h.1.extend hinsT,h.2⟩)), Or.inr ⟨_, hGR, rfl⟩, h6, pb.val, cb.val, hpbI, hcbI,
           fun h => absurd h (by omega), fun _ => ⟨inT_ins_self _ _, ?_, fr, rel, val,

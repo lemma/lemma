@@ -471,7 +471,7 @@ theorem walkLedger_transfer {B : WalkBudget} {A' : Annotations} {L : Limits} {Dr
     (fun h' => by cases h') hroom (hcov R hWk)) ?_
   rintro ⟨r, W', heap'⟩ ⟨walkRun, ps', hS, hm⟩
   obtain ⟨ob', hwl'⟩ := hS.wl.1
-  refine ⟨walkRun,hS.stp.ext, hS.stp.wf, hS.small, hS.stp.ctx, hS.keepsF, hS.stp.classes, hS.stp.reached,
+  refine ⟨walkRun,hS.reads,hS.stp.ext, hS.stp.wf, hS.small, hS.stp.ctx, hS.keepsF, hS.stp.classes, hS.stp.reached,
     ps', ob', transfer T R ps ps' hWk hS.stp.pre hS.growth, hwl', ?_⟩
   cases r with
   | Ok x =>

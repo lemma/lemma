@@ -153,7 +153,7 @@ def CondInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N :
     (c : CondCtx) (ps : List Place) (Wk : eval.query.world.World) (hk : eval.heap.Heap)
     (tv : alloc.vec.Vec Usize) (rv : alloc.vec.Vec eval.query.table.Rep)
     (fv : alloc.vec.Vec Bool) (go : Bool) : Prop :=
-  StpF nodes w wid c.T c.W1 c.heap1 c.ps1 Wk hk ps ∧ rv.val.length ≤ c.ts.length ∧
+  ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 Wk hk ps ∧ rv.val.length ≤ c.ts.length ∧
     CellsSmall hk ∧
     WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u0 + rv.val.length * (ec + 1))]) Wk hk ps ∧
     ReadSlots nodes c.W1.ctx w wid c.T
@@ -180,7 +180,7 @@ def CondPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     (q : core.result.Result eval.query.world.Conditions eval.outcome.Place ×
       eval.query.world.World × eval.heap.Heap) : Prop :=
   CellsSmall q.2.2 ∧ ∃ ps' u', u' ≤ u0 + condCount w c.π c.c c.ts 0 * (ec + 1) ∧
-    StpF nodes w wid c.T c.W1 c.heap1 c.ps1 q.2.1 q.2.2 ps' ∧
+    ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 q.2.1 q.2.2 ps' ∧
     WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u')]) q.2.1 q.2.2 ps' ∧
     ReadSlots nodes c.W1.ctx w wid c.T (· ∈ condFin (recOf nodes q.2.1 q.2.2 ps') c.π c.c c.ts) c.ps1 ps' ∧
     (∀ cs, q.1 = .Ok cs →
@@ -224,7 +224,7 @@ theorem cond_push_L (h64 : Usize.max = 2 ^ 64 - 1) {π0 : Place} {u0 ec : Nat} {
     {W2 : eval.query.world.World} {h2 : eval.heap.Heap} {ps2 : List Place}
     (seen : ReadSlots nodes c.W1.ctx w wid c.T
       (· ∈ condFinL (recOf nodes W2 h2 ps2) c.π c.c (c.ts.take (rv.val.length+1))) c.ps1 ps2)
-    (hS : StpF nodes w wid c.T Wk hk ps W2 h2 ps2) (hcs : CellsSmall h2)
+    (hS : ReadStep P A N nodes w wid c.T Wk hk ps W2 h2 ps2) (hcs : CellsSmall h2)
     (hl2 : WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u0 + (rv.val.length + 1) * (ec + 1))])
       W2 h2 ps2) {t : Usize}
     (ht : ThunkRep nodes h2 t.val c.ts[rv.val.length]) {val : eval.query.table.Rep} {a : ARec}
@@ -333,7 +333,7 @@ theorem cond_err_L {π0 : Place} {u0 ec : Nat} {c : CondCtx} {ps : List Place}
     {W2 : eval.query.world.World} {h2 : eval.heap.Heap} {ps2 : List Place}
     (seen : ReadSlots nodes c.W1.ctx w wid c.T
       (· ∈ condFinL (recOf nodes W2 h2 ps2) c.π c.c (c.ts.take (rv.val.length+1))) c.ps1 ps2)
-    (hS : StpF nodes w wid c.T Wk hk ps W2 h2 ps2) (hcs : CellsSmall h2)
+    (hS : ReadStep P A N nodes w wid c.T Wk hk ps W2 h2 ps2) (hcs : CellsSmall h2)
     (hl2 : WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u0 + (rv.val.length + 1) * (ec + 1))])
       W2 h2 ps2)
     {e : eval.outcome.Place} {σ : Place}
@@ -407,7 +407,7 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     obtain ⟨a, ha⟩ := hFin _ (mem_condFinL_take.mpr ⟨i, hi, hik, Or.inl rfl⟩)
     rw [recOf_eq hrk.table.2.1 ha]
     exact finRec_exact hrk ha
-  have advance {V heap out} (st : StpF nodes w wid c.T Wk hk ps V heap out)
+  have advance {V heap out} (st : ReadStep P A N nodes w wid c.T Wk hk ps V heap out)
       (added : ReadSlots nodes Wk.ctx w wid c.T
         (· ∈ condFinL (recOf nodes V heap out) c.π c.c (c.ts.take (k+1))) ps out) :=
     (h.2.2.2.2.1.map (fun σ mem => (mem_condFinL_succ hkl).mpr (.inl
@@ -571,7 +571,7 @@ theorem conditions_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
     simp only [core.option.Option.expect, Result.ofOption, bind_ok]
     unfold eval.query.world.World.conditions_loop
     refine cond_loop_L E h64 hf hwe hv hts hpi hcond hsmall ho hU hD hroom _
-      ⟨c.ps1, StpF.refl hw hl.rep, by simp, hcs, by simpa using hl, (fun _ mem => .inl mem), by simp, by simp,
+      ⟨c.ps1, ReadStep.refl hw hl.rep, by simp, hcs, by simpa using hl, (fun _ mem => .inl mem), by simp, by simp,
         by simp [condReps], by simp [condReps, maskF], by simp [condFinL, condFinP],
         by simp [condReps], by simp [condReps]⟩
 

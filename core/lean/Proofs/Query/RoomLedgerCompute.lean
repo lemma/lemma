@@ -167,7 +167,7 @@ def CompRunsP (nodes : List ir.program.Node) (SD : Place → List Place → Prop
 theorem askedRuns_stpR {π : Place} {T : List Key} {W W1 Wz : eval.query.world.World}
     {heap heap1 heapz : eval.heap.Heap} {ps1 psz : List Place} {id : Nat}
     {Q Q' : List Place → List Place → Prop}
-    (h : AskedRuns w π nodes W heap id W1 heap1 Q) (hS : StpF nodes w wid T W1 heap1 ps1 Wz heapz psz)
+    (h : AskedRuns w π nodes W heap id W1 heap1 Q) (hS : ReadStep P A N nodes w wid T W1 heap1 ps1 Wz heapz psz)
     (hQ : ∀ gs0 gs, Q gs0 gs → Q' gs0 gs) : AskedRuns w π nodes W heap id Wz heapz Q' := by
   intro v0 gs0 hv0 hg0
   obtain ⟨v, gs, hv, hgs, hpre, offset, hq⟩ := h v0 gs0 hv0 hg0
@@ -198,7 +198,7 @@ def CompPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
       eval.query.world.World × eval.heap.Heap) : Prop :=
   ∃ (id : Nat) (ps' : List Place), ps'[id]? = some π ∧
     (∃ raw, PlaceRep nodes heap raw π ∧ ComputeReadPrefix nodes w wid T W heap raw π ps ps') ∧
-    AStpF nodes w wid T id W heap ps { r.2.1 with wanted := W.wanted } r.2.2 ps' ∧
+    AskedStep P A N nodes w wid T id W heap ps { r.2.1 with wanted := W.wanted } r.2.2 ps' ∧
     CellsSmall r.2.2 ∧ (∃ rs', WL nodes P A N U heapB w wid T rs' r.2.1 r.2.2 ps' ∧
       AskedRuns w π nodes W heap id r.2.1 r.2.2 fun gs0 gs =>
         CompRunsP nodes SD π rs0 rs' r.2.2 gs0 gs (errOf r.1)) ∧
@@ -220,9 +220,9 @@ theorem compErrL {T : List Key} {W : eval.query.world.World} {heap : eval.heap.H
     (sources : ∃ raw, PlaceRep nodes heap raw π ∧ ComputeReadPrefix nodes w wid T W heap raw π ps psz)
     (hAR : AskedRuns w π nodes W heap id W1 heap1 fun gs0 gs =>
       AStepRunsOk SD π rs0 gs0 gs (rs1 ++ [(π, uA)]))
-    (hid : ps1[id]? = some π) (hA : AStpF nodes w wid T id W heap ps W1 heap1 ps1)
+    (hid : ps1[id]? = some π) (hA : AskedStep P A N nodes w wid T id W heap ps W1 heap1 ps1)
     (hwq : W1.wanted = W.wanted) (hW0 : W.wanted.val = [])
-    (hS : StpF nodes w wid T W1 heap1 ps1 Wz heapz psz) (hcs : CellsSmall heapz)
+    (hS : ReadStep P A N nodes w wid T W1 heap1 ps1 Wz heapz psz) (hcs : CellsSmall heapz)
     (hl : WL nodes P A N U heapB w wid T rs Wz heapz psz)
     (hfa : ∀ v : alloc.vec.Vec eval.outcome.Place, W1.asked.val[id]? = some v →
       AllFin nodes heap1 W1 ps1 v.val)
@@ -246,7 +246,7 @@ theorem compErrL {T : List Key} {W : eval.query.world.World} {heap : eval.heap.H
       exact notAsked_of_unfin hgsz (allFin_mono hS.1.ext hS.1.pre hS.1.keeps.1.1.1 (hfa v hv)) hu
   refine ⟨id, psz, getElem?_of_prefix hS.1.pre hid, sources, ?_, hcs, ⟨rs, hl, hAR'⟩, ⟨σ, hx, hd, hu⟩, ?_, ?_⟩
   · rw [with_wanted_self hwz]
-    exact hA.trans (AStpF.of_stpF hS)
+    exact hA.trans (AskedStep.of_stpF hS)
   · intro y hy
     rw [hwz, hW0] at hy
     cases hy
@@ -265,9 +265,9 @@ theorem compOkPostL {T : List Key} {W : eval.query.world.World} {heap : eval.hea
     (sources : ∃ raw, PlaceRep nodes heap raw π ∧ ComputeReadPrefix nodes w wid T W heap raw π ps psz)
     (hAR : AskedRuns w π nodes W heap id W1 heap1 fun gs0 gs =>
       AStepRunsOk SD π rs0 gs0 gs (rs1 ++ [(π, uA)]))
-    (hid : ps1[id]? = some π) (hA : AStpF nodes w wid T id W heap ps W1 heap1 ps1)
+    (hid : ps1[id]? = some π) (hA : AskedStep P A N nodes w wid T id W heap ps W1 heap1 ps1)
     (hwq : W1.wanted = W.wanted)
-    (hS : StpF nodes w wid T W1 heap1 ps1 Wz heapz psz) (hcs : CellsSmall heapz)
+    (hS : ReadStep P A N nodes w wid T W1 heap1 ps1 Wz heapz psz) (hcs : CellsSmall heapz)
     (hl : WL nodes P A N U heapB w wid T rs Wz heapz psz)
     (hfa : ∀ v : alloc.vec.Vec eval.outcome.Place, W1.asked.val[id]? = some v →
       AllFin nodes heap1 W1 ps1 v.val)
@@ -285,7 +285,7 @@ theorem compOkPostL {T : List Key} {W : eval.query.world.World} {heap : eval.hea
   refine ⟨id, psz, getElem?_of_prefix hS.1.pre hid, sources, ?_, hcs, ⟨rs, hl, hAR'⟩, leafSlots, hwz, fun v hv => ?_,
     hgv, C, rds, hsets, hok⟩
   · rw [with_wanted_self hwz]
-    exact hA.trans (AStpF.of_stpF hS)
+    exact hA.trans (AskedStep.of_stpF hS)
   · have h0 : W1.asked.val[id]? = some W1.asked.val[id] := List.getElem?_eq_getElem hil
     have e := (hS.1.keeps.1.2 id _ trivial h0).symm.trans hv
     cases e
@@ -667,7 +667,7 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
       step with rows_given_cells hwe hc7.nodes hc7.agree hw7 hreq7 hp7 hr8 as
         ⟨b1, heap8, hHS8, hb1, hcs8f, hcl8⟩
       have hcs8 := hcs8f hcs7
-      have hS78 := (stpF_heap h7 hHS8).1
+      have hS78 := ReadStep.of_stp_same (P := P) (A := A) (N := N) (stpF_heap h7 hHS8).1.toStp
       have hl8 : WL nodes P A N U heapB w wid T (rs1 ++ [(π, u7 + rgCost w π)]) W7 heap8 ps7 :=
         wl_bump hl7 hHS8.1 hcl8 (by omega)
       by_cases hb1t : b1 = true
@@ -817,7 +817,7 @@ theorem computeLedger_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     exact getElem?_append_of (hwt id hi0)
   refine ⟨hA.ext, hA.wf, hcs', hA.ctx, hA.memo, hA.keeps, hA.fm, hA.nd, hA.recs, fun i v' hi hv' => hA.asked i v'
     (fun he => hi (by rw [he]; exact hi0)) hv', ps', rs', ob', hA.pre,
-    hl', ⟨raw,atRaw,source⟩, ?_, ?_⟩
+    hl', ⟨raw,atRaw,source⟩, hA.reads, ?_, ?_⟩
   · intro j slot
     have eq := hidx j slot
     subst j

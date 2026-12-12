@@ -103,7 +103,7 @@ def MemInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : 
     (heapB : eval.heap.Heap) (w : World) (wid : Bool) (rs : Runs) (π0 : Place) (u0 : Nat)
     (c : MemCtx) (ps : List Place) (Wk : eval.query.world.World) (hk : eval.heap.Heap)
     (ek : eval.query.world.Elems) (k : Nat) : Prop :=
-  StpF nodes w wid c.T c.W1 c.heap1 c.ps1 Wk hk ps ∧ k ≤ c.Js.length ∧ CellsSmall hk ∧
+  ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 Wk hk ps ∧ k ≤ c.Js.length ∧ CellsSmall hk ∧
     WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u0 + memC w c.lab (c.Js.take k))]) Wk hk ps ∧
     FinRec nodes Wk hk ps c.lp c.a ∧
     ReadSlots nodes c.W1.ctx w wid c.T (fun σ => ∃ J ∈ c.Js, memberPlace? w c.lab J = some σ) c.ps1 ps ∧
@@ -120,7 +120,7 @@ def MemPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N :
     (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.world.Elems) : Prop :=
   CellsSmall q.2.2.1 ∧ ∃ ps' u', u' ≤ u0 + memC w c.lab c.Js ∧
-    StpF nodes w wid c.T c.W1 c.heap1 c.ps1 q.2.1 q.2.2.1 ps' ∧
+    ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u')]) q.2.1 q.2.2.1 ps' ∧
     FinRec nodes q.2.1 q.2.2.1 ps' c.lp c.a ∧
     ReadSlots nodes c.W1.ctx w wid c.T (fun σ => ∃ J ∈ c.Js, memberPlace? w c.lab J = some σ) c.ps1 ps' ∧
@@ -162,8 +162,8 @@ theorem memTurnL_cont_of {π0 : Place} {u0 : Nat} {c : MemCtx} {k : Nat}
 theorem memInvL_stable {π0 : Place} {u0 : Nat} {c : MemCtx} {ps : List Place}
     {Wk : eval.query.world.World} {hk : eval.heap.Heap} {ek : eval.query.world.Elems} {k : Nat}
     (h : MemInvL nodes P A N U heapB w wid rs π0 u0 c ps Wk hk ek k) {W' : eval.query.world.World}
-    {h' : eval.heap.Heap} {ps' : List Place} (hS : StpF nodes w wid c.T Wk hk ps W' h' ps') :
-    StpF nodes w wid c.T c.W1 c.heap1 c.ps1 W' h' ps' ∧ FinRec nodes W' h' ps' c.lp c.a ∧
+    {h' : eval.heap.Heap} {ps' : List Place} (hS : ReadStep P A N nodes w wid c.T Wk hk ps W' h' ps') :
+    ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 W' h' ps' ∧ FinRec nodes W' h' ps' c.lp c.a ∧
     (∀ ρ, MemAt w c.Js c.lab c.rd k ρ → ∃ b, FinRec nodes W' h' ps' ρ b) ∧
     ThunksOf nodes h' ek.elems (fun t => c.E0 t ∨ ∃ ρ,
       MemAt w c.Js c.lab c.rd k ρ ∧ t ∈ (recOf nodes W' h' ps' ρ).elems) ∧
@@ -188,7 +188,7 @@ theorem mem_skip_L {π0 : Place} {u0 : Nat} {c : MemCtx} {ps : List Place}
     {Wk : eval.query.world.World} {hk : eval.heap.Heap} {ek : eval.query.world.Elems} {k : Nat}
     (h : MemInvL nodes P A N U heapB w wid rs π0 u0 c ps Wk hk ek k) (hkl : k < c.Js.length)
     {W' : eval.query.world.World} {h' : eval.heap.Heap} {ps' : List Place}
-    (hS : StpF nodes w wid c.T Wk hk ps W' h' ps') (hcs : CellsSmall h')
+    (hS : ReadStep P A N nodes w wid c.T Wk hk ps W' h' ps') (hcs : CellsSmall h')
     (hl : WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u0 + memC w c.lab (c.Js.take (k + 1)))])
       W' h' ps')
     (seen : ReadSlots nodes c.W1.ctx w wid c.T (fun σ => ∃ J ∈ c.Js, memberPlace? w c.lab J = some σ) c.ps1 ps')
@@ -269,7 +269,7 @@ theorem mem_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
         simp [memberPlace?, hm] at hσ
       have hmc' : memC w c.lab (c.Js.take (k.val + 1)) = memC w c.lab (c.Js.take k.val) := by
         rw [hmc]; simp [memberPlace?, hm]
-      exact memTurnL_cont_of hk' hkl ⟨ps, mem_skip_L h hkl (StpF.refl hwk hrk) hcsk
+      exact memTurnL_cont_of hk' hkl ⟨ps, mem_skip_L h hkl (ReadStep.refl hwk hrk) hcsk
         (by rw [hmc']; exact hlk) h.2.2.2.2.2.1 hn⟩
     | some md =>
       obtain ⟨m, rfl, hmr⟩ : ∃ m, o = some m ∧ MemberRep ctx.program.exprs.nodes.val m md := by
@@ -453,7 +453,7 @@ theorem member_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
   obtain ⟨n, hn, hcase⟩ := projNode_of_expr hp.2
   rcases hcase with ⟨hk, hb⟩ | ⟨e, l, j, u', hk, hb, he, hl⟩
   · rw [member_elements_none (hN ▸ hn) hb, spec_ok]
-    refine ⟨⟨hcs, ps, u, by omega, StpF.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
+    refine ⟨⟨hcs, ps, u, by omega, ReadStep.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
       fun e he => nomatch he⟩,fun out rep => ?_⟩
     · simp [memberFin_of_none hk]
     · exact thunksOf_iff hE fun t => by simp [memberSrc_of_none hk]
@@ -496,7 +496,7 @@ theorem member_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
         E h64 hf hwe hc (placesOf_mono hS1.1.pre hrd) hl hjs
         (fun J hJ σ hσ => hU σ ⟨e, l, hk, Or.inr ⟨a, hex, J, hJ, hσ⟩⟩)
         ((Nat.add_le_add_left (hDm e l a hk hex (repRep_insts_nodup hw1 hra)) u).trans hu) hroom
-        (W1, heap1, el, 0#usize) ⟨ps1, StpF.refl hw1 hr1, Nat.zero_le _, hcs1,
+        (W1, heap1, el, 0#usize) ⟨ps1, ReadStep.refl hw1 hr1, Nat.zero_le _, hcs1,
           by simpa [memC] using hl1, hFa, (fun _ m => .inl m), fun ρ hρ => ?_, ?_, ?_⟩) ?_
       · obtain ⟨J, hJ, -⟩ := hρ
         simp at hJ

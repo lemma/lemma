@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesEnsure
+public import Proofs.Machine.BytesPassHistory
 public import Proofs.Machine.BytesKeyWalk
 public import Proofs.Machine.BytesGlobalMemo
 public import Proofs.Machine.BytesGraphBuild
@@ -108,7 +108,9 @@ def QueryBuffers (ctx : eval.context.Ctx) (base : eval.heap.Heap) (place : eval.
         GlobalBytes.RetainedPass ctx w entry W0 base place .Pending W1 h1 cl1 ps1 ∧
         GlobalBytes.RetainedPass ctx w entry W1 h1 place .Reaches W2 h2 cl2 ps2 ∧
         GlobalBytes.PrivatePass ctx w entry W0 base place .Pending W1 h1 cl1 ps1 ∧
-        GlobalBytes.PrivatePass ctx w entry W1 h1 place .Reaches W2 h2 cl2 ps2) ∧
+        GlobalBytes.PrivatePass ctx w entry W1 h1 place .Reaches W2 h2 cl2 ps2 ∧
+        GlobalBytes.CreatedPass ctx w entry W0 base place .Pending W1 h1 cl1 ps1 ∧
+        GlobalBytes.CreatedPass ctx w entry W1 h1 place .Reaches W2 h2 cl2 ps2) ∧
       GlobalBytes.KeyCalls ctx w base L ∧
       GlobalBytes.CanonStart W0 ∧ GlobalBytes.CanonHistory W0 ∧
       GlobalBytes.PrivateCalls ctx.program.exprs.nodes.val w base L.rows ∧

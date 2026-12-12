@@ -64,6 +64,7 @@ def ComputeLedger (nodes : List ir.program.Node) (P : Program) (A : Annotations)
       ∃ ps' rs' ob', ps <+: ps' ∧
         WorldLedger nodes P A N (U.current T) heap1 r.2.2 r.2.1 w wid ps' T rs' ob' ∧
         (∃ raw, PlaceRep nodes heap raw π ∧ ComputeReadPrefix nodes w wid T W heap raw π ps ps') ∧
+        RecallChain P A N (indices W) (indices r.2.1) ∧
         (∀ j : Nat, ps'[j]? = some π → ∃ v : alloc.vec.Vec eval.outcome.Place,
           r.2.1.asked.val[j]? = some v ∧ r.2.1.wanted.val.length ≤ v.val.length ∧ v.val.length ≤ Pid P A N) ∧
         match r.1 with
@@ -321,7 +322,7 @@ theorem decided_ledger_spec {w : World} {A' : Annotations} {L : Limits} (E : Dem
       (List.mem_of_getElem? hid) hd (hP hd) hwait
       (by rw [hkp.1.1.2.2.2]; exact hwant0) (fun i hi => by rw [idx_eq hnd hi hid]; exact hwt) hunf
       (fun i v hi hv => by rw [idx_eq hnd hi hid] at hv; exact hask v hv) hroom
-    obtain ⟨⟨r,W1,heap1'⟩,computed,hext1,hw1,hcs1,hctx1,memo1,hkw1,hfm1,hnd1,hrk1,hak1,ps1,rs1,ob1,hps1,h1,readPrefix,batch,hres⟩ := spec_imp_exists computeSpec
+    obtain ⟨⟨r,W1,heap1'⟩,computed,hext1,hw1,hcs1,hctx1,memo1,hkw1,hfm1,hnd1,hrk1,hak1,ps1,rs1,ob1,hps1,h1,readPrefix,chain,batch,hres⟩ := spec_imp_exists computeSpec
     simp only [computed,bind_ok,Std.uncurry_apply_pair]
     dsimp only at hres
     obtain ⟨raw,atRaw,reads⟩ := readPrefix
@@ -355,7 +356,7 @@ theorem decided_ledger_spec {w : World} {A' : Annotations} {L : Limits} (E : Dem
     | Err q =>
       obtain ⟨σ, hσ, hdem, hun, hwant, hfo, eg', hgh', heq', hsub'⟩ := hres
       simp only [branch_err', bind_ok, from_residual_err', spec_ok]
-      refine ⟨.decide hfin0 ready checkpoint (.compute hc place computed charged asked atAsked wantedSize askedSize reads rfl),wantedSize.trans askedSize,
+      refine ⟨.decide hfin0 ready checkpoint (.compute hc place computed charged asked atAsked wantedSize askedSize reads chain rfl),wantedSize.trans askedSize,
         heapExtends_trans hext hext1, hw1, hcs1, hctx1.trans hctx, hkp.2.2.trans memo1, keepsW_trans hkp.1.1 hkw1,
         hrk, hak, ps1, T, rs1, ob1, hps.trans hps1, hpre, stable, hG, produced, h1, eg', hgh', heq', σ,
         hσ, hun, hsub',
@@ -390,7 +391,7 @@ theorem decided_ledger_spec {w : World} {A' : Annotations} {L : Limits} (E : Dem
       have hav : (alloc.vec.Vec.set W1.asked id (alloc.vec.Vec.new eval.outcome.Place)).val =
           W1.asked.val.set id.val (alloc.vec.Vec.new eval.outcome.Place) :=
         alloc.vec.Vec.set_val_eq _ _ _
-      refine (spec_ok _).mpr ⟨.decide hfin0 ready checkpoint (.compute hc place computed charged asked atAsked wantedSize askedSize reads ⟨t,write,rfl⟩),wantedSize.trans askedSize,
+      refine (spec_ok _).mpr ⟨.decide hfin0 ready checkpoint (.compute hc place computed charged asked atAsked wantedSize askedSize reads chain ⟨t,write,rfl⟩),wantedSize.trans askedSize,
         heapExtends_trans hext hext1, hw1, hcs1, hctx1.trans hctx, hkp.2.2.trans memo1,
         keepsW_trans hkp.1.1 ⟨fun i hi => hfk i (k1 i hi), k2, k3, rfl⟩, recKeep_set hrk hfin0 htr,
         fun i v hi hv => ?_, ps1, T, rs1, ob1,

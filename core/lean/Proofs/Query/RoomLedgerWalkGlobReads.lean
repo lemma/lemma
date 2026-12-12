@@ -89,7 +89,7 @@ theorem tourInvL_start {d l} {w : World} {wid : Bool} {G : List Key → Prop} {P
         steps := alloc.vec.Vec.new (Usize × Usize × eval.query.table.IdSet), made := kt }
       { places := is, edges := alloc.vec.Vec.new (Usize × Usize × Usize) } 0 := by
   obtain ⟨hwi, hrf⟩ := walkInst_root w T
-  refine ⟨Nat.zero_le _, ⟨heapExtends_refl _, hw, hcs, rfl, keepsF_refl W, List.prefix_refl _,
+  refine ⟨Nat.zero_le _, ⟨heapExtends_refl _, hw, hcs, rfl, keepsF_refl W, .refl, List.prefix_refl _,
     List.prefix_refl _, (fun _ mem => .inl mem), hG, ob, h⟩, by rw [hv]; exact instIndex_root hkt hins hwf,
     ⟨hktw, by simp [hkt]⟩, List.prefix_refl _, List.prefix_refl _, rfl,
     fun e he => .inl he, fun i hi => ?_, fun i hi => ?_, fun j h1 h2 => by omega, by simp,
@@ -379,10 +379,10 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
         rw [branch_err', bind_ok]
         dsimp only
         rw [from_residual_err', bind_ok, spec_ok]
-        obtain ⟨ps2, T2, ⟨he2, hw2, hcs2, hctx2, hKF2, hps2, hT2, newSlots, hG2, ob2, hl2⟩, σ, hσ, hdem,
+        obtain ⟨ps2, T2, ⟨he2, hw2, hcs2, hctx2, hKF2, changes, hps2, hT2, newSlots, hG2, ob2, hl2⟩, σ, hσ, hdem,
           hun⟩ := hpost
         refine ⟨.inr ⟨hO,units,edges,leads,is,hU1,hE1,hL1,leadsLen,hI1,.inr ⟨hue,
-          root,heap1,kt,v,added,kt1,_,_,_,hmk,hkt,hv1,rootInsert,rfl,rfl,hR,trace,
+          root,heap1,kt,v,added,kt1,_,_,_,hmk,hkt,hv1,rootInsert,rfl,rfl,hR,trace,changes,
           hKF2.1.2.2,?_⟩⟩,ps2, T2, mstepL_grow hM hgh (heapExtends_trans hext1 he2) hw2 hcs2 hctx2
           hKF2.1.1 hKF2.1.2.1 hps2 hT2 hG2 hl2
             (((hcov _ hu').1 T2 hG2).advance newSlots |>.length hl2.rep.table.2.1),
@@ -396,7 +396,7 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
         dsimp only [TourPostL] at hpost
         rw [branch_ok', bind_ok]
         dsimp only
-        obtain ⟨ps2, T2, ⟨hk2, ⟨he2, hw2, hcs2, hctx2, hKF2, hps2, hT2, newSlots, hG2, ob2, hl2⟩, hix,
+        obtain ⟨ps2, T2, ⟨hk2, ⟨he2, hw2, hcs2, hctx2, hKF2, changes, hps2, hT2, newSlots, hG2, ob2, hl2⟩, hix,
           htab, hpi, hpe, hpl, hek, hins, hspl, hnew, hol, -, Ls, hLsl, hst, -, hwk⟩⟩ := hpost
         have hrep2 := hl2.rep
         have bound2 := ((hcov _ hu').1 T2 hG2).advance newSlots |>.length hl2.rep.table.2.1
@@ -493,7 +493,7 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
           (keys_globalRoot_of_rep hEs fun e he => (hek' e he).1) hiff
         have hl8 := worldLedger_memo hl2 hM8
         refine ⟨.inr ⟨hO,units,edges,leads,is,hU1,hE1,hL1,leadsLen,hI1,.inr ⟨hue,
-          root,heap1,kt,v,added,kt1,_,_,_,hmk,hkt,hv1,rootInsert,rfl,rfl,hR,trace,
+          root,heap1,kt,v,added,kt1,_,_,_,hmk,hkt,hv1,rootInsert,rfl,rfl,hR,trace,changes,
           hKF2.1.2.2,?_⟩⟩,ps2, T2, mstepL_grow hM hgh (heapExtends_trans hext1 he2) hw2 hcs2 hctx2
           hKF2.1.1 hKF2.1.2.1 hps2 hT2 hG2 hl8 bound2,
           (fun _ _ h => indices newSlots hps2 hl2.ledger.psNodup h), fun g hg => ?_, fun e he => by simp at he⟩

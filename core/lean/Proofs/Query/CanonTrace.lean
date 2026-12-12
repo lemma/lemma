@@ -1,5 +1,6 @@
 module
 public import Proofs.Query.KeyWalk
+public import Proofs.Query.RecallChain
 public import Proofs.Machine.BytesCapacity
 
 /-! The two segment buffers built by path_segments, and the optional
@@ -98,6 +99,7 @@ def ClassTrace (work : RootWork) (W : eval.query.world.World) (h : eval.heap.Hea
     Normalized h root one h1 ∧ W.ctx.site h1 one = ok (some d) ∧ SegmentSpace h1 one siteSegs ∧
     eval.query.astep.key_rows h1 root = ok rows ∧ SegmentSpace h1 root rowSegs ∧
     W.root_reached h1 root d = ok q ∧ ReachTrace work W h1 root d ∧
+    FundedReads (indices W) (W.classes,W.reached,q.2.1.renamer.memo) ∧
     ReachWrite W q.2.1 root ∧ q.2.1.classes = W.classes ∧
     ClassIndex W.reached ∧ ClassIndex q.2.1.reached ∧ ClassIndex W.classes ∧ ClassWrite q.2.1 root d rows q.1
 

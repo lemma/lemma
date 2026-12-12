@@ -138,7 +138,7 @@ def WalkWildF (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     WfHeap nodes heap → CellsSmall heap → WL nodes P A N U heapB w wid T rs W heap ps →
     PathRep heap root.val R → Segment.position 0 ∉ R → Wu R →
     eval.query.world.World.walk W heap root true ⦃ r => CellsSmall r.2.2 ∧
-      ∃ ps', StpF nodes w wid T W heap ps r.2.1 r.2.2 ps' ∧
+      ∃ ps', ReadStep P A N nodes w wid T W heap ps r.2.1 r.2.2 ps' ∧
         WL nodes P A N U heapB w wid T rs r.2.1 r.2.2 ps' ∧
         (Sited w R → ReadSlots nodes W.ctx w wid T (WalkDem w (ToUnit R)) ps ps') ∧
         match r.1 with
@@ -162,7 +162,7 @@ abbrev UnitLoopDoneL (nodes : List ir.program.Node) (P : Program) (A : Annotatio
     (states : List eval.query.world.Reached) (out0 : eval.query.table.IdSet) (ml ul : Nat)
     (r : WTup (eval.heap.Heap × eval.query.table.IdSet)) : Prop :=
   ∃ (W' : eval.query.world.World) (heap' : eval.heap.Heap) (out : eval.query.table.IdSet)
-    (ps' : List Place), r = tup W' (heap', out) ∧ StpF nodes w wid T W0 heap0 ps0 W' heap' ps' ∧
+    (ps' : List Place), r = tup W' (heap', out) ∧ ReadStep P A N nodes w wid T W0 heap0 ps0 W' heap' ps' ∧
     (∀ p ∈ ps', p ∈ ps0 ∨ (InternAt nodes W0.ctx w wid T p ∧ SQ nodes heap0 ps0 states (UnitP ml ul) states.length J0 p)) ∧
     WL nodes P A N U heapB w wid T rs W' heap' ps' ∧ CellsSmall heap' ∧ ReadsOk ps' out ∧
     (∀ ρ, Holds ps' out ρ ↔ Holds ps0 out0 ρ ∨
@@ -188,7 +188,7 @@ theorem unit_loop_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe :
     (measure := fun q : eval.query.world.World × eval.heap.Heap × eval.query.table.IdSet × Usize =>
       states.val.length + 1 - q.2.2.2.val)
     (inv := fun q => ∃ ps', q.2.2.2.val ≤ states.val.length ∧
-      StpF nodes w wid T W0 heap0 ps0 q.1 q.2.1 ps' ∧
+      ReadStep P A N nodes w wid T W0 heap0 ps0 q.1 q.2.1 ps' ∧
       (∀ p ∈ ps', p ∈ ps0 ∨ (InternAt nodes W0.ctx w wid T p ∧ SQ nodes heap0 ps0 states.val (UnitP ml ul) states.val.length J0 p)) ∧
       WL nodes P A N U heapB w wid T rs q.1 q.2.1 ps' ∧ CellsSmall q.2.1 ∧ ReadsOk ps' q.2.2.1 ∧
       (∀ ρ, Holds ps' q.2.2.1 ρ ↔ Holds ps0 out0 ρ ∨
@@ -215,7 +215,7 @@ theorem unit_loop_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe :
       rw [hfr, bind_ok]
       have hl2 : WL nodes P A N U heapB w wid T rs W1 heap2 ps1 :=
         wl_newObjs hl1 hst2.1 hnew (fun o ho => by rw [ho]; exact hcO)
-      have hS2 := StpF.of_stp_same (Stp.heap hl1.rep hst2).1
+      have hS2 := ReadStep.of_stp_same (P := P) (A := A) (N := N) (Stp.heap hl1.rep hst2).1
       obtain ⟨xs, hxs, hxl⟩ := hout1
       obtain ⟨ys, hys, hyl⟩ := hsr x hxm
       have hxlen := readsOk_length hxs hxl
@@ -271,7 +271,7 @@ theorem unit_loop_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe :
       refine ⟨W1, heap1, out, ps1, rfl, hS1, prior, hl1, hsm1, hout1, fun ρ => ?_⟩
       rw [← hie]
       exact hh1 ρ
-  · refine ⟨ps0, by simp, StpF.refl hw0 h0.rep, (fun _ h => .inl h), h0, hcs0, hout, fun ρ => ?_⟩
+  · refine ⟨ps0, by simp, ReadStep.refl hw0 h0.rep, (fun _ h => .inl h), h0, hcs0, hout, fun ρ => ?_⟩
     exact ⟨Or.inl, fun h => h.elim id (fun h' => absurd h' sq_zero)⟩
 
 /-- What `World::unit_reads_of` gives, in the ledger. -/
@@ -282,7 +282,7 @@ def UnitOutL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N :
     (r : core.result.Result eval.query.table.IdSet eval.outcome.Place × eval.query.world.World ×
       eval.heap.Heap) : Prop :=
   CellsSmall r.2.2 ∧ ∃ ps', (∀ p ∈ ps', p ∈ ps ∨ ∀ z, UnitSlot nodes W.ctx w wid T (R,ml,ul,z) ps' p) ∧
-    StpF nodes w wid T W heap ps r.2.1 r.2.2 ps' ∧
+    ReadStep P A N nodes w wid T W heap ps r.2.1 r.2.2 ps' ∧
     WL nodes P A N U heapB w wid T rs r.2.1 r.2.2 ps' ∧
     match r.1 with
     | .Ok out => ReadsOk ps' out ∧
@@ -358,7 +358,7 @@ def UPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : N
     (quiet : Prop) (fresh : List Place → Place → Prop) (S0 Rd Er : Place → Prop)
     (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.table.IdSet) : Prop :=
-  CellsSmall q.2.2.1 ∧ ∃ ps', (quiet → ps' = ps0) ∧ (∀ p ∈ ps', p ∈ ps0 ∨ fresh ps' p) ∧ StpF nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
+  CellsSmall q.2.2.1 ∧ ∃ ps', (quiet → ps' = ps0) ∧ (∀ p ∈ ps', p ∈ ps0 ∨ fresh ps' p) ∧ ReadStep P A N nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid T rs q.2.1 q.2.2.1 ps' ∧
     (q.1 = .Ok () → PlacesOf ps' q.2.2.2 (fun σ => S0 σ ∨ Rd σ)) ∧
     (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧ Er σ)
@@ -387,7 +387,7 @@ theorem unit_reads_all_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (
     (inv := fun x => ∃ (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
       (reads : eval.query.table.IdSet) (k : Usize), x = (W, heap, reads, k) ∧ k.val ≤ Fs.length ∧ (Fs = [] → ps = ps0) ∧
       (∀ p ∈ ps, p ∈ ps0 ∨ ∃ f ∈ Fs, UnitSlot nodes W0.ctx w wid T f ps p) ∧
-      StpF nodes w wid T W0 heap0 ps0 W heap ps ∧ WL nodes P A N U heapB w wid T rs W heap ps ∧
+      ReadStep P A N nodes w wid T W0 heap0 ps0 W heap ps ∧ WL nodes P A N U heapB w wid T rs W heap ps ∧
       CellsSmall heap ∧
       PlacesOf ps reads (fun σ => S0 σ ∨ ∃ f ∈ Fs.take k.val, ∃ xs, UnitReads w f xs ∧ σ ∈ xs))
   · rintro x ⟨W1, heap1, ps1, reads1, k, rfl, hk, quiet, prior, hS1, hl1, hcs1, hrd1⟩
@@ -459,7 +459,7 @@ theorem unit_reads_all_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (
         omega
       rw [hie, List.take_length] at hrd1
       exact ⟨hcs1, ps1, quiet, prior, hS1, hl1, fun _ => hrd1, fun e he => (nomatch he)⟩
-  · refine ⟨W0, heap0, ps0, reads0, 0#usize, rfl, by simp, (fun _ => rfl), (fun _ old => .inl old), StpF.refl hw0 h0.rep, h0, hcs0, ?_⟩
+  · refine ⟨W0, heap0, ps0, reads0, 0#usize, rfl, by simp, (fun _ => rfl), (fun _ old => .inl old), ReadStep.refl hw0 h0.rep, h0, hcs0, ?_⟩
     exact placesOf_iff hS0 (fun σ => by simp)
 
 /-- **What the ledger needs of the units a value `RV` names** (when it has the shape of the
@@ -549,9 +549,9 @@ theorem wl_grow {T : List Key} {W : eval.query.world.World}
     (h : WL nodes P A N U heapB w wid T (rs ++ [(π, u)]) W heap ps) (he : HeapExtends heap heap')
     (hw' : WfHeap nodes heap') (hc : heap'.cells.val.length ≤ heap.cells.val.length + c)
     (hu : u + c ≤ U.dr π) :
-    StpF nodes w wid T W heap ps W heap' ps ∧
+    ReadStep P A N nodes w wid T W heap ps W heap' ps ∧
       WL nodes P A N U heapB w wid T (rs ++ [(π, u + c)]) W heap' ps :=
-  ⟨StpF.of_stp_same ⟨he, hw', rfl, keepsR_refl W, rfl, rfl, List.prefix_refl _,
+  ⟨ReadStep.of_stp_same ⟨he, hw', rfl, keepsR_refl W, rfl, rfl, List.prefix_refl _,
     worldRep_mono he h.rep⟩, wl_bump h he hc hu⟩
 
 /-- What `fallback_elements` gives in the ledger, the fallback place `fbl`: on `Ok`, the fallback
@@ -564,7 +564,7 @@ def FbPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : 
     (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.world.Elems) : Prop :=
   CellsSmall q.2.2.1 ∧ ∃ ps', (fbl = none → ps' = ps0) ∧
-    ReadSlots nodes W0.ctx w wid T (fun src => fbl = some src) ps0 ps' ∧ StpF nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
+    ReadSlots nodes W0.ctx w wid T (fun src => fbl = some src) ps0 ps' ∧ ReadStep P A N nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid T rs q.2.1 q.2.2.1 ps' ∧
     (q.1 = .Ok () →
       (∀ σ, fbl = some σ → ∃ a, FinRec nodes q.2.1 q.2.2.1 ps' σ a) ∧
@@ -597,7 +597,7 @@ theorem fallback_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A'
   | none =>
     subst hfb
     simp only [spec_ok]
-    refine ⟨hcs, ps, (fun _ => rfl), (fun _ mem => .inl mem), StpF.refl hw h.rep, h, fun _ => ⟨fun σ hσ => (by cases hσ), ?_, ?_⟩,
+    refine ⟨hcs, ps, (fun _ => rfl), (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, fun _ => ⟨fun σ hσ => (by cases hσ), ?_, ?_⟩,
       fun e he => (nomatch he)⟩
     · exact thunksOf_iff hE (fun t => by simp [fbSrc])
     · exact placesOf_iff hF (fun σ => by simp [fbSrc])
@@ -659,7 +659,7 @@ def GReadsPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (
   CellsSmall q.2.2.1 ∧ ∃ ps', ((y = none → fbl = none) → (∀ RV, y = some RV → Shape w.ctx d l Tm RV → ∀ f, ¬ RV.Names f) → ps' = ps0) ∧
     (∀ p ∈ ps', p ∈ ps0 ∨ (∃ src, y = none ∧ fbl = some src ∧ ReadDestination nodes W0.ctx w wid T src p) ∨
       ∃ rv f, y = some rv ∧ Shape w.ctx d l Tm rv ∧ rv.Names f ∧ UnitSlot nodes W0.ctx w wid T f ps' p) ∧
-    StpF nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
+    ReadStep P A N nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid T rs q.2.1 q.2.2.1 ps' ∧
     (q.1 = .Ok () →
       PlacesOf ps' q.2.2.2.1 (fun σ => S0 σ ∨ ∃ RV, y = some RV ∧ ReqRead w d l Tm RV σ) ∧
@@ -854,7 +854,7 @@ def GRulesPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (
     (q : core.result.Result Bool eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.table.Rep × eval.query.table.IdSet × eval.query.world.Elems) : Prop :=
   CellsSmall q.2.2.1 ∧ ∃ ps' u', u' ≤ u + givenDr w St π ∧ (LeafW w π → ps' = ps0) ∧
-    GivenGrowth nodes W0.ctx w wid T π ps0 ps' ∧ StpF nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
+    GivenGrowth nodes W0.ctx w wid T π ps0 ps' ∧ ReadStep P A N nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid T (rs ++ [(π, u')]) q.2.1 q.2.2.1 ps' ∧
     (∀ b, q.1 = .Ok b →
       GivenHeld q.2.2.1 π ∧ (b = true ↔ OpenGiven w π) ∧
@@ -882,7 +882,7 @@ theorem gRulesPostL_off {T : List Key} {W : eval.query.world.World} {heap : eval
       (.Ok false, W, heap, rep, reads, el) := by
   obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ :=
     givenOff_model (w := w) hoff St (recOf nodes W heap ps) A0
-  refine ⟨hcs, ps, u, Nat.le_add_right _ _, (fun _ => rfl), (fun _ mem => .inl mem), StpF.refl hw h.rep, h, fun b hb => ?_,
+  refine ⟨hcs, ps, u, Nat.le_add_right _ _, (fun _ => rfl), (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, fun b hb => ?_,
     fun e he => (nomatch he)⟩
   cases hb
   refine ⟨fun l fb he ha => absurd ha (hoff l fb he), by simp [h6],
@@ -955,13 +955,13 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
   subst hW1
   obtain ⟨path, -, hpath⟩ := spec_imp_exists (gv_instance_path hi)
   have hl1 := wl_normalized h roots (by trivial) hpath growth (by omega)
-  have hS1 : StpF nodes w wid T W1 heap ps W1 heap1 ps :=
-    StpF.of_stp_same ⟨hg1.1, hg1.2.1, rfl, keepsR_refl W1, rfl, rfl, List.prefix_refl _,
+  have hS1 : ReadStep P A N nodes w wid T W1 heap ps W1 heap1 ps :=
+    ReadStep.of_stp_same ⟨hg1.1, hg1.2.1, rfl, keepsR_refl W1, rfl, rfl, List.prefix_refl _,
       worldRep_mono hg1.1 h.rep⟩
   have hL1 := wl_room hl1 hg1.2.1 hf (c := 0) (by omega)
   refine spec_bind (Pₘ := fun q : eval.query.world.World × eval.heap.Heap × eval.query.table.Rep ×
       eval.query.world.Elems =>
-      q.1 = W1 ∧ StpF nodes w wid T W1 heap ps W1 q.2.1 ps ∧
+      q.1 = W1 ∧ ReadStep P A N nodes w wid T W1 heap ps W1 q.2.1 ps ∧
       WL nodes P A N U heapB w wid T (rs ++ [(⟨Φ, .given l.val fbx⟩,
         u + 3 +
           (if OpenedAt w ⟨Φ, .given l.val fbx⟩ then 9 else 0))]) W1 q.2.1 ps ∧

@@ -30,7 +30,7 @@ def PickInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N :
     (heapB : eval.heap.Heap) (w : World) (wid : Bool) (rs : Runs) (c : PickCtx)
     (ps : List Place) (Wk : eval.query.world.World) (hk : eval.heap.Heap)
     (ek : eval.query.world.Elems) (k : Nat) : Prop :=
-  StpF nodes w wid c.T c.W1 c.heap1 c.ps1 Wk hk ps ∧ k ≤ c.a.elems.length ∧ CellsSmall hk ∧
+  ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 Wk hk ps ∧ k ≤ c.a.elems.length ∧ CellsSmall hk ∧
     WL nodes P A N U heapB w wid c.T rs Wk hk ps ∧ FinRec nodes Wk hk ps c.lp c.a ∧
     ReadSlots nodes c.W1.ctx w wid c.T (· ∈ pendingPlaces c.a.elems) c.ps1 ps ∧
     (∀ ρ ∈ pendingPlaces (c.a.elems.take k), ∃ b, FinRec nodes Wk hk ps ρ b) ∧
@@ -44,7 +44,7 @@ def PickPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     (heapB : eval.heap.Heap) (w : World) (wid : Bool) (rs : Runs) (c : PickCtx)
     (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.world.Elems) : Prop :=
-  CellsSmall q.2.2.1 ∧ ∃ ps', StpF nodes w wid c.T c.W1 c.heap1 c.ps1 q.2.1 q.2.2.1 ps' ∧
+  CellsSmall q.2.2.1 ∧ ∃ ps', ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid c.T rs q.2.1 q.2.2.1 ps' ∧
     FinRec nodes q.2.1 q.2.2.1 ps' c.lp c.a ∧
     ReadSlots nodes c.W1.ctx w wid c.T (· ∈ pendingPlaces c.a.elems) c.ps1 ps' ∧
@@ -84,8 +84,8 @@ theorem pickTurnL_cont_of {c : PickCtx} {k : Nat} {W : eval.query.world.World}
 theorem pickInvL_stable {c : PickCtx} {ps : List Place} {Wk : eval.query.world.World}
     {hk : eval.heap.Heap} {ek : eval.query.world.Elems} {k : Nat}
     (h : PickInvL nodes P A N U heapB w wid rs c ps Wk hk ek k) {W' : eval.query.world.World}
-    {h' : eval.heap.Heap} {ps' : List Place} (hS : StpF nodes w wid c.T Wk hk ps W' h' ps') :
-    StpF nodes w wid c.T c.W1 c.heap1 c.ps1 W' h' ps' ∧ FinRec nodes W' h' ps' c.lp c.a ∧
+    {h' : eval.heap.Heap} {ps' : List Place} (hS : ReadStep P A N nodes w wid c.T Wk hk ps W' h' ps') :
+    ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 W' h' ps' ∧ FinRec nodes W' h' ps' c.lp c.a ∧
     (∀ ρ ∈ pendingPlaces (c.a.elems.take k), ∃ b, FinRec nodes W' h' ps' ρ b) ∧
     ThunksOf nodes h' ek.elems (fun t => c.E0 t ∨
       ∃ ρ ∈ pendingPlaces (c.a.elems.take k), t ∈ (recOf nodes W' h' ps' ρ).elems) ∧
@@ -270,7 +270,7 @@ theorem picked_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
   step with hpk as ⟨o, ho⟩
   rcases ho with ⟨rfl, hnone⟩ | ⟨u', l, rfl, hsome, hl⟩
   · simp only [spec_ok]
-    refine ⟨⟨hcs, ps, u, le_refl _, StpF.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
+    refine ⟨⟨hcs, ps, u, le_refl _, ReadStep.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
       fun e he => nomatch he⟩,fun out rep => ?_⟩
     · simp [pickFin, hnone]
     · exact thunksOf_iff hE fun t => by simp [pickedSrc, pickReads, hnone]
@@ -314,7 +314,7 @@ theorem picked_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
         refine spec_mono (pick_loop_L (rs := rs ++ [(π0, u)]) (c := ⟨T, W1, heap1, ps1, 0,
           ⟨Φ, l⟩, a, E0, F0⟩) E h64 hf hwe hts
           (fun σ hσ => hU σ (Or.inr ⟨l, a, hsome, hrep, htop, hσ⟩)) hroom (W1, heap1, el, 0#usize)
-          ⟨ps1, StpF.refl hw1 hr1, Nat.zero_le _, hcs1, hl1, hFa, (fun _ m => .inl m), by simp [pendingPlaces], ?_, ?_⟩) ?_
+          ⟨ps1, ReadStep.refl hw1 hr1, Nat.zero_le _, hcs1, hl1, hFa, (fun _ m => .inl m), by simp [pendingPlaces], ?_, ?_⟩) ?_
         · refine thunksOf_iff (thunksOf_mono hS1.1.ext hE) fun t => ?_
           simp [pendingPlaces]
         · refine placesOf_iff (placesOf_mono hS1.1.pre hF) fun σ => ?_

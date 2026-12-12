@@ -70,7 +70,7 @@ theorem walkStorage (word : Usize.max = 2^64-1) {ni ng np units leads initial}
     (fresh : IdSet.new = ok initial) (run : WalkRun ni ng np W h d l units leads initial r)
     (cap : ∀ a, r.1 = .Ok a → SmallOutput a) : WalkStorage W d l units leads r := by
   obtain ⟨root,h1,first,v,added,index,start,empty,result,-,new,push,ins,rfl,rfl,call,
-    trace,same,done⟩ := run
+    trace,_,same,done⟩ := run
   obtain ⟨path,last⟩ := tourStorage word new limits trace (tourStart word new fresh push ins)
   refine ⟨h1,first,_,_,result,new,call,path,last,?_⟩
   cases eq : result.1 with
@@ -129,9 +129,26 @@ theorem missSpace (env : CEnv nodes ref w L base ps) (same : W.ctx = ref.ctx)
   rw [len]
   exact graphRoom (VecFits.mono storage.headers.1 le_rfl (by decide)) (by decide)
 
+theorem attemptChanges {ni ng np} (run : AttemptRun ni ng np W h d l r) :
+    CanonChanges (indices W) (indices r.2.1) := by
+  rcases run with ⟨_,_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,_,_,_,_,_,empty | walk⟩
+  · exact .refl
+  · obtain ⟨_,_,_,_,_,_,_,_,rfl⟩ := empty
+    exact .refl
+  obtain ⟨_,_,_,_,_,_,_,_,_,result,_,_,_,_,_,_,_,_,changes,_,done⟩ := walk
+  cases eq : result.1 with
+  | Err p =>
+    rw [eq] at done
+    rw [done]
+    exact changes
+  | Ok u =>
+    rw [eq] at done
+    obtain ⟨_,_,_,_,_,_,_,_,_,rfl⟩ := done
+    exact changes
+
 def AttemptStorage (c : Ctx) (d l : Usize) (W : eval.query.world.World) (h : eval.heap.Heap)
     (r : AttemptResult) : Prop :=
-  MemoSpace W ∧ MemoSpace r.2.1 ∧
+  CanonChanges (indices W) (indices r.2.1) ∧ MemoSpace W ∧ MemoSpace r.2.1 ∧
   ((∃ k src dst, W.globals.get (d,l,0#usize) = ok (some k) ∧ W.global_sets.val[k.val]? = some src ∧
       GlobalCopy h src dst ∧ CopySpace src dst ∧ r = (.Ok dst,W,h)) ∨
     (W.globals.get (d,l,0#usize) = ok none ∧
@@ -148,7 +165,7 @@ theorem attemptStorage (word : Usize.max = 2^64-1) (env : CEnv nodes ref w L bas
   obtain ⟨branch,before,after⟩ := run
   have src := memoSpace env.rep before
   have dst := memoSpace env.rep after
-  refine ⟨src,dst,?_⟩
+  refine ⟨attemptChanges branch,src,dst,?_⟩
   rcases branch with ⟨k,g,b,hit,atK,copy,rfl⟩ | ⟨miss,u,e,marks,is,names,sites,leads,len,fresh,rest⟩
   · have size := cap b rfl
     exact .inl ⟨k,g,b,hit,atK,copy,copySpace word copy (.inr size.1) (.inr size.2),rfl⟩

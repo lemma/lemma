@@ -55,7 +55,7 @@ theorem zero_to_one_W {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB)
     · exact hU k' hk' h0)
   exact ⟨hp', ⟨⟨he, hw', rfl, keepsR_refl W, rfl, rfl, List.prefix_refl _,
     worldRep_mono he h.rep⟩, fun _ h => Or.inl h, fun _ _ h => h,
-    ⟨⟨_, worldLedger_heap h he hl'⟩,fund⟩, hsm hcs, .refl ..⟩⟩
+    ⟨⟨_, worldLedger_heap h he hl'⟩,fund⟩, hsm hcs, .refl, .refl ..⟩⟩
 
 def ChildStart (W : eval.query.world.World) (h : eval.heap.Heap) (i d : Usize)
     (h1 : eval.heap.Heap) (site : Option Usize) : Prop :=

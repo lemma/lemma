@@ -78,7 +78,7 @@ theorem MemoHistory.write (word : Usize.max = 2^64-1) {g : Globals}
 
 theorem attemptMemo (word : Usize.max = 2^64-1) {c}
     (history : MemoHistory W) (attempt : AttemptStorage c d l W h r) : MemoHistory r.2.1 := by
-  obtain ⟨-,after,hit | miss⟩ := attempt
+  obtain ⟨-,-,after,hit | miss⟩ := attempt
   · obtain ⟨k,src,dst,-,-,-,-,rfl⟩ := hit
     exact history
   obtain ⟨-,units,edges,leads,initial,-,fresh,empty | walk⟩ := miss
@@ -117,7 +117,7 @@ theorem retainedHit {c k} (run : RetainedAttempt c d l W h r)
     (hit : W.globals.get (d,l,0#usize) = ok (some k)) :
     ∃ src dst, W.global_sets.val[k.val]? = some src ∧ Stored src ∧
       Retained src.places ∧ GlobalCopy h src dst ∧ Retained dst.places ∧ r = (.Ok dst,W,h) := by
-  rcases run.1.2.2 with ⟨j,src,dst,get,slot,copy,space,eq⟩ | ⟨miss,-⟩
+  rcases run.1.2.2.2 with ⟨j,src,dst,get,slot,copy,space,eq⟩ | ⟨miss,-⟩
   · cases Option.some.inj (Result.ok_injective (get.symm.trans hit))
     have stored := run.2.1.2.2 src (List.mem_of_getElem? slot)
     obtain ⟨fromSet,source,saved,built⟩ := stored

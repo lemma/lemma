@@ -25,6 +25,33 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 
 namespace Lemma.Link.QueryWorld
 
+open Lemma.Ir in
+structure AskedStep (P : Program) (A : Annotations) (N : Nat)
+    (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : List Key) (id : Nat)
+    (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
+    (V : eval.query.world.World) (hv : eval.heap.Heap) (out : List Place) : Prop
+    extends AStpF nodes w wid T id W heap ps V hv out where
+  reads : RecallChain P A N (indices W) (indices V)
+
+section Reads
+open Lemma.Link Lemma.Ir
+variable {P : Program} {A : Annotations} {N : Nat} {nodes : List ir.program.Node}
+  {w : World} {wid : Bool} {T : List Key} {id : Nat} {W V X : eval.query.world.World}
+  {h hv hx : eval.heap.Heap} {ps mid out : List Place}
+
+theorem AskedStep.refl (hw : WfHeap nodes h) (rep : WorldRep nodes h W w wid ps T) :
+    AskedStep P A N nodes w wid T id W h ps W h ps := ⟨.refl hw rep,.refl⟩
+
+theorem AskedStep.of_stpF (step : ReadStep P A N nodes w wid T W h ps V hv out) :
+    AskedStep P A N nodes w wid T id W h ps V hv out := ⟨.of_stpF step.toStpF,step.reads⟩
+
+theorem AskedStep.trans (a : AskedStep P A N nodes w wid T id W h ps V hv mid)
+    (b : AskedStep P A N nodes w wid T id V hv mid X hx out) :
+    AskedStep P A N nodes w wid T id W h ps X hx out :=
+  ⟨a.toAStpF.trans b.toAStpF,a.reads.trans b.reads⟩
+
+end Reads
+
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Link.QueryTable
   Lemma.Link.QueryCanon Lemma.Link.RoomLedger Lemma.Ir.Room Lemma.Ir.RecordJoin Lemma.Ir.Record
 
@@ -302,7 +329,7 @@ abbrev Ask0InvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (
   ∃ (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
     (reps : eval.query.astep.ReadReps) (i : Usize),
     x = tup W (heap, reps, i) ∧ i.val ≤ gs.length ∧
-    StpF nodes w wid T W0 heap0 ps0 W heap ps ∧ ps = ps0 ∧ CellsSmall heap ∧
+    ReadStep P A N nodes w wid T W0 heap0 ps0 W heap ps ∧ ps = ps0 ∧ CellsSmall heap ∧
     WL nodes P A N U heapB w wid T rs W heap ps ∧
     QuerySearch.ReadRepsRep nodes heap reps (gs.take i.val) (recOf nodes W heap ps) ∧
     (∀ ρ ∈ gs.take i.val, ∃ a, FinRec nodes W heap ps ρ a) ∧
@@ -317,7 +344,7 @@ abbrev Ask0PostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) 
   ∃ (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
     (reps : eval.query.astep.ReadReps),
     x = tup W (heap, reps) ∧
-    StpF nodes w wid T W0 heap0 ps0 W heap ps ∧ ps = ps0 ∧ CellsSmall heap ∧
+    ReadStep P A N nodes w wid T W0 heap0 ps0 W heap ps ∧ ps = ps0 ∧ CellsSmall heap ∧
     WL nodes P A N U heapB w wid T rs W heap ps ∧
     QuerySearch.ReadRepsRep nodes heap reps gs (recOf nodes W heap ps) ∧
     (∀ ρ ∈ gs, ∃ a, FinRec nodes W heap ps ρ a) ∧
@@ -409,7 +436,7 @@ theorem astep_loop0_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
         rw [hi2, bind_ok, spec_ok]
         have htake := take_succ_of hρ
         refine ⟨⟨{ W2 with gives := core.num.Usize.saturating_add W2.gives 1#usize }, heap2, ps2,
-          reps2, i2, rfl, by simp at hi2v; omega, stpF_gives hS12 _, (slots.1 j slot (hS1.keepsR.1.1.1 j hfj)).trans empty, hcs2,
+          reps2, i2, rfl, by simp at hi2v; omega, ⟨stpF_gives hS12.toStpF _,hS12.reads⟩, (slots.1 j slot (hS1.keepsR.1.1.1 j hfj)).trans empty, hcs2,
           wl_world hl2 (worldRep_gives hS2.1.rep _) rfl rfl rfl rfl rfl rfl, ?_, ?_, ?_⟩, ?_⟩
         · simp at hi2v; rw [recOf_gives, hi2v, htake]; exact hrr3
         · simp at hi2v
@@ -448,7 +475,7 @@ theorem astep_loop0_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
         omega
       rw [hie, List.take_length] at hrr1 hfin1
       exact ⟨W1, heap1, ps1, reps1, rfl, hS1, empty, hcs1, hl1, hrr1, hfin1, hff1⟩
-  · refine ⟨W0, heap0, ps0, reps0, 0#usize, rfl, by simp, StpF.refl hw0 h0.rep, rfl, hcs0, h0,
+  · refine ⟨W0, heap0, ps0, reps0, 0#usize, rfl, by simp, ReadStep.refl hw0 h0.rep, rfl, hcs0, h0,
       by simpa using hr0, by simp, fun j h => h⟩
 
 /-! ## The inner loop of loop 1 in the ledger -/
@@ -466,7 +493,7 @@ abbrev NeedInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (
     (reps : eval.query.astep.ReadReps) (missing : alloc.vec.Vec eval.outcome.Place) (j : Usize)
     (oks : List Place),
     x = tup W (heap, reps, missing, j) ∧ j.val ≤ ns.length ∧
-    AStpF nodes w wid T id.val W0 heap0 ps0 W heap ps ∧
+    AskedStep P A N nodes w wid T id.val W0 heap0 ps0 W heap ps ∧
     ReadSlots nodes W0.ctx w wid T (· ∈ ns.take j.val) ps0 ps ∧ CellsSmall heap ∧
     WL nodes P A N U heapB w wid T rs W heap ps ∧
     (∃ v : alloc.vec.Vec eval.outcome.Place, W.asked.val[id.val]? = some v ∧
@@ -492,7 +519,7 @@ abbrev NeedPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) 
     (reps : eval.query.astep.ReadReps) (missing : alloc.vec.Vec eval.outcome.Place)
     (oks : List Place),
     x = tup W (heap, reps, missing) ∧
-    AStpF nodes w wid T id.val W0 heap0 ps0 W heap ps ∧
+    AskedStep P A N nodes w wid T id.val W0 heap0 ps0 W heap ps ∧
     ReadSlots nodes W0.ctx w wid T (· ∈ ns) ps0 ps ∧ CellsSmall heap ∧
     WL nodes P A N U heapB w wid T rs W heap ps ∧
     (∃ v : alloc.vec.Vec eval.outcome.Place, W.asked.val[id.val]? = some v ∧
@@ -623,7 +650,7 @@ theorem astep_need_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
       have hl1' := wl_world hl1 hW' rfl rfl rfl rfl rfl rfl
       step with rep_LF E h64 hf hwe hS1.wf hcs1 hl1' hpσ1 (hU σ hσns) hroom
         as ⟨r2, W2, heap2, hcs2, ps2, slots, hS2, hmem2, hl2, hok, herr, hfo⟩
-      have hS12 := (hS1.trans hA').trans (AStpF.of_stpF hS2)
+      have hS12 := (hS1.trans ⟨hA',.refl⟩).trans (AskedStep.of_stpF hS2)
       have hext : HeapExtends heap1 heap2 := hS2.1.ext
       have hnd2 : ps2.Nodup := hS2.1.rep.table.2.1
       have hidl : id.val < W1.asked.val.length := (List.getElem?_eq_some_iff.mp hv).1
@@ -691,7 +718,7 @@ theorem astep_need_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
         simp only [lift, bind_ok, hj2]
         rw [spec_ok]
         refine ⟨⟨{ W2 with gives := core.num.Usize.saturating_add W2.gives 1#usize }, heap2, ps2,
-          reps2, miss1, j2, oks ++ [σ], rfl, by omega, aStpF_gives hS12 _, paid, hcs2,
+          reps2, miss1, j2, oks ++ [σ], rfl, by omega, ⟨aStpF_gives hS12.toAStpF _,hS12.reads⟩, paid, hcs2,
           wl_world hl2 (worldRep_gives hS2.1.rep _) rfl rfl rfl rfl rfl rfl,
           ⟨v8, hask2, by rw [hj2', hv8v, hvv, htakeN]; simp⟩,
           by rw [hj2', htakeS]; exact hsub1.append (List.Sublist.refl _),
@@ -758,7 +785,7 @@ theorem astep_need_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
       · intro p' hp'
         obtain ⟨τ, hτ, h⟩ := hmiss1 p' hp'
         exact ⟨τ, List.mem_of_mem_take hτ, h⟩
-  · refine ⟨W0, heap0, ps0, reps0, missing0, 0#usize, [], rfl, by simp, AStpF.refl hw0 h0.rep, (fun _ h => .inl h), hcs0,
+  · refine ⟨W0, heap0, ps0, reps0, missing0, 0#usize, [], rfl, by simp, AskedStep.refl hw0 h0.rep, (fun _ h => .inl h), hcs0,
       h0, ⟨A0, hA, by simp⟩, by simp, by simpa using hr0, by simpa using hgf, ?_, ?_, ?_⟩
     · intro k p σ hk; simp at hk
     · intro p hp; rw [hm0] at hp; cases hp
@@ -820,7 +847,7 @@ abbrev Run1InvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (
     (reps : eval.query.astep.ReadReps) (out : Option eval.query.astep.AResult)
     (need : Option eval.outcome.Place) (gs : List Place) (Av : alloc.vec.Vec eval.outcome.Place),
     x = tup W (heap, reps, out, need) ∧
-    AStpF nodes w wid T id.val W0 heap0 ps0 { W with wanted := W0.wanted } heap ps ∧
+    AskedStep P A N nodes w wid T id.val W0 heap0 ps0 { W with wanted := W0.wanted } heap ps ∧
     CellsSmall heap ∧ W.asked.val[id.val]? = some Av ∧
     List.Forall₂ (PlaceRep nodes heap) Av.val gs ∧ gs.Nodup ∧ (∀ ρ ∈ gs, Demands w π ρ) ∧
     gs0 <+: gs ∧ otherAsked w π gs = otherAsked w π gs0 ∧
@@ -839,7 +866,7 @@ abbrev Run1PostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) 
     (reps : eval.query.astep.ReadReps) (out : Option eval.query.astep.AResult)
     (need : Option eval.outcome.Place) (gs : List Place) (Av : alloc.vec.Vec eval.outcome.Place),
     x = tup W (heap, out, need) ∧ (out.isSome ∨ need.isSome) ∧
-    AStpF nodes w wid T id.val W0 heap0 ps0 { W with wanted := W0.wanted } heap ps ∧
+    AskedStep P A N nodes w wid T id.val W0 heap0 ps0 { W with wanted := W0.wanted } heap ps ∧
     CellsSmall heap ∧ W.asked.val[id.val]? = some Av ∧
     List.Forall₂ (PlaceRep nodes heap) Av.val gs ∧ gs.Nodup ∧ (∀ ρ ∈ gs, Demands w π ρ) ∧
     gs0 <+: gs ∧ otherAsked w π gs = otherAsked w π gs0 ∧
@@ -944,7 +971,7 @@ theorem astep_loop1_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
     obtain ⟨hcl, hml⟩ := hG2
     obtain ⟨hext, hwf1, hcs1, hdr1, hErr, hOk⟩ := hP2
     generalize core.num.Usize.saturating_add W.runs 1#usize = s1
-    have hS1 := hS.trans (aStpF_run hwf1 hext hS.rep s1 hdr1)
+    have hS1 := hS.trans ⟨aStpF_run hwf1 hext hS.rep s1 hdr1,.refl⟩
     have hgs1 : List.Forall₂ (PlaceRep nodes heap1) Av.val gs :=
       hgs.imp fun _ _ h => placeRep_mono (nodesMono_refl nodes) hext h
     -- the run is charged its growth
@@ -961,7 +988,7 @@ theorem astep_loop1_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
       refine ⟨⟨{ W with runs := s1, depths := dt1 },
         heap1, ps, reps, some r3, none, gs, Av, rfl, ?_, hcs1, hAv, hgs1, hgnd, hgd, hpre, offset, origins, leafSlots, hwW, hok,
         fun ρ hρ => ?_, rs, 0 + Da π, by omega, hl1, runsFrom_open hrf _, hDok r3 rfl, hsd⟩, ?_⟩
-      · exact aStpF_wanted hS1 hwW
+      · exact ⟨aStpF_wanted hS1.toAStpF hwW,hS1.reads⟩
       · obtain ⟨a, i, rr, hi, hf, hr, hra⟩ := hfin ρ hρ
         exact ⟨a, i, rr, hi, hf, hr, recordRep_mono hext hra⟩
       · show runMeasure (F.card + otherAsked w π gs0) id (tup { W with runs := s1, depths := dt1 } (heap1, reps, some r3, none)) <
@@ -1057,7 +1084,7 @@ theorem astep_loop1_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
         have hoks : oks = σ' :: σs' := oks_eq hlen1 hnn hsub (by
           intro k p' τ hp' hτ; rw [← hme]; exact hcov k p' τ hp' hτ)
         subst hoks
-        refine ⟨⟨W3, heap3, ps3, reps3, none, none, gs ++ σ' :: σs', v, rfl, aStpF_wanted hS3 hwant3,
+        refine ⟨⟨W3, heap3, ps3, reps3, none, none, gs ++ σ' :: σs', v, rfl, ⟨aStpF_wanted hS3.toAStpF hwant3,hS3.reads⟩,
           hcs3, hv, hgs3, hgnn, hgd3, hpre.trans (List.prefix_append _ _), offset', origins3, (fun leaf => (nonleaf leaf).elim), hwant3, hrr3, hfin3,
           rs ++ [(π, 0 + Da π)], hl3,
           runsFrom_mono (runsFrom_open hrf _) (by
@@ -1106,7 +1133,7 @@ theorem astep_loop1_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
         have hx0 : x0 ∈ miss.val := by rw [hxr]; exact List.mem_cons_self
         obtain ⟨τ0, hτ0, hr0', k0, hk0, hf0⟩ := hmiss x0 hx0
         refine ⟨⟨{ W3 with wanted := v14 }, heap3, ps3, reps3, none, some x0, gs ++ σ' :: σs', v,
-          rfl, aStpF_rewanted hS3 hwant3 v14, hcs3, hv, hgs3, hgnn, hgd3,
+          rfl, ⟨aStpF_rewanted hS3.toAStpF hwant3 v14,hS3.reads⟩, hcs3, hv, hgs3, hgnn, hgd3,
           hpre.trans (List.prefix_append _ _), offset', origins3, (fun leaf => (nonleaf leaf).elim),
           ⟨τ0, hr0', own τ0 hτ0, unfin_of hnd3 hk0 hf0⟩, ?_, ?_, ?_,
           rs ++ [(π, 0 + Da π)], wl_world hl3 (worldRep_wanted hN.rep v14) rfl rfl rfl rfl rfl rfl,
@@ -1146,7 +1173,7 @@ theorem astep_loop1_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
       hr0.1.2.1, hgd0, List.prefix_refl _, rfl, (fun _ h => .inl h), (fun _ => rfl), rfl, hr0, hfin0, rs0, hl0,
       runsFrom_mono (runsFrom_refl π rs0 0) (Nat.zero_le _), hcnt0, fun _ => rfl⟩
     rw [with_wanted_self rfl]
-    exact AStpF.refl hw0 hl0.rep
+    exact AskedStep.refl hw0 hl0.rep
 
 /-! ## `World::astep` in the ledger -/
 
@@ -1170,7 +1197,7 @@ abbrev AStepWPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations
     (r : core.result.Result eval.query.astep.AResult eval.outcome.Place ×
       eval.query.world.World × eval.heap.Heap) : Prop :=
   ∃ (id : Nat) (ps' : List Place), ps'[id]? = some π ∧ ReadSlots nodes W.ctx w wid T (MayReadOwn w π) ps ps' ∧ (LeafW w π → ps' = ps) ∧
-    AStpF nodes w wid T id W heap ps { r.2.1 with wanted := W.wanted } r.2.2 ps' ∧
+    AskedStep P A N nodes w wid T id W heap ps { r.2.1 with wanted := W.wanted } r.2.2 ps' ∧
     CellsSmall r.2.2 ∧
     match r.1 with
     | .Ok res => r.2.1.wanted = W.wanted ∧ QueryAStep.AStepOk nodes w π r.2.2 res ∧
@@ -1211,7 +1238,7 @@ theorem astep_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : Pl
   have hjl : j < ps.length := (List.getElem?_eq_some_iff.mp hj).1
   unfold eval.query.world.World.astep
   step with id_hit_L hf hwe hw h hp (wl_places h π hπ) (by omega) as ⟨id, W1, ps1, hit, hS1, hid1, hl1⟩
-  have hA1 : AStpF nodes w wid T id.val W heap ps W1 heap ps1 := AStpF.of_stpF hS1
+  have hA1 : AskedStep P A N nodes w wid T id.val W heap ps W1 heap ps1 := AskedStep.of_stpF hS1
   have hnd1 : ps1.Nodup := hA1.rep.table.2.1
   have hj1 : ps1[j]? = some π := getElem?_of_prefix hA1.pre hj
   have hidj : id.val = j := by
@@ -1244,7 +1271,7 @@ theorem astep_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : Pl
   refine spec_bind (astep_loop0_L E h64 hf hwe hA1.wf hl1 hcs hgsA hgnd
     (by rw [haskv]; exact hfin1) hr hroom) ?_
   rintro _ ⟨W2, heap2, ps2, reps2, rfl, hS2, empty, hcs2, hl2, hrr2, hfin2, -⟩
-  have hA2 : AStpF nodes w wid T id.val W1 heap ps1 W2 heap2 ps2 := AStpF.of_stpF hS2
+  have hA2 : AskedStep P A N nodes w wid T id.val W1 heap ps1 W2 heap2 ps2 := AskedStep.of_stpF hS2
   have hctx2 : W2.ctx = W.ctx := hA2.ctx.trans hA1.ctx
   have hAS2 : QueryAStep.OwnStepSpecG nodes W2.ctx w A N Da Og := by rw [hctx2]; exact hAS
   have hord2 : ReqOrdered W2.ctx := by rw [hctx2]; exact hord
@@ -1321,7 +1348,7 @@ def CLoopInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     (heapB : eval.heap.Heap) (w : World) (wid : Bool) (T : List Key) (rs : Runs)
     (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place) (rds : List Place)
     (x : eval.query.world.World × eval.query.table.IdSet × Usize) : Prop :=
-  x.2.2.val ≤ rds.length ∧ ∃ ps', (∀ p ∈ ps', p ∈ ps ∨ (p ∈ rds ∧ InternAt nodes W.ctx w wid T p)) ∧ (rds = [] → ps' = ps) ∧ StpF nodes w wid T W heap ps x.1 heap ps' ∧
+  x.2.2.val ≤ rds.length ∧ ∃ ps', (∀ p ∈ ps', p ∈ ps ∨ (p ∈ rds ∧ InternAt nodes W.ctx w wid T p)) ∧ (rds = [] → ps' = ps) ∧ ReadStep P A N nodes w wid T W heap ps x.1 heap ps' ∧
     PlacesOf ps' x.2.1 (· ∈ rds.take x.2.2.val) ∧ WL nodes P A N U heapB w wid T rs x.1 heap ps'
 
 /-- The post of `compute_loop` in the ledger. -/
@@ -1337,7 +1364,7 @@ def CLoopPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N
       eval.table.KeyTable × eval.query.canon.Renamer × eval.query.table.DepthTable ×
       eval.table.KeyTable × alloc.vec.Vec eval.query.world.Globals × eval.query.table.IdSet) :
     Prop :=
-  ∃ W' reads', r = worldFields W' reads' ∧ ∃ ps', (∀ p ∈ ps', p ∈ ps ∨ (p ∈ rds ∧ InternAt nodes W.ctx w wid T p)) ∧ (rds = [] → ps' = ps) ∧ StpF nodes w wid T W heap ps W' heap ps' ∧
+  ∃ W' reads', r = worldFields W' reads' ∧ ∃ ps', (∀ p ∈ ps', p ∈ ps ∨ (p ∈ rds ∧ InternAt nodes W.ctx w wid T p)) ∧ (rds = [] → ps' = ps) ∧ ReadStep P A N nodes w wid T W heap ps W' heap ps' ∧
     PlacesOf ps' reads' (· ∈ rds) ∧ WL nodes P A N U heapB w wid T rs W' heap ps'
 
 /-- **`compute_loop` in the ledger**: the id of each read of the abstract step inserted into the
@@ -1394,7 +1421,7 @@ theorem compute_loop_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hw
       have he : i.val = rds.length := by scalar_tac
       rw [he, List.take_length] at hP
       exact ⟨Wk, rk, rfl, ps', prior, empty, hS, hP, hl⟩
-  · exact ⟨by simp, ps, (fun _ h => .inl h), (fun _ => rfl), StpF.refl hw h.rep,
+  · exact ⟨by simp, ps, (fun _ h => .inl h), (fun _ => rfl), ReadStep.refl hw h.rep,
       placesOf_iff (placesOf_nil hr) (fun σ => by simp), h⟩
 
 end Lemma.Link.QueryWorld

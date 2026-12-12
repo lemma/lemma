@@ -36,7 +36,7 @@ def ElemsPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N
     (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.world.Elems) : Prop :=
   CellsSmall q.2.2.1 ∧ ∃ ps' u', u' ≤ u + D ∧
-    StpF nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
+    ReadStep P A N nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid T (rs ++ [(π, u')]) q.2.1 q.2.2.1 ps' ∧
     (q.1 = .Ok () →
       (∀ σ ∈ Fin (recOf nodes q.2.1 q.2.2.1 ps'), ∃ a, FinRec nodes q.2.1 q.2.2.1 ps' σ a) ∧
@@ -71,7 +71,7 @@ from the start. -/
 theorem elemsPostL_pre {T : List Key} {π : Place} {u D : Nat} {W0 W1 : eval.query.world.World}
     {heap0 heap1 : eval.heap.Heap} {ps0 ps1 : List Place} {Fin Src : (Place → ARec) → List Place}
     {E0 : Thunk → Prop} {F0 : Place → Prop} {Er : (Place → ARec) → Place → Prop}
-    (hS1 : StpF nodes w wid T W0 heap0 ps0 W1 heap1 ps1) {q}
+    (hS1 : ReadStep P A N nodes w wid T W0 heap0 ps0 W1 heap1 ps1) {q}
     (h : ElemsPostL nodes P A N U heapB w wid T rs π u D W1 heap1 ps1 Fin Src E0 F0 Er q) :
     ElemsPostL nodes P A N U heapB w wid T rs π u D W0 heap0 ps0 Fin Src E0 F0 Er q := by
   obtain ⟨hcs, ps', u', hu', hS, hl, hok, herr⟩ := h
@@ -82,7 +82,7 @@ theorem elemsPostL_seq {T : List Key} {π : Place} {u D : Nat} {W0 W1 : eval.que
     {heap0 heap1 : eval.heap.Heap} {ps0 ps1 : List Place}
     {FinA SrcA FinB SrcB : (Place → ARec) → List Place}
     (oA : FinSrcOk FinA SrcA) {E0 : Thunk → Prop} {F0 : Place → Prop}
-    (hS1 : StpF nodes w wid T W0 heap0 ps0 W1 heap1 ps1)
+    (hS1 : ReadStep P A N nodes w wid T W0 heap0 ps0 W1 heap1 ps1)
     (hfin : ∀ σ ∈ FinA (recOf nodes W1 heap1 ps1), ∃ a, FinRec nodes W1 heap1 ps1 σ a) {q}
     (hB : ElemsPostL nodes P A N U heapB w wid T rs π u D W1 heap1 ps1 FinB SrcB
       (fun t => E0 t ∨ ∃ ρ ∈ SrcA (recOf nodes W1 heap1 ps1), t ∈ (recOf nodes W1 heap1 ps1 ρ).elems)
@@ -139,7 +139,7 @@ theorem thenE_L {T : List Key} {π : Place} {u DA DB : Nat} {W0 : eval.query.wor
     {history : eval.query.world.World → eval.heap.Heap → Prop}
     (hm : m ⦃ q => ElemsPostL nodes P A N U heapB w wid T rs π u DA W0 heap0 ps0 FinA SrcA E0 F0
       (fun R σ => σ ∈ FinA R) q ∧ history q.2.1 q.2.2.1 ⦄)
-    (hk : ∀ W1 heap1 ps1 el1 u1, u1 ≤ u + DA → StpF nodes w wid T W0 heap0 ps0 W1 heap1 ps1 →
+    (hk : ∀ W1 heap1 ps1 el1 u1, u1 ≤ u + DA → ReadStep P A N nodes w wid T W0 heap0 ps0 W1 heap1 ps1 →
       CellsSmall heap1 → WL nodes P A N U heapB w wid T (rs ++ [(π, u1)]) W1 heap1 ps1 →
       ThunksOf nodes heap1 el1.elems (fun t => E0 t ∨
         ∃ ρ ∈ SrcA (recOf nodes W1 heap1 ps1), t ∈ (recOf nodes W1 heap1 ps1 ρ).elems) →
@@ -183,7 +183,7 @@ def PassInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N :
     (heapB : eval.heap.Heap) (w : World) (wid : Bool) (rs : Runs) (c : PassCtx)
     (ps : List Place) (Wk : eval.query.world.World) (hk : eval.heap.Heap)
     (ek : eval.query.world.Elems) (k : Nat) : Prop :=
-  StpF nodes w wid c.T c.W0 c.heap0 c.ps0 Wk hk ps ∧ k ≤ c.xs.length ∧ CellsSmall hk ∧
+  ReadStep P A N nodes w wid c.T c.W0 c.heap0 c.ps0 Wk hk ps ∧ k ≤ c.xs.length ∧ CellsSmall hk ∧
     WL nodes P A N U heapB w wid c.T rs Wk hk ps ∧
     ReadSlots nodes c.W0.ctx w wid c.T (PassAt c.ps0 c.xs c.π c.xs.length) c.ps0 ps ∧
     (∀ ρ, PassAt c.ps0 c.xs c.π k ρ → ∃ a, FinRec nodes Wk hk ps ρ a) ∧
@@ -197,7 +197,7 @@ def PassPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     (heapB : eval.heap.Heap) (w : World) (wid : Bool) (rs : Runs) (c : PassCtx)
     (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.world.Elems) : Prop :=
-  CellsSmall q.2.2.1 ∧ ∃ ps', StpF nodes w wid c.T c.W0 c.heap0 c.ps0 q.2.1 q.2.2.1 ps' ∧
+  CellsSmall q.2.2.1 ∧ ∃ ps', ReadStep P A N nodes w wid c.T c.W0 c.heap0 c.ps0 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid c.T rs q.2.1 q.2.2.1 ps' ∧
     ReadSlots nodes c.W0.ctx w wid c.T (PassAt c.ps0 c.xs c.π c.xs.length) c.ps0 ps' ∧
     (q.1 = .Ok () →
@@ -225,8 +225,8 @@ def PassTurnL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
 theorem passInvL_stable {c : PassCtx} {ps : List Place} {Wk : eval.query.world.World}
     {hk : eval.heap.Heap} {ek : eval.query.world.Elems} {k : Nat}
     (h : PassInvL nodes P A N U heapB w wid rs c ps Wk hk ek k) {W' : eval.query.world.World}
-    {h' : eval.heap.Heap} {ps' : List Place} (hS : StpF nodes w wid c.T Wk hk ps W' h' ps') :
-    StpF nodes w wid c.T c.W0 c.heap0 c.ps0 W' h' ps' ∧
+    {h' : eval.heap.Heap} {ps' : List Place} (hS : ReadStep P A N nodes w wid c.T Wk hk ps W' h' ps') :
+    ReadStep P A N nodes w wid c.T c.W0 c.heap0 c.ps0 W' h' ps' ∧
     (∀ ρ, PassAt c.ps0 c.xs c.π k ρ → ∃ a, FinRec nodes W' h' ps' ρ a) ∧
     ThunksOf nodes h' ek.elems (fun t => c.E0 t ∨ ∃ ρ,
       PassAt c.ps0 c.xs c.π k ρ ∧ t ∈ (recOf nodes W' h' ps' ρ).elems) ∧
@@ -365,7 +365,7 @@ theorem pass_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     · have hbf : b = false := by rw [hb]; exact decide_eq_false hfl
       simp only [hbf, Bool.false_eq_true, ↓reduceIte]
       step as ⟨k', hk'⟩
-      obtain ⟨hSk', hFin, hE, hF⟩ := passInvL_stable h (StpF.refl hwk hrk)
+      obtain ⟨hSk', hFin, hE, hF⟩ := passInvL_stable h (ReadStep.refl hwk hrk)
       have hiff : ∀ σ, PassAt c.ps0 c.xs c.π (k.val + 1) σ ↔ PassAt c.ps0 c.xs c.π k.val σ :=
         fun σ => by
           rw [passAt_succ hkl σ]
@@ -437,7 +437,7 @@ theorem pass_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
   refine spec_mono (pass_loop_L (rs := rs ++ [(π0, u)])
     (c := ⟨T, W, heap, ps, 0, xs, π, E0, F0⟩) E h64 hf hwe hN hp hxs hxl
     (fun ρ hρ => hU ρ ((hiff ρ).mp hρ)) hroom (W, heap, el, 0#usize)
-    ⟨ps, StpF.refl hw h.rep, Nat.zero_le _, hcs, h, ReadSlots.refl _ _ _ _ _ _ _, fun ρ hρ => ?_, ?_, ?_⟩) ?_
+    ⟨ps, ReadStep.refl hw h.rep, Nat.zero_le _, hcs, h, ReadSlots.refl _ _ _ _ _ _ _, fun ρ hρ => ?_, ?_, ?_⟩) ?_
   · obtain ⟨x, hx, -⟩ := hρ
     simp at hx
   · refine thunksOf_iff hE fun t => ?_

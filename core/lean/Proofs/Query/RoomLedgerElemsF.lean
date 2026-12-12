@@ -30,7 +30,7 @@ def FoundInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     (heapB : eval.heap.Heap) (w : World) (wid : Bool) (rs : Runs) (c : FoundCtx)
     (ps : List Place) (Wk : eval.query.world.World) (hk : eval.heap.Heap)
     (ek : eval.query.world.Elems) (k : Nat) : Prop :=
-  StpF nodes w wid c.T c.W1 c.heap1 c.ps1 Wk hk ps ∧ k ≤ c.P.length ∧ CellsSmall hk ∧
+  ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 Wk hk ps ∧ k ≤ c.P.length ∧ CellsSmall hk ∧
     WL nodes P A N U heapB w wid c.T rs Wk hk ps ∧ ps = c.ps1 ∧
     (∀ σ ∈ condFinP c.P c.π c.c (c.ts.take c.P.length), ∃ a, FinRec nodes Wk hk ps σ a) ∧
     ThunksOf nodes hk ek.elems (fun t => c.E0 t ∨
@@ -43,7 +43,7 @@ def FoundPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N
     (heapB : eval.heap.Heap) (w : World) (wid : Bool) (rs : Runs) (c : FoundCtx)
     (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.world.Elems) : Prop :=
-  CellsSmall q.2.2.1 ∧ ∃ ps', StpF nodes w wid c.T c.W1 c.heap1 c.ps1 q.2.1 q.2.2.1 ps' ∧
+  CellsSmall q.2.2.1 ∧ ∃ ps', ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid c.T rs q.2.1 q.2.2.1 ps' ∧ ps' = c.ps1 ∧
     (∀ σ ∈ condFinP c.P c.π c.c (c.ts.take c.P.length), ∃ a, FinRec nodes q.2.1 q.2.2.1 ps' σ a) ∧
     (q.1 = .Ok () →
@@ -82,8 +82,8 @@ theorem foundTurnL_cont_of {c : FoundCtx} {k : Nat} {W : eval.query.world.World}
 theorem foundInvL_stable {c : FoundCtx} {ps : List Place} {Wk : eval.query.world.World}
     {hk : eval.heap.Heap} {ek : eval.query.world.Elems} {k : Nat}
     (h : FoundInvL nodes P A N U heapB w wid rs c ps Wk hk ek k) {W' : eval.query.world.World}
-    {h' : eval.heap.Heap} {ps' : List Place} (hS : StpF nodes w wid c.T Wk hk ps W' h' ps') :
-    StpF nodes w wid c.T c.W1 c.heap1 c.ps1 W' h' ps' ∧
+    {h' : eval.heap.Heap} {ps' : List Place} (hS : ReadStep P A N nodes w wid c.T Wk hk ps W' h' ps') :
+    ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 W' h' ps' ∧
     (∀ σ ∈ condFinP c.P c.π c.c (c.ts.take c.P.length), ∃ a, FinRec nodes W' h' ps' σ a) ∧
     ThunksOf nodes h' ek.elems (fun t => c.E0 t ∨
       ∃ ρ ∈ foundUpTo c.P c.fs c.ts k, t ∈ (recOf nodes W' h' ps' ρ).elems) ∧
@@ -345,7 +345,7 @@ theorem found_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
       ⟨hts1, hreps1, hfs1, by
         show (maskF P1 ((ts.map (forcedB R1)).take P1.length)).length = P1.length
         rw [maskF_length]; simp; omega, hPl⟩ hUf hroom
-      (W1, heap1, el, 0#usize) ⟨ps1, StpF.refl hw1 hr1, Nat.zero_le _, hcs1, hl1, rfl,
+      (W1, heap1, el, 0#usize) ⟨ps1, ReadStep.refl hw1 hr1, Nat.zero_le _, hcs1, hl1, rfl,
         fun σ hσ => hFin1 σ (by
           show σ ∈ condFin R1 π c ts
           rw [hFinP]; exact hσ), ?_, ?_⟩) ?_
@@ -428,7 +428,7 @@ def FindInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N :
     (heapB : eval.heap.Heap) (w : World) (wid : Bool) (rs : Runs) (π0 : Place) (u0 : Nat)
     (c : FindCtx) (ps : List Place) (Wk : eval.query.world.World) (hk : eval.heap.Heap)
     (ek : eval.query.world.Elems) (k : Nat) : Prop :=
-  StpF nodes w wid c.T c.W1 c.heap1 c.ps1 Wk hk ps ∧ k ≤ c.vs.length ∧ CellsSmall hk ∧
+  ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 Wk hk ps ∧ k ≤ c.vs.length ∧ CellsSmall hk ∧
     (∃ u', u' ≤ u0 + findS w c.π c.c (c.vs.take k) ∧
       WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u')]) Wk hk ps) ∧
     FinRec nodes Wk hk ps c.lp c.a ∧
@@ -449,7 +449,7 @@ def FindPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.world.Elems) : Prop :=
   CellsSmall q.2.2.1 ∧ ∃ ps' u', u' ≤ u0 + findS w c.π c.c c.vs ∧
-    StpF nodes w wid c.T c.W1 c.heap1 c.ps1 q.2.1 q.2.2.1 ps' ∧
+    ReadStep P A N nodes w wid c.T c.W1 c.heap1 c.ps1 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid c.T (rs ++ [(π0, u')]) q.2.1 q.2.2.1 ps' ∧
     FinRec nodes q.2.1 q.2.2.1 ps' c.lp c.a ∧
     ReadSlots nodes c.W1.ctx w wid c.T (· ∈ findFinL (recOf nodes q.2.1 q.2.2.1 ps') c.π c.c c.vs) c.ps1 ps' ∧
@@ -645,7 +645,7 @@ theorem find_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
   obtain ⟨n, hn, hcase⟩ := findNode_of_expr hp.2
   rcases hcase with ⟨hk, hb⟩ | ⟨l, c, ul, uc, hk, hb, hul, huc⟩
   · rw [find_elements_none (hN ▸ hn) hb, spec_ok]
-    refine ⟨⟨hcs, ps, u, Nat.le_add_right _ _, StpF.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
+    refine ⟨⟨hcs, ps, u, Nat.le_add_right _ _, ReadStep.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
       fun e he => nomatch he⟩,fun out rep => ?_⟩
     · simp [findFin, hk]
     · exact thunksOf_iff hE fun t => by simp [foundSrc_of_none hk]
@@ -700,7 +700,7 @@ theorem find_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
       refine spec_mono (find_loop_L (rs := rs) (π0 := π0) (u0 := u) (c := fc) E h64 hf hwe hin
         (heapExtends_place hS1.1.ext hp) huc
         (fun v hv σ hσ => hU σ ⟨l, c, hk, Or.inr ⟨a, hAR, v, hv, hσ⟩⟩) (by dsimp only [fc]; omega)
-        hroom (W1, heap1, el, 0#usize) ⟨ps1, StpF.refl hw1 hr1, Nat.zero_le _, hcs1,
+        hroom (W1, heap1, el, 0#usize) ⟨ps1, ReadStep.refl hw1 hr1, Nat.zero_le _, hcs1,
           ⟨u, by simp [findS], hl1⟩, hFa, (fun _ m => .inl m), by simp [findFinL], ?_, ?_⟩) ?_
       · refine thunksOf_iff (thunksOf_mono hS1.1.ext hE) fun t => ?_
         simp [findSrcL]

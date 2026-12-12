@@ -14,6 +14,7 @@ namespace Lemma.Machine.GlobalBytes
 def physicalCheck (limit : Nat) : PrivateCheck where
   canon := PaidCanon
   image W h i c q := MaterialSpace RenameSpace W h i c q ∧ ImageHistory W q.1
+  reads := FundedReads
   heap := PrefixBytes
   stack xs := xs.Nodup ∧ xs.length ≤ limit ∧ GraphRoom xs.length idBytes
   places n := n ≤ limit ∧ ∀ k, k ≤ n → GraphRoom k placeBytes
@@ -59,15 +60,20 @@ theorem advanceSpace (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roo
     | inverse c ne f call run =>
       have image := inverseSpace word plan run
       exact .inverse c ne f call ⟨image,materialHistory image⟩
-    | compute c p call paid asked slot size bound reads eq =>
-      exact .compute c p call (sharedSpace plan paid) asked slot size (placesSpace plan bound) reads eq
+    | compute c p call paid asked slot size bound reads chain eq =>
+      exact .compute c p call (sharedSpace plan paid) asked slot size (placesSpace plan bound) reads ⟨P,A,N,plan,chain⟩ eq
+
+theorem mapPush {src dst : PrivateCheck} (charge : ∀ xs, src.stack xs → dst.stack xs)
+    {more W st k V a j} (path : PushPrefix src more W st k V a j) :
+    PushPrefix dst more W st k V a j := by
+  induction path with
+  | start => exact .start
+  | next _ slot call pad top size ih => exact .next ih slot call pad top (charge _ size)
 
 theorem pushSpace (plan : P.queryRoom A N ≤ roomCap) {more W st k V a j}
     (path : PushPrefix (ledgerCheck P A N) more W st k V a j) :
-    PushPrefix (physicalCheck (Pid P A N)) more W st k V a j := by
-  induction path with
-  | start => exact .start
-  | next _ slot call pad top size ih => exact .next ih slot call pad top (stackSpace plan size)
+    PushPrefix (physicalCheck (Pid P A N)) more W st k V a j :=
+  mapPush (fun _ => stackSpace plan) path
 
 theorem ensureTurnSpace (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomCap) (z step)
     (run : EnsureTurn (ledgerCheck P A N) z step) :
@@ -140,18 +146,22 @@ theorem retrySpace (word : Usize.max = 2^64-1) {check d l W h X hx out}
     exact .retry ih ctx call run ensure keep (ensureSpace word trace)
   | finish _ ctx call run ih => exact .finish ih ctx call run
 
+def PaidVisit (w : Lemma.Ir.World) (v : GlobalVisitInput) : Prop :=
+  ∃ g Y hy, v.world.global_reads v.heap v.definition v.member = ok (g,Y,hy) ∧
+    CheckedAttempts PaidEnsure (RetainedAttempt w.ctx v.definition v.member)
+      v.definition v.member v.world v.heap Y hy (some g)
+
 def PrivatePass (ctx : eval.context.Ctx) (w : Lemma.Ir.World) (entry : Place)
     (W : eval.query.world.World) (h : eval.heap.Heap) (raw : eval.outcome.Place)
     (kind : eval.query.machine.Closure) (X : eval.query.world.World) (hx : eval.heap.Heap)
-    (cl : eval.query.machine.Closed) (out : List Place) : Prop :=
-  ∃ V hv M slots t final visits, CloseLoopEntry W h raw kind V hv M PaidSpan ∧
+    (cl : eval.query.machine.Closed) (out : List Place)
+    (span : SpanCheck := PaidSpan) (check : GlobalVisitInput → Prop := PaidVisit w) : Prop :=
+  ∃ V hv M slots t final visits, CloseLoopEntry W h raw kind V hv M span ∧
     closeLoopAt V hv M = ok (tup X (hx,cl)) ∧
     WorldRep ctx.program.exprs.nodes.val hv V w true slots t ∧
     VisitSequence ctx.program.exprs.nodes.val ctx w true entry slots t out final visits ∧
-    CloseTrace V hv M X hx cl visits PaidSpan ∧
-    ∀ v ∈ visits, ∃ g Y hy, v.world.global_reads v.heap v.definition v.member = ok (g,Y,hy) ∧
-      CheckedAttempts PaidEnsure (RetainedAttempt w.ctx v.definition v.member)
-        v.definition v.member v.world v.heap Y hy (some g)
+    CloseTrace V hv M X hx cl visits span ∧
+    ∀ v ∈ visits, check v
 
 theorem privatePass (word : Usize.max = 2^64-1) {ctx w entry W h raw kind X hx cl out}
     (run : RetainedPass ctx w entry W h raw kind X hx cl out) :

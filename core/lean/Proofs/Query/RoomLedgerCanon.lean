@@ -71,6 +71,7 @@ def WalkLedger (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N
     WorldLedger nodes P A N U heap1 heap W w wid ps T rs ob U.places images → PathRep heap root.val R → Wk R → guard T ps →
     eval.query.world.World.walk W heap root false ⦃ r =>
       (P.queryRoom A N ≤ roomCap → RootRun W heap root r) ∧
+      RecallChain P A N (indices W) (indices r.2.1) ∧
       HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ CellsSmall r.2.2 ∧
       r.2.1.ctx = W.ctx ∧ KeepsF W r.2.1 ∧
       r.2.1.classes = W.classes ∧ r.2.1.reached = W.reached ∧
@@ -299,6 +300,7 @@ theorem root_reached_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
     (fund : guard T ps := by trivial) :
     eval.query.world.World.root_reached W heap root dd ⦃ r =>
       (P.queryRoom A N ≤ roomCap → ReachTrace RootRun W heap root dd) ∧ ReachWrite W r.2.1 root ∧
+      RecallChain P A N (indices W) (W.classes,W.reached,r.2.1.renamer.memo) ∧
       HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ CellsSmall r.2.2 ∧
       r.2.1.ctx = W.ctx ∧ KeepsF W r.2.1 ∧ r.2.1.classes = W.classes ∧
       ∃ ps' ob', slots T R ps ps' ∧ WorldLedger nodes P A N U heap1 r.2.2 r.2.1 w wid ps' T rs ob' U.places images ∧
@@ -313,7 +315,7 @@ theorem root_reached_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
   cases o with
   | some x =>
     rw [spec_ok]
-    refine ⟨fun _ => .inl ⟨x,lookup⟩,.inl rfl,heapExtends_refl _, hw, hcs, rfl, keepsF_refl W, rfl, ps, ob, cached T R ps,
+    refine ⟨fun _ => .inl ⟨x,lookup⟩,.inl rfl,.refl,heapExtends_refl _, hw, hcs, rfl, keepsF_refl W, rfl, ps, ob, cached T R ps,
       h, ?_⟩
     have hk : keyGet W.reached root.val 0 0 = some x.val := by simpa using ho.symm
     obtain ⟨-, -, hx1, R', dd', hR', hs', hiff⟩ := h.rep.reached.2 _ _ _ _ hk
@@ -337,7 +339,9 @@ theorem root_reached_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
     have h1 := worldLedger_heap h hext1 hl1
     step with (with_call (hwalk W heap2 ps T rs (ob ++ os) root R rfl (gv_requestRep_ext hext1 hreq) hw1
       (hsm1 hcs) h1 (pathRep_mono hext1 hp) hWk fund)) as
-      ⟨r, W1, heap3, walkCall,walkRun,hext2, hw2, hcs2, hctx, hkp, hcls, hrch, ps', ob', hps', h2, hres⟩
+      ⟨r, W1, heap3, walkCall,walkRun,reads,hext2, hw2, hcs2, hctx, hkp, hcls, hrch, ps', ob', hps', h2, hres⟩
+    unfold indices at reads
+    rw [hcls,hrch] at reads
     have trace : P.queryRoom A N ≤ roomCap → ReachTrace RootRun W heap root dd := by
       intro plan
       obtain ⟨segs,-,paid,-⟩ := spec_imp_exists (segmentSpace hw1 (pathRep_mono hext1 hp)
@@ -349,7 +353,7 @@ theorem root_reached_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
     | Err q =>
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      exact ⟨trace,.inl hrch,heapExtends_trans hext1 hext2, hw2, hcs2, hctx, hkp, hcls, ps', ob', hps', h2,
+      exact ⟨trace,.inl hrch,reads,heapExtends_trans hext1 hext2, hw2, hcs2, hctx, hkp, hcls, ps', ob', hps', h2,
         hres⟩
     | Ok val =>
       rw [branch_ok', bind_ok]
@@ -385,7 +389,7 @@ theorem root_reached_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
         refine (spec_ok _).mpr ?_
         have write : TableWrite W.reached kt3 (root,0#usize,0#usize) 1#usize :=
           ⟨added,by rw [← hrch]; exact inserted⟩
-        refine ⟨trace,.inr ⟨_,write⟩,hext12, hw2, hcs2, hctx,
+        refine ⟨trace,.inr ⟨_,write⟩,reads,hext12, hw2, hcs2, hctx,
           keepsF_trans hkp (keepsF_same rfl rfl rfl rfl rfl rfl rfl rfl),
           hcls, ps', ob', hps', ⟨worldRep_reached h2.rep hkt3,
             ledger_reached h2.ledger hp2 hRU hins, h2.mat, famInv_same h2.fams rfl rfl rfl⟩, ?_⟩
@@ -400,7 +404,7 @@ theorem root_reached_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
         refine (spec_ok _).mpr ?_
         have write : TableWrite W.reached kt3 (root,0#usize,0#usize) 0#usize :=
           ⟨added,by rw [← hrch]; exact inserted⟩
-        refine ⟨trace,.inr ⟨_,write⟩,hext12, hw2, hcs2, hctx,
+        refine ⟨trace,.inr ⟨_,write⟩,reads,hext12, hw2, hcs2, hctx,
           keepsF_trans hkp (keepsF_same rfl rfl rfl rfl rfl rfl rfl rfl),
           hcls, ps', ob', hps', ⟨worldRep_reached h2.rep hkt3,
             ledger_reached h2.ledger hp2 hRU hins, h2.mat, famInv_same h2.fams rfl rfl rfl⟩, ?_⟩
@@ -468,7 +472,7 @@ theorem class_root_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
     rintro rows ⟨rowCall,hrows⟩
     step with (with_call (root_reached_ledger_spec hn hf hw1 (hsm1 hcs) hwalk (gv_requestRep_ext hext1 hreq)
       h1 hp1 hdd (hol d rfl) hWk (hinst d.val hdd) hRU hroom cached fund)) as
-      ⟨r, W1, heap3, reachCall,reachTrace,write,hext2, hw2, hcs2, hctx, hkp, hcls, ps', ob', hps', h2, hres⟩
+      ⟨r, W1, heap3, reachCall,reachTrace,write,reads,hext2, hw2, hcs2, hctx, hkp, hcls, ps', ob', hps', h2, hres⟩
     have before := (length_le_card_rel h.ledger.reachedNodup h.ledger.reached
       fun _ _ _ _ _ a b => reachRel_inj hw a b).trans (h.ledger.reachedCard.trans hf.reached)
     have after := (length_le_card_rel h2.ledger.reachedNodup h2.ledger.reached
@@ -481,7 +485,7 @@ theorem class_root_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
       obtain ⟨u,-,rowSpace,-⟩ := spec_imp_exists (segmentSpace hw1 hp1 count)
       exact ⟨one,heap2,d,rows,_,v,u,normalized hw hp
         (cells_budget plan (ledger_cells h.ledger hw hf.toStaticFits)) zeroCall,
-        siteCall,siteSpace,rowCall,rowSpace,reachCall,reachTrace plan,write,hcls,
+        siteCall,siteSpace,rowCall,rowSpace,reachCall,reachTrace plan,⟨P,A,N,plan,reads⟩,write,hcls,
         classIndex plan before,classIndex plan after,classIndex plan (h.rep.classes.2.1.trans h.ledger.roots),classes⟩
     have hext12 := heapExtends_trans hext1 hext2
     have hL2 := ledger_load h2.ledger hw2 hf

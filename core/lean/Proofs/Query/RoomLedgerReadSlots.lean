@@ -163,7 +163,7 @@ theorem rep_LF {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.rep W heap p ⦃ q => CellsSmall q.2.2 ∧ ∃ ps',
       RecallSlots nodes w wid T W q.2.1 q.2.2 ps ps' π ∧
-      StpF nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
+      ReadStep P A N nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
       WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' ∧
       (∀ r, q.1 = .Ok r → ∃ a, RepRep nodes q.2.2 r a.rep ∧ FinRec nodes q.2.1 q.2.2 ps' π a) ∧
       (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ∧

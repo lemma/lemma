@@ -80,7 +80,7 @@ def GInvL (d l : Nat) (nodes : List ir.program.Node) (P : Program) (A : Annotati
     (out' : eval.query.world.Globals) (c : Nat)
     (fin : List Key → List Place → List (Usize × Usize × eval.query.table.IdSet) → Prop) : Prop :=
   HeapExtends heap heap' ∧ WfHeap nodes heap' ∧ CellsSmall heap' ∧ W'.ctx = W.ctx ∧
-    KeepsF W W' ∧
+    KeepsF W W' ∧ CanonChanges (indices W) (indices W') ∧
     ∃ ps' T' ob', ps <+: ps' ∧ T <+: T' ∧ WalkAlloc w d l [] T' ps ps' ∧ T'.length ≤ T.length + c ∧ G T' ∧
       WorldLedger nodes P A N U heapB heap' W' w wid ps' T' rs ob' ps'.toFinset ∧
       (∀ t, Lemma.Machine.Inserts t gw.index → Lemma.Machine.Inserts t gw'.index) ∧
@@ -107,9 +107,9 @@ theorem gInvL_le {d l} {w : World} {wid : Bool} {rs : Runs} {G : List Key → Pr
       fin) :
     GInvL d l nodes P A N U heapB w wid rs G Kp k children W heap ps T gw out W' heap' gw' out' c'
       fin := by
-  obtain ⟨h1, h2, h3, h4, h5, ps', T', ob', h7, h8, slots, h9, h10, h11, ix, made, h13, h14, h15, h16, h17,
+  obtain ⟨h1, h2, h3, h4, h5, changes, ps', T', ob', h7, h8, slots, h9, h10, h11, ix, made, h13, h14, h15, h16, h17,
     h18, h19, h20, h20e, news, h21, h22, built, h23, h24, h25⟩ := h
-  exact ⟨h1, h2, h3, h4, h5, ps', T', ob', h7, h8, slots, by omega, h10, h11, ix, made, h13, h14, h15, h16, h17,
+  exact ⟨h1, h2, h3, h4, h5, changes, ps', T', ob', h7, h8, slots, by omega, h10, h11, ix, made, h13, h14, h15, h16, h17,
     by omega, h19, by omega, h20e, news, h21, by omega, built, h23, h24, h25⟩
 
 /-- **The loop of `global_steps` in the ledger**: `GInvL` after every child, until a child needs a
@@ -174,7 +174,7 @@ theorem global_steps_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} 
       by_cases hlt : c < Slice.len children
       · simp only [hlt, ↓reduceIte]
         have hlt' : c.val < children.val.length := by simpa using hlt
-        obtain ⟨he0, hw0, hcs0, hctx0, hK0, ps0, T0, ob0, hps0, hT0, slots0, hTl0, hG0, h0, ix, made, hown0,
+        obtain ⟨he0, hw0, hcs0, hctx0, hK0, changes, ps0, T0, ob0, hps0, hT0, slots0, hTl0, hG0, h0, ix, made, hown0,
           hpl0, hix0, hmd0, hip0, hil0, hep0, hel0, hek0, news, hst0, hnl, built, hnews, hnew, hfin⟩ := hinv
         simp only at hfin
         step with Slice.index_usize_spec children c (by simpa using hlt') as ⟨ch, hch'⟩
@@ -219,10 +219,10 @@ theorem global_steps_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} 
           step with hc1s as ⟨c2, hc2⟩
           subst hc2
           refine ⟨⟨W',heap',gw',out',none,c,rfl,.inr (.inr
-            ⟨ch,.Err q,W1,heap1,hchx,childCall,childRun plan,trivial⟩)⟩,⟨W1, heap1, gw', out', some q, c2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+            ⟨ch,.Err q,W1,heap1,hchx,childCall,(childRun plan).1,trivial⟩)⟩,⟨W1, heap1, gw', out', some q, c2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
             rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
             rfl, by omega, heapExtends_trans he0 he1, hw1, hcs1, hctx1.trans hctx0,
-            keepsF_trans hK0 hK1, ps1, T1, ob1, hps0.trans hps1, hT0.trans hT1, slots0.trans hT1 slots1, by omega, hG1, physical,
+            keepsF_trans hK0 hK1, changes.trans (childRun plan).2, ps1, T1, ob1, hps0.trans hps1, hT0.trans hT1, slots0.trans hT1 slots1, by omega, hG1, physical,
             ix, made, hown0, hpl0, hix0, hmd0, hip0, by omega, hep0, by omega,
             fun e he => (hek0 e he).imp_right fun hx =>
               ⟨edgeKeyOk_ext he1 hT1 hx.1, edgeRoot_ext he1 hT1 hx.2⟩, news, hst0, by omega,
@@ -296,12 +296,12 @@ theorem global_steps_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} 
             obtain ⟨π,π',v,ks,-,atId,-⟩ := h.rep.canon i j slot
             exact (List.getElem?_eq_some_iff.mp atId).1
           refine ⟨⟨W',heap',gw',out',none,c,rfl,.inr (.inr
-            ⟨ch,.Ok (ci,edge),W4,heap2,hchx,childCall,childRun plan,reads,canonCall,small⟩)⟩,
+            ⟨ch,.Ok (ci,edge),W4,heap2,hchx,childCall,(childRun plan).1,reads,canonCall,small⟩)⟩,
             ⟨W4, heap2,
             { insts := v7, index := kt3, own := gw2.own, steps := v8, made := gw2.made }, out2,
             none, c2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
             rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by omega, heW, hw1,
-            hcs1, hctx1.trans hctx0, hKW2, ps1, T1, ob1, hps0.trans hps1,
+            hcs1, hctx1.trans hctx0, hKW2, changes.trans (childRun plan).2, ps1, T1, ob1, hps0.trans hps1,
             hT0.trans hT1, slots0.trans hT1 slots1, by omega, hG1, physical, nextIndex, nextMade, hgo2.trans hown0,
             hop2.trans hpl0, hix3, hmd2, hip0.trans hip3',
             by show v7.val.length ≤ _; rw [hgi2] at hil3; omega,
@@ -358,7 +358,7 @@ theorem global_steps_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} 
         rw [← hce]
         exact hinv
   · exact ⟨W, heap, gw, out, none, 0#usize, rfl, by simp, heapExtends_refl _, hw, hcs, rfl,
-      keepsF_same rfl rfl rfl rfl rfl rfl rfl rfl, ps, T, ob, List.prefix_refl _,
+      keepsF_same rfl rfl rfl rfl rfl rfl rfl rfl, .refl, ps, T, ob, List.prefix_refl _,
       List.prefix_refl _, (fun _ mem => .inl mem), by simp, hG, h, fun _ path => path, fun _ path => path, rfl, rfl, hix, hmade, List.prefix_refl _, by simp,
       List.prefix_refl _, by simp, fun e he => Or.inl he, [], by simp, by simp, by simp, by simp,
       fun j ci hj hle => absurd (List.getElem?_eq_some_iff.mp hj).1 (by omega), by simp⟩

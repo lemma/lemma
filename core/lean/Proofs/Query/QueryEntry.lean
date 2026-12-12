@@ -284,6 +284,10 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     (Lemma.Machine.GlobalBytes.passStorage h64 hCE M2.hctx rfl pendingGlobals)
   have reachesSpace := Lemma.Machine.GlobalBytes.retainedPass h64 pendingSpace.2.1
     (Lemma.Machine.GlobalBytes.passStorage h64 hCE M2.hctx rfl reachesGlobals)
+  have pendingPrivate := Lemma.Machine.GlobalBytes.privatePass h64 pendingSpace
+  have reachesPrivate := Lemma.Machine.GlobalBytes.privatePass h64 reachesSpace
+  have pendingHistory := Lemma.Machine.GlobalBytes.passHistory h64 canonStart.history pendingPrivate
+  have reachesHistory := Lemma.Machine.GlobalBytes.passHistory h64 pendingHistory.finish reachesPrivate
   have privateCalls : Lemma.Machine.GlobalBytes.PrivateCalls ctx.program.exprs.nodes.val (c.widening A L) heap L.rows := by
     obtain rfl := hS.ann
     apply Lemma.Machine.GlobalBytes.privateCalls h64 (env_widening hS) hwe hS.planned.hroom
@@ -308,8 +312,7 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
       bytes1.1,bytes1.2.2 _ hrep1,bytes2.1,bytes2.2.2 _ hrep2,hw1,hw2,hst1.ext,hst2.ext,hext3,
       pendingGraph.1,reachesGraph.1,sameW,c.widening A L,L,ps1,ps2,a1,a2,hrep1,hrep2,
       ⟨e.place,hp,pendingSpace,reachesSpace,
-        Lemma.Machine.GlobalBytes.privatePass h64 pendingSpace,
-        Lemma.Machine.GlobalBytes.privatePass h64 reachesSpace⟩,keyCalls,canonStart,canonStart.history,privateCalls,storageN,storageK⟩,
+        pendingPrivate,reachesPrivate,pendingHistory,reachesHistory⟩,keyCalls,canonStart,canonStart.history,privateCalls,storageN,storageK⟩,
     W0,depth,cl1,W1,heap1,ps1,T1,cl2,W2,heap2,ps2,T2,hW0e,hc1,hc2,hst1.state.rep,hst2.state.rep,
     hst2.pre,hst2.tpre,start1.emptyCharge (env_widening hS) met good region,
     pending,reaches,pendingGlobals,reachesGlobals,ready1,ready2⟩

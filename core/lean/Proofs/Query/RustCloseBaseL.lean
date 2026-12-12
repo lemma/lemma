@@ -73,7 +73,7 @@ theorem mstepL_heap {W : eval.query.world.World} {heap heap' : eval.heap.Heap} {
   obtain ⟨ob', hl'⟩ := hL rs ob hl.ledger
   have hS : WS nodes Λ.P Λ.A Λ.N (Λ.U.current T) Λ.heapB w wid T rs W heap ps W heap' ps :=
     ⟨⟨he, hw', rfl, keepsR_refl W, rfl, rfl, List.prefix_refl _, worldRep_mono he hl.rep⟩,
-      fun _ h => Or.inl h, fun _ _ h => h, ⟨⟨ob', worldLedger_heap hl he hl'⟩,trivial⟩, hcs', .refl ..⟩
+      fun _ h => Or.inl h, fun _ _ h => h, ⟨⟨ob', worldLedger_heap hl he hl'⟩,trivial⟩, hcs', .refl, .refl ..⟩
   exact mstepL_of_WS hM hgh hS
 
 /-- **New prefixes of a key of the universe** are a step of the world of the run. -/

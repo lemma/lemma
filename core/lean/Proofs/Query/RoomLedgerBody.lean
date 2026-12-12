@@ -36,7 +36,7 @@ def BodyPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.table.Rep × eval.query.table.IdSet × eval.query.world.Elems) : Prop :=
   CellsSmall q.2.2.1 ∧ ∃ ps' u', u' ≤ u + 3 ∧ ReadSlots nodes W0.ctx w wid T (BodyOperand w π) ps0 ps' ∧
-    StpF nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
+    ReadStep P A N nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid T (rs ++ [(π, u')]) q.2.1 q.2.2.1 ps' ∧ q.2.2.2.2.2.families = el0.families ∧
     (q.1 = .Ok () →
       (∃ C, RepRep nodes q.2.2.1 q.2.2.2.1 C ∧
@@ -159,7 +159,7 @@ theorem body_core_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
         hp.2 hlt natRep_zero
       step with spec_eq_ok e3 as ⟨bf, heap3, h3a, h3b⟩
       subst h3a h3b
-      have hS3 := (stpF_heap hS2.1.rep (hg2.trans hg3)).1
+      have hS3 := ReadStep.of_stp_same (P := P) (A := A) (N := N) (stpF_heap hS2.1.rep (hg2.trans hg3)).1.toStp
       have hl3 : WL nodes P A N U heapB w wid T (rs ++ [(⟨Φ, x⟩, u + 2)]) W2 heap3 ps2 :=
         wl_bump hl2 (heapExtends_trans hg2.1 hg3.1)
           (by have := newObjs_one_le hn2; have := newObjs_one_le hn3; omega) (by omega)
@@ -185,7 +185,7 @@ theorem body_core_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       have hL4 := wl_load hl4 hS3.1.wf hf
       unfold wlR at hL4
       step with placesOf_insert (placesOf_mono hS4.1.pre hrd1) hi3 (by omega) as ⟨u2, reads2, hrd2⟩
-      have hS13 : StpF nodes w wid T W heap ps W3 heap3 ps3 := ((hS1.trans hS2).trans hS3).trans hS4
+      have hS13 : ReadStep P A N nodes w wid T W heap ps W3 heap3 ps3 := ((hS1.trans hS2).trans hS3).trans hS4
       have hnd3 := hS13.1.rep.table.2.1
       obtain ⟨hFa3, hRa3⟩ := recOf_stable (hS2.trans (hS3.trans hS4)).keepsR
         (hS2.trans (hS3.trans hS4)).1.ext (hS2.trans (hS3.trans hS4)).1.pre hnd1 hnd3 hFa
@@ -292,7 +292,7 @@ theorem body_core_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
             thunk_pending_new hwe hS13.1.wf (by omega) hub hbf3
           step with spec_eq_ok e4 as ⟨i2, heap4, h4a, h4b⟩
           subst h4a h4b
-          have hS6 := (stpF_heap hS13.1.rep hg4).1
+          have hS6 := ReadStep.of_stp_same (P := P) (A := A) (N := N) (stpF_heap hS13.1.rep hg4).1.toStp
           have hl6 : WL nodes P A N U heapB w wid T (rs ++ [(⟨Φ, .map l b⟩, u + 2 + 1)]) W3 heap4
               ps3 := wl_bump hl4 hg4.1 (newObjs_one_le hn4) (by omega)
           have hE4 := thunksOf_mono (heapExtends_trans hS13.1.ext hg4.1) hE
@@ -355,7 +355,7 @@ theorem body_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
   obtain ⟨n, hn, hcase⟩ := bodyNode2_of_expr hp.2
   rcases hcase with ⟨hbo, hb⟩ | ⟨l, b, ul, ub, pb, mb, hbo, hb, hul, hub, hpb, hmb⟩
   · rw [body_rules_none (hN ▸ hn) hb, spec_ok]
-    refine ⟨hcs, ps, u, by omega, (fun _ mem => .inl mem), StpF.refl hw h.rep, h, rfl,
+    refine ⟨hcs, ps, u, by omega, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, rfl,
       fun _ => ⟨⟨A0, hA, ?_⟩, ?_, ?_, ?_⟩, fun e he => (nomatch he)⟩
     · simp only [bodyRep, hbo]; exact ARep.Same.refl _
     · simp [bodyFin, hbo]

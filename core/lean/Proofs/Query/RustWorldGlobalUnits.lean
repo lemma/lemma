@@ -24,14 +24,41 @@ def NUGate (P : Program) (A : Annotations) (d l : Nat) : Prop :=
   ∃ D m dim, P.definitions[d]? = some D ∧ D.member l = some m ∧ amountDim m.ty = some dim ∧
     member (unitVectors P A d l dim) (unitTarget P A d l dim) = true
 
+/-- The non-amount skip and the two outcomes of the integer span test.
+The false branch still carries the complete input of the HNF computation. -/
+def NameRun (ctx : eval.context.Ctx) (P : Program) (A : Annotations) (d l : Usize)
+    (out : alloc.vec.Vec (Usize × Usize × Usize))
+    (storage : Slice (Usize × I64) → eval.query.graph.UnitVectors → Prop) : Prop :=
+  ∃ D m rm, P.definitions[d.val]? = some D ∧ D.member l.val = some m ∧
+    ctx.member d l = ok (some rm) ∧ MemberRep ctx.program.exprs.nodes.val rm m ∧
+    ((eval.query.graph.amount_dimension rm.ty = ok none ∧ amountDim m.ty = none ∧
+      out = alloc.vec.Vec.new _) ∨
+    ∃ dimv dim u b,
+      eval.query.graph.amount_dimension rm.ty = ok (some dimv) ∧ amountDim m.ty = some dim ∧
+      DimRep dimv dim ∧ eval.query.graph.unit_vectors ctx d l dimv.deref = ok u ∧
+      VectorRun ctx P A d l dimv.deref u ∧ storage dimv.deref u ∧
+      u.units.val.map vals3 = nameableUnits P A d.val l.val ∧
+      QueryHnf.RowsRep u.vectors.val (unitVectors P A d.val l.val dim) ∧
+      QueryHnf.RowRep u.target.val (unitTarget P A d.val l.val dim) ∧
+      MemberRoom (unitVectors P A d.val l.val dim) (unitTarget P A d.val l.val dim) ∧
+      eval.query.hnf.member u.vectors.deref u.target.deref = ok b ∧
+      b = member (unitVectors P A d.val l.val dim) (unitTarget P A d.val l.val dim) ∧
+      out = if b then u.units else alloc.vec.Vec.new _)
+
 open Classical in
 /-- **`nameable_units`**: the units of `Hnf.nameableUnits` when `NUGate`, else none. The room of
 `member` is the planner's (`Program.HnfRoom`). -/
-theorem nameable_units_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
+theorem nameable_units_run {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
     (V : VEnv ctx P A) (hH : P.HnfRoom A) (d l : Usize)
     (hm : ∃ D m, P.definitions[d.val]? = some D ∧ D.member l.val = some m) :
+    ∀ storage : Slice (Usize × I64) → eval.query.graph.UnitVectors → Prop,
+    (∀ (dim : Slice (Usize × I64)) (u : eval.query.graph.UnitVectors) D, DimListRep dim.val D →
+      u.units.val.map vals3 = nameableUnits P A d.val l.val →
+      VectorRun ctx P A d l dim u → storage dim u) →
     eval.query.graph.nameable_units ctx d l ⦃ u =>
-      u.val.map vals3 = if NUGate P A d.val l.val then nameableUnits P A d.val l.val else [] ⦄ := by
+      u.val.map vals3 = (if NUGate P A d.val l.val then nameableUnits P A d.val l.val else []) ∧
+      NameRun ctx P A d l u storage ⦄ := by
+  intro storage pay
   obtain ⟨D, mm, hD, hmm⟩ := hm
   unfold eval.query.graph.nameable_units
   obtain ⟨o, ho, hov⟩ := spec_imp_exists (given_member V.prog V.tables d l)
@@ -71,7 +98,10 @@ theorem nameable_units_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotati
       unfold DimOptRep at hdr
       rw [hdm] at hdr
       exact hdr
-    simp [hn]
+    refine ⟨by simp [hn],D,mm,rm,hD,hmm,ho,hmrep,.inl ⟨by rw [amount_dimension_eq,hro],?_,rfl⟩⟩
+    cases hdm : amountDim mm.ty with
+    | none => rfl
+    | some dim => rw [hdm] at hdr; exact hdr.elim
   | some dimv =>
     rw [hro] at hdr
     cases hdm : amountDim mm.ty with
@@ -79,7 +109,7 @@ theorem nameable_units_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotati
     | some Dm =>
       rw [hdm] at hdr
       dsimp only
-      obtain ⟨u, hu, hu1, hu2, hu3⟩ := spec_imp_exists (unit_vectors_spec V d l ⟨D, mm, hD, hmm⟩
+      obtain ⟨u, hu, hu1, hu2, hu3, run⟩ := spec_imp_exists (unit_vectors_run V d l ⟨D, mm, hD, hmm⟩
         (alloc.vec.Vec.deref dimv) (by rw [Proofs.deref_val]; exact hdr))
       rw [hu, bind_ok]
       obtain ⟨b, hb, hbv⟩ := spec_imp_exists (member_spec (alloc.vec.Vec.deref u.vectors)
@@ -88,17 +118,30 @@ theorem nameable_units_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotati
         (hH d.val l.val D mm Dm hD hmm hdm))
       rw [hb, bind_ok]
       have hg := hng Dm hdm
+      have paid := pay _ u Dm (by rw [deref_val]; exact hdr) hu1 run
+      have actual : NameRun ctx P A d l (if b then u.units else alloc.vec.Vec.new _) storage :=
+        ⟨D,mm,rm,hD,hmm,ho,hmrep,.inr ⟨dimv,Dm,u,b,by rw [amount_dimension_eq,hro],hdm,hdr,
+          hu,run,paid,hu1,hu2,hu3,hH d.val l.val D mm Dm hD hmm hdm,hb,hbv,rfl⟩⟩
       cases b with
       | true =>
         simp only [↓reduceIte, spec_ok]
         have h1 : NUGate P A d.val l.val := hg.mpr hbv.symm
         simp only [h1, ↓reduceIte]
-        exact hu1
+        exact ⟨hu1,actual⟩
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
         have h2 : ¬ NUGate P A d.val l.val := fun h => by rw [hg.mp h] at hbv; cases hbv
         simp only [h2, ↓reduceIte]
-        rfl
+        exact ⟨rfl,actual⟩
+
+open Classical in
+theorem nameable_units_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
+    (V : VEnv ctx P A) (hH : P.HnfRoom A) (d l : Usize)
+    (hm : ∃ D m, P.definitions[d.val]? = some D ∧ D.member l.val = some m) :
+    eval.query.graph.nameable_units ctx d l ⦃ u =>
+      u.val.map vals3 = if NUGate P A d.val l.val then nameableUnits P A d.val l.val else [] ⦄ := by
+  exact spec_mono (nameable_units_run V hH d l hm (fun _ _ => True)
+    (fun _ _ _ _ _ _ => trivial)) fun _ h => h.1
 
 /-! ## The gate and the definitions of the units -/
 

@@ -52,33 +52,43 @@ theorem eraseDups_snoc {α : Type} [BEq α] [LawfulBEq α] (l : List α) (x : α
   · simp [List.removeAll, *]
   · simp [List.removeAll, List.eraseDups_cons, *]
 
+/-- The private index is dropped at loop exit. Keep every accepted candidate
+in order, including calls whose key was already in the table. -/
+inductive UnitHistory : List (Nat × Nat × Nat) → eval.table.KeyTable → Prop
+  | start {t} : eval.table.KeyTable.new = ok t → UnitHistory [] t
+  | insert {xs t u key added} : UnitHistory xs t →
+      t.insert key 0#usize = ok (added,u) → UnitHistory (xs ++ [vals3 key]) u
+
 /-- The units found so far: those of the candidates `S` that pass `q`, each once, and `seen` holds
 their keys. -/
 def UInv (q : Nat × Nat × Nat → Bool) (S : List (Nat × Nat × Nat))
     (out : List (Usize × Usize × Usize)) (seen : eval.table.KeyTable) : Prop :=
   out.map vals3 = (S.filter q).eraseDups ∧ seen.entries.val.map (·.key) = out ∧
-    WfKeyTable seen ∧ out.length ≤ S.length
+    WfKeyTable seen ∧ out.length ≤ S.length ∧ UnitHistory (S.filter q) seen
 
 theorem uinv_init (q : Nat × Nat × Nat → Bool) (seen : eval.table.KeyTable)
-    (he : seen.entries.val = []) (hw : WfKeyTable seen) : UInv q [] [] seen :=
-  ⟨by simp, by simp [he], hw, by simp⟩
+    (init : eval.table.KeyTable.new = ok seen) (he : seen.entries.val = []) (hw : WfKeyTable seen) : UInv q [] [] seen :=
+  ⟨by simp, by simp [he], hw, by simp, .start init⟩
 
 theorem uinv_skip {q : Nat × Nat × Nat → Bool} {S : List (Nat × Nat × Nat)}
     {out : List (Usize × Usize × Usize)} {seen : eval.table.KeyTable} (v : Nat × Nat × Nat)
     (hq : q v = false) (h : UInv q S out seen) : UInv q (S ++ [v]) out seen := by
-  obtain ⟨h1, h2, h3, h4⟩ := h
-  refine ⟨?_, h2, h3, by simp; omega⟩
+  obtain ⟨h1, h2, h3, h4, history⟩ := h
+  refine ⟨?_, h2, h3, by simp; omega, by simpa [List.filter_append, hq] using history⟩
   rw [h1, List.filter_append]
   simp [hq]
 
 theorem uinv_add {q : Nat × Nat × Nat → Bool} {S : List (Nat × Nat × Nat)}
     {out : List (Usize × Usize × Usize)} {seen : eval.table.KeyTable} {x : Usize × Usize × Usize}
     (hq : q (vals3 x) = true) (h : UInv q S out seen) {b1 : Bool} {seen2 : eval.table.KeyTable}
+    (call : seen.insert x 0#usize = ok (b1,seen2))
     (hins : Inserted seen x 0#usize (b1, seen2)) (hw : WfKeyTable seen2) :
     UInv q (S ++ [vals3 x]) (if b1 then out ++ [x] else out) seen2 := by
-  obtain ⟨h1, h2, h3, h4⟩ := h
+  obtain ⟨h1, h2, h3, h4, history⟩ := h
   have hf : (S ++ [vals3 x]).filter q = S.filter q ++ [vals3 x] := by
     rw [List.filter_append]; simp [hq]
+  have next := history.insert call
+  rw [← hf] at next
   rcases hins with ⟨rfl, hnew, he⟩ | ⟨rfl, ⟨e, he, hek⟩, rfl⟩
   · have hx : x ∉ out := by
       intro hx
@@ -90,7 +100,7 @@ theorem uinv_add {q : Nat × Nat × Nat → Bool} {S : List (Nat × Nat × Nat)}
       rw [← List.mem_eraseDups, ← h1, mem_map_vals3] at hv
       exact hx hv
     simp only [↓reduceIte]
-    refine ⟨?_, ?_, hw, by simp; omega⟩
+    refine ⟨?_, ?_, hw, by simp; omega, next⟩
     · rw [hf, eraseDups_snoc]
       simp only [hv, ↓reduceIte, ← h1]
       simp
@@ -100,7 +110,7 @@ theorem uinv_add {q : Nat × Nat × Nat → Bool} {S : List (Nat × Nat × Nat)}
     have hv : vals3 x ∈ S.filter q := by
       rw [← List.mem_eraseDups, ← h1, mem_map_vals3]; exact hx
     simp only [Bool.false_eq_true, ↓reduceIte]
-    refine ⟨?_, h2, h3, by simp; omega⟩
+    refine ⟨?_, h2, h3, by simp; omega, next⟩
     rw [hf, eraseDups_snoc]
     simp only [hv, ↓reduceIte, h1]
 
@@ -206,16 +216,16 @@ theorem rows_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} 
             intro _
             have h1 : sn.entries.val.length = o.val.length := by
               rw [← hI'.2.1, List.length_map]
-            have := hI'.2.2.2
+            have := hI'.2.2.2.1
             omega
           obtain ⟨⟨b1, seen2⟩, hins, hinsI, hw2⟩ := spec_imp_exists
             (insert_spec' sn (dd, tb.measure, ur.name) 0#usize hI'.2.2.1 hroom')
           rw [hins, bind_ok]
-          have hU := uinv_add (x := (dd, tb.measure, ur.name)) hq hI' hinsI hw2
+          have hU := uinv_add (x := (dd, tb.measure, ur.name)) hq hI' hins hinsI hw2
           cases b1 with
           | true =>
             simp only [uncurry_apply_pair, ↓reduceIte]
-            have hol : o.val.length < Usize.max := by have := hI'.2.2.2; omega
+            have hol : o.val.length < Usize.max := by have := hI'.2.2.2.1; omega
             obtain ⟨o2, ho2, ho2v⟩ := spec_imp_exists
               (alloc.vec.Vec.push_spec o (dd, tb.measure, ur.name) hol)
             rw [ho2, bind_ok, bind_ok]

@@ -165,17 +165,42 @@ structure VEnv (ctx : eval.context.Ctx) (P : Program) (A : Annotations) : Prop w
   room : ctx.tables.application_of.entries.val.length + memBefore P P.definitions.length + 1 <
     Usize.max
 
+/-- The intermediates of the generated loops, including the private index
+and the dense calls in the same order as the unit triples. -/
+def VectorRun (ctx : eval.context.Ctx) (P : Program) (A : Annotations)
+    (d l : Usize) (dim : Slice (Usize × I64)) (u : eval.query.graph.UnitVectors) : Prop :=
+  ∃ rank edges flags first seen dims target columns,
+    ctx.member_rank d l = ok rank ∧
+    eval.query.graph.site_edges ctx = ok edges ∧
+    eval.query.graph.site_definitions ctx edges.deref = ok flags ∧
+    eval.table.KeyTable.new = ok first ∧
+    eval.query.graph.unit_vectors_loop0 ctx.program ctx.annotations ctx.tables ctx.request
+      (alloc.vec.Vec.new _) rank flags first 0#usize =
+        ok (ctx.program.exprs,ctx.program.definitions,ctx.program.measures,ctx.program.root,u.units) ∧
+    UInv (nq P A d.val l.val) (siteRest flags.val ctx.program.definitions.val 0) u.units.val seen ∧
+    eval.query.graph.unit_vectors_loop1 ctx.program.exprs ctx.program.definitions
+      ctx.program.measures ctx.program.root u.units (alloc.vec.Vec.new _) 0#usize = ok dims ∧
+    List.Forall₂ (DimCall ctx.program P) dims.val u.units.val ∧
+    eval.query.graph.unit_vectors_loop2 dim (alloc.vec.Vec.new _) 0#usize = ok target ∧
+    List.Forall₂ TgtOk target.val dim.val ∧
+    eval.query.graph.unit_vectors_loop3 dims target (alloc.vec.Vec.new _) 0#usize = ok columns ∧
+    CInv (dims.val.flatMap (fun w => keysN w.val) ++ keysN target.val) columns.val ∧
+    eval.query.graph.unit_vectors_loop4 dims columns (alloc.vec.Vec.new _) 0#usize = ok u.vectors ∧
+    List.Forall₂ (DenseCall columns) u.vectors.val dims.val ∧
+    eval.query.graph.dense target.deref columns.deref = ok u.target
+
 /-- **`unit_vectors`**: the units that an amount of the shape of the member may name
 (`Hnf.nameableUnits`), and the vectors of their measures and of the dimension of the member at the
 measures that occur (`Hnf.unitVectors`, `Hnf.unitTarget`). -/
-theorem unit_vectors_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
+theorem unit_vectors_run {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
     (V : VEnv ctx P A) (d l : Usize)
     (hm : ∃ D m, P.definitions[d.val]? = some D ∧ D.member l.val = some m)
     (dim : Slice (Usize × I64)) {D : Dimension} (hdim : DimListRep dim.val D) :
     eval.query.graph.unit_vectors ctx d l dim ⦃ u =>
       u.units.val.map vals3 = nameableUnits P A d.val l.val ∧
       QueryHnf.RowsRep u.vectors.val (unitVectors P A d.val l.val D) ∧
-      QueryHnf.RowRep u.target.val (unitTarget P A d.val l.val D) ⦄ := by
+      QueryHnf.RowRep u.target.val (unitTarget P A d.val l.val D) ∧
+      VectorRun ctx P A d l dim u ⦄ := by
   have hp := V.rep.1
   have hmax := room_usize_max hp
   have hlen : ctx.program.definitions.val.length = P.definitions.length := V.prog.1.length_eq
@@ -197,7 +222,7 @@ theorem unit_vectors_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotation
   have hroom0 := defRowsFrom_zero V.prog V.rep
   obtain ⟨⟨e, v, v1, i, out⟩, hl0, ⟨seen', hU⟩, hSl, he0, hv0, hv10, hi0⟩ := spec_imp_exists
     (defs_loop_spec E is_site (by rw [hsl, hlen]) (alloc.vec.Vec.new _) seen [] 0#usize
-      (by simp) (uinv_init _ seen hsne hsnw) (by simp; omega))
+      (by simp) (uinv_init _ seen hsn hsne hsnw) (by simp; omega))
   rw [hl0, bind_ok]
   simp only [uncurry_apply_pair]
   dsimp only at he0 hv0 hv10 hi0 hU hSl
@@ -207,10 +232,12 @@ theorem unit_vectors_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotation
   have hunits : out.val.map vals3 = nameableUnits P A d.val l.val := by
     have h0 : (0#usize : Usize).val = 0 := rfl
     rw [hU.1, h0, siteRest_zero V.prog is_site.val hsite, nameableUnits_eq]
-  have hol : out.val.length < Usize.max := by have := hU.2.2.2; omega
+  have hol : out.val.length < Usize.max := by have := hU.2.2.2.1; omega
   -- the dimensions of the units
-  obtain ⟨dims, hds, hdsv⟩ := spec_imp_exists (dims_loop_spec ctx V.prog V.rep out
+  obtain ⟨dims, hds, calls⟩ := spec_imp_exists (dims_loop_spec ctx V.prog V.rep out
     (alloc.vec.Vec.new _) 0#usize (by simp) (by simp))
+  have hdsv : List.Forall₂ (DimOk P) dims.val out.val := by
+    exact calls.imp (fun _ _ h => h.2)
   rw [hds, bind_ok]
   -- the dimension of the member
   obtain ⟨target, htg, htgv⟩ := spec_imp_exists (target_loop_spec dim (alloc.vec.Vec.new _)
@@ -261,7 +288,8 @@ theorem unit_vectors_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotation
     (by rw [Proofs.deref_val, htkeys]; exact Finset.sort_nodup _ _))
   rw [htv, bind_ok, spec_ok]
   rw [Proofs.deref_val, Proofs.deref_val] at htvv
-  refine ⟨hunits, ?_, ?_⟩
+  refine ⟨hunits, ?_, ?_, rank, edges, is_site, seen, seen', dims, target, columns,
+    hrk, he, hs, hsn, hl0, hU, hds, calls, htg, htgv, hcs, hcsv, hvs, hvsv, htv⟩
   · unfold QueryHnf.RowsRep unitVectors unitMeasures
     rw [← hunits]
     simp only [List.map_map]
@@ -273,7 +301,7 @@ theorem unit_vectors_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotation
       apply List.map_congr_left
       intro c _
       exact hwy.2 c.val
-    simpa [this] using hxw
+    simpa [this] using hxw.2
   · have : (columns.val.map fun c => wval target.val c.val) = unitTarget P A d.val l.val D := by
       unfold unitTarget
       rw [← hcols, List.map_map]
@@ -283,6 +311,16 @@ theorem unit_vectors_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotation
       exact (hdim.2.2 c.val).symm
     rw [← this]
     exact htvv
+
+theorem unit_vectors_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
+    (V : VEnv ctx P A) (d l : Usize)
+    (hm : ∃ D m, P.definitions[d.val]? = some D ∧ D.member l.val = some m)
+    (dim : Slice (Usize × I64)) {D : Dimension} (hdim : DimListRep dim.val D) :
+    eval.query.graph.unit_vectors ctx d l dim ⦃ u =>
+      u.units.val.map vals3 = nameableUnits P A d.val l.val ∧
+      QueryHnf.RowsRep u.vectors.val (unitVectors P A d.val l.val D) ∧
+      QueryHnf.RowRep u.target.val (unitTarget P A d.val l.val D) ⦄ := by
+  exact spec_mono (unit_vectors_run V d l hm dim hdim) fun _ h => ⟨h.1,h.2.1,h.2.2.1⟩
 
 /-! ## `unit_span_fails` and `Decide.unitSpan` -/
 

@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.BytesGraphRows
+public import Proofs.Machine.BytesGraphUnits
 
 /-! Storage at the query calls, including the Reach graph retained by Known. -/
 
@@ -208,6 +209,7 @@ structure ConsultBuffers (nodes : List ir.program.Node) (W : eval.query.world.Wo
   updated : IndexHistory first v.updated
   rows : RowVisit nodes W w.ctx v
   sites : SiteVisit W w.ctx L ends v
+  units : UnitVisit W w.ctx ends v
   copies : ∀ h, HeapExtends v.heap h → WfHeap nodes h →
     h.cells.val.length ≤ v.heap.cells.val.length →
     ∀ id : Usize, ∀ k, PathRep h id.val k → PathCopy h id k
@@ -238,6 +240,7 @@ theorem ConsultStorage.atIndex {first last ends updated}
 
 theorem consultStorage {ps first ends updated} (word : Usize.max = 2 ^ 64 - 1)
     (env : CEnv nodes W w L base ps) (limits : ConsultLimits w.ctx L a)
+    (rep : ClosedRep W.ctx.request.values.val base ps cl a)
     (cap : KnownCount W w L a) (new : eval.table.KeyTable.new = ok first)
     (ext : HeapExtends heap base) (cells : base.cells.val.length ≤ heap.cells.val.length)
     (small : CellsSmall heap) (fit : VecFits heap.cells.val.length keyedIndexBytes)
@@ -265,7 +268,7 @@ theorem consultStorage {ps first ends updated} (word : Usize.max = 2 ^ 64 - 1)
     have mem := List.mem_of_getElem? issued.abstractGiven
     refine ⟨.step v path issued ⟨prior,next,
       rowVisit word (env.mono issued.ext issued.wf) limits bytes mem issued.supplied issued.source,
-      siteVisit word limits sites mem issued.site,?_⟩,next⟩
+      siteVisit word limits sites mem issued.site,unitVisit env sites rep issued,?_⟩,next⟩
     intro h more wf size id k hp
     exact pathCopy wf (sameCellsBytes (heapExtends_trans hx more) wf (size.trans sz) small fit) hp
 
@@ -318,11 +321,11 @@ theorem knownStorage {ps} (word : Usize.max = 2 ^ 64 - 1) (initial : GraphStart 
   have pass := Growth.supplied entryEq
   refine ⟨⟨pre,first,ids,ready,table,builder,⟨wk,newR,callR,initR,loopR,lpR,visitsR,doneR⟩,startR,
     walkR.1,walkStorage word initR len walkR,finR,wk,
-    consultStorage word env limits cap initR (heapExtends_refl _) le_rfl small fit visitsR⟩,
+    consultStorage word env limits rep cap initR (heapExtends_refl _) le_rfl small fit visitsR⟩,
     filterStorage lp.hw bytesL req wf finR.spelling,
     givenPrefixes word initial cap lpR.hx lpR.cells small fit,startK,walkStorage word init len walkK,
     walkK.1,rawStorage word new path repB szB endsB,requestPrefixes cap req ⟨S,sub⟩,pass,
     finished word new (path.trans pass) hrep (sz.mono cap) ends done,
-    consultStorage word (env.mono lpR.hx lpR.hw) limits cap init lpR.hx lpR.cells small fit visits⟩
+    consultStorage word (env.mono lpR.hx lpR.hw) limits (closedRep_mono lpR.hx rep) cap init lpR.hx lpR.cells small fit visits⟩
 
 end Lemma.Machine

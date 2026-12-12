@@ -27,6 +27,13 @@ missing report. -/
 #print axioms Lemma.Machine.siteStorage
 #print axioms Lemma.Machine.walkBuffers
 #print axioms Lemma.Machine.siteVisit
+#print axioms Lemma.Link.QueryWorld.nameable_units_run
+#print axioms Lemma.Link.RoomUnit.unit_vectors_run
+#print axioms Lemma.Machine.unitVisit
+#print axioms Lemma.Machine.vectorStorage
+#print axioms Lemma.Machine.wideWork
+#print axioms Lemma.Machine.mergeWork
+#print axioms Lemma.Machine.denseRoom
 #print axioms Lemma.Machine.pathCopy
 #print axioms Lemma.Machine.rowWork
 #print axioms Lemma.Machine.rowVisit

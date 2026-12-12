@@ -30,20 +30,24 @@ def DimOk (P : Program) (w : alloc.vec.Vec (Usize × plan.measures.Wide))
   WDimOk P.measures.length (2 ^ (63 * P.measures.length)) w.val ∧
     ∀ m', wval w.val m' = P.dim x.2.1.val m'
 
+def DimCall (rp : ir.program.Program) (P : Program)
+    (w : alloc.vec.Vec (Usize × plan.measures.Wide)) (x : Usize × Usize × Usize) : Prop :=
+  plan.measures.dim_wide rp x.2.1 = ok w ∧ DimOk P w x
+
 theorem dims_loop_spec (ctx : eval.context.Ctx) {P : Program} (hrep : ProgramRep ctx.program P)
     (hP : P.Representable) (out : alloc.vec.Vec (Usize × Usize × Usize))
     (dims : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.measures.Wide))) (i : Usize)
-    (hi : i.val ≤ out.val.length) (hd : List.Forall₂ (DimOk P) dims.val (out.val.take i.val)) :
+    (hi : i.val ≤ out.val.length) (hd : List.Forall₂ (DimCall ctx.program P) dims.val (out.val.take i.val)) :
     eval.query.graph.unit_vectors_loop1 ctx.program.exprs ctx.program.definitions
       ctx.program.measures ctx.program.root out dims i ⦃ ds =>
-      List.Forall₂ (DimOk P) ds.val out.val ⦄ := by
+      List.Forall₂ (DimCall ctx.program P) ds.val out.val ⦄ := by
   unfold eval.query.graph.unit_vectors_loop1
   have hol : out.val.length ≤ Usize.max := out.property
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.measures.Wide)) × Usize =>
       out.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ out.val.length ∧
-      List.Forall₂ (DimOk P) q.1.val (out.val.take q.2.val))
+      List.Forall₂ (DimCall ctx.program P) q.1.val (out.val.take q.2.val))
   · rintro ⟨ds, k⟩ ⟨hk, hd⟩
     dsimp only at hk hd ⊢
     unfold eval.query.graph.unit_vectors_loop1.body
@@ -67,7 +71,7 @@ theorem dims_loop_spec (ctx : eval.context.Ctx) {P : Program} (hrep : ProgramRep
       dsimp only
       refine ⟨⟨by omega, ?_⟩, by omega⟩
       rw [hds1v, hk1v, List.take_add_one, List.getElem?_eq_getElem hlt', hxv]
-      exact List.rel_append hd (List.Forall₂.cons hwv List.Forall₂.nil)
+      exact List.rel_append hd (List.Forall₂.cons ⟨hw,hwv⟩ List.Forall₂.nil)
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : k.val = out.val.length := by
         have := (vec_len_lt out k).not.mp hlt; omega
@@ -331,25 +335,27 @@ theorem cols_outer_spec (hp : Platform64)
 
 /-! ## `vectors` -/
 
+def DenseCall (columns : alloc.vec.Vec Usize) (x : alloc.vec.Vec eval.query.hnf.Integer)
+    (w : alloc.vec.Vec (Usize × plan.measures.Wide)) : Prop :=
+  eval.query.graph.dense w.deref columns.deref = ok x ∧
+    QueryHnf.RowRep x.val (columns.val.map fun c => wval w.val c.val)
+
 theorem vectors_loop_spec (dims : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.measures.Wide)))
     (columns : alloc.vec.Vec Usize)
     (hdw : ∀ w ∈ dims.val, (∀ p ∈ w.val, Natural.Wf p.2.magnitude) ∧ (keysN w.val).Nodup)
     (vectors : alloc.vec.Vec (alloc.vec.Vec eval.query.hnf.Integer)) (i : Usize)
     (hi : i.val ≤ dims.val.length)
-    (hv : List.Forall₂ (fun (x : alloc.vec.Vec eval.query.hnf.Integer) w =>
-      QueryHnf.RowRep x.val (columns.val.map fun c => wval w.val c.val)) vectors.val
+    (hv : List.Forall₂ (DenseCall columns) vectors.val
       (dims.val.take i.val)) :
     eval.query.graph.unit_vectors_loop4 dims columns vectors i ⦃ vs =>
-      List.Forall₂ (fun (x : alloc.vec.Vec eval.query.hnf.Integer) w =>
-        QueryHnf.RowRep x.val (columns.val.map fun c => wval w.val c.val)) vs.val dims.val ⦄ := by
+      List.Forall₂ (DenseCall columns) vs.val dims.val ⦄ := by
   unfold eval.query.graph.unit_vectors_loop4
   have hdl : dims.val.length ≤ Usize.max := dims.property
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec (alloc.vec.Vec eval.query.hnf.Integer) × Usize =>
       dims.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ dims.val.length ∧
-      List.Forall₂ (fun (x : alloc.vec.Vec eval.query.hnf.Integer) w =>
-        QueryHnf.RowRep x.val (columns.val.map fun c => wval w.val c.val)) q.1.val
+      List.Forall₂ (DenseCall columns) q.1.val
         (dims.val.take q.2.val))
   · rintro ⟨vs, k⟩ ⟨hk, hv⟩
     dsimp only at hk hv ⊢
@@ -373,7 +379,7 @@ theorem vectors_loop_spec (dims : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.me
       dsimp only
       refine ⟨⟨by omega, ?_⟩, by omega⟩
       rw [hvs1v, hk1v, List.take_add_one, List.getElem?_eq_getElem hlt', hwv]
-      exact List.rel_append hv (List.Forall₂.cons hxv List.Forall₂.nil)
+      exact List.rel_append hv (List.Forall₂.cons ⟨hx,hxv⟩ List.Forall₂.nil)
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : k.val = dims.val.length := by
         have := (vec_len_lt dims k).not.mp hlt; omega

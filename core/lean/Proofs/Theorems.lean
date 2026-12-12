@@ -399,7 +399,8 @@ theorem heapBytes : EvalBytes ∧ SweepBytes ∧ TotalBytes ∧ ExplainBytes ∧
     Lemma.Machine.stepStatesBytes, Lemma.Machine.preparedBytes⟩
 
 /-- The returned heap and closures, the Needed, Reach and Known builder histories,
-the site and row buffers of every consultation in both passes, their pruning
+the site, row and unit buffers of every consultation in both passes (including
+wide dimensions and the inputs to both outcomes of the span test), pruning
 scratch, the retained Reach graph and its spelling flags, and both
 returned graphs. QueryBuffers gives per-vector byte bounds under the VecFits
 growth model. GraphSizes gives the logical output bound. -/

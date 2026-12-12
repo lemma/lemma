@@ -31,6 +31,12 @@ theorem givenParts_selected (gs : List AGiven) :
 edges, and the parts of the `given`s. -/
 def closedParts (a : AClosed) : Nat := a.nodes + edgeParts a + givenParts a.givens
 
+/-- Actual contexts, one end, and one node and edge per distinct suffix,
+plus a first edge for each source. -/
+noncomputable def neededSize (a : AClosed) (E : Nat) : Nat :=
+  let runs := edgeRuns a ++ givenRuns E (a.givens.filter neededSel)
+  a.nodes + (runSlots runs).card + 1 + runCharge runs
+
 /-- The contexts, every distinct destination-specific suffix, each source edge,
 and a single end when at least one member is selected. -/
 def NeededCapacity (a : AClosed) : Prop :=
@@ -352,6 +358,7 @@ theorem needed_graph_spec {nodes : List ir.program.Node} {vals : List eval.reque
     (hkind : a.kind = .pending) (hlab : ∀ g ∈ a.givens, g.label < nameLimit)
     (hroom : NeededCapacity a) :
     eval.query.graph.needed_graph heap cl ⦃ g =>
+      (∃ E, (decodeGraph g).size ≤ neededSize a E) ∧
       GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ (closedGraph a neededSel).Spells k ⦄ := by
   have contextRoom := needed_prefix_capacity hroom 0 0
   simp only [List.take_zero, List.filter_nil, givenRuns, List.map_nil, List.append_nil] at contextRoom
@@ -384,12 +391,14 @@ theorem needed_graph_spec {nodes : List ir.program.Node} {vals : List eval.reque
   dsimp only
   refine spec_bind (needed_loop_spec hw hrep hok hlab hroom hat hc2) ?_
   rintro b3 ⟨A, E, I⟩
-  refine spec_mono (finish_spells I.rep) ?_
-  rintro g ⟨hwf, hsp⟩
+  refine spec_mono (finish_spells_size I.rep) ?_
+  rintro g ⟨size, hwf, hsp⟩
   have hruns := I.runs
   have hnone := I.none
   rw [List.take_length] at hruns hnone
-  refine ⟨hwf, fun k => (hsp k).trans (built_spells hok I.hE hruns ?_ ?_ k)⟩
+  have count := size.trans (Nat.add_le_add (le_trans (Nat.le_add_right ..) I.nodes) I.edges)
+  rw [hruns] at count
+  refine ⟨⟨E, count⟩, hwf, fun k => (hsp k).trans (built_spells hok I.hE hruns ?_ ?_ k)⟩
   · intro n hn
     cases hkb : keyGet b3.keys 1 0 0 with
     | none => rw [(I.none hkb).2] at hn; cases hn
@@ -412,6 +421,7 @@ theorem needed_graph_closed {nodes : List ir.program.Node} {vals : List eval.req
     (hcl : ClosedSem w a π₀ .pending) (hlab : ∀ g ∈ a.givens, g.label < nameLimit)
     (hroom : NeededCapacity a) :
     eval.query.graph.needed_graph heap cl ⦃ g =>
+      (∃ E, (decodeGraph g).size ≤ neededSize a E) ∧
       GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ (closedGraph a neededSel).Spells k ⦄ := by
   obtain ⟨_, _, hc⟩ := hcl
   exact needed_graph_spec hw hrep hc.graph hc.kindEq hlab hroom

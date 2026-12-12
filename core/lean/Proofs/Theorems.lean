@@ -80,6 +80,8 @@ public import Proofs.SweepInTotal
 public import Proofs.StabilityTotal
 public import Proofs.QueryTheorems
 public import Proofs.QueryEmptyCex
+public import Proofs.QueryGraphs
+public import Proofs.QueryGraphsPlan
 public import Proofs.QueryIrrelevance
 public import Proofs.QueryUnavoidable
 public import Proofs.Query.RoomLedgerTail
@@ -308,6 +310,55 @@ theorem answering : Answering rustFunctions :=
     (QueryTop.queryRefines stepRefines stepCursor_proof determinism)
     (QueryTop.mustRefines stepRefines stepCursor_proof determinism)
     Encode.encodeExists faithful_δRust determinism sweepInTotal
+
+/-- For the graphs returned on an entry of total, count the two terminal
+closures, shared suffixes, distinct walks and direct key chains. -/
+theorem query_graph_sizes {c : Ctx} {A : Annotations} {L : Limits} {π : Place}
+    (hδ : c.δ = rustFunctions.precision) (hc : c.Representable) (hl : L.Representable)
+    (hs : Setup c A L) (he : HasEntry (rustFunctions.total c A L) π) :
+    let g := rustFunctions.query c A L π
+    QueryTop.GraphSizes c A L π g.1 g.2 := by
+  classical
+  obtain rfl := hs.ann
+  obtain ⟨d, ctx, hd, hr, rep, wf, init⟩ := ctx_ready Encode.newRefines Encode.encodeExists hc
+  have limits : ∃ rl, LimitsRep rl L := Encode.encodeExists.2.2 L hl
+  have enc : encodeLimits L = some limits.choose := by
+    unfold encodeLimits
+    rw [dite_eq_left limits]
+  obtain ⟨memo, heap, run, hw, hex, -⟩ :=
+    Lemma.Machine.total_proof stepRefines stepCursor_proof determinism ctx d.heap c L rep wf init hc hδ hs
+  have mem := decodeMemo_spec hex
+  rw [← rustAnswer_eq hd hr run] at mem
+  obtain ⟨e, inTotal, eq⟩ := id he
+  obtain ⟨x, hx, rel⟩ := forall₂_exists_left mem.1 inTotal
+  have place : ∃ x ∈ memo.entries.val, PlaceRep ctx.program.exprs.nodes.val heap x.place π :=
+    ⟨x, hx, eq ▸ rel.1⟩
+  obtain ⟨gn, gk, out, query, -, -, sizes⟩ :=
+    QueryTop.queryRefinesSized stepRefines stepCursor_proof determinism ctx d.heap heap c L
+      limits.choose memo (rustAnswer eval.total c) place.choose.place π rep wf init hc hδ hs
+      limits.choose_spec hl run hw mem place.choose_spec.2 he
+  change QueryTop.GraphSizes c c.ann L π (rustQuery c L π).1 (rustQuery c L π).2
+  unfold rustQuery
+  rw [hd, enc]
+  simp only
+  rw [hr]
+  simp only
+  rw [okOpt_eq_some.mpr run]
+  simp only
+  rw [dite_eq_left place, okOpt_eq_some.mpr query]
+  exact sizes
+
+/-- A factor depending on the program and annotations alone at public
+Rust calls. It uses both the request-path and row representability ceilings.
+For the charge on the particular input see query_graph_sizes. -/
+theorem query_graph_weight {c : Ctx} {A : Annotations} {L : Limits} {π : Place}
+    (hδ : c.δ = rustFunctions.precision) (hc : c.Representable) (hl : L.Representable)
+    (hs : Setup c A L) (he : HasEntry (rustFunctions.total c A L) π) :
+    let g := rustFunctions.query c A L π
+    g.1.size + g.2.size ≤ QueryTop.graphFactor c.prog A nameLimit *
+      queryWeight c A L (rustFunctions.total c A L) := by
+  obtain ⟨ps, len, sub⟩ := hc.2.2.2.2.2.1
+  exact (query_graph_sizes hδ hc hl hs he).weight hs hl he ⟨ps, len.le, sub⟩
 
 /-- The heaps and memos that `eval`, `sweep` and `total` of the Rust return, and the heap that
 `explain` returns after `total`, fit in the bytes of a Rust `Vec` (`HeapBytes`): within `longest`,

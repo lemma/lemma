@@ -197,6 +197,7 @@ theorem known_graph_closed {c : Ctx} {A : Annotations} {es : List Entry} {e : En
     eval.query.graph.known_graph W heap cl ⦃ r =>
       r.2.1 = W ∧ HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧
       r.2.2.cells.val.length ≤ heap.cells.val.length ∧
+      (decodeGraph r.1).size ≤ knownSize c L (TWL c.prog c.ann L.rows) a ∧
       GraphWf r.1 ∧ ∀ k, (decodeGraph r.1).Spells k ↔ Known c A L e.place k ⦄ := by
   have hK := closed_known hS hT he hcl
   obtain ⟨time, etime, hc⟩ := hcl
@@ -204,8 +205,9 @@ theorem known_graph_closed {c : Ctx} {A : Annotations} {es : List Entry} {e : En
   have steps := tw_eq hC
   refine spec_mono (known_graph_spec hC held hrep hc.graph hc.kindEq (closed_edge0 hc) hlab hgd hgc
     (by rw [steps]; exact hroom) hheap) ?_
-  rintro r ⟨h1, h2, h3, h4, h5, h6⟩
-  exact ⟨h1, h2, h3, h4, h5, fun k => (h6 k).trans (hK k).symm⟩
+  rintro r ⟨h1, h2, h3, h4, size, h5, h6⟩
+  rw [steps] at size
+  exact ⟨h1, h2, h3, h4, size, h5, fun k => (h6 k).trans (hK k).symm⟩
 
 end Known
 

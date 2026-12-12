@@ -250,6 +250,12 @@ section Known
 variable {nodes : List ir.program.Node} {W : eval.query.world.World} {w : World} {L : Limits}
   {heap : eval.heap.Heap} {ps : List Place} {cl : eval.query.machine.Closed} {a : AClosed}
 
+/-- The known builder pays for shared closure suffixes, distinct walked
+members, distinct eligible supplied row keys and distinct request keys. -/
+noncomputable def knownSize (c : Ctx) (L : Limits) (steps : Nat) (a : AClosed) : Nat :=
+  2 * (a.nodes + runCharge (edgeRuns a) + 1 + givenBudget (knownSel c a) c steps a.givens +
+    rowBudget c L a + reqParts c.req)
+
 /-- **`known_graph`** keeps the world, extends the heap by at most the cells of the reach graph and
 of the first loop, and builds a well formed graph that spells exactly `KnownSpells` of the closure
 `Reaches` that `ClosedRep` relates to `a`. -/
@@ -266,6 +272,7 @@ theorem known_graph_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
     eval.query.graph.known_graph W heap cl ⦃ r =>
       r.2.1 = W ∧ HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧
       r.2.2.cells.val.length ≤ heap.cells.val.length ∧
+      (decodeGraph r.1).size ≤ knownSize w.ctx L (TW W w.ctx L.rows) a ∧
       GraphWf r.1 ∧ ∀ k, (decodeGraph r.1).Spells k ↔ KnownSpells w.ctx L a k ⦄ := by
   unfold eval.query.graph.known_graph
   refine spec_bind (reach_graph_spec hC hrep hok hkind h0 hlab hgd hgc (by omega) (by omega)) ?_
@@ -310,11 +317,19 @@ theorem known_graph_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
     (N1 := a.nodes + runCharge (edgeRuns a) + 1 + givenBudget (knownSel w.ctx a) w.ctx (TW W w.ctx L.rows) a.givens + rowParts (emittedPool w.ctx L a) direct) (by omega)
     ⟨Nat.zero_le _, [], [], A, by simpa using I, by simpa using hS, by simp, List.nodup_nil,
       by simp⟩) ?_
-  rintro b3 ⟨-, dq, ks, A3, I3, -, hdq, -, hks⟩
-  refine spec_bind (finish_spells I3.rep) ?_
-  rintro kg ⟨hwfk, hkg⟩
+  rintro b3 ⟨-, dq, ks, A3, I3, sizes, hdq, nd, hks⟩
+  refine spec_bind (finish_spells_size I3.rep) ?_
+  rintro kg ⟨size, hwfk, hkg⟩
   rw [spec_ok]
-  refine ⟨rfl, hx', hLP.hw, by dsimp only; omega, hwfk, fun k => ?_⟩
+  have supplied := sum_le_reqParts hfin nd (fun k hk => by
+    obtain ⟨⟨j, -, e, he, hp⟩, -⟩ := (hks k).mp hk
+    exact (entry_iff_req hreq' k).mp ⟨j, e, he, hp⟩)
+  refine ⟨rfl, hx', hLP.hw, by dsimp only; omega, ?_, hwfk, fun k => ?_⟩
+  · have := sizes.nodes
+    have := sizes.edges
+    unfold knownSize
+    dsimp only
+    omega
   rw [hkg k, parts_spells I3.parts rfl k, exists_mem_append', hD k, hW k, hdq k, hks k]
   have hent : (∃ j < W.ctx.request.entries.val.length, ∃ e,
       W.ctx.request.entries.val[j]? = some e ∧ PathRep heap' e.1.val k) ↔ w.ctx.req k ≠ none := by

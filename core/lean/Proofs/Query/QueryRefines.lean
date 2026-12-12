@@ -283,8 +283,19 @@ theorem total_facts (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determi
   exact ⟨hlaw es hm, henv.1, henv.2.1, henv.2.2.2.2.2.2.2.2.1⟩
 
 /-- **`query` refines `Needed` and `Known`**. -/
-theorem queryRefines (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
-    : QueryRefines := by
+theorem queryRefinesSized (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
+  ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx) (L : Limits)
+    (rl : plan.reports.Limits) (memo : eval.outcome.Memo) (es : List Entry)
+    (place : eval.outcome.Place) (π : Place),
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap → c.Representable → c.δ = δRust →
+    Setup c c.ann L → LimitsRep rl L → L.Representable →
+    eval.total ctx heap = .ok (memo, heap1) → WfHeap ctx.program.exprs.nodes.val heap1 →
+    MemoRep c ctx.program.exprs.nodes.val heap1 memo es →
+    PlaceRep ctx.program.exprs.nodes.val heap1 place π → HasEntry es π →
+    ∃ gn gk heap2, eval.query ctx heap1 memo place rl.rows = .ok ((gn, gk), heap2) ∧
+      (∀ k, Needed c c.ann L π k ↔ (decodeGraph gn).Spells k) ∧
+      (∀ k, Known c c.ann L π k ↔ (decodeGraph gk).Spells k) ∧
+      GraphSizes c c.ann L π (decodeGraph gn) (decodeGraph gk) := by
   intro ctx heap heap1 c L rl memo es place π hr hw hi hc hδ hS hL hLr htot hwf hm hp hπ
   obtain ⟨e, he, rfl⟩ := hπ
   obtain ⟨hT, hr1, hw1, hcs1⟩ := total_facts hSR hC hdet hr hw hi hc hδ hS htot hm
@@ -391,7 +402,14 @@ theorem queryRefines (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determ
         exact entry_readsCover hS hT he s ks units hR ha hd b inner read ⟨own,inSites⟩))
     (routeCover_zero U [] e.place) currentCounts
     (fun _ r => queryRecordCounts hS hc.2.2 hT he r (fun _ _ h => h)) rfl)
-  exact ⟨gn, gk, heap2, hq, hpost.1, hpost.2.1⟩
+  exact ⟨gn, gk, heap2, hq, hpost.1, hpost.2.1, hpost.2.2.1⟩
+
+theorem queryRefines (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+    : QueryRefines := by
+  intro ctx heap heap1 c L rl memo es place π hr hw hi hc hδ hS hL hLr htot hwf hm hp hπ
+  obtain ⟨gn, gk, heap2, hq, hn, hk, -⟩ := queryRefinesSized hSR hC hdet ctx heap heap1 c L rl
+    memo es place π hr hw hi hc hδ hS hL hLr htot hwf hm hp hπ
+  exact ⟨gn, gk, heap2, hq, hn, hk⟩
 
 /-- **`must` refines `Must`**. -/
 theorem mustRefines (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)

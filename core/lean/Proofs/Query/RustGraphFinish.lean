@@ -928,7 +928,7 @@ theorem edges_kept_spec (pats : alloc.vec.Vec eval.query.graph.SegPat)
     (hnum : NumInv ahead.val behind.val n number.val kept n) :
     eval.query.graph.GraphBuilder.finish_loop7 pats es ahead behind number
       (alloc.vec.Vec.new (Usize × eval.query.graph.SegPat × Usize)) 0#usize ⦃ r =>
-      ∀ t, t ∈ r.val ↔ ∃ e ∈ es.val, EdgeKept ahead.val behind.val e ∧ EdgeOut pats.val number.val e t ⦄ := by
+      r.val.length ≤ es.val.length ∧ ∀ t, t ∈ r.val ↔ ∃ e ∈ es.val, EdgeKept ahead.val behind.val e ∧ EdgeOut pats.val number.val e t ⦄ := by
   unfold eval.query.graph.GraphBuilder.finish_loop7
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec (Usize × eval.query.graph.SegPat × Usize) × Usize =>
@@ -1043,7 +1043,7 @@ theorem edges_kept_spec (pats : alloc.vec.Vec eval.query.graph.SegPat)
     · simp only [hlt, ↓reduceIte, spec_ok]
       have := vec_len_ge es e he hlt
       rw [this, List.take_length] at hout
-      exact hout
+      exact ⟨hol.trans he, hout⟩
   · exact ⟨by simp, by simp, fun t => by simp⟩
 
 /-- `finish`, loop 10: the ends reached from the start, by their numbers. -/
@@ -1116,6 +1116,7 @@ theorem ends_kept_spec (items : alloc.vec.Vec Usize) (ahead behind : alloc.vec.V
 graph of the builder spells. -/
 theorem finish_spec {b : eval.query.graph.GraphBuilder} {A : Built} (h : BuilderRep b A) :
     eval.query.graph.GraphBuilder.finish b ⦃ g =>
+      (decodeGraph g).size ≤ b.nodes.val + b.edges.val.length ∧
       GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ (builderGraph b).Spells k ⦄ := by
   have ht := builderRep_tables h
   have hN := h.start.1
@@ -1222,7 +1223,7 @@ theorem finish_spec {b : eval.query.graph.GraphBuilder} {A : Built} (h : Builder
   obtain ⟨number, kept⟩ := r6
   simp only at hnum
   dsimp only
-  obtain ⟨r7, hr7, hedges⟩ := spec_imp_exists (edges_kept_spec b.pats b.edges ahead behind number
+  obtain ⟨r7, hr7, hedgeCount, hedges⟩ := spec_imp_exists (edges_kept_spec b.pats b.edges ahead behind number
     hal hbl ht.edges_lt hnum)
   rw [hr7, bind_ok]
   rw [hv3]
@@ -1230,6 +1231,9 @@ theorem finish_spec {b : eval.query.graph.GraphBuilder} {A : Built} (h : Builder
     (fun x hx => ⟨hitems x hx, hbends x hx⟩) hnum)
   rw [hr8, bind_ok, spec_ok]
   obtain ⟨hnl, hkx, hall, hsome, hinj, hz⟩ := hnum
+  refine ⟨?_, ?_⟩
+  · simp only [KeyGraph.size, decodeGraph, List.length_map]
+    exact Nat.add_le_add hkx hedgeCount
   -- the marks are closed under the edges
   have hahead : ∀ e ∈ b.edges.val, ahead.val[e.1.val]? = some true →
       ahead.val[e.2.2.val]? = some true := by
@@ -1333,9 +1337,15 @@ theorem finish_spec {b : eval.query.graph.GraphBuilder} {A : Built} (h : Builder
     simpa [KeyGraph.Spells] using hFm
 
 /-- **The keys of a finished builder**: what the builder has been given spells them. -/
+theorem finish_spells_size {b : eval.query.graph.GraphBuilder} {A : Built} (h : BuilderRep b A) :
+    eval.query.graph.GraphBuilder.finish b ⦃ g =>
+      (decodeGraph g).size ≤ b.nodes.val + b.edges.val.length ∧
+      GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ A.Spells k ⦄ :=
+  spec_mono (finish_spec h) (fun _ ⟨sz, hw, hs⟩ => ⟨sz, hw, fun k => (hs k).trans (builderRep_spells h k)⟩)
+
 theorem finish_spells {b : eval.query.graph.GraphBuilder} {A : Built} (h : BuilderRep b A) :
     eval.query.graph.GraphBuilder.finish b ⦃ g =>
       GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ A.Spells k ⦄ :=
-  spec_mono (finish_spec h) (fun _ ⟨hw, hs⟩ => ⟨hw, fun k => (hs k).trans (builderRep_spells h k)⟩)
+  spec_mono (finish_spells_size h) (fun _ post => post.2)
 
 end Lemma.Link.QueryGraph

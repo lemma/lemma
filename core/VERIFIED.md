@@ -8,6 +8,8 @@ The Lemma IR is implemented once, in Rust (`core/src`, crate `lemma-core`). `cor
 
 `cargo run -p xtask -- verified` translates and builds all three. It fails on a `sorry`, on a warning outside `Generated`, on anything of the translation that is an axiom or opaque, and on any axiom other than Lean's own `propext`, `Classical.choice` and `Quot.sound` of a theorem that `Proofs/Axioms.lean` prints: the final theorem and every theorem that `Proofs/Theorems.lean` lists. Nothing of `core/src` is excluded from the translation.
 
+For optional kernel replay with Lean 4.36.0, run each leaf module in its own process from `core/lean` inside the development shell, for instance `lake env leanchecker -v Proofs.QueryGraphsPlan`. Avoid module prefixes that select several files. In a combined replay the checker can retain a cached module name after freeing its imported memory and crash during the next lookup. This is separate from the verified gate.
+
 ## The final theorem
 
 [Proofs/Theorems.lean](lean/Proofs/Theorems.lean) assembles the refinements and lists the proofs of the semantic laws through theorem 11.
@@ -64,6 +66,15 @@ For a planned, representable program with representable annotations and limits a
 The empty graphs can miss reads. In [the junction counterexample](lean/Proofs/QueryEmptyCex.lean), `x and false` reads an input `x` that has no fallback. Neither empty graph contains `x`. Supplying it adds it to `Known` while the result stays false. Even empty `Reach` can miss a branch enabled by overriding a fallback.
 
 [EmptyQuery.static_union](lean/Proofs/QueryEmpty.lean) characterizes possible needs and reach across all accepted representable requests. It suffices to consider requests retaining only fallback overrides and their enclosing row counts. This is a semantic characterization. The public query returns two graphs for one request.
+
+### Graph size
+
+Graph size counts nodes and edges. [The returned graph bounds](lean/Proofs/Theorems.lean) apply to the actual Rust query at a place in the total answer.
+
+- `query_graph_sizes` counts closure nodes, first edges, [shared suffixes per destination, site walks and request paths](lean/Proofs/Query/GraphSize.lean). This bound exposes how the input affects the output.
+- `query_graph_weight` bounds the combined size by a program-dependent factor times `queryWeight`. The factor uses the representability ceilings for rows and request paths. It gives no linear scaling guarantee independent of those ceilings.
+
+For arbitrary semantic requests, [finite graphs exist](lean/Proofs/QueryGraphs.lean), but [a fixed admitted program refutes the universal claim](lean/Proofs/QueryGraphsPlan.lean) in `KeyGraphs`. One supplied amount can name arbitrarily many unit paths through even row positions. The query weight stays at most 23. An exact graph for `Known` needs a separate edge for each such position because it must exclude the intervening odd positions. A general size bound must account for the consulted paths, even when the request supplies just one key.
 
 ## Representable programs
 

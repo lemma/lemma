@@ -7,6 +7,13 @@ public import Proofs.QueryFinite
 missing report. -/
 
 #print axioms Lemma.Proofs.answering
+#print axioms Lemma.Proofs.query_graph_sizes
+#print axioms Lemma.Proofs.query_graph_weight
+#print axioms Lemma.Ir.PatternGraph.query_graphs
+#print axioms Lemma.Ir.SparseRows.not_keyGraphs
+#print axioms Lemma.Ir.SparseRows.Witness.planned
+#print axioms Lemma.Ir.SparseRows.Witness.unbounded
+#print axioms Lemma.Ir.SparseRows.Witness.counterexample
 #print axioms Lemma.Proofs.heapBytes
 #print axioms Lemma.Proofs.Answering.explain_swept
 #print axioms Lemma.Proofs.Answering.explain_placed

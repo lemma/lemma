@@ -3,7 +3,7 @@ public import Proofs.Query.RoomLedgerEntryPrefix
 public import Proofs.Query.RoomCountRun
 public import Proofs.Query.RoomCountCntVisitReadsAll
 public import Proofs.Query.QueryClose
-public import Proofs.Query.RoomLedgerGraph
+public import Proofs.Query.GraphSize
 public import Proofs.Query.QueryDepth
 public import Proofs.Query.RustGraphNeeded
 public import Proofs.Query.RustGraphKnownTW
@@ -130,6 +130,7 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     eval.query ctx heap memo place rows ⦃ r =>
       (∀ k, Needed c A L e.place k ↔ (decodeGraph r.1.1).Spells k) ∧
       (∀ k, Known c A L e.place k ↔ (decodeGraph r.1.2).Spells k) ∧
+      GraphSizes c A L e.place (decodeGraph r.1.1) (decodeGraph r.1.2) ∧
       ∃ W0 depth cl1 W1 heap1 ps1 T1 cl2 W2 heap2 ps2 T2,
         eval.query.world.World.new ctx .Widening rows depth = ok W0 ∧
         eval.query.machine.close W0 heap place .Pending = ok (cl1,W1,heap1) ∧
@@ -203,7 +204,7 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
   have hpartsN := terminal_needed_capacity hS hT he F.repr inv1
     hsem1 terminal1 h64
   -- needed_graph
-  obtain ⟨gn, hgn, -, hspN⟩ := spec_imp_exists (needed_graph_closed hw1 hrep1 hsem1
+  obtain ⟨gn, hgn, ⟨endNode, sizeN⟩, -, hspN⟩ := spec_imp_exists (needed_graph_closed hw1 hrep1 hsem1
     (label_of_closed hst1.state.rep hrep1 hsem1) hpartsN)
   -- close Reaches
   have hp1 : PlaceRep ctx.program.exprs.nodes.val heap1 place e.place :=
@@ -245,8 +246,9 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     · rw [M2.rep.rowsLimit]; rfl
   have hrep2' : ClosedRep W2.ctx.request.values.val heap2 ps2 cl2 a2 := by
     rw [M2.hctx]; exact hrep2
-  obtain ⟨⟨gk, W3, heap3⟩, hgk, -, -, -, -, -, hspK⟩ := spec_imp_exists (known_graph_closed hS hT he
+  obtain ⟨⟨gk, W3, heap3⟩, hgk, -, -, -, -, sizeK, -, hspK⟩ := spec_imp_exists (known_graph_closed hS hT he
     hsem2 hCE held hrep2' (label_of_closed M2.rep hrep2 hsem2) hroomK (by omega))
+  rw [hS.ann] at sizeK
   -- the run
   unfold eval.query
   rw [ho, bind_ok]
@@ -256,6 +258,7 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
   intro _ _
   simp only [hd, hW0e, hc1, hgn, hc2, hgk, bind_ok, uncurry_apply_pair, spec_ok]
   exact ⟨fun k => (closed_needed hS hT he hsem1 k).trans (hspN k).symm, fun k => (hspK k).symm,
+    graphSizes_of hS hT he inv1 hsem1 inv2 hsem2 sizeN sizeK,
     W0,depth,cl1,W1,heap1,ps1,T1,cl2,W2,heap2,ps2,T2,hW0e,hc1,hc2,hst1.state.rep,hst2.state.rep,
     hst2.pre,hst2.tpre,start1.emptyCharge (env_widening hS) met good region,
     pending,reaches,pendingGlobals,reachesGlobals,ready1,ready2⟩

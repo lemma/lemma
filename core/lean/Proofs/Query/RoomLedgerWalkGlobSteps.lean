@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesCanonCalls
 public import Proofs.Machine.Inserts
 public import Proofs.Query.RoomLedgerReadSlots
 public import Proofs.Query.RoomLedgerWalkGlobChild
@@ -35,6 +36,38 @@ def ChildrenCover (P : Program) (A : Annotations) (N : Nat)
 
 def CanonicalSet (s : eval.query.table.IdSet) : Prop :=
   ∃ (V : eval.query.world.World), ∃ src, V.canonical_ids src = ok (s,V)
+
+open Lemma.Machine.GlobalBytes
+
+abbrev ReadCheck := eval.query.world.World → eval.query.table.IdSet → eval.query.table.IdSet → Prop
+
+/-- Each active position owns the call on its actual child. No copy follows
+a suspended lookup. The generated body equation fixes the successor. -/
+def CanonDetail (work : RootWork) (copy : ReadCheck) (path : Usize)
+    (children : Slice eval.query.world.Reached) (z : CanonCursor) : Prop :=
+  ∃ W h gw out need i, z = gtup W h gw out need i ∧
+    (need.isSome ∨ ¬ i < children.len ∨
+      ∃ ch r V hv, children.val[i.val]? = some ch ∧
+        W.canonical_child h path ch.«instance» = ok (r,V,hv) ∧
+        ChildCanon work W h path ch.«instance» ∧
+        match r with
+        | .Err _ => True
+        | .Ok _ => ∃ dst, V.canonical_ids ch.reads = ok (dst,V) ∧ copy V ch.reads dst)
+
+abbrev CanonHistory (work : RootWork) (copy : ReadCheck) (k path : Usize)
+    (children : Slice eval.query.world.Reached) :=
+  Lemma.Machine.History (canonBody k path children) (fun z _ => CanonDetail work copy path children z)
+
+def CanonResult (work : RootWork) (copy : ReadCheck) (W : eval.query.world.World) (h : eval.heap.Heap)
+    (k path : Usize) (children : Slice eval.query.world.Reached)
+    (gw : eval.query.world.GlobalWalk) (out : eval.query.world.Globals)
+    (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
+      eval.query.world.GlobalWalk × eval.query.world.Globals) : Prop :=
+  CanonHistory work copy k path children (gtup W h gw out none 0#usize)
+    (gdone q.2.1 q.2.2.1 q.2.2.2.1 q.2.2.2.2
+      (match q.1 with | .Ok _ => none | .Err p => some p))
+
+def ReadRun : ReadCheck := fun _ _ dst => SmallReads dst
 
 /-- The invariant of `global_steps` in the ledger after `c` children (`GInv` with the world ledger
 for the bound of the load). -/
@@ -82,7 +115,7 @@ theorem gInvL_le {d l} {w : World} {wid : Bool} {rs : Runs} {G : List Key → Pr
 /-- **The loop of `global_steps` in the ledger**: `GInvL` after every child, until a child needs a
 place. -/
 theorem global_steps_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {L : Limits}
-    (E : Demand.Env w A' L) {wid : Bool} {Dr : Place → Nat}
+    (E : Demand.Env w A' L) (plan : P.queryRoom A N ≤ roomCap) {wid : Bool} {Dr : Place → Nat}
     (h64 : Usize.max = 2 ^ 64 - 1) (hf : UnivFits P A N U Dr heapB) {G : List Key → Prop} {d l : Nat}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}
     {rs : Runs} {ob : List SObj}
@@ -110,6 +143,7 @@ theorem global_steps_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} 
       W.ctx.request W.kind W.rows_limit W.depth_limit W.table W.canon W.swaps W.finished
       W.waiting W.asked W.wanted W.runs W.gives W.classes W.reached W.renamer W.depths W.globals
       W.global_sets heap k path children gw out none 0#usize ⦃ s =>
+      CanonHistory RootRun ReadRun k path children (gtup W heap gw out none 0#usize) s ∧
       ∃ W' heap' gw' out' need, s = gdone W' heap' gw' out' need ∧
         GInvL d l nodes P A N U heapB w wid rs G Kp k children.val W heap ps T gw out W' heap' gw' out'
           children.val.length (fun T' ps' news => match need with
@@ -120,7 +154,7 @@ theorem global_steps_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} 
   unfold wlR at hL
   have hS1 := Hcells_le_S (P := P) (A := A) (N := N)
   unfold eval.query.world.World.global_steps_loop
-  apply loop.spec_decr_nat (measure := fun s => children.val.length + 1 - gIdx s)
+  apply Lemma.Machine.history (measure := fun s => children.val.length + 1 - gIdx s)
     (inv := fun s => ∃ W' heap' gw' out' need c, s = gtup W' heap' gw' out' need c ∧
       c.val ≤ children.val.length ∧
       GInvL d l nodes P A N U heapB w wid rs G Kp k children.val W heap ps T gw out W' heap' gw' out'
@@ -128,13 +162,13 @@ theorem global_steps_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} 
           | none => news.length = c.val
           | some q => ∃ σ, PlaceRep nodes heap' q σ ∧ (∃ R, GlobalRootAt w d l T' R ∧ WalkDem w (ToRoot R) σ) ∧ Unfin W' ps' σ))
   · rintro s ⟨W', heap', gw', out', need, c, rfl, hcl, hinv⟩
-    dsimp only [gtup]
+    dsimp only [gtup,canonBody]
     unfold eval.query.world.World.global_steps_loop.body
     cases need with
     | some q =>
       simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
         spec_ok]
-      exact ⟨W', heap', gw', out', some q, rfl, gInvL_le hcl hinv⟩
+      exact ⟨⟨W',heap',gw',out',some q,c,rfl,.inl rfl⟩,W', heap', gw', out', some q, rfl, gInvL_le hcl hinv⟩
     | none =>
       simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte]
       by_cases hlt : c < Slice.len children
@@ -155,10 +189,10 @@ theorem global_steps_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} 
         obtain ⟨s,cap,inside,add,allowed⟩ := ((fund T0 hG0 hT0).advance slots0).operands d l
         have atChild : WorldLedger nodes P A N {U with places := s} heapB heap' W' w wid ps0 T0 rs ob0 s U.places :=
           ⟨h0.rep,{h0.ledger with places := inside},h0.mat,h0.fams⟩
-        step with canonical_child_L (W := W') hn E h64 (fits_slots hf cap) (hctx0 ▸ hc)
+        step with (with_call (canonical_child_L (W := W') hn E h64 (fits_slots hf cap) (hctx0 ▸ hc)
           (hctx0 ▸ gv_requestRep_ext he0 hreq) (hctx0 ▸ hsite) hw0 hcs0 atChild hReach
           (gv_pathRep_ext he0 hp) (gv_instanceRep_ext he0 hI) hai hsI hstp hfx0 hnamed hroom
-          (hcov T0 I rs' hG0 hai hsI hstp s (fun p slot dem => add p slot (.inl dem))) allowed as ⟨r, W1, heap1, hpost1⟩
+          (hcov T0 I rs' hG0 hai hsI hstp s (fun p slot dem => add p slot (.inl dem))) allowed)) as ⟨r, W1, heap1, childCall,childRun,hpost1⟩
         obtain ⟨he1, hw1, hcs1, hctx1, hK1, ps1, T1, ob1, hps1, hT1, slots1, hTor, h1, hout⟩ := hpost1
         have physical : WorldLedger nodes P A N U heapB heap1 W1 w wid ps1 T1 rs ob1 ps1.toFinset :=
           ⟨h1.rep,{h1.ledger with places := fun _ mem => List.mem_toFinset.mpr mem},h1.mat,h1.fams⟩
@@ -184,7 +218,8 @@ theorem global_steps_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} 
           simp only
           step with hc1s as ⟨c2, hc2⟩
           subst hc2
-          refine ⟨⟨W1, heap1, gw', out', some q, c2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+          refine ⟨⟨W',heap',gw',out',none,c,rfl,.inr (.inr
+            ⟨ch,.Err q,W1,heap1,hchx,childCall,childRun plan,trivial⟩)⟩,⟨W1, heap1, gw', out', some q, c2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
             rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
             rfl, by omega, heapExtends_trans he0 he1, hw1, hcs1, hctx1.trans hctx0,
             keepsF_trans hK0 hK1, ps1, T1, ob1, hps0.trans hps1, hT0.trans hT1, slots0.trans hT1 slots1, by omega, hG1, physical,
@@ -252,7 +287,17 @@ theorem global_steps_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} 
             ⟨rfl, I, xs, gv_instanceRep_ext heW hI, hxs,
               ⟨T1, ci, edge, List.prefix_refl _, hout, hci3, hed2⟩,
               ys, hys, fun y => (hyse y).trans (canonIds_keeps hKW2.1.1.1 hdec y)⟩
-          refine ⟨⟨W4, heap2,
+          have small : SmallReads reads := by
+            have len := (fund T hG (List.prefix_refl _)).length h.rep.table.2.1
+            have price := (RoomCount.queryRoom_terms P A N).2.2.1.trans plan
+            unfold roomCap bRecord at price
+            refine ⟨ps,by omega,ys,hys,fun y hy => ?_⟩
+            obtain ⟨i,-,j,slot,rfl⟩ := (canonIds_keeps hKW2.1.1.1 hdec y).mp ((hyse y).mp hy)
+            obtain ⟨π,π',v,ks,-,atId,-⟩ := h.rep.canon i j slot
+            exact (List.getElem?_eq_some_iff.mp atId).1
+          refine ⟨⟨W',heap',gw',out',none,c,rfl,.inr (.inr
+            ⟨ch,.Ok (ci,edge),W4,heap2,hchx,childCall,childRun plan,reads,canonCall,small⟩)⟩,
+            ⟨W4, heap2,
             { insts := v7, index := kt3, own := gw2.own, steps := v8, made := gw2.made }, out2,
             none, c2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
             rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by omega, heW, hw1,
@@ -309,7 +354,7 @@ theorem global_steps_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} 
         have hce : c.val = children.val.length := by
           have : ¬ c.val < children.val.length := by simpa using hlt
           omega
-        refine ⟨W', heap', gw', out', none, rfl, ?_⟩
+        refine ⟨⟨W',heap',gw',out',none,c,rfl,.inr (.inl hlt)⟩,W', heap', gw', out', none, rfl, ?_⟩
         rw [← hce]
         exact hinv
   · exact ⟨W, heap, gw, out, none, 0#usize, rfl, by simp, heapExtends_refl _, hw, hcs, rfl,
@@ -320,7 +365,7 @@ theorem global_steps_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} 
 
 /-- **`World::global_steps` in the ledger** (`global_steps_loop_L`). -/
 theorem global_steps_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {L : Limits}
-    (E : Demand.Env w A' L) {wid : Bool} {Dr : Place → Nat}
+    (E : Demand.Env w A' L) (plan : P.queryRoom A N ≤ roomCap) {wid : Bool} {Dr : Place → Nat}
     (h64 : Usize.max = 2 ^ 64 - 1) (hf : UnivFits P A N U Dr heapB) {G : List Key → Prop} {d l : Nat}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}
     {rs : Runs} {ob : List SObj}
@@ -345,16 +390,17 @@ theorem global_steps_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {L : 
     (hroomS : gw.steps.val.length + children.val.length + 2 ≤ Usize.max)
     (hroomE : out.edges.val.length + children.val.length + 2 ≤ Usize.max) :
     eval.query.world.World.global_steps W heap k path children gw out ⦃ r =>
+      CanonResult RootRun ReadRun W heap k path children gw out r ∧
       GInvL d l nodes P A N U heapB w wid rs G Kp k children.val W heap ps T gw out r.2.1 r.2.2.1
         r.2.2.2.1 r.2.2.2.2 children.val.length (fun T' ps' news => match r.1 with
           | .Ok _ => news.length = children.val.length
           | .Err q => ∃ σ, PlaceRep nodes r.2.2.1 q σ ∧ (∃ R, GlobalRootAt w d l T' R ∧ WalkDem w (ToRoot R) σ) ∧ Unfin r.2.1 ps' σ) ⦄ := by
   unfold eval.query.world.World.global_steps
-  refine spec_bind (global_steps_loop_L hn E h64 hf hc hreq hsite hw hcs h hG hGM hGc hReach hp
+  refine spec_bind (global_steps_loop_L hn E plan h64 hf hc hreq hsite hw hcs h hG hGM hGc hReach hp
     children hch hfxP hcov fund gw out hix hmade hroom hroomI hroomS hroomE) ?_
-  rintro s ⟨W', heap', gw', out', need, rfl, hinv⟩
+  rintro s ⟨run,W', heap', gw', out', need, rfl, hinv⟩
   cases need with
-  | none => exact (spec_ok _).mpr hinv
-  | some q => exact (spec_ok _).mpr hinv
+  | none => exact (spec_ok _).mpr ⟨run,hinv⟩
+  | some q => exact (spec_ok _).mpr ⟨run,hinv⟩
 
 end Lemma.Link.QueryWorld

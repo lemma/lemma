@@ -57,7 +57,9 @@ def TourTurn (ni ng np : Nat) (units : TourUnits) (leads : Slice Bool)
       | .Ok children => ∃ path v status X h'',
           eval.cells.instance_path h i = ok path ∧ gw.own.push mine = ok v ∧
           V.global_steps h' k path children.deref {gw with own := v} out =
-            ok (status,X,h'',next.1,next.2) ∧ Batch ni ng np gw out next.1 next.2 mine children
+            ok (status,X,h'',next.1,next.2) ∧
+          CanonResult RootRun ReadRun V h' k path children.deref {gw with own := v} out
+            (status,X,h'',next.1,next.2) ∧ Batch ni ng np gw out next.1 next.2 mine children
 
 abbrev TourTrace (ni ng np : Nat) (units : TourUnits) (leads : Slice Bool) :=
   History (fun (W,h,gw,out,k) => eval.query.world.World.global_walk_loop.body units leads W h gw out k)

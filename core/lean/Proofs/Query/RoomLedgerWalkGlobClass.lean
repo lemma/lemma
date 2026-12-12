@@ -147,6 +147,7 @@ theorem global_class_at {nodes P A N U base Dr heap W w wid ps T rs ob} {images 
     (objects : (U.robj (ins w T R)).card ≤ objectRoom P A N)
     (room : 4 * S P A N + 2 ≤ Usize.max) (allowed : ∀ p ∈ U.places, p ∈ ps ∨ GlobalDem w d l p ∨ GlobalRead w d l p) :
     eval.query.world.World.class_root W heap root ⦃ v =>
+      (P.queryRoom A N ≤ roomCap → ClassTrace RootRun W heap root) ∧
       HeapExtends heap v.2.2 ∧ WfHeap nodes v.2.2 ∧ CellsSmall v.2.2 ∧
       v.2.1.ctx = W.ctx ∧ KeepsF W v.2.1 ∧ ∃ ps' ob', ps <+: ps' ∧ WalkAlloc w d l [] T ps ps' ∧
       match v.1 with
@@ -194,13 +195,13 @@ theorem global_class_at {nodes P A N U base Dr heap W w wid ps T rs ob} {images 
     rep site localLedger path existsSite reached cov length current.ledger.robj room
     (fun _ _ _ => ⟨List.prefix_refl _, fun _ _ mem => .inl mem⟩)
     (fun _ slot => slot.2.fixed)) ?_
-  rintro ⟨v, W', heap'⟩ ⟨he, hw', hs, hc, hk, ps', ob', ⟨pre, origins⟩, result⟩
+  rintro ⟨v, W', heap'⟩ ⟨trace,he, hw', hs, hc, hk, ps', ob', ⟨pre, origins⟩, result⟩
   have classify (inside : ∀ p ∈ ps', p ∈ U.places) : WalkAlloc w d l [] T ps ps' := by
     intro p mem
     by_cases was : p ∈ ps
     · exact .inl was
     · exact .inr ⟨(origins rfl p mem).resolve_left was,(allowed p (inside _ mem)).resolve_left was⟩
-  refine ⟨he, hw', hs, hc, hk, ps', ob', pre, ?_, ?_⟩
+  refine ⟨trace,he, hw', hs, hc, hk, ps', ob', pre, ?_, ?_⟩
   · cases v <;> exact classify result.1.ledger.places
   cases v with
   | Ok x => exact ⟨restore result.1 (ins_prefix w T R) objects, result.2⟩

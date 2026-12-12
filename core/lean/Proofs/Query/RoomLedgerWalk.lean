@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.RoomLedgerCanon
 public import Proofs.Query.KeyWalk
 public import Proofs.Query.RoomLedgerWalkStep
 
@@ -468,9 +469,9 @@ theorem walkLedger_transfer {B : WalkBudget} {A' : Annotations} {L : Limits} {Dr
   subst hctx
   refine spec_mono (walk_W (U := B) E h64 hf hwe hc hreq hw hcs ⟨⟨ob, hwl⟩,fund⟩ hp (wild := false)
     (fun h' => by cases h') hroom (hcov R hWk)) ?_
-  rintro ⟨r, W', heap'⟩ ⟨-, ps', hS, hm⟩
+  rintro ⟨r, W', heap'⟩ ⟨walkRun, ps', hS, hm⟩
   obtain ⟨ob', hwl'⟩ := hS.wl.1
-  refine ⟨hS.stp.ext, hS.stp.wf, hS.small, hS.stp.ctx, hS.keepsF, hS.stp.classes, hS.stp.reached,
+  refine ⟨walkRun,hS.stp.ext, hS.stp.wf, hS.small, hS.stp.ctx, hS.keepsF, hS.stp.classes, hS.stp.reached,
     ps', ob', transfer T R ps ps' hWk hS.stp.pre hS.growth, hwl', ?_⟩
   cases r with
   | Ok x =>

@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.RenameTrace
 public import Proofs.Query.RustWorldRulesRec
 public import Proofs.Query.RoomLedgerIdPrefix
 public import Proofs.Query.RoomLedgerPaths
@@ -332,6 +333,7 @@ theorem cell_ledger_step (h64 : Usize.max = 2 ^ 64 - 1) (hf : StaticFits P A N U
     (hs : Stands nodes heap id.val) (hKp : PathsLe heap id.val (Kq P A N))
     (hcov : RenCover nodes (U.atMemo T) heap Ra Rb id.val) (hroom : S P A N + 1 ≤ Usize.max) :
     eval.query.canon.Renamer.cell W.renamer heap s id ⦃ q =>
+      RenameRun P A N W.renamer heap s id q.2.1 q.2.2 ∧
       HeapExtends heap q.2.2 ∧ WfHeap nodes q.2.2 ∧ CellsSmall q.2.2 ∧
       RenamerRep nodes q.2.2 q.2.1 ∧ CellRenamed nodes q.2.2 (swapK Ra Rb) id.val q.1.val ∧
       LedgerInv nodes P A N U heap1 { W with renamer := q.2.1 } q.2.2 ps T rs G ⦄ := by
@@ -344,9 +346,10 @@ theorem cell_ledger_step (h64 : Usize.max = 2 ^ 64 - 1) (hf : StaticFits P A N U
   have hU : (U.atMemo T).memo.card ≤ Hren P A N := hf.memo T
   refine spec_mono (cell_ledger_spec hw hwe hr ha hb hinc id hs (kidsFit_of_small h64 hcs _) hKp
     (by omega) (by omega)) ?_
-  rintro ⟨x, r', h'⟩ ⟨he, hw', hr', -, hcr, hpost, -, hkeys, -, hcs'⟩
+  rintro ⟨x, r', h'⟩ ⟨⟨path,next,run⟩, he, hw', hr', -, hcr, hpost, -, hkeys, -, hcs'⟩
   dsimp only at he hw' hr' hcr hpost hkeys hcs' ⊢
-  refine ⟨he, hw', hcs' hcs, hr', hcr, ledger_renamer hl he r' ?_ ?_ hr'.1.1⟩
+  refine ⟨⟨nodes,Ra,Rb,Kq P A N + max Ra.length Rb.length + 1,path,next,hw,hcs,hs,
+    ha,hb,by omega,hcount.trans hU,run⟩, he, hw', hcs' hcs, hr', hcr, ledger_renamer hl he r' ?_ ?_ hr'.1.1⟩
   · have hc := hl.cells
     have hcc := he.1.length_le
     have := ledger_held_mono (nodes := nodes) he (reqOut U G)
@@ -374,6 +377,7 @@ theorem place_ledger_step (h64 : Usize.max = 2 ^ 64 - 1) (hf : StaticFits P A N 
     {π : Place} (hp : PlaceRep nodes heap p π) (hKp : PathsLe heap p.frame.val (Kq P A N))
     (hcov : RenCover nodes (U.atMemo T) heap Ra Rb p.frame.val) (hroom : S P A N + 1 ≤ Usize.max) :
     eval.query.canon.Renamer.place W.renamer heap s p ⦃ q =>
+      RenameRun P A N W.renamer heap s p.frame q.2.1 q.2.2 ∧
       HeapExtends heap q.2.2 ∧ WfHeap nodes q.2.2 ∧ CellsSmall q.2.2 ∧
       RenamerRep nodes q.2.2 q.2.1 ∧ PlaceRep nodes q.2.2 q.1 (rP (swapK Ra Rb) π) ∧
       LedgerInv nodes P A N U heap1 { W with renamer := q.2.1 } q.2.2 ps T rs G ⦄ := by
@@ -381,8 +385,8 @@ theorem place_ledger_step (h64 : Usize.max = 2 ^ 64 - 1) (hf : StaticFits P A N 
   have hs : Stands nodes heap p.frame.val := Or.inr (Or.inr (Or.inr (Or.inr ⟨_, hp.1⟩)))
   refine spec_bind (cell_ledger_step h64 hf hl hw hwe hr hcs ha hb hinc hRa hRb hs hKp hcov
     hroom) ?_
-  rintro ⟨i, r1, h1⟩ ⟨he, hw1, hcs1, hr1, hcr, hl1⟩
-  exact (spec_ok _).mpr ⟨he, hw1, hcs1, hr1,
+  rintro ⟨i, r1, h1⟩ ⟨run,he, hw1, hcs1, hr1, hcr, hl1⟩
+  exact (spec_ok _).mpr ⟨run,he, hw1, hcs1, hr1,
     ⟨renamed_frame hcr (heapExtends_frame he hp.1), hp.2⟩, hl1⟩
 
 theorem two_le_S_sub : Hcells P A N + 2 ≤ S P A N := by unfold S; omega
@@ -416,6 +420,7 @@ theorem swap_ids_ledger_loop_spec {α : Type} (K : IdKind nodes α) (obj : α �
     (i : Usize)
     (hI : IdsLedger K P A N U heap1 W heap0 ps T rs G ts xs (swapK Ra Rb) (r, heap, out, i)) :
     eval.query.world.World.swap_ids_loop r heap s set out i ⦃ q =>
+      IdMoves (RenameRun P A N) s set (r,heap,out,i) q ∧
       HeapExtends heap0 q.2.1 ∧ WfHeap nodes q.2.1 ∧ CellsSmall q.2.1 ∧
       RenamerRep nodes q.2.1 q.1 ∧
       LedgerInv nodes P A N U heap1 { W with renamer := q.1 } q.2.1 ps T rs G ∧
@@ -429,7 +434,7 @@ theorem swap_ids_ledger_loop_spec {α : Type} (K : IdKind nodes α) (obj : α �
   have hc0 := ledger_cells hl0 hw0 hf
   have hS := two_le_S_sub (P := P) (A := A) (N := N)
   unfold eval.query.world.World.swap_ids_loop
-  apply loop.spec_decr_nat
+  apply Lemma.Machine.history
     (measure := fun q : eval.query.canon.Renamer × eval.heap.Heap × eval.query.table.IdSet ×
       Usize => ts.length - q.2.2.2.val)
     (inv := IdsLedger K P A N U heap1 W heap0 ps T rs G ts xs (swapK Ra Rb))
@@ -453,10 +458,10 @@ theorem swap_ids_ledger_loop_spec {α : Type} (K : IdKind nodes α) (obj : α �
       rw [vec_index_ok hu, bind_ok]
       have hrt : K.rel heap (set.items.val[i.val]).val x := by rw [hut]; exact K.mono hext htx
       obtain ⟨hcv, hKp⟩ := hcov x (List.mem_of_getElem? hxs) heap _ hw (hobj hrt)
-      refine spec_bind (cell_ledger_step (W := { W with renamer := r }) h64 hf hl hw hwe hr hcs
+      refine spec_bind (with_call (cell_ledger_step (W := { W with renamer := r }) h64 hf hl hw hwe hr hcs
         (heapExtends_path hext ha) (heapExtends_path hext hb) hinc hRa hRb (K.stands hrt) hKp hcv
-        hroom) ?_
-      rintro ⟨j, r1, h1'⟩ ⟨he1, hw1, hcs1, hr1, hcr, hl1⟩
+        hroom)) ?_
+      rintro ⟨j, r1, h1'⟩ ⟨cellCall,run, he1, hw1, hcs1, hr1, hcr, hl1⟩
       dsimp only at he1 hw1 hcs1 hr1 hcr hl1
       have hjrel : K.rel h1' j.val (K.ren (swapK Ra Rb) x) := K.renamed hcr (K.mono he1 hrt)
       have hjsl : js.length = i.val := by
@@ -481,15 +486,15 @@ theorem swap_ids_ledger_loop_spec {α : Type} (K : IdKind nodes α) (obj : α �
           (hts'.trans hts.symm)
         omega
       have hjroom : js.length + 2 ≤ Usize.max := by omega
-      refine spec_bind (idSet_insert_spec hjs j hjroom) ?_
-      rintro ⟨b, out1⟩ ⟨-, hout⟩
+      refine spec_bind (with_call (idSet_insert_spec hjs j hjroom)) ?_
+      rintro ⟨b, out1⟩ ⟨insert, -, hout⟩
       simp only [hnot, ↓reduceIte] at hout
       obtain ⟨i4, hi4, hi4v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; omega)
       simp only [hi4, bind_ok]
       show (ok (cont (r1, h1', out1, i4)) : Result _) ⦃ _ ⦄
       rw [spec_ok]
       have hi4' : i4.val = i.val + 1 := by simpa using hi4v
-      refine ⟨⟨show i4.val ≤ ts.length by omega, heapExtends_trans hext he1, hw1, hcs1, hr1, hl1,
+      refine ⟨⟨_,j,b,hu,cellCall,run,insert⟩,⟨show i4.val ≤ ts.length by omega, heapExtends_trans hext he1, hw1, hcs1, hr1, hl1,
         js ++ [j.val], hout, ?_⟩, ?_⟩
       · rw [hi4', List.take_add_one, hxs]
         simp only [Option.toList_some, List.map_append, List.map_cons, List.map_nil]
@@ -503,7 +508,7 @@ theorem swap_ids_ledger_loop_spec {α : Type} (K : IdKind nodes α) (obj : α �
         omega
       rw [hi'] at hjf
       rw [List.take_of_length_le (by omega)] at hjf
-      exact ⟨hext, hw, hcs, hr, hl, js, hjs, hjf⟩
+      exact ⟨rfl,hext, hw, hcs, hr, hl, js, hjs, hjf⟩
   · exact hI
 
 /-- **`World::swap_ids` in the ledger**: the set of the cells of a set renamed, in order, none
@@ -522,18 +527,19 @@ theorem swap_ids_ledger_spec {α : Type} (K : IdKind nodes α) (obj : α → SOb
     (hcov : ∀ x ∈ xs, ObjCover nodes (U.atMemo T) (Kq P A N) Ra Rb (obj x))
     (hroom : S P A N + 1 ≤ Usize.max) :
     eval.query.world.World.swap_ids W heap s set ⦃ q =>
+      IdSwap (RenameRun P A N) s W heap set q.1 q.2.1 q.2.2 ∧
       HeapExtends heap q.2.2 ∧ WfHeap nodes q.2.2 ∧ CellsSmall q.2.2 ∧
       q.2.1 = { W with renamer := q.2.1.renamer } ∧ RenamerRep nodes q.2.2 q.2.1.renamer ∧
       LedgerInv nodes P A N U heap1 q.2.1 q.2.2 ps T rs G ∧
       ∃ js, IdSetRep q.1 js ∧ List.Forall₂ (K.rel q.2.2) js (xs.map (K.ren (swapK Ra Rb))) ⦄ := by
   unfold eval.query.world.World.swap_ids
-  refine spec_bind idSet_new_spec ?_
-  intro out hout
+  refine spec_bind (with_call idSet_new_spec) ?_
+  rintro out ⟨created,hout⟩
   refine spec_bind (swap_ids_ledger_loop_spec K obj hobj h64 hf hwe hw hl ha hb hinc hRa hRb hset
     hrel hcov hroom W.renamer heap out 0#usize
     ⟨by simp, heapExtends_refl _, hw, hcs, hr, hl, [], hout, by simp⟩) ?_
-  rintro ⟨r, h1, out1⟩ ⟨he, hw1, hcs1, hr1, hl1, js, hjs, hjf⟩
-  exact (spec_ok _).mpr ⟨he, hw1, hcs1, rfl, hr1, hl1, js, hjs, hjf⟩
+  rintro ⟨r, h1, out1⟩ ⟨moves,he, hw1, hcs1, hr1, hl1, js, hjs, hjf⟩
+  exact (spec_ok _).mpr ⟨⟨out,created,moves⟩,he, hw1, hcs1, rfl, hr1, hl1, js, hjs, hjf⟩
 
 /-- The ledger of a world with the same renamer and table `reached`, and more places of the
 universe. -/
@@ -690,6 +696,7 @@ theorem swap_places_ledger_loop_spec (h64 : Usize.max = 2 ^ 64 - 1)
     (hI : PlacesLedger nodes P A N U heap1 W heap0 ps T rs G πs (swapK Ra Rb)
       (r, heap, out, i)) :
     eval.query.world.World.swap_places_loop r heap s pl out i ⦃ q =>
+      PlaceMoves (RenameRun P A N) s pl (r,heap,out,i) q ∧
       HeapExtends heap0 q.2.1 ∧ WfHeap nodes q.2.1 ∧ CellsSmall q.2.1 ∧
       RenamerRep nodes q.2.1 q.1 ∧
       LedgerInv nodes P A N U heap1 { W with renamer := q.1 } q.2.1 ps T rs G ∧
@@ -697,7 +704,7 @@ theorem swap_places_ledger_loop_spec (h64 : Usize.max = 2 ^ 64 - 1)
   have hxl : pl.val.length = πs.length := hrel.length_eq
   have hpm : pl.val.length ≤ Usize.max := pl.property
   unfold eval.query.world.World.swap_places_loop
-  apply loop.spec_decr_nat
+  apply Lemma.Machine.history
     (measure := fun q : eval.query.canon.Renamer × eval.heap.Heap ×
       alloc.vec.Vec eval.outcome.Place × Usize => πs.length - q.2.2.2.val)
     (inv := PlacesLedger nodes P A N U heap1 W heap0 ps T rs G πs (swapK Ra Rb))
@@ -715,20 +722,20 @@ theorem swap_places_ledger_loop_spec (h64 : Usize.max = 2 ^ 64 - 1)
       rw [slice_index_ok hp, bind_ok]
       have hpπ' := placeRep_mono (nodesMono_refl nodes) hext hpπ
       obtain ⟨hcv, hKp⟩ := hcov π (List.mem_of_getElem? hπs) heap _ hw hpπ'.1
-      refine spec_bind (place_ledger_step h64 hf hl hw hwe hr hcs (heapExtends_path hext ha)
-        (heapExtends_path hext hb) hinc hRa hRb hpπ' hKp hcv hroom) ?_
-      rintro ⟨q, r1, h1'⟩ ⟨he1, hw1, hcs1, hr1, hq, hl1⟩
+      refine spec_bind (with_call (place_ledger_step h64 hf hl hw hwe hr hcs (heapExtends_path hext ha)
+        (heapExtends_path hext hb) hinc hRa hRb hpπ' hKp hcv hroom)) ?_
+      rintro ⟨q, r1, h1'⟩ ⟨cellCall,run, he1, hw1, hcs1, hr1, hq, hl1⟩
       dsimp only at he1 hw1 hcs1 hr1 hq hl1
       have hol : out.val.length = i.val := by
         rw [hout.length_eq, List.length_map, List.length_take]; omega
-      refine spec_bind (alloc.vec.Vec.push_spec out q (by omega)) ?_
-      intro out1 hout1
+      refine spec_bind (with_call (alloc.vec.Vec.push_spec out q (by omega))) ?_
+      rintro out1 ⟨push,hout1⟩
       obtain ⟨i4, hi4, hi4v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; omega)
       simp only [hi4, bind_ok]
       show (ok (cont (r1, h1', out1, i4)) : Result _) ⦃ _ ⦄
       rw [spec_ok]
       have hi4' : i4.val = i.val + 1 := by simpa using hi4v
-      refine ⟨⟨show i4.val ≤ πs.length by omega, heapExtends_trans hext he1, hw1, hcs1, hr1, hl1,
+      refine ⟨⟨p,q,hp,cellCall,run,push⟩,⟨show i4.val ≤ πs.length by omega, heapExtends_trans hext he1, hw1, hcs1, hr1, hl1,
         ?_⟩, ?_⟩
       · rw [hout1, hi4', List.take_add_one, hπs]
         simp only [Option.toList_some, List.map_append, List.map_cons, List.map_nil]
@@ -743,7 +750,7 @@ theorem swap_places_ledger_loop_spec (h64 : Usize.max = 2 ^ 64 - 1)
         omega
       rw [hi'] at hout
       rw [List.take_of_length_le (by omega)] at hout
-      exact ⟨hext, hw, hcs, hr, hl, hout⟩
+      exact ⟨rfl,hext, hw, hcs, hr, hl, hout⟩
   · exact hI
 
 /-- **`World::swap_places` in the ledger**: the places of a list renamed, in order; only the
@@ -760,6 +767,8 @@ theorem swap_places_ledger_spec (h64 : Usize.max = 2 ^ 64 - 1) (hf : StaticFits 
     (hcov : ∀ π ∈ πs, ObjCover nodes (U.atMemo T) (Kq P A N) Ra Rb (.frame π.frame))
     (hroom : S P A N + 1 ≤ Usize.max) :
     eval.query.world.World.swap_places W heap s pl ⦃ q =>
+      PlaceMoves (RenameRun P A N) s pl (W.renamer,heap,alloc.vec.Vec.new _,0#usize)
+        (q.2.1.renamer,q.2.2,q.1) ∧
       HeapExtends heap q.2.2 ∧ WfHeap nodes q.2.2 ∧ CellsSmall q.2.2 ∧
       q.2.1 = { W with renamer := q.2.1.renamer } ∧ RenamerRep nodes q.2.2 q.2.1.renamer ∧
       LedgerInv nodes P A N U heap1 q.2.1 q.2.2 ps T rs G ∧
@@ -768,8 +777,8 @@ theorem swap_places_ledger_spec (h64 : Usize.max = 2 ^ 64 - 1) (hf : StaticFits 
   refine spec_bind (swap_places_ledger_loop_spec h64 hf hwe ha hb hinc hRa hRb hrel hcov hroom
     W.renamer heap (alloc.vec.Vec.new eval.outcome.Place) 0#usize
     ⟨by simp, heapExtends_refl _, hw, hcs, hr, hl, by simp⟩) ?_
-  rintro ⟨r, h1, out1⟩ ⟨he, hw1, hcs1, hr1, hl1, hout⟩
-  exact (spec_ok _).mpr ⟨he, hw1, hcs1, rfl, hr1, hl1, hout⟩
+  rintro ⟨r, h1, out1⟩ ⟨moves,he, hw1, hcs1, hr1, hl1, hout⟩
+  exact (spec_ok _).mpr ⟨moves,he, hw1, hcs1, rfl, hr1, hl1, hout⟩
 
 /-- **`World::swap_parts` in the ledger**: the three sets of values renamed; only the renamer
 changes, and the ledger is kept. -/
@@ -784,6 +793,7 @@ theorem swap_parts_ledger_spec (h64 : Usize.max = 2 ^ 64 - 1) (hf : StaticFits P
     (hcov : ∀ x ∈ AParts.objs q, ObjCover nodes (U.atMemo T) (Kq P A N) Ra Rb x)
     (hroom : S P A N + 1 ≤ Usize.max) :
     eval.query.world.World.swap_parts W heap s p ⦃ y =>
+      PartMoves (RenameRun P A N) s W heap p y.1 y.2.1 y.2.2 ∧
       HeapExtends heap y.2.2 ∧ WfHeap nodes y.2.2 ∧ CellsSmall y.2.2 ∧
       ∃ r, y.2.1 = { W with renamer := r } ∧ RenamerRep nodes y.2.2 r ∧
         LedgerInv nodes P A N U heap1 y.2.1 y.2.2 ps T rs G ∧
@@ -796,25 +806,26 @@ theorem swap_parts_ledger_spec (h64 : Usize.max = 2 ^ 64 - 1) (hf : StaticFits P
   have c3 : ∀ v ∈ q.other, ObjCover nodes (U.atMemo T) (Kq P A N) Ra Rb (.val v) := fun v hv =>
     hcov _ (by simp only [AParts.objs, List.mem_append, List.mem_map]; exact Or.inr ⟨v, hv, rfl⟩)
   unfold eval.query.world.World.swap_parts
-  refine spec_bind (swap_ids_ledger_spec (valK nodes) SObj.val (fun h => h) h64 hf hwe hw hl hr
-    hcs ha hb hinc hRa hRb h1 h2 c1 hroom) ?_
-  rintro ⟨is1, W1, heap1'⟩ ⟨he1, hw1, hcs1, hW1, hr1, hl1, js1, hjs1, hjf1⟩
+  refine spec_bind (with_call (swap_ids_ledger_spec (valK nodes) SObj.val (fun h => h) h64 hf hwe hw hl hr
+    hcs ha hb hinc hRa hRb h1 h2 c1 hroom)) ?_
+  rintro ⟨is1, W1, heap1'⟩ ⟨call1,run1, he1, hw1, hcs1, hW1, hr1, hl1, js1, hjs1, hjf1⟩
   dsimp only at he1 hw1 hcs1 hW1 hr1 hl1 hjs1 hjf1
   obtain ⟨r1, rfl⟩ : ∃ r, W1 = { W with renamer := r } := ⟨_, hW1⟩
-  refine spec_bind (swap_ids_ledger_spec (instK nodes) (fun I => SObj.val (.inst I)) (fun h => h)
+  refine spec_bind (with_call (swap_ids_ledger_spec (instK nodes) (fun I => SObj.val (.inst I)) (fun h => h)
     h64 hf hwe hw1 hl1 hr1 hcs1 (heapExtends_path he1 ha) (heapExtends_path he1 hb) hinc hRa hRb h3
-    (h4.imp fun _ _ h => (instK nodes).mono he1 h) c2 hroom) ?_
-  rintro ⟨is2, W2, heap2⟩ ⟨he2, hw2, hcs2, hW2, hr2, hl2, js2, hjs2, hjf2⟩
+    (h4.imp fun _ _ h => (instK nodes).mono he1 h) c2 hroom)) ?_
+  rintro ⟨is2, W2, heap2⟩ ⟨call2,run2, he2, hw2, hcs2, hW2, hr2, hl2, js2, hjs2, hjf2⟩
   dsimp only at he2 hw2 hcs2 hW2 hr2 hl2 hjs2 hjf2
   obtain ⟨r2, rfl⟩ : ∃ r, W2 = { W with renamer := r } := ⟨_, hW2⟩
   have he12 := heapExtends_trans he1 he2
-  refine spec_bind (swap_ids_ledger_spec (valK nodes) SObj.val (fun h => h) h64 hf hwe hw2 hl2 hr2
+  refine spec_bind (with_call (swap_ids_ledger_spec (valK nodes) SObj.val (fun h => h) h64 hf hwe hw2 hl2 hr2
     hcs2 (heapExtends_path he12 ha) (heapExtends_path he12 hb) hinc hRa hRb h5
-    (h6.imp fun _ _ h => (valK nodes).mono he12 h) c3 hroom) ?_
-  rintro ⟨is3, W3, heap3⟩ ⟨he3, hw3, hcs3, hW3, hr3, hl3, js3, hjs3, hjf3⟩
+    (h6.imp fun _ _ h => (valK nodes).mono he12 h) c3 hroom)) ?_
+  rintro ⟨is3, W3, heap3⟩ ⟨call3,run3, he3, hw3, hcs3, hW3, hr3, hl3, js3, hjs3, hjf3⟩
   dsimp only at he3 hw3 hcs3 hW3 hr3 hl3 hjs3 hjf3
   obtain ⟨r3, rfl⟩ : ∃ r, W3 = { W with renamer := r } := ⟨_, hW3⟩
-  refine (spec_ok _).mpr ⟨heapExtends_trans he12 he3, hw3, hcs3, r3, rfl, hr3, hl3, ?_⟩
+  refine (spec_ok _).mpr ⟨⟨_,_,_,_,call1,run1,call2,run2,call3,run3⟩,
+    heapExtends_trans he12 he3, hw3, hcs3, r3, rfl, hr3, hl3, ?_⟩
   exact ⟨⟨js1, hjs1, hjf1.imp fun _ _ h => (valK nodes).mono (heapExtends_trans he2 he3) h⟩,
     ⟨js2, hjs2, hjf2.imp fun _ _ h => (instK nodes).mono he3 h⟩, ⟨js3, hjs3, hjf3⟩⟩
 
@@ -830,6 +841,7 @@ theorem swap_rep_ledger_spec (h64 : Usize.max = 2 ^ 64 - 1) (hf : StaticFits P A
     (hcov : ∀ x ∈ ARep.objs a, ObjCover nodes (U.atMemo T) (Kq P A N) Ra Rb x)
     (hroom : S P A N + 1 ≤ Usize.max) :
     eval.query.world.World.swap_rep W heap s rp ⦃ y =>
+      RepMoves (RenameRun P A N) s W heap rp y.1 y.2.1 y.2.2 ∧
       HeapExtends heap y.2.2 ∧ WfHeap nodes y.2.2 ∧ CellsSmall y.2.2 ∧
       ∃ r, y.2.1 = { W with renamer := r } ∧ RenamerRep nodes y.2.2 r ∧
         LedgerInv nodes P A N U heap1 y.2.1 y.2.2 ps T rs G ∧
@@ -838,14 +850,14 @@ theorem swap_rep_ledger_spec (h64 : Usize.max = 2 ^ 64 - 1) (hf : StaticFits P A
   cases rp <;> cases a <;> simp only [RepRep] at hp
   · refine spec_bind (swap_parts_ledger_spec h64 hf hwe hw hl hr hcs ha hb hinc hRa hRb hp hcov
       hroom) ?_
-    rintro ⟨p1, W1, heap1'⟩ ⟨he, hw1, hcs1, r, hW, hr1, hl1, hp1⟩
-    exact (spec_ok _).mpr ⟨he, hw1, hcs1, r, hW, hr1, hl1, hp1⟩
-  · exact (spec_ok _).mpr ⟨heapExtends_refl _, hw, hcs, W.renamer, rfl, hr, hl, hp⟩
+    rintro ⟨p1, W1, heap1'⟩ ⟨run,he, hw1, hcs1, r, hW, hr1, hl1, hp1⟩
+    exact (spec_ok _).mpr ⟨run,he, hw1, hcs1, r, hW, hr1, hl1, hp1⟩
+  · exact (spec_ok _).mpr ⟨⟨rfl,rfl,rfl⟩,heapExtends_refl _, hw, hcs, W.renamer, rfl, hr, hl, hp⟩
   · obtain ⟨rfl, hp⟩ := hp
     refine spec_bind (swap_parts_ledger_spec h64 hf hwe hw hl hr hcs ha hb hinc hRa hRb hp hcov
       hroom) ?_
-    rintro ⟨p1, W1, heap1'⟩ ⟨he, hw1, hcs1, r, hW, hr1, hl1, hp1⟩
-    exact (spec_ok _).mpr ⟨he, hw1, hcs1, r, hW, hr1, hl1, rfl, hp1⟩
+    rintro ⟨p1, W1, heap1'⟩ ⟨run,he, hw1, hcs1, r, hW, hr1, hl1, hp1⟩
+    exact (spec_ok _).mpr ⟨run,he, hw1, hcs1, r, hW, hr1, hl1, rfl, hp1⟩
 
 /-- The state of the loop of `materialize` in the ledger with `k` swaps left: the parts of the
 record of the canonical place with the swaps from `k` on undone; only the renamer changes. -/
@@ -876,6 +888,7 @@ theorem materialize_ledger_loop_spec (h64 : Usize.max = 2 ^ 64 - 1)
     (hI : MatLedger nodes P A N U heap1 W0 heap0 ps T rs G ks a0
       (W, heap, rep, elems, fam, reads, k)) :
     eval.query.world.World.materialize_loop W heap id rep elems fam reads k ⦃ y =>
+      MatMoves P A N a0 id (W,heap,rep,elems,fam,reads,k) y ∧
       ∃ W' heap' rep' elems' fam' reads', y = tup W' (heap', rep', elems', fam', reads') ∧
         HeapExtends heap0 heap' ∧ WfHeap nodes heap' ∧ CellsSmall heap' ∧
         W' = { W0 with renamer := W'.renamer } ∧ RenamerRep nodes heap' W'.renamer ∧
@@ -883,13 +896,15 @@ theorem materialize_ledger_loop_spec (h64 : Usize.max = 2 ^ 64 - 1)
         MatRep nodes heap' rep' elems' fam' reads' (Ren.materialize ks a0) ⦄ := by
   have hvl : v.val.length = ks.length := hks.length_eq
   unfold eval.query.world.World.materialize_loop
-  apply loop.spec_decr_nat
+  apply Lemma.Machine.history
     (measure := fun q : eval.query.world.World × eval.heap.Heap × eval.query.table.Rep ×
       eval.query.table.IdSet × alloc.vec.Vec eval.outcome.Place ×
       alloc.vec.Vec eval.outcome.Place × Usize => q.2.2.2.2.2.2.val)
     (inv := MatLedger nodes P A N U heap1 W0 heap0 ps T rs G ks a0)
   · rintro ⟨W1, heap1', rep1, el1, fa1, rd1, k1⟩ ⟨hk, hext, hw1, hcs, hW1, hr1, hl1, hmr⟩
     dsimp only at hk hext hw1 hcs hW1 hr1 hl1 hmr ⊢
+    have frame : MatFrame P A N a0 (W1,heap1',rep1,el1,fa1,rd1,k1) :=
+      ⟨nodes,_,ledger_cells hl1 hw1 hf,hmr,materialize_lengths _ a0⟩
     unfold eval.query.world.World.materialize_loop.body
     by_cases hpos : k1 > 0#usize
     · simp only [hpos, ↓reduceIte]
@@ -914,38 +929,39 @@ theorem materialize_ledger_loop_spec (h64 : Usize.max = 2 ^ 64 - 1)
       obtain ⟨hrp, ⟨ts, hts, htf⟩, hfa, hrd⟩ := hmr
       have hpa := heapExtends_path hext hp.1
       have hpb := heapExtends_path hext hp.2
-      refine spec_bind (swap_rep_ledger_spec h64 hf hwe hw1 hl1 hr1 hcs hpa hpb hc hRa hRb hrp cR
-        hroom) ?_
-      rintro ⟨rep2, W2, heap2⟩ ⟨he2, hw2, hcs2, r2, hW2, hr2, hl2, hrp2⟩
+      refine spec_bind (with_call (swap_rep_ledger_spec h64 hf hwe hw1 hl1 hr1 hcs hpa hpb hc hRa hRb hrp cR
+        hroom)) ?_
+      rintro ⟨rep2, W2, heap2⟩ ⟨call2,run2, he2, hw2, hcs2, r2, hW2, hr2, hl2, hrp2⟩
       dsimp only at he2 hw2 hcs2 hW2 hr2 hl2 hrp2
       subst hW2
-      refine spec_bind (swap_ids_ledger_spec (thunkK nodes) SObj.thunk (fun h => h) h64 hf hwe hw2
+      refine spec_bind (with_call (swap_ids_ledger_spec (thunkK nodes) SObj.thunk (fun h => h) h64 hf hwe hw2
         hl2 hr2 hcs2 (heapExtends_path he2 hpa) (heapExtends_path he2 hpb) hc hRa hRb hts
-        (htf.imp fun _ _ h => (thunkK nodes).mono he2 h) cE hroom) ?_
-      rintro ⟨el3, W3, heap3⟩ ⟨he3, hw3, hcs3, hW3, hr3, hl3, js3, hjs3, hjf3⟩
+        (htf.imp fun _ _ h => (thunkK nodes).mono he2 h) cE hroom)) ?_
+      rintro ⟨el3, W3, heap3⟩ ⟨call3,run3, he3, hw3, hcs3, hW3, hr3, hl3, js3, hjs3, hjf3⟩
       dsimp only at he3 hw3 hcs3 hW3 hr3 hl3 hjs3 hjf3
       obtain ⟨r3, rfl⟩ : ∃ r, W3 = { W1 with renamer := r } := ⟨_, by rw [hW3]⟩
       have he23 := heapExtends_trans he2 he3
-      refine spec_bind (swap_places_ledger_spec h64 hf hwe hw3 hl3 hr3 hcs3
+      refine spec_bind (with_call (swap_places_ledger_spec h64 hf hwe hw3 hl3 hr3 hcs3
         (heapExtends_path he23 hpa) (heapExtends_path he23 hpb) hc hRa hRb
         (pl := alloc.vec.Vec.deref fa1)
         (by rw [deref_val]; exact hfa.imp fun _ _ h =>
           placeRep_mono (nodesMono_refl nodes) he23 h)
-        (fun π hπ => cP π (List.mem_append_left _ hπ)) hroom) ?_
-      rintro ⟨fa4, W4, heap4⟩ ⟨he4, hw4, hcs4, hW4, hr4, hl4, hfa4⟩
+        (fun π hπ => cP π (List.mem_append_left _ hπ)) hroom)) ?_
+      rintro ⟨fa4, W4, heap4⟩ ⟨call4,run4, he4, hw4, hcs4, hW4, hr4, hl4, hfa4⟩
       dsimp only at he4 hw4 hcs4 hW4 hr4 hl4 hfa4
       obtain ⟨r4, rfl⟩ : ∃ r, W4 = { W1 with renamer := r } := ⟨_, by rw [hW4]⟩
       have he24 := heapExtends_trans he23 he4
-      refine spec_bind (swap_places_ledger_spec h64 hf hwe hw4 hl4 hr4 hcs4
+      refine spec_bind (with_call (swap_places_ledger_spec h64 hf hwe hw4 hl4 hr4 hcs4
         (heapExtends_path he24 hpa) (heapExtends_path he24 hpb) hc hRa hRb
         (pl := alloc.vec.Vec.deref rd1)
         (by rw [deref_val]; exact hrd.imp fun _ _ h =>
           placeRep_mono (nodesMono_refl nodes) he24 h)
-        (fun π hπ => cP π (List.mem_append_right _ hπ)) hroom) ?_
-      rintro ⟨rd5, W5, heap5⟩ ⟨he5, hw5, hcs5, hW5, hr5, hl5, hrd5⟩
+        (fun π hπ => cP π (List.mem_append_right _ hπ)) hroom)) ?_
+      rintro ⟨rd5, W5, heap5⟩ ⟨call5,run5, he5, hw5, hcs5, hW5, hr5, hl5, hrd5⟩
       dsimp only at he5 hw5 hcs5 hW5 hr5 hl5 hrd5
       obtain ⟨r5, rfl⟩ : ∃ r, W5 = { W1 with renamer := r } := ⟨_, by rw [hW5]⟩
-      refine (spec_ok _).mpr ⟨⟨show k2.val ≤ ks.length by omega,
+      refine (spec_ok _).mpr ⟨⟨frame,v,sw,_,_,_,_,_,_,hv1,hsw,call2,run2,call3,run3,
+        call4,run4,call5,run5⟩,⟨show k2.val ≤ ks.length by omega,
         heapExtends_trans hext (heapExtends_trans he24 he5), hw5, hcs5, by rw [hW1], hr5, hl5, ?_⟩,
         ?_⟩
       · rw [materialize_drop hkl, show k2.val + 1 = k1.val by omega]
@@ -962,7 +978,7 @@ theorem materialize_ledger_loop_spec (h64 : Usize.max = 2 ^ 64 - 1)
         omega
       rw [hk0] at hmr
       simp only [List.drop_zero] at hmr
-      exact ⟨W1, heap1', rep1, el1, fa1, rd1, rfl, hext, hw1, hcs, hW1, hr1, hl1, hmr⟩
+      exact ⟨⟨frame,hk0,rfl⟩,W1, heap1', rep1, el1, fa1, rd1, rfl, hext, hw1, hcs, hW1, hr1, hl1, hmr⟩
   · exact hI
 
 /-- A world that grows keeps its table `reached`. -/
@@ -993,6 +1009,7 @@ theorem materialize_ledger_physical {w : World} {A' : Annotations} {L : Limits}
         (ps.toFinset ∪ ((Ren.materialize ks a0).families ++ (Ren.materialize ks a0).reads).toFinset).card ≤ limit)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.materialize W heap id c ⦃ q =>
+      MaterialRun P A N limit W heap id c q ∧
       HeapExtends heap q.2 ∧ WfHeap nodes q.2 ∧ CellsSmall q.2 ∧
       (∃ W' t, Grown W W' ∧ q.1 = { W' with table := t, finished := W'.finished.set id true } ∧
         t.places = W'.table.places ∧ t.index = W'.table.index ∧
@@ -1037,6 +1054,7 @@ theorem materialize_ledger_physical {w : World} {A' : Annotations} {L : Limits}
   have hmc := cover a0 har (inverseSource_finished h.rep h.fams hπ' hcc hFc)
   let workU : Univ := {U with places := paid}
   have before : WorldLedger nodes P A N U heap1 heap W w wid ps T rs G paid images := h.withSlots prior
+  have source := hra
   obtain ⟨hrp, ⟨ts, hts, htf⟩, ⟨fs, hfs, hff⟩, ⟨rs', hrs, hrf⟩, hgl⟩ := hra
   have e1 := htf.length_eq
   have e2 := hff.length_eq
@@ -1053,14 +1071,14 @@ theorem materialize_ledger_physical {w : World} {A' : Annotations} {L : Limits}
       exact (List.getElem?_eq_some_iff.mp h3).1)
   have hrs0 : recSize a0 = a0.rep.size + a0.elems.length + 2 * a0.families.length +
       2 * a0.reads.length := rfl
-  refine spec_bind (rep_copy_spec hrp (by omega)) ?_
-  intro rep1 hrep1
-  refine spec_bind (idSet_copy_spec hts (by omega)) ?_
-  intro el1 hel1
-  refine spec_bind (places_in_spec h.rep.table hfs hff) ?_
-  intro fa1 hfa1
-  refine spec_bind (places_in_spec h.rep.table hrs hrf) ?_
-  intro rd1 hrd1
+  refine spec_bind (with_call (rep_copy_spec hrp (by omega))) ?_
+  rintro rep1 ⟨callrep1,hrep1⟩
+  refine spec_bind (with_call (idSet_copy_spec hts (by omega))) ?_
+  rintro el1 ⟨callel1,hel1⟩
+  refine spec_bind (with_call (places_in_spec h.rep.table hfs hff)) ?_
+  rintro fa1 ⟨callfa1,hfa1⟩
+  refine spec_bind (with_call (places_in_spec h.rep.table hrs hrf)) ?_
+  rintro rd1 ⟨callrd1,hrd1⟩
   rw [vec_index_ok hv, bind_ok]
   have hinc : ∀ s ∈ ks, Incomparable s.1 s.2 := fun s hs => by
     obtain ⟨dd, hcl'⟩ := swapsOk_class hok s hs
@@ -1071,7 +1089,7 @@ theorem materialize_ledger_physical {w : World} {A' : Annotations} {L : Limits}
     (a0 := a0) hv hks hinc ⟨hmc.1,destinations⟩ (by omega) W heap rep1 el1 fa1 rd1 (alloc.vec.Vec.len v)
     ⟨by rw [hn], heapExtends_refl _, hw, hcs, rfl, h.rep.renamer, before.ledger,
       by rw [hn, List.drop_length]; exact ⟨hrep1, ⟨ts, hel1, htf⟩, hfa1, hrd1⟩⟩) ?_
-  rintro y ⟨W', heap', rep', el', fa', rd', rfl, he, hw', hcs', hW', hr', hl', hmr⟩
+  rintro y ⟨moves,W', heap', rep', el', fa', rd', rfl, he, hw', hcs', hW', hr', hl', hmr⟩
   have h' : WorldRep nodes heap' W' w wid ps T := by
     rw [hW']; exact worldRep_renamer (worldRep_mono he h.rep) hr'
   have hG1 : Grown W W' := by rw [hW']; exact grown_renamer W _
@@ -1079,17 +1097,17 @@ theorem materialize_ledger_physical {w : World} {A' : Annotations} {L : Limits}
   obtain ⟨hfnM, hrnM⟩ := materialize_nodup ks hinc a0 (forall₂_places_nodup hnd0 hfs.2.1 hff)
     (forall₂_places_nodup hnd0 hrs.2.1 hrf)
   obtain ⟨hlf, hlr⟩ := materialize_lengths ks a0
-  refine spec_bind (world_ids_of_at hwe hw' h' (pl := alloc.vec.Vec.deref fa')
-    (by rw [deref_val]; exact hmr.2.2.1) hfnM prior (fun p mem => destinations p (List.mem_append_left _ mem)) headroom) ?_
-  rintro ⟨is, W2⟩ ⟨hG2, hren2, ps2, hps2, hpl2, hin2, h2', js, hjs, hjf⟩
+  refine spec_bind (with_call (world_ids_of_at hwe hw' h' (pl := alloc.vec.Vec.deref fa')
+    (by rw [deref_val]; exact hmr.2.2.1) hfnM prior (fun p mem => destinations p (List.mem_append_left _ mem)) headroom)) ?_
+  rintro ⟨is, W2⟩ ⟨familyIds, hG2, hren2, ps2, hps2, hpl2, hin2, h2', js, hjs, hjf⟩
   dsimp only at hG2 hren2 hps2 hpl2 hin2 h2' hjs hjf
   have hl2 : LedgerInv nodes P A N workU heap1 W2 heap' ps2 T rs G :=
     ledger_world hl' hren2 (grown_reached hG2)
       (fun σ hσ => (hin2 σ hσ).elim (hl'.places σ) (fun hm => destinations σ (List.mem_append_left _ hm)))
       h2'.table.2.1
-  refine spec_bind (world_ids_of_at hwe hw' h2' (pl := alloc.vec.Vec.deref rd')
-    (by rw [deref_val]; exact hmr.2.2.2) hrnM hl2.places (fun p mem => destinations p (List.mem_append_right _ mem)) headroom) ?_
-  rintro ⟨is1, W3⟩ ⟨hG3, hren3, ps3, hps3, hpl3, hin3, h3', js1, hjs1, hjf1⟩
+  refine spec_bind (with_call (world_ids_of_at hwe hw' h2' (pl := alloc.vec.Vec.deref rd')
+    (by rw [deref_val]; exact hmr.2.2.2) hrnM hl2.places (fun p mem => destinations p (List.mem_append_right _ mem)) headroom)) ?_
+  rintro ⟨is1, W3⟩ ⟨readIds, hG3, hren3, ps3, hps3, hpl3, hin3, h3', js1, hjs1, hjf1⟩
   dsimp only at hG3 hren3 hps3 hpl3 hin3 h3' hjs1 hjf1
   have hl3 : LedgerInv nodes P A N workU heap1 W3 heap' ps3 T rs G :=
     ledger_world hl2 hren3 (grown_reached hG3)
@@ -1125,7 +1143,15 @@ theorem materialize_ledger_physical {w : World} {A' : Annotations} {L : Limits}
         exact List.mem_toFinset.mpr (hps3.subset (List.mem_of_getElem? slot))
       · obtain ⟨j,_,slot⟩ := forall₂_mem_right_of hjf1 read
         exact List.mem_toFinset.mpr (List.mem_of_getElem? slot)
-  refine ⟨he, hw', hcs', ⟨W3, t, hG, rfl, htp, hti, ⟨_, htr⟩⟩, ps3, hps', ?_, hfin,
+  have cells := ledger_cells h.ledger hw (Dr := Dr) {hf with}
+  obtain ⟨p,_,hp,_⟩ := spec_imp_exists (placeTable_place_spec h.rep.table hπ)
+  have swaps := (h.rep.swapsLe id.val π v hπ hv).trans ((placeRep_path_lt hw hp).le.trans cells)
+  have slots : ps3.length ≤ limit := by
+    rw [← List.toFinset_card_of_nodup h3'.table.2.1,occupied]
+    exact capacity
+  refine ⟨⟨nodes,ps,ps3,v,r,a0,rep1,el1,fa1,rd1,W',rep',el',fa',rd',is,W2,is1,W3,_,hv,swaps,
+    hr,source,cells,initial,hfl0,hrl0,callrep1,callel1,callfa1,callrd1,moves,familyIds,readIds,
+    htid,ledger_cells hl' hw' (Dr := Dr) {hf with},slots,hrec'⟩,he, hw', hcs', ⟨W3, t, hG, rfl, htp, hti, ⟨_, htr⟩⟩, ps3, hps', ?_, hfin,
     ks,r,a0,π,hks,hr,?_,hπ,⟨id.val,_,hπ1,hfin,htid,hrec'⟩,occupied⟩
   · rw [occupied]
     refine ⟨?_, ledger_world hl3 rfl rfl hl3.places hl3.psNodup, ?_, ?_⟩
@@ -1248,7 +1274,7 @@ theorem materialize_ledger_slots {w : World} {A' : Annotations} {L : Limits}
     intro p mem
     exact (Finset.mem_union.mp mem).elim (fun old => h.ledger.places p (List.mem_toFinset.mp old))
       (fun image => images p (List.mem_toFinset.mp image))
-  · rintro q ⟨ext,wf,small,growth,out,pre,state,fin,ks,r,a0,raw,sw,rec,rep,slot,record,occupied⟩
+  · rintro q ⟨-,ext,wf,small,growth,out,pre,state,fin,ks,r,a0,raw,sw,rec,rep,slot,record,occupied⟩
     refine ⟨ext,wf,small,growth,out,pre,state.withSlots ?_,fin,raw,_,slot,record,occupied⟩
     intro p mem
     have inside := List.mem_toFinset.mpr mem

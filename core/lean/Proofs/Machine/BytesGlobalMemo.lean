@@ -33,21 +33,33 @@ theorem MemoHistory.keep {X} (history : MemoHistory W) (same : MemoKeep W X) :
   rw [same.1,same.2]
   exact history
 
-theorem memoNew (word : Usize.max = 2^64-1) {ctx kind rows depth}
-    (call : eval.query.world.World.new ctx kind rows depth = ok W) : MemoHistory W := by
+def CanonStart (W : eval.query.world.World) : Prop :=
+  ∃ first, KeyTable.new = ok first ∧ IndexHistory first first ∧
+    W.classes = first ∧ W.reached = first ∧ W.renamer.memo = first
+
+theorem memoNewWithCanon (word : Usize.max = 2^64-1) {ctx kind rows depth}
+    (call : eval.query.world.World.new ctx kind rows depth = ok W) : MemoHistory W ∧ CanonStart W := by
   unfold eval.query.world.World.new at call
   obtain ⟨b,-,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨request,-,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨places,-,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨first,new,call⟩ := (bind_eq_ok ..).mp call
-  obtain ⟨renamer,-,call⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨renamer,init,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨depths,-,call⟩ := (bind_eq_ok ..).mp call
   cases Result.ok_injective call
   obtain ⟨initial,eq,empty,wf⟩ := keyTable_new_ok
   cases Result.ok_injective (eq.symm.trans new)
   have path := indexHistory word eq .refl (by rw [empty]; simp)
+  unfold eval.query.canon.Renamer.new at init
+  rw [eq,bind_ok] at init
+  cases Result.ok_injective init
+  refine ⟨?_,first,eq,path,rfl,rfl,rfl⟩
   exact ⟨⟨wf,by change first.entries.val.length < nameLimit; rw [empty]; decide,
     path.2.1.room,wideRoomOf (by simp) (by decide)⟩,⟨first,eq,path⟩,by simp⟩
+
+theorem memoNew (word : Usize.max = 2^64-1) {ctx kind rows depth}
+    (call : eval.query.world.World.new ctx kind rows depth = ok W) : MemoHistory W :=
+  (memoNewWithCanon word call).1
 
 theorem MemoHistory.write (word : Usize.max = 2^64-1) {g : Globals}
     (history : MemoHistory W) (after : MemoSpace r.2.1)

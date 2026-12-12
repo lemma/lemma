@@ -88,7 +88,7 @@ theorem materialize_entry_origins {ctx : eval.context.Ctx} {wid : Bool} {P N U D
     (limit := Pid P A N) (by unfold S at room; omega)
     (fun ks a r sw stored rep => inverse_funds E state.rep state.fams run slots counts
       decided finished swaps slot source sw stored rep) room) ?_
-  · rintro q ⟨_,wfOut,_,⟨grown,table,growth,shape,_⟩,out,pre,ledger,_,ks,r,a,raw,_,_,_,stored,fin,places⟩
+  · rintro q ⟨-,_,wfOut,_,⟨grown,table,growth,shape,_⟩,out,pre,ledger,_,ks,r,a,raw,_,_,_,stored,fin,places⟩
     cases Option.some.inj (stored.symm.trans slot)
     have ctxOut : q.1.ctx = ctx := by
       obtain ⟨_,_,_,_,_,_,_,rfl,_⟩ := growth

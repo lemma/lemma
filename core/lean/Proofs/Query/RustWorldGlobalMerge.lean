@@ -159,16 +159,6 @@ def MergeInv (ps : List Place) (into0 add : List eval.query.world.Reached)
     q.1.val.length ≤ into0.length + q.2.2.val ∧
     ∀ a ρ, RdI ps q.1.val a ρ ↔ RdI ps into0 a ρ ∨ RdI ps (add.take q.2.2.val) a ρ
 
-theorem invariantHistory {S T : Type} (measure : S → Nat) (inv : S → Prop)
-    (post : T → Prop) (body : S → Result (ControlFlow S T)) (start : S)
-    (step : ∀ s, inv s → body s ⦃ r => match r with
-        | .done t => post t
-        | .cont u => inv u ∧ measure u < measure s ⦄)
-    (init : inv start) :
-    loop body start ⦃ t => Lemma.Machine.History body (fun z _ => inv z) start t ∧ post t ⦄ :=
-  Lemma.Machine.history measure inv post body _ start
-    (fun s h => spec_mono (step s h) (fun _ valid => ⟨h,valid⟩)) init
-
 /-- **`World::merge`**: the states of both lists, one per instance, each reading places of the
 table, the states of an instance reading together what those of both lists read. -/
 theorem merge_trace {ps : List Place} (into : alloc.vec.Vec eval.query.world.Reached)

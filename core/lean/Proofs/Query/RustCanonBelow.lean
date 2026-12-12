@@ -286,20 +286,35 @@ theorem unseen_lt {seen : eval.table.KeyTable} {j : Nat} (hu : unseenAt seen j =
     (fun x hx => by simp [hx]) hu (by simp) _ hj
   omega
 
+abbrev BelowTrace (h : eval.heap.Heap) (R : Key) (id : Nat) (pre : alloc.vec.Vec eval.heap.Seg)
+    (first : eval.table.KeyTable) :=
+  Lemma.Machine.History (fun (t,p,n,b) =>
+    eval.query.canon.all_below_loop.body h.cells h.ids h.words h.dims h.rows h.args
+      h.enclosings h.types h.index h.lookups h.lookup_of pre t p n b)
+    (fun z _ => Lemma.Machine.Inserts first z.1 ∧ BelowInv h R id z)
+
+def BelowRun (h : eval.heap.Heap) (id root : Usize) (R : Key) (b : Bool) : Prop :=
+  ∃ pre first added seen, ∃ p n : alloc.vec.Vec Usize, ∃ keep,
+    eval.cells.path_segments h root = ok pre ∧ eval.table.KeyTable.new = ok first ∧
+    first.insert (id,0#usize,0#usize) 0#usize = ok (added,seen) ∧
+    p.val = [id] ∧ n.val = [0#usize] ∧ BelowTrace h R id.val pre first (seen,p,n,keep) b
+
 /-- The search of `all_below`. -/
 theorem all_below_loop_spec (hw : WfHeap nodes heap) {id : Nat} (hs : Stands nodes heap id)
     {R : Key} (pre : alloc.vec.Vec eval.heap.Seg) (hpre : List.Forall₂ SegRep pre.val R)
     (hroomK : KidsFit heap (id + 1) 0)
     (seen : eval.table.KeyTable) (path next : alloc.vec.Vec Usize) (ok1 : Bool)
+    {first : eval.table.KeyTable} (inserts : Lemma.Machine.Inserts first seen)
     (hinv : BelowInv heap R id (seen, path, next, ok1)) :
     eval.query.canon.all_below_loop heap.cells heap.ids heap.words heap.dims heap.rows heap.args
       heap.enclosings heap.types heap.index heap.lookups heap.lookup_of pre seen path next ok1
-      ⦃ b => (b = true ↔ AllBelow heap R id) ⦄ := by
+      ⦃ b => BelowTrace heap R id pre first (seen,path,next,ok1) b ∧ (b = true ↔ AllBelow heap R id) ⦄ := by
   unfold eval.query.canon.all_below_loop
   have hid : id < heap.cells.val.length := stands_lt hs
   have hcap : heap.cells.val.length ≤ Usize.max := heap.cells.property
-  apply loop.spec_decr_nat (measure := belowMeasure heap) (inv := BelowInv heap R id)
-  · rintro ⟨seen, P, N, ok1⟩ hinv
+  apply QueryWorld.invariantHistory (measure := belowMeasure heap)
+    (inv := fun z => Lemma.Machine.Inserts first z.1 ∧ BelowInv heap R id z)
+  · rintro ⟨seen, P, N, ok1⟩ ⟨prior,hinv⟩
     unfold eval.query.canon.all_below_loop.body
     obtain ⟨hwk, hseen, hent, hidS, ⟨fs, hP, hN, hhd, hB, hfr, hcl⟩, hok, hnok⟩ := hinv
     simp only at hwk hseen hent hidS hP hN hhd hB hfr hcl hok hnok
@@ -397,7 +412,7 @@ theorem all_below_loop_spec (hw : WfHeap nodes heap) {id : Nat} (hs : Stands nod
         have hNs : (N.set i i2).val.map (·.val) = pre0.map (·.2) ++ [k + 1] := by
           rw [set_last_map i i2 (show N.val.map (·.val) = pre0.map (·.2) ++ [k] by rw [hN]; simp)
             (by simpa using hi'), hi2v]
-        refine spec_bind (insert_spec' seen (kid, 0#usize, 0#usize) 0#usize hwk ?_) ?_
+        refine spec_bind (QueryWorld.with_call (insert_spec' seen (kid, 0#usize, 0#usize) 0#usize hwk ?_)) ?_
         · intro hnew
           have h0 : keyGet seen kid.val 0 0 = none :=
             (keyGet_none_iff seen (kid, 0#usize, 0#usize)).mpr hnew
@@ -407,7 +422,7 @@ theorem all_below_loop_spec (hw : WfHeap nodes heap) {id : Nat} (hs : Stands nod
             rfl
           have := unseen_lt hu hkidN
           omega
-        rintro ⟨b2, seen1⟩ ⟨hins, hwk1⟩
+        rintro ⟨b2, seen1⟩ ⟨insert,hins, hwk1⟩
         obtain ⟨hb2, hu1, hl1⟩ := seen_insert hins
         simp only at hb2 hu1 hl1
         simp only [uncurry_apply_pair]
@@ -471,7 +486,7 @@ theorem all_below_loop_spec (hw : WfHeap nodes heap) {id : Nat} (hs : Stands nod
             (fun j hj => by rw [hfun]; simp [hj]) hbk hkid1 _ hkidN
           rw [hbk] at hl1
           simp only [↓reduceIte] at hl1
-          refine ⟨⟨hwk1, ?_, ?_, hmono id hidS,
+          refine ⟨prior.step insert,⟨hwk1, ?_, ?_, hmono id hidS,
             ⟨pre0 ++ [(t, k + 1)] ++ [(kid.val, 0)], hP2m, hN2m, Or.inr hhead2, hB2, ?_, ?_⟩,
             ?_, ?_⟩, ?_⟩
           · intro j hj
@@ -538,7 +553,7 @@ theorem all_below_loop_spec (hw : WfHeap nodes heap) {id : Nat} (hs : Stands nod
           simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
           rw [hbk] at hl1
           simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at hl1
-          refine ⟨⟨hwk1, by rw [hsame]; exact hseen, by rw [hsame, hl1]; exact hent,
+          refine ⟨prior.step insert,⟨hwk1, by rw [hsame]; exact hseen, by rw [hsame, hl1]; exact hent,
             by rw [hsame]; exact hidS, ⟨pre0 ++ [(t, k + 1)], ?_, ?_, ?_, ?_, ?_, ?_⟩,
             fun _ => by rw [hsame]; exact hib, fun h => absurd h (by simp)⟩, ?_⟩
           · rw [hP]; simp
@@ -595,7 +610,7 @@ theorem all_below_loop_spec (hw : WfHeap nodes heap) {id : Nat} (hs : Stands nod
           intro f hf
           have hpw' : (pre0.map (·.1) ++ [t]).Pairwise (fun x y => y < x) := by simpa using hpw
           exact (List.pairwise_append.mp hpw').2.2 f.1 (List.mem_map_of_mem hf) t (by simp)
-        refine ⟨⟨hwk, hseen, hent, hidS, ⟨pre0, hP3m, hN3m, ?_, bchain_init hB,
+        refine ⟨prior,⟨hwk, hseen, hent, hidS, ⟨pre0, hP3m, hN3m, ?_, bchain_init hB,
           fun f hf => hfr f (by simp [hf]), ?_⟩, fun _ => hib, fun h => absurd h (by simp)⟩, ?_⟩
         · rcases List.eq_nil_or_concat pre0 with rfl | ⟨pre2, f, hpre⟩
           · exact Or.inl rfl
@@ -622,7 +637,7 @@ theorem all_below_loop_spec (hw : WfHeap nodes heap) {id : Nat} (hs : Stands nod
             rw [hP3m, hN3m, zip_map_fst_snd, hP3l]
           rw [hm3, hmeas0, hk_eq, Nat.sub_self]
           omega
-  · exact hinv
+  · exact ⟨inserts,hinv⟩
 
 end Loop
 
@@ -633,17 +648,17 @@ theorem all_below_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) (id root : Usize) (hs : Stands nodes heap id.val) {R : Key}
     (hR : PathRep heap root.val R)
     (hroomK : KidsFit heap (id.val + 1) 0) :
-    eval.query.canon.all_below heap id root ⦃ b => (b = true ↔ AllBelow heap R id.val) ⦄ := by
+    eval.query.canon.all_below heap id root ⦃ b => BelowRun heap id root R b ∧ (b = true ↔ AllBelow heap R id.val) ⦄ := by
   unfold eval.query.canon.all_below
-  refine spec_bind (Encode.path_segments_spec heap hw root R hR) ?_
-  rintro pre ⟨hpre, -⟩
+  refine spec_bind (QueryWorld.with_call (Encode.path_segments_spec heap hw root R hR)) ?_
+  rintro pre ⟨segments,hpre, -⟩
   obtain ⟨seen, hseen, hse, hwk⟩ := spec_imp_exists new_spec
   rw [hseen, bind_ok]
   have hid : id.val < heap.cells.val.length := stands_lt hs
   have hcap : heap.cells.val.length ≤ Usize.max := heap.cells.property
-  refine spec_bind (insert_spec' seen (id, 0#usize, 0#usize) 0#usize hwk
-    (fun _ => by rw [hse]; simp; omega)) ?_
-  rintro ⟨b0, seen1⟩ ⟨hins, hwk1⟩
+  refine spec_bind (QueryWorld.with_call (insert_spec' seen (id, 0#usize, 0#usize) 0#usize hwk
+    (fun _ => by rw [hse]; simp; omega))) ?_
+  rintro ⟨b0, seen1⟩ ⟨insert,hins, hwk1⟩
   obtain ⟨-, hu1, hl1⟩ := seen_insert hins
   simp only at hu1 hl1
   simp only [uncurry_apply_pair]
@@ -710,7 +725,11 @@ theorem all_below_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       dsimp only
       exact (spec_ok _).mpr (iff_of_true rfl (instBelow_not hc (by simp [cellKind])))
   intro ok1 hok1
-  exact all_below_loop_spec hw hs pre hpre hroomK seen1 P N ok1 (hinv ok1 hok1)
+  refine spec_mono (all_below_loop_spec hw hs pre hpre hroomK seen1 P N ok1
+    (.step .refl insert) (hinv ok1 hok1)) ?_
+  rintro b ⟨run,result⟩
+  exact ⟨⟨pre,seen,b0,seen1,P,N,ok1,segments,hseen,insert,
+    by simp [hP,alloc.vec.Vec.new],by simp [hN,alloc.vec.Vec.new],run⟩,result⟩
 
 /-! ## `AllBelow` and `oP (Below R R)`
 

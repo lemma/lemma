@@ -231,4 +231,16 @@ theorem world_id_pending_spec {nodes : List ir.program.Node} {heap : eval.heap.H
   rintro ⟨rfl,rfl⟩ ⟨n,hf⟩
   exact (Nat.not_lt_of_ge (stop n hf.1)) hf.2.1
 
+open Lemma.Link.HeapSpec Lemma.Link.RoomLedger
+
+/-- The ledger of a world on a grown heap whose ledger holds there. -/
+theorem worldLedger_heap {nodes : List ir.program.Node} {P : Program} {A : Annotations} {N : Nat}
+    {U : Univ} {heap1 : eval.heap.Heap} {images : Set Place} {w : World} {wid : Bool} {W : eval.query.world.World}
+    {heap heap' : eval.heap.Heap} {ps : List Place} {T : List Key} {rs : Runs}
+    {ob ob' : List SObj} (h : WorldLedger nodes P A N U heap1 heap W w wid ps T rs ob U.places images)
+    (he : HeapExtends heap heap') (hl : LedgerInv nodes P A N U heap1 W heap' ps T rs ob') :
+    WorldLedger nodes P A N U heap1 heap' W w wid ps T rs ob' U.places images :=
+  ⟨worldRep_mono he h.rep, hl, decCover_grown h.mat he (List.prefix_refl _) (grown_refl W),
+    famInv_mono h.fams h.rep.finishedLen he (List.prefix_refl _)⟩
+
 end Lemma.Link.QueryWorld

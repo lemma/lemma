@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesCanon
 public import Proofs.Machine.BytesGraphUnits
 public import Proofs.Machine.BytesWorld
 public import Proofs.Machine.BytesChildBatches
@@ -142,6 +143,8 @@ def TurnSpace (first : KeyTable) (units : TourUnits) (leads : Slice Bool)
           V.global_steps h' k path chs.deref {gw with own := v} out =
             ok (status,X,h'',(tourBuffers r).1,(tourBuffers r).2) ∧
           CanonPath V h' k path chs.deref {gw with own := v} out
+            (status,X,h'',(tourBuffers r).1,(tourBuffers r).2) ∧
+          CanonResult RootStorage AliasStorage V h' k path chs.deref {gw with own := v} out
             (status,X,h'',(tourBuffers r).1,(tourBuffers r).2))
 
 theorem turnSpace (word : Usize.max = 2 ^ 64 - 1) (new : KeyTable.new = ok first)
@@ -157,7 +160,7 @@ theorem turnSpace (word : Usize.max = 2 ^ 64 - 1) (new : KeyTable.new = ok first
     exact ⟨prev,by rw [next.1]; exact prev,.inr ⟨i,initial,.Err q,V,h',mine,atI,fresh,call,work,
       fun _ eq => by cases eq⟩⟩
   | Ok chs =>
-    obtain ⟨path,v,status,X,h'',inst,push,steps,batch⟩ := next
+    obtain ⟨path,v,status,X,h'',inst,push,steps,canonRun,batch⟩ := next
     have copies : Copies chs := by
       obtain ⟨-,h1,site,Y,h2,sizes,d,empty,status,Z,h3,apps,-,-,-,-,-,-,-,-,rest⟩ := work
       cases status with
@@ -171,8 +174,14 @@ theorem turnSpace (word : Usize.max = 2 ^ 64 - 1) (new : KeyTable.new = ok first
           cases eq
           exact built
     obtain ⟨after,cs⟩ := batchSpace word new limits prev work.1 copies batch
+    have sources : Sources chs.deref := by
+      obtain ⟨places,bound,-,all,-⟩ := batch.ids
+      intro x mem
+      have inside : x ∈ chs.val := by simpa [alloc.vec.Vec.deref] using mem
+      exact ⟨⟨places,bound.trans limits.places,all x inside⟩,(cs.2 x inside).2⟩
     exact ⟨prev,after,.inr ⟨i,initial,.Ok chs,V,h',mine,atI,fresh,call,work,
-      fun _ eq => by cases eq; exact ⟨destination cs.1 cs.2,path,v,status,X,h'',inst,push,steps,canonPath steps⟩⟩⟩
+      fun _ eq => by cases eq; exact ⟨destination cs.1 cs.2,path,v,status,X,h'',inst,push,steps,canonPath steps,
+        canonStorage word sources canonRun⟩⟩⟩
 
 abbrev TourStorage (first : KeyTable) (units : TourUnits) (leads : Slice Bool) :=
   History (fun (W,h,gw,out,k) => eval.query.world.World.global_walk_loop.body units leads W h gw out k)

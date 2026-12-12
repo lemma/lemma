@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.CanonVisit
 public import Proofs.Query.RoomLedgerCanonPrefix
 
 /-! The room of the canonical places, route B, layer 3 (rd-run-7): `World::root_reached`,
@@ -69,6 +70,7 @@ def WalkLedger (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N
     RequestRep heap ctx.request w.ctx.req → WfHeap nodes heap → CellsSmall heap →
     WorldLedger nodes P A N U heap1 heap W w wid ps T rs ob U.places images → PathRep heap root.val R → Wk R → guard T ps →
     eval.query.world.World.walk W heap root false ⦃ r =>
+      (P.queryRoom A N ≤ roomCap → RootRun W heap root r) ∧
       HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ CellsSmall r.2.2 ∧
       r.2.1.ctx = W.ctx ∧ KeepsF W r.2.1 ∧
       r.2.1.classes = W.classes ∧ r.2.1.reached = W.reached ∧
@@ -152,15 +154,6 @@ section Parts
 
 variable {nodes : List ir.program.Node} {P : Program} {A : Annotations} {N : Nat} {U : Univ}
   {heap1 : eval.heap.Heap}
-
-/-- The ledger of a world on a grown heap whose ledger holds there. -/
-theorem worldLedger_heap {images : Set Place} {w : World} {wid : Bool} {W : eval.query.world.World}
-    {heap heap' : eval.heap.Heap} {ps : List Place} {T : List Key} {rs : Runs}
-    {ob ob' : List SObj} (h : WorldLedger nodes P A N U heap1 heap W w wid ps T rs ob U.places images)
-    (he : HeapExtends heap heap') (hl : LedgerInv nodes P A N U heap1 W heap' ps T rs ob') :
-    WorldLedger nodes P A N U heap1 heap' W w wid ps T rs ob' U.places images :=
-  ⟨worldRep_mono he h.rep, hl, decCover_grown h.mat he (List.prefix_refl _) (grown_refl W),
-    famInv_mono h.fams h.rep.finishedLen he (List.prefix_refl _)⟩
 
 /-- The subobjects of an inverse swap remain paid when more roots are met. -/
 theorem RecCover.extendMemo {T T' : List Key} (pre : T <+: T') {K R R' a}
@@ -305,6 +298,7 @@ theorem root_reached_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
     (cached : ∀ T R ps, slots T R ps ps := by intros; exact List.prefix_refl _)
     (fund : guard T ps := by trivial) :
     eval.query.world.World.root_reached W heap root dd ⦃ r =>
+      (P.queryRoom A N ≤ roomCap → ReachTrace RootRun W heap root dd) ∧ ReachWrite W r.2.1 root ∧
       HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ CellsSmall r.2.2 ∧
       r.2.1.ctx = W.ctx ∧ KeepsF W r.2.1 ∧ r.2.1.classes = W.classes ∧
       ∃ ps' ob', slots T R ps ps' ∧ WorldLedger nodes P A N U heap1 r.2.2 r.2.1 w wid ps' T rs ob' U.places images ∧
@@ -314,12 +308,12 @@ theorem root_reached_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
   have hL := ledger_load h.ledger hw hf
   unfold wlR at hL
   unfold eval.query.world.World.root_reached
-  refine spec_bind (get_spec W.reached (root, 0#usize, 0#usize) h.rep.reached.1) ?_
-  intro o ho
+  refine spec_bind (with_call (get_spec W.reached (root, 0#usize, 0#usize) h.rep.reached.1)) ?_
+  rintro o ⟨lookup,ho⟩
   cases o with
   | some x =>
     rw [spec_ok]
-    refine ⟨heapExtends_refl _, hw, hcs, rfl, keepsF_refl W, rfl, ps, ob, cached T R ps,
+    refine ⟨fun _ => .inl ⟨x,lookup⟩,.inl rfl,heapExtends_refl _, hw, hcs, rfl, keepsF_refl W, rfl, ps, ob, cached T R ps,
       h, ?_⟩
     have hk : keyGet W.reached root.val 0 0 = some x.val := by simpa using ho.symm
     obtain ⟨-, -, hx1, R', dd', hR', hs', hiff⟩ := h.rep.reached.2 _ _ _ _ hk
@@ -341,16 +335,21 @@ theorem root_reached_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
     rw [hmk, bind_ok]
     obtain ⟨os, hl1⟩ := ledger_inst h.ledger hw1 hext1 htgt (Or.inr hinst) hlen1 hnew1
     have h1 := worldLedger_heap h hext1 hl1
-    step with hwalk W heap2 ps T rs (ob ++ os) root R rfl (gv_requestRep_ext hext1 hreq) hw1
-      (hsm1 hcs) h1 (pathRep_mono hext1 hp) hWk fund as
-      ⟨r, W1, heap3, hext2, hw2, hcs2, hctx, hkp, hcls, hrch, ps', ob', hps', h2, hres⟩
+    step with (with_call (hwalk W heap2 ps T rs (ob ++ os) root R rfl (gv_requestRep_ext hext1 hreq) hw1
+      (hsm1 hcs) h1 (pathRep_mono hext1 hp) hWk fund)) as
+      ⟨r, W1, heap3, walkCall,walkRun,hext2, hw2, hcs2, hctx, hkp, hcls, hrch, ps', ob', hps', h2, hres⟩
+    have trace : P.queryRoom A N ≤ roomCap → ReachTrace RootRun W heap root dd := by
+      intro plan
+      obtain ⟨segs,-,paid,-⟩ := spec_imp_exists (segmentSpace hw1 (pathRep_mono hext1 hp)
+        (cells_budget plan (ledger_cells hl1 hw1 hf.toStaticFits)))
+      exact .inr ⟨lookup,target,heap2,_,segs,hmk,walkCall,paid,walkRun plan⟩
     have hL2 := ledger_load h2.ledger hw2 hf
     unfold wlR at hL2
     cases r with
     | Err q =>
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      exact ⟨heapExtends_trans hext1 hext2, hw2, hcs2, hctx, hkp, hcls, ps', ob', hps', h2,
+      exact ⟨trace,.inl hrch,heapExtends_trans hext1 hext2, hw2, hcs2, hctx, hkp, hcls, ps', ob', hps', h2,
         hres⟩
     | Ok val =>
       rw [branch_ok', bind_ok]
@@ -379,12 +378,14 @@ theorem root_reached_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
       by_cases hf' : (∃ s ∈ states.val, s.«instance» = target)
       · have hd : decide (∃ s ∈ states.val, s.«instance» = target) = true := decide_eq_true hf'
         simp only [hd, ↓reduceIte]
-        refine spec_bind (spec_and (reached_insert hR2 hp2 hdd 1#usize (by simp)
+        refine spec_bind (with_call (spec_and (reached_insert hR2 hp2 hdd 1#usize (by simp)
           (by simp [← hiff, hf']) hroom2)
-          (insert_spec W1.reached _ 1#usize hR2.1 (fun _ => hroom2))) ?_
-        rintro ⟨added, kt3⟩ ⟨⟨hkt3, -⟩, hins, -⟩
+          (insert_spec W1.reached _ 1#usize hR2.1 (fun _ => hroom2)))) ?_
+        rintro ⟨added, kt3⟩ ⟨inserted,⟨hkt3, -⟩, hins, -⟩
         refine (spec_ok _).mpr ?_
-        refine ⟨hext12, hw2, hcs2, hctx,
+        have write : TableWrite W.reached kt3 (root,0#usize,0#usize) 1#usize :=
+          ⟨added,by rw [← hrch]; exact inserted⟩
+        refine ⟨trace,.inr ⟨_,write⟩,hext12, hw2, hcs2, hctx,
           keepsF_trans hkp (keepsF_same rfl rfl rfl rfl rfl rfl rfl rfl),
           hcls, ps', ob', hps', ⟨worldRep_reached h2.rep hkt3,
             ledger_reached h2.ledger hp2 hRU hins, h2.mat, famInv_same h2.fams rfl rfl rfl⟩, ?_⟩
@@ -392,12 +393,14 @@ theorem root_reached_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
         rw [decide_eq_true (hiff.mp hf')]
       · have hd : decide (∃ s ∈ states.val, s.«instance» = target) = false := decide_eq_false hf'
         simp only [hd, Bool.false_eq_true, ↓reduceIte]
-        refine spec_bind (spec_and (reached_insert hR2 hp2 hdd 0#usize (by simp)
+        refine spec_bind (with_call (spec_and (reached_insert hR2 hp2 hdd 0#usize (by simp)
           (by simp only [← hiff]; simp [hf']) hroom2)
-          (insert_spec W1.reached _ 0#usize hR2.1 (fun _ => hroom2))) ?_
-        rintro ⟨added, kt3⟩ ⟨⟨hkt3, -⟩, hins, -⟩
+          (insert_spec W1.reached _ 0#usize hR2.1 (fun _ => hroom2)))) ?_
+        rintro ⟨added, kt3⟩ ⟨inserted,⟨hkt3, -⟩, hins, -⟩
         refine (spec_ok _).mpr ?_
-        refine ⟨hext12, hw2, hcs2, hctx,
+        have write : TableWrite W.reached kt3 (root,0#usize,0#usize) 0#usize :=
+          ⟨added,by rw [← hrch]; exact inserted⟩
+        refine ⟨trace,.inr ⟨_,write⟩,hext12, hw2, hcs2, hctx,
           keepsF_trans hkp (keepsF_same rfl rfl rfl rfl rfl rfl rfl rfl),
           hcls, ps', ob', hps', ⟨worldRep_reached h2.rep hkt3,
             ledger_reached h2.ledger hp2 hRU hins, h2.mat, famInv_same h2.fams rfl rfl rfl⟩, ?_⟩
@@ -427,6 +430,7 @@ theorem class_root_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
     (cached : ∀ T R ps, slots T R ps ps := by intros; exact List.prefix_refl _)
     (fund : guard T ps := by trivial) :
     eval.query.world.World.class_root W heap root ⦃ r =>
+      (P.queryRoom A N ≤ roomCap → ClassTrace RootRun W heap root) ∧
       HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ CellsSmall r.2.2 ∧
       r.2.1.ctx = W.ctx ∧ KeepsF W r.2.1 ∧
       ∃ ps' ob', slots T R ps ps' ∧
@@ -442,15 +446,16 @@ theorem class_root_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
   unfold eval.query.world.World.class_root
   have hRl : R.length < heap.cells.val.length :=
     lt_of_le_of_lt (QueryCanon.pathRep_length_le hw hp) hp.lt
-  refine spec_bind (spec_and (zero_to_one_new_spec heap hw root R hp (by omega))
-    (zero_to_one_small_spec heap hw root R hp (by omega))) ?_
-  rintro ⟨one, heap2⟩ ⟨⟨hext1, hw1, hone, -, -, hnp⟩, -, -, -, -, hsm1⟩
+  refine spec_bind (with_call (spec_and (zero_to_one_new_spec heap hw root R hp (by omega))
+    (zero_to_one_small_spec heap hw root R hp (by omega)))) ?_
+  rintro ⟨one, heap2⟩ ⟨zeroCall,⟨hext1, hw1, hone, -, -, hnp⟩, -, -, -, -, hsm1⟩
   simp only [uncurry_apply_pair] at hext1 hw1 hone hnp hsm1 ⊢
   rw [map_zeroToOne] at hone hnp
   obtain ⟨ks, -, hl1⟩ := ledger_newPrefixesR h.ledger hw1 hext1 hnp
     (fun k' hk' _ => Or.inr (hz k' hk'))
   have h1 := worldLedger_heap h hext1 hl1
-  step with hsite heap2 one (Demand.zeroToOne R) hw1 hone as ⟨o, ho, hol⟩
+  refine spec_bind (with_call (hsite heap2 one (Demand.zeroToOne R) hw1 hone)) ?_
+  rintro o ⟨siteCall,ho,hol⟩
   cases o with
   | none =>
     exfalso
@@ -459,10 +464,25 @@ theorem class_root_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
   | some d =>
     have hdd : w.ctx.evidence.site (Demand.zeroToOne R) = some d.val := by simpa using ho.symm
     have hp1 := pathRep_mono hext1 hp
-    step with key_rows_spec heap2 hw1 root R hp1 as ⟨rows, hrows⟩
-    step with root_reached_ledger_spec hn hf hw1 (hsm1 hcs) hwalk (gv_requestRep_ext hext1 hreq)
-      h1 hp1 hdd (hol d rfl) hWk (hinst d.val hdd) hRU hroom cached fund as
-      ⟨r, W1, heap3, hext2, hw2, hcs2, hctx, hkp, hcls, ps', ob', hps', h2, hres⟩
+    refine spec_bind (with_call (key_rows_spec heap2 hw1 root R hp1)) ?_
+    rintro rows ⟨rowCall,hrows⟩
+    step with (with_call (root_reached_ledger_spec hn hf hw1 (hsm1 hcs) hwalk (gv_requestRep_ext hext1 hreq)
+      h1 hp1 hdd (hol d rfl) hWk (hinst d.val hdd) hRU hroom cached fund)) as
+      ⟨r, W1, heap3, reachCall,reachTrace,write,hext2, hw2, hcs2, hctx, hkp, hcls, ps', ob', hps', h2, hres⟩
+    have before := (length_le_card_rel h.ledger.reachedNodup h.ledger.reached
+      fun _ _ _ _ _ a b => reachRel_inj hw a b).trans (h.ledger.reachedCard.trans hf.reached)
+    have after := (length_le_card_rel h2.ledger.reachedNodup h2.ledger.reached
+      fun _ _ _ _ _ a b => reachRel_inj hw2 a b).trans (h2.ledger.reachedCard.trans hf.reached)
+    rw [tableKeys_length] at before after
+    have trace (plan : P.queryRoom A N ≤ roomCap) (classes : ClassWrite W1 root d rows r) :
+        ClassTrace RootRun W heap root := by
+      have count := cells_budget plan (ledger_cells hl1 hw1 hf.toStaticFits)
+      obtain ⟨v,-,siteSpace,-⟩ := spec_imp_exists (segmentSpace hw1 hone count)
+      obtain ⟨u,-,rowSpace,-⟩ := spec_imp_exists (segmentSpace hw1 hp1 count)
+      exact ⟨one,heap2,d,rows,_,v,u,normalized hw hp
+        (cells_budget plan (ledger_cells h.ledger hw hf.toStaticFits)) zeroCall,
+        siteCall,siteSpace,rowCall,rowSpace,reachCall,reachTrace plan,write,hcls,
+        classIndex plan before,classIndex plan after,classIndex plan (h.rep.classes.2.1.trans h.ledger.roots),classes⟩
     have hext12 := heapExtends_trans hext1 hext2
     have hL2 := ledger_load h2.ledger hw2 hf
     unfold wlR at hL2
@@ -470,7 +490,7 @@ theorem class_root_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
     | Err q =>
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      exact ⟨hext12, hw2, hcs2, hctx, hkp, ps', ob', hps', h2, hres⟩
+      exact ⟨fun plan => trace plan trivial,hext12, hw2, hcs2, hctx, hkp, ps', ob', hps', h2, hres⟩
     | Ok val =>
       simp only at hres
       subst hres
@@ -490,24 +510,28 @@ theorem class_root_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
       have hroomT : T.length + 2 ≤ Usize.max := by omega
       by_cases hR : Ren.Reached w R d.val
       · simp only [decide_eq_true hR, ↓reduceIte, bind_ok]
-        step with classes_insert hcl2 hp2 (hkey 1#usize (by simp [hR]) (by simp)) hroomT as
-          ⟨added, kt, hkt, hget⟩
-        refine spec_bind hget ?_
-        rintro o ⟨x, rfl, hx⟩
+        step with (with_call (classes_insert hcl2 hp2 (hkey 1#usize (by simp [hR]) (by simp)) hroomT)) as
+          ⟨added, kt, inserted, hkt, hget⟩
+        refine spec_bind (with_call hget) ?_
+        rintro o ⟨found,x, rfl, hx⟩
         simp only [spec_ok]
-        exact ⟨hext12, hw2, hcs2, hctx,
+        exact ⟨fun plan => trace plan (by
+          simp only [ClassWrite,decide_eq_true hR,↓reduceIte]
+          exact ⟨kt,x,⟨added,inserted⟩,classIndex plan (hkt.2.1.trans hT),found⟩),hext12, hw2, hcs2, hctx,
           keepsF_trans hkp (keepsF_same rfl rfl rfl rfl rfl rfl rfl rfl), ps', ob', hps',
           ⟨worldRep_classes h2.rep hkt, ledger_roots (ledger_classes h2.ledger kt) hT (ins_prefix w T R) hrc hRc,
             h2.mat.extendMemo (ins_prefix w T R),
             famInv_same h2.fams rfl rfl rfl⟩,
           hx⟩
       · simp only [decide_eq_false hR, Bool.false_eq_true, ↓reduceIte, bind_ok]
-        step with classes_insert hcl2 hp2 (hkey 0#usize (by simp [hR]) (by simp)) hroomT as
-          ⟨added, kt, hkt, hget⟩
-        refine spec_bind hget ?_
-        rintro o ⟨x, rfl, hx⟩
+        step with (with_call (classes_insert hcl2 hp2 (hkey 0#usize (by simp [hR]) (by simp)) hroomT)) as
+          ⟨added, kt, inserted, hkt, hget⟩
+        refine spec_bind (with_call hget) ?_
+        rintro o ⟨found,x, rfl, hx⟩
         simp only [spec_ok]
-        exact ⟨hext12, hw2, hcs2, hctx,
+        exact ⟨fun plan => trace plan (by
+          simp only [ClassWrite,decide_eq_false hR, Bool.false_eq_true,↓reduceIte]
+          exact ⟨kt,x,⟨added,inserted⟩,classIndex plan (hkt.2.1.trans hT),found⟩),hext12, hw2, hcs2, hctx,
           keepsF_trans hkp (keepsF_same rfl rfl rfl rfl rfl rfl rfl rfl), ps', ob', hps',
           ⟨worldRep_classes h2.rep hkt, ledger_roots (ledger_classes h2.ledger kt) hT (ins_prefix w T R) hrc hRc,
             h2.mat.extendMemo (ins_prefix w T R),
@@ -678,6 +702,7 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
       W.ctx.tables W.ctx.request W.kind W.rows_limit W.depth_limit W.table W.canon W.swaps
       W.finished W.waiting W.asked W.wanted W.runs W.gives W.classes W.reached W.renamer W.depths
       W.globals W.global_sets heap cur swaps start true ⦃ r =>
+      (P.queryRoom A N ≤ roomCap → Visit RootRun (RenameRun P A N) (ctup W heap cur swaps start true)) ∧
       match r with
       | .done y => CPostL nodes P A N U heap1 w wid G ρ id W0 heap0 ps0 initial rs y
       | .cont x' => (∃ W' heap' cur' swaps' start' more', x' = ctup W' heap' cur' swaps' start' more' ∧
@@ -692,9 +717,9 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
   have hS1 := Hcells_le_S (P := P) (A := A) (N := N)
   unfold eval.query.world.World.canonicalize_loop.body
   simp only [↓reduceIte]
-  step with gv_frame_instance hcur.1 as ⟨i4, hi4⟩
-  step with gv_instance_path hi4 as ⟨path, hpath⟩
-  step with Encode.path_segments_spec heap hw path _ hpath as ⟨segs, hsegs, hsegl⟩
+  step with (with_call (gv_frame_instance hcur.1)) as ⟨i4, frameCall, hi4⟩
+  step with (with_call (gv_instance_path hi4)) as ⟨path, pathCall, hpath⟩
+  step with (with_call (Encode.path_segments_spec heap hw path _ hpath)) as ⟨segs, segments, hsegs, hsegl⟩
   have hpl : (Place.path π).length < heap.cells.val.length :=
     lt_of_le_of_lt (pathRep_length_le hw hpath) hpath.lt
   obtain ⟨i5, hi5, hi5v⟩ := usize_add_ok (x := start) (y := 1#usize) (by simp; omega)
@@ -702,14 +727,21 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
   have hi5' : i5.val = start.val + 1 := by simpa using hi5v
   have hsegs' : List.Forall₂ SegRep (alloc.vec.Vec.deref segs).val (Place.path π) := by
     simpa [alloc.vec.Vec.deref] using hsegs
-  step with first_root_spec hsegs' i5 as ⟨o, hsome, hnone⟩
+  step with (with_call (first_root_spec hsegs' i5)) as ⟨o, firstCall, hsome, hnone⟩
   have hmeas : cmeasure nodes (ctup W heap cur swaps start true) =
       (Place.path π).length + 1 - start.val := by
     simp only [cmeasure, ctup, ↓reduceIte, pathLen_eq hcur]
+  have cells := ledger_cells h.ledger hw hf.toStaticFits
+  have swapCount := hsw.length_eq
+  have room (plan : P.queryRoom A N ≤ roomCap) : Lemma.Machine.GraphRoom swaps.val.length 16 := by
+    have := cells_budget plan cells
+    exact Lemma.Machine.graphRoom (by unfold Lemma.Link.VecFits Lemma.Link.isizeMax; omega) (by decide)
   cases o with
   | none =>
     rw [spec_ok]
-    refine ⟨⟨W, heap, cur, swaps, start, false, rfl, hext, hw, hcs, hctx, hkp, ps, T, ob, π, ks,
+    refine ⟨fun plan => ⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
+        ⟨i4,path,segs,i5,_,frameCall,pathCall,readSegments hw hpath (cells_budget plan cells) segments,
+          hi5,firstCall,trivial⟩⟩,⟨W, heap, cur, swaps, start, false, rfl, hext, hw, hcs, hctx, hkp, ps, T, ob, π, ks,
       hps, hG, h, hcur, hsw, hcan, hok, trace, fun _ n hr => ?_, hst, hm, hks, hacc, hρl⟩, ?_⟩
     · have := hnone rfl n hr
       omega
@@ -724,15 +756,15 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
     obtain ⟨⟨hex, hwid', hbR, hswapF⟩, hG'⟩ := hM.1 T π start.val len.val hG hl hf'
     obtain ⟨hRC, hSC⟩ := hC.1 T π start.val len.val hG hl hf'
     have hsl : segs.val.length = (Place.path π).length := hsegs.length_eq
-    step with alloc.vec.Vec.index_RangeTo_spec segs { «end» := len } (by simp; omega) as
-      ⟨s1, hs1v, hs1l⟩
+    step with (with_call (alloc.vec.Vec.index_RangeTo_spec segs { «end» := len } (by simp; omega))) as
+      ⟨s1, borrow, hs1v, hs1l⟩
     have hs1 : List.Forall₂ SegRep s1.val ((Place.path π).take len.val) := by
       rw [hs1v]
       simpa [List.slice] using List.forall₂_take len.val hsegs
     have hs1len : s1.val.length = len.val := by simpa using hs1l
-    refine spec_bind (spec_and (path_of_new_spec heap hw s1 _ hs1 (by omega))
-      (path_of_small_spec heap hw s1 _ hs1 (by omega))) ?_
-    rintro ⟨root, heap1'⟩ ⟨⟨hext1, hw1, hroot, -, -, hnp⟩, -, -, -, -, hcs1⟩
+    refine spec_bind (with_call (spec_and (path_of_new_spec heap hw s1 _ hs1 (by omega))
+      (path_of_small_spec heap hw s1 _ hs1 (by omega)))) ?_
+    rintro ⟨root, heap1'⟩ ⟨intern,⟨hext1, hw1, hroot, -, -, hnp⟩, -, -, -, -, hcs1⟩
     replace hcs1 := hcs1 hcs
     change HeapExtends heap heap1' at hext1
     change WfHeap nodes heap1' at hw1
@@ -740,7 +772,7 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
     obtain ⟨kn, -, hl1⟩ := ledger_newPrefixesR h.ledger hw1 hext1 hnp
       (fun k' hk' _ => Or.inr (hRC.2.1 k' hk'))
     have h1 := worldLedger_heap h hext1 hl1
-    obtain ⟨⟨r2,self,heap2⟩,called,hext2,hw2,hcs2,hctx2,hkp2,ps',ob',hps',hres⟩ :=
+    obtain ⟨⟨r2,self,heap2⟩,called,classRun,hext2,hw2,hcs2,hctx2,hkp2,ps',ob',hps',hres⟩ :=
       spec_imp_exists (class_root_ledger_spec (Wk := fun R => Wk R ∧ R ∈ U.reached T ∧ Sited w R ∧ ∀ p, WalkDem w (ToRoot R) p → p ∈ U.slots T) hn hf hw1 hcs1 (by rw [hctx]; exact hwalk T)
       (by rw [hctx]; exact gv_requestRep_ext (heapExtends_trans hext hext1) hreq)
       (by rw [hctx]; exact hsite) h1 hroot hex hwid'
@@ -759,7 +791,9 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
     | Err q =>
       obtain ⟨h2, σ, hσ, hwd, hun⟩ := hres
       simp only [branch_err', bind_ok, from_residual_err', spec_ok]
-      exact ⟨hhe2, hw2, hcs2, hctx2.trans hctx, cpost_of_keepsF (keepsF_trans hkp hkp2), ps', T, ob',
+      exact ⟨fun plan => ⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
+        ⟨i4,path,segs,i5,_,frameCall,pathCall,readSegments hw hpath (cells_budget plan cells) segments,
+          hi5,firstCall,s1,root,heap1',_,self,heap2,borrow,intern,called,classRun plan,trivial⟩⟩,hhe2, hw2, hcs2, hctx2.trans hctx, cpost_of_keepsF (keepsF_trans hkp hkp2), ps', T, ob',
         hps.trans hps', trace.tables, hG, h2, π, start.val, len.val, σ, ps, trace, hps', hf',
         ⟨⟨W,heap1',root,h1.rep,hroot,called⟩,h2.rep.table.2.1,growth,sited_iff.mpr hex,hwd,hσ,hun⟩⟩
     | Ok val =>
@@ -778,13 +812,15 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
         intro a ha src k hk
         obtain ⟨l, r, cover⟩ := hacc a ha src k hk
         exact ⟨l, r, cover.extendMemo (ins_prefix w T _)⟩
+      have cells2 := ledger_cells h2.ledger hw2
+        (hf.current bound (ins w T ((Place.path π).take len.val))).toStaticFits
       have hRlen : ((Place.path π).take len.val).length = len.val := by simp; omega
       by_cases hrep : firstMet w (ins w T ((Place.path π).take len.val))
           ((Place.path π).take len.val) = (Place.path π).take len.val
       · have hvr : val = root := usize_ext (hw2.2.2.1 _ _ _ hval (by rw [hrep]; exact hroot2))
         subst hvr
         simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, bind_ok]
-        step with Encode.path_segments_spec heap2 hw2 val _ hval as ⟨v7, hv7, hv7l⟩
+        step with (with_call (Encode.path_segments_spec heap2 hw2 val _ hval)) as ⟨v7, nextCall, hv7, hv7l⟩
         have hv7len : (alloc.vec.Vec.len v7).val =
             (firstMet w (ins w T ((Place.path π).take len.val)) ((Place.path π).take len.val)).length
             := by simpa using hv7.length_eq
@@ -792,7 +828,10 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
         rw [next_self hrep, hrep, hRlen] at selected
         have selected' : CanonPrefix w initial ps0 id ρ (ins w T ((Place.path π).take len.val)) ps'
             (alloc.vec.Vec.len v7).val π := by rw [hv7len]; exact selected
-        refine ⟨⟨self, heap2, cur, swaps, alloc.vec.Vec.len v7, true, rfl, hhe2, hw2, hcs2,
+        refine ⟨fun plan => ⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
+        ⟨i4,path,segs,i5,_,frameCall,pathCall,readSegments hw hpath (cells_budget plan cells) segments,
+          hi5,firstCall,s1,val,heap1',_,self,heap2,borrow,intern,called,classRun plan,.inl ⟨rfl,v7,
+          readSegments hw2 hval (cells_budget plan cells2) nextCall⟩⟩⟩,⟨self, heap2, cur, swaps, alloc.vec.Vec.len v7, true, rfl, hhe2, hw2, hcs2,
           hctx2.trans hctx, keepsF_trans hkp hkp2, ps', ins w T ((Place.path π).take len.val),
           ob', π, ks, hps.trans hps', hG', h2, hcur2, hsw2, hcan, hok, selected',
           fun h => absurd h (by simp), by omega, by omega, by omega, hacc,
@@ -809,21 +848,21 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
         obtain ⟨hRa, hRb, hOC, hRec⟩ := hSC hrep
         have hs2 : Stands nodes heap2 cur.frame.val :=
           Or.inr (Or.inr (Or.inr (Or.inr ⟨_, hcur2.1⟩)))
-        step with all_below_spec hw2 cur.frame root hs2 hroot2
-          (kidsFit_mono (kidsFit_of_small h64 hcs2 _) le_rfl (Nat.zero_le 2)) as ⟨b, hb⟩
+        step with (with_call (all_below_spec hw2 cur.frame root hs2 hroot2
+          (kidsFit_mono (kidsFit_of_small h64 hcs2 _) le_rfl (Nat.zero_le 2)))) as ⟨b, belowCall, below, hb⟩
         have hbt : b = true := hb.mpr (allBelow_of_oP hw2 hcur2 hbR)
         subst hbt
         simp only [massert, ↓reduceIte, bind_ok]
         have hksl := hsw.length_eq
-        step with alloc.vec.Vec.push_spec swaps ({ a := root, b := val } : eval.query.canon.Swap)
-          (by omega) as ⟨swaps2, hsws2⟩
+        step with (with_call (alloc.vec.Vec.push_spec swaps ({ a := root, b := val } : eval.query.canon.Swap)
+          (by omega))) as ⟨swaps2, pushed, hsws2⟩
         have hinc := Ren.incomparable hOne
         obtain ⟨hcovR, hKp⟩ := hOC heap2 cur.frame.val hw2 hcur2.1
-        refine spec_bind (place_ledger_step (s := { a := root, b := val }) h64 (hf.current bound (ins w T ((Place.path π).take len.val))).toStaticFits h2.ledger hw2 hn
-          h2.rep.renamer hcs2 hroot2 hval hinc hRa hRb hcur2 hKp hcovR (by omega)) ?_
-        rintro ⟨cur2, r3, heap4⟩ ⟨hext4, hw4, hcs4, hr4, hcur4, hl4⟩
+        refine spec_bind (with_call (place_ledger_step (s := { a := root, b := val }) h64 (hf.current bound (ins w T ((Place.path π).take len.val))).toStaticFits h2.ledger hw2 hn
+          h2.rep.renamer hcs2 hroot2 hval hinc hRa hRb hcur2 hKp hcovR (by omega))) ?_
+        rintro ⟨cur2, r3, heap4⟩ ⟨placeCall,rename,hext4, hw4, hcs4, hr4, hcur4, hl4⟩
         have hval4 := heapExtends_path hext4 hval
-        step with Encode.path_segments_spec heap4 hw4 val _ hval4 as ⟨v7, hv7, hv7l⟩
+        step with (with_call (Encode.path_segments_spec heap4 hw4 val _ hval4)) as ⟨v7, nextCall, hv7, hv7l⟩
         have hv7len : (alloc.vec.Vec.len v7).val =
             (firstMet w (ins w T ((Place.path π).take len.val)) ((Place.path π).take len.val)).length
             := by simpa using hv7.length_eq
@@ -854,7 +893,18 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
         have hacc4 := matAcc_snoc E hacc (π := π) (R := (Place.path π).take len.val)
           (R' := firstMet w (ins w T ((Place.path π).take len.val)) ((Place.path π).take len.val))
           ⟨⟨dd, hOne⟩, hWL, by rw [← hcan] at hBel ⊢; exact hBel, trivial⟩ hRa hRb hRec
-        refine ⟨⟨{ self with renamer := r3 }, heap4, cur2, swaps2, alloc.vec.Vec.len v7, true, rfl,
+        have cells4 := ledger_cells hl4 hw4
+          (hf.current bound (ins w T ((Place.path π).take len.val))).toStaticFits
+        have outRoom (plan : P.queryRoom A N ≤ roomCap) : Lemma.Machine.GraphRoom swaps2.val.length 16 := by
+          have := cells_budget plan cells
+          rw [hsws2,List.length_append,List.length_singleton]
+          exact Lemma.Machine.graphRoom (by unfold Lemma.Link.VecFits Lemma.Link.isizeMax; omega) (by decide)
+        refine ⟨fun plan => ⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
+        ⟨i4,path,segs,i5,_,frameCall,pathCall,readSegments hw hpath (cells_budget plan cells) segments,
+          hi5,firstCall,s1,root,heap1',_,self,heap2,borrow,intern,called,classRun plan,.inr ⟨hvr,
+          ⟨nodes,_,hw2,hs2,hroot2,cells_budget plan cells2,belowCall,below⟩,
+          swaps2,cur2,r3,heap4,v7,pushed,outRoom plan,placeCall,rename,
+          readSegments hw4 hval4 (cells_budget plan cells4) nextCall⟩⟩⟩,⟨{ self with renamer := r3 }, heap4, cur2, swaps2, alloc.vec.Vec.len v7, true, rfl,
           heapExtends_trans hhe2 hext4, hw4, hcs4, hctx2.trans hctx,
           keepsF_trans hkp (keepsF_trans hkp2 (keepsF_same rfl rfl rfl rfl rfl rfl rfl rfl)), ps',
           ins w T ((Place.path π).take len.val), ob', rP (swapK ((Place.path π).take len.val)
@@ -1003,14 +1053,18 @@ theorem canonicalize_ledger_spec (hn : WfExprs nodes) {w : World} {A' : Annotati
     (hsite : SiteSpec nodes W.ctx w) (hw : WfHeap nodes heap) (hcs : CellsSmall heap)
     (h : WorldLedger nodes P A N (U.current T) heap1 heap W w wid ps T rs ob) (hG : G T) {id : Usize}
     (hid : ps[id.val]? = some ρ) (hroom : 4 * S P A N + 2 ≤ Usize.max) :
-    eval.query.world.World.canonicalize W heap id ⦃
-      CPostL nodes P A N U heap1 w wid G ρ id W heap ps T rs ⦄ := by
+    eval.query.world.World.canonicalize W heap id ⦃ q =>
+      (P.queryRoom A N ≤ roomCap → CanonRun P A N W heap id q) ∧
+      CPostL nodes P A N U heap1 w wid G ρ id W heap ps T rs q ⦄ := by
   unfold eval.query.world.World.canonicalize
-  step with canon_input_spec h.rep.table hid T w as ⟨cur, hcur, hcurt, beginAt, selection⟩
+  step with (with_call (canon_input_spec h.rep.table hid T w)) as ⟨cur, initialCall, hcur, hcurt, beginAt, selection⟩
   unfold eval.query.world.World.canonicalize_loop
-  apply loop.spec_decr_nat (measure := cmeasure nodes)
+  refine spec_mono (plannedHistory (P.queryRoom A N ≤ roomCap) (cmeasure nodes)
     (inv := fun x => ∃ W' heap' cur' swaps' start' more', x = ctup W' heap' cur' swaps' start' more' ∧
       CInvL nodes P A N U heap1 w wid G ρ W heap ps T id rs W' heap' cur' swaps' start' more')
+    (CPostL nodes P A N U heap1 w wid G ρ id W heap ps T rs)
+    (visitBody id) (fun z _ => Visit RootRun (RenameRun P A N) z)
+    (ctup W heap cur (alloc.vec.Vec.new _) 0#usize true) ?_ ?_) ?_
   · rintro x ⟨W', heap', cur', swaps', start', more', rfl, hI⟩
     dsimp only [ctup]
     cases more' with
@@ -1024,11 +1078,19 @@ theorem canonicalize_ledger_spec (hn : WfExprs nodes) {w : World} {A' : Annotati
       refine spec_mono (canon_end_ledger hn hf hM bound fund hroom hI) ?_
       rintro (y | y) hy
       · exact hy.elim
-      · exact hy
+      · refine ⟨fun plan => ?_,hy⟩
+        obtain ⟨-,wf,-,-,-,ps1,T1,ob1,π,ks,-,-,state,-,sw,-,-,-,-,-,-,k,-,lt⟩ := hI
+        have := cells_budget plan (ledger_cells state.ledger wf (hf.current bound T1).toStaticFits)
+        have := sw.length_eq
+        exact ⟨W',heap',cur',swaps',start',false,rfl,
+          Lemma.Machine.graphRoom (by unfold Lemma.Link.VecFits Lemma.Link.isizeMax; omega) (by decide),
+          fun bad => by cases bad⟩
   · refine ⟨W, heap, cur, alloc.vec.Vec.new eval.query.canon.Swap, 0#usize, true, rfl,
       heapExtends_refl heap, hw, hcs, rfl, keepsF_refl W, ps, T, ob, ρ, [],
       List.prefix_refl _, hG, h, hcur, .nil, rfl, trivial, beginAt, fun h => absurd h (by simp),
       by simp, by simp, by simp, matAcc_nil _ w ρ, placeRep_path_lt hw hcur⟩
+  · rintro t ⟨run,post⟩
+    exact ⟨fun plan => ⟨cur,initialCall,run plan⟩,post⟩
 
 end Canon
 

@@ -622,7 +622,7 @@ theorem advance_ledger_spec (hn : WfExprs nodes) {w : World} {A' : Annotations} 
     | none =>
       obtain ⟨H, hMH, hCH, hHT, hHG, funds⟩ := hM ho
       simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte]
-      obtain ⟨⟨r,W1,heap1'⟩,canonCall,hpost⟩ := spec_imp_exists
+      obtain ⟨⟨r,W1,heap1'⟩,canonCall,visit,hpost⟩ := spec_imp_exists
         (canonicalize_ledger_spec hn E h64 hf hMH hCH bound funds hwalk hreq hsite hw hcs h hHT hid hroom4)
       simp only [canonCall,bind_ok,Std.uncurry_apply_pair]
       obtain ⟨hext1, hw1, hcs1, hctx1, ⟨hkp1, hfm1, hfi1⟩, ps1, T1, ob1, hps1, hpre1, hH1, h1, hres⟩ :=

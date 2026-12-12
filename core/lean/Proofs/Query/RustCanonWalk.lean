@@ -105,13 +105,10 @@ theorem spanOf_length_le {α : Type} (xs : List (alloc.vec.Vec α)) (s : eval.he
   · simp only [List.length_take]; omega
   · simp
 
-/-- On a 64-bit platform a small heap (`CellsSmall`) gives the room of each cell: a cell holds at
-most `2^30 + 2^51` cells. -/
-theorem kidsFit_of_small {heap : eval.heap.Heap} (h64 : Usize.max = 2 ^ 64 - 1)
-    (hs : CellsSmall heap) (n : Nat) : KidsFit heap n 2 := by
-  intro j _ c hc hk
+theorem cellKids_le {heap : eval.heap.Heap} (hs : CellsSmall heap) {j : Nat} {c : eval.heap.Cell}
+    (hc : heap.cells.val[j]? = some c) (hk : KidsOk heap c) :
+    (cellKids heap c).length ≤ 2^30 + 2^51 := by
   have hsm := hs c (List.mem_of_getElem? hc)
-  rw [h64]
   cases c <;> simp only [KidsOk] at hk
   case List sp =>
     have h1 := spanOf_length_le heap.ids.val sp
@@ -128,6 +125,14 @@ theorem kidsFit_of_small {heap : eval.heap.Heap} (h64 : Usize.max = 2 ^ 64 - 1)
     simp only [cellKids, cellParts, CellSmall, List.length_map, List.length_cons] at hsm ⊢
     omega
   all_goals simp [cellKids, cellParts]
+
+/-- On a 64-bit platform a small heap (`CellsSmall`) gives the room of each cell: a cell holds at
+most `2^30 + 2^51` cells. -/
+theorem kidsFit_of_small {heap : eval.heap.Heap} (h64 : Usize.max = 2 ^ 64 - 1)
+    (hs : CellsSmall heap) (n : Nat) : KidsFit heap n 2 := by
+  intro j _ c hc hk
+  have := cellKids_le hs hc hk
+  omega
 
 /-! ## `kid_count` and `kid_at` -/
 

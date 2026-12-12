@@ -416,7 +416,7 @@ theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : Worl
         have hkF : kidsSum heap2 (cur.frame.val + 1) ≤ kidsSum heap2 heap2.cells.val.length :=
           kidsSum_mono heap2 (show cur.frame.val + 1 ≤ heap2.cells.val.length from stands_lt hs2)
         step with all_below_spec hw2 cur.frame root hs2 hroot2
-          (kidsFit_mono (kidsFit_of_small h64 hcs2 _) le_rfl (Nat.zero_le 2)) as ⟨b, hb⟩
+          (kidsFit_mono (kidsFit_of_small h64 hcs2 _) le_rfl (Nat.zero_le 2)) as ⟨b, belowRun, hb⟩
         have hbt : b = true := hb.mpr (allBelow_of_oP hw2 hcur2 hbR)
         subst hbt
         simp only [massert, ↓reduceIte, bind_ok]

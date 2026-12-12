@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.History
 public import Proofs.Query.RustCanonWalk
 public import Proofs.Query.RoomLedger
 import all Aeneas.Data.List.List
@@ -527,6 +528,27 @@ theorem pathRep_back {nodes : List ir.program.Node} {H0 H1 : eval.heap.Heap}
     | nil h => rw [hc1] at h; cases h; exact hk rfl
     | push h _ _ => rw [hc1] at h; cases h; exact hk rfl
 
+abbrev CellCursor := eval.table.KeyTable × eval.heap.Heap × alloc.vec.Vec Usize × alloc.vec.Vec Usize
+abbrev CellEnd := eval.table.KeyTable × eval.heap.Heap
+
+def CellEvent (nodes : List ir.program.Node) (s : eval.query.canon.Swap)
+    (z : CellCursor) (step : ControlFlow CellCursor CellEnd) : Prop :=
+  match step with
+  | .done t => t = (z.1,z.2.1)
+  | .cont u => (u.1 = z.1 ∧ u.2.1 = z.2.1 ∧ z.2.2.1.val.length ≤ u.2.2.1.val.length) ∨
+    ∃ top : Usize, ∃ c x key added,
+      z.2.1.cells.val[top.val]? = some c ∧ Stands nodes z.2.1 top.val ∧
+      (∀ j ∈ cellKids z.2.1 c, ∃ y, memoGet {memo := z.1} s j = some y) ∧
+      eval.query.canon.Renamer.build {memo := z.1} z.2.1 s top = ok (x,{memo := z.1},u.2.1) ∧
+      z.1.insert key x = ok (added,u.1) ∧ z.2.2.1.val.length = u.2.2.1.val.length + 1
+
+abbrev CellTrace (nodes : List ir.program.Node) (h : eval.heap.Heap) (r : eval.query.canon.Renamer)
+    (s : eval.query.canon.Swap) (id B : Nat) :=
+  Lemma.Machine.History (fun (t,H,p,n) => eval.query.canon.Renamer.cell_loop.body s t H p n)
+    (fun z step => CellGrows nodes h r s id B {memo := z.1} z.2.1 ∧
+      CellLedger h r s id B {memo := z.1} z.2.1 ∧
+      CellPath nodes h s id {memo := z.1} z.2.2.1 z.2.2.2 ∧ CellEvent nodes s z step)
+
 /-- The loop of `cell`: once it is done the memo has the cell, and the heap and the memo grow as
 `CellGrows` says. The room of the path is the cell count; each cell up to the cell needs only that
 its kids fit (`KidsFit`). -/
@@ -544,24 +566,26 @@ theorem cell_loop_spec {nodes : List ir.program.Node} {H0 : eval.heap.Heap}
     (hl : CellLedger H0 r0 s id (Kp + max Ra.length Rb.length + 1) { memo := kt } H)
     (hst : CellPath nodes H0 s id { memo := kt } path next) :
     eval.query.canon.Renamer.cell_loop kt H s path next ⦃ res =>
+      CellTrace nodes H0 r0 s id (Kp + max Ra.length Rb.length + 1) (kt,H,path,next) res ∧
       CellGrows nodes H0 r0 s id (Kp + max Ra.length Rb.length + 1) { memo := res.1 } res.2 ∧
       CellLedger H0 r0 s id (Kp + max Ra.length Rb.length + 1) { memo := res.1 } res.2 ∧
       memoGet { memo := res.1 } s id ≠ none ⦄ := by
   unfold eval.query.canon.Renamer.cell_loop
-  apply loop.spec_decr_nat (measure := walkMeasure H0 s id)
+  apply Lemma.Machine.history (measure := walkMeasure H0 s id)
     (inv := fun q =>
       CellGrows nodes H0 r0 s id (Kp + max Ra.length Rb.length + 1) { memo := q.1 } q.2.1 ∧
       CellLedger H0 r0 s id (Kp + max Ra.length Rb.length + 1) { memo := q.1 } q.2.1 ∧
       CellPath nodes H0 s id { memo := q.1 } q.2.2.1 q.2.2.2)
   · rintro ⟨kt1, H1, P1, N1⟩ ⟨hg1, hl1, hst1⟩
     simp only at hg1 hl1 hst1 ⊢
+    have frame := And.intro hg1 (And.intro hl1 hst1)
     unfold eval.query.canon.Renamer.cell_loop.body
     have hemp : alloc.vec.Vec.is_empty P1 = ok (decide (P1.length = 0)) := rfl
     rw [hemp, bind_ok]
     rcases hst1 with ⟨he, -, hm⟩ | ⟨pre, t, k, hP, hN, hhead, hF, hT, hMT⟩
     · have hd : decide (P1.length = 0) = true := by simp [alloc.vec.Vec.length, he]
       simp only [hd, ↓reduceIte, spec_ok]
-      exact ⟨hg1, hl1, hm⟩
+      exact ⟨⟨frame.1,frame.2.1,frame.2.2,rfl⟩,hg1, hl1, hm⟩
     obtain ⟨hPl, tx, htx, htxv⟩ := last_of_map hP
     obtain ⟨hNl, kx, hkx, hkxv⟩ := last_of_map hN
     simp only [List.length_map] at hPl hNl htx hkx
@@ -652,7 +676,7 @@ theorem cell_loop_spec {nodes : List ir.program.Node} {H0 : eval.heap.Heap}
         have hkidS : Stands nodes H0 kid.val :=
           (hkst0 kid.val (by rw [← hka0]; exact List.mem_of_getElem? hkid)).1
         have hKk : (kidsAt H0 kid.val).length ≤ kidsSum H0 (id + 1) := kidsAt_le H0 (by omega)
-        refine ⟨hg1', hl1, Or.inr ⟨pre ++ [(t, k + 1)], kid.val, 0, hP2m, hN2m, hhead2, hF2,
+        refine ⟨frame.1,frame.2.1,frame.2.2,.inl ⟨rfl,rfl,by simp [hP2]⟩,hg1', hl1, Or.inr ⟨pre ++ [(t, k + 1)], kid.val, 0, hP2m, hN2m, hhead2, hF2,
           ⟨hkidS, by simp, hmn⟩, fun k' hk' => absurd hk' (Nat.not_lt_zero _)⟩, ?_⟩
         have hm2 : walkMeasure H0 s id (kt1, H1, P2, N2) =
             missing { memo := kt1 } s (id + 1) * (kidsSum H0 (id + 1) + 2) +
@@ -673,7 +697,7 @@ theorem cell_loop_spec {nodes : List ir.program.Node} {H0 : eval.heap.Heap}
         have hms : memoGet { memo := kt1 } s kid.val ≠ none := by
           intro h; rw [h] at ho; simp at ho
         simp only [Option.isNone_some, Bool.false_eq_true, ↓reduceIte, spec_ok]
-        refine ⟨hg1', hl1, Or.inr ⟨pre, t, k + 1, hP, hNs, hhead, hF, hTn, ?_⟩, ?_⟩
+        refine ⟨frame.1,frame.2.1,frame.2.2,.inl ⟨rfl,rfl,le_rfl⟩,hg1', hl1, Or.inr ⟨pre, t, k + 1, hP, hNs, hhead, hF, hTn, ?_⟩, ?_⟩
         · intro k' hk' j hj
           by_cases e : k' = k
           · subst e; rw [hkid] at hj; cases hj; exact hms
@@ -708,16 +732,16 @@ theorem cell_loop_spec {nodes : List ir.program.Node} {H0 : eval.heap.Heap}
       have hp2 := heapExtends_path he1 hb
       have hKt : ∀ k, PathRep H1 tx.val k → k.length ≤ Kp := fun k hk =>
         hKp t hreach k (pathRep_back he1 hTs (by rw [← htxv]; exact hk))
-      refine spec_bind (build_kp_spec hw1 hwe hr1 hp1 hp2 tx hc1 hTs1 hkids
-        (by rw [hk1]; omega) hKt (by omega)) ?_
-      rintro ⟨x, r2, H2⟩ ⟨hr2, he2, hw2, hcr, hlen2, hnk2, hcs2⟩
+      refine spec_bind (QueryWorld.with_call (build_kp_spec hw1 hwe hr1 hp1 hp2 tx hc1 hTs1 hkids
+        (by rw [hk1]; omega) hKt (by omega))) ?_
+      rintro ⟨x, r2, H2⟩ ⟨buildCall,hr2, he2, hw2, hcr, hlen2, hnk2, hcs2⟩
       simp only at hr2 he2 hw2 hcr hlen2 hnk2 hcs2
       subst r2
       simp only [uncurry_apply_pair]
       refine spec_bind (renamer_key_spec s tx) ?_
       rintro tk rfl
-      refine spec_bind (insert_spec kt1 _ x hr1.1 (fun _ => by omega)) ?_
-      rintro ⟨added, kt2⟩ ⟨hins, hwk⟩
+      refine spec_bind (QueryWorld.with_call (insert_spec kt1 _ x hr1.1 (fun _ => by omega))) ?_
+      rintro ⟨added, kt2⟩ ⟨insCall,hins, hwk⟩
       simp only [uncurry_apply_pair]
       obtain ⟨P3, hP3, hP3v⟩ := spec_imp_exists
         (alloc.vec.Vec.resize_spec core.clone.CloneUsize P1 i 0#usize (by rfl))
@@ -784,7 +808,9 @@ theorem cell_loop_spec {nodes : List ir.program.Node} {H0 : eval.heap.Heap}
       have e : (kidsSum H0 (id + 1) + 1) * (id + 1 - pre.length) =
           (kidsSum H0 (id + 1) + 1) * (id + 1 - (pre.length + 1)) + (kidsSum H0 (id + 1) + 1) := by
         rw [show id + 1 - pre.length = (id + 1 - (pre.length + 1)) + 1 by omega, Nat.mul_succ]
-      refine ⟨⟨he12, hw2, renamerRep_insert (renamerRep_extend he2 hr1)
+      refine ⟨frame.1,frame.2.1,frame.2.2,.inr
+        ⟨tx,c0,x,_,added,hc1,hTs1,hkids,buildCall,insCall,by simp only; omega⟩,
+        ⟨he12, hw2, renamerRep_insert (renamerRep_extend he2 hr1)
         (heapExtends_path he12 ha) (heapExtends_path he12 hb) hinc hins hwk hcr, ?_, ?_, ?_,
         newKidsLe_trans hw1 he2 hnk1 (newKidsLe_mono hnk2 (by rw [hk1]; exact hK)),
         fun h0 => hcs2 (hcs1 h0)⟩, ⟨?_, ?_, ?_⟩, ?_, ?_⟩
@@ -853,6 +879,8 @@ theorem cell_ledger_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} 
       missingR r s heap id.val * (Kp + max Ra.length Rb.length + 1) + 1 ≤ Usize.max)
     (hroomM : r.memo.entries.val.length + missingR r s heap id.val + 1 ≤ Usize.max) :
     eval.query.canon.Renamer.cell r heap s id ⦃ res =>
+      (∃ P N, CellTrace nodes heap r s id.val (Kp + max Ra.length Rb.length + 1)
+        (r.memo,heap,P,N) (res.2.1.memo,res.2.2)) ∧
       HeapExtends heap res.2.2 ∧ WfHeap nodes res.2.2 ∧ RenamerRep nodes res.2.2 res.2.1 ∧
       (∀ a b i v, keyGet r.memo a b i = some v → keyGet res.2.1.memo a b i = some v) ∧
       CellRenamed nodes res.2.2 (swapK Ra Rb) id.val res.1.val ∧
@@ -900,13 +928,13 @@ theorem cell_ledger_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} 
   simp only at hpn
   refine spec_bind (cell_loop_spec hw hwe ha hb hinc hs hroomK hKp hroomC hroomM r.memo heap P N hg0
     hl0 hpn) ?_
-  rintro ⟨kt1, H1⟩ ⟨⟨he1, hw1, hr1, hgrow, -, -, hnk, hcs⟩, ⟨hlc, hle, hlk⟩, hm⟩
+  rintro ⟨kt1, H1⟩ ⟨run,⟨he1, hw1, hr1, hgrow, -, -, hnk, hcs⟩, ⟨hlc, hle, hlk⟩, hm⟩
   simp only at he1 hw1 hr1 hgrow hnk hcs hlc hle hlk hm
   obtain ⟨j, hj⟩ := Option.ne_none_iff_exists'.mp hm
   refine spec_bind (renamer_get_spec hr1.1 s id hj) ?_
   intro x hx
   simp only [spec_ok]
-  refine ⟨he1, hw1, hr1, hgrow, ?_, hlc, by omega, hlk, hnk, hcs⟩
+  refine ⟨⟨P,N,run⟩,he1, hw1, hr1, hgrow, ?_, hlc, by omega, hlk, hnk, hcs⟩
   rw [hx]
   exact memoGet_renamed hr1 (heapExtends_path he1 ha) (heapExtends_path he1 hb) hj
 
@@ -940,7 +968,7 @@ theorem cell_kids_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (h
     (show F ≤ id.val + Ra.length + Rb.length + 1 by dsimp [F]; omega)
   refine spec_mono (cell_ledger_spec hw hwe hr ha hb hinc id hs hroomK (pathsLe_self hw id.val)
     (by change heap.cells.val.length + missingR r s heap id.val * F + 1 ≤ _; omega) (by omega)) ?_
-  rintro q ⟨h1, h2, h3, h4, h5, hc, he, -, hk, hs'⟩
+  rintro q ⟨-,h1, h2, h3, h4, h5, hc, he, -, hk, hs'⟩
   change _ + _ * F ≤ _ + _ * F at hc
   have hE := Nat.mul_le_mul_right F he
   rw [Nat.add_mul] at hE
@@ -1020,7 +1048,7 @@ theorem place_ledger_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   unfold eval.query.canon.Renamer.place
   have hs : Stands nodes heap p.frame.val := Or.inr (Or.inr (Or.inr (Or.inr ⟨_, hp.1⟩)))
   refine spec_bind (cell_ledger_spec hw hwe hr ha hb hinc p.frame hs hroomK hKp hroomC hroomM) ?_
-  rintro ⟨i, r1, H1⟩ ⟨he1, hw1, hr1, hgrow, hcr, hcells, hent, hkeys, -, hcs⟩
+  rintro ⟨i, r1, H1⟩ ⟨-,he1, hw1, hr1, hgrow, hcr, hcells, hent, hkeys, -, hcs⟩
   simp only at he1 hw1 hr1 hgrow hcr hcells hent hkeys hcs
   simp only [uncurry_apply_pair, spec_ok]
   exact ⟨he1, hw1, hr1, hgrow, ⟨renamed_frame hcr (heapExtends_frame he1 hp.1), hp.2⟩, hcells,

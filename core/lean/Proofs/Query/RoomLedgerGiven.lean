@@ -3,7 +3,7 @@ public import Proofs.Query.RoomLedgerReadSlots
 public import Proofs.Query.RoomLedgerKey
 public import Proofs.Query.RoomLedgerWalkRaw
 public import Proofs.Query.RoomLedgerWalkAllocation
-public import Proofs.Query.RoomLedgerCanon
+public import Proofs.Query.RoomLedgerCanonPrefix
 public import Proofs.Query.RustWorldRulesGivenAll
 
 /-! The room of `compute`, route B, layer 4 (rd-run-12): **`given_rules` in the ledger**

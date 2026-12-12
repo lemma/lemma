@@ -784,6 +784,16 @@ theorem classes_insert {heap : eval.heap.Heap} {w : World} {t : eval.table.KeyTa
 
 /-! ## `World::root_reached` -/
 
+/-- The fields of a world followed by a value of `α`: the type of `tup`. -/
+abbrev WTup (α : Type) : Type :=
+  ir.program.Program × ir.annotations.Annotations × eval.context.Tables × eval.request.Request ×
+    eval.query.world.Kind × Usize × Usize × eval.query.table.PlaceTable ×
+    alloc.vec.Vec (Option Usize) × alloc.vec.Vec (alloc.vec.Vec eval.query.canon.Swap) ×
+    alloc.vec.Vec Bool × alloc.vec.Vec Bool × alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place) ×
+    alloc.vec.Vec eval.outcome.Place × Usize × Usize × eval.table.KeyTable × eval.table.KeyTable ×
+    eval.query.canon.Renamer × eval.query.table.DepthTable × eval.table.KeyTable ×
+    alloc.vec.Vec eval.query.world.Globals × α
+
 /-- The fields of a world followed by `x`: what the loops of `world.rs` give back. -/
 def tup {α : Type} (W : eval.query.world.World) (x : α) :=
   (W.ctx.program, W.ctx.annotations, W.ctx.tables, W.ctx.request, W.kind, W.rows_limit,

@@ -92,8 +92,8 @@ theorem classWalkLedger_holds {nodes P A N U Dr base ctx w wid Wk} {A' L}
     subst k
     refine ⟨pre,fun site fixed p inside => ?_⟩
     exact (growth (fun x origin => fixed x (origin site)) p inside).imp_right (· site)
-  · rintro r ⟨ext,wf,small',ctx',keep,classes,cache,out,objs,growth,after,result⟩
-    exact ⟨ext,wf,small',ctx',keep,classes,cache,out,objs,growth,
+  · rintro r ⟨walkRun,ext,wf,small',ctx',keep,classes,cache,out,objs,growth,after,result⟩
+    exact ⟨walkRun,ext,wf,small',ctx',keep,classes,cache,out,objs,growth,
       ⟨after.rep,{after.ledger with},after.mat,after.fams⟩,result⟩
 
 end Lemma.Link.QueryWorld

@@ -33,3 +33,23 @@ theorem history {S T : Type} (measure : S → Nat) (inv : S → Prop)
   exact ⟨init,fun _ h => h⟩
 
 end Lemma.Machine
+
+namespace Lemma.Link.QueryWorld
+
+theorem with_call {α : Type} {m : Result α} {P : α → Prop} (spec : m ⦃ P ⦄) :
+    m ⦃ r => m = ok r ∧ P r ⦄ := by
+  obtain ⟨r,eq,post⟩ := spec_imp_exists spec
+  rw [eq]
+  exact (spec_ok _).mpr ⟨rfl,post⟩
+
+theorem invariantHistory {S T : Type} (measure : S → Nat) (inv : S → Prop)
+    (post : T → Prop) (body : S → Result (ControlFlow S T)) (start : S)
+    (step : ∀ s, inv s → body s ⦃ r => match r with
+        | .done t => post t
+        | .cont u => inv u ∧ measure u < measure s ⦄)
+    (init : inv start) :
+    loop body start ⦃ t => Lemma.Machine.History body (fun z _ => inv z) start t ∧ post t ⦄ :=
+  Lemma.Machine.history measure inv post body _ start
+    (fun s h => spec_mono (step s h) (fun _ valid => ⟨h,valid⟩)) init
+
+end Lemma.Link.QueryWorld

@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.History
 public import Proofs.Query.RoomLedgerOperand
 public import Proofs.Query.RoomLedgerStep
 public import Proofs.Query.RustWorldRulesCompute
@@ -12,12 +13,6 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link.HeapSpec
 namespace Lemma.Link.QueryWorld
 
 open Lemma.Link Lemma.Ir Lemma.Link.RoomLedger Lemma.Link.QueryTable
-
-theorem with_call {α : Type} {m : Result α} {P : α → Prop} (spec : m ⦃ P ⦄) :
-    m ⦃ r => m = ok r ∧ P r ⦄ := by
-  obtain ⟨r,eq,post⟩ := spec_imp_exists spec
-  rw [eq]
-  exact (spec_ok _).mpr ⟨rfl,post⟩
 
 /-- The operand and the destinations of its inverse record, in the world and
 representative table of the allocating read. -/

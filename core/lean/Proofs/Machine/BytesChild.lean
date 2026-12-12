@@ -112,9 +112,9 @@ theorem readStorage {src id dst} (word : Usize.max = 2^64-1)
 def CopiedIndex (s : IdSet) : Prop :=
   ∃ src : IdSet, src.copy = ok s ∧ ∃ first, KeyTable.new = ok first ∧ IndexHistory first s.index
 
-theorem copiedIndex {s t : IdSet} (word : Usize.max = 2^64-1) (copy : s.copy = ok t)
-    (room : SetRoom t) : CopiedIndex t := by
-  obtain ⟨first,new,path⟩ := copyBuilt copy
+theorem builtIndex {t : IdSet} {first : KeyTable} (word : Usize.max = 2^64-1)
+    (new : KeyTable.new = ok first) (path : Inserts first t.index)
+    (room : SetRoom t) : IndexHistory first t.index := by
   have bound : ∀ u, Inserts first u → Inserts u t.index → GraphIndex u := by
     intro u pre post
     have le := post.length
@@ -125,7 +125,12 @@ theorem copiedIndex {s t : IdSet} (word : Usize.max = 2^64-1) (copy : s.copy = o
     have size := VecFits.mono room.2.2 (max_le_max (le_refl 16) (Nat.mul_le_mul_left 4 le)) le_rfl
     exact ⟨⟨entries,size⟩,graphRoom entries (by decide),
       graphRoom (VecFits.mono size slots le_rfl) (by decide)⟩
-  exact ⟨s,copy,first,new,path,bound _ path .refl,bound⟩
+  exact ⟨path,bound _ path .refl,bound⟩
+
+theorem copiedIndex {s t : IdSet} (word : Usize.max = 2^64-1) (copy : s.copy = ok t)
+    (room : SetRoom t) : CopiedIndex t := by
+  obtain ⟨first,new,path⟩ := copyBuilt copy
+  exact ⟨s,copy,first,new,builtIndex word new path room⟩
 
 def RecordStorage (V : eval.query.world.World) (r : Record) : Prop :=
   (∃ i : Nat, ∃ src : Record, V.finished.val[i]? = some true ∧
@@ -145,6 +150,22 @@ theorem partsStorage {s t : Parts} (word : Usize.max = 2^64-1)
   cases Result.ok_injective copy
   exact ⟨copiedIndex word ca room.1,copiedIndex word cb room.2.1,copiedIndex word cc room.2.2⟩
 
+def CopiesOfRep : Rep → Prop
+  | .Single _ => True
+  | .Top p | .Plain _ p => CopiedIndex p.lists ∧ CopiedIndex p.insts ∧ CopiedIndex p.other
+
+theorem repCopies {src u : Rep} (word : Usize.max = 2^64-1) (cu : src.copy = ok u)
+    (part : RepRoom u) : CopiesOfRep u := by
+  cases src <;> simp only [Rep.copy] at cu
+  · obtain ⟨v,cv,cu⟩ := (bind_eq_ok ..).mp cu
+    cases Result.ok_injective cu
+    exact partsStorage word cv part
+  · cases Result.ok_injective cu
+    exact trivial
+  · obtain ⟨v,cv,cu⟩ := (bind_eq_ok ..).mp cu
+    cases Result.ok_injective cu
+    exact partsStorage word cv part
+
 theorem recordStorage {V hv r} (word : Usize.max = 2^64-1)
     (small : ChildRecord V hv r) : RecordStorage V r := by
   obtain ⟨cells,nodes,ps,a,slots,rep,π,i,src,-,fin,lookup,stored,copy⟩ := small
@@ -159,18 +180,8 @@ theorem recordStorage {V hv r} (word : Usize.max = 2^64-1)
   cases Result.ok_injective copy
   refine ⟨space,copiedIndex word ce space.2.1,copiedIndex word cf space.2.2.1,
     copiedIndex word cd space.2.2.2,?_⟩
-  have part : RepRoom u := space.1
-  unfold Rep.copy at cu
-  split at cu
-  · obtain ⟨v,cv,cu⟩ := (bind_eq_ok ..).mp cu
-    cases Result.ok_injective cu
-    exact partsStorage word cv part
-  · rename_i eq
-    cases Result.ok_injective cu
-    simp [eq]
-  · obtain ⟨v,cv,cu⟩ := (bind_eq_ok ..).mp cu
-    cases Result.ok_injective cu
-    exact partsStorage word cv part
+  have repSpace := repCopies word cu space.1
+  cases u <;> exact repSpace
 
 theorem appBuilt {W : eval.query.world.World} {h s path js pid out}
     (call : W.app_children_loop h s (alloc.vec.Vec.new _) path js pid 0#usize = ok (tup W out)) :

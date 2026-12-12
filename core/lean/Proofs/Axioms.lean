@@ -65,6 +65,10 @@ missing report. -/
 #print axioms Lemma.Machine.GlobalBytes.listStorage
 #print axioms Lemma.Machine.GlobalBytes.keyStorage
 #print axioms Lemma.Machine.GlobalBytes.keyCalls
+#print axioms Lemma.Machine.GlobalBytes.privateCalls
+#print axioms Lemma.Machine.GlobalBytes.canonStorage
+#print axioms Lemma.Machine.GlobalBytes.renameSpace
+#print axioms Lemma.Machine.GlobalBytes.materialSpace
 #print axioms Lemma.Machine.GlobalBytes.prefixGrowth
 #print axioms Lemma.Machine.GlobalBytes.MemoHistory.keep
 #print axioms Lemma.Machine.GlobalBytes.memoNew

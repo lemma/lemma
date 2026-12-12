@@ -351,7 +351,7 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
             (hgch ch hy) (hra ch hy) (hrf ch hy)
         have hcl' : (alloc.vec.Vec.deref chs).val.length = chs.val.length := by
           simp [alloc.vec.Vec.deref]
-        refine spec_bind (with_call (global_steps_L hn E h64 hf (G := G) (d := d) (l := l)
+        refine spec_bind (with_call (global_steps_L hn E plan h64 hf (G := G) (d := d) (l := l)
           (hS1.stp.ctx ▸ hcW)
           (by rw [hctx1]; exact gv_requestRep_ext (heapExtends_trans he he1) hreq)
           (by rw [hctx1]; exact hsite) hS1.stp.wf hS1.small hl1 hG hGM hGc hReach
@@ -362,7 +362,7 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
           (by show gw.insts.val.length + _ + 2 ≤ _; rw [hcl']; omega)
           (by show gw.steps.val.length + _ + 2 ≤ _; rw [hcl']; omega)
           (by rw [hcl']; omega))) ?_
-        rintro ⟨r1, W2, heap2, gw2, out2⟩ ⟨stepsCall,hgi⟩
+        rintro ⟨r1, W2, heap2, gw2, out2⟩ ⟨stepsCall,canonRun,hgi⟩
         obtain ⟨he2, hw2, hcs2, hctx2, hK2, ps2, T2, ob2, hps2, hT2, slots2, hTl2, hG2, hl2, growIx, growMade, hown2, hpl2,
           hix2, hmd2, hip2, hil2, hep2, hel2, hek2, news, hst2, hnl2, built, hnews2, hnew2, hfin2⟩ := hgi
         dsimp only at he2 hw2 hcs2 hctx2 hK2 hl2 hown2 hpl2 hix2 hmd2 hip2 hil2 hep2 hel2 hst2 hnews2 hnew2 hfin2
@@ -398,7 +398,7 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
           obtain ⟨σ, rep, ⟨R, root, operand⟩, unfinished⟩ := hfin2
           exact ⟨.inr ⟨i1,mine,.Ok chs,W1,heap1,mine1,hi1g,fresh,childrenCall,
             ⟨slotsUsed,stepCost w.ctx.prog A' L.rows I.definition,slotsCap,by omega,parts⟩,
-            path,v,.Err e,W2,heap2,pathCall,hv,stepsCall,batch⟩,
+            path,v,.Err e,W2,heap2,pathCall,hv,stepsCall,canonRun,batch⟩,
             ps2, T2, hstate2, σ, rep, .classRoot root operand, unfinished⟩
         | Ok u =>
           simp only [uncurry_apply_pair]
@@ -413,7 +413,7 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
             rw [hst2]; simp [hnewsl]
           refine ⟨.inr ⟨i1,mine,.Ok chs,W1,heap1,mine1,hi1g,fresh,childrenCall,
             ⟨slotsUsed,stepCost w.ctx.prog A' L.rows I.definition,slotsCap,by omega,parts⟩,
-            path,v,.Ok u,W2,heap2,pathCall,hv,stepsCall,batch⟩,
+            path,v,.Ok u,W2,heap2,pathCall,hv,stepsCall,canonRun,batch⟩,
             ⟨W2, heap2, gw2, out2, k1, ps2, T2, rfl, ⟨by omega, hstate2, hix2, hmd2,
             hip.trans hip2, hep.trans hep2, hpl2.trans hpl, ?_, ?_, ?_, ?_, ?_, by omega,
             Ls ++ [news], by simp [hLs, hk1'], by rw [hst2, hst]; simp, ?_, ?_⟩⟩, ?_⟩

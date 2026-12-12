@@ -328,7 +328,7 @@ theorem global_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         have hle := Finset.card_le_card (finishedSlots_mono (W' := W1) hS1.keeps.1 hS1.pre)
         have cap := finishedSlots_bound hS2.stateL.rep
         refine ⟨Usize.max - (finishedSlots W2 ps2).card + 1, ⟨ps2, _, (hS.trans hS1).trans hS2.toMStepL, ensuredSlots,
-            .retry calls (hMx.hctx.trans hM.hctx.symm) attempt ⟨produced,inputMemo,outputMemo⟩ ensured, restart, rfl⟩, ?_⟩
+            .retry calls (hMx.hctx.trans hM.hctx.symm) attempt ⟨produced,inputMemo,outputMemo⟩ ensured hS2.memo, restart, rfl⟩, ?_⟩
         rw [hx]
         omega
   · rintro _ ⟨W', heap', g, ps', T', rfl, hS', last, slots, calls, hg⟩

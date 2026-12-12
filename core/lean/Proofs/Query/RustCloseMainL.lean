@@ -148,7 +148,7 @@ theorem close_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
   rintro kt ⟨ktCall,hkt, hwk⟩
   have hA0 : QueryTop.CallerAsk w π₀ T0 π₀ := ⟨.entry,fun _ => .entryAt⟩
   refine spec_bind (with_call (QueryTop.starts_prefix (Ask := QueryTop.CallerAsk w π₀) E hGM hg0 hF0 hk hwe (hEns π₀) hW0 hq hA0)) ?_
-  rintro ⟨b, W1, heap1⟩ ⟨startCall,ps1, T1, hst1, hb, paid, start⟩
+  rintro ⟨b, W1, heap1⟩ ⟨startCall,ps1, T1, hst1, keep1, hb, paid, start⟩
   dsimp only at hst1 hb
   simp only [Std.uncurry_apply_pair]
   have hcsv' : cs.val =
@@ -168,7 +168,7 @@ theorem close_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
     show (ok (M3.out, W3, heap3) : Result _) ⦃ _ ⦄
     rw [spec_ok]
     exact ⟨ps3, T3, M3, a3, hst1.trans hst3, hI3, hO3, rfl, hwk3, start.extend hst3.pre hst3.tpre,
-      QueryTop.VisitInputBalance.ofLoop ⟨cs,s,pl,kt,false,W1,heap1,hcs,idsCall,hpl,ktCall,startCall,rfl,rfl,rfl⟩
+      QueryTop.VisitInputBalance.ofLoop ⟨cs,s,pl,kt,false,W1,heap1,hcs,idsCall,hpl,ktCall,startCall,keep1,MemoKeep.refl W1,rfl,rfl,rfl⟩
         loopCall hst1.state.rep hst3.state.rep hst3.pre hst3.tpre (fun _ => rfl) visitHistory paid⟩
   | true =>
     simp only [↓reduceIte, Std.bind_assoc]
@@ -178,7 +178,7 @@ theorem close_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
       ⟨.entry,fun _ => .entryAt⟩ (fun Tf _ hf _ _ => (hU0.mono (hst1.tpre.trans hf)))
       (by simp [aInit]; omega) (by simp [hkt]; omega)
       (by simp [hkt]; omega) (by simp; omega) (by simp; omega))) ?_
-    rintro ⟨M2, W2, heap2⟩ ⟨routeCall,ps2, T2, π', a2, hst2, hd2, -, hfin2, hM2, hE2, hFx2, hRS, -, hWM,
+    rintro ⟨M2, W2, heap2⟩ ⟨routeCall,ps2, T2, π', a2, hst2, keep2, hd2, -, hfin2, hM2, hE2, hFx2, hRS, -, hWM,
       hAE, hcl2, hgv2, _, _, _, _, id, produced⟩
     dsimp only at hst2 hd2 hfin2 hM2 hE2 hFx2 hRS hWM hAE hcl2 hgv2
     simp only [Std.uncurry_apply_pair, bind_ok]
@@ -195,7 +195,7 @@ theorem close_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
     show (ok (M3.out, W3, heap3) : Result _) ⦃ _ ⦄
     rw [spec_ok]
     exact ⟨ps3, T3, M3, a3, hst12.trans hst3, hI3, hO3, rfl, hwk3, start.extend (hst2.pre.trans hst3.pre) (hst2.tpre.trans hst3.tpre),
-      QueryTop.VisitInputBalance.ofLoop ⟨cs,s,pl,kt,true,W1,heap1,hcs,idsCall,hpl,ktCall,startCall,routeCall⟩
+      QueryTop.VisitInputBalance.ofLoop ⟨cs,s,pl,kt,true,W1,heap1,hcs,idsCall,hpl,ktCall,startCall,keep1,keep2,routeCall⟩
         loopCall hst2.state.rep hst3.state.rep hst3.pre hst3.tpre (fun skip => (skip (hb.mp rfl)).elim) visitHistory
         (fun debt prior => (paid debt prior).ensure (hst1.state.hctx ▸ produced) .entryAt hst2.tpre
           hst1.state.run hst2.pre E hGM hg0 hF0)⟩

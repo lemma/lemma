@@ -67,7 +67,7 @@ inductive CheckedAttempts
   | start : CheckedAttempts check d l W h W h none
   | retry {V hv q X hx i Y hy} : CheckedAttempts check d l W h V hv none → V.ctx = W.ctx →
       V.global_reads_of hv d l = ok (.Err q,X,hx) → check V hv (.Err q,X,hx) →
-      X.ensure hx q = ok (i,Y,hy) → CheckedAttempts check d l W h Y hy none
+      X.ensure hx q = ok (i,Y,hy) → MemoKeep X Y → CheckedAttempts check d l W h Y hy none
   | finish {V hv g X hx} : CheckedAttempts check d l W h V hv none → V.ctx = W.ctx →
       V.global_reads_of hv d l = ok (.Ok g,X,hx) → check V hv (.Ok g,X,hx) →
       CheckedAttempts check d l W h X hx (some g)

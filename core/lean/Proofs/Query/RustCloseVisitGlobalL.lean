@@ -156,7 +156,8 @@ theorem visit_global_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) {π₀ :
       let (g, world3, heap4) ← eval.query.world.World.global_reads W heap d u
       eval.query.machine.Machine.globals M world3 heap4 g) ⦃ res => ∃ ps' T' a',
       MStepL nodes Λ ctx w wid (GR w π₀) W heap ps T res.2.1 res.2.2 ps' T' ∧
-      VisitTransfer nodes ctx w wid π₀ ps T ps' T' ∧
+      (∃ d, VisitSequence nodes ctx w wid π₀ ps T ps' T' [⟨W,heap,ps,T,d,u⟩] ∧
+        GlobalTail M p ⟨W,heap,ps,T,d,u⟩ res) ∧
       MachRep vals res.2.2 ps' res.1 a' ∧ EntryBase a' ∧ NodesFixed w T' a' ∧
       WorkMet ps' M.work.val res.1.work.val a a' ∧ AExt a a' ∧ a'.givens = a.givens ∧ ClassRoots T' a' ∧
       res.1.nodes = M.nodes ∧ res.1.out.closure = M.out.closure ∧
@@ -174,10 +175,10 @@ theorem visit_global_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) {π₀ :
   obtain ⟨Φ', l', fb', Dd, m, he', -, hD, hm, -⟩ := id hog
   simp only [Place.mk.injEq, Expr.given.injEq] at he'
   obtain ⟨rfl, rfl, rfl⟩ := he'
-  refine spec_bind (gv_frame_instance hp.1) ?_
-  intro i4 hi4
-  refine spec_bind (gv_instance_definition hi4) ?_
-  intro dd hdd
+  refine spec_bind (with_call (gv_frame_instance hp.1)) ?_
+  rintro i4 ⟨frameCall,hi4⟩
+  refine spec_bind (with_call (gv_instance_definition hi4)) ?_
+  rintro dd ⟨defCall,hdd⟩
   have hdv : dd.val = Φ.instance.definition := hdd.1
   have hGc : ∀ T' R, (GR w π₀ T' ∧ T <+: T') →
       GlobalRootAt w dd.val u.val T' R → (GR w π₀ (ins w T' R) ∧ T <+: ins w T' R) := by
@@ -224,11 +225,11 @@ theorem visit_global_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) {π₀ :
       ((hiff' _).mpr ⟨x,hx,p,n,C,slot,inner,spells,rfl⟩)
     exact .visit (.global (src.prefix (hT2.trans pre))
       ((openRead_iff_global w Φ l fb _).mpr ⟨hog,read⟩) (done_self E (hGM t run) done))
-  refine spec_mono (globals_specL E hwe hGM hsite hS2.stateL hk
+  refine spec_mono (with_call (globals_specL E hwe hGM hsite hS2.stateL hk
     (machRep_ps_mono hS2.pre (machRep_mono hS2.ext h)) hEB (nodesFixed_T_mono hS2.tpre hFx) gl
     hGR hPs hEW hPW (fun _ _ σ _ => hEns σ) start
-    hUR hUE r1 r2 r3 r4 r5) ?_
-  rintro res ⟨ps3, T3, a1, a3, ms, Nd, hCS, history, hM3, hEB3, hFx3, hGE, hGMt, hmo, hwalk, hWM, hAE,
+    hUR hUE r1 r2 r3 r4 r5)) ?_
+  rintro res ⟨machineCall,ps3, T3, a1, a3, ms, Nd, hCS, keep, history, hM3, hEB3, hFx3, hGE, hGMt, hmo, hwalk, hWM, hAE,
     -, -, hn3, hcl3, hgv3, -, -, -⟩
   have hp23 := hCS.pre
   have hT23 := hCS.tpre
@@ -236,11 +237,10 @@ theorem visit_global_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) {π₀ :
     intro n hn
     have h1 := hGMt.old.1
     rw [hGMt.beyond n hn, hGE.beyond n (by omega), hcl n (by have := hGE.old.1; omega)]
-  have charged : VisitTransfer nodes W.ctx w wid π₀ ps T ps3 T3 := by
+  have charged : VisitSequence nodes W.ctx w wid π₀ ps T ps3 T3 [⟨W,heap,ps,T,dd,u⟩] := by
     let v : GlobalVisitInput := ⟨W,heap,ps,T,dd,u⟩
     have occurred : v.Occurred nodes W.ctx w wid π₀ :=
       ⟨rfl,hW.rep,hW.run,⟨Φ,fb,ρ,hdv.symm,hu.symm ▸ hog,hu.symm ▸ src⟩,_,globalCall,produced⟩
-    refine ⟨[v],?_⟩
     intro H law seen initial
     apply history (H (seen ++ [v])) (law.global v occurred hS2.tpre hS2.pre physical initial)
     rintro before after t tf p id pre run grow kept ⟨x,hx,atX⟩ made prior
@@ -252,7 +252,8 @@ theorem visit_global_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) {π₀ :
     have self := done_self E (hGM t run) done
     exact law.ordinary run grow kept ⟨p,p,.global (src.prefix (hT2.trans pre))
       ((openRead_iff_global w Φ l fb _).mpr ⟨hog,read⟩) self,.inl rfl⟩ made prior
-  refine ⟨ps3, T3, a3, hS2.trans hCS, charged, hM3, hEB3, hFx3, hWM, hAE,
+  refine ⟨ps3, T3, a3, hS2.trans hCS,
+    ⟨dd,charged,i4,gl,W2,heap2,frameCall,defCall,globalCall,machineCall,keep⟩, hM3, hEB3, hFx3, hWM, hAE,
     by rw [hGMt.same.2.1, hGE.same.1], ?_, hn3, hcl3, hgv3, hclean, ?_, ?_, ?_, ?_⟩
   · intro n hn he hb
     by_cases hna : n < a.nodes

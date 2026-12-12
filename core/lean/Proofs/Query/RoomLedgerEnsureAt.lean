@@ -59,7 +59,7 @@ def EnsureAtL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     W0.wanted.val = [] → 18 * S P A N + 2 ^ 34 ≤ Usize.max →
     eval.query.world.World.ensure W0 heap0 p ⦃ r =>
       HeapExtends heap0 r.2.2 ∧ WfHeap nodes r.2.2 ∧ CellsSmall r.2.2 ∧ r.2.1.ctx = W0.ctx ∧
-      KeepsW W0 r.2.1 ∧ RecKeep W0 r.2.1 ∧ r.2.1.wanted.val = [] ∧
+      MemoKeep W0 r.2.1 ∧ KeepsW W0 r.2.1 ∧ RecKeep W0 r.2.1 ∧ r.2.1.wanted.val = [] ∧
       ∃ ps T rs ob eg, ps0 <+: ps ∧ T0 <+: T ∧ G T ∧
         EnsureControl w ps0 ps T0 T r.1 π ∧
         EnsureProduction nodes W0.ctx w wid G ps0 ps T0 T r.1 π ∧
@@ -83,9 +83,9 @@ theorem ensureAtL_of (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr : Place �
   obtain ⟨asked,fromCaller⟩ := start T0 hG hAsk
   refine spec_mono (ensure_ledger_spec hn E h64 hf bound hC hwalk hsite hA.mono hA.steps tables hA.inD hU.canon hw
     hcs (h.withSlots (slots _ (List.prefix_refl _) hG)) hgh hreq hG hp asked fromCaller hwait hwant hroom) ?_
-  rintro r ⟨ext,wf,small,context,kept,records,wanted,ps,T,rs,ob,eg,pre,grow,run,control,prod,
+  rintro r ⟨ext,wf,small,context,memo,kept,records,wanted,ps,T,rs,ob,eg,pre,grow,run,control,prod,
     ledger,ghost,slot,finished⟩
-  exact ⟨ext,wf,small,context,kept,records,wanted,ps,T,rs,ob,eg,pre,grow,run,control,prod,
+  exact ⟨ext,wf,small,context,memo,kept,records,wanted,ps,T,rs,ob,eg,pre,grow,run,control,prod,
     ledger.withSlots (fun _ mem => List.mem_toFinset.mpr mem),
     fun t extendsTable _ p mem => U.slotsMono T t extendsTable (ledger.ledger.places p mem),
     ghost,slot,finished⟩
@@ -110,7 +110,7 @@ theorem ensureAtL_finCanon {π : Place}
     (hrep.withSlots (fun _ mem => List.mem_toFinset.mpr mem))
     (fun t pre _ p mem => U.slotsMono T0 t pre (hrep.ledger.places p mem)) hgh hG hp hAsk hwait hwant
     hroom) ?_
-  rintro r ⟨-, -, -, -, -, -, -, ps, T, rs, ob, eg, -, -, -, -, -, hr, -, -, -, hfin⟩ j hj
+  rintro r ⟨-, -, -, -, -, -, -, -, ps, T, rs, ob, eg, -, -, -, -, -, hr, -, -, -, hfin⟩ j hj
   exact hr.rep.canonFin r.1.val j hfin hj
 
 end Joint

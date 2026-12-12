@@ -59,7 +59,7 @@ def ComputeLedger (nodes : List ir.program.Node) (P : Program) (A : Annotations)
     18 * S P A N + 2 ^ 34 ≤ Usize.max →
     eval.query.world.World.compute W heap p ⦃ r =>
       HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ CellsSmall r.2.2 ∧ r.2.1.ctx = W.ctx ∧
-      KeepsW W r.2.1 ∧ FinMat W r.2.1 ∧ NoDec W r.2.1 ∧
+      MemoKeep W r.2.1 ∧ KeepsW W r.2.1 ∧ FinMat W r.2.1 ∧ NoDec W r.2.1 ∧
       RecKeep W r.2.1 ∧ AskedKeep W r.2.1 (fun i => ps[i]? ≠ some π) ∧
       ∃ ps' rs' ob', ps <+: ps' ∧
         WorldLedger nodes P A N (U.current T) heap1 r.2.2 r.2.1 w wid ps' T rs' ob' ∧
@@ -180,7 +180,7 @@ def APostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : N
     (y : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap) :
     Prop :=
   HeapExtends heap0 y.2.2 ∧ WfHeap nodes y.2.2 ∧ CellsSmall y.2.2 ∧ y.2.1.ctx = W0.ctx ∧
-  KeepsW W0 y.2.1 ∧
+  MemoKeep W0 y.2.1 ∧ KeepsW W0 y.2.1 ∧
   RecKeep W0 y.2.1 ∧ AskedKeep W0 y.2.1 (fun i => i ≠ id.val) ∧
   ∃ ps T rs ob, ps0 <+: ps ∧ T0 <+: T ∧ (RootsFirst w T0 (Place.path ρ) → T = T0) ∧ G T ∧
     AdvanceAllocation nodes w wid id ρ W0 heap0 ps0 T0 ps T ∧
@@ -316,7 +316,7 @@ theorem decided_ledger_spec {w : World} {A' : Annotations} {L : Limits} (E : Dem
       (List.mem_of_getElem? hid) hd (hP hd) hwait
       (by rw [hkp.1.1.2.2.2]; exact hwant0) (fun i hi => by rw [idx_eq hnd hi hid]; exact hwt) hunf
       (fun i v hi hv => by rw [idx_eq hnd hi hid] at hv; exact hask v hv) hroom
-    obtain ⟨⟨r,W1,heap1'⟩,computed,hext1,hw1,hcs1,hctx1,hkw1,hfm1,hnd1,hrk1,hak1,ps1,rs1,ob1,hps1,h1,readPrefix,hres⟩ := spec_imp_exists computeSpec
+    obtain ⟨⟨r,W1,heap1'⟩,computed,hext1,hw1,hcs1,hctx1,memo1,hkw1,hfm1,hnd1,hrk1,hak1,ps1,rs1,ob1,hps1,h1,readPrefix,hres⟩ := spec_imp_exists computeSpec
     simp only [computed,bind_ok,Std.uncurry_apply_pair]
     dsimp only at hres
     obtain ⟨raw,atRaw,reads⟩ := readPrefix
@@ -345,7 +345,7 @@ theorem decided_ledger_spec {w : World} {A' : Annotations} {L : Limits} (E : Dem
     | Err q =>
       obtain ⟨σ, hσ, hdem, hun, hwant, hfo, eg', hgh', heq', hsub'⟩ := hres
       simp only [branch_err', bind_ok, from_residual_err', spec_ok]
-      refine ⟨heapExtends_trans hext hext1, hw1, hcs1, hctx1.trans hctx, keepsW_trans hkp.1.1 hkw1,
+      refine ⟨heapExtends_trans hext hext1, hw1, hcs1, hctx1.trans hctx, hkp.2.2.trans memo1, keepsW_trans hkp.1.1 hkw1,
         hrk, hak, ps1, T, rs1, ob1, hps.trans hps1, hpre, stable, hG, produced, h1, eg', hgh', heq', σ,
         hσ, hun, hsub',
         fun v hv => hfo id.val v (getElem?_of_prefix hps1 hid) hv,
@@ -379,7 +379,7 @@ theorem decided_ledger_spec {w : World} {A' : Annotations} {L : Limits} (E : Dem
       have hav : (alloc.vec.Vec.set W1.asked id (alloc.vec.Vec.new eval.outcome.Place)).val =
           W1.asked.val.set id.val (alloc.vec.Vec.new eval.outcome.Place) :=
         alloc.vec.Vec.set_val_eq _ _ _
-      refine (spec_ok _).mpr ⟨heapExtends_trans hext hext1, hw1, hcs1, hctx1.trans hctx,
+      refine (spec_ok _).mpr ⟨heapExtends_trans hext hext1, hw1, hcs1, hctx1.trans hctx, hkp.2.2.trans memo1,
         keepsW_trans hkp.1.1 ⟨fun i hi => hfk i (k1 i hi), k2, k3, rfl⟩, recKeep_set hrk hfin0 htr,
         fun i v hi hv => ?_, ps1, T, rs1, ob1,
         hps.trans hps1, hpre, stable, hG, produced,
@@ -491,7 +491,7 @@ theorem decided_ledger_spec {w : World} {A' : Annotations} {L : Limits} (E : Dem
     · simp only [Bool.false_eq_true, ↓reduceIte]
       refine spec_bind (placeTable_place_spec h.rep.table hπ') ?_
       rintro p ⟨hp, -⟩
-      refine (spec_ok _).mpr ⟨hext, hw, hcs, hctx, keepsW_of_keeps hkp.1.1, hkp.2.1,
+      refine (spec_ok _).mpr ⟨hext, hw, hcs, hctx, hkp.2.2, keepsW_of_keeps hkp.1.1, hkp.2.1,
         askedKeep_sub hkp.1.2 fun _ _ => trivial, ps, T, rs, ob, hps, hpre, stable, hG, ⟨W,heap,ps,canonical,hctx,List.prefix_refl _,.unchanged⟩, h, eg, hgh,
         fun _ _ => rfl, π', hp, unfin_of hnd hπ' hb, fun x hx => Or.inl hx,
         fun v hv => finOr_of_allFin (hask v hv) _,
@@ -531,13 +531,14 @@ theorem decided_ledger_spec {w : World} {A' : Annotations} {L : Limits} (E : Dem
         · rw [hW2]; exact k4
       have hakW2 : AskedKeep W W2 (fun _ => True) := by
         rw [hW2]; exact askedKeep_grown hGr _
-      refine ⟨heapExtends_trans hext he2, hw2, hcs2, ?_, ?_, ?_, ?_, ps2, T, rs, ob, hps.trans hps2,
+      refine ⟨heapExtends_trans hext he2, hw2, hcs2, ?_, ?_, ?_, ?_, ?_, ps2, T, rs, ob, hps.trans hps2,
         hpre, stable, hG, produced, h2, eg, ghost_keep hgh h.rep h2.rep he2 hps2 hkW2.1 hkW2.2.2.1
           (askedKeep_sub hakW2 fun _ _ => trivial) (fun _ h => h) (fun _ _ => rfl) (fun _ _ => rfl),
         fun _ _ => rfl, ?_, hf2, ?_⟩
       · rw [hW2]
         obtain ⟨t', c', s', f', wt', a', r', rfl, -⟩ := hGr
         exact hctx
+      · rw [hW2]; exact hkp.2.2.trans (keepsR_grown hGr).2.2
       · apply keepsW_of_keeps
         unfold Keeps
         obtain ⟨k1, k2, k3, k4⟩ := keeps_trans hkp.1.1 (keeps_grown hGr)
@@ -658,7 +659,7 @@ theorem advance_ledger_spec (hn : WfExprs nodes) {w : World} {A' : Annotations} 
       | Err q =>
         simp only [branch_err', bind_ok, from_residual_err', spec_ok]
         obtain ⟨π, s, n, σ, before, trace, grown, hf', suspended⟩ := hres
-        exact ⟨hext1, hw1, hcs1, hctx1, keepsW_of_keeps hkp1.1.1, hkp1.2.1,
+        exact ⟨hext1, hw1, hcs1, hctx1, hkp1.2.2, keepsW_of_keeps hkp1.1.1, hkp1.2.1,
           askedKeep_sub hkp1.1.2 fun _ _ => trivial,
           ps1, T1, rs, ob1, hps1, hpre1, fun fixed => (trace.of_rootsFirst fixed).1, hG1, ⟨W1,heap1',ps1,canonical,hctx1,List.prefix_refl _,.unchanged⟩, h1, eg, hgh1, fun _ _ => rfl, σ, suspended.operand, suspended.waiting,
           fun x hx => Or.inl hx, fun v hv => finOr_of_allFin (hask1 v hv) _,
@@ -683,7 +684,7 @@ theorem advance_ledger_spec (hn : WfExprs nodes) {w : World} {A' : Annotations} 
         hw hcs rfl hreq (keepsR_refl W) (fun _ h => Or.inl h) (List.prefix_refl ps) (List.prefix_refl T) (fun _ => rfl) (.inl ⟨rfl,rfl,rfl,rfl⟩) (fun _ _ mem => .inl mem) hG h hgh heg hid hb (by rw [hb]; simp) ho
         hwait hwant0 hwt hask hroom
   · simp only [↓reduceIte]
-    exact (spec_ok _).mpr ⟨heapExtends_refl heap, hw, hcs, rfl, keepsW_of_keeps (keeps_refl W),
+    exact (spec_ok _).mpr ⟨heapExtends_refl heap, hw, hcs, rfl, MemoKeep.refl W, keepsW_of_keeps (keeps_refl W),
       recKeep_same rfl, askedKeep_refl W _, ps, T, rs, ob,
       List.prefix_refl ps, List.prefix_refl T, fun _ => rfl, hG, ⟨W,heap,ps,.inl ⟨rfl,rfl,rfl,rfl⟩,rfl,List.prefix_refl _,.unchanged⟩, h, eg, hgh, fun _ _ => rfl, rfl, hb, fun _ _ _ mem => .inl mem⟩
 

@@ -275,6 +275,7 @@ structure AStp (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : List
   wf : WfHeap nodes heap'
   ctx : W'.ctx = W.ctx
   keeps : Keeps W W'
+  memo : MemoKeep W W'
   recs : RecKeep W W'
   asked : AskedKeep W W' (fun i => i ≠ id)
   classes : W'.classes = W.classes
@@ -285,7 +286,7 @@ structure AStp (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : List
 theorem AStp.refl {T : List Key} {id : Nat} {W : eval.query.world.World} {heap : eval.heap.Heap}
     {ps : List Place} (hw : WfHeap nodes heap) (h : WorldRep nodes heap W w wid ps T) :
     AStp nodes w wid T id W heap ps W heap ps :=
-  ⟨heapExtends_refl _, hw, rfl, keeps_refl W, recKeep_same rfl, askedKeep_refl W _, rfl, rfl,
+  ⟨heapExtends_refl _, hw, rfl, keeps_refl W, MemoKeep.refl W, recKeep_same rfl, askedKeep_refl W _, rfl, rfl,
     List.prefix_refl _, h⟩
 
 theorem AStp.trans {T : List Key} {id : Nat} {W W1 W2 : eval.query.world.World}
@@ -293,14 +294,14 @@ theorem AStp.trans {T : List Key} {id : Nat} {W W1 W2 : eval.query.world.World}
     (a : AStp nodes w wid T id W heap ps W1 heap1 ps1)
     (b : AStp nodes w wid T id W1 heap1 ps1 W2 heap2 ps2) :
     AStp nodes w wid T id W heap ps W2 heap2 ps2 :=
-  ⟨heapExtends_trans a.ext b.ext, b.wf, b.ctx.trans a.ctx, keeps_trans a.keeps b.keeps,
+  ⟨heapExtends_trans a.ext b.ext, b.wf, b.ctx.trans a.ctx, keeps_trans a.keeps b.keeps, a.memo.trans b.memo,
     recKeep_trans a.recs a.keeps.1 b.recs, askedKeep_trans a.asked b.asked, b.classes.trans a.classes,
     b.reached.trans a.reached, a.pre.trans b.pre, b.rep⟩
 
 theorem AStp.of_stpR {T : List Key} {id : Nat} {W W' : eval.query.world.World}
     {heap heap' : eval.heap.Heap} {ps ps' : List Place}
     (h : StpR nodes w wid T W heap ps W' heap' ps') : AStp nodes w wid T id W heap ps W' heap' ps' :=
-  ⟨h.1.ext, h.1.wf, h.1.ctx, h.1.keeps.1.1, h.1.keeps.2.1, askedKeep_sub h.1.keeps.1.2 (fun _ _ => trivial),
+  ⟨h.1.ext, h.1.wf, h.1.ctx, h.1.keeps.1.1, h.1.keeps.2.2, h.1.keeps.2.1, askedKeep_sub h.1.keeps.1.2 (fun _ _ => trivial),
     h.1.classes, h.1.reached, h.1.pre, h.1.rep⟩
 
 /-- **`AStp` with the flags of the places decided and finished** (rd-run-26): every place finished
@@ -399,7 +400,7 @@ theorem aStp_askPush {T : List Key} {heap : eval.heap.Heap} {W : eval.query.worl
     {v' : alloc.vec.Vec eval.outcome.Place}
     (h' : WorldRep nodes heap { W with asked := alloc.vec.Vec.set W.asked id v' } w wid ps T) :
     AStp nodes w wid T id.val W heap ps { W with asked := alloc.vec.Vec.set W.asked id v' } heap ps := by
-  refine ⟨heapExtends_refl _, hw, rfl, keeps_same rfl rfl rfl rfl, recKeep_same rfl, ?_, rfl, rfl,
+  refine ⟨heapExtends_refl _, hw, rfl, keeps_same rfl rfl rfl rfl, MemoKeep.refl W, recKeep_same rfl, ?_, rfl, rfl,
     List.prefix_refl _, h'⟩
   intro i u hi hu
   show (alloc.vec.Vec.set W.asked id v').val[i]? = some u
@@ -411,7 +412,7 @@ theorem aStp_gives {T : List Key} {id : Nat} {W0 W : eval.query.world.World}
     {heap0 heap : eval.heap.Heap} {ps0 ps : List Place}
     (h : AStp nodes w wid T id W0 heap0 ps0 W heap ps) (s : Usize) :
     AStp nodes w wid T id W0 heap0 ps0 { W with gives := s } heap ps :=
-  ⟨h.ext, h.wf, h.ctx, h.keeps, h.recs, h.asked, h.classes, h.reached, h.pre, worldRep_gives h.rep s⟩
+  ⟨h.ext, h.wf, h.ctx, h.keeps, h.memo, h.recs, h.asked, h.classes, h.reached, h.pre, worldRep_gives h.rep s⟩
 
 /-! ## The inner loop of loop 1: the sets of the places the run needed -/
 
@@ -955,7 +956,7 @@ theorem aStp_run {T : List Key} {id : Nat} {W : eval.query.world.World}
     (he : HeapExtends heap heap') (h : WorldRep nodes heap W w wid ps T) (s : Usize)
     {dt : eval.query.table.DepthTable} (hd : DepthRep nodes heap' dt) :
     AStp nodes w wid T id W heap ps { W with runs := s, depths := dt } heap' ps :=
-  ⟨he, hw, rfl, keeps_same rfl rfl rfl rfl, recKeep_same rfl, askedKeep_refl W _, rfl, rfl,
+  ⟨he, hw, rfl, keeps_same rfl rfl rfl rfl, MemoKeep.refl W, recKeep_same rfl, askedKeep_refl W _, rfl, rfl,
     List.prefix_refl _, worldRep_run (worldRep_mono he h) s hd⟩
 
 /-- `m ≥ 1` recalls after a run in round `n` are within round `n + m`. -/

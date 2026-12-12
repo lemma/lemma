@@ -814,7 +814,7 @@ theorem computeLedger_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     show W'.waiting.val[id]? = some true
     rw [show W'.waiting.val = W.waiting.val ++ List.replicate k false from hk]
     exact getElem?_append_of (hwt id hi0)
-  refine ⟨hA.ext, hA.wf, hcs', hA.ctx, hA.keeps, hA.fm, hA.nd, hA.recs, fun i v' hi hv' => hA.asked i v'
+  refine ⟨hA.ext, hA.wf, hcs', hA.ctx, hA.memo, hA.keeps, hA.fm, hA.nd, hA.recs, fun i v' hi hv' => hA.asked i v'
     (fun he => hi (by rw [he]; exact hi0)) hv', ps', rs', ob', hA.pre,
     hl', ⟨raw,atRaw,source⟩, ?_⟩
   cases r with

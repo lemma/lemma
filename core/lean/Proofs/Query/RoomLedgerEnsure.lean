@@ -641,6 +641,11 @@ def classRoom (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
   EnsureAllocations nodes ctx w wid G root start.table start.places T ps ∧
   ∀ i ∈ st, ∃ p, ps[i.val]? = some p ∧ OperandFrame w root T p (W.canon.val[i.val]? = some (some i))
 
+/-- Keep the existing room predicate available for every turn, together
+with equality of both global memo buffers to their values on entry. -/
+def memoRoom (initial : eval.query.world.World) (room : ERoom) : ERoom :=
+  fun W heap st ps T e => MemoKeep initial W ∧ room W heap st ps T e
+
 /-- The caller at the start of ensure pays its actual descendant frames at
 every compatible table. The decision can be the one saved on an earlier retry. -/
 structure EnsureFunds (U : Univ) (w : World) (G : List Key → Prop) (initial : List Key)
@@ -680,16 +685,16 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
     (fund : EnsureFunds U w G T1 π) (hroom : 18 * S P A N + 2 ^ 34 ≤ Usize.max)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {stack : alloc.vec.Vec Usize}
     {m : Nat × Nat × Nat}
-    (hx : EnsInv nodes w A' wid G Ask D π (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G) W0 heap1 ps1 T1 a0 id0
+    (hx : EnsInv nodes w A' wid G Ask D π (memoRoom W0 (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G)) W0 heap1 ps1 T1 a0 id0
       (W, heap, stack) m) :
     eval.query.world.World.ensure_loop0.body W heap stack ⦃ y =>
       match y with
       | .done z => ∃ (W' : eval.query.world.World) (heap' : eval.heap.Heap) (ps : List Place)
           (T : List Key) (aw : Nat → Nat) (e : Nat), z = tup W' heap' ∧
-          EInv nodes w A' wid G Ask D π (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G) W0 heap1 ps1 T1 a0 W' heap'
+          EInv nodes w A' wid G Ask D π (memoRoom W0 (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G)) W0 heap1 ps1 T1 a0 W' heap'
             [] ps T aw e ∧
           W'.finished.val[id0.val]? = some true
-      | .cont x' => ∃ m', EnsInv nodes w A' wid G Ask D π (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G) W0 heap1
+      | .cont x' => ∃ m', EnsInv nodes w A' wid G Ask D π (memoRoom W0 (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G)) W0 heap1
           ps1 T1 a0 id0 x' m' ∧ Lex3 m' m ⦄ := by
   have hroom4 : 4 * S P A N + 2 ≤ Usize.max := by omega
   obtain ⟨st, ps, T, aw, e, hst, I, hbot, rfl⟩ := hx
@@ -705,7 +710,7 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
     · simp at h
     · exact ⟨W, heap, ps, T, aw, e, rfl, I, hf⟩
   · simp only [List.concat_eq_append] at hst I hbot
-    obtain ⟨⟨frames,history⟩,allocations,framesAt⟩ := I.room.2
+    obtain ⟨memo,-,⟨frames,history⟩,allocations,framesAt⟩ := I.room
     have hlen : stack.val.length = st0.length + 1 := by rw [hst]; simp
     have hb : alloc.vec.Vec.is_empty stack = ok false := by
       simp [alloc.vec.Vec.is_empty, hlen]
@@ -803,7 +808,7 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
           rcases h3 with h3 | ⟨q, hq, hkq, -⟩
           · exact h3
           · simp at hq; omega
-      obtain ⟨rs0, ob0, eg0, hL0, hD0, hF0, hgh0, hf20⟩ := I.room.1
+      obtain ⟨rs0, ob0, eg0, hL0, hD0, hF0, hgh0, hf20⟩ := I.room.2.1
       have hWL0 : WorldLedger nodes P A N (U.current T) heapB heap { W with waiting := W.waiting.set t true } w
           wid ps T rs0 ob0 :=
         ⟨worldRep_waiting I.rep (by rw [hv0v, List.length_set]; exact I.rep.waitingLen)
@@ -826,8 +831,9 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
         (by show SiteSpec nodes W.ctx w; rw [I.ctx]; exact hsite)
         I.wf I.cs hWL0 hghW heg0 I.good tables hρ hMa hwait I.wanted hwt1 hask hroom)
       simp only [call,bind_ok,Std.uncurry_apply_pair]
-      obtain ⟨hext, hwfy, hcsy, hctxy, hk, hrk, hak, psy, Ty, rsy, oby, hpy, hTy, stable, hGy, produced, hLy, eg',
+      obtain ⟨hext, hwfy, hcsy, hctxy, memoY, hk, hrk, hak, psy, Ty, rsy, oby, hpy, hTy, stable, hGy, produced, hLy, eg',
         hghy, heqy, hres⟩ := hpost
+      have keptY : MemoKeep W0 Wy := memo.trans memoY
       have hrepy := hLy.rep
       have frameAt : OperandFrame w π Ty ρ (W.canon.val[t.val]? = some (some t)) := by
         obtain ⟨p,hp,frame⟩ := framesAt t (by simp)
@@ -874,7 +880,7 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
                 (by rw [I.rep.finishedLen]; exact hent a (List.mem_append_left _ ha)) h)
               hfy hρ heqy⟩
         obtain ⟨J, hlex⟩ := turn_ok hAskP hD I hfb hv0v hext hwfy hcsy hctxy hk hpy hTy hGy hrepy
-          hwant hfy hak hrk (v := Wy.waiting.set t false) (by simp) ⟨hRy,⟨_,history.next (i := t) (by simp) (.pop hrepy.table.2.1 hρ hpy stable growth)⟩,nextAlloc,fun u hu => oldFrame u (List.mem_append_left _ hu)⟩
+          hwant hfy hak hrk (v := Wy.waiting.set t false) (by simp) ⟨keptY,hRy,⟨_,history.next (i := t) (by simp) (.pop hrepy.table.2.1 hρ hpy stable growth)⟩,nextAlloc,fun u hu => oldFrame u (List.mem_append_left _ hu)⟩
         exact ⟨_, ⟨st0, psy, Ty, aw, e + 1, hs, J, bot_pop hbot hfy, rfl⟩,
           by rw [List.concat_eq_append]; exact hlex⟩
       | Err q =>
@@ -1069,7 +1075,8 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
           hrepf (S' := (Ls ++ [iq]).foldl pushTop (st0 ++ [t]))
           (foldl_pushTop (st0 ++ [t]) I.nodup (Ls ++ [iq])) hN hiq
           (notFin_pad hunf hrepy.finishedLen (List.prefix_refl _) hfinWy)
-          ⟨ledgerRm_of hLf hghf hf2f _,⟨_,history.next (i := t) (by simp) turn⟩,nextAlloc,framesAfter⟩
+          ⟨(keptY.trans (keepsR_grown hg).2.2).trans (keepsR_padded hpad).2.2,
+            ledgerRm_of hLf hghf hf2f _,⟨_,history.next (i := t) (by simp) turn⟩,nextAlloc,framesAfter⟩
           (askedKeep_trans (askedKeep_sub hak fun _ h => h) (hkyf _))
           (recKeep_trans hrk hk.1 hrkyf)
           haskt
@@ -1092,7 +1099,7 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
       refine spec_bind (hrsz stack rfl) fun s hs => ?_
       refine (spec_ok _).mpr ?_
       have hv1 : ((W.waiting.set t true).set t false).val = W.waiting.val.set t.val false := by simp
-      obtain ⟨rs0, ob0, eg0, hL0, hD0, hF0, hgh0, hf20⟩ := I.room.1
+      obtain ⟨rs0, ob0, eg0, hL0, hD0, hF0, hgh0, hf20⟩ := I.room.2.1
       have hR1 : ledgerRm nodes P A N U heapB w SD
           { W with waiting := (W.waiting.set t true).set t false } heap st0 ps T e :=
         ⟨rs0, ob0, eg0, ledger_world hL0 rfl rfl hL0.places hL0.psNodup, hD0, hF0,
@@ -1111,7 +1118,7 @@ theorem ensure_body_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
               rw [hv1, List.getElem?_set_ne (Ne.symm hne)] at h
               exact h)
             (fun a ha h => h) hfb hρ (fun _ _ => rfl)⟩
-      obtain ⟨J, hlex⟩ := turn_fin I hfb hv1 ⟨hR1,⟨_,history.next (i := t) (by simp) (.pop I.rep.table.2.1 hρ (List.prefix_refl _) (fun _ => rfl) (fun _ _ _ mem => .inl mem))⟩,allocations,fun u hu => framesAt u (List.mem_append_left _ hu)⟩
+      obtain ⟨J, hlex⟩ := turn_fin I hfb hv1 ⟨memo,hR1,⟨_,history.next (i := t) (by simp) (.pop I.rep.table.2.1 hρ (List.prefix_refl _) (fun _ => rfl) (fun _ _ _ mem => .inl mem))⟩,allocations,fun u hu => framesAt u (List.mem_append_left _ hu)⟩
       exact ⟨_, ⟨st0, ps, T, aw, e, hs, J, bot_pop hbot hfb, rfl⟩,
         by rw [List.concat_eq_append]; exact hlex⟩
 
@@ -1129,17 +1136,17 @@ theorem ensure_loop_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr
     (fund : EnsureFunds U w G T1 π) (hroom : 18 * S P A N + 2 ^ 34 ≤ Usize.max)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {stack : alloc.vec.Vec Usize}
     {m : Nat × Nat × Nat}
-    (hx : EnsInv nodes w A' wid G Ask D π (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G) W0 heap1 ps1 T1 a0 id0
+    (hx : EnsInv nodes w A' wid G Ask D π (memoRoom W0 (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G)) W0 heap1 ps1 T1 a0 id0
       (W, heap, stack) m) :
     eval.query.world.World.ensure_loop0 W heap stack ⦃ z =>
       ∃ (W' : eval.query.world.World) (heap' : eval.heap.Heap) (ps : List Place)
           (T : List Key) (aw : Nat → Nat) (e : Nat), z = tup W' heap' ∧
-          EInv nodes w A' wid G Ask D π (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G) W0 heap1 ps1 T1 a0 W' heap'
+          EInv nodes w A' wid G Ask D π (memoRoom W0 (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G)) W0 heap1 ps1 T1 a0 W' heap'
             [] ps T aw e ∧
           W'.finished.val[id0.val]? = some true ⦄ := by
   unfold eval.query.world.World.ensure_loop0
   refine loop_ghost lex3_wf
-    (EnsInv nodes w A' wid G Ask D π (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G) W0 heap1 ps1 T1 a0 id0) _ _
+    (EnsInv nodes w A' wid G Ask D π (memoRoom W0 (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T1⟩ π W0.ctx wid G)) W0 heap1 ps1 T1 a0 id0) _ _
     (fun x d hx => ?_) m (W, heap, stack) hx
   obtain ⟨W, heap, stack⟩ := x
   dsimp only
@@ -1184,7 +1191,7 @@ theorem ensure_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr : Pl
     (hwant : W0.wanted.val = []) (hroom : 18 * S P A N + 2 ^ 34 ≤ Usize.max) :
     eval.query.world.World.ensure W0 heap0 p ⦃ r =>
       HeapExtends heap0 r.2.2 ∧ WfHeap nodes r.2.2 ∧ CellsSmall r.2.2 ∧ r.2.1.ctx = W0.ctx ∧
-      KeepsW W0 r.2.1 ∧ RecKeep W0 r.2.1 ∧ r.2.1.wanted.val = [] ∧
+      MemoKeep W0 r.2.1 ∧ KeepsW W0 r.2.1 ∧ RecKeep W0 r.2.1 ∧ r.2.1.wanted.val = [] ∧
       ∃ ps T rs ob eg, ps0 <+: ps ∧ T0 <+: T ∧ G T ∧
         EnsureControl w ps0 ps T0 T r.1 π ∧
         EnsureProduction nodes W0.ctx w wid G ps0 ps T0 T r.1 π ∧
@@ -1232,7 +1239,7 @@ theorem ensure_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr : Pl
     exact getElem?_of_prefix (List.prefix_append _ _) hi
   have hout1 : ∀ i : Nat, W0.waiting.val[i]? = some true → W1.waiting.val[i]? = some true :=
     fun i hi => fin_of_pad hwt1 i hi
-  have I0 : EInv nodes w A' wid G Ask D π (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T0⟩ π W0.ctx wid G) W0 heap0 ps1 T0
+  have I0 : EInv nodes w A' wid G Ask D π (memoRoom W0 (classRoom nodes P A N U heapB w SD ⟨[id0],ps1,T0⟩ π W0.ctx wid G)) W0 heap0 ps1 T0
       (unfinCount D W1 ps1) W1 heap0 [id0] ps1 T0 (fun _ => 0) 0 :=
     ⟨heapExtends_refl heap0, hw, hcs, rfl, hreq, hfin1, hcan1, hout1,
       by rw [h.rep.waitingLen]; exact hpre.length_le, hwant, List.prefix_refl _,
@@ -1242,7 +1249,7 @@ theorem ensure_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr : Pl
         exact ⟨π, hid, le_rfl, Or.inl hAsk⟩,
       fun i hi => absurd hi (hnours i), outerHigh_mono (by rw [h.rep.waitingLen]) hpre hwait,
       fun i hi => absurd hi (hnours i), le_rfl, unfinCount_le D W1 ps1, Nat.zero_le _,
-      ⟨ledgerRm_of h1
+      ⟨MemoKeep.refl W0,ledgerRm_of h1
         (ghost_keep hgh h.rep h1.rep (heapExtends_refl _) hpre (fun i hi => fin_of_pad hf1 i hi)
           ⟨_, hwt1⟩ hak1 (fun _ h => h) (fun _ _ => rfl) (fun _ _ => rfl))
         (fun a ha σ _ hwa _ => by
@@ -1292,8 +1299,8 @@ theorem ensure_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr : Pl
   have hkeep : KeepsW W0 Wf := by
     unfold KeepsW Keeps
     exact ⟨J.fin, J.canon, ⟨psf.length - ps0.length, hwpad⟩, rfl⟩
-  obtain ⟨rsf, obf, egf, hLf, hghf, -⟩ := worldLedger_of_rm J.rep J.room.1
-  obtain ⟨⟨frames,history⟩,allocations,_⟩ := J.room.2
+  obtain ⟨rsf, obf, egf, hLf, hghf, -⟩ := worldLedger_of_rm J.rep J.room.2.1
+  obtain ⟨memo,-,⟨frames,history⟩,allocations,_⟩ := J.room
   have stable (leaf : LeafW w π) (fixed : RootsFirst w T0 (Place.path π)) : Tf = T0 := by
     apply (ClassInterval.stable (origin := none) E history.interval ?_).1
     intro i hit
@@ -1305,7 +1312,7 @@ theorem ensure_ledger_spec (hn : WfExprs nodes) (E : Demand.Env w A' L) {Dr : Pl
     | nil => rfl
     | cons f fs => exact (List.not_mem_nil (history.pending (frame := f) List.mem_cons_self).1).elim
   subst frames
-  exact ⟨J.ext, J.wf, J.cs, J.ctx, hkeep, J.recs, J.wanted, psf, Tf, rsf, obf, egf,
+  exact ⟨J.ext, J.wf, J.cs, J.ctx, memo, hkeep, J.recs, J.wanted, psf, Tf, rsf, obf, egf,
     hpre.trans J.psPre, J.TPre, J.good, ⟨⟨ps1,change,hid,history⟩,stable⟩, ⟨ps1,change,hid,allocated,allocations⟩, hLf, hghf, getElem?_of_prefix J.psPre hid, hfinf⟩
 
 end Ensure

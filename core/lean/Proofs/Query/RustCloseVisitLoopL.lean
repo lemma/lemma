@@ -49,7 +49,7 @@ theorem visit_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : S
       W0.waiting W0.asked W0.wanted W0.runs W0.gives W0.classes W0.reached W0.renamer W0.depths
       W0.globals W0.global_sets heap0 node r 0#usize ⦃ res => ∃ M' W' heap' ps' T' a',
       res = (M', tup W' (heap', r.global)) ∧
-      MStepL nodes Λ ctx w wid G W0 heap0 ps0 T0 W' heap' ps' T' ∧
+      MStepL nodes Λ ctx w wid G W0 heap0 ps0 T0 W' heap' ps' T' ∧ MemoKeep W0 W' ∧
       VisitCalls nodes ctx w wid G (MayReadOwn w π) ps0 T0 ps' T' ∧
       MachRep vals heap' ps' M' a' ∧ EntryBase a' ∧ NodesFixed w T' a' ∧
       WorkMet ps' M0.work.val M'.work.val a0 a' ∧ AExt a0 a' ∧
@@ -74,7 +74,7 @@ theorem visit_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : S
     (inv := fun q => ∃ (W1 : eval.query.world.World) (heap1 : eval.heap.Heap) (i : Usize)
       (ps1 : List Place) (T1 : List Key) (a1 : AClosed),
       q.2 = tup W1 (heap1, i) ∧ i.val ≤ n ∧
-      MStepL nodes Λ ctx w wid G W0 heap0 ps0 T0 W1 heap1 ps1 T1 ∧
+      MStepL nodes Λ ctx w wid G W0 heap0 ps0 T0 W1 heap1 ps1 T1 ∧ MemoKeep W0 W1 ∧
       VisitCalls nodes ctx w wid G (MayReadOwn w π) ps0 T0 ps1 T1 ∧
       MachRep vals heap1 ps1 q.1 a1 ∧ EntryBase a1 ∧ NodesFixed w T1 a1 ∧
       WorkMet ps1 M0.work.val q.1.work.val a0 a1 ∧ AExt a0 a1 ∧
@@ -91,7 +91,7 @@ theorem visit_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : S
       ∀ u ∈ r.reads.items.val.take i.val, ∀ ρ, ps0[u.val]? = some ρ → Closure.Follows w kind ρ →
         ∃ π', Done w T1 ρ π' ∧ (∃ c : Nat, ps1[c]? = some π' ∧ W1.finished.val[c]? = some true) ∧
           RoutedR a1 node.val ρ π')
-  · rintro ⟨M1, q⟩ ⟨W1, heap1, i, ps1, T1, a1, hq, hil, hst, history, hM1, hE1, hFx1, hWM, hAE, ha1n,
+  · rintro ⟨M1, q⟩ ⟨W1, heap1, i, ps1, T1, a1, hq, hil, hst, memo, history, hM1, hE1, hFx1, hWM, hAE, ha1n,
       hwk, hcl, hgv, hcs, hne, hee, hve, hcl1, hei1, hor1, hnew, hedg, hdone⟩
     dsimp only at hq hM1 hWM hwk hcl hgv hcs hne hee hve
     subst hq
@@ -118,7 +118,7 @@ theorem visit_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : S
       rintro qp ⟨hqp, -⟩
       refine spec_bind (follows_specL (M := M1) (W := W1) hk1 hwe hens hst.stateL hqp
         (hAsk T1 hst.tpre)) ?_
-      rintro ⟨b, W2, heap2⟩ ⟨ps2, T2, hst2, hb, followOrigin⟩
+      rintro ⟨b, W2, heap2⟩ ⟨ps2, T2, hst2, keep2, hb, followOrigin⟩
       dsimp only at hst2 hb
       have hist2 := history.advance hst.tpre hst.state.run hst2.tpre hst2.pre hown followOrigin
       have hst12 := hst.trans hst2
@@ -128,7 +128,7 @@ theorem visit_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : S
       | false =>
         simp only [Std.uncurry_apply_pair, Bool.false_eq_true, ↓reduceIte, bind_ok]
         rw [hi1, bind_ok, spec_ok]
-        refine ⟨⟨W2, heap2, i1, ps2, T2, a1, rfl, by omega, hst12, hist2, hM1', hE1, hFx1',
+        refine ⟨⟨W2, heap2, i1, ps2, T2, a1, rfl, by omega, hst12, memo.trans keep2, hist2, hM1', hE1, hFx1',
           workMet_ps_mono hst2.pre hWM, hAE, by omega, (by dsimp only; omega), hcl, hgv, hcs,
           (by dsimp only; omega), (by dsimp only; omega), (by dsimp only; omega), hcl1, hei1,
           entryOrigins_noNew hor1 hst2.tpre (AExt.refl a1) (fun _ hlo hhi => by omega),
@@ -157,7 +157,7 @@ theorem visit_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : S
           (placeRep_mono (nodesMono_refl nodes) hst2.ext hqp) (by rw [hb1]; exact hpre) hens
           (hAsk T2 hst12.tpre) (by rw [hb1]; exact hcov.prefix hst12.tpre) (by omega) (by omega) (by omega)
           (by omega) (by omega)) ?_
-        rintro ⟨M3, W3, heap3⟩ ⟨ps3, T3, π', a3, hst3, hd3, -, hfin3, hM3, hE3, hFx3, hRS,
+        rintro ⟨M3, W3, heap3⟩ ⟨ps3, T3, π', a3, hst3, keep3, hd3, -, hfin3, hM3, hE3, hFx3, hRS,
           hWS, hWM3, hAE3, c1, c2, c3, c4, c5, c6, routeProduced⟩
         dsimp only at hst3 hd3 hfin3 hM3 hFx3 hWM3 c1 c2 c3 c4 c5 c6 hWS
         rw [hi1]
@@ -165,7 +165,7 @@ theorem visit_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : S
         have hwkS : M3.work.val.length ≤ M1.work.val.length + 1 := by
           rcases hWS with ⟨e, -⟩ | ⟨y, e, -⟩ <;> rw [e] <;> simp
         have hn3 := routeStep_nodes hRS
-        refine ⟨⟨W3, heap3, i1, ps3, T3, a3, rfl, by omega, hst12.trans hst3,
+        refine ⟨⟨W3, heap3, i1, ps3, T3, a3, rfl, by omega, hst12.trans hst3, (memo.trans keep2).trans keep3,
           hist2.advance hst12.tpre hst2.state.run hst3.tpre hst3.pre hown (.inr (hst2.state.hctx ▸ routeProduced)), hM3, hE3, hFx3,
           workMet_trans (workMet_ps_mono (hst2.pre.trans hst3.pre) hWM) hWM3 hAE3,
           hAE.trans hAE3, by omega, by omega, by rw [c1]; exact hcl, by rw [c2]; exact hgv,
@@ -225,9 +225,9 @@ theorem visit_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : S
       have hi : i.val = n := by omega
       rw [hi] at ha1n hwk hne hee hve hdone hnew hedg
       rw [List.take_length] at hdone hnew hedg
-      exact ⟨M1, W1, heap1, ps1, T1, a1, rfl, hst, history, hM1, hE1, hFx1, hWM, hAE, ha1n, hwk, hcl,
+      exact ⟨M1, W1, heap1, ps1, T1, a1, rfl, hst, memo, history, hM1, hE1, hFx1, hWM, hAE, ha1n, hwk, hcl,
         hgv, hcs, hne, hee, hve, hcl1, hei1, hor1, hnew, hedg, hdone⟩
-  · exact ⟨W0, heap0, 0#usize, ps0, T0, a0, rfl, by simp, MStepL.refl hW, (fun _ initial _ => initial),
+  · exact ⟨W0, heap0, 0#usize, ps0, T0, a0, rfl, by simp, MStepL.refl hW, MemoKeep.refl W0, (fun _ initial _ => initial),
       h, hE, hFx, workMet_refl _ _ _, AExt.refl _, by simp, by simp, rfl, rfl, rfl, by simp,
       by simp, by simp, hcl0, hei0, horig, fun n σ hn hσ => Or.inl ⟨hn, hσ⟩, fun e he => Or.inl he,
       by simp⟩

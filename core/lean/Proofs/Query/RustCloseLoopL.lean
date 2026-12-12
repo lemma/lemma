@@ -136,7 +136,8 @@ theorem close_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
       MStepL nodes Λ ctx w wid (GR w π₀) W0 heap0 ps0 T0 W heap ps T .physical ∧
       CloseInvL nodes Λ ctx w wid π₀ ctx.request.values.val kind W heap ps T M a ∧
       (∃ tm et clk, CloseOrd w π₀ kind a tm et clk) ∧ M.work.val = [] ∧
-      VisitTransfer nodes ctx w wid π₀ ps0 T0 ps T ⦄ := by
+      ∃ calls, VisitSequence nodes ctx w wid π₀ ps0 T0 ps T calls ∧
+        CloseTrace W0 heap0 M0 W heap M.out calls ⦄ := by
   subst A
   unfold eval.query.machine.close_loop
   apply loop.spec_decr_nat
@@ -145,9 +146,10 @@ theorem close_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
     (inv := fun x => ∃ W heap ps T M a, x = tup W (heap, M) ∧
       MStepL nodes Λ ctx w wid (GR w π₀) W0 heap0 ps0 T0 W heap ps T .physical ∧
       CloseInvL nodes Λ ctx w wid π₀ ctx.request.values.val kind W heap ps T M a ∧
-      VisitTransfer nodes ctx w wid π₀ ps0 T0 ps T ∧
+      (∃ calls, VisitSequence nodes ctx w wid π₀ ps0 T0 ps T calls ∧
+        ClosePrefix W0 heap0 M0 W heap M calls) ∧
       QueryTop.OrdinaryBalance ctx w wid π₀ .query (GR w π₀) T ps ∅ ∧ ∃ tm et clk, CloseOrd w π₀ kind a tm et clk)
-  · rintro x ⟨W, heap, ps, T, M, a, rfl, hst, hI, history, current, tm, et, clk, hO⟩
+  · rintro x ⟨W, heap, ps, T, M, a, rfl, hst, hI, ⟨seen,history,path⟩, current, tm, et, clk, hO⟩
     simp only [tup]
     unfold eval.query.machine.close_loop.body
     by_cases hemp : M.work.val = []
@@ -155,7 +157,8 @@ theorem close_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
         simp [alloc.vec.Vec.is_empty, hemp]
       rw [hb, bind_ok]
       simp only [↓reduceIte, spec_ok]
-      exact ⟨W, heap, ps, T, M, a, rfl, hst, hI, ⟨tm, et, clk, hO⟩, hemp,history⟩
+      exact ⟨W, heap, ps, T, M, a, rfl, hst, hI, ⟨tm, et, clk, hO⟩, hemp,seen,history,M,path,hemp,
+        by simp [closeBodyAt,eval.query.machine.close_loop.body,hb,tup]⟩
     · obtain ⟨wk0, x, hsplit⟩ : ∃ wk0 x, M.work.val = wk0 ++ [x] :=
         ⟨M.work.val.dropLast, M.work.val.getLast hemp, (List.dropLast_append_getLast hemp).symm⟩
       have hb : alloc.vec.Vec.is_empty M.work = ok false := by
@@ -169,9 +172,9 @@ theorem close_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
       have hxi : M.work.val[i.val]? = some x := by rw [hsplit, hi']; simp
       rw [vec_index_ok hxi, bind_ok]
       obtain ⟨node, c⟩ := x
-      refine spec_bind (alloc.vec.Vec.resize_spec (BuiltinClone (Usize × Usize)) M.work i
-        (0#usize, 0#usize) (meas_builtin_clone _ _)) ?_
-      intro v7 hv7
+      refine spec_bind (with_call (alloc.vec.Vec.resize_spec (BuiltinClone (Usize × Usize)) M.work i
+        (0#usize, 0#usize) (meas_builtin_clone _ _))) ?_
+      rintro v7 ⟨resize,hv7⟩
       have hv7' : v7.val = wk0 := by
         rw [hv7, Lemma.Link.QuerySearch.resize_eq_take _ _ _ (by rw [hsplit, hi']; simp), hsplit,
           hi']
@@ -202,13 +205,13 @@ theorem close_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
         rcases hI.recordOrigin _ _ hn hπa with ⟨i,atI,fin⟩ | source
         · exact .inl ((ps_inj hnd atI hc) ▸ fin)
         · exact .inr source
-      refine spec_bind (visit_specL E hwe hsite hN hca ho hGM hTC hGL hEns
+      refine spec_bind (with_call (visit_specL E hwe hsite hN hca ho hGM hTC hGL hEns
         hI.world (M := M1)
         current hg0 hF0 hI.krep
         hM1r hI.eb hI.fx hI.classRoots hI.origins hn hI.clean hI.ein hπa hc
         src recordAt hgP hNZ hFπ hinn hpre hnR cK cR rG rN rI rE rV (by omega)
-        (fun hog M' a' h3 h4 h5 h6 h7 => rGl hog M' a' h3 h4 h5 h6 (by omega))) ?_
-      rintro ⟨M', W', heap'⟩ ⟨ps', T', a', hst', visitHistory, hM', hE', hFx', hWM, hAE, hgv, hcl', hcln',
+        (fun hog M' a' h3 h4 h5 h6 h7 => rGl hog M' a' h3 h4 h5 h6 (by omega)))) ?_
+      rintro ⟨M', W', heap'⟩ ⟨visit,ps', T', a', hst', ⟨calls,steps,turn⟩, hM', hE', hFx', hWM, hAE, hgv, hcl', hcln',
         hei', hCR', horig', hnew, hrd, hedg, hglob⟩
       dsimp only at hst' hM' hE' hFx' hWM hAE hgv hcl' hcln' hei' hnew hrd hedg hglob ⊢
       simp only [Std.uncurry_apply_pair, spec_ok]
@@ -357,10 +360,19 @@ theorem close_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
           (fun n σ hn' hσ => (hnew n σ hn' hσ).imp_right And.right) (fun e he => (inserted e he).imp_right
             (VisitInsertion.visitEdge (finRec_exact hst'.state.rep fin)))
         exact (asked_good E hG hg0 hF0 (read_asked hρ hd hr)).2.2
+      have visitHistory : VisitTransfer nodes ctx w wid π₀ ps T ps' T' := ⟨calls,steps⟩
+      have body : closeBodyAt W heap M = ok (.cont (tup W' (heap',M'))) := by
+        simp only [closeBodyAt,eval.query.machine.close_loop.body,hb,bind_ok,Bool.false_eq_true,
+          ↓reduceIte,hi,vec_index_ok hxi,resize,Std.uncurry_apply_pair]
+        rw [visit,bind_ok]
+        rfl
       have next := QueryTop.visit_balance current (hN ▸ visitHistory) E hGM hg0 hF0
       have returned := QueryTop.ordinary_physical_return hst' next E hGM hg0 hF0
         (List.prefix_refl _) hst'.state.run (counts _ hst'.state.run) (by simp)
-      refine ⟨⟨W', heap', ps', T', M', a', rfl, hst.trans returned, hI', history.trans visitHistory,
+      refine ⟨⟨W', heap', ps', T', M', a', rfl, hst.trans returned, hI',
+        ⟨seen ++ calls,fun H law prior start => by
+          simpa only [List.append_assoc] using steps H law _ (history H law prior start),
+          path.next body hi hxi resize visit turn⟩,
         next, _, _, _, hO'⟩, ?_⟩
       have hb' := closeInvL_pcount hAO hI'
       have hb0 := closeInvL_pcount hAO hI
@@ -377,6 +389,6 @@ theorem close_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
       omega
   · have initialStep := QueryTop.ordinary_physical_return (MStepL.refl h0.world) paid E hGM hg0 hF0
       (List.prefix_refl _) h0.world.run (counts _ h0.world.run) (by simp)
-    exact ⟨W0, heap0, ps0, T0, M0, a0, rfl, initialStep, h0, ⟨[],fun _ _ _ initial => by simpa using initial⟩, paid, tm0, et0, clk0, hO0⟩
+    exact ⟨W0, heap0, ps0, T0, M0, a0, rfl, initialStep, h0, ⟨[],fun _ _ _ initial => by simpa using initial,.start⟩, paid, tm0, et0, clk0, hO0⟩
 
 end Lemma.Link.QueryClose

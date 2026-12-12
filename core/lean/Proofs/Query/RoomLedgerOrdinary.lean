@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.CloseTrace
 public import Proofs.Query.RoomLedgerEntryRecords
 public import Proofs.Query.RoomCountUnivEns
 public import Proofs.Query.RoomCountCntCanon
@@ -790,6 +791,7 @@ def CloseLoopEntry (W : eval.query.world.World) (heap : eval.heap.Heap) (raw : e
       ⟨none,0#usize,0#usize,W.ctx.program.root,0#usize⟩ = ok cs ∧
     eval.query.table.IdSet.new = ok ids ∧ alloc.vec.Vec.push (alloc.vec.Vec.new _) ids = ok pl ∧
     eval.table.KeyTable.new = ok kt ∧ eval.query.machine.starts W heap raw k = ok (b,W1,h1) ∧
+    MemoKeep W W1 ∧ MemoKeep W1 V ∧
     let initial : eval.query.machine.Machine :=
       { out := { closure := k, contexts := cs, edges := alloc.vec.Vec.new _, givens := alloc.vec.Vec.new _, places := pl },
         nodes := kt, edge_index := kt, classes := kt, work := alloc.vec.Vec.new _ }
@@ -805,7 +807,8 @@ def VisitInputBalance (ctx : eval.context.Ctx) (w : World) (wid : Bool) (entry :
   ∃ V h M slots t, CloseLoopEntry W0 heap0 raw k V h M ∧ closeLoopAt V h M = ok (tup Wf (hf,closed)) ∧
     WorldRep ctx.program.exprs.nodes.val h V w wid slots t ∧ slots <+: out ∧ t <+: final ∧
     (¬ Closure.Follows w kind entry → M.work.val = []) ∧ (M.work.val = [] → slots = out) ∧
-    VisitTransfer ctx.program.exprs.nodes.val ctx w wid entry slots t out final ∧
+    (∃ calls, VisitSequence ctx.program.exprs.nodes.val ctx w wid entry slots t out final calls ∧
+      CloseTrace V h M Wf hf closed calls) ∧
     ∀ debt, OrdinaryBalance ctx w wid entry .query G T old debt →
       OrdinaryBalance ctx w wid entry .query G t slots debt
 
@@ -815,7 +818,8 @@ theorem VisitInputBalance.ofLoop {ctx : eval.context.Ctx} {wid old T W0 heap0 ra
     (output : WorldRep ctx.program.exprs.nodes.val hf Wf w wid out final)
     (pre : slots <+: out) (ext : t <+: final) {ck : ClosureKind}
     (skip : ¬ Closure.Follows w ck entry → M.work.val = [])
-    (visits : VisitTransfer ctx.program.exprs.nodes.val ctx w wid entry slots t out final)
+    (visits : ∃ calls, VisitSequence ctx.program.exprs.nodes.val ctx w wid entry slots t out final calls ∧
+      CloseTrace V h M Wf hf closed calls)
     (balance : ∀ debt, OrdinaryBalance ctx w wid entry .query G T old debt →
       OrdinaryBalance ctx w wid entry .query G t slots debt) :
     VisitInputBalance ctx w wid entry ck G old T W0 heap0 raw k Wf hf closed out final := by
@@ -834,7 +838,7 @@ def PaidGlobalVisits (ctx : eval.context.Ctx) (w : World) (wid : Bool) (entry : 
     (out : List Place) (final : List Key) (debt : Finset Place) : Prop :=
   ∃ V h M slots t visits, CloseLoopEntry W0 heap0 raw k V h M ∧ closeLoopAt V h M = ok (tup Wf (hf,closed)) ∧
     WorldRep ctx.program.exprs.nodes.val h V w wid slots t ∧
-    VisitSequence ctx.program.exprs.nodes.val ctx w wid entry slots t out final visits ∧
+    VisitSequence ctx.program.exprs.nodes.val ctx w wid entry slots t out final visits ∧ CloseTrace V h M Wf hf closed visits ∧
     OrdinaryBalance ctx w wid entry .query (GR w entry) t slots debt ∧
     ∀ v ∈ visits, GlobalVisitReceipt ctx w wid entry debt v
 
@@ -848,9 +852,9 @@ theorem VisitInputBalance.complete {ctx wid ck old T W0 heap0 raw k Wf hf closed
     OrdinaryBalance ctx w wid entry .query G final out debt ∧
     PaidGlobalVisits ctx w wid entry W0 heap0 raw k Wf hf closed out final debt := by
   subst G
-  obtain ⟨V,h,M,slots,t,launch,call,rep,_,_,_,_,⟨calls,steps⟩,initial⟩ := visits
+  obtain ⟨V,h,M,slots,t,launch,call,rep,_,_,_,_,⟨calls,steps,trace⟩,initial⟩ := visits
   have accounted := steps _ (OrdinaryBalance.visitLaws E met good region) [] ⟨initial debt prior,by simp⟩
-  exact ⟨accounted.1,V,h,M,slots,t,calls,launch,call,rep,steps,initial debt prior,by simpa using accounted.2⟩
+  exact ⟨accounted.1,V,h,M,slots,t,calls,launch,call,rep,steps,trace,initial debt prior,by simpa using accounted.2⟩
 
 theorem starts_prefix {ctx : eval.context.Ctx} {Λ : QueryMust.Ledg} {wid W heap raw k old kind}
     (E : Env w A L) (met : ∀ t, G t → GoodMet w t) (good : GoodP w A entry)
@@ -861,11 +865,11 @@ theorem starts_prefix {ctx : eval.context.Ctx} {Λ : QueryMust.Ledg} {wid W heap
     (place : PlaceRep ctx.program.exprs.nodes.val heap raw entry) (ask : Ask T entry) :
     eval.query.machine.starts W heap raw k ⦃ r => ∃ out final,
       QueryMust.MStepL ctx.program.exprs.nodes.val Λ ctx w wid G W heap old T r.2.1 r.2.2 out final ∧
-      (r.1 = true ↔ Closure.Follows w kind entry) ∧
+      MemoKeep W r.2.1 ∧ (r.1 = true ↔ Closure.Follows w kind entry) ∧
       (∀ debt, OrdinaryBalance ctx w wid entry .query G T old debt →
         OrdinaryBalance ctx w wid entry .query G final out debt) ∧
       StartsPrefix ctx w wid entry G W heap raw k old T out final ⦄ := by
-  obtain ⟨⟨b,V,h⟩,exec,out,t,step,test,origin⟩ := spec_imp_exists (starts_specL hk hn ensure state place ask)
+  obtain ⟨⟨b,V,h⟩,exec,out,t,step,memo,test,origin⟩ := spec_imp_exists (starts_specL hk hn ensure state place ask)
   rw [exec,spec_ok]
   have transfer : ∀ debt, OrdinaryBalance ctx w wid entry .query G T old debt →
       OrdinaryBalance ctx w wid entry .query G t out debt := by
@@ -877,6 +881,6 @@ theorem starts_prefix {ctx : eval.context.Ctx} {Λ : QueryMust.Ledg} {wid W heap
     | Reaches =>
       obtain ⟨rfl,rfl⟩ := origin
       exact prior
-  exact ⟨out,t,step,test,transfer,b,V,h,out,t,exec,step.state.rep,List.prefix_refl _,List.prefix_refl _,transfer⟩
+  exact ⟨out,t,step,memo,test,transfer,b,V,h,out,t,exec,step.state.rep,List.prefix_refl _,List.prefix_refl _,transfer⟩
 
 end Lemma.Link.QueryTop

@@ -61,7 +61,7 @@ def G0InvL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (
     (needed : alloc.vec.Vec Usize) (i : Usize) (ps1 : List Place) (T1 : List Key)
     (ms : List (Key × Place)),
     q = tup W1 (heap1, met, needed, i) ∧ i.val ≤ items.length ∧
-    MStepL nodes Λ ctx w wid G W heap ps T W1 heap1 ps1 T1 ∧
+    MStepL nodes Λ ctx w wid G W heap ps T W1 heap1 ps1 T1 ∧ MemoKeep W W1 ∧
     VisitCalls nodes ctx w wid G (fun q => ∃ x ∈ P, ps[x]? = some q) ps T ps1 T1 ∧
     MetRep heap1 ps1 met.val ms ∧ ms.length ≤ i.val ∧ (∀ m ∈ ms, MetOf w kind ps P m) ∧
     (∀ j x π, j < i.val → items[j]? = some x → ps[x.val]? = some π →
@@ -78,7 +78,7 @@ def G0DoneL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) 
   ∃ (W1 : eval.query.world.World) (heap1 : eval.heap.Heap) (met : alloc.vec.Vec (Usize × Usize))
     (needed : alloc.vec.Vec Usize) (ps1 : List Place) (T1 : List Key) (ms : List (Key × Place)),
     q = tup W1 (heap1, edges, met, needed) ∧
-    MStepL nodes Λ ctx w wid G W heap ps T W1 heap1 ps1 T1 ∧
+    MStepL nodes Λ ctx w wid G W heap ps T W1 heap1 ps1 T1 ∧ MemoKeep W W1 ∧
     VisitCalls nodes ctx w wid G (fun q => ∃ x ∈ P, ps[x]? = some q) ps T ps1 T1 ∧
     MetRep heap1 ps1 met.val ms ∧ ms.length ≤ n ∧ (∀ m ∈ ms, MetOf w kind ps P m) ∧
     (∀ x ∈ P, ∀ π, ps[x]? = some π → Closure.Follows w kind π → ∃ m ∈ ms, m.2 = π) ∧
@@ -156,7 +156,7 @@ theorem globals_follow_specL
   apply loop.spec_decr_nat
     (measure := fun q => items.length - (wx q).2.2.2.val)
     (inv := G0InvL nodes Λ ctx w wid G kind W heap ps T items P)
-  · rintro x ⟨W1, heap1, met, needed, i, ps1, T1, ms, rfl, hi, hS1, history, hm1, hml, hmo, hcmp, hnd⟩
+  · rintro x ⟨W1, heap1, met, needed, i, ps1, T1, ms, rfl, hi, hS1, memo, history, hm1, hml, hmo, hcmp, hnd⟩
     dsimp only [tup]
     unfold eval.query.machine.Machine.globals_loop0.body
     by_cases hlt : i < alloc.vec.Vec.len gl.places.items
@@ -173,7 +173,7 @@ theorem globals_follow_specL
       step with placeTable_place_spec hst1.rep.table hπ1 as ⟨q, hq, hqt⟩
       clear hqt
       step with follows_specL (M := M) hk hwe (hens _ hcP _ hπ) hst1 hq
-        (hAsk _ hcP _ hπ _ hS1.tpre) as ⟨b, W2, heap2, ps2, T2, hS2, hb, followOrigin⟩
+        (hAsk _ hcP _ hπ _ hS1.tpre) as ⟨b, W2, heap2, ps2, T2, hS2, keep2, hb, followOrigin⟩
       have hist2 := history.advance hS1.tpre hS1.state.run hS2.tpre hS2.pre ⟨c.val,hcP,hπ⟩ followOrigin
       have hS12 := hS1.trans hS2
       obtain ⟨i6, hi6, hi6v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; omega)
@@ -196,7 +196,7 @@ theorem globals_follow_specL
         show (ok (cont (tup W2 (heap2, met, needed, i6))) : Result _) ⦃ _ ⦄
         rw [spec_ok]
         have hnf : ¬ Closure.Follows w kind π := fun h => by simpa using hb.mpr h
-        refine ⟨⟨W2, heap2, met, needed, i6, ps2, T2, ms, rfl, by omega, hS12, hist2,
+        refine ⟨⟨W2, heap2, met, needed, i6, ps2, T2, ms, rfl, by omega, hS12, memo.trans keep2, hist2,
           metRep_mono hS2.ext (?_), hml.trans (by omega), hmo, ?_, hnd⟩, ?_⟩
         · obtain ⟨U, hU⟩ := hS2.pre
           refine hm1.imp fun _ _ h => ⟨h.1, ?_⟩
@@ -255,7 +255,7 @@ theorem globals_follow_specL
             items.length - (wx (tup W2 (heap3, met2, v, i6))).2.2.2.val < items.length - i.val := by
           intro v hv
           refine ⟨⟨W2, heap3, met2, v, i6, ps2, T2, ms ++ [(π.frame.instance.path.take len.val, π)],
-            rfl, by omega, hS3, hist2, hmR, by simp; omega, ?_, ?_, hv⟩, by simp [wx, tup]; omega⟩
+            rfl, by omega, hS3, memo.trans keep2, hist2, hmR, by simp; omega, ?_, ?_, hv⟩, by simp [wx, tup]; omega⟩
           · intro m hm
             rcases List.mem_append.mp hm with hm | hm
             · exact hmo m hm
@@ -297,13 +297,13 @@ theorem globals_follow_specL
         omega
       simp only [hlt, ↓reduceIte, spec_ok]
       have hie : i.val = items.length := by omega
-      refine ⟨W1, heap1, met, needed, ps1, T1, ms, rfl, hS1, history, hm1, by omega, hmo, ?_, hnd⟩
+      refine ⟨W1, heap1, met, needed, ps1, T1, ms, rfl, hS1, memo, history, hm1, by omega, hmo, ?_, hnd⟩
       intro x hx π hπ hf
       rw [← hPi] at hx
       obtain ⟨c, hcm, rfl⟩ := List.mem_map.mp hx
       obtain ⟨j, hj, hjc⟩ := List.getElem_of_mem hcm
       exact hcmp j c π (by omega) (by rw [List.getElem?_eq_getElem hj, hjc]) hπ hf
-  · exact ⟨W, heap, _, _, 0#usize, ps, T, [], rfl, by simp, MStepL.refl hM, (fun _ initial _ => initial),
+  · exact ⟨W, heap, _, _, 0#usize, ps, T, [], rfl, by simp, MStepL.refl hM, MemoKeep.refl W, (fun _ initial _ => initial),
       List.Forall₂.nil, by simp, by simp, by simp, by simp [NeededOf]⟩
 
 /-- **`Machine::globals` in the ledger** of the global reads `gl` (places `P`, edges `Es`, of the walk
@@ -334,7 +334,7 @@ theorem globals_specL {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (h
     (hroomW : M.work.val.length + gl.places.items.val.length < Usize.max) :
     eval.query.machine.Machine.globals M W heap gl ⦃ r => ∃ (ps' : List Place) (T' : List Key)
       (a1 a' : AClosed) (ms : List (Key × Place)) (Nd : Nat → Prop),
-      MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧
+      MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ MemoKeep W r.2.1 ∧
       VisitCalls nodes ctx w wid G (fun q => ∃ x ∈ P, ps[x]? = some q) ps T ps' T' ∧
       MachRep vals r.2.2 ps' r.1 a' ∧ EntryBase a' ∧ NodesFixed w T' a' ∧
       GEdge a Es Nd Es.length a1 ∧ GMeet a1 ms a' ∧ (∀ m ∈ ms, MetOf w kind ps P m) ∧
@@ -355,7 +355,7 @@ theorem globals_specL {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (h
   unfold eval.query.machine.Machine.globals
   refine spec_bind (globals_follow_specL (M := M) (A := A) hwe hM hk gl hGR.1 hPs hens
     hAsk hUR) ?_
-  rintro q0 ⟨W1, heap1, met, needed, ps1, T1, ms, rfl, hS1, history, hm1, hml, hmo, hcmp, hnd⟩
+  rintro q0 ⟨W1, heap1, met, needed, ps1, T1, ms, rfl, hS1, memo, history, hm1, hml, hmo, hcmp, hnd⟩
   simp only [tup, Std.uncurry_apply_pair]
   have hst1 := hS1.stateL
   have hw1 := hst1.wf
@@ -458,7 +458,7 @@ theorem globals_specL {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (h
   have hWM : WorkMet ps1 M.work.val M3.work.val a a2 := by
     rw [w2] at hWM3
     exact workMet_trans (gEdge_workMet hGE hpc2 ps1 M.work.val) hWM3 (gMeet_aExt hGMt)
-  refine ⟨ps1, T1, a1, a2, ms, NdOf gl.edges.val needed1.val, hCS, history, hM3, hEB3, hFx3, hGE, hGMt, hmo,
+  refine ⟨ps1, T1, a1, a2, ms, NdOf gl.edges.val needed1.val, hCS, memo, history, hM3, hEB3, hFx3, hGE, hGMt, hmo,
     ?_, hWM, (gEdge_aExt hGE).trans (gMeet_aExt hGMt), by rw [w2] at hxl; omega, by omega,
     by rw [n3, n2],
     by rw [clo3, cl2], by rw [gv3, g2], by omega, by rw [ei3]; exact ei2, by rw [ed3]; exact ed2⟩

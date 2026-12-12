@@ -212,6 +212,13 @@ theorem rowGrowth {atSite leads r} (call : W.global_rows h i l atSite leads s = 
   · cases Result.ok_injective call
     exact .refl
 
+theorem prefixGrowth {site leads count X hx prior rows k}
+    (path : RowPrefix W h i site leads s count X hx prior rows k) :
+    Inserts s.index prior.index ∧ Copies rows := by
+  induction path with
+  | start => exact ⟨.refl,by simp [Copies]⟩
+  | next _ _ row push _ ih => exact ⟨ih.1.trans (rowGrowth row),pushed ih.2 push⟩
+
 theorem memberGrowth {atSite leads r} (call : W.global_member_rows h i d atSite leads s = ok r) :
     Inserts s.index r.2.2.2.index ∧ ∀ v, r.1 = .Ok v → Copies v := by
   unfold eval.query.world.World.global_member_rows at call

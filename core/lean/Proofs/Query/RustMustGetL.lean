@@ -243,6 +243,7 @@ structure EnsuredStepL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.co
     (ps' : List Place) (T' : List Key) (id : Usize) (operand : Place)
     (account : SlotAccount := .indexed) : Prop
     extends MStepL nodes Λ ctx w wid G W heap ps T W' heap' ps' T' account where
+  memo : MemoKeep W W'
   control : EnsureControl w ps ps' T T' id operand
   allocations : EnsureProduction nodes W.ctx w wid G ps ps' T T' id operand
 
@@ -251,7 +252,7 @@ theorem EnsuredStepL.indexed {W heap ps T W' heap' out final id π}
     (paid : PrefixSlots G (fun t p => p ∈ Λ.U.slots t) final out) :
     EnsuredStepL nodes Λ ctx w wid G W heap ps T W' heap' out final id π :=
   ⟨⟨step.toMStep,(indexedState step.stateL (paid _ (List.prefix_refl _) step.state.run)).led,
-    step.ok⟩,step.control,step.allocations⟩
+    step.ok⟩,step.memo,step.control,step.allocations⟩
 
 theorem globalClassOperand {w d l T R π A L} (E : Env w A L)
     (root : GlobalRootAt w d l T R) (operand : WalkDem w (ToRoot R) π) :
@@ -297,7 +298,7 @@ theorem ensure_runL {Ask : List Key → Place → Prop} {W : eval.query.world.Wo
   obtain ⟨⟨rs0, ob0, eg0, hl0, hgh0⟩,-⟩ := hM.led
   refine spec_mono (hens W heap ps T rs0 ob0 eg0 p hM.hctx hM.req hM.wf hM.small hl0 slots hgh0 hM.run hp
     hA (fun i σ hi _ => absurd hi (hM.idle i)) hM.wanted hM.ok.room) ?_
-  rintro ⟨id, W1, heap1⟩ ⟨hext, hwf1, hsm1, hctx1, hkw, hrk, hwant1, ps1, T1, rs1, ob1, eg1, hpre,
+  rintro ⟨id, W1, heap1⟩ ⟨hext, hwf1, hsm1, hctx1, memo, hkw, hrk, hwant1, ps1, T1, rs1, ob1, eg1, hpre,
     htpre, hG1, control, allocations, hl1, paid, hgh1, hid, hfin⟩
   dsimp only at *
   exact ⟨ps1, T1, ⟨⟨⟨hext, hpre, htpre, hkw, hrk, ⟨hctx1.trans hM.hctx,
@@ -305,7 +306,7 @@ theorem ensure_runL {Ask : List Key → Place → Prop} {W : eval.query.world.Wo
     Lemma.Machine.wfRequest_mono hext hM.wfReq, hwf1, hsm1, hl1.rep, hG1,
     idle_of_keeps hM.idle hkw.2.2.1, hwant1⟩⟩, ⟨⟨rs1, ob1, eg1, hl1, hgh1⟩,
       (RoomLedger.length_le_card hl1.rep.table.2.1 (paid _ (List.prefix_refl _) hG1)).trans
-        (hM.ok.bound T1)⟩, hM.ok⟩, control, allocations⟩, paid, hid, hfin⟩
+        (hM.ok.bound T1)⟩, hM.ok⟩, memo, control, allocations⟩, paid, hid, hfin⟩
 
 /-! ## `canonical_of` -/
 
@@ -322,7 +323,7 @@ theorem canonical_of_specLQ {Ask : List Key → Place → Prop} {W : eval.query.
     eval.query.machine.canonical_of W heap p ⦃ r => ∃ ps' T' π',
       MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ ps'[r.1.val]? = some π' ∧
       Done w T' π π' ∧ r.2.1.canon.val[r.1.val]? = some (some r.1) ∧
-      ∃ id : Usize, Q (id, r.2.1, r.2.2) ∧ r.2.1.canon.val[id.val]? = some (some r.1) ∧
+      MemoKeep W r.2.1 ∧ ∃ id : Usize, Q (id, r.2.1, r.2.2) ∧ r.2.1.canon.val[id.val]? = some (some r.1) ∧
         EnsureProduction nodes W.ctx w wid G ps ps' T T' id π ⦄ := by
   unfold eval.query.machine.canonical_of
   refine spec_bind (Lemma.Link.QueryWorld.spec_and (ensure_runL hens hM.physical hM.prefixSlots hp hA) hQ) ?_
@@ -360,7 +361,7 @@ theorem canonical_of_specLQ {Ask : List Key → Place → Prop} {W : eval.query.
   obtain ⟨π0, π', v, ks, h0, h1, -, -, -, -, hjj, hdone⟩ := hM1.rep.canon id2.val j hj
   rw [hid] at h0
   cases h0
-  exact ⟨ps2, T1, π', hst1, h1, hdone, hjj, ⟨_, hq, hj, hst1.allocations⟩⟩
+  exact ⟨ps2, T1, π', hst1, h1, hdone, hjj, hst1.memo, ⟨_, hq, hj, hst1.allocations⟩⟩
 
 /-- **`canonical_of`** of a place asked for, in the ledger. -/
 theorem canonical_of_specL {Ask : List Key → Place → Prop} {W : eval.query.world.World}
@@ -387,13 +388,13 @@ theorem canonical_of_allocationsLF {Ask : List Key → Place → Prop} {W : eval
       MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ ps'[r.1.val]? = some π' ∧
       Done w T' π π' ∧ r.2.1.canon.val[r.1.val]? = some (some r.1) ∧
       r.2.1.finished.val[r.1.val]? = some true ∧
-      ∃ id, EnsureProduction nodes W.ctx w wid G ps ps' T T' id π ⦄ := by
+      MemoKeep W r.2.1 ∧ ∃ id, EnsureProduction nodes W.ctx w wid G ps ps' T T' id π ⦄ := by
   obtain ⟨rs0, ob0, eg0, hl0, hgh0⟩ := hM.led
   have hF := ensureAtL_finCanon hens W heap ps T rs0 ob0 eg0 p hM.hctx hM.req hM.wf hM.small hl0
     hgh0 hM.run hp hA (fun i σ hi _ => absurd hi (hM.idle i)) hM.wanted hM.ok.room
   refine spec_mono (canonical_of_specLQ hwe hens hM hp hA hF) ?_
-  rintro r ⟨ps', T', π', h1, h2, h3, h4, id, hq, hid, produced⟩
-  exact ⟨ps', T', π', h1, h2, h3, h4, hq r.1 hid,id,produced⟩
+  rintro r ⟨ps', T', π', h1, h2, h3, h4, memo, id, hq, hid, produced⟩
+  exact ⟨ps', T', π', h1, h2, h3, h4, hq r.1 hid,memo,id,produced⟩
 
 theorem canonical_of_specLF {Ask : List Key → Place → Prop} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} {T : List Key} {p : eval.outcome.Place} {π : Place}

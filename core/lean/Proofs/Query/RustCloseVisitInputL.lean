@@ -37,8 +37,8 @@ theorem ensureAtL_restrict {G : List Key → Prop} {Ask : List Key → Place →
   refine spec_mono (h W0 heap0 ps0 T1 rs0 ob0 eg0 p hctx hreq hw hcs hl
     (fun t pre run => paid t pre ⟨run,hG.2.trans pre⟩) hgh hG.1 hp hAsk hwait hwant
     hroom) ?_
-  rintro r ⟨e1, e2, e3, e4, e5, e6, e7, ps, T, rs, ob, eg, hps, hT, hGT, control, ⟨start,change,slot,lookup,history⟩, physical, slots, rest⟩
-  exact ⟨e1, e2, e3, e4, e5, e6, e7, ps, T, rs, ob, eg, hps, hT, ⟨hGT, hG.2.trans hT⟩,
+  rintro r ⟨e1, e2, e3, e4, memo, e5, e6, e7, ps, T, rs, ob, eg, hps, hT, hGT, control, ⟨start,change,slot,lookup,history⟩, physical, slots, rest⟩
+  exact ⟨e1, e2, e3, e4, memo, e5, e6, e7, ps, T, rs, ob, eg, hps, hT, ⟨hGT, hG.2.trans hT⟩,
     control, ⟨start,change,slot,lookup,(history.restrict hG.2).2⟩, physical,
     fun t pre run => slots t pre run.1, rest⟩
 

@@ -60,7 +60,7 @@ theorem entryRunRec_record {Λ : Ledg} {W heap ps T p τ}
     rintro r ⟨ps', T', a, step, -, rep, -, fin⟩
     exact ⟨ps', T', a, step, rep, entryFinRec_of_state step.stateL fin⟩
   · apply spec_mono (record_finL wf world place index finished)
-    rintro r ⟨ps', a, step, -, -, rep, -, fin⟩
+    rintro r ⟨ps', a, step, -, -, -, rep, -, fin⟩
     exact ⟨ps', T, a, step, rep, entryFinRec_of_state step.stateL fin⟩
 
 open Aeneas Aeneas.Std WP in

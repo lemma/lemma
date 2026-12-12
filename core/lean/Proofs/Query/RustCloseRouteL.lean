@@ -66,7 +66,7 @@ theorem route_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
     (hroomE : M.edge_index.entries.val.length + 2 ≤ Usize.max)
     (hroomV : M.out.edges.val.length < Usize.max) (hroomW : M.work.val.length < Usize.max) :
     eval.query.machine.Machine.route M W heap node q ⦃ r => ∃ ps' T' π' a',
-      MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ Done w T' ρ π' ∧ π' ∈ ps' ∧
+      MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ MemoKeep W r.2.1 ∧ Done w T' ρ π' ∧ π' ∈ ps' ∧
       (∃ c : Nat, ps'[c]? = some π' ∧ r.2.1.finished.val[c]? = some true) ∧
       MachRep vals r.2.2 ps' r.1 a' ∧ EntryBase a' ∧ NodesFixed w T' a' ∧ RouteStep a node.val ρ π' a' ∧
       WorkStep M.work.val r.1.work.val a a' ∧ WorkMet ps' M.work.val r.1.work.val a a' ∧
@@ -114,7 +114,7 @@ theorem route_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
     (by simp [alloc.vec.Vec.deref]; rw [hsegs.length_eq]; omega) as
     ⟨len, hl0, hlr, hlmax⟩
   step with canonical_of_allocationsLF hwe hens hW hp hA as
-    ⟨c1, W1, heap1, ps1, T1, π', hst, hc1, hdone, hcan, hfc1, allocatedId, produced⟩
+    ⟨c1, W1, heap1, ps1, T1, π', hst, hc1, hdone, hcan, hfc1, memo, allocatedId, produced⟩
   have hG1 : GoodMet w T1 := hGM _ hst.state.run
   have hFx1 : NodesFixed w T1 a := nodesFixed_T_mono hst.tpre hFx
   have hbl : (a.base node.val).length = x.base_len.val := hxl.symm
@@ -160,7 +160,7 @@ theorem route_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
     simp only [bne_self_eq_false, Bool.false_eq_true, not_false_eq_true, ↓reduceIte, bind_ok]
     step with meet_spec hM1 hnd1 hn hc1 (by omega) hroomW as ⟨M', hM', hsame, hwork⟩
     obtain ⟨s1, s2, s3, s4, s5, s6, s7⟩ := hsame
-    exact ⟨ps2, T1, π', cMeet a node.val π', hst, hdρ, hmem, ⟨_, hc1, hfc1⟩, hM',
+    exact ⟨ps2, T1, π', cMeet a node.val π', hst, memo, hdρ, hmem, ⟨_, hc1, hfc1⟩, hM',
       entryBase_meet hE _ _,
       nodesFixed_meet hFx1 _ _ (Or.inr (hfxN hFx1)), Or.inl ⟨hinn, rfl, rfl⟩, workStep_meet hn hwork,
       workMet_meet hn hc1 hwork, aExt_meet a _ _, s1, s4, s6,
@@ -246,7 +246,7 @@ theorem route_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
         v.val.length ≤ M.out.edges.val.length + 1 →
         eval.query.machine.Machine.meet
           { M1 with out := { M1.out with edges := v }, edge_index := kt } t c1 ⦃ r => ∃ ps' T' π'' a',
-          MStepL nodes Λ ctx w wid G W heap ps T W2 heap3 ps' T' ∧ Done w T' ρ π'' ∧ π'' ∈ ps' ∧
+          MStepL nodes Λ ctx w wid G W heap ps T W2 heap3 ps' T' ∧ MemoKeep W W2 ∧ Done w T' ρ π'' ∧ π'' ∈ ps' ∧
           (∃ c : Nat, ps'[c]? = some π'' ∧ W2.finished.val[c]? = some true) ∧
           MachRep vals heap3 ps' r a' ∧ EntryBase a' ∧ NodesFixed w T' a' ∧
           RouteStep a node.val ρ π'' a' ∧ WorkStep M.work.val r.work.val a a' ∧
@@ -261,7 +261,7 @@ theorem route_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
       refine spec_mono (meet_spec hMe hnd1 (by simp [cEdge]; exact ht) hc1 (by omega)
         (by simp; rw [g5]; exact hroomW)) ?_
       rintro M' ⟨hM', ⟨s1', s2', s3', s4', s5', s6', s7'⟩, hwork⟩
-      refine ⟨ps1, T1, π', cMeet (cEdge a1 (node.val, P, t.val)) t.val π', hst3, hdone,
+      refine ⟨ps1, T1, π', cMeet (cEdge a1 (node.val, P, t.val)) t.val π', hst3, memo, hdone,
         List.mem_of_getElem? hc1, ⟨_, hc1, hfc1⟩, hM', ?_, ?_, ?_, ?_, ?_, ?_,
         by rw [s1']; exact g1, by rw [s4']; exact g3, by rw [s6']; exact hcl,
         by rw [s5']; exact hne, by rw [s7']; exact hklen, by rw [s3']; exact hvl,allocatedId,produced⟩

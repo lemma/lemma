@@ -165,9 +165,9 @@ theorem attemptsStorage (word : Usize.max = 2^64-1) (env : CEnv nodes ref w L ba
     CheckedAttempts (AttemptStorage w.ctx d l) d l W h X hx out := by
   induction calls with
   | start => exact .start
-  | retry _ ctx call run ensure ih =>
+  | retry _ ctx call run ensure keep ih =>
     exact .retry (ih fun _ eq => by cases eq) ctx call
-      (attemptStorage word env (ctx.trans same) mem limits run (fun _ eq => by cases eq)) ensure
+      (attemptStorage word env (ctx.trans same) mem limits run (fun _ eq => by cases eq)) ensure keep
   | finish _ ctx call run ih =>
     exact .finish (ih fun _ eq => by cases eq) ctx call
       (attemptStorage word env (ctx.trans same) mem limits run (fun g eq => by cases eq; exact cap _ rfl))
@@ -191,10 +191,9 @@ theorem visitStorage (word : Usize.max = 2^64-1) (env : CEnv nodes ref w L base 
   cases eq
   exact ⟨by rw [← rep.1.1,List.length_map] at idCap; exact idCap,rep.2.length_eq.le.trans edgeCap⟩
 
-/-- The order and multiplicity are those supplied to the visit accounting
-laws. The two calls of close use different launches but share the world
-and heap at their common boundary. -/
-def PassStorage (ctx : eval.context.Ctx) (w : Lemma.Ir.World) (entry : Place)
+/-- The accounting sequence and the generated close bodies have the same
+ordered calls. The initial route, when taken, preserves the memo too. -/
+def PassEvidence (check : GlobalVisitInput → Prop) (ctx : eval.context.Ctx) (w : Lemma.Ir.World) (entry : Place)
     (W : eval.query.world.World) (h : eval.heap.Heap) (raw : eval.outcome.Place)
     (kind : eval.query.machine.Closure) (X : eval.query.world.World) (hx : eval.heap.Heap)
     (cl : eval.query.machine.Closed) (out : List Place) : Prop :=
@@ -202,8 +201,15 @@ def PassStorage (ctx : eval.context.Ctx) (w : Lemma.Ir.World) (entry : Place)
     closeLoopAt V hv M = ok (tup X (hx,cl)) ∧
     WorldRep ctx.program.exprs.nodes.val hv V w true slots t ∧
     VisitSequence ctx.program.exprs.nodes.val ctx w true entry slots t out final visits ∧
+    CloseTrace V hv M X hx cl visits ∧
     OrdinaryBalance ctx w true entry .query (GR w entry) t slots ∅ ∧
-    ∀ v ∈ visits, GlobalVisitReceipt ctx w true entry ∅ v ∧ VisitStorage w v
+    ∀ v ∈ visits, GlobalVisitReceipt ctx w true entry ∅ v ∧ check v
+
+abbrev PassStorage (ctx : eval.context.Ctx) (w : Lemma.Ir.World) (entry : Place)
+    (W : eval.query.world.World) (h : eval.heap.Heap) (raw : eval.outcome.Place)
+    (kind : eval.query.machine.Closure) (X : eval.query.world.World) (hx : eval.heap.Heap)
+    (cl : eval.query.machine.Closed) (out : List Place) : Prop :=
+  PassEvidence (VisitStorage w) ctx w entry W h raw kind X hx cl out
 
 theorem passStorage (word : Usize.max = 2^64-1) (env : CEnv nodes ref w L base ps)
     {ctx : eval.context.Ctx} (same : ref.ctx = ctx) (nodeEq : nodes = ctx.program.exprs.nodes.val)
@@ -211,8 +217,8 @@ theorem passStorage (word : Usize.max = 2^64-1) (env : CEnv nodes ref w L base p
     (visits : PaidGlobalVisits ctx w true entry W h raw kind X hx cl out final ∅) :
     PassStorage ctx w entry W h raw kind X hx cl out := by
   subst ctx nodes
-  obtain ⟨V,hv,M,slots,t,calls,start,loop,rep,seq,paid,all⟩ := visits
-  exact ⟨V,hv,M,slots,t,final,calls,start,loop,rep,seq,paid,fun v hv =>
+  obtain ⟨V,hv,M,slots,t,calls,start,loop,rep,seq,trace,paid,all⟩ := visits
+  exact ⟨V,hv,M,slots,t,final,calls,start,loop,rep,seq,trace,paid,fun v hv =>
     ⟨all v hv,visitStorage word env (all v hv).1⟩⟩
 
 end Lemma.Machine.GlobalBytes

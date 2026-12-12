@@ -51,7 +51,7 @@ theorem follows_specL
     (hM : MWorldL nodes Λ ctx w wid G W heap ps T) (hp : PlaceRep nodes heap q ρ) (hA : Ask T ρ) :
     eval.query.machine.Machine.follows M W heap q ⦃ r => ∃ ps' T',
       MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧
-      (r.1 = true ↔ Closure.Follows w kind ρ) ∧
+      MemoKeep W r.2.1 ∧ (r.1 = true ↔ Closure.Follows w kind ρ) ∧
       ((ps' = ps ∧ T' = T) ∨ ∃ id, EnsureProduction nodes ctx w wid G ps ps' T T' id ρ) ⦄ := by
   unfold eval.query.machine.Machine.follows
   cases hc : M.out.closure with
@@ -59,7 +59,7 @@ theorem follows_specL
     simp only [spec_ok]
     rw [hc] at hk
     cases kind <;> simp only [KindRep] at hk
-    exact ⟨ps, T, MStepL.refl hM, by simp [Closure.Follows],.inl ⟨rfl,rfl⟩⟩
+    exact ⟨ps, T, MStepL.refl hM, MemoKeep.refl W, by simp [Closure.Follows],.inl ⟨rfl,rfl⟩⟩
   | Pending =>
     simp only
     refine spec_bind (record_allocationsL hwe hens hM hp hA) ?_
@@ -68,7 +68,7 @@ theorem follows_specL
     refine spec_bind (rep_is_top_spec hra.1) ?_
     intro b hb
     rw [spec_ok]
-    refine ⟨ps1, T1, hst.toMStepL, ?_,.inr ⟨id,hM.hctx ▸ hst.allocations⟩⟩
+    refine ⟨ps1, T1, hst.toMStepL, hst.memo, ?_,.inr ⟨id,hM.hctx ▸ hst.allocations⟩⟩
     rw [hc] at hk
     exact follows_iff_kind hk har (fun _ => hb) (fun h => by cases h)
 
@@ -82,7 +82,7 @@ theorem starts_specL
     (hM : MWorldL nodes Λ ctx w wid G W heap ps T) (hp : PlaceRep nodes heap q ρ) (hA : Ask T ρ) :
     eval.query.machine.starts W heap q k ⦃ r => ∃ ps' T',
       MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧
-      (r.1 = true ↔ Closure.Follows w kind ρ) ∧
+      MemoKeep W r.2.1 ∧ (r.1 = true ↔ Closure.Follows w kind ρ) ∧
       (match k with
        | .Pending => ∃ id, EnsuredStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' id ρ
        | .Reaches => ps' = ps ∧ T' = T) ⦄ := by
@@ -91,7 +91,7 @@ theorem starts_specL
   | Reaches =>
     simp only [spec_ok]
     cases kind <;> simp only [KindRep] at hk
-    exact ⟨ps, T, MStepL.refl hM, by simp [Closure.Follows],rfl,rfl⟩
+    exact ⟨ps, T, MStepL.refl hM, MemoKeep.refl W, by simp [Closure.Follows],rfl,rfl⟩
   | Pending =>
     simp only
     refine spec_bind (record_allocationsL hwe hens hM hp hA) ?_
@@ -100,7 +100,7 @@ theorem starts_specL
     refine spec_bind (rep_is_top_spec hra.1) ?_
     intro b hb
     rw [spec_ok]
-    exact ⟨ps1, T1, hst.toMStepL, follows_iff_kind hk har (fun _ => hb) (fun h => by cases h),id,hst⟩
+    exact ⟨ps1, T1, hst.toMStepL, hst.memo, follows_iff_kind hk har (fun _ => hb) (fun h => by cases h),id,hst⟩
 
 /-- **`World::record` of a finished place**, in the ledger: in a step of the world, its record,
 exact, with no place asked for (`ensure` does nothing). -/
@@ -110,7 +110,7 @@ theorem record_finL {account : SlotAccount} (hwe : WfExprs nodes)
     (hp : PlaceRep nodes heap p π) {i : Nat} (hi : ps[i]? = some π)
     (hfin : W.finished.val[i]? = some true) :
     eval.query.world.World.record W heap p ⦃ r => ∃ ps' a,
-      MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T account ∧ ps' = ps ∧ π ∈ ps' ∧
+      MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T account ∧ MemoKeep W r.2.1 ∧ ps' = ps ∧ π ∈ ps' ∧
       RecordRep nodes r.2.2 ps' r.1 a ∧ ARec.Rep w π a ∧ FinRec nodes r.2.1 r.2.2 ps' π a ⦄ := by
   unfold eval.query.world.World.record
   have hil : i < ps.length := (List.getElem?_eq_some_iff.mp hi).1
@@ -122,7 +122,7 @@ theorem record_finL {account : SlotAccount} (hwe : WfExprs nodes)
   subst hW1 hh1
   refine spec_bind (recall_finished_slot hwe hM.wf hM.rep hp hi hfin (by omega)) ?_
   rintro q ⟨copy,a,rfl,rep,exactRecord,fin⟩
-  exact (spec_ok _).mpr ⟨ps,a,MStepL.refl hM,rfl,List.mem_of_getElem? hi,rep,exactRecord,fin⟩
+  exact (spec_ok _).mpr ⟨ps,a,MStepL.refl hM,⟨rfl,rfl⟩,rfl,List.mem_of_getElem? hi,rep,exactRecord,fin⟩
 
 /-- **`Machine::follows`** of a finished place, in the ledger: whether the closure follows it, in a
 step of the world, with no place asked for. -/
@@ -145,7 +145,7 @@ theorem follows_finL {account : SlotAccount} (hwe : WfExprs nodes)
   | Pending =>
     simp only
     refine spec_bind (record_finL hwe hM hp hi hfin) ?_
-    rintro ⟨rc, W1, heap1⟩ ⟨ps1, a, hst, -, -, hra, har, -⟩
+    rintro ⟨rc, W1, heap1⟩ ⟨ps1, a, hst, -, -, -, hra, har, -⟩
     show (do let b ← eval.query.table.Rep.is_top rc.rep; ok (b, W1, heap1)) ⦃ _ ⦄
     refine spec_bind (rep_is_top_spec hra.1) ?_
     intro b hb

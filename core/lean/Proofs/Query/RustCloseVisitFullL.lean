@@ -36,15 +36,15 @@ theorem record_metL {Ask : List Key → Place → Prop} (hwe : WfExprs nodes)
     (hi : ps[i]? = some π) (hens : EnsureAtL nodes Λ.P Λ.A Λ.N Λ.U Λ.heapB ctx w A wid Λ.SD G Ask π)
     {origin : Prop} (hrec : W.finished.val[i]? = some true ∨ Ask T π ∧ origin) :
     eval.query.world.World.record W heap p ⦃ r => ∃ ps' T' a,
-      MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ ((ps' = ps ∧ T' = T) ∨ origin ∧ ∃ id, EnsureProduction nodes ctx w wid G ps ps' T T' id π) ∧ π ∈ ps' ∧
+      MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ MemoKeep W r.2.1 ∧ ((ps' = ps ∧ T' = T) ∨ origin ∧ ∃ id, EnsureProduction nodes ctx w wid G ps ps' T T' id π) ∧ π ∈ ps' ∧
       RecordRep nodes r.2.2 ps' r.1 a ∧ ARec.Rep w π a ∧ FinRec nodes r.2.1 r.2.2 ps' π a ⦄ := by
   rcases hrec with hfin | ⟨hA,src⟩
   · refine spec_mono (record_finL hwe hM hp hi hfin) ?_
-    rintro r ⟨ps', a, h1, same, h2, h3, h4, h5⟩
-    exact ⟨ps', T, a, h1,.inl ⟨same,rfl⟩, h2, h3, h4, h5⟩
+    rintro r ⟨ps', a, h1, memo, same, h2, h3, h4, h5⟩
+    exact ⟨ps', T, a, h1,memo,.inl ⟨same,rfl⟩, h2, h3, h4, h5⟩
   · refine spec_mono (record_allocationsL hwe hens hM hp hA) ?_
     rintro r ⟨out,tf,a,id,step,slot,rep,exactRecord,fin⟩
-    exact ⟨out,tf,a,step.toMStepL,.inr ⟨src,id,hM.hctx ▸ step.allocations⟩,
+    exact ⟨out,tf,a,step.toMStepL,step.memo,.inr ⟨src,id,hM.hctx ▸ step.allocations⟩,
       List.mem_of_getElem? slot,rep,exactRecord,fin⟩
 
 /-- **The keys `compute` interned at a canonical place it finished are held** (rd-run-24): a
@@ -129,7 +129,8 @@ theorem visit_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
         P.length ≤ Room.Dc Λ.P Λ.A Λ.N → GRoomL M' a' gl Es) :
     eval.query.machine.Machine.visit M W heap node c ⦃ res => ∃ ps' T' a',
       MStepL nodes Λ ctx w wid (GR w π₀) W heap ps T res.2.1 res.2.2 ps' T' ∧
-      VisitTransfer nodes ctx w wid π₀ ps T ps' T' ∧
+      (∃ calls, VisitSequence nodes ctx w wid π₀ ps T ps' T' calls ∧
+        VisitTurn M W heap node c res calls) ∧
       MachRep ctx.request.values.val res.2.2 ps' res.1 a' ∧ EntryBase a' ∧ NodesFixed w T' a' ∧
       WorkMet ps' M.work.val res.1.work.val { a with givens := a.givens ++ givenAt w a node.val π }
         a' ∧
@@ -149,20 +150,20 @@ theorem visit_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
   obtain ⟨hρ, hd⟩ := src.asked_done
   have hu : Used a node.val := Or.inl (List.ne_nil_of_mem hπa)
   unfold eval.query.machine.Machine.visit
-  refine spec_bind (placeTable_place_spec hW.rep.table hc) ?_
-  rintro p ⟨hp, -⟩
-  refine spec_bind (record_metL hwe hW hp hc (hEns π) (hrec.imp_right (fun origin => ⟨⟨origin.asked_done.1,fun _ => .visit origin⟩,origin⟩))) ?_
-  rintro ⟨rc, W1, heap1⟩ ⟨ps1, T1, ar, hst1, recordOrigin, -, hrr, har, hfr⟩
+  refine spec_bind (with_call (placeTable_place_spec hW.rep.table hc)) ?_
+  rintro p ⟨placeCall,hp, -⟩
+  refine spec_bind (with_call (record_metL hwe hW hp hc (hEns π) (hrec.imp_right (fun origin => ⟨⟨origin.asked_done.1,fun _ => .visit origin⟩,origin⟩)))) ?_
+  rintro ⟨rc, W1, heap1⟩ ⟨recordCall,ps1, T1, ar, hst1, keep1, recordOrigin, -, hrr, har, hfr⟩
   dsimp only at hst1 hrr har hfr
   simp only [Std.uncurry_apply_pair]
   have hc1 : ps1[c.val]? = some π := getElem?_of_prefix hst1.pre hc
   have hHs : GivenHeld heap1 π := givenHeld_of_fin E hGM hst1.stateL (done_prefix hst1.tpre hd) hfr
-  refine spec_bind (visit_given_specL hwe hN hca ho hst1.state.rep.kind hst1.stateL
+  refine spec_bind (with_call (visit_given_specL hwe hN hca ho hst1.state.rep.kind hst1.stateL
     (machRep_ps_mono hst1.pre (machRep_mono hst1.ext h)) hn hc1
     (placeRep_mono (nodesMono_refl nodes) hst1.ext hp) hpre (met_noZero E hgP hNZ hinn)
     (fun l fb hg hb h0 => (hUK l fb hg hb h0).mono (Λ.U.robjMono _ _ hst1.tpre)) hHs
-    hroomG) ?_
-  rintro ⟨M2, W2, heap2⟩ ⟨hW2, hst2, hM2, hM2e, hgv2⟩
+    hroomG)) ?_
+  rintro ⟨M2, W2, heap2⟩ ⟨givenCall,hW2, hst2, hM2, hM2e, hgv2⟩
   dsimp only at hW2 hst2 hM2 hM2e hgv2
   subst W2
   simp only [Std.uncurry_apply_pair]
@@ -193,13 +194,13 @@ theorem visit_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
     refine ⟨read_asked (asked_prefix hp' hρ) (done_prefix hp' hd) ((har.reads σ).mpr (.inl hσ)),fun _ => ?_⟩
     exact .nested (.visit (src.prefix hp')) (.compute .start (done_prefix hp' hd)
       (.inl (.read (Record.mayReadOwn_mayRead (har.readsOwn σ hσ)))) (.inl (.read (har.readsOwn σ hσ))))
-  refine spec_bind (visit_loop_specL E hwe hsite hGM hTC hst12.stateL
+  refine spec_bind (with_call (visit_loop_specL E hwe hsite hGM hTC hst12.stateL
     (by rw [ecl]; exact hk) hM2 hE (nodesFixed_T_mono hst12.tpre hFx) hn hu hcl hei hπa hinn
     (entryOrigins_noNew horig hst12.tpre (aExt_given a _) (fun _ hlo hhi => by change _ < a.nodes at hhi; omega)) rc hrd
     (show a.nodes + _ + 1 < _ by omega)
     (by rw [ene]; omega)
-    (by rw [eei]; omega) (by rw [eed]; omega) (by rw [ewk]; omega)) ?_
-  rintro res ⟨M3, W3, heap3, ps3, T3, a3, hres, hst3, ownCalls, hM3, hE3, hFx3, hWM3, hAE3, hn3,
+    (by rw [eei]; omega) (by rw [eed]; omega) (by rw [ewk]; omega))) ?_
+  rintro res ⟨loopCall,M3, W3, heap3, ps3, T3, a3, hres, hst3, keep3, ownCalls, hM3, hE3, hFx3, hWM3, hAE3, hn3,
     hwk3, hcl3, hgv3, hcs3, hne3, hee3, hve3, hcln3, hei3, hor3, hnew3, hedg3, hrd3⟩
   subst hres
   have hst13 := hst12.trans hst3
@@ -265,8 +266,7 @@ theorem visit_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
       cases h4
       exact ⟨π', h1, h2, h5, h3⟩
     · exact Or.inl hq
-  have ownVisit : VisitTransfer nodes ctx w wid π₀ ps T ps3 T3 := by
-    refine ⟨[],?_⟩
+  have ownVisit : VisitSequence nodes ctx w wid π₀ ps T ps3 T3 [] := by
     intro H law seen initial
     rw [List.append_nil]
     have recorded : H seen T1 ps1 := by
@@ -296,15 +296,21 @@ theorem visit_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
       (by rw [← ewk]; omega)
     refine spec_mono (visit_global_specL E hwe hGM hTC hGL
       hsite hEns hst13.stateL
-      (QueryTop.visit_balance paid (hN ▸ ownVisit) E hGM entryGood entryRegion) (by rw [hcl3, ecl]; exact hk) hM3 hE3 hFx3 hCR3 hcln3 hp3 hπe hog hul.1
+      (QueryTop.visit_balance paid (hN ▸ (show VisitTransfer nodes ctx w wid π₀ ps T ps3 T3 from ⟨[],ownVisit⟩)) E hGM entryGood entryRegion) (by rw [hcl3, ecl]; exact hk) hM3 hE3 hFx3 hCR3 hcln3 hp3 hπe hog hul.1
       (src.prefix hst13.tpre) hgP hF rG) ?_
-    rintro res ⟨ps4, T4, a4, hst4, globVisit, hM4, hE4, hFx4, hWM4, hAE4, hgv4, hCR4, -, hcl4, -, hcln4, hfr4,
+    rintro res ⟨ps4, T4, a4, hst4, ⟨dd,globVisit,tailCall⟩, hM4, hE4, hFx4, hWM4, hAE4, hgv4, hCR4, -, hcl4, -, hcln4, hfr4,
       hnew4, hedg4, hglob4⟩
     have hn3a : node.val < a3.nodes := lt_of_lt_of_le hn hAE3.nodes
-    refine ⟨ps4, T4, a4, hst13.trans hst4, ownVisit.trans globVisit, hM4, hE4, hFx4,
+    refine ⟨ps4, T4, a4, hst13.trans hst4,
+      ⟨[⟨W3,heap3,ps3,T3,dd,u⟩],?_,p,rc,W1,heap1,M2,heap2,M3,W3,heap3,
+        placeCall,recordCall,keep1,givenCall,loopCall,keep3,?_⟩, hM4, hE4, hFx4,
       workMet_trans (workMet_ps_mono hst4.pre (by rw [← ewk]; exact hWM3)) hWM4 hAE4,
       hAE3.trans hAE4, by rw [hgv4, hgv13], by rw [hcl4, hcl3, ecl], hcln4,
       entryIn_ext hei3 hAE4 hfr4, hCR4, entryOrigins_noNew hor3 hst4.tpre hAE4 hfr4, ?_, ?_, ?_, hglob4⟩
+    · intro H law seen prior
+      exact globVisit H law seen (by simpa using ownVisit H law seen prior)
+    · simp only [hgl,↓reduceIte]
+      exact ⟨ps3,T3,dd,u,fb',hnd,rfl,tailCall⟩
     · intro n σ hn' hσ
       rcases hnew4 n σ hn' hσ with ⟨h1, h2⟩ | h1
       · exact hnewL T4 ps4 res.2.1 a4 hst4.tpre hst4.pre hst4.keeps hAE4 n σ h1 h2
@@ -329,7 +335,9 @@ theorem visit_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
       intro hog
       exact hgl (by rw [hrr.2.2.2.2]; exact har.global.mpr hog)
     simp only [tup, Std.uncurry_apply_pair, hgl', Bool.false_eq_true, ↓reduceIte, spec_ok]
-    refine ⟨ps3, T3, a3, hst13, ownVisit, hM3, hE3, hFx3, by rw [← ewk]; exact hWM3, hAE3, hgv13,
+    refine ⟨ps3, T3, a3, hst13,
+      ⟨[],ownVisit,p,rc,W1,heap1,M2,heap2,M3,W3,heap3,placeCall,recordCall,keep1,givenCall,
+        loopCall,keep3,by rw [ite_eq_right hgl]; exact ⟨rfl,rfl⟩⟩, hM3, hE3, hFx3, by rw [← ewk]; exact hWM3, hAE3, hgv13,
       by rw [hcl3, ecl], hcln3, hei3, hCR3, hor3, fun n σ hn' hσ => hnewL T3 ps3 W3 a3 (List.prefix_refl _)
         (List.prefix_refl _) (keepsW_of_keeps (keeps_refl W3)) (AExt.refl _) n σ hn' hσ,
       hreadsL, ⟨ar, finRec_keep (hst2.trans hst3).keeps.1 (hst2.trans hst3).recs

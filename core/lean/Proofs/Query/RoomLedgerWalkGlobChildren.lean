@@ -75,7 +75,7 @@ def ChildParts (ps : List Place) (budget : Nat) (W : eval.query.world.World)
         X.global_member_rows h3 i d atSite leads sizes = ok (res,q.2.1,q.2.2.1,q.2.2.2) ∧
         apps.val.length + rows.val.length ≤ budget ∧ ReadsAll ps rows.val ∧
         match res with
-        | .Err e => q.1 = .Err e ∧ RowStop ps q rows
+        | .Err e => q.1 = .Err e ∧ RowStop X h3 i d atSite leads sizes ps q rows
         | .Ok v => rows = v ∧ ∃ all, eval.query.world.push_reached apps v.deref = ok all ∧ q.1 = .Ok all
 
 /-- **What `global_children` gives in the ledger** at a canonical instance `I` of the definition

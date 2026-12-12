@@ -97,9 +97,11 @@ def ChildStorage (W : eval.query.world.World) (i : Usize) (units : TourUnits) (l
         X.global_member_rows h3 i d atSite leads sizes = ok (res,q.2.1,q.2.2.1,q.2.2.2) ∧
         GraphRoom (apps.val.length + rows.val.length) bReached ∧ ChildrenSpace rows ∧
         match res with
-        | .Err e => q.1 = .Err e ∧ ∃ j b ls count V' h prior k,
-            eval.query.world.World.global_member_rows_loop.body j b ls count V' h prior rows k =
-              ok (.done q) ∧ SetSpace prior
+        | .Err e => q.1 = .Err e ∧ ∃ count V' h prior k,
+            member_count X.ctx d = ok count ∧
+            RowPrefix X h3 i atSite leads sizes count V' h prior rows k ∧
+            eval.query.world.World.global_member_rows_loop.body i atSite leads count V' h prior rows k =
+              ok (.done q) ∧ Retained prior ∧ ChildCopies rows
         | .Ok v => rows = v ∧ ChildCopies rows ∧
             ∃ all, push_reached apps v.deref = ok all ∧ q.1 = .Ok all ∧ Copies all
 
@@ -135,8 +137,10 @@ theorem childStorage {ps cost W i units leads initial q} (size : List.length ps 
       exact ⟨rfl,childCopies word size ((memberGrowth eq).2 _ rfl) rr,
         all,push,endEq,pushed appsBuilt push⟩
     | Err e =>
-      obtain ⟨error,-,-,j,b',ls,count,V',h,prior,k,body,read⟩ := done
-      exact ⟨error,j,b',ls,count,V',h,prior,k,body,readsSpace size read⟩
+      obtain ⟨error,-,-,count,V',h,prior,k,countCall,path,body,read⟩ := done
+      obtain ⟨growth,copies⟩ := prefixGrowth path
+      exact ⟨error,count,V',h,prior,k,countCall,path,body,
+        retained word size read (startPath.more growth),childCopies word size copies rr⟩
 
 structure TourSpace (first : KeyTable) (gw : GlobalWalk) (out : Globals) : Prop where
   insts : GraphRoom gw.insts.val.length idBytes

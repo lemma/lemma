@@ -52,11 +52,12 @@ theorem emptyRequest_wf (heap : eval.heap.Heap) : WfRequest heap emptyRequest :=
 theorem mustCtx_ordered (ctx : eval.context.Ctx) : ReqOrdered (mustCtx ctx) :=
   fun i v h => by simp [mustCtx, emptyRequest, alloc.vec.Vec.new] at h
 
-/-- The context that supplies nothing is representable when the context is. -/
-theorem representable_none {c : Ctx} (h : c.Representable) :
+/-- The empty request needs only representable program data. -/
+theorem representable_none_of {c : Ctx} (hp : c.prog.Representable)
+    (ha : Annotations.Representable c.prog c.ann) :
     ({ c with req := fun _ => none } : Ctx).Representable := by
   have hn : (1 : Nat) < nameLimit := by unfold nameLimit; norm_num
-  refine ⟨h.1, h.2.1, ⟨[], by simp; omega, by simp⟩, by simp, by simp, ⟨[[]], by simp; omega, ?_⟩,
+  refine ⟨hp, ha, ⟨[], by simp; omega, by simp⟩, by simp, by simp, ⟨[[]], by simp; omega, ?_⟩,
     ⟨[], by simp; omega, ?_⟩, ⟨[], by simp, by simp⟩, by simp⟩
   · intro k hk
     rcases hk with rfl | ⟨k0, x, hx, -⟩ | ⟨y, ⟨k0, x, hx, -⟩, -⟩
@@ -65,6 +66,11 @@ theorem representable_none {c : Ctx} (h : c.Representable) :
     · simp at hx
   · rintro y ⟨k0, x, hx, -⟩
     simp at hx
+
+/-- The context that supplies nothing is representable when the context is. -/
+theorem representable_none {c : Ctx} (h : c.Representable) :
+    ({ c with req := fun _ => none } : Ctx).Representable :=
+  representable_none_of h.1 h.2.1
 
 /-! ## The room of `must` -/
 

@@ -70,7 +70,7 @@ There is one rule: a violation lists every source it read, in the order of first
 
 ## 5. Static may and must
 
-This table motivates the analysis. Only the `Must` relation has a dedicated operation for the accepting world. A query on an empty request still uses the widening world. Its fallback choices matter. Overriding a fallback can expose a branch hidden from that query.
+This table motivates the analysis. Only the `Must` relation has a dedicated operation for the accepting world. A query on an empty request still uses the widening world. Its fallback choices matter. Overriding a fallback can expose a branch hidden from that query. See [the proved empty-request guarantees and counterexample](VERIFIED.md#querying-with-an-empty-request).
 
 ```
 fee = choose(mul(weight, rate); is_member ⇒ flat_fee)

@@ -52,6 +52,19 @@ An [extension](lean/Specification/Ir/Theorems.lean) keeps supplied values and ad
 
 The [axiom audit](lean/Proofs/Axioms.lean) includes `stabilityTotalExact`, `covering`, `shrinking`, `irrelevance`, `done` and `unavoidable`. The separate graph-size proposition `KeyGraphs` is outside `Answering`.
 
+### Querying with an empty request
+
+For a planned, representable program with representable annotations and limits at the implementation precision, the empty request passes intake. Every root member occurs in its total. To compare other targets across requests, check that the same expression and frame occur in both totals. A row created by supplying data may have no corresponding place in the empty total.
+
+[The public theorems](lean/Proofs/Theorems.lean) give two useful guarantees at a shared target.
+
+- Under extension, empty `Needed` covers every later need and every later `present` source. The semantic empty `Reach` covers both later graphs.
+- For any accepted representable request, including fallback overrides, supplying none of the keys spelled by either empty graph preserves the outcome.
+
+The empty graphs can miss reads. In [the junction counterexample](lean/Proofs/QueryEmptyCex.lean), `x and false` reads an input `x` that has no fallback. Neither empty graph contains `x`. Supplying it adds it to `Known` while the result stays false. Even empty `Reach` can miss a branch enabled by overriding a fallback.
+
+[EmptyQuery.static_union](lean/Proofs/QueryEmpty.lean) characterizes possible needs and reach across all accepted representable requests. It suffices to consider requests retaining only fallback overrides and their enclosing row counts. This is a semantic characterization. The public query returns two graphs for one request.
+
 ## Representable programs
 
 `Answering` holds for programs and requests that are data of a size the Rust can hold, `Representable` (`Specification/Ir/Representable.lean`), on a platform with 64-bit words (`Platform64`): numbers that name things are below 2^32, exponents of units and measures below 2^31, an expression has at most 2^28 parts, a program at most 2^28 expressions (a `sizeOf` expression for each unit row included), a request value at most 2^29 cells, a request at most 2^40 cells in all, and the tables of all definitions together, and their rows, fewer than 2^32. `plan` rejects a program that is too large (`TooLarge`: lengths, list sizes); a program or request beyond the limits above is not data of the core.

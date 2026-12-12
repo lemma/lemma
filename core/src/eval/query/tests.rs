@@ -1671,6 +1671,19 @@ fn recursive_rows_with_and_without_fallbacks() {
         // the root total: by hand
         let roots = ctx.root_places(&mut heap);
         let (needed, known) = query(ctx, &mut heap, &memo, roots[1], rows);
+        let initial_ctx = Ctx::new(&prepared, &empty);
+        let initial = answer(initial_ctx, &mut heap, rows);
+        assert!(initial.index_of(v1).is_none());
+        let (initial_needed, initial_known) =
+            query(initial_ctx, &mut heap, &initial, roots[1], rows);
+        for position in [1, 2] {
+            let key = [l(0), p(position), l(1)];
+            assert_eq!(initial_needed.spells(&key), !fallback);
+            assert_eq!(initial_known.spells(&key), fallback);
+        }
+        let unknown = [l(0), p(0), l(1)];
+        assert!(!initial_needed.spells(&unknown));
+        assert!(!initial_known.spells(&unknown));
         assert!(needed.spells(&[l(0), p(2), l(0), p(1), l(0)]));
         assert_eq!(needed.spells(&[l(0), p(2), l(1)]), !fallback);
         assert_eq!(known.spells(&[l(0), p(2), l(1)]), fallback);
@@ -2206,6 +2219,120 @@ fn junction_keys(
             root,
             i
         );
+    }
+}
+
+/// The first operand is read even though the second decides the outcome. Its key enters
+/// `known` under a genuine extension, from outside both graphs of the empty query.
+#[test]
+fn empty_query_omits_a_read_that_an_extension_knows() {
+    let mut e = Exprs::new();
+    let x = e.intern(Node::Given(0, None));
+    let name = e.intern(Node::Name(0));
+    let no = e.intern(Node::Boolean(false));
+    let both = e.intern(Node::And(vec![name, no]));
+    let root = def(vec![member(0, bool_ty(), x), member(1, bool_ty(), both)]);
+    let prepared = planned(program(e, vec![root], vec![]), 0, &[]);
+    let mut heap = Heap::new();
+    let empty = Request::new();
+    let supplied = bools(&mut heap, &[(0, true)]);
+    junction_keys(&prepared, &mut heap, &empty, 1, 1, &[], &[]);
+    junction_keys(&prepared, &mut heap, &supplied, 1, 1, &[], &[0]);
+    let ctx = Ctx::new(&prepared, &empty);
+    let memo = answer(ctx, &mut heap, 0);
+    let roots = ctx.root_places(&mut heap);
+    let trace = crate::eval::explain(ctx, &mut heap, &memo, roots[1]);
+    assert!(trace
+        .iter()
+        .any(|entry| crate::eval::outcome::same_place(entry.place, roots[0])));
+}
+
+/// With the fallback, every widening stops before x. Intake also accepts overriding the
+/// fallback, which makes the very same root place need x and then know it.
+#[test]
+fn empty_query_loses_the_second_operand_after_a_fallback_override() {
+    let mut e = Exprs::new();
+    let no = e.intern(Node::Boolean(false));
+    let gate = e.intern(Node::Given(0, Some(no)));
+    let x = e.intern(Node::Given(1, None));
+    let first = e.intern(Node::Name(0));
+    let second = e.intern(Node::Name(1));
+    let both = e.intern(Node::And(vec![first, second]));
+    let root = def(vec![
+        member(0, bool_ty(), gate),
+        member(1, bool_ty(), x),
+        member(2, bool_ty(), both),
+    ]);
+    let prepared = planned(program(e, vec![root], vec![]), 0, &[]);
+    let mut heap = Heap::new();
+    let empty = Request::new();
+    let enabled = bools(&mut heap, &[(0, true)]);
+    let full = bools(&mut heap, &[(0, true), (1, true)]);
+    junction_keys(&prepared, &mut heap, &empty, 2, 2, &[], &[0]);
+    junction_keys(&prepared, &mut heap, &enabled, 2, 2, &[1], &[0]);
+    junction_keys(&prepared, &mut heap, &full, 2, 2, &[], &[0, 1]);
+    let ctx = Ctx::new(&prepared, &empty);
+    let target = ctx.root_places(&mut heap)[2];
+    let depth = bound_of(ctx.program, ctx.annotations, 0) as usize;
+    let mut w = World::new(ctx, Kind::Widening, 0, depth);
+    let reached = brute_close(&mut w, &mut heap, target, Closure::Reaches);
+    let keys = given_keys(&mut w, &mut heap, &reached);
+    assert_eq!(keys.len(), 1);
+    assert!(same_key(&keys[0].key, &[l(0)]));
+    let ctx = Ctx::new(&prepared, &enabled);
+    let memo = answer(ctx, &mut heap, 0);
+    assert!(holds(
+        &present_keys(&heap, outcome_at(&memo, target)),
+        &[l(1)]
+    ));
+}
+
+/// The fallback uses a local unit. A supplied amount can name the unit of a new row instead.
+/// The row count then matters to the amount, and the row's member has its own new place.
+#[test]
+fn empty_query_cannot_see_a_unit_path_supplied_over_a_fallback() {
+    let mut e = Exprs::new();
+    let parts = e.intern(Node::Given(1, None));
+    let root = unit_row(&mut e, vec![member(1, insts_ty(1), parts)]);
+    let row = unit_row(&mut e, vec![]);
+    let prepared = planned(
+        program(e, vec![root, row], vec![MeasureDecl::Own]),
+        1,
+        &[(0, 0, 60), (1, 0, 60)],
+    );
+    let mut heap = Heap::new();
+    let empty = Request::new();
+    let factor = (vec![l(1), p(1)], 0, 0, 1);
+    let named = request(
+        &mut heap,
+        &[(vec![l(0)], V::Amount(5, vec![factor.clone()]))],
+    );
+    let made = request(
+        &mut heap,
+        &[
+            (vec![l(0)], V::Amount(5, vec![factor])),
+            (vec![l(1)], V::Rows(1)),
+        ],
+    );
+    let ctx = Ctx::new(&prepared, &empty);
+    let initial = answer(ctx, &mut heap, 1);
+    let target = ctx.root_places(&mut heap)[0];
+    for (r, needs_parts, knows_parts) in [
+        (&empty, false, false),
+        (&named, true, false),
+        (&made, false, true),
+    ] {
+        let ctx = Ctx::new(&prepared, r);
+        let memo = answer(ctx, &mut heap, 1);
+        let (needed, known) = query(ctx, &mut heap, &memo, target, 1);
+        assert!(known.spells(&[l(0)]));
+        assert_eq!(needed.spells(&[l(1)]), needs_parts);
+        assert_eq!(known.spells(&[l(1)]), knows_parts);
+        assert_eq!(has_present(&heap, outcome_at(&memo, target)), needs_parts);
+        if knows_parts {
+            let child = given_place(&heap, &prepared, &memo, &[l(1), p(1)], 0);
+            assert!(initial.index_of(child).is_none());
+        }
     }
 }
 

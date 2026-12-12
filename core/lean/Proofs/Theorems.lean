@@ -79,6 +79,7 @@ public import Proofs.TotalExists
 public import Proofs.SweepInTotal
 public import Proofs.StabilityTotal
 public import Proofs.QueryTheorems
+public import Proofs.QueryEmptyCex
 public import Proofs.QueryIrrelevance
 public import Proofs.QueryUnavoidable
 public import Proofs.Query.RoomLedgerTail
@@ -179,6 +180,7 @@ others are proven of the Lean semantics, and `Proofs/Axioms.lean` prints the axi
 | 8 | Exact arithmetic is exact; an approximate function gives the result of `approximate` | `primitiveSound`, `primitiveSoundAll`, `exactArithmetic`, `approximateIsDefined`, `primitiveFlat`, `primitiveRequirements`, `primitiveRanges`, `orderingIsTotalPreorder`, `arithmeticDefined`, `roundingDefined`, `comparisonsDefined`, `simpleOperatorsDefined`, `approximateDefined`, `roundedIsNearest`, `precisionFailsOnlyNearHalves` |
 | 9 | List keys | `listKeys`, `listKeys_eval` |
 | 10 | A final violation is final | `finalIsFinal` |
+| 11 | Empty request, available targets, coverage under widening and the exact missing keys. Least accepted predecessors give the static unions of needed and reach | `Answering.empty_request`, `Answering.empty_query`, `Answering.empty_unchanged`, `EmptyQuery.widens_iff`, `EmptyQuery.bounds`, `EmptyQuery.missed_iff`, `EmptyQuery.newly_known`, `EmptyQuery.reads`, `EmptyQuery.all_requests`, `EmptyQuery.static_union` |
 | 11 | Querying a partial request: what it needs covers every present source; under extension it needs nothing new and knows only keys of its reach it lacked; keys outside what it needs and knows do not change the outcome; it needs nothing exactly when the outcome has no present source; a `must` key left unsupplied gives no value | `covering`, `shrinking`, `irrelevance`, `done`, `unavoidable` |
 -/
 
@@ -217,6 +219,72 @@ theorem Answering.query_exact {F : Functions} (h : Answering F) {c : Ctx} {A : A
     (∀ k, Needed c A L π k ↔ (F.query c A L π).1.Spells k) ∧
     (∀ k, Known c A L π k ↔ (F.query c A L π).2.Spells k) :=
   h.2.2.2.2.2.2.2.2.2.2.1 c A L π hδ hc hL hS hπ
+
+/-- Empty needs no premise on the request being discarded. Every root member is available.
+Other targets are exactly the places of this total, including their frames. -/
+theorem Answering.empty_request {F : Functions} (h : Answering F) {c : Ctx} {L : Limits}
+    (hδ : c.δ = F.precision) (hp : c.prog.Representable)
+    (ha : Annotations.Representable c.prog c.ann) (hl : L.Representable)
+    (plan : Planned c.prog c.ann L) :
+    let es := F.total c.empty c.ann L
+    c.empty.Representable ∧ Setup c.empty c.ann L ∧ F.intake c.empty L = true ∧
+    TotalLaw c.empty (c.prog.bound c.ann L.rows) es ∧
+    (∀ π, c.RootPlace π → HasEntry es π) ∧
+    (∀ π, HasEntry es π ↔ Placed c.empty (Memo.ofEntries es) π) := by
+  have hc : c.empty.Representable := QueryTop.representable_none_of hp ha
+  have hs := EmptyQuery.setup (c := c) plan rfl
+  have ht := h.2.2.2.2.2.2.2.1 c.empty c.ann L hδ hc hs
+  refine ⟨hc, hs, (h.2.2.1 c.empty L hc hl plan).mpr hs.intake, ht,
+    (fun π hr => ht.2.1 π (.root hr)), fun π => ⟨?_, ht.2.1 π⟩⟩
+  rintro ⟨e, he, rfl⟩
+  exact ht.2.2.2 e he
+
+/-- Compare the two pairs of graphs at the same place. Under widening the empty
+needed graph covers every later need and every present source. An extra known key
+is supplied and reached, but need never have been pending. -/
+theorem Answering.empty_query {F : Functions} (h : Answering F) {c : Ctx} {A : Annotations}
+    {L : Limits} {π : Place} (hδ : c.δ = F.precision) (hc : c.Representable)
+    (hl : L.Representable) (hs : Setup c A L) (hw : Widens c.empty c)
+    (h0 : HasEntry (F.total c.empty A L) π) (hπ : HasEntry (F.total c A L) π) :
+    let g := F.query c.empty A L π
+    let q := F.query c A L π
+    (∀ k, q.1.Spells k → g.1.Spells k) ∧
+    (∀ k, q.2.Spells k ↔ Reach c A L π k ∧ (g.2.Spells k ∨ c.req k ≠ none)) ∧
+    (∀ k, q.1.Spells k ∨ q.2.Spells k → Reach c.empty A L π k) ∧
+    (∀ e ∈ F.total c A L, e.place = π → ∀ s ∈ e.outcome.sources, s.requirement = .present →
+      ∃ k, s.keyOf = some k ∧ g.1.Spells k) := by
+  have hs0 := EmptyQuery.setup hs.planned hs.ann
+  have hg := Answering.query_exact (c := c.empty) h hδ (QueryTop.representable_none hc) hl hs0 h0
+  have hq := Answering.query_exact h hδ hc hl hs hπ
+  have hb := EmptyQuery.bounds hs hw π
+  refine ⟨fun k hk => (hg.1 k).mp ((hb k).1 ((hq.1 k).mpr hk)), ?_, ?_, ?_⟩
+  · intro k
+    rw [← hq.2 k, ← hg.2 k]
+    exact (hb k).2.2.1
+  · rintro k (hn | hk)
+    · exact (hb k).2.1 (EmptyQuery.needed_reach ((hq.1 k).mpr hn))
+    · exact (hb k).2.1 ((hq.2 k).mpr hk).1
+  · intro e he heq s hmem hr
+    have ht := h.2.2.2.2.2.2.2.1 c A L hδ hc hs
+    obtain ⟨k, hk, hn⟩ := covering _ _ _ _ _ hs0 hs ht hw.1 e he s hmem hr
+    rw [heq] at hn
+    exact ⟨k, hk, (hg.1 k).mp hn⟩
+
+/-- Without any widening hypothesis, the two graphs at empty still suffice to
+certify an unchanged outcome when the request supplies none of their keys. -/
+theorem Answering.empty_unchanged {F : Functions} (h : Answering F) {c : Ctx} {A : Annotations}
+    {L : Limits} {e₀ e : Entry} (hδ : c.δ = F.precision) (hc : c.Representable)
+    (hl : L.Representable) (hs : Setup c A L) (he₀ : e₀ ∈ F.total c.empty A L)
+    (he : e ∈ F.total c A L) (hp : e₀.place = e.place)
+    (agree : ∀ k, (F.query c.empty A L e₀.place).1.Spells k ∨
+      (F.query c.empty A L e₀.place).2.Spells k → c.req k = none) :
+    e.outcome = e₀.outcome := by
+  have hs0 := EmptyQuery.setup hs.planned hs.ann
+  have hc0 : c.empty.Representable := QueryTop.representable_none hc
+  have ht := h.2.2.2.2.2.2.2.1
+  have hg := Answering.query_exact (c := c.empty) h hδ hc0 hl hs0 ⟨e₀, he₀, rfl⟩
+  exact irrelevance _ _ _ _ _ _ hs0 hs (ht c.empty A L hδ hc0 hs0) (ht _ _ _ hδ hc hs)
+    rfl rfl rfl e₀ he₀ e he hp fun k hk => agree k (hk.imp (hg.1 k).mp (hg.2 k).mp)
 
 /-- Functions that meet `Answering` give, for every place that has an entry in the answer of `total`,
 every key, and then every key is one without which the place never has a value, or exactly the keys

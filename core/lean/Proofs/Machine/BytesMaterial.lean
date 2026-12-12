@@ -18,25 +18,60 @@ theorem retainSet {s : IdSet} (word : Usize.max = 2^64-1) (room : SetRoom s) (bu
   exact ⟨⟨room,graphRoom room.1 (by decide),graphRoom room.2.1 (by decide),
     graphRoom room.2.2 (by decide)⟩,t,new,builtIndex word new path room⟩
 
-theorem idsBuilt {W : eval.query.world.World} {ps s V} (call : W.ids_of ps = ok (s,V)) : Built s := by
+/-- A new index is appended only by a successful PlaceTable.add miss. -/
+inductive Padding : List Record → List Record → Prop
+  | refl {xs} : Padding xs xs
+  | append {W : eval.query.world.World} {p i V r} :
+      W.id p = ok (i,V) → Record.empty = ok r →
+      V.table.records.val = W.table.records.val ++ [r] →
+      Padding W.table.records.val V.table.records.val
+  | trans {xs ys zs} : Padding xs ys → Padding ys zs → Padding xs zs
+
+theorem idPadding {W V : eval.query.world.World} {p i} (call : W.id p = ok (i,V)) :
+    Padding W.table.records.val V.table.records.val := by
+  have lookup := call
+  unfold eval.query.world.World.id at call
+  obtain ⟨⟨id,pt⟩,add,call⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨⟨a,b,c,d,e⟩,_,call⟩ := (bind_eq_ok ..).mp call
+  cases Result.ok_injective call
+  unfold PlaceTable.add at add
+  obtain ⟨slot,_,add⟩ := (bind_eq_ok ..).mp add
+  cases slot with
+  | some id =>
+    cases Result.ok_injective add
+    exact .refl
+  | none =>
+    obtain ⟨⟨_,t⟩,_,add⟩ := (bind_eq_ok ..).mp add
+    obtain ⟨places,_,add⟩ := (bind_eq_ok ..).mp add
+    obtain ⟨r,empty,add⟩ := (bind_eq_ok ..).mp add
+    obtain ⟨records,push,add⟩ := (bind_eq_ok ..).mp add
+    cases Result.ok_injective add
+    exact .append lookup empty (Replay.vec_push_ok_val push)
+
+theorem idsHistory {W : eval.query.world.World} {ps s V} (call : W.ids_of ps = ok (s,V)) :
+    Built s ∧ Padding W.table.records.val V.table.records.val := by
   unfold eval.query.world.World.ids_of at call
   obtain ⟨first,new,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨⟨p,a,t,r,b,i,j,pt,v,w,b1,c,d,e,f,g,x,y,rn,dt,q,gs,h⟩,run,call⟩ := (bind_eq_ok ..).mp call
   cases Result.ok_injective call
   unfold eval.query.world.World.ids_of_loop at run
-  refine QueryCanon.loop_ok_inv (fun z => Built z.2.1)
-    (fun (_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,out) => Built out) ?_ (builtNew new) run
+  refine QueryCanon.loop_ok_inv (fun z => Built z.2.1 ∧ Padding W.table.records.val z.1.table.records.val)
+    (fun (_,_,_,_,_,_,_,table,_,_,_,_,_,_,_,_,_,_,_,_,_,_,out) =>
+      Built out ∧ Padding W.table.records.val table.records.val) ?_ ⟨builtNew new,.refl⟩ run
   rintro ⟨X,out,k⟩ prior step eq
   simp only [eval.query.world.World.ids_of_loop.body] at eq
   split at eq
   · obtain ⟨place,-,eq⟩ := (bind_eq_ok ..).mp eq
-    obtain ⟨⟨id,Y⟩,-,eq⟩ := (bind_eq_ok ..).mp eq
+    obtain ⟨⟨id,Y⟩,lookup,eq⟩ := (bind_eq_ok ..).mp eq
     obtain ⟨⟨added,next⟩,ins,eq⟩ := (bind_eq_ok ..).mp eq
     obtain ⟨l,-,eq⟩ := (bind_eq_ok ..).mp eq
     cases Result.ok_injective eq
-    exact Built.more prior (single ins)
+    exact ⟨Built.more prior.1 (single ins),prior.2.trans (idPadding lookup)⟩
   cases Result.ok_injective eq
   exact prior
+
+theorem idsBuilt {W : eval.query.world.World} {ps s V} (call : W.ids_of ps = ok (s,V)) :
+    Built s := (idsHistory call).1
 
 theorem idGrowth {work s src z t} (run : IdMoves work s src z t) :
     z.2.2.1.items.val <+: t.2.2.items.val ∧ Inserts z.2.2.1.index t.2.2.index := by
@@ -144,13 +179,16 @@ def MaterialSpace (work : RenameCheck) (W : eval.query.world.World) (h : eval.he
     Retained is ∧ Retained js ∧
     q.1.renamer = X.renamer ∧ q.1.classes = W.classes ∧ q.1.reached = W.reached ∧
     q.1.table.records.val[id.val]? = some {src with rep := r', elems := e', families := is, reads := js} ∧
-    RecordRoom {src with rep := r', elems := e', families := is, reads := js}
+    RecordRoom {src with rep := r', elems := e', families := is, reads := js} ∧
+    X.table = W.table ∧
+    Z.table.set id {src with rep := r', elems := e', families := is, reads := js} = ok q.1.table ∧
+    q.1.table.records.val = Z.table.records.val.set id.val {src with rep := r', elems := e', families := is, reads := js}
 
 theorem materialSpace {P : Program} {A N W h id c q} (word : Usize.max = 2^64-1)
     (plan : P.queryRoom A N ≤ roomCap) (run : MaterialRun P A N (Pid P A N) W h id c q) :
     MaterialSpace (RenameRun P A N) W h id c q := by
   obtain ⟨nodes,ps,out,v,src,a,r,e,f,d,X,r',e',f',d',is,Y,js,Z,b,slot,sw,stored,rep,cells,places,
-    fam,reads,cr,ce,cf,cd,path,fi,di,memo,classes,reach,write,last,dest,final⟩ := run
+    fam,reads,cr,ce,cf,cd,path,fi,di,memo,classes,reach,write,last,dest,same,set,replace,final⟩ := run
   have cap := (limitsFit plan).places
   have size := places.trans cap
   have before := recordRoom_of_rep rep ((cells_budget plan cells).trans (by decide)) (size.trans (by decide))
@@ -159,6 +197,6 @@ theorem materialSpace {P : Program} {A N W h id c q} (word : Usize.max = 2^64-1)
     (repStart cr) (copyBuilt ce)
   exact ⟨v,src,r,e,f,d,X,r',e',f',d',is,Y,js,Z,slot,wideRoomOf (cells_budget plan sw) (by decide),
     stored,before,cr,repCopies word cr init.1,ce,copiedIndex word ce init.2.2.1.1.1,cf,cd,trace,
-    fi,di,retainSet word after.2.2.1 (idsBuilt fi),retainSet word after.2.2.2 (idsBuilt di),memo,classes,reach,write,after⟩
+    fi,di,retainSet word after.2.2.1 (idsBuilt fi),retainSet word after.2.2.2 (idsBuilt di),memo,classes,reach,write,after,same,set,replace⟩
 
 end Lemma.Machine.GlobalBytes

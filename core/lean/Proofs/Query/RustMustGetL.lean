@@ -488,6 +488,15 @@ theorem musts_get_specL {Ask : List Key → Place → Prop} {W : eval.query.worl
 
 /-! ## `World::record` -/
 
+theorem MWorldL.copySource {account : SlotAccount} {W h ps T r π a}
+    (state : MWorldL nodes Λ ctx w wid G W h ps T account)
+    (rep : RecordRep nodes h ps r a) (stored : StoredCopy nodes W h ps π r a) :
+    ChildRecord W h r := by
+  obtain ⟨⟨rs,ob,eg,ledger,-⟩,slots⟩ := state.physical.led
+  have cells := ledger_cells ledger.ledger state.wf (Dr := Λ.Dr) {state.ok.fits with}
+  have bounds := recordCounts state.ok.plan cells slots
+  exact ⟨bounds.1,nodes,ps,a,bounds.2,rep,π,stored⟩
+
 /-- The record call keeps the actual ensure history and its physical index.
 The subsequent finished recall copies the record at that same index. -/
 theorem record_allocationsL
@@ -505,10 +514,12 @@ theorem record_allocationsL
   dsimp only at step slot finished
   have state := step.stateL
   have room := state.small_le
-  refine spec_bind (recall_finished_slot hwe state.wf state.rep
-    (placeRep_mono (nodesMono_refl nodes) step.ext hp) slot finished (by omega)) ?_
-  rintro q ⟨copy,a,rfl,rep,exactRecord,fin⟩
-  exact (spec_ok _).mpr ⟨out,T',a,id,step,slot,rep,exactRecord,fin⟩
+  refine spec_bind (with_call (recall_finished_slot hwe state.wf state.rep
+    (placeRep_mono (nodesMono_refl nodes) step.ext hp) slot finished (by omega))) ?_
+  rintro q ⟨call,copy,a,rfl,rep,exactRecord,fin,stored⟩
+  have read : PrivateKeep W1 heap1 W1 heap1 :=
+    ⟨.refl _,.copy call (state.copySource rep stored)⟩
+  exact (spec_ok _).mpr ⟨out,T',a,id,{step with trail := step.trail.trans read},slot,rep,exactRecord,fin⟩
 
 theorem record_specL
     {Ask : List Key → Place → Prop} {W : eval.query.world.World} {heap : eval.heap.Heap}

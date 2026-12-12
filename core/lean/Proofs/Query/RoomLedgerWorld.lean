@@ -1121,8 +1121,8 @@ theorem materialize_ledger_physical {w : World} {A' : Annotations} {L : Limits}
       { r with rep := rep', elems := el', families := is, reads := is1 } (Ren.materialize ks a0) :=
     mat_recordRep hmr hjs (hjf.imp fun _ _ h => getElem?_of_prefix hps3 h) hjs1 hjf1
       (by rw [materialize_global]; exact hgl)
-  refine spec_bind (placeTable_set_spec h3'.table hidl' _) ?_
-  rintro t ⟨ht, htp, hti, htr⟩
+  refine spec_bind (with_call (placeTable_set_spec h3'.table hidl' _)) ?_
+  rintro t ⟨setCall,ht, htp, hti, htr⟩
   have hfl : id.val < W3.finished.val.length := by rw [h3'.finishedLen]; exact hidl'
   rw [vec_index_mut_ok (List.getElem?_eq_getElem hfl), bind_ok]
   refine (spec_ok _).mpr ?_
@@ -1152,7 +1152,7 @@ theorem materialize_ledger_physical {w : World} {A' : Annotations} {L : Limits}
   refine ⟨⟨nodes,ps,ps3,v,r,a0,rep1,el1,fa1,rd1,W',rep',el',fa',rd',is,W2,is1,W3,_,hv,swaps,
     hr,source,cells,initial,hfl0,hrl0,callrep1,callel1,callfa1,callrd1,moves,familyIds,readIds,
     hren3.trans hren2,by obtain ⟨_,_,_,_,_,_,_,rfl,_⟩ := hG; rfl,grown_reached (W' := W3) hG,
-    htid,ledger_cells hl' hw' (Dr := Dr) {hf with},slots,hrec'⟩,he, hw', hcs', ⟨W3, t, hG, rfl, htp, hti, ⟨_, htr⟩⟩, ps3, hps', ?_, hfin,
+    htid,ledger_cells hl' hw' (Dr := Dr) {hf with},slots,by rw [hW'],setCall,htr,hrec'⟩,he, hw', hcs', ⟨W3, t, hG, rfl, htp, hti, ⟨_, htr⟩⟩, ps3, hps', ?_, hfin,
     ks,r,a0,π,hks,hr,?_,hπ,⟨id.val,_,hπ1,hfin,htid,hrec'⟩,occupied⟩
   · rw [occupied]
     refine ⟨?_, ledger_world hl3 rfl rfl hl3.places hl3.psNodup, ?_, ?_⟩
@@ -1333,6 +1333,13 @@ theorem world_id_of_slot {w : World} {wid : Bool} (hwe : WfExprs nodes) {heap : 
   · exact ⟨(List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp atId).1 h.table.2.1).mp (atId.trans hi.symm),padded_zero (by simpa using pad)⟩
   · exact (absent (List.mem_of_getElem? hi)).elim
 
+/-- The selected finished slot and the exact record copied out of it. -/
+def StoredCopy (nodes : List ir.program.Node) (W : eval.query.world.World) (heap : eval.heap.Heap)
+    (ps : List Place) (π : Place) (r : eval.query.table.Record) (a : ARec) : Prop :=
+  ∃ i : Nat, ∃ src : eval.query.table.Record, ps[i]? = some π ∧ W.finished.val[i]? = some true ∧
+    W.table.records.val[i]? = some src ∧ RecordRep nodes heap ps src a ∧ src.copy = ok r
+
+
 /-- Recall of a finished slot copies the stored record and preserves every physical slot. -/
 theorem recall_finished_slot {w : World} {wid : Bool} (hn : WfExprs nodes)
     {heap W ps T} (hw : WfHeap nodes heap) (world : WorldRep nodes heap W w wid ps T)
@@ -1340,7 +1347,8 @@ theorem recall_finished_slot {w : World} {wid : Bool} (hn : WfExprs nodes)
     (finished : W.finished.val[i]? = some true)
     (room : 4 * (heap.cells.val.length + ps.length) + 2 ≤ Usize.max) :
     W.recall heap p ⦃ q => ∃ copy a, q = (.Ok copy,W,heap) ∧
-      RecordRep nodes heap ps copy a ∧ ARec.Rep w π a ∧ FinRec nodes W heap ps π a ⦄ := by
+      RecordRep nodes heap ps copy a ∧ ARec.Rep w π a ∧ FinRec nodes W heap ps π a ∧
+      StoredCopy nodes W heap ps π copy a ⦄ := by
   unfold eval.query.world.World.recall
   refine spec_bind (world_id_of_slot hn hw world place slot (by omega)) ?_
   rintro ⟨j,W1⟩ ⟨index,rfl⟩
@@ -1351,9 +1359,10 @@ theorem recall_finished_slot {w : World} {wid : Bool} (hn : WfExprs nodes)
   intro r stored
   obtain ⟨a,rep,exactRecord⟩ := world.finished j.val π r atSlot fin stored
   have size := recSize_le rep
-  refine spec_bind (record_copy_spec rep (by omega)) ?_
-  intro copy copied
-  exact (spec_ok _).mpr ⟨copy,a,rfl,copied,exactRecord,j.val,r,atSlot,fin,stored,rep⟩
+  refine spec_bind (with_call (record_copy_spec rep (by omega))) ?_
+  rintro copy ⟨call,copied⟩
+  exact (spec_ok _).mpr ⟨copy,a,rfl,copied,exactRecord,⟨j.val,r,atSlot,fin,stored,rep⟩,
+    j.val,r,atSlot,fin,stored,rep,call⟩
 
 /-- **The cover that `materialize` needs, from `DecCover`**: a place decided for another canonical
 place, finished, has swaps whose undoing on the record of the canonical place is covered. -/

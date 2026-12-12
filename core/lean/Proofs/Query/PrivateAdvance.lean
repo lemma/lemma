@@ -16,6 +16,7 @@ structure PrivateCheck where
   image : eval.query.world.World → eval.heap.Heap → Usize → Usize →
     eval.query.world.World × eval.heap.Heap → Prop
   reads : CanonIndices → CanonIndices → Prop
+  computed : eval.heap.Heap → eval.query.table.Record → Prop
   heap : eval.heap.Heap → Prop
   stack : List Usize → Prop
   places : Nat → Prop
@@ -24,6 +25,7 @@ def ledgerCheck (P : Program) (A : Annotations) (N : Nat) : PrivateCheck where
   canon W h i q := P.queryRoom A N ≤ roomCap → CanonRun P A N W h i q
   image := MaterialRun P A N (Pid P A N)
   reads := RecallChain P A N
+  computed h r := P.queryRoom A N ≤ roomCap → SmallRecord h r
   heap h := ∃ nodes, WfHeap nodes h ∧ CellsSmall h ∧ h.cells.val.length ≤ Hcells P A N
   places n := n ≤ Pid P A N
   stack st := st.Nodup ∧ st.length ≤ Pid P A N
@@ -42,10 +44,11 @@ def ReadyAt (check : PrivateCheck) (W : eval.query.world.World) (h : eval.heap.H
 abbrev ComputeAnswer := core.result.Result eval.query.table.Record eval.outcome.Place ×
   eval.query.world.World × eval.heap.Heap
 
-def ComputedAt (i : Usize) (r : ComputeAnswer) (q : CanonAnswer) : Prop :=
+def ComputedAt (check : PrivateCheck) (i : Usize) (r : ComputeAnswer) (q : CanonAnswer) : Prop :=
   match r.1 with
   | .Err p => q = (.Err p,r.2)
-  | .Ok rc => ∃ t, r.2.1.table.set i rc = ok t ∧
+  | .Ok rc => ∃ t, r.2.1.table.set i rc = ok t ∧ check.computed r.2.2 rc ∧
+      t.records.val = r.2.1.table.records.val.set i.val rc ∧
       q = (.Ok (),{ r.2.1 with table := t, finished := r.2.1.finished.set i true, asked := r.2.1.asked.set i (alloc.vec.Vec.new _) },r.2.2)
 
 inductive Dispatch (check : PrivateCheck) (V : eval.query.world.World) (hv : eval.heap.Heap)
@@ -61,7 +64,7 @@ inductive Dispatch (check : PrivateCheck) (V : eval.query.world.World) (hv : eva
       ∀ asked : alloc.vec.Vec eval.outcome.Place, r.2.1.asked.val[i.val]? = some asked →
       r.2.1.wanted.val.length ≤ asked.val.length → check.places asked.val.length →
       ComputeReadPrefix nodes w wid T V hv p src old out →
-      check.reads (indices V) (indices r.2.1) → ComputedAt i r q →
+      check.reads (indices V) (indices r.2.1) → ComputedAt check i r q →
       Dispatch check V hv i q
 
 inductive AdvanceRun (check : PrivateCheck) (W : eval.query.world.World) (h : eval.heap.Heap)

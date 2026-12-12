@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesPrivateHistory
+public import Proofs.Machine.BytesRecords
 
 /-! The two tables modified by class_root, including the early return. -/
 
@@ -28,13 +28,15 @@ theorem idUnchanged {W : eval.query.world.World} {p i X}
 
 /-- A path includes duplicate inserts. Its action on an incoming history
 pays for the actual spare slots, even on a segment with no growth. -/
-def IndexSteps (a b : CanonIndices) : Prop :=
-  (MemoStep a.1 b.1 ∧ MemoStep a.2.1 b.2.1) ∧ MemoStep a.2.2 b.2.2
+structure IndexSteps (a b : CanonIndices) : Prop where
+  tables : MemoStep a.1 b.1 ∧ MemoStep a.2.1 b.2.1
+  memo : MemoStep a.2.2.1 b.2.2.1
+  records : RecordSteps a.2.2.2 b.2.2.2
 
-theorem IndexSteps.refl {a} : IndexSteps a a := ⟨⟨.refl,.refl⟩,.refl⟩
+theorem IndexSteps.refl {a} : IndexSteps a a := ⟨⟨.refl,.refl⟩,.refl,.refl⟩
 
 theorem IndexSteps.trans {a b c} (x : IndexSteps a b) (y : IndexSteps b c) : IndexSteps a c :=
-  ⟨⟨x.1.1.trans y.1.1,x.1.2.trans y.1.2⟩,x.2.trans y.2⟩
+  ⟨⟨x.1.1.trans y.1.1,x.1.2.trans y.1.2⟩,x.2.trans y.2,x.records.trans y.records⟩
 
 theorem IndexSteps.keep {W V} (steps : IndexSteps (indices W) (indices V))
     (prior : CanonHistory W) : CanonHistory V := by
@@ -42,18 +44,19 @@ theorem IndexSteps.keep {W V} (steps : IndexSteps (indices W) (indices V))
   exact ⟨first,new,steps.1.1.keep first new classes,steps.1.2.keep first new reached,
     steps.2.keep first new memo⟩
 
-theorem ImageHistory.steps {W V} (image : ImageHistory W V) :
+theorem ImageHistory.steps {W V} (image : ImageHistory W V)
+    (path : RecordSteps W.table.records.val V.table.records.val) :
     IndexSteps (indices W) (indices V) := by
   unfold indices
   rw [image.1,image.2.1]
-  exact ⟨⟨.refl,.refl⟩,image.2.2⟩
+  exact ⟨⟨.refl,.refl⟩,image.2.2,path⟩
 
 theorem idSteps {W : eval.query.world.World} {p i X} (call : W.id p = ok (i,X)) :
     IndexSteps (indices W) (indices X) := by
   obtain ⟨cl,re,rn⟩ := idUnchanged call
   unfold indices
   rw [cl,re,rn]
-  exact .refl
+  exact ⟨⟨.refl,.refl⟩,.refl,.pad (idPadding call)⟩
 
 open Lemma.Ir Lemma.Ir.Room
 
@@ -66,15 +69,23 @@ theorem recallSteps (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ room
     exact idSteps lookup
   · rw [wait.2]
     exact idSteps lookup
-  obtain ⟨c,_,_,_,_,inverse⟩ := image
-  exact (idSteps lookup).trans (materialHistory (inverseSpace word plan inverse)).steps
+  obtain ⟨c,_,_,_,call,inverse⟩ := image
+  have space := inverseSpace word plan inverse
+  exact (idSteps lookup).trans ((materialHistory space).steps (materialRecords call space))
 
 theorem readSteps (word : Usize.max = 2^64-1) {a b} (run : FundedReads a b) :
     IndexSteps a b := by
   obtain ⟨P,A,N,plan,chain⟩ := run
   induction chain with
   | refl => exact .refl
-  | read call run => exact recallSteps word plan run
+  | lookup call => exact idSteps call
+  | @read W h p q call run source =>
+    have steps := recallSteps word plan run
+    obtain ⟨result,V,hv⟩ := q
+    cases result with
+    | Err => exact steps
+    | Ok r =>
+      exact ⟨steps.tables,steps.memo,steps.records.trans (.copy call (source plan r rfl) trivial)⟩
   | trans _ _ left right => exact left.trans right
 
 theorem classSteps (word : Usize.max = 2^64-1) {W h root r V hv}
@@ -87,14 +98,16 @@ theorem classSteps (word : Usize.max = 2^64-1) {W h root r V hv}
       rw [eq]
       exact .refl
     exact writeStep word ins cap
-  have memo : MemoStep W.renamer.memo X.renamer.memo := (readSteps word reads).2
+  have path := readSteps word reads
+  have memo : MemoStep W.renamer.memo X.renamer.memo := path.memo
+  have records : RecordSteps W.table.records.val X.table.records.val := path.records
   change X.classes = W.classes at same
   simp only [eval.query.world.World.class_root,uncurry_apply_pair,norm.1,site,keys,reach,bind_ok] at call
   cases answer with
   | Err p =>
     simp only [branch_err',from_residual_err',bind_ok] at call
     cases Result.ok_injective call
-    exact ⟨⟨by change MemoStep W.classes V.classes; rw [same]; exact .refl,reached⟩,memo⟩
+    exact ⟨⟨by change MemoStep W.classes V.classes; rw [same]; exact .refl,reached⟩,memo,records⟩
   | Ok found =>
     obtain ⟨t,x,insert,size,read⟩ := write
     have classes : MemoStep W.classes t := by rw [← same]; exact writeStep word insert size
@@ -104,7 +117,7 @@ theorem classSteps (word : Usize.max = 2^64-1) {W h root r V hv}
     obtain ⟨_,_,call⟩ := (bind_eq_ok ..).mp call
     cases found <;> simp only [Bool.false_eq_true,↓reduceIte] at ins read <;>
       simp only [ite_self,Bool.false_eq_true,↓reduceIte,bind_ok,ins,uncurry_apply_pair,read] at call <;>
-      cases Result.ok_injective call <;> exact ⟨⟨classes,reached⟩,memo⟩
+      cases Result.ok_injective call <;> exact ⟨⟨classes,reached⟩,memo,records⟩
 
 theorem globalSteps (word : Usize.max = 2^64-1) {a b} (changes : CanonChanges a b) :
     IndexSteps a b := by
@@ -165,7 +178,7 @@ theorem scanStep (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomCap
     simp only [ScanStep,scanTarget,scanWorldAt]
     have tables := classSteps word (classStorage word trace) select
     have moved := renameStep (renameSpace word plan rename)
-    exact ⟨⟨tables.1,tables.2.trans moved⟩,.inr ⟨_,_,_,_,_,select,tables,moved⟩⟩
+    exact ⟨⟨tables.1,tables.2.trans moved,tables.records⟩,.inr ⟨_,_,_,_,_,select,tables,moved⟩⟩
 
 theorem scanHistory (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomCap) {id z t}
     (path : History (visitBody id) (CanonFrame P A N) z t) :

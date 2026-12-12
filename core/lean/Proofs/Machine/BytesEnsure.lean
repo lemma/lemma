@@ -15,6 +15,7 @@ def physicalCheck (limit : Nat) : PrivateCheck where
   canon := PaidCanon
   image W h i c q := MaterialSpace RenameSpace W h i c q ∧ ImageHistory W q.1
   reads := FundedReads
+  computed := SmallRecord
   heap := PrefixBytes
   stack xs := xs.Nodup ∧ xs.length ≤ limit ∧ GraphRoom xs.length idBytes
   places n := n ≤ limit ∧ ∀ k, k ≤ n → GraphRoom k placeBytes
@@ -61,7 +62,12 @@ theorem advanceSpace (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roo
       have image := inverseSpace word plan run
       exact .inverse c ne f call ⟨image,materialHistory image⟩
     | compute c p call paid asked slot size bound reads chain eq =>
-      exact .compute c p call (sharedSpace plan paid) asked slot size (placesSpace plan bound) reads ⟨P,A,N,plan,chain⟩ eq
+      refine .compute c p call (sharedSpace plan paid) asked slot size (placesSpace plan bound) reads ⟨P,A,N,plan,chain⟩ ?_
+      unfold ComputedAt at eq ⊢
+      split <;> rename_i result <;> rw [result] at eq
+      · exact eq
+      obtain ⟨t,set,small,rest⟩ := eq
+      exact ⟨t,set,small plan,rest⟩
 
 theorem mapPush {src dst : PrivateCheck} (charge : ∀ xs, src.stack xs → dst.stack xs)
     {more W st k V a j} (path : PushPrefix src more W st k V a j) :
@@ -116,6 +122,7 @@ theorem spanSpace (word : Usize.max = 2^64-1) {W h V hv}
   clear run
   induction path with
   | extend eq => exact .extend eq
+  | copy call src => exact .copy call src
   | call call tag => exact .call call (ensureSpace word tag)
   | trans _ _ left right => exact .trans left right
 

@@ -28,6 +28,8 @@ theorem spanHistory (word : Usize.max = 2^64-1) (prior : CanonHistory W)
   clear keep
   induction path with
   | extend eq => exact ⟨.refl,.extend eq⟩
+  | copy call src =>
+    exact ⟨⟨⟨.refl,.refl⟩,.refl,.copy call src trivial⟩,.copy call src⟩
   | call call tag =>
     have run := ensureHistory word prior tag
     exact ⟨run.2.2.2.1,.call call run⟩
@@ -117,17 +119,26 @@ structure CreatedPass (ctx : eval.context.Ctx) (w : Lemma.Ir.World) (entry : Lem
   start : CanonHistory W
   finish : CanonHistory X
   steps : IndexSteps (indices W) (indices X)
+  initialSlots : SlotHistory W.table.records.val
+  finalSlots : SlotHistory X.table.records.val
+  prefixes : RecordPrefixes W.table.records.val X.table.records.val
+  stored : StoredPath W.table.records.val X.table.records.val
   trace : PrivatePass ctx w entry W h raw kind X hx cl out CreatedSpan (CreatedVisit w)
 
 theorem passHistory (word : Usize.max = 2^64-1) {ctx entry raw kind cl out}
-    (prior : CanonHistory W) (run : PrivatePass ctx w entry W h raw kind X hx cl out) :
+    (prior : CanonHistory W) (slotsAtStart : SlotHistory W.table.records.val)
+    (capacity : Lemma.Link.VecFits X.table.records.val.length Lemma.Ir.Room.bRecord)
+    (run : PrivatePass ctx w entry W h raw kind X hx cl out) :
     CreatedPass ctx w entry W h raw kind X hx cl out := by
   obtain ⟨V,hv,M,slots,t,final,calls,start,loop,rep,seq,⟨last,path,empty,done⟩,paid⟩ := run
   obtain ⟨cs,ids,pl,kt,b,W1,h1,push,new,init,key,starts,keep1,keep2,route⟩ := start
   have a := spanHistory word prior keep1
   have b1 := spanHistory word a.finish keep2
   obtain ⟨steps,trace,visits⟩ := prefixHistory word b1.finish path paid
-  exact ⟨prior,steps.keep b1.finish,(a.steps.trans b1.steps).trans steps,
+  have path := (a.steps.trans b1.steps).trans steps
+  obtain ⟨lastSlots,stored⟩ := recordHistory word path.records slotsAtStart
+  exact ⟨prior,steps.keep b1.finish,path,slotsAtStart,lastSlots,
+    recordPrefixes word slotsAtStart capacity,stored,
     V,hv,M,slots,t,final,calls,⟨cs,ids,pl,kt,b,W1,h1,push,new,init,key,starts,a,b1,route⟩,
     loop,rep,seq,⟨last,trace,empty,done⟩,visits⟩
 

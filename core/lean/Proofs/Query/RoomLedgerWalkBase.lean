@@ -462,8 +462,14 @@ theorem recall_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : P
   refine spec_mono (with_call (recall_copy_slots_L E h64 hf hwe hw hcs h.1 hp hπ.paid hroom (fixed := h.fixed hπ))) ?_
   rintro ⟨r,V,h'⟩ ⟨call,run,small,out,slots,step,mem,ledger,success,suspend,_⟩
   have reads := slots.readSlots hπ step.ctx step.wf step.rep ledger.choose_spec.fams
+  have source (plan : P.queryRoom A N ≤ roomCap) (s) (eq : r = .Ok s) : ChildRecord V h' s := by
+    obtain ⟨a,rep,_,_,stored⟩ := success s eq
+    have led := ledger.choose_spec.ledger
+    have bounds := recordCounts plan (ledger_cells led step.wf hf.toStaticFits)
+      ((length_le_card led.psNodup led.places).trans hf.places)
+    exact ⟨bounds.1,nodes,out,a,bounds.2,rep,π,stored⟩
   suffices growth : WalkGrowth U w T ps out from
-    ⟨out,⟨step.1,step.fm,step.nd,⟨ledger,h.2⟩,small,.read call run,growth,reads⟩,mem,success,suspend⟩
+    ⟨out,⟨step.1,step.fm,step.nd,⟨ledger,h.2⟩,small,.read call run source,growth,reads⟩,mem,success,suspend⟩
   rcases U with ⟨U, mode, _ | origin⟩
   · trivial
   · intro fixed q inside

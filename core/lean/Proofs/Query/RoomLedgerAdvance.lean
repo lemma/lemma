@@ -391,7 +391,11 @@ theorem decided_ledger_spec {w : World} {A' : Annotations} {L : Limits} (E : Dem
       have hav : (alloc.vec.Vec.set W1.asked id (alloc.vec.Vec.new eval.outcome.Place)).val =
           W1.asked.val.set id.val (alloc.vec.Vec.new eval.outcome.Place) :=
         alloc.vec.Vec.set_val_eq _ _ _
-      refine (spec_ok _).mpr ⟨.decide hfin0 ready checkpoint (.compute hc place computed charged asked atAsked wantedSize askedSize reads chain ⟨t,write,rfl⟩),wantedSize.trans askedSize,
+      have small (plan : P.queryRoom A N ≤ roomCap) : SmallRecord heap1' rc := by
+        have counts := recordCounts plan (ledger_cells h1.ledger hw1 (hf.current bound T).toStaticFits)
+          ((length_le_card h1.ledger.psNodup h1.ledger.places).trans (bound T))
+        exact ⟨counts.1,nodes,ps1,a,counts.2,hra⟩
+      refine (spec_ok _).mpr ⟨.decide hfin0 ready checkpoint (.compute hc place computed charged asked atAsked wantedSize askedSize reads chain ⟨t,write,small,htr,rfl⟩),wantedSize.trans askedSize,
         heapExtends_trans hext hext1, hw1, hcs1, hctx1.trans hctx, hkp.2.2.trans memo1,
         keepsW_trans hkp.1.1 ⟨fun i hi => hfk i (k1 i hi), k2, k3, rfl⟩, recKeep_set hrk hfin0 htr,
         fun i v hi hv => ?_, ps1, T, rs1, ob1,

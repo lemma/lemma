@@ -120,8 +120,8 @@ theorem record_finL {account : SlotAccount} (hwe : WfExprs nodes)
   rintro ⟨id, W1, heap1⟩ ⟨ensure,hid, hW1, hh1, trace⟩
   dsimp only at hid hW1 hh1
   subst hW1 hh1
-  refine spec_bind (recall_finished_slot hwe hM.wf hM.rep hp hi hfin (by omega)) ?_
-  rintro q ⟨copy,a,rfl,rep,exactRecord,fin⟩
+  refine spec_bind (with_call (recall_finished_slot hwe hM.wf hM.rep hp hi hfin (by omega))) ?_
+  rintro q ⟨call,copy,a,rfl,rep,exactRecord,fin,stored⟩
   obtain ⟨⟨rs,ob,eg,state,-⟩,size⟩ := hM.physical.led
   have limit := hM.ok.fits.current hM.ok.bound T
   have cell := RoomLedger.ledger_cells state.ledger hM.wf
@@ -129,7 +129,8 @@ theorem record_finL {account : SlotAccount} (hwe : WfExprs nodes)
   have run := trace (ledgerCheck Λ.P Λ.A Λ.N) ⟨nodes,hM.wf,hM.small,cell⟩
     ⟨List.nodup_singleton _,by simp; omega⟩ ⟨List.nodup_nil,Nat.zero_le _⟩
   exact (spec_ok _).mpr ⟨ps,a,MStepL.refl hM,
-    ⟨.refl _,.call ensure ⟨Λ.P,Λ.A,Λ.N,hM.ok.plan,run⟩⟩,rfl,List.mem_of_getElem? hi,rep,exactRecord,fin⟩
+    ⟨.refl _,.trans (.call ensure ⟨Λ.P,Λ.A,Λ.N,hM.ok.plan,run⟩)
+      (.copy call (hM.copySource rep stored))⟩,rfl,List.mem_of_getElem? hi,rep,exactRecord,fin⟩
 
 /-- **`Machine::follows`** of a finished place, in the ledger: whether the closure follows it, in a
 step of the world, with no place asked for. -/

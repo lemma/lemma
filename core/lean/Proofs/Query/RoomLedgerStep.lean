@@ -299,14 +299,14 @@ theorem id_slots_L {images : Finset Place} {Dr : Place → Nat} (hf : UnivFits P
   obtain ⟨ob, h⟩ := h
   have hL := ledger_load h.ledger hw hf
   unfold wlR at hL
-  refine spec_mono (world_id_ledger_spec hf hwe hw h hp hπ (by omega) fund) ?_
-  rintro ⟨i, W1⟩ ⟨ps1, change, hid, h1, hpad, hpre⟩
+  refine spec_mono (with_call (world_id_ledger_spec hf hwe hw h hp hπ (by omega) fund)) ?_
+  rintro ⟨i, W1⟩ ⟨lookup,ps1, change, hid, h1, hpad, hpre⟩
   have hkr := keepsR_padded hpad
   obtain ⟨t, cc, ss, ff, wt, aa, e, -⟩ := _root_.id hpad
   dsimp only at e
   subst e
   have hkf := keepsF_padded hpad
-  exact ⟨ps1, change, ⟨⟨⟨heapExtends_refl _, hw, rfl, hkr, rfl, rfl, hpre, h1.rep⟩, hkr.2.1, hkf.2.1, hkf.2.2⟩,.refl⟩,
+  exact ⟨ps1, change, ⟨⟨⟨heapExtends_refl _, hw, rfl, hkr, rfl, rfl, hpre, h1.rep⟩, hkr.2.1, hkf.2.1, hkf.2.2⟩,.lookup lookup⟩,
     hid, ob, h1⟩
 
 theorem id_hit_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe : WfExprs nodes)
@@ -338,13 +338,6 @@ def RecallSlots (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : Lis
   (∀ i : Nat, old[i]? = some src → W.finished.val[i]? = some true → out = old) ∧
   ∀ p ∈ out, p ∈ old ∨ (p = src ∧ InternAt nodes W.ctx w wid T src) ∨
     ∃ a, InverseAt nodes w wid T W' heap' out src p ∧ FinRec nodes W' heap' out src a ∧ p ∈ a.reads ++ a.families
-
-/-- The selected finished slot and the exact record copied out of it. -/
-def StoredCopy (nodes : List ir.program.Node) (W : eval.query.world.World) (heap : eval.heap.Heap)
-    (ps : List Place) (π : Place) (r : eval.query.table.Record) (a : ARec) : Prop :=
-  ∃ i : Nat, ∃ src : eval.query.table.Record, ps[i]? = some π ∧ W.finished.val[i]? = some true ∧
-    W.table.records.val[i]? = some src ∧ RecordRep nodes heap ps src a ∧ src.copy = ok r
-
 
 /-- **`World::recall` in the ledger**, with what the rules read of it (`recall_walk`): the world
 keeps what `ensure` relies on and the records of the finished places (`StpF`), an `Ok` is the exact
@@ -557,7 +550,13 @@ theorem recall_slots_L {images : Finset Place} {w : World} {A' : Annotations} {L
         ps'[i]? = some π) ⦄ := by
   refine spec_mono (with_call (recall_copy_slots_L E h64 hf hwe hw hcs h hp hπ hroom fund fixed)) ?_
   rintro q ⟨call,run,small,out,slots,step,mem,ledger,success,rest⟩
-  refine ⟨small,out,slots,⟨step,.read call run⟩,mem,ledger,fun r eq => ?_,rest⟩
+  have source (plan : P.queryRoom A N ≤ roomCap) (r) (eq : q.1 = .Ok r) : ChildRecord q.2.1 q.2.2 r := by
+    obtain ⟨a,rep,_,_,stored⟩ := success r eq
+    have led := ledger.choose_spec.ledger
+    have bounds := recordCounts plan (ledger_cells led step.wf hf.toStaticFits)
+      ((length_le_card led.psNodup led.places).trans hf.places)
+    exact ⟨bounds.1,nodes,out,a,bounds.2,rep,π,stored⟩
+  refine ⟨small,out,slots,⟨step,.read call run source⟩,mem,ledger,fun r eq => ?_,rest⟩
   obtain ⟨a,rep,exactRecord,fin,-⟩ := success r eq
   exact ⟨a,rep,exactRecord,fin⟩
 

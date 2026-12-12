@@ -22,10 +22,6 @@ abbrev ChildResult := core.result.Result Children eval.outcome.Place ×
 def SmallReads (s : IdSet) : Prop :=
   ∃ ps, List.length ps ≤ 2^55 ∧ ReadsOk ps s
 
-def ChildRecord (V : eval.query.world.World) (h : eval.heap.Heap) (r : Record) : Prop :=
-  h.cells.val.length ≤ 2^55 ∧ ∃ nodes ps a, List.length ps ≤ 2^55 ∧
-    RecordRep nodes h ps r a ∧ ∃ π, StoredCopy nodes V h ps π r a
-
 theorem walkCounts {nodes P A N base w wid T rs W h ps Dr} {B : WalkBudget}
     (plan : P.queryRoom A N ≤ roomCap) (hf : UnivFits P A N B.toUniv Dr base)
     (state : WalkState nodes P A N B base w wid T rs W h ps) (wf : WfHeap nodes h) :
@@ -33,11 +29,7 @@ theorem walkCounts {nodes P A N base w wid T rs W h ps Dr} {B : WalkBudget}
   have led := state.1.choose_spec.ledger
   have cells := ledger_cells led wf hf.toStaticFits
   have places := (length_le_card led.psNodup led.places).trans hf.places
-  have hc := (RoomCount.queryRoom_terms P A N).1.trans plan
-  have hp := (RoomCount.queryRoom_terms P A N).2.2.1.trans plan
-  unfold bCell roomCap at hc
-  unfold bRecord roomCap at hp
-  constructor <;> omega
+  exact recordCounts plan cells places
 
 /-- Both buffers in the copy followed by the insert, before the move into Reached. -/
 def ReadBuild (src : IdSet) (id : Usize) (dst : IdSet) : Prop :=

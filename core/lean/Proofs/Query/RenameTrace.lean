@@ -113,6 +113,9 @@ def MaterialRun (P : Program) (A : Annotations) (N limit : Nat) (W : eval.query.
     q.1.renamer = X.renamer ∧ q.1.classes = W.classes ∧ q.1.reached = W.reached ∧
     q.1.table.records.val[id.val]? = some {src with rep := r', elems := e', families := is, reads := js} ∧
     q.2.cells.val.length ≤ Hcells P A N ∧ out.length ≤ limit ∧
+    X.table = W.table ∧
+    Z.table.set id {src with rep := r', elems := e', families := is, reads := js} = ok q.1.table ∧
+    q.1.table.records.val = Z.table.records.val.set id.val {src with rep := r', elems := e', families := is, reads := js} ∧
     RecordRep nodes q.2 out {src with rep := r', elems := e', families := is, reads := js} b
 
 end Lemma.Link.QueryWorld

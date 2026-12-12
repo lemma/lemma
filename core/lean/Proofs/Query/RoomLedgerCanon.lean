@@ -300,7 +300,7 @@ theorem root_reached_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
     (fund : guard T ps := by trivial) :
     eval.query.world.World.root_reached W heap root dd ⦃ r =>
       (P.queryRoom A N ≤ roomCap → ReachTrace RootRun W heap root dd) ∧ ReachWrite W r.2.1 root ∧
-      RecallChain P A N (indices W) (W.classes,W.reached,r.2.1.renamer.memo) ∧
+      RecallChain P A N (indices W) (W.classes,W.reached,r.2.1.renamer.memo,r.2.1.table.records.val) ∧
       HeapExtends heap r.2.2 ∧ WfHeap nodes r.2.2 ∧ CellsSmall r.2.2 ∧
       r.2.1.ctx = W.ctx ∧ KeepsF W r.2.1 ∧ r.2.1.classes = W.classes ∧
       ∃ ps' ob', slots T R ps ps' ∧ WorldLedger nodes P A N U heap1 r.2.2 r.2.1 w wid ps' T rs ob' U.places images ∧

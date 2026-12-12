@@ -61,6 +61,8 @@ abbrev SpanCheck := eval.query.world.World → eval.heap.Heap → eval.query.wor
 inductive PrivatePath (paid : EnsureCheck) :
     eval.query.world.World → eval.heap.Heap → eval.query.world.World → eval.heap.Heap → Prop where
   | extend {W h hv} : HeapExtends h hv → PrivatePath paid W h W hv
+  | copy {W : eval.query.world.World} {h p r} : W.recall h p = ok (.Ok r,W,h) →
+      ChildRecord W h r → PrivatePath paid W h W h
   | call {W h p id V hv} : W.ensure h p = ok (id,V,hv) → paid W h p id V hv → PrivatePath paid W h V hv
   | trans {W h V hv X hx} : PrivatePath paid W h V hv → PrivatePath paid V hv X hx →
       PrivatePath paid W h X hx

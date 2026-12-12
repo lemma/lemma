@@ -40,7 +40,14 @@ theorem CanonHistory.between {W V X : eval.query.world.World} (start : CanonHist
     part c f memo moreMemo⟩
 
 theorem PaidCanon.steps {W h id q} (paid : PaidCanon W h id q) :
-    IndexSteps (indices W) (indices q.2.1) := ⟨paid.2.1,paid.2.2.1⟩
+    IndexSteps (indices W) (indices q.2.1) := by
+  obtain ⟨cur,_,path⟩ := paid.2.2.2
+  suffices ∀ z t, History (visitBody id) ScanStep z t →
+      IndexSteps (indices (scanWorld z)) (indices t.2.1) from this _ _ path
+  intro z t run
+  induction run with
+  | stop _ step => exact step.1
+  | more _ step _ ih => exact step.1.trans ih
 
 theorem scanCreated {id z q} (path : History (visitBody id) ScanStep z q)
     (prior : CanonHistory (scanWorld z)) :
@@ -88,19 +95,22 @@ theorem dispatchSteps (word : Usize.max = 2^64-1) {n V hv i q}
   cases run with
   | wait c ne f p => exact ⟨.refl,.wait c ne f p⟩
   | inverse c ne f call image =>
-    exact ⟨ImageHistory.steps image.2,.inverse c ne f call ⟨image,prior,ImageHistory.keep image.2 prior⟩⟩
-  | compute c p call heap asked slot size bound reads chain after =>
+    exact ⟨ImageHistory.steps image.2 (materialRecords call image.1),.inverse c ne f call ⟨image,prior,ImageHistory.keep image.2 prior⟩⟩
+  | @compute p r q nodes w wid T src old out c place call heap asked slot size bound reads chain after =>
     have steps := readSteps word chain
-    refine ⟨?_,.compute c p call heap asked slot size bound reads ⟨chain,steps,?_⟩ after⟩
-    · unfold ComputedAt at after
-      split at after
-      · rw [after]
-        exact steps
-      obtain ⟨t,_,rfl⟩ := after
-      exact steps
-    intro W X before later
-    rw [← before,← later] at steps
-    exact steps.keep
+    refine ⟨?_,.compute c place call heap asked slot size bound reads ⟨chain,steps,?_⟩ ?_⟩
+    · obtain ⟨result,X,hx⟩ := r
+      cases result with
+      | Err => rw [show q = _ from after]; exact steps
+      | Ok rc =>
+        obtain ⟨t,write,small,replace,rfl⟩ := after
+        exact ⟨steps.tables,steps.memo,steps.records.trans
+          (.set write replace (.computed call write) (computedRecord word call small) trivial)⟩
+    · intro W X before later
+      rw [← before,← later] at steps
+      exact steps.keep
+    unfold ComputedAt at after ⊢
+    split <;> rename_i eq <;> rw [eq] at after <;> exact after
 
 theorem advanceSteps (word : Usize.max = 2^64-1) {n W h i q}
     (run : AdvanceRun (physicalCheck n) W h i q) (prior : CanonHistory W) :
@@ -114,9 +124,8 @@ theorem advanceSteps (word : Usize.max = 2^64-1) {n W h i q}
     obtain ⟨b,work⟩ := dispatchSteps word dispatch (a.keep prior)
     exact ⟨a.trans b,.decide test scan heap work⟩
 
-theorem padIndices {W V k} (pad : Padded W V k) : indices V = indices W := by
-  obtain ⟨_,_,_,_,_,_,rfl,_⟩ := pad
-  rfl
+theorem padIndices {W V} (pad : Padded W V 0) : indices V = indices W :=
+  congrArg indices (padded_zero pad)
 
 theorem pushIndices {check more W st k V a j} (path : PushPrefix check more W st k V a j) :
     indices V = indices W := by
@@ -171,9 +180,9 @@ theorem ensureCreated (word : Usize.max = 2^64-1) {n z t}
     intro V hv done
     have same := last.symm.trans done
     simp only [tup,Prod.mk.injEq] at same
-    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,cl,re,rn,_⟩ := same
+    obtain ⟨_,_,_,_,_,_,_,table,_,_,_,_,_,_,_,_,cl,re,rn,_⟩ := same
     unfold indices
-    rw [cl,re,rn]
+    rw [cl,re,rn,table]
     exact .refl
   | more eq tag tail ih =>
     have turn := ensureNext word tag prior

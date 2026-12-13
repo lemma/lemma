@@ -33,6 +33,12 @@ structure GatherBound (nodes : List ir.program.Node) (base : eval.heap.Heap)
   reads : g.reads.val.length ≤ n
   table : g.seen.entries.val.length ≤ n
 
+theorem GatherBound.fresh {nodes h g} (new : Gathered.new = ok g) :
+    GatherBound nodes h g 0 := by
+  obtain ⟨a,init,rep,seen,-⟩ := spec_imp_exists (gathered_new_spec nodes h)
+  cases Result.ok_injective (new.symm.trans init)
+  exact ⟨⟨_,rep⟩,madeNew new,seen.1.length_eq.le,seenRep_entries seen⟩
+
 theorem GatherBound.point {nodes base g n} (bound : GatherBound nodes base g n)
     (word : Usize.max = 2^64-1) (cells : base.cells.val.length ≤ 2^55)
     (le : n ≤ graphLimit) : GatherPoint g := by
@@ -50,17 +56,24 @@ theorem GatherBound.read {nodes base g n p y} (bound : GatherBound nodes base g 
   rw [same]
   exact bound.made.1
 
-theorem GatherBound.join {nodes base g n r y} (bound : GatherBound nodes base g n)
-    (word : Usize.max = 2^64-1) (wf : WfHeap nodes base) (cells : base.cells.val.length ≤ 2^55)
-    {b} (rep : RepRep nodes base r b) (call : g.rep.join r = ok y) :
-    GatherBound nodes base {g with rep := y} n := by
-  obtain ⟨a,left⟩ := bound.rep
+theorem joinedRep {nodes base x r y a b} (word : Usize.max = 2^64-1)
+    (wf : WfHeap nodes base) (cells : base.cells.val.length ≤ 2^55)
+    (left : RepRep nodes base x a) (rep : RepRep nodes base r b) (call : Rep.join x r = ok y) :
+    ∃ c, RepRep nodes base y c := by
   have room : a.size + b.size + 2 ≤ Usize.max := by
     have := repRep_size_le_cells rep
     have := repRep_size_le_cells left
     omega
   obtain ⟨z,eq,c,hc,-⟩ := spec_imp_exists (QueryTable.rep_join_spec_wf wf left rep room)
   cases Result.ok_injective (call.symm.trans eq)
+  exact ⟨c,hc⟩
+
+theorem GatherBound.join {nodes base g n r y} (bound : GatherBound nodes base g n)
+    (word : Usize.max = 2^64-1) (wf : WfHeap nodes base) (cells : base.cells.val.length ≤ 2^55)
+    {b} (rep : RepRep nodes base r b) (call : g.rep.join r = ok y) :
+    GatherBound nodes base {g with rep := y} n := by
+  obtain ⟨a,left⟩ := bound.rep
+  obtain ⟨c,hc⟩ := joinedRep word wf cells left rep call
   exact ⟨⟨c,hc⟩,⟨Creator.joinRep _ call,bound.made.2⟩,bound.reads,bound.table⟩
 
 inductive MemberVisits (rr : ReadReps) (f e : Usize) (ps : ReadVec) : Gathered → Usize → Prop where
@@ -78,10 +91,7 @@ theorem memberVisits (word : Usize.max = 2^64-1) {nodes base rr places R f e ps 
     (new : Gathered.new = ok g) (scan : abstract_member_loop2 rr f e ps g 0#usize = ok y) :
     ∃ i, MemberVisits rr f e ps y i ∧ GatherPoint y ∧
       (∃ a, RepRep nodes base y.rep a) ∧ y.reads.val.length ≤ 2^56 := by
-  obtain ⟨a,init,rep,seen,-⟩ := spec_imp_exists (gathered_new_spec nodes base)
-  cases Result.ok_injective (new.symm.trans init)
-  have first : GatherBound nodes base g 0 :=
-    ⟨⟨_,rep⟩,madeNew new,seen.1.length_eq.le,seenRep_entries seen⟩
+  have first : GatherBound nodes base g 0 := GatherBound.fresh new
   unfold abstract_member_loop2 at scan
   refine QueryCanon.loop_ok_inv
     (fun z : Gathered × Usize => MemberVisits rr f e ps z.1 z.2 ∧

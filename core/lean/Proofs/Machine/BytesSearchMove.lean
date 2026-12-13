@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesSearchVisit
+public import Proofs.Machine.BytesRepScratch
 
 /-! A visit includes the actual result of step, including the depth test,
 the missing-table hit, the transient witnesses and the backtracking call. -/
@@ -16,12 +16,43 @@ def searchBodyAt (look : Look) (p : eval.outcome.Place) (mode : Mode) (s : LStat
     look.reps look.limit s.1 s.2.1 s.2.2.1 s.2.2.2.1 s.2.2.2.2.1 s.2.2.2.2.2.1
     s.2.2.2.2.2.2.1 s.2.2.2.2.2.2.2
 
+/-- The full place vector is live even when the outcome fails the depth test.
+Forall₂ in DoneRep preserves order and multiplicity. -/
+def RawDone (look : Look) (h : eval.heap.Heap) (rs : ReadVec) (o : eval.outcome.Outcome) : Prop :=
+  ∃ reads outcome, DoneRep look.ctx.program.exprs.nodes.val h rs o reads outcome ∧
+    reads.length ≤ Lemma.Bytes.readsCap ∧ rs.val.length = reads.length ∧
+    GraphRoom rs.val.length placeBytes
+
+theorem rawDone (word : Usize.max = 2^64-1) {look : Look} {p mode L paid Lim h dt m c g v t rs o h'}
+    (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
+      p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid) (leaves : QueryAStep.RawLeaves L)
+    (inv : LoopInvAt L paid (h,dt,m,c,g,v,t,true))
+    (call : eval.steps.step look.ctx h m p 0#usize = ok (.Done rs o,h')) :
+    RawDone look h' rs o ∧ (h'.cells.val.length ≤ 2^55 → ∀ y, g.add h' rs.deref o = ok y →
+      AddWork h' g o y) := by
+  obtain ⟨ext,wf,small,-,live,-⟩ := inv
+  obtain ⟨frames,fs,rep,acc,grow⟩ := live rfl
+  obtain ⟨-,-,memo,nd,⟨-,rank,-⟩,-⟩ := live_facts H.wit rep
+  have reach := rep.2.2.2.1
+  have cells := cells_le_lim H.room rank.le (grow_mono_c grow (C.room _ rank.le))
+  obtain ⟨s,hv,step,ext1,wf1,-,-,post⟩ := H.node fs h m reach ext wf small cells memo nd
+  cases Result.ok_injective (step.symm.trans call)
+  obtain ⟨reads,outcome,done,eq⟩ := post
+  have cap := leaves fs reads outcome reach (by simp only [LoopEnv.K,kindOf,eq])
+  have len := done.1.length_eq
+  refine ⟨⟨reads,outcome,H.nodes.symm ▸ done,cap,len,
+    graphRoom (Lemma.Bytes.readsCap_fits (len.le.trans cap)) (by decide)⟩,?_⟩
+  intro size y add
+  obtain ⟨a,reads,any,ms,hg,-⟩ := acc
+  exact addWork word wf1 size (repRep_mono ext1 hg.1) done.2 add
+
 inductive SearchMove (look : Look) (p : eval.outcome.Place) (mode : Mode) :
     LState → LState → Prop where
   | gather {h dt m c g v t rs o h' keep dt' g' b c' m'} :
       eval.steps.step look.ctx h m p 0#usize = ok (.Done rs o,h') →
-      dt.within h' o look.limit = ok (keep,dt') →
+      RawDone look h' rs o → dt.within h' o look.limit = ok (keep,dt') →
       (if keep then g.add h' rs.deref o else ok g) = ok g' →
+      (keep = true → AddWork h' g o g') →
       c.advance m = ok (b,c',m') →
       SearchMove look p mode (h,dt,m,c,g,v,t,true) (h',dt',m',c',g',v,t,b)
   | miss {h dt m c g v t q k h' added t' v' b c' m'} :
@@ -49,7 +80,7 @@ def MadeState (s : LState) : Prop := MadeGathered s.2.2.2.2.1 ∧ FromNew s.2.2.
 theorem SearchMove.made {look p mode s u} (move : SearchMove look p mode s u)
     (start : MadeState s) : MadeState u := by
   cases move with
-  | gather step test add back =>
+  | gather step bytes test add work back =>
     split at add
     · exact ⟨madeAdd start.1 add,start.2⟩
     cases Result.ok_injective add
@@ -57,7 +88,10 @@ theorem SearchMove.made {look p mode s u} (move : SearchMove look p mode s u)
   | miss step get ins push back => exact ⟨start.1,start.2.more (.step .refl ins)⟩
   | empty | push => exact start
 
-theorem searchMove {look p mode s u L} (call : searchBodyAt look p mode s = ok (.cont u))
+theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid Lim}
+    (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
+      p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid) (leaves : QueryAStep.RawLeaves L)
+    (inv : LoopInvAt L paid s) (call : searchBodyAt look p mode s = ok (.cont u))
     (endRoom : SearchBuffers L u) : SearchMove look p mode s u := by
   obtain ⟨h,dt,m,c,g,v,t,run⟩ := s
   cases run with
@@ -75,7 +109,11 @@ theorem searchMove {look p mode s u L} (call : searchBodyAt look p mode s = ok (
       simp only [Std.uncurry_apply_pair,↓reduceIte] at call
       obtain ⟨⟨b,c',m'⟩,back,call⟩ := (bind_eq_ok ..).mp call
       cases Result.ok_injective call
-      exact .gather raw within add back
+      obtain ⟨done,work⟩ := rawDone word H C leaves inv raw
+      refine .gather raw done within add ?_ back
+      intro kept
+      rw [ite_eq_left kept] at add
+      exact work endRoom.cells _ add
     | Need q k =>
       obtain ⟨⟨h2,d2,m2,c2,g2,v2,t2,leaf⟩,action,call⟩ := (bind_eq_ok ..).mp call
       obtain ⟨rep,get,action⟩ := (bind_eq_ok ..).mp action

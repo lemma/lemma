@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesMemberOperands
+public import Proofs.Machine.BytesJunction
 public import Proofs.Query.ComputeReads
 
 /-! Dispatch and storage of the private operator call before the world copies its result. -/
@@ -12,21 +12,6 @@ open Lemma.eval.query.astep Lemma.eval.query.table Lemma.eval.table
 
 namespace Lemma.Machine
 namespace GlobalBytes
-
-def FreshGathered (g : Gathered) := Gathered.new = ok g ∧
-  RepSets Retained g.rep ∧ SeenStorage g.reads g.seen
-
-theorem freshGathered (word : Usize.max = 2^64-1) {g} (call : Gathered.new = ok g) :
-    FreshGathered g := by
-  obtain ⟨s,new,-⟩ := spec_imp_exists QueryTable.idSet_new_spec
-  obtain ⟨t,init,empty,-⟩ := keyTable_new_ok
-  have kept := (freshReads word new).2
-  have path := indexHistory word init .refl (by rw [empty]; exact Nat.zero_le _)
-  refine ⟨call,?_⟩
-  simp only [Gathered.new,Rep.empty,Parts.empty,new,init,bind_ok] at call
-  cases Result.ok_injective call
-  exact ⟨⟨kept,kept,kept⟩,graphRoom (by change VecFits 0 placeBytes; unfold VecFits; decide)
-    (by decide),t,init,path⟩
 
 def Delivered (out : core.result.Result Gathered eval.outcome.Place)
     (answer : core.result.Result AResult eval.outcome.Place) : Prop :=
@@ -102,27 +87,6 @@ def Projection (look : Look) (h : eval.heap.Heap) (dt : DepthTable) (p : eval.ou
       | .Ok z => ∃ u, g.join z = ok u ∧ GatherPoint u ∧ Inserts g.seen u.seen ∧
           g.reads.val <+: u.reads.val ∧ r.1 = .Ok ⟨u.rep,u.reads⟩
 
-theorem searchSuccess {look p mode h dt g hv dv v}
-    (path : SearchRun look p mode h dt (.Ok g,hv,dv,v)) :
-    v = freshMore ∧ WfHeap look.ctx.program.exprs.nodes.val hv ∧
-    hv.cells.val.length ≤ 2^55 ∧ HeapExtends h hv ∧
-    GatherBound look.ctx.program.exprs.nodes.val hv g (2^55) := by
-  obtain ⟨L,paid,y,miss,rfl,nodes,limit,dom,fixed,⟨m,c,t,trace,room⟩,exit⟩ := path
-  rcases exit with ⟨-,eq,same⟩ | ⟨q,-,eq,-⟩
-  · cases eq
-    obtain ⟨⟨ext,wf,-,-,-,final,-⟩,-,made⟩ := trace.last
-    obtain ⟨a,rs,any,ms,hg,-,read,-⟩ := (final rfl).1
-    have sub : rs ⊆ L.fixedL.map (·.place) ++ L.ps := by
-      intro ρ mem
-      obtain ⟨fs,qs,o,hv,hk,-,hq⟩ := (read ρ).mp mem
-      exact dom fs qs o hv.1 hk ρ hq
-    have len := hg.2.1.2.1.length_le_of_subset sub
-    simp only [fixed,List.map_nil,List.nil_append] at len
-    rw [← nodes]
-    exact ⟨same,wf,room.buffers.cells,ext,⟨a,hg.1⟩,made.1,
-      hg.2.1.1.length_eq.le.trans (len.trans limit),(seenRep_entries hg.2.1).trans (len.trans limit)⟩
-  · cases eq
-
 theorem directKind {n mode} (kind : directMode n = some mode) :
     searchNode n = some mode ∨ ∃ e l ds ty, n = .Project e l ds ty ∧ mode = .Pass := by
   cases n <;> first | exact .inl kind | (cases kind; exact .inr ⟨_,_,_,_,rfl,rfl⟩)
@@ -132,7 +96,7 @@ def JunctionCall (look : Look) (h : eval.heap.Heap) (dt : DepthTable)
   ∃ v ps g a y, eval.reads.places_of p.frame es.deref = ok v ∧ distinct v.deref = ok ps ∧
     (GraphRoom v.val.length placeBytes ∧ ∃ t, SeenStorage ps t) ∧
     FreshGathered g ∧ lists.junction h look none ps.deref b g = ok (a,r.2.1,y) ∧
-    r.2.2 = (dt,freshMore) ∧
+    JunctionRun h look none ps.deref b g (a,r.2.1,y) ∧ r.2.2 = (dt,freshMore) ∧
     r.1 = match a with | .Err q => .Err q | .Ok _ => .Ok ⟨y.rep,y.reads⟩
 
 def Handoff (look : Look) (h : eval.heap.Heap) (dt : DepthTable) (p : eval.outcome.Place)
@@ -147,16 +111,16 @@ def Handoff (look : Look) (h : eval.heap.Heap) (dt : DepthTable) (p : eval.outco
   | .And es => JunctionCall look h dt p es false r
   | .Or es => JunctionCall look h dt p es true r
   | .Prim .. | .Range .. | .Lower .. | .Upper .. | .Member .. | .Violate .. | .SizeOf .. =>
-    ∃ fold, strict_fold look.ctx h dt look.limit look.reps p fold = ok (r.1,r.2.1,r.2.2.1) ∧
-      r.2.2.2 = freshMore
+    FoldCall look h dt p r n
   | _ => False
 
 theorem handoff (word : Usize.max = 2^64-1) {ctx h dt limit rr p n r}
     (elem : is_element ctx h p = ok false) (slot : ctx.program.exprs.nodes.val[p.expr.val]? = some n)
-    (other : directMode n = none) (bound : OperandLimit n)
+    (storage : GivenStorage rr) (other : directMode n = none) (bound : OperandLimit h rr n)
     (call : abstract_step ctx h dt limit rr p freshMore = ok r) :
     Handoff ⟨ctx,rr,limit⟩ h dt p r n := by
   cases n <;> cases other
+  all_goals try exact bound.elim
   all_goals try first
     | exact (abstract_step_body elem slot rfl).symm.trans call
     | exact (abstract_step_end (first := true) elem slot).symm.trans call
@@ -174,39 +138,15 @@ theorem handoff (word : Usize.max = 2^64-1) {ctx h dt limit rr p n r}
     obtain ⟨ps,uniq,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨g,new,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨⟨a,hv,y⟩,scan,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨len,room,nodes,gs,R,wf,given⟩ := bound
+    obtain ⟨vec,size,seen⟩ := distinctStorage word places uniq (len.trans (by decide))
+    have cap : ps.deref.val.length ≤ 2^28 := by rw [QueryAStep.deref_val]; exact size.trans len
+    have path := junctionRun (look := ⟨ctx,rr,limit⟩) word wf
+      (by rw [QueryAStep.deref_val]; omega) (GatherBound.fresh new)
+      (by unfold graphLimit; omega) cap given storage scan
     cases a <;> simp only [Std.uncurry_apply_pair,branch_ok',branch_err',from_residual_err',
       bind_ok,Gathered.into_result] at call <;> cases Result.ok_injective call <;>
-      exact ⟨v,ps,g,_,y,places,uniq,distinctStorage word places uniq bound,
-        freshGathered word new,scan,rfl,rfl⟩
-  all_goals obtain ⟨folded,make,call⟩ := (bind_eq_ok ..).mp call
-  case SizeOf =>
-    obtain ⟨b,-,make⟩ := (bind_eq_ok ..).mp make
-    obtain ⟨u,-,make⟩ := (bind_eq_ok ..).mp make
-    obtain ⟨j,-,make⟩ := (bind_eq_ok ..).mp make
-    obtain ⟨d,-,make⟩ := (bind_eq_ok ..).mp make
-    obtain ⟨row,-,make⟩ := (bind_eq_ok ..).mp make
-    cases row with
-    | none => exact (fail_not_ok make).elim
-    | some e =>
-      obtain ⟨ids,-,make⟩ := (bind_eq_ok ..).mp make
-      obtain ⟨v,-,make⟩ := (bind_eq_ok ..).mp make
-      cases Result.ok_injective make
-      obtain ⟨⟨a,hv,dv⟩,step,call⟩ := (bind_eq_ok ..).mp call
-      cases Result.ok_injective call
-      exact ⟨_,step,rfl⟩
-  case Lower | Upper | Range | Member =>
-    obtain ⟨ids,-,make⟩ := (bind_eq_ok ..).mp make
-    obtain ⟨v,-,make⟩ := (bind_eq_ok ..).mp make
-    cases Result.ok_injective make
-    obtain ⟨⟨a,hv,dv⟩,step,call⟩ := (bind_eq_ok ..).mp call
-    cases Result.ok_injective call
-    exact ⟨_,step,rfl⟩
-  all_goals
-    obtain ⟨v,-,make⟩ := (bind_eq_ok ..).mp make
-    cases Result.ok_injective make
-    obtain ⟨⟨a,hv,dv⟩,step,call⟩ := (bind_eq_ok ..).mp call
-    cases Result.ok_injective call
-    exact ⟨_,step,rfl⟩
+      exact ⟨v,ps,g,_,y,places,uniq,⟨vec,seen⟩,freshGathered word new,scan,path,rfl,rfl⟩
 
 def OperatorStorage (ctx : eval.context.Ctx) (h : eval.heap.Heap) (dt : DepthTable)
     (limit : Usize) (rr : ReadReps) (p : eval.outcome.Place) (r : OperatorAnswer) : Prop :=
@@ -233,12 +173,18 @@ theorem operatorStorage (word : Usize.max = 2^64-1) {P : Program} {A N}
     obtain ⟨g,new,call⟩ := (bind_eq_ok ..).mp call
     simp only [Gathered.into_result,bind_ok] at call
     exact .inl ⟨elem,g,freshGathered word new,(Result.ok_injective call).symm⟩
+  | fold elem F len budget =>
+    obtain ⟨n,slot,paid⟩ := foldCall word plan F (len.le.trans cap) budget elem call
+    refine .inr ⟨elem,n,slot,?_⟩
+    have proof := paid
+    obtain ⟨ids,fold,source,-⟩ := proof
+    cases n <;> first | exact paid | exact source.elim
   | operator elem slot other bound =>
     refine .inr ⟨elem,_,slot,?_⟩
     rw [other]
-    exact handoff word elem slot other bound call
+    exact handoff word elem slot storage other bound call
   | search launch =>
-    obtain ⟨n,mode,L,lim,paid,elem,slot,kind,H,C,sched,rfl,len,fixed,logical,wf,small,depth,dom,budget⟩ := launch
+    obtain ⟨n,mode,L,lim,paid,elem,slot,kind,H,C,sched,rfl,len,fixed,logical,wf,small,depth,dom,leaves,budget⟩ := launch
     refine .inr ⟨elem,n,slot,?_⟩
     rw [kind]
     have schedule : SearchSchedule L paid := sched.imp_right Or.inr
@@ -250,7 +196,7 @@ theorem operatorStorage (word : Usize.max = 2^64-1) {P : Program} {A N}
       rw [abstract_step_search elem slot plain] at call
       simp only [searchRule,lift,bind_ok] at call
       obtain ⟨⟨a,hv,dv,v⟩,step,call⟩ := (bind_eq_ok ..).mp call
-      have run := searchRun (look := ⟨ctx,rr,limit⟩) word H C space places dom fixed logical wf small depth step
+      have run := searchRun (look := ⟨ctx,rr,limit⟩) word H C leaves space places dom fixed logical wf small depth step
       cases a with
       | Err q =>
         simp only [Std.uncurry_apply_pair,branch_err',bind_ok,from_residual_err'] at call
@@ -264,7 +210,7 @@ theorem operatorStorage (word : Usize.max = 2^64-1) {P : Program} {A N}
     rw [abstract_step_project elem slot] at call
     simp only [projectRule,lift,bind_ok] at call
     obtain ⟨⟨a,hv,dv,v⟩,step,call⟩ := (bind_eq_ok ..).mp call
-    have run := searchRun (look := ⟨ctx,rr,limit⟩) word H C space places dom fixed logical wf small depth step
+    have run := searchRun (look := ⟨ctx,rr,limit⟩) word H C leaves space places dom fixed logical wf small depth step
     cases a with
     | Err q =>
       simp only [Std.uncurry_apply_pair,branch_err',bind_ok,from_residual_err'] at call

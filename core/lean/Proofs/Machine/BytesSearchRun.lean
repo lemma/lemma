@@ -62,6 +62,7 @@ def Complete (look : Look) (p : eval.outcome.Place) (mode : Mode) (L : LoopEnv)
 theorem visits (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Lim m c g v t r}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid)
+    (leaves : QueryAStep.RawLeaves L)
     (space : ∀ s, LoopInvAt L paid s → SearchBuffers L s)
     (start : Visits look p mode L paid dt (L.heap0,dt,m,c,g,v,t,true))
     (call : search_loop1 L.heap0 dt p mode look.ctx.program look.ctx.annotations look.ctx.tables
@@ -93,7 +94,7 @@ theorem visits (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Lim m
       · cases Result.ok_injective body
     | cont u =>
       have next := space u post.1
-      have move := searchMove body next
+      have move := searchMove word H C leaves inv body next
       exact .next path body move post.1 (searchStorage word next (move.made made))
 
 abbrev SearchAnswer := core.result.Result Gathered eval.outcome.Place × eval.heap.Heap ×
@@ -114,6 +115,7 @@ def SearchRun (look : Look) (p : eval.outcome.Place) (mode : Mode) (h : eval.hea
 theorem searchRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Lim r}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid)
+    (leaves : QueryAStep.RawLeaves L)
     (space : ∀ s, LoopInvAt L paid s → SearchBuffers L s)
     (places : L.ps.length ≤ 2^55) (dom : DoneDom L)
     (fixed : L.fixedR = []) (logical : L.fixedL = []) (wf : WfHeap L.nodes L.heap0)
@@ -129,7 +131,7 @@ theorem searchRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Li
   unfold search at call
   simp only [new,init,choices,gather,index,bind_ok] at call
   obtain ⟨⟨hv,dv,y,v⟩,loopCall,call⟩ := (bind_eq_ok ..).mp call
-  have complete := visits word H C space path loopCall
+  have complete := visits word H C leaves space path loopCall
   simp only [Std.uncurry_apply_pair,alloc.vec.Vec.is_empty,bind_ok] at call
   split at call
   · rename_i empty

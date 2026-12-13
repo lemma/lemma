@@ -111,8 +111,20 @@ theorem fold_tail_spec {fam : Expr → Prop} {hSA : StepAt fam} {A : Annotations
     subst hσ'
     exact Or.inr ⟨hel, hc, hrd.readIf⟩
 
-/-- **`abstract_step` at a folded maker**: the operands, then `strict_fold` (`strict_fold_rule`). -/
-theorem astep_fold_spec {fam : Expr → Prop} {hSA : StepAt fam} {A : Annotations} {LL : Limits}
+/-- The actual id source, including the selected definition row for a size. -/
+def FoldIds (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (place : eval.outcome.Place)
+    (ids : alloc.vec.Vec Usize) (violate : Bool) : ir.program.Node → Prop
+  | .Prim _ es => ids = es ∧ violate = false
+  | .Violate _ es _ => ids = es ∧ violate = true
+  | .Range a b | .Member a b =>
+    eval.copies.two_ids a b = ok ids ∧ ids.val = [a,b] ∧ violate = false
+  | .Lower a | .Upper a => eval.copies.one_id a = ok ids ∧ ids.val = [a] ∧ violate = false
+  | .SizeOf m u => ∃ j d e, eval.units.is_size_frame heap place.frame = ok true ∧
+    eval.cells.frame_instance heap place.frame = ok j ∧ eval.cells.instance_definition heap j = ok d ∧
+    ctx.size_row d m u = ok (some e) ∧ eval.copies.one_id e = ok ids ∧ ids.val = [e] ∧ violate = false
+  | _ => False
+
+theorem foldSource {fam : Expr → Prop} {hSA : StepAt fam} {A : Annotations} {LL : Limits}
     {w : World} {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {depths : eval.query.table.DepthTable} {limit : Usize} {rr : eval.query.astep.ReadReps}
     {ps : List Place} {R : Place → ARec} {place : eval.outcome.Place} {π : Place}
@@ -120,13 +132,16 @@ theorem astep_fold_spec {fam : Expr → Prop} {hSA : StepAt fam} {A : Annotation
     (P : FoldPrem hSA A LL w ctx heap depths limit rr ps R place π πs Cost Lim)
     (hie : eval.query.astep.is_element ctx heap place = ok false)
     (more : alloc.vec.Vec eval.outcome.Place) :
-    eval.query.astep.abstract_step ctx heap depths limit rr place more ⦃ r =>
-      AStepFull ctx.program.exprs.nodes.val w ps π heap more r ∧ AStepGrow heap more (foldGrowth R π πs (foldEnv ctx heap w R ps π πs Cost)) r ⦄ := by
+    ∃ n ids, ∃ fold : eval.query.astep.Fold,
+      ctx.program.exprs.nodes.val[place.expr.val]? = some n ∧ FoldIds ctx heap place ids fold.violate n ∧
+      eval.reads.places_of place.frame ids.deref = ok fold.operands ∧
+      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) fold.operands.val πs ∧
+      fold.violate = foldViolate π.expr ∧
+      eval.query.astep.abstract_step ctx heap depths limit rr place more = (do
+        let (r, heap1, depths1) ← eval.query.astep.strict_fold ctx heap depths limit rr place fold
+        ok (r, heap1, depths1, more)) := by
   have hfo := P.hfo
   obtain ⟨hf, hx⟩ := P.hp
-  have hng : ∀ l fb, π.expr ≠ .given l fb := by
-    intro l fb h
-    simp [foldOperands, h] at hfo
   unfold eval.query.astep.abstract_step
   rw [hie, bind_ok]
   simp only [Bool.false_eq_true, ↓reduceIte]
@@ -139,7 +154,7 @@ theorem astep_fold_spec {fam : Expr → Prop} {hSA : StepAt fam} {A : Annotation
     simp only [foldOperands, Option.some.injEq] at hfo
     subst hfo
     simp only [hv, bind_ok]
-    exact fold_tail_spec P (fold := { operands := v, violate := false }) hvr rfl hng more
+    exact ⟨_,_,⟨v,false⟩,h,⟨rfl,rfl⟩,hv,hvr,rfl,rfl⟩
   | violate h hg he ht =>
     rw [s1_node_index ctx place _ h, bind_ok]
     obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ _ _ hf
@@ -147,7 +162,7 @@ theorem astep_fold_spec {fam : Expr → Prop} {hSA : StepAt fam} {A : Annotation
     simp only [foldOperands, Option.some.injEq] at hfo
     subst hfo
     simp only [hv, bind_ok]
-    exact fold_tail_spec P (fold := { operands := v, violate := true }) hvr rfl hng more
+    exact ⟨_,_,⟨v,true⟩,h,⟨rfl,rfl⟩,hv,hvr,rfl,rfl⟩
   | @range _ a b _ _ h ha hb =>
     rw [s1_node_index ctx place _ h, bind_ok]
     obtain ⟨u, hu, hur⟩ := s1_spec_exists (Lists.two_ids_spec a b)
@@ -157,7 +172,7 @@ theorem astep_fold_spec {fam : Expr → Prop} {hSA : StepAt fam} {A : Annotation
     simp only [foldOperands, Option.some.injEq] at hfo
     subst hfo
     simp only [hu, hv, bind_ok]
-    exact fold_tail_spec P (fold := { operands := v, violate := false }) hvr rfl hng more
+    exact ⟨_,_,⟨v,false⟩,h,⟨hu,hur,rfl⟩,hv,hvr,rfl,rfl⟩
   | @member _ a b _ _ h ha hb =>
     rw [s1_node_index ctx place _ h, bind_ok]
     obtain ⟨u, hu, hur⟩ := s1_spec_exists (Lists.two_ids_spec a b)
@@ -167,7 +182,7 @@ theorem astep_fold_spec {fam : Expr → Prop} {hSA : StepAt fam} {A : Annotation
     simp only [foldOperands, Option.some.injEq] at hfo
     subst hfo
     simp only [hu, hv, bind_ok]
-    exact fold_tail_spec P (fold := { operands := v, violate := false }) hvr rfl hng more
+    exact ⟨_,_,⟨v,false⟩,h,⟨hu,hur,rfl⟩,hv,hvr,rfl,rfl⟩
   | @lower _ a _ h ha =>
     rw [s1_node_index ctx place _ h, bind_ok]
     obtain ⟨u, hu, hur⟩ := s1_spec_exists (s1_one_id a)
@@ -177,7 +192,7 @@ theorem astep_fold_spec {fam : Expr → Prop} {hSA : StepAt fam} {A : Annotation
     simp only [foldOperands, Option.some.injEq] at hfo
     subst hfo
     simp only [hu, hv, bind_ok]
-    exact fold_tail_spec P (fold := { operands := v, violate := false }) hvr rfl hng more
+    exact ⟨_,_,⟨v,false⟩,h,⟨hu,hur,rfl⟩,hv,hvr,rfl,rfl⟩
   | @upper _ a _ h ha =>
     rw [s1_node_index ctx place _ h, bind_ok]
     obtain ⟨u, hu, hur⟩ := s1_spec_exists (s1_one_id a)
@@ -187,7 +202,7 @@ theorem astep_fold_spec {fam : Expr → Prop} {hSA : StepAt fam} {A : Annotation
     simp only [foldOperands, Option.some.injEq] at hfo
     subst hfo
     simp only [hu, hv, bind_ok]
-    exact fold_tail_spec P (fold := { operands := v, violate := false }) hvr rfl hng more
+    exact ⟨_,_,⟨v,false⟩,h,⟨hu,hur,rfl⟩,hv,hvr,rfl,rfl⟩
   | @sizeOf _ mU uU ml ul h hm hu =>
     rw [s1_node_index ctx place _ h, bind_ok]
     obtain ⟨b, hb, hbs⟩ := s1_spec_exists (Apply.is_size_frame_spec hf)
@@ -215,7 +230,26 @@ theorem astep_fold_spec {fam : Expr → Prop} {hSA : StepAt fam} {A : Annotation
       (alloc.vec.Vec.deref u) [e'] hf (by
         simp only [alloc.vec.Vec.deref, hur]; exact .cons hee .nil))
     simp only [hb, massert, ↓reduceIte, hfi, hdef, hr, hu', hv, bind_ok]
-    exact fold_tail_spec P (fold := { operands := v, violate := false }) hvr rfl hng more
+    exact ⟨_,_,⟨v,false⟩,h,⟨j,d,i,hb,hfi,hdef,hr,hu',hur,rfl⟩,hv,hvr,rfl,rfl⟩
   | _ => simp [foldOperands] at hfo
+
+/-- **`abstract_step` at a folded maker**: the operands, then `strict_fold` (`strict_fold_rule`). -/
+theorem astep_fold_spec {fam : Expr → Prop} {hSA : StepAt fam} {A : Annotations} {LL : Limits}
+    {w : World} {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
+    {depths : eval.query.table.DepthTable} {limit : Usize} {rr : eval.query.astep.ReadReps}
+    {ps : List Place} {R : Place → ARec} {place : eval.outcome.Place} {π : Place}
+    {πs : List Place} {Cost Lim : Nat}
+    (P : FoldPrem hSA A LL w ctx heap depths limit rr ps R place π πs Cost Lim)
+    (hie : eval.query.astep.is_element ctx heap place = ok false)
+    (more : alloc.vec.Vec eval.outcome.Place) :
+    eval.query.astep.abstract_step ctx heap depths limit rr place more ⦃ r =>
+      AStepFull ctx.program.exprs.nodes.val w ps π heap more r ∧ AStepGrow heap more (foldGrowth R π πs (foldEnv ctx heap w R ps π πs Cost)) r ⦄ := by
+  have hfo := P.hfo
+  have hng : ∀ l fb, π.expr ≠ .given l fb := by
+    intro l fb h
+    simp [foldOperands, h] at hfo
+  obtain ⟨_,_,fold,-,-,-,ho,hvio,eq⟩ := foldSource P hie more
+  rw [eq]
+  exact fold_tail_spec P ho hvio hng more
 
 end Lemma.Link.QueryAStep

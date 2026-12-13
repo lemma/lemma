@@ -209,8 +209,9 @@ theorem elementPlaces_length (op : Expr) (Φ : Frame) (ts : List Thunk) (e : Exp
 /-- The places that the rule of a place reads, with repeats, are at most `readsCap`: for a memo
 whose lists have at most `longest` elements, a program whose expressions have at most `2^28` parts
 and whose keys fewer than `nameLimit` members, and a request whose values cost at most `2^29`. -/
-theorem step_reads_le {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
-    (hlist : ∀ x v ts, M x = some (.val v) → v.asList? = some ts → ts.length ≤ longest)
+theorem step_reads_le_of_list {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+    (hlist : (π.expr.bodyOp? ≠ none ∨ ∃ e, π.expr = .unique e ∨ π.expr = .index e) →
+      ∀ x v ts, M x = some (.val v) → v.asList? = some ts → ts.length ≤ longest)
     (hparts : c.prog.HasExpr π.expr → π.expr.parts.length ≤ 2 ^ 28)
     (hHas : c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u)
     (hkey : ∀ D ∈ c.prog.definitions, D.key.length < nameLimit)
@@ -271,48 +272,57 @@ theorem step_reads_le {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : O
     simp only [List.length_reverse] at h2
     omega
   | filter hl hv _ _ =>
-    have := hlist _ _ _ hl hv
+    have := hlist (.inl (by simp [Expr.bodyOp?])) _ _ _ hl hv
     simp only [List.length_cons, elementPlaces_length]; omega
   | sort hl hv _ _ =>
-    have := hlist _ _ _ hl hv
+    have := hlist (.inl (by simp [Expr.bodyOp?])) _ _ _ hl hv
     simp only [List.length_cons, elementPlaces_length]; omega
   | sum hl hv _ _ =>
-    have := hlist _ _ _ hl hv
+    have := hlist (.inl (by simp [Expr.bodyOp?])) _ _ _ hl hv
     simp only [List.length_cons, elementPlaces_length]; omega
   | product hl hv _ _ =>
-    have := hlist _ _ _ hl hv
+    have := hlist (.inl (by simp [Expr.bodyOp?])) _ _ _ hl hv
     simp only [List.length_cons, elementPlaces_length]; omega
   | find hl hv hf =>
-    have := hlist _ _ _ hl hv
+    have := hlist (.inl (by simp [Expr.bodyOp?])) _ _ _ hl hv
     have := finds_reads_le hf
     simp only [List.length_cons]; omega
   | any hl hv hg _ =>
-    have := hlist _ _ _ hl hv
+    have := hlist (.inl (by simp [Expr.bodyOp?])) _ _ _ hl hv
     have := getJunction_reads_le hg
     simp only [elementPlaces_length] at this
     simp only [List.length_cons]; omega
   | all hl hv hg _ =>
-    have := hlist _ _ _ hl hv
+    have := hlist (.inl (by simp [Expr.bodyOp?])) _ _ _ hl hv
     have := getJunction_reads_le hg
     simp only [elementPlaces_length] at this
     simp only [List.length_cons]; omega
   | first _ _ hf => have := forces_reads_le hf; simp only [List.length_cons]; omega
   | last _ _ _ hf => have := forces_reads_le hf; simp only [List.length_cons]; omega
   | unique hl hv hk =>
-    have h1 := hlist _ _ _ hl hv
+    have h1 := hlist (.inr ⟨_,Or.inl rfl⟩) _ _ _ hl hv
     have h2 := keys_reads_le hkey hk
     have h3 := Nat.mul_le_mul_right nameLimit h1
     simp only [List.length_cons]
     unfold readsCap
     omega
   | index hl hv hk =>
-    have h1 := hlist _ _ _ hl hv
+    have h1 := hlist (.inr ⟨_,Or.inr rfl⟩) _ _ _ hl hv
     have h2 := keys_reads_le hkey hk
     have h3 := Nat.mul_le_mul_right nameLimit h1
     simp only [List.length_cons]
     unfold readsCap
     omega
   | _ => simp only [List.length_cons, List.length_nil]; omega
+
+theorem step_reads_le {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+    (hlist : ∀ x v ts, M x = some (.val v) → v.asList? = some ts → ts.length ≤ longest)
+    (hparts : c.prog.HasExpr π.expr → π.expr.parts.length ≤ 2 ^ 28)
+    (hHas : c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u)
+    (hkey : ∀ D ∈ c.prog.definitions, D.key.length < nameLimit)
+    (hreq : ∀ k rv, c.req k = some rv → rv.cost ≤ 2 ^ 29)
+    (h : Step c M π rs o) : rs.length ≤ readsCap :=
+  step_reads_le_of_list (fun _ => hlist) hparts hHas hkey hreq h
 
 /-- Every entry of an answer of a plan reads at most `readsCap` places, with repeats. -/
 theorem readsLen_of_plan {c : Ctx} {L : Limits} (hR : c.Representable) (hS : Setup c c.ann L)

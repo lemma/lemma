@@ -1,4 +1,5 @@
 module
+public import Proofs.Bytes.Reads
 public import Proofs.Query.QueryAStepLookup
 public import Proofs.Query.RustAStepAdd
 
@@ -20,9 +21,30 @@ def directMode (n : ir.program.Node) : Option eval.query.astep.Mode :=
 theorem directMode_of_search {n m} (h : searchNode n = some m) : directMode n = some m := by
   cases n <;> first | exact h | cases h
 
-def OperandLimit : ir.program.Node → Prop
-  | .And es | .Or es => es.val.length ≤ 2^55
+def OperandLimit (h : eval.heap.Heap) (rr : eval.query.astep.ReadReps) : ir.program.Node → Prop
+  | .And es | .Or es => es.val.length ≤ 2^28 ∧ h.cells.val.length + es.val.length + 1 ≤ 2^55 ∧
+      ∃ nodes gs R, WfHeap nodes h ∧ ReadRepsRep nodes h rr gs R
+  | .Prim .. | .Range .. | .Lower .. | .Upper .. | .Member .. | .Violate .. | .SizeOf .. => False
   | _ => True
+
+/-- The step producer returns every occurrence before the depth test.
+This bound is independent of the retained accumulator and its distinct-read cost. -/
+def RawLeaves (L : LoopEnv) : Prop :=
+  ∀ fs rs o, Reach L.K fs → L.K fs = .leaf (.done rs o) → rs.length ≤ Lemma.Bytes.readsCap
+
+theorem rawLeaves {c : Ctx} {π : Place} {R gs m} (rep : c.Representable)
+    (site : c.prog.HasExpr π.expr ∨ ∃ a b, π.expr = .sizeOf a b)
+    (kind : Searched π.expr ∨ Folded π.expr) :
+    ∀ fs rs o, Reach (SK c R gs m π) fs → SK c R gs m π fs = .leaf (.done rs o) →
+      rs.length ≤ Lemma.Bytes.readsCap := by
+  intro fs rs o reach leaf
+  obtain ⟨M,-,-,step,-⟩ := leaf_done_sound reach leaf
+  have count := rep.1.2.2.1
+  refine Lemma.Bytes.step_reads_le_of_list ?_ (count.2.2.2.2.2.2.2.1 _) site
+    (fun d hd => (count.2.2.2.1 d hd).2.1) rep.2.2.2.2.2.2.2.2 step
+  intro list
+  obtain ⟨Φ,x⟩ := π
+  cases x <;> simp [Searched,Folded,Expr.bodyOp?] at kind list
 
 def Launch (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (depths : eval.query.table.DepthTable)
     (limit : Usize) (rr : eval.query.astep.ReadReps) (p : eval.outcome.Place)
@@ -33,7 +55,7 @@ def Launch (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (depths : eval.query
     LoopHyp L Lim ctx.program ctx.annotations ctx.tables ctx.request p mode rr limit ∧
     SearchCharge L ctx p paid ∧ (paid = uniformCharge L ∨ ∃ extra, paid = unaryPaid L.T extra) ∧
     L.heap0 = heap ∧ L.ps.length = count ∧ L.fixedR = [] ∧ L.fixedL = [] ∧
-    WfHeap L.nodes L.heap0 ∧ CellsSmall L.heap0 ∧ DepthRep L.nodes L.heap0 depths ∧ DoneDom L ∧
+    WfHeap L.nodes L.heap0 ∧ CellsSmall L.heap0 ∧ DepthRep L.nodes L.heap0 depths ∧ DoneDom L ∧ RawLeaves L ∧
     L.heap0.cells.val.length + paid L.T + unheld L.nodes L.heap0 L.Ob ≤ budget
 
 inductive Dispatch (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
@@ -43,8 +65,13 @@ inductive Dispatch (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
       Dispatch ctx heap depths limit rr p count budget
   | search : Launch ctx heap depths limit rr p count budget →
       Dispatch ctx heap depths limit rr p count budget
+  | fold {A LL w gs R π parts cost lim} : eval.query.astep.is_element ctx heap p = ok false →
+      FoldPrem stepAtAll A LL w ctx heap depths limit rr gs R p π parts cost lim →
+      gs.length = count →
+      heap.cells.val.length + foldGrowth R π parts (foldEnv ctx heap w R gs π parts cost) ≤ budget →
+      Dispatch ctx heap depths limit rr p count budget
   | operator {n} : eval.query.astep.is_element ctx heap p = ok false →
-      ctx.program.exprs.nodes.val[p.expr.val]? = some n → directMode n = none → OperandLimit n →
+      ctx.program.exprs.nodes.val[p.expr.val]? = some n → directMode n = none → OperandLimit heap rr n →
       Dispatch ctx heap depths limit rr p count budget
 
 theorem searchHyp {w A LL ctx heap depths limit rr gs R p} {π : Place} {mode Cr Cost Lim Ob}

@@ -184,6 +184,56 @@ theorem fold_size {c : Ctx} {π : Place} {πs : List Place} (hfo : foldOperands 
     simpa [foldOperands, Option.bind_eq_some_iff] using hfo
   exact ⟨D, e, hD, he⟩
 
+theorem foldLoopHyp {fam : Expr → Prop} (hSA : StepAt fam) {A : Annotations} {LL : Limits}
+    {w : World} (H : TS.Hyp w A LL) (hann : w.ctx.ann = A)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
+    {limit : Usize} {rr : eval.query.astep.ReadReps} {ps : List Place} {R : Place → ARec}
+    {place : eval.outcome.Place} {π : Place} {πs : List Place} {Cost Lim : Nat}
+    (hC : CtxRep ctx heap w.ctx) (hWf : WfCtx ctx heap) (hR : w.ctx.Representable)
+    (hδ : w.ctx.δ = δRust) (hn : WfExprs ctx.program.exprs.nodes.val)
+    (h : ReadRepsRep ctx.program.exprs.nodes.val heap rr ps R) (hlimit : limit.val = w.depthLimit)
+    (hfo : foldOperands w.ctx π = some πs)
+    (hp : PlaceRep ctx.program.exprs.nodes.val heap place π) (hfam : fam π.expr)
+    (hfits : ∀ q, π.expr = .number q → Fits q)
+    (hx : w.ctx.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u)
+    (hsz : ∀ m u, π.expr = .sizeOf m u → π.frame = π.frame.instance.sizeFrame)
+    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ ps, GoodP w A ρ) (hgπ : GoodP w A π)
+    (hRF : TS.RowsFixed w)
+    (hcost : ∀ fs, Reach (SK w.ctx R ps .values π) fs →
+      TS.SideCost w.ctx (Memo.ofEntries (nodeEntries [] fs)) π)
+    (hCost : ∀ fs rs o, Reach (SK w.ctx R ps .values π) fs →
+      stepRes w.ctx π (nodeEntries [] fs) = .done rs o →
+      16 + 4 * max rs.dedup.length o.listLen + suppliedCost w.ctx π + shapeCost π ≤ Cost)
+    (hCostN : 16 + suppliedCost w.ctx π + shapeCost π ≤ Cost)
+    (hroom : LoopRoom (foldEnv ctx heap w R ps π πs Cost) Lim rr)
+    (hLim : Lim + 2 ^ 45 ≤ Usize.max) :
+    (πs.map fun ρ => (R ρ).rep).any ARep.isTop = false →
+    LoopHyp (foldEnv ctx heap w R ps π πs Cost) Lim ctx.program ctx.annotations ctx.tables
+      ctx.request place .Values rr limit := by
+  intro htop
+  set L := foldEnv ctx heap w R ps π πs Cost with hL
+  have hK : L.K = SK w.ctx R ps .values π := rfl
+  have hk : Folded π.expr := folded_of_operands hfo
+  have hsize : ∀ mm u, π.expr = .sizeOf mm u → π.frame = π.frame.instance.sizeFrame ∧
+      ∃ (D : Definition) (e : Expr), w.ctx.prog.definitions[π.frame.instance.definition]? = some D ∧
+        D.size mm u = some e := fun mm u he => ⟨hsz mm u he, fold_size hfo he⟩
+  have hTot : SearchTotal w.ctx π (SK w.ctx R ps .values π) [] :=
+    searchTotal_witnesses H hRF hA hg hgπ (folded_notElement hk) (Or.inr (Or.inl hk))
+      (fun h => nomatch h) hsize
+  exact
+    { nodes := rfl
+      wfe := hn
+      raise := ⟨hC.1, hWf.1, hδ, hWf.2.2.2.2⟩
+      modeEq := rfl
+      values := fun _ fs πq hr hS _ q => fold_values hfo hTot htop fs πq hr hS q
+      repsRep := h
+      lim := hlimit
+      wit := wit_of_ps witB_le
+      reads := fold_reads hfo
+      room := hroom
+      node := nodeOk_search (LL := LL) hSA H hann (L := L) (ctx := ctx) rfl rfl rfl rfl hp hfam
+        hfits hx hTot hC hWf hR hδ hLim hA hg hgπ (searchStep_values hk) hcost hCost hCostN }
+
 /-- **The premise `hs` of `strict_fold_spec`**: the search in the mode `values` gives `Ok` and
 `SearchOk`. -/
 theorem strict_fold_hs {fam : Expr → Prop} (hSA : StepAt fam) {A : Annotations} {LL : Limits}
@@ -230,19 +280,8 @@ theorem strict_fold_hs {fam : Expr → Prop} (hSA : StepAt fam) {A : Annotations
   have hTot : SearchTotal w.ctx π (SK w.ctx R ps .values π) [] :=
     searchTotal_witnesses H hRF hA hg hgπ (folded_notElement hk) (Or.inr (Or.inl hk))
       (fun h => nomatch h) hsize
-  have HL : LoopHyp L Lim ctx.program ctx.annotations ctx.tables ctx.request place .Values rr limit :=
-    { nodes := rfl
-      wfe := hn
-      raise := ⟨hC.1, hWf.1, hδ, hWf.2.2.2.2⟩
-      modeEq := rfl
-      values := fun _ fs πq hr hS _ q => fold_values hfo hTot htop fs πq hr hS q
-      repsRep := h
-      lim := hlimit
-      wit := wit_of_ps witB_le
-      reads := fold_reads hfo
-      room := hroom
-      node := nodeOk_search (LL := LL) hSA H hann (L := L) (ctx := ctx) rfl rfl rfl rfl hp hfam
-        hfits hx hTot hC hWf hR hδ hLim hA hg hgπ (searchStep_values hk) hcost hCost hCostN }
+  have HL := foldLoopHyp hSA H hann hC hWf hR hδ hn h hlimit hfo hp hfam hfits hx hsz
+    hA hg hgπ hRF hcost hCost hCostN hroom hLim htop
   refine spec_mono (search_ok_spec (L := L) (look := { ctx := ctx, reps := rr, limit := limit }) HL
     depths _ _ (by simp [Array.to_slice, Std.Array.empty]; rfl) rfl rfl hWf.2.2.1 hcs hD
     (by have := hroom.rep; simp; omega) rfl rfl rfl hA (folded_notElement hk) H hRF hg hgπ

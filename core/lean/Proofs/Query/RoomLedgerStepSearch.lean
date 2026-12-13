@@ -131,6 +131,18 @@ theorem dispatch_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : 
       obtain ⟨_,_,launch,-⟩ := spec_imp_exists (pair_abstract (more := more) E hp hre pair ne dem fin u
         hplan hmax cells cap)
       exact .search launch
+    by_cases folded : Folded π.expr
+    · have prem : (∃ parts, FoldStatic w π parts (Cr π) (Cost π)) ∧
+          foldDr w π (Cr π) (Cost π) = drAS w Cr Cost Dx Ck π := by
+        obtain ⟨Φ,x⟩ := π
+        cases x <;> first | exact folded.elim | exact ⟨st,rfl⟩
+      obtain ⟨parts,static⟩ := prem.1
+      obtain ⟨ops,cost,lim,B,le⟩ := premG_fold E fin dem hplan hmax static prem.2.le cells
+      exact .fold hb (A := A) (LL := LL) (w := w) (R := R) (π := π) (parts := ops)
+        (cost := cost) (lim := lim) (gs := gs)
+        ⟨E.H,E.hann,E.hC,E.hWf,E.hR,E.hδ,E.hn,E.hcs,E.hD,E.hrr,E.hlimit,B.hfo,B.hsz,hp,
+          trivial,B.hfits,B.hx,E.hA,E.hg,reached_good hre,qWorld_rowsFixed E.hW,B.hcost,
+          B.hCost,B.hCostN,B.hroomL,B.hLim,B.hroom⟩ rfl (by omega)
     by_cases ordinary : Searched π.expr ∧ (∀ es, π.expr ≠ .and es ∧ π.expr ≠ .or es)
     · obtain ⟨hk,ao⟩ := ordinary
       have cost : ∃ cr k, SearchStatic w π cr k ∧
@@ -166,9 +178,12 @@ theorem dispatch_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : 
         (L := L) (ctx := ctx) rfl rfl rfl rfl hp trivial B.hfits B.hx total E.hC E.hWf
         E.hR E.hδ B.hLim E.hA E.hg good (searchStep_searched hk) B.hcost B.hCost B.hCostN B.hOb)
       refine .search ⟨n,m,L,b,_,hb,slot,kind,H,uniform_searchCharge _ _ _,.inl rfl,rfl,rfl,
-        rfl,rfl,E.hw,E.hcs,E.hD,doneDom_stepRes rfl,?_⟩
+        rfl,rfl,E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves E.hR B.hx (.inl hk),?_⟩
       exact (Nat.add_le_add (Nat.add_le_add_left bill _) le_rfl).trans room
     · obtain ⟨Φ,x⟩ := π
+      obtain ⟨d,Γ,ns,a,site⟩ := Family.good_placeTyW (reached_good hre)
+      have known := Lemma.Machine.occ_hasExpr site.1
+      have count := E.hR.1.2.2.1.2.2.2.2.2.2.2.1 x
       have expr := hp.2
       have max := QueryLists.room_cells hplan
       cases expr with
@@ -179,8 +194,10 @@ theorem dispatch_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : 
         simp only [drAS] at cells
         simp only [OperandLimit]
         change ledgerB w A N ≤ 2^55 at max
-        omega
-      | _ => first | (exact .operator hb (by assumption) rfl (by trivial)) |
+        simp [Expr.parts] at known count
+        specialize count known
+        exact ⟨by omega,by omega,_,_,_,E.hw,E.hrr⟩
+      | _ => first | exact False.elim (folded trivial) | (exact .operator hb (by assumption) rfl (by trivial)) |
           exact False.elim (ordinary ⟨trivial,by simp⟩)
 
 theorem ownStepSpecG_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : Nat}

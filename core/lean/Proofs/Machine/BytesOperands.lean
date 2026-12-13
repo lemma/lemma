@@ -17,7 +17,7 @@ abbrev freshMore := alloc.vec.Vec.new eval.outcome.Place
 theorem distinctStorage (word : Usize.max = 2^64-1) {frame ids v ps}
     (places : eval.reads.places_of frame (alloc.vec.Vec.deref ids) = ok v)
     (uniq : distinct v.deref = ok ps) (len : ids.val.length ≤ 2^55) :
-    GraphRoom v.val.length placeBytes ∧ ∃ t, SeenStorage ps t := by
+    GraphRoom v.val.length placeBytes ∧ ps.val.length ≤ ids.val.length ∧ ∃ t, SeenStorage ps t := by
   obtain ⟨x,eq,contents⟩ := spec_imp_exists (Lists.places_of_spec frame ids.deref)
   cases Result.ok_injective (places.symm.trans eq)
   have size : v.val.length ≤ 2^55 := by rw [contents,List.length_map,QueryAStep.deref_val]; exact len
@@ -30,7 +30,7 @@ theorem distinctStorage (word : Usize.max = 2^64-1) {frame ids v ps}
   refine QueryCanon.loop_ok_inv
     (fun z : ReadVec × KeyTable × Usize => Inserts first z.2.1 ∧ z.1.val.length ≤ z.2.2.val ∧
       z.2.1.entries.val.length ≤ z.2.2.val ∧ z.2.2.val ≤ v.val.length)
-    (fun x => ∃ t, SeenStorage x t) ?_ ⟨.refl,by simp,by simp [empty],by simp⟩ uniq
+    (fun x => x.val.length ≤ ids.val.length ∧ ∃ t, SeenStorage x t) ?_ ⟨.refl,by simp,by simp [empty],by simp⟩ uniq
   rintro ⟨u,t,i⟩ ⟨path,items,count,cap⟩ r body
   change distinct_loop.body v.deref u t i = ok r at body
   dsimp only [distinct_loop.body] at body
@@ -57,7 +57,8 @@ theorem distinctStorage (word : Usize.max = 2^64-1) {frame ids v ps}
     · cases Result.ok_injective push
       omega
   · cases Result.ok_injective body
-    exact ⟨t,wideRoomOf (items.trans (cap.trans size)) (by decide),first,new,
+    have length : v.val.length = ids.val.length := by rw [contents,List.length_map,QueryAStep.deref_val]
+    exact ⟨items.trans (cap.trans length.le),t,wideRoomOf (items.trans (cap.trans size)) (by decide),first,new,
       indexHistory word new path ((count.trans (cap.trans size)).trans (by decide))⟩
 
 def NeedAllStorage (rr : ReadReps) (ps : ReadVec)

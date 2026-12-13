@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesDigits
 public import Proofs.Heap.Same
 public import Proofs.Machine.BytesNatural
 public import Proofs.Math.RationalsArith
@@ -32,14 +33,14 @@ theorem crossProducts {a b o} (ha : Parts.Operand a) (hb : Parts.Operand b)
 
 def PartsRead (x : math.rationals.Rational) (p : math.rationals.Parts) :=
   parts x = ok p ∧ PartsOf x p ∧
-    LimbBytes.Space p.numerator.limbs ∧ LimbBytes.Space p.denominator.limbs
+    LimbBytes.Space p.numerator.limbs ∧ LimbBytes.Space p.denominator.limbs ∧ PartsBuffers x p
 
 theorem partsRead {x p} (valid : Operand x) (call : parts x = ok p) :
     PartsRead x p ∧ Parts.Operand p := by
   obtain ⟨q,eq,op,rep,-⟩ := spec_imp_exists (parts_operand valid)
   cases Result.ok_injective (call.symm.trans eq)
   exact ⟨⟨call,rep,graphRoomOf (op.numerator.length.trans (by decide)) (by decide),
-    graphRoomOf (op.denominator.length.trans (by decide)) (by decide)⟩,op⟩
+    graphRoomOf (op.denominator.length.trans (by decide)) (by decide),partsBuffers call⟩,op⟩
 
 def ComparePath (x y : math.rationals.Rational) (o : math.orders.Order) :=
   match x,y with

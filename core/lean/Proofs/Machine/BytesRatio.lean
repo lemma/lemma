@@ -16,8 +16,8 @@ def RatioPath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (s : Sup)
     (y : eval.outcome.Stepped × eval.heap.Heap) :=
   reads_ratio ctx h s n u = ok y ∧
   ∃ number h1 r size h2 ids o h3,
-    math.rationals.Rational.Insts.CoreCloneClone.clone n = ok n ∧ NumberCall h n number h1 ∧
-    eval.request.ratio_unit_size u = ok r ∧ NumberCall h1 r size h2 ∧
+    math.rationals.Rational.Insts.CoreCloneClone.clone n = ok n ∧ ClonePath n ∧ NumberCall h n number h1 ∧
+    eval.request.ratio_unit_size u = ok r ∧ UnitRatioPath u r ∧ NumberCall h1 r size h2 ∧
     eval.copies.two_ids number size = ok ids ∧ ids.val = [number,size] ∧ GraphRoom ids.val.length idBytes ∧
     PrimitivePath ctx h2 s.frame .Mul ids.deref o h3 ∧
     match o with
@@ -69,7 +69,8 @@ theorem ratioPath {ctx h c L m es s Φ l T n u y}
   cases opt with
   | none => simp [uncurry] at call
   | some o =>
-    refine ⟨number,h1,r,size,h2,ids,o,h3,rational_clone_eq n,numberCall valid (visitBytes g1.2.1 (g1.2.2.2 small) (by omega)) one,unit,
+    refine ⟨number,h1,r,size,h2,ids,o,h3,rational_clone_eq n,clonePath (rationalRoom valid),
+      numberCall valid (visitBytes g1.2.1 (g1.2.2.2 small) (by omega)) one,unit,unitRatioPath unit,
       numberCall vr (visitBytes g2.2.1 sm (by omega)) two,pair,both,rawRoom (by simp [both]) (by decide),
       primitivePath word g2.2.1 sm (by simp [both]) wf3 (visitBytes wf3 sm3 (by omega)) (le_trans (by omega : h3.cells.val.length ≤ visitCells) (by decide)) mul,?_⟩
     cases o with

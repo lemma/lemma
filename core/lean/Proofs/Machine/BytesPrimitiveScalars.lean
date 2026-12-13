@@ -1,9 +1,10 @@
 module
 public import Proofs.Machine.BytesPrimitiveDimensions
-public import Proofs.Machine.BytesPayload
+public import Proofs.Machine.BytesScalar
+public import Proofs.Machine.BytesExactInputs
 
 /-! Direct scalar allocations. The clone has separate numerator and denominator
-buffers. Arithmetic called to compute a new rational has its own temporaries. -/
+buffers. Positive steps retain the rounded quotient and its reduction. -/
 
 @[expose] public section
 
@@ -16,7 +17,9 @@ def ClonePath (q : math.rationals.Rational) :=
   match q with
   | .Small _ => True
   | .Large p => PushRoom p.numerator.limbs.val.length wordBytes ∧
-      PushRoom p.denominator.limbs.val.length wordBytes
+      PushRoom p.denominator.limbs.val.length wordBytes ∧
+      math.rationals.Parts.Insts.CoreCloneClone.clone p = ok p ∧
+      LimbCopy p.numerator ∧ LimbCopy p.denominator
 
 theorem clonePath {q} (room : RationalRoom q) : ClonePath q := by
   refine ⟨rational_clone_eq _,room,?_⟩
@@ -24,7 +27,8 @@ theorem clonePath {q} (room : RationalRoom q) : ClonePath q := by
   | Small => trivial
   | Large p =>
     obtain ⟨-,-,num,den⟩ := room
-    exact ⟨pushRoom num.1 (by decide),pushRoom den.1 (by decide)⟩
+    exact ⟨pushRoom num.1 (by decide),pushRoom den.1 (by decide),parts_clone_eq _,
+      ⟨natural_clone_eq _,num⟩,natural_clone_eq _,den⟩
 
 abbrev ratioDimension := Array.to_slice (Std.Array.empty (Usize × I64))
 
@@ -47,10 +51,15 @@ def SteppedPath (k : primitives.Kind) (d : Factors) (rd : primitives.Rounding)
         | .Nearest => math.rationals.round a step
         | .Down => math.rationals.floor a step
         | .Up => math.rationals.ceiling a step) = ok x ∧
+        (match rd with
+        | .Nearest => RoundPath .Nearest a step x
+        | .Down => RoundPath .Down a step x
+        | .Up => RoundPath .Up a step x) ∧
         primitives.copied d = ok v ∧ CopiedPath d ∧ primitives.exact k (some v) x = ok out
 
 theorem steppedPath {k d rd a step out} (size : (d : Factors).val.length ≤ 2^32)
-    (room : RationalRoom step) (call : primitives.stepped k d rd a step = ok out) :
+    (left : Operand a) (right : Operand step) (room : RationalRoom step)
+    (call : primitives.stepped k d rd a step = ok out) :
     SteppedPath k d rd a step out := by
   refine ⟨call,?_⟩
   unfold primitives.stepped at call
@@ -67,7 +76,12 @@ theorem steppedPath {k d rd a step out} (size : (d : Factors).val.length ≤ 2^3
       rw [ite_eq_right pos]
       obtain ⟨x,round,call⟩ := (bind_eq_ok ..).mp call
       obtain ⟨v,copy,call⟩ := (bind_eq_ok ..).mp call
-      exact ⟨x,v,round,copy,copiedPath size,call⟩
+      have nz := mt (spec_at (is_zero_rational_spec right.wf) test).mpr no
+      refine ⟨x,v,round,?_,copy,copiedPath size,call⟩
+      cases rd with
+      | Nearest => exact roundPath (m := .Nearest) left right nz round
+      | Down => exact roundPath (m := .Down) left right nz round
+      | Up => exact roundPath (m := .Up) left right nz round
   all_goals
     rename_i yes
     rw [ite_eq_left yes]
@@ -89,34 +103,45 @@ def RoundingWork (op : ir.syntax.Op) (k : primitives.Kind) (d : Factors)
 def NumberWork (op : ir.syntax.Op) (a : math.rationals.Rational) (d : Factors)
     (out : primitives.Applied) :=
   primitives.number op a d = ok out ∧ ∃ one, math.rationals.one = ok one ∧ RationalRoom one ∧
-    RoundingWork op .Num d a one out ∧ (op = .Abs → CopiedPath d) ∧
+    RoundingWork op .Num d a one out ∧ (op = .Abs → CopiedPath d ∧
+      ∃ q v, AbsolutePath a q ∧ primitives.copied d = ok v ∧ primitives.made .Num q v = ok out) ∧
     (op = .ToRatio → core.slice.Slice.is_empty d = ok true → ClonePath a ∧ GraphRoom 0 dimBytes ∧
       primitives.made .Ratio a (alloc.vec.Vec.new _) = ok out)
 
-theorem numberWork {op a d out} (room : RationalRoom a) (size : (d : Factors).val.length ≤ 2^32)
+theorem numberWork {op a d out} (ha : Operand a) (room : RationalRoom a) (size : (d : Factors).val.length ≤ 2^32)
     (call : primitives.number op a d = ok out) : NumberWork op a d out := by
   obtain ⟨one,make,valid,-⟩ := rationals_one_ok
   have unit := rationalRoom valid
-  refine ⟨call,one,make,unit,?_,fun _ => copiedPath size,?_⟩
+  refine ⟨call,one,make,unit,?_,?_,?_⟩
   · simp only [primitives.number,make,bind_ok] at call
-    cases op <;> first | exact True.intro | exact steppedPath size unit call
+    cases op <;> first | exact True.intro | exact steppedPath size ha valid unit call
+  · rintro rfl
+    simp only [primitives.number,make,bind_ok] at call
+    obtain ⟨q,abs,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨v,copy,call⟩ := (bind_eq_ok ..).mp call
+    exact ⟨copiedPath size,q,v,absolutePath ha abs,copy,call⟩
   rintro rfl empty
   simp only [primitives.number,make,bind_ok,empty,↓reduceIte,rational_clone_eq] at call
   exact ⟨clonePath room,requestRoom (by decide) (by decide),call⟩
 
 def RatioWork (op : ir.syntax.Op) (a : math.rationals.Rational) (out : primitives.Applied) :=
   primitives.ratio op a = ok out ∧ ∃ one, math.rationals.one = ok one ∧ RationalRoom one ∧
-    RoundingWork op .Ratio ratioDimension a one out ∧ (op = .Abs → GraphRoom 0 dimBytes) ∧
+    RoundingWork op .Ratio ratioDimension a one out ∧ (op = .Abs → GraphRoom 0 dimBytes ∧
+      ∃ q, AbsolutePath a q ∧ primitives.made .Ratio q (alloc.vec.Vec.new _) = ok out) ∧
     (op = .ToNumber → ClonePath a ∧ primitives.plain a = ok out)
 
-theorem ratioWork {op a out} (room : RationalRoom a)
+theorem ratioWork {op a out} (ha : Operand a) (room : RationalRoom a)
     (call : primitives.ratio op a = ok out) : RatioWork op a out := by
   obtain ⟨one,make,valid,-⟩ := rationals_one_ok
   have unit := rationalRoom valid
-  refine ⟨call,one,make,unit,?_,fun _ => requestRoom (by decide) (by decide),?_⟩
+  refine ⟨call,one,make,unit,?_,?_,?_⟩
   · simp only [primitives.ratio,make,lift,bind_ok] at call
     have size : ratioDimension.val.length ≤ 2^32 := by decide
-    cases op <;> first | exact True.intro | exact steppedPath size unit call
+    cases op <;> first | exact True.intro | exact steppedPath size ha valid unit call
+  · rintro rfl
+    simp only [primitives.ratio,make,bind_ok] at call
+    obtain ⟨q,abs,call⟩ := (bind_eq_ok ..).mp call
+    exact ⟨requestRoom (by decide) (by decide),q,absolutePath ha abs,call⟩
   rintro rfl
   simp only [primitives.ratio,make,bind_ok,rational_clone_eq] at call
   exact ⟨clonePath room,call⟩

@@ -1,6 +1,6 @@
 module
 public import Proofs.Plan.MeasuresDimDecide
-public import Proofs.Machine.BytesNatural
+public import Proofs.Machine.BytesDigits
 
 /-! Storage of the sparse dimensions computed for a unit. The fuel loop
 keeps the previous generation alive while it builds the next one.
@@ -58,21 +58,9 @@ theorem wideInput (x : I64) : ∃ w, WideInput x w := by
   obtain ⟨a,fromN,eq⟩ := (HeapSpec.bind_eq_ok _ _ _).mp h
   rw [Result.ok.injEq] at eq
   subst w
-  have source := fromN
-  unfold math.naturals.from_u64 at source
-  obtain ⟨lo,-,tail⟩ := (HeapSpec.bind_eq_ok _ _ _).mp source
-  obtain ⟨first,push,tail⟩ := (HeapSpec.bind_eq_ok _ _ _).mp tail
-  obtain ⟨high,-,tail⟩ := (HeapSpec.bind_eq_ok _ _ _).mp tail
-  obtain ⟨hi,-,tail⟩ := (HeapSpec.bind_eq_ok _ _ _).mp tail
-  obtain ⟨raw,push2,normal⟩ := (HeapSpec.bind_eq_ok _ _ _).mp tail
-  have init := with_spec (alloc.vec.Vec.new _) lo (by simp [alloc.vec.Vec.new]; scalar_tac)
-  rw [push,spec_ok] at init
-  have l1 : first.val.length = 1 := by simp [init,alloc.vec.Vec.new]
-  have next := with_spec first hi (by rw [l1]; scalar_tac)
-  rw [push2,spec_ok] at next
-  have l2 : raw.val.length = 2 := by simp [next,l1]
-  exact ⟨n,lo,hi,first,raw,mag,fromN,push,l1,graphRoomOf (l1.le.trans (by decide)) (by decide),
-    push2,l2,LimbBytes.normalSpace (l2.le.trans (by decide)) normal⟩
+  obtain ⟨first,raw,⟨⟨lo,push⟩,l1,room⟩,⟨⟨hi,push2⟩,l2,-⟩,normal⟩ := GlobalBytes.twoWordPush fromN
+  exact ⟨n,lo,hi,first,raw,mag,fromN,push,l1,room,push2,l2,
+    LimbBytes.normalSpace (l2.le.trans (by decide)) normal⟩
 
 theorem wideProduct {a b r : plan.measures.Wide} (hp : Platform64)
     (la : MagnitudeRoom a.magnitude) (lb : MagnitudeRoom b.magnitude)

@@ -58,12 +58,12 @@ def KeyRequirement : Requirement → Prop
   | _ => False
 
 def CopiedKey (r : Requirement) :=
-  eval.copies.copy_req r = ok r ∧ ∀ v, r = .KeysDistinct v →
+  eval.copies.copy_req r = ok r ∧ KeyRequirement r ∧ ∀ v, r = .KeysDistinct v →
     eval.copies.copy_ids v.deref = ok v ∧ FreshCopy v idBytes
 
 theorem copiedKey {r} (key : KeyRequirement r) : CopiedKey r ∧ ReqSpace r := by
   have copy := kr_copy_req r
-  refine ⟨⟨copy,?_⟩,?_⟩
+  refine ⟨⟨copy,key,?_⟩,?_⟩
   · rintro v rfl
     change v.val.length ≤ 2^51 at key
     unfold eval.copies.copy_req at copy

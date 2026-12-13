@@ -79,7 +79,7 @@ def ProductStorage (h : eval.heap.Heap) (a : At) (pool : Slice Choice) (spans : 
 theorem productStorage (word : Usize.max = 2^64-1) {h a pool spans b g count hv out n}
     (work : ProductData h a pool spans b g count hv out)
     (small : spans.val.length ≤ 2^30) (keys : count ≤ 2^50)
-    (before : WfHeap a.ctx.program.exprs.nodes.val h) (cap : h.cells.val.length ≤ 2^55)
+    (cellSizes : CellsSmall h) (before : WfHeap a.ctx.program.exprs.nodes.val h) (cap : h.cells.val.length ≤ 2^55)
     (bytes : HeapBytes hv) (wf : WfHeap a.ctx.program.exprs.nodes.val hv) (cells : hv.cells.val.length ≤ 2^55)
     (bound : GatherBound a.ctx.program.exprs.nodes.val hv g n) (size : n ≤ graphLimit) :
     ProductStorage h a pool spans b g hv out := by
@@ -99,6 +99,6 @@ theorem productStorage (word : Usize.max = 2^64-1) {h a pool spans b g count hv 
     wideRoomOf (by omega) (by decide),fun v mem => valuesWork (nested v mem).1 (nested v mem).2,
     wideRoomOf (by omega) (by decide),keyCall,wideRoomOf (by omega) (by decide),
     flat,wideRoomOf (by omega) (by decide),generated,
-    keyedPath word input (by simpa using rowBound) before cap wf bytes cells generated,made,added,inner,outer⟩
+    keyedPath word cellSizes input (by simpa using rowBound) before cap wf bytes cells generated,made,added,inner,outer⟩
 
 end Lemma.Machine.GlobalBytes

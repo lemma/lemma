@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesProbe
 public import Proofs.Machine.BytesShape
 public import Proofs.Machine.BytesRatio
 public import Proofs.Machine.BytesRawAmount
@@ -33,7 +34,7 @@ def LeafRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
       | .Bool bit => ∃ v, DraftCall h (.Bool bit) v hv ∧ s = .Done (alloc.vec.Vec.new _) (.Val v)
       | .Text t => ∃ v, t.val.length < 2^32 ∧ DraftCall h (.Text t.deref) v hv ∧
           s = .Done (alloc.vec.Vec.new _) (.Val v)
-      | .Num q => ∃ v, math.rationals.Rational.Insts.CoreCloneClone.clone q = ok q ∧
+      | .Num q => ∃ v, math.rationals.Rational.Insts.CoreCloneClone.clone q = ok q ∧ ClonePath q ∧
           NumberCall h q v hv ∧ s = .Done (alloc.vec.Vec.new _) (.Val v)
       | .Ratio n u => RatioPath ctx h sup n u (s,hv)
       | .Amount n fs => reads_amount ctx h m sup n fs.deref = ok (s,hv) ∧
@@ -106,7 +107,8 @@ theorem leafRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : PendingOk 
     simp only [rational_clone_eq,bind_ok] at call
     obtain ⟨⟨v,h1⟩,put,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
-    exact ⟨v,rational_clone_eq _,numberCall (Rational.valid_iff.mpr ⟨valid,by rw [rat]; exact fit⟩) bytes put,rfl⟩
+    have good := Rational.valid_iff.mpr ⟨valid,by rw [rat]; exact fit⟩
+    exact ⟨v,rational_clone_eq _,clonePath (rationalRoom good),numberCall good bytes put,rfl⟩
   | @ratio i r u q get valid rat =>
     rw [slot] at get
     obtain rfl := Option.some.inj get
@@ -129,6 +131,26 @@ theorem leafRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : PendingOk 
   | range get ra rb => cases trueShape; exact absurd rfl (nr _)
   | list get items | rows get count => cases trueShape
 
+/-- The comparison reads the heap after both endpoints, which may have
+allocated cells absent from the initial heap of the step. -/
+def RangeOrder (h : eval.heap.Heap) (vs : Slice Usize) (hv : eval.heap.Heap) :=
+  ∃ a b i cmp, vs.index_usize 0#usize = ok a ∧ vs.index_usize 1#usize = ok b ∧
+    eval.lists.range_out h vs = ok (some (.Val i),hv) ∧ eval.orders.ordered_range h a b = ok (i,hv) ∧
+    eval.orders.op_cmp h a b = ok cmp ∧ ProbeOrder h a b cmp
+
+theorem rangeOrder {nodes h vs o hv} (wf : WfHeap nodes h)
+    (call : eval.lists.range_out h vs = ok (some o,hv)) : RangeOrder h vs hv := by
+  have run := call
+  dsimp only [eval.lists.range_out] at run
+  split at run
+  case isFalse => cases Result.ok_injective run
+  obtain ⟨a,left,run⟩ := (bind_eq_ok ..).mp run
+  obtain ⟨b,right,run⟩ := (bind_eq_ok ..).mp run
+  obtain ⟨⟨i,last⟩,order,run⟩ := (bind_eq_ok ..).mp run
+  cases Result.ok_injective run
+  obtain ⟨cmp,test,-⟩ := (bind_eq_ok ..).mp order
+  exact ⟨a,b,i,cmp,left,right,call,order,test,probeOrder wf test⟩
+
 def RangeRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     (sup : Sup) (r : ir.syntax.RangeOf) (id : Usize) (cost : Nat) (y : SupplyResult) : Prop :=
   (∃ rv b, ctx.request.values.val[id.val]? = some rv ∧ ShapeElement ctx h sup (.Range r) rv b) ∧
@@ -146,7 +168,7 @@ def RangeRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Mem
             Appended va vb w ∧ (alloc.vec.Vec.new _).push oa = ok u ∧ u.push ob = ok os ∧
             os.val = [oa,ob] ∧ GraphRoom u.val.length outcomeBytes ∧ GraphRoom os.val.length outcomeBytes ∧
             ∃ result h3, eval.outcomes.strict h2 os.deref = ok (result,h3) ∧ StrictSources h2 os.deref result h3 ∧
-              ∀ vs, result = .Values vs → ValuePath os.deref vs
+              ∀ vs, result = .Values vs → ValuePath os.deref vs ∧ RangeOrder h3 vs.deref y.2
 
 def ElementRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     (sup : Sup) (e : ir.syntax.Elem) (id : Usize) (cost : Nat) (s : eval.outcome.Stepped)
@@ -230,18 +252,27 @@ theorem elementRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : Pending
             obtain ⟨w,append,call⟩ := (bind_eq_ok ..).mp call
             obtain ⟨one,push,call⟩ := (bind_eq_ok ..).mp call
             obtain ⟨os,two,call⟩ := (bind_eq_ok ..).mp call
-            obtain ⟨⟨result,h3⟩,test,-⟩ := (bind_eq_ok ..).mp call
+            obtain ⟨⟨result,h3⟩,test,finish⟩ := (bind_eq_ok ..).mp call
             have la := (lw.2.1 va oa rfl).1
             have lb := (rwk.2.1 vb ob rfl).1
             rw [gvr_elem_loop_eq] at append
             have first := Replay.vec_push_ok_val push
             have both := Replay.vec_push_ok_val two
-            exact ⟨w,one,os,fin,appended (by omega) append,push,two,by simp [both,first],
+            refine ⟨w,one,os,fin,appended (by omega) append,push,two,by simp [both,first],
               rawRoom (by simp [first]) (by decide),rawRoom (by simp [both,first]) (by decide),
               result,h3,test,strictSources (Encode.usize_max_64 env.2.2.1.1.1) test
                 (fun _ _ => ⟨_,h2,heapExtends_refl _,wf2,le_trans (by omega : h2.cells.val.length ≤ visitCells) (by decide),
                   .inr ⟨wf2,small2,by omega⟩⟩),
-              fun vs eq => valuePath (by simp [both,first]) (eq ▸ test)⟩
+              ?_⟩
+            rintro vs rfl
+            refine ⟨valuePath (by simp [both,first]) test,?_⟩
+            cases s1_strict_values_heap test
+            obtain ⟨⟨opt,h4⟩,run,finish⟩ := (bind_eq_ok ..).mp finish
+            cases opt with
+            | none => simp [uncurry] at finish
+            | some o =>
+              cases Result.ok_injective finish
+              exact rangeOrder wf2 run
   | _ => simp [ElemRep] at el
 
 end Lemma.Machine.GlobalBytes

@@ -150,7 +150,7 @@ theorem keyListWork {w heap gs R Φ l val ts a v b g r}
     · simp only [filled,↓reduceIte]
       obtain ⟨count,num,productCall,data,ext⟩ := exit
       exact ⟨productCall,productStorage word data (by rw [QueryAStep.deref_val]; omega)
-        (by omega) wf cells (heapBytes_of_cells grew.2.1 (grew.2.2.2 small) fit)
+        (by omega) (change.2.2.2 small) wf cells (heapBytes_of_cells grew.2.1 (grew.2.2.2 small) fit)
         grew.2.1 (grew.2.2.1.trans funds) (finalWork.2.extend ext) size⟩
     simp only [filled,Bool.false_eq_true,↓reduceIte]
     exact exit

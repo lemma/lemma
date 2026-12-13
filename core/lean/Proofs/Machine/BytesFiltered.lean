@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesMatch
+public import Proofs.Machine.BytesFreeCandidate
 public import Proofs.Query.RustDecide
 
 /-! A Top lookup builds a separate filtered vector for each place it
@@ -23,7 +23,7 @@ def FilteredAt (h : eval.heap.Heap) (rs : Slice Rep) (keys parts : Slice Usize)
     ∃ v r, lookup_row_loop0_loop0 keys parts z.2 (alloc.vec.Vec.new _) 0#usize = ok v ∧
       v.val = selIds z.2 (keys.val.zip parts.val) ∧ v.val.length ≤ parts.val.length ∧
       PushRoom v.val.length idBytes ∧ rs.val[z.2.val]? = some r ∧
-      place_matches h r v.deref = ok b ∧ j.val = z.2.val + 1
+      place_matches h r v.deref = ok b ∧ PlaceMatchPath h r v.deref b ∧ j.val = z.2.val + 1
 
 def FilteredKeys (h : eval.heap.Heap) (rs : Slice Rep) (keys parts : Slice Usize) (b : Bool) :=
   MatchReads h ∧ History (filterBody h rs keys parts) (FilteredAt h rs keys parts)
@@ -61,7 +61,8 @@ theorem filteredKeys {nodes h rs keys parts b} (wf : WfHeap nodes h) (small : Ce
         rw [eq,selIds]
         exact (List.length_filterMap_le ..).trans (by simp)
       exact ⟨⟨rfl,same,v,r,run,eq,len,pushRoom (keyed_vec_fits (by omega) (by decide)) (by decide),
-        QueryCanon.slice_index_eq_ok idx,test,by simpa using (usize_add_eq_ok.mp inc).2⟩,fun _ => same⟩
+        QueryCanon.slice_index_eq_ok idx,test,placeMatchPath (matchReads wf small) test,
+        by simpa using (usize_add_eq_ok.mp inc).2⟩,fun _ => same⟩
     · cases Result.ok_injective body
       exact ⟨⟨rfl,.inr (by dsimp only; scalar_tac)⟩,True.intro⟩
 

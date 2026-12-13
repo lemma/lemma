@@ -14,7 +14,7 @@ namespace Lemma.Machine.GlobalBytes
 def CopyWork (x : primitives.Operand) :=
   copy_operand x = ok x ∧ FreshCopy x.dimension dimBytes ∧
   match x.sc with
-  | .Num q | .Ratio q => math.rationals.Rational.Insts.CoreCloneClone.clone q = ok q ∧ RationalRoom q
+  | .Num q | .Ratio q => math.rationals.Rational.Insts.CoreCloneClone.clone q = ok q ∧ RationalRoom q ∧ ClonePath q
   | .Text t => FreshCopy t wordBytes
   | .Bool _ => True
 
@@ -35,7 +35,7 @@ theorem copyWork {x : primitives.Operand} (valid : x.Ok) (keys : ∀ p ∈ x.dim
   have good := valid.1
   cases sc with
   | Bool => trivial
-  | Num q | Ratio q => exact ⟨rational_clone_eq _,rationalRoom good⟩
+  | Num q | Ratio q => exact ⟨rational_clone_eq _,rationalRoom good,clonePath (rationalRoom good)⟩
   | Text t =>
     obtain ⟨w,make,read⟩ := (bind_eq_ok ..).mp read
     cases Result.ok_injective read
@@ -110,7 +110,7 @@ theorem foldCopies {ctx h f op acc vs o hv nodes} (wf : WfHeap nodes h) (small :
       rcases mem with rfl | rfl
       · refine ⟨cap,?_⟩
         have sc := valid.1
-        cases eq : x.sc <;> rw [eq] at sc <;> first | exact True.intro | exact rationalRoom sc
+        cases eq : x.sc <;> rw [eq] at sc <;> first | exact True.intro | exact ⟨rationalRoom sc,sc⟩
       exact good x rfl
   unfold Lists.FoldTrace at trace
   unfold FoldCopies

@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesOrderInputs
 public import Proofs.Machine.BytesKeyConflict
 public import Proofs.Machine.BytesKeyTable
 public import Proofs.Query.RustLists2One
@@ -51,7 +52,7 @@ theorem keyRaise {ctx h f} {index : Bool} {rows vs} {e c : alloc.vec.Vec Usize} 
 
 def KeyedPath (ctx : eval.context.Ctx) (h : Heap) (f : Usize) (index : Bool)
     (vs : Slice Usize) (o : eval.outcome.Outcome) (hv : Heap) :=
-  ∃ rows e c distinct clear, parse_rows ctx h vs = ok (some rows) ∧
+  OrderReads h ∧ ∃ rows e c distinct clear, parse_rows ctx h vs = ok (some rows) ∧
     PushRoom rows.val.length rowBytes ∧ keyed_rows ctx h f index rows vs = ok (some o,hv) ∧
     empty_parts h rows.deref vs = ok e ∧ PushRoom e.val.length idBytes ∧
     ConflictPath h rows.deref vs c ∧ c.is_empty = ok distinct ∧ e.is_empty = ok clear ∧
@@ -60,7 +61,7 @@ def KeyedPath (ctx : eval.context.Ctx) (h : Heap) (f : Usize) (index : Bool)
       else DraftCall h (.Bool distinct) id hv
 
 theorem keyedPath {ctx h f index vs o hv} (word : Usize.max = 2^64-1)
-    (input : KeyInput ctx h vs) (size : vs.val.length ≤ 2^51)
+    (small : CellsSmall h) (input : KeyInput ctx h vs) (size : vs.val.length ≤ 2^51)
     (initial : WfHeap ctx.program.exprs.nodes.val h) (cap : h.cells.val.length ≤ 2^55)
     (wf : WfHeap ctx.program.exprs.nodes.val hv) (bytes : HeapBytes hv)
     (count : hv.cells.val.length ≤ 2^55)
@@ -96,7 +97,7 @@ theorem keyedPath {ctx h f index vs o hv} (word : Usize.max = 2^64-1)
   have eLen : e.val.length = (Ir.emptyParts rl).length := by simpa [ids] using eRep.length_eq
   have cPath := conflictPath word deref size (by simpa using len) last conflicts
   have cLen : c.val.length ≤ rows.val.length := by simpa using cPath.2.1
-  refine ⟨rows,e,c,distinct,clear,parse,pushRoom (keyed_vec_fits (by omega) (by decide)) (by decide),
+  refine ⟨orderReads initial small,rows,e,c,distinct,clear,parse,pushRoom (keyed_vec_fits (by omega) (by decide)) (by decide),
     call,empties,pushRoom (keyed_vec_fits (by omega) (by decide)) (by decide),cPath,test,check,?_⟩
   rw [show keyed_rows_loop2 = keyed_rows_loop0 from rfl,show keyed_rows_loop3 = keyed_rows_loop1 from rfl]
     at rowsCall

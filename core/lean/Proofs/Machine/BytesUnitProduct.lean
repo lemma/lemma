@@ -1,8 +1,9 @@
 module
 public import Proofs.Machine.BytesUnitSizes
+public import Proofs.Machine.BytesExactPower
 
 /-! The exact operands and returned rational buffers of each unit product.
-Power and multiplication scratch allocations are separate from these values. -/
+Include the scratch allocated before either limit check fails. -/
 
 @[expose] public section
 
@@ -36,8 +37,8 @@ def UnitFactor (sizes : Slice math.rationals.Rational) (exps : Slice I64) (z : P
   | .done _ => True
   | .cont _ => ∃ a k n x, sizes.index_usize z.2.2 = ok a ∧ exps.index_usize z.2.2 = ok k ∧
       math.rationals.from_i64 k = ok n ∧ RationalRoom a ∧ RationalRoom n ∧
-      math.rationals.power a n = ok x ∧ ExactRoom x ∧
-      ∀ p, x = .Value p → ∃ y, math.rationals.multiply z.1 p = ok y ∧ ExactRoom y
+      math.rationals.power a n = ok x ∧ IntegerPower a n x ∧ ExactRoom x ∧
+      ∀ p, x = .Value p → ∃ y, math.rationals.multiply z.1 p = ok y ∧ MultiplyPath z.1 p y ∧ ExactRoom y
 
 def UnitProductPath (sizes : Slice math.rationals.Rational) (exps : Slice I64) (out : Product) :=
   ∃ one last failed, math.rationals.one = ok one ∧ unit_product one sizes exps = ok out ∧
@@ -78,10 +79,10 @@ theorem unitProductPath {sizes exps one out} (good : SizeInputs (sizes : Slice m
     cases Result.ok_injective (fromK.symm.trans make)
     obtain ⟨e,exp,rep⟩ := rationals_power_ok va vn value (.inl nz)
     cases Result.ok_injective (exp.symm.trans pow)
-  · refine ⟨a,k,n,x,get,read,fromK,rationalRoom va,rationalRoom vn,exp,exactRoom rep,?_⟩
+  · refine ⟨a,k,n,x,get,read,fromK,rationalRoom va,rationalRoom vn,exp,integerPower va vn exp,exactRoom rep,?_⟩
     rintro p rfl
     obtain ⟨y,prod,-⟩ := (bind_eq_ok ..).mp mul
-    exact ⟨y,prod,multiplyRoom okAcc rep.1 prod⟩
+    exact ⟨y,prod,multiplyPath okAcc rep.1 prod,multiplyRoom okAcc rep.1 prod⟩
   cases x with
   | TooLarge => cases Result.ok_injective mul; exact okAcc
   | Value p =>
@@ -97,7 +98,7 @@ def SuppliedProductPath (n : math.rationals.Rational) (sizes : Slice math.ration
     UnitProductPath sizes exps product ∧
     match product with
     | .Fails op => out = .Fails op
-    | .Done q => ∃ x, math.rationals.multiply n q = ok x ∧ ExactRoom x ∧
+    | .Done q => ∃ x, math.rationals.multiply n q = ok x ∧ MultiplyPath n q x ∧ ExactRoom x ∧
         out = (match x with | .TooLarge => .Fails .Mul | .Value r => .Done r)
 
 theorem suppliedProductPath {n sizes exps out} (valid : Rational.Valid n)
@@ -115,7 +116,7 @@ theorem suppliedProductPath {n sizes exps out} (valid : Rational.Valid n)
     obtain ⟨x,mul,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨-,last,failed,-,-,-,okLast,-,eq⟩ := path
     cases failed <;> cases eq
-    refine ⟨x,mul,multiplyRoom valid okLast mul,?_⟩
+    refine ⟨x,mul,multiplyPath valid okLast mul,multiplyRoom valid okLast mul,?_⟩
     cases x <;> exact (Result.ok_injective call).symm
 
 end Lemma.Machine.GlobalBytes

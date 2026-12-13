@@ -37,14 +37,14 @@ theorem operandRead {h v o nodes} (wf : WfHeap nodes h) (small : CellsSmall h)
     obtain ⟨r,get,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
     have paid := numberRead valid get
-    exact ⟨by rintro x eq; cases eq; exact ⟨by simp,paid.2.1⟩,r,paid⟩
+    exact ⟨by rintro x eq; cases eq; exact ⟨by simp,paid.2.1,readValid valid get⟩,r,paid⟩
   case Amount x m =>
     cases m with
     | Ratio =>
       obtain ⟨r,get,call⟩ := (bind_eq_ok ..).mp call
       cases Result.ok_injective call
       have paid := numberRead valid get
-      exact ⟨by rintro x eq; cases eq; exact ⟨by simp,paid.2.1⟩,r,paid⟩
+      exact ⟨by rintro x eq; cases eq; exact ⟨by simp,paid.2.1,readValid valid get⟩,r,paid⟩
     | Dimension s =>
       obtain ⟨r,get,call⟩ := (bind_eq_ok ..).mp call
       obtain ⟨ds,read,call⟩ := (bind_eq_ok ..).mp call
@@ -57,7 +57,7 @@ theorem operandRead {h v o nodes} (wf : WfHeap nodes h) (small : CellsSmall h)
       refine ⟨?_,r,ds,w,paid,read,copy,same,copyPath le (by decide) copy⟩
       rintro x eq
       cases eq
-      exact ⟨by simpa [same] using le,paid.2.1⟩
+      exact ⟨by simpa [same] using le,paid.2.1,readValid valid get⟩
   case Text s =>
     obtain ⟨xs,read,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨w,copy,call⟩ := (bind_eq_ok ..).mp call

@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesOrderInputs
 public import Proofs.Machine.BytesRawGiven
 public import Proofs.Machine.BytesRawChoose
 public import Proofs.Machine.BytesRawUnit
@@ -20,10 +21,10 @@ namespace Lemma.Machine.GlobalBytes
 
 def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     (p : eval.outcome.Place) (s : eval.outcome.Stepped) (hv : eval.heap.Heap) : Prop :=
-  eval.steps.step ctx h m p 0#usize = ok (s,hv) ∧
+  eval.steps.step ctx h m p 0#usize = ok (s,hv) ∧ OrderReads h ∧
   ∃ n, ctx.program.exprs.nodes.val[p.expr.val]? = some n ∧ (nodeParts n).length ≤ 2^28 ∧
   match n with
-  | .Number q => ∃ v, math.rationals.Rational.Insts.CoreCloneClone.clone q = ok q ∧
+  | .Number q => ∃ v, math.rationals.Rational.Insts.CoreCloneClone.clone q = ok q ∧ ClonePath q ∧
       NumberCall h q v hv ∧ s = .Done (alloc.vec.Vec.new _) (.Val v)
   | .Boolean b => ∃ v, DraftCall h (.Bool b) v hv ∧ s = .Done (alloc.vec.Vec.new _) (.Val v)
   | .Text t => ∃ v, DraftCall h (.Text t.deref) v hv ∧ s = .Done (alloc.vec.Vec.new _) (.Val v)
@@ -67,7 +68,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
       QueryAStep.VisitInput ctx p h m n) : RawWork ctx h m p s hv := by
   have limit : h.cells.val.length ≤ visitCells := by unfold visitCells; omega
   subst nodes
-  refine ⟨call,?_⟩
+  refine ⟨call,orderReads wf small,?_⟩
   have store : DoneStorage s hv := fun rs o eq => (post rs o eq).2.2
   unfold eval.steps.step at call
   obtain ⟨n,index,call⟩ := (bind_eq_ok ..).mp call
@@ -80,7 +81,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     simp only [rational_clone_eq,bind_ok] at call
     obtain ⟨⟨v,h1⟩,put,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
-    exact ⟨v,rational_clone_eq _,numberCall input (store _ _ rfl) put,rfl⟩
+    exact ⟨v,rational_clone_eq _,clonePath (rationalRoom input),numberCall input (store _ _ rfl) put,rfl⟩
   | Boolean b | Text b =>
     obtain ⟨⟨v,h1⟩,put,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call

@@ -22,7 +22,8 @@ theorem GatherBound.joinRep {nodes h g n r y} (bound : GatherBound nodes h g n)
   exact ⟨next.rep,next.made,next.reads,next.table⟩
 
 def BoolJoin (h : eval.heap.Heap) (b : Bool) (g : Gathered) (hv : eval.heap.Heap) (y : Gathered) :=
-  ∃ id, eval.cells.value_bool h b = ok (id,hv) ∧ g.join_rep (.Single id) = ok y ∧ GatherPoint y
+  ∃ id, eval.cells.value_bool h b = ok (id,hv) ∧ DraftCall h (.Bool b) id hv ∧
+    g.join_rep (.Single id) = ok y ∧ GatherPoint y
 
 theorem boolJoin (word : Usize.max = 2^64-1) {nodes h g n b id hv y}
     (wf : WfHeap nodes h) (cells : h.cells.val.length + 1 ≤ 2^55)
@@ -34,7 +35,13 @@ theorem boolJoin (word : Usize.max = 2^64-1) {nodes h g n b id hv y}
   change Lists.Grew nodes h hv 1 at grew
   have small := grew.2.2.1.trans cells
   have next := (bound.extend grew.1).joinRep word grew.2.1 small (r := .Single id) (b := .single (.bool b)) val join
-  exact ⟨⟨id,make,join,next.point word small size⟩,grew,next⟩
+  have put : h.intern (.Bool b) = ok (id,hv) := make
+  have fit : VecFits hv.cells.val.length cellBytes := by unfold VecFits cellBytes isizeMax; omega
+  refine ⟨⟨id,make,⟨put,Replay.intern_ok_shape put,internPathOf put fit (.inr ?_)⟩,
+    join,next.point word small size⟩,grew,next⟩
+  intro before c placed step
+  cases Result.ok_injective step
+  rfl
 
 abbrev RepVec := alloc.vec.Vec Rep
 abbrev PlaceSlice := Slice eval.outcome.Place

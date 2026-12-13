@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesRawList
 public import Proofs.Machine.BytesJunction
 
 /-! The two synchronized vectors of element_places and the suffix after the first missing
@@ -20,7 +21,7 @@ inductive Elements (p : eval.outcome.Place) (v e n : Usize) (base : eval.heap.He
   | start : Elements p v e n base base (alloc.vec.Vec.new _) freshMore 0#usize
   | push {h ts ps k y us qs j t q} : Elements p v e n base h ts ps k →
       element_places_loop.body p v e n h ts ps k = ok (.cont (y,us,qs,j)) →
-      ts.push t = ok us → ps.push q = ok qs →
+      ElementAt h p v e k j t q y → ts.push t = ok us → ps.push q = ok qs →
       GraphRoom us.val.length idBytes → GraphRoom qs.val.length placeBytes →
       Elements p v e n base y us qs j
 
@@ -32,6 +33,7 @@ def ElementVectors (h : eval.heap.Heap) (p : eval.outcome.Place) (v e : Usize)
 
 theorem elementVectors {h p e ts ps y nodes val xs} {v : Usize} (value : ValueRep nodes h v.val val)
     (list : val.asList? = some xs) (cap : xs.length ≤ 2^30)
+    (wf : WfHeap nodes h) (valid : WfHeap nodes y) (bytes : HeapBytes y)
     (call : element_places h p v e = ok ((ts,ps),y)) : ElementVectors h p v e ts ps y := by
   refine ⟨call,?_⟩
   obtain ⟨n,len,count⟩ := spec_imp_exists (length_spec v value list)
@@ -41,13 +43,14 @@ theorem elementVectors {h p e ts ps y nodes val xs} {v : Usize} (value : ValueRe
   cases Result.ok_injective call
   refine ⟨n,len,?_⟩
   unfold element_places_loop at loopCall
+  refine StoreRun.finish (hv := y) ?_ wf (Replay.wf_room valid) bytes
   refine QueryCanon.loop_ok_inv
     (fun z : eval.heap.Heap × IdVec × ReadVec × Usize =>
-      Elements p v e n h z.1 z.2.1 z.2.2.1 z.2.2.2 ∧ z.2.1.val.length = z.2.2.2.val ∧
+      StoreRun h z.1 (Elements p v e n h z.1 z.2.1 z.2.2.1 z.2.2.2) ∧ z.2.1.val.length = z.2.2.2.val ∧
       z.2.2.1.val.length = z.2.2.2.val ∧ z.2.2.2.val ≤ n.val)
-    (fun z => ∃ k, Elements p v e n h z.1 z.2.1 z.2.2 k ∧ z.2.1.val.length = n.val ∧
+    (fun z => StoreRun h z.1 (∃ k, Elements p v e n h z.1 z.2.1 z.2.2 k ∧ z.2.1.val.length = n.val ∧
       z.2.2.val.length = n.val ∧ GraphRoom z.2.1.val.length idBytes ∧
-      GraphRoom z.2.2.val.length placeBytes) ?_ ⟨.start,rfl,rfl,by simp⟩ loopCall
+      GraphRoom z.2.2.val.length placeBytes)) ?_ ⟨.same .start,rfl,rfl,by simp⟩ loopCall
   rintro ⟨x,u,q,i⟩ ⟨prior,a,b,c⟩ out body
   change element_places_loop.body p v e n x u q i = ok out at body
   have edge := body
@@ -55,20 +58,21 @@ theorem elementVectors {h p e ts ps y nodes val xs} {v : Usize} (value : ValueRe
   dsimp only at a b c
   split at body
   · have lt : i.val < n.val := by scalar_tac
-    obtain ⟨⟨t,h1⟩,-,body⟩ := (bind_eq_ok ..).mp body
+    obtain ⟨⟨t,h1⟩,elt,body⟩ := (bind_eq_ok ..).mp body
     obtain ⟨us,push,body⟩ := (bind_eq_ok ..).mp body
     obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
-    obtain ⟨⟨r,h2⟩,-,body⟩ := (bind_eq_ok ..).mp body
+    obtain ⟨⟨r,h2⟩,make,body⟩ := (bind_eq_ok ..).mp body
     obtain ⟨qs,append,body⟩ := (bind_eq_ok ..).mp body
     cases Result.ok_injective body
     have step : j.val = i.val + 1 := by simpa using (usize_add_eq_ok.mp inc).2
     have l : us.val.length = j.val := by simp [Replay.vec_push_ok_val push,a,step]
     have r : qs.val.length = j.val := by simp [Replay.vec_push_ok_val append,b,step]
-    exact ⟨.push prior edge push append (wideRoomOf (by dsimp only; omega) (by decide))
-      (wideRoomOf (by dsimp only; omega) (by decide)),l,r,by dsimp only; omega⟩
+    refine ⟨prior.join (elementAt (p := p) elt inc make) ?_,l,r,by dsimp only; omega⟩
+    exact fun seen atPos => .push seen edge atPos push append
+      (wideRoomOf (by dsimp only; omega) (by decide)) (wideRoomOf (by dsimp only; omega) (by decide))
   · cases Result.ok_injective body
     have eq : i.val = n.val := by scalar_tac
-    exact ⟨i,prior,a.trans eq,b.trans eq,wideRoomOf (by dsimp only; omega) (by decide),
+    exact prior.map fun seen => ⟨i,seen,a.trans eq,b.trans eq,wideRoomOf (by dsimp only; omega) (by decide),
       wideRoomOf (by dsimp only; omega) (by decide)⟩
 
 inductive NeedPrefix (rr : ReadReps) (ps : PlaceSlice) :

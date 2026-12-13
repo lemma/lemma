@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.BytesOrderInputs
+public import Proofs.Machine.BytesStrictWrites
 public import Proofs.Machine.BytesRawGiven
 public import Proofs.Machine.BytesRawChoose
 public import Proofs.Machine.BytesRawUnit
@@ -36,18 +37,28 @@ def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
       (fun ps vs => ∃ o, PrimitivePath ctx h p.frame op vs.deref o hv ∧ s = .Done ps o)
   | .Violate goal es _ => RawOperands h m p.frame es.deref ∧ ValueFinish h m p.frame es.deref
       (fun ps vs => ∃ o, RaisePath ctx h p.frame (.Stated goal vs) o hv ∧ s = .Done ps o)
-  | .Lower a | .Upper a => FixedRaw h m p.frame (eval.copies.one_id a) [a]
+  | .Lower a => FixedRaw h m p.frame (eval.copies.one_id a) [a] ∧
+      ∀ v, eval.copies.one_id a = ok v → ValueFinish h m p.frame v.deref
+        (fun ps vs => ∃ o, eval.lists.end_out h false vs.deref = ok (some o) ∧ hv = h ∧ s = .Done ps o)
+  | .Upper a => FixedRaw h m p.frame (eval.copies.one_id a) [a] ∧
+      ∀ v, eval.copies.one_id a = ok v → ValueFinish h m p.frame v.deref
+        (fun ps vs => ∃ o, eval.lists.end_out h true vs.deref = ok (some o) ∧ hv = h ∧ s = .Done ps o)
   | .Append a b => FixedRaw h m p.frame (eval.copies.two_ids a b) [a,b] ∧
       ∀ v, eval.copies.two_ids a b = ok v → ValueFinish h m p.frame v.deref
         (fun ps vs => ∃ o, ListAppendPath h vs.deref o hv ∧ s = .Done ps o)
   | .Top a b => FixedRaw h m p.frame (eval.copies.two_ids a b) [a,b] ∧
       ∀ v, eval.copies.two_ids a b = ok v → ValueFinish h m p.frame v.deref
         (fun ps vs => ∃ o, TopPath ctx h p.frame vs.deref o hv ∧ s = .Done ps o)
-  | .Range a b | .Member a b =>
-    FixedRaw h m p.frame (eval.copies.two_ids a b) [a,b]
+  | .Range a b => FixedRaw h m p.frame (eval.copies.two_ids a b) [a,b] ∧
+      ∀ v, eval.copies.two_ids a b = ok v → ValueFinish h m p.frame v.deref
+        (fun ps vs => ∃ o, eval.lists.range_out h vs.deref = ok (some o,hv) ∧
+          RangeOrder h vs.deref hv ∧ s = .Done ps o)
+  | .Member a b => FixedRaw h m p.frame (eval.copies.two_ids a b) [a,b] ∧
+      ∀ v, eval.copies.two_ids a b = ok v → ValueFinish h m p.frame v.deref
+        (fun ps vs => ∃ o, MemberWrite h vs.deref o hv ∧ s = .Done ps o)
   | .Lookup t ks => LookupRaw ctx h m p t ks.deref s hv
-  | .First l => ∀ q k, s = .Need q k → EndNeed h m p l true q k hv
-  | .Last l => ∀ q k, s = .Need q k → EndNeed h m p l false q k hv
+  | .First l => EndWrites ctx h m p l true hv ∧ ∀ q k, s = .Need q k → EndNeed h m p l true q k hv
+  | .Last l => EndWrites ctx h m p l false hv ∧ ∀ q k, s = .Need q k → EndNeed h m p l false q k hv
   | .Map l e => MapRaw h m p l e s hv
   | .Filter l e => ElementRawWork ctx h m p l e .Filter s hv
   | .Sort l e dir => ElementRawWork ctx h m p l e
@@ -56,20 +67,23 @@ def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
   | .Product l e => ElementRawWork ctx h m p l e .Product s hv
   | .And .. | .Or .. | .Any .. | .All .. | .Find .. | .Unique .. | .Index .. => False
   | .Given l fb => GivenRaw ctx h m p l fb (s,hv)
-  | .SelfInstance | .Name .. | .Binder .. | .Project .. | .SizeOf .. => True
+  | .SelfInstance => ∃ inst id, eval.cells.frame_instance h p.frame = ok inst ∧
+      DraftCall h (.Inst inst) id hv ∧ s = .Done (alloc.vec.Vec.new _) (.Val id)
+  | .SizeOf measure unit => SizeWrites ctx h m p measure unit hv
+  | .Name .. | .Binder .. | .Project .. => True
 
 set_option maxHeartbeats 1500000 in
 theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : DimensionEnv ctx)
     {nodes} (nodeEq : ctx.program.exprs.nodes.val = nodes) (word : Usize.max = 2^64-1) (wf : WfHeap nodes h) (small : CellsSmall h)
     (budget : 96 * h.cells.val.length ≤ 2^61)
-    (post : ∀ v o, s = eval.outcome.Stepped.Done v o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56 ∧ HeapBytes hv)
+    (valid : WfHeap nodes hv) (bytes : HeapBytes hv) (bound : hv.cells.val.length ≤ 2^56)
     (call : eval.steps.step ctx h m p 0#usize = ok (s,hv))
     (ready : ∀ n, ctx.program.exprs.nodes.val[p.expr.val]? = some n →
       QueryAStep.VisitInput ctx p h m n) : RawWork ctx h m p s hv := by
   have limit : h.cells.val.length ≤ visitCells := by unfold visitCells; omega
   subst nodes
   refine ⟨call,orderReads wf small,?_⟩
-  have store : DoneStorage s hv := fun rs o eq => (post rs o eq).2.2
+  have store : DoneStorage s hv := fun _ _ _ => bytes
   unfold eval.steps.step at call
   obtain ⟨n,index,call⟩ := (bind_eq_ok ..).mp call
   have slot := QueryCanon.vec_index_eq_ok index
@@ -86,12 +100,12 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     obtain ⟨⟨v,h1⟩,put,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
     exact ⟨v,draftCall put (storePrefix (heapExtends_refl _) (store _ _ rfl)),rfl⟩
-  | List es ty => exact literalList (by simpa [nodeParts,ids] using size) store call
+  | List es ty => exact literalList word wf (by simpa [nodeParts,ids] using size) store call
   | Apply f n args =>
     obtain ⟨we,Φ,nl,ars,frame,label,rep⟩ := input
     exact applicationRaw wf we word limit (by simpa [nodeParts] using size) frame label
       (by simpa using rep) store call
-  | Unit fs => exact unitRaw dims (by simpa [nodeParts] using size) word wf post call
+  | Unit fs => exact unitRaw dims (by simpa [nodeParts] using size) word wf (fun _ _ _ => ⟨valid,bound,bytes⟩) call
   | Choose d bs ty =>
     obtain ⟨y,choose,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
@@ -115,24 +129,33 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     obtain ⟨⟨out,hv'⟩,put,call⟩ := (bind_eq_ok ..).mp call
     first
     | cases Result.ok_injective call
-      obtain ⟨wf',-,bytes⟩ := post _ _ rfl
-      exact ⟨out,raisePath wf (by omega) bytes (Replay.wf_room wf') (by intro t eq; cases eq) put,rfl⟩
+      exact ⟨out,raisePath wf (by omega) bytes (Replay.wf_room valid) (by intro t eq; cases eq) put,rfl⟩
     | cases out with
       | none => simp at call
       | some o =>
         cases Result.ok_injective call
-        obtain ⟨wf',cap',bytes⟩ := post _ _ rfl
-        exact ⟨o,primitivePath word wf small (by simpa using count) wf' bytes cap' put,rfl⟩
+        exact ⟨o,primitivePath word wf small (by simpa using count) valid bytes bound put,rfl⟩
   | Lower a | Upper a =>
     obtain ⟨v,make,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨u,put,one⟩ := spec_imp_exists (s1_one_id a)
     cases Result.ok_injective (make.symm.trans put)
     obtain ⟨ps,places,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨g,get,call⟩ := (bind_eq_ok ..).mp call
-    refine ⟨v,make,one,rawRoom (by simp [one]) (by decide),rawOperands word wf small limit (by simp [one]) places get ?_⟩
-    rintro os rfl
-    obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
-    exact ⟨t,test⟩
+    refine ⟨⟨v,make,one,rawRoom (by simp [one]) (by decide),
+      rawOperands word wf small limit (by simp [one]) places get ?_⟩,?_⟩
+    · rintro os rfl
+      obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
+      exact ⟨t,test⟩
+    intro w mk
+    cases Result.ok_injective (make.symm.trans mk)
+    refine valueFinish (by simp [one]) places get ?_
+    rintro os vs rfl test count
+    simp only [test,bind_ok,Std.uncurry_apply_pair] at call
+    obtain ⟨out,finish,call⟩ := (bind_eq_ok ..).mp call
+    obtain _ | o := out
+    · exact (fail_not_ok call).elim
+    cases Result.ok_injective call
+    exact ⟨o,finish,rfl,rfl⟩
   | Range a b | Member a b | Append a b | Top a b =>
     simp only [step_list_operator,index,bind_ok] at call
     obtain ⟨v,make,call⟩ := (bind_eq_ok ..).mp call
@@ -145,41 +168,46 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
       rintro os rfl
       obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
       exact ⟨t,test⟩
+    refine ⟨fixed,?_⟩
+    intro w mk
+    cases Result.ok_injective (make.symm.trans mk)
+    refine valueFinish (by simp [two]) places get ?_
+    rintro os vs rfl test count
+    simp only [test,bind_ok,Std.uncurry_apply_pair] at call
+    obtain ⟨⟨out,hv'⟩,put,call⟩ := (bind_eq_ok ..).mp call
+    obtain _ | o := out
+    · exact (fail_not_ok call).elim
+    cases Result.ok_injective call
     first
-    | exact fixed
-    | refine ⟨fixed,?_⟩
-      intro w mk
-      cases Result.ok_injective (make.symm.trans mk)
-      refine valueFinish (by simp [two]) places get ?_
-      rintro os vs rfl test count
-      simp only [test,bind_ok,Std.uncurry_apply_pair] at call
-      obtain ⟨⟨out,hv'⟩,put,call⟩ := (bind_eq_ok ..).mp call
-      cases out with
-      | none => simp at call
-      | some o =>
-        cases Result.ok_injective call
-        obtain ⟨wf',-,bytes⟩ := post _ _ rfl
-        first
-        | exact ⟨o,listAppendPath small bytes put,rfl⟩
-        | exact ⟨o,topPath wf small limit wf' bytes put,rfl⟩
+    | exact ⟨o,put,rangeOrder wf bytes put,rfl⟩
+    | exact ⟨o,memberWrite wf bytes put,rfl⟩
+    | exact ⟨o,listAppendPath wf word small bytes put,rfl⟩
+    | exact ⟨o,topPath wf small limit valid bytes put,rfl⟩
   | Lookup t ks =>
     simp only [step_list_operator,index,bind_ok] at call
-    exact lookupRaw word wf small limit (by simpa [nodeParts,ids] using size) post call
+    exact lookupRaw word wf small limit (by simpa [nodeParts,ids] using size) (fun _ _ _ => ⟨valid,bound,bytes⟩) call
   | First l | Last l =>
     simp only [step_list_operator,index,bind_ok] at call
+    refine ⟨endWrites wf small limit valid bytes call,?_⟩
     rintro q k rfl
     exact endNeed call
   | Map l e =>
     simp only [step_list_operator,index,bind_ok] at call
-    exact mapRaw small store call
+    exact mapRaw word wf small store call
   | Filter l e | Sum l e _ | Product l e =>
     simp only [step_list_operator,index,bind_ok] at call
-    exact elementRawWork word limit (inputsOf (input (by unfold HeapRoom; omega)) slot) store call
+    exact elementRawWork word limit (inputsOf (input (by unfold HeapRoom; omega)) slot) bytes call
   | «Sort» l e dir =>
     cases dir <;> simp only [step_list_operator,index,bind_ok] at call <;>
-      exact elementRawWork word limit (inputsOf (input (by unfold HeapRoom; omega)) slot _) store call
-  | Given u fb => exact givenRaw input budget call
+      exact elementRawWork word limit (inputsOf (input (by unfold HeapRoom; omega)) slot _) bytes call
+  | Given u fb => exact givenRaw input budget store call
   | And | Or | Any | All | Find | Unique | Index => exact False.elim input
-  | SelfInstance | Name | Binder | Project | SizeOf => trivial
+  | SelfInstance =>
+    obtain ⟨inst,read,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨⟨id,last⟩,put,call⟩ := (bind_eq_ok ..).mp call
+    cases Result.ok_injective call
+    exact ⟨inst,id,read,draftCall put (storePrefix (heapExtends_refl _) bytes),rfl⟩
+  | SizeOf => exact sizeWrites wf limit valid bytes call
+  | Name | Binder | Project => trivial
 
 end Lemma.Machine.GlobalBytes

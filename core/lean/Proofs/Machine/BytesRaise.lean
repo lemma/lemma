@@ -132,9 +132,9 @@ theorem sourceCall {ctx h f req src h2} (light : Replay.LightInv h)
     draftCall run (storePrefix (heapExtends_trans two.1 last) bytes),make,draft,
     draftCall mk (storePrefix last bytes) (sourceSpace space draft sub)⟩
 
-theorem raisePathExt {ctx h h' f req o hv nodes} (ext : HeapExtends h h') (wf : WfHeap nodes h')
+theorem raisePathPrefix {finalHeap ctx h h' f req o hv nodes} (ext : HeapExtends h h') (wf : WfHeap nodes h')
     (cap : h.cells.val.length ≤ 2^56) (light : Replay.LightInv h)
-    (bytes : HeapBytes hv) (endRoom : hv.cells.val.length < Usize.max) (space : ReqSpace req)
+    (pre : HeapExtends hv finalHeap) (bytes : HeapBytes finalHeap) (endRoom : hv.cells.val.length < Usize.max) (space : ReqSpace req)
     (call : raise ctx h f req = ok (o,hv)) :
     RaisePath ctx h f req o hv := by
   refine ⟨call,?_⟩
@@ -145,9 +145,16 @@ theorem raisePathExt {ctx h h' f req o hv nodes} (ext : HeapExtends h h') (wf : 
   cases Result.ok_injective call
   obtain ⟨-,-,light',-,paid⟩ := sourceCall light (.inl ((Replay.intern_ok_len put).trans_lt endRoom)) space make
   have last := Replay.intern_ok_light light' put endRoom
-  obtain ⟨path,member,en,sub,h1,rd,get,build,walk,one,eq,draft,two⟩ := paid ext wf cap last.1 bytes
+  obtain ⟨path,member,en,sub,h1,rd,get,build,walk,one,eq,draft,two⟩ := paid ext wf cap (heapExtends_trans last.1 pre) bytes
   exact ⟨path,member,en,sub,h1,rd,src,h2,id,get,build,walk,one,eq,draft,two,rfl,
-    draftCall put (storePrefix (heapExtends_refl _) bytes)⟩
+    draftCall put (storePrefix pre bytes)⟩
+
+theorem raisePathExt {ctx h h' f req o hv nodes} (ext : HeapExtends h h') (wf : WfHeap nodes h')
+    (cap : h.cells.val.length ≤ 2^56) (light : Replay.LightInv h)
+    (bytes : HeapBytes hv) (endRoom : hv.cells.val.length < Usize.max) (space : ReqSpace req)
+    (call : raise ctx h f req = ok (o,hv)) :
+    RaisePath ctx h f req o hv :=
+  raisePathPrefix ext wf cap light (heapExtends_refl _) bytes endRoom space call
 
 theorem raisePath {ctx h f req o hv nodes} (wf : WfHeap nodes h)
     (cap : h.cells.val.length ≤ 2^56)

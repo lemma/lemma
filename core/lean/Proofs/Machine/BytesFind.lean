@@ -109,10 +109,12 @@ def FindFinish (h : eval.heap.Heap) (a : lists.At) (ps : ReadVec) (reps : RepVec
       (∃ i, FindReads h ps reps fs ys m x y i) ∧ GatherPoint y ∧
       (out = (.Ok (),h,y) ∨ ∃ o hv r z,
         eval.outcomes.raise a.ctx h a.place.frame (.Match (alloc.vec.Vec.new _)) = ok (o,hv) ∧
+        RaisePath a.ctx h a.place.frame (.Match (alloc.vec.Vec.new _)) o hv ∧
         GraphRoom 0 idBytes ∧ Rep.of_outcome hv o = ok r ∧ Joined y r z ∧ out = (.Ok (),hv,z))
 
 theorem findFinish (word : Usize.max = 2^64-1) {h c Φ ys g m out} {reps : RepVec} {fs : Flags} {a : lists.At} {ps : ReadVec}
     (env : RaiseEnv a.ctx c) (wf : WfHeap a.ctx.program.exprs.nodes.val h) (small : CellsSmall h)
+    (fits : VecFits (h.cells.val.length + 3) keyedIndexBytes)
     (frame : FrameRep a.ctx.program.exprs.nodes.val h a.place.frame.val Φ)
     (cells : h.cells.val.length + 3 ≤ 2^55) (len : ps.val.length ≤ 2^30)
     (start : GatherBound a.ctx.program.exprs.nodes.val h g 1)
@@ -134,7 +136,7 @@ theorem findFinish (word : Usize.max = 2^64-1) {h c Φ ys g m out} {reps : RepVe
   · have req : Lists.RequirementRep a.ctx.program.exprs.nodes.val h
         (.Match (alloc.vec.Vec.new Usize)) (.match_ []) := by
       simp [Lists.RequirementRep,ids,alloc.vec.Vec.new]
-    obtain ⟨o,hv,raise,ext,le,-,valid,rep⟩ := raise_one env wf small (by omega) frame req
+    obtain ⟨o,hv,raise,ext,le,finalSmall,valid,rep⟩ := raise_one env wf small (by omega) frame req
       (by simp [ReqSmall,reqValueLens])
     rw [raise,bind_ok] at call
     obtain ⟨r,make,call⟩ := (bind_eq_ok ..).mp call
@@ -143,7 +145,9 @@ theorem findFinish (word : Usize.max = 2^64-1) {h c Φ ys g m out} {reps : RepVe
     obtain ⟨s,eq,made⟩ := spec_imp_exists (QueryTable.rep_of_outcome_spec valid rep)
     cases Result.ok_injective (eq.symm.trans make)
     have nested := retainRep word (repRoom_of_rep made (by omega)) (outcomeBuilt make)
-    exact .inr ⟨o,hv,r,z,raise,wideRoomOf (by decide) (by decide),make,
+    exact .inr ⟨o,hv,r,z,raise,raisePath wf (by omega)
+      (heapBytes_of_cells valid finalSmall (VecFits.mono fits le le_rfl)) (Replay.wf_room valid)
+      (by intro ty eq; cases eq) raise,wideRoomOf (by decide) (by decide),make,
       (joined word valid (by omega) (bound.extend ext) size ⟨⟨_,made⟩,nested⟩ join).1,rfl⟩
   cases Result.ok_injective call
   exact .inl rfl
@@ -170,6 +174,7 @@ theorem findRun (word : Usize.max = 2^64-1) {h c Φ l cond gs R g out val} {xs :
     {a : lists.At} {v e : Usize} (env : RaiseEnv a.ctx c)
     (wf : WfHeap a.ctx.program.exprs.nodes.val h) (hn : WfExprs a.ctx.program.exprs.nodes.val)
     (room : Lists.ListRoom h) (cells : h.cells.val.length + (4*xs.length+3) ≤ 2^55)
+    (fits : VecFits (h.cells.val.length + (4*xs.length+3)) keyedIndexBytes)
     (given : ReadRepsRep a.ctx.program.exprs.nodes.val h a.look.reps gs R)
     (storage : GivenStorage a.look.reps)
     (place : PlaceRep a.ctx.program.exprs.nodes.val h a.place ⟨Φ,.find l cond⟩)
@@ -188,7 +193,8 @@ theorem findRun (word : Usize.max = 2^64-1) {h c Φ l cond gs R g out val} {xs :
   simp only [make,bind_ok,Std.uncurry_apply_pair] at call
   obtain ⟨⟨reps,need⟩,scan,call⟩ := (bind_eq_ok ..).mp call
   have copies := findCopies (look := a.look) word (by omega) repsLink storage len scan
-  refine ⟨ts,ps,x,reps,need,elementVectors value list cap make,scan,copies,?_⟩
+  refine ⟨ts,ps,x,reps,need,elementVectors value list cap wf valid
+    (heapBytes_of_cells valid (small room.2) (VecFits.mono fits (by omega) le_rfl)) make,scan,copies,?_⟩
   cases need with
   | some p => exact (Result.ok_injective call).symm
   | none =>
@@ -204,7 +210,8 @@ theorem findRun (word : Usize.max = 2^64-1) {h c Φ l cond gs R g out val} {xs :
       by_cases skip : ps.len > 0#usize ∧ m = 0#usize
       · simp only [skip.1,skip.2,↓reduceIte] at call
         exact ⟨m,read,findSuffix (by simpa using count.trans len) read,by rw [ite_eq_left skip]; exact (Result.ok_injective call).symm⟩
-      apply findFinish word env valid (small room.2) (heapExtends_frame ext place.1)
+      apply findFinish word env valid (small room.2) (VecFits.mono fits (by omega) le_rfl)
+        (heapExtends_frame ext place.1)
         (by omega) len (start.extend ext) paid (count.trans len) read skip
       by_cases pos : ps.len > 0#usize
       · simp only [pos,show m ≠ 0#usize from fun z => skip ⟨pos,z⟩,↓reduceIte] at call

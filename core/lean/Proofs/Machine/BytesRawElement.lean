@@ -136,9 +136,10 @@ allocated cells absent from the initial heap of the step. -/
 def RangeOrder (h : eval.heap.Heap) (vs : Slice Usize) (hv : eval.heap.Heap) :=
   ∃ a b i cmp, vs.index_usize 0#usize = ok a ∧ vs.index_usize 1#usize = ok b ∧
     eval.lists.range_out h vs = ok (some (.Val i),hv) ∧ eval.orders.ordered_range h a b = ok (i,hv) ∧
-    eval.orders.op_cmp h a b = ok cmp ∧ ProbeOrder h a b cmp
+    eval.orders.op_cmp h a b = ok cmp ∧ ProbeOrder h a b cmp ∧
+    DraftCall h (match cmp with | some .Greater => .Range b a | _ => .Range a b) i hv
 
-theorem rangeOrder {nodes h vs o hv} (wf : WfHeap nodes h)
+theorem rangeOrder {nodes h vs o hv} (wf : WfHeap nodes h) (bytes : HeapBytes hv)
     (call : eval.lists.range_out h vs = ok (some o,hv)) : RangeOrder h vs hv := by
   have run := call
   dsimp only [eval.lists.range_out] at run
@@ -148,8 +149,10 @@ theorem rangeOrder {nodes h vs o hv} (wf : WfHeap nodes h)
   obtain ⟨b,right,run⟩ := (bind_eq_ok ..).mp run
   obtain ⟨⟨i,last⟩,order,run⟩ := (bind_eq_ok ..).mp run
   cases Result.ok_injective run
-  obtain ⟨cmp,test,-⟩ := (bind_eq_ok ..).mp order
-  exact ⟨a,b,i,cmp,left,right,call,order,test,probeOrder wf test⟩
+  obtain ⟨cmp,test,put⟩ := (bind_eq_ok ..).mp order
+  refine ⟨a,b,i,cmp,left,right,call,order,test,probeOrder wf test,?_⟩
+  have store := storePrefix (heapExtends_refl _) bytes
+  obtain _ | (_ | _ | _) := cmp <;> exact draftCall put store
 
 def RangeRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     (sup : Sup) (r : ir.syntax.RangeOf) (id : Usize) (cost : Nat) (y : SupplyResult) : Prop :=
@@ -272,7 +275,8 @@ theorem elementRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : Pending
             | none => simp [uncurry] at finish
             | some o =>
               cases Result.ok_injective finish
-              exact rangeOrder wf2 run
+              have bytes := visitBytes sound.2.1 sound.2.2.1 (by have := sound.2.2.2.1; simp only [ReqVal.cost] at this; omega)
+              exact rangeOrder wf2 bytes run
   | _ => simp [ElemRep] at el
 
 end Lemma.Machine.GlobalBytes

@@ -54,7 +54,7 @@ def FirstWrites (ctx : eval.context.Ctx) (m : eval.outcome.Memo) (sup : Sup)
       | .Need q _ => r = .done (.Need q z.2,h1)
       | .Done .. => ∃ j, r = .cont (h1,j) ∧ j.val = z.2.val+1
   else ∃ y, SecondRaw ctx z.1 m sup e items xs y ∧ gvrListFin y.1 y.2.1 y.2.2 = ok r ∧
-    ListFinish y.1 y.2.2
+    ∃ out, r = .done out ∧ ListFinish y.1 y.2.2 out
 
 def ListRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo) (sup : Sup)
     (e : ir.syntax.Elem) (items : alloc.vec.Vec Usize) (y : SupplyResult) :=
@@ -122,7 +122,7 @@ theorem secondRaw {base y} (item : ItemProof ctx h m (gvrSup f i d lb e) e items
     simpa [last,count] using len
 
 theorem listRaw (H : AmHyps) {c : Ctx} {L : Limits} {es : List Entry} {Φ : Frame}
-    {l : Nat} {E : Elem} {y}
+    {l : Nat} {E : Elem} {y : SupplyResult}
     (env : StepEnvCore ctx h c L m es) (pd : PendingOk c (Memo.ofEntries es))
     (sz : SizeNodes ctx c) (mem : ∃ D md, c.prog.definitions[Φ.instance.definition]? = some D ∧
       D.member l = some md)
@@ -132,6 +132,7 @@ theorem listRaw (H : AmHyps) {c : Ctx} {L : Limits} {es : List Entry} {Φ : Fram
     (cap : (ReqVal.list xs).cost + 64 ≤ 2^32) (named : (ReqVal.list xs).Named)
     (room : h.cells.val.length + 2*(ReqVal.list xs).cost + 8 < Usize.max) (small : CellsSmall h)
     (space : TypeSpace (gvrSup f i d lb e).ty) (cells : h.cells.val.length + 2*(ReqVal.list xs).cost ≤ visitCells)
+    (post : DoneStorage y.1 y.2)
     (call : reads_top_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
       ctx.request.entries ctx.request.first h m f i d lb e items e 0#usize = ok y) :
     ListRaw ctx h m (gvrSup f i d lb e) e items y := by
@@ -161,9 +162,11 @@ theorem listRaw (H : AmHyps) {c : Ctx} {L : Limits} {es : List Entry} {Φ : Fram
   have init : FirstSt ctx h xs xs.length h :=
     ⟨heapExtends_refl _,env.2.1.2.2.1,small,Nat.le_add_right _ _⟩
   refine ⟨xs,hit,cap,size,(historyOfCall (fun z : FirstCursor => z.2.val ≤ items.val.length ∧
-    FirstSt ctx h xs z.2.val z.1) (fun _ => True) (work := FirstWrites ctx m (gvrSup f i d lb e) e items xs)
-    call ⟨by simp,heapExtends_refl _,env.2.1.2.2.1,small,by simp [ReqVal.costs]⟩ ?_).1⟩
-  rintro ⟨heap,j⟩ ⟨le,st⟩ r body
+    FirstSt ctx h xs z.2.val z.1 ∧ loop (firstBody ctx m (gvrSup f i d lb e) e items) z = ok y) (fun _ => True) (work := FirstWrites ctx m (gvrSup f i d lb e) e items xs)
+    call ⟨by simp,⟨heapExtends_refl _,env.2.1.2.2.1,small,by simp [ReqVal.costs]⟩,call⟩ ?_).1⟩
+  rintro ⟨heap,j⟩ ⟨le,st,tail⟩ r body
+  change firstBody ctx m (gvrSup f i d lb e) e items (heap,j) = ok r at body
+  rw [Cursor.cursor_loop_eq,body,bind_ok] at tail
   dsimp only at le st
   dsimp only [firstBody,reads_top_loop0.body,gvrSup] at body
   dsimp only [FirstWrites]
@@ -186,7 +189,7 @@ theorem listRaw (H : AmHyps) {c : Ctx} {L : Limits} {es : List Entry} {Φ : Fram
       have succ : k.val = j.val+1 := by simpa using (usize_add_eq_ok.mp inc).2
       refine ⟨⟨le,u,x,_,hv,pos,hx,raw,k,rfl,succ⟩,?_⟩
       simp only [succ]
-      exact ⟨lt,next⟩
+      exact ⟨lt,next,tail⟩
   · have last : j.val = items.val.length := by scalar_tac
     rw [ite_eq_right (by omega)]
     rw [last,count] at st
@@ -197,19 +200,21 @@ theorem listRaw (H : AmHyps) {c : Ctx} {L : Limits} {es : List Entry} {Φ : Fram
     have len := endState.2.2.2
     have beginLen := st.2.2.2
     simp only [List.take_length] at len beginLen
-    have fin := listFinish (work.2.2.1.le.trans size) (Encode.usize_max_64 env.2.2.1.1.1)
-      endState.2.1 endState.2.2.1 (by dsimp only; omega) body
-    refine ⟨⟨le,_,work,body,fin⟩,?_⟩
-    unfold gvrListFin at body
-    obtain ⟨⟨strict,h2⟩,-,body⟩ := (bind_eq_ok ..).mp body
-    simp only [Std.uncurry_apply_pair] at body
-    cases strict with
-    | Violation => cases Result.ok_injective body; trivial
-    | Values =>
-      obtain ⟨⟨h3,ts⟩,-,body⟩ := (bind_eq_ok ..).mp body
+    have stop : r = .done y := by
+      unfold gvrListFin at body
+      obtain ⟨⟨strict,h2⟩,-,body⟩ := (bind_eq_ok ..).mp body
       simp only [Std.uncurry_apply_pair] at body
-      obtain ⟨⟨val,h4⟩,-,body⟩ := (bind_eq_ok ..).mp body
-      cases Result.ok_injective body
-      trivial
+      cases strict with
+      | Violation => cases Result.ok_injective body; cases Result.ok_injective tail; rfl
+      | Values =>
+        obtain ⟨⟨h3,ts⟩,-,body⟩ := (bind_eq_ok ..).mp body
+        obtain ⟨⟨val,h4⟩,-,body⟩ := (bind_eq_ok ..).mp body
+        cases Result.ok_injective body
+        cases Result.ok_injective tail
+        rfl
+    subst r
+    have fin := listFinish (work.2.2.1.le.trans size) (Encode.usize_max_64 env.2.2.1.1.1)
+      endState.2.1 endState.2.2.1 (by dsimp only; omega) post body
+    exact ⟨⟨le,_,work,body,y,rfl,fin⟩,trivial⟩
 
 end Lemma.Machine.GlobalBytes

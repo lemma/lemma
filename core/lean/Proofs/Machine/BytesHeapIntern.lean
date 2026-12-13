@@ -22,13 +22,18 @@ def InternPath (h : Heap) (d : Draft) (i : Usize) (hv : Heap) :=
       ∃ hash k tag, hash_draft d = ok hash ∧ empty_slot placed.index.slots.deref hash = ok k ∧
         i + 1#usize = ok tag ∧ hv.index.slots = placed.index.slots.set k tag))
 
-theorem internPath {h hv : Heap} {d i} (call : h.intern d = ok (i,hv))
-    (room : StoreBytes hv) (space : ShapeSpace d) : InternPath h d i hv := by
+/-- A scalar placement can discharge the payload obligation directly.
+It still pays for the actual cell push and any index rebuild. -/
+theorem internPathOf {h hv : Heap} {d i} (call : h.intern d = ok (i,hv))
+    (fitCells : VecFits hv.cells.val.length cellBytes)
+    (payload : (StoreBytes hv ∧ ShapeSpace d) ∨
+      ∀ {before : Heap} {c placed}, before.place d = ok (c,placed) → PlacePath before placed d) :
+    InternPath h d i hv := by
   refine ⟨call,?_⟩
   rcases Replay.intern_ok_shape call with hit | ⟨miss,len,fit⟩
   · exact .inl hit
   have cap : h.cells.val.length+1 ≤ 2^56 := by
-    have := room.cells
+    have := fitCells
     unfold VecFits cellBytes isizeMax at this
     omega
   unfold Heap.intern at call
@@ -58,13 +63,20 @@ theorem internPath {h hv : Heap} {d i} (call : h.intern d = ok (i,hv))
   obtain ⟨old,-,edit⟩ := (bind_eq_ok ..).mp edit
   cases Result.ok_injective edit
   cases Result.ok_injective call
-  have pre : StoreBytes placed := by
+  have path : PlacePath before placed d := by
+    rcases payload with ⟨room,space⟩ | direct
+    case inr => exact direct make
+    apply placePath make space
     have earlier : placed.cells.val.length ≤ cells.val.length := by simp [Replay.vec_push_ok_val push]
     exact ⟨VecFits.mono room.cells earlier le_rfl,room.ids,room.words,room.dims,room.rows,room.args,
       room.enclosings,room.types⟩
-  exact .inr ⟨miss,fit,before,c,placed,change.1,make,placePath make space pre,
-    (Replay.place_ok_cells make).trans change.2,push,len,pushRoom room.cells (by decide),
+  exact .inr ⟨miss,fit,before,c,placed,change.1,make,path,
+    (Replay.place_ok_cells make).trans change.2,push,len,pushRoom fitCells (by decide),
     hash,k,tag,hashEq,slot,add,rfl⟩
+
+theorem internPath {h hv : Heap} {d i} (call : h.intern d = ok (i,hv))
+    (room : StoreBytes hv) (space : ShapeSpace d) : InternPath h d i hv := by
+  exact internPathOf call room.cells (.inl ⟨room,space⟩)
 
 /-- All intern results in the prefix, including results before later
 slot replacements. Only a Shape draft needs the represented type bound. -/

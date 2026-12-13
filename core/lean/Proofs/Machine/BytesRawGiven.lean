@@ -28,7 +28,7 @@ def TopRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
       | _,_ => False
     else WrongPath ctx h sup y
 
-theorem topRaw (H : AmHyps) {ctx h c L m es sup id Φ l T x y}
+theorem topRaw (H : AmHyps) {ctx h c L m es sup id Φ l T x} {y : SupplyResult}
     (env : StepEnvCore ctx h c L m es) (space : TypeSpace (sup : Sup).ty)
     (pd : PendingOk c (Memo.ofEntries es))
     (mem : ∃ D md, c.prog.definitions[(Φ : Frame).instance.definition]? = some D ∧ D.member l = some md)
@@ -36,6 +36,7 @@ theorem topRaw (H : AmHyps) {ctx h c L m es sup id Φ l T x y}
     (val : ReqValRep ctx.request.values.val h (id : Usize).val x) (dim : GvDimTy T)
     (cap : x.cost + 64 ≤ 2^32) (named : x.Named) (room : h.cells.val.length + 2*x.cost + 8 < Usize.max)
     (small : CellsSmall h) (cells : h.cells.val.length + 2*x.cost ≤ visitCells)
+    (post : DoneStorage y.1 y.2)
     (call : reads_top ctx h m sup id 0#usize = ok y) :
     TopRaw ctx h m sup id y := by
   obtain ⟨s,hv⟩ := y
@@ -75,7 +76,7 @@ theorem topRaw (H : AmHyps) {ctx h c L m es sup id Φ l T x y}
           rw [slot] at get
           obtain rfl := Option.some.inj get
           simp only [copy_elem_ok,bind_ok] at call
-          exact listRaw H env pd sz mem rep el dim hit cap named room small space cells call
+          exact listRaw H env pd sz mem rep el dim hit cap named room small space cells post call
       | rowsInst =>
         cases val with
         | @rows idx n count get hn =>
@@ -88,7 +89,7 @@ theorem topRaw (H : AmHyps) {ctx h c L m es sup id Φ l T x y}
             dsimp only at call
             obtain ⟨u,first,run⟩ := (bind_eq_ok ..).mp call
             have pos := QueryCanon.vec_index_eq_ok first
-            exact ⟨u,by simpa using pos,rowsRaw (by omega) run⟩
+            exact ⟨u,by simpa using pos,rowsRaw (by omega) env.2.1.2.2.1 (Encode.usize_max_64 env.2.2.1.1.1) post run⟩
           | _ => exact el.elim
       | rowsRow =>
         cases val with
@@ -98,7 +99,7 @@ theorem topRaw (H : AmHyps) {ctx h c L m es sup id Φ l T x y}
           simp only [ReqVal.cost] at cap
           have eq := hn.1
           cases e with
-          | Row => exact rowsRaw (by omega) call
+          | Row => exact rowsRaw (by omega) env.2.1.2.2.1 (Encode.usize_max_64 env.2.2.1.1.1) post call
           | _ => exact el.elim
     | _ => exact rel.elim
   | Keyed =>
@@ -126,8 +127,9 @@ def GivenRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Mem
             ctx.member d u = ok (some md) ∧ TypeSpace md.ty ∧ TypeCopy md.ty ∧
             TopRaw ctx h1 m ⟨p.frame,inst,d,u,md.ty⟩ id y
 
-theorem givenRaw {ctx h m p u fb y} (ready : QueryAStep.GivenReady ctx p h m u)
+theorem givenRaw {ctx h m p u fb} {y : SupplyResult} (ready : QueryAStep.GivenReady ctx p h m u)
     (cells : 96 * h.cells.val.length ≤ 2^61)
+    (post : DoneStorage y.1 y.2)
     (call : step_given ctx h m p u fb 0#usize = ok y) : GivenRaw ctx h m p u fb y := by
   obtain ⟨c,L,es,Φ,l,env,pd,frame,label⟩ := ready
   have small := env.cellsSmall
@@ -217,6 +219,6 @@ theorem givenRaw {ctx h m p u fb y} (ready : QueryAStep.GivenReady ctx p h m u)
           gvPathReadGrow_proof gvPathSegments_proof gvApplication_proof,
           gvSizePlaces_proof,gvSuppliedOut_proof,gvFactorsDim_proof,Lists.gvRaise_proof,gvSizeSmall_proof⟩
         exact topRaw H (gv_stepEnv_ext core ext wf1) ty pd ⟨D,decl,hd,hm⟩ sup val dim cap named
-          (by omega) small1 (by unfold visitCells; omega) call
+          (by omega) small1 (by unfold visitCells; omega) post call
 
 end Lemma.Machine.GlobalBytes

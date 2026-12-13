@@ -16,6 +16,37 @@ open Lemma.Ir
 abbrev argumentBody (f : Usize) (args : Slice ir.program.Argument) (z : BuilderState eval.heap.Arg) :=
   step_apply_loop1.body f args z.1 z.2.1 z.2.2
 
+abbrev positionBody (ps : alloc.vec.Vec Usize) (z : eval.heap.Heap × Usize × Usize) :=
+  step_apply_loop0.body ps z.1 z.2.1 z.2.2
+
+def PositionWrites (h : eval.heap.Heap) (path : Usize) (ps : alloc.vec.Vec Usize)
+    (hv : eval.heap.Heap) (last : Usize) :=
+  History (positionBody ps) (fun z r => match r with
+    | .cont (heap,id,_) => ∃ j, ps.val[z.2.2.val]? = some j ∧
+        DraftCall z.1 (.PathPush z.2.1 (.Position j)) id heap
+    | .done y => y = (z.1,z.2.1)) (h,path,0#usize) (hv,last)
+
+theorem positionWrites {h path ps hv last}
+    (call : step_apply_loop0 h path ps 0#usize = ok (hv,last)) :
+    StoreRun h hv (PositionWrites h path ps hv last) := by
+  unfold PositionWrites
+  refine StoreRun.iterate Prod.fst Prod.fst call ?_
+  rintro ⟨heap,base,i⟩ r body
+  dsimp only [positionBody,step_apply_loop0.body] at body
+  split at body
+  · obtain ⟨j,get,body⟩ := (bind_eq_ok ..).mp body
+    obtain ⟨⟨id,h1⟩,put,body⟩ := (bind_eq_ok ..).mp body
+    obtain ⟨k,-,body⟩ := (bind_eq_ok ..).mp body
+    cases Result.ok_injective body
+    unfold eval.cells.path_push at put
+    exact (StoreRun.intern put).map fun work => ⟨j,QueryCanon.vec_index_eq_ok get,work⟩
+  cases Result.ok_injective body
+  exact .same rfl
+
+def ArgumentWrite (f : Usize) (args : Slice ir.program.Argument) : BuilderWrite eval.heap.Arg :=
+  fun h i a hv => ∃ arg, args.index_usize i = ok arg ∧ a.label = arg.label ∧
+    DraftCall h (.Pending arg.expr f) a.thunk hv
+
 def ApplicationRaw (h : eval.heap.Heap) (p : eval.outcome.Place) (f n : Usize)
     (args : Slice ir.program.Argument) (s : eval.outcome.Stepped) (hv : eval.heap.Heap) :=
   ∃ inst base path h1 bs ps h2 last h3 asv made h4 id,
@@ -24,7 +55,9 @@ def ApplicationRaw (h : eval.heap.Heap) (p : eval.outcome.Place) (f n : Usize)
     eval.cells.frame_binds h1 p.frame = ok bs ∧ PushRoom bs.val.length bindBytes ∧
     eval.cells.frame_positions h1 p.frame = ok ps ∧ ps.val.length = bs.val.length ∧
     PushRoom ps.val.length idBytes ∧ step_apply_loop0 h1 path ps 0#usize = ok (h2,last) ∧
-    BuilderPath (argumentBody p.frame args) args.val.length argBytes h2 (alloc.vec.Vec.new _) (h3,asv) ∧
+    PositionWrites h1 path ps h2 last ∧
+    BuilderPath (argumentBody p.frame args) args.val.length argBytes h2 (alloc.vec.Vec.new _) (h3,asv)
+      (ArgumentWrite p.frame args) ∧
     DraftCall h3 (.Instance f last asv.deref) made h4 ∧ DraftCall h4 (.Inst made) id hv ∧
     s = .Done (alloc.vec.Vec.new _) (.Val id)
 
@@ -79,20 +112,28 @@ theorem applicationRaw {h p f n args s hv nodes Φ nl ars}
   have im := Replay.intern_ok_light (Replay.lightInv_of_wf g3.2.1) make ((Replay.intern_ok_len put).trans_lt room)
   have iv := Replay.intern_ok_light (Replay.lightInv_of_internLight im) put room
   have ext := heapExtends_trans g2.1 (heapExtends_trans g3.1 (heapExtends_trans im.1 iv.1))
+  have mid := heapExtends_trans im.1 iv.1
+  have positionsPaid := ((positionWrites walk).extend (Replay.lightInv_of_wf g1.2.1)
+    (Replay.wf_room g2.2.1)).2.2 (heapExtends_trans g3.1 mid) bytes
   refine ⟨inst,base,path,h1,bs,ps,h2,last,h3,asv,made,h4,id,read,get,
     draftCall start (storePrefix ext bytes),binds,pushRoom (by unfold VecFits bindBytes isizeMax; omega)
       (by decide),positions,count,pushRoom (by unfold VecFits idBytes isizeMax; omega) (by decide),
-    walk,builderPath (by simp; omega) (by decide) build ?_,draftCall make (storePrefix iv.1 bytes),
+    walk,positionsPaid,?_,draftCall make (storePrefix iv.1 bytes),
     draftCall put (storePrefix (heapExtends_refl _) bytes),rfl⟩
+  refine ((builderPath (body := argumentBody p.frame args) (n := args.val.length)
+    (ArgumentWrite p.frame args) (by simp; omega) (show argBytes ≤ 40 by decide) build ?_).2.extend
+    (Replay.lightInv_of_wf g2.2.1) (Replay.wf_room g3.2.1)).2.2 mid bytes
   intro x u i r body
   dsimp only [argumentBody,step_apply_loop1.body] at body
   split at body
-  · obtain ⟨a,-,body⟩ := (bind_eq_ok ..).mp body
-    obtain ⟨⟨t,h6⟩,-,body⟩ := (bind_eq_ok ..).mp body
+  · obtain ⟨a,atArg,body⟩ := (bind_eq_ok ..).mp body
+    obtain ⟨⟨t,h6⟩,putArg,body⟩ := (bind_eq_ok ..).mp body
     obtain ⟨w,push,body⟩ := (bind_eq_ok ..).mp body
     obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
     cases Result.ok_injective body
-    exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push⟩
+    unfold eval.cells.thunk_pending at putArg
+    exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push,
+      (StoreRun.intern putArg).map fun paid => ⟨a,atArg,rfl,paid⟩⟩
   cases Result.ok_injective body
   exact ⟨by scalar_tac,rfl⟩
 

@@ -15,15 +15,19 @@ abbrev leftBody (vs : Slice Usize) (n : Usize) (z : ThunkCursor) :=
 abbrev rightBody (vs : Slice Usize) (n : Usize) (z : ThunkCursor) :=
   append_out_loop1.body vs n z.1 z.2.1 z.2.2
 
+def AppendWrite (vs : Slice Usize) (side : Usize) : BuilderWrite Usize :=
+  fun h i t hv => ∃ v, vs.index_usize side = ok v ∧ ElementWrites h v i t hv
+
 def ListAppendPath (h : eval.heap.Heap) (vs : Slice Usize) (o : eval.outcome.Outcome) (hv : eval.heap.Heap) :=
   append_out h vs = ok (some o,hv) ∧ ∃ a b m n h1 u h2 w id,
     vs.index_usize 0#usize = ok a ∧ vs.index_usize 1#usize = ok b ∧
     eval.cells.list_len h a = ok (some m) ∧ eval.cells.list_len h b = ok (some n) ∧
-    ThunkPath (leftBody vs m) m.val h (h1,u) ∧
-    BuilderPath (rightBody vs n) n.val idBytes h1 u (h2,w) ∧
+    ThunkPath (leftBody vs m) m.val h (h1,u) (AppendWrite vs 0#usize) ∧
+    BuilderPath (rightBody vs n) n.val idBytes h1 u (h2,w) (AppendWrite vs 1#usize) ∧
     w.val.length = m.val + n.val ∧ DraftCall h2 (.List w.deref) id hv ∧ o = .Val id
 
-theorem listAppendPath {h vs o hv} (small : CellsSmall h) (bytes : HeapBytes hv)
+theorem listAppendPath {h vs o hv nodes} (wf : WfHeap nodes h) (word : Usize.max = 2^64-1)
+    (small : CellsSmall h) (bytes : HeapBytes hv)
     (call : append_out h vs = ok (some o,hv)) : ListAppendPath h vs o hv := by
   refine ⟨call,?_⟩
   dsimp only [append_out] at call
@@ -43,75 +47,87 @@ theorem listAppendPath {h vs o hv} (small : CellsSmall h) (bytes : HeapBytes hv)
   cases Result.ok_injective call
   have lm := listSize small la
   have ln := listSize small lb
-  have first : ThunkPath (leftBody vs m) m.val h (h1,u) := by
-    refine thunkPath lm left ?_
+  have first : u.val.length = m.val ∧ StoreRun h h1
+      (ThunkPath (leftBody vs m) m.val h (h1,u) (AppendWrite vs 0#usize)) := by
+    refine thunkPath (body := leftBody vs m) (AppendWrite vs 0#usize) lm left ?_
     intro x v i r body
     dsimp only [leftBody,append_out_loop0.body] at body
     split at body
-    · obtain ⟨y,-,body⟩ := (bind_eq_ok ..).mp body
-      obtain ⟨⟨t,h4⟩,-,body⟩ := (bind_eq_ok ..).mp body
+    · obtain ⟨y,get,body⟩ := (bind_eq_ok ..).mp body
+      obtain ⟨⟨t,h4⟩,elt,body⟩ := (bind_eq_ok ..).mp body
       obtain ⟨z,push,body⟩ := (bind_eq_ok ..).mp body
       obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
       cases Result.ok_injective body
-      exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push⟩
+      exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push,
+        (elementWrites elt).map fun paid => ⟨y,get,paid⟩⟩
     cases Result.ok_injective body
     exact ⟨by scalar_tac,rfl⟩
-  have len : u.val.length = m.val := first.2.1
-  have last : BuilderPath (rightBody vs n) n.val idBytes h1 u (h2,w) := by
-    refine builderPath (by omega) (by decide) right ?_
+  have last : w.val.length = u.val.length + n.val ∧ StoreRun h1 h2
+      (BuilderPath (rightBody vs n) n.val idBytes h1 u (h2,w) (AppendWrite vs 1#usize)) := by
+    refine builderPath (body := rightBody vs n) (n := n.val) (AppendWrite vs 1#usize)
+      (by rw [first.1]; omega) (by decide) right ?_
     intro x v i r body
     dsimp only [rightBody,append_out_loop1.body] at body
     split at body
-    · obtain ⟨y,-,body⟩ := (bind_eq_ok ..).mp body
-      obtain ⟨⟨t,h4⟩,-,body⟩ := (bind_eq_ok ..).mp body
+    · obtain ⟨y,get,body⟩ := (bind_eq_ok ..).mp body
+      obtain ⟨⟨t,h4⟩,elt,body⟩ := (bind_eq_ok ..).mp body
       obtain ⟨z,push,body⟩ := (bind_eq_ok ..).mp body
       obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
       cases Result.ok_injective body
-      exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push⟩
+      exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push,
+        (elementWrites elt).map fun paid => ⟨y,get,paid⟩⟩
     cases Result.ok_injective body
     exact ⟨by scalar_tac,rfl⟩
-  exact ⟨a,b,m,n,h1,u,h2,w,id,ia,ib,la,lb,first,last,by rw [← len]; exact last.2.1,
-    draftCall put (storePrefix (heapExtends_refl _) bytes),rfl⟩
+  obtain ⟨one,two,done⟩ := (first.2.join (last.2.join (.intern put) And.intro) And.intro).paid wf word bytes
+  exact ⟨a,b,m,n,h1,u,h2,w,id,ia,ib,la,lb,one,two,by rw [last.1,first.1],done,rfl⟩
 
 abbrev takeBody (v wanted n : Usize) (z : ThunkCursor) :=
   eval.cells.as_list_prefix_loop.body v wanted n z.1 z.2.1 z.2.2
 
+def TakeWrites (v wanted n : Usize) (z : ThunkCursor)
+    (r : ControlFlow ThunkCursor (alloc.vec.Vec Usize × eval.heap.Heap)) :=
+  z.2.1.val.length = z.2.2.val ∧ z.2.2.val ≤ min wanted.val n.val ∧
+  GraphRoom z.2.1.val.length idBytes ∧ match r with
+    | .cont (heap,w,_) => ∃ t, z.2.1.push t = ok w ∧ ElementWrites z.1 v z.2.2 t heap
+    | .done y => y = (z.2.1,z.1)
+
 def TakePath (h : eval.heap.Heap) (v wanted n : Usize) (o : eval.outcome.Outcome) (hv : eval.heap.Heap) :=
   ∃ ts h1 id, eval.cells.as_list_prefix h v wanted = ok (ts,h1) ∧
-    History (takeBody v wanted n) (fun z _ => z.2.1.val.length = z.2.2.val ∧
-      z.2.2.val ≤ min wanted.val n.val ∧ GraphRoom z.2.1.val.length idBytes)
-      (h,alloc.vec.Vec.new _,0#usize) (ts,h1) ∧
+    History (takeBody v wanted n) (TakeWrites v wanted n) (h,alloc.vec.Vec.new _,0#usize) (ts,h1) ∧
     ts.val.length = min wanted.val n.val ∧ DraftCall h1 (.List ts.deref) id hv ∧ o = .Val id
 
-theorem takePath {h v wanted n ts h1 id hv} (small : CellsSmall h) (bytes : HeapBytes hv)
+theorem takePath {h v wanted n ts h1 id hv nodes} (wf : WfHeap nodes h) (post : WfHeap nodes hv)
+    (small : CellsSmall h) (bytes : HeapBytes hv)
     (len : eval.cells.list_len h v = ok (some n)) (read : eval.cells.as_list_prefix h v wanted = ok (ts,h1))
     (put : h1.intern (.List ts.deref) = ok (id,hv)) : TakePath h v wanted n (.Val id) hv := by
   have cap := listSize small len
   have run := read
   simp only [eval.cells.as_list_prefix,len,bind_ok] at run
-  have path : History (takeBody v wanted n) (fun z _ => z.2.1.val.length = z.2.2.val ∧
-      z.2.2.val ≤ min wanted.val n.val ∧ GraphRoom z.2.1.val.length idBytes)
-      (h,alloc.vec.Vec.new _,0#usize) (ts,h1) ∧ ts.val.length = min wanted.val n.val := by
-    refine historyOfCall (fun z => z.2.1.val.length = z.2.2.val ∧ z.2.2.val ≤ min wanted.val n.val)
+  have path : StoreRun h h1 (History (takeBody v wanted n) (TakeWrites v wanted n)
+      (h,alloc.vec.Vec.new _,0#usize) (ts,h1)) ∧ ts.val.length = min wanted.val n.val := by
+    refine StoreRun.history Prod.fst Prod.snd
+      (fun z => z.2.1.val.length = z.2.2.val ∧ z.2.2.val ≤ min wanted.val n.val)
       (fun y => y.1.val.length = min wanted.val n.val) run (by simp) ?_
     rintro ⟨x,u,i⟩ ⟨count,le⟩ r body
     dsimp only at count le
-    refine ⟨⟨count,le,rawRoom (by dsimp only; omega) (by decide)⟩,?_⟩
+    have room := rawRoom (show u.val.length ≤ 2^30 by omega) (show idBytes ≤ 16 by decide)
     dsimp only [takeBody,eval.cells.as_list_prefix_loop.body] at body
     split at body
     · split at body
-      · obtain ⟨⟨t,h2⟩,-,body⟩ := (bind_eq_ok ..).mp body
+      · obtain ⟨⟨t,h2⟩,elt,body⟩ := (bind_eq_ok ..).mp body
         obtain ⟨w,push,body⟩ := (bind_eq_ok ..).mp body
         obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
         cases Result.ok_injective body
         have step : j.val = i.val+1 := by simpa using (usize_add_eq_ok.mp inc).2
+        refine ⟨(elementWrites elt).map fun paid => ⟨count,le,room,t,push,paid⟩,?_⟩
         simp only [Replay.vec_push_ok_val push,List.length_append,List.length_singleton]
         scalar_tac
       cases Result.ok_injective body
-      scalar_tac
+      exact ⟨.same ⟨count,le,room,rfl⟩,by scalar_tac⟩
     cases Result.ok_injective body
-    scalar_tac
-  exact ⟨ts,h1,id,read,path.1,path.2,draftCall put (storePrefix (heapExtends_refl _) bytes),rfl⟩
+    exact ⟨.same ⟨count,le,room,rfl⟩,by scalar_tac⟩
+  obtain ⟨work,done⟩ := (path.1.join (.intern put) And.intro).finish wf (Replay.wf_room post) bytes
+  exact ⟨ts,h1,id,read,work,path.2,done,rfl⟩
 
 def TopPath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize) (vs : Slice Usize)
     (o : eval.outcome.Outcome) (hv : eval.heap.Heap) :=
@@ -151,6 +167,6 @@ theorem topPath {ctx h f vs o hv nodes} (wf : WfHeap nodes h) (small : CellsSmal
     obtain ⟨⟨ts,h1⟩,take,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨⟨x,h2⟩,put,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
-    exact takePath small bytes lc take put
+    exact takePath wf post small bytes lc take put
 
 end Lemma.Machine.GlobalBytes

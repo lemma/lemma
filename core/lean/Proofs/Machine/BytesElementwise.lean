@@ -129,7 +129,9 @@ theorem elementwiseRun (word : Usize.max = 2^64-1) {P : Program} {A A' N}
   obtain ⟨⟨answer,more⟩,need,-,-,-,-,ready,-⟩ := spec_imp_exists
     (need_in_order_spec E.hn grew.2.1 given slice freshMore
       (by rw [elementPlaces_length]; simp [freshMore]; omega))
-  refine ⟨tv,ps,hv,answer,more,elementVectors val list cap make,need,
+  refine ⟨tv,ps,hv,answer,more,elementVectors val list cap E.hw grew.2.1
+      (heapBytes_of_cells grew.2.1 (grew.2.2.2 room.2)
+        (VecFits.mono (ledgerIndexFits plan) (by have := grew.2.2.1; omega) le_rfl)) make,need,
     needOrdered (by rw [QueryAStep.deref_val]; exact len) need,?_⟩
   simp only [elementwise,atOf,make,bind_ok,need,Std.uncurry_apply_pair] at call
   cases answer with

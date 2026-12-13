@@ -1,6 +1,7 @@
 module
 public import Proofs.Machine.BytesDepth
 public import Proofs.Machine.BytesRawStep
+public import Proofs.Machine.BytesWitnessStores
 
 /-! A visit includes the actual result of step, including the depth test,
 the missing-table hit, the transient witnesses and the backtracking call. -/
@@ -73,6 +74,7 @@ inductive SearchMove (look : Look) (p : eval.outcome.Place) (mode : Mode) :
       eval.steps.step look.ctx h m p 0#usize = ok (.Need q k,h') →
       RawWork look.ctx h m p (.Need q k) h' →
       look.reps.rep q = ok (some r) → witnesses look.ctx h' q r mode = ok (ws,h'') →
+      WitnessWrites look.ctx h' q r mode h'' →
       ws.val.length = 0 → GraphRoom ws.val.length outcomeBytes →
       c.advance m = ok (b,c',m') →
       SearchMove look p mode (h,dt,m,c,g,v,t,true) (h'',dt,m',c',g,v,t,b)
@@ -80,6 +82,7 @@ inductive SearchMove (look : Look) (p : eval.outcome.Place) (mode : Mode) :
       eval.steps.step look.ctx h m p 0#usize = ok (.Need q k,h') →
       RawWork look.ctx h m p (.Need q k) h' →
       look.reps.rep q = ok (some r) → witnesses look.ctx h' q r mode = ok (ws,h'') →
+      WitnessWrites look.ctx h' q r mode h'' →
       ws.val.length ≠ 0 → GraphRoom ws.val.length outcomeBytes →
       c.open m q ws.deref = ok (c',m') → c'.pool.val = c.pool.val ++ ws.val →
       SearchMove look p mode (h,dt,m,c,g,v,t,true) (h'',dt,m',c',g,v,t,true)
@@ -110,15 +113,18 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
     simp only [searchBodyAt,search_loop1.body,↓reduceIte] at call
     obtain ⟨⟨step,h'⟩,raw,call⟩ := (bind_eq_ok ..).mp call
     simp only [Std.uncurry_apply_pair] at call
-    have built := fun (post : ∀ v o, step = eval.outcome.Stepped.Done v o →
-        WfHeap L.nodes h' ∧ h'.cells.val.length ≤ 2^56 ∧ HeapBytes h') =>
-      rawWork site.1 site.2.1 H.nodes word inv.2.1 inv.2.2.1 startRoom.cellBudget post raw (by
-      intro n pos
-      obtain ⟨ext,wf,small,-,live,-⟩ := inv
-      obtain ⟨frames,fs,rep,-,grow⟩ := live rfl
-      obtain ⟨-,-,memo,nd,⟨-,rank,-⟩,-⟩ := live_facts H.wit rep
-      exact site.2.2 n pos fs h m rep.2.2.2.1 ext wf small
-        (cells_le_lim H.room rank.le (grow_mono_c grow (C.room _ rank.le))) memo nd)
+    have ext := inv.1
+    have wf := inv.2.1
+    have small := inv.2.2.1
+    have live := inv.2.2.2.2.1
+    obtain ⟨frames,fs,rep,-,grow⟩ := live rfl
+    obtain ⟨-,-,memo,nd,⟨-,rank,-⟩,-⟩ := live_facts H.wit rep
+    have size := cells_le_lim H.room rank.le (grow_mono_c grow (C.room _ rank.le))
+    obtain ⟨res,heap,run,-,valid,small',-⟩ := H.node fs h m rep.2.2.2.1 ext wf small size memo nd
+    cases Result.ok_injective (run.symm.trans raw)
+    have built (cap : 96 * h'.cells.val.length ≤ 2^61) (bytes : HeapBytes h') :=
+      rawWork site.1 site.2.1 H.nodes word wf small startRoom.cellBudget valid bytes
+        (by omega) raw (fun n pos => site.2.2 n pos fs h m rep.2.2.2.1 ext wf small size memo nd)
     cases step with
     | Done rs o =>
       obtain ⟨⟨h2,d2,m2,c2,g2,v2,t2,leaf⟩,action,call⟩ := (bind_eq_ok ..).mp call
@@ -129,13 +135,12 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
       obtain ⟨⟨b,c',m'⟩,back,call⟩ := (bind_eq_ok ..).mp call
       cases Result.ok_injective call
       obtain ⟨done,depth,work⟩ := rawDone word H C leaves inv raw
-      have builtDone := built (fun _ _ _ => ⟨postInv.2.1,endRoom.cells.trans (by decide),endRoom.heap.heap⟩)
+      have builtDone := built endRoom.cellBudget endRoom.heap.heap
       refine .gather raw builtDone done within (depth endRoom.cells _ _ within) add ?_ back
       intro kept
       rw [ite_eq_left kept] at add
       exact work endRoom.cells _ add
     | Need q k =>
-      have built := built (by intro v o eq; cases eq)
       obtain ⟨⟨h2,d2,m2,c2,g2,v2,t2,leaf⟩,action,call⟩ := (bind_eq_ok ..).mp call
       obtain ⟨rep,get,action⟩ := (bind_eq_ok ..).mp action
       obtain ⟨⟨hh,mm,cc,vv,tt,b⟩,part,action⟩ := (bind_eq_ok ..).mp action
@@ -148,10 +153,16 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
         simp only [Std.uncurry_apply_pair,↓reduceIte] at call
         obtain ⟨⟨b,c',m'⟩,back,call⟩ := (bind_eq_ok ..).mp call
         cases Result.ok_injective call
-        exact .miss raw built get ins push back
+        exact .miss raw (built endRoom.cellBudget endRoom.heap.heap) get ins push back
       | some r =>
         obtain ⟨⟨ws,h''⟩,wit,part⟩ := (bind_eq_ok ..).mp part
         simp only [Std.uncurry_apply_pair,alloc.vec.Vec.is_empty,bind_ok] at part
+        have stores := witnessWrites valid wit
+        have paid (budget : 96 * h''.cells.val.length ≤ 2^61) (bytes : HeapBytes h'') :
+            RawWork look.ctx h m p (.Need q k) h' ∧ WitnessWrites look.ctx h' q r mode h'' := by
+          have le := stores.length
+          exact ⟨built (by omega) (visitBytes valid small' (by unfold visitCells; omega)),
+            stores.paid valid word bytes⟩
         by_cases empty : ws.length = 0
         · simp only [empty,decide_true,↓reduceIte,bind_ok,Std.uncurry_apply_pair] at part
           cases Result.ok_injective part
@@ -161,7 +172,8 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
           have room : GraphRoom ws.length outcomeBytes := by
             rw [empty]
             exact graphRoom (by unfold VecFits; decide) (by decide)
-          exact .empty raw built get wit empty room back
+          obtain ⟨work,paths⟩ := paid endRoom.cellBudget endRoom.heap.heap
+          exact .empty raw work get wit paths empty room back
         · simp only [empty,decide_false,Bool.false_eq_true,↓reduceIte] at part
           obtain ⟨⟨m',c'⟩,opening,part⟩ := (bind_eq_ok ..).mp part
           obtain ⟨⟨cc',mm'⟩,push,opening⟩ := (bind_eq_ok ..).mp opening
@@ -172,7 +184,8 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
           have copy := poolCopy push
           rw [QueryAStep.deref_val] at copy
           have fit := (endRoom.choices rfl).pool
-          refine .push raw built get wit empty (graphRoom (VecFits.mono fit ?_ le_rfl) (by decide)) push copy
+          obtain ⟨work,paths⟩ := paid endRoom.cellBudget endRoom.heap.heap
+          refine .push raw work get wit paths empty (graphRoom (VecFits.mono fit ?_ le_rfl) (by decide)) push copy
           dsimp only
           rw [copy,List.length_append]
           omega

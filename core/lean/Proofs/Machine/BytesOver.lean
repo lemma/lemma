@@ -73,7 +73,7 @@ theorem overRun (word : Usize.max = 2^64-1) {P : Program} {A A' N}
       obtain ⟨⟨ans,y,z⟩,find,call⟩ := (bind_eq_ok ..).mp call
       cases Result.ok_injective call
       exact ⟨_,_,.inr ⟨rfl,rfl,.inl ⟨slot,find,findRun (a := a) word B.hE E.hw E.hn B.hroom
-        (by omega) E.hrr storage place he val list start find⟩⟩⟩
+        (by omega) (VecFits.mono (ledgerIndexFits plan) (by omega) le_rfl) E.hrr storage place he val list start find⟩⟩⟩
   · obtain ⟨b,i,j,slot,expr⟩ : ∃ (b : Bool) (i j : Usize),
         a.ctx.program.exprs.nodes.val[a.place.expr.val]? = some (if b then .Any i j else .All i j) ∧
         ExprRep ctx.program.exprs.nodes.val j.val e := by
@@ -92,7 +92,9 @@ theorem overRun (word : Usize.max = 2^64-1) {P : Program} {A A' N}
     have size : ps.deref.val.length = ts.length := by
       rw [QueryAStep.deref_val,places.length_eq,elementPlaces_length]
     have := grew.2.2.1
-    exact ⟨i,j,.inr ⟨rfl,rfl,.inr ⟨b,tv,ps,hv,slot,elementVectors val list cap make,scan,
+    exact ⟨i,j,.inr ⟨rfl,rfl,.inr ⟨b,tv,ps,hv,slot,elementVectors val list cap E.hw grew.2.1
+      (heapBytes_of_cells grew.2.1 (grew.2.2.2 B.hroom.2)
+        (VecFits.mono (ledgerIndexFits plan) (by have := grew.2.2.1; omega) le_rfl)) make,scan,
       junctionRun (look := a.look) word grew.2.1 (by omega) (start.extend grew.1)
         (by unfold graphLimit; omega) (by omega) (readRepsRep_mono grew.1 E.hrr) storage scan⟩⟩⟩
 

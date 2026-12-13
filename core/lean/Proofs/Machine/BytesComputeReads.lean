@@ -83,8 +83,8 @@ theorem builtRepOfRetained {r} (sets : RepSets Retained r) : RepSets Built r := 
   | Single => trivial
   | Plain | Top => exact ⟨retainedBuilt sets.1,retainedBuilt sets.2.1,retainedBuilt sets.2.2⟩
 
-theorem ruleBuilt {givenWork p step a z b y e} (prior : RuleStorage z)
-    (call : RuleCall givenWork p step a z b y e) :
+theorem ruleBuilt {C p step a z b y e} (prior : RuleStorage z)
+    (call : RuleCall C p step a z b y e) :
     RepSets Built y.rep ∧ Built y.reads ∧ Creator.BuiltElems y.el := by
   obtain ⟨-,sets,d,el,fam⟩ := prior
   have rep := builtRepOfRetained sets
@@ -92,15 +92,15 @@ theorem ruleBuilt {givenWork p step a z b y e} (prior : RuleStorage z)
   have elems : Creator.BuiltElems z.el := ⟨retainedBuilt el,retainedBuilt fam⟩
   cases call with
   | given run _ => exact Creator.given_rules rep reads elems _ run
-  | element run =>
+  | element run _ =>
     have made := Creator.element_rules rep reads _ run
     exact ⟨made.1,made.2,elems⟩
-  | pick run =>
+  | pick run _ =>
     have made := Creator.pick_rules rep reads _ run
     exact ⟨made.1,made.2,elems⟩
-  | body run => exact Creator.body_rules rep reads elems _ run
-  | key run => exact ⟨rep,Creator.key_rules reads _ run,elems⟩
-  | elements run => exact ⟨rep,reads,Creator.elements elems _ run⟩
+  | body run _ => exact Creator.body_rules rep reads elems _ run
+  | key run _ => exact ⟨rep,Creator.key_rules reads _ run,elems⟩
+  | elements run _ => exact ⟨rep,reads,Creator.elements elems _ run⟩
 
 end GlobalBytes
 end Lemma.Machine

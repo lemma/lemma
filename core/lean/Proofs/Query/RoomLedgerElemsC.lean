@@ -448,7 +448,9 @@ theorem member_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
     (hE : ThunksOf nodes heap el.elems E0) (hF : PlacesOf ps el.families F0)
     (hU : ∀ σ, MemTouch w π σ → σ ∈ U.places) {Dm : Nat} (hDm : MemDrLe w π Dm)
     (hu : u + Dm ≤ U.dr π0) (hroom : 4 * S P A N + 2 ≤ Usize.max) :
-    eval.query.world.World.member_elements W heap p reads el ⦃ q => ElemsPostL nodes P A N U heapB w
+    eval.query.world.World.member_elements W heap p reads el ⦃ q =>
+      ElemBudget P A N (fun C => MemberBuffers C W heap p reads el q) ∧
+      ElemsPostL nodes P A N U heapB w
       wid T rs π0 u Dm W heap ps (fun R => memberFin w R π rd) (fun R => memberSrc w R π rd) E0 F0
       (fun R σ => σ ∈ memberFin w R π rd) q ∧ ∀ out, WorldRep nodes q.2.2.1 q.2.1 w wid out T →
         ReadSlots nodes W.ctx w wid T (MemTouch w π) ps out ⦄ := by
@@ -456,7 +458,8 @@ theorem member_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
   obtain ⟨n, hn, hcase⟩ := projNode_of_expr hp.2
   rcases hcase with ⟨hk, hb⟩ | ⟨e, l, j, u', hk, hb, he, hl⟩
   · rw [member_elements_none (hN ▸ hn) hb, spec_ok]
-    refine ⟨⟨hcs, ps, u, by omega, ReadStep.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
+    refine ⟨fun _ _ _ => ⟨n,hN ▸ hn,by rw [hb]⟩,
+      ⟨hcs, ps, u, by omega, ReadStep.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
       fun e he => nomatch he⟩,fun out rep => ?_⟩
     · simp [memberFin_of_none hk]
     · exact thunksOf_iff hE fun t => by simp [memberSrc_of_none hk]
@@ -466,8 +469,8 @@ theorem member_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
   · rw [member_elements_some (hN ▸ hn) hb]
     unfold memCore
     have hp1 : PlaceRep nodes heap { p with expr := j } ⟨π.frame, e⟩ := ⟨hp.1, he⟩
-    step with rep_LF E h64 hf hwe hw hcs h hp1 (hU _ ⟨e, l, hk, Or.inl rfl⟩) hroom
-      as ⟨r, W1, heap1, hcs1, ps1, slots, hS1, hm1, hl1, hok1, herr1, _⟩
+    step with with_call (rep_source_L E h64 hf hwe hw hcs h hp1 (hU _ ⟨e, l, hk, Or.inl rfl⟩) hroom)
+      as ⟨r, W1, heap1,call,source, hcs1, ps1, slots, hS1, hm1, hl1, hok1, herr1, _⟩
     have fromOperand := slots.readSlots (S := MemTouch w π) ⟨e,l,hk,.inl rfl⟩
       hS1.ctx hS1.wf hl1.rep hl1.choose_spec.fams
     cases r with
@@ -475,7 +478,8 @@ theorem member_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
       obtain ⟨rfl, hu1⟩ := herr1 _ rfl
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      refine ⟨⟨hcs1, ps1, u, by omega, hS1, hl1, fun hc => by simp at hc, fun e2 he2 => ?_⟩,?_⟩
+      refine ⟨fun _ _ _ => ⟨n,hN ▸ hn,by rw [hb]; exact ⟨_,_,_,call,rfl⟩⟩,
+        ⟨hcs1, ps1, u, by omega, hS1, hl1, fun hc => by simp at hc, fun e2 he2 => ?_⟩,?_⟩
       swap
       · intro out rep
         obtain rfl := forall₂_placeRep_fun hl1.rep.table.1 rep.table.1
@@ -490,24 +494,24 @@ theorem member_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
       obtain ⟨a, hra, hFa⟩ := hok1 val rfl
       rw [branch_ok', bind_ok]
       dsimp only
-      step with insts_of_spec hra as ⟨js, hjs, hjl⟩
+      step with with_call (insts_of_spec hra) as ⟨js,copy,hjs, hjl⟩
       have hw1 : WfHeap nodes heap1 := hS1.1.wf
       have hr1 : WorldRep nodes heap1 W1 w wid ps1 T := hS1.1.rep
       have hex : ARec.Rep w ⟨π.frame, e⟩ a := finRec_exact hr1 hFa
-      refine spec_mono (mem_loop_L (rs := rs) (π0 := π0) (u0 := u)
+      refine spec_mono (with_call (mem_loop_L (rs := rs) (π0 := π0) (u0 := u)
         (c := ⟨T, W1, heap1, ps1, 0, ⟨π.frame, e⟩, a, a.rep.parts.insts, l, rd, E0, F0⟩)
         E h64 hf hwe hc (placesOf_mono hS1.1.pre hrd) hl hjs
         (fun J hJ σ hσ => hU σ ⟨e, l, hk, Or.inr ⟨a, hex, J, hJ, hσ⟩⟩)
         ((Nat.add_le_add_left (hDm e l a hk hex (repRep_insts_nodup hw1 hra)) u).trans hu) hroom
         (W1, heap1, el, 0#usize) ⟨ps1, ReadStep.refl hw1 hr1, Nat.zero_le _, hcs1,
-          by simpa [memC] using hl1, hFa, (fun _ m => .inl m), fun ρ hρ => ?_, ?_, ?_⟩) ?_
+          by simpa [memC] using hl1, hFa, (fun _ m => .inl m), fun ρ hρ => ?_, ?_, ?_⟩)) ?_
       · obtain ⟨J, hJ, -⟩ := hρ
         simp at hJ
       · refine thunksOf_iff (thunksOf_mono hS1.1.ext hE) fun t => ?_
         simp [MemAt]
       · refine placesOf_iff (placesOf_mono hS1.1.pre hF) fun σ => ?_
         simp [MemAt]
-      · rintro q ⟨hcs', ps', u', hu', hS, hl', hFa', pending, hok, herr⟩
+      · rintro q ⟨loopCall,hcs', ps', u', hu', hS, hl', hFa', pending, hok, herr⟩
         have hRa : recOf nodes q.2.1 q.2.2.1 ps' ⟨π.frame, e⟩ = a :=
           recOf_eq hS.1.rep.table.2.1 hFa'
         have hsrc : ∀ σ, σ ∈ memberSrc w (recOf nodes q.2.1 q.2.2.1 ps') π rd ↔
@@ -523,7 +527,13 @@ theorem member_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
             exact ⟨⟨J, hJ, h1⟩, h2⟩
         have hfin := memberFin_of_kind (w := w) (R := recOf nodes q.2.1 q.2.2.1 ps') (rd := rd) hk
         have hDm' := hDm e l a hk hex (repRep_insts_nodup hw1 hra)
-        refine ⟨⟨hcs', ps', u', by dsimp only at hu'; omega, hS1.trans hS, hl', fun hq1 => ?_,
+        refine ⟨fun plan B fund => ⟨n,hN ▸ hn,by
+          rw [hb]
+          obtain ⟨rc,recallCall,eq,child⟩ := source val rfl
+          have cap := hjl.trans (givenCounts hf hl1 hw1 plan).1
+          exact ⟨_,_,_,call,⟨call,rc,recallCall,eq,fund.copy (child plan)⟩,_,copy,
+            fund.vec cap (by decide),loopCall⟩⟩,
+          ⟨hcs', ps', u', by dsimp only at hu'; omega, hS1.trans hS, hl', fun hq1 => ?_,
           fun e2 he2 => ?_⟩,?_⟩
         rotate_left 2
         · intro out rep

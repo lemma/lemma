@@ -242,7 +242,8 @@ theorem cond_push_L (h64 : Usize.max = 2 ^ 64 - 1) {π0 : Place} {u0 ec : Nat} {
         alloc.vec.Vec Usize × alloc.vec.Vec eval.query.table.Rep × alloc.vec.Vec Bool × Bool)
         ((core.result.Result eval.query.world.Conditions eval.outcome.Place) ×
           eval.query.world.World × eval.heap.Heap))) ⦃
-        CondTurnL nodes P A N U heapB w wid rs π0 u0 ec c rv.val.length ⦄ := by
+        fun out => CondPush tv rv fv t val f W2 h2 out ∧
+          CondTurnL nodes P A N U heapB w wid rs π0 u0 ec c rv.val.length out ⦄ := by
   obtain ⟨hSk, -, -, -, -, -, htv, hrv, hfv, hFin, hdl, hgo⟩ := h
   set k := rv.val.length with hkdef
   obtain ⟨-, hFin2, hcr, hfr, -⟩ := condInv_stable (c := c) hSk.toR hFin hS.toR
@@ -260,7 +261,7 @@ theorem cond_push_L (h64 : Usize.max = 2 ^ 64 - 1) {π0 : Place} {u0 ec : Nat} {
   obtain ⟨fv1, e3, hfv1⟩ := vpush_ok fv f (by omega)
   rw [e1, bind_ok, e2, bind_ok, e3, bind_ok, spec_ok]
   have hk1 : rv1.val.length = k + 1 := by rw [hrv1, List.length_append, List.length_singleton]
-  refine ⟨⟨ps2, ?_⟩, ?_⟩
+  refine ⟨⟨tv1,rv1,fv1,_,e1,e2,e3,rfl⟩,⟨ps2, ?_⟩, ?_⟩
   swap
   · dsimp only
     rw [hk1]; omega
@@ -371,7 +372,15 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     {fv : alloc.vec.Vec Bool} {go : Bool}
     (h : CondInvL nodes P A N U heapB w wid rs π0 u0 (elemCost v) c ps Wk hk tv rv fv go) :
     eval.query.world.World.conditions_loop.body pi list cond n Wk hk tv rv fv go ⦃
-      CondTurnL nodes P A N U heapB w wid rs π0 u0 (elemCost v) c rv.val.length ⦄ := by
+      fun out => ElemBudget P A N (fun C => CondBuffers C pi list cond (Wk,hk,tv,rv,fv,go) out) ∧
+        CondTurnL nodes P A N U heapB w wid rs π0 u0 (elemCost v) c rv.val.length out ⦄ := by
+  have space : CondRoom tv rv fv := by
+    obtain ⟨-,le,-,-,-,-,htv,-,hfv,-⟩ := h
+    have tvlen := htv.length_eq
+    have fvlen := congrArg List.length hfv
+    simp only [List.length_take,maskF_length,condReps_length] at tvlen fvlen
+    refine ⟨Machine.graphRoom ?_ (by decide), Machine.graphRoomWide ?_ (by decide),
+      Machine.graphRoom ?_ (by decide)⟩ <;> unfold VecFits isizeMax <;> omega
   have hSk := h.1
   have hcsk := h.2.2.1
   have hlk := h.2.2.2.1
@@ -383,7 +392,7 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
   cases go with
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-    exact cond_done_L h (Or.inr rfl)
+    exact ⟨fun _ _ _ => ⟨space,.inl rfl⟩,cond_done_L h (Or.inr rfl)⟩
   | true =>
   simp only [↓reduceIte]
   split_ifs with hlt
@@ -393,7 +402,7 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       have : ¬ rv.val.length < n.val := hlt
       have := h.2.1
       rw [hn] at *; omega
-    exact cond_done_L h (Or.inl this)
+    exact ⟨fun _ _ _ => ⟨space,.inl rfl⟩,cond_done_L h (Or.inl this)⟩
   have hkl : rv.val.length < c.ts.length := by
     have : rv.val.length < n.val := hlt
     rw [hn] at this; exact this
@@ -417,9 +426,9 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
   have hxk : ValueRep nodes hk list.val v := heapExtends_value hSk.1.ext hv
   have hck2 : hk.cells.val.length + 2 < Usize.max := by omega
   have hkU : (alloc.vec.Vec.len rv).val = k := by simp [hkdef]
-  step with spec_and (Lists.element_spec hk list (alloc.vec.Vec.len rv) v c.ts hwk hck2 hxk hts
+  step with with_call (spec_and (Lists.element_spec hk list (alloc.vec.Vec.len rv) v c.ts hwk hck2 hxk hts
     (by rw [hkU]; exact hkl))
-    (element_cells hwk hck2 hxk hts (by rw [hkU]; exact hkl)) as ⟨t, ha, hga, hta, hca⟩
+    (element_cells hwk hck2 hxk hts (by rw [hkU]; exact hkl))) as ⟨t, ha,elementCall, hga, hta, hca⟩
   have hta' : ThunkRep nodes ha t.val c.ts[k] := by simpa [hkdef] using hta
   obtain ⟨i1, e1, hi1⟩ := Cursor.usize_succ (k := alloc.vec.Vec.len rv) (by
     rw [hkU]; omega)
@@ -427,9 +436,9 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
   rw [hkU] at hi1
   have hnat : NatRep i1 (k + 1) := ⟨hi1, by unfold nameLimit; omega⟩
   have hca2 : ha.cells.val.length + 2 ≤ Usize.max := by omega
-  step with element_place_cells hwe hga.2.1 hca2
-    (heapExtends_frame (heapExtends_trans hSk.1.ext hga.1) hpi.1) hpi.2 hta' hnat hcond
-    as ⟨cp, hb, hextb, hwb, hcsb, hcb, hcp⟩
+  step with with_call (element_place_cells hwe hga.2.1 hca2
+    (heapExtends_frame (heapExtends_trans hSk.1.ext hga.1) hpi.1) hpi.2 hta' hnat hcond)
+    as ⟨cp, hb,placeCall, hextb, hwb, hcsb, hcb, hcp⟩
   obtain ⟨hSab, hlab⟩ := wl_grow hlk (heapExtends_trans hga.1 hextb) hwb
     (c := elemCost v + 1) (by omega)
     (by have := Nat.mul_le_mul_right (elemCost v + 1) hkK; rw [Nat.succ_mul] at this; omega)
@@ -437,8 +446,8 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
   have hcsb' : CellsSmall hb := hcsb (hga.2.2.2 hcsk)
   have hcpU : condPlace c.π c.c c.ts[k] k ∈ U.places :=
     hU _ ⟨k, c.ts[k], List.getElem?_eq_getElem hkl, by omega, Or.inl rfl⟩
-  step with rep_LF E h64 hf hwe hwb hcsb' hlab hcp hcpU hroom
-    as ⟨r, W3, h3, hcs3, ps3, slots3, hS3, hm3, hl3, hok3, herr3, _⟩
+  step with with_call (rep_source_L E h64 hf hwe hwb hcsb' hlab hcp hcpU hroom)
+    as ⟨r, W3, h3,condCall,source, hcs3, ps3, slots3, hS3, hm3, hl3, hok3, herr3, _⟩
   have hS03 := hSab.trans hS3
   have condRead := slots3.readSlots (S := fun q => q = condPlace c.π c.c c.ts[k] k) rfl
     hS3.ctx hS3.wf hl3.rep hl3.choose_spec.fams
@@ -448,9 +457,11 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     obtain ⟨rfl, hu⟩ := herr3 _ rfl
     rw [branch_err', bind_ok]
     simp only [from_residual_err', bind_ok, spec_ok]
-    exact cond_err_L h hkl hkK seen3 hS03 hcs3 hl3 (heapExtends_place hS3.1.ext hcp) hu (Or.inl rfl)
+    exact ⟨fun _ _ _ => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,condCall,rfl⟩⟩,
+      cond_err_L h hkl hkK seen3 hS03 hcs3 hl3 (heapExtends_place hS3.1.ext hcp) hu (Or.inl rfl)⟩
   | Ok val =>
     obtain ⟨a, hra, hFa⟩ := hok3 val rfl
+    obtain ⟨rc,recallCall,same,child⟩ := source val rfl
     have hex : ARec.Rep w (condPlace c.π c.c c.ts[k] k) a := finRec_exact hS3.1.rep hFa
     rw [branch_ok', bind_ok]
     dsimp only
@@ -458,32 +469,36 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     subst hgo1
     have ht3 : ThunkRep nodes h3 t.val c.ts[k] :=
       heapExtends_thunk (heapExtends_trans hextb hS3.1.ext) hta'
-    step with pending_place_spec ht3 as ⟨o1, ho1r, ho1p⟩
+    step with with_call (pending_place_spec ht3) as ⟨o1,pending, ho1r, ho1p⟩
     cases hτ : c.ts[k] with
     | ready vv =>
-      rw [ho1r vv hτ]
+      rw [ho1r vv hτ] at pending ⊢
       dsimp only
-      refine cond_push_L h64 h hkl hkK hsmall seen3 hS03 hcs3 hl3 ht3 hra hFa
-        (fun _ σ hσ => by rw [hτ] at hσ; cases hσ) ?_
+      refine spec_mono (cond_push_L h64 h hkl hkK hsmall seen3 hS03 hcs3 hl3 ht3 hra hFa
+        (fun _ σ hσ => by rw [hτ] at hσ; cases hσ) ?_) (fun out ⟨pushed,post⟩ =>
+          ⟨fun plan B fund => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,condCall,
+          ⟨condCall,rc,recallCall,same,fund.copy (child plan)⟩,.inl ⟨pending,pushed⟩⟩⟩,post⟩)
       rw [hτ]; simp [forcedB]
     | pending ex Ψ =>
       obtain ⟨pp, rfl, hpp⟩ := ho1p ex Ψ hτ
       dsimp only
-      step with QueryDecide.may_bool_spec hra true as ⟨bt, hbt⟩
+      step with with_call (QueryDecide.may_bool_spec hra true) as ⟨bt,may, hbt⟩
       subst hbt
       by_cases hmt : a.rep.mayBool true = true
       swap
       · have hmf : a.rep.mayBool true = false := by simpa using hmt
         simp only [hmf, Bool.false_eq_true, ↓reduceIte]
-        refine cond_push_L h64 h hkl hkK hsmall seen3 hS03 hcs3 hl3 ht3 hra hFa
-          (fun hb => absurd hb hmt) ?_
+        refine spec_mono (cond_push_L h64 h hkl hkK hsmall seen3 hS03 hcs3 hl3 ht3 hra hFa
+          (fun hb => absurd hb hmt) ?_) (fun out ⟨pushed,post⟩ =>
+          ⟨fun plan B fund => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,condCall,
+          ⟨condCall,rc,recallCall,same,fund.copy (child plan)⟩,.inr ⟨pp,pending,.inl ⟨may.trans (congrArg ok hmf),pushed⟩⟩⟩⟩,post⟩)
         simp [hmf]
       simp only [hmt, ↓reduceIte]
       have hppU : (⟨Ψ, ex⟩ : Place) ∈ U.places :=
         hU _ ⟨k, c.ts[k], List.getElem?_eq_getElem hkl, by omega,
           Or.inr ⟨(mayB_iff hex true).mp hmt, by rw [hτ]; rfl⟩⟩
-      step with rep_LF E h64 hf hwe hS3.1.wf hcs3 hl3 hpp hppU hroom
-        as ⟨r1, W4, h4, hcs4, ps4, slots4, hS4, hm4, hl4, hok4, herr4, _⟩
+      step with with_call (rep_source_L E h64 hf hwe hS3.1.wf hcs3 hl3 hpp hppU hroom)
+        as ⟨r1, W4, h4,forcedCall,second, hcs4, ps4, slots4, hS4, hm4, hl4, hok4, herr4, _⟩
       have hS04 := hS03.trans hS4
       have hFa4 : FinRec nodes W4 h4 ps4 (condPlace c.π c.c c.ts[k] k) a :=
         (recOf_stable hS4.keepsR hS4.1.ext hS4.1.pre hS3.1.rep.table.2.1
@@ -501,20 +516,28 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
         obtain ⟨rfl, hu⟩ := herr4 _ rfl
         rw [branch_err', bind_ok]
         simp only [from_residual_err', bind_ok, spec_ok]
-        exact cond_err_L h hkl hkK seen4 hS04 hcs4 hl4
-          (heapExtends_place hS4.1.ext hpp) hu (Or.inr ⟨by rw [hRa4]; exact hmt, by rw [hτ]; rfl⟩)
+        exact ⟨fun plan B fund => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,condCall,
+          ⟨condCall,rc,recallCall,same,fund.copy (child plan)⟩,.inr ⟨e,pending,
+            .inr ⟨_,_,_,may.trans (congrArg ok hmt),forcedCall,rfl⟩⟩⟩⟩,
+          cond_err_L h hkl hkK seen4 hS04 hcs4 hl4
+          (heapExtends_place hS4.1.ext hpp) hu (Or.inr ⟨by rw [hRa4]; exact hmt, by rw [hτ]; rfl⟩)⟩
       | Ok val1 =>
         obtain ⟨a1, hra1, hFa1⟩ := hok4 val1 rfl
+        obtain ⟨rc2,recall2,same2,child2⟩ := second val1 rfl
         rw [branch_ok', bind_ok]
         dsimp only
-        step with QuerySearch.rep_isEmptyB_spec hra1 as ⟨b, hb⟩
+        step with with_call (QuerySearch.rep_isEmptyB_spec hra1) as ⟨b,empty, hb⟩
         have hR4 : recOf nodes W4 h4 ps4 ⟨Ψ, ex⟩ = a1 := recOf_eq hS4.1.rep.table.2.1 hFa1
-        refine cond_push_L h64 h hkl hkK hsmall seen4 hS04 hcs4 hl4
+        refine spec_mono (cond_push_L h64 h hkl hkK hsmall seen4 hS04 hcs4 hl4
           (heapExtends_thunk hS4.1.ext ht3) (repRep_mono hS4.1.ext hra) hFa4
           (fun _ σ hσ => by
             rw [hτ] at hσ
             cases hσ
-            exact ⟨a1, hFa1⟩) ?_
+            exact ⟨a1, hFa1⟩) ?_) (fun out ⟨pushed,post⟩ =>
+          ⟨fun plan B fund => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,condCall,
+          ⟨condCall,rc,recallCall,same,fund.copy (child plan)⟩,.inr ⟨pp,pending,
+            .inr ⟨_,_,_,may.trans (congrArg ok hmt),forcedCall,
+              ⟨forcedCall,rc2,recall2,same2,fund.copy (child2 plan)⟩,b,empty,pushed⟩⟩⟩⟩,post⟩)
         rw [hτ]
         simp [forcedB, hR4, hb, hmt]
 
@@ -534,8 +557,10 @@ theorem cond_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2) :
     loop (fun (s1, h1, t1, r1, f1, g1) =>
       eval.query.world.World.conditions_loop.body pi list cond n s1 h1 t1 r1 f1 g1) x ⦃
-      CondPostL nodes P A N U heapB w wid rs π0 u0 (elemCost v) c ⦄ := by
-  apply loop.spec_decr_nat
+      fun q => ElemBudget P A N (fun C => Machine.History (condBody pi list cond n)
+        (CondBuffers C pi list cond) x q) ∧
+        CondPostL nodes P A N U heapB w wid rs π0 u0 (elemCost v) c q ⦄ := by
+  apply fundedLoop
     (measure := fun (q : eval.query.world.World × eval.heap.Heap × alloc.vec.Vec Usize ×
       alloc.vec.Vec eval.query.table.Rep × alloc.vec.Vec Bool × Bool) =>
       c.ts.length - q.2.2.2.1.val.length)
@@ -561,18 +586,21 @@ theorem conditions_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
     (hD : u0 + condCount w c.π c.c c.ts 0 * (elemCost v + 1) ≤ U.dr π0)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.conditions c.W1 c.heap1 pi list cond ⦃
-      CondPostL nodes P A N U heapB w wid rs π0 u0 (elemCost v) c ⦄ := by
+      fun q => ElemBudget P A N (fun C => CondHistory C c.W1 c.heap1 pi list cond q) ∧
+        CondPostL nodes P A N U heapB w wid rs π0 u0 (elemCost v) c q ⦄ := by
   unfold eval.query.world.World.conditions
-  step with Lists.list_len_spec c.heap1 list v hv as ⟨o, ho⟩
+  step with with_call (Lists.list_len_spec c.heap1 list v hv) as ⟨o,len,ho⟩
   rw [hts] at ho
   cases o with
   | none => exact ho.elim
   | some n =>
     simp only [core.option.Option.expect, Result.ofOption, bind_ok]
     unfold eval.query.world.World.conditions_loop
-    refine cond_loop_L E h64 hf hwe hv hts hpi hcond hsmall ho hU hD hroom _
+    refine spec_mono (cond_loop_L E h64 hf hwe hv hts hpi hcond hsmall ho hU hD hroom _
       ⟨c.ps1, ReadStep.refl hw hl.rep, by simp, hcs, by simpa using hl, (fun _ mem => .inl mem), by simp, by simp,
         by simp [condReps], by simp [condReps, maskF], by simp [condFinL, condFinP],
-        by simp [condReps], by simp [condReps]⟩
+        by simp [condReps], by simp [condReps]⟩) ?_
+    rintro q ⟨trace,post⟩
+    exact ⟨fun plan B fund => ⟨n,len,ho.le.trans hsmall,trace plan B fund⟩,post⟩
 
 end Lemma.Link.QueryWorld

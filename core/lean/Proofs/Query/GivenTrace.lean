@@ -95,11 +95,29 @@ def ReadTrace (unit : UnitCheck) (check : IdSet → Prop) (copy : CopyCheck)
   | none => q.2.2.2.1 = d ∧ ∃ r, W.fallback_elements h a.frame a.fb el = ok r ∧
       FallbackTrace copy W h a.frame a.fb el r ∧ r = (q.1,q.2.1,q.2.2.1,q.2.2.2.2)
 
-def RowsCopy (h : eval.heap.Heap) (step : Rep) (el : RawElems)
+def ListCopy (h : eval.heap.Heap) (step : Rep) (el : RawElems)
     (q : eval.heap.Heap × RawElems) : Prop :=
-  q = (h,el) ∨ ∃ ls, eval.query.world.lists_of step = ok ls ∧
+  ∃ ls, eval.query.world.lists_of step = ok ls ∧
     Machine.GraphRoom ls.val.length 8 ∧
     eval.query.world.add_list_elements_loop h el ls 0#usize = ok q
+
+theorem listCopy {nodes h step A el q}
+    (rep : RepRep nodes h step A) (cells : h.cells.val.length ≤ 2^55)
+    (call : eval.query.world.add_list_elements h step el = ok q) :
+    ListCopy h step el q := by
+  obtain ⟨ls,copy,rel⟩ := spec_imp_exists (QueryLists.lists_of_spec rep)
+  unfold eval.query.world.add_list_elements at call
+  rw [world_lists_of_eq,copy,bind_ok] at call
+  refine ⟨ls,copy,Machine.graphRoom ?_ (by decide),call⟩
+  have count := listsOf_length_le rep
+  rw [listsOf_eq_repLists] at count
+  rw [rel.length_eq]
+  unfold VecFits isizeMax
+  omega
+
+def RowsCopy (h : eval.heap.Heap) (step : Rep) (el : RawElems)
+    (q : eval.heap.Heap × RawElems) : Prop :=
+  q = (h,el) ∨ ListCopy h step el q
 
 theorem rowsCopy {nodes ctx h sup ty step A el q}
     (rep : RepRep nodes h step A) (cells : h.cells.val.length ≤ 2^55)
@@ -111,15 +129,7 @@ theorem rowsCopy {nodes ctx h sup ty step A el q}
   · obtain ⟨d,_,call⟩ := (bind_eq_ok ..).mp call
     dsimp only at call
     split at call
-    · obtain ⟨ls,copy,rel⟩ := spec_imp_exists (QueryLists.lists_of_spec rep)
-      unfold eval.query.world.add_list_elements at call
-      rw [world_lists_of_eq,copy,bind_ok] at call
-      refine .inr ⟨ls,copy,Machine.graphRoom ?_ (by decide),call⟩
-      have count := listsOf_length_le rep
-      rw [listsOf_eq_repLists] at count
-      rw [rel.length_eq]
-      unfold VecFits isizeMax
-      omega
+    · exact .inr (listCopy rep cells call)
     · exact .inl (Result.ok_injective call).symm
   · exact .inl (Result.ok_injective call).symm
 

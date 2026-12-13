@@ -1,5 +1,6 @@
 module
 public import Proofs.Query.RoomLedgerElem
+public import Proofs.Query.KeyBuffers
 public import Proofs.Query.RustWorldRulesKey
 
 /-! The loops of unique and index visit every key position. Across all
@@ -96,7 +97,9 @@ theorem forced_insts_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
     {t : Usize} {τ : Thunk} (ht : ThunkRep nodes heap t.val τ)
     (hU : ∀ x Ψ, τ = .pending x Ψ → (⟨Ψ, x⟩ : Place) ∈ U.places)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
-    eval.query.world.World.forced_insts W heap t ⦃ q => CellsSmall q.2.2 ∧ ∃ ps',
+    eval.query.world.World.forced_insts W heap t ⦃ q =>
+      (P.queryRoom A N ≤ roomCap → ∀ C, BufferFunding C → InstanceWork C W heap t q) ∧
+      CellsSmall q.2.2 ∧ ∃ ps',
       ReadSlots nodes W.ctx w wid T (fun q => pendingPlace τ = some q) ps ps' ∧
       ReadStep P A N nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' ∧
       (∀ fs, q.1 = .Ok fs → ForcedOk nodes w q.2.2 τ fs.val ∧
@@ -121,7 +124,8 @@ theorem forced_insts_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
       obtain ⟨out, ho, hov⟩ := vpush_ok (alloc.vec.Vec.new (Usize × Option eval.outcome.Place))
         (j', none) (by simp; omega)
       rw [ho, bind_ok, spec_ok]
-      refine ⟨hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, fun fs hfs => ?_, fun e he => (by cases he),
+      refine ⟨fun _ _ fund => .ready hc hj ho (fund.vec (by rw [hov]; simp) (by decide)),
+        hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, fun fs hfs => ?_, fun e he => (by cases he),
         fun _ _ _ _ hτ => by cases hτ⟩
       injection hfs with hfs
       subst hfs
@@ -144,7 +148,9 @@ theorem forced_insts_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
         · rintro rfl; exact .ready
         · intro hJ; cases hJ; rfl
     · rw [instance_of_value_none hv (fun I e => hx ⟨I, e⟩), bind_ok, spec_ok]
-      refine ⟨hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, fun fs hfs => ?_, fun e he => (by cases he),
+      refine ⟨fun _ _ fund => .none hc (instance_of_value_none hv (fun I e => hx ⟨I,e⟩))
+          (fund.vec (by decide) (by decide)),
+        hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, fun fs hfs => ?_, fun e he => (by cases he),
         fun _ _ _ _ hτ => by cases hτ⟩
       injection hfs with hfs
       subst hfs
@@ -160,8 +166,8 @@ theorem forced_insts_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
     rw [given_index_cell heap t _ hc, bind_ok]
     dsimp only
     have hp : PlaceRep nodes heap { frame := f, expr := e } ⟨Φ, x⟩ := ⟨hf', hex⟩
-    step with rep_LF E h64 hf hwe hw hcs h hp (hU x Φ rfl) hroom as
-      ⟨r, W1, heap1, hcs1, ps1, recalled, hst, hmem, hl, hok, herr, _⟩
+    step with with_call (rep_source_L E h64 hf hwe hw hcs h hp (hU x Φ rfl) hroom) as
+      ⟨r, W1, heap1,repCall,source, hcs1, ps1, recalled, hst, hmem, hl, hok, herr, _⟩
     have growth := recalled.readSlots (S := fun q => pendingPlace (.pending x Φ) = some q) rfl
       hst.ctx hst.wf hl.rep hl.choose_spec.fams
     cases r with
@@ -169,7 +175,8 @@ theorem forced_insts_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
       obtain ⟨rfl, hu⟩ := herr q rfl
-      refine ⟨hcs1, ps1, growth, hst, hl, fun fs hfs => ?_, fun e' he' => ?_, fun fs hfs => by cases hfs⟩
+      refine ⟨fun _ _ fund => .miss hc repCall (fund.vec (by decide) (by decide)),
+        hcs1, ps1, growth, hst, hl, fun fs hfs => ?_, fun e' he' => ?_, fun fs hfs => by cases hfs⟩
       · cases hfs
       · injection he' with he'
         subst he'
@@ -178,12 +185,18 @@ theorem forced_insts_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
       rw [branch_ok', bind_ok]
       obtain ⟨a, hra, hfin⟩ := hok val rfl
       have har : ARec.Rep w ⟨Φ, x⟩ a := finRec_exact hst.1.rep hfin
-      step with insts_of_spec hra as ⟨js, hjs, hjsl⟩
-      refine spec_bind (forced_loop_spec W1 f e js) ?_
-      rintro _ ⟨out, rfl, hov⟩
+      step with with_call (insts_of_spec hra) as ⟨js,instCall, hjs, hjsl⟩
+      refine spec_bind (with_call (forced_loop_spec W1 f e js)) ?_
+      rintro _ ⟨loopCall,out, rfl, hov⟩
       simp only [tup]
       have hnd : a.rep.parts.insts.Nodup := repRep_insts_nodup hst.1.wf hra
-      refine (spec_ok _).mpr ⟨hcs1, ps1, growth, hst, hl, fun fs hfs => ?_, fun e he => (by cases he),
+      refine (spec_ok _).mpr ⟨fun plan B fund => by
+        obtain ⟨rc,call,eq,child⟩ := source val rfl
+        have cap := hjsl.trans (givenCounts hf hl hst.wf plan).1
+        exact .hit hc ⟨repCall,rc,call,eq,fund.copy (child plan)⟩ instCall
+          (fund.vec cap (by decide)) loopCall hov
+          (fund.vec (by rw [hov,List.length_map]; exact cap) (by decide)),
+        hcs1, ps1, growth, hst, hl, fun fs hfs => ?_, fun e he => (by cases he),
         fun _ _ x' Ψ' hτ => by cases hτ; exact ⟨a, hfin⟩⟩
       injection hfs with hfs
       subst hfs
@@ -461,7 +474,8 @@ theorem key_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     {X : List SObj} {cap : Nat} (paid : u + unheld nodes heap X ≤ cap) (fit : cap ≤ U.dr π)
     (frames : ∀ J, ForceOut w τ (.val (.inst J)) → ∀ kps, keyPlaces w.ctx.prog J = some kps →
       ∀ σ ∈ kps, SObj.frame σ.frame ∈ X) (hroom : 4 * S P A N + 2 ≤ Usize.max) :
-    eval.query.world.World.key_reads W heap t reads ⦃ q => CellsSmall q.2.2.1 ∧ ∃ ps', ReadSlots nodes W.ctx w wid T (KeyReadsF w τ) ps ps' ∧
+    eval.query.world.World.key_reads W heap t reads ⦃ q =>
+      RuleBudget P A N reads (fun C => KeyForce C W heap t reads q) ∧ CellsSmall q.2.2.1 ∧ ∃ ps', ReadSlots nodes W.ctx w wid T (KeyReadsF w τ) ps ps' ∧
       ReadStep P A N nodes w wid T W heap ps q.2.1 q.2.2.1 ps' ∧
       ∃ v, v + unheld nodes q.2.2.1 X ≤ cap ∧
       WL nodes P A N U heapB w wid T (rs ++ [(π, v)]) q.2.1 q.2.2.1 ps' ∧
@@ -474,8 +488,8 @@ theorem key_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     rintro x Ψ rfl
     exact hU _ (Or.inl (by simp [pendingPlace]))
   unfold eval.query.world.World.key_reads
-  step with forced_insts_L E h64 hf hwe hw hcs h ht hUp hroom as
-    ⟨r, W1, heap1, hcs1, ps1, forced, hS1, hl1, hok, herr, hfin⟩
+  step with with_call (forced_insts_L E h64 hf hwe hw hcs h ht hUp hroom) as
+    ⟨r, W1, heap1,forceCall,work, hcs1, ps1, forced, hS1, hl1, hok, herr, hfin⟩
   have paid1 : u + unheld nodes heap1 X ≤ cap := by
     have := held_mono (nodes := nodes) hS1.1.ext X
     unfold unheld at *
@@ -486,7 +500,8 @@ theorem key_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
   | Err e =>
     rw [branch_err', bind_ok]
     simp only [from_residual_err', bind_ok, spec_ok]
-    refine ⟨hcs1, ps1, fromThunk, hS1, u, paid1, hl1,
+    refine ⟨fun plan B fund _ => ⟨_,_,_,forceCall,work plan B fund,rfl⟩,
+      hcs1, ps1, fromThunk, hS1, u, paid1, hl1,
       fun h => (nomatch h), fun e' he' => ?_, fun h => (nomatch h)⟩
     injection he' with he'
     subst he'
@@ -501,20 +516,22 @@ theorem key_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       exact ⟨kps, hk, fun σ hσ => ⟨hU σ (Or.inr ⟨J, kps, (hJm J).mp hJ, hk, hσ⟩),
         frames J ((hJm J).mp hJ) kps hk σ hσ⟩⟩
     have ht1 : ThunkRep nodes heap1 t.val τ := heapExtends_thunk hS1.1.ext ht
-    step with pending_place_spec ht1 as ⟨o, ho1, ho2⟩
+    step with with_call (pending_place_spec ht1) as ⟨o,pending, ho1, ho2⟩
     cases o with
     | none =>
       have hτ : pendingPlace τ = none := by
         cases τ with
         | ready v => rfl
         | pending x Ψ => obtain ⟨p, hp, -⟩ := ho2 x Ψ rfl; cases hp
-      step with key_fs_L hf hc hwe hctx1 hS1.1.wf hl1 hcs1 fs hJs hK (placesOf_mono hS1.1.pre hS)
-        paid1 fit hroom as ⟨y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15, y16, y17,
-          y18, y19, y20, y21, y22, y23, y24, W3, heap3, reads3, hz, hcs3, ps3, keys, hS3, v3, hv3, hl3, hrd3⟩
+      step with with_call (key_fs_L hf hc hwe hctx1 hS1.1.wf hl1 hcs1 fs hJs hK (placesOf_mono hS1.1.pre hS)
+        paid1 fit hroom) as ⟨y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15, y16, y17,
+          y18, y19, y20, y21, y22, y23, y24,loopCall, W3, heap3, reads3, hz, hcs3, ps3, keys, hS3, v3, hv3, hl3, hrd3⟩
       simp only [sdone, Prod.mk.injEq] at hz
       obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hz
-      refine ⟨hcs3, ps3, fromThunk.trans (hctx1 ▸ keys.map (fun q k => .inr ((keysOf_forced hF q).mp k))), hS1.trans hS3, v3, hv3, hl3, fun _ => ?_, fun e he => (nomatch he),
+      refine ⟨fun plan B fund start => ⟨_,_,_,forceCall,work plan B fund,rfl,_,_,_,pending,
+        rfl,start,loopCall⟩,
+        hcs3, ps3, fromThunk.trans (hctx1 ▸ keys.map (fun q k => .inr ((keysOf_forced hF q).mp k))), hS1.trans hS3, v3, hv3, hl3, fun _ => ?_, fun e he => (nomatch he),
         fun _ x Ψ hxΨ => ?_⟩
       · refine placesOf_iff hrd3 (fun σ => ?_)
         rw [keysOf_forced hF σ]
@@ -531,7 +548,7 @@ theorem key_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
           exact ⟨x, Ψ, rfl, hpr⟩
       have hL1 := wl_load hl1 hS1.1.wf hf
       unfold wlR at hL1
-      step with id_hit_L hf hwe hS1.1.wf hl1 hpr (hUp x Ψ rfl) (by omega) as ⟨r2, ps2, hit, hS2, hid2, hl2⟩
+      step with with_call (id_hit_L hf hwe hS1.1.wf hl1 hpr (hUp x Ψ rfl) (by omega)) as ⟨r2,lookup, ps2, hit, hS2, hid2, hl2⟩
       obtain ⟨a,atA⟩ := hfin fs rfl x Ψ rfl
       obtain ⟨j,atJ,_⟩ := finRec_fin atA
       have same : ps2 = ps1 := hit (List.mem_of_getElem? atJ)
@@ -539,23 +556,25 @@ theorem key_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       dsimp only at hS2 hid2 hl2
       have hL2 := wl_load hl2 hS1.1.wf hf
       unfold wlR at hL2
-      step with placesOf_insert (placesOf_mono (hS1.1.pre.trans hS2.1.pre) hS) hid2 (by omega) as
-        ⟨ur, hrd2⟩
+      step with with_call (placesOf_insert (placesOf_mono (hS1.1.pre.trans hS2.1.pre) hS) hid2 (by omega)) as
+        ⟨ur,inserted, hrd2⟩
       obtain ⟨u2, reads2⟩ := ur
       have hctx2 : W2.ctx = W.ctx := hS2.1.ctx.trans hctx1
-      step with key_fs_L hf hc hwe hctx2 hS2.1.wf hl2 hcs1 fs (hJs.imp fun _ _ hx =>
-          gv_instanceRep_ext (heapExtends_refl _) hx) hK hrd2 paid1 fit hroom as
+      step with with_call (key_fs_L hf hc hwe hctx2 hS2.1.wf hl2 hcs1 fs (hJs.imp fun _ _ hx =>
+          gv_instanceRep_ext (heapExtends_refl _) hx) hK hrd2 paid1 fit hroom) as
         ⟨y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15, y16, y17,
-          y18, y19, y20, y21, y22, y23, y24, W3, heap3, reads3, hz, hcs3, ps3, keys, hS3, v3, hv3, hl3, hrd3⟩
+          y18, y19, y20, y21, y22, y23, y24,loopCall, W3, heap3, reads3, hz, hcs3, ps3, keys, hS3, v3, hv3, hl3, hrd3⟩
       simp only [sdone, Prod.mk.injEq] at hz
       obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hz
-      refine ⟨hcs3, ps3, fromThunk.trans (by rw [← same]; exact hctx2 ▸ keys.map (fun q k => .inr ((keysOf_forced hF q).mp k))), (hS1.trans hS2).trans hS3, v3, hv3, hl3, fun _ => ?_, fun e he => (nomatch he),
+      refine ⟨fun plan B fund start => ⟨_,_,_,forceCall,work plan B fund,rfl,_,_,_,pending,
+        ⟨i2,u2,lookup,inserted⟩,fund.insert start inserted hrd2 (givenCounts hf hl2 hS2.wf plan).2,loopCall⟩,
+        hcs3, ps3, fromThunk.trans (by rw [← same]; exact hctx2 ▸ keys.map (fun q k => .inr ((keysOf_forced hF q).mp k))), (hS1.trans hS2).trans hS3, v3, hv3, hl3, fun _ => ?_, fun e he => (nomatch he),
         fun _ x' Ψ' hxΨ => ?_⟩
       · refine placesOf_iff hrd3 (fun σ => ?_)
         rw [keysOf_forced hF σ]
         simp only [KeyReadsF, pendingPlace, Option.toList_some, List.mem_singleton]
-        tauto
+        simp only [or_assoc]
       · cases hxΨ
         obtain ⟨a, ha⟩ := hfin fs rfl x Ψ rfl
         exact ⟨a, finRec_stpR (hS2.trans hS3).toR ha⟩
@@ -567,11 +586,12 @@ depends on the frames absent from the current heap, independently of order. -/
 def KLoopInvL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : Nat) (U : Univ)
     (heapB : eval.heap.Heap) (w : World) (wid : Bool) (T : List Key) (rs : Runs) (π : Place)
     (X : List SObj) (cap : Nat) (W0 : eval.query.world.World) (heap0 : eval.heap.Heap)
-    (ps0 : List Place) (ts : List Thunk) (S0 : Place → Prop)
+    (ps0 : List Place) (is reads0 : eval.query.table.IdSet) (ts : List Thunk) (S0 : Place → Prop)
     (x : eval.query.world.World × eval.heap.Heap × eval.query.table.IdSet × Usize) : Prop :=
   ∃ (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
     (reads : eval.query.table.IdSet) (k : Usize),
     x = (W, heap, reads, k) ∧ k.val ≤ ts.length ∧
+    RuleBudget P A N reads0 (fun C => KeyPrefix C is W0 heap0 reads0 k.val W heap reads) ∧
     ReadSlots nodes W0.ctx w wid T (fun q => ∃ t ∈ ts, KeyReadsF w t q) ps0 ps ∧
     ReadStep P A N nodes w wid T W0 heap0 ps0 W heap ps ∧ CellsSmall heap ∧
     ∃ v, v + unheld nodes heap X ≤ cap ∧
@@ -609,15 +629,16 @@ theorem key_rules_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
     (frames : ∀ τ ∈ ts, ∀ J, ForceOut w τ (.val (.inst J)) → ∀ kps,
       keyPlaces w.ctx.prog J = some kps → ∀ σ ∈ kps, SObj.frame σ.frame ∈ X) (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.key_rules_loop0 W0 heap0 reads0 is 0#usize
-      ⦃ KLoopPostL nodes P A N U heapB w wid T rs π cap W0 heap0 ps0 ts S0 ⦄ := by
+      ⦃ q => RuleBudget P A N reads0 (fun C => KeyLoop C is W0 heap0 reads0 q) ∧
+        KLoopPostL nodes P A N U heapB w wid T rs π cap W0 heap0 ps0 ts S0 q ⦄ := by
   have hlen : is.items.val.length = ts.length := by
     have := hts.length_eq; simpa using this
   have hmax := alloc.vec.Vec.len_ineq is.items
   unfold eval.query.world.World.key_rules_loop0
   apply loop.spec_decr_nat
     (measure := fun q => ts.length + 1 - q.2.2.2.val)
-    (inv := KLoopInvL nodes P A N U heapB w wid T rs π X cap W0 heap0 ps0 ts S0)
-  · rintro x ⟨W1, heap1, ps1, reads1, k, rfl, hk, prior, hS1, hcs1, v1, hv1, hl1, hrd1, hfn1⟩
+    (inv := KLoopInvL nodes P A N U heapB w wid T rs π X cap W0 heap0 ps0 is reads0 ts S0)
+  · rintro x ⟨W1, heap1, ps1, reads1, k, rfl, hk, trace, prior, hS1, hcs1, v1, hv1, hl1, hrd1, hfn1⟩
     dsimp only
     unfold eval.query.world.World.key_rules_loop0.body
     by_cases hlt : k < alloc.vec.Vec.len is.items
@@ -636,8 +657,8 @@ theorem key_rules_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
       have hτ1 : ThunkRep nodes heap1 v.val τ := heapExtends_thunk hS1.1.ext htτ
       have hmem : τ ∈ ts := List.mem_of_getElem? hτ
       have hc1 : WCtx nodes W1.ctx w := hS1.1.ctx ▸ hc
-      step with key_reads_L E h64 hf hwe hc1 hS1.1.wf hcs1 hl1 hτ1 (hKey τ hmem) (hU τ hmem) hrd1
-        hv1 fit (frames τ hmem) hroom as ⟨r2, W2, heap2, reads2, hcs2, ps2, slots, hS2, v2, hv2, hl2, hok, herr, hfin⟩
+      step with with_call (key_reads_L E h64 hf hwe hc1 hS1.1.wf hcs1 hl1 hτ1 (hKey τ hmem) (hU τ hmem) hrd1
+        hv1 fit (frames τ hmem) hroom) as ⟨r2, W2, heap2, reads2,call,work, hcs2, ps2, slots, hS2, v2, hv2, hl2, hok, herr, hfin⟩
       have covered := prior.trans (hS1.ctx ▸ slots.map (R := fun q => ∃ t ∈ ts, KeyReadsF w t q) (fun _ h => ⟨τ,hmem,h⟩))
       cases r2 with
       | Ok val =>
@@ -647,8 +668,13 @@ theorem key_rules_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         obtain ⟨k2, hk2, hk2v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; omega)
         have hk2' : k2.val = k.val + 1 := by simpa using hk2v
         rw [hk2, bind_ok, spec_ok]
-        refine ⟨⟨W2, heap2, ps2, reads2, k2, rfl, by omega, covered, hS1.trans hS2, hcs2,
+        refine ⟨⟨W2, heap2, ps2, reads2, k2, rfl, by omega, ?_, covered, hS1.trans hS2, hcs2,
           v2, hv2, hl2, ?_, ?_⟩, ?_⟩
+        · intro plan B fund start
+          rw [hk2']
+          have old := trace plan B fund start
+          exact .next old hv call (work plan B fund old.stored)
+            (fund.key old.stored call (hok rfl) (givenCounts hf hl2 hS2.wf plan).2)
         · rw [hk2', take_succ_of hτ]
           refine placesOf_iff (hok rfl) (fun σ => ?_)
           simp only [List.mem_append, List.mem_singleton]
@@ -675,7 +701,12 @@ theorem key_rules_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         obtain ⟨buffers,x, Ψ, rfl, hpe, hu'⟩ := herr e rfl
         rw [branch_err', bind_ok]
         simp only [from_residual_err', bind_ok, spec_ok]
-        refine ⟨hcs2, ps2, _, by omega, covered, hS1.trans hS2, hl2, fun h => (nomatch h),
+        refine ⟨fun plan B fund start => by
+          have old := trace plan B fund start
+          obtain ⟨S,rep⟩ := buffers
+          exact .miss old hv call (work plan B fund old.stored)
+            (fund.key old.stored call rep (givenCounts hf hl2 hS2.wf plan).2),
+          hcs2, ps2, _, by omega, covered, hS1.trans hS2, hl2, fun h => (nomatch h),
           fun e' he' => ?_, fun h => (nomatch h)⟩
         injection he' with he'
         subst he'
@@ -687,8 +718,9 @@ theorem key_rules_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         have : ¬ k.val < is.items.val.length := by simpa using hlt
         omega
       rw [hie, List.take_length] at hrd1 hfn1
-      exact ⟨hcs1, ps1, v1, by omega, prior, hS1, hl1, fun _ => hrd1, fun e he => (nomatch he), fun _ => hfn1⟩
-  · refine ⟨W0, heap0, ps0, reads0, 0#usize, rfl, by simp, (fun _ mem => .inl mem), ReadStep.refl hw0 h0.rep, hcs0,
+      exact ⟨fun plan B fund start => .done (by rw [hlen,← hie]; exact trace plan B fund start),
+        hcs1, ps1, v1, by omega, prior, hS1, hl1, fun _ => hrd1, fun e he => (nomatch he), fun _ => hfn1⟩
+  · refine ⟨W0, heap0, ps0, reads0, 0#usize, rfl, by simp, (fun _ _ _ start => .start start), (fun _ mem => .inl mem), ReadStep.refl hw0 h0.rep, hcs0,
       u, paid, h0, ?_, by simp⟩
     exact placesOf_iff hS0 (fun σ => by simp)
 
@@ -747,14 +779,16 @@ theorem key_list_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
     (hU : ∀ σ, KeyTouch w ⟨Φ, x⟩ σ → σ ∈ U.places) (hDk : KeyDrLe w ⟨Φ, x⟩ Dk)
     (hu : u + Dk ≤ U.dr ⟨Φ, x⟩) (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.key_rules W heap p reads
-      ⦃ KeyPostL nodes P A N U heapB w wid T rs u Dk W heap ps ⟨Φ, x⟩ S0 ⦄ := by
+      ⦃ q => RuleBudget P A N reads (fun C => KeyWork C W heap p reads q) ∧
+        KeyPostL nodes P A N U heapB w wid T rs u Dk W heap ps ⟨Φ, x⟩ S0 q ⦄ := by
   have hUl : (⟨Φ, l⟩ : Place) ∈ U.places := hU _ ⟨l, hkl, Or.inl rfl⟩
   unfold eval.query.world.World.key_rules
+  have node := hnu
   rcases hnu with hn | hn <;> rw [s1_node_index W.ctx p _ hn, bind_ok] <;> dsimp only <;>
     try rw [key_rules_loop1_eq]
   all_goals
-    step with recall_slots_L E h64 hf hwe hw hcs h hlp hUl hroom as
-      ⟨r, W1, heap1, hcs1, ps1, slots, hS1, hmem1, hl1, hok1, herr1, hfin1⟩
+    step with with_call (recall_source_L E h64 hf hwe hw hcs h hlp hUl hroom) as
+      ⟨r, W1, heap1,recallCall,source, hcs1, ps1, slots, hS1, hmem1, hl1, hok1, herr1, hfin1⟩
     have fromList {S : Place → Prop} (source : S ⟨Φ,l⟩) :=
       slots.readSlots source hS1.ctx hS1.wf hl1.rep hl1.choose_spec.fams
     clear hfin1
@@ -763,7 +797,8 @@ theorem key_list_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
       obtain ⟨rfl, hu1⟩ := herr1 e rfl
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      refine ⟨hcs1, ps1, u, by omega, fromList (.inl ⟨l,hkl,rfl⟩), hS1, hl1, fun h => (nomatch h), fun e' he' => ?_⟩
+      refine ⟨fun _ _ _ _ => .inr ⟨ul,_,_,_,node,recallCall,rfl⟩,
+        hcs1, ps1, u, by omega, fromList (.inl ⟨l,hkl,rfl⟩), hS1, hl1, fun h => (nomatch h), fun e' he' => ?_⟩
       injection he' with he'
       subst he'
       exact ⟨⟨_,placesOf_mono hS1.1.pre hS⟩,⟨Φ, l⟩, heapExtends_place hS1.1.ext hlp, hu1, l, hkl, Or.inl rfl⟩
@@ -773,7 +808,7 @@ theorem key_list_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
       dsimp only
       have hnd1 := hS1.1.rep.table.2.1
       have hRa1 : recOf nodes W1 heap1 ps1 ⟨Φ, l⟩ = a := recOf_eq hnd1 hFa
-      step with rep_is_top_spec hra.1 as ⟨b, hb⟩
+      step with with_call (rep_is_top_spec hra.1) as ⟨b,topCall, hb⟩
       by_cases hbt : b = true
       · simp only [hbt, ↓reduceIte]
         have htop : a.rep.isTop = true := (isTop_iff _).mpr (hb.mp hbt)
@@ -789,14 +824,16 @@ theorem key_list_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
         have hUe : ∀ τ ∈ a.elems, ∀ σ, KeyReadsF w τ σ → σ ∈ U.places :=
           fun τ hτ σ hσ => hU σ ⟨l, hkl, Or.inr ⟨a, hex, htop, τ, hτ, hσ⟩⟩
         have hc1 : WCtx nodes W1.ctx w := hS1.1.ctx ▸ hc
-        refine spec_mono (key_rules_loop_L E h64 hf hwe hc1 hS1.1.wf hcs1 hl1 val.elems
-          hts hKey hUe (placesOf_mono hS1.1.pre hS) paid hu frames hroom) ?_
-        rintro ⟨r2, W2, heap2, reads2⟩ ⟨hcs2, ps2, u2, hu2, keys, hS2, hl2, hok2, herr2, hfn2⟩
+        refine spec_mono (with_call (key_rules_loop_L E h64 hf hwe hc1 hS1.1.wf hcs1 hl1 val.elems
+          hts hKey hUe (placesOf_mono hS1.1.pre hS) paid hu frames hroom)) ?_
+        rintro ⟨r2, W2, heap2, reads2⟩ ⟨loopCall,trace,hcs2, ps2, u2, hu2, keys, hS2, hl2, hok2, herr2, hfn2⟩
         dsimp only at hS2 hl2 hcs2 hok2 herr2 hfn2 ⊢
         have hnd2 := hS2.1.rep.table.2.1
         obtain ⟨hF2, -⟩ := recOf_stable hS2.keepsR hS2.1.ext hS2.1.pre hnd1 hnd2 hFa
         have hRa : recOf nodes W2 heap2 ps2 ⟨Φ, l⟩ = a := recOf_eq hnd2 hF2
-        refine ⟨hcs2, ps2, u2, by omega, (fromList (.inl ⟨l,hkl,rfl⟩)).trans (hS1.ctx ▸ keys.map
+        refine ⟨fun plan B fund start => .inr ⟨ul,_,_,_,node,recallCall,fund.copy (source plan val rfl),
+          true,topCall.trans (congrArg ok hbt),loopCall,trace plan B fund start⟩,
+          hcs2, ps2, u2, by omega, (fromList (.inl ⟨l,hkl,rfl⟩)).trans (hS1.ctx ▸ keys.map
           (fun q ⟨t,mem,src⟩ => .inr ⟨l,hkl,by rw [hRa]; exact htop,t,by rw [hRa]; exact mem,src⟩)), hS1.trans hS2, hl2, fun hO => ⟨fun l' hl' => ?_, ?_, ?_⟩,
           fun e he => ?_⟩
         · rw [hkl] at hl'
@@ -828,7 +865,9 @@ theorem key_list_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
           cases e : a.rep.isTop
           · rfl
           · exact absurd (hb.mpr ((isTop_iff _).mp e)) hbt
-        refine ⟨hcs1, ps1, u, by omega, fromList (.inl ⟨l,hkl,rfl⟩), hS1, hl1, fun _ => ⟨fun l' hl' => ?_, ?_, ?_⟩,
+        refine ⟨fun plan B fund _ => .inr ⟨ul,_,_,_,node,recallCall,fund.copy (source plan val rfl),
+          false,topCall.trans (congrArg ok hbf),rfl⟩,
+          hcs1, ps1, u, by omega, fromList (.inl ⟨l,hkl,rfl⟩), hS1, hl1, fun _ => ⟨fun l' hl' => ?_, ?_, ?_⟩,
           fun e he => (nomatch he)⟩
         · rw [hkl] at hl'
           cases hl'
@@ -864,7 +903,8 @@ theorem key_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     (hU : ∀ σ, KeyTouch w π σ → σ ∈ U.places) (hDk : KeyDrLe w π Dk)
     (hu : u + Dk ≤ U.dr π) (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.key_rules W heap p reads
-      ⦃ KeyPostL nodes P A N U heapB w wid T rs u Dk W heap ps π S0 ⦄ := by
+      ⦃ q => RuleBudget P A N reads (fun C => KeyWork C W heap p reads q) ∧
+        KeyPostL nodes P A N U heapB w wid T rs u Dk W heap ps π S0 q ⦄ := by
   obtain ⟨Φ, x⟩ := π
   obtain ⟨n, hn, hk⟩ := key_node hp.2
   have hN : W.ctx.program.exprs.nodes.val[p.expr.val]? = some n := hc.nodes ▸ hn
@@ -874,7 +914,8 @@ theorem key_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
   · exact key_list_L E h64 hf hwe hKF hc hw hcs h (l := l) rfl hgπ (Or.inr hN) ⟨hp.1, hl⟩ hS hU hDk
       hu hroom
   · rw [key_rules_other hN hUn hI, spec_ok]
-    refine ⟨hcs, ps, u, by omega, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, fun _ => ⟨fun l hl => ?_, ?_, fun l hl => ?_⟩,
+    refine ⟨fun _ _ _ _ => .inl ⟨n,hN,hUn,hI,rfl⟩,
+      hcs, ps, u, by omega, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, fun _ => ⟨fun l hl => ?_, ?_, fun l hl => ?_⟩,
       fun e he => (nomatch he)⟩
     · simp [hnone] at hl
     · refine placesOf_iff hS (fun σ => ?_)

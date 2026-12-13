@@ -26,10 +26,7 @@ theorem walkCounts {nodes P A N base w wid T rs W h ps Dr} {B : WalkBudget}
     (plan : P.queryRoom A N ≤ roomCap) (hf : UnivFits P A N B.toUniv Dr base)
     (state : WalkState nodes P A N B base w wid T rs W h ps) (wf : WfHeap nodes h) :
     h.cells.val.length ≤ 2^55 ∧ ps.length ≤ 2^55 := by
-  have led := state.1.choose_spec.ledger
-  have cells := ledger_cells led wf hf.toStaticFits
-  have places := (length_le_card led.psNodup led.places).trans hf.places
-  exact recordCounts plan cells places
+  exact givenCounts hf state.1 wf plan
 
 /-- Both buffers in the copy followed by the insert, before the move into Reached. -/
 def ReadBuild (src : IdSet) (id : Usize) (dst : IdSet) : Prop :=

@@ -61,12 +61,6 @@ def UnitCover (U : Univ) (w : World) (R : Key) (ml ul : Nat) : Prop :=
 
 /-! ## `unit_reads_of` in the ledger -/
 
-theorem givenCounts {Dr W heap ps T} (hf : UnivFits P A N U Dr heapB)
-    (h : WL nodes P A N U heapB w wid T rs W heap ps) (wf : WfHeap nodes heap)
-    (plan : P.queryRoom A N ≤ roomCap) :
-    heap.cells.val.length ≤ 2^55 ∧ ps.length ≤ 2^55 :=
-  walkCounts (B := ⟨U,none,none⟩) plan hf ⟨h,trivial⟩ wf
-
 /-- What the loop of `unit_reads_of` gives, in the ledger. -/
 abbrev UnitLoopDoneL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : Nat)
     (U : Univ) (heapB : eval.heap.Heap) (w : World) (wid : Bool) (T : List Key) (rs : Runs)

@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.RoomLedgerGiven
-public import Proofs.Query.RustWorldElemsAll
+public import Proofs.Query.ElementsBuffers
 
 /-! The room of `compute`, route B, layer 4 (rd-run-13): **the parts of `elements` in the ledger**,
 part A: the post of a part in the ledger (`ElemsPostL`), a part then the rest (`thenE_L`), and
@@ -133,14 +133,36 @@ theorem elemsPostL_seq {T : List Key} {π : Place} {u D : Nat} {W0 W1 : eval.que
   · obtain ⟨buffers,σ, h1, h2, h3⟩ := herr e he
     exact ⟨buffers,σ, h1, h2, List.mem_append_right _ h3⟩
 
+theorem sizedPair {Dr T W heap ps E F} {el : RawElems} (hf : UnivFits P A N U Dr heapB)
+    (h : WL nodes P A N U heapB w wid T rs W heap ps) (wf : WfHeap nodes heap)
+    (he : ThunksOf nodes heap el.elems E) (hfam : PlacesOf ps el.families F)
+    (plan : P.queryRoom A N ≤ roomCap) : SizedPair el := by
+  obtain ⟨cells,count⟩ := givenCounts hf h wf plan
+  obtain ⟨xs,rep,bound,-⟩ := hfam
+  exact ⟨⟨nodes,heap,E,he,cells⟩,ps,count,xs,rep,bound⟩
+
+theorem ElemsPostL.sized {Dr T π u D W heap ps Fin Src E F Er q}
+    (post : ElemsPostL nodes P A N U heapB w wid T rs π u D W heap ps Fin Src E F Er q)
+    (hf : UnivFits P A N U Dr heapB) (plan : P.queryRoom A N ≤ roomCap) : SizedPair q.2.2.2 := by
+  obtain ⟨-,out,v,-,step,h,ok,err⟩ := post
+  cases eq : q.1 with
+  | Ok x =>
+    cases x
+    exact sizedPair hf h step.wf (ok eq).2.1 (ok eq).2.2 plan
+  | Err x =>
+    obtain ⟨_,_,he,hfam⟩ := (err x eq).1
+    exact sizedPair hf h step.wf he hfam plan
+
 /-- **A part, then the rest from where it left, in the ledger** (`thenE_spec`): the first part
 charges at most `DA`, the rest from any charge `u'` within it at most `DB`. -/
 theorem thenE_L {T : List Key} {π : Place} {u DA DB : Nat} {W0 : eval.query.world.World}
     {heap0 : eval.heap.Heap} {ps0 : List Place} {FinA SrcA FinB SrcB : (Place → ARec) → List Place}
+    {Dr p d el stage rest} (hf : UnivFits P A N U Dr heapB)
     (oA : FinSrcOk FinA SrcA) {E0 : Thunk → Prop} {F0 : Place → Prop} {m} {k}
     {history : eval.query.world.World → eval.heap.Heap → Prop}
     (hm : m ⦃ q => ElemsPostL nodes P A N U heapB w wid T rs π u DA W0 heap0 ps0 FinA SrcA E0 F0
-      (fun R σ => σ ∈ FinA R) q ∧ history q.2.1 q.2.2.1 ⦄)
+      (fun R σ => σ ∈ FinA R) q ∧ history q.2.1 q.2.2.1 ∧
+        ElemBudget P A N (fun C => ElemProducer C p d W0 heap0 el q stage) ⦄)
     (hk : ∀ W1 heap1 ps1 el1 u1, u1 ≤ u + DA → ReadStep P A N nodes w wid T W0 heap0 ps0 W1 heap1 ps1 →
       CellsSmall heap1 → WL nodes P A N U heapB w wid T (rs ++ [(π, u1)]) W1 heap1 ps1 →
       ThunksOf nodes heap1 el1.elems (fun t => E0 t ∨
@@ -152,19 +174,23 @@ theorem thenE_L {T : List Key} {π : Place} {u DA DB : Nat} {W0 : eval.query.wor
           ∃ ρ ∈ SrcA (recOf nodes W1 heap1 ps1), t ∈ (recOf nodes W1 heap1 ps1 ρ).elems)
         (fun σ => F0 σ ∨
           ∃ ρ ∈ SrcA (recOf nodes W1 heap1 ps1), σ ∈ (recOf nodes W1 heap1 ps1 ρ).families)
-        (fun R σ => σ ∈ FinB R) q ∧ history q.2.1 q.2.2.1 ⦄) :
+        (fun R σ => σ ∈ FinB R) q ∧ history q.2.1 q.2.2.1 ∧
+          ElemBudget P A N (fun C => ElemChain C SizedPair p d rest W1 heap1 el1 q) ⦄) :
     thenE m k ⦃ q => ElemsPostL nodes P A N U heapB w wid T rs π u (DA + DB) W0 heap0 ps0
       (fun R => FinA R ++ FinB R) (fun R => SrcA R ++ SrcB R) E0 F0
-      (fun R σ => σ ∈ FinA R ++ FinB R) q ∧ history q.2.1 q.2.2.1 ⦄ := by
+      (fun R σ => σ ∈ FinA R ++ FinB R) q ∧ history q.2.1 q.2.2.1 ∧
+        ElemBudget P A N (fun C => ElemChain C SizedPair p d (stage :: rest) W0 heap0 el q) ⦄ := by
   unfold thenE
   refine spec_bind hm ?_
-  rintro ⟨r, W1, heap1, el1⟩ ⟨hq,prior⟩
+  rintro ⟨r, W1, heap1, el1⟩ ⟨hq,prior,work⟩
+  have sized := hq.sized hf
   rcases r with v | e
-  · obtain ⟨hcs1, ps1, u1, hu1, hS1, hl1, hok, -⟩ := hq
+  · cases v
+    obtain ⟨hcs1, ps1, u1, hu1, hS1, hl1, hok, -⟩ := hq
     obtain ⟨hfin, hE, hF⟩ := hok rfl
     simp only [Std.uncurry_apply_pair, branch_ok', bind_ok]
-    refine spec_mono (hk W1 heap1 ps1 el1 u1 hu1 hS1 hcs1 hl1 hE hF prior) fun q ⟨hq,hist⟩ => ?_
-    refine ⟨?_,hist⟩
+    refine spec_mono (hk W1 heap1 ps1 el1 u1 hu1 hS1 hcs1 hl1 hE hF prior) fun q ⟨hq,hist,tail⟩ => ?_
+    refine ⟨?_,hist,fun plan B fund => .next (work plan B fund) (sized plan) (tail plan B fund)⟩
     have h2 := elemsPostL_seq oA hS1 hfin hq
     exact elemsPostL_congr (by omega) (fun _ _ h => h) (fun _ _ => Iff.rfl) (fun _ _ h => h)
       (show ElemsPostL nodes P A N U heapB w wid T rs π u (DA + DB) W0 heap0 ps0 _ _ E0 F0 _ q from by
@@ -172,7 +198,7 @@ theorem thenE_L {T : List Key} {π : Place} {u DA DB : Nat} {W0 : eval.query.wor
         exact ⟨hcs, ps', u', by omega, hS, hl, hok, herr⟩)
   · simp only [Std.uncurry_apply_pair, branch_err', bind_ok, from_residual_err', spec_ok]
     obtain ⟨hcs, ps', u', hu', hS, hl, -, herr⟩ := hq
-    refine ⟨?_,prior⟩
+    refine ⟨?_,prior,fun plan B fund => .stop (work plan B fund) (sized plan)⟩
     refine ⟨hcs, ps', u', by omega, hS, hl, fun hq => (by simp at hq), fun e' he => ?_⟩
     obtain ⟨buffers,σ, h1, h2, h3⟩ := herr e' he
     exact ⟨buffers,σ, h1, h2, List.mem_append_left _ h3⟩

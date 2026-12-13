@@ -290,22 +290,25 @@ theorem found_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
     (hU : ∀ σ, CondTouch w π c ts σ → σ ∈ U.places)
     (hD : u + condCount w π c ts 0 * (elemCost v + 1) ≤ U.dr π0)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
-    eval.query.world.World.found_elements W heap pi list cond el ⦃ q => ElemsPostL nodes P A N U heapB
+    eval.query.world.World.found_elements W heap pi list cond el ⦃ q =>
+      ElemBudget P A N (fun C => FoundBuffers C W heap pi list cond el q) ∧
+      ElemsPostL nodes P A N U heapB
       w wid T rs π0 u (condCount w π c ts 0 * (elemCost v + 1)) W heap ps
       (fun R => condFin R π c ts) (fun R => foundIn R π c ts) E0 F0
       (fun R σ => σ ∈ condFin R π c ts) q ∧ ∀ out, WorldRep nodes q.2.2.1 q.2.1 w wid out T →
         ReadSlots nodes W.ctx w wid T (· ∈ condFin (recOf nodes q.2.1 q.2.2.1 out) π c ts) ps out ⦄ := by
   unfold eval.query.world.World.found_elements
-  refine spec_bind (conditions_L (c := ⟨T, W, heap, ps, 0, π, c, ts⟩) E h64 hf hwe hv hts hp hc
-    hsmall hw hcs h hU hD hroom) ?_
-  rintro ⟨r, W1, heap1⟩ ⟨hcs1, ps1, u1, hu1, hS1, hl1, condSlots, hok1, herr1⟩
+  refine spec_bind (with_call (conditions_L (c := ⟨T, W, heap, ps, 0, π, c, ts⟩) E h64 hf hwe hv hts hp hc
+    hsmall hw hcs h hU hD hroom)) ?_
+  rintro ⟨r, W1, heap1⟩ ⟨condCall,trace,hcs1, ps1, u1, hu1, hS1, hl1, condSlots, hok1, herr1⟩
   dsimp only at hcs1 hu1 hS1 hl1 hok1 herr1
   simp only [Std.uncurry_apply_pair]
   cases r with
   | Err e =>
     rw [branch_err', bind_ok]
     simp only [from_residual_err', bind_ok, spec_ok]
-    refine ⟨⟨hcs1, ps1, u1, hu1, hS1, hl1, fun hc => by simp at hc, fun e' he' => ?_⟩,?_⟩
+    refine ⟨fun plan B fund => ⟨_,_,_,condCall,trace plan B fund,rfl⟩,
+      ⟨hcs1, ps1, u1, hu1, hS1, hl1, fun hc => by simp at hc, fun e' he' => ?_⟩,?_⟩
     swap
     · intro out rep
       obtain rfl := forall₂_placeRep_fun hl1.rep.table.1 rep.table.1
@@ -343,21 +346,21 @@ theorem found_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         rw [hRa] at hb
         exact ⟨a, finRec_exact hr1 ha, hb⟩
     unfold eval.query.world.World.found_elements_loop
-    refine spec_mono (found_loop_L (rs := rs ++ [(π0, u1)]) (c := fc) E h64 hf hwe
+    refine spec_mono (with_call (found_loop_L (rs := rs ++ [(π0, u1)]) (c := fc) E h64 hf hwe
       ⟨hts1, hreps1, hfs1, by
         show (maskF P1 ((ts.map (forcedB R1)).take P1.length)).length = P1.length
         rw [maskF_length]; simp; omega, hPl⟩ hUf hroom
       (W1, heap1, el, 0#usize) ⟨ps1, ReadStep.refl hw1 hr1, Nat.zero_le _, hcs1, hl1, rfl,
         fun σ hσ => hFin1 σ (by
           show σ ∈ condFin R1 π c ts
-          rw [hFinP]; exact hσ), ?_, ?_⟩) ?_
+          rw [hFinP]; exact hσ), ?_, ?_⟩)) ?_
     · refine thunksOf_iff (thunksOf_mono hS1.1.ext hE) fun t => ?_
       simp [foundUpTo]
       exact Iff.rfl
     · refine placesOf_iff (placesOf_mono hS1.1.pre hF) fun σ => ?_
       simp [foundUpTo]
       exact Iff.rfl
-    · rintro q ⟨hcsq, ps', hS, hlq, quiet, hFinq, hokq, herrq⟩
+    · rintro q ⟨scan,hcsq, ps', hS, hlq, quiet, hFinq, hokq, herrq⟩
       have hag : ∀ σ ∈ condFin R1 π c ts, recOf nodes q.2.1 q.2.2.1 ps' σ = R1 σ :=
         (fin_stable hr1 hS.toR (L := fun σ => σ ∈ condFin R1 π c ts) hFin1).2
       have hcf : condFin (recOf nodes q.2.1 q.2.2.1 ps') π c ts = condFin R1 π c ts :=
@@ -365,7 +368,8 @@ theorem found_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
       have hfi : foundIn (recOf nodes q.2.1 q.2.2.1 ps') π c ts =
           foundUpTo P1 (maskF P1 ((ts.map (forcedB R1)).take P1.length)) ts P1.length := by
         rw [foundUpTo_maskF]; exact foundIn_of hag
-      refine ⟨⟨hcsq, ps', u1, hu1, hS1.trans hS, hlq, fun hq => ?_, fun e he => ?_⟩,?_⟩
+      refine ⟨fun plan B fund => ⟨_,_,_,condCall,trace plan B fund,scan⟩,
+        ⟨hcsq, ps', u1, hu1, hS1.trans hS, hlq, fun hq => ?_, fun e he => ?_⟩,?_⟩
       rotate_left 2
       · intro out rep
         obtain rfl := forall₂_placeRep_fun hlq.rep.table.1 rep.table.1
@@ -501,7 +505,8 @@ theorem find_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     {ek : eval.query.world.Elems} {k : Usize}
     (h : FindInvL nodes P A N U heapB w wid rs π0 u0 c ps Wk hk ek k.val) :
     eval.query.world.World.find_elements_loop.body pi.frame pi.expr cond ls Wk hk ek k ⦃
-      FindTurnL nodes P A N U heapB w wid rs π0 u0 c k.val ⦄ := by
+      fun out => ElemBudget P A N (fun C => FindIteration C pi cond ls (Wk,hk,ek,k) out) ∧
+        FindTurnL nodes P A N U heapB w wid rs π0 u0 c k.val out ⦄ := by
   have hlen : ls.val.length = c.vs.length := hin.ls.length_eq
   obtain ⟨hSk, hkv, hcsk, ⟨uk, huk, hlk⟩, hFa, seen, hFin, hEk, hFk⟩ := h
   unfold eval.query.world.World.find_elements_loop.body
@@ -526,9 +531,9 @@ theorem find_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     rw [hve] at hfs
     have hUk : ∀ σ, CondTouch w c.π c.c ts σ → σ ∈ U.places := fun σ hσ =>
       hU _ (List.getElem_mem hkl) σ (by rw [hve]; exact hσ)
-    refine spec_bind (found_elements_L E h64 hf hwe hwk hcsk hlk hpk hxk hts hcc hts2 hEk hFk
-      hUk (by omega) hroom) ?_
-    rintro ⟨r, W2, h2, el2⟩ ⟨⟨hcs2, ps2, u2, hu2, hS2, hl2, hok2, herr2⟩,produced⟩
+    refine spec_bind (with_call (found_elements_L E h64 hf hwe hwk hcsk hlk hpk hxk hts hcc hts2 hEk hFk
+      hUk (by omega) hroom)) ?_
+    rintro ⟨r, W2, h2, el2⟩ ⟨call,found,⟨hcs2, ps2, u2, hu2, hS2, hl2, hok2, herr2⟩,produced⟩
     dsimp only at hcs2 hu2 hS2 hl2 hok2 herr2
     simp only [Std.uncurry_apply_pair]
     set R2 := recOf nodes W2 h2 ps2
@@ -544,13 +549,15 @@ theorem find_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       rw [hTF]
       exact (seen.map fun _ mem => List.mem_append_left _ (hcF ▸ mem)).trans
         (hSk.ctx ▸ (produced ps2 hl2.rep).map fun _ mem => List.mem_append_right _ mem)
+    have slot : ls.val[k.val]? = some i1 := by rw [List.getElem?_eq_getElem hil,hi1]
     have hu2' : u2 ≤ u0 + findS w c.π c.c (c.vs.take (k.val + 1)) := by omega
     cases r with
     | Err e =>
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
       obtain ⟨buffers,σ, hpσ, hu, hm⟩ := herr2 e rfl
-      refine ⟨hcs2, ps2, u2, by omega, hS02, hl2, hFa2, seen2.map (fun _ mem => findFinL_take_sub mem), fun hq => by simp at hq,
+      refine ⟨fun plan B fund => .inr ⟨_,_,_,_,_,slot,call,found plan B fund,rfl⟩,
+        hcs2, ps2, u2, by omega, hS02, hl2, hFa2, seen2.map (fun _ mem => findFinL_take_sub mem), fun hq => by simp at hq,
         fun e' he' => ?_⟩
       have he : e = e' := by simpa using he'
       subst he
@@ -580,7 +587,8 @@ theorem find_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
             rw [show R2 ρ = recOf nodes Wk hk ps ρ from hrec2 ρ (findSrcL_sub hm)]
             exact hq
           · exact ⟨ρ, List.mem_append_right _ hm, hq⟩
-      refine ⟨⟨ps2, hS02, by rw [hk']; omega, hcs2, ⟨u2, by rw [hk']; exact hu2', hl2⟩, hFa2, by rw [hk']; exact seen2,
+      refine ⟨fun plan B fund => .inr ⟨_,_,_,_,_,slot,call,found plan B fund,k',hk',rfl⟩,
+        ⟨ps2, hS02, by rw [hk']; omega, hcs2, ⟨u2, by rw [hk']; exact hu2', hl2⟩, hFa2, by rw [hk']; exact seen2,
         ?_, ?_, ?_⟩, by
         show c.vs.length - k'.val < c.vs.length - k.val
         omega⟩
@@ -601,7 +609,7 @@ theorem find_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
   · simp only [spec_ok]
     have hke : k.val = c.vs.length := by scalar_tac
     rw [hke, List.take_length] at hFin hEk hFk huk seen
-    exact ⟨hcsk, ps, uk, huk, hSk, hlk, hFa, seen, fun _ => ⟨hFin, hEk, hFk⟩, fun e he => nomatch he⟩
+    exact ⟨fun _ _ _ => .inl ⟨by omega,rfl⟩,hcsk, ps, uk, huk, hSk, hlk, hFa, seen, fun _ => ⟨hFin, hEk, hFk⟩, fun e he => nomatch he⟩
 
 /-- **The loop of `find_elements` in the ledger.** -/
 theorem find_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : Place → Nat}
@@ -615,8 +623,10 @@ theorem find_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     (hx : ∃ ps, FindInvL nodes P A N U heapB w wid rs π0 u0 c ps x.1 x.2.1 x.2.2.1 x.2.2.2.val) :
     loop (fun (s1, h1, e1, k1) =>
         eval.query.world.World.find_elements_loop.body pi.frame pi.expr cond ls s1 h1 e1 k1) x ⦃
-      FindPostL nodes P A N U heapB w wid rs π0 u0 c ⦄ := by
-  apply loop.spec_decr_nat
+      fun q => ElemBudget P A N (fun C =>
+        Machine.History (findBody pi cond ls) (FindIteration C pi cond ls) x q) ∧
+        FindPostL nodes P A N U heapB w wid rs π0 u0 c q ⦄ := by
+  apply fundedLoop
     (measure := fun (q : eval.query.world.World × eval.heap.Heap × eval.query.world.Elems × Usize) =>
       c.vs.length - q.2.2.2.val)
     (inv := fun q => ∃ ps, FindInvL nodes P A N U heapB w wid rs π0 u0 c ps q.1 q.2.1 q.2.2.1
@@ -642,14 +652,17 @@ theorem find_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
     {F0 : Place → Prop} (hE : ThunksOf nodes heap el.elems E0) (hF : PlacesOf ps el.families F0)
     (hU : ∀ σ, FindTouch w π σ → σ ∈ U.places) {Df : Nat} (hDf : FindDrLe w π Df)
     (hu : u + Df ≤ U.dr π0) (hroom : 4 * S P A N + 2 ≤ Usize.max) :
-    eval.query.world.World.find_elements W heap p el ⦃ q => ElemsPostL nodes P A N U heapB w wid T
+    eval.query.world.World.find_elements W heap p el ⦃ q =>
+      ElemBudget P A N (fun C => FindBuffers C W heap p el q) ∧
+      ElemsPostL nodes P A N U heapB w wid T
       rs π0 u Df W heap ps (fun R => findFin R π) (fun R => foundSrc R π) E0 F0
       (fun R σ => σ ∈ findFin R π) q ∧ ∀ out, WorldRep nodes q.2.2.1 q.2.1 w wid out T →
         ReadSlots nodes W.ctx w wid T (· ∈ findFin (recOf nodes q.2.1 q.2.2.1 out) π) ps out ⦄ := by
   obtain ⟨n, hn, hcase⟩ := findNode_of_expr hp.2
   rcases hcase with ⟨hk, hb⟩ | ⟨l, c, ul, uc, hk, hb, hul, huc⟩
   · rw [find_elements_none (hN ▸ hn) hb, spec_ok]
-    refine ⟨⟨hcs, ps, u, Nat.le_add_right _ _, ReadStep.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
+    refine ⟨fun _ _ _ => ⟨n,hN ▸ hn,by rw [hb]⟩,
+      ⟨hcs, ps, u, Nat.le_add_right _ _, ReadStep.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
       fun e he => nomatch he⟩,fun out rep => ?_⟩
     · simp [findFin, hk]
     · exact thunksOf_iff hE fun t => by simp [foundSrc_of_none hk]
@@ -659,8 +672,8 @@ theorem find_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
   · rw [find_elements_some (hN ▸ hn) hb]
     unfold findCore
     have hp1 : PlaceRep nodes heap { p with expr := ul } ⟨π.frame, l⟩ := ⟨hp.1, hul⟩
-    step with rep_LF E h64 hf hwe hw hcs h hp1 (hU _ ⟨l, c, hk, Or.inl rfl⟩) hroom
-      as ⟨r, W1, heap1, hcs1, ps1, slots, hS1, hm1, hl1, hok1, herr1, _⟩
+    step with with_call (rep_source_L E h64 hf hwe hw hcs h hp1 (hU _ ⟨l, c, hk, Or.inl rfl⟩) hroom)
+      as ⟨r, W1, heap1,call,source, hcs1, ps1, slots, hS1, hm1, hl1, hok1, herr1, _⟩
     have hfin_l : ∀ R : Place → ARec, ⟨π.frame, l⟩ ∈ findFin R π := fun R => by
       simp [findFin, hk]
     have fromList {S : Place → Prop} (src : S ⟨π.frame,l⟩) :=
@@ -670,7 +683,8 @@ theorem find_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
       obtain ⟨rfl, hu1⟩ := herr1 _ rfl
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      refine ⟨⟨hcs1, ps1, u, Nat.le_add_right _ _, hS1, hl1, fun hc => by simp at hc,
+      refine ⟨fun _ _ _ => ⟨n,hN ▸ hn,by rw [hb]; exact ⟨_,_,_,call,rfl⟩⟩,
+        ⟨hcs1, ps1, u, Nat.le_add_right _ _, hS1, hl1, fun hc => by simp at hc,
         fun e he => ?_⟩,?_⟩
       swap
       · intro out rep
@@ -684,7 +698,7 @@ theorem find_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
       rw [branch_ok', bind_ok]
       dsimp only
       rw [world_lists_of_eq]
-      step with QueryLists.lists_of_spec hra as ⟨ls, hls⟩
+      step with with_call (QueryLists.lists_of_spec hra) as ⟨ls,copy,hls⟩
       rw [← listsOf_eq_repLists] at hls
       have hw1 : WfHeap nodes heap1 := hS1.1.wf
       have hr1 : WorldRep nodes heap1 W1 w wid ps1 T := hS1.1.rep
@@ -701,18 +715,18 @@ theorem find_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         exact valEls_length_le hcs1 hx⟩
       have hfD : findS w π c (listsOf a.rep) ≤ Df := hDf l c a hk hAR (listsOf_nodup_of_repRep hw1 hra)
       unfold eval.query.world.World.find_elements_loop
-      refine spec_mono (find_loop_L (rs := rs) (π0 := π0) (u0 := u) (c := fc) E h64 hf hwe hin
+      refine spec_mono (with_call (find_loop_L (rs := rs) (π0 := π0) (u0 := u) (c := fc) E h64 hf hwe hin
         (heapExtends_place hS1.1.ext hp) huc
         (fun v hv σ hσ => hU σ ⟨l, c, hk, Or.inr ⟨a, hAR, v, hv, hσ⟩⟩) (by dsimp only [fc]; omega)
         hroom (W1, heap1, el, 0#usize) ⟨ps1, ReadStep.refl hw1 hr1, Nat.zero_le _, hcs1,
-          ⟨u, by simp [findS], hl1⟩, hFa, (fun _ m => .inl m), by simp [findFinL], ?_, ?_⟩) ?_
+          ⟨u, by simp [findS], hl1⟩, hFa, (fun _ m => .inl m), by simp [findFinL], ?_, ?_⟩)) ?_
       · refine thunksOf_iff (thunksOf_mono hS1.1.ext hE) fun t => ?_
         simp [findSrcL]
         exact Iff.rfl
       · refine placesOf_iff (placesOf_mono hS1.1.pre hF) fun σ => ?_
         simp [findSrcL]
         exact Iff.rfl
-      · rintro q ⟨hcsq, ps', u', hu', hS, hlq, hFaq, pending, hokq, herrq⟩
+      · rintro q ⟨loopCall,trace,hcsq, ps', u', hu', hS, hlq, hFaq, pending, hokq, herrq⟩
         have hRa : recOf nodes q.2.1 q.2.2.1 ps' ⟨π.frame, l⟩ = a :=
           recOf_eq hS.1.rep.table.2.1 hFaq
         have hfin : findFin (recOf nodes q.2.1 q.2.2.1 ps') π = ⟨π.frame, l⟩ ::
@@ -722,7 +736,13 @@ theorem find_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         have hsrc : foundSrc (recOf nodes q.2.1 q.2.2.1 ps') π =
             findSrcL (recOf nodes q.2.1 q.2.2.1 ps') π c (listsOf a.rep) := by
           rw [foundSrc_of_kind hk, hRa]
-        refine ⟨⟨hcsq, ps', u', by dsimp only [fc] at hu'; omega, hS1.trans hS, hlq,
+        refine ⟨fun plan B fund => ⟨n,hN ▸ hn,by
+          rw [hb]
+          obtain ⟨rc,recallCall,eq,child⟩ := source val rfl
+          have cap := (hls.length_eq.le.trans (listsOf_length_le hra)).trans (givenCounts hf hl1 hw1 plan).1
+          exact ⟨_,_,_,call,⟨call,rc,recallCall,eq,fund.copy (child plan)⟩,_,copy,
+            fund.vec cap (by decide),loopCall,trace plan B fund⟩⟩,
+          ⟨hcsq, ps', u', by dsimp only [fc] at hu'; omega, hS1.trans hS, hlq,
           fun hq1 => ?_, fun e he => ?_⟩,?_⟩
         rotate_left 2
         · intro out rep

@@ -45,7 +45,9 @@ theorem elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
     (hDe : EndDrLe w π De) (hDf : FindDrLe w π Df)
     (hu : u + (2 * keyedSum (listsOf Ar) + Dm + De + Df) ≤ U.dr π0)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
-    eval.query.world.World.elements W heap p rep reads el ⦃ q => ElemsPostL nodes P A N U heapB w wid T
+    eval.query.world.World.elements W heap p rep reads el ⦃ q =>
+      ElemBudget P A N (fun C => ElementsWork C SizedPair W heap p rep reads el q) ∧
+      ElemsPostL nodes P A N U heapB w wid T
       rs π0 u (2 * keyedSum (listsOf Ar) + Dm + De + Df) W heap ps
       (fun R => elemsFin w R π rd)
       (fun R => passSrc π rd ++ memberSrc w R π rd ++ pickedSrc R π ++ endSrc R π ++ foundSrc R π)
@@ -58,8 +60,8 @@ theorem elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
   have hL0 := wl_load h hw hf
   unfold wlR at hL0
   rw [elements_eq]
-  refine spec_bind (add_list_elements_spec hw hA hE (by omega)) ?_
-  rintro ⟨heap1, el1⟩ ⟨hGrew, -, hfam, hE1⟩
+  refine spec_bind (with_call (add_list_elements_spec hw hA hE (by omega))) ?_
+  rintro ⟨heap1, el1⟩ ⟨listCall,hGrew, -, hfam, hE1⟩
   simp only at hGrew hfam hE1
   obtain ⟨hS1, hl1⟩ := wl_grow h hGrew.1 hGrew.2.1 hGrew.2.2.1 (c := K) (by omega)
   have hw1 : WfHeap nodes heap1 := hGrew.2.1
@@ -74,8 +76,11 @@ theorem elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
       foundSrc R π))))
     (fun t => E0 t ∨ t ∈ elemsOfVals (listsOf Ar)) F0
     (fun R σ => σ ∈ passSrc π rd ++ (memberFin w R π rd ++ (pickFin R π ++ (endFin R π ++
-      findFin R π)))) q ∧ history q.2.1 q.2.2.1) ?_ fun q ⟨hq,hist⟩ => by
-      refine ⟨?_,hist⟩
+      findFin R π)))) q ∧ history q.2.1 q.2.2.1 ∧
+        ElemBudget P A N (fun C => ElemChain C SizedPair p reads [.pass,.member,.picked,.last,.find]
+          W heap1 el1 q)) ?_ fun q ⟨hq,hist,chain⟩ => by
+      refine ⟨fun plan C fund => ⟨heap1,el1,listCall,listCopy hA (givenCounts hf h hw plan).1 listCall,
+        sizedPair hf hl1 hw1 hE1 hF1 plan,chain plan C fund⟩,?_,hist⟩
       have h2 := elemsPostL_congr (Fin' := fun R => elemsFin w R π rd)
         (Src' := fun R => passSrc π rd ++ memberSrc w R π rd ++ pickedSrc R π ++ endSrc R π ++
           foundSrc R π) (Er' := fun R σ => σ ∈ elemsFin w R π rd) (le_refl _)
@@ -89,9 +94,9 @@ theorem elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
   have pass := pass_elements_L E h64 hf hwe hN hw1 hcs1 hl1 hp1
     (placesOf_mono (List.prefix_refl _) hrd) hE1 hF1
     (fun σ hσ => hl1.choose_spec.ledger.places σ (placesOf_mem hrd (List.mem_filter.mp hσ).1)) hroom
-  refine thenE_L (finSrcOk_pass π rd) (spec_mono pass ?_) ?_
-  · rintro ⟨r,V,h,el⟩ ⟨post,slots⟩
-    refine ⟨post,fun out' rep => ?_⟩
+  refine thenE_L hf (finSrcOk_pass π rd) (spec_mono (with_call pass) ?_) ?_
+  · rintro ⟨r,V,h,el⟩ ⟨call,post,slots⟩
+    refine ⟨post,(fun out' rep => ?_),fun _ _ _ => .pass call⟩
     intro q mem
     rcases slots out' rep q mem with held | ⟨src,atSrc,dest⟩
     · exact .inl held
@@ -103,9 +108,9 @@ theorem elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
   -- member
   have member := member_elements_L E h64 hf hwe hc2 hS2.1.wf hcs2 hl2
     hp2 (placesOf_mono hS2.1.pre hrd) hE2 hF2 (fun σ hσ => hU σ (Or.inl hσ)) hDm (by omega) hroom
-  refine thenE_L (finSrcOk_member π rd) (spec_mono member ?_) ?_
-  · rintro ⟨r,V,h,el⟩ ⟨post,slots⟩
-    refine ⟨post,fun out' rep => ?_⟩
+  refine thenE_L hf (finSrcOk_member π rd) (spec_mono (with_call member) ?_) ?_
+  · rintro ⟨r,V,h,el⟩ ⟨call,detail,post,slots⟩
+    refine ⟨post,(fun out' rep => ?_),fun plan C fund => .member call (detail plan C fund)⟩
     apply (hist2 _ hS2.rep).withReads
     rw [← hS2.ctx]
     apply (slots _ rep).map
@@ -121,9 +126,9 @@ theorem elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
   -- picked
   have picked := picked_elements_L E h64 hf hwe hc3.nodes.symm hS3.1.wf hcs3
     hl3 hp3 hE3 hF3 (fun σ hσ => hU σ (Or.inr (Or.inl hσ))) hroom
-  refine thenE_L (finSrcOk_picked π) (spec_mono picked ?_) ?_
-  · rintro ⟨r,V,h,el⟩ ⟨post,slots⟩
-    refine ⟨post,fun out' rep => ?_⟩
+  refine thenE_L hf (finSrcOk_picked π) (spec_mono (with_call picked) ?_) ?_
+  · rintro ⟨r,V,h,el⟩ ⟨call,detail,post,slots⟩
+    refine ⟨post,(fun out' rep => ?_),fun plan C fund => .picked call (detail plan C fund)⟩
     apply (hist3 _ hS3.rep).withReads
     rw [← hS3.ctx.trans hS2.ctx]
     apply (slots _ rep).map
@@ -138,9 +143,9 @@ theorem elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
   -- end
   have last := end_elements_L E h64 hf hwe hc4.nodes.symm hS4.1.wf hcs4 hl4
     hp4 hE4 hF4 (fun σ hσ => hU σ (Or.inr (Or.inr (Or.inl hσ)))) hDe (by omega) hroom
-  refine thenE_L (finSrcOk_end π) (spec_mono last ?_) ?_
-  · rintro ⟨r,V,h,el⟩ ⟨post,slots⟩
-    refine ⟨post,fun out' rep => ?_⟩
+  refine thenE_L hf (finSrcOk_end π) (spec_mono (with_call last) ?_) ?_
+  · rintro ⟨r,V,h,el⟩ ⟨call,detail,post,slots⟩
+    refine ⟨post,(fun out' rep => ?_),fun plan C fund => .last call (detail plan C fund)⟩
     apply (hist4 _ hS4.rep).withReads
     rw [← hS4.ctx.trans (hS3.ctx.trans hS2.ctx)]
     apply (slots _ rep).map
@@ -153,11 +158,12 @@ theorem elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
   intro W5 heap5 ps5 el5 u5 hu5 hS5 hcs5 hl5 hE5 hF5 hist5
   have hc5 : WCtx nodes W5.ctx w := hS5.1.ctx ▸ hc4
   -- find
-  refine spec_mono (find_elements_L E h64 hf hwe hc5.nodes.symm hS5.1.wf hcs5 hl5
+  refine spec_mono (with_call (find_elements_L E h64 hf hwe hc5.nodes.symm hS5.1.wf hcs5 hl5
     (heapExtends_place hS5.1.ext hp4) hE5 hF5
-    (fun σ hσ => hU σ (Or.inr (Or.inr (Or.inr hσ)))) hDf (by omega) hroom) ?_
-  rintro ⟨r,X,heap6,el6⟩ ⟨post,slots⟩
-  refine ⟨post,fun out rep => ?_⟩
+    (fun σ hσ => hU σ (Or.inr (Or.inr (Or.inr hσ)))) hDf (by omega) hroom)) ?_
+  rintro ⟨r,X,heap6,el6⟩ ⟨call,detail,post,slots⟩
+  refine ⟨post,(fun out rep => ?_),fun plan C fund =>
+    .last (.find call (detail plan C fund)) (post.sized hf plan)⟩
   apply (hist5 _ hS5.rep).withReads
   rw [← hS5.ctx.trans (hS4.ctx.trans (hS3.ctx.trans hS2.ctx))]
   apply (slots _ rep).map

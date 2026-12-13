@@ -260,7 +260,9 @@ theorem picked_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
     {π : Place} (hp : PlaceRep nodes heap p π) {el : eval.query.world.Elems} {E0 : Thunk → Prop}
     {F0 : Place → Prop} (hE : ThunksOf nodes heap el.elems E0) (hF : PlacesOf ps el.families F0)
     (hU : ∀ σ, PickTouch w π σ → σ ∈ U.places) (hroom : 4 * S P A N + 2 ≤ Usize.max) :
-    eval.query.world.World.picked_elements W heap p el ⦃ q => ElemsPostL nodes P A N U heapB w wid T
+    eval.query.world.World.picked_elements W heap p el ⦃ q =>
+      ElemBudget P A N (fun C => PickedBuffers C W heap p el q) ∧
+      ElemsPostL nodes P A N U heapB w wid T
       rs π0 u 0 W heap ps (fun R => pickFin R π) (fun R => pickedSrc R π) E0 F0
       (fun R σ => σ ∈ pickFin R π) q ∧
       ∀ out, WorldRep nodes q.2.2.1 q.2.1 w wid out T → ReadSlots nodes W.ctx w wid T (fun σ =>
@@ -269,10 +271,11 @@ theorem picked_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
   obtain ⟨n, hn, hpk⟩ := picks_from_spec hp.2
   unfold eval.query.world.World.picked_elements
   rw [s1_node_index W.ctx p n (hN ▸ hn), bind_ok]
-  step with hpk as ⟨o, ho⟩
+  step with with_call hpk as ⟨o,pickCall,ho⟩
   rcases ho with ⟨rfl, hnone⟩ | ⟨u', l, rfl, hsome, hl⟩
   · simp only [spec_ok]
-    refine ⟨⟨hcs, ps, u, le_refl _, ReadStep.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
+    refine ⟨fun _ _ _ => ⟨n,none,hN ▸ hn,pickCall,rfl⟩,
+      ⟨hcs, ps, u, le_refl _, ReadStep.refl hw h.rep, h, fun _ => ⟨?_, ?_, ?_⟩,
       fun e he => nomatch he⟩,fun out rep => ?_⟩
     · simp [pickFin, hnone]
     · exact thunksOf_iff hE fun t => by simp [pickedSrc, pickReads, hnone]
@@ -281,8 +284,8 @@ theorem picked_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
       exact fun _ mem => .inl mem
   · dsimp only
     have hlp : PlaceRep nodes heap { p with expr := u' } ⟨Φ, l⟩ := ⟨hp.1, hl⟩
-    step with recall_slots_L E h64 hf hwe hw hcs h hlp (hU _ (Or.inl ⟨l, hsome, rfl⟩)) hroom
-      as ⟨r, W1, heap1, hcs1, ps1,slots, hS1, hm1, hl1, hok1, herr1, hfo1⟩
+    step with with_call (recall_source_L E h64 hf hwe hw hcs h hlp (hU _ (Or.inl ⟨l, hsome, rfl⟩)) hroom)
+      as ⟨r, W1, heap1,call,source, hcs1, ps1,slots, hS1, hm1, hl1, hok1, herr1, hfo1⟩
     have first {S : Place → Prop} (src : S ⟨Φ,l⟩) :=
       slots.readSlots src hS1.ctx hS1.wf hl1.rep hl1.choose_spec.fams
     have initial : ∀ out, WorldRep nodes heap1 W1 w wid out T →
@@ -296,7 +299,8 @@ theorem picked_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
       obtain ⟨rfl, hu1⟩ := herr1 _ rfl
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      refine ⟨⟨hcs1, ps1, u, le_refl _, hS1, hl1, fun hc => by simp at hc, fun e' he' => ?_⟩,initial⟩
+      refine ⟨fun _ _ _ => ⟨n,some u',hN ▸ hn,pickCall,_,_,_,call,rfl⟩,
+        ⟨hcs1, ps1, u, le_refl _, hS1, hl1, fun hc => by simp at hc, fun e' he' => ?_⟩,initial⟩
       have he : { p with expr := u' } = e' := by simpa using he'
       subst he
       exact ⟨⟨_,_,thunksOf_mono hS1.1.ext hE,placesOf_mono hS1.1.pre hF⟩,⟨Φ, l⟩, heapExtends_place hS1.1.ext hlp, hu1, by simp [pickFin, hsome]⟩
@@ -307,28 +311,30 @@ theorem picked_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
       have hw1 : WfHeap nodes heap1 := hS1.1.wf
       have hr1 : WorldRep nodes heap1 W1 w wid ps1 T := hS1.1.rep
       have hRa1 : recOf nodes W1 heap1 ps1 ⟨Φ, l⟩ = a := recOf_eq hr1.table.2.1 hFa
-      step with rep_is_top_spec hra.1 as ⟨b, hb⟩
+      step with with_call (rep_is_top_spec hra.1) as ⟨b,topCall,hb⟩
       by_cases hbt : b = true
       · simp only [hbt, ↓reduceIte]
         have htop : a.rep.isTop = true := (isTop_iff _).mpr (hb.mp hbt)
         have hts := recordRep_elems hra
         unfold eval.query.world.World.picked_elements_loop
-        refine spec_mono (pick_loop_L (rs := rs ++ [(π0, u)]) (c := ⟨T, W1, heap1, ps1, 0,
+        refine spec_mono (with_call (pick_loop_L (rs := rs ++ [(π0, u)]) (c := ⟨T, W1, heap1, ps1, 0,
           ⟨Φ, l⟩, a, E0, F0⟩) E h64 hf hwe hts
           (fun σ hσ => hU σ (Or.inr ⟨l, a, hsome, hrep, htop, hσ⟩)) hroom (W1, heap1, el, 0#usize)
-          ⟨ps1, ReadStep.refl hw1 hr1, Nat.zero_le _, hcs1, hl1, hFa, (fun _ m => .inl m), by simp [pendingPlaces], ?_, ?_⟩) ?_
+          ⟨ps1, ReadStep.refl hw1 hr1, Nat.zero_le _, hcs1, hl1, hFa, (fun _ m => .inl m), by simp [pendingPlaces], ?_, ?_⟩)) ?_
         · refine thunksOf_iff (thunksOf_mono hS1.1.ext hE) fun t => ?_
           simp [pendingPlaces]
         · refine placesOf_iff (placesOf_mono hS1.1.pre hF) fun σ => ?_
           simp [pendingPlaces]
-        · rintro q ⟨hcs2, ps2, hS2, hl2, hFa2, pending, hok2, herr2⟩
+        · rintro q ⟨loopCall,hcs2, ps2, hS2, hl2, hFa2, pending, hok2, herr2⟩
           have hRa : recOf nodes q.2.1 q.2.2.1 ps2 ⟨Φ, l⟩ = a := recOf_eq hS2.1.rep.table.2.1 hFa2
           have hsrc : pickedSrc (recOf nodes q.2.1 q.2.2.1 ps2) ⟨Φ, x⟩ = pendingPlaces a.elems := by
             simp only [pickedSrc, pickReads, hsome, hRa, htop, ↓reduceIte]
           have hfin : pickFin (recOf nodes q.2.1 q.2.2.1 ps2) ⟨Φ, x⟩ =
               ⟨Φ, l⟩ :: pendingPlaces a.elems := by
             simp only [pickFin, pickReads, hsome, hRa, htop, ↓reduceIte]
-          refine ⟨⟨hcs2, ps2, u, le_refl _, hS1.trans hS2, hl2, fun hq1 => ?_, fun e he => ?_⟩,?_⟩
+          refine ⟨fun plan B fund => ⟨n,some u',hN ▸ hn,pickCall,_,_,_,call,
+            fund.copy (source plan val rfl),true,topCall.trans (congrArg ok hbt),loopCall⟩,
+          ⟨hcs2, ps2, u, le_refl _, hS1.trans hS2, hl2, fun hq1 => ?_, fun e he => ?_⟩,?_⟩
           · obtain ⟨hFin, hE2, hF2⟩ := hok2 hq1
             beta_reduce
             rw [hfin, hsrc]
@@ -351,7 +357,9 @@ theorem picked_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
           cases e : a.rep.isTop
           · rfl
           · exact absurd (hb.mpr ((isTop_iff _).mp e)) hbt
-        refine ⟨⟨hcs1, ps1, u, le_refl _, hS1, hl1, fun _ => ⟨?_, ?_, ?_⟩, fun e he => nomatch he⟩,initial⟩
+        refine ⟨fun plan B fund => ⟨n,some u',hN ▸ hn,pickCall,_,_,_,call,
+            fund.copy (source plan val rfl),false,topCall.trans (congrArg ok hbf),rfl⟩,
+          ⟨hcs1, ps1, u, le_refl _, hS1, hl1, fun _ => ⟨?_, ?_, ?_⟩, fun e he => nomatch he⟩,initial⟩
         · intro σ hσ
           simp only [pickFin, pickReads, hsome, hRa1, hntop, Bool.false_eq_true, ↓reduceIte,
             List.mem_cons, List.not_mem_nil, or_false] at hσ

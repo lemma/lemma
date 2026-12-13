@@ -304,12 +304,12 @@ theorem finRec_exactR {T : List Key} {W : eval.query.world.World} {heap : eval.h
 abbrev FundRules (P : Program) (A : Annotations) (N : Nat) (p : eval.outcome.Place)
     (step : eval.query.table.Rep) (first : RuleCursor) (stage : RuleStage) (z : RuleCursor)
     (e : Option eval.outcome.Place) :=
-  FundReads P A N (fun cost => RulePath cost.given cost.rule p step first stage z e)
+  FundReads P A N (fun cost => RulePath cost p step first stage z e)
 
 theorem ruleNext {Dr T rs V h ps p step first a z b r d e C S E F} {el : eval.query.world.Elems}
     (hf : UnivFits P A N U Dr heapB) (ledger : WL nodes P A N U heapB w wid T rs V h ps)
     (wf : WfHeap nodes h) (path : FundRules P A N p step first a z none)
-    (edge : ∀ cost, ReadFunding P A N cost → cost.rule z → RuleCall cost.given p step a z b ⟨V,h,r,d,el⟩ e) (rep : RepRep nodes h r C)
+    (edge : ∀ cost, ReadFunding P A N cost → cost.rule z → RuleCall cost p step a z b ⟨V,h,r,d,el⟩ e) (rep : RepRep nodes h r C)
     (reads : PlacesOf ps d S) (elems : ThunksOf nodes h el.elems E)
     (fam : PlacesOf ps el.families F) : FundRules P A N p step first b ⟨V,h,r,d,el⟩ e := by
   intro cost f
@@ -459,7 +459,7 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     have hN2 : W2.ctx.program.exprs.nodes.val = nodes := by rw [hctx2]; exact hc.nodes.symm
     -- `element_rules`
     step with with_call (element_rules_L E h64 hf hwe hN2 hw2 hcs2 hl2 hp2 hCG hP2 (fun q h => fund q h.need) r8)
-      as ⟨r3, W3, heap3, rep2, reads3, call3, hq3⟩
+      as ⟨r3, W3, heap3, rep2, reads3, call3, work3, hq3⟩
     obtain ⟨hcs3, ps3, alloc3, hS3, hl3, hok3, herr3⟩ := hq3
     have h3 : WorldRep nodes heap3 W3 w wid ps3 T := hS3.1.rep
     have hw3 := hS3.1.wf
@@ -484,7 +484,8 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     cases r3 with
     | Err e =>
       obtain ⟨⟨C,S,rep,reads⟩,σ,hx,hu,hd⟩ := herr3 e rfl
-      have stopped := ruleNext hf hl3 hw3 path2 (fun _ _ _ => .element call3)
+      have stopped := ruleNext hf hl3 hw3 path2 (fun cost f prior =>
+        .element call3 (work3 f.plan cost.buffers f.buffers (f.reads prior)))
         rep reads elem3 fam3
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
@@ -494,13 +495,14 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
           simp [RecordJoin.elemList?,elemReads] at hd)⟩ hu
     | Ok u3 =>
     obtain ⟨⟨CE, hCE, sE⟩, fin3, hP3⟩ := hok3 rfl
-    have path3 := ruleNext hf hl3 hw3 path2 (fun _ _ _ => .element call3)
+    have path3 := ruleNext hf hl3 hw3 path2 (fun cost f prior =>
+        .element call3 (work3 f.plan cost.buffers f.buffers (f.reads prior)))
       hCE hP3 elem3 fam3
     rw [branch_ok', bind_ok]
     have hN3 : W3.ctx.program.exprs.nodes.val = nodes := by rw [hctx3]; exact hc.nodes.symm
     -- `pick_rules`
     step with with_call (pick_rules_L E h64 hf hwe hN3 hw3 hcs3 hl3 hp3 hCE hP3 (fun q h => fund q h.need) r8)
-      as ⟨r4, W4, heap4, rep3, reads4, call4, hq4⟩
+      as ⟨r4, W4, heap4, rep3, reads4, call4, work4, hq4⟩
     obtain ⟨hcs4, ps4, alloc4, hS4, hl4, hok4, herr4⟩ := hq4
     have h4 : WorldRep nodes heap4 W4 w wid ps4 T := hS4.1.rep
     have hw4 := hS4.1.wf
@@ -522,7 +524,8 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     cases r4 with
     | Err e =>
       obtain ⟨⟨C,S,rep,reads⟩,σ,hx,hu,hd⟩ := herr4 e rfl
-      have stopped := ruleNext hf hl4 hw4 path3 (fun _ _ _ => .pick call4)
+      have stopped := ruleNext hf hl4 hw4 path3 (fun cost f prior =>
+        .pick call4 (work4 f.plan cost.buffers f.buffers (f.reads prior)))
         rep reads elem4 fam4
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
@@ -532,14 +535,15 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
           simp [pickReads,Expr.picksFrom?] at hd)⟩ hu
     | Ok u4 =>
     obtain ⟨⟨CP, hCP, sP⟩, fin4, hP4⟩ := hok4 rfl
-    have path4 := ruleNext hf hl4 hw4 path3 (fun _ _ _ => .pick call4)
+    have path4 := ruleNext hf hl4 hw4 path3 (fun cost f prior =>
+        .pick call4 (work4 f.plan cost.buffers f.buffers (f.reads prior)))
       hCP hP4 elem4 fam4
     rw [branch_ok', bind_ok]
     have hN4 : W4.ctx.program.exprs.nodes.val = nodes := by rw [hctx4]; exact hc.nodes.symm
     -- `body_rules`
     step with with_call (body_rules_L E h64 hf hwe hN4 hw4 hcs4 hl4 hp4 hCP hP4
         elem4 (by omega) (fun l b hb => ⟨fund _ (.inr (.bodyList hb)),fun own => fund _ (.inl (.read own))⟩) r8)
-      as ⟨r5, W5, heap5, rep4, reads5, el1, call5, hq5⟩
+      as ⟨r5, W5, heap5, rep4, reads5, el1, call5, work5, hq5⟩
     obtain ⟨hcs5, ps5, u5, hu5, alloc5, hS5, hl5, hfam5, hok5, herr5⟩ := hq5
     have h5 : WorldRep nodes heap5 W5 w wid ps5 T := hS5.1.rep
     have hw5 := hS5.1.wf
@@ -562,7 +566,8 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     cases r5 with
     | Err e =>
       obtain ⟨⟨C,S,E,rep,reads,elems⟩,σ,hx,hu,hd⟩ := herr5 e rfl
-      have stopped := ruleNext hf hl5 hw5 path4 (fun _ _ _ => .body call5)
+      have stopped := ruleNext hf hl5 hw5 path4 (fun cost f prior =>
+        .body call5 (work5 f.plan cost.buffers f.buffers (f.reads prior)))
         rep reads elems fam5
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
@@ -572,14 +577,15 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
           simp [BodyErr,Expr.bodyOp?] at hd)⟩ hu
     | Ok u5' =>
     obtain ⟨⟨CB, hCB, sB⟩, fin5, hP5, hel5⟩ := hok5 rfl
-    have path5 := ruleNext hf hl5 hw5 path4 (fun _ _ _ => .body call5)
+    have path5 := ruleNext hf hl5 hw5 path4 (fun cost f prior =>
+        .body call5 (work5 f.plan cost.buffers f.buffers (f.reads prior)))
       hCB hP5 hel5 fam5
     rw [branch_ok', bind_ok]
     have hc5 : WCtx nodes W5.ctx w := by rw [hctx5]; exact hc
     -- `key_rules`
     step with with_call (key_rules_L E h64 hf hwe hKF hc5 hw5 hcs5 hl5 hp5 (OutcomeReach.reached_good hreach)
         hP5 (fun q h => fund q h.need) hRC.key (by omega) r4)
-      as ⟨r6, W6, heap6, reads6, call6, hq6⟩
+      as ⟨r6, W6, heap6, reads6, call6, work6, hq6⟩
     obtain ⟨hcs6, ps6, u6, hu6, alloc6, hS6, hl6, hok6, herr6⟩ := hq6
     have h6 : WorldRep nodes heap6 W6 w wid ps6 T := hS6.1.rep
     have hw6 := hS6.1.wf
@@ -604,7 +610,8 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     cases r6 with
     | Err e =>
       obtain ⟨⟨S,reads⟩,σ,hx,hu,hd⟩ := herr6 e rfl
-      have stopped := ruleNext hf hl6 hw6 path5 (fun _ _ _ => .key call6)
+      have stopped := ruleNext hf hl6 hw6 path5 (fun cost f prior =>
+        .key call6 (work6 f.plan cost.buffers f.buffers (f.reads prior)))
         (repRep_mono hS6.1.ext hCB) reads (thunksOf_mono hS6.1.ext hel5) hfam6
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
@@ -614,7 +621,8 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
           simp [keyList?] at hd)⟩ hu
     | Ok u6' =>
     obtain ⟨fin6', hP6, hKx6⟩ := hok6 rfl
-    have path6 := ruleNext hf hl6 hw6 path5 (fun _ _ _ => .key call6)
+    have path6 := ruleNext hf hl6 hw6 path5 (fun cost f prior =>
+        .key call6 (work6 f.plan cost.buffers f.buffers (f.reads prior)))
       (repRep_mono hS6.1.ext hCB) hP6 (thunksOf_mono hS6.1.ext hel5) hfam6
     have fin6 : ∀ ρ ∈ keyFin π, ∃ a, FinRec nodes W6 heap6 ps6 ρ a := fun ρ hρ => by
       obtain ⟨l, hl, rfl⟩ := keyFin_mem hρ
@@ -662,7 +670,7 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     step with with_call (elements_L E h64 hf hwe hQW hreach hc6 hw6 hcs6 hl6 hp6 hPrd readRoute hCB6
         (thunksOf_mono hS6.1.ext hel5) hfam6 (fun q h => fund q (h.need hQW hreach)) hRC.mem hRC.last hRC.find
         (by omega) r4)
-      as ⟨r7, W7, heap7, el2, call7, hq7, family⟩
+      as ⟨r7, W7, heap7, el2, call7, work7, hq7, family⟩
     obtain ⟨hcs7, ps7, u7, hu7, hS7, hl7, hok7, herr7⟩ := hq7
     have h7 : WorldRep nodes heap7 W7 w wid ps7 T := hS7.1.rep
     have hw7 := hS7.1.wf
@@ -678,7 +686,8 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     cases r7 with
     | Err e =>
       obtain ⟨⟨E,F,elems,fam⟩,σ,hx,hu,hd⟩ := herr7 e rfl
-      have stopped := ruleNext hf hl7 hw7 path6 (fun _ _ _ => .elements call7)
+      have stopped := ruleNext hf hl7 hw7 path6 (fun cost f prior =>
+        .elements call7 (f.elements prior (work7 f.plan cost.buffers f.buffers)))
         (repRep_mono hS7.1.ext hCB6) (placesOf_mono hS7.1.pre hP6) elems fam
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
@@ -690,7 +699,8 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
             exact (readRoute _ hd.1).2)⟩ hu
     | Ok u7' =>
     obtain ⟨fin7, hel7, hfam7⟩ := hok7 rfl
-    have path7 := ruleNext hf hl7 hw7 path6 (fun _ _ _ => .elements call7)
+    have path7 := ruleNext hf hl7 hw7 path6 (fun cost f prior =>
+        .elements call7 (f.elements prior (work7 f.plan cost.buffers f.buffers)))
       (repRep_mono hS7.1.ext hCB6) (placesOf_mono hS7.1.pre hP6) hel7 hfam7
     have leafSlots (leaf : LeafW w π) : ps7 = ps := by
       have emptyReads : rds = [] := List.eq_nil_iff_forall_not_mem.mpr fun _ mem =>

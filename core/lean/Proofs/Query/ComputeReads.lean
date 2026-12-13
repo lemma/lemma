@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.SearchLaunch
-public import Proofs.Query.GivenTrace
+public import Proofs.Query.ElementsBuffers
 
 /-! The three loops share one growing table. The two kinds of lookup retain
 the whole copied record before its rep is moved and the other fields drop. -/
@@ -33,39 +33,6 @@ def stopOf {α} : core.result.Result α eval.outcome.Place → Option eval.outco
   | .Ok _ => none
   | .Err e => some e
 
-/-- Only a successful helper can pass its buffers to the next helper. -/
-inductive RuleCall (givenWork : GivenCheck) (p : eval.outcome.Place) (step : Rep) :
-    RuleStage → RuleCursor → RuleStage → RuleCursor → Option eval.outcome.Place → Prop where
-  | given {W h r d el b V hv s e f} :
-      eval.query.world.World.given_rules W h p step r d el = ok (b,V,hv,s,e,f) →
-      givenWork W h p step r d el (b,V,hv,s,e,f) →
-      RuleCall givenWork p step .given ⟨W,h,r,d,el⟩ .element ⟨V,hv,s,e,f⟩ (stopOf b)
-  | element {W h r d el b V hv s e} :
-      eval.query.world.World.element_rules W h p r d = ok (b,V,hv,s,e) →
-      RuleCall givenWork p step .element ⟨W,h,r,d,el⟩ .pick ⟨V,hv,s,e,el⟩ (stopOf b)
-  | pick {W h r d el b V hv s e} :
-      eval.query.world.World.pick_rules W h p r d = ok (b,V,hv,s,e) →
-      RuleCall givenWork p step .pick ⟨W,h,r,d,el⟩ .body ⟨V,hv,s,e,el⟩ (stopOf b)
-  | body {W h r d el b V hv s e f} :
-      eval.query.world.World.body_rules W h p r d el = ok (b,V,hv,s,e,f) →
-      RuleCall givenWork p step .body ⟨W,h,r,d,el⟩ .key ⟨V,hv,s,e,f⟩ (stopOf b)
-  | key {W h r d el b V hv e} :
-      eval.query.world.World.key_rules W h p d = ok (b,V,hv,e) →
-      RuleCall givenWork p step .key ⟨W,h,r,d,el⟩ .elements ⟨V,hv,r,e,el⟩ (stopOf b)
-  | elements {W h r d el b V hv f} :
-      eval.query.world.World.elements W h p r d el = ok (b,V,hv,f) →
-      RuleCall givenWork p step .elements ⟨W,h,r,d,el⟩ .done ⟨V,hv,r,d,f⟩ (stopOf b)
-
-inductive RulePath (givenWork : GivenCheck) (check : RuleCursor → Prop) (p : eval.outcome.Place) (step : Rep)
-    (first : RuleCursor) : RuleStage → RuleCursor → Option eval.outcome.Place → Prop where
-  | start : check first → RulePath givenWork check p step first .given first none
-  | next {a z b y e} : RulePath givenWork check p step first a z none → RuleCall givenWork p step a z b y e →
-      check y → RulePath givenWork check p step first b y e
-
-theorem RulePath.last {givenWork check p step first a z e} (path : RulePath givenWork check p step first a z e) :
-    check z := by
-  cases path <;> assumption
-
 abbrev OperatorAnswer := core.result.Result AResult eval.outcome.Place × eval.heap.Heap × DepthTable × ReadVec
 
 structure ReadCosts where
@@ -78,6 +45,46 @@ structure ReadCosts where
   ids : IdSet → Prop
   rule : RuleCursor → Prop
   given : GivenCheck
+  buffers : RuleBuffers
+  pair : ElemCheck
+
+/-- Only a successful helper can pass its buffers to the next helper. -/
+inductive RuleCall (C : ReadCosts) (p : eval.outcome.Place) (step : Rep) :
+    RuleStage → RuleCursor → RuleStage → RuleCursor → Option eval.outcome.Place → Prop where
+  | given {W h r d el b V hv s e f} :
+      eval.query.world.World.given_rules W h p step r d el = ok (b,V,hv,s,e,f) →
+      C.given W h p step r d el (b,V,hv,s,e,f) →
+      RuleCall C p step .given ⟨W,h,r,d,el⟩ .element ⟨V,hv,s,e,f⟩ (stopOf b)
+  | element {W h r d el b V hv s e} :
+      eval.query.world.World.element_rules W h p r d = ok (b,V,hv,s,e) →
+      ElementWork C.buffers W h p r d (b,V,hv,s,e) →
+      RuleCall C p step .element ⟨W,h,r,d,el⟩ .pick ⟨V,hv,s,e,el⟩ (stopOf b)
+  | pick {W h r d el b V hv s e} :
+      eval.query.world.World.pick_rules W h p r d = ok (b,V,hv,s,e) →
+      PickWork C.buffers W h p r d (b,V,hv,s,e) →
+      RuleCall C p step .pick ⟨W,h,r,d,el⟩ .body ⟨V,hv,s,e,el⟩ (stopOf b)
+  | body {W h r d el b V hv s e f} :
+      eval.query.world.World.body_rules W h p r d el = ok (b,V,hv,s,e,f) →
+      BodyWork C.buffers W h p r d el (b,V,hv,s,e,f) →
+      RuleCall C p step .body ⟨W,h,r,d,el⟩ .key ⟨V,hv,s,e,f⟩ (stopOf b)
+  | key {W h r d el b V hv e} :
+      eval.query.world.World.key_rules W h p d = ok (b,V,hv,e) →
+      KeyWork C.buffers W h p d (b,V,hv,e) →
+      RuleCall C p step .key ⟨W,h,r,d,el⟩ .elements ⟨V,hv,r,e,el⟩ (stopOf b)
+  | elements {W h r d el b V hv f} :
+      eval.query.world.World.elements W h p r d el = ok (b,V,hv,f) →
+      ElementsWork C.buffers C.pair W h p r d el (b,V,hv,f) →
+      RuleCall C p step .elements ⟨W,h,r,d,el⟩ .done ⟨V,hv,r,d,f⟩ (stopOf b)
+
+inductive RulePath (C : ReadCosts) (p : eval.outcome.Place) (step : Rep)
+    (first : RuleCursor) : RuleStage → RuleCursor → Option eval.outcome.Place → Prop where
+  | start : C.rule first → RulePath C p step first .given first none
+  | next {a z b y e} : RulePath C p step first a z none → RuleCall C p step a z b y e →
+      C.rule y → RulePath C p step first b y e
+
+theorem RulePath.last {C p step first a z e} (path : RulePath C p step first a z e) :
+    C.rule z := by
+  cases path <;> assumption
 
 structure ReadFunding (P : Program) (A : Annotations) (N : Nat) (C : ReadCosts) : Prop where
   operator : ∀ {ctx h dt limit rr p r count}, C.table rr →
@@ -98,8 +105,12 @@ structure ReadFunding (P : Program) (A : Annotations) (N : Nat) (C : ReadCosts) 
   start : ∀ {W h src r d s}, C.result src r → C.ids d → C.ids s → C.rule ⟨W,h,r,d,⟨s,s⟩⟩
   given : ∀ {W h p step r d el q}, C.rule ⟨W,h,r,d,el⟩ → GivenRaw W h p step r d el q →
     C.given W h p step r d el q
+  buffers : BufferFunding C.buffers
+  reads : ∀ {z}, C.rule z → C.buffers.ids z.reads
+  elements : ∀ {W h p r d el q}, C.rule ⟨W,h,r,d,el⟩ →
+    ElementsWork C.buffers SizedPair W h p r d el q → ElementsWork C.buffers C.pair W h p r d el q
   families : ∀ {z}, C.rule z → C.ids z.el.families
-  next : ∀ {p step a z b y e}, C.rule z → RuleCall C.given p step a z b y e → SizedRule P A N y → C.rule y
+  next : ∀ {p step a z b y e}, C.rule z → RuleCall C p step a z b y e → SizedRule P A N y → C.rule y
 
 inductive ComputeIds (C : ReadCosts) (W : eval.query.world.World) (v : ReadVec)
     (first : IdSet) : Nat → eval.query.world.World → IdSet → Prop where
@@ -224,7 +235,7 @@ def ComputeWork (C : ReadCosts) (W : eval.query.world.World) (h : eval.heap.Heap
         r.rep.copy = ok copy ∧ C.result r.rep copy ∧ IdSet.new = ok init ∧ C.ids init ∧
         a.2.1.compute_loop r.reads init 0#usize = ok (worldFields X ids) ∧
         ComputeIds C a.2.1 r.reads init r.reads.val.length X ids ∧
-        ∃ stage z e, RulePath C.given C.rule p r.rep ⟨X,a.2.2,copy,ids,⟨init,init⟩⟩ stage z e ∧
+        ∃ stage z e, RulePath C p r.rep ⟨X,a.2.2,copy,ids,⟨init,init⟩⟩ stage z e ∧
           RuleEnd C p stage z e
 
 end Lemma.Link.QueryWorld

@@ -130,9 +130,9 @@ theorem exponent_error {w B d : ℝ} {n : ℕ} (hw : w = 2 ^ 32) (hB : B = w ^ n
   linarith
 
 /-- The exponential near an exponent. -/
-theorem exponential_near {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
+theorem exponential_near_monitored (watch : Monitor) {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
     (h : Exponent x size w t) :
-    math.enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 16) r ∧
+    Watch.enclosures.exponential watch x size ⦃ r => LimbsWithin (size.val + 16) r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ 15 * Real.exp t| ≤ 2 ^ 26 ⦄ := by
   have hd0 := abs_nonneg (Fraction.value x - t)
   have hd := tiny_exponent base_real (by omega) hd0 h.near
@@ -146,7 +146,7 @@ theorem exponential_near {x : math.enclosures.Fraction} {size : Usize} {w : ℕ}
   have hxe : Real.exp (Fraction.value x) ≤ (base : ℝ) ^ size.val :=
     h.exp_le (by linarith [h.le, hd'.2])
   have hte : Real.exp t ≤ (base : ℝ) ^ size.val := h.exp_le (by linarith [h.le])
-  refine spec_mono (exponential_spec h.ok (by omega) h.size_le
+  refine spec_mono (exponential_spec_monitored watch h.ok (by omega) h.size_le
     (by norm_num at hbits ⊢; linarith [h.le, hd'.2]) hxe) fun r hr => ⟨hr.1, ?_⟩
   have hpos := base_pow_pos 15
   have hmove : |Real.exp (Fraction.value x) - Real.exp t| ≤
@@ -179,14 +179,26 @@ theorem exponential_near {x : math.enclosures.Fraction} {size : Usize} {w : ℕ}
       (exponent_error base_real rfl h.near)
   exact abs_add_three hr.2.abs hmove2 (by norm_num)
 
+theorem exponential_near {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
+    (h : Exponent x size w t) :
+    math.enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 16) r ∧
+      |(Natural.value r : ℝ) - (base : ℝ) ^ 15 * Real.exp t| ≤ 2 ^ 26 ⦄ :=
+  @exponential_near_monitored plain x size w t h
+
+theorem growing_spec_monitored (watch : Monitor) {s : Bool} {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
+    (h : Exponent x size w t) (hi : Irrational (Real.exp t)) :
+    Watch.approximate.growing watch s x size ⦃ r =>
+      Approximates (if s then -Real.exp t else Real.exp t) r ⦄ := by
+  unfold Watch.approximate.growing
+  step with exponential_near_monitored watch h as ⟨m, hm, hmn⟩
+  have := h.size_le
+  exact decided_spec_monitored watch s hm (by omega) hi (small_error (by norm_num : 26 ≤ 32) hmn)
+
 theorem growing_spec {s : Bool} {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
     (h : Exponent x size w t) (hi : Irrational (Real.exp t)) :
     math.approximate.growing s x size ⦃ r =>
-      Approximates (if s then -Real.exp t else Real.exp t) r ⦄ := by
-  unfold math.approximate.growing
-  step with exponential_near h as ⟨m, hm, hmn⟩
-  have := h.size_le
-  exact decided_spec s hm (by omega) hi (small_error (by norm_num : 26 ≤ 32) hmn)
+      Approximates (if s then -Real.exp t else Real.exp t) r ⦄ :=
+  @growing_spec_monitored plain s x size w t h hi
 
 theorem inverse_error {S r E : ℝ} (hS : 2 ^ 27 ≤ S) (hE : 1 ≤ E) (h : |r - S * E| ≤ 2 ^ 26) :
     0 < r ∧ |S * S / r - S * (1 / E)| ≤ 2 ^ 27 := by
@@ -213,21 +225,21 @@ theorem inverse_error {S r E : ℝ} (hS : 2 ^ 27 ≤ S) (hE : 1 ≤ E) (h : |r -
       gcongr
       exact le_mul_of_one_le_right hr0.le hE
 
-theorem shrinking_spec {s : Bool} {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
+theorem shrinking_spec_monitored (watch : Monitor) {s : Bool} {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
     (h : Exponent x size w t) (hi : Irrational (Real.exp (-t))) :
-    math.approximate.shrinking s x size ⦃ r =>
+    Watch.approximate.shrinking watch s x size ⦃ r =>
       Approximates (if s then -Real.exp (-t) else Real.exp (-t)) r ⦄ := by
-  unfold math.approximate.shrinking math.approximate.decay
-  step with unit_spec 30#usize (by simp) as ⟨u, hu, huv⟩
+  unfold Watch.approximate.shrinking Watch.approximate.decay
+  step with Watch.unit_spec watch 30#usize (by simp) as ⟨u, hu, huv⟩
   have hul : LimbsWithin 31 u := LimbsWithin.unit hu huv
-  step with exponential_near h as ⟨m, hm, hmn⟩
+  step with exponential_near_monitored watch h as ⟨m, hm, hmn⟩
   have hS : (2 : ℝ) ^ 27 ≤ (base : ℝ) ^ 15 := by
     rw [base_real, ← pow_mul]
     exact pow_le_pow_right₀ one_le_two (by norm_num)
   have hE : 1 ≤ Real.exp t := Real.one_le_exp h.nonneg
   obtain ⟨hm0, herr⟩ := inverse_error hS hE hmn
   have hm0 : 0 < Natural.value m := by exact_mod_cast hm0
-  step with divide_sized hul hm.wf hm0 (by omega) as ⟨d, hd, _, hdv, _⟩
+  step with Watch.divide_spec watch hul hm.wf hm0 (by omega) as ⟨d, hd, _, hdv, _⟩
   have hund := under_div (Natural.value u) (Natural.value m) hm0
   rw [← hdv] at hund
   have huv : (Natural.value u : ℝ) = (base : ℝ) ^ 15 * (base : ℝ) ^ 15 := by
@@ -237,7 +249,13 @@ theorem shrinking_spec {s : Bool} {x : math.enclosures.Fraction} {size : Usize} 
   rw [huv] at hund
   rw [one_div, ← Real.exp_neg] at herr
   have hres := abs_add_three hund.abs herr (by norm_num : (1 : ℝ) + 2 ^ 27 ≤ 2 ^ 28)
-  exact decided_spec s hd (by omega) hi (small_error (by norm_num : 28 ≤ 32) hres)
+  exact decided_spec_monitored watch s hd (by omega) hi (small_error (by norm_num : 28 ≤ 32) hres)
+
+theorem shrinking_spec {s : Bool} {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
+    (h : Exponent x size w t) (hi : Irrational (Real.exp (-t))) :
+    math.approximate.shrinking s x size ⦃ r =>
+      Approximates (if s then -Real.exp (-t) else Real.exp (-t)) r ⦄ :=
+  @shrinking_spec_monitored plain s x size w t h hi
 
 /-! ### The exponential function -/
 
@@ -283,11 +301,11 @@ theorem exp_tiny {t : ℝ} (h : (256 : ℕ) ≤ t) : Real.exp (-t) ≤ 1 / 2 ^ 1
   rw [Real.exp_neg, ← one_div]
   exact one_div_le_one_div_of_le (by positivity) (exp_ge_of_whole (k := 128) h)
 
-theorem exp_of_spec {a : math.rationals.Parts} (ha : Parts.Operand a) (hne : Parts.value a ≠ 0) :
-    math.approximate.exp_of a ⦃ r => Approximates (Real.exp (Parts.value a)) r ⦄ := by
-  unfold math.approximate.exp_of
+theorem exp_of_spec_monitored (watch : Monitor) {a : math.rationals.Parts} (ha : Parts.Operand a) (hne : Parts.value a ≠ 0) :
+    Watch.approximate.exp_of watch a ⦃ r => Approximates (Real.exp (Parts.value a)) r ⦄ := by
+  unfold Watch.approximate.exp_of
   have hu : 4294967295 ≤ Usize.max := by scalar_tac
-  step with divide_sized ha.numerator ha.wf.denominator ha.wf.pos (by omega)
+  step with Watch.divide_spec watch ha.numerator ha.wf.denominator ha.wf.pos (by omega)
     as ⟨d, hd, _, hdv, _⟩
   have hi := irrational_exp_rat _ hne
   have hm0 := magnitude_nonneg a
@@ -316,9 +334,9 @@ theorem exp_of_spec {a : math.rationals.Parts} (ha : Parts.Operand a) (hne : Par
       have hw15 : Natural.value d.quotient < 2 ^ 15 := by omega
       step with size_of_spec hw15 as ⟨size, hsize⟩
       step as ⟨i, hip⟩
-      step with shortened_spec (precision := i) ha.numerator ha.denominator ha.wf.pos (by omega)
+      step with shortened_spec_monitored watch (precision := i) ha.numerator ha.denominator ha.wf.pos (by omega)
         as ⟨x, hx, hxle, hxn⟩
-      have hs := shrinking_spec (s := false) (hexp size hw15 hsize i hip x hx hxle hxn) hi
+      have hs := shrinking_spec_monitored watch (s := false) (hexp size hw15 hsize i hip x hx hxle hxn) hi
       simpa only [Bool.false_eq_true, ite_false] using hs
     · have hw : ¬ Natural.value d.quotient < 2 ^ 8 := fun h => hw (hb.mpr h)
       refine spec_mono nothing_spec fun r hr => hr.irrational hi ?_
@@ -335,9 +353,9 @@ theorem exp_of_spec {a : math.rationals.Parts} (ha : Parts.Operand a) (hne : Par
     · have hw15 := hb.mp hw
       step with size_of_spec hw15 as ⟨size, hsize⟩
       step as ⟨i, hip⟩
-      step with shortened_spec (precision := i) ha.numerator ha.denominator ha.wf.pos (by omega)
+      step with shortened_spec_monitored watch (precision := i) ha.numerator ha.denominator ha.wf.pos (by omega)
         as ⟨x, hx, hxle, hxn⟩
-      have hs := growing_spec (s := false) (hexp size hw15 hsize i hip x hx hxle hxn) hi
+      have hs := growing_spec_monitored watch (s := false) (hexp size hw15 hsize i hip x hx hxle hxn) hi
       simpa only [Bool.false_eq_true, ite_false] using hs
     · have hw : ¬ Natural.value d.quotient < 2 ^ 15 := fun h => hw (hb.mpr h)
       simp only [spec_ok]
@@ -352,17 +370,25 @@ theorem exp_of_spec {a : math.rationals.Parts} (ha : Parts.Operand a) (hne : Par
       push_cast at h2
       linarith [hund.le]
 
+theorem exp_of_spec {a : math.rationals.Parts} (ha : Parts.Operand a) (hne : Parts.value a ≠ 0) :
+    math.approximate.exp_of a ⦃ r => Approximates (Real.exp (Parts.value a)) r ⦄ :=
+  @exp_of_spec_monitored plain a ha hne
+
 /-- `exp` (`approximate`). -/
-theorem exp_spec {a : math.rationals.Rational} (ha : Operand a) :
-    math.approximate.exp a ⦃ r => Approximates (Real.exp (Rational.value a)) r ⦄ := by
-  unfold math.approximate.exp
+theorem exp_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha : Operand a) :
+    Watch.approximate.exp watch a ⦃ r => Approximates (Real.exp (Rational.value a)) r ⦄ := by
+  unfold Watch.approximate.exp
   step with is_zero_rational_spec ha.wf as ⟨b, hb⟩
   split_ifs with h
   · refine spec_mono unity_spec fun r hr => hr.rational ?_
     rw [hb.mp h]
     simp
-  · step with parts_operand ha as ⟨p, hp, hpo, hpv⟩
+  · step with Watch.parts_spec watch ha as ⟨p, hp, hpo, hpv⟩
     rw [← hpv]
-    exact exp_of_spec hp fun hz => h (hb.mpr (by rw [← hpv]; exact hz))
+    exact exp_of_spec_monitored watch hp fun hz => h (hb.mpr (by rw [← hpv]; exact hz))
+
+theorem exp_spec {a : math.rationals.Rational} (ha : Operand a) :
+    math.approximate.exp a ⦃ r => Approximates (Real.exp (Rational.value a)) r ⦄ :=
+  @exp_spec_monitored plain a ha
 
 end Lemma.Proofs.Approximate

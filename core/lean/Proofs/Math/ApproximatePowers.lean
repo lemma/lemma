@@ -54,18 +54,18 @@ theorem oddSum_le {z : ℝ} (h0 : 0 ≤ z) (h1 : z ≤ 1 / 2) {r : ℕ} (hr : 0 
     have e : ((j + 1 : ℕ) : ℝ) = j + 1 := by push_cast; rfl
     linarith
 
-theorem next_power_spec {a : math.naturals.Natural} {y : math.enclosures.Fraction} {k l n : ℕ} {z : ℝ}
+theorem next_power_spec_monitored (watch : Monitor) {a : math.naturals.Natural} {y : math.enclosures.Fraction} {k l n : ℕ} {z : ℝ}
     (ha : Natural.Wf a) (hy : Fraction.Ok l y) (h : k + l ≤ 50000) (h0 : 0 ≤ z) (h1 : z ≤ 1 / 2)
     (hz : Fraction.value y = z ^ 2)
     (hu : Under 2 (Natural.value a) ((base : ℝ) ^ k * z ^ n)) :
-    math.enclosures.times a y ⦃ r => Natural.Wf r ∧
+    Watch.enclosures.times watch a y ⦃ r => Natural.Wf r ∧
       Under 2 (Natural.value r) ((base : ℝ) ^ k * z ^ (n + 2)) ∧
       (Natural.value r : ℝ) ≤ Natural.value a / 4 ⦄ := by
   have hs : LimbsWithin (k + 1) a := sized_of_le ha
     (hu.le.trans (mul_le_mul_of_nonneg_left (odd_power_le h0 h1 n) (base_pow_pos k).le))
     (by rw [base_eq]; norm_num)
   have hq : z ^ 2 ≤ 1 / 4 := by nlinarith
-  step with times_spec hs hy (by omega) as ⟨r, hr, hrv⟩
+  step with times_spec_monitored watch hs hy (by omega) as ⟨r, hr, hrv⟩
   have ht := hu.times (Natural.value y.above) hy.pos
   rw [← hrv] at ht
   have hself := (Under.mk (e := 0) (t := Natural.value a) (x := Natural.value a) (le_refl _)
@@ -80,10 +80,19 @@ theorem next_power_spec {a : math.naturals.Natural} {y : math.enclosures.Fractio
   · have := (Natural.value a).cast_nonneg (α := ℝ)
     nlinarith
 
-theorem powers_round_spec {s : math.enclosures.Powers} {y : math.enclosures.Fraction} {k l j : ℕ} {z : ℝ}
+theorem next_power_spec {a : math.naturals.Natural} {y : math.enclosures.Fraction} {k l n : ℕ} {z : ℝ}
+    (ha : Natural.Wf a) (hy : Fraction.Ok l y) (h : k + l ≤ 50000) (h0 : 0 ≤ z) (h1 : z ≤ 1 / 2)
+    (hz : Fraction.value y = z ^ 2)
+    (hu : Under 2 (Natural.value a) ((base : ℝ) ^ k * z ^ n)) :
+    math.enclosures.times a y ⦃ r => Natural.Wf r ∧
+      Under 2 (Natural.value r) ((base : ℝ) ^ k * z ^ (n + 2)) ∧
+      (Natural.value r : ℝ) ≤ Natural.value a / 4 ⦄ :=
+  @next_power_spec_monitored plain a y k l n z ha hy h h0 h1 hz hu
+
+theorem powers_round_spec_monitored (watch : Monitor) {s : math.enclosures.Powers} {y : math.enclosures.Fraction} {k l j : ℕ} {z : ℝ}
     (hy : Fraction.Ok l y) (hk : k ≤ 4096) (hl : l ≤ 16384) (h0 : 0 ≤ z) (h1 : z ≤ 1 / 2)
     (hz : Fraction.value y = z ^ 2) (h : PowersInv k z j s) (hpos : 0 < Natural.value s.power) :
-    math.enclosures.powers_round s y ⦃ r => PowersInv k z (j + 1) r ∧
+    Watch.enclosures.powers_round watch s y ⦃ r => PowersInv k z (j + 1) r ∧
       Natural.value r.power < Natural.value s.power ⦄ := by
   have hu := usize_large
   have hj : 4 * j + 1 ≤ 131072 := by
@@ -95,7 +104,7 @@ theorem powers_round_spec {s : math.enclosures.Powers} {y : math.enclosures.Frac
     exact_mod_cast this
   have hsum : ∀ {a : math.naturals.Natural} {r : ℕ}, 0 < r → Natural.Wf a →
       Under (3 * j) (Natural.value a) ((base : ℝ) ^ k * oddSum z r j) →
-      a.limbs.val.length < Usize.max := by
+      a.limbs.val.length < 65536 := by
     intro a r hr ha hua
     have := (sized_of_le ha (hua.le.trans (mul_le_mul_of_nonneg_left
       (oddSum_le h0 h1 hr j) (base_pow_pos k).le)) (by rw [base_eq]; norm_num; linarith)).length
@@ -105,17 +114,17 @@ theorem powers_round_spec {s : math.enclosures.Powers} {y : math.enclosures.Frac
     intro a n ha hua
     exact sized_of_le ha (hua.le.trans (mul_le_mul_of_nonneg_left
       (odd_power_le h0 h1 n) (base_pow_pos k).le)) (by rw [base_eq]; norm_num)
-  unfold math.enclosures.powers_round
-  step with next_power_spec h.power hy (by omega) h0 h1 hz h.power_under as ⟨p1, hp1, hu1, hv1⟩
-  step with over_spec (hpow h.power h.power_under) (n := s.exponent) (by omega) (by omega)
+  unfold Watch.enclosures.powers_round
+  step with next_power_spec_monitored watch h.power hy (by omega) h0 h1 hz h.power_under as ⟨p1, hp1, hu1, hv1⟩
+  step with over_spec_monitored watch (hpow h.power h.power_under) (n := s.exponent) (by omega) (by omega)
     as ⟨q0, hq0, hqv0⟩
-  step with add_natural_spec s.even q0 (hsum (by omega) h.even h.even_under)
+  step with Watch.sum_spec watch s.even q0 (hsum (by omega) h.even h.even_under)
     (by have := hq0.length; omega) as ⟨a0, ha0, hva0⟩
   step as ⟨i, hi⟩
-  step with over_spec (hpow hp1 hu1) (n := i) (by omega) (by omega) as ⟨q1, hq1, hqv1⟩
-  step with add_natural_spec s.odd q1 (hsum (by omega) h.odd h.odd_under)
+  step with over_spec_monitored watch (hpow hp1 hu1) (n := i) (by omega) (by omega) as ⟨q1, hq1, hqv1⟩
+  step with Watch.sum_spec watch s.odd q1 (hsum (by omega) h.odd h.odd_under)
     (by have := hq1.length; omega) as ⟨a1, ha1, hva1⟩
-  step with next_power_spec hp1 hy (by omega) h0 h1 hz hu1 as ⟨p2, hp2, hu2, hv2⟩
+  step with next_power_spec_monitored watch hp1 hy (by omega) h0 h1 hz hu1 as ⟨p2, hp2, hu2, hv2⟩
   step as ⟨i', hi'⟩
   have hp : (0 : ℝ) < Natural.value s.power := by exact_mod_cast hpos
   have hj0 : (0 : ℝ) ≤ j := j.cast_nonneg
@@ -149,6 +158,13 @@ theorem powers_round_spec {s : math.enclosures.Powers} {y : math.enclosures.Frac
   · have : (Natural.value p2 : ℝ) < Natural.value s.power := by linarith
     exact_mod_cast this
 
+theorem powers_round_spec {s : math.enclosures.Powers} {y : math.enclosures.Fraction} {k l j : ℕ} {z : ℝ}
+    (hy : Fraction.Ok l y) (hk : k ≤ 4096) (hl : l ≤ 16384) (h0 : 0 ≤ z) (h1 : z ≤ 1 / 2)
+    (hz : Fraction.value y = z ^ 2) (h : PowersInv k z j s) (hpos : 0 < Natural.value s.power) :
+    math.enclosures.powers_round s y ⦃ r => PowersInv k z (j + 1) r ∧
+      Natural.value r.power < Natural.value s.power ⦄ :=
+  @powers_round_spec_monitored plain s y k l j z hy hk hl h0 h1 hz h hpos
+
 /-- The sums of odd powers, when the next power is below a unit. -/
 structure PowersDone (k : ℕ) (z : ℝ) (s : math.enclosures.Powers) : Prop where
   even : Natural.Wf s.even
@@ -159,14 +175,14 @@ structure PowersDone (k : ℕ) (z : ℝ) (s : math.enclosures.Powers) : Prop whe
     Under (3 * j) (Natural.value s.odd) ((base : ℝ) ^ k * oddSum z 3 j) ∧
     (base : ℝ) ^ k * z ^ (4 * j + 1) ≤ 2
 
-theorem powers_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
+theorem powers_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
     (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
     (h1 : Fraction.value x ≤ 1 / 2) :
-    math.enclosures.powers x precision ⦃ r => PowersDone precision.val (Fraction.value x) r ⦄ := by
+    Watch.enclosures.powers watch x precision ⦃ r => PowersDone precision.val (Fraction.value x) r ⦄ := by
   have h0 := Fraction.nonneg x
-  unfold math.enclosures.powers
-  step with multiply_sized hx.above hx.above (by omega) as ⟨n, hn, hnv⟩
-  step with multiply_sized hx.below hx.below (by omega) as ⟨d, hd, hdv⟩
+  unfold Watch.enclosures.powers
+  step with Watch.multiply_spec watch hx.above hx.above (by omega) as ⟨n, hn, hnv⟩
+  step with Watch.multiply_spec watch hx.below hx.below (by omega) as ⟨d, hd, hdv⟩
   have hy : Fraction.Ok (l + l) ⟨n, d⟩ :=
     ⟨hn, hd, by simp only [hdv]; exact Nat.mul_pos hx.pos hx.pos⟩
   have hyv : Fraction.value ⟨n, d⟩ = Fraction.value x ^ 2 := by
@@ -176,30 +192,30 @@ theorem powers_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
     ring
   step as ⟨z, hz, hzv⟩
   step as ⟨u, hu, huv⟩
-  step with times_spec (LimbsWithin.unit hu huv) hx (by omega) as ⟨p, hp, hpv⟩
+  step with times_spec_monitored watch (LimbsWithin.unit hu huv) hx (by omega) as ⟨p, hp, hpv⟩
   have hpu : Under 1 (Natural.value p) ((base : ℝ) ^ precision.val * Fraction.value x) := by
     have := (Under.mk (e := 0) (t := base ^ precision.val) (x := (base ^ precision.val : ℕ))
       (le_refl _) (by simp)).times (Natural.value x.above) hx.pos
     rw [← huv, ← hpv, huv] at this
     push_cast at this
     simpa [Fraction.value] using this
-  have hloop : math.enclosures.powers_loop n d ⟨z, z, p, 1#u32⟩ ⦃ p => ∃ j,
+  have hloop : Watch.enclosures.powers_loop watch n d ⟨z, z, p, 1#u32⟩ ⦃ p => ∃ j,
       PowersInv precision.val (Fraction.value x) j ⟨p.1, p.2.1, p.2.2.1, p.2.2.2⟩ ∧
         j ≤ 8 * precision.val + 1 ∧ Natural.value p.2.2.1 = 0 ⦄ := by
-    unfold math.enclosures.powers_loop
+    unfold Watch.enclosures.powers_loop
     apply loop.spec_decr_nat
       (measure := fun (s : math.enclosures.Powers) => Natural.value s.power)
       (inv := fun s => ∃ j, j ≤ 8 * precision.val + 1 ∧
         PowersInv precision.val (Fraction.value x) j s)
     · rintro s ⟨j, hj, hs⟩
-      unfold math.enclosures.powers_loop.body
+      unfold Watch.enclosures.powers_loop.body
       step with is_zero_spec hs.power as ⟨b, hb⟩
       split_ifs with hc
       · simp only [spec_ok]
         exact ⟨j, hs, hj, hb.mp hc⟩
       · have hpos : 0 < Natural.value s.power := Nat.pos_of_ne_zero fun h => hc (hb.mpr h)
         have hpl := exponent_le h0 h1 hs.power_under hpos
-        step with powers_round_spec hy hk (by omega) h0 h1 hyv hs hpos as ⟨r, hr, hlt⟩
+        step with powers_round_spec_monitored watch hy hk (by omega) h0 h1 hyv hs hpos as ⟨r, hr, hlt⟩
         exact ⟨⟨j + 1, by omega, hr⟩, hlt⟩
     · refine ⟨0, by omega, ⟨hz, hz, hp.wf, ?_, ?_, ?_, ?_, ?_⟩⟩
       · simp [hzv, oddSum_zero, under_zero]
@@ -213,22 +229,33 @@ theorem powers_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
   simp only [ht, Nat.cast_zero, zero_add] at this
   exact this
 
+theorem powers_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
+    (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
+    (h1 : Fraction.value x ≤ 1 / 2) :
+    math.enclosures.powers x precision ⦃ r => PowersDone precision.val (Fraction.value x) r ⦄ :=
+  @powers_spec_monitored plain x l precision hx hk hl h1
+
 /-! ### Arctangents and inverse hyperbolic tangents -/
 
 theorem abs_add_three {a b c d e f : ℝ} (h1 : |a - b| ≤ d) (h2 : |b - c| ≤ e) (h : d + e ≤ f) :
     |a - c| ≤ f := (abs_sub_le a b c).trans (by linarith)
 
-theorem arctangent_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
+theorem arctangent_series_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
     (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
     (h1 : Fraction.value x ≤ 1 / 2) :
-    math.enclosures.arctangent_series x precision ⦃ r => Natural.Wf r ∧
+    Watch.enclosures.arctangent_series watch x precision ⦃ r => Natural.Wf r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val * Real.arctan (Fraction.value x)| ≤
         2 ^ 17 ⦄ := by
   have h0 := Fraction.nonneg x
-  unfold math.enclosures.arctangent_series
-  step with powers_spec hx hk hl h1 as ⟨s, hs⟩
+  unfold Watch.enclosures.arctangent_series
+  step with powers_spec_monitored watch hx hk hl h1 as ⟨s, hs⟩
   obtain ⟨j, hj, hu1, hu3, ht⟩ := hs.sums
-  step with difference_spec hs.even hs.odd as ⟨r, hr, hrv⟩
+  have even := sized_of_le hs.even
+    (hu1.le.trans (mul_le_mul_of_nonneg_left (oddSum_le h0 h1 (by omega) j)
+      (base_pow_pos precision.val).le))
+    (by have : j ≤ 32769 := by omega
+        exact_mod_cast (show j < base by rw [base_eq]; omega))
+  step with Watch.difference_spec watch hs.even hs.odd (even.length.trans (by omega)) as ⟨r, hr, hrv⟩
   refine ⟨hr, ?_⟩
   have hb := base_pow_pos precision.val
   have hcast : (Natural.value r : ℝ) = Natural.value s.even - Natural.value s.odd := by
@@ -242,16 +269,24 @@ theorem arctangent_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precisi
   rw [abs_le, hcast]
   constructor <;> linarith [hu1.le, hu1.near, hu3.le, hu3.near, htail.1, htail.2]
 
-theorem area_tangent_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
+theorem arctangent_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
     (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
     (h1 : Fraction.value x ≤ 1 / 2) :
-    math.enclosures.area_tangent_series x precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
+    math.enclosures.arctangent_series x precision ⦃ r => Natural.Wf r ∧
+      |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val * Real.arctan (Fraction.value x)| ≤
+        2 ^ 17 ⦄ :=
+  @arctangent_series_spec_monitored plain x l precision hx hk hl h1
+
+theorem area_tangent_series_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
+    (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
+    (h1 : Fraction.value x ≤ 1 / 2) :
+    Watch.enclosures.area_tangent_series watch x precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val * areaTan (Fraction.value x)| ≤
         2 ^ 18 ⦄ := by
   have h0 := Fraction.nonneg x
   have hu := usize_large
-  unfold math.enclosures.area_tangent_series
-  step with powers_spec hx hk hl h1 as ⟨s, hs⟩
+  unfold Watch.enclosures.area_tangent_series
+  step with powers_spec_monitored watch hx hk hl h1 as ⟨s, hs⟩
   obtain ⟨j, hj, hu1, hu3, ht⟩ := hs.sums
   have hb := base_pow_pos precision.val
   have hjr : (j : ℝ) ≤ 32769 := by
@@ -263,7 +298,7 @@ theorem area_tangent_series_spec {x : math.enclosures.Fraction} {l : ℕ} {preci
     hu3.le.trans (mul_le_mul_of_nonneg_left ((oddSum_le h0 h1 (by omega) j).trans hjr) hb.le)
   have hs1 := (sized_of_le hs.even hl1 (by rw [base_eq]; norm_num)).length
   have hs3 := (sized_of_le hs.odd hl3 (by rw [base_eq]; norm_num)).length
-  step with add_natural_spec s.even s.odd (by omega) (by omega) as ⟨r, hr, hrv⟩
+  step with Watch.sum_spec watch s.even s.odd (by omega) (by omega) as ⟨r, hr, hrv⟩
   have hcast : (Natural.value r : ℝ) = Natural.value s.even + Natural.value s.odd := by
     rw [hrv]; push_cast; rfl
   refine ⟨sized_of_le hr (c := 65538) (by rw [hcast]; linarith) (by rw [base_eq]; norm_num), ?_⟩
@@ -272,5 +307,13 @@ theorem area_tangent_series_spec {x : math.enclosures.Fraction} {l : ℕ} {preci
   rw [← abs_of_pos hb, ← abs_mul, abs_of_pos hb, abs_le] at htail
   rw [abs_le, hcast]
   constructor <;> linarith [hu1.le, hu1.near, hu3.le, hu3.near, htail.1, htail.2]
+
+theorem area_tangent_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
+    (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
+    (h1 : Fraction.value x ≤ 1 / 2) :
+    math.enclosures.area_tangent_series x precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
+      |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val * areaTan (Fraction.value x)| ≤
+        2 ^ 18 ⦄ :=
+  @area_tangent_series_spec_monitored plain x l precision hx hk hl h1
 
 end Lemma.Proofs.Approximate

@@ -10,17 +10,17 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 namespace Lemma.Proofs.Approximate
 
 /-- The sine and the cosine of an angle, with the parities of its quarter turns. -/
-theorem angle_spec {rest : math.naturals.Natural} {crossed turned : Bool} {precision : Usize}
+theorem angle_spec_monitored (watch : Monitor) {rest : math.naturals.Natural} {crossed turned : Bool} {precision : Usize}
     (hr : Natural.Wf rest) (hp : precision.val ≤ 4000)
     (h2 : (Natural.value rest : ℝ) ≤ (base : ℝ) ^ precision.val * 2)
     (hc : (Natural.value rest : ℝ) ≤ (base : ℝ) ^ precision.val * (Real.pi / 2) + 2 ^ 21) :
-    math.enclosures.angle rest crossed turned precision ⦃ a => Natural.Wf a.sine ∧
+    Watch.enclosures.angle watch rest crossed turned precision ⦃ a => Natural.Wf a.sine ∧
       Natural.Wf a.cosine ∧ a.crossed = crossed ∧ a.turned = turned ∧
       |(Natural.value a.sine : ℝ) - (base : ℝ) ^ precision.val *
         Real.sin ((Natural.value rest : ℝ) / (base : ℝ) ^ precision.val)| ≤ 2 ^ 22 ∧
       |(Natural.value a.cosine : ℝ) - (base : ℝ) ^ precision.val *
         Real.cos ((Natural.value rest : ℝ) / (base : ℝ) ^ precision.val)| ≤ 2 ^ 22 ⦄ := by
-  unfold math.enclosures.angle
+  unfold Watch.enclosures.angle
   have hpos := base_pow_pos precision.val
   step as ⟨u, hu, huv⟩
   have hul := LimbsWithin.unit hu huv
@@ -34,10 +34,18 @@ theorem angle_spec {rest : math.naturals.Natural} {crossed turned : Bool} {preci
     rfl
   have hle : Fraction.value ⟨rest, u⟩ ≤ 2 := by
     rw [hv, div_le_iff₀ hpos]; linarith
-  step with taylor_spec hok (precision := precision) (by omega) (by omega) hle as ⟨s, hs⟩
+  step with taylor_spec_monitored watch hok (precision := precision) (by omega) (by omega) hle as ⟨s, hs⟩
   obtain ⟨j, hj0, hj, u0, u1, u2, u3, ht⟩ := hs.sums
-  step with difference_spec hs.first hs.third as ⟨n, hn, hnv⟩
-  step with difference_spec hs.zeroth hs.second as ⟨m, hm, hmv⟩
+  have len {a : math.naturals.Natural} {r : ℕ} (wf : Natural.Wf a)
+      (u : Under (3 * j) (Natural.value a) ((base : ℝ) ^ precision.val * expSum (Fraction.value ⟨rest,u⟩) r j)) :
+      a.limbs.val.length ≤ 65536 := by
+    have bound := sized_of_le wf (u.le.trans (mul_le_mul_of_nonneg_left
+      (expSum_le (Fraction.nonneg _) hle r j) (base_pow_pos precision.val).le))
+      (by have hjr : (j : ℝ) ≤ 40000 := by exact_mod_cast hj
+          rw [base_eq]; norm_num; linarith)
+    exact bound.length.trans (by omega)
+  step with Watch.difference_spec watch hs.first hs.third (len hs.first u1) as ⟨n, hn, hnv⟩
+  step with Watch.difference_spec watch hs.zeroth hs.second (len hs.zeroth u0) as ⟨m, hm, hmv⟩
   rw [← hv]
   set x := Fraction.value ⟨rest, u⟩ with hx
   have h0 : 0 ≤ x := Fraction.nonneg _
@@ -75,6 +83,18 @@ theorem angle_spec {rest : math.naturals.Natural} {crossed turned : Bool} {preci
   · have := difference_near hnc hc0 (by norm_num)
     simp only [hmv]
     exact this.trans (by norm_num)
+
+theorem angle_spec {rest : math.naturals.Natural} {crossed turned : Bool} {precision : Usize}
+    (hr : Natural.Wf rest) (hp : precision.val ≤ 4000)
+    (h2 : (Natural.value rest : ℝ) ≤ (base : ℝ) ^ precision.val * 2)
+    (hc : (Natural.value rest : ℝ) ≤ (base : ℝ) ^ precision.val * (Real.pi / 2) + 2 ^ 21) :
+    math.enclosures.angle rest crossed turned precision ⦃ a => Natural.Wf a.sine ∧
+      Natural.Wf a.cosine ∧ a.crossed = crossed ∧ a.turned = turned ∧
+      |(Natural.value a.sine : ℝ) - (base : ℝ) ^ precision.val *
+        Real.sin ((Natural.value rest : ℝ) / (base : ℝ) ^ precision.val)| ≤ 2 ^ 22 ∧
+      |(Natural.value a.cosine : ℝ) - (base : ℝ) ^ precision.val *
+        Real.cos ((Natural.value rest : ℝ) / (base : ℝ) ^ precision.val)| ≤ 2 ^ 22 ⦄ :=
+  @angle_spec_monitored plain rest crossed turned precision hr hp h2 hc
 
 /-- What the reduction of an angle gives: the sine and the cosine of the angle without a number
 of quarter turns, and the parities of that number. -/
@@ -134,19 +154,19 @@ theorem rest_near {S B x p : ℝ} {X P q R j : ℕ} (hS : 2 ^ 32 ≤ S) (hB : 1 
     rw [div_le_iff₀ hBp]
     nlinarith [hP.2]
 
-theorem turns_spec {a b : math.naturals.Natural} {precision : Usize}
+theorem turns_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} {precision : Usize}
     (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
     (hp : precision.val ≤ 100) (hp0 : 0 < precision.val) :
-    math.enclosures.turns a b precision ⦃ r =>
+    Watch.enclosures.turns watch a b precision ⦃ r =>
       ∃ q, Turns precision.val ((Natural.value a : ℝ) / Natural.value b) r q ⦄ := by
   have hu := usize_large
-  unfold math.enclosures.turns
-  step with divide_sized ha hb.wf h0 (by omega) as ⟨d, hd, _, hdv, _⟩
+  unfold Watch.enclosures.turns
+  step with Watch.divide_spec watch ha hb.wf h0 (by omega) as ⟨d, hd, _, hdv, _⟩
   step with limb_count_bounds hd.wf as ⟨c, hcl, _, hcn⟩
   have hc : c.val ≤ 1024 := by rw [hcn]; exact hd.length
   step as ⟨fine, hfine⟩
-  step with scaled_spec (precision := fine) ha hb.wf h0 (by omega) as ⟨X, hX, hXv⟩
-  step with half_pi_spec (precision := fine) (by omega) (by omega) as ⟨P, hP, hPe⟩
+  step with scaled_spec_monitored watch (precision := fine) ha hb.wf h0 (by omega) as ⟨X, hX, hXv⟩
+  step with half_pi_spec_monitored watch (precision := fine) (by omega) (by omega) as ⟨P, hP, hPe⟩
   have hpos := base_pow_pos precision.val
   have hB := base_pow_one_le c.val
   have hS := base_pow_ge hp0
@@ -160,8 +180,8 @@ theorem turns_spec {a b : math.naturals.Natural} {precision : Usize}
     have : (2 : ℝ) ^ 32 * 1 ≤ (base : ℝ) ^ precision.val * (base : ℝ) ^ c.val := by gcongr
     push_cast at hPe
     nlinarith [hPe.1]
-  step with divide_sized hX hP.wf hP0 (by omega) as ⟨e, he, hr, hqv, hrv⟩
-  step with without_spec e.remainder c as ⟨rest, hrest, hrestv⟩
+  step with Watch.divide_spec watch hX hP.wf hP0 (by omega) as ⟨e, he, hr, hqv, hrv⟩
+  step with Watch.without_spec watch e.remainder c (hr.length.trans (by omega)) as ⟨rest, hrest, hrestv⟩
   have hbr : (0 : ℝ) < Natural.value b := by exact_mod_cast h0
   have hxB : (Natural.value a : ℝ) / Natural.value b ≤ (base : ℝ) ^ c.val := by
     rw [div_le_iff₀ hbr]
@@ -186,7 +206,7 @@ theorem turns_spec {a b : math.naturals.Natural} {precision : Usize}
     nlinarith [Real.pi_lt_d2]
   step as ⟨b0, hb0⟩
   step as ⟨b1, hb1⟩
-  step with angle_spec (precision := precision) (crossed := b0) (turned := b1) hrest (by omega)
+  step with angle_spec_monitored watch (precision := precision) (crossed := b0) (turned := b1) hrest (by omega)
     hrest2 hn2 as ⟨r, hsw, hcw, hcr, htu, hse, hce⟩
   have hlip : ∀ f : ℝ → ℝ, (∀ y z, |f y - f z| ≤ |y - z|) → ∀ v : ℝ,
       |v - (base : ℝ) ^ precision.val *
@@ -208,5 +228,12 @@ theorem turns_spec {a b : math.naturals.Natural} {precision : Usize}
     simp
   · rw [htu, hb1]
     simp
+
+theorem turns_spec {a b : math.naturals.Natural} {precision : Usize}
+    (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
+    (hp : precision.val ≤ 100) (hp0 : 0 < precision.val) :
+    math.enclosures.turns a b precision ⦃ r =>
+      ∃ q, Turns precision.val ((Natural.value a : ℝ) / Natural.value b) r q ⦄ :=
+  @turns_spec_monitored plain a b precision ha hb h0 hp hp0
 
 end Lemma.Proofs.Approximate

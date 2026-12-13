@@ -1,6 +1,7 @@
 module
 public import Proofs.Machine.BytesPrimitiveScalars
 public import Proofs.Machine.BytesExactDispatch
+public import Proofs.Machine.BytesApproximateDispatch
 
 /-! Follow the concrete arity and scalar dispatch, including the dimension
 computed before division by zero or a failed exact arithmetic operation. -/
@@ -14,6 +15,7 @@ namespace Lemma.Machine.GlobalBytes
 def PowerWork (a : math.rationals.Rational) (d : Factors) (b : math.rationals.Rational)
     (out : primitives.Applied) :=
   primitives.powered a d b = ok out ∧
+  (core.slice.Slice.is_empty d = ok true → ApproximatePower .Num a b out) ∧
   (core.slice.Slice.is_empty d = ok false → math.rationals.is_integer b = ok true →
     ¬ (math.rationals.is_zero a = ok true ∧ math.rationals.is_negative b = ok true) →
     ∃ opt scaled x, primitives.small_integer b = ok opt ∧
@@ -22,7 +24,10 @@ def PowerWork (a : math.rationals.Rational) (d : Factors) (b : math.rationals.Ra
 
 theorem powerWork {a d b out} (ha : Operand a) (hb : Operand b) (size : (d : Factors).val.length ≤ 2^32)
     (call : primitives.powered a d b = ok out) : PowerWork a d b out := by
-  refine ⟨call,?_⟩
+  refine ⟨call,?_,?_⟩
+  · intro empty
+    simp only [primitives.powered,empty,bind_ok,↓reduceIte] at call
+    exact approximatePower ha hb call
   intro full whole domain
   simp only [primitives.powered,full,whole,bind_ok,Bool.false_eq_true,↓reduceIte] at call
   obtain ⟨zero,test,call⟩ := (bind_eq_ok ..).mp call
@@ -100,15 +105,18 @@ def BinaryWork (op : ir.syntax.Op) (x y : primitives.Operand) (out : primitives.
   match x.sc,y.sc with
   | .Num a,.Num b => NumbersWork op a x.dimension.deref b y.dimension.deref out
   | .Num a,.Ratio b => primitives.number_and_ratio op a x.dimension.deref b = ok out ∧
+      (op = .Pow → ApproximatePower .Num a b out) ∧
       (op = .Mul ∨ op = .Div → CopiedPath x.dimension.deref) ∧
       (op = .Mul → MixedProduct x.dimension.deref a b out) ∧
       (op = .Div → ∃ v, primitives.copied x.dimension.deref = ok v ∧ QuotientPath .Num (some v) a b out)
   | .Ratio a,.Num b => primitives.ratio_and_number op a b y.dimension.deref = ok out ∧
+      (op = .Pow → ApproximatePower .Ratio a b out) ∧
       (op = .Mul → CopiedPath y.dimension.deref) ∧
       (op = .Mul → MixedProduct y.dimension.deref a b out) ∧
       (op = .Div → core.slice.Slice.is_empty y.dimension.deref = ok true →
         QuotientPath .Ratio (some (alloc.vec.Vec.new _)) a b out)
   | .Ratio a,.Ratio b => primitives.ratios op a b = ok out ∧
+      (op = .Pow → ApproximatePower .Ratio a b out) ∧
       RoundingWork op .Ratio ratioDimension a b out ∧ RatioArithmetic op a b out
   | _,_ => True
 
@@ -121,19 +129,25 @@ theorem binaryWork {op x y out} (left : OperandRoom x) (right : OperandRoom y)
   refine ⟨call,?_⟩
   cases sc <;> cases tc <;> try exact True.intro
   · exact numbersWork left.2.2 right.2.2 ld le right.2.1 call
-  · refine ⟨call,fun _ => copiedPath ld,?_,?_⟩
+  · refine ⟨call,?_,fun _ => copiedPath ld,?_,?_⟩
+    · rintro rfl
+      exact approximatePower left.2.2 right.2.2 call
     · rintro rfl
       exact mixedProduct left.2.2 right.2.2 call
     rintro rfl
     obtain ⟨v,copy,run⟩ := (bind_eq_ok ..).mp call
     exact ⟨v,copy,quotientPath left.2.2 right.2.2 run⟩
-  · refine ⟨call,fun _ => copiedPath le,?_,?_⟩
+  · refine ⟨call,?_,fun _ => copiedPath le,?_,?_⟩
+    · rintro rfl
+      exact approximatePower left.2.2 right.2.2 call
     · rintro rfl
       exact mixedProduct left.2.2 right.2.2 call
     rintro rfl empty
     simp only [primitives.binary,primitives.ratio_and_number,empty,bind_ok,↓reduceIte] at call
     exact quotientPath left.2.2 right.2.2 call
-  refine ⟨call,?_,ratioArithmetic left.2.2 right.2.2 call⟩
+  refine ⟨call,?_,?_,ratioArithmetic left.2.2 right.2.2 call⟩
+  · rintro rfl
+    exact approximatePower left.2.2 right.2.2 call
   have size : ratioDimension.val.length ≤ 2^32 := by decide
   simp only [primitives.binary,primitives.ratios,lift,bind_ok] at call
   cases op <;> first | exact True.intro | exact steppedPath size left.2.2 right.2.2 right.2.1 call
@@ -141,7 +155,7 @@ theorem binaryWork {op x y out} (left : OperandRoom x) (right : OperandRoom y)
 def UnaryWork (op : ir.syntax.Op) (x : primitives.Operand) (out : primitives.Applied) :=
   primitives.unary op x = ok out ∧
   match x.sc with
-  | .Num a => NumberWork op a x.dimension.deref out
+  | .Num a => NumberWork op a x.dimension.deref out ∧ FunctionPath op a out
   | .Ratio a => RatioWork op a out
   | .Text v => op = .TextLength → TextLengthPath v out
   | _ => True
@@ -152,7 +166,7 @@ theorem unaryWork {op x out} (input : OperandRoom x)
   obtain ⟨sc,d⟩ := x
   refine ⟨call,?_⟩
   cases sc <;> try exact True.intro
-  · exact numberWork input.2.2 input.2.1 ld call
+  · exact ⟨numberWork input.2.2 input.2.1 ld call,functionPath input.2.2 call⟩
   · exact ratioWork input.2.2 input.2.1 call
   rintro rfl
   exact textLengthPath call

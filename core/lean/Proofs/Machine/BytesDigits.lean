@@ -15,12 +15,12 @@ def WordPush (v w : LimbBytes.Digits) (k : Nat) :=
   (∃ x, math.vectors.pushed v x = ok w) ∧ w.val.length = k ∧ LimbBytes.Space w
 
 theorem wordPush {v w : LimbBytes.Digits} {x k} (size : v.val.length = k)
-    (cap : k ≤ 4) (call : math.vectors.pushed v x = ok w) : WordPush v w (k+1) := by
+    (cap : k < 65536) (call : math.vectors.pushed v x = ok w) : WordPush v w (k+1) := by
   have := usize_large
   obtain ⟨r,push,val⟩ := spec_imp_exists (with_spec v x (by omega))
   cases Result.ok_injective (push.symm.trans call)
   have length : w.val.length = k+1 := by simp [val,size]
-  exact ⟨⟨x,call⟩,length,graphRoomOf (length.le.trans (le_trans (by omega : k+1 ≤ 5) (by decide))) (by decide)⟩
+  exact ⟨⟨x,call⟩,length,graphRoomOf (length.le.trans (le_trans (by omega : k+1 ≤ 65536) (by decide))) (by decide)⟩
 
 theorem twoWordPush {x a} (fromX : from_u64 x = ok a) :
     ∃ w raw, WordPush (alloc.vec.Vec.new _) w 1 ∧ WordPush w raw 2 ∧ normal raw = ok a := by

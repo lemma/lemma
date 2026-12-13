@@ -17,16 +17,16 @@ theorem expSum_le_exp {x : ℝ} (h0 : 0 ≤ x) (j : ℕ) :
   rw [← expSum_real]
   exact Real.sum_le_exp_of_nonneg h0 _
 
-theorem exponential_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
+theorem exponential_series_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
     (hx : Fraction.Ok l x) (hp : precision.val ≤ 4000) (hl : l ≤ 8192)
     (h2 : Fraction.value x ≤ 2) :
-    math.enclosures.exponential_series x precision ⦃ r => Natural.Wf r ∧
+    Watch.enclosures.exponential_series watch x precision ⦃ r => Natural.Wf r ∧
       Under (2 ^ 19) (Natural.value r)
         ((base : ℝ) ^ precision.val * Real.exp (Fraction.value x)) ⦄ := by
   have hu := usize_large
   have h0 := Fraction.nonneg x
-  unfold math.enclosures.exponential_series
-  step with taylor_spec hx (precision := precision) (by omega) hl h2 as ⟨s, hs⟩
+  unfold Watch.enclosures.exponential_series
+  step with taylor_spec_monitored watch hx (precision := precision) (by omega) hl h2 as ⟨s, hs⟩
   obtain ⟨j, hj0, hj, u0, u1, u2, u3, ht⟩ := hs.sums
   have hjr : (j : ℝ) ≤ 40000 := by exact_mod_cast hj
   have hpos := base_pow_pos precision.val
@@ -36,9 +36,9 @@ theorem exponential_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precis
     intro a r ha hua
     exact sized_of_le ha (hua.le.trans (mul_le_mul_of_nonneg_left
       (expSum_le h0 h2 r j) hpos.le)) (by rw [base_eq]; norm_num; linarith)
-  step with add_sized (hsum hs.zeroth u0) (hsum hs.first u1) (by omega) as ⟨a, ha, hav⟩
-  step with add_sized (hsum hs.second u2) (hsum hs.third u3) (by omega) as ⟨b, hb, hbv⟩
-  step with add_sized ha hb (by omega) as ⟨r, hr, hrv⟩
+  step with Watch.add_spec watch (hsum hs.zeroth u0) (hsum hs.first u1) (by omega) as ⟨a, ha, hav⟩
+  step with Watch.add_spec watch (hsum hs.second u2) (hsum hs.third u3) (by omega) as ⟨b, hb, hbv⟩
+  step with Watch.add_spec watch ha hb (by omega) as ⟨r, hr, hrv⟩
   refine ⟨hr.wf, ?_⟩
   have hu4 := (u0.add u1).add (u2.add u3)
   rw [← hav, ← hbv, ← hrv] at hu4
@@ -48,6 +48,14 @@ theorem exponential_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precis
   constructor
   · linarith [hu4.le]
   · linarith [hu4.near, htail.2]
+
+theorem exponential_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
+    (hx : Fraction.Ok l x) (hp : precision.val ≤ 4000) (hl : l ≤ 8192)
+    (h2 : Fraction.value x ≤ 2) :
+    math.enclosures.exponential_series x precision ⦃ r => Natural.Wf r ∧
+      Under (2 ^ 19) (Natural.value r)
+        ((base : ℝ) ^ precision.val * Real.exp (Fraction.value x)) ⦄ :=
+  @exponential_series_spec_monitored plain x l precision hx hp hl h2
 
 /-- The relative error after squaring. -/
 theorem squared_near {S V D : ℝ} {a b : ℕ} (hS : 1 ≤ S) (hV : S ≤ V) (hD : D ≤ S)
@@ -81,12 +89,12 @@ theorem squared_near {S V D : ℝ} {a b : ℕ} (hS : 1 ≤ S) (hV : S ≤ V) (hD
     rw [e]
     linarith [hb.near]
 
-theorem squared_spec {a : math.naturals.Natural} {count precision : Usize} {size : ℕ} {x : ℝ}
+theorem squared_spec_monitored (watch : Monitor) {a : math.naturals.Natural} {count precision : Usize} {size : ℕ} {x : ℝ}
     (ha : Natural.Wf a) (hc : count.val ≤ 100) (hp : precision.val ≤ 2000)
     (hp8 : 8 ≤ precision.val) (hs : size ≤ 2000) (hx : 0 ≤ x)
     (hexp : Real.exp (x * 2 ^ count.val) ≤ (base : ℝ) ^ size)
     (h : Under (2 ^ 19) (Natural.value a) ((base : ℝ) ^ precision.val * Real.exp x)) :
-    math.enclosures.squared a count precision ⦃ r => Natural.Wf r ∧
+    Watch.enclosures.squared watch a count precision ⦃ r => Natural.Wf r ∧
       Under ((base : ℝ) ^ size * 2 ^ 120) (Natural.value r)
         ((base : ℝ) ^ precision.val * Real.exp (x * 2 ^ count.val)) ⦄ := by
   have hu := usize_large
@@ -102,7 +110,7 @@ theorem squared_spec {a : math.naturals.Natural} {count precision : Usize} {size
     have : (2 : ℝ) ^ i * 2 ^ 20 ≤ 2 ^ 100 * 2 ^ 20 := by gcongr
     norm_num at this hSbig ⊢
     linarith
-  unfold math.enclosures.squared math.enclosures.squared_loop
+  unfold Watch.enclosures.squared Watch.enclosures.squared_loop
   apply loop.spec_decr_nat
     (measure := fun (p : math.naturals.Natural × Usize) => count.val - p.2.val)
     (inv := fun p => p.2.val ≤ count.val ∧ Natural.Wf p.1 ∧
@@ -110,7 +118,7 @@ theorem squared_spec {a : math.naturals.Natural} {count precision : Usize} {size
       S * Real.exp (x * 2 ^ p.2.val) * (1 - (2 ^ p.2.val * 2 ^ 20 - 1) / S) ≤
         Natural.value p.1)
   · rintro ⟨b, i⟩ ⟨hi, hb, hle, hge⟩
-    unfold math.enclosures.squared_loop.body
+    unfold Watch.enclosures.squared_loop.body
     simp only at hi hb hle hge ⊢
     have hmono : Real.exp (x * 2 ^ i.val) ≤ (base : ℝ) ^ size := by
       refine le_trans (Real.exp_le_exp.mpr ?_) hexp
@@ -124,8 +132,8 @@ theorem squared_spec {a : math.naturals.Natural} {count precision : Usize} {size
         rw [hSdef, ← pow_add] at h2
         have h3 : Natural.value b ≤ base ^ (precision.val + size) := by exact_mod_cast h2
         exact lt_of_le_of_lt h3 (Nat.pow_lt_pow_right (by decide) (by omega))
-      step with multiply_sized hbl hbl (by omega) as ⟨n, hn, hnv⟩
-      step with without_spec n precision as ⟨c, hc', hcv⟩
+      step with Watch.multiply_spec watch hbl hbl (by omega) as ⟨n, hn, hnv⟩
+      step with Watch.without_spec watch n precision (hn.length.trans (by omega)) as ⟨c, hc', hcv⟩
       step as ⟨i', hi'⟩
       have hund := under_div (Natural.value n) (base ^ precision.val) (pow_base_pos _)
       rw [← hcv, hnv] at hund
@@ -175,26 +183,36 @@ theorem squared_spec {a : math.naturals.Natural} {count precision : Usize} {size
       norm_num at hn ⊢
       nlinarith
 
+theorem squared_spec {a : math.naturals.Natural} {count precision : Usize} {size : ℕ} {x : ℝ}
+    (ha : Natural.Wf a) (hc : count.val ≤ 100) (hp : precision.val ≤ 2000)
+    (hp8 : 8 ≤ precision.val) (hs : size ≤ 2000) (hx : 0 ≤ x)
+    (hexp : Real.exp (x * 2 ^ count.val) ≤ (base : ℝ) ^ size)
+    (h : Under (2 ^ 19) (Natural.value a) ((base : ℝ) ^ precision.val * Real.exp x)) :
+    math.enclosures.squared a count precision ⦃ r => Natural.Wf r ∧
+      Under ((base : ℝ) ^ size * 2 ^ 120) (Natural.value r)
+        ((base : ℝ) ^ precision.val * Real.exp (x * 2 ^ count.val)) ⦄ :=
+  @squared_spec_monitored plain a count precision size x ha hc hp hp8 hs hx hexp h
+
 /-- The exponential of a fraction up to 2^16, in units of 15 limbs. -/
-theorem exponential_spec {x : math.enclosures.Fraction} {l : ℕ} {size : Usize}
+theorem exponential_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {l : ℕ} {size : Usize}
     (hx : Fraction.Ok l x) (hl : l ≤ 8000) (hs : size.val ≤ 1537)
     (h15 : Fraction.value x ≤ 2 ^ 16)
     (hexp : Real.exp (Fraction.value x) ≤ (base : ℝ) ^ size.val) :
-    math.enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 16) r ∧
+    Watch.enclosures.exponential watch x size ⦃ r => LimbsWithin (size.val + 16) r ∧
       Under (2 ^ 25) (Natural.value r) ((base : ℝ) ^ 15 * Real.exp (Fraction.value x)) ⦄ := by
   have hu := usize_large
   have h0 := Fraction.nonneg x
-  unfold math.enclosures.exponential
+  unfold Watch.enclosures.exponential
   step as ⟨p, hp⟩
   step as ⟨i, hi⟩
   step as ⟨h, hh⟩
   have hh100 : h.val ≤ 100 := by omega
   have hh23 : 23 ≤ h.val := by omega
-  step as ⟨n, hn⟩
+  step with Watch.clone_spec watch hx.above (by omega) as ⟨n, hn⟩
   subst hn
-  step with power_of_two_spec h (by omega) as ⟨t, ht, htv⟩
+  step with power_of_two_spec_monitored watch h (by omega) as ⟨t, ht, htv⟩
   have htl : LimbsWithin 4 t := LimbsWithin.of_lt ht (by rw [htv]; exact two_pow_lt (by omega))
-  step with multiply_sized hx.below htl (by omega) as ⟨m, hm, hmv⟩
+  step with Watch.multiply_spec watch hx.below htl (by omega) as ⟨m, hm, hmv⟩
   have hok : Fraction.Ok (l + 4) ⟨x.above, m⟩ := ⟨hx.above.mono (by omega), hm, by
     simp only [hmv, htv]; exact Nat.mul_pos hx.pos (by positivity)⟩
   have hv : Fraction.value ⟨x.above, m⟩ * 2 ^ h.val = Fraction.value x := by
@@ -211,13 +229,19 @@ theorem exponential_spec {x : math.enclosures.Fraction} {l : ℕ} {size : Usize}
       gcongr
     norm_num at h2
     linarith
-  step with exponential_series_spec hok (precision := p) (by omega) (by omega) hle2
+  step with exponential_series_spec_monitored watch hok (precision := p) (by omega) (by omega) hle2
     as ⟨s, hsw, hsu⟩
-  step with squared_spec (precision := p) hsw hh100 (by omega) (by omega) (by omega : size.val ≤ 2000)
+  step with squared_spec_monitored watch (precision := p) hsw hh100 (by omega) (by omega) (by omega : size.val ≤ 2000)
     hv0 (by rw [hv]; exact hexp) hsu as ⟨q, hq, hqu⟩
   rw [hv] at hqu
   step as ⟨j, hj⟩
-  step with without_spec q j as ⟨r, hr, hrv⟩
+  have full : LimbsWithin (p.val + size.val + 1) q := by
+    refine LimbsWithin.of_lt hq ?_
+    have hbound := hqu.le.trans (mul_le_mul_of_nonneg_left hexp (base_pow_pos p.val).le)
+    rw [← pow_add] at hbound
+    have le : Natural.value q ≤ base ^ (p.val + size.val) := by exact_mod_cast hbound
+    exact le.trans_lt (Nat.pow_lt_pow_right (by decide) (by omega))
+  step with Watch.without_spec watch q j (full.length.trans (by omega)) as ⟨r, hr, hrv⟩
   have hund := under_div (Natural.value q) (base ^ j.val) (pow_base_pos _)
   rw [← hrv] at hund
   push_cast at hund
@@ -253,5 +277,13 @@ theorem exponential_spec {x : math.enclosures.Fraction} {l : ℕ} {size : Usize}
     exact mul_le_mul_of_nonneg_right hexp (base_pow_pos 15).le
   have h2 : Natural.value r ≤ base ^ (size.val + 15) := by exact_mod_cast h1
   exact lt_of_le_of_lt h2 (Nat.pow_lt_pow_right (by decide) (by omega))
+
+theorem exponential_spec {x : math.enclosures.Fraction} {l : ℕ} {size : Usize}
+    (hx : Fraction.Ok l x) (hl : l ≤ 8000) (hs : size.val ≤ 1537)
+    (h15 : Fraction.value x ≤ 2 ^ 16)
+    (hexp : Real.exp (Fraction.value x) ≤ (base : ℝ) ^ size.val) :
+    math.enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 16) r ∧
+      Under (2 ^ 25) (Natural.value r) ((base : ℝ) ^ 15 * Real.exp (Fraction.value x)) ⦄ :=
+  @exponential_spec_monitored plain x l size hx hl hs h15 hexp
 
 end Lemma.Proofs.Approximate

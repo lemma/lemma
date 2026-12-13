@@ -89,33 +89,33 @@ theorem growth_bounds {a b m D p q : ℕ} (hb : 0 < b) (hD : D = b * 2 ^ m) (hle
       _ ≤ _ := mul_le_mul_of_nonneg_left g1 hpq
   · exact (mul_le_mul_of_nonneg_left g2 hpq).trans hund.near
 
-theorem growth_spec {a b : math.naturals.Natural} {e : math.rationals.Parts} (ha : LimbsWithin 1024 a)
+theorem growth_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} {e : math.rationals.Parts} (ha : LimbsWithin 1024 a)
     (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
     (h : Natural.value b ≤ Natural.value a) (he : Parts.Operand e) :
-    math.approximate.growth a b e ⦃ r => LimbsWithin 3000 r ∧
+    Watch.approximate.growth watch a b e ⦃ r => LimbsWithin 3000 r ∧
       Real.log 2 * Natural.value r ≤
         magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ∧
       magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ≤
         Natural.value r + 1 ⦄ := by
-  unfold math.approximate.growth
-  step with mantissa_spec ha hb h0 h as ⟨m, hm⟩
+  unfold Watch.approximate.growth
+  step with mantissa_spec_monitored watch ha hb h0 h as ⟨m, hm⟩
   step as ⟨i, hi⟩
   have hie : i.val = m.exponent.val := by
     rw [hi, UScalar.cast_val_eq]
     have := hm.exponent
     exact Nat.mod_eq_of_lt (by scalar_tac)
   step as ⟨s, hs, hsv⟩
-  step with multiply_sized hm.divisor (LimbsWithin.small hs (by rw [hsv]; exact limb_lt i))
+  step with Watch.multiply_spec watch hm.divisor (LimbsWithin.small hs (by rw [hsv]; exact limb_lt i))
     (by omega) as ⟨w, hw, hwv⟩
-  step with difference_spec ha.wf hm.divisor.wf as ⟨n, hn, hnv⟩
+  step with Watch.difference_spec watch ha.wf hm.divisor.wf (ha.length.trans (by omega)) as ⟨n, hn, hnv⟩
   have hnl : LimbsWithin 1025 n := (ha.le hn (by rw [hnv]; omega)).mono (by omega)
-  step with add_sized hw hnl (by omega) as ⟨t, ht, htv⟩
-  step with multiply_sized ht he.numerator (by omega) as ⟨x, hx, hxv⟩
-  step with multiply_sized hm.divisor he.denominator (by omega) as ⟨y, hy, hyv⟩
+  step with Watch.add_spec watch hw hnl (by omega) as ⟨t, ht, htv⟩
+  step with Watch.multiply_spec watch ht he.numerator (by omega) as ⟨x, hx, hxv⟩
+  step with Watch.multiply_spec watch hm.divisor he.denominator (by omega) as ⟨y, hy, hyv⟩
   have hD0 : 0 < Natural.value m.divisor := by
     rw [hm.value]; exact Nat.mul_pos h0 (by positivity)
   have hy0 : 0 < Natural.value y := by rw [hyv]; exact Nat.mul_pos hD0 he.wf.pos
-  step with divide_sized hx hy.wf hy0 (by omega) as ⟨d, hd, _, hdv, _⟩
+  step with Watch.divide_spec watch hx hy.wf hy0 (by omega) as ⟨d, hd, _, hdv, _⟩
   have hg := growth_bounds (p := Natural.value e.numerator) h0 hm.value hm.le hm.lt he.wf.pos
   have hv : Natural.value d.quotient = (Natural.value m.divisor * m.exponent.val +
       (Natural.value a - Natural.value m.divisor)) * Natural.value e.numerator /
@@ -123,6 +123,16 @@ theorem growth_spec {a b : math.naturals.Natural} {e : math.rationals.Parts} (ha
     rw [hdv, hxv, hyv, htv, hwv, hnv, hsv, hie]
   rw [← hv] at hg
   exact ⟨hd.mono (by omega), hg.1, hg.2⟩
+
+theorem growth_spec {a b : math.naturals.Natural} {e : math.rationals.Parts} (ha : LimbsWithin 1024 a)
+    (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
+    (h : Natural.value b ≤ Natural.value a) (he : Parts.Operand e) :
+    math.approximate.growth a b e ⦃ r => LimbsWithin 3000 r ∧
+      Real.log 2 * Natural.value r ≤
+        magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ∧
+      magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ≤
+        Natural.value r + 1 ⦄ :=
+  @growth_spec_monitored plain a b e ha hb h0 h he
 
 /-! ### The exponent as a fraction -/
 
@@ -146,23 +156,23 @@ theorem product_near {B P y l : ℝ} {L X T p q : ℕ} (hB : 1 ≤ B) (hy : y = 
     linarith
   exact abs_add_three hT.abs h3 (by norm_num)
 
-theorem exponent_of_spec {a b : math.naturals.Natural} {e : math.rationals.Parts} {size : Usize} {w : ℕ}
+theorem exponent_of_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} {e : math.rationals.Parts} {size : Usize} {w : ℕ}
     (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
     (h : Natural.value b ≤ Natural.value a) (he : Parts.Operand e) (hw : w < 2 ^ 15)
     (hs : size.val = (3 * w + 3) / 64 + 1)
     (ht : magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ≤ w + 1) :
-    math.approximate.exponent_of a b e size ⦃ x => Exponent x size w
+    Watch.approximate.exponent_of watch a b e size ⦃ x => Exponent x size w
       (magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b)) ⦄ := by
-  unfold math.approximate.exponent_of
+  unfold Watch.approximate.exponent_of
   have hu := usize_large
   have hsize : size.val ≤ 1537 := by omega
   step as ⟨p, hp⟩
   step with more_limbs_spec he as ⟨j, hj, hjm⟩
   step as ⟨i, hi⟩
-  step with logarithm_spec (precision := i) ha hb h0 (by omega) h as ⟨L, hL, hLn⟩
-  step with multiply_sized hL he.numerator (by omega) as ⟨n, hn, hnv⟩
-  step with divide_sized hn he.wf.denominator he.wf.pos (by omega) as ⟨d, hd, _, hdv, _⟩
-  step with without_spec d.quotient j as ⟨T, hT, hTv⟩
+  step with logarithm_spec_monitored watch (precision := i) ha hb h0 (by omega) h as ⟨L, hL, hLn⟩
+  step with Watch.multiply_spec watch hL he.numerator (by omega) as ⟨n, hn, hnv⟩
+  step with Watch.divide_spec watch hn he.wf.denominator he.wf.pos (by omega) as ⟨d, hd, _, hdv, _⟩
+  step with Watch.without_spec watch d.quotient j (hd.length.trans (by omega)) as ⟨T, hT, hTv⟩
   step as ⟨u, hu1, huv⟩
   have hTl : LimbsWithin 8000 T :=
     (hd.mono (by omega : _ ≤ 8000)).le hT (by rw [hTv]; exact Nat.div_le_self _ _)
@@ -190,16 +200,25 @@ theorem exponent_of_spec {a b : math.naturals.Natural} {e : math.rationals.Parts
     rw [hv, ← abs_of_pos hpos, ← abs_mul, abs_of_pos hpos, mul_sub, mul_div_cancel₀ _ hpos.ne']
     exact hnear
 
+theorem exponent_of_spec {a b : math.naturals.Natural} {e : math.rationals.Parts} {size : Usize} {w : ℕ}
+    (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
+    (h : Natural.value b ≤ Natural.value a) (he : Parts.Operand e) (hw : w < 2 ^ 15)
+    (hs : size.val = (3 * w + 3) / 64 + 1)
+    (ht : magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ≤ w + 1) :
+    math.approximate.exponent_of a b e size ⦃ x => Exponent x size w
+      (magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b)) ⦄ :=
+  @exponent_of_spec_monitored plain a b e size w ha hb h0 h he hw hs ht
+
 /-! ### Powers that are not rational -/
 
-theorem power_above_spec {s inv : Bool} {a b : math.naturals.Natural} {e : math.rationals.Parts} {t : ℝ}
+theorem power_above_spec_monitored (watch : Monitor) {s inv : Bool} {a b : math.naturals.Natural} {e : math.rationals.Parts} {t : ℝ}
     (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
     (h : Natural.value b ≤ Natural.value a) (he : Parts.Operand e)
     (ht : t = magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b))
     {g : ℝ} (hg : g = if inv then Real.exp (-t) else Real.exp t) (hi : Irrational g) :
-    math.approximate.power_above s inv a b e ⦃ r => Approximates (if s then -g else g) r ⦄ := by
-  unfold math.approximate.power_above
-  step with growth_spec ha hb h0 h he as ⟨w, hw, hw1, hw2⟩
+    Watch.approximate.power_above watch s inv a b e ⦃ r => Approximates (if s then -g else g) r ⦄ := by
+  unfold Watch.approximate.power_above
+  step with growth_spec_monitored watch ha hb h0 h he as ⟨w, hw, hw1, hw2⟩
   rw [← ht] at hw1 hw2
   have hir : Irrational (if s then -g else g) := by
     cases s
@@ -216,10 +235,10 @@ theorem power_above_spec {s inv : Bool} {a b : math.naturals.Natural} {e : math.
       have hw15 : Natural.value w < 2 ^ 15 := by omega
       simp only [ite_true]
       step with size_of_spec hw15 as ⟨size, hsize⟩
-      step with exponent_of_spec ha hb h0 h he hw15 hsize (by rw [← ht]; exact hw2) as ⟨x, hx⟩
+      step with exponent_of_spec_monitored watch ha hb h0 h he hw15 hsize (by rw [← ht]; exact hw2) as ⟨x, hx⟩
       rw [← ht] at hx
       rw [hg] at hi ⊢
-      exact shrinking_spec hx hi
+      exact shrinking_spec_monitored watch hx hi
     | false =>
       have hge : ¬ Natural.value w < 2 ^ 8 := fun h => by simpa using hc.mpr h
       simp only [Bool.false_eq_true, ite_false]
@@ -242,10 +261,10 @@ theorem power_above_spec {s inv : Bool} {a b : math.naturals.Natural} {e : math.
       have hw15 := hc.mp rfl
       simp only [ite_true]
       step with size_of_spec hw15 as ⟨size, hsize⟩
-      step with exponent_of_spec ha hb h0 h he hw15 hsize (by rw [← ht]; exact hw2) as ⟨x, hx⟩
+      step with exponent_of_spec_monitored watch ha hb h0 h he hw15 hsize (by rw [← ht]; exact hw2) as ⟨x, hx⟩
       rw [← ht] at hx
       rw [hg] at hi ⊢
-      exact growing_spec hx hi
+      exact growing_spec_monitored watch hx hi
     | false =>
       have hge : ¬ Natural.value w < 2 ^ 15 := fun h => by simpa using hc.mpr h
       simp only [Bool.false_eq_true, ite_false, spec_ok]
@@ -262,6 +281,14 @@ theorem power_above_spec {s inv : Bool} {a b : math.naturals.Natural} {e : math.
       have h2 : ((limitBits : ℕ) : ℝ) ≤ Natural.value w := by exact_mod_cast h1
       have h3 := Real.log_two_gt_d9
       exact mul_le_mul_of_nonneg_left h2 (by linarith)
+
+theorem power_above_spec {s inv : Bool} {a b : math.naturals.Natural} {e : math.rationals.Parts} {t : ℝ}
+    (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
+    (h : Natural.value b ≤ Natural.value a) (he : Parts.Operand e)
+    (ht : t = magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b))
+    {g : ℝ} (hg : g = if inv then Real.exp (-t) else Real.exp t) (hi : Irrational g) :
+    math.approximate.power_above s inv a b e ⦃ r => Approximates (if s then -g else g) r ⦄ :=
+  @power_above_spec_monitored plain s inv a b e t ha hb h0 h he ht g hg hi
 
 theorem value_sign {y : math.rationals.Parts} (hy : Parts.Operand y) (p : ℕ)
     (hp : Natural.value y.numerator = p) : (Parts.value y).num =
@@ -302,12 +329,12 @@ theorem realPower_signed {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy
     rw [hpow]
     split_ifs <;> ring
 
-theorem irrational_power_spec {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y)
+theorem irrational_power_spec_monitored (watch : Monitor) {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y)
     (hx0 : Parts.value x ≠ 0)
     (hi : Irrational (magnitude x ^ (Parts.value y : ℝ))) :
-    math.approximate.irrational_power x y ⦃ r =>
+    Watch.approximate.irrational_power watch x y ⦃ r =>
       Approximates (realPower (Parts.value x) (Parts.value y)) r ⦄ := by
-  unfold math.approximate.irrational_power
+  unfold Watch.approximate.irrational_power
   rw [realPower_signed hx hy]
   step with power_is_negative_spec (a := x) y as ⟨s, hs⟩
   rw [← hs]
@@ -326,7 +353,7 @@ theorem irrational_power_spec {x y : math.rationals.Parts} (hx : Parts.Operand x
     have hlog : Real.log (magnitude x) =
         -Real.log ((Natural.value x.denominator : ℝ) / Natural.value x.numerator) := by
       rw [magnitude, ← Real.log_inv, inv_div]
-    refine power_above_spec hx.denominator hx.numerator hn0 ho.le hy rfl ?_ hi
+    refine power_above_spec_monitored watch hx.denominator hx.numerator hn0 ho.le hy rfl ?_ hi
     rw [hpow, hlog, value_real y]
     cases y.negative <;> simp [mul_comm]
   | Equal =>
@@ -336,12 +363,19 @@ theorem irrational_power_spec {x y : math.rationals.Parts} (hx : Parts.Operand x
     simp
   | Greater =>
     have ho : Natural.value x.denominator < Natural.value x.numerator := ho
-    refine power_above_spec hx.numerator hx.denominator hd0 ho.le hy rfl ?_ hi
+    refine power_above_spec_monitored watch hx.numerator hx.denominator hd0 ho.le hy rfl ?_ hi
     rw [hpow, value_real y]
     change Real.exp (Real.log (magnitude x) * _) =
       if y.negative then Real.exp (-(magnitude y * Real.log (magnitude x)))
       else Real.exp (magnitude y * Real.log (magnitude x))
     cases y.negative <;> simp [mul_comm]
+
+theorem irrational_power_spec {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y)
+    (hx0 : Parts.value x ≠ 0)
+    (hi : Irrational (magnitude x ^ (Parts.value y : ℝ))) :
+    math.approximate.irrational_power x y ⦃ r =>
+      Approximates (realPower (Parts.value x) (Parts.value y)) r ⦄ :=
+  @irrational_power_spec_monitored plain x y hx hy hx0 hi
 
 /-! ### Powers of exact roots -/
 
@@ -349,13 +383,13 @@ theorem pow_coprime {x y q : ℕ} (hq : 0 < q) (h : Nat.Coprime (x ^ q) (y ^ q))
     Nat.Coprime x y := (Nat.coprime_pow_left_iff hq _ _).mp
       ((Nat.coprime_pow_right_iff hq _ _).mp h)
 
-theorem power_of_root_spec {x y : math.rationals.Parts} {n d : math.naturals.Natural} (hx : Parts.Operand x)
+theorem power_of_root_spec_monitored (watch : Monitor) {x y : math.rationals.Parts} {n d : math.naturals.Natural} (hx : Parts.Operand x)
     (hy : Parts.Operand y) (hx0 : Parts.value x ≠ 0) (hn : Natural.Wf n) (hd : Natural.Wf d)
     (hnv : Natural.value n ^ Natural.value y.denominator = Natural.value x.numerator)
     (hdv : Natural.value d ^ Natural.value y.denominator = Natural.value x.denominator) :
-    math.approximate.power_of_root n d x y ⦃ r =>
+    Watch.approximate.power_of_root watch n d x y ⦃ r =>
       Approximates (realPower (Parts.value x) (Parts.value y)) r ⦄ := by
-  unfold math.approximate.power_of_root
+  unfold Watch.approximate.power_of_root
   have hq0 := hy.wf.pos
   have hn0 : 0 < Natural.value n := by
     by_contra hz
@@ -376,14 +410,14 @@ theorem power_of_root_spec {x y : math.rationals.Parts} {n d : math.naturals.Nat
   have hxf := hx.wf.fits_iff.mp hx.fits
   have hcop : Nat.Coprime (Natural.value n) (Natural.value d) :=
     pow_coprime hq0 (by rw [hnv, hdv]; exact hx.wf.coprime)
-  step with ratio_spec x.negative (hx.numerator.le hn (hle hnv)) (hx.denominator.le hd (hle hdv))
+  step with Watch.ratio_spec watch x.negative (hx.numerator.le hn (hle hnv)) (hx.denominator.le hd (hle hdv))
     hd0 (by omega) as ⟨r, hr, hrv⟩
   have hrop : Operand r := ⟨hr, by
     rw [hrv, fits_signed _ hd0 hcop]
     exact ⟨lt_of_le_of_lt (hle hnv) hxf.1, lt_of_le_of_lt (hle hdv) hxf.2⟩⟩
-  step as ⟨c, hc⟩
+  step with Watch.clone_spec watch hy.numerator (by decide) as ⟨c, hc⟩
   subst hc
-  step with whole_operand y.negative hy.wf.numerator (hy.wf.fits_iff.mp hy.fits).1
+  step with Watch.whole_spec watch y.negative hy.wf.numerator (hy.wf.fits_iff.mp hy.fits).1
     as ⟨e, he, hev⟩
   have hek : Rational.value e = ((Parts.value y).num : ℚ) := by
     rw [hev, hy.wf.num]
@@ -397,7 +431,7 @@ theorem power_of_root_spec {x y : math.rationals.Parts} {n d : math.naturals.Nat
     cases x.negative
     · exact h1
     · exact neg_ne_zero.mpr h1
-  step with Lemma.Proofs.power_spec hrop he hek (.inl hr0) as ⟨z, hz⟩
+  step with Watch.ratPower_spec watch hrop he hek (.inl hr0) as ⟨z, hz⟩
   refine spec_mono (exactly_spec hz) fun v hv => hv.rational ?_
   rw [realPower_signed hx hy, hrv]
   have hbase : magnitude x ^ (Parts.value y : ℝ) =
@@ -431,18 +465,26 @@ theorem power_of_root_spec {x y : math.rationals.Parts} {n d : math.naturals.Nat
         exact fun ho => h (hodd.mp ho)
       rw [heven.neg_zpow]
 
-theorem power_of_nonzero_spec {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y)
+theorem power_of_root_spec {x y : math.rationals.Parts} {n d : math.naturals.Natural} (hx : Parts.Operand x)
+    (hy : Parts.Operand y) (hx0 : Parts.value x ≠ 0) (hn : Natural.Wf n) (hd : Natural.Wf d)
+    (hnv : Natural.value n ^ Natural.value y.denominator = Natural.value x.numerator)
+    (hdv : Natural.value d ^ Natural.value y.denominator = Natural.value x.denominator) :
+    math.approximate.power_of_root n d x y ⦃ r =>
+      Approximates (realPower (Parts.value x) (Parts.value y)) r ⦄ :=
+  @power_of_root_spec_monitored plain x y n d hx hy hx0 hn hd hnv hdv
+
+theorem power_of_nonzero_spec_monitored (watch : Monitor) {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y)
     (hx0 : Parts.value x ≠ 0) (hq : 2 ≤ Natural.value y.denominator) :
-    math.approximate.power_of_nonzero x y ⦃ r =>
+    Watch.approximate.power_of_nonzero watch x y ⦃ r =>
       Approximates (realPower (Parts.value x) (Parts.value y)) r ⦄ := by
-  unfold math.approximate.power_of_nonzero
+  unfold Watch.approximate.power_of_nonzero
   have hxf := hx.wf.fits_iff.mp hx.fits
   have hyf := hy.wf.fits_iff.mp hy.fits
   have hn0 := numerator_pos hx hx0
   have hn0q : (0 : ℚ) < Natural.value x.numerator := by exact_mod_cast hn0
   have hd0q : (0 : ℚ) < Natural.value x.denominator := by exact_mod_cast hx.wf.pos
-  step with exact_root_spec hx.wf.numerator hy.wf.denominator hn0 hxf.1 hq hyf.2 as ⟨n, hn⟩
-  step with exact_root_spec hx.wf.denominator hy.wf.denominator hx.wf.pos hxf.2 hq hyf.2
+  step with exact_root_spec_monitored watch hx.wf.numerator hy.wf.denominator hn0 hxf.1 hq hyf.2 as ⟨n, hn⟩
+  step with exact_root_spec_monitored watch hx.wf.denominator hy.wf.denominator hx.wf.pos hxf.2 hq hyf.2
     as ⟨d, hd⟩
   have hirr : ¬ ((∃ m, m ^ Natural.value y.denominator = Natural.value x.numerator) ∧
       ∃ m, m ^ Natural.value y.denominator = Natural.value x.denominator) →
@@ -457,13 +499,19 @@ theorem power_of_nonzero_spec {x y : math.rationals.Parts} (hx : Parts.Operand x
     · rw [hy.wf.den, hnd.1, hnd.2]
       rintro ⟨a, b, ha, hb⟩
       exact h ⟨⟨a, by exact_mod_cast ha.symm⟩, ⟨b, hb.symm⟩⟩
-  unfold math.approximate.power_with_roots
+  unfold Watch.approximate.power_with_roots
   cases n with
-  | none => exact irrational_power_spec hx hy hx0 (hirr fun h => hn h.1)
+  | none => exact irrational_power_spec_monitored watch hx hy hx0 (hirr fun h => hn h.1)
   | some n =>
     cases d with
-    | none => exact irrational_power_spec hx hy hx0 (hirr fun h => hd h.2)
-    | some d => exact power_of_root_spec hx hy hx0 hn.1 hd.1 hn.2 hd.2
+    | none => exact irrational_power_spec_monitored watch hx hy hx0 (hirr fun h => hd h.2)
+    | some d => exact power_of_root_spec_monitored watch hx hy hx0 hn.1 hd.1 hn.2 hd.2
+
+theorem power_of_nonzero_spec {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y)
+    (hx0 : Parts.value x ≠ 0) (hq : 2 ≤ Natural.value y.denominator) :
+    math.approximate.power_of_nonzero x y ⦃ r =>
+      Approximates (realPower (Parts.value x) (Parts.value y)) r ⦄ :=
+  @power_of_nonzero_spec_monitored plain x y hx hy hx0 hq
 
 /-! ### The power -/
 
@@ -489,9 +537,9 @@ theorem is_even_root_spec {x y : math.rationals.Parts} (hx : Parts.Operand x) (h
     simp only [spec_ok, Bool.false_eq_true, false_iff, not_and]
     exact fun hlt => absurd hlt (not_lt.mpr h0)
 
-theorem is_half_spec {y : math.rationals.Parts} (hy : Parts.Operand y) :
-    math.approximate.is_half y ⦃ r => r = true → Parts.value y = 1 / 2 ⦄ := by
-  unfold math.approximate.is_half
+theorem is_half_spec_monitored (watch : Monitor) {y : math.rationals.Parts} (hy : Parts.Operand y) :
+    Watch.approximate.is_half watch y ⦃ r => r = true → Parts.value y = 1 / 2 ⦄ := by
+  unfold Watch.approximate.is_half
   split_ifs with h
   · simp
   · step with is_one_spec hy.wf.numerator as ⟨b, hb⟩
@@ -505,6 +553,10 @@ theorem is_half_spec {y : math.rationals.Parts} (hy : Parts.Operand y) :
       norm_num
     · simp
 
+theorem is_half_spec {y : math.rationals.Parts} (hy : Parts.Operand y) :
+    math.approximate.is_half y ⦃ r => r = true → Parts.value y = 1 / 2 ⦄ :=
+  @is_half_spec_monitored plain y hy
+
 /-- What a power is: a division by zero for zero to an exponent below zero, outside the domain for
 an even root of a number below zero, and the real power otherwise. -/
 def IsPower (x y : ℚ) (r : math.approximate.Approximation) : Prop :=
@@ -513,13 +565,13 @@ def IsPower (x y : ℚ) (r : math.approximate.Approximation) : Prop :=
   else Approximates (realPower x y) r
 
 /-- `pow` (`powered`, `approximate`). -/
-theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y) :
-    math.approximate.power x y ⦃ r => IsPower (Rational.value x) (Rational.value y) r ⦄ := by
-  unfold math.approximate.power
+theorem power_spec_monitored (watch : Monitor) {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y) :
+    Watch.approximate.power watch x y ⦃ r => IsPower (Rational.value x) (Rational.value y) r ⦄ := by
+  unfold Watch.approximate.power
   step with is_integer_spec hy.wf as ⟨b, hb⟩
   split_ifs with h
   · obtain ⟨k, hk⟩ := hb.mp h
-    unfold math.approximate.integer_power
+    unfold Watch.approximate.integer_power
     have hden : ¬ Even (Rational.value y).den := by
       rw [hk, Rat.den_intCast]
       decide
@@ -543,7 +595,7 @@ theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operan
         refine hcase ⟨hn.1, ?_⟩
         rw [hk]
         exact_mod_cast hn.2
-      step with Lemma.Proofs.power_spec hx hy hk hz as ⟨z, hz'⟩
+      step with Watch.ratPower_spec watch hx hy hk hz as ⟨z, hz'⟩
       refine spec_mono (exactly_spec hz') fun r hr => ?_
       rw [IsPower, ite_eq_right hcase, ite_eq_right (fun h => hden h.2)]
       refine hr.rational ?_
@@ -556,9 +608,9 @@ theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operan
     have hy0 : Rational.value y ≠ 0 := by
       intro hz
       exact h (hb.mpr ⟨0, by rw [hz]; simp⟩)
-    unfold math.approximate.root_power
-    step with parts_operand hx as ⟨px, hpx, hpxo, hpxv⟩
-    step with parts_operand hy as ⟨py, hpy, hpyo, hpyv⟩
+    unfold Watch.approximate.root_power
+    step with Watch.parts_spec watch hx as ⟨px, hpx, hpxo, hpxv⟩
+    step with Watch.parts_spec watch hy as ⟨py, hpy, hpyo, hpyv⟩
     rw [← hpyo.denominator] at hq2
     step with is_zero_rational_spec hx.wf as ⟨c, hc⟩
     by_cases hx0 : Rational.value x = 0
@@ -591,7 +643,7 @@ theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operan
           intro r hr
           rw [IsPower, ite_eq_right hcase, ite_eq_right heven]
           exact hr
-        step with is_half_spec hpy as ⟨f, hf⟩
+        step with is_half_spec_monitored watch hpy as ⟨f, hf⟩
         rw [hpyv] at hf
         cases f with
         | true =>
@@ -604,7 +656,7 @@ theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operan
             rw [this]
             decide
           simp only [ite_true]
-          refine spec_mono (sqrt_spec hx) fun r hr => hgoal r ?_
+          refine spec_mono (sqrt_spec_monitored watch hx) fun r hr => hgoal r ?_
           have h1 := (hr.1 hx0').1
           have e1 : realPower (Rational.value x) (Rational.value y) =
               √(Rational.value x : ℝ) := by
@@ -617,9 +669,13 @@ theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operan
           exact h1
         | false =>
           simp only [Bool.false_eq_true, ite_false]
-          refine spec_mono (power_of_nonzero_spec hpx hpy (by rw [hpxv]; exact hx0) hq2)
+          refine spec_mono (power_of_nonzero_spec_monitored watch hpx hpy (by rw [hpxv]; exact hx0) hq2)
             fun r hr => hgoal r ?_
           rw [← hpxv, ← hpyv]
           exact hr
+
+theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y) :
+    math.approximate.power x y ⦃ r => IsPower (Rational.value x) (Rational.value y) r ⦄ :=
+  @power_spec_monitored plain x y hx hy
 
 end Lemma.Proofs.Approximate

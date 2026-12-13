@@ -99,25 +99,6 @@ theorem two_to_spec (exponent : Usize) (h : exponent.val < 32) :
   · simp
 
 @[step]
-theorem power_of_two_spec (exponent : Usize) (h : exponent.val < 65536) :
-    math.naturals.power_of_two exponent ⦃ r => Natural.Wf r ∧
-      Natural.value r = 2 ^ exponent.val ⦄ := by
-  have := usize_large
-  unfold math.naturals.power_of_two
-  step as ⟨i, hi⟩
-  step as ⟨u, hu, huv⟩
-  step as ⟨j, hj⟩
-  step as ⟨t, ht⟩
-  step as ⟨s, hs, hsv⟩
-  have h1 : LimbsWithin (i.val + 1) u := LimbsWithin.of_lt hu (by
-    rw [huv]; exact Nat.pow_lt_pow_right (by decide) (by omega))
-  have h2 : LimbsWithin 1 s := LimbsWithin.of_lt hs (by
-    rw [hsv, pow_one]; exact limb_lt t)
-  step with multiply_sized h1 h2 (by omega) as ⟨r, hr, hrv⟩
-  refine ⟨hr.wf, ?_⟩
-  rw [hrv, huv, hsv, ht, base_pow, ← Nat.pow_add, hi, hj, Nat.div_add_mod]
-
-@[step]
 theorem difference_spec {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b) :
     math.naturals.difference a b ⦃ r => Natural.Wf r ∧
       Natural.value r = Natural.value a - Natural.value b ⦄ := by

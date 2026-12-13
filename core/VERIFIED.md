@@ -184,7 +184,7 @@ For [keyed results](lean/Proofs/Machine/BytesKeyOut.lean), the proofs cover conf
 
 Both operations rebuild planning data to calculate their [depth limit](lean/Proofs/Machine/BytesPlanShared.lean). The proof bounds the occurrence, frame and scope vectors used in that calculation. The evaluator proofs also cover [application arguments](lean/Proofs/Machine/BytesApplication.lean), [list results](lean/Proofs/Machine/BytesElementOutput.lean), sorting and [operand copies during folds](lean/Proofs/Machine/BytesFoldCopies.lean). The [primitive operation proofs](lean/Proofs/Machine/BytesPrimitiveApply.lean) cover result and dimension buffers, including intermediate growth before cancellation.
 
-The [exact arithmetic proofs](lean/Proofs/Machine/BytesExactDispatch.lean) cover temporary integer and rational buffers, including products before fraction reduction. Open cases include approximation routines and calls to shared helpers inside evaluator loops. The bounds do not limit total simultaneous memory use.
+The [exact arithmetic proofs](lean/Proofs/Machine/BytesExactDispatch.lean) cover temporary integer and rational buffers, including products before fraction reduction. The [approximation proofs](lean/Proofs/Machine/BytesApproximateDispatch.lean) cover intermediate arithmetic for roots, powers, trigonometric functions, logarithms and exponentials. Some calls to shared helpers inside evaluator loops still need separate verification. The bounds do not limit total simultaneous memory use.
 
 ## Trusted without proof
 

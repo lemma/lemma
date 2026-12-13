@@ -73,25 +73,35 @@ theorem unity_spec : math.approximate.unity ⦃ r => IsExactly 1 r ⦄ := by
 
 /-! ### Multiples of `10^-28` -/
 
-theorem parts_spec : math.approximate.parts ⦃ r => LimbsWithin 4 r ∧
+theorem parts_spec_monitored (watch : Monitor) : Watch.approximate.parts watch ⦃ r => LimbsWithin 4 r ∧
     Natural.value r = 10 ^ 28 ⦄ := by
-  unfold math.approximate.parts
+  unfold Watch.approximate.parts
   step as ⟨n, hn, hnv⟩
   have hl : LimbsWithin 2 n := LimbsWithin.of_lt hn (by rw [hnv, base_eq]; decide)
-  step with multiply_sized hl hl (by omega) as ⟨r, hr, hrv⟩
+  step with Watch.multiply_spec watch hl hl (by omega) as ⟨r, hr, hrv⟩
   exact ⟨hr, by rw [hrv, hnv]; rfl⟩
 
-theorem multiple_spec (s : Bool) {n : math.naturals.Natural} {k : ℕ} (hn : LimbsWithin k n)
+theorem parts_spec : math.approximate.parts ⦃ r => LimbsWithin 4 r ∧
+    Natural.value r = 10 ^ 28 ⦄ :=
+  @parts_spec_monitored plain
+
+theorem multiple_spec_monitored (watch : Monitor) (s : Bool) {n : math.naturals.Natural} {k : ℕ} (hn : LimbsWithin k n)
     (hk4 : 4 ≤ k) (hk : k ≤ 60000) :
-    math.approximate.multiple s n ⦃ r =>
+    Watch.approximate.multiple watch s n ⦃ r =>
       IsExactly (signed s ((Natural.value n : ℚ) / 10 ^ 28)) r ⦄ := by
-  unfold math.approximate.multiple
-  step with parts_spec as ⟨d, hd, hdv⟩
-  step with ratio_spec s hn (hd.mono hk4) (by rw [hdv]; positivity) (by omega) as ⟨r, hr, hrv⟩
+  unfold Watch.approximate.multiple
+  step with parts_spec_monitored watch as ⟨d, hd, hdv⟩
+  step with Watch.ratio_spec watch s hn (hd.mono hk4) (by rw [hdv]; positivity) (by omega) as ⟨r, hr, hrv⟩
   rw [hdv] at hrv
   push_cast at hrv
   step with within_exactly hr hrv as ⟨e, he⟩
   exact exactly_spec he
+
+theorem multiple_spec (s : Bool) {n : math.naturals.Natural} {k : ℕ} (hn : LimbsWithin k n)
+    (hk4 : 4 ≤ k) (hk : k ≤ 60000) :
+    math.approximate.multiple s n ⦃ r =>
+      IsExactly (signed s ((Natural.value n : ℚ) / 10 ^ 28)) r ⦄ :=
+  @multiple_spec_monitored plain s n k hn hk4 hk
 
 /-! ### Rounding -/
 
@@ -133,23 +143,23 @@ theorem rounded_signed {g : ℝ} (hg : Irrational g) (s : Bool) {n : ℕ}
     push_cast
     ring
 
-theorem nearest_spec {m : math.naturals.Natural} {k : ℕ} (hm : LimbsWithin k m) (hk : k ≤ 50000) :
-    math.approximate.nearest m ⦃ r => LimbsWithin (k + 20) r ∧
+theorem nearest_spec_monitored (watch : Monitor) {m : math.naturals.Natural} {k : ℕ} (hm : LimbsWithin k m) (hk : k ≤ 50000) :
+    Watch.approximate.nearest watch m ⦃ r => LimbsWithin (k + 20) r ∧
       (Natural.value r : ℝ) ≤ (Natural.value m : ℝ) / (base : ℝ) ^ 15 * 10 ^ 28 + 1 / 2 ∧
       (Natural.value m : ℝ) / (base : ℝ) ^ 15 * 10 ^ 28 + 1 / 2 < Natural.value r + 1 ⦄ := by
-  unfold math.approximate.nearest
-  step with double_sized hm (by omega) as ⟨d, hd, hdv⟩
-  step with parts_spec as ⟨p, hp, hpv⟩
-  step with multiply_sized hd hp (by omega) as ⟨t, ht, htv⟩
+  unfold Watch.approximate.nearest
+  step with Watch.double_spec watch hm (by omega) as ⟨d, hd, hdv⟩
+  step with parts_spec_monitored watch as ⟨p, hp, hpv⟩
+  step with Watch.multiply_spec watch hd hp (by omega) as ⟨t, ht, htv⟩
   step as ⟨u, hu, huv⟩
   have hul : LimbsWithin 16 u := LimbsWithin.unit hu huv
-  step with add_sized (ht.mono (by omega : k + 1 + 4 ≤ k + 16))
+  step with Watch.add_spec watch (ht.mono (by omega : k + 1 + 4 ≤ k + 16))
     (hul.mono (by omega : 16 ≤ k + 16)) (by omega) as ⟨a, ha, hav⟩
-  step with double_sized hul (by omega) as ⟨w, hw, hwv⟩
+  step with Watch.double_spec watch hul (by omega) as ⟨w, hw, hwv⟩
   have hw0 : 0 < Natural.value w := by
     rw [hwv, huv]
     exact Nat.mul_pos two_pos (pow_base_pos _)
-  step with divide_sized ha hw.wf hw0 (by omega) as ⟨e, he, _, hev, _⟩
+  step with Watch.divide_spec watch ha hw.wf hw0 (by omega) as ⟨e, he, _, hev, _⟩
   have hpos := base_pow_pos 15
   have hwr : (Natural.value w : ℝ) = 2 * (base : ℝ) ^ 15 := by rw [hwv, huv]; push_cast; rfl
   have har : (Natural.value a : ℝ) = 2 * Natural.value m * 10 ^ 28 + (base : ℝ) ^ 15 := by
@@ -172,6 +182,12 @@ theorem nearest_spec {m : math.naturals.Natural} {k : ℕ} (hm : LimbsWithin k m
       exact_mod_cast h
     push_cast at h' ⊢
     linarith
+
+theorem nearest_spec {m : math.naturals.Natural} {k : ℕ} (hm : LimbsWithin k m) (hk : k ≤ 50000) :
+    math.approximate.nearest m ⦃ r => LimbsWithin (k + 20) r ∧
+      (Natural.value r : ℝ) ≤ (Natural.value m : ℝ) / (base : ℝ) ^ 15 * 10 ^ 28 + 1 / 2 ∧
+      (Natural.value m : ℝ) / (base : ℝ) ^ 15 * 10 ^ 28 + 1 / 2 < Natural.value r + 1 ⦄ :=
+  @nearest_spec_monitored plain m k hm hk
 
 /-! ### The decision -/
 
@@ -264,20 +280,20 @@ theorem base_real : (base : ℝ) = 2 ^ 32 := by
 
 /-- A magnitude of units of 15 limbs, within a limb of one real value that is not rational,
 decides its nearest multiple of `10^-28`, unless it is next to the middle of two. -/
-theorem decided_spec {m : math.naturals.Natural} {k : ℕ} {g : ℝ} (s : Bool) (hm : LimbsWithin k m)
+theorem decided_spec_monitored (watch : Monitor) {m : math.naturals.Natural} {k : ℕ} {g : ℝ} (s : Bool) (hm : LimbsWithin k m)
     (hk : k ≤ 10000) (hg : Irrational g)
     (hn : |(Natural.value m : ℝ) - (base : ℝ) ^ 15 * g| ≤ base) :
-    math.approximate.decided s m ⦃ r => Approximates (if s then -g else g) r ⦄ := by
-  unfold math.approximate.decided
+    Watch.approximate.decided watch s m ⦃ r => Approximates (if s then -g else g) r ⦄ := by
+  unfold Watch.approximate.decided
   have hu := usize_large
   step as ⟨u, hu1, huv⟩
   have hul : LimbsWithin 2 u := LimbsWithin.unit hu1 huv
-  step with difference_spec hm.wf hul.wf as ⟨a, ha, hav⟩
+  step with Watch.difference_spec watch hm.wf hul.wf (hm.length.trans (by omega)) as ⟨a, ha, hav⟩
   have hal : LimbsWithin k a := hm.le ha (by rw [hav]; omega)
-  step with nearest_spec hal (by omega) as ⟨l, hl, hl1, hl2⟩
-  step with add_sized (hm.mono (by omega : k ≤ k + 2)) (hul.mono (by omega : 2 ≤ k + 2))
+  step with nearest_spec_monitored watch hal (by omega) as ⟨l, hl, hl1, hl2⟩
+  step with Watch.add_spec watch (hm.mono (by omega : k ≤ k + 2)) (hul.mono (by omega : 2 ≤ k + 2))
     (by omega) as ⟨b, hb, hbv⟩
-  step with nearest_spec hb (by omega) as ⟨v, hv, hv1, hv2⟩
+  step with nearest_spec_monitored watch hb (by omega) as ⟨v, hv, hv1, hv2⟩
   have huv : Natural.value u = base := by rw [huv]; simp
   rw [huv] at hav hbv
   have hT : (0 : ℝ) < 10 ^ 28 := by positivity
@@ -287,12 +303,12 @@ theorem decided_spec {m : math.naturals.Natural} {k : ℕ} {g : ℝ} (s : Bool) 
   obtain ⟨n1, n2⟩ := enclosure_narrow base_real hSe.symm hTe.symm
   obtain ⟨h1, h2⟩ := nearest_of_ends hS hT n1 n2 hn hav hbv hl1 hl2 hv1 hv2
   rw [← hTe] at h1 h2
-  unfold math.approximate.agreed
+  unfold Watch.approximate.agreed
   step with same_spec hl.wf hv.wf as ⟨t, ht⟩
   cases t with
   | true =>
     have hround := h1 (ht.mp rfl)
-    refine spec_mono (multiple_spec s hv (by omega) (by omega)) fun r hr => ?_
+    refine spec_mono (multiple_spec_monitored watch s hv (by omega) (by omega)) fun r hr => ?_
     rw [rounded_signed hg s hround] at hr
     refine hr.irrational ?_ rfl
     cases s with
@@ -317,5 +333,11 @@ theorem decided_spec {m : math.naturals.Natural} {k : ℕ} {g : ℝ} (s : Bool) 
       congr 1
       simp only [ite_true]
       ring
+
+theorem decided_spec {m : math.naturals.Natural} {k : ℕ} {g : ℝ} (s : Bool) (hm : LimbsWithin k m)
+    (hk : k ≤ 10000) (hg : Irrational g)
+    (hn : |(Natural.value m : ℝ) - (base : ℝ) ^ 15 * g| ≤ base) :
+    math.approximate.decided s m ⦃ r => Approximates (if s then -g else g) r ⦄ :=
+  @decided_spec_monitored plain m k g s hm hk hg hn
 
 end Lemma.Proofs.Approximate

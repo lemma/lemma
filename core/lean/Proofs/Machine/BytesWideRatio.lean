@@ -13,23 +13,30 @@ namespace Lemma.Machine.GlobalBytes
 
 open Lemma.math.rationals (natural_of lowest_wide ratio_wide)
 
-def ShiftUnit (u : Natural) :=
-  unit 4#usize = ok u ∧ ∃ z raw, zeros 4#usize = ok z ∧ z.val.length = 4 ∧
+def UnitAt (count : Usize) (u : Natural) :=
+  unit count = ok u ∧ ∃ z raw, zeros count = ok z ∧ z.val.length = count.val ∧
     LimbBytes.Space z ∧ math.vectors.pushed z 1#u32 = ok raw ∧
-    WordPush z raw 5 ∧ LimbBytes.NormalSpace raw u
+    WordPush z raw (count.val+1) ∧ LimbBytes.NormalSpace raw u
 
-theorem shiftUnit {u} (call : unit 4#usize = ok u) : ShiftUnit u ∧ LimbsWithin 5 u := by
-  have wf := (spec_at (unit_spec 4#usize (by simp)) call).1
-  refine ⟨⟨call,?_⟩,wf,?_⟩
-  all_goals
-    unfold unit at call
-    obtain ⟨z,init,call⟩ := (bind_eq_ok ..).mp call
-    obtain ⟨raw,push,call⟩ := (bind_eq_ok ..).mp call
-    have size : z.val.length = 4 := by simp [spec_at (zeros_spec _) init]
-    have five := wordPush size (by decide) push
-    have norm := LimbBytes.normalSpace (five.2.1.le.trans (by decide)) call
-  · exact ⟨z,raw,init,size,graphRoomOf (size.le.trans (by decide)) (by decide),push,five,norm⟩
-  exact (LimbBytes.normalBound norm).trans five.2.1.le
+theorem unitAt {count : Usize} {u} (bound : count.val < 65536) (call : unit count = ok u) :
+    UnitAt count u ∧ LimbsWithin (count.val+1) u := by
+  have wf := (spec_at (unit_spec count bound) call).1
+  have build := call
+  unfold unit at build
+  obtain ⟨z,init,build⟩ := (bind_eq_ok ..).mp build
+  obtain ⟨raw,push,build⟩ := (bind_eq_ok ..).mp build
+  have size : z.val.length = count.val := by simp [spec_at (zeros_spec _) init]
+  have next := wordPush size bound push
+  have cap : count.val + 1 ≤ graphLimit :=
+    Nat.le_trans bound (by decide : 65536 ≤ graphLimit)
+  have norm := LimbBytes.normalSpace (next.2.1.le.trans cap) build
+  exact ⟨⟨call,z,raw,init,size,graphRoomOf (by omega) (by decide),push,next,norm⟩,
+    wf,(LimbBytes.normalBound norm).trans next.2.1.le⟩
+
+abbrev ShiftUnit := UnitAt 4#usize
+
+theorem shiftUnit {u} (call : unit 4#usize = ok u) : ShiftUnit u ∧ LimbsWithin 5 u :=
+  unitAt (by simp) call
 
 def WideNatural (w : math.wide.Wide) (a : Natural) :=
   natural_of w = ok a ∧ ∃ lo hi u t, FourWords w.low lo ∧ FourWords w.high hi ∧

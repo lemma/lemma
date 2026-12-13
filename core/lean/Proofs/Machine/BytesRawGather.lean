@@ -44,8 +44,13 @@ def CountedPushPath {α : Type} (body : RawCursor α → Result (ControlFlow (Ra
 theorem rawRoom {n width} (size : n ≤ 2^30) (item : width ≤ 16) : GraphRoom n width :=
   graphRoom (keyed_vec_fits (by omega) (by unfold cellBytes; omega)) (by omega)
 
-theorem pushPathOf {α : Type} {body : RawCursor α → Result (ControlFlow (RawCursor α) (alloc.vec.Vec α))}
-    {n width : Nat} {v w : alloc.vec.Vec α} (size : v.val.length + n ≤ 2^30) (item : width ≤ 16)
+theorem requestRoom {n width} (size : n ≤ 2^32) (item : width ≤ 16) : GraphRoom n width := by
+  apply graphRoom _ (by omega)
+  unfold VecFits isizeMax
+  exact (Nat.mul_le_mul (show 2*n+4 ≤ 2*2^32+4 by omega) item).trans (by decide)
+
+theorem pushPathWide {α : Type} {body : RawCursor α → Result (ControlFlow (RawCursor α) (alloc.vec.Vec α))}
+    {n width : Nat} {v w : alloc.vec.Vec α} (size : v.val.length + n ≤ 2^32) (item : width ≤ 16)
     (run : loop body (v,0#usize) = ok w)
     (step : ∀ u i r, body (u,i) = ok r →
       match r with
@@ -56,7 +61,7 @@ theorem pushPathOf {α : Type} {body : RawCursor α → Result (ControlFlow (Raw
     (fun y => y.val.length = v.val.length + n ∧ GraphRoom y.val.length width) run (by simp) ?_
   rintro ⟨u,i⟩ ⟨le,len⟩ r eq
   dsimp only at le len
-  have room := rawRoom (show u.val.length ≤ 2^30 by omega) item
+  have room := requestRoom (show u.val.length ≤ 2^32 by omega) item
   refine ⟨⟨le,len,room⟩,?_⟩
   have edge := step u i r eq
   match r with
@@ -68,6 +73,16 @@ theorem pushPathOf {α : Type} {body : RawCursor α → Result (ControlFlow (Raw
   | .done y =>
     obtain ⟨ge,rfl⟩ := edge
     exact ⟨by omega,room⟩
+
+theorem pushPathOf {α : Type} {body : RawCursor α → Result (ControlFlow (RawCursor α) (alloc.vec.Vec α))}
+    {n width : Nat} {v w : alloc.vec.Vec α} (size : v.val.length + n ≤ 2^30) (item : width ≤ 16)
+    (run : loop body (v,0#usize) = ok w)
+    (step : ∀ u i r, body (u,i) = ok r →
+      match r with
+      | .cont (y,j) => i.val < n ∧ j.val = i.val + 1 ∧ ∃ x, u.push x = ok y
+      | .done y => n ≤ i.val ∧ y = u) :
+    CountedPushPath body n width v w :=
+  pushPathWide (by omega) item run step
 
 abbrev placesBody (frame : Usize) (es : Slice Usize) (z : RawCursor eval.outcome.Place) :=
   eval.reads.places_of_loop.body frame es z.1 z.2

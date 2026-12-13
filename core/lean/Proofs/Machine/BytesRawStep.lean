@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesRawGiven
 public import Proofs.Machine.BytesRawChoose
 public import Proofs.Machine.BytesRawUnit
 public import Proofs.Machine.BytesRawList
@@ -31,12 +32,14 @@ def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
   | .Map l _ => ∀ q k, s = .Need q k → list_operand h m p.frame l = ok (.Need q,hv) ∧ k = 0#usize
   | .Filter l e | .Sort l e _ | .Sum l e _ | .Product l e =>
     ∀ q k, s = .Need q k → ElementNeed h m p l e q k hv
-  | .Given l fb => eval.given.step_given ctx h m p l fb 0#usize = ok (s,hv)
+  | .Given l fb => GivenRaw ctx h m p l fb (s,hv)
   | _ => eval.steps.step ctx h m p 0#usize = ok (s,hv)
 
 set_option maxHeartbeats 600000 in
 theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p)
-    (call : eval.steps.step ctx h m p 0#usize = ok (s,hv)) : RawWork ctx h m p s hv := by
+    (call : eval.steps.step ctx h m p 0#usize = ok (s,hv))
+    (ready : ∀ u fb, ctx.program.exprs.nodes.val[p.expr.val]? = some (.Given u fb) →
+      QueryAStep.GivenReady ctx p h m u) : RawWork ctx h m p s hv := by
   have original := call
   unfold eval.steps.step at call
   obtain ⟨n,index,call⟩ := (bind_eq_ok ..).mp call
@@ -94,7 +97,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p)
     obtain ⟨desc,-,call⟩ := (bind_eq_ok ..).mp call
     rintro q k rfl
     exact elementNeed call
-  | Given => exact call
+  | Given u fb => exact givenRaw (ready u fb slot) call
   | _ => exact original
 
 end Lemma.Machine.GlobalBytes

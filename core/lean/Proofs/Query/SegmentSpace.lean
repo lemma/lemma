@@ -16,11 +16,11 @@ def SegmentSpace (h : eval.heap.Heap) (path : Usize) (out : alloc.vec.Vec eval.h
     eval.cells.path_segments_loop1 back (alloc.vec.Vec.new _) back.len = ok out ∧
     GraphRoom back.val.length 16 ∧ GraphRoom out.val.length 16
 
-theorem segmentSpace {nodes h k} {path : Usize} (wf : WfHeap nodes h) (hp : PathRep h path.val k)
-    (bound : h.cells.val.length ≤ 2^55) :
+theorem segmentSpaceBound {nodes h k} {path : Usize} (wf : WfHeap nodes h) (hp : PathRep h path.val k)
+    (bound : h.cells.val.length ≤ 2^55 ∨ k.length ≤ 2^32) :
     eval.cells.path_segments h path ⦃ v => SegmentSpace h path v ∧ List.Forall₂ SegRep v.val k ⦄ := by
   obtain ⟨v,call,rep,len⟩ := spec_imp_exists (Encode.path_segments_spec h wf path k hp)
-  obtain ⟨back,first,-,count⟩ := spec_imp_exists (Encode.path_loop0_spec h wf path k hp)
+  obtain ⟨back,first,rev,count⟩ := spec_imp_exists (Encode.path_loop0_spec h wf path k hp)
   rw [call,spec_ok]
   refine ⟨⟨call,back,first,?_,graphRoom ?_ (by decide),graphRoom ?_ (by decide)⟩,rep⟩
   · unfold eval.cells.path_segments at call
@@ -28,8 +28,16 @@ theorem segmentSpace {nodes h k} {path : Usize} (wf : WfHeap nodes h) (hp : Path
     exact call
   all_goals
     have := hp.lt
+    have outLen := rep.length_eq
+    have backLen := rev.length_eq
+    rw [List.length_reverse] at backLen
     unfold VecFits isizeMax
     omega
+
+theorem segmentSpace {nodes h k} {path : Usize} (wf : WfHeap nodes h) (hp : PathRep h path.val k)
+    (bound : h.cells.val.length ≤ 2^55) :
+    eval.cells.path_segments h path ⦃ v => SegmentSpace h path v ∧ List.Forall₂ SegRep v.val k ⦄ :=
+  segmentSpaceBound wf hp (.inl bound)
 
 def Normalized (h : eval.heap.Heap) (root one : Usize) (h1 : eval.heap.Heap) : Prop :=
   eval.query.canon.zero_to_one h root = ok (one,h1) ∧

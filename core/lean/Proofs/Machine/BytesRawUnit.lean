@@ -109,6 +109,22 @@ abbrev unitReadBody (sizes : alloc.vec.Vec eval.outcome.Place) (z : RawCursor ev
 abbrev unitOutcomeBody (extra : alloc.vec.Vec eval.outcome.Outcome) (z : RawCursor eval.outcome.Outcome) :=
   eval.steps.step_unit_loop2.body extra z.1 z.2
 
+theorem unitOutcomePath {extra os all : alloc.vec.Vec eval.outcome.Outcome}
+    (size : os.val.length + extra.val.length ≤ 2^30)
+    (call : eval.steps.step_unit_loop2 extra os 0#usize = ok all) :
+    CountedPushPath (unitOutcomeBody extra) extra.val.length outcomeBytes os all := by
+  refine pushPathOf size (by decide) call ?_
+  intro u i r body
+  dsimp only [unitOutcomeBody,eval.steps.step_unit_loop2.body] at body
+  split at body
+  · obtain ⟨o,-,body⟩ := (bind_eq_ok ..).mp body
+    obtain ⟨y,push,body⟩ := (bind_eq_ok ..).mp body
+    obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
+    cases Result.ok_injective body
+    exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push⟩
+  · cases Result.ok_injective body
+    exact ⟨by scalar_tac,rfl⟩
+
 def UnitRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     (p : eval.outcome.Place) (fs : Slice ir.program.Factor) (s : eval.outcome.Stepped) :=
   ∃ e n x me ps g,
@@ -163,11 +179,9 @@ theorem unitRaw {ctx h m p fs s hv} (size : (fs : Slice ir.program.Factor).val.l
       obtain ⟨reads,one,call⟩ := (bind_eq_ok ..).mp call
       obtain ⟨all,two,-⟩ := (bind_eq_ok ..).mp call
       refine ⟨reads,all,one,pushPathOf (by omega) (by decide) one ?_,two,
-        pushPathOf (by omega) (by decide) two ?_⟩
-      all_goals
-        intro u i r body
-        dsimp only [unitReadBody,unitOutcomeBody,eval.steps.step_unit_loop1.body,
-          eval.steps.step_unit_loop2.body] at body
+        unitOutcomePath (by omega) two⟩
+      · intro u i r body
+        dsimp only [unitReadBody,eval.steps.step_unit_loop1.body] at body
         split at body
         · obtain ⟨v,-,body⟩ := (bind_eq_ok ..).mp body
           obtain ⟨y,push,body⟩ := (bind_eq_ok ..).mp body

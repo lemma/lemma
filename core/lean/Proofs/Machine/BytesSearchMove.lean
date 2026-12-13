@@ -100,7 +100,7 @@ theorem SearchMove.made {look p mode s u} (move : SearchMove look p mode s u)
 theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid Lim}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid) (leaves : QueryAStep.RawLeaves L)
-    (site : QueryAStep.RawSite look.ctx p)
+    (site : QueryAStep.VisitSite look.ctx p L Lim)
     (inv : LoopInvAt L paid s) (call : searchBodyAt look p mode s = ok (.cont u))
     (endRoom : SearchBuffers L u) : SearchMove look p mode s u := by
   obtain ⟨h,dt,m,c,g,v,t,run⟩ := s
@@ -110,7 +110,13 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
     simp only [searchBodyAt,search_loop1.body,↓reduceIte] at call
     obtain ⟨⟨step,h'⟩,raw,call⟩ := (bind_eq_ok ..).mp call
     simp only [Std.uncurry_apply_pair] at call
-    have built := rawWork site raw
+    have built := rawWork site.1 raw (by
+      intro u fb pos
+      obtain ⟨ext,wf,small,-,live,-⟩ := inv
+      obtain ⟨frames,fs,rep,-,grow⟩ := live rfl
+      obtain ⟨-,-,memo,nd,⟨-,rank,-⟩,-⟩ := live_facts H.wit rep
+      exact site.2 u fb pos fs h m rep.2.2.2.1 ext wf small
+        (cells_le_lim H.room rank.le (grow_mono_c grow (C.room _ rank.le))) memo nd)
     cases step with
     | Done rs o =>
       obtain ⟨⟨h2,d2,m2,c2,g2,v2,t2,leaf⟩,action,call⟩ := (bind_eq_ok ..).mp call

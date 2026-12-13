@@ -20,7 +20,7 @@ theorem passRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap
     (E : AStepEnv w A LL ctx h dt limit rr gs R)
     (prem : MapPrem L lim ⟨ctx,rr,limit⟩ p w A LL ctx.program.exprs.nodes.val h gs R
       π freshMore bill sz)
-    (source : RawSite ctx p)
+    (source : VisitSite ctx p L lim)
     (raw : ∀ M rs o, Step L.c M π rs o → rs.length ≤ Lemma.Bytes.readsCap)
     (count : gs.length ≤ Pid P A' N) (budget : h.cells.val.length + bill ≤ Hcells P A' N)
     (call : search h dt ⟨ctx,rr,limit⟩ p .Pass noFixed freshMore = ok r) :
@@ -53,7 +53,7 @@ theorem mapRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap)
     intro n slot
     rw [(place.2.parts_rep slot).length_eq]
     simp [Expr.parts]
-  refine passRun word plan E prem source ?_ count budget call
+  refine passRun word plan E prem (visitOther source place.2 (by simp)) ?_ count budget call
   intro M rs o hs
   rw [map_read_eq hs]
   exact show 1 ≤ Lemma.Bytes.readsCap by decide
@@ -109,7 +109,9 @@ theorem valuesRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomC
     intro n slot
     rw [(place.2.parts_rep slot).length_eq]
     rcases kind with rfl | ⟨dir,rfl⟩ | ⟨ty,rfl⟩ | rfl <;> simp [Expr.parts]
-  exact prefixRun (look := ⟨ctx,rr,limit⟩) word H1 C leaves source space
+  exact prefixRun (look := ⟨ctx,rr,limit⟩) word H1 C leaves
+    (visitOther source place.2 (by
+      rcases kind with rfl | ⟨dir,rfl⟩ | ⟨ty,rfl⟩ | rfl <;> simp)) space
     (given.trans (limitsFit plan).places) dom (by exact fixed.symm) seed
     (by change (L.fixedL.map (·.place)).Nodup; rw [logical]; simp [ewF])
     (nodes ▸ wf) (cs E.hcs) (nodes ▸ depthRep_extend ext E.hD) call

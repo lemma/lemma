@@ -143,7 +143,7 @@ theorem pair_growth (E : AStepEnv w A LL ctx heap depths limit rr gs R)
   have start : Launch ctx heap depths limit rr p gs.length budget := by
     refine ⟨n,mode,L,Lim,_,hb,hnode,directMode_of_search hs,H,paid,.inr ⟨_,rfl⟩,rfl,rfl,rfl,rfl,
       E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves E.hR B.hx (.inl hk),
-      rawSite E.hR B.hx hp.2,?_⟩
+      visitOther (rawSite E.hR B.hx hp.2) hp.2 (by intro l f eq; rw [eq] at rule; exact rule.elim),?_⟩
     have visits : L.T ≤ asT w π (modeOf π.expr) := searchEnv_T_le_asT Cr Cost E.hw E.hrr E.hA fin dem
     change heap.cells.val.length + unaryPaid L.T (Cost - 16) L.T + unheld L.nodes heap [] ≤ budget
     simp only [unheld_nil,pairDr,unaryPaid,le_refl,↓reduceIte] at cells ⊢

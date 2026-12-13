@@ -62,7 +62,7 @@ def Complete (seed : Slice eval.outcome.Entry) (look : Look) (p : eval.outcome.P
 theorem visits (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt seed Lim m c g v t r}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid)
-    (leaves : QueryAStep.RawLeaves L) (site : QueryAStep.RawSite look.ctx p)
+    (leaves : QueryAStep.RawLeaves L) (site : QueryAStep.VisitSite look.ctx p L Lim)
     (space : ∀ s, LoopInvAt L paid s → SearchBuffers L s)
     (start : Visits seed look p mode L paid dt (L.heap0,dt,m,c,g,v,t,true))
     (call : search_loop1 L.heap0 dt p mode look.ctx.program look.ctx.annotations look.ctx.tables
@@ -119,7 +119,7 @@ abbrev SearchRun := PrefixRun noFixed
 theorem prefixRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Lim r}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid)
-    (leaves : QueryAStep.RawLeaves L) (site : QueryAStep.RawSite look.ctx p)
+    (leaves : QueryAStep.RawLeaves L) (site : QueryAStep.VisitSite look.ctx p L Lim)
     (space : ∀ s, LoopInvAt L paid s → SearchBuffers L s)
     (places : L.ps.length ≤ 2^55) (dom : DoneDom L)
     {seed : Slice eval.outcome.Entry} (fixed : seed.val = L.fixedR)
@@ -164,7 +164,7 @@ theorem prefixRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Li
 theorem searchRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Lim r}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid)
-    (leaves : QueryAStep.RawLeaves L) (site : QueryAStep.RawSite look.ctx p)
+    (leaves : QueryAStep.RawLeaves L) (site : QueryAStep.VisitSite look.ctx p L Lim)
     (space : ∀ s, LoopInvAt L paid s → SearchBuffers L s)
     (places : L.ps.length ≤ 2^55) (dom : DoneDom L)
     (fixed : L.fixedR = []) (logical : L.fixedL = []) (wf : WfHeap L.nodes L.heap0)

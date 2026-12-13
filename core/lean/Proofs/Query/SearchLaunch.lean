@@ -1,6 +1,7 @@
 module
 public import Proofs.Query.RustLists2Keyed
 public import Proofs.Bytes.Reads
+public import Proofs.Query.RustWorldRulesGivenAll
 public import Proofs.Plan.OccRep
 public import Proofs.Query.QueryAStepLookup
 public import Proofs.Query.RustAStepAdd
@@ -77,6 +78,28 @@ theorem rawSite {ctx : eval.context.Ctx} {p : eval.outcome.Place} {c : Ctx} {x :
   · exact rep.1.2.2.1.2.2.2.2.2.2.2.1 _ mem
   · simp [Expr.parts]
 
+/-- Inputs of the concrete given at a single visit, before the search
+changes the memo or advances the choices. -/
+def GivenReady (ctx : eval.context.Ctx) (p : eval.outcome.Place) (h : eval.heap.Heap)
+    (m : eval.outcome.Memo) (u : Usize) : Prop :=
+  ∃ c LL es Φ l, StepEnv ctx h c LL m es ∧ PendingOk c (Memo.ofEntries es) ∧
+    FrameRep ctx.program.exprs.nodes.val h p.frame.val Φ ∧ NatRep u l
+
+def VisitSite (ctx : eval.context.Ctx) (p : eval.outcome.Place) (L : LoopEnv) (lim : Nat) : Prop :=
+  RawSite ctx p ∧ ∀ u fb, ctx.program.exprs.nodes.val[p.expr.val]? = some (.Given u fb) →
+    ∀ fs h m, Reach L.K fs → HeapExtends L.heap0 h → WfHeap L.nodes h → CellsSmall h →
+      h.cells.val.length ≤ lim → MemoEntriesRep L.nodes h m (nodeEntries L.fixedL fs) →
+      ((nodeEntries L.fixedL fs).map (·.place)).Nodup → GivenReady ctx p h m u
+
+theorem visitOther {ctx p L lim x} (raw : RawSite ctx p)
+    (expr : ExprRep ctx.program.exprs.nodes.val p.expr.val x)
+    (other : ∀ l fb, x ≠ .given l fb) : VisitSite ctx p L lim := by
+  refine ⟨raw,?_⟩
+  intro u fb slot
+  rcases QueryWorld.given_node expr with ⟨_,_,l,f,_,eq,_⟩ | ⟨n,node,ne,-⟩
+  · exact (other l f eq).elim
+  exact (ne u fb (Option.some.inj (node.symm.trans slot))).elim
+
 def Launch (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (depths : eval.query.table.DepthTable)
     (limit : Usize) (rr : eval.query.astep.ReadReps) (p : eval.outcome.Place)
     (count budget : Nat) : Prop :=
@@ -86,7 +109,7 @@ def Launch (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (depths : eval.query
     LoopHyp L Lim ctx.program ctx.annotations ctx.tables ctx.request p mode rr limit ∧
     SearchCharge L ctx p paid ∧ (paid = uniformCharge L ∨ ∃ extra, paid = unaryPaid L.T extra) ∧
     L.heap0 = heap ∧ L.ps.length = count ∧ L.fixedR = [] ∧ L.fixedL = [] ∧
-    WfHeap L.nodes L.heap0 ∧ CellsSmall L.heap0 ∧ DepthRep L.nodes L.heap0 depths ∧ DoneDom L ∧ RawLeaves L ∧ RawSite ctx p ∧
+    WfHeap L.nodes L.heap0 ∧ CellsSmall L.heap0 ∧ DepthRep L.nodes L.heap0 depths ∧ DoneDom L ∧ RawLeaves L ∧ VisitSite ctx p L Lim ∧
     L.heap0.cells.val.length + paid L.T + unheld L.nodes L.heap0 L.Ob ≤ budget
 
 inductive Dispatch (ctx : eval.context.Ctx) (heap : eval.heap.Heap)

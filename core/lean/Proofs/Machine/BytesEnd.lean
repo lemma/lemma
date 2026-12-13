@@ -234,7 +234,11 @@ theorem endRun (word : Usize.max = 2^64-1) {P : Program} {A N}
       intro n eq
       cases Option.some.inj (slot.symm.trans eq)
       cases first <;> simp [nodeParts]
-    have path := searchRun (look := ⟨ctx,rr,limit⟩) word H (uniform_searchCharge _ _ _) leaves site
+    have path := searchRun (look := ⟨ctx,rr,limit⟩) word H (uniform_searchCharge _ _ _) leaves
+      ⟨site,by
+        intro u fb pos
+        have eq := Option.some.inj (slot.symm.trans pos)
+        cases first <;> cases eq⟩
       space places dom fixed logical wf E.hcs depth run
     refine ⟨vs,a,hv,dv,more,copy,wideRoomOf (by omega) (by decide),run,path,?_⟩
     cases a with

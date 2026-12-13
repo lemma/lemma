@@ -65,6 +65,7 @@ theorem unit_abstract (E : AStepEnv w A LL ctx heap depths limit rr gs R)
     (cells : heap.cells.val.length + unitDr w π Cr Cost ≤ ledgerB w A N)
     (space : ledgerB w A N + more.val.length + unitDr w π Cr Cost + 2 ≤ Usize.max) :
     eval.query.astep.abstract_step ctx heap depths limit rr p more ⦃ r =>
+      Launch ctx heap depths limit rr p gs.length (ledgerB w A N) ∧
       AStepFull ctx.program.exprs.nodes.val w gs π heap more r ∧
       AStepGrow heap more (unitDr w π Cr Cost) r ∧ AStepDet (AErr w gs R π) r ⦄ := by
   have forms : Searched π.expr ∧ (∀ e l ds ty, π.expr ≠ .project e l ds ty) ∧
@@ -123,6 +124,12 @@ theorem unit_abstract (E : AStepEnv w A LL ctx heap depths limit rr gs R)
   change _ ≤ heap.cells.val.length + L.T * (0 + 5) + s.length at growth
   change _ ≤ more.val.length + L.T * (0 + 5) at moreLen
   rw [AErr,err,and_iff_right ne]
-  exact ⟨full,⟨by omega,by omega⟩,det⟩
+  obtain ⟨n,m,slot,kind,md⟩ := searchNode_of_expr hp.2 hk np ao
+  have H := searchHyp E md leaves room node
+  refine ⟨⟨n,m,L,Lim,_,hb,slot,directMode_of_search kind,H,uniform_searchCharge _ _ _,.inl rfl,rfl,rfl,rfl,rfl,
+    E.hw,E.hcs,E.hD,doneDom_stepRes rfl,?_⟩,full,⟨by omega,by omega⟩,det⟩
+  have un := unheld_le_length L.nodes heap s
+  change heap.cells.val.length + L.T * (0 + 5) + unheld L.nodes heap s ≤ Lim
+  omega
 
 end Lemma.Link.QueryAStep

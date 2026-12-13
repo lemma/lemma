@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.SearchLaunch
 public import Proofs.Query.RoomLedgerReadSlots
 
 /-! The three loops share one growing table. The two kinds of lookup retain
@@ -64,7 +65,11 @@ theorem RulePath.last {check p step first a z e} (path : RulePath check p step f
     check z := by
   cases path <;> assumption
 
+abbrev OperatorAnswer := core.result.Result AResult eval.outcome.Place × eval.heap.Heap × DepthTable × ReadVec
+
 structure ReadCosts where
+  operator : eval.context.Ctx → eval.heap.Heap → DepthTable → Usize → ReadReps →
+    eval.outcome.Place → OperatorAnswer → Prop
   places : Nat → Prop
   table : ReadReps → Prop
   copied : eval.query.world.World → Record → Prop
@@ -73,6 +78,10 @@ structure ReadCosts where
   rule : RuleCursor → Prop
 
 structure ReadFunding (P : Program) (A : Annotations) (N : Nat) (C : ReadCosts) : Prop where
+  operator : ∀ {ctx h dt limit rr p r count}, C.table rr →
+    QueryAStep.Dispatch ctx h dt limit rr p count (Hcells P A N) → count ≤ Pid P A N →
+    abstract_step ctx h dt limit rr p (alloc.vec.Vec.new _) = ok r →
+    C.operator ctx h dt limit rr p r
   plan : P.queryRoom A N ≤ roomCap
   places : ∀ {n}, n ≤ Pid P A N → C.places n
   fresh : ∀ {rr}, ReadReps.new = ok rr → C.table rr
@@ -146,7 +155,8 @@ def NeedBatch (C : ReadCosts) (id : Usize) (p : eval.outcome.Place)
     (X : eval.query.world.World) (hx : eval.heap.Heap) (next : ReadReps) (miss : ReadVec) : Prop :=
   ∃ q hv dt more head needed,
     abstract_step W.ctx h W.depths W.depth_limit rr p (alloc.vec.Vec.new _) =
-      ok (.Err q,hv,dt,more) ∧ C.places more.val.length ∧
+      ok (.Err q,hv,dt,more) ∧
+    C.operator W.ctx h W.depths W.depth_limit rr p (.Err q,hv,dt,more) ∧ C.places more.val.length ∧
     alloc.vec.Vec.push (alloc.vec.Vec.new _) q = ok head ∧ C.places head.val.length ∧
     alloc.vec.Vec.extend_from_slice eval.outcome.Place.Insts.CoreCloneClone head more.deref = ok needed ∧
     needed.val = q :: more.val ∧ C.places needed.val.length ∧
@@ -166,7 +176,8 @@ inductive RunReads (C : ReadCosts) (id : Usize) (p : eval.outcome.Place)
       RunReads C id p W h first { X with wanted := tail } hx next none (some x)
   | finish {V hv rr hx dt more r} : RunReads C id p W h first V hv rr none none →
       abstract_step V.ctx hv V.depths V.depth_limit rr p (alloc.vec.Vec.new _) =
-        ok (.Ok r,hx,dt,more) → more.val = [] → C.places more.val.length →
+        ok (.Ok r,hx,dt,more) →
+      C.operator V.ctx hv V.depths V.depth_limit rr p (.Ok r,hx,dt,more) → more.val = [] → C.places more.val.length →
       RunReads C id p W h first (afterRun V dt) hx rr (some r) none
 
 abbrev StepAnswer := core.result.Result AResult eval.outcome.Place × eval.query.world.World × eval.heap.Heap

@@ -1014,7 +1014,10 @@ theorem astep_loop1_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
     step with with_call (hAS' heap W.depths W.depth_limit reps gs (recOf nodes W heap ps) p π
       (alloc.vec.Vec.new _) (univObjs U T) (fun x hx => mem_univObjs.mpr (Or.inl (hOg x hx))) hreq1 (wfRequest_of hord1 hreq1) hS.wf hcs hS.rep.depths
       hS.rep.depthLimit hrr hrep hgd hp1 hreach (by omega) hroomA)
-      as ⟨r2, heap1, dt1, more, stepCall, hP2, hG2, hEP, hDok, hDerr⟩
+      as ⟨r2, heap1, dt1, more, stepCall, dispatch, hP2, hG2, hEP, hDok, hDerr⟩
+    rw [← hcells_eq_ledgerB hP] at dispatch
+    have readsCap : gs.length ≤ Pid P A N :=
+      (length_le_card hgnd (fun ρ mem => wl_places hl ρ (finRec_mem (hfin ρ mem).choose_spec))).trans hf.places
     obtain ⟨hcl, hml⟩ := hG2
     obtain ⟨hext, hwf1, hcs1, hdr1, hErr, hOk⟩ := hP2
     generalize runEq : core.num.Usize.saturating_add W.runs 1#usize = s1
@@ -1039,7 +1042,7 @@ theorem astep_loop1_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
       · intro C fund
         obtain ⟨path,table⟩ := history C fund
         rw [← runEq]
-        exact ⟨.finish path stepCall noMore (fund.places (by rw [noMore]; exact Nat.zero_le _)),table⟩
+        exact ⟨.finish path stepCall (fund.operator table dispatch readsCap stepCall) noMore (fund.places (by rw [noMore]; exact Nat.zero_le _)),table⟩
       · obtain ⟨a, i, rr, hi, hf, hr, hra⟩ := hfin ρ hρ
         exact ⟨a, i, rr, hi, hf, hr, recordRep_mono hext hra⟩
       · show runMeasure (F.card + otherAsked w π gs0) id (tup { W with runs := s1, depths := dt1 } (heap1, reps, some r3, none)) <
@@ -1139,7 +1142,8 @@ theorem astep_loop1_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
         intro C fund
         have len : needed1.val.length ≤ Pid P A N := by rw [List.length_append] at cap; omega
         have eq : needed1.val = q :: more.val := hneed1
-        refine ⟨q,heap1,dt1,more,n1,needed1,stepCall,fund.places ?_,hn1,fund.places ?_,
+        refine ⟨q,heap1,dt1,more,n1,needed1,stepCall,
+          fund.operator (history C fund).2 dispatch readsCap stepCall,fund.places ?_,hn1,fund.places ?_,
           extendCall,eq,fund.places len,?_⟩
         · rw [eq,List.length_cons] at len; omega
         · rw [hn1v,hnew,List.nil_append,List.length_singleton]

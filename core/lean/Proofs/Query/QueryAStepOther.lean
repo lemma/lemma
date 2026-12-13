@@ -620,6 +620,12 @@ theorem searchStatic_seven {w : World} {π : Place} {Cr Cost : Nat}
     SearchStatic w π Cr 7 :=
   ⟨S.hfits, S.hx, S.hcost, fun _ _ _ _ _ _ _ _ _ _ => h _, ⟨fun _ => h _, le_rfl⟩, S.hCr⟩
 
+theorem ProjectStatic.flat {w Φ e lab ds ty cr cost}
+    (hSt : ProjectStatic w Φ e lab ds ty cr cost) :
+    ProjectStatic w Φ e lab ds ty (min cr 2) 7 :=
+  ⟨searchStatic_read_arity (searchStatic_seven hSt.S (fun k => (Nat.min_le_left 1 k).trans (by decide)))
+    (fun _ _ _ hs => by obtain ⟨tl, rfl, ht⟩ := project_read_tail hs; simpa using ht), hSt.hmem⟩
+
 /-- **`OtherPrem` at `dxOf`**: at `project`, `first`/`last` and `map` from the static premise
 (`StepStatic`), at `find`, `any`, `all` from the ledger bound alone, at `filter`, `sort`, `sum`,
 `product` from the loop of `elementwise` (`EwLoopPrem`). -/
@@ -638,8 +644,7 @@ theorem otherPrem_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N :
   cases x with
   | project e lab ds ty =>
     exact premG_project F E hfin hd hplan hmax
-      ⟨searchStatic_read_arity (searchStatic_seven hSt.S (fun k => (Nat.min_le_left 1 k).trans (by decide)))
-        (fun _ _ _ hs => by obtain ⟨tl, rfl, ht⟩ := project_read_tail hs; simpa using ht), hSt.hmem⟩
+      hSt.flat
       hre hel le_rfl hB hroom
   | first l =>
     exact premG_end (first := true) E hfin hd hp hplan hmax

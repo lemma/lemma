@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.RoomLedgerStepOwn
-public import Proofs.Query.QueryAStepAdd
+public import Proofs.Query.QueryAStepOther
 
 /-! Own-read origins for the output of the translated abstract step. -/
 
@@ -91,24 +91,118 @@ theorem given_own_miss {w : World} {A : Annotations} {L : Limits}
     intro a _
     exact (spec_ok _).mpr (by intro q eq; cases eq)
 
+theorem dispatch_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : Nat}
+    {Cr Cost Dx Ck Db : Place → Nat} (dx : dxOf w Cr Cost Db = Dx) {heap depths limit rr gs R p π LL S}
+    {more : alloc.vec.Vec eval.outcome.Place}
+    (E : AStepEnv w A LL ctx heap depths limit rr gs R)
+    (hp : PlaceRep ctx.program.exprs.nodes.val heap p π)
+    (hre : Reached w A π) (dem : ∀ q ∈ gs, Demands w π q) (fin : {q | Demands w π q}.Finite)
+    (hplan : w.ctx.prog.queryRoom A N ≤ Room.roomCap) (hmax : Usize.max = 2 ^ 64 - 1)
+    (stat : ¬ π.IsElement → StepStatic w A N Cr Cost Ck π)
+    (objs : ∀ x ∈ givenOg w π, x ∈ S)
+    (room : heap.cells.val.length + drAS w Cr Cost Dx Ck π +
+      unheld ctx.program.exprs.nodes.val heap S ≤ ledgerB w A N)
+    (cap : ledgerB w A N + more.val.length + drAS w Cr Cost Dx Ck π + 2 ≤ Usize.max) :
+    Dispatch ctx heap depths limit rr p gs.length (ledgerB w A N) := by
+  obtain ⟨b,hb,hbe⟩ := s1_spec_exists (QueryWorld.is_element_spec rfl E.hw E.hroomC hp)
+  cases b with
+  | true => exact .element hb
+  | false =>
+    have ne : ¬ π.IsElement := fun h => Bool.false_ne_true (hbe.2 h)
+    have st := stat ne
+    have cells : heap.cells.val.length + drAS w Cr Cost Dx Ck π ≤ ledgerB w A N := by omega
+    by_cases unit : Fam.unit π.expr
+    · have eq : drAS w Cr Cost Dx Ck π = unitDr w π (Cr π) (Cost π) := by
+        obtain ⟨Φ,x⟩ := π
+        cases x <;> first | exact unit.elim | rfl
+      have u : SearchStatic w π (Cr π) (Cost π) := by
+        obtain ⟨Φ,x⟩ := π
+        cases x <;> first | exact unit.elim | exact st
+      rw [eq] at cells cap
+      obtain ⟨_,_,launch,-⟩ := spec_imp_exists (unit_abstract (more := more) E hp hre unit ne dem fin u
+        hplan hmax cells cap)
+      exact .search launch
+    by_cases pair : ListPair π.expr
+    · have eq : drAS w Cr Cost Dx Ck π = pairDr w π (Cr π) (Cost π) := by
+        obtain ⟨a,b,eq|eq⟩ := pair_form pair <;> simp [drAS,eq]
+      have u : SearchStatic w π (Cr π) (Cost π) := by
+        obtain ⟨a,b,eq|eq⟩ := pair_form pair <;> simpa only [StepStatic,eq] using st
+      rw [eq] at cells cap
+      obtain ⟨_,_,launch,-⟩ := spec_imp_exists (pair_abstract (more := more) E hp hre pair ne dem fin u
+        hplan hmax cells cap)
+      exact .search launch
+    by_cases ordinary : Searched π.expr ∧ (∀ es, π.expr ≠ .and es ∧ π.expr ≠ .or es)
+    · obtain ⟨hk,ao⟩ := ordinary
+      have cost : ∃ cr k, SearchStatic w π cr k ∧
+          searchDr w π (modeOf π.expr) cr k ≤ drAS w Cr Cost Dx Ck π := by
+        obtain ⟨Φ,x⟩ := π
+        cases x with
+        | project e lab ds ty =>
+          rw [← dx]
+          exact ⟨_,_,st.flat.S,Nat.le_add_right _ _⟩
+        | _ =>
+          first | exact hk.elim | exact False.elim (unit trivial) | exact False.elim (pair trivial) |
+            exact False.elim ((ao _).1 rfl) | exact False.elim ((ao _).2 rfl) |
+            exact ⟨_,_,st,le_rfl⟩ | exact ⟨_,_,st,by simp [drAS,ne,modeOf]⟩
+      obtain ⟨cr0,k0,static,le⟩ := cost
+      obtain ⟨cr,k,b,B,bill⟩ := premG_search (more := more) E fin dem hplan hmax static hre ne
+        objs le room cap
+      have node : ∃ n m, ctx.program.exprs.nodes.val[p.expr.val]? = some n ∧
+          directMode n = some m ∧ modeOf' m = modeOf π.expr := by
+        by_cases project : ∃ e l ds ty, π.expr = .project e l ds ty
+        · obtain ⟨e,l,ds,ty,eq⟩ := project
+          have expr := hp.2
+          rw [eq] at expr ⊢
+          cases expr with | project h => exact ⟨_,_,h,rfl,rfl⟩
+        obtain ⟨n,m,slot,kind,md⟩ := searchNode_of_expr hp.2 hk
+          (fun e l ds ty h => project ⟨e,l,ds,ty,h⟩) ao
+        exact ⟨n,m,slot,directMode_of_search kind,md⟩
+      obtain ⟨n,m,slot,kind,md⟩ := node
+      let L := searchEnv ctx heap w R gs π cr k S
+      have good := reached_good hre
+      have total := searchTotal_searched E.H (qWorld_rowsFixed E.hW) E.hA E.hg good ne hk
+      have H := searchHyp E md B.hCr B.hroom (nodeOk_searchG (LL := LL) stepAtAll
+        StepRefinesGrow.given_proof stepGrow_project stepGrow_nameBinder E.H E.hann
+        (L := L) (ctx := ctx) rfl rfl rfl rfl hp trivial B.hfits B.hx total E.hC E.hWf
+        E.hR E.hδ B.hLim E.hA E.hg good (searchStep_searched hk) B.hcost B.hCost B.hCostN B.hOb)
+      refine .search ⟨n,m,L,b,_,hb,slot,kind,H,uniform_searchCharge _ _ _,.inl rfl,rfl,rfl,
+        rfl,rfl,E.hw,E.hcs,E.hD,doneDom_stepRes rfl,?_⟩
+      exact (Nat.add_le_add (Nat.add_le_add_left bill _) le_rfl).trans room
+    · obtain ⟨Φ,x⟩ := π
+      have expr := hp.2
+      have max := QueryLists.room_cells hplan
+      cases expr with
+      | and slot ids | or slot ids =>
+        refine .operator hb slot rfl ?_
+        have len := (forall₂_ids ids).length_eq
+        rw [List.length_map,deref_val] at len
+        simp only [drAS] at cells
+        simp only [OperandLimit]
+        change ledgerB w A N ≤ 2^55 at max
+        omega
+      | _ => first | (exact .operator hb (by assumption) rfl (by trivial)) |
+          exact False.elim (ordinary ⟨trivial,by simp⟩)
+
 theorem ownStepSpecG_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : Nat}
-    {Cr Cost Dx Ck : Place → Nat} (F : AStepCtx ctx w)
+    {Cr Cost Dx Ck Db : Place → Nat} (dx : dxOf w Cr Cost Db = Dx) (F : AStepCtx ctx w)
     (hplan : w.ctx.prog.queryRoom A N ≤ Room.roomCap) (hmax : Usize.max = 2 ^ 64 - 1)
     (stat : ∀ π, Reached w A π → ¬ π.IsElement → StepStatic w A N Cr Cost Ck π)
     (step : AbstractStepSpecG ctx.program.exprs.nodes.val ctx w A N (drAS w Cr Cost Dx Ck) (givenOg w)) :
     OwnStepSpecG ctx.program.exprs.nodes.val ctx w A N (drAS w Cr Cost Dx Ck) (givenOg w) := by
   intro heap depths limit rr gs R p π more S objs req wfReq hw cs depth lim reps exacts dem hp hre room cap
   have orig := step heap depths limit rr gs R p π more S objs req wfReq hw cs depth lim reps exacts dem hp hre room cap
+  obtain ⟨LL,E,DE⟩ := aStepEnv_of F hplan req wfReq hw cs depth lim reps exacts dem hre (by omega) hmax
+  have path := dispatch_of (more := more) dx E hp hre dem (demands_finite DE (reached_good hre))
+    hplan hmax (stat _ hre) objs room cap
   by_cases given : ∃ l fb, π.expr = .given l fb
   · obtain ⟨Φ,x⟩ := π
     obtain ⟨l,fb,rfl⟩ := given
     have hel : ¬ Place.IsElement ⟨Φ,.given l fb⟩ := by rintro ⟨_,h,_⟩; cases h
-    obtain ⟨LL,E,DE⟩ := aStepEnv_of F hplan req wfReq hw cs depth lim reps exacts dem hre (by omega) hmax
     obtain ⟨cr,k,b,B,_⟩ := premG_search (more := more) E (demands_finite DE (reached_good hre))
       dem hplan hmax (stat _ hre hel) hre hel objs (le_refl _) room cap
     exact spec_mono (WP.spec_and orig (given_own_miss E hp hre B))
-      fun _ h => ⟨h.1.1,h.1.2.1,h.2,h.1.2.2.2⟩
-  · refine spec_mono orig fun r h => ⟨h.1,h.2.1,?_,h.2.2.2⟩
+      fun _ h => ⟨path,h.1.1,h.1.2.1,h.2,h.1.2.2.2⟩
+  · refine spec_mono orig fun r h => ⟨path,h.1,h.2.1,?_,h.2.2.2⟩
     intro q eq
     obtain ⟨σ,ms,rep,vec,post⟩ := h.2.2.1 q eq
     exact ⟨σ,ms,rep,vec,fun τ mem => own_of_nonGiven_demand (fun l fb h => given ⟨l,fb,h⟩)

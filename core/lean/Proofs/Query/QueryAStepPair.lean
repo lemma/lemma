@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.QueryAStepKeyed
-public import Proofs.Query.RustAStepAdd
+public import Proofs.Query.SearchLaunch
 
 /-! Append and top read two operand positions in Pass mode. Each distinct
 place can supply at most one witness, so only the last node can build a list. -/
@@ -97,9 +97,10 @@ theorem pair_growth (E : AStepEnv w A LL ctx heap depths limit rr gs R)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p π)
     (reach : Reached w A π) (rule : ListPair π.expr) (ne : ¬ π.IsElement)
     (dem : ∀ q ∈ gs, Demands w π q) (fin : {q | Demands w π q}.Finite)
-    {Lim : Nat} (B : SearchRest w ctx heap rr gs R π more Cr Cost Lim []) :
+    {Lim budget : Nat} (cells : heap.cells.val.length + pairDr w π Cr Cost ≤ budget)
+    (B : SearchRest w ctx heap rr gs R π more Cr Cost Lim []) :
     eval.query.astep.abstract_step ctx heap depths limit rr p more ⦃ r =>
-      AStepGrow heap more (pairDr w π Cr Cost) r ⦄ := by
+      Launch ctx heap depths limit rr p gs.length budget ∧ AStepGrow heap more (pairDr w π Cr Cost) r ⦄ := by
   have hk : Searched π.expr := by obtain ⟨a,b,h|h⟩ := pair_form rule <;> rw [h] <;> trivial
   have np : ∀ e l ds ty, π.expr ≠ .project e l ds ty := by
     obtain ⟨a,b,h|h⟩ := pair_form rule <;> simp [h]
@@ -123,20 +124,10 @@ theorem pair_growth (E : AStepEnv w A LL ctx heap depths limit rr gs R)
   have total := searchTotal_searched E.H (qWorld_rowsFixed E.hW) E.hA E.hg good ne hk
   have step := searchStep_searched (π := π) hk
   have H : LoopHyp L Lim ctx.program ctx.annotations ctx.tables ctx.request p mode rr limit :=
-    { nodes := rfl
-      wfe := E.hn
-      raise := ⟨E.hC.1,E.hWf.1,E.hδ,E.hWf.2.2.2.2⟩
-      modeEq := hmode.symm
-      values := fun h => (modeOf_ne_values π.expr (hmode.symm.trans (congrArg modeOf' h))).elim
-      repsRep := E.hrr
-      lim := E.hlimit
-      wit := wit_of_ps witB_le
-      reads := B.hCr
-      room := B.hroom
-      node := nodeOk_searchG (LL := LL) stepAtAll StepRefinesGrow.given_proof stepGrow_project
+    searchHyp E hmode B.hCr B.hroom (nodeOk_searchG (LL := LL) stepAtAll StepRefinesGrow.given_proof stepGrow_project
         stepGrow_nameBinder E.H E.hann (L := L) (ctx := ctx) rfl rfl rfl rfl hp trivial
         B.hfits B.hx total E.hC E.hWf E.hR E.hδ B.hLim E.hA E.hg good step B.hcost B.hCost
-        B.hCostN B.hOb }
+        B.hCostN B.hOb)
   have env := node_env E.H E.hann (L := L) (ctx := ctx) rfl rfl rfl E.hC E.hWf E.hR E.hδ
     B.hLim E.hA E.hg good step B.hcost
   have paid : SearchCharge L ctx p (unaryPaid L.T (Cost - 16)) := by
@@ -149,6 +140,14 @@ theorem pair_growth (E : AStepEnv w A LL ctx heap depths limit rr gs R)
     obtain ⟨ready,side⟩ := env fs heap' memo hr ext hw hcs hlen hm nd
     exact stepAtAll ctx heap' w.ctx LL memo _ p _ ready (Lists.placeMono ext hp) trivial
       B.hfits B.hx side
+  have start : Launch ctx heap depths limit rr p gs.length budget := by
+    refine ⟨n,mode,L,Lim,_,hb,hnode,directMode_of_search hs,H,paid,.inr ⟨_,rfl⟩,rfl,rfl,rfl,rfl,
+      E.hw,E.hcs,E.hD,doneDom_stepRes rfl,?_⟩
+    have visits : L.T ≤ asT w π (modeOf π.expr) := searchEnv_T_le_asT Cr Cost E.hw E.hrr E.hA fin dem
+    change heap.cells.val.length + unaryPaid L.T (Cost - 16) L.T + unheld L.nodes heap [] ≤ budget
+    simp only [unheld_nil,pairDr,unaryPaid,le_refl,↓reduceIte] at cells ⊢
+    omega
+  refine spec_mono (P₀ := fun r => AStepGrow heap more (pairDr w π Cr Cost) r) ?_ (fun _ h => ⟨start,h⟩)
   refine spec_bind (search_spec_charged (L := L) (look := {ctx,reps := rr,limit}) H paid depths _ more (by simp [Array.to_slice,Std.Array.empty]; rfl)
     E.hw E.hcs E.hD .nil List.nodup_nil B.hmore) ?_
   rintro ⟨res,heap1,depths1,more1⟩ ⟨_,_,_,_,growth,post⟩
@@ -198,6 +197,7 @@ theorem pair_abstract (E : AStepEnv w A LL ctx heap depths limit rr gs R)
     (cells : heap.cells.val.length + pairDr w π Cr Cost ≤ ledgerB w A N)
     (space : ledgerB w A N + more.val.length + pairDr w π Cr Cost + 2 ≤ Usize.max) :
     eval.query.astep.abstract_step ctx heap depths limit rr p more ⦃ r =>
+      Launch ctx heap depths limit rr p gs.length (ledgerB w A N) ∧
       AStepFull ctx.program.exprs.nodes.val w gs π heap more r ∧
       AStepGrow heap more (pairDr w π Cr Cost) r ∧ AStepDet (AErr w gs R π) r ⦄ := by
   have nodes := pair_nodes reach rule fin
@@ -205,6 +205,7 @@ theorem pair_abstract (E : AStepEnv w A LL ctx heap depths limit rr gs R)
   have total : ledgerB w A N ≤ 2 ^ 55 := room_cells plan
   have tmp := Nat.mul_le_mul_right (Cost + 5)
     (show asT w π (modeOf π.expr) ≤ 3 by omega)
+  have bill := cells
   simp only [pairDr,unaryPaid,le_refl,↓reduceIte] at cells space
   have noObj : givenOg w π = [] := by
     obtain ⟨Φ,x⟩ := π
@@ -213,8 +214,8 @@ theorem pair_abstract (E : AStepEnv w A LL ctx heap depths limit rr gs R)
     (fun x hx => noObj ▸ hx) width
     (by rw [unheld_nil]; unfold searchDr; omega) (by omega)
   refine spec_mono (spec_and (abstract_step_grow_spec (S := []) (D := searchDr w π (modeOf π.expr) Cr Cost)
-    E hp (reached_good reach) ?_) (pair_growth E hp reach rule ne dem fin B))
-    (fun _ h => ⟨h.1.1,h.2,h.1.2.2⟩)
+    E hp (reached_good reach) ?_) (pair_growth E hp reach rule ne dem fin bill B))
+    (fun _ h => ⟨h.2.1,h.1.1,h.2.2,h.1.2.2⟩)
   intro hel
   obtain ⟨Φ,x⟩ := π
   obtain ⟨a,b,rfl|rfl⟩ := pair_form rule <;> exact ⟨Cr,Cost,_,B,uniform⟩

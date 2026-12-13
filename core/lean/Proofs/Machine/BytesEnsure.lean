@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesComputeReads
+public import Proofs.Machine.BytesOperator
 public import Proofs.Machine.BytesClassHistory
 
 /-! Storage along actual private calls of the two close passes. -/

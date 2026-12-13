@@ -370,7 +370,8 @@ theorem queryWithBytes (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Dete
       startSlot := fun t p run ask => (ask.2 run).funds E (fun _ r => (run_query hS hT he r).1)
         (QueryDepthW.Rank.answer_good_widening hS _ hT e he) (entry_region_widening hS hT he) run schedule
       ok := hok
-      step := QueryAStep.ownStepSpecG_of (aStepCtx_widening F c.ann L) hS.planned.hroom hok.h64 stat
+      step := QueryAStep.ownStepSpecG_of (entry_dx (c.widening c.ann L) Cr Cost Db)
+        (aStepCtx_widening F c.ann L) hS.planned.hroom hok.h64 stat
         (by
           rw [← entry_dx (c.widening c.ann L) Cr Cost Db]
           exact abstractStepSpecG_queryDx F hS.planned.hroom hok.h64 stat
@@ -529,7 +530,8 @@ theorem mustWithBytes (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Deter
       startSlot := fun t p run ask => (OrdinaryCaller.must ask).funds E (fun _ r => (run_must hS hT he r).1)
         (QueryDepthW.Rank.answer_good_accepting hS _ hT e he) (entry_region_accepting hS hT he) run schedule
       ok := hok
-      step := QueryAStep.ownStepSpecG_of (aStepCtx_accepting F c.ann L) hS.planned.hroom hok.h64 stat
+      step := QueryAStep.ownStepSpecG_of (entry_dx (c.accepting c.ann L) Cr Cost Db)
+        (aStepCtx_accepting F c.ann L) hS.planned.hroom hok.h64 stat
         (by
           rw [← entry_dx (c.accepting c.ann L) Cr Cost Db]
           exact abstractStepSpecG_mustDx (ctx := ctx) F hS.planned.hroom hok.h64 stat

@@ -385,7 +385,7 @@ theorem abstractStepSpecG_of {ctx : eval.context.Ctx} {w : World} {A : Annotatio
       cases x <;> first | exact unit.elim | exact hS _ hre ne
     rw [bill] at hB hroom ⊢
     exact spec_mono (unit_abstract E hp hre unit ne hd hfin stat hplan hmax hB hroom)
-      fun _ h => ⟨h.1.1,h.2.1.toS h.1.1.1,h.1.2,stepDone_of_astepDet hA h.2.2⟩
+      fun _ h => ⟨h.2.1.1,h.2.2.1.toS h.2.1.1.1,h.2.1.2,stepDone_of_astepDet hA h.2.2.2⟩
   by_cases pair : ListPair π.expr
   · have ne : ¬ π.IsElement := by
       rintro ⟨k,eq,-⟩
@@ -398,7 +398,7 @@ theorem abstractStepSpecG_of {ctx : eval.context.Ctx} {w : World} {A : Annotatio
       obtain ⟨a,b,eq|eq⟩ := pair_form pair <;> simpa only [StepStatic,eq] using st
     rw [bill] at hB hroom ⊢
     exact spec_mono (pair_abstract E hp hre pair ne hd hfin stat hplan hmax hB hroom)
-      fun _ h => ⟨h.1.1,h.2.1.toS h.1.1.1,h.1.2,stepDone_of_astepDet hA h.2.2⟩
+      fun _ h => ⟨h.2.1.1,h.2.2.1.toS h.2.1.1.1,h.2.1.2,stepDone_of_astepDet hA h.2.2.2⟩
   obtain ⟨Φ, x⟩ := π
   refine spec_mono (abstract_step_grow_spec (S := S) E hp hgπ fun hel => ?_) fun _ h =>
     ⟨h.1.1, h.2.1, h.1.2, stepDone_of_astepDet hA h.2.2⟩

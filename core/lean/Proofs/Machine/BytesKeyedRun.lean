@@ -44,7 +44,7 @@ theorem keyedRun {w A LL ctx h dt limit rr gs R p Φ x l b lI D out}
     (funds : ∀ v ts, (∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val v) → v.asList? = some ts →
       keyedListGrow w.ctx.prog (repOf (hideR gs R)) ts ≤ D)
     (budget : h.cells.val.length + D ≤ 2^55)
-    (storage : GivenStorage rr)
+    (fit : VecFits (h.cells.val.length + D) keyedIndexBytes) (storage : GivenStorage rr)
     (call : keyed ctx h ⟨ctx,rr,limit⟩ p lI = ok out) :
     KeyedRun ⟨ctx,rr,limit⟩ h p lI b out := by
   let look : Look := ⟨ctx,rr,limit⟩
@@ -142,6 +142,7 @@ theorem keyedRun {w A LL ctx h dt limit rr gs R p Φ x l b lI D out}
       refine WP.spec_mono (with_call spec) ?_
       rintro r ⟨eq,path,grew,-⟩
       exact keyListWork prem pin list copies made ((Nat.add_le_add_left (funds v ts pin list) _).trans budget)
+        E.hcs (VecFits.mono fit (grew.2.2.1.trans (Nat.add_le_add_left (funds v ts pin list) _)) le_rfl)
         eq path grew
     have loopSpec : keyScan a h b start vs ⦃ z =>
         ∃ r, KeyListWork h a vI b start r ∧ z = (r.2.1,r.2.2,needOf r.1) ⦄ :=

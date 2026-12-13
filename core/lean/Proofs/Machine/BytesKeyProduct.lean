@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.BytesKeyScan
+public import Proofs.Machine.BytesKeyOut
 
 @[expose] public section
 
@@ -71,17 +72,19 @@ def ProductStorage (h : eval.heap.Heap) (a : At) (pool : Slice Choice) (spans : 
     alloc.vec.from_elem core.clone.CloneUsize 0#usize vs.len = ok kp ∧ GraphRoom kp.val.length idBytes ∧
     keyed_values_loop1_loop1_loop0 pool spans.len ch vs kp (alloc.vec.Vec.new _) 0#usize 0#usize = ok row ∧
     GraphRoom row.val.length idBytes ∧ eval.keyed.keyed_out a.ctx h a.place.frame index row.deref = ok (some o,hv) ∧
+    KeyedPath a.ctx h a.place.frame index row.deref o hv ∧
     Rep.of_outcome hv o = ok rp ∧ Joined g rp out ∧
     advance kp.slice ls.deref = ok (false,t) ∧ advance pick.slice lens.deref = ok (false,s)
 
 theorem productStorage (word : Usize.max = 2^64-1) {h a pool spans b g count hv out n}
     (work : ProductData h a pool spans b g count hv out)
     (small : spans.val.length ≤ 2^30) (keys : count ≤ 2^50)
-    (wf : WfHeap a.ctx.program.exprs.nodes.val hv) (cells : hv.cells.val.length ≤ 2^55)
+    (before : WfHeap a.ctx.program.exprs.nodes.val h) (cap : h.cells.val.length ≤ 2^55)
+    (bytes : HeapBytes hv) (wf : WfHeap a.ctx.program.exprs.nodes.val hv) (cells : hv.cells.val.length ≤ 2^55)
     (bound : GatherBound a.ctx.program.exprs.nodes.val hv g n) (size : n ≤ graphLimit) :
     ProductStorage h a pool spans b g hv out := by
   obtain ⟨lens,pick,lensCall,hil,pickCall,hip,ch,vs,ls,kp,s,chosenCall,hch,hvs,nested,hls,
-    keyCall,hkp,⟨row,o,O,rp,t,flat,rowBound,generated,rep,made,join,inner⟩,outer⟩ := work
+    keyCall,hkp,⟨row,o,O,rp,t,flat,rowBound,generated,input,rep,made,join,inner⟩,outer⟩ := work
   obtain ⟨r,eq,valid⟩ := spec_imp_exists (QueryTable.rep_of_outcome_spec wf rep)
   cases Result.ok_injective (eq.symm.trans made)
   have paid := retainRep word (repRoom_of_rep valid (cells.trans (by decide))) (outcomeBuilt made)
@@ -95,6 +98,7 @@ theorem productStorage (word : Usize.max = 2^64-1) {h a pool spans b g count hv 
     pickCall,wideRoomOf (by omega) (by decide),chosenCall,wideRoomOf (by omega) (by decide),
     wideRoomOf (by omega) (by decide),fun v mem => valuesWork (nested v mem).1 (nested v mem).2,
     wideRoomOf (by omega) (by decide),keyCall,wideRoomOf (by omega) (by decide),
-    flat,wideRoomOf (by omega) (by decide),generated,made,added,inner,outer⟩
+    flat,wideRoomOf (by omega) (by decide),generated,
+    keyedPath word input (by simpa using rowBound) before cap wf bytes cells generated,made,added,inner,outer⟩
 
 end Lemma.Machine.GlobalBytes

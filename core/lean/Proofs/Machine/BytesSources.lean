@@ -39,15 +39,13 @@ def SourceVisit (ss : Slice Usize) (first : KeyTable) (z : SourceCursor)
       (b = true ↔ x ∉ z.1.val) ∧ (if b then z.1.push x else ok z.1) = ok v ∧
       v.val = S1Keep z.1.val x ∧ i.val = z.2.2.val+1
 
-theorem collectSources {first v t ss y} (word : Usize.max = 2^64-1)
-    (new : KeyTable.new = ok first) (st : SourceSet first v t)
+/-- Both source collectors execute this transition. Only the return
+value at exhaustion differs between the two generated loops. -/
+theorem sourceTransition {first ss a u j next} (word : Usize.max = 2^64-1)
+    (new : KeyTable.new = ok first) (prev : SourceSet first a u)
     (ids : ∀ x ∈ (ss : Slice Usize).val, x.val < 2^56)
-    (call : all_sources_loop0_loop0 v t ss 0#usize = ok y) :
-    History (collectBody ss) (SourceVisit ss first) (v,t,0#usize) y ∧ SourceSet first y.1 y.2 := by
-  refine historyOfCall (fun z : SourceCursor => SourceSet first z.1 z.2.1)
-    (fun p => SourceSet first p.1 p.2) call st ?_
-  rintro ⟨a,u,j⟩ prev r body
-  change SourceSet first a u at prev
+    (body : collectBody ss (a,u,j) = ok (.cont next)) :
+    SourceVisit ss first (a,u,j) (.cont next) ∧ SourceSet first next.1 next.2.1 := by
   dsimp only [collectBody,all_sources_loop0_loop0.body] at body
   split at body
   · obtain ⟨x,idx,body⟩ := (bind_eq_ok ..).mp body
@@ -76,6 +74,23 @@ theorem collectSources {first v t ss y} (word : Usize.max = 2^64-1)
     · exact prev.2.2.2 z mem
     exact ids _ (List.mem_of_getElem? (QueryCanon.slice_index_eq_ok idx))
   · cases Result.ok_injective body
+
+theorem collectSources {first v t ss y} (word : Usize.max = 2^64-1)
+    (new : KeyTable.new = ok first) (st : SourceSet first v t)
+    (ids : ∀ x ∈ (ss : Slice Usize).val, x.val < 2^56)
+    (call : all_sources_loop0_loop0 v t ss 0#usize = ok y) :
+    History (collectBody ss) (SourceVisit ss first) (v,t,0#usize) y ∧ SourceSet first y.1 y.2 := by
+  refine historyOfCall (fun z : SourceCursor => SourceSet first z.1 z.2.1)
+    (fun p => SourceSet first p.1 p.2) call st ?_
+  rintro ⟨a,u,j⟩ prev r body
+  change SourceSet first a u at prev
+  cases r with
+  | cont next => exact sourceTransition word new prev ids body
+  | done y =>
+    dsimp only [collectBody,all_sources_loop0_loop0.body] at body
+    split at body
+    · simp [bind_eq_ok,uncurry] at body
+    cases Result.ok_injective body
     exact ⟨⟨sourceRoom word new prev,by dsimp only; scalar_tac,rfl⟩,prev⟩
 
 /-- The order on cell parts still bounds a source slice read before extension.

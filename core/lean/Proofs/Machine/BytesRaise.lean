@@ -86,17 +86,22 @@ theorem sourceSpace {r d} (space : ReqSpace r) (draft : eval.heap.req_draft r = 
   cases r <;> simp [eval.heap.req_draft,bind_eq_ok] at draft
   exact space t (by rw [draft])
 
-theorem raisePathExt {ctx h h' f req o hv nodes} (ext : HeapExtends h h') (wf : WfHeap nodes h')
-    (cap : h.cells.val.length ≤ 2^56) (light : Replay.LightInv h)
-    (bytes : HeapBytes hv) (endRoom : hv.cells.val.length < Usize.max) (space : ReqSpace req)
-    (call : raise ctx h f req = ok (o,hv)) :
-    RaisePath ctx h f req o hv := by
-  refine ⟨call,?_⟩
-  unfold raise at call
-  obtain ⟨⟨src,h2⟩,make,call⟩ := (bind_eq_ok ..).mp call
-  simp only [Std.uncurry_apply_pair,lift,bind_ok] at call
-  obtain ⟨⟨id,hv'⟩,put,call⟩ := (bind_eq_ok ..).mp call
-  cases Result.ok_injective call
+def SourceCall (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize)
+    (req : eval.heap.Requirement) (src : Usize) (h2 : eval.heap.Heap) :=
+  ∃ path member en sub h1 rd,
+    subject ctx h f = ok (sub,h1) ∧ eval.cells.frame_enclosing h f = ok en ∧
+    EnclosingPath h f en ∧ DraftCall h (.Subject path member en.deref) sub h1 ∧
+    source ctx h f req = ok (src,h2) ∧ eval.heap.req_draft req = ok rd ∧
+    DraftCall h1 (.Source sub rd) src h2
+
+/-- Both raise and raise_all make a subject before interning each source.
+Use the eventual destination to pay for the two intermediate stores. -/
+theorem sourceCall {ctx h f req src h2} (light : Replay.LightInv h)
+    (room : h2.cells.val.length < Usize.max ∨ h.cells.val.length + 2 < Usize.max) (space : ReqSpace req)
+    (make : source ctx h f req = ok (src,h2)) :
+    h2.cells.val.length ≤ h.cells.val.length + 2 ∧ HeapExtends h h2 ∧ Replay.LightInv h2 ∧ src.val < h2.cells.val.length ∧
+    ∀ {nodes h' hv}, HeapExtends h h' → WfHeap nodes h' → h.cells.val.length ≤ 2^56 →
+      HeapExtends h2 hv → HeapBytes hv → SourceCall ctx h f req src h2 := by
   have mk := make
   unfold source at mk
   obtain ⟨⟨sub,h1⟩,get,mk⟩ := (bind_eq_ok ..).mp mk
@@ -110,13 +115,38 @@ theorem raisePathExt {ctx h h' f req o hv nodes} (ext : HeapExtends h h') (wf : 
   obtain ⟨owner,-,run⟩ := (bind_eq_ok ..).mp run
   obtain ⟨member,-,run⟩ := (bind_eq_ok ..).mp run
   obtain ⟨en,build,run⟩ := (bind_eq_ok ..).mp run
-  have len2 := (Replay.intern_ok_len put).trans_lt endRoom
-  have one := Replay.intern_ok_light light run ((Replay.intern_ok_len mk).trans_lt len2)
-  have two := Replay.intern_ok_light (Replay.lightInv_of_internLight one) mk len2
-  have last := Replay.intern_ok_light (Replay.lightInv_of_internLight two) put endRoom
-  exact ⟨path,member,en,sub,h1,rd,src,h2,id,get,build,enclosingPath ext wf cap build,
-    draftCall run (storePrefix (heapExtends_trans two.1 last.1) bytes),make,draft,
-    draftCall mk (storePrefix last.1 bytes) (sourceSpace space draft sub),rfl,
+  have upper {a b : eval.heap.Heap} {d id} (call : a.intern d = ok (id,b)) :
+      b.cells.val.length ≤ a.cells.val.length + 1 := by
+    rcases Replay.intern_ok_shape call with ⟨-,rfl⟩ | ⟨-,eq,-⟩
+    · exact Nat.le_succ _
+    exact eq.le
+  have bound := (upper mk).trans (Nat.add_le_add_right (upper run) 1)
+  have endRoom : h2.cells.val.length < Usize.max := by omega
+  have one := Replay.intern_ok_light light run ((Replay.intern_ok_len mk).trans_lt endRoom)
+  have two := Replay.intern_ok_light (Replay.lightInv_of_internLight one) mk endRoom
+  obtain ⟨cell,getCell,-⟩ := two.2.2.2.2.1
+  refine ⟨bound,heapExtends_trans one.1 two.1,Replay.lightInv_of_internLight two,
+    (List.getElem?_eq_some_iff.mp getCell).1,?_⟩
+  intro nodes h' hv ext wf cap last bytes
+  exact ⟨path,member,en,sub,h1,rd,get,build,enclosingPath ext wf cap build,
+    draftCall run (storePrefix (heapExtends_trans two.1 last) bytes),make,draft,
+    draftCall mk (storePrefix last bytes) (sourceSpace space draft sub)⟩
+
+theorem raisePathExt {ctx h h' f req o hv nodes} (ext : HeapExtends h h') (wf : WfHeap nodes h')
+    (cap : h.cells.val.length ≤ 2^56) (light : Replay.LightInv h)
+    (bytes : HeapBytes hv) (endRoom : hv.cells.val.length < Usize.max) (space : ReqSpace req)
+    (call : raise ctx h f req = ok (o,hv)) :
+    RaisePath ctx h f req o hv := by
+  refine ⟨call,?_⟩
+  unfold raise at call
+  obtain ⟨⟨src,h2⟩,make,call⟩ := (bind_eq_ok ..).mp call
+  simp only [Std.uncurry_apply_pair,lift,bind_ok] at call
+  obtain ⟨⟨id,hv'⟩,put,call⟩ := (bind_eq_ok ..).mp call
+  cases Result.ok_injective call
+  obtain ⟨-,-,light',-,paid⟩ := sourceCall light (.inl ((Replay.intern_ok_len put).trans_lt endRoom)) space make
+  have last := Replay.intern_ok_light light' put endRoom
+  obtain ⟨path,member,en,sub,h1,rd,get,build,walk,one,eq,draft,two⟩ := paid ext wf cap last.1 bytes
+  exact ⟨path,member,en,sub,h1,rd,src,h2,id,get,build,walk,one,eq,draft,two,rfl,
     draftCall put (storePrefix (heapExtends_refl _) bytes)⟩
 
 theorem raisePath {ctx h f req o hv nodes} (wf : WfHeap nodes h)

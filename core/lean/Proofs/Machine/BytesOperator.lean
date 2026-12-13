@@ -188,7 +188,8 @@ theorem operatorStorage (word : Usize.max = 2^64-1) {P : Program} {A N}
     rw [abstract_step_keyed elem slot step] at call
     obtain ⟨⟨ans,hv⟩,key,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
-    have path := keyedRun E hp kind slot hl prem funds (recordCounts plan budget (Nat.zero_le _)).1 storage key
+    have path := keyedRun E hp kind slot hl prem funds (recordCounts plan budget (Nat.zero_le _)).1
+      (VecFits.mono (ledgerIndexFits plan) budget le_rfl) storage key
     refine .inr ⟨elem,_,slot,?_⟩
     cases b <;> exact ⟨path,rfl⟩
   | lookup elem E good hp dem room len budget =>

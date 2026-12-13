@@ -100,6 +100,7 @@ theorem keyListWork {w heap gs R Φ l val ts a v b g r}
     (prem : KeyedPrem w heap gs R Φ l) (pin : ∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val val)
     (hv : val.asList? = some ts) (copies : KeyCopies a.look) (new : Gathered.new = ok g)
     (funds : heap.cells.val.length + keyedListGrow w.ctx.prog (repOf (hideR gs R)) ts ≤ 2^55)
+    (small : CellsSmall heap) (fit : VecFits r.2.1.cells.val.length keyedIndexBytes)
     (call : keys_of_list heap a v b g = ok r)
     (path : KeyStages w.ctx.prog (repOf (hideR gs R)) ts heap a v b g r)
     (grew : Lists.Grew a.ctx.program.exprs.nodes.val heap r.2.1 (keyedListGrow w.ctx.prog (repOf (hideR gs R)) ts)) :
@@ -149,7 +150,8 @@ theorem keyListWork {w heap gs R Φ l val ts a v b g r}
     · simp only [filled,↓reduceIte]
       obtain ⟨count,num,productCall,data,ext⟩ := exit
       exact ⟨productCall,productStorage word data (by rw [QueryAStep.deref_val]; omega)
-        (by omega) grew.2.1 (grew.2.2.1.trans funds) (finalWork.2.extend ext) size⟩
+        (by omega) wf cells (heapBytes_of_cells grew.2.1 (grew.2.2.2 small) fit)
+        grew.2.1 (grew.2.2.1.trans funds) (finalWork.2.extend ext) size⟩
     simp only [filled,Bool.false_eq_true,↓reduceIte]
     exact exit
 

@@ -178,7 +178,9 @@ The [concrete step proofs](lean/Proofs/Machine/BytesRawStep.lean) cover partial 
 
 For strict operations, the [source collection proof](lean/Proofs/Machine/BytesSources.lean) tracks every insertion attempt and bounds the retained vector by the number of distinct violation sources. The proofs also cover missing and ill-shaped inputs, [primitive operands and fault payloads](lean/Proofs/Machine/BytesPrimitive.lean), and stated requirements.
 
-The [heap interning proof](lean/Proofs/Machine/BytesHeapVisit.lean) covers reuse of existing entries and the chunk and nested type copies made on insertion. It bounds old and replacement buffers separately during growth and index rebuilds. Open cases include separate source deduplication in keyed operations and arithmetic scratch buffers. The bounds do not limit total simultaneous memory use.
+The [heap interning proof](lean/Proofs/Machine/BytesHeapVisit.lean) covers reuse of existing entries and the chunk and nested type copies made on insertion. It bounds old and replacement buffers separately during growth and index rebuilds.
+
+For [keyed results](lean/Proofs/Machine/BytesKeyOut.lean), the proofs cover conflict detection, range sorting, table registration and requirement copies. [Source deduplication](lean/Proofs/Machine/BytesSources.lean) processes every occurrence and keeps the first occurrence of each source in order. Open cases include scalar buffers for lookup matching and arithmetic scratch buffers. The bounds do not limit total simultaneous memory use.
 
 ## Trusted without proof
 

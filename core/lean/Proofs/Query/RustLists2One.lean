@@ -89,6 +89,12 @@ theorem inst_lens_spec (spans : Slice (alloc.vec.Vec Usize)) (n : Usize)
 
 open Lemma.eval.query.astep Lemma.eval.query.astep.lists
 
+/-- The actual flat input and the planning facts used at the call to keyed_out. -/
+def KeyInput (ctx : eval.context.Ctx) (h : eval.heap.Heap) (vs : Slice Usize) :=
+  ∃ P xs, ProgramRep ctx.program P ∧ ValuesRep ctx.program.exprs.nodes.val h vs xs ∧
+    ∀ rl, P.parseRows xs.length xs = some rl →
+      rl.length ≤ 2^30 ∧ ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2
+
 def InnerPick (heap : eval.heap.Heap) (ctx : eval.context.Ctx) (place : eval.outcome.Place)
     (pool : Slice Choice) (index : Bool) (g : Gathered) (n : Usize) (chosen : alloc.vec.Vec Usize)
     (values : alloc.vec.Vec (alloc.vec.Vec Usize)) (lens pick : alloc.vec.Vec Usize)
@@ -96,7 +102,7 @@ def InnerPick (heap : eval.heap.Heap) (ctx : eval.context.Ctx) (place : eval.out
   ∃ vs o O rp s, keyed_values_loop1_loop1_loop0 pool n chosen values pick
       (alloc.vec.Vec.new _) 0#usize 0#usize = ok vs ∧ vs.val.length ≤ 2^51 ∧
     eval.keyed.keyed_out ctx heap place.frame index vs.deref = ok (some o,h) ∧
-    OutcomeRep ctx.program.exprs.nodes.val h o O ∧
+    KeyInput ctx heap vs.deref ∧ OutcomeRep ctx.program.exprs.nodes.val h o O ∧
     eval.query.table.Rep.of_outcome h o = ok rp ∧ g.join_rep rp = ok out ∧
     advance pick.slice lens.deref = ok (false,s)
 
@@ -201,7 +207,8 @@ theorem kv_inner_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap) (p : ir.pro
       show (ok (cont (heap1, g1, ({ slice := s3 } : alloc.vec.Vec Usize), false)) : Result _) ⦃ _ ⦄
       rw [spec_ok]
       refine ⟨Or.inr ⟨by simp, ?_, hgr, O, hO, C, hC, hCx, by omega⟩, by simp⟩
-      exact ⟨vs,o1,O,rp,s3,row,by rw [← List.length_map (f := fun x : Usize => x.val),hvs,hxs.length_eq]; exact hx51,generated,hor,made,joined,advanced⟩
+      exact ⟨vs,o1,O,rp,s3,row,by rw [← List.length_map (f := fun x : Usize => x.val),hvs,hxs.length_eq]; exact hx51,
+        generated,⟨c.prog,xs,hpe.1,hvr,fun rl eq => ⟨hrl rl eq,hlast rl eq⟩⟩,hor,made,joined,advanced⟩
     · simp only at hb hq
       subst b0
       simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]

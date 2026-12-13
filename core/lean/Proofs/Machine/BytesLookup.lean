@@ -157,7 +157,7 @@ theorem lookupRun (word : Usize.max = 2^64-1) {P : Program} {A A' N}
         rw [(hp.2.parts_rep node).length_eq]
         simp only [Expr.parts,List.length_cons]
         omega
-      have paid := passRun word plan E (charged gate) (visitOther (visitDimensions E) source hp.2 (by simp)) (fun M rs o step => by
+      have paid := passRun word plan E (charged gate) (visitOther (visitDimensions E) source hp.2 trivial) (fun M rs o step => by
         rw [(lookup_step_reads step).1]
         unfold Lemma.Bytes.readsCap longest nameLimit
         omega) count budget searchEq

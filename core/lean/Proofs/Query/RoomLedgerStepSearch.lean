@@ -219,7 +219,11 @@ theorem dispatch_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : 
       refine .search ⟨n,m,L,b,_,hb,slot,kind,H,uniform_searchCharge _ _ _,.inl rfl,rfl,rfl,
         rfl,rfl,E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves E.hR B.hx (.inl hk),
         ⟨rawSite E.hR B.hx hp.2,visitDimensions E,?_⟩,?_⟩
-      · intro u fb pos fs h memo reach ext wf small lim entries nd
+      · intro node pos fs h memo reach ext wf small lim entries nd
+        cases Option.some.inj (slot.symm.trans pos)
+        refine directInput kind slot (Lists.placeMono ext hp) E.hn B.hfits ?_
+        rintro u fb rfl
+        have pos := slot
         rcases QueryWorld.given_node hp.2 with ⟨v,j,l,f,node,eq,label,-⟩ | ⟨n,node,ne,-⟩
         · cases Option.some.inj (node.symm.trans pos)
           obtain ⟨ready,side⟩ := node_env E.H E.hann (L := L) (ctx := ctx) rfl rfl rfl E.hC E.hWf

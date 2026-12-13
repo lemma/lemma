@@ -217,10 +217,8 @@ theorem foldSearch (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomC
     (uniform_searchCharge _ _ _) (rawLeaves F.hR F.hx (.inr (folded_of_operands F.hfo)))
     (visitOther ⟨w.ctx,F.hC.1,F.hR.1,F.hH.setup.planned.haccepted.htyped.2.1⟩
       (rawSite F.hR F.hx F.hp.2) F.hp.2 (by
-      intro l f eq
       have folded := folded_of_operands F.hfo
-      rw [eq] at folded
-      exact folded.elim)) space
+      cases eq : π.expr <;> rw [eq] at folded <;> trivial)) space
     (cap.trans (limitsFit plan).places) dom rfl rfl F.hWf.2.2.1 F.hcs F.hD call⟩
 
 theorem foldRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomCap)

@@ -11,7 +11,7 @@ Keep the loop premises before the semantic postcondition forgets them. -/
 
 @[expose] public section
 
-open Classical Aeneas Aeneas.Std Result Lemma.Link Lemma.Ir Lemma.Link.QuerySearch
+open Lemma.Proofs Classical Aeneas Aeneas.Std Result Lemma.Link Lemma.Ir Lemma.Link.QuerySearch
 open Lemma.Link.HeapSpec Lemma.Ir.AbsStep
 
 namespace Lemma.Link.QueryAStep
@@ -89,20 +89,71 @@ theorem visitDimensions {w A LL ctx heap depths limit rr gs R}
     (E : AStepEnv w A LL ctx heap depths limit rr gs R) : Machine.GlobalBytes.DimensionEnv ctx :=
   ⟨w.ctx,E.hC.1,E.hR.1,E.H.setup.planned.haccepted.htyped.2.1⟩
 
+/-- The fixed-list search carries a typed memo at every reachable visit. -/
+def BodyInput (ctx : eval.context.Ctx) (p : eval.outcome.Place) (h : eval.heap.Heap)
+    (m : eval.outcome.Memo) : Prop :=
+  ∃ (w : World), ∃ A LL es Φ x, StepEnv ctx h w.ctx LL m es ∧
+    PlaceRep ctx.program.exprs.nodes.val h p ⟨Φ,x⟩ ∧
+    Ir.QueryDepthW.TS.Hyp w A LL ∧ GoodP w A ⟨Φ,x⟩ ∧
+    Ir.QueryDepthW.TS.MemoTyW w.ctx.prog A (Memo.ofEntries es)
+
+/-- Only the abstract operator handles junctions, find, quantifiers and keyed construction.
+A direct visit retains the literal fit or the actual frame for application. -/
+def VisitInput (ctx : eval.context.Ctx) (p : eval.outcome.Place) (h : eval.heap.Heap)
+    (m : eval.outcome.Memo) : ir.program.Node → Prop
+  | .Number q => Rational.Valid q
+  | .Apply _ n args => WfExprs ctx.program.exprs.nodes.val ∧ ∃ Φ nl ars,
+      FrameRep ctx.program.exprs.nodes.val h p.frame.val Φ ∧ NatRep n nl ∧
+      ArgsRep ctx.program.exprs.nodes.val args.val ars
+  | .Given u _ => GivenReady ctx p h m u
+  | .Filter .. | .Sort .. | .Sum .. | .Product .. => HeapRoom h → BodyInput ctx p h m
+  | .And .. | .Or .. | .Find .. | .Any .. | .All .. | .Unique .. | .Index .. => False
+  | _ => True
+
 def VisitSite (ctx : eval.context.Ctx) (p : eval.outcome.Place) (L : LoopEnv) (lim : Nat) : Prop :=
-  RawSite ctx p ∧ Machine.GlobalBytes.DimensionEnv ctx ∧ ∀ u fb, ctx.program.exprs.nodes.val[p.expr.val]? = some (.Given u fb) →
+  RawSite ctx p ∧ Machine.GlobalBytes.DimensionEnv ctx ∧ ∀ n, ctx.program.exprs.nodes.val[p.expr.val]? = some n →
     ∀ fs h m, Reach L.K fs → HeapExtends L.heap0 h → WfHeap L.nodes h → CellsSmall h →
       h.cells.val.length ≤ lim → MemoEntriesRep L.nodes h m (nodeEntries L.fixedL fs) →
-      ((nodeEntries L.fixedL fs).map (·.place)).Nodup → GivenReady ctx p h m u
+      ((nodeEntries L.fixedL fs).map (·.place)).Nodup → VisitInput ctx p h m n
+
+def OrdinaryVisit : Expr → Prop
+  | .number .. | .apply .. | .given .. | .filter .. | .sort .. | .sum .. | .product ..
+  | .and .. | .or .. | .find .. | .any .. | .all .. | .unique .. | .index .. => False
+  | _ => True
 
 theorem visitOther {ctx p L lim x} (dims : Machine.GlobalBytes.DimensionEnv ctx) (raw : RawSite ctx p)
     (expr : ExprRep ctx.program.exprs.nodes.val p.expr.val x)
-    (other : ∀ l fb, x ≠ .given l fb) : VisitSite ctx p L lim := by
+    (other : OrdinaryVisit x) : VisitSite ctx p L lim := by
   refine ⟨raw,dims,?_⟩
-  intro u fb slot
-  rcases QueryWorld.given_node expr with ⟨_,_,l,f,_,eq,_⟩ | ⟨n,node,ne,-⟩
-  · exact (other l f eq).elim
-  exact (ne u fb (Option.some.inj (node.symm.trans slot))).elim
+  intro n slot fs h m reach ext wf small size memo nd
+  have found : ∃ k, ctx.program.exprs.nodes.val[p.expr.val]? = some k ∧ VisitInput ctx p h m k := by
+    clear slot
+    cases expr <;> first | exact False.elim other | (refine ⟨_,by assumption,?_⟩; trivial)
+  obtain ⟨k,get,ready⟩ := found
+  cases Option.some.inj (get.symm.trans slot)
+  exact ready
+
+theorem directInput {ctx : eval.context.Ctx} {p : eval.outcome.Place} {h m n mode x Φ}
+    (kind : directMode n = some mode) (slot : ctx.program.exprs.nodes.val[p.expr.val]? = some n)
+    (rep : PlaceRep ctx.program.exprs.nodes.val h p ⟨Φ,x⟩) (we : WfExprs ctx.program.exprs.nodes.val)
+    (fit : ∀ q, x = .number q → Fits q)
+    (given : ∀ u fb, n = .Given u fb → GivenReady ctx p h m u) : VisitInput ctx p h m n := by
+  obtain ⟨frame,expr⟩ := rep
+  have found : ∃ k, ctx.program.exprs.nodes.val[p.expr.val]? = some k ∧
+      ∀ mode, directMode k = some mode →
+      (∀ u fb, k = .Given u fb → GivenReady ctx p h m u) → VisitInput ctx p h m k := by
+    clear slot kind given
+    cases expr with
+    | number get valid eq sz =>
+      exact ⟨_,get,fun _ _ _ => Rational.valid_iff.mpr ⟨valid,fit _ (by rw [eq])⟩⟩
+    | apply get hd hn ha => exact ⟨_,get,fun _ _ _ => ⟨we,Φ,_,_,frame,hn,ha⟩⟩
+    | _ =>
+      refine ⟨_,by assumption,?_⟩
+      intro md eq ready
+      first | trivial | exact ready _ _ rfl
+  obtain ⟨k,get,input⟩ := found
+  cases Option.some.inj (get.symm.trans slot)
+  exact input mode kind given
 
 def Launch (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (depths : eval.query.table.DepthTable)
     (limit : Usize) (rr : eval.query.astep.ReadReps) (p : eval.outcome.Place)

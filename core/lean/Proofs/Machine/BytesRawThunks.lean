@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.BytesRawElement
 
-/-! The two fresh thunk builders, for requested rows and for the values
+/-! A shared heap and vector builder with a concrete seed, and fresh thunk builders for requested rows and the values
 of a complete second pass over supplied items. -/
 
 @[expose] public section
@@ -15,6 +15,40 @@ abbrev ThunkCursor := eval.heap.Heap × alloc.vec.Vec Usize × Usize
 abbrev ThunkResult := eval.heap.Heap × alloc.vec.Vec Usize
 abbrev ThunkBody := ThunkCursor → Result (ControlFlow ThunkCursor ThunkResult)
 
+abbrev BuilderState (α : Type) := eval.heap.Heap × alloc.vec.Vec α × Usize
+abbrev Builder (α : Type) := BuilderState α → Result (ControlFlow (BuilderState α)
+  (eval.heap.Heap × alloc.vec.Vec α))
+
+/-- The second append loop continues the first vector. Its cursor restarts at zero. -/
+def BuilderPath {α : Type} (body : Builder α) (n width : Nat) (h : eval.heap.Heap)
+    (seed : alloc.vec.Vec α) (out : eval.heap.Heap × alloc.vec.Vec α) :=
+  History body (fun z _ => z.2.2.val ≤ n ∧ z.2.1.val.length = seed.val.length + z.2.2.val ∧
+    GraphRoom z.2.1.val.length width) (h,seed,0#usize) out ∧
+  out.2.val.length = seed.val.length + n ∧ GraphRoom out.2.val.length width
+
+theorem builderPath {α : Type} {body : Builder α} {n width h out} {seed : alloc.vec.Vec α}
+    (le : seed.val.length + n ≤ 2^32) (item : width ≤ 40)
+    (call : loop body (h,seed,0#usize) = ok out)
+    (step : ∀ heap v i r, body (heap,v,i) = ok r →
+      match r with
+      | .cont (_,w,j) => i.val < n ∧ j.val = i.val+1 ∧ ∃ x, v.push x = ok w
+      | .done (_,w) => n ≤ i.val ∧ w = v) : BuilderPath body n width h seed out := by
+  refine historyOfCall (fun z => z.2.2.val ≤ n ∧ z.2.1.val.length = seed.val.length + z.2.2.val)
+    (fun y => y.2.val.length = seed.val.length + n ∧ GraphRoom y.2.val.length width) call (by simp) ?_
+  rintro ⟨heap,v,i⟩ ⟨lt,len⟩ r run
+  dsimp only at lt len
+  have room := requestRoom (show v.val.length ≤ 2^32 by omega) item
+  refine ⟨⟨lt,len,room⟩,?_⟩
+  have edge := step heap v i r run
+  match r with
+  | .cont (_,w,j) =>
+    obtain ⟨more,next,x,push⟩ := edge
+    simp only [Replay.vec_push_ok_val push,List.length_append,List.length_singleton]
+    omega
+  | .done (_,w) =>
+    obtain ⟨ge,rfl⟩ := edge
+    exact ⟨by dsimp only; omega,room⟩
+
 def ThunkPath (body : ThunkBody) (n : Nat) (h : eval.heap.Heap) (out : ThunkResult) :=
   History body (fun z _ => z.2.2.val ≤ n ∧ z.2.1.val.length = z.2.2.val ∧
     GraphRoom z.2.1.val.length idBytes) (h,alloc.vec.Vec.new _,0#usize) out ∧
@@ -26,21 +60,11 @@ theorem thunkPath {body : ThunkBody} {n h out} (le : n ≤ 2^30)
       match r with
       | .cont (_,w,j) => i.val < n ∧ j.val = i.val+1 ∧ ∃ x, v.push x = ok w
       | .done (_,w) => n ≤ i.val ∧ w = v) : ThunkPath body n h out := by
-  refine historyOfCall (fun z => z.2.2.val ≤ n ∧ z.2.1.val.length = z.2.2.val)
-    (fun y => y.2.val.length = n ∧ GraphRoom y.2.val.length idBytes) call (by simp) ?_
-  rintro ⟨heap,v,i⟩ ⟨lt,len⟩ r run
-  dsimp only at lt len
-  have room := rawRoom (show v.val.length ≤ 2^30 by omega) (show idBytes ≤ 16 by decide)
-  refine ⟨⟨lt,len,room⟩,?_⟩
-  have edge := step heap v i r run
-  match r with
-  | .cont (_,w,j) =>
-    obtain ⟨more,next,x,push⟩ := edge
-    simp only [Replay.vec_push_ok_val push,List.length_append,List.length_singleton]
-    omega
-  | .done (_,w) =>
-    obtain ⟨ge,rfl⟩ := edge
-    exact ⟨by dsimp only; omega,room⟩
+  have path := builderPath (n := n) (seed := alloc.vec.Vec.new _) (by simp; omega)
+    (show idBytes ≤ 40 by decide) call (fun heap v i r eq => by
+      have edge := step heap v i r eq
+      rcases r with ⟨_,_,_⟩ | ⟨_,_⟩ <;> exact edge)
+  simpa [BuilderPath,ThunkPath] using path
 
 abbrev rowsBody (d n path : Usize) (z : ThunkCursor) :=
   rows_list_loop.body d n path z.1 z.2.1 z.2.2

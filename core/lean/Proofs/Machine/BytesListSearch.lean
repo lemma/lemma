@@ -9,7 +9,7 @@ opens the latter. Charge the real search tree after interning the element places
 open Aeneas Aeneas.Std Result ControlFlow Lemma.Link.HeapSpec Lemma.Proofs Lemma.Link Lemma.Ir
 open Lemma.Link.QuerySearch Lemma.Link.QueryWorld Lemma.eval.query.astep Lemma.eval.query.table
 open Lemma.eval.query.astep.lists Lemma.Link.QueryLists Lemma.Link.QueryAStep
-open Lemma.Ir.AbsStep Lemma.Ir.Room Lemma.Link.RoomLedger
+open Lemma.Ir.QueryDepthW Lemma.Ir.AbsStep Lemma.Ir.Room Lemma.Link.RoomLedger
 
 namespace Lemma.Machine.GlobalBytes
 
@@ -53,7 +53,7 @@ theorem mapRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap)
     intro n slot
     rw [(place.2.parts_rep slot).length_eq]
     simp [Expr.parts]
-  refine passRun word plan E prem (visitOther (visitDimensions E) source place.2 (by simp)) ?_ count budget call
+  refine passRun word plan E prem (visitOther (visitDimensions E) source place.2 trivial) ?_ count budget call
   intro M rs o hs
   rw [map_read_eq hs]
   exact show 1 ≤ Lemma.Bytes.readsCap by decide
@@ -109,9 +109,35 @@ theorem valuesRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomC
     intro n slot
     rw [(place.2.parts_rep slot).length_eq]
     rcases kind with rfl | ⟨dir,rfl⟩ | ⟨ty,rfl⟩ | rfl <;> simp [Expr.parts]
-  exact prefixRun (look := ⟨ctx,rr,limit⟩) word H1 C leaves
-    (visitOther (visitDimensions E) source place.2 (by
-      rcases kind with rfl | ⟨dir,rfl⟩ | ⟨ty,rfl⟩ | rfl <;> simp)) space
+  have visit : VisitSite ctx p {L with heap0 := hv} lim := by
+    refine ⟨source,visitDimensions E,?_⟩
+    intro n slot fs heap memo reach more wf' small' len' hm nd
+    change Reach L.K fs at reach
+    rw [loopKF_eq step,ctxEq,records,places,mode,logical] at reach
+    change MemoEntriesRep L.nodes heap memo (nodeEntries L.fixedL fs) at hm
+    change WfHeap L.nodes heap at wf'
+    change ((nodeEntries L.fixedL fs).map (·.place)).Nodup at nd
+    rw [nodes,logical] at hm
+    rw [nodes] at wf'
+    rw [logical] at nd
+    have grown := heapExtends_trans ext more
+    have typed := TS.memoTyW_of_outAll (ew_typed E.H (m := .values) (by decide)
+      ((pin _).mpr rfl) list E.hA E.hg reach)
+    have input : HeapRoom heap → BodyInput ctx p heap memo := by
+      intro room
+      exact ⟨w,A,LL,_,Φ,x,
+        ⟨Machine.ctxRep_mono grown E.hWf E.hC,Machine.wfCtx_mono grown wf' E.hWf,E.hR,E.hδ,
+          E.hann ▸ E.H.setup,hm,ew_memo pin E.hA reach nd,room,small'⟩,
+        Lists.placeMono grown place,hyp,site,typed⟩
+    have expr := place.2
+    have found : ∃ k, ctx.program.exprs.nodes.val[p.expr.val]? = some k ∧ VisitInput ctx p heap memo k := by
+      clear slot
+      rcases kind with rfl | ⟨dir,rfl⟩ | ⟨ty,rfl⟩ | rfl <;> cases expr <;>
+        refine ⟨_,by assumption,?_⟩ <;> exact input
+    obtain ⟨k,get,facts⟩ := found
+    cases Option.some.inj (get.symm.trans slot)
+    exact facts
+  exact prefixRun (look := ⟨ctx,rr,limit⟩) word H1 C leaves visit space
     (given.trans (limitsFit plan).places) dom (by exact fixed.symm) seed
     (by change (L.fixedL.map (·.place)).Nodup; rw [logical]; simp [ewF])
     (nodes ▸ wf) (cs E.hcs) (nodes ▸ depthRep_extend ext E.hD) call

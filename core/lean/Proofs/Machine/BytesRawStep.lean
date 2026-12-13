@@ -3,7 +3,9 @@ public import Proofs.Machine.BytesRawGiven
 public import Proofs.Machine.BytesRawChoose
 public import Proofs.Machine.BytesRawUnit
 public import Proofs.Machine.BytesRawList
-public import Proofs.Query.SearchLaunch
+public import Proofs.Machine.BytesApplication
+public import Proofs.Machine.BytesListPair
+public import Proofs.Machine.BytesElementReads
 
 /-! Concrete operand builders used by search. The site bound is taken
 from the actual expression, independently of the size of the memo or the
@@ -18,8 +20,15 @@ namespace Lemma.Machine.GlobalBytes
 
 def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     (p : eval.outcome.Place) (s : eval.outcome.Stepped) (hv : eval.heap.Heap) : Prop :=
+  eval.steps.step ctx h m p 0#usize = ok (s,hv) ∧
   ∃ n, ctx.program.exprs.nodes.val[p.expr.val]? = some n ∧ (nodeParts n).length ≤ 2^28 ∧
   match n with
+  | .Number q => ∃ v, math.rationals.Rational.Insts.CoreCloneClone.clone q = ok q ∧
+      NumberCall h q v hv ∧ s = .Done (alloc.vec.Vec.new _) (.Val v)
+  | .Boolean b => ∃ v, DraftCall h (.Bool b) v hv ∧ s = .Done (alloc.vec.Vec.new _) (.Val v)
+  | .Text t => ∃ v, DraftCall h (.Text t.deref) v hv ∧ s = .Done (alloc.vec.Vec.new _) (.Val v)
+  | .List es _ => LiteralList h p es.deref s hv
+  | .Apply f n args => ApplicationRaw h p f n args.deref s hv
   | .Unit fs => UnitRaw ctx h m p fs.deref s
   | .Choose d bs _ => ChooseRaw h m p d bs.deref s
   | .Prim op es => RawOperands h m p.frame es.deref ∧ ValueFinish h m p.frame es.deref
@@ -27,33 +36,60 @@ def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
   | .Violate goal es _ => RawOperands h m p.frame es.deref ∧ ValueFinish h m p.frame es.deref
       (fun ps vs => ∃ o, RaisePath ctx h p.frame (.Stated goal vs) o hv ∧ s = .Done ps o)
   | .Lower a | .Upper a => FixedRaw h m p.frame (eval.copies.one_id a) [a]
-  | .Range a b | .Member a b | .Append a b | .Top a b =>
+  | .Append a b => FixedRaw h m p.frame (eval.copies.two_ids a b) [a,b] ∧
+      ∀ v, eval.copies.two_ids a b = ok v → ValueFinish h m p.frame v.deref
+        (fun ps vs => ∃ o, ListAppendPath h vs.deref o hv ∧ s = .Done ps o)
+  | .Top a b => FixedRaw h m p.frame (eval.copies.two_ids a b) [a,b] ∧
+      ∀ v, eval.copies.two_ids a b = ok v → ValueFinish h m p.frame v.deref
+        (fun ps vs => ∃ o, TopPath ctx h p.frame vs.deref o hv ∧ s = .Done ps o)
+  | .Range a b | .Member a b =>
     FixedRaw h m p.frame (eval.copies.two_ids a b) [a,b]
   | .Lookup t ks => LookupRaw ctx h m p t ks.deref s hv
   | .First l => ∀ q k, s = .Need q k → EndNeed h m p l true q k hv
   | .Last l => ∀ q k, s = .Need q k → EndNeed h m p l false q k hv
-  | .Map l _ => ∀ q k, s = .Need q k → list_operand h m p.frame l = ok (.Need q,hv) ∧ k = 0#usize
-  | .Filter l e | .Sort l e _ | .Sum l e _ | .Product l e =>
-    ∀ q k, s = .Need q k → ElementNeed h m p l e q k hv
+  | .Map l e => MapRaw h m p l e s hv
+  | .Filter l e => ElementRawWork ctx h m p l e .Filter s hv
+  | .Sort l e dir => ElementRawWork ctx h m p l e
+      (.Sort (match dir with | .Asc => false | .Desc => true)) s hv
+  | .Sum l e ty => ElementRawWork ctx h m p l e (.Sum ty) s hv
+  | .Product l e => ElementRawWork ctx h m p l e .Product s hv
+  | .And .. | .Or .. | .Any .. | .All .. | .Find .. | .Unique .. | .Index .. => False
   | .Given l fb => GivenRaw ctx h m p l fb (s,hv)
-  | _ => eval.steps.step ctx h m p 0#usize = ok (s,hv)
+  | .SelfInstance | .Name .. | .Binder .. | .Project .. | .SizeOf .. => True
 
-set_option maxHeartbeats 600000 in
+set_option maxHeartbeats 1500000 in
 theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : DimensionEnv ctx)
-    {nodes} (word : Usize.max = 2^64-1) (wf : WfHeap nodes h) (small : CellsSmall h)
+    {nodes} (nodeEq : ctx.program.exprs.nodes.val = nodes) (word : Usize.max = 2^64-1) (wf : WfHeap nodes h) (small : CellsSmall h)
     (budget : 96 * h.cells.val.length ≤ 2^61)
     (post : ∀ v o, s = eval.outcome.Stepped.Done v o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56 ∧ HeapBytes hv)
     (call : eval.steps.step ctx h m p 0#usize = ok (s,hv))
-    (ready : ∀ u fb, ctx.program.exprs.nodes.val[p.expr.val]? = some (.Given u fb) →
-      QueryAStep.GivenReady ctx p h m u) : RawWork ctx h m p s hv := by
+    (ready : ∀ n, ctx.program.exprs.nodes.val[p.expr.val]? = some n →
+      QueryAStep.VisitInput ctx p h m n) : RawWork ctx h m p s hv := by
   have limit : h.cells.val.length ≤ visitCells := by unfold visitCells; omega
-  have original := call
+  subst nodes
+  refine ⟨call,?_⟩
+  have store : DoneStorage s hv := fun rs o eq => (post rs o eq).2.2
   unfold eval.steps.step at call
   obtain ⟨n,index,call⟩ := (bind_eq_ok ..).mp call
   have slot := QueryCanon.vec_index_eq_ok index
   have size := site n slot
   refine ⟨n,slot,size,?_⟩
+  have input := ready n slot
   cases n with
+  | Number q =>
+    simp only [rational_clone_eq,bind_ok] at call
+    obtain ⟨⟨v,h1⟩,put,call⟩ := (bind_eq_ok ..).mp call
+    cases Result.ok_injective call
+    exact ⟨v,rational_clone_eq _,numberCall input (store _ _ rfl) put,rfl⟩
+  | Boolean b | Text b =>
+    obtain ⟨⟨v,h1⟩,put,call⟩ := (bind_eq_ok ..).mp call
+    cases Result.ok_injective call
+    exact ⟨v,draftCall put (storePrefix (heapExtends_refl _) (store _ _ rfl)),rfl⟩
+  | List es ty => exact literalList (by simpa [nodeParts,ids] using size) store call
+  | Apply f n args =>
+    obtain ⟨we,Φ,nl,ars,frame,label,rep⟩ := input
+    exact applicationRaw wf we word limit (by simpa [nodeParts] using size) frame label
+      (by simpa using rep) store call
   | Unit fs => exact unitRaw dims (by simpa [nodeParts] using size) word wf post call
   | Choose d bs ty =>
     obtain ⟨y,choose,call⟩ := (bind_eq_ok ..).mp call
@@ -103,10 +139,28 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     cases Result.ok_injective (make.symm.trans put)
     obtain ⟨ps,places,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨g,get,call⟩ := (bind_eq_ok ..).mp call
-    refine ⟨v,make,two,rawRoom (by simp [two]) (by decide),rawOperands word wf small limit (by simp [two]) places get ?_⟩
-    rintro os rfl
-    obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
-    exact ⟨t,test⟩
+    have fixed : FixedRaw h m p.frame (eval.copies.two_ids a b) [a,b] := by
+      refine ⟨v,make,two,rawRoom (by simp [two]) (by decide),rawOperands word wf small limit (by simp [two]) places get ?_⟩
+      rintro os rfl
+      obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
+      exact ⟨t,test⟩
+    first
+    | exact fixed
+    | refine ⟨fixed,?_⟩
+      intro w mk
+      cases Result.ok_injective (make.symm.trans mk)
+      refine valueFinish (by simp [two]) places get ?_
+      rintro os vs rfl test count
+      simp only [test,bind_ok,Std.uncurry_apply_pair] at call
+      obtain ⟨⟨out,hv'⟩,put,call⟩ := (bind_eq_ok ..).mp call
+      cases out with
+      | none => simp at call
+      | some o =>
+        cases Result.ok_injective call
+        obtain ⟨wf',-,bytes⟩ := post _ _ rfl
+        first
+        | exact ⟨o,listAppendPath small bytes put,rfl⟩
+        | exact ⟨o,topPath wf small limit wf' bytes put,rfl⟩
   | Lookup t ks =>
     simp only [step_list_operator,index,bind_ok] at call
     exact lookupRaw word wf small limit (by simpa [nodeParts,ids] using size) post call
@@ -116,18 +170,15 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     exact endNeed call
   | Map l e =>
     simp only [step_list_operator,index,bind_ok] at call
-    rintro q k rfl
-    exact mapNeed call
+    exact mapRaw small store call
   | Filter l e | Sum l e _ | Product l e =>
     simp only [step_list_operator,index,bind_ok] at call
-    rintro q k rfl
-    exact elementNeed call
+    exact elementRawWork word limit (inputsOf (input (by unfold HeapRoom; omega)) slot) store call
   | «Sort» l e dir =>
-    simp only [step_list_operator,index,bind_ok] at call
-    obtain ⟨desc,-,call⟩ := (bind_eq_ok ..).mp call
-    rintro q k rfl
-    exact elementNeed call
-  | Given u fb => exact givenRaw (ready u fb slot) budget call
-  | _ => exact original
+    cases dir <;> simp only [step_list_operator,index,bind_ok] at call <;>
+      exact elementRawWork word limit (inputsOf (input (by unfold HeapRoom; omega)) slot _) store call
+  | Given u fb => exact givenRaw input budget call
+  | And | Or | Any | All | Find | Unique | Index => exact False.elim input
+  | SelfInstance | Name | Binder | Project | SizeOf => trivial
 
 end Lemma.Machine.GlobalBytes

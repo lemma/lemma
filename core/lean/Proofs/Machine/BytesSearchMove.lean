@@ -112,12 +112,12 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
     simp only [Std.uncurry_apply_pair] at call
     have built := fun (post : ∀ v o, step = eval.outcome.Stepped.Done v o →
         WfHeap L.nodes h' ∧ h'.cells.val.length ≤ 2^56 ∧ HeapBytes h') =>
-      rawWork site.1 site.2.1 word inv.2.1 inv.2.2.1 startRoom.cellBudget post raw (by
-      intro u fb pos
+      rawWork site.1 site.2.1 H.nodes word inv.2.1 inv.2.2.1 startRoom.cellBudget post raw (by
+      intro n pos
       obtain ⟨ext,wf,small,-,live,-⟩ := inv
       obtain ⟨frames,fs,rep,-,grow⟩ := live rfl
       obtain ⟨-,-,memo,nd,⟨-,rank,-⟩,-⟩ := live_facts H.wit rep
-      exact site.2.2 u fb pos fs h m rep.2.2.2.1 ext wf small
+      exact site.2.2 n pos fs h m rep.2.2.2.1 ext wf small
         (cells_le_lim H.room rank.le (grow_mono_c grow (C.room _ rank.le))) memo nd)
     cases step with
     | Done rs o =>

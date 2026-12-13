@@ -290,6 +290,7 @@ def SupTrace (W : eval.query.world.World) (h : eval.heap.Heap) (p : eval.outcome
   ∃ outs h1 mid empty nodes Os A E C,
     eval.query.astep.supplied_outcomes W.ctx h p W.rows_limit = ok (outs,h1) ∧
     QuerySearch.OutcomeWork W.ctx h p W.rows_limit (outs,h1) ∧
+    WfHeap nodes h ∧
     outs.val.length ≤ 2 ∧ List.Forall₂ (OutcomeRep nodes h1) outs.val Os ∧ supKeyed Os = 0 ∧
     HeapExtends h1 q.2.1 ∧
     eval.query.world.World.supplied_rules_loop h1 rep el outs 0#usize = ok (q.2.1,mid,q.2.2.2) ∧
@@ -337,7 +338,7 @@ theorem supplied_rules_cells {w : World} {wid : Bool} {T : List Key} {W : eval.q
   have hc21 : heap2.cells.val.length ≤ heap.cells.val.length + 9 := by
     have : heap2.cells.val.length ≤ heap1.cells.val.length + 2 * supKeyed Os := hc2
     omega
-  refine ⟨⟨outs,heap1,rep1,p0,_,Os,A,E0,C1,create,work,hlen,hO,hk0,hg2.1,loopCall,hist,
+  refine ⟨⟨outs,heap1,rep1,p0,_,Os,A,E0,C1,create,work,hw,hlen,hO,hk0,hg2.1,loopCall,hist,
     fresh,hC1,hp0,joined⟩,rfl, heapExtends_trans hg1.1 hg2.1, hg2.2.1, hc21, hcs2, Os, hOl, ?_, ⟨C2, hC2, ?_⟩,
     hfam, hT⟩
   · intro o

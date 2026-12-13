@@ -61,6 +61,7 @@ def CondBuffers (C : RuleBuffers) (p : eval.outcome.Place) (list cond : Usize)
       eval.cells.element h list (alloc.vec.Vec.len rv) = ok (t,ha) ∧
       alloc.vec.Vec.len rv + 1#usize = ok i ∧
       eval.reads.element_place ha p.expr p.frame t i cond = ok (cp,hb) ∧
+      Machine.GlobalBytes.ElementAt h p list cond rv.len i t cp hb ∧
       W.rep hb cp = ok (res,V,hv) ∧
       match res with
       | .Err e => out = .done (.Err e,V,hv)

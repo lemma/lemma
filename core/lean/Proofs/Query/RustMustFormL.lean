@@ -77,6 +77,7 @@ inductive ReadAt (W : eval.query.world.World) (h : eval.heap.Heap) (frame inst :
       ReadAt W h frame inst n q h
   | name {d l m q hx} : eval.cells.instance_definition h inst = ok d →
       W.ctx.member d l = ok (some m) → eval.cells.member_place h inst l m.expr = ok (q,hx) →
+      Machine.GlobalBytes.MemberPlaceWrite h inst l m.expr q hx →
       ReadAt W h frame inst (.Name l) q hx
 
 /-- Dispatch is indexed by the actual node and frame, including on an

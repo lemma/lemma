@@ -29,7 +29,8 @@ theorem member_place_mstepL (hwe : WfExprs nodes) {W : eval.query.world.World}
     (he : ExprRep nodes ex.val e) (hheld : ∃ i, FrameRep nodes heap i (I.frame l)) :
     eval.cells.member_place heap u lu ex ⦃ r =>
       MustStepL nodes Λ ctx w wid G W heap ps T W r.2 ps T ∧
-      PlaceRep nodes r.2 r.1 ⟨I.frame l, e⟩ ⦄ := by
+      PlaceRep nodes r.2 r.1 ⟨I.frame l, e⟩ ∧
+      Machine.GlobalBytes.MemberPlaceWrite heap u lu ex r.1 r.2 ⦄ := by
   have hroom := hM.small_le
   obtain ⟨fid, heap1, emk, hst, hfr, hnew⟩ := make_frame_new hwe hM.wf (by omega)
     hI (o := some lu) (ol := some l) hl
@@ -41,6 +42,12 @@ theorem member_place_mstepL (hwe : WfExprs nodes) {W : eval.query.world.World}
   show (ok ({ frame := fid, expr := ex }, heap1) :
     Result (eval.outcome.Place × eval.heap.Heap)) ⦃ _ ⦄
   rw [spec_ok]
-  exact ⟨⟨hstep, (PrivateKeep.refl W heap).extend hstep.ext⟩, ⟨hfr, he⟩⟩
+  refine ⟨⟨hstep, (PrivateKeep.refl W heap).extend hstep.ext⟩, ⟨hfr, he⟩,rfl,?_⟩
+  unfold eval.cells.make_frame at emk
+  have shape := Replay.intern_ok_shape emk
+  refine ⟨emk,shape,emk,.inl ?_⟩
+  rcases shape with hit | ⟨-,len,-⟩
+  · exact hit
+  omega
 
 end Lemma.Link.QueryMust

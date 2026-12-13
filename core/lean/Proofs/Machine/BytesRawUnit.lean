@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesStoreRun
 public import Proofs.Machine.BytesSources
 public import Proofs.Machine.BytesUnitExit
 public import Proofs.Steps.GivenAmountLoops
@@ -70,41 +71,76 @@ abbrev sizeBody (ctx : eval.context.Ctx) (ns : Slice (Usize × Usize))
     (os : Slice eval.outcome.Outcome) (z : SizeCursor) :=
   eval.units.size_places_loop.body ctx.program ctx.annotations ctx.tables ctx.request ns os z.1 z.2.1 z.2.2
 
+def SizeFrame (ctx : eval.context.Ctx) (h : eval.heap.Heap) (nm : Usize × Usize)
+    (o : eval.outcome.Outcome) (opt : Option eval.outcome.Place) (hv : eval.heap.Heap) :=
+  eval.units.size_place ctx h nm o = ok (opt,hv) ∧
+  match opt with
+  | none => hv = h
+  | some p => ∃ v i, o = .Val v ∧ eval.cells.instance_of_value h v = ok (some i) ∧
+      DraftCall h (.FrameRoot i none) p.frame hv ∧ ctx.size_of_expr nm.1 nm.2 = ok p.expr
+
+theorem sizeFrame {ctx h nm o opt hv}
+    (limit : h.cells.val.length + 1 ≤ 2^55)
+    (call : eval.units.size_place ctx h nm o = ok (opt,hv)) :
+    SizeFrame ctx h nm o opt hv ∧ hv.cells.val.length ≤ h.cells.val.length + 1 := by
+  have eq := call
+  obtain ⟨m,u⟩ := nm
+  unfold eval.units.size_place at eq
+  cases o with
+  | Violation => cases Result.ok_injective eq; exact ⟨⟨call,rfl⟩,Nat.le_succ _⟩
+  | Val v =>
+    obtain ⟨val,get,eq⟩ := (bind_eq_ok ..).mp eq
+    cases val with
+    | none => cases Result.ok_injective eq; exact ⟨⟨call,rfl⟩,Nat.le_succ _⟩
+    | some i =>
+      obtain ⟨⟨f,x⟩,make,eq⟩ := (bind_eq_ok ..).mp eq
+      obtain ⟨e,expr,eq⟩ := (bind_eq_ok ..).mp eq
+      cases Result.ok_injective eq
+      have count := rootBound make
+      exact ⟨⟨call,v,i,rfl,get,rootWrite make (count.trans limit),expr⟩,count⟩
+
 def SizePath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (ns : Slice (Usize × Usize))
     (os : Slice eval.outcome.Outcome) (ps : alloc.vec.Vec eval.outcome.Place) (hv : eval.heap.Heap) :=
-  History (sizeBody ctx ns os) (fun z _ => z.2.1.val.length ≤ z.2.2.val ∧
-    z.2.2.val ≤ ns.val.length ∧ GraphRoom z.2.1.val.length placeBytes)
+  History (sizeBody ctx ns os) (fun z r => z.2.1.val.length ≤ z.2.2.val ∧
+    z.2.2.val ≤ ns.val.length ∧ GraphRoom z.2.1.val.length placeBytes ∧
+    match r with
+    | .done y => y.2 = z.1
+    | .cont y => ∃ nm o opt, ns.index_usize z.2.2 = ok nm ∧ os.index_usize z.2.2 = ok o ∧
+        SizeFrame ctx z.1 nm o opt y.1)
     (h,alloc.vec.Vec.new _,0#usize) (ps,hv) ∧
   ps.val.length ≤ ns.val.length ∧ GraphRoom ps.val.length placeBytes
 
 theorem sizePath {ctx h ns os ps hv} (size : (ns : Slice (Usize × Usize)).val.length ≤ 2^28)
+    (limit : h.cells.val.length ≤ visitCells)
     (call : eval.units.size_places ctx h ns os = ok (ps,hv)) : SizePath ctx h ns os ps hv := by
-  refine historyOfCall (fun z : SizeCursor => z.2.1.val.length ≤ z.2.2.val ∧ z.2.2.val ≤ ns.val.length)
+  refine historyOfCall (fun z : SizeCursor => z.2.1.val.length ≤ z.2.2.val ∧ z.2.2.val ≤ ns.val.length ∧
+      z.1.cells.val.length ≤ h.cells.val.length + z.2.2.val)
     (fun y => y.1.val.length ≤ ns.val.length ∧ GraphRoom y.1.val.length placeBytes) call (by simp) ?_
-  rintro ⟨heap,v,i⟩ ⟨len,le⟩ r body
-  dsimp only at len le
+  rintro ⟨heap,v,i⟩ ⟨len,le,budget⟩ r body
+  dsimp only at len le budget
   have room := rawRoom (show v.val.length ≤ 2^30 by omega) (show placeBytes ≤ 16 by decide)
-  refine ⟨⟨len,le,room⟩,?_⟩
   dsimp only [sizeBody,eval.units.size_places_loop.body] at body
   split at body
   · have lt : i.val < ns.val.length := by scalar_tac
     split at body
-    · obtain ⟨nm,-,body⟩ := (bind_eq_ok ..).mp body
-      obtain ⟨o,-,body⟩ := (bind_eq_ok ..).mp body
-      obtain ⟨⟨opt,h'⟩,-,body⟩ := (bind_eq_ok ..).mp body
+    · obtain ⟨nm,nameAt,body⟩ := (bind_eq_ok ..).mp body
+      obtain ⟨o,valueAt,body⟩ := (bind_eq_ok ..).mp body
+      obtain ⟨⟨opt,h'⟩,make,body⟩ := (bind_eq_ok ..).mp body
       simp only [Std.uncurry_apply_pair] at body
       obtain ⟨w,add,body⟩ := (bind_eq_ok ..).mp body
       obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
       cases Result.ok_injective body
       have step : j.val = i.val + 1 := by simpa using (usize_add_eq_ok.mp inc).2
-      change w.val.length ≤ j.val ∧ j.val ≤ ns.val.length
+      obtain ⟨write,upper⟩ := sizeFrame (by unfold visitCells at limit; omega) make
+      refine ⟨⟨len,le,room,nm,o,opt,nameAt,valueAt,write⟩,?_⟩
+      change w.val.length ≤ j.val ∧ j.val ≤ ns.val.length ∧ h'.cells.val.length ≤ h.cells.val.length + j.val
       cases opt with
       | none => cases Result.ok_injective add; omega
       | some q =>
         rw [Replay.vec_push_ok_val add,List.length_append,List.length_singleton]
         omega
-    · cases Result.ok_injective body; exact ⟨len.trans le,room⟩
-  · cases Result.ok_injective body; exact ⟨len.trans le,room⟩
+    · cases Result.ok_injective body; exact ⟨⟨len,le,room,rfl⟩,len.trans le,room⟩
+  · cases Result.ok_injective body; exact ⟨⟨len,le,room,rfl⟩,len.trans le,room⟩
 
 abbrev unitReadBody (sizes : alloc.vec.Vec eval.outcome.Place) (z : RawCursor eval.outcome.Place) :=
   eval.steps.step_unit_loop1.body sizes z.1 z.2
@@ -195,6 +231,7 @@ def UnitRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
 theorem unitRaw {ctx h m p fs s hv} (env : DimensionEnv ctx)
     (size : (fs : Slice ir.program.Factor).val.length ≤ 2^28)
     {nodes} (word : Usize.max = 2^64-1) (wf : WfHeap nodes h)
+    (startCells : h.cells.val.length ≤ visitCells)
     (post : ∀ v o, s = eval.outcome.Stepped.Done v o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56 ∧ HeapBytes hv)
     (call : eval.steps.step_unit ctx h m p fs = ok (s,hv)) : UnitRaw ctx h m p fs s hv := by
   unfold eval.steps.step_unit at call
@@ -216,7 +253,7 @@ theorem unitRaw {ctx h m p fs s hv} (env : DimensionEnv ctx)
     obtain ⟨⟨sizes,heap⟩,build,call⟩ := (bind_eq_ok ..).mp call
     simp only [Std.uncurry_apply_pair] at call
     obtain ⟨next,get,call⟩ := (bind_eq_ok ..).mp call
-    have path := sizePath (by simpa using (show n.val.length ≤ 2^28 by omega)) build
+    have path := sizePath (by simpa using (show n.val.length ≤ 2^28 by omega)) startCells build
     have le : sizes.val.length ≤ n.val.length := by simpa using path.2.1
     have second := rawGatherPath (by simpa using (show sizes.val.length ≤ 2^30 by omega)) get
     refine ⟨sizes,heap,next,build,path,get,second,?_⟩

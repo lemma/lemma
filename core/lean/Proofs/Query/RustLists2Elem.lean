@@ -154,16 +154,17 @@ def choiceBody (a : At) (xs : alloc.vec.Vec Usize) (z : ScanState) :=
     a.look.ctx.program a.look.ctx.annotations a.look.ctx.tables a.look.ctx.request
     a.look.reps a.look.limit a.place a.rho xs z.1 z.2.1 z.2.2.1 z.2.2.2
 
-def ChoiceVisit (P : Program) (a : At) (xs : alloc.vec.Vec Usize) (reads pool : Nat)
+def ChoiceVisit (P : Program) (a : At) (cells : Nat) (xs : alloc.vec.Vec Usize) (reads pool : Nat)
     (z : ScanState) (out : ControlFlow ScanState ScanEnd) :=
   match out with
   | .done _ => True
   | .cont (h,r,_,_) => z.2.1.reads.val.length ≤ reads ∧ z.2.1.pool.val.length < pool ∧
     ∃ x ans, xs.val[z.2.2.2.val]? = some x ∧ choice_of z.1 a x z.2.1 = ok (ans,h,r) ∧
-      ChoiceSlice P a z.1 x
+      ∃ grow, z.1.cells.val.length + grow ≤ cells ∧ ChoiceSlice P a z.1 x grow
 
-def ChoiceVisits (P : Program) (a : At) (xs : alloc.vec.Vec Usize) (reads pool : Nat) :=
-  Machine.History (choiceBody a xs) (ChoiceVisit P a xs reads pool)
+def ChoiceVisits (P : Program) (a : At) (extra : Nat) (xs : alloc.vec.Vec Usize)
+    (reads pool : Nat) (z : ScanState) :=
+  Machine.History (choiceBody a xs) (ChoiceVisit P a (z.1.cells.val.length + extra) xs reads pool) z
 
 /-- **`choice_of` over the values of an element** (lines 722 to 727): stops at the first `Err`. -/
 theorem choices_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap} {c : Ctx}
@@ -184,7 +185,7 @@ theorem choices_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.He
       atc.ctx.tables atc.ctx.request atc.look.ctx.program atc.look.ctx.annotations
       atc.look.ctx.tables atc.look.ctx.request atc.look.reps atc.look.limit atc.place atc.rho run xs
       none 0#usize ⦃ r =>
-      ChoiceVisits c.prog atc xs (S.reads.length + (us.map (keyGrow c.prog)).sum)
+      ChoiceVisits c.prog atc (us.map (keyGrow c.prog)).sum xs (S.reads.length + (us.map (keyGrow c.prog)).sum)
         (S.pool.length + us.length) (heap,run,none,0#usize) r ∧
       Grew atc.ctx.program.exprs.nodes.val heap r.1 (us.map (keyGrow c.prog)).sum ∧
       (r.2.2 = none → KeyRunRep atc.ctx.program.exprs.nodes.val r.1 r.2.1
@@ -263,7 +264,7 @@ theorem choices_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.He
         obtain ⟨hrun1, hlk1⟩ := hcok rfl
         simp only [bind_ok]
         step as ⟨j1, hj1⟩
-        refine ⟨⟨paid,size,x,_,hxv,hc,slice⟩,by scalar_tac, by rw [hj1]; exact hg', fun _ => ⟨?_, ?_⟩, fun q hq => (by cases hq), ?_⟩
+        refine ⟨⟨paid,size,x,_,hxv,hc,keyGrow P u,by dsimp only; have := hg.2.2.1; omega,slice⟩,by scalar_tac, by rw [hj1]; exact hg', fun _ => ⟨?_, ?_⟩, fun q hq => (by cases hq), ?_⟩
         · rw [hj1, take_succ_of hu, addAll_snoc]
           exact hrun1
         · intro u' hu' j' ps hj' hps
@@ -279,7 +280,7 @@ theorem choices_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.He
         obtain ⟨-, hce⟩ := hcerr q rfl
         simp only [bind_ok]
         step as ⟨j1, hj1⟩
-        refine ⟨⟨paid,size,x,_,hxv,hc,slice⟩,by scalar_tac, by rw [hj1]; exact hg', fun h => (by cases h), fun q' hq' => ?_, ?_⟩
+        refine ⟨⟨paid,size,x,_,hxv,hc,keyGrow P u,by dsimp only; have := hg.2.2.1; omega,slice⟩,by scalar_tac, by rw [hj1]; exact hg', fun h => (by cases h), fun q' hq' => ?_, ?_⟩
         · cases hq'
           exact ⟨u, List.mem_of_getElem? hu, hce⟩
         · simp only [Option.isSome_some, Option.isSome_none, ↓reduceIte, Bool.false_eq_true]
@@ -350,7 +351,8 @@ def ElementScanWith
       visits xs nr np
         (hv,{run with reads := reads,any_top := top,starts := start},none,0#usize) res)
 
-abbrev ElementScan (P : Program) (a : At) := ElementScanWith (ChoiceVisits P a) a
+abbrev ElementScan (P : Program) (a : At) (h : eval.heap.Heap) (v k : Usize) (run : KeyRun)
+    (extra count : Nat) := ElementScanWith (ChoiceVisits P a extra) a h v k run extra count
 
 /-- **`element_keys`** (lines 695 to 734) of the element `t` at `k` of the list: its thunk
 (`element`, two cells at most), its place looked up when it is pending (`Err` with the place when
@@ -436,8 +438,8 @@ theorem element_keys_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.He
         (hKP hgiv) hH1 hR1 hP1)
     simp only [hl, bind_ok, Std.uncurry_apply_pair]
     have scan : ElementScan c.prog atc heap v k run (keyGrow c.prog u) 1 :=
-      ⟨th,heap1,he,.inr ⟨insts,v1,run.reads,run.any_top,_,_,_,.inl ⟨x,hr0,put,rfl,rfl⟩,
-        start,hxs.length_eq,by simp [hrun.1.length_eq],by simp [hpl],hl,visits⟩⟩
+      ⟨th,heap1,he,.inr ⟨insts,v1,run.reads,run.any_top,_,S.reads.length + keyGrow c.prog u,S.pool.length + 1,.inl ⟨x,hr0,put,rfl,rfl⟩,
+        start,hxs.length_eq,by simp [hrun.1.length_eq],by simp [hpl],hl,by simpa using visits⟩⟩
     have hg12 : Grew nodes heap heap2 (2 + keyGrow c.prog u) := by
       have := hg1.trans hg2
       simpa using this

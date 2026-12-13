@@ -68,7 +68,7 @@ inductive EndVisits (nodes : List ir.program.Node) (look : Look) (rho : eval.out
         look.reps look.limit rho.frame rho.expr first vs h g none k = ok (.cont (hv,y,miss,j)) →
       vs.val[k.val]? = some v → lists.length h v = ok n →
       ((n.val = 0 ∧ (hv,y,miss) = (h,g,none)) ∨
-        ∃ (i t : Usize), i.val = (if first then 0 else n.val-1) ∧ eval.cells.element h v i = ok (t,hv) ∧
+        ∃ (i t : Usize), i.val = (if first then 0 else n.val-1) ∧ ElementWrites h v i t hv ∧
           EndForceWork nodes hv look t g rho (hv,y,miss)) →
       GatherPoint y → EndVisits nodes look rho first vs base start (hv,y,miss) j
 
@@ -116,7 +116,7 @@ theorem endVisits (word : Usize.max = 2^64-1) {nodes h gs R first vals g s}
     obtain ⟨n',eq,number⟩ := spec_imp_exists (length_spec v value list)
     cases Result.ok_injective (eq.symm.trans len)
     have event : ((n.val = 0 ∧ (hv,y,need) = (x,u,none)) ∨
-        ∃ (i t : Usize), i.val = (if first then 0 else n.val-1) ∧ eval.cells.element x v i = ok (t,hv) ∧
+        ∃ (i t : Usize), i.val = (if first then 0 else n.val-1) ∧ ElementWrites x v i t hv ∧
           EndForceWork nodes hv look t u rho (hv,y,need)) ∧ Lists.Grew nodes x hv 2 ∧
         GatherBound nodes hv y (2^55 + 2*k.val + 2) := by
       split at act
@@ -125,7 +125,7 @@ theorem endVisits (word : Usize.max = 2^64-1) {nodes h gs R first vals g s}
             (pick : (do
               let (t,h1) ← eval.cells.element x v i
               endForce h1 look t u none rho) = ok (hv,y,need)) :
-            (∃ (i t : Usize), i.val = (if first then 0 else n.val-1) ∧ eval.cells.element x v i = ok (t,hv) ∧
+            (∃ (i t : Usize), i.val = (if first then 0 else n.val-1) ∧ ElementWrites x v i t hv ∧
               EndForceWork nodes hv look t u rho (hv,y,need)) ∧ Lists.Grew nodes x hv 2 ∧
               GatherBound nodes hv y (2^55 + 2*k.val + 2) := by
           obtain ⟨⟨t,h1⟩,elem,grew,thunk⟩ := spec_imp_exists
@@ -138,7 +138,7 @@ theorem endVisits (word : Usize.max = 2^64-1) {nodes h gs R first vals g s}
             (bound.extend grew.1) size pick
           change hv = h1 at same
           subst h1
-          exact ⟨⟨i,t,index,elem,work⟩,grew,next⟩
+          exact ⟨⟨i,t,index,(elementStores elem).2.2 (by omega),work⟩,grew,next⟩
         cases first with
         | true => exact (select 0#usize rfl act).imp_left Or.inr
         | false =>

@@ -71,6 +71,7 @@ def ChildParts (ps : List Place) (budget : Nat) (W : eval.query.world.World) (h 
       eval.query.world.World × eval.heap.Heap × eval.query.table.IdSet) : Prop :=
   ∃ h1 site V h2 sizes d empty status X h3 apps,
     ChildStart W h i d h1 site ∧ W.own_sizes h1 i site units initial = ok (V,h2,sizes) ∧
+    h2.cells.val.length ≤ 2^55 ∧
     eval.query.table.IdSet.new = ok empty ∧
     V.global_apps h2 d ⟨i,empty⟩ leads (alloc.vec.Vec.new _) = ok (status,X,h3,apps) ∧
     (∃ n, n ≤ budget ∧ AppHistory V h2 d ⟨i,empty⟩ leads n (status,X,h3,apps)) ∧
@@ -208,7 +209,7 @@ theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
     obtain ⟨appReads,appLen,stop⟩ := herr3 e rfl
     have sizes := readsOk_mono hS3.stp.pre hm2
     refine ⟨ps3,⟨heap1,site,W2,heap2,mine1,d,is,.Err e,W3,heap3,children,
-      beginBatch,sizeCall,emptyCall,appCall,⟨_,Nat.le_add_right ..,appPath⟩,sizes,appReads,sizes,by omega,rfl⟩,slots hS3.wl,ps3, hS13, fun o ho => (by cases ho), fun e' he' => ?_⟩
+      beginBatch,sizeCall,(walkCounts plan hf hS2.wl hS2.stp.wf).1,emptyCall,appCall,⟨_,Nat.le_add_right ..,appPath⟩,sizes,appReads,sizes,by omega,rfl⟩,slots hS3.wl,ps3, hS13, fun o ho => (by cases ho), fun e' he' => ?_⟩
     injection he' with he'
     subst he'
     exact .inl stop
@@ -241,7 +242,7 @@ theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
       obtain ⟨reads,-,-,-,appLen⟩ := hok3 rfl
       rw [← rowLists_eq hD] at limit
       refine ⟨ps4,⟨heap1,site,W2,heap2,mine1,d,is,.Ok u,W3,heap3,children,
-        beginBatch,sizeCall,emptyCall,appCall,⟨_,Nat.le_add_right ..,appPath⟩,readsOk_mono hS4.stp.pre hm3,readsAll_mono hS4.stp.pre reads,
+        beginBatch,sizeCall,(walkCounts plan hf hS2.wl hS2.stp.wf).1,emptyCall,appCall,⟨_,Nat.le_add_right ..,appPath⟩,readsOk_mono hS4.stp.pre hm3,readsAll_mono hS4.stp.pre reads,
         part.1,_,.Err e,prefixRows,hb.symm,rowsCall,⟨_,Nat.le_add_left ..,rowPath⟩,by omega,part.2.1,rfl,part⟩,slots hS4.wl,ps4, hS14, fun o ho => (by cases ho), fun e' he' => ?_⟩
       injection he' with he'
       subst he'
@@ -279,7 +280,7 @@ theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
             simp only [Option.map_some, Option.some.injEq] at hsd
             exact ⟨sd', rfl, (UScalar.eq_of_val_eq hsd) ▸ hx⟩
       refine ⟨ps4,⟨heap1,site,W2,heap2,mine1,d,is,.Ok u,W3,heap3,children,
-        beginBatch,sizeCall,emptyCall,appCall,⟨_,Nat.le_add_right ..,appPath⟩,readsOk_mono hS4.stp.pre hm3,readsAll_mono hS4.stp.pre hra3,
+        beginBatch,sizeCall,(walkCounts plan hf hS2.wl hS2.stp.wf).1,emptyCall,appCall,⟨_,Nat.le_add_right ..,appPath⟩,readsOk_mono hS4.stp.pre hm3,readsAll_mono hS4.stp.pre hra3,
         hmo4,_,.Ok val,val,hb.symm,rowsCall,⟨_,Nat.le_add_left ..,rowPath⟩,by omega,hra4,rfl,ch1,pushCall,rfl⟩,slots hS4.wl,ps4, hS14, fun out hout => ?_, fun e he => (by cases he)⟩
       injection hout with hout
       subst hout

@@ -157,7 +157,8 @@ def OperatorStorage (ctx : eval.context.Ctx) (h : eval.heap.Heap) (dt : DepthTab
 theorem operatorStorage (word : Usize.max = 2^64-1) {P : Program} {A N}
     (plan : P.queryRoom A N ≤ roomCap) {ctx h dt limit rr p r count}
     (storage : GivenStorage rr) (path : Dispatch ctx h dt limit rr p count (Hcells P A N))
-    (cap : count ≤ Pid P A N) (call : abstract_step ctx h dt limit rr p freshMore = ok r) :
+    (cap : count ≤ Pid P A N) (call : abstract_step ctx h dt limit rr p freshMore = ok r)
+    (bytes : HeapBytes r.2.1) :
     OperatorStorage ctx h dt limit rr p r := by
   refine ⟨storage,?_⟩
   cases path with
@@ -242,20 +243,21 @@ theorem operatorStorage (word : Usize.max = 2^64-1) {P : Program} {A N}
       obtain ⟨⟨ans,hh,more⟩,member,call⟩ := (bind_eq_ok ..).mp call
       have base : L.heap0.cells.val.length ≤ Hcells P A N := by omega
       have cells := (recordCounts plan base (Nat.zero_le _)).1
-      have stored := memberStorage word wf cells H.repsRep storage slot member
+      have stored := memberStorage word wf cells H.repsRep storage slot member wfAfter
       rw [← H.nodes] at stored
       cases ans with
       | Err q =>
         simp only [Std.uncurry_apply_pair,branch_err',bind_ok,from_residual_err'] at call
         cases Result.ok_injective call
-        exact ⟨_,_,_,step,run,rfl,_,member,stored,rfl⟩
+        exact ⟨_,_,_,step,run,rfl,_,member,stored bytes,rfl⟩
       | Ok z =>
         simp only [Std.uncurry_apply_pair,branch_ok',bind_ok,Gathered.into_result] at call
         obtain ⟨u,join,call⟩ := (bind_eq_ok ..).mp call
         cases Result.ok_injective call
-        obtain ⟨rep,len⟩ := memberResult stored
+        have paid := stored bytes
+        obtain ⟨rep,len⟩ := memberResult paid
         obtain ⟨created,path,pre⟩ := madeJoin word wfAfter afterCells ext made rep len join
-        exact ⟨_,_,_,step,run,rfl,_,member,stored,u,join,created,path,pre,rfl⟩
+        exact ⟨_,_,_,step,run,rfl,_,member,paid,u,join,created,path,pre,rfl⟩
 
 def readCosts : ReadCosts where
   operator := OperatorStorage

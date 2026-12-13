@@ -21,7 +21,8 @@ def ChildStorage (W : eval.query.world.World) (h : eval.heap.Heap) (i : Usize) (
     (initial : IdSet) (q : core.result.Result (alloc.vec.Vec Reached) eval.outcome.Place ×
       eval.query.world.World × eval.heap.Heap × IdSet) : Prop :=
   Retained q.2.2.2 ∧ ∃ h1 site V h2 sizes d empty status X h3 apps,
-    ChildStart W h i d h1 site ∧ W.own_sizes h1 i site units initial = ok (V,h2,sizes) ∧ Retained sizes ∧
+    ChildStart W h i d h1 site ∧ W.own_sizes h1 i site units initial = ok (V,h2,sizes) ∧
+    OwnFrames h1 i site units h2 ∧ Retained sizes ∧
     IdSet.new = ok empty ∧ V.global_apps h2 d ⟨i,empty⟩ leads (alloc.vec.Vec.new _) =
       ok (status,X,h3,apps) ∧ AppBatch V h2 d ⟨i,empty⟩ leads (status,X,h3,apps) ∧
     ChildrenSpace apps ∧ ChildCopies apps ∧
@@ -45,8 +46,9 @@ theorem childStorage {ps cost W h i units leads initial q} (size : List.length p
     (cap : cost ≤ 2 ^ 55) (word : Usize.max = 2^64-1) (fresh : IdSet.new = ok initial)
     (parts : ChildParts ps cost W h i units leads initial q) :
     ChildStorage W h i units leads initial q := by
-  obtain ⟨h1,site,V,h2,sizes,d,empty,status,X,h3,apps,beginBatch,own,start,call,⟨n,bound,appPath⟩,ss,aa,final,rest⟩ := parts
-  have startPath := (builtNew fresh).more (t := sizes) (sizeGrowth own)
+  obtain ⟨h1,site,V,h2,sizes,d,empty,status,X,h3,apps,beginBatch,own,cells,start,call,⟨n,bound,appPath⟩,ss,aa,final,rest⟩ := parts
+  obtain ⟨growth,frames⟩ := sizeGrowth own cells
+  have startPath := (builtNew fresh).more (t := sizes) growth
   have built : Built q.2.2.2 := by
     cases status with
     | Err e => rw [rest.2]; exact startPath
@@ -54,7 +56,7 @@ theorem childStorage {ps cost W h i units leads initial q} (size : List.length p
       obtain ⟨b,res,rows,-,eq,-⟩ := rest
       exact startPath.more (memberGrowth eq).1
   have appsBuilt := appsCopies call
-  refine ⟨retained word size final built,h1,site,V,h2,sizes,d,empty,status,X,h3,apps,beginBatch,own,
+  refine ⟨retained word size final built,h1,site,V,h2,sizes,d,empty,status,X,h3,apps,beginBatch,own,frames,
     retained word size ss startPath,start,call,appBatch word start (bound.trans cap) appPath,?_,childCopies word size appsBuilt aa,?_⟩
   · apply childrenSpace size _ aa
     cases status with
@@ -162,7 +164,7 @@ theorem turnSpace (word : Usize.max = 2 ^ 64 - 1) (new : KeyTable.new = ok first
   | Ok chs =>
     obtain ⟨path,v,status,X,h'',inst,push,steps,canonRun,batch⟩ := next
     have copies : Copies chs := by
-      obtain ⟨-,h1,site,Y,h2,sizes,d,empty,status,Z,h3,apps,-,-,-,-,-,-,-,-,rest⟩ := work
+      obtain ⟨-,h1,site,Y,h2,sizes,d,empty,status,Z,h3,apps,-,-,-,-,-,-,-,-,-,rest⟩ := work
       cases status with
       | Err e => cases rest
       | Ok a =>

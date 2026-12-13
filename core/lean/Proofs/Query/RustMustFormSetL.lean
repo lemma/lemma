@@ -219,9 +219,9 @@ theorem form_set_specL {Ask : List Key → Place → Prop}
       obtain ⟨DD, hD, hmd⟩ := memberOf_some hm
       dsimp only
       refine spec_bind (with_call (member_place_mstepL hwe hM hinst hl hmr.2.2.2 (hU ⟨Φ.instance.frame l, md.expr⟩ (.name (by simp [memberPlace?, hm]))))) ?_
-      rintro ⟨q, heap1⟩ ⟨place,hst1, hq⟩
+      rintro ⟨q, heap1⟩ ⟨place,hst1, hq,paid⟩
       dsimp only at hst1 hq
-      exact fpost_get_runL hwe hens hcan cache (.name defn member place) hst1 (mustsRep_mono hst1.ext hst1.pre hms) hq
+      exact fpost_get_runL hwe hens hcan cache (.name defn member place paid) hst1 (mustsRep_mono hst1.ext hst1.pre hms) hq
         (.name hD hmd) (by simp [formSet, hD, hmd]) hAsk
   | @binder _ u k h hk =>
     obtain rfl := Option.some.inj (hn.symm.trans h)

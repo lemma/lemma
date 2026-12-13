@@ -57,11 +57,34 @@ abbrev atBody (ctx : eval.context.Ctx) (m : eval.outcome.Memo) (segs : alloc.vec
   instance_at_loop0.body ctx.program.exprs ctx.program.definitions ctx.program.measures
     ctx.program.root ctx.annotations ctx.tables ctx.request m segs z.1 z.2.1 z.2.2.1 z.2.2.2.1 z.2.2.2.2
 
+theorem pathWrite {h p seg key hv}
+    (call : eval.cells.path_push h p seg = ok (key,hv)) (cap : h.cells.val.length + 1 ≤ 2^55) :
+    DraftCall h (.PathPush p seg) key hv ∧ hv.cells.val.length ≤ h.cells.val.length + 1 := by
+  unfold eval.cells.path_push at call
+  have bound := internUpper call
+  refine ⟨scalarDraft call (bound.trans cap) ?_,bound⟩
+  intro before c placed step
+  cases Result.ok_injective step
+  rfl
+
+/-- Each visited segment makes its frame before the read. A suspended
+read retains the frame and leaves the path unchanged. -/
+def AtStores (z : AtCursor) (r : ControlFlow AtCursor (eval.given.InstanceAt × eval.heap.Heap)) :=
+  match r with
+  | .done (.Found ..,hv) => hv = z.1
+  | .done (.Need _,hv) => ∃ owner f, DraftCall z.1 (.FrameRoot z.2.1 owner) f hv
+  | .cont (hv,_,key,_,_) =>
+    (∃ owner f mid n, DraftCall z.1 (.FrameRoot z.2.1 owner) f mid ∧
+      DraftCall mid (.PathPush z.2.2.1 (.Application n)) key hv) ∨
+    (∃ label f mid x next pos, DraftCall z.1 (.FrameRoot z.2.1 (some label)) f mid ∧
+      DraftCall mid (.PathPush z.2.2.1 (.Label label)) x next ∧
+      DraftCall next (.PathPush x (.Position pos)) key hv)
+
 def AtWrites (m : eval.outcome.Memo) (n : Nat) (z : AtCursor)
     (r : ControlFlow AtCursor (eval.given.InstanceAt × eval.heap.Heap)) : Prop :=
   let v := z.2.2.2.1
   let i := z.2.2.2.2.val
-  v.val.length ≤ i ∧ i ≤ n ∧ GraphRoom v.val.length placeBytes ∧
+  AtStores z r ∧ v.val.length ≤ i ∧ i ≤ n ∧ GraphRoom v.val.length placeBytes ∧
   match r with
   | .done (.Need q,h) => eval.reads.get m q = ok none ∨ ∃ t, eval.reads.force h m t = ok (.Need q)
   | .done (.Found _ w,_) => w = v ∧ i = n
@@ -72,10 +95,11 @@ def AtWrites (m : eval.outcome.Memo) (n : Nat) (z : AtCursor)
       GraphRoom u.val.length placeBytes ∧ Appended u rt w)
 
 def AtBound (n : Nat) (z : AtCursor) :=
-  z.2.2.2.1.val.length ≤ z.2.2.2.2.val ∧ z.2.2.2.2.val ≤ n
+  z.2.2.2.1.val.length ≤ z.2.2.2.2.val ∧ z.2.2.2.2.val ≤ n ∧
+  z.1.cells.val.length ≤ visitCells + 1 + 2*z.2.2.2.2.val
 
 def FoundBound (n : Nat) (r : eval.given.InstanceAt × eval.heap.Heap) :=
-  match r.1 with
+  r.2.cells.val.length ≤ visitCells + 2 + 2*n ∧ match r.1 with
   | .Need _ => True
   | .Found _ v => v.val.length ≤ n ∧ GraphRoom v.val.length placeBytes
 
@@ -87,30 +111,33 @@ theorem atWrites {ctx m segs z r} (size : (segs : alloc.vec.Vec eval.heap.Seg).v
       | .cont next => AtBound segs.val.length next
       | .done y => FoundBound segs.val.length y := by
   obtain ⟨h,a,p,v,i⟩ := z
-  obtain ⟨len,le⟩ := bound
-  dsimp only at len le
+  obtain ⟨len,le,cells⟩ := bound
+  dsimp only at len le cells
+  have cap : h.cells.val.length + 3 ≤ 2^55 := by unfold visitCells at cells; omega
   have room := requestRoom (len.trans (le.trans size)) (show placeBytes ≤ 40 by decide)
   dsimp only [AtWrites]
   dsimp only [atBody,instance_at_loop0.body] at body
   split at body
   case isFalse =>
     cases Result.ok_injective body
-    exact ⟨⟨len,le,room,rfl,by scalar_tac⟩,len.trans le,room⟩
+    exact ⟨⟨rfl,len,le,room,rfl,by scalar_tac⟩,by dsimp only; omega,len.trans le,room⟩
   have lt : i.val < segs.val.length := by scalar_tac
   obtain ⟨seg,-,body⟩ := (bind_eq_ok ..).mp body
   cases seg with
   | Position => simp at body
-  | Application =>
+  | Application n =>
     obtain ⟨d,-,body⟩ := (bind_eq_ok ..).mp body
     obtain ⟨(⟨⟩|⟨⟨owner,e⟩⟩),-,body⟩ := (bind_eq_ok ..).mp body
     · simp at body
-    obtain ⟨⟨frame,h1⟩,-,body⟩ := (bind_eq_ok ..).mp body
+    obtain ⟨⟨frame,h1⟩,mk,body⟩ := (bind_eq_ok ..).mp body
+    have one := rootBound mk
+    have root := rootWrite mk (by omega)
     simp only [Std.uncurry_apply_pair] at body
     obtain ⟨opt,get,body⟩ := (bind_eq_ok ..).mp body
     cases opt with
     | none =>
       cases Result.ok_injective body
-      exact ⟨⟨len,le,room,.inl get⟩,True.intro⟩
+      exact ⟨⟨⟨_,_,root⟩,len,le,room,.inl get⟩,by dsimp only; omega,True.intro⟩
     | some o =>
       cases o with
       | Violation => simp at body
@@ -118,17 +145,18 @@ theorem atWrites {ctx m segs z r} (size : (segs : alloc.vec.Vec eval.heap.Seg).v
         obtain ⟨(⟨⟩|⟨a'⟩),-,body⟩ := (bind_eq_ok ..).mp body
         · simp at body
         obtain ⟨w,push,body⟩ := (bind_eq_ok ..).mp body
-        obtain ⟨⟨path,h2⟩,-,body⟩ := (bind_eq_ok ..).mp body
+        obtain ⟨⟨path,h2⟩,extend,body⟩ := (bind_eq_ok ..).mp body
+        obtain ⟨paid,two⟩ := pathWrite extend (by omega)
         simp only [Std.uncurry_apply_pair] at body
         obtain ⟨key,-,body⟩ := (bind_eq_ok ..).mp body
         obtain ⟨⟨⟩,-,body⟩ := (bind_eq_ok ..).mp body
         obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
         cases Result.ok_injective body
         have next : j.val = i.val+1 := by simpa using (usize_add_eq_ok.mp inc).2
-        refine ⟨⟨len,le,room,.inl ⟨next,_,push⟩⟩,?_⟩
+        refine ⟨⟨.inl ⟨_,_,_,_,root,paid⟩,len,le,room,.inl ⟨next,_,push⟩⟩,?_⟩
         simp only [AtBound,Replay.vec_push_ok_val push,List.length_append,List.length_singleton]
         omega
-  | Label =>
+  | Label l =>
     obtain ⟨pos,add,body⟩ := (bind_eq_ok ..).mp body
     obtain ⟨⟨⟩,test,body⟩ := (bind_eq_ok ..).mp body
     have chk := (massert_ok _).mp test
@@ -141,13 +169,15 @@ theorem atWrites {ctx m segs z r} (size : (segs : alloc.vec.Vec eval.heap.Seg).v
     obtain ⟨d,-,body⟩ := (bind_eq_ok ..).mp body
     obtain ⟨(⟨⟩|⟨member⟩),-,body⟩ := (bind_eq_ok ..).mp body
     · simp at body
-    obtain ⟨⟨mp,h1⟩,-,body⟩ := (bind_eq_ok ..).mp body
+    obtain ⟨⟨mp,h1⟩,mk,body⟩ := (bind_eq_ok ..).mp body
+    have one := memberBound mk
+    have root := (memberPlaceWrite mk (by omega)).2
     simp only [Std.uncurry_apply_pair] at body
     obtain ⟨opt,get,body⟩ := (bind_eq_ok ..).mp body
     cases opt with
     | none =>
       cases Result.ok_injective body
-      exact ⟨⟨len,le,room,.inl get⟩,True.intro⟩
+      exact ⟨⟨⟨_,_,root⟩,len,le,room,.inl get⟩,by dsimp only; omega,True.intro⟩
     | some o =>
       cases o with
       | Violation => simp at body
@@ -162,7 +192,7 @@ theorem atWrites {ctx m segs z r} (size : (segs : alloc.vec.Vec eval.heap.Seg).v
         cases force with
         | Need =>
           cases Result.ok_injective body
-          exact ⟨⟨len,le,room,.inr ⟨t,run⟩⟩,True.intro⟩
+          exact ⟨⟨⟨_,_,root⟩,len,le,room,.inr ⟨t,run⟩⟩,by dsimp only; omega,True.intro⟩
         | Got rt out =>
           cases out with
           | Violation => simp at body
@@ -171,9 +201,11 @@ theorem atWrites {ctx m segs z r} (size : (segs : alloc.vec.Vec eval.heap.Seg).v
             · simp at body
             obtain ⟨u,push,body⟩ := (bind_eq_ok ..).mp body
             obtain ⟨w,copy,body⟩ := (bind_eq_ok ..).mp body
-            obtain ⟨⟨b,h2⟩,-,body⟩ := (bind_eq_ok ..).mp body
+            obtain ⟨⟨b,h2⟩,label,body⟩ := (bind_eq_ok ..).mp body
+            obtain ⟨paid,two⟩ := pathWrite label (by omega)
             simp only [Std.uncurry_apply_pair] at body
-            obtain ⟨⟨c,h3⟩,-,body⟩ := (bind_eq_ok ..).mp body
+            obtain ⟨⟨c,h3⟩,position,body⟩ := (bind_eq_ok ..).mp body
+            obtain ⟨paidPos,three⟩ := pathWrite position (by omega)
             simp only [Std.uncurry_apply_pair] at body
             obtain ⟨key,-,body⟩ := (bind_eq_ok ..).mp body
             obtain ⟨⟨⟩,-,body⟩ := (bind_eq_ok ..).mp body
@@ -183,7 +215,7 @@ theorem atWrites {ctx m segs z r} (size : (segs : alloc.vec.Vec eval.heap.Seg).v
             have short := forcedLength run
             have mid : u.val.length = v.val.length+1 := by simp [Replay.vec_push_ok_val push]
             have path := appended (by omega) copy
-            refine ⟨⟨len,le,room,.inr ⟨next,h1,t,rt,_,mp,u,run,short,rawRoom (by omega) (by decide),
+            refine ⟨⟨.inr ⟨_,_,_,_,_,_,root,paid,paidPos⟩,len,le,room,.inr ⟨next,h1,t,rt,_,mp,u,run,short,rawRoom (by omega) (by decide),
               push,requestRoom (by omega) (by decide),path⟩⟩,?_⟩
             have := path.2.1
             dsimp only [AtBound]
@@ -197,14 +229,17 @@ def InstancePath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome
     FoundBound n r
 
 theorem instancePath {nodes ctx h m q k r} (wf : WfHeap nodes h) (rep : PathRep h (q : Usize).val k)
-    (le : k.length ≤ 2^32) (call : instance_at ctx h m q = ok r) : InstancePath ctx h m q k.length r := by
+    (cells : h.cells.val.length ≤ visitCells) (le : k.length ≤ 2^32) (call : instance_at ctx h m q = ok r) : InstancePath ctx h m q k.length r := by
   obtain ⟨v,read,space,rel⟩ := spec_imp_exists (segmentSpaceBound wf rep (.inr le))
   unfold instance_at at call
   rw [read,bind_ok] at call
   obtain ⟨⟨a,h1⟩,make,call⟩ := (bind_eq_ok ..).mp call
   refine ⟨v,a,h1,space,rel.length_eq,make,?_⟩
   rw [← rel.length_eq] at le ⊢
+  have upper := make
+  unfold eval.cells.make_instance at upper
+  have count := internUpper upper
   exact historyOfCall (AtBound v.val.length) (FoundBound v.val.length)
-    call (by simp [AtBound]) (fun _ valid r eq => by cases r <;> exact atWrites le valid eq)
+    call (by simp [AtBound]; omega) (fun _ valid r eq => by cases r <;> exact atWrites le valid eq)
 
 end Lemma.Machine.GlobalBytes

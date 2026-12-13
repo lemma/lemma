@@ -37,7 +37,7 @@ def MergeRun : MergeCheck := fun cur idx add out last =>
   ∃ ps, List.length ps ≤ 2^55 ∧ IndexOk cur.val idx ∧ ReadsAll ps cur.val ∧ ReadsAll ps add.val
 
 def ListRun : ListCheck := fun W h s l lists V hv out =>
-  W.list_read h s l lists = ok (V,hv,out) ∧ SmallReads out
+  W.list_read h s l lists = ok (V,hv,out) ∧ hv.cells.val.length ≤ 2^55 ∧ SmallReads out
 
 abbrev KeyAppCursor := WTup (eval.heap.Heap × Children × KeyTable × Option eval.outcome.Place × Usize)
 abbrev KeyAppEnd := WTup (eval.heap.Heap × Children × Option eval.outcome.Place)

@@ -36,7 +36,7 @@ def MissingTurn (ms : eval.query.machine.Musts) (l : Usize) (js : alloc.vec.Vec 
     | .cont y =>
       let (V,hv,out,_) := y
       ∃ u lack, js.val[i.val]? = some u ∧ ms.member_lacks W h u l = ok (lack,V,hv) ∧
-        match lack with
+        GlobalBytes.MemberProbe W.ctx h u l ∧ match lack with
         | none => out = v
         | some q => v.push q = ok out
 
@@ -112,7 +112,7 @@ theorem lacks_loop_specL {Ask : List Key → Place → Prop}
         fun σ hσ => memIn_le (k := k.val + 1) (by omega) ((memIn_succ hJk σ).mpr (Or.inr hσ))
       refine spec_bind (with_call (member_lacks_specL hwe hc hens hst.stateL hms hJ1 hl
         (fun σ hσ => hAsk T1 hst.tpre hst.state.run σ (hmemJ σ hσ)) (fun σ hσ => (hU σ (hmemJ σ hσ)).imp fun _ => Lists.frameMono hst.ext))) ?_
-      rintro ⟨lk, W2, heap2⟩ ⟨lack,ps2, T2, hst2, hms2, hnone, hsome⟩
+      rintro ⟨lk, W2, heap2⟩ ⟨lack,paid,ps2, T2, hst2, hms2, hnone, hsome⟩
       dsimp only at hst2 hms2 hnone hsome
       have hst02 := hst.trans hst2
       obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
@@ -122,7 +122,7 @@ theorem lacks_loop_specL {Ask : List Key → Place → Prop}
         show (Std.bind (ok missing) (fun m1 => Std.bind (k + 1#usize)
           (fun k2 => ok (cont (W2, heap2, m1, k2))))) ⦃ _ ⦄
         rw [bind_ok, hk1, bind_ok, spec_ok]
-        refine ⟨⟨room,u,_,hu,lack,rfl⟩,⟨ps2, T2, by show k1.val ≤ _; omega, hst02, hms2,
+        refine ⟨⟨room,u,_,hu,lack,paid,rfl⟩,⟨ps2, T2, by show k1.val ≤ _; omega, hst02, hms2,
           by show missing.val.length ≤ k1.val; omega,
           fun y hy => getErrAt_mono hst2.toMStep (fun _ h => FinishedCanon.keep h hst2.keeps) (herr y hy), fun he σ hσ => ?_⟩, by dsimp only; omega⟩
         rw [hk1'] at hσ
@@ -138,7 +138,7 @@ theorem lacks_loop_specL {Ask : List Key → Place → Prop}
         show (Std.bind (alloc.vec.Vec.push missing y) (fun m1 => Std.bind (k + 1#usize)
           (fun k2 => ok (cont (W2, heap2, m1, k2))))) ⦃ _ ⦄
         rw [hm1, bind_ok, hk1, bind_ok, spec_ok]
-        refine ⟨⟨room,u,_,hu,lack,hm1⟩,⟨ps2, T2, by show k1.val ≤ _; omega, hst02, hms2,
+        refine ⟨⟨room,u,_,hu,lack,paid,hm1⟩,⟨ps2, T2, by show k1.val ≤ _; omega, hst02, hms2,
           by show m1.val.length ≤ k1.val; rw [hm1v]; simp; omega,
           fun y' hy' => ?_, fun he => ?_⟩, by dsimp only; omega⟩
         · rw [hm1v] at hy'

@@ -144,7 +144,7 @@ theorem row_step_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
       have hnl3 : next.val.length ≤ heap3.cells.val.length := hnl.trans hext13.1.length_le
       have paidList (plan : P.queryRoom A N ≤ roomCap) :
           ListRun W1 heap1 y l lists1 W2 heap2 lists2 :=
-        ⟨listCall,ps2,(walkCounts plan hf hS2.wl hS2.stp.wf).2,hls2⟩
+        ⟨listCall,(walkCounts plan hf hS2.wl hS2.stp.wf).1,ps2,(walkCounts plan hf hS2.wl hS2.stp.wf).2,hls2⟩
       cases r1 with
       | Err q =>
         rw [branch_err', bind_ok]

@@ -444,6 +444,9 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     (by have := Nat.mul_le_mul_right (elemCost v + 1) hkK; rw [Nat.succ_mul] at this; omega)
   rw [Nat.add_assoc, ← Nat.succ_mul] at hlab
   have hcsb' : CellsSmall hb := hcsb (hga.2.2.2 hcsk)
+  have writes (plan : P.queryRoom A N ≤ roomCap) :=
+    (Machine.GlobalBytes.elementAt (p := pi) elementCall e1 placeCall).paid hwk h64
+      (ledgerBytes hf hlab hwb hcsb' plan)
   have hcpU : condPlace c.π c.c c.ts[k] k ∈ U.places :=
     hU _ ⟨k, c.ts[k], List.getElem?_eq_getElem hkl, by omega, Or.inl rfl⟩
   step with with_call (rep_source_L E h64 hf hwe hwb hcsb' hlab hcp hcpU hroom)
@@ -457,7 +460,7 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     obtain ⟨rfl, hu⟩ := herr3 _ rfl
     rw [branch_err', bind_ok]
     simp only [from_residual_err', bind_ok, spec_ok]
-    exact ⟨fun _ _ _ => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,condCall,rfl⟩⟩,
+    exact ⟨fun plan _ _ => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,writes plan,condCall,rfl⟩⟩,
       cond_err_L h hkl hkK seen3 hS03 hcs3 hl3 (heapExtends_place hS3.1.ext hcp) hu (Or.inl rfl)⟩
   | Ok val =>
     obtain ⟨a, hra, hFa⟩ := hok3 val rfl
@@ -476,7 +479,7 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       dsimp only
       refine spec_mono (cond_push_L h64 h hkl hkK hsmall seen3 hS03 hcs3 hl3 ht3 hra hFa
         (fun _ σ hσ => by rw [hτ] at hσ; cases hσ) ?_) (fun out ⟨pushed,post⟩ =>
-          ⟨fun plan B fund => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,condCall,
+          ⟨fun plan B fund => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,writes plan,condCall,
           ⟨condCall,rc,recallCall,same,fund.copy (child plan)⟩,.inl ⟨pending,pushed⟩⟩⟩,post⟩)
       rw [hτ]; simp [forcedB]
     | pending ex Ψ =>
@@ -490,7 +493,7 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
         simp only [hmf, Bool.false_eq_true, ↓reduceIte]
         refine spec_mono (cond_push_L h64 h hkl hkK hsmall seen3 hS03 hcs3 hl3 ht3 hra hFa
           (fun hb => absurd hb hmt) ?_) (fun out ⟨pushed,post⟩ =>
-          ⟨fun plan B fund => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,condCall,
+          ⟨fun plan B fund => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,writes plan,condCall,
           ⟨condCall,rc,recallCall,same,fund.copy (child plan)⟩,.inr ⟨pp,pending,.inl ⟨may.trans (congrArg ok hmf),pushed⟩⟩⟩⟩,post⟩)
         simp [hmf]
       simp only [hmt, ↓reduceIte]
@@ -516,7 +519,7 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
         obtain ⟨rfl, hu⟩ := herr4 _ rfl
         rw [branch_err', bind_ok]
         simp only [from_residual_err', bind_ok, spec_ok]
-        exact ⟨fun plan B fund => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,condCall,
+        exact ⟨fun plan B fund => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,writes plan,condCall,
           ⟨condCall,rc,recallCall,same,fund.copy (child plan)⟩,.inr ⟨e,pending,
             .inr ⟨_,_,_,may.trans (congrArg ok hmt),forcedCall,rfl⟩⟩⟩⟩,
           cond_err_L h hkl hkK seen4 hS04 hcs4 hl4
@@ -534,7 +537,7 @@ theorem cond_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
             rw [hτ] at hσ
             cases hσ
             exact ⟨a1, hFa1⟩) ?_) (fun out ⟨pushed,post⟩ =>
-          ⟨fun plan B fund => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,condCall,
+          ⟨fun plan B fund => ⟨space,.inr ⟨_,_,_,_,_,_,_,_,elementCall,e1,placeCall,writes plan,condCall,
           ⟨condCall,rc,recallCall,same,fund.copy (child plan)⟩,.inr ⟨pp,pending,
             .inr ⟨_,_,_,may.trans (congrArg ok hmt),forcedCall,
               ⟨forcedCall,rc2,recall2,same2,fund.copy (child2 plan)⟩,b,empty,pushed⟩⟩⟩⟩,post⟩)

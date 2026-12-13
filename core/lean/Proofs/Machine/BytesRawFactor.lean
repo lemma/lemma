@@ -21,7 +21,7 @@ def PendingPush (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.
   | .Need q => r = core.result.Result.Err q
   | .Found i v => ∃ d member mp hv x, eval.cells.instance_definition h i = ok d ∧
       ctx.member d label = ok (some member) ∧ eval.cells.member_place h i label member.expr = ok (mp,hv) ∧
-      eval.reads.get m mp = ok x ∧
+      MemberPlaceWrite h i label member.expr mp hv ∧ eval.reads.get m mp = ok x ∧
       match x with
       | none => r = core.result.Result.Err mp
       | some o => ∃ w, v.push mp = ok w ∧ r = core.result.Result.Ok (w,o) ∧
@@ -34,7 +34,10 @@ def FactorWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.M
   | .Wrong => ∃ o, r = core.result.Result.Ok (alloc.vec.Vec.new _,o) ∧ TypeSpace sup.ty ∧ TypeCopy sup.ty ∧
       RaisePath ctx h sup.frame (.Shape sup.ty) o hv
   | .Made => path_read ctx h m q cls = ok (r,hv) ∧ ∃ ia,
-      instance_at ctx h m q = ok ia ∧ InstancePath ctx h m q n ia
+      instance_at ctx h m q = ok ia ∧ InstancePath ctx h m q n ia ∧
+      match ia.1 with
+      | .Need p => hv = ia.2 ∧ r = .Err p
+      | .Found i reads => ∃ id, DraftCall ia.2 (.Inst i) id hv ∧ r = .Ok (reads,.Val id)
   | .Pending b l => path_read ctx h m q cls = ok (r,hv) ∧ ∃ ia h1 k,
       instance_at ctx h m b = ok (ia,h1) ∧ InstancePath ctx h m b k (ia,h1) ∧
       k+2 ≤ n ∧ PendingPush ctx h1 m l ia n r
@@ -66,16 +69,33 @@ theorem factorWork (H : AmHyps) {ctx h c L m es q s k r hv Φ I l T}
   | Made =>
     refine ⟨call,?_⟩
     simp only [path_read] at call
-    obtain ⟨ia,get,-⟩ := (bind_eq_ok ..).mp call
-    exact ⟨ia,get,instancePath wf rep le get⟩
+    obtain ⟨⟨ia,h2⟩,get,call⟩ := (bind_eq_ok ..).mp call
+    have path := instancePath wf rep cells le get
+    refine ⟨_,get,path,?_⟩
+    simp only [Std.uncurry_apply_pair] at call
+    cases ia with
+    | Need => cases Result.ok_injective call; exact ⟨rfl,rfl⟩
+    | Found i reads =>
+      obtain ⟨⟨id,last⟩,make,call⟩ := (bind_eq_ok ..).mp call
+      cases Result.ok_injective call
+      obtain ⟨_,_,_,-,-,-,-,count,-⟩ := path
+      dsimp only at count
+      unfold visitCells at count
+      unfold eval.cells.value_inst at make
+      refine ⟨id,scalarDraft make (by have := internUpper make; omega) ?_,rfl⟩
+      intro before c placed step
+      cases Result.ok_injective step
+      rfl
   | Pending b l =>
     obtain ⟨pre,label,j,rest,prefixRep,-,split,-⟩ := cr
     have short : pre.length + 2 ≤ k.length := by simp [split,Nat.add_assoc]
     refine ⟨call,?_⟩
     simp only [path_read] at call
     obtain ⟨⟨ia,h2⟩,get,call⟩ := (bind_eq_ok ..).mp call
-    have path := instancePath wf prefixRep (by omega) get
+    have path := instancePath wf prefixRep cells (by omega) get
     refine ⟨ia,h2,pre.length,get,path,short,?_⟩
+    obtain ⟨_,_,_,-,-,-,-,count,found⟩ := path
+    dsimp only at count
     simp only [Std.uncurry_apply_pair] at call
     cases ia with
     | Need => cases Result.ok_injective call; rfl
@@ -88,13 +108,13 @@ theorem factorWork (H : AmHyps) {ctx h c L m es q s k r hv Φ I l T}
       obtain ⟨⟨mp,h3⟩,make,call⟩ := (bind_eq_ok ..).mp call
       simp only [Std.uncurry_apply_pair] at call
       obtain ⟨opt,lookup,call⟩ := (bind_eq_ok ..).mp call
-      refine ⟨d,member,mp,h3,opt,defn,mem,make,lookup,?_⟩
+      refine ⟨d,member,mp,h3,opt,defn,mem,make,
+        memberPlaceWrite make (by have := memberBound make; unfold visitCells at count; omega),lookup,?_⟩
       cases opt with
       | none => cases Result.ok_injective call; rfl
       | some o =>
         obtain ⟨w,push,call⟩ := (bind_eq_ok ..).mp call
         cases Result.ok_injective call
-        obtain ⟨_,_,_,-,-,-,-,found⟩ := path
         have prev : v.val.length ≤ pre.length := found.1
         have len : w.val.length = v.val.length+1 := by simp [Replay.vec_push_ok_val push]
         exact ⟨w,push,rfl,len,by omega,requestRoom (by omega) (by decide)⟩

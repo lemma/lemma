@@ -25,6 +25,16 @@ def OperandWork (C : RuleBuffers) (W : RawWorld) (h : eval.heap.Heap)
     | .Err e => q = (.Err e,V,hv,el)
     | .Ok r => RepRead C W h lp V hv r ∧ run V hv r
 
+abbrev MemberCursorAt := RawWorld × eval.heap.Heap × RawElems × Usize
+abbrev memberElemStep (ctx : eval.context.Ctx) (d : IdSet) (l : Usize) (js : alloc.vec.Vec Usize) :=
+  fun (W,h,el,k) => eval.query.world.World.member_elements_loop.body d ctx.program.exprs.nodes
+    ctx.program.exprs.slots ctx.program.definitions ctx.program.measures ctx.program.root
+    ctx.annotations ctx.tables ctx.request l js W h el k
+
+def MemberSelection (ctx : eval.context.Ctx) (l : Usize) (js : alloc.vec.Vec Usize)
+    (z : MemberCursorAt) :=
+  js.val.length ≤ z.2.2.2.val ∨ ∃ u, js.val[z.2.2.2.val]? = some u ∧ Machine.GlobalBytes.MemberProbe ctx z.2.1 u l
+
 def MemberBuffers (C : RuleBuffers) (W : RawWorld) (h : eval.heap.Heap)
     (p : eval.outcome.Place) (d : IdSet) (el : RawElems) (q : ElemAnswer) :=
   ∃ n, W.ctx.program.exprs.nodes.val[p.expr.val]? = some n ∧
@@ -34,7 +44,9 @@ def MemberBuffers (C : RuleBuffers) (W : RawWorld) (h : eval.heap.Heap)
         ∃ js, eval.query.world.insts_of hv r = ok js ∧ C.vector js.val.length 8 ∧
           V.member_elements_loop hv d el W.ctx.program.exprs.nodes W.ctx.program.exprs.slots
             W.ctx.program.definitions W.ctx.program.measures W.ctx.program.root W.ctx.annotations
-            W.ctx.tables W.ctx.request u js 0#usize = ok q
+            W.ctx.tables W.ctx.request u js 0#usize = ok q ∧
+          Machine.History (memberElemStep W.ctx d u js) (fun z _ => MemberSelection W.ctx u js z)
+            (V,hv,el,0#usize) q
 
 def PickedBuffers (C : RuleBuffers) (W : RawWorld) (h : eval.heap.Heap)
     (p : eval.outcome.Place) (el : RawElems) (q : ElemAnswer) :=
@@ -48,6 +60,17 @@ def PickedBuffers (C : RuleBuffers) (W : RawWorld) (h : eval.heap.Heap)
             if active then V.picked_elements_loop hv el rc.elems 0#usize = ok q
             else q = (.Ok (),V,hv,el)
 
+abbrev EndCursor := RawWorld × eval.heap.Heap × RawElems × Usize
+abbrev endStep (first : Bool) (ls : alloc.vec.Vec Usize) :=
+  fun (v,h,a,k) => endBody first ls v h a k
+
+/-- Selection happens before pending_place and recall, including a blocked recall. -/
+def EndSelection (first : Bool) (ls : alloc.vec.Vec Usize) (z : EndCursor) : Prop :=
+  ls.val.length ≤ z.2.2.2.val ∨ ∃ v n, ls.val[z.2.2.2.val]? = some v ∧
+    eval.cells.list_len z.2.1 v = ok (some n) ∧
+    (n.val = 0 ∨ ∃ i t hv, endIdx first n = ok i ∧
+      Machine.GlobalBytes.ElementWrites z.2.1 v i t hv)
+
 def EndBuffers (C : RuleBuffers) (W : RawWorld) (h : eval.heap.Heap)
     (p : eval.outcome.Place) (el : RawElems) (q : ElemAnswer) :=
   ∃ n, W.ctx.program.exprs.nodes.val[p.expr.val]? = some n ∧
@@ -55,7 +78,8 @@ def EndBuffers (C : RuleBuffers) (W : RawWorld) (h : eval.heap.Heap)
     | none => q = (.Ok (),W,h,el)
     | some (l,first) => OperandWork C W h {p with expr := l} el q fun V hv r =>
         ∃ ls, eval.query.world.lists_of r = ok ls ∧ C.vector ls.val.length 8 ∧
-          loop (fun (v,hv,a,k) => endBody first ls v hv a k) (V,hv,el,0#usize) = ok q
+          loop (endStep first ls) (V,hv,el,0#usize) = ok q ∧
+          Machine.History (endStep first ls) (fun z _ => EndSelection first ls z) (V,hv,el,0#usize) q
 
 def FindBuffers (C : RuleBuffers) (W : RawWorld) (h : eval.heap.Heap)
     (p : eval.outcome.Place) (el : RawElems) (q : ElemAnswer) :=

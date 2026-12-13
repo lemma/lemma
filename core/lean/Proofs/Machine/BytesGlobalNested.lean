@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesStoreRun
 public import Proofs.Machine.BytesGraphFinish
 public import Proofs.Query.GlobalAttempts
 
@@ -149,39 +150,70 @@ theorem insertGrowth {p r} (call : W.insert_id p s = ok r) : Inserts s.index r.2
   cases Result.ok_injective call
   exact single ins
 
-theorem sizeGrowth {site units r} (call : W.own_sizes h i site units s = ok r) :
-    Inserts s.index r.2.2.index := by
+inductive SizeFrames (h : eval.heap.Heap) (i sd : Usize) (units : TourUnits) :
+    Usize → eval.heap.Heap → Prop where
+  | start : SizeFrames h i sd units 0#usize h
+  | skip {k j x a m u} : SizeFrames h i sd units k x →
+      units.index_usize k = ok (a,m,u) → a ≠ sd → k + 1#usize = ok j → SizeFrames h i sd units j x
+  | write {k j x y f m u} : SizeFrames h i sd units k x →
+      units.index_usize k = ok (sd,m,u) → DraftCall x (.FrameRoot i none) f y →
+      k + 1#usize = ok j → SizeFrames h i sd units j y
+
+def OwnFrames (h : eval.heap.Heap) (i : Usize) (site : Option Usize) (units : TourUnits)
+    (hv : eval.heap.Heap) :=
+  match site with
+  | none => hv = h
+  | some sd => ∃ j, ¬ j < units.len ∧ SizeFrames h i sd units j hv
+
+theorem sizeGrowth {site units r} (call : W.own_sizes h i site units s = ok r)
+    (cap : r.2.1.cells.val.length ≤ 2^55) :
+    Inserts s.index r.2.2.index ∧ OwnFrames h i site units r.2.1 := by
   unfold eval.query.world.World.own_sizes at call
-  split at call
-  · cases Result.ok_injective call
-    exact .refl
-  unfold eval.query.world.World.site_sizes at call
-  obtain ⟨last,path,call⟩ := (bind_eq_ok ..).mp call
-  cases Result.ok_injective call
-  unfold eval.query.world.World.site_sizes_loop at path
-  refine QueryCanon.loop_ok_inv
-    (fun z => Inserts s.index z.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.index)
-    (fun z => Inserts s.index z.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.index) ?_ .refl path
-  intro cur prev t eq
-  simp only [eval.query.world.World.site_sizes_loop.body] at eq
-  split at eq
-  · obtain ⟨⟨a,b,c⟩,-,eq⟩ := (bind_eq_ok ..).mp eq
-    obtain ⟨next,step,eq⟩ := (bind_eq_ok ..).mp eq
-    obtain ⟨j,-,eq⟩ := (bind_eq_ok ..).mp eq
-    cases Result.ok_injective eq
-    split at step
-    · obtain ⟨⟨X,hx,mine⟩,ins,step⟩ := (bind_eq_ok ..).mp step
-      cases Result.ok_injective step
-      unfold eval.query.world.World.insert_size at ins
-      obtain ⟨frame,-,ins⟩ := (bind_eq_ok ..).mp ins
-      obtain ⟨expr,-,ins⟩ := (bind_eq_ok ..).mp ins
-      obtain ⟨⟨Y,out⟩,push,ins⟩ := (bind_eq_ok ..).mp ins
-      cases Result.ok_injective ins
-      exact prev.trans (insertGrowth push)
-    · cases Result.ok_injective step
-      exact prev
-  · cases Result.ok_injective eq
-    exact prev
+  cases site with
+  | none =>
+    cases Result.ok_injective call
+    exact ⟨.refl,rfl⟩
+  | some sd =>
+    unfold eval.query.world.World.site_sizes at call
+    obtain ⟨last,path,call⟩ := (bind_eq_ok ..).mp call
+    cases Result.ok_injective call
+    unfold eval.query.world.World.site_sizes_loop at path
+    revert cap
+    refine QueryCanon.loop_ok_inv
+      (fun z => z.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.cells.val.length ≤ 2^55 →
+        Inserts s.index z.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.index ∧ SizeFrames h i sd units z.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 z.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
+      (fun z => z.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.cells.val.length ≤ 2^55 →
+        Inserts s.index z.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.index ∧ OwnFrames h i (some sd) units z.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
+      ?_ (fun _ => ⟨.refl,.start⟩) path
+    intro cur prev t eq
+    simp only [eval.query.world.World.site_sizes_loop.body] at eq
+    split at eq
+    · obtain ⟨⟨a,b,c⟩,slot,eq⟩ := (bind_eq_ok ..).mp eq
+      obtain ⟨next,step,eq⟩ := (bind_eq_ok ..).mp eq
+      obtain ⟨j,inc,eq⟩ := (bind_eq_ok ..).mp eq
+      cases Result.ok_injective eq
+      split at step
+      · rename_i same
+        subst a
+        obtain ⟨⟨X,hx,mine⟩,ins,step⟩ := (bind_eq_ok ..).mp step
+        cases Result.ok_injective step
+        unfold eval.query.world.World.insert_size at ins
+        obtain ⟨⟨frame,h1⟩,make,ins⟩ := (bind_eq_ok ..).mp ins
+        obtain ⟨expr,-,ins⟩ := (bind_eq_ok ..).mp ins
+        obtain ⟨⟨Y,out⟩,push,ins⟩ := (bind_eq_ok ..).mp ins
+        cases Result.ok_injective ins
+        intro cap
+        have paid := rootWrite make cap
+        obtain ⟨growth,frames⟩ := prev ((Replay.intern_ok_len paid.1).trans cap)
+        exact ⟨growth.trans (insertGrowth push),.write frames slot paid inc⟩
+      · rename_i diff
+        cases Result.ok_injective step
+        intro cap
+        exact ⟨(prev cap).1,.skip (prev cap).2 slot diff inc⟩
+    · rename_i stop
+      cases Result.ok_injective eq
+      intro cap
+      exact ⟨(prev cap).1,_,stop,(prev cap).2⟩
 
 theorem firstGrowth {lead r} (call : W.first_rows h i l lead s = ok r) :
     Inserts s.index r.2.2.2.index := by

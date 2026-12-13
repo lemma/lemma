@@ -27,6 +27,7 @@ inductive SizePrefix (check : IdSet → Prop) (states : Children) (expr : Usize)
   | next {i W h ids x frame hv added mid sid V changed out} :
       SizePrefix check states expr first heap initial i W h ids → states.val[i]? = some x →
       eval.cells.make_frame h x.«instance» none = ok (frame,hv) →
+      Machine.GlobalBytes.DraftCall h (.FrameRoot x.«instance» none) frame hv →
       ids.insert_all x.reads = ok (added,mid) → check mid →
       W.id ⟨frame,expr⟩ = ok (sid,V) → mid.insert sid = ok (changed,out) → check out →
       SizePrefix check states expr first heap initial (i+1) V hv out
@@ -101,16 +102,18 @@ def ListCopy (h : eval.heap.Heap) (step : Rep) (el : RawElems)
     (q : eval.heap.Heap × RawElems) : Prop :=
   ∃ ls, eval.query.world.lists_of step = ok ls ∧
     Machine.GraphRoom ls.val.length 8 ∧
-    eval.query.world.add_list_elements_loop h el ls 0#usize = ok q
+    eval.query.world.add_list_elements_loop h el ls 0#usize = ok q ∧
+    Machine.GlobalBytes.AddedLists h el ls q
 
 theorem listCopy {nodes h step A el q}
     (rep : RepRep nodes h step A) (cells : h.cells.val.length ≤ 2^55)
+    (word : Usize.max = 2^64-1) (wf : WfHeap nodes h) (bytes : HeapBytes q.1)
     (call : eval.query.world.add_list_elements h step el = ok q) :
     ListCopy h step el q := by
   obtain ⟨ls,copy,rel⟩ := spec_imp_exists (QueryLists.lists_of_spec rep)
   unfold eval.query.world.add_list_elements at call
   rw [world_lists_of_eq,copy,bind_ok] at call
-  refine ⟨ls,copy,Machine.graphRoom ?_ (by decide),call⟩
+  refine ⟨ls,copy,Machine.graphRoom ?_ (by decide),call,(Machine.GlobalBytes.addedLists call).paid wf word bytes⟩
   have count := listsOf_length_le rep
   rw [listsOf_eq_repLists] at count
   rw [rel.length_eq]
@@ -123,6 +126,7 @@ def RowsCopy (h : eval.heap.Heap) (step : Rep) (el : RawElems)
 
 theorem rowsCopy {nodes ctx h sup ty step A el q}
     (rep : RepRep nodes h step A) (cells : h.cells.val.length ≤ 2^55)
+    (word : Usize.max = 2^64-1) (wf : WfHeap nodes h) (bytes : HeapBytes q.1)
     (call : eval.query.world.given_rows ctx h sup ty step el = ok q) :
     RowsCopy h step el q := by
   unfold eval.query.world.given_rows at call
@@ -131,7 +135,7 @@ theorem rowsCopy {nodes ctx h sup ty step A el q}
   · obtain ⟨d,_,call⟩ := (bind_eq_ok ..).mp call
     dsimp only at call
     split at call
-    · exact .inr (listCopy rep cells call)
+    · exact .inr (listCopy rep cells word wf bytes call)
     · exact .inl (Result.ok_injective call).symm
   · exact .inl (Result.ok_injective call).symm
 
@@ -166,7 +170,7 @@ def SizedElems (el : RawElems) : Prop :=
   ∃ nodes h E, ThunksOf nodes h el.elems E ∧ h.cells.val.length ≤ 2^55
 
 abbrev GivenRaw := GivenRun RawUnit SmallReads ChildRecord
-  (fun W h p r el q => SupTrace W h p r el q ∧ q.2.1.cells.val.length ≤ 2^55) SizedElems
+  (fun W h p r el q => SupTrace W h p r el q ∧ q.2.1.cells.val.length ≤ 2^55 ∧ HeapBytes q.2.1) SizedElems
 
 /-- The row test borrows the member and request. Its only growing store
 is the heap of the member key. -/

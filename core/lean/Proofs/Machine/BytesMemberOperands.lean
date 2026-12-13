@@ -17,13 +17,24 @@ abbrev memberPlaces (ctx : eval.context.Ctx) (h : eval.heap.Heap) (l : Usize)
   abstract_member_loop1 ctx.program.exprs.nodes ctx.program.exprs.slots ctx.program.definitions
     ctx.program.measures ctx.program.root ctx.annotations ctx.tables ctx.request h l ids freshMore 0#usize
 
+def MemberFrames (ctx : eval.context.Ctx) (h : eval.heap.Heap) (l : Usize)
+    (ids : alloc.vec.Vec Usize) (u : eval.heap.Heap) (ps : ReadVec) :=
+  History (fun (x,v,i) => abstract_member_loop1.body ctx.program.exprs.nodes ctx.program.exprs.slots
+    ctx.program.definitions ctx.program.measures ctx.program.root ctx.annotations ctx.tables
+    ctx.request l ids x v i)
+    (fun z r => match r with
+      | .done y => y = (z.1,z.2.1)
+      | .cont y => ∃ j e p, MemberPlaceWrite z.1 j l e p y.1 ∧ z.2.1.push p = ok y.2.1)
+    (h,freshMore,0#usize) (u,ps)
+
 theorem memberPlacesLength {ctx h l ids u ps} (call : memberPlaces ctx h l ids = ok (u,ps)) :
-    ps.val.length ≤ ids.val.length := by
+    StoreRun h u (MemberFrames ctx h l ids u ps) ∧ ps.val.length ≤ ids.val.length := by
   unfold memberPlaces abstract_member_loop1 at call
-  refine QueryCanon.loop_ok_inv
+  unfold MemberFrames
+  refine StoreRun.history (fun z : eval.heap.Heap × ReadVec × Usize => z.1) Prod.fst
     (fun z : eval.heap.Heap × ReadVec × Usize =>
       z.2.1.val.length ≤ z.2.2.val ∧ z.2.2.val ≤ ids.val.length)
-    (fun z => z.2.val.length ≤ ids.val.length) ?_ ⟨by simp,by simp⟩ call
+    (fun z => z.2.val.length ≤ ids.val.length) call ⟨by simp,by simp⟩ ?_
   rintro ⟨x,v,i⟩ ⟨len,le⟩ r body
   dsimp only [abstract_member_loop1.body] at body
   dsimp only at len le
@@ -38,16 +49,17 @@ theorem memberPlacesLength {ctx h l ids u ps} (call : memberPlaces ctx h l ids =
       cases m with
       | none => exact (fail_not_ok body).elim
       | some entry =>
-        obtain ⟨⟨p,h'⟩,-,body⟩ := (bind_eq_ok ..).mp body
+        obtain ⟨⟨p,h'⟩,make,body⟩ := (bind_eq_ok ..).mp body
         obtain ⟨w,push,body⟩ := (bind_eq_ok ..).mp body
         obtain ⟨k,inc,body⟩ := (bind_eq_ok ..).mp body
         cases Result.ok_injective body
+        refine ⟨(memberStore make).map fun paid => ⟨_,_,p,paid,push⟩,?_⟩
         obtain ⟨z,eq,hk⟩ := usize_add_ok (x := i) (y := 1#usize) (by scalar_tac)
         cases Result.ok_injective (inc.symm.trans eq)
         simp only [Replay.vec_push_ok_val push,List.length_append,List.length_singleton]
         constructor <;> scalar_tac
   · cases Result.ok_injective body
-    exact len.trans le
+    exact ⟨.same rfl,len.trans le⟩
 
 def InstanceCopy (r : Rep) (v : alloc.vec.Vec Usize) : Prop :=
   match r with
@@ -74,7 +86,7 @@ def MemberStorage (nodes : List ir.program.Node) (base : eval.heap.Heap)
   (rr.rep {p with expr := e} = ok none ∧ a = .Err {p with expr := e} ∧ u = h ∧ more = freshMore) ∨
     ∃ r ids ps b, rr.rep {p with expr := e} = ok (some r) ∧ RepSets Retained r ∧
       InstanceCopy r ids ∧ GraphRoom ids.val.length idBytes ∧
-      memberPlaces ctx h l ids = ok (u,ps) ∧ GraphRoom ps.val.length placeBytes ∧
+      memberPlaces ctx h l ids = ok (u,ps) ∧ MemberFrames ctx h l ids u ps ∧ GraphRoom ps.val.length placeBytes ∧
       need_all rr ps.deref freshMore = ok (b,more) ∧ NeedAllStorage rr ps b more ∧
       match b with
       | .Err q => a = .Err q
@@ -87,7 +99,7 @@ def MemberStorage (nodes : List ir.program.Node) (base : eval.heap.Heap)
 theorem memberResult {nodes base ctx h rr p e l a u more}
     (stored : MemberStorage nodes base ctx h rr p e l (.Ok a) u more) :
     (∃ z, RepRep nodes base a.rep z) ∧ a.reads.val.length ≤ 2^56 := by
-  rcases stored with ⟨-,eq,-⟩ | ⟨r,ids,ps,b,-,-,-,-,-,-,-,-,post⟩
+  rcases stored with ⟨-,eq,-⟩ | ⟨r,ids,ps,b,-,-,-,-,-,-,-,-,-,post⟩
   · cases eq
   cases b with
   | Err q => cases post
@@ -102,7 +114,8 @@ theorem memberStorage (word : Usize.max = 2^64-1) {ctx : eval.context.Ctx}
     (link : ReadRepsRep nodes base rr places R)
     (stored : GivenStorage rr)
     (slot : ctx.program.exprs.nodes.val[p.expr.val]? = some (.Project e l ds ty))
-    (call : abstract_member ctx h rr p freshMore = ok (a,u,more)) :
+    (call : abstract_member ctx h rr p freshMore = ok (a,u,more))
+    (start : WfHeap ctx.program.exprs.nodes.val h) (bytes : HeapBytes u) :
     MemberStorage nodes base ctx h rr p e l a u more := by
   unfold abstract_member at call
   rw [s1_node_index ctx p _ slot,bind_ok] at call
@@ -133,20 +146,20 @@ theorem memberStorage (word : Usize.max = 2^64-1) {ctx : eval.context.Ctx}
       obtain ⟨⟨b,vv⟩,scan,call⟩ := (bind_eq_ok ..).mp call
       refine ⟨_,alloc.vec.Vec.new _,ps,b,get,nested,rfl,wideRoomOf ids (by decide),?_⟩
     all_goals
-      have len := memberPlacesLength (ctx := ctx) places
+      obtain ⟨writes,len⟩ := memberPlacesLength (ctx := ctx) places
       have room : GraphRoom ps.val.length placeBytes := wideRoomOf (len.trans ids) (by decide)
       have need := needAllStorage (ps := ps) room scan
       cases b with
       | Err q =>
         simp only [Std.uncurry_apply_pair,branch_err',from_residual_err',bind_ok] at call
         cases Result.ok_injective call
-        exact ⟨places,room,scan,need,rfl⟩
+        exact ⟨places,writes.paid start word bytes,room,scan,need,rfl⟩
       | Ok x =>
         simp only [Std.uncurry_apply_pair,branch_ok',bind_ok,Gathered.into_result] at call
         obtain ⟨g,new,call⟩ := (bind_eq_ok ..).mp call
         obtain ⟨y,loopCall,call⟩ := (bind_eq_ok ..).mp call
         cases Result.ok_injective call
-        exact ⟨places,room,scan,need,g,y,new,madeNew new,loopCall,
+        exact ⟨places,writes.paid start word bytes,room,scan,need,g,y,new,madeNew new,loopCall,
           memberVisits word wf cells link (len.trans ids) new loopCall,rfl⟩
 
 end Lemma.Machine.GlobalBytes

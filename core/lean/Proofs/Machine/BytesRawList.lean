@@ -15,22 +15,6 @@ namespace Lemma.Machine.GlobalBytes
 abbrev missingBody (m : eval.outcome.Memo) (p : eval.outcome.Place) (list : ListAt) (e : Usize)
     (z : eval.heap.Heap × Usize) := first_missing_loop.body m p list e z.1 z.2
 
-def ElementAt (h : eval.heap.Heap) (p : eval.outcome.Place) (v e i j t : Usize)
-    (q : eval.outcome.Place) (hv : eval.heap.Heap) :=
-  ∃ h1, ElementWrites h v i t h1 ∧ i + 1#usize = ok j ∧
-    eval.reads.element_place h1 p.expr p.frame t j e = ok (q,hv) ∧
-    FrameWrite h1 p.frame p.expr t j q.frame hv ∧ q.expr = e
-
-theorem elementAt {h h1 hv v e i j t q} {p : eval.outcome.Place}
-    (elt : eval.cells.element h v i = ok (t,h1)) (inc : i + 1#usize = ok j)
-    (make : eval.reads.element_place h1 p.expr p.frame t j e = ok (q,hv)) :
-    StoreRun h hv (ElementAt h p v e i j t q hv) := by
-  have run := make
-  unfold eval.reads.element_place at run
-  obtain ⟨⟨f,last⟩,frame,run⟩ := (bind_eq_ok ..).mp run
-  cases Result.ok_injective run
-  exact (elementWrites elt).join (frameWrite frame) fun a b => ⟨h1,a,inc,make,b,rfl⟩
-
 def MissingScan (h : eval.heap.Heap) (m : eval.outcome.Memo) (p : eval.outcome.Place)
     (list : ListAt) (e : Usize) (out : Option (eval.outcome.Place × Usize)) (hv : eval.heap.Heap) :=
   History (missingBody m p list e) (fun z r =>

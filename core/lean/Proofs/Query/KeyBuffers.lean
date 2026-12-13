@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesKeyFrames
 public import Proofs.Query.RuleBuffers
 
 /-! A key scan owns a vector of forced instances per thunk. The pending
@@ -31,6 +32,13 @@ inductive InstanceWork (C : RuleBuffers) (W : eval.query.world.World) (h : eval.
       fs.val = js.val.map (fun j => (j,some ⟨f,e⟩)) → C.vector fs.val.length 32 →
       InstanceWork C W h t (.Ok fs,V,hv)
 
+inductive KeyBatches (ctx : eval.context.Ctx) (base : eval.heap.Heap) (fs : RuleInstances) :
+    Nat → eval.heap.Heap → Prop where
+  | start : KeyBatches ctx base fs 0 base
+  | next {h hv k i x n} : KeyBatches ctx base fs k h → fs.val[k]? = some (i,x) →
+      eval.keyed.key_len ctx h i = ok n → Machine.GlobalBytes.KeyFrames ctx h i n.val hv →
+      KeyBatches ctx base fs (k+1) hv
+
 def KeyForce (C : RuleBuffers) (W : eval.query.world.World) (h : eval.heap.Heap) (t : Usize)
     (d : IdSet) (q : RuleKeyAnswer) : Prop :=
   ∃ res V hv, W.forced_insts h t = ok (res,V,hv) ∧ InstanceWork C W h t (res,V,hv) ∧
@@ -44,7 +52,7 @@ def KeyForce (C : RuleBuffers) (W : eval.query.world.World) (h : eval.heap.Heap)
           X.ctx.request X.kind X.rows_limit X.depth_limit X.table X.canon X.swaps X.finished X.waiting
           X.asked X.wanted X.runs X.gives X.classes X.reached X.renamer X.depths X.globals
           X.global_sets hv s W.ctx.program W.ctx.annotations W.ctx.tables W.ctx.request fs 0#usize =
-            ok (sdone q.2.1 q.2.2.1 q.2.2.2)
+            ok (sdone q.2.1 q.2.2.1 q.2.2.2) ∧ KeyBatches W.ctx hv fs fs.val.length q.2.2.1
 
 inductive KeyPrefix (C : RuleBuffers) (items : IdSet) (W : eval.query.world.World)
     (h : eval.heap.Heap) (d : IdSet) : Nat → eval.query.world.World → eval.heap.Heap → IdSet → Prop where

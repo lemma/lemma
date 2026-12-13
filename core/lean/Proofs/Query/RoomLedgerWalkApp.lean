@@ -77,7 +77,8 @@ theorem app_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
     | Err q =>
       simp only [uncurry_apply_pair, branch_err', from_residual_err', bind_ok]
       rw [spec_ok]
-      refine ⟨fun _ => ⟨d,defCall,.inr ⟨owner,e,frame,heap1,lookup,hfr,recallCall⟩⟩, ?_, fun r hr => by cases hr⟩
+      refine ⟨fun plan => ⟨d,defCall,.inr ⟨owner,e,frame,heap1,lookup,
+          ⟨hfr,Machine.GlobalBytes.rootWrite hfr (walkCounts plan hf hS1.wl hS1.stp.wf).1⟩,recallCall⟩⟩, ?_, fun r hr => by cases hr⟩
       obtain ⟨rfl, hu⟩ := herr _ rfl
       refine ⟨ps2, hS1.trans hS2, fun r hr => (by cases hr), fun e' he' => ?_⟩
       injection he' with he'
@@ -108,7 +109,8 @@ theorem app_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
       refine ⟨fun plan => ?_, ?_, fun r hr y hy => ?_⟩
       · have c2 := walkCounts plan hf hS2.wl hS2.stp.wf
         have c4 := walkCounts plan hf hS4.wl hS4.stp.wf
-        exact ⟨d,defCall,.inr ⟨owner,e,frame,heap1,lookup,hfr,val,W2,heap2,base,path,js,pid,
+        exact ⟨d,defCall,.inr ⟨owner,e,frame,heap1,lookup,
+          ⟨hfr,Machine.GlobalBytes.rootWrite hfr (walkCounts plan hf hS1.wl hS1.stp.wf).1⟩,val,W2,heap2,base,path,js,pid,
           recallCall,⟨c2.1,nodes,ps2,a,c2.2,hra,_,source⟩,baseCall,hpush,instances,idCall,loopCall,jsOne,
           hone,fun x hx => ⟨ps4,c4.2,hrs x hx⟩⟩⟩
       rotate_left

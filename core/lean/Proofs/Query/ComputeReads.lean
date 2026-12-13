@@ -90,7 +90,7 @@ structure ReadFunding (P : Program) (A : Annotations) (N : Nat) (C : ReadCosts) 
   operator : ∀ {ctx h dt limit rr p r count}, C.table rr →
     QueryAStep.Dispatch ctx h dt limit rr p count (Hcells P A N) → count ≤ Pid P A N →
     abstract_step ctx h dt limit rr p (alloc.vec.Vec.new _) = ok r →
-    C.operator ctx h dt limit rr p r
+    HeapBytes r.2.1 → C.operator ctx h dt limit rr p r
   plan : P.queryRoom A N ≤ roomCap
   places : ∀ {n}, n ≤ Pid P A N → C.places n
   fresh : ∀ {rr}, ReadReps.new = ok rr → C.table rr

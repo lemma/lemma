@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesKeyFrames
 
 public import Proofs.Query.RustLists2LookCopy
 public import Proofs.Steps.KeyedPlaces
@@ -21,6 +22,8 @@ of an element of `unique` or `index`.
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.QueryLists
+
+open Lemma.Machine.GlobalBytes
 
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Ir Lemma.Ir.RecordJoin
 open Lemma.Link.QueryTable Lemma.Link.QuerySearch Lemma.Link.Lists
@@ -127,15 +130,17 @@ theorem choice_keys_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
     eval.query.astep.lists.choice_of_loop0 heap ctx.program ctx.annotations ctx.tables ctx.request
       inst len (alloc.vec.Vec.new eval.outcome.Place) 0#usize ⦃ x =>
       Grew ctx.program.exprs.nodes.val heap x.1 ps.length ∧
-        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val x.1) x.2.val ps ⦄ := by
+        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val x.1) x.2.val ps ∧
+        (heap.cells.val.length + ps.length ≤ 2^55 → KeyFrames ctx heap inst ps.length x.1) ⦄ := by
   unfold eval.query.astep.lists.choice_of_loop0
   set nodes := ctx.program.exprs.nodes.val with hnodes
   apply loop.spec_decr_nat
     (measure := fun x : eval.heap.Heap × alloc.vec.Vec eval.outcome.Place × Usize =>
       ps.length - x.2.2.val)
     (inv := fun x => x.2.2.val ≤ ps.length ∧ Grew nodes heap x.1 x.2.2.val ∧
-      List.Forall₂ (PlaceRep nodes x.1) x.2.1.val (ps.take x.2.2.val))
-  · rintro ⟨h, keys, m⟩ ⟨hm, hg, hk⟩
+      List.Forall₂ (PlaceRep nodes x.1) x.2.1.val (ps.take x.2.2.val) ∧
+      (heap.cells.val.length + ps.length ≤ 2^55 → KeyFrames ctx heap inst x.2.2.val x.1))
+  · rintro ⟨h, keys, m⟩ ⟨hm, hg, hk, priorKeys⟩
     simp only at hm hg hk ⊢
     unfold eval.query.astep.lists.choice_of_loop0.body
     by_cases hlt : m < len
@@ -156,15 +161,19 @@ theorem choice_keys_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
       step as ⟨m1, hm1⟩
       have hg' : Grew nodes heap h' (m.val + 1) :=
         ⟨heapExtends_trans hg.1 hx, hw', by have := hg.2.2.1; omega, fun _ => hcs'⟩
-      refine ⟨by scalar_tac, by rw [hm1]; exact hg', ?_, by scalar_tac⟩
+      refine ⟨by scalar_tac, by rw [hm1]; exact hg', ?_, ?_, by scalar_tac⟩
+      case refine_2 =>
+        intro cap
+        rw [hm1]
+        exact .next (priorKeys cap) (keyPlaceWrite hkp (by have := hg'.2.2.1; omega))
       rw [hkeys1, hm1, take_succ_of (List.getElem?_eq_getElem hlt')]
       exact List.rel_append (hk.imp fun _ _ hq => placeRep_mono (nodesMono_refl _) hx hq)
         (.cons (hp _ (List.getElem?_eq_getElem hlt')) .nil)
     · simp only [hlt, ↓reduceIte, spec_ok]
       have hin : m.val = ps.length := by scalar_tac
       rw [hin, List.take_length] at hk
-      exact ⟨by rw [← hin]; exact hg, hk⟩
-  · exact ⟨by simp, (Grew.refl hpe.2.2.1).mono (by simp), by simp [alloc.vec.Vec.new]⟩
+      exact ⟨by rw [← hin]; exact hg, hk, by intro cap; rw [← hin]; exact priorKeys cap⟩
+  · exact ⟨by simp, (Grew.refl hpe.2.2.1).mono (by simp), by simp [alloc.vec.Vec.new], fun _ => .start⟩
 
 /-! ## `choice_of` -/
 
@@ -199,13 +208,14 @@ theorem ite_ok_bool (b x : Bool) :
 open Lemma.eval.query.astep.lists
 
 /-- Preserve the actual keys before the ordered copy, including a suspended copy. -/
-def ChoiceSlice (P : Program) (a : At) (h : eval.heap.Heap) (x : Usize) :=
+def ChoiceSlice (P : Program) (a : At) (h : eval.heap.Heap) (x : Usize) (grow : Nat) :=
   eval.cells.instance_of_value h x = ok none ∨
     ∃ i j ps len hv keys ans, eval.cells.instance_of_value h x = ok (some i) ∧
       keyPlaces P j = some ps ∧ eval.keyed.key_len a.ctx h i = ok len ∧ len.val = ps.length ∧
       choice_of_loop0 h a.ctx.program a.ctx.annotations a.ctx.tables a.ctx.request i len
         (alloc.vec.Vec.new _) 0#usize = ok (hv,keys) ∧ keys.val.length = ps.length ∧
-      reps_in_order a.look keys.deref = ok ans
+      reps_in_order a.look keys.deref = ok ans ∧
+      (h.cells.val.length + grow ≤ 2^55 → KeyFrames a.ctx h i ps.length hv)
 
 /-- **`choice_of`** of the value id `x` of a value `u` (lines 738 to 778): when `u` is an instance,
 its key places are made (`keyGrow` cells at most) and looked up in order (`reps_in_order`); `Ok`
@@ -224,7 +234,7 @@ theorem choice_of_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap}
       S.reads.length + ps.length ≤ Usize.max)
     (hpool : S.pool.length < Usize.max) :
     eval.query.astep.lists.choice_of heap atc x run ⦃ r =>
-      ChoiceSlice c.prog atc heap x ∧
+      ChoiceSlice c.prog atc heap x (keyGrow c.prog u) ∧
       Grew atc.ctx.program.exprs.nodes.val heap r.2.1 (keyGrow c.prog u) ∧
       (r.1 = .Ok () → KeyRunRep atc.ctx.program.exprs.nodes.val r.2.1 r.2.2
           (S.add c.prog (fun p => (R p).rep) u) ∧
@@ -248,7 +258,7 @@ theorem choice_of_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap}
       (kd_key_len_spec atc.ctx heap c.prog hpe.1 k I hk (by rw [hkl]; rfl))
     rw [hlen, bind_ok]
     have hlen' : len.val = ps.length := by rw [hkl] at hlenv; simp at hlenv; omega
-    obtain ⟨⟨heap1, keys⟩, hl0, hg, hkeys⟩ := spec_imp_exists
+    obtain ⟨⟨heap1, keys⟩, hl0, hg, hkeys, frames⟩ := spec_imp_exists
       (choice_keys_spec hpe hk hps hlen' hroomH)
     simp only [hl0, bind_ok, Std.uncurry_apply_pair]
     have hw1 := hg.2.1
@@ -256,8 +266,8 @@ theorem choice_of_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap}
     obtain ⟨r0, hr0, herr, hok⟩ := spec_imp_exists
       (reps_in_order_spec hn hw1 hrr1 hsz (v := alloc.vec.Vec.deref keys) (πs := ps)
         (by simpa [alloc.vec.Vec.deref] using hkeys))
-    have slice : ChoiceSlice c.prog atc heap x :=
-      .inr ⟨k,I,ps,len,heap1,keys,r0,ho,hps,hlen,hlen',hl0,hkeys.length_eq,hr0⟩
+    have slice : ChoiceSlice c.prog atc heap x ps.length :=
+      .inr ⟨k,I,ps,len,heap1,keys,r0,ho,hps,hlen,hlen',hl0,hkeys.length_eq,hr0,frames⟩
     rw [hr0, bind_ok]
     cases r0 with
     | Err q =>

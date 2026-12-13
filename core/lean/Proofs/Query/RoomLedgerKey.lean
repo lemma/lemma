@@ -16,6 +16,8 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 
 namespace Lemma.Link.QueryWorld
 
+open Lemma.Machine.GlobalBytes (KeyFrames keyPlaceWrite)
+
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Link.QueryTable
   Lemma.Link.QueryCanon Lemma.Ir.RecordJoin Lemma.Ir.Record Lemma.Link.RoomLedger Lemma.Ir.Room
 
@@ -275,6 +277,7 @@ theorem key_inner_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx :
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.key_reads_loop0_loop0 W heap reads ctx.program ctx.annotations
       ctx.tables ctx.request fs j n 0#usize ⦃ s => ∃ W' heap' reads', s = sdone W' heap' reads' ∧
+        (P.queryRoom A N ≤ roomCap → KeyFrames ctx heap x.1 n.val heap') ∧
         CellsSmall heap' ∧ ∃ ps', ReadSlots nodes W.ctx w wid T (· ∈ kps) ps ps' ∧ ReadStep P A N nodes w wid T W heap ps W' heap' ps' ∧
           ∃ v, v + unheld nodes heap' X ≤ cap ∧
           WL nodes P A N U heapB w wid T (rs ++ [(π, v)]) W' heap' ps' ∧
@@ -285,12 +288,13 @@ theorem key_inner_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx :
   apply loop.spec_decr_nat
     (measure := fun (q : eval.query.world.World × eval.heap.Heap × eval.query.table.IdSet × Usize) =>
       n.val - q.2.2.2.val)
-    (inv := fun q => q.2.2.2.val ≤ n.val ∧ CellsSmall q.2.1 ∧ ∃ ps', ReadSlots nodes W.ctx w wid T (· ∈ kps) ps ps' ∧
+    (inv := fun q => q.2.2.2.val ≤ n.val ∧
+      (P.queryRoom A N ≤ roomCap → KeyFrames ctx heap xi q.2.2.2.val q.2.1) ∧ CellsSmall q.2.1 ∧ ∃ ps', ReadSlots nodes W.ctx w wid T (· ∈ kps) ps ps' ∧
       ReadStep P A N nodes w wid T W heap ps q.1 q.2.1 ps' ∧
       ∃ v, v + unheld nodes q.2.1 X ≤ cap ∧
       WL nodes P A N U heapB w wid T (rs ++ [(π, v)]) q.1 q.2.1 ps' ∧
       PlacesOf ps' q.2.2.1 (fun σ => S0 σ ∨ σ ∈ kps.take q.2.2.2.val))
-  · rintro ⟨W1, heap1, reads1, q⟩ ⟨hq, hcs1, ps1, prior, hS1, v, hv, hl1, hrd1⟩
+  · rintro ⟨W1, heap1, reads1, q⟩ ⟨hq, frames, hcs1, ps1, prior, hS1, v, hv, hl1, hrd1⟩
     dsimp only at hq hS1 hl1 hcs1 hrd1 hv ⊢
     unfold eval.query.world.World.key_reads_loop0_loop0.body
     by_cases hlt : q < n
@@ -340,20 +344,24 @@ theorem key_inner_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx :
       have hq1' : q1.val = q.val + 1 := by simpa using hq1v
       rw [hq1e, bind_ok, spec_ok]
       dsimp only
-      refine ⟨by omega, hcs2, ⟨ps3, growth, (hS1.trans hS2).trans hS3,
+      have advanced : P.queryRoom A N ≤ roomCap → KeyFrames ctx heap xa q1.val heap2 := by
+        intro plan
+        rw [hq1']
+        exact .next (frames plan) (keyPlaceWrite ekp (givenCounts hf hl2 hS2.1.wf plan).1)
+      refine ⟨by omega, advanced, hcs2, ⟨ps3, growth, (hS1.trans hS2).trans hS3,
         _, spent, hl3, ?_⟩, by omega⟩
       rw [hq1', List.take_add_one, List.getElem?_eq_getElem hqk]
       refine placesOf_iff hrd3 (fun σ => ?_)
       simp only [Option.toList_some, List.mem_append, List.mem_singleton]
-      tauto
+      exact or_assoc
     · simp only [hlt, ↓reduceIte, spec_ok]
       have hqe : q.val = kps.length := by
         have : ¬ q.val < n.val := hlt
         omega
       rw [hqe, List.take_length] at hrd1
       subst hctx
-      exact ⟨W1, heap1, reads1, rfl, hcs1, ps1, prior, hS1, v, hv, hl1, hrd1⟩
-  · exact ⟨by simp, hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, u, paid, h, placesOf_iff hS (fun σ => by simp)⟩
+      exact ⟨W1, heap1, reads1, rfl, by rw [hn,← hqe]; exact frames, hcs1, ps1, prior, hS1, v, hv, hl1, hrd1⟩
+  · exact ⟨by simp, fun _ => .start, hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, u, paid, h, placesOf_iff hS (fun σ => by simp)⟩
 
 /-- The forced instance vector uses the same frame account throughout. -/
 theorem key_fs_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx : eval.context.Ctx}
@@ -372,7 +380,8 @@ theorem key_fs_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx : ev
       W.ctx.request W.kind W.rows_limit W.depth_limit W.table W.canon W.swaps W.finished W.waiting
       W.asked W.wanted W.runs W.gives W.classes W.reached W.renamer W.depths W.globals
       W.global_sets heap reads ctx.program ctx.annotations ctx.tables ctx.request fs 0#usize
-      ⦃ s => ∃ W' heap' reads', s = sdone W' heap' reads' ∧ CellsSmall heap' ∧
+      ⦃ s => ∃ W' heap' reads', s = sdone W' heap' reads' ∧
+        (P.queryRoom A N ≤ roomCap → KeyBatches ctx heap fs fs.val.length heap') ∧ CellsSmall heap' ∧
         ∃ ps', ReadSlots nodes W.ctx w wid T (KeysOf nodes w heap fs.val) ps ps' ∧ ReadStep P A N nodes w wid T W heap ps W' heap' ps' ∧
           ∃ v, v + unheld nodes heap' X ≤ cap ∧
           WL nodes P A N U heapB w wid T (rs ++ [(π, v)]) W' heap' ps' ∧
@@ -381,12 +390,13 @@ theorem key_fs_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx : ev
   unfold eval.query.world.World.key_reads_loop0
   apply loop.spec_decr_nat (measure := fun s => fs.val.length - sIdx s)
     (inv := fun s => ∃ W' heap' reads' j, s = stup W' heap' reads' j ∧ j.val ≤ fs.val.length ∧
-      W'.ctx = ctx ∧ CellsSmall heap' ∧ ∃ ps', ReadSlots nodes W.ctx w wid T (KeysOf nodes w heap fs.val) ps ps' ∧ ReadStep P A N nodes w wid T W heap ps W' heap' ps' ∧
+      W'.ctx = ctx ∧ (P.queryRoom A N ≤ roomCap → KeyBatches ctx heap fs j.val heap') ∧
+      CellsSmall heap' ∧ ∃ ps', ReadSlots nodes W.ctx w wid T (KeysOf nodes w heap fs.val) ps ps' ∧ ReadStep P A N nodes w wid T W heap ps W' heap' ps' ∧
         ∃ v, v + unheld nodes heap' X ≤ cap ∧
         WL nodes P A N U heapB w wid T (rs ++ [(π, v)])
           W' heap' ps' ∧
         PlacesOf ps' reads' (fun σ => S0 σ ∨ KeysOf nodes w heap (fs.val.take j.val) σ))
-  · rintro s ⟨W1, heap1, reads1, j, rfl, hj, hctx1, hcs1, ps1, prior, hS1, v, hv, hl1, hrd1⟩
+  · rintro s ⟨W1, heap1, reads1, j, rfl, hj, hctx1, batches, hcs1, ps1, prior, hS1, v, hv, hl1, hrd1⟩
     dsimp only [stup]
     unfold eval.query.world.World.key_reads_loop0.body
     by_cases hlt : j < alloc.vec.Vec.len fs
@@ -406,10 +416,10 @@ theorem key_fs_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx : ev
           heap1 xa) ⦃ r => r.val = kps.length ⦄ :=
         spec_mono (kd_key_len_spec ctx heap1 w.ctx.prog hc.agree.prog xa J hJ1 (by rw [hkl]; rfl))
           fun r hr => by rw [hkl] at hr; exact (Option.some.inj hr).symm
-      step with hkl' as ⟨n, hn⟩
+      step with with_call hkl' as ⟨n, lengthCall, hn⟩
       step with key_inner_L (W := W1) hf hc hwe hctx1 hS1.1.wf hl1 hcs1 fs j hx hJ1 hk
         n hn hrd1 hv fit hUk hroom as ⟨y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14,
-          y15, y16, y17, y18, y19, y20, y21, y22, y23, y24, W2, heap2, reads2, hz, hcs2, ps2, inner, hS2, v2, hv2, hl2,
+          y15, y16, y17, y18, y19, y20, y21, y22, y23, y24, W2, heap2, reads2, hz, frames, hcs2, ps2, inner, hS2, v2, hv2, hl2,
           hrd2⟩
       simp only [sdone, Prod.mk.injEq] at hz
       obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
@@ -423,7 +433,8 @@ theorem key_fs_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx : ev
         (fun _ mem => ⟨_,List.mem_of_getElem? hx,J,kps,hJ,hk,mem⟩)
       have covered := prior.trans (hS1.ctx ▸ added)
       refine ⟨⟨W2, y23, y24, j1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by omega, hS2.1.ctx.trans hctx1, hcs2,
+        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by omega, hS2.1.ctx.trans hctx1,
+        (by rw [hj1']; exact fun plan => .next (batches plan) hx lengthCall (frames plan)), hcs2,
         ps2, covered, hS1.trans hS2, v2, hv2, hl2, ?_⟩, by
           show fs.val.length - j1.val < fs.val.length - j.val; omega⟩
       rw [hj1', List.take_add_one, List.getElem?_eq_getElem hlt']
@@ -452,8 +463,8 @@ theorem key_fs_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) {ctx : ev
         have : ¬ j.val < fs.val.length := by simpa using hlt
         omega
       rw [hje, List.take_length] at hrd1
-      exact ⟨W1, heap1, reads1, rfl, hcs1, ps1, prior, hS1, v, hv, hl1, hrd1⟩
-  · exact ⟨W, heap, reads, 0#usize, rfl, by simp, hctx, hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, u, paid, h,
+      exact ⟨W1, heap1, reads1, rfl, by rw [← hje]; exact batches, hcs1, ps1, prior, hS1, v, hv, hl1, hrd1⟩
+  · exact ⟨W, heap, reads, 0#usize, rfl, by simp, hctx, fun _ => .start, hcs, ps, (fun _ mem => .inl mem), ReadStep.refl hw h.rep, u, paid, h,
       placesOf_iff hS (fun σ => by simp [KeysOf])⟩
 
 /-! ## `key_reads` -/
@@ -525,12 +536,12 @@ theorem key_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
         | pending x Ψ => obtain ⟨p, hp, -⟩ := ho2 x Ψ rfl; cases hp
       step with with_call (key_fs_L hf hc hwe hctx1 hS1.1.wf hl1 hcs1 fs hJs hK (placesOf_mono hS1.1.pre hS)
         paid1 fit hroom) as ⟨y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15, y16, y17,
-          y18, y19, y20, y21, y22, y23, y24,loopCall, W3, heap3, reads3, hz, hcs3, ps3, keys, hS3, v3, hv3, hl3, hrd3⟩
+          y18, y19, y20, y21, y22, y23, y24,loopCall, W3, heap3, reads3, hz, batches, hcs3, ps3, keys, hS3, v3, hv3, hl3, hrd3⟩
       simp only [sdone, Prod.mk.injEq] at hz
       obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hz
       refine ⟨fun plan B fund start => ⟨_,_,_,forceCall,work plan B fund,rfl,_,_,_,pending,
-        rfl,start,loopCall⟩,
+        rfl,start,loopCall,batches plan⟩,
         hcs3, ps3, fromThunk.trans (hctx1 ▸ keys.map (fun q k => .inr ((keysOf_forced hF q).mp k))), hS1.trans hS3, v3, hv3, hl3, fun _ => ?_, fun e he => (nomatch he),
         fun _ x Ψ hxΨ => ?_⟩
       · refine placesOf_iff hrd3 (fun σ => ?_)
@@ -563,12 +574,12 @@ theorem key_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       step with with_call (key_fs_L hf hc hwe hctx2 hS2.1.wf hl2 hcs1 fs (hJs.imp fun _ _ hx =>
           gv_instanceRep_ext (heapExtends_refl _) hx) hK hrd2 paid1 fit hroom) as
         ⟨y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15, y16, y17,
-          y18, y19, y20, y21, y22, y23, y24,loopCall, W3, heap3, reads3, hz, hcs3, ps3, keys, hS3, v3, hv3, hl3, hrd3⟩
+          y18, y19, y20, y21, y22, y23, y24,loopCall, W3, heap3, reads3, hz, batches, hcs3, ps3, keys, hS3, v3, hv3, hl3, hrd3⟩
       simp only [sdone, Prod.mk.injEq] at hz
       obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hz
       refine ⟨fun plan B fund start => ⟨_,_,_,forceCall,work plan B fund,rfl,_,_,_,pending,
-        ⟨i2,u2,lookup,inserted⟩,fund.insert start inserted hrd2 (givenCounts hf hl2 hS2.wf plan).2,loopCall⟩,
+        ⟨i2,u2,lookup,inserted⟩,fund.insert start inserted hrd2 (givenCounts hf hl2 hS2.wf plan).2,loopCall,batches plan⟩,
         hcs3, ps3, fromThunk.trans (by rw [← same]; exact hctx2 ▸ keys.map (fun q k => .inr ((keysOf_forced hF q).mp k))), (hS1.trans hS2).trans hS3, v3, hv3, hl3, fun _ => ?_, fun e he => (nomatch he),
         fun _ x' Ψ' hxΨ => ?_⟩
       · refine placesOf_iff hrd3 (fun σ => ?_)

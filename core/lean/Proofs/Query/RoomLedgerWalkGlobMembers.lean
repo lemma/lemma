@@ -147,7 +147,8 @@ theorem first_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (pl
       show (ok (r, W3, heap3, mine2) : Result _) ⦃ _ ⦄
       rw [spec_ok]
       have hS := (hS1.trans hS2).trans hS3
-      refine ⟨.inr (.inr ⟨lp,heap1,W2,is,rfl,placeCall,ins,fresh,rowCall,run plan⟩),
+      refine ⟨.inr (.inr ⟨lp,heap1,W2,is,rfl,
+        rowsMade placeCall (walkCounts plan hf hS1.wl hS1.stp.wf).1,ins,fresh,rowCall,run plan⟩),
         ps3, hS, fun r' hr' => ?_, fun e he => ?_⟩
       · subst hr'
         obtain ⟨⟨hrs, hsnd, hcmp⟩, hlen, hrd, hcm, Js, hJnd, hJl, hJs⟩ := hok _ rfl

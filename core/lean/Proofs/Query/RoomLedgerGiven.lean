@@ -180,7 +180,8 @@ theorem unit_loop_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe :
         have cap := (givenCounts hf hl3 hst2.2.1 plan).2
         change SizePrefix _ _ _ _ _ _ i2.val _ _ _
         rw [hi2']
-        exact .next (prefixRun plan) hx hfr joinCall ⟨ps3,cap,paidMid⟩ lookup insertCall ⟨ps3,cap,paidOut⟩
+        exact .next (prefixRun plan) hx hfr
+          (Machine.GlobalBytes.rootWrite hfr (givenCounts hf hl3 hst2.2.1 plan).1) joinCall ⟨ps3,cap,paidMid⟩ lookup insertCall ⟨ps3,cap,paidOut⟩
       · intro ρ
         rw [hi2', holds_ins hout1' hout2 hid, holds_idUnion hxs hys hout1',
           holds_iff hp13 ⟨xs, hxs, hxl⟩, holds_iff hp03 ⟨ys, hys, hyl⟩, hh1 ρ, sq_succ hx hI0]
@@ -1109,12 +1110,12 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
     refine .inr ⟨l,j,i,hNn,frameCall,.inr ⟨argCall,d,mr,b1,heap1,heap2,el1,glob,heap3,path,key,
       heap4,sup,heap5,el2,r,defCall,memberCall,probeCall,probe mr memberCall,
       memberTypeSpace hrep hD hm hTy,fun _ => free,cap1,?_,opened,
-      pathCall,hpush,lookup,rowsCall,rowsCopy hSt4 cap4 rowsCall,hfam5,
+      pathCall,hpush,lookup,rowsCall,rowsCopy hSt4 cap4 h64 hst4.2.1 (ledgerBytes hf hl5 hgr5.2.1 hcs5 plan) rowsCall,hfam5,
       ⟨nodes,heap5,_,hel5,cap5⟩,readsCall,readTrace plan,by cases r <;> rfl⟩⟩
     split at produced
     · rename_i yes
       rw [ite_eq_left_of_eq_true _ _ (eq_true yes)]
-      exact ⟨produced.1,produced.2,cap2⟩
+      exact ⟨produced.1,produced.2,cap2,ledgerBytes hf hl2 hS2.wf hcs2 plan⟩
     · rename_i no
       rw [ite_eq_right_of_eq_false _ _ (eq_false no)]
       exact produced

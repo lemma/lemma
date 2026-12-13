@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesStoreRun
 public import Proofs.Machine.BytesSources
 public import Proofs.Machine.BytesChains
 public import Proofs.Steps.ListsATop
@@ -115,12 +116,7 @@ theorem sourceCall {ctx h f req src h2} (light : Replay.LightInv h)
   obtain ⟨owner,-,run⟩ := (bind_eq_ok ..).mp run
   obtain ⟨member,-,run⟩ := (bind_eq_ok ..).mp run
   obtain ⟨en,build,run⟩ := (bind_eq_ok ..).mp run
-  have upper {a b : eval.heap.Heap} {d id} (call : a.intern d = ok (id,b)) :
-      b.cells.val.length ≤ a.cells.val.length + 1 := by
-    rcases Replay.intern_ok_shape call with ⟨-,rfl⟩ | ⟨-,eq,-⟩
-    · exact Nat.le_succ _
-    exact eq.le
-  have bound := (upper mk).trans (Nat.add_le_add_right (upper run) 1)
+  have bound := (internUpper mk).trans (Nat.add_le_add_right (internUpper run) 1)
   have endRoom : h2.cells.val.length < Usize.max := by omega
   have one := Replay.intern_ok_light light run ((Replay.intern_ok_len mk).trans_lt endRoom)
   have two := Replay.intern_ok_light (Replay.lightInv_of_internLight one) mk endRoom

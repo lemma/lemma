@@ -63,7 +63,7 @@ def FirstWork (check : RowCheck) (W : eval.query.world.World) (h : eval.heap.Hea
   (lead = false ∧ q = (.Ok (alloc.vec.Vec.new _),W,h,mine)) ∨
     (∃ h1, lead = true ∧ W.rows_place h i l = ok (none,h1) ∧
       q = (.Ok (alloc.vec.Vec.new _),W,h1,mine)) ∨
-    ∃ p h1 V empty, lead = true ∧ W.rows_place h i l = ok (some p,h1) ∧
+    ∃ p h1 V empty, lead = true ∧ RowsMade W h i l p h1 ∧
       W.insert_id p mine = ok (V,q.2.2.2) ∧ IdSet.new = ok empty ∧
       V.row_children h1 ⟨i,empty⟩ l none = ok (q.1,q.2.1,q.2.2.1) ∧
       check V h1 ⟨i,empty⟩ l none (q.1,q.2.1,q.2.2.1)

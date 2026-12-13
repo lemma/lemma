@@ -110,7 +110,8 @@ theorem keyListWork {w heap gs R Φ l val ts a v b g r}
   have cap := (prem.2.2 val ts pin hv).1
   have cells := change.2.2.1.trans funds
   have wf := change.2.1
-  refine ⟨call,n,h,run,need,len,scan,paidElements prem pin hv copies visits,?_⟩
+  refine ⟨call,n,h,run,need,len,scan,paidElements prem pin hv copies
+    (by unfold keyedListGrow at funds; omega) visits,?_⟩
   cases need with
   | some => exact exit
   | none =>

@@ -11,7 +11,7 @@ run at the place (`wl_bump`, option A of sl-run-2): `3` of its `U.dr`. The room 
 
 @[expose] public section
 
-open Classical
+open Classical Lemma.Machine.GlobalBytes
 
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 
@@ -205,7 +205,10 @@ theorem body_core_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
         have second := fund.insert first secondIns hrd2 (givenCounts hf hl4 hS4.wf plan).2
         exact ⟨_,_,_,listCall,⟨listCall,rc,recallList,sameList,fund.copy (paidList plan)⟩,
           true,topCall.trans (congrArg ok hbtt),i,W2,u1,reads1,lt,heap2,bf,heap3,i1,W3,u2,reads2,
-          listId,firstIns,first,e2,e3,lookup,secondIns,second,finish plan B fund⟩
+          listId,firstIns,first,e2,e3,
+          ((StoreRun.intern (d := .Pending ul p.frame) e2).join (frameWrite e3) And.intro).paid
+            hS2.wf h64 (ledgerBytes hf hl3 hS3.wf hcs3 plan),
+          lookup,secondIns,second,finish plan B fund⟩
       by_cases hpbt : pb = true
       · -- `product`
         have hxp := hpb.mp hpbt
@@ -336,7 +339,9 @@ theorem body_core_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
           refine ⟨active (by
             intro plan B fund
             simp only [BodyFinish,Bool.false_eq_true,↓reduceIte]
-            exact ⟨rep1,fund.top (givenCounts hf hl4 hS4.wf plan).1 hA3 empty (top_empty_rep hpp) join1 hC1,⟨_,_,_,_,e4,mapIns,rfl⟩⟩),
+            exact ⟨rep1,fund.top (givenCounts hf hl4 hS4.wf plan).1 hA3 empty (top_empty_rep hpp) join1 hC1,⟨_,_,_,_,e4,
+              (StoreRun.intern (d := .Pending ub bf) e4).paid hS13.wf h64
+                (ledgerBytes hf hl6 hg4.2.1 (hcs4g hcs3) plan),mapIns,rfl⟩⟩),
             hcs4g hcs3, ps3, u + 2 + 1, by omega, fromBody, hS16, hl6, rfl,
             fun _ => ⟨⟨C1, repRep_mono hg4.1 hC1, ?_⟩, ?_, ?_, ?_⟩, fun e he => (nomatch he)⟩
           · have e6 : bodyRep (recOf nodes W3 heap4 ps3) ⟨Φ, .map l b⟩ A0 =

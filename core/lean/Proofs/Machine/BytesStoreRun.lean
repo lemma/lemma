@@ -94,8 +94,69 @@ def ElementWrites (h : Heap) (v k t : Usize) (hv : Heap) :=
       (∃ data, h.rows_of span = ok data ∧ data.index_usize k = ok row) ∧
       DraftCall h (.Inst row.instance) id mid ∧ DraftCall mid (.Ready id) t hv)
 
-theorem elementWrites {h v k t hv} (call : eval.cells.element h v k = ok (t,hv)) :
-    StoreRun h hv (ElementWrites h v k t hv) := by
+/-- A scalar draft changes no payload array. The cell bound still pays the
+actual push and any rehash, including the first allocation. -/
+theorem scalarDraft {h hv : Heap} {d id} (call : h.intern d = ok (id,hv))
+    (cap : hv.cells.val.length ≤ 2^55)
+    (direct : ∀ {before : Heap} {c placed},
+      before.place d = ok (c,placed) → PlacePath before placed d) : DraftCall h d id hv :=
+  ⟨call,Replay.intern_ok_shape call,internPathOf call (by unfold VecFits cellBytes isizeMax; omega)
+    (.inr direct)⟩
+
+theorem internUpper {a b : eval.heap.Heap} {d id} (call : a.intern d = ok (id,b)) :
+    b.cells.val.length ≤ a.cells.val.length + 1 := by
+  rcases Replay.intern_ok_shape call with ⟨-,rfl⟩ | ⟨-,eq,-⟩
+  · exact Nat.le_succ _
+  exact eq.le
+
+theorem rootBound {h i owner f hv} (call : eval.cells.make_frame h i owner = ok (f,hv)) :
+    hv.cells.val.length ≤ h.cells.val.length + 1 := by
+  unfold eval.cells.make_frame at call
+  exact internUpper call
+
+theorem memberBound {h i label expr p hv}
+    (call : eval.cells.member_place h i label expr = ok (p,hv)) :
+    hv.cells.val.length ≤ h.cells.val.length + 1 := by
+  unfold eval.cells.member_place at call
+  obtain ⟨⟨f,x⟩,make,call⟩ := (bind_eq_ok ..).mp call
+  cases Result.ok_injective call
+  exact rootBound make
+
+theorem rootWrite {h i owner f hv} (call : eval.cells.make_frame h i owner = ok (f,hv))
+    (cap : hv.cells.val.length ≤ 2^55) : DraftCall h (.FrameRoot i owner) f hv := by
+  apply scalarDraft call cap
+  intro before c placed step
+  cases Result.ok_injective step
+  rfl
+
+def MemberPlaceWrite (h : Heap) (i label expr : Usize) (p : eval.outcome.Place) (hv : Heap) :=
+  p.expr = expr ∧ DraftCall h (.FrameRoot i (some label)) p.frame hv
+
+theorem memberPlaceWrite {h i label expr p hv}
+    (call : eval.cells.member_place h i label expr = ok (p,hv))
+    (cap : hv.cells.val.length ≤ 2^55) : MemberPlaceWrite h i label expr p hv := by
+  unfold eval.cells.member_place at call
+  obtain ⟨⟨f,x⟩,make,call⟩ := (bind_eq_ok ..).mp call
+  cases Result.ok_injective call
+  exact ⟨rfl,rootWrite make cap⟩
+
+theorem memberStore {h i l e p hv}
+    (call : eval.cells.member_place h i l e = ok (p,hv)) : StoreRun h hv (MemberPlaceWrite h i l e p hv) := by
+  unfold eval.cells.member_place at call
+  obtain ⟨⟨f,x⟩,make,call⟩ := (bind_eq_ok ..).mp call
+  cases Result.ok_injective call
+  unfold eval.cells.make_frame at make
+  exact (StoreRun.intern make).map fun paid => ⟨rfl,paid⟩
+
+def MemberProbe (ctx : eval.context.Ctx) (h : Heap) (i l : Usize) :=
+  ∃ d, eval.cells.instance_definition h i = ok d ∧
+    (ctx.member d l = ok none ∨ ∃ m p hv, ctx.member d l = ok (some m) ∧
+      eval.cells.member_place h i l m.expr = ok (p,hv) ∧ MemberPlaceWrite h i l m.expr p hv)
+
+theorem elementStores {h v k t hv} (call : eval.cells.element h v k = ok (t,hv)) :
+    StoreRun h hv (ElementWrites h v k t hv) ∧
+    hv.cells.val.length ≤ h.cells.val.length + 2 ∧
+    (hv.cells.val.length ≤ 2^55 → ElementWrites h v k t hv) := by
   have run := call
   unfold eval.cells.element at run
   obtain ⟨c,idx,run⟩ := (bind_eq_ok ..).mp run
@@ -103,15 +164,27 @@ theorem elementWrites {h v k t hv} (call : eval.cells.element h v k = ok (t,hv))
   cases c <;> try exact (fail_not_ok run).elim
   · iterate 3 obtain ⟨x,-,run⟩ := (bind_eq_ok ..).mp run
     cases Result.ok_injective run
-    exact .same ⟨call,.inl ⟨_,pos,rfl⟩⟩
+    have borrowed : ElementWrites _ _ _ _ _ := ⟨call,.inl ⟨_,pos,rfl⟩⟩
+    exact ⟨.same borrowed,by omega,fun _ => borrowed⟩
   obtain ⟨u,-,run⟩ := (bind_eq_ok ..).mp run
   obtain ⟨data,get,run⟩ := (bind_eq_ok ..).mp run
   obtain ⟨row,atRow,run⟩ := (bind_eq_ok ..).mp run
   obtain ⟨⟨id,mid⟩,make,run⟩ := (bind_eq_ok ..).mp run
   unfold eval.cells.value_inst at make
   change mid.intern (.Ready id) = ok (t,hv) at run
-  exact (StoreRun.intern make).join (.intern run) fun one two =>
-    ⟨call,.inr ⟨_,_,row,id,mid,pos,⟨data,get,atRow⟩,one,two⟩⟩
+  have pair (one : DraftCall h (.Inst row.instance) id mid) (two : DraftCall mid (.Ready id) t hv) :
+      ElementWrites h v k t hv := ⟨call,.inr ⟨_,_,row,id,mid,pos,⟨data,get,atRow⟩,one,two⟩⟩
+  refine ⟨(StoreRun.intern make).join (.intern run) pair,?_,?_⟩
+  · exact (internUpper run).trans (Nat.add_le_add_right (internUpper make) 1)
+  intro cap
+  refine pair (scalarDraft make ((Replay.intern_ok_len run).trans cap) ?_) (scalarDraft run cap ?_)
+  all_goals
+    intro before c placed step
+    cases Result.ok_injective step
+    rfl
+
+theorem elementWrites {h v k t hv} (call : eval.cells.element h v k = ok (t,hv)) :
+    StoreRun h hv (ElementWrites h v k t hv) := (elementStores call).1
 
 def FrameWrite (h : Heap) (frame op t j id : Usize) (hv : Heap) :=
   ∃ inst owner, eval.cells.frame_instance h frame = ok inst ∧ eval.cells.frame_owner h frame = ok owner ∧
@@ -124,5 +197,21 @@ theorem frameWrite {h frame op t j id hv}
   obtain ⟨inst,get,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨owner,read,call⟩ := (bind_eq_ok ..).mp call
   exact (StoreRun.intern call).map fun put => ⟨inst,owner,get,read,put⟩
+
+def ElementAt (h : eval.heap.Heap) (p : eval.outcome.Place) (v e i j t : Usize)
+    (q : eval.outcome.Place) (hv : eval.heap.Heap) :=
+  ∃ h1, ElementWrites h v i t h1 ∧ i + 1#usize = ok j ∧
+    eval.reads.element_place h1 p.expr p.frame t j e = ok (q,hv) ∧
+    FrameWrite h1 p.frame p.expr t j q.frame hv ∧ q.expr = e
+
+theorem elementAt {h h1 hv v e i j t q} {p : eval.outcome.Place}
+    (elt : eval.cells.element h v i = ok (t,h1)) (inc : i + 1#usize = ok j)
+    (make : eval.reads.element_place h1 p.expr p.frame t j e = ok (q,hv)) :
+    StoreRun h hv (ElementAt h p v e i j t q hv) := by
+  have run := make
+  unfold eval.reads.element_place at run
+  obtain ⟨⟨f,last⟩,frame,run⟩ := (bind_eq_ok ..).mp run
+  cases Result.ok_injective run
+  exact (elementWrites elt).join (frameWrite frame) fun a b => ⟨h1,a,inc,make,b,rfl⟩
 
 end Lemma.Machine.GlobalBytes

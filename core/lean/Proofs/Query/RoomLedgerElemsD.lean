@@ -271,7 +271,9 @@ theorem end_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
     {ps : List Place} {Wk : eval.query.world.World} {hk : eval.heap.Heap}
     {ek : eval.query.world.Elems} {k : Usize}
     (h : EndInvL nodes P A N U heapB w wid rs π0 u0 c ps Wk hk ek k.val) :
-    endBody c.first ls Wk hk ek k ⦃ EndTurnL nodes P A N U heapB w wid rs π0 u0 c k.val ⦄ := by
+    endBody c.first ls Wk hk ek k ⦃ fun r =>
+      ElemBudget P A N (fun _ => EndSelection c.first ls (Wk,hk,ek,k)) ∧
+      EndTurnL nodes P A N U heapB w wid rs π0 u0 c k.val r ⦄ := by
   have hlen : ls.val.length = c.vs.length := hls.length_eq
   have hSk := h.1
   have hkv := h.2.1
@@ -296,7 +298,8 @@ theorem end_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
     have hxk : ValueRep nodes hk i1.val c.vs[k.val] := Lists.repMono hSk.1.ext hx1
     obtain ⟨ts, hts⟩ := hLL _ (List.getElem_mem hkl)
     have hve : valEls c.vs[k.val] = ts := by simp [valEls, hts]
-    step with Lists.list_len_spec hk i1 c.vs[k.val] hxk as ⟨o, ho⟩
+    have slot : ls.val[k.val]? = some i1 := by rw [List.getElem?_eq_getElem hil,hi1]
+    step with with_call (Lists.list_len_spec hk i1 c.vs[k.val] hxk) as ⟨o,len,ho⟩
     rw [hts] at ho
     cases o with
     | none => exact ho.elim
@@ -309,13 +312,17 @@ theorem end_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
         have hec : endCost c.vs[k.val] = elemCost c.vs[k.val] := by
           have : ts ≠ [] := List.ne_nil_of_length_pos (by omega)
           simp [endCost, hve, this]
-        step with endIdx_spec c.first hnp ho as ⟨i2, hi2l, hi2⟩
+        step with with_call (endIdx_spec c.first hnp ho) as ⟨i2,idx,hi2l,hi2⟩
         have hck2 : hk.cells.val.length + 2 < Usize.max := by omega
-        step with spec_and (Lists.element_spec hk i1 i2 c.vs[k.val] ts hwk hck2 hxk hts hi2l)
-          (element_cells hwk hck2 hxk hts hi2l) as ⟨t, hk1, hg1, ht1, hc1⟩
+        step with with_call (spec_and (Lists.element_spec hk i1 i2 c.vs[k.val] ts hwk hck2 hxk hts hi2l)
+          (element_cells hwk hck2 hxk hts hi2l)) as ⟨t, hk1,elt, hg1, ht1, hc1⟩
         obtain ⟨hS1, hl1⟩ := wl_grow hlk hg1.1 hg1.2.1 hc1 (by omega)
         rw [Nat.add_assoc, ← hec, ← hes] at hl1
         have hcs1 : CellsSmall hk1 := hg1.2.2.2 hcsk
+        have selected : ElemBudget P A N (fun _ => EndSelection c.first ls (Wk,hk,ek,k)) :=
+          fun plan _ _ => .inr ⟨i1,n,slot,len,.inr ⟨i2,t,hk1,idx,
+            (Machine.GlobalBytes.elementWrites elt).paid hwk h64
+              (ledgerBytes hf hl1 hg1.2.1 hcs1 plan)⟩⟩
         have hτ : endOf c.first ts = some ts[i2.val] := by
           rw [← hi2, List.getElem?_eq_getElem hi2l]
         step with pending_place_spec ht1 as ⟨o1, ho1r, ho1p⟩
@@ -326,26 +333,28 @@ theorem end_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
           dsimp only
           step as ⟨k', hk'⟩
           have hn : endPend c.first c.vs[k.val] = none := by rw [hpend, hτ]; rfl
-          exact endTurnL_cont_of hk' hkl ⟨ps, end_skip_L h hkl hS1 hcs1 hl1 hn⟩
+          exact ⟨selected,endTurnL_cont_of hk' hkl ⟨ps, end_skip_L h hkl hS1 hcs1 hl1 hn⟩⟩
         | pending ex Ψ =>
           rw [hτv] at hτ
           obtain ⟨pp, rfl, hpp⟩ := ho1p ex Ψ hτv
           dsimp only
           have hρ : endPend c.first c.vs[k.val] = some ⟨Ψ, ex⟩ := by rw [hpend, hτ]; rfl
-          exact end_recall_L E h64 hf hwe h hkl hkm hroom hS1 hcs1 hl1 hpp hρ
-            (hU _ (List.mem_filterMap.mpr ⟨_, List.getElem_mem hkl, hρ⟩))
+          exact spec_mono (end_recall_L E h64 hf hwe h hkl hkm hroom hS1 hcs1 hl1 hpp hρ
+            (hU _ (List.mem_filterMap.mpr ⟨_, List.getElem_mem hkl, hρ⟩))) fun _ post => ⟨selected,post⟩
       · have hn0' : n.val = 0 := by scalar_tac
         step as ⟨k', hk'⟩
         have hts0 : ts = [] := List.eq_nil_of_length_eq_zero (by omega)
         have hn : endPend c.first c.vs[k.val] = none := by
           rw [hpend, hts0]; cases c.first <;> rfl
         have hec : endCost c.vs[k.val] = 0 := by simp [endCost, hve, hts0]
+        refine ⟨fun _ _ _ => .inr ⟨i1,n,slot,len,.inl hn0'⟩,?_⟩
         exact endTurnL_cont_of hk' hkl ⟨ps, end_skip_L h hkl (ReadStep.refl hwk hrk) hcsk
           (by rw [hes, hec, Nat.add_zero]; exact hlk) hn⟩
   · simp only [spec_ok]
     have hke : k.val = c.vs.length := by scalar_tac
     obtain ⟨hSk, -, hcsk, hlk, hFa, seen, hFin, hEk, hFk⟩ := h
     rw [hke, List.take_length] at hFin hEk hFk hlk
+    refine ⟨fun _ _ _ => .inl (by dsimp only; omega),?_⟩
     exact ⟨hcsk, ps, _, le_refl _, hSk, hlk, hFa, seen, fun _ => ⟨hFin, hEk, hFk⟩, fun e he => nomatch he⟩
 
 /-- **The loop of `end_elements` in the ledger.** -/
@@ -359,8 +368,9 @@ theorem end_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
     (x : eval.query.world.World × eval.heap.Heap × eval.query.world.Elems × Usize)
     (hx : ∃ ps, EndInvL nodes P A N U heapB w wid rs π0 u0 c ps x.1 x.2.1 x.2.2.1 x.2.2.2.val) :
     loop (fun (s1, h1, e1, k1) => endBody c.first ls s1 h1 e1 k1) x ⦃
-      EndPostL nodes P A N U heapB w wid rs π0 u0 c ⦄ := by
-  apply loop.spec_decr_nat
+      fun q => ElemBudget P A N (fun _ => Machine.History (endStep c.first ls)
+        (fun z _ => EndSelection c.first ls z) x q) ∧ EndPostL nodes P A N U heapB w wid rs π0 u0 c q ⦄ := by
+  apply fundedLoop
     (measure := fun (q : eval.query.world.World × eval.heap.Heap × eval.query.world.Elems × Usize) =>
       c.vs.length - q.2.2.2.val)
     (inv := fun q => ∃ ps, EndInvL nodes P A N U heapB w wid rs π0 u0 c ps q.1 q.2.1 q.2.2.1
@@ -450,7 +460,7 @@ theorem end_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         simp [EndSrc]
       · refine placesOf_iff (placesOf_mono hS1.1.pre hF) fun σ => ?_
         simp [EndSrc]
-      · rintro q ⟨loopCall,hcs2, ps', u', hu', hS, hl', hFa', pending, hok, herr⟩
+      · rintro q ⟨loopCall,history,hcs2, ps', u', hu', hS, hl', hFa', pending, hok, herr⟩
         dsimp only at hu' hFa' hok herr
         have hRa : recOf nodes q.2.1 q.2.2.1 ps' ⟨π.frame, l⟩ = a :=
           recOf_eq hS.1.rep.table.2.1 hFa'
@@ -466,7 +476,7 @@ theorem end_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
           obtain ⟨rc,recallCall,eq,child⟩ := source val rfl
           have cap := (hls.length_eq.le.trans (listsOf_length_le hra)).trans (givenCounts hf hl1 hw1 plan).1
           exact ⟨_,_,_,call,⟨call,rc,recallCall,eq,fund.copy (child plan)⟩,_,copy,
-            fund.vec cap (by decide),loopCall⟩⟩,
+            fund.vec cap (by decide),loopCall,history plan B fund⟩⟩,
           ⟨hcs2, ps', u', by omega, hS1.trans hS, hl', fun hq1 => ?_, fun e he => ?_⟩,?_⟩
         rotate_left 2
         · intro out rep

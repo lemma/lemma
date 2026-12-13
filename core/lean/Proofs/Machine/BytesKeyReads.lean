@@ -45,14 +45,14 @@ theorem insertedSmall {a b c d : IdSet} {id changed added}
 def ListStorage : ListCheck := fun W h s l lists V hv out =>
   W.list_read h s l lists = ok (V,hv,out) ∧ Kept lists ∧ Kept s.reads ∧ Kept out ∧
   ((W.rows_place h s.«instance» l = ok (none,hv) ∧ lists = out) ∨
-    ∃ p mid ids b, W.rows_place h s.«instance» l = ok (some p,hv) ∧
+    ∃ p mid ids b, RowsMade W h s.«instance» l p hv ∧
       s.reads.copy = ok mid ∧ Kept mid ∧ W.insert_id p mid = ok (V,ids) ∧ Kept ids ∧
       Inserts mid.index ids.index ∧ lists.insert_all ids = ok (b,out) ∧ Inserts lists.index out.index)
 
 theorem listStorage {W h s l lists V hv out} (word : Usize.max = 2^64-1)
     (init : Kept lists) (input : Kept (Reached.reads s)) (run : ListRun W h s l lists V hv out) :
     ListStorage W h s l lists V hv out := by
-  obtain ⟨call,endSet⟩ := run
+  obtain ⟨call,cap,endSet⟩ := run
   refine ⟨call,init,input,?_⟩
   unfold eval.query.world.World.list_read at call
   obtain ⟨⟨lp,h1⟩,place,call⟩ := (bind_eq_ok ..).mp call
@@ -68,7 +68,7 @@ theorem listStorage {W h s l lists V hv out} (word : Usize.max = 2^64-1)
     have tmp := copiedReads word input.1 copy
     have growth := insertGrowth insert
     refine ⟨keepBuilt word endSet ((keptBuilt init).more (join union)),
-      .inr ⟨p,mid,ids,b,place,copy,tmp,insert,?_,growth,union,join union⟩⟩
+      .inr ⟨p,mid,ids,b,rowsMade place cap,copy,tmp,insert,?_,growth,union,join union⟩⟩
     unfold eval.query.world.World.insert_id at insert
     obtain ⟨⟨id,Y⟩,-,insert⟩ := (bind_eq_ok ..).mp insert
     obtain ⟨⟨changed,result⟩,ins,insert⟩ := (bind_eq_ok ..).mp insert

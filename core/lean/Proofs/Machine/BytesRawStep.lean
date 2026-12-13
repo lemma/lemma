@@ -20,6 +20,10 @@ open Lemma.eval.steps_lists
 
 namespace Lemma.Machine.GlobalBytes
 
+def RawMember (ctx : eval.context.Ctx) (h : eval.heap.Heap) (i l : Usize) (hv : eval.heap.Heap) :=
+  ∃ d member mp, eval.cells.instance_definition h i = ok d ∧ ctx.member d l = ok (some member) ∧
+    eval.cells.member_place h i l member.expr = ok (mp,hv) ∧ MemberPlaceWrite h i l member.expr mp hv
+
 def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     (p : eval.outcome.Place) (s : eval.outcome.Stepped) (hv : eval.heap.Heap) : Prop :=
   eval.steps.step ctx h m p 0#usize = ok (s,hv) ∧ OrderReads h ∧
@@ -70,7 +74,12 @@ def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
   | .SelfInstance => ∃ inst id, eval.cells.frame_instance h p.frame = ok inst ∧
       DraftCall h (.Inst inst) id hv ∧ s = .Done (alloc.vec.Vec.new _) (.Val id)
   | .SizeOf measure unit => SizeWrites ctx h m p measure unit hv
-  | .Name .. | .Binder .. | .Project .. => True
+  | .Name l => ∃ i, eval.cells.frame_instance h p.frame = ok i ∧ RawMember ctx h i l hv
+  | .Project e l _ _ => ∃ x, eval.reads.get m { p with expr := e } = ok x ∧
+      match x with
+      | some (.Val v) => ∃ i, eval.cells.instance_of_value h v = ok (some i) ∧ RawMember ctx h i l hv
+      | _ => hv = h
+  | .Binder .. => True
 
 set_option maxHeartbeats 1500000 in
 theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : DimensionEnv ctx)
@@ -105,7 +114,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     obtain ⟨we,Φ,nl,ars,frame,label,rep⟩ := input
     exact applicationRaw wf we word limit (by simpa [nodeParts] using size) frame label
       (by simpa using rep) store call
-  | Unit fs => exact unitRaw dims (by simpa [nodeParts] using size) word wf (fun _ _ _ => ⟨valid,bound,bytes⟩) call
+  | Unit fs => exact unitRaw dims (by simpa [nodeParts] using size) word wf limit (fun _ _ _ => ⟨valid,bound,bytes⟩) call
   | Choose d bs ty =>
     obtain ⟨y,choose,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
@@ -208,6 +217,40 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     cases Result.ok_injective call
     exact ⟨inst,id,read,draftCall put (storePrefix (heapExtends_refl _) bytes),rfl⟩
   | SizeOf => exact sizeWrites wf limit valid bytes call
-  | Name | Binder | Project => trivial
+  | Name l =>
+    obtain ⟨i,inst,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨d,defn,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨(⟨⟩|⟨member⟩),mem,call⟩ := (bind_eq_ok ..).mp call
+    · simp at call
+    obtain ⟨⟨mp,h1⟩,make,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨s',-,call⟩ := (bind_eq_ok ..).mp call
+    cases Result.ok_injective call
+    exact ⟨i,inst,d,member,mp,defn,mem,make,(memberStore make).paid wf word bytes⟩
+  | Project e l _ _ =>
+    obtain ⟨x,read,call⟩ := (bind_eq_ok ..).mp call
+    refine ⟨x,read,?_⟩
+    rcases x with _ | (v | o)
+    · cases Result.ok_injective call; rfl
+    · obtain ⟨(⟨⟩|⟨i⟩),inst,call⟩ := (bind_eq_ok ..).mp call
+      · simp at call
+      obtain ⟨d,defn,call⟩ := (bind_eq_ok ..).mp call
+      obtain ⟨(⟨⟩|⟨member⟩),mem,call⟩ := (bind_eq_ok ..).mp call
+      · simp at call
+      obtain ⟨⟨mp,h1⟩,make,call⟩ := (bind_eq_ok ..).mp call
+      obtain ⟨x,-,call⟩ := (bind_eq_ok ..).mp call
+      have paid : h1 = hv → RawMember ctx h i l hv := by
+        rintro rfl
+        exact ⟨d,member,mp,defn,mem,make,(memberStore make).paid wf word bytes⟩
+      refine ⟨i,inst,paid ?_⟩
+      cases x with
+      | none => cases Result.ok_injective call; rfl
+      | some =>
+        obtain ⟨z,-,call⟩ := (bind_eq_ok ..).mp call
+        cases Result.ok_injective call
+        rfl
+    · obtain ⟨z,-,call⟩ := (bind_eq_ok ..).mp call
+      cases Result.ok_injective call
+      rfl
+  | Binder => trivial
 
 end Lemma.Machine.GlobalBytes

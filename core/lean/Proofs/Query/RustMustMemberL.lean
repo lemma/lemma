@@ -29,17 +29,17 @@ theorem member_lacks_specL {Ask : List Key → Place → Prop}
     (hJ : InstanceRep nodes heap u.val J) (hl : NatRep lu lab)
     (hAsk : ∀ σ, memberPlace? w lab J = some σ → Ask T σ)
     (hU : ∀ σ, memberPlace? w lab J = some σ → ∃ i, FrameRep nodes heap i σ.frame) :
-    eval.query.machine.Musts.member_lacks ms W heap u lu ⦃ r => ∃ ps' T',
+    eval.query.machine.Musts.member_lacks ms W heap u lu ⦃ r => Machine.GlobalBytes.MemberProbe W.ctx heap u lu ∧ ∃ ps' T',
       MustStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2 ps' T' ∧ MustsRep r.2.2 w A ps' ms ∧
       (r.1 = none → ∀ σ, memberPlace? w lab J = some σ → HasSet w T' ps' ms σ) ∧
       (∀ y, r.1 = some y → ∃ σ, memberPlace? w lab J = some σ ∧
         GetErrAt nodes w r.2.2 ps' T' ms (FinishedCanon r.2.1) (· = σ) y) ⦄ := by
   unfold eval.query.machine.Musts.member_lacks
   rw [hM.hctx]
-  refine spec_bind (gv_instance_definition hJ) ?_
-  intro d hd
-  refine spec_bind (given_member hc.agree.prog hc.agree.tables d lu) ?_
-  intro o ho
+  refine spec_bind (with_call (gv_instance_definition hJ)) ?_
+  rintro d ⟨defn,hd⟩
+  refine spec_bind (with_call (given_member hc.agree.prog hc.agree.tables d lu)) ?_
+  rintro o ⟨member,ho⟩
   have ho' := member_of_post hc hd hl ho
   cases hm : memberOf? w J lab with
   | none =>
@@ -47,7 +47,7 @@ theorem member_lacks_specL {Ask : List Key → Place → Prop}
     subst ho'
     show (ok (none, W, heap) : Result _) ⦃ _ ⦄
     rw [spec_ok]
-    refine ⟨ps, T, MustStepL.refl hM, hms, fun _ σ hσ => ?_, fun y hy => by cases hy⟩
+    refine ⟨⟨d,defn,.inl member⟩,ps, T, MustStepL.refl hM, hms, fun _ σ hσ => ?_, fun y hy => by cases hy⟩
     simp [memberPlace?, hm] at hσ
   | some md =>
     rw [hm] at ho'
@@ -55,8 +55,8 @@ theorem member_lacks_specL {Ask : List Key → Place → Prop}
     have hσ : memberPlace? w lab J = some ⟨J.frame lab, md.expr⟩ := by
       simp [memberPlace?, hm]
     dsimp only
-    refine spec_bind (member_place_mstepL hwe hM hJ hl hmr.2.2.2 (hU _ hσ)) ?_
-    rintro ⟨q, heap1⟩ ⟨hst1, hq⟩
+    refine spec_bind (with_call (member_place_mstepL hwe hM hJ hl hmr.2.2.2 (hU _ hσ))) ?_
+    rintro ⟨q, heap1⟩ ⟨place,hst1, hq,paid⟩
     dsimp only at hst1 hq
     refine spec_bind (canonical_of_specLF hwe (hens _) hst1.stateL hq (hAsk _ hσ)) ?_
     rintro ⟨c, W2, heap2⟩ ⟨ps2, T2, π', hst2, hc2, hdone, hcc, hf, -⟩
@@ -76,13 +76,13 @@ theorem member_lacks_specL {Ask : List Key → Place → Prop}
       simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
       obtain ⟨p, hp1, hpr, -⟩ := spec_imp_exists (placeTable_place_spec hst2.state.rep.table hc2)
       rw [hp1, bind_ok, spec_ok]
-      refine ⟨ps2, T2, hst, hms2, (fun h => by cases h), fun y hy => ?_⟩
+      refine ⟨⟨d,defn,.inr ⟨m,q,heap1,member,place,paid⟩⟩,ps2, T2, hst, hms2, (fun h => by cases h), fun y hy => ?_⟩
       have hy' : p = y := by simpa using hy
       subst hy'
       exact ⟨_, hσ, c, _, π', rfl, hdone, hpr, hc2, by simpa using hov.symm, hcc, hf⟩
     | some k =>
       simp only [core.option.Option.is_some, Option.isSome_some, ↓reduceIte, spec_ok]
-      refine ⟨ps2, T2, hst, hms2, fun _ σ hσ' => ?_, fun y hy => by cases hy⟩
+      refine ⟨⟨d,defn,.inr ⟨m,q,heap1,member,place,paid⟩⟩,ps2, T2, hst, hms2, fun _ σ hσ' => ?_, fun y hy => by cases hy⟩
       rw [hσ] at hσ'
       cases hσ'
       refine ⟨c.val, π', hdone, hc2, ?_⟩
@@ -98,7 +98,7 @@ def MemberRead (ms : eval.query.machine.Musts) (W : eval.query.world.World)
   ∃ d, eval.cells.instance_definition h u = ok d ∧
     ((W.ctx.member d l = ok none ∧ s = .All ∧ V = W ∧ hv = h) ∨
       ∃ m q hx, W.ctx.member d l = ok (some m) ∧ eval.cells.member_place h u l m.expr = ok (q,hx) ∧
-        LookupAt ms W hx q (.Ok s) V hv)
+        Machine.GlobalBytes.MemberPlaceWrite h u l m.expr q hx ∧ LookupAt ms W hx q (.Ok s) V hv)
 
 /-- **`Musts::member_set`** of an instance whose member place, if any, has a set: that set. -/
 theorem member_set_specL {Ask : List Key → Place → Prop} 
@@ -143,7 +143,7 @@ theorem member_set_specL {Ask : List Key → Place → Prop}
       simp [memberSet, hσ]
     dsimp only
     refine spec_bind (with_call (member_place_mstepL hwe hM hJ hl hmr.2.2.2 (hU _ hσ))) ?_
-    rintro ⟨q, heap1⟩ ⟨place,hst1, hq⟩
+    rintro ⟨q, heap1⟩ ⟨place,hst1, hq,paid⟩
     dsimp only at hst1 hq
     have hms1 := mustsRep_mono hst1.ext hst1.pre hms
     have hA1 := hAsk T hst1.tpre hst1.state.run _ hσ
@@ -155,7 +155,7 @@ theorem member_set_specL {Ask : List Key → Place → Prop}
     | Ok s =>
       show (ok (s, W2, heap2) : Result _) ⦃ _ ⦄
       rw [spec_ok]
-      refine ⟨⟨d,defn,Or.inr ⟨m,q,heap1,member,place,lookupAt cache get⟩⟩,ps2, T2, hst, hms2, ?_⟩
+      refine ⟨⟨d,defn,Or.inr ⟨m,q,heap1,member,place,paid,lookupAt cache get⟩⟩,ps2, T2, hst, hms2, ?_⟩
       rw [hS, hcan T2 _ π' hst.state.run (hAsk T2 hst.tpre hst.state.run _ hσ) hdone]
       exact hok s rfl
     | Err y =>

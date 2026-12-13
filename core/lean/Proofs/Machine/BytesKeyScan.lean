@@ -17,6 +17,7 @@ def ChoiceWork (a : At) (h : eval.heap.Heap) (x : Usize) (run out : KeyRun) :=
       eval.keyed.key_len a.ctx h i = ok len ∧ len.val ≤ 2^20 ∧
       choice_of_loop0 h a.ctx.program a.ctx.annotations a.ctx.tables a.ctx.request i len
         (alloc.vec.Vec.new _) 0#usize = ok (hv,keys) ∧ keys.val.length = len.val ∧
+      KeyFrames a.ctx h i len.val hv ∧
       GraphRoom keys.val.length placeBytes ∧ reps_in_order a.look keys.deref = ok ans ∧
       OrderedResult a.look keys.deref ans ∧
       match ans with
@@ -41,13 +42,14 @@ def PaidChoices (a : At) (xs : IdVec) (nr np : Nat) (z : ScanState) (r : ScanEnd
 
 theorem choiceWork (word : Usize.max = 2^64-1) {P a h x run ans hv out}
     (arity : ∀ j ps, keyPlaces P j = some ps → ps.length ≤ 2^20)
-    (copies : KeyCopies a.look) (s : ChoiceSlice P a h x)
+    (copies : KeyCopies a.look) {grow} (s : ChoiceSlice P a h x grow)
+    (funded : h.cells.val.length + grow ≤ 2^55)
     (reads : run.reads.val.length ≤ 2^56) (pool : run.pool.val.length < 2^56)
     (call : choice_of h a x run = ok (ans,hv,out)) : ChoiceWork a h x run out := by
-  rcases s with miss | ⟨i,j,ps,len,h1,keys,r,inst,places,size,n,made,k,ordered⟩
+  rcases s with miss | ⟨i,j,ps,len,h1,keys,r,inst,places,size,n,made,k,ordered,frames⟩
   · exact .inl miss
   have cap := arity j ps places
-  refine .inr ⟨i,len,h1,keys,r,inst,size,by omega,made,k.trans n.symm,
+  refine .inr ⟨i,len,h1,keys,r,inst,size,by omega,made,k.trans n.symm,by rw [n]; exact frames funded,
     graphRoomOf (by unfold graphLimit; omega) (by decide),ordered,
     copies _ (by rw [QueryAStep.deref_val]; omega) _ ordered,?_⟩
   unfold choice_of at call
@@ -88,20 +90,24 @@ def PaidElement (a : At) (v : Usize) (z : ScanState) (out : ControlFlow ScanStat
   | .done _ => True
   | .cont (h,r,_,_) =>
     KeyRunBytes z.2.1 ∧ ∃ ans extra count, element_keys z.1 a v z.2.2.2 z.2.1 = ok (ans,h,r) ∧
+      (∃ t hv, ElementWrites z.1 v z.2.2.2 t hv) ∧
       ElementScanWith (PaidChoices a) a z.1 v z.2.2.2 z.2.1 extra count
 
 theorem paidElements {w heap gs R Φ l val ts a v n r}
     (prem : KeyedPrem w heap gs R Φ l) (pin : ∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val val)
     (hv : val.asList? = some ts) (copies : KeyCopies a.look)
+    (funds : heap.cells.val.length + (ts.map (elemGrow w.ctx.prog (repOf (hideR gs R)))).sum ≤ 2^55)
     (path : ElementVisits w.ctx.prog a v n (repOf (hideR gs R)) ts heap r) :
     History (elementBody a v n) (PaidElement a v) (heap,freshKeyRun,none,0#usize) r := by
   obtain ⟨-,-,-,-,reads,pool⟩ := prem.2.2 val ts pin hv
   apply checkedHistory path
   rintro z (u|u) proof
   case done => trivial
-  obtain ⟨before,ans,extra,count,step,le,lt,t,h,elt,scan⟩ := proof
+  obtain ⟨before,ans,extra,count,step,le,lt,charge,t,h,elt,scan⟩ := proof
   have prior := (keyRunBytesOf prem pin hv before).1
-  refine ⟨prior,ans,extra,count,step,t,h,elt,?_⟩
+  have wrote := elementStores elt
+  have cap : h.cells.val.length + extra ≤ 2^55 := (Nat.add_le_add_right wrote.2.1 extra).trans (charge.trans funds)
+  refine ⟨prior,ans,extra,count,step,⟨t,h,wrote.2.2 (by omega)⟩,t,h,elt,?_⟩
   rcases scan with miss | ⟨xs,start,rd,top,res,nr,np,src,push,len,rle,ple,call,visits⟩
   · exact .inl miss
   have bound : rd.val.length ≤ z.2.1.reads.val.length + 1 := by
@@ -119,7 +125,7 @@ theorem paidElements {w heap gs R Φ l val ts a v n r}
   apply checkedHistory visits
   rintro y (u|u) visit
   case done => trivial
-  obtain ⟨rc,pc,x,b,idx,eq,slice⟩ := visit
-  exact ⟨x,b,idx,eq,choiceWork prem.1 prem.2.1 copies slice (by omega) (by omega) eq⟩
+  obtain ⟨rc,pc,x,b,idx,eq,grow,paid,slice⟩ := visit
+  exact ⟨x,b,idx,eq,choiceWork prem.1 prem.2.1 copies slice (paid.trans cap) (by omega) (by omega) eq⟩
 
 end Lemma.Machine.GlobalBytes

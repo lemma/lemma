@@ -111,7 +111,7 @@ def elementBody (a : At) (v n : Usize) (z : ScanState) :=
     a.look.ctx.program a.look.ctx.annotations a.look.ctx.tables a.look.ctx.request
     a.look.reps a.look.limit a.place a.rho v n z.1 z.2.1 z.2.2.1 z.2.2.2
 
-def ElementVisit (P : Program) (a : At) (v : Usize) (R : Place → ARep) (ts : List Thunk)
+def ElementVisit (base : eval.heap.Heap) (P : Program) (a : At) (v : Usize) (R : Place → ARep) (ts : List Thunk)
     (z : ScanState) (out : ControlFlow ScanState ScanEnd) :=
   match out with
   | .done _ => True
@@ -120,6 +120,7 @@ def ElementVisit (P : Program) (a : At) (v : Usize) (R : Place → ARep) (ts : L
     ∃ ans extra count, element_keys z.1 a v z.2.2.2 z.2.1 = ok (ans,h,r) ∧
       z.2.1.reads.val.length + 1 + extra ≤ (ts.map (elemReads P R)).sum ∧
       z.2.1.pool.val.length + count ≤ (ts.map fun t => (elemVals R t).length).sum ∧
+      z.1.cells.val.length + 2 + extra ≤ base.cells.val.length + (ts.map (elemGrow P R)).sum ∧
       ElementScan P a z.1 v z.2.2.2 z.2.1 extra count
 
 abbrev freshKeyRun : KeyRun :=
@@ -127,7 +128,7 @@ abbrev freshKeyRun : KeyRun :=
 
 def ElementVisits (P : Program) (a : At) (v n : Usize) (R : Place → ARep) (ts : List Thunk)
     (h : eval.heap.Heap) :=
-  Machine.History (elementBody a v n) (ElementVisit P a v R ts) (h,freshKeyRun,none,0#usize)
+  Machine.History (elementBody a v n) (ElementVisit h P a v R ts) (h,freshKeyRun,none,0#usize)
 
 /-- **The loop of `keys_of_list` over the elements** (lines 625 to 632): `element_keys` per
 element while there is no error and `every` holds. -/
@@ -232,6 +233,7 @@ theorem elems_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap
       have hg' : Grew nodes heap heap1 (G.take (k.val + 1)).sum := by
         rw [sum_take_succ hGk]
         exact hg.trans (by rw [hEG]; exact hge)
+      have charge : h.cells.val.length + elemGrow c.prog (fun p => (R p).rep) t ≤ heap.cells.val.length + G.sum := by omega
       have reads := hrn.1.length_eq.le.trans hl1
       have pool := hrn.2.2.2.2.2.length_eq.le.trans hl2
       cases r2 with
@@ -239,7 +241,7 @@ theorem elems_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap
         obtain ⟨hR1, hlk1, hlk2⟩ := heok rfl
         simp only [bind_ok]
         step as ⟨k1, hk1⟩
-        refine ⟨⟨hrn,_,_,_,he,by dsimp only; omega,by dsimp only; omega,scan⟩,
+        refine ⟨⟨hrn,_,_,_,he,by dsimp only; omega,by dsimp only; omega,by rw [hEG,← Nat.add_assoc] at charge; exact charge,scan⟩,
           by scalar_tac, by rw [hk1]; exact hg', fun _ => ⟨?_, ?_⟩, fun q hq => (by cases hq), ?_⟩
         · rw [hk1, take_succ_of ht, elems_snoc]
           exact hR1
@@ -256,7 +258,7 @@ theorem elems_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap
         have hee := heerr q rfl
         simp only [bind_ok]
         step as ⟨k1, hk1⟩
-        refine ⟨⟨hrn,_,_,_,he,by dsimp only; omega,by dsimp only; omega,scan⟩,
+        refine ⟨⟨hrn,_,_,_,he,by dsimp only; omega,by dsimp only; omega,by rw [hEG,← Nat.add_assoc] at charge; exact charge,scan⟩,
           by scalar_tac, by rw [hk1]; exact hg', fun h => (by cases h), fun q' hq' => ?_, ?_⟩
         · cases hq'
           exact ⟨k.val, t, ht, by rw [← hrn.2.2.2.1, hev], hlk, hee⟩

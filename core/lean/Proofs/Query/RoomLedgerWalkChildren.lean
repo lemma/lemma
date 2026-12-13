@@ -564,7 +564,8 @@ theorem row_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
     | Err q =>
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      refine ⟨fun _ => .inr ⟨p,heap1,placeCall,recallCall⟩, ?_, fun r hr => by cases hr⟩
+      refine ⟨fun plan => .inr ⟨p,heap1,
+          rowsMade placeCall (walkCounts plan hf hS1.wl hS1.stp.wf).1,recallCall⟩, ?_, fun r hr => by cases hr⟩
       obtain ⟨rfl, hu⟩ := herr _ rfl
       refine ⟨ps2, hS1.trans hS2, fun r hr => (by cases hr), fun e' he' => ?_⟩
       injection he' with he'
@@ -611,7 +612,8 @@ theorem row_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
         injection hr with hr; subst hr; exact hrf5 hlf y hy⟩
       · have c2 := walkCounts plan hf hS2.wl hS2.stp.wf
         have c4 := walkCounts plan hf hS4.wl hS4.stp.wf
-        exact .inr ⟨p,heap1,placeCall,val,W2,heap2,lid,base,key,j,recallCall,
+        exact .inr ⟨p,heap1,
+          rowsMade placeCall (walkCounts plan hf hS1.wl hS1.stp.wf).1,val,W2,heap2,lid,base,key,j,recallCall,
           ⟨c2.1,nodes,ps2,a,c2.2,hra,_,source⟩,idCall,baseCall,hpush,last,events,
           hol.trans (hts_len.trans c4.1),fun x hx => ⟨ps3,c4.2,hrs x hx⟩⟩
       refine ⟨ps3, hS, fun r hr => ?_, fun e he => (by cases he)⟩

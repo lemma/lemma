@@ -1,4 +1,6 @@
 module
+public import Proofs.Query.RoomCountS
+public import Proofs.Machine.BytesWorldElements
 public import Proofs.Query.RoomLedgerReadSlots
 
 /-! Storage obligations for intermediate rule buffers. The ledger instantiates
@@ -44,6 +46,17 @@ theorem givenCounts {nodes P A N U Dr heapB w wid T rs W heap ps images}
   have led := h.choose_spec.ledger
   exact recordCounts plan (ledger_cells led wf hf.toStaticFits)
     ((length_le_card led.psNodup led.places).trans hf.places)
+
+theorem ledgerBytes {nodes P A N U Dr heapB w wid T rs W heap ps images}
+    (hf : UnivFits P A N U Dr heapB) (h : WL nodes P A N U heapB w wid T rs W heap ps images)
+    (wf : WfHeap nodes heap) (small : CellsSmall heap) (plan : P.queryRoom A N ≤ roomCap) :
+    HeapBytes heap := by
+  have count := ledger_cells h.choose_spec.ledger wf hf.toStaticFits
+  have cost := (RoomCount.queryRoom_terms P A N).1.trans plan
+  unfold bCell roomCap at cost
+  apply Machine.heapBytes_of_cells wf small
+  unfold VecFits keyedIndexBytes isizeMax
+  omega
 
 def RuleJoin (C : RuleBuffers) (a b y : Rep) :=
   a.join b = ok y ∧ C.join a b ∧ C.rep y

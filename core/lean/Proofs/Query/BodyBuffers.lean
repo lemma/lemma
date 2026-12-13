@@ -10,6 +10,8 @@ open Aeneas Aeneas.Std Result Lemma.eval.query.table
 
 namespace Lemma.Link.QueryWorld
 
+open Lemma.Machine.GlobalBytes
+
 abbrev BodyAnswer := RuleResult Unit × eval.query.world.World × eval.heap.Heap × Rep × IdSet ×
   eval.query.world.Elems
 
@@ -25,6 +27,7 @@ def BodyFinish (C : RuleBuffers) (W : eval.query.world.World) (h : eval.heap.Hea
   else
     ∃ y, TopJoin C r y ∧
       if map then ∃ t hv flag z, eval.cells.thunk_pending h bp.expr bp.frame = ok (t,hv) ∧
+        DraftCall h (.Pending bp.expr bp.frame) t hv ∧
         el.elems.insert t = ok (flag,z) ∧ q = (.Ok (),W,hv,y,d,{el with elems := z})
       else q = (.Ok (),W,h,y,d,el)
 
@@ -40,6 +43,7 @@ def RuleBodyRun (C : RuleBuffers) (W : eval.query.world.World) (h : eval.heap.He
         V.id lp = ok (i,X) ∧ d.insert i = ok (flag,a) ∧ C.ids a ∧
         eval.cells.thunk_pending hv l p.frame = ok (t,h2) ∧
         eval.cells.frame_extend h2 p.frame p.expr t 0#usize = ok (bf,h3) ∧
+        (DraftCall hv (.Pending l p.frame) t h2 ∧ FrameWrite h2 p.frame p.expr t 0#usize bf h3) ∧
         X.id ⟨bf,b⟩ = ok (j,Y) ∧ a.insert j = ok (added,z) ∧ C.ids z ∧
         BodyFinish C Y h3 ⟨bf,b⟩ r z el product map q
       else q = (.Ok (),V,hv,r,d,el)

@@ -17,10 +17,10 @@ theorem sizeStorage (word : Usize.max = 2^64-1) {states expr W h initial n V hv 
     SizePrefix Kept states expr W h initial n V hv out ∧ Kept out := by
   induction path with
   | start => exact ⟨.start src,src⟩
-  | next _ slot frame combine mid lookup ins last ih =>
+  | next _ slot frame write combine mid lookup ins last ih =>
     have merged := keepBuilt word mid ((keptBuilt ih.2).more (join combine))
     have stored := keepBuilt word last ((keptBuilt merged).more (single ins))
-    exact ⟨.next ih.1 slot frame combine merged lookup ins stored,stored⟩
+    exact ⟨.next ih.1 slot frame write combine merged lookup ins stored,stored⟩
 
 abbrev UnitStorage := UnitRun KeyStorage Kept
 

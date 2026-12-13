@@ -1042,7 +1042,7 @@ theorem astep_loop1_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
       · intro C fund
         obtain ⟨path,table⟩ := history C fund
         rw [← runEq]
-        exact ⟨.finish path stepCall (fund.operator table dispatch readsCap stepCall) noMore (fund.places (by rw [noMore]; exact Nat.zero_le _)),table⟩
+        exact ⟨.finish path stepCall (fund.operator table dispatch readsCap stepCall (ledgerBytes hf hl1 hwf1 hcs1 fund.plan)) noMore (fund.places (by rw [noMore]; exact Nat.zero_le _)),table⟩
       · obtain ⟨a, i, rr, hi, hf, hr, hra⟩ := hfin ρ hρ
         exact ⟨a, i, rr, hi, hf, hr, recordRep_mono hext hra⟩
       · show runMeasure (F.card + otherAsked w π gs0) id (tup { W with runs := s1, depths := dt1 } (heap1, reps, some r3, none)) <
@@ -1143,7 +1143,7 @@ theorem astep_loop1_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
         have len : needed1.val.length ≤ Pid P A N := by rw [List.length_append] at cap; omega
         have eq : needed1.val = q :: more.val := hneed1
         refine ⟨q,heap1,dt1,more,n1,needed1,stepCall,
-          fund.operator (history C fund).2 dispatch readsCap stepCall,fund.places ?_,hn1,fund.places ?_,
+          fund.operator (history C fund).2 dispatch readsCap stepCall (ledgerBytes hf hl1 hwf1 hcs1 fund.plan),fund.places ?_,hn1,fund.places ?_,
           extendCall,eq,fund.places len,?_⟩
         · rw [eq,List.length_cons] at len; omega
         · rw [hn1v,hnew,List.nil_append,List.length_singleton]

@@ -79,7 +79,8 @@ theorem elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
       findFin R π)))) q ∧ history q.2.1 q.2.2.1 ∧
         ElemBudget P A N (fun C => ElemChain C SizedPair p reads [.pass,.member,.picked,.last,.find]
           W heap1 el1 q)) ?_ fun q ⟨hq,hist,chain⟩ => by
-      refine ⟨fun plan C fund => ⟨heap1,el1,listCall,listCopy hA (givenCounts hf h hw plan).1 listCall,
+      refine ⟨fun plan C fund => ⟨heap1,el1,listCall,listCopy hA (givenCounts hf h hw plan).1 h64 hw
+        (ledgerBytes hf hl1 hw1 hcs1 plan) listCall,
         sizedPair hf hl1 hw1 hE1 hF1 plan,chain plan C fund⟩,?_,hist⟩
       have h2 := elemsPostL_congr (Fin' := fun R => elemsFin w R π rd)
         (Src' := fun R => passSrc π rd ++ memberSrc w R π rd ++ pickedSrc R π ++ endSrc R π ++

@@ -121,6 +121,7 @@ theorem amountRaw (H : AmHyps) (A : AmIn) (valid : AmOk A) {y}
   obtain ⟨-,wf,small,len,-⟩ := (am_tail H A valid st').1 _ finish st'.paths
   have word := Encode.usize_max_64 valid.hE.2.2.1.1.1
   exact ⟨⟨paid,last.le,_,rfl,finish,amountSizes ⟨A.c,F1.envParts valid.hE⟩ width (count.trans last)
-    (by omega) word st.wf wf small (len.trans cells) valid.hn finish⟩,True.intro⟩
+    (by omega) word st.wf (by have := st.len; have := A.growth_le i.val; have := A.cost_eq; omega)
+      wf small (len.trans cells) valid.hn finish⟩,True.intro⟩
 
 end Lemma.Machine.GlobalBytes

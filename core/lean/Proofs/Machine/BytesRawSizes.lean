@@ -85,6 +85,7 @@ theorem amountSizes {ctx h m sup n fs v os s hv} (env : DimensionEnv ctx)
     (len : (os : OutcomeVec).val.length = fs.val.length)
     (total : (v : ReadVec).val.length + fs.val.length ≤ 2^32)
     (word : Usize.max = 2^64-1) (wf : WfHeap ctx.program.exprs.nodes.val h)
+    (startCells : h.cells.val.length ≤ visitCells)
     (post : WfHeap ctx.program.exprs.nodes.val hv) (small : CellsSmall hv) (limit : hv.cells.val.length ≤ visitCells)
     (valid : Rational.Valid n) (call : amount_sizes ctx h m sup n fs ⟨v,os⟩ = ok (s,hv)) :
     AmountSizes ctx h m fs v os s sup.frame n hv := by
@@ -96,7 +97,7 @@ theorem amountSizes {ctx h m sup n fs v os s hv} (env : DimensionEnv ctx)
   obtain ⟨⟨ps,h1⟩,build,call⟩ := (bind_eq_ok ..).mp call
   simp only [Std.uncurry_apply_pair] at call
   obtain ⟨g,get,call⟩ := (bind_eq_ok ..).mp call
-  have path := sizePath (by simpa [width] using size) build
+  have path := sizePath (by simpa [width] using size) startCells build
   have le : ps.val.length ≤ fs.val.length := by simpa [width] using path.2.1
   have gather := rawGatherPath (by simpa using (show ps.val.length ≤ 2^30 by omega)) get
   refine ⟨ns,exps,ps,h1,g,make,names,build,path,get,gather,?_⟩

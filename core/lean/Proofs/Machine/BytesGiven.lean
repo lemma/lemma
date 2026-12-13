@@ -27,8 +27,8 @@ theorem givenStorage (word : Usize.max = 2^64-1) {W h p step r d el q}
        else (h2,q.2.2.2.1,el1) = (h1,r,el)) ∧ ElemsStorage el1 := by
     cases b <;> simp only [Bool.false_eq_true, ↓reduceIte] at made ⊢
     · exact ⟨made,by rw [(Prod.mk.inj (Prod.mk.inj made).2).2]; exact start⟩
-    · obtain ⟨run,work,cells⟩ := made
-      obtain ⟨stored,after⟩ := suppliedStorage word prior.2.1 start work cells
+    · obtain ⟨run,work,cells,bytes⟩ := made
+      obtain ⟨stored,after⟩ := suppliedStorage word prior.2.1 start (free rfl) work cells bytes
       exact ⟨⟨run,stored⟩,after⟩
   have built := Creator.given_rows ⟨retainedBuilt paid.2.1,retainedBuilt paid.2.2⟩ _ rows
   have stored := elemSpace word sizes built (by rw [families]; exact paid.2.2)

@@ -48,10 +48,35 @@ inductive ElementPrefix (W : eval.query.world.World) (h : eval.heap.Heap) (s : R
 abbrev ElementCheck := eval.query.world.World → eval.heap.Heap → Reached → RowsAt → Record →
   Usize → Children → Prop
 
+/-- A returned row place always uses the heap after the successful rows_read. -/
+def RowsMade (W : eval.query.world.World) (h : eval.heap.Heap) (i l : Usize)
+    (p : eval.outcome.Place) (hv : eval.heap.Heap) :=
+  W.rows_place h i l = ok (some p,hv) ∧ ∃ mid,
+    W.rows_read h i l p.expr = ok (true,mid) ∧
+    Machine.GlobalBytes.DraftCall mid (.FrameRoot i (some l)) p.frame hv
+
+theorem rowsMade {W : eval.query.world.World} {h i l p hv}
+    (call : W.rows_place h i l = ok (some p,hv)) (cap : hv.cells.val.length ≤ 2^55) :
+    RowsMade W h i l p hv := by
+  refine ⟨call,?_⟩
+  unfold eval.query.world.World.rows_place at call
+  obtain ⟨d,-,call⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨opt,-,call⟩ := (bind_eq_ok ..).mp call
+  cases opt with
+  | none => cases Result.ok_injective call
+  | some member =>
+    obtain ⟨⟨b,mid⟩,read,call⟩ := (bind_eq_ok ..).mp call
+    cases b with
+    | false => cases Result.ok_injective call
+    | true =>
+      obtain ⟨⟨f,x⟩,frame,call⟩ := (bind_eq_ok ..).mp call
+      cases Result.ok_injective call
+      exact ⟨mid,read,Machine.GlobalBytes.rootWrite frame cap⟩
+
 def RowRunWith (record : eval.query.world.World → eval.heap.Heap → Record → Prop) (elements : ElementCheck) (W : eval.query.world.World) (h : eval.heap.Heap) (s : Reached) (l : Usize)
     (k : Option Usize) (q : ChildResult) : Prop :=
   (W.rows_place h s.«instance» l = ok (none,q.2.2) ∧ q.1 = .Ok (alloc.vec.Vec.new _)) ∨
-  ∃ lp h1, W.rows_place h s.«instance» l = ok (some lp,h1) ∧
+  ∃ lp h1, RowsMade W h s.«instance» l lp h1 ∧
     match q.1 with
     | .Err e => W.recall h1 lp = ok (.Err e,q.2.1,q.2.2)
     | .Ok out => ∃ r V h2 lid base key j,
@@ -70,7 +95,8 @@ def AppRunWith (record : eval.query.world.World → eval.heap.Heap → Record �
   ∃ d, eval.cells.instance_definition h s.«instance» = ok d ∧
     ((W.ctx.application d n = ok none ∧ q.1 = .Ok (alloc.vec.Vec.new _)) ∨
     ∃ owner e f h1, W.ctx.application d n = ok (some (owner,e)) ∧
-      eval.cells.make_frame h s.«instance» owner = ok (f,h1) ∧
+      (eval.cells.make_frame h s.«instance» owner = ok (f,h1) ∧
+       Machine.GlobalBytes.DraftCall h (.FrameRoot s.«instance» owner) f h1) ∧
       match q.1 with
       | .Err p => W.recall h1 ⟨f,e⟩ = ok (.Err p,q.2.1,q.2.2)
       | .Ok out => ∃ r V h2 base path js pid,

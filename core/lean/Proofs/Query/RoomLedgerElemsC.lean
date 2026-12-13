@@ -219,7 +219,8 @@ theorem mem_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
     eval.query.world.World.member_elements_loop.body reads ctx.program.exprs.nodes
       ctx.program.exprs.slots ctx.program.definitions ctx.program.measures ctx.program.root
       ctx.annotations ctx.tables ctx.request lu js Wk hk ek k ⦃
-        MemTurnL nodes P A N U heapB w wid rs π0 u0 c k.val ⦄ := by
+        fun r => ElemBudget P A N (fun _ => MemberSelection ctx lu js (Wk,hk,ek,k)) ∧
+          MemTurnL nodes P A N U heapB w wid rs π0 u0 c k.val r ⦄ := by
   have hSk := h.1
   have hkv := h.2.1
   have hcsk := h.2.2.1
@@ -247,9 +248,9 @@ theorem mem_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
     have hmc := memC_take_succ (w := w) (l := c.lab) hkl
     have hmle := memC_take_le (w := w) (l := c.lab) (Js := c.Js) (k.val + 1)
     rw [vec_index_ok hu, bind_ok]
-    step with gv_instance_definition hJ as ⟨d, hd⟩
+    step with with_call (gv_instance_definition hJ) as ⟨d,defn,hd⟩
     rw [hctx]
-    step with given_member hc.agree.prog hc.agree.tables d lu as ⟨o, ho⟩
+    step with with_call (given_member hc.agree.prog hc.agree.tables d lu) as ⟨o,member,ho⟩
     rw [hd.1, hl.1] at ho
     cases hm : memberOf? w c.Js[k.val] c.lab with
     | none =>
@@ -271,6 +272,7 @@ theorem mem_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
         simp [memberPlace?, hm] at hσ
       have hmc' : memC w c.lab (c.Js.take (k.val + 1)) = memC w c.lab (c.Js.take k.val) := by
         rw [hmc]; simp [memberPlace?, hm]
+      refine ⟨fun _ _ _ => .inr ⟨u,hu,d,defn,.inl member⟩,?_⟩
       exact memTurnL_cont_of hk' hkl ⟨ps, mem_skip_L h hkl (ReadStep.refl hwk hrk) hcsk
         (by rw [hmc']; exact hlk) h.2.2.2.2.2.1 hn⟩
     | some md =>
@@ -301,6 +303,9 @@ theorem mem_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
       have hpσ : PlaceRep nodes hk1 ⟨fid, m.expr⟩ ⟨c.Js[k.val].frame c.lab, md.expr⟩ :=
         ⟨hfr, hmr.2.2.2⟩
       obtain ⟨hS1, hl1⟩ := wl_grow hlk hext1 hwf1 hlen1 (c := 1) (by omega)
+      refine spec_mono (P₀ := MemTurnL nodes P A N U heapB w wid rs π0 u0 c k.val) ?_
+        fun _ post => ⟨fun plan _ _ => .inr ⟨u,hu,d,defn,.inr ⟨m,_,_,member,emp,
+          Machine.GlobalBytes.memberPlaceWrite emp (givenCounts hf hl1 hwf1 plan).1⟩⟩,post⟩
       have hcs1 : CellsSmall hk1 := hsm hcsk
       have hUσ := hU _ (List.getElem_mem hkl) _ hσ
       have hL1 := wl_load hl1 hwf1 hf
@@ -401,6 +406,7 @@ theorem mem_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
     obtain ⟨-, -, -, -, hFa, seen, hFin, hE, hF⟩ := h
     rw [hke] at hFin hE hF hlk
     rw [List.take_length] at hlk
+    refine ⟨fun _ _ _ => .inl (by dsimp only; omega),?_⟩
     exact ⟨hcsk, ps, _, le_refl _, hSk, hlk, hFa, seen, fun _ => ⟨hFin, hE, hF⟩, fun e he => nomatch he⟩
 
 /-- **The loop of `member_elements` in the ledger.** -/
@@ -417,9 +423,10 @@ theorem mem_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
     eval.query.world.World.member_elements_loop x.1 x.2.1 reads x.2.2.1 ctx.program.exprs.nodes
       ctx.program.exprs.slots ctx.program.definitions ctx.program.measures ctx.program.root
       ctx.annotations ctx.tables ctx.request lu js x.2.2.2 ⦃
-        MemPostL nodes P A N U heapB w wid rs π0 u0 c ⦄ := by
+        fun q => ElemBudget P A N (fun _ => Machine.History (memberElemStep ctx reads lu js)
+          (fun z _ => MemberSelection ctx lu js z) x q) ∧ MemPostL nodes P A N U heapB w wid rs π0 u0 c q ⦄ := by
   unfold eval.query.world.World.member_elements_loop
-  apply loop.spec_decr_nat
+  apply fundedLoop
     (measure := fun (q : eval.query.world.World × eval.heap.Heap × eval.query.world.Elems × Usize) =>
       c.Js.length - q.2.2.2.val)
     (inv := fun q => ∃ ps, MemInvL nodes P A N U heapB w wid rs π0 u0 c ps q.1 q.2.1 q.2.2.1
@@ -511,7 +518,7 @@ theorem member_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
         simp [MemAt]
       · refine placesOf_iff (placesOf_mono hS1.1.pre hF) fun σ => ?_
         simp [MemAt]
-      · rintro q ⟨loopCall,hcs', ps', u', hu', hS, hl', hFa', pending, hok, herr⟩
+      · rintro q ⟨loopCall,history,hcs', ps', u', hu', hS, hl', hFa', pending, hok, herr⟩
         have hRa : recOf nodes q.2.1 q.2.2.1 ps' ⟨π.frame, e⟩ = a :=
           recOf_eq hS.1.rep.table.2.1 hFa'
         have hsrc : ∀ σ, σ ∈ memberSrc w (recOf nodes q.2.1 q.2.2.1 ps') π rd ↔
@@ -532,7 +539,7 @@ theorem member_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
           obtain ⟨rc,recallCall,eq,child⟩ := source val rfl
           have cap := hjl.trans (givenCounts hf hl1 hw1 plan).1
           exact ⟨_,_,_,call,⟨call,rc,recallCall,eq,fund.copy (child plan)⟩,_,copy,
-            fund.vec cap (by decide),loopCall⟩⟩,
+            fund.vec cap (by decide),loopCall,history plan B fund⟩⟩,
           ⟨hcs', ps', u', by dsimp only at hu'; omega, hS1.trans hS, hl', fun hq1 => ?_,
           fun e2 he2 => ?_⟩,?_⟩
         rotate_left 2

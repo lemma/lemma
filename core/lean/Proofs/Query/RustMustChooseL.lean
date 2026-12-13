@@ -26,16 +26,16 @@ theorem get_runL {Ask : List Key → Place → Prop}
     {ms : eval.query.machine.Musts} {W0 W1 : eval.query.world.World}
     {heap0 heap1 : eval.heap.Heap} {ps0 ps1 : List Place} {T0 T1 : List Key}
     {q : eval.outcome.Place} {π : Place}
-    (hst : MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W1 heap1 ps1 T1) (hms : MustsRep heap1 w A ps1 ms)
+    (hst : MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W1 heap1 ps1 T1) (hms : MustsRep heap1 w A ps1 ms)
     (hp : PlaceRep nodes heap1 q π) (hAsk : ∀ T', T0 <+: T' → G T' → Ask T' π) :
     eval.query.machine.Musts.get ms W1 heap1 q ⦃ r => ∃ ps' T',
-      MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 r.2.1 r.2.2 ps' T' ∧
-      MStepL nodes Λ ctx w false G W1 heap1 ps1 T1 r.2.1 r.2.2 ps' T' ∧ MustsRep r.2.2 w A ps' ms ∧
+      MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 r.2.1 r.2.2 ps' T' ∧
+      MustStepL nodes Λ ctx w false G W1 heap1 ps1 T1 r.2.1 r.2.2 ps' T' ∧ MustsRep r.2.2 w A ps' ms ∧
       (∀ s, r.1 = .Ok s → KSet r.2.2 s (mustSet w A π)) ∧
       (∀ x, r.1 = .Err x → GetErrAt nodes w r.2.2 ps' T' ms (FinishedCanon r.2.1) (· = π) x) ⦄ := by
   refine spec_mono (musts_get_specL hwe (hens π) hst.stateL hms hp
     (hAsk T1 hst.tpre hst.state.run)) ?_
-  rintro ⟨r1, W2, heap2⟩ ⟨ps2, T2, π', hst2, hdone, hms2, hok, herr⟩
+  rintro ⟨r1, W2, heap2⟩ ⟨ps2, T2, π', hst2, -, hdone, hms2, hok, herr⟩
   have hst12 := hst.trans hst2
   refine ⟨ps2, T2, hst12, hst2, hms2, fun s hs => ?_, fun x hx => ?_⟩
   · rw [hcan T2 π π' hst12.state.run (hAsk T2 hst12.tpre hst12.state.run) hdone]
@@ -53,13 +53,13 @@ theorem branch_set_specL {Ask : List Key → Place → Prop}
     {heap0 heap1 : eval.heap.Heap} {ps0 ps1 : List Place} {T0 T1 : List Key}
     {frame : Usize} {Φ : Frame} {b : ir.program.Branch} {c v : Expr}
     {rest : eval.query.machine.KeySet} {R : Set Key}
-    (hst : MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W1 heap1 ps1 T1) (hms : MustsRep heap1 w A ps1 ms)
+    (hst : MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W1 heap1 ps1 T1) (hms : MustsRep heap1 w A ps1 ms)
     (hΦ : FrameRep nodes heap0 frame.val Φ) (hc : ExprRep nodes b.condition.val c)
     (hv : ExprRep nodes b.value.val v) (hrest : KSet heap1 rest R)
     (hAskc : ∀ T', T0 <+: T' → G T' → Ask T' ⟨Φ, c⟩)
     (hAskv : ∀ T', T0 <+: T' → G T' → Ask T' ⟨Φ, v⟩) :
     eval.query.machine.Musts.branch_set ms W1 heap1 frame b rest ⦃ r => ∃ ps' T',
-      MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 r.2.1 r.2.2 ps' T' ∧ MustsRep r.2.2 w A ps' ms ∧
+      MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 r.2.1 r.2.2 ps' T' ∧ MustsRep r.2.2 w A ps' ms ∧
       (∀ s, r.1 = .Ok s → KSet r.2.2 s (mustSet w A ⟨Φ, c⟩ ∪ (mustSet w A ⟨Φ, v⟩ ∩ R))) ∧
       (∀ x, r.1 = .Err x →
         GetErrAt nodes w r.2.2 ps' T' ms (FinishedCanon r.2.1) (fun σ => σ = ⟨Φ, c⟩ ∨ σ = ⟨Φ, v⟩) x) ⦄ := by
@@ -121,7 +121,7 @@ def CInvL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (w
     (x : eval.query.world.World × eval.heap.Heap × eval.query.machine.KeySet ×
       Option eval.outcome.Place × Usize) : Prop :=
   ∃ (ps : List Place) (T : List Key), x.2.2.2.2.val ≤ bl.length ∧
-    MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 x.1 x.2.1 ps T ∧ MustsRep x.2.1 w A ps ms ∧
+    MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 x.1 x.2.1 ps T ∧ MustsRep x.2.1 w A ps ms ∧
     (x.2.2.2.1 = none → KSet x.2.1 x.2.2.1 (chooseUpTo (mustSet w A) Φ d bl x.2.2.2.2.val)) ∧
     (∀ y, x.2.2.2.1 = some y → GetErrAt nodes w x.2.1 ps T ms (FinishedCanon x.1) (ChooseP Φ d bl) y)
 
@@ -134,7 +134,7 @@ def CPostL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (
   ∃ (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place) (T : List Key)
     (v : eval.query.machine.KeySet) (need : Option eval.outcome.Place),
     x = tup W (heap, v, need) ∧
-    MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T ∧ MustsRep heap w A ps ms ∧
+    MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T ∧ MustsRep heap w A ps ms ∧
     (need = none → KSet heap v (chooseUpTo (mustSet w A) Φ d bl bl.length)) ∧
     (∀ y, need = some y → GetErrAt nodes w heap ps T ms (FinishedCanon W) (ChooseP Φ d bl) y)
 
@@ -232,12 +232,12 @@ theorem choose_set_specL {Ask : List Key → Place → Prop}
     (hb : BranchesRep nodes bs.val bl)
     (hAsk : ∀ T', T <+: T' → G T' → ∀ σ, ChooseP Φ d bl σ → Ask T' σ) :
     eval.query.machine.Musts.choose_set ms W heap frame dd bs ⦃ r => ∃ ps' T',
-      MStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2 ps' T' ∧ MustsRep r.2.2 w A ps' ms ∧
+      MustStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2 ps' T' ∧ MustsRep r.2.2 w A ps' ms ∧
       (∀ s, r.1 = .Ok s → KSet r.2.2 s (chooseSet (mustSet w A) Φ bl.reverse d)) ∧
       (∀ y, r.1 = .Err y → GetErrAt nodes w r.2.2 ps' T' ms (FinishedCanon r.2.1) (ChooseP Φ d bl) y) ⦄ := by
   unfold eval.query.machine.Musts.choose_set
   refine spec_bind (get_runL (q := { frame := frame, expr := dd }) hwe hens hcan
-    (MStepL.refl hM) hms ⟨hΦ, hd⟩
+    (MustStepL.refl hM) hms ⟨hΦ, hd⟩
     (fun T' h1 h2 => hAsk T' h1 h2 _ (Or.inl rfl))) ?_
   rintro ⟨r1, W1, heap1⟩ ⟨ps1, T1, hst1, -, hms1, hok1, herr1⟩
   dsimp only at hst1 hms1 hok1 herr1

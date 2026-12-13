@@ -55,7 +55,7 @@ theorem project_set_specL {Ask : List Key → Place → Prop}
     {wanted : alloc.vec.Vec eval.outcome.Place}
     (hroom : wanted.val.length + S Λ.P Λ.A Λ.N ≤ Usize.max) :
     eval.query.machine.Musts.project_set ms W heap frame eu lu wanted ⦃ r => ∃ ps' T',
-      MStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2.1 ps' T' ∧ MustsRep r.2.2.1 w A ps' ms ∧
+      MustStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2.1 ps' T' ∧ MustsRep r.2.2.1 w A ps' ms ∧
       (∀ s, r.1 = .Ok s → r.2.2.2 = wanted ∧
         KSet r.2.2.1 s (formSet w (mustSet w A) Φ (.project e lab ds ty))) ∧
       (∀ y, r.1 = .Err y →
@@ -65,7 +65,7 @@ theorem project_set_specL {Ask : List Key → Place → Prop}
           GetErrAt nodes w r.2.2.1 ps' T' ms (FinishedCanon r.2.1) (MustNeeds w ⟨Φ, .project e lab ds ty⟩) z) ⦄ := by
   unfold eval.query.machine.Musts.project_set
   refine spec_bind (get_runL (q := { frame := frame, expr := eu })
-    hwe hens hcan (MStepL.refl hM) hms ⟨hΦ, he⟩
+    hwe hens hcan (MustStepL.refl hM) hms ⟨hΦ, he⟩
     (fun T' h1 h2 => hAsk T' h1 h2 _ .operand)) ?_
   rintro ⟨r1, W1, heap1⟩ ⟨ps1, T1, hst1, -, hms1, hok1, herr1⟩
   dsimp only at hst1 hms1 hok1 herr1
@@ -86,10 +86,11 @@ theorem project_set_specL {Ask : List Key → Place → Prop}
     show (Std.bind (core.result.Result.Insts.CoreOpsTry.branch
       (core.result.Result.Ok val : core.result.Result eval.query.machine.KeySet eval.outcome.Place)) _) ⦃ _ ⦄
     rw [branch_ok', bind_ok]
-    refine spec_bind (record_specL (p := { frame := frame, expr := eu }) (π := ⟨Φ, e⟩) hwe
+    refine spec_bind (record_allocationsL (p := { frame := frame, expr := eu }) (π := ⟨Φ, e⟩) hwe
       (hens _) hst1.stateL ⟨frameRep_mono (nodesMono_refl nodes) hst1.ext hΦ, he⟩
       (hAsk T1 hst1.tpre hst1.state.run _ .operand)) ?_
-    rintro ⟨orec, W2, heap2⟩ ⟨ps2, T2, a, hst2, -, hrr, hrep, -⟩
+    rintro ⟨orec, W2, heap2⟩ ⟨ps2, T2, a, id, ensured, -, hrr, hrep, -⟩
+    have hst2 := MustStepL.mk ensured.toMStepL ensured.trail
     dsimp only at hst2 hrr hrep
     have hst12 := hst1.trans hst2
     have hms2 := mustsRep_mono hst2.ext hst2.pre hms1
@@ -110,7 +111,7 @@ theorem project_set_specL {Ask : List Key → Place → Prop}
         rw [List.take_length] at hJ
         exact (hU J ((hI J).mpr hJ) σ hσJ).imp fun _ => Lists.frameMono hst12.ext)
       (W2, heap2, alloc.vec.Vec.new eval.outcome.Place, 0#usize)
-      ⟨ps2, T2, by simp, MStepL.refl hst2.stateL, hms2, by simp, by simp,
+      ⟨ps2, T2, by simp, MustStepL.refl hst2.stateL, hms2, by simp, by simp,
         fun _ σ hσ => by obtain ⟨J, hJ, -⟩ := hσ; simp at hJ⟩) ?_
     rintro x ⟨W3, heap3, missing, ps3, T3, rfl, hst3, hms3, hml, herr3, hall3⟩
     have hst13 := hst12.trans hst3
@@ -151,7 +152,7 @@ theorem project_set_specL {Ask : List Key → Place → Prop}
         rw [List.take_length] at hJ
         exact (hU J ((hI J).mpr hJ) σ hσJ).imp fun _ => Lists.frameMono hst13.ext) hH
         (W3, heap3, eval.query.machine.KeySet.All, 0#usize)
-        ⟨ps3, T3, by simp, MStepL.refl hst3.stateL, hms3,
+        ⟨ps3, T3, by simp, MustStepL.refl hst3.stateL, hms3,
           by show KSet heap3 .All (interM w A lab a.rep.parts.insts 0); rw [interM_zero]; rfl⟩) ?_
       rintro x ⟨W4, heap4, all, ps4, T4, rfl, hst4, hms4, hall4⟩
       show (do

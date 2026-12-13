@@ -28,7 +28,7 @@ theorem member_place_mstepL (hwe : WfExprs nodes) {W : eval.query.world.World}
     {e : Expr} (hI : InstanceRep nodes heap u.val I) (hl : NatRep lu l)
     (he : ExprRep nodes ex.val e) (hheld : ∃ i, FrameRep nodes heap i (I.frame l)) :
     eval.cells.member_place heap u lu ex ⦃ r =>
-      MStepL nodes Λ ctx w wid G W heap ps T W r.2 ps T ∧
+      MustStepL nodes Λ ctx w wid G W heap ps T W r.2 ps T ∧
       PlaceRep nodes r.2 r.1 ⟨I.frame l, e⟩ ⦄ := by
   have hroom := hM.small_le
   obtain ⟨fid, heap1, emk, hst, hfr, hnew⟩ := make_frame_new hwe hM.wf (by omega)
@@ -41,6 +41,6 @@ theorem member_place_mstepL (hwe : WfExprs nodes) {W : eval.query.world.World}
   show (ok ({ frame := fid, expr := ex }, heap1) :
     Result (eval.outcome.Place × eval.heap.Heap)) ⦃ _ ⦄
   rw [spec_ok]
-  exact ⟨hstep, ⟨hfr, he⟩⟩
+  exact ⟨⟨hstep, (PrivateKeep.refl W heap).extend hstep.ext⟩, ⟨hfr, he⟩⟩
 
 end Lemma.Link.QueryMust

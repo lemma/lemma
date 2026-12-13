@@ -24,6 +24,50 @@ variable {β : Type} [Preorder β] {Ask Stk : List Key → Place → Prop} {m : 
   {D : Finset Place} {K : Nat} {W0 : eval.query.world.World}
   {heap0 : eval.heap.Heap} {ps0 : List Place} {T0 : List Key} {c0 : Nat}
 
+open Lemma.Machine
+
+abbrev MustState := eval.query.world.World × eval.heap.Heap × eval.table.KeyTable ×
+  alloc.vec.Vec eval.query.machine.KeySet × alloc.vec.Vec Bool × alloc.vec.Vec Usize
+
+abbrev MustEnd := WTup (eval.heap.Heap × eval.table.KeyTable ×
+  alloc.vec.Vec eval.query.machine.KeySet × alloc.vec.Vec Bool)
+
+def mustBody (x : MustState) :=
+  eval.query.machine.must_loop.body x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2
+
+/-- A cache hit just pops. A miss runs compute with the extended waiting vector.
+On suspension, the extra operands and the first missing place all reach the stack. -/
+def MustAction (x y : MustState) : Prop :=
+  let (W,h,kt,sets,wt,st) := x
+  let (V,hv,next,values,waiting,stack) := y
+  (V = W ∧ hv = h ∧ next = kt ∧ values = sets ∧ waiting = wt ∧
+    stack.val.length + 1 = st.val.length) ∨
+  ∃ top live p r more,
+    eval.query.machine.Musts.wait ⟨kt,sets,wt⟩ top = ok ⟨kt,sets,live⟩ ∧
+    WaitTrace ⟨kt,sets,wt⟩ top live ∧ live.val.length = waiting.val.length ∧ W.table.place top = ok p ∧
+    eval.query.machine.Musts.compute ⟨kt,sets,live⟩ W h p (alloc.vec.Vec.new _) = ok (r,V,hv,more) ∧
+    match r with
+    | .Ok s => more.val = [] ∧ values.val = sets.val ++ [s] ∧
+        (∃ added, kt.insert (top,0#usize,0#usize) sets.len = ok (added,next)) ∧
+        (∃ a b, eval.query.machine.KeySet.union a b = ok s) ∧ ∃ S, KSet hv s S
+    | .Err q => next = kt ∧ values = sets ∧
+        eval.query.machine.push_needs live.deref V q more.deref st = ok (V,stack) ∧
+        NeedsTrace live.deref V q more.deref st stack ∧
+        stack.val.length = st.val.length + more.val.length + 1
+
+def MustTurn (check : MustState → Prop) (span : SpanCheck) (x : MustState)
+    (r : ControlFlow MustState MustEnd) : Prop :=
+  check x ∧ match r with
+  | .done z => x.2.2.2.2.2.val = [] ∧ z = tup x.1 (x.2.1,x.2.2.1,x.2.2.2.1,x.2.2.2.2.1)
+  | .cont y => span x.1 x.2.1 y.1 y.2.1 ∧ MustAction x y
+
+/-- Each generated body input is a state of the accepting ledger. -/
+def MustAt (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (w : World)
+    (A : Annotations) (G : List Key → Prop) (Stk : List Key → Place → Prop)
+    (m : Place → β) (D : Finset Place) (x : MustState) : Prop :=
+  ∃ W0 heap0 ps0 T0 c0 ps T, LIL nodes Λ ctx w A G Stk m D W0 heap0 ps0 T0 c0
+    x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2 ps T
+
 /-- A state of the loop and its measure. -/
 def MIL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (w : World)
     (A : Annotations) (G : List Key → Prop) (Stk : List Key → Place → Prop) (m : Place → β)
@@ -34,7 +78,7 @@ def MIL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (w :
     (d : Nat × Nat) : Prop :=
   ∃ W heap kt sets wt st ps T, x = (W, heap, kt, sets, wt, st) ∧
     LIL nodes Λ ctx w A G Stk m D W0 heap0 ps0 T0 c0 W heap kt sets wt st ps T ∧
-    d = (4 * D.card + 2 - pot D ps kt wt.val st.val, st.val.length)
+    PrivateKeep W0 heap0 W heap ∧ d = (4 * D.card + 2 - pot D ps kt wt.val st.val, st.val.length)
 
 /-- What the loop gives, in the ledger: the entry id has its set. -/
 def MPostL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (w : World)
@@ -43,7 +87,7 @@ def MPostL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (
     (z : WTup (eval.heap.Heap × eval.table.KeyTable × alloc.vec.Vec eval.query.machine.KeySet ×
       alloc.vec.Vec Bool)) : Prop :=
   ∃ W heap kt sets wt ps T, z = tup W (heap, kt, sets, wt) ∧
-    MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T ∧ MustsRep heap w A ps ⟨kt, sets, wt⟩ ∧
+    MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T ∧ MustsRep heap w A ps ⟨kt, sets, wt⟩ ∧
     keyGet kt c0 0 0 ≠ none
 
 /-- **One turn of the loop of `must`.** -/
@@ -62,11 +106,14 @@ theorem must_body_specL
     (hx : MIL nodes Λ ctx w A G Stk m D W0 heap0 ps0 T0 c0 x d) :
     (fun (world1, heap1, kt1, v2, v3, stack1) =>
       eval.query.machine.must_loop.body world1 heap1 kt1 v2 v3 stack1) x ⦃ y =>
+      MustTurn (MustAt nodes Λ ctx w A G Stk m D) PrivateKeep x y ∧
       match y with
       | .done z => MPostL nodes Λ ctx w A G W0 heap0 ps0 T0 c0 z
       | .cont x' => ∃ d', MIL nodes Λ ctx w A G Stk m D W0 heap0 ps0 T0 c0 x' d' ∧
           Prod.Lex (· < ·) (· < ·) d' d ⦄ := by
-  obtain ⟨W, heap, kt, sets, wt, st, ps, T, rfl, h, rfl⟩ := hx
+  obtain ⟨W, heap, kt, sets, wt, st, ps, T, rfl, h, trail, rfl⟩ := hx
+  have atState : MustAt nodes Λ ctx w A G Stk m D (W,heap,kt,sets,wt,st) :=
+    ⟨_,_,_,_,_,_,_,h⟩
   have hM := h.step.state
   have hnd := hM.rep.table.2.1
   have hpl : pot D ps kt wt.val st.val ≤ 4 * D.card + 1 :=
@@ -84,7 +131,7 @@ theorem must_body_specL
   · have hb : decide (st.length = 0) = true := by simp [alloc.vec.Vec.length, hem]
     rw [hb]
     simp only [↓reduceIte, spec_ok]
-    refine ⟨W, heap, kt, sets, wt, ps, T, rfl, h.step, h.rep, ?_⟩
+    refine ⟨⟨atState, hem, rfl⟩, W, heap, kt, sets, wt, ps, T, rfl, ⟨h.step,trail⟩, h.rep, ?_⟩
     rcases h.bot with hb | ⟨c', h0, -⟩
     · exact hb
     · rw [hem] at h0
@@ -122,7 +169,8 @@ theorem must_body_specL
       intro st' hst'
       rw [spec_ok]
       obtain ⟨h', hpot⟩ := LIL_pop h hst ht (hresize st' hst')
-      refine ⟨_, ⟨W, heap, kt, sets, wt, st', ps, T, rfl, h', rfl⟩, ?_⟩
+      refine ⟨⟨atState,.refl _ _,Or.inl ⟨rfl,rfl,rfl,rfl,rfl,by
+        rw [hresize st' hst',hlen]⟩⟩,_, ⟨W, heap, kt, sets, wt, st', ps, T, rfl, h', trail, rfl⟩, ?_⟩
       have hl' : st'.val.length < st.val.length := by rw [hresize st' hst', hlen]; omega
       have hpl' : pot D ps kt wt.val st'.val ≤ 4 * D.card + 1 :=
         pot_le st'.val hnd (fun c hc => (h'.wtg c hc).1)
@@ -135,12 +183,12 @@ theorem must_body_specL
         simpa using ho.symm
       simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
       have htmax : t.val < Usize.max := by omega
-      refine spec_bind (wait_spec { index := kt, sets := sets, waiting := wt } t htmax) ?_
-      rintro ⟨kt', sets', wt1⟩ ⟨hkt', hsets', k, hl, hlm, hwt1⟩
+      refine spec_bind (with_call (wait_spec { index := kt, sets := sets, waiting := wt } t htmax)) ?_
+      rintro ⟨kt', sets', wt1⟩ ⟨waitCall, waitTrace, hkt', hsets', k, hl, hlm, hwt1⟩
       dsimp only at hkt' hsets' hl hlm hwt1
       subst kt' sets'
-      refine spec_bind (placeTable_place_spec hM.rep.table hπt) ?_
-      rintro p ⟨hp, -⟩
+      refine spec_bind (with_call (placeTable_place_spec hM.rep.table hπt)) ?_
+      rintro p ⟨placeCall, hp, -⟩
       have hAsk : ∀ T', T <+: T' → G T' → ∀ σ, MustNeeds w πt σ → Ask T' σ :=
         fun T' h1 h2 σ hn => (P.need T' σt πt σ h2 (P.mono T T' σt h1 hSt) (done_prefix h1 hdt) hn).1
       obtain ⟨hK1, hK2⟩ := P.len T σt πt hM.run hSt hdt
@@ -148,15 +196,15 @@ theorem must_body_specL
       obtain ⟨rs, ob, eg, ledger, -⟩ := h.step.led
       obtain ⟨ar, -, hcanon⟩ := ledger.fams t.val πt hπt hfc.2
       have hheld := ((hcanon t hfc.1).1 rfl).2
-      refine spec_bind (compute_specL (ms := ⟨kt, sets, wt1⟩) hwe hc hens hcan h.step.stateL h.rep
-        hp hAsk hheld.1 hheld.2 (by omega) (by simp; omega)) ?_
-      rintro ⟨r, W1, heap1, more⟩ ⟨ps1, T1, hst1, hms1, hok, herr⟩
+      refine spec_bind (with_call (compute_specL (ms := ⟨kt, sets, wt1⟩) hwe hc hens hcan h.step.stateL h.rep
+        hp hAsk hheld.1 hheld.2 (by omega) (by simp; omega))) ?_
+      rintro ⟨r, W1, heap1, more⟩ ⟨computeCall, ps1, T1, hst1, hms1, hok, herr⟩
       dsimp only at hst1 hms1 hok herr
       have hw1 := wait_true hwt1 hl
       have hnd1 := hst1.state.rep.table.2.1
       cases r with
       | Ok s =>
-        obtain ⟨-, hks⟩ := hok s rfl
+        obtain ⟨noMore, hks, joined⟩ := hok s rfl
         show (do
           let (_, kt1) ← eval.table.KeyTable.insert kt (t, 0#usize, 0#usize) (alloc.vec.Vec.len sets)
           let v2 ← alloc.vec.Vec.push sets s
@@ -164,9 +212,9 @@ theorem must_body_specL
             alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Bool) wt1 t
           let stack1 ← alloc.vec.Vec.resize core.clone.CloneUsize st i 0#usize
           ok (cont (W1, heap1, kt1, v2, index_mut_back false, stack1))) ⦃ _ ⦄
-        refine spec_bind (insert_spec kt (t, 0#usize, 0#usize) (alloc.vec.Vec.len sets) h.rep.1
-          (fun _ => by have := h.entl; omega)) ?_
-        rintro ⟨b, kt1⟩ ⟨hins, hwk⟩
+        refine spec_bind (with_call (insert_spec kt (t, 0#usize, 0#usize) (alloc.vec.Vec.len sets) h.rep.1
+          (fun _ => by have := h.entl; omega))) ?_
+        rintro ⟨b, kt1⟩ ⟨insertCall, hins, hwk⟩
         refine spec_bind (alloc.vec.Vec.push_spec sets s (by have := h.setsl; omega)) ?_
         intro v2 hv2
         have hwt1t : wt1.val[t.val]? = some true := (hw1 t.val).mpr (Or.inl rfl)
@@ -175,10 +223,13 @@ theorem must_body_specL
         refine spec_bind (alloc.vec.Vec.resize_spec core.clone.CloneUsize st i 0#usize (by rfl)) ?_
         intro st' hst'
         apply (spec_ok _).mpr
-        obtain ⟨h', hpot⟩ := LIL_ok (wt2 := alloc.vec.Vec.set wt1 t false) P h hst ht hπt hst1
+        obtain ⟨h', hpot⟩ := LIL_ok (wt2 := alloc.vec.Vec.set wt1 t false) P h hst ht hπt hst1.toMStepL
           hms1 hks (i1 := alloc.vec.Vec.len sets) (by simp) hins hwk hv2 hl hlm
           (by rw [alloc.vec.Vec.set_val_eq, hwt1]) (hresize st' hst')
-        refine ⟨_, ⟨W1, heap1, kt1, v2, _, st', ps1, T1, rfl, h', rfl⟩, Prod.Lex.left _ _ ?_⟩
+        refine ⟨⟨atState,hst1.trail,Or.inr ⟨t,wt1,p,.Ok s,more,waitCall,waitTrace,?_,placeCall,
+          computeCall,by rw [noMore]; rfl,hv2,⟨b,insertCall⟩,joined,_,hks⟩⟩,_, ⟨W1, heap1, kt1, v2,
+          alloc.vec.Vec.set wt1 t false, st', ps1, T1, rfl, h', trail.trans hst1.trail, rfl⟩, Prod.Lex.left _ _ ?_⟩
+        · rw [alloc.vec.Vec.set_val_eq,List.length_set]
         have := pot_le (D := D) st'.val hnd1 (fun c hc => (h'.wtg c hc).1)
         omega
       | Err q =>
@@ -194,7 +245,7 @@ theorem must_body_specL
           let (world2, stack1) ← eval.query.machine.push_needs (alloc.vec.Vec.deref wt1) W1 q
             (alloc.vec.Vec.deref more) st
           ok (cont (world2, heap1, kt, sets, wt1, stack1))) ⦃ _ ⦄
-        refine spec_bind (push_needs_spec (Q := fun π => (∃ σ, MustNeeds w πt σ ∧ Done w T1 σ π) ∧
+        refine spec_bind (with_call (push_needs_spec (Q := fun π => (∃ σ, MustNeeds w πt σ ∧ Done w T1 σ π) ∧
           ∀ c : Usize, ps1[c.val]? = some π → FinishedCanon W1 c)
           (πq := πq) hwe hst1.state.wf hst1.state.rep
           ⟨hprq, List.mem_of_getElem? hcq, ⟨σq, hnq, hdq⟩, fun c hc => by
@@ -205,13 +256,13 @@ theorem must_body_specL
             exact no_waitL P h hst hπt hSt hdt hst1.pre hst1.tpre hst1.state.run hw1 c π hc hQ.1)
           (by omega) (by
             rw [deref_val]
-            omega)) ?_
+            omega))) ?_
         · have hz' : z ∈ extra := by rw [← hmore', ← deref_val]; exact hz
           obtain ⟨c, σ, π, hn, hd, hpr, hc', -, hfc⟩ := hex z hz'
           exact ⟨π, hpr, List.mem_of_getElem? hc', ⟨σ, hn, hd⟩, fun c' hi => by
             have eqv := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp hi).1 hnd1).mp (hi.trans hc'.symm)
             exact (UScalar.eq_of_val_eq eqv) ▸ hfc⟩
-        rintro ⟨W2, st1⟩ ⟨hW2, ids0, cq, hst1v, hidl, hcq', hQ⟩
+        rintro ⟨W2, st1⟩ ⟨pushCall,pushTrace,hW2, ids0, cq, hst1v, hidl, hcq', hQ⟩
         dsimp only at hW2 hst1v hidl hcq' hQ
         subst hW2
         apply (spec_ok _).mpr
@@ -219,13 +270,15 @@ theorem must_body_specL
           rw [hidl]
           rw [deref_val]
           omega
-        obtain ⟨h', hpot⟩ := LIL_err P h hst ht hπt hSt hdt hst1 hms1 hl hlm hwt1
+        obtain ⟨h', hpot⟩ := LIL_err P h hst ht hπt hSt hdt hst1.toMStepL hms1 hl hlm hwt1
           hst1v hids hcq' ⟨cqq.val, hcq, hkq⟩ (fun c hc => by
             obtain ⟨π, hi, -, hf⟩ := hQ c hc
             exact hf c hi) (fun c hc => by
             obtain ⟨π, hi, hs, -⟩ := hQ c hc
             exact ⟨π, hi, hs⟩)
-        refine ⟨_, ⟨W2, heap1, kt, sets, wt1, st1, ps1, T1, rfl, h', rfl⟩, Prod.Lex.left _ _ ?_⟩
+        refine ⟨⟨atState,hst1.trail,Or.inr ⟨t,wt1,p,.Err q,more,waitCall,waitTrace,rfl,placeCall,
+          computeCall,rfl,rfl,pushCall,pushTrace,?_⟩⟩,_, ⟨W2, heap1, kt, sets, wt1, st1, ps1, T1, rfl, h', trail.trans hst1.trail, rfl⟩, Prod.Lex.left _ _ ?_⟩
+        · rw [hst1v,List.length_append,List.length_append,hidl,deref_val,List.length_singleton]
         have := pot_le (D := D) st1.val hnd1 (fun c hc => (h'.wtg c hc).1)
         omega
 

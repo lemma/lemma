@@ -35,8 +35,9 @@ theorem compute_specL {Ask : List Key → Place → Prop}
     {wanted : alloc.vec.Vec eval.outcome.Place}
     (hroom : wanted.val.length + S Λ.P Λ.A Λ.N ≤ Usize.max) :
     eval.query.machine.Musts.compute ms W heap p wanted ⦃ r => ∃ ps' T',
-      MStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2.1 ps' T' ∧ MustsRep r.2.2.1 w A ps' ms ∧
-      (∀ s, r.1 = .Ok s → r.2.2.2 = wanted ∧ KSet r.2.2.1 s (mustRule w (mustSet w A) π)) ∧
+      MustStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2.1 ps' T' ∧ MustsRep r.2.2.1 w A ps' ms ∧
+      (∀ s, r.1 = .Ok s → r.2.2.2 = wanted ∧ KSet r.2.2.1 s (mustRule w (mustSet w A) π) ∧
+        ∃ a b, eval.query.machine.KeySet.union a b = ok s) ∧
       (∀ y, r.1 = .Err y → GetErrAt nodes w r.2.2.1 ps' T' ms (FinishedCanon r.2.1) (MustNeeds w π) y ∧
         ∃ extra, r.2.2.2.val = wanted.val ++ extra ∧
           extra.length ≤ nd w π ∧ ∀ z ∈ extra, GetErrAt nodes w r.2.2.1 ps' T' ms (FinishedCanon r.2.1) (MustNeeds w π) z) ⦄ := by
@@ -101,12 +102,13 @@ theorem compute_specL {Ask : List Key → Place → Prop}
       rw [branch_ok', bind_ok]
       dsimp only
       obtain ⟨hcells, hR18⟩ := hst.stateL.small_le
-      refine spec_bind (ks_union_spec (kSet_mono hst2.ext hval) (hok2 val1 rfl)
-        (by omega)) ?_
-      intro ks hks
+      refine spec_bind (with_call (ks_union_spec (kSet_mono hst2.ext hval) (hok2 val1 rfl)
+        (by omega))) ?_
+      rintro ks ⟨joined,hks⟩
       rw [spec_ok]
       refine ⟨ps2, T2, hst, hms2, fun s h => ⟨rfl, ?_⟩, fun y h => by cases h⟩
       cases h
+      refine ⟨?_,val,val1,joined⟩
       unfold mustRule
       rw [← unionUpTo_all]
       exact hks

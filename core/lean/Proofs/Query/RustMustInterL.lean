@@ -28,7 +28,7 @@ def IInvL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (w
   ∃ (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place) (T : List Key)
     (acc : eval.query.machine.KeySet) (need : Option eval.outcome.Place) (j : Usize),
     x = tup W (heap, acc, need, j) ∧ j.val ≤ E.length ∧
-    MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T ∧ MustsRep heap w A ps ms ∧
+    MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T ∧ MustsRep heap w A ps ms ∧
     (need = none → KSet heap acc (interUpTo (mustSet w A) Φ E j.val)) ∧
     (∀ y, need = some y → GetErrAt nodes w heap ps T ms (FinishedCanon W) (fun σ => ∃ e ∈ E, σ = ⟨Φ, e⟩) y)
 
@@ -41,7 +41,7 @@ def IPostL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (
   ∃ (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place) (T : List Key)
     (acc : eval.query.machine.KeySet) (need : Option eval.outcome.Place),
     x = tup W (heap, acc, need) ∧
-    MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T ∧ MustsRep heap w A ps ms ∧
+    MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T ∧ MustsRep heap w A ps ms ∧
     (need = none → KSet heap acc (interUpTo (mustSet w A) Φ E E.length)) ∧
     (∀ y, need = some y → GetErrAt nodes w heap ps T ms (FinishedCanon W) (fun σ => ∃ e ∈ E, σ = ⟨Φ, e⟩) y)
 
@@ -94,7 +94,7 @@ theorem inter_of_loop_specL {Ask : List Key → Place → Prop}
         refine spec_bind (musts_get_specL (W := W1) (π := ⟨Φ, eE⟩) hwe (hens _) hst.stateL hms
           (q := { frame := frame, expr := u })
           ⟨frameRep_mono (nodesMono_refl nodes) hst.ext hΦ, huE⟩ hAsk1) ?_
-        rintro ⟨r2, W2, heap2⟩ ⟨ps2, T2, π', hst2, hdone, hms2, hok, herr2⟩
+        rintro ⟨r2, W2, heap2⟩ ⟨ps2, T2, π', hst2, -, hdone, hms2, hok, herr2⟩
         dsimp only at hst2 hdone hms2 hok herr2
         have hst12 := hst.trans hst2
         have hcells := hst2.stateL.small_le
@@ -157,7 +157,7 @@ theorem inter_of_specL {Ask : List Key → Place → Prop}
     (hAsk : ∀ T', T <+: T' → G T' → ∀ e ∈ E, Ask T' ⟨Φ, e⟩)
     (hcan : ∀ T σ π', G T → Ask T σ → Done w T σ π' → mustSet w A σ = mustSet w A π') :
     eval.query.machine.Musts.inter_of ms W heap frame es ⦃ r => ∃ ps' T',
-      MStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2 ps' T' ∧ MustsRep r.2.2 w A ps' ms ∧
+      MustStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2 ps' T' ∧ MustsRep r.2.2 w A ps' ms ∧
       (∀ s, r.1 = .Ok s → KSet r.2.2 s (interUpTo (mustSet w A) Φ E E.length)) ∧
       (∀ y, r.1 = .Err y →
         GetErrAt nodes w r.2.2 ps' T' ms (FinishedCanon r.2.1) (fun σ => ∃ e ∈ E, σ = ⟨Φ, e⟩) y) ⦄ := by
@@ -166,7 +166,7 @@ theorem inter_of_specL {Ask : List Key → Place → Prop}
   unfold eval.query.machine.Musts.inter_of_loop
   refine spec_bind (inter_of_loop_specL hwe hens hΦ hE hAsk hcan
     (tup W (heap, eval.query.machine.KeySet.All, none, 0#usize))
-    ⟨W, heap, ps, T, eval.query.machine.KeySet.All, none, 0#usize, rfl, by simp, MStepL.refl hM, hms,
+    ⟨W, heap, ps, T, eval.query.machine.KeySet.All, none, 0#usize, rfl, by simp, MustStepL.refl hM, hms,
       fun _ => by show KSet heap eval.query.machine.KeySet.All (interUpTo (mustSet w A) Φ E 0); rw [interUpTo_zero]; exact hacc, fun _ h => nomatch h⟩) ?_
   rintro x ⟨W', heap', ps', T', acc', need', rfl, hst, hms', hacc', herr'⟩
   dsimp only [tup]

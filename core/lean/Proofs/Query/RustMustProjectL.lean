@@ -28,7 +28,7 @@ def L0InvL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (
     (x : eval.query.world.World × eval.heap.Heap × alloc.vec.Vec eval.outcome.Place × Usize) :
     Prop :=
   ∃ (ps : List Place) (T : List Key), x.2.2.2.val ≤ Js.length ∧
-    MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 x.1 x.2.1 ps T ∧ MustsRep x.2.1 w A ps ms ∧
+    MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 x.1 x.2.1 ps T ∧ MustsRep x.2.1 w A ps ms ∧
     x.2.2.1.val.length ≤ x.2.2.2.val ∧
     (∀ y ∈ x.2.2.1.val, GetErrAt nodes w x.2.1 ps T ms (FinishedCanon x.1) (MemIn w lab Js Js.length) y) ∧
     (x.2.2.1.val = [] → ∀ σ, MemIn w lab Js x.2.2.2.val σ → HasSet w T ps ms σ)
@@ -41,7 +41,7 @@ def L0PostL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) 
     (x : WTup (eval.heap.Heap × alloc.vec.Vec eval.outcome.Place)) : Prop :=
   ∃ (W : eval.query.world.World) (heap : eval.heap.Heap) (missing : alloc.vec.Vec eval.outcome.Place)
     (ps : List Place) (T : List Key), x = tup W (heap, missing) ∧
-    MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T ∧ MustsRep heap w A ps ms ∧
+    MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T ∧ MustsRep heap w A ps ms ∧
     missing.val.length ≤ Js.length ∧
     (∀ y ∈ missing.val, GetErrAt nodes w heap ps T ms (FinishedCanon W) (MemIn w lab Js Js.length) y) ∧
     (missing.val = [] → ∀ σ, MemIn w lab Js Js.length σ → HasSet w T ps ms σ)
@@ -131,7 +131,7 @@ def L1InvL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (
     (lab : Nat) (Js : List Instance)
     (x : eval.query.world.World × eval.heap.Heap × eval.query.machine.KeySet × Usize) : Prop :=
   ∃ (ps : List Place) (T : List Key), x.2.2.2.val ≤ Js.length ∧
-    MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 x.1 x.2.1 ps T ∧ MustsRep x.2.1 w A ps ms ∧
+    MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 x.1 x.2.1 ps T ∧ MustsRep x.2.1 w A ps ms ∧
     KSet x.2.1 x.2.2.1 (interM w A lab Js x.2.2.2.val)
 
 /-- What the second loop gives. -/
@@ -142,7 +142,7 @@ def L1PostL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) 
     (x : WTup (eval.heap.Heap × eval.query.machine.KeySet)) : Prop :=
   ∃ (W : eval.query.world.World) (heap : eval.heap.Heap) (all : eval.query.machine.KeySet)
     (ps : List Place) (T : List Key), x = tup W (heap, all) ∧
-    MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T ∧ MustsRep heap w A ps ms ∧
+    MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T ∧ MustsRep heap w A ps ms ∧
     KSet heap all (interM w A lab Js Js.length)
 
 /-- **The loop of `member_set`**, every member place with a set. -/

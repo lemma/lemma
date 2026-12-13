@@ -151,7 +151,7 @@ theorem must_body_spec {gE g : Nat → Nat} (hwe : WfExprs nodes) (hgE : Monoton
       simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
       have htmax : t.val < Usize.max := by omega
       refine spec_bind (wait_spec { index := kt, sets := sets, waiting := wt } t htmax) ?_
-      rintro ⟨kt', sets', wt1⟩ ⟨hkt', hsets', k, hl, hlm, hwt1⟩
+      rintro ⟨kt', sets', wt1⟩ ⟨-, hkt', hsets', k, hl, hlm, hwt1⟩
       dsimp only at hkt' hsets' hl hlm hwt1
       subst kt' sets'
       refine spec_bind (placeTable_place_spec hM.rep.table hπt) ?_
@@ -220,7 +220,7 @@ theorem must_body_spec {gE g : Nat → Nat} (hwe : WfExprs nodes) (hgE : Monoton
         · have hz' : z ∈ extra := by rw [← hmore', ← deref_val]; exact hz
           obtain ⟨c, σ, π, hn, hd, hpr, hc', -, -⟩ := hex z hz'
           exact ⟨π, hpr, List.mem_of_getElem? hc', σ, hn, hd⟩
-        rintro ⟨W2, st1⟩ ⟨hW2, ids0, cq, hst1v, hidl, hcq', hQ⟩
+        rintro ⟨W2, st1⟩ ⟨-, hW2, ids0, cq, hst1v, hidl, hcq', hQ⟩
         dsimp only at hW2 hst1v hidl hcq' hQ
         subst hW2
         apply (spec_ok _).mpr

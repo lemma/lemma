@@ -169,7 +169,7 @@ theorem form_set_specL {Ask : List Key → Place → Prop}
         show (ok (core.result.Result.Ok (eval.query.machine.KeySet.Keys s1), W, heap1, wanted) :
           Result _) ⦃ _ ⦄
         rw [spec_ok]
-        refine ⟨ps, T, hst1, mustsRep_mono hst1.ext hst1.pre hms,
+        refine ⟨ps, T, ⟨hst1, (PrivateKeep.refl W heap).extend hst1.ext⟩, mustsRep_mono hst1.ext hst1.pre hms,
           fun s' hs' => ?_,
           fun y hy => by cases hy⟩
         cases hs'
@@ -366,7 +366,7 @@ theorem form_set_specL {Ask : List Key → Place → Prop}
     show (ok (core.result.Result.Ok eval.query.machine.KeySet.All, W, heap, wanted) :
       Result _) ⦃ _ ⦄
     rw [spec_ok]
-    exact ⟨ps, T, MStepL.refl hM, hms, fun s hs => by cases hs; exact ⟨rfl, rfl⟩,
+    exact ⟨ps, T, MustStepL.refl hM, hms, fun s hs => by cases hs; exact ⟨rfl, rfl⟩,
       fun y hy => by cases hy⟩
 
 end Lemma.Link.QueryMust

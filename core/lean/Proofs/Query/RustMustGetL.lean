@@ -325,10 +325,11 @@ theorem canonical_of_specLQ {Ask : List Key → Place → Prop} {W : eval.query.
       MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ ps'[r.1.val]? = some π' ∧
       Done w T' π π' ∧ r.2.1.canon.val[r.1.val]? = some (some r.1) ∧
       PrivateKeep W heap r.2.1 r.2.2 ∧ ∃ id : Usize, Q (id, r.2.1, r.2.2) ∧ r.2.1.canon.val[id.val]? = some (some r.1) ∧
-        EnsureProduction nodes W.ctx w wid G ps ps' T T' id π ⦄ := by
+        EnsureProduction nodes W.ctx w wid G ps ps' T T' id π ∧
+        W.ensure heap p = ok (id,r.2.1,r.2.2) ∧ Recorded W heap p id r.2.1 r.2.2 ⦄ := by
   unfold eval.query.machine.canonical_of
-  refine spec_bind (Lemma.Link.QueryWorld.spec_and (ensure_runL hens hM.physical hM.prefixSlots hp hA) hQ) ?_
-  rintro ⟨id, W1, heap1⟩ ⟨⟨ps1, T1, phys, -, paid, hid, hfin⟩, hq⟩
+  refine spec_bind (Lemma.Link.QueryWorld.spec_and (with_call (ensure_runL hens hM.physical hM.prefixSlots hp hA)) hQ) ?_
+  rintro ⟨id, W1, heap1⟩ ⟨⟨call, ps1, T1, phys, run, paid, hid, hfin⟩, hq⟩
   have hst1 := phys.indexed paid
   dsimp only at hst1 hid hfin hq
   have hM1 := hst1.stateL
@@ -362,7 +363,7 @@ theorem canonical_of_specLQ {Ask : List Key → Place → Prop} {W : eval.query.
   obtain ⟨π0, π', v, ks, h0, h1, -, -, -, -, hjj, hdone⟩ := hM1.rep.canon id2.val j hj
   rw [hid] at h0
   cases h0
-  exact ⟨ps2, T1, π', hst1, h1, hdone, hjj, hst1.trail, ⟨_, hq, hj, hst1.allocations⟩⟩
+  exact ⟨ps2, T1, π', hst1, h1, hdone, hjj, hst1.trail, ⟨_, hq, hj, hst1.allocations, call, run⟩⟩
 
 /-- **`canonical_of`** of a place asked for, in the ledger. -/
 theorem canonical_of_specL {Ask : List Key → Place → Prop} {W : eval.query.world.World}
@@ -389,7 +390,8 @@ theorem canonical_of_allocationsLF {Ask : List Key → Place → Prop} {W : eval
       MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ ps'[r.1.val]? = some π' ∧
       Done w T' π π' ∧ r.2.1.canon.val[r.1.val]? = some (some r.1) ∧
       r.2.1.finished.val[r.1.val]? = some true ∧
-      PrivateKeep W heap r.2.1 r.2.2 ∧ ∃ id, EnsureProduction nodes W.ctx w wid G ps ps' T T' id π ⦄ := by
+      PrivateKeep W heap r.2.1 r.2.2 ∧ ∃ id, EnsureProduction nodes W.ctx w wid G ps ps' T T' id π ∧
+        W.ensure heap p = ok (id,r.2.1,r.2.2) ∧ Recorded W heap p id r.2.1 r.2.2 ⦄ := by
   obtain ⟨rs0, ob0, eg0, hl0, hgh0⟩ := hM.led
   have hF := ensureAtL_finCanon hens W heap ps T rs0 ob0 eg0 p hM.hctx hM.req hM.wf hM.small hl0
     hgh0 hM.run hp hA (fun i σ hi _ => absurd hi (hM.idle i)) hM.wanted hM.ok.room
@@ -397,18 +399,41 @@ theorem canonical_of_allocationsLF {Ask : List Key → Place → Prop} {W : eval
   rintro r ⟨ps', T', π', h1, h2, h3, h4, memo, id, hq, hid, produced⟩
   exact ⟨ps', T', π', h1, h2, h3, h4, hq r.1 hid,memo,id,produced⟩
 
+/-- The accepting machine changes the world only through recorded ensures and
+finished reads. Member-frame construction can extend the heap between them. -/
+structure MustStepL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (w : World)
+    (wid : Bool) (G : List Key → Prop) (W : eval.query.world.World) (heap : eval.heap.Heap)
+    (ps : List Place) (T : List Key) (V : eval.query.world.World) (hv : eval.heap.Heap)
+    (out : List Place) (final : List Key) : Prop
+    extends MStepL nodes Λ ctx w wid G W heap ps T V hv out final where
+  trail : PrivateKeep W heap V hv
+
+theorem MustStepL.refl {W h ps T} (state : MWorldL nodes Λ ctx w wid G W h ps T) :
+    MustStepL nodes Λ ctx w wid G W h ps T W h ps T :=
+  ⟨MStepL.refl state, .refl W h⟩
+
+theorem MustStepL.trans {W h ps T V v qs U X x rs R}
+    (a : MustStepL nodes Λ ctx w wid G W h ps T V v qs U)
+    (b : MustStepL nodes Λ ctx w wid G V v qs U X x rs R) :
+    MustStepL nodes Λ ctx w wid G W h ps T X x rs R :=
+  ⟨a.toMStepL.trans b.toMStepL, a.trail.trans b.trail⟩
+
+def AtEnsure (check : EnsureCheck) (W : eval.query.world.World) (h : eval.heap.Heap)
+    (p : eval.outcome.Place) (V : eval.query.world.World) (hv : eval.heap.Heap) : Prop :=
+  ∃ id, W.ensure h p = ok (id,V,hv) ∧ check W h p id V hv
+
 theorem canonical_of_specLF {Ask : List Key → Place → Prop} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} {T : List Key} {p : eval.outcome.Place} {π : Place}
     (hwe : WfExprs nodes)
     (hens : EnsureAtL nodes Λ.P Λ.A Λ.N Λ.U Λ.heapB ctx w A wid Λ.SD G Ask π)
     (hM : MWorldL nodes Λ ctx w wid G W heap ps T) (hp : PlaceRep nodes heap p π) (hA : Ask T π) :
     eval.query.machine.canonical_of W heap p ⦃ r => ∃ ps' T' π',
-      MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ ps'[r.1.val]? = some π' ∧
+      MustStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ ps'[r.1.val]? = some π' ∧
       Done w T' π π' ∧ r.2.1.canon.val[r.1.val]? = some (some r.1) ∧
-      r.2.1.finished.val[r.1.val]? = some true ⦄ := by
+      r.2.1.finished.val[r.1.val]? = some true ∧ AtEnsure Recorded W heap p r.2.1 r.2.2 ⦄ := by
   refine spec_mono (canonical_of_allocationsLF hwe hens hM hp hA) ?_
-  rintro r ⟨ps1,T1,π1,step,slot,done,canon,finished,_⟩
-  exact ⟨ps1,T1,π1,step,slot,done,canon,finished⟩
+  rintro r ⟨ps1,T1,π1,step,slot,done,canon,finished,trail,id,_,ensured⟩
+  exact ⟨ps1,T1,π1,⟨step,trail⟩,slot,done,canon,finished,id,ensured⟩
 
 /-- A stack id is its own canonical representative and has finished evaluation. -/
 def FinishedCanon (W : eval.query.world.World) (c : Usize) : Prop :=
@@ -430,14 +455,14 @@ theorem musts_get_specL {Ask : List Key → Place → Prop} {W : eval.query.worl
     (hM : MWorldL nodes Λ ctx w false G W heap ps T) (hms : MustsRep heap w A ps ms)
     (hp : PlaceRep nodes heap q π) (hA : Ask T π) :
     eval.query.machine.Musts.get ms W heap q ⦃ r => ∃ ps' T' π',
-      MStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2 ps' T' ∧ Done w T' π π' ∧
+      MustStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2 ps' T' ∧ AtEnsure Recorded W heap q r.2.1 r.2.2 ∧ Done w T' π π' ∧
       MustsRep r.2.2 w A ps' ms ∧
       (∀ s, r.1 = .Ok s → KSet r.2.2 s (mustSet w A π')) ∧
       (∀ x, r.1 = .Err x → ∃ c : Usize, PlaceRep nodes r.2.2 x π' ∧ ps'[c.val]? = some π' ∧
         keyGet ms.index c.val 0 0 = none ∧ FinishedCanon r.2.1 c) ⦄ := by
   unfold eval.query.machine.Musts.get
   refine spec_bind (canonical_of_specLF hwe hens hM hp hA) ?_
-  rintro ⟨c, W1, heap1⟩ ⟨ps1, T1, π', hst, hc, hdone, hcc, hfin⟩
+  rintro ⟨c, W1, heap1⟩ ⟨ps1, T1, π', hst, hc, hdone, hcc, hfin, ensured⟩
   dsimp only at hst hc hdone hcc
   have hms1 := mustsRep_mono hst.ext hst.pre hms
   have hcells : heap1.cells.val.length + 2 ≤ Usize.max := by
@@ -461,7 +486,7 @@ theorem musts_get_specL {Ask : List Key → Place → Prop} {W : eval.query.worl
     simp only []
     obtain ⟨p, hp1, hpr, -⟩ := spec_imp_exists (placeTable_place_spec hst.state.rep.table hc)
     rw [hp1, bind_ok, spec_ok]
-    refine ⟨ps1, T1, π', hst, hdone, hms1, ?_, ?_⟩
+    refine ⟨ps1, T1, π', hst, ensured, hdone, hms1, ?_, ?_⟩
     · intro s h
       simp at h
     · intro x hx
@@ -478,7 +503,7 @@ theorem musts_get_specL {Ask : List Key → Place → Prop} {W : eval.query.worl
     rw [vec_index_ok hs, bind_ok]
     obtain ⟨s1, hs1, hs1r⟩ := spec_imp_exists (ks_copy_spec hS hcells)
     rw [hs1, bind_ok, spec_ok]
-    refine ⟨ps1, T1, π', hst, hdone, hms1, ?_, ?_⟩
+    refine ⟨ps1, T1, π', hst, ensured, hdone, hms1, ?_, ?_⟩
     · intro s' h
       have h' : s1 = s' := by simpa using h
       subst h'

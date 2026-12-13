@@ -24,6 +24,23 @@ variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w 
 variable {β : Type} [Preorder β] {Ask Stk : List Key → Place → Prop} {m : Place → β}
   {D : Finset Place} {K : Nat}
 
+open Lemma.Machine
+
+/-- Launch, every generated loop turn and the successful final lookup, at
+the very worlds, heaps and sets returned by the preceding calls. -/
+def MustRun (check : MustState → Prop) (span : SpanCheck) (ensure : EnsureCheck)
+    (W : eval.query.world.World) (h : eval.heap.Heap) (p : eval.outcome.Place)
+    (ks : eval.query.machine.KeySet) (X : eval.query.world.World) (hx : eval.heap.Heap) : Prop :=
+  ∃ kt c V hv st Y hy index sets wt,
+    eval.table.KeyTable.new = ok kt ∧
+    eval.query.machine.canonical_of W h p = ok (c,V,hv) ∧ span W h V hv ∧ AtEnsure ensure W h p V hv ∧
+    (alloc.vec.Vec.new Usize).push c = ok st ∧
+    eval.query.machine.must_loop V hv kt (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) st =
+      ok (tup Y (hy,index,sets,wt)) ∧
+    History mustBody (MustTurn check span)
+      (V,hv,kt,alloc.vec.Vec.new _,alloc.vec.Vec.new _,st) (tup Y (hy,index,sets,wt)) ∧
+    eval.query.machine.Musts.get ⟨index,sets,wt⟩ Y hy p = ok (.Ok ks,X,hx) ∧ span Y hy X hx ∧ AtEnsure ensure Y hy p X hx
+
 /-- **The loop of `must`.** -/
 theorem must_loop_specL
     (hwe : WfExprs nodes) (hc : WCtx nodes ctx w)
@@ -41,18 +58,16 @@ theorem must_loop_specL
     {st : alloc.vec.Vec Usize} {d : Nat × Nat}
     (hx : MIL nodes Λ ctx w A G Stk m D W0 heap0 ps0 T0 c0
       (W, heap, kt, sets, wt, st) d) :
-    eval.query.machine.must_loop W heap kt sets wt st ⦃
-      MPostL nodes Λ ctx w A G W0 heap0 ps0 T0 c0 ⦄ := by
+    eval.query.machine.must_loop W heap kt sets wt st ⦃ z =>
+      History mustBody (MustTurn (MustAt nodes Λ ctx w A G Stk m D) PrivateKeep)
+        (W,heap,kt,sets,wt,st) z ∧ MPostL nodes Λ ctx w A G W0 heap0 ps0 T0 c0 z ⦄ := by
   unfold eval.query.machine.must_loop
-  exact loop_ghost (WellFounded.prod_lex wellFounded_lt wellFounded_lt)
-    (MIL nodes Λ ctx w A G Stk m D W0 heap0 ps0 T0 c0) _ _
-    (fun x d hx => by
-      rcases x with ⟨a, b, c, e, f, s⟩
-      have h := must_body_specL hwe hc hens hcan P hDT hroom hKm _ d hx
-      dsimp only at h ⊢
-      refine spec_mono h ?_
-      intro y hy
-      cases y <;> exact hy) d _ hx
+  refine historyGhost (WellFounded.prod_lex wellFounded_lt wellFounded_lt)
+    (MIL nodes Λ ctx w A G Stk m D W0 heap0 ps0 T0 c0) _ mustBody _ _ ?_ d hx
+  rintro ⟨a,b,c,e,f,s⟩ k state
+  refine spec_mono (must_body_specL hwe hc hens hcan P hDT hroom hKm _ k state) ?_
+  intro r post
+  cases r <;> exact post
 
 /-- **`must` of the machine in the ledger** at a place asked for and on the stack of the run:
 `mustSet` of the place. The room: that of the stack, `4 Σ_{π ∈ DT T} (1 + nd π) + 3` at every
@@ -71,7 +86,8 @@ theorem must_specL
     (hp : PlaceRep nodes heap place π) (hA : Ask T π) (hS : Stk T π) :
     eval.query.machine.must W heap place ⦃ r =>
       (∃ ps' T', MWorldL nodes Λ ctx w false G r.2.1 r.2.2 ps' T') ∧
-      ∃ ks, r.1 = mkOf ks ∧ KSet r.2.2 ks (mustSet w A π) ⦄ := by
+      ∃ ks, r.1 = mkOf ks ∧ KSet r.2.2 ks (mustSet w A π) ∧
+        MustRun (MustAt nodes Λ ctx w A G Stk m D) PrivateKeep Recorded W heap place ks r.2.1 r.2.2 ⦄ := by
   have hk : W.kind = .Accepting := by
     have := hM.rep.kind
     cases h : W.kind
@@ -90,12 +106,12 @@ theorem must_specL
   simp only [massert, Bool.false_eq_true, not_false_eq_true, ↓reduceIte, bind_ok]
   obtain ⟨kt, hkt, hke, hkw⟩ := keyTable_new_ok
   rw [hkt, bind_ok]
-  refine spec_bind (canonical_of_specLF hwe (hens π) hM hp hA) ?_
-  rintro ⟨c0, W1, heap1⟩ ⟨ps1, T1, π0, hst, hc0, hd0, hcanon0, hfin0⟩
+  refine spec_bind (with_call (canonical_of_allocationsLF hwe (hens π) hM hp hA)) ?_
+  rintro ⟨c0, W1, heap1⟩ ⟨canonCall,ps1, T1, π0, hst, hc0, hd0, hcanon0, hfin0,launch,id,-,first⟩
   dsimp only at hst hc0 hd0
   have hr1 := hroom T1 hst.state.run
-  refine spec_bind (alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) c0 (by simp; omega)) ?_
-  intro st hstv
+  refine spec_bind (with_call (alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) c0 (by simp; omega))) ?_
+  rintro st ⟨push,hstv⟩
   have hstv' : st.val = [c0] := by simpa using hstv
   have hM1 := hst.stateL
   have hLI : LIL nodes Λ ctx w A G Stk m D W1 heap1 ps1 T1 c0.val W1 heap1 kt
@@ -120,17 +136,17 @@ theorem must_specL
     · simp
     · simp [hke]
     · simp
-  refine spec_bind (must_loop_specL hwe hc hens hcan P hDT hroom hKm
+  refine spec_bind (with_call (must_loop_specL hwe hc hens hcan P hDT hroom hKm
     (d := (4 * D.card + 2 - pot D ps1 kt [] st.val, st.val.length))
-    ⟨W1, heap1, kt, _, _, st, ps1, T1, rfl, hLI, rfl⟩) ?_
-  rintro z ⟨Wf, heapf, kt', sets', wt', psf, Tf, rfl, hstf, hmsf, hkf⟩
+    ⟨W1, heap1, kt, _, _, st, ps1, T1, rfl, hLI, .refl _ _, rfl⟩)) ?_
+  rintro z ⟨loopCall,turns,Wf, heapf, kt', sets', wt', psf, Tf, rfl, hstf, hmsf, hkf⟩
   simp only [tup]
   have hMf := hstf.stateL
   have hpf : PlaceRep nodes heapf place π :=
     placeRep_mono (nodesMono_refl nodes) (heapExtends_trans hst.ext hstf.ext) hp
   have hAf : Ask Tf π := hAm T Tf π (hst.tpre.trans hstf.tpre) hA
-  refine spec_bind (musts_get_specL (W := Wf) hwe (hens π) hMf hmsf hpf hAf) ?_
-  rintro ⟨r2, W2, heap3⟩ ⟨ps', T', π', hst', hd', hms', hok, herr⟩
+  refine spec_bind (with_call (musts_get_specL (W := Wf) hwe (hens π) hMf hmsf hpf hAf)) ?_
+  rintro ⟨r2, W2, heap3⟩ ⟨getCall,ps', T', π', hst', last, hd', hms', hok, herr⟩
   dsimp only at hst' hd' hms' hok herr
   have hset : mustSet w A π = mustSet w A π' :=
     hcan T' π π' hst'.state.run (hAm Tf T' π hst'.tpre hAf) hd'
@@ -138,15 +154,18 @@ theorem must_specL
   | Ok ks =>
     have hks := hok ks rfl
     rw [← hset] at hks
+    have run : MustRun (MustAt nodes Λ ctx w A G Stk m D) PrivateKeep Recorded W heap place ks W2 heap3 :=
+      ⟨kt,c0,W1,heap1,st,Wf,heapf,kt',sets',wt',hkt,canonCall,launch,⟨id,first⟩,push,
+        loopCall,turns,getCall,hst'.trail,last⟩
     cases ks with
     | All =>
       show (ok (eval.query.machine.MustKeys.All, W2, heap3) : Result _) ⦃ _ ⦄
       rw [spec_ok]
-      exact ⟨⟨ps', T', hst'.stateL⟩, .All, rfl, hks⟩
+      exact ⟨⟨ps', T', hst'.stateL⟩, .All, rfl, hks, run⟩
     | Keys s =>
       show (ok (eval.query.machine.MustKeys.Keys s.items, W2, heap3) : Result _) ⦃ _ ⦄
       rw [spec_ok]
-      exact ⟨⟨ps', T', hst'.stateL⟩, .Keys s, rfl, hks⟩
+      exact ⟨⟨ps', T', hst'.stateL⟩, .Keys s, rfl, hks, run⟩
   | Err x =>
     exfalso
     obtain ⟨c, -, hc, hkc, -⟩ := herr x rfl

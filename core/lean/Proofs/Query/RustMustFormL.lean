@@ -26,7 +26,7 @@ def FPostL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (
     (π : Place) (wanted : alloc.vec.Vec eval.outcome.Place)
     (r : core.result.Result eval.query.machine.KeySet eval.outcome.Place ×
       eval.query.world.World × eval.heap.Heap × alloc.vec.Vec eval.outcome.Place) : Prop :=
-  ∃ ps' T', MStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2.1 ps' T' ∧
+  ∃ ps' T', MustStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2.1 ps' T' ∧
     MustsRep r.2.2.1 w A ps' ms ∧
     (∀ s, r.1 = .Ok s → r.2.2.2 = wanted ∧
       KSet r.2.2.1 s (formSet w (mustSet w A) π.frame π.expr)) ∧
@@ -47,7 +47,7 @@ theorem fpost_noneL {ms : eval.query.machine.Musts} {W : eval.query.world.World}
   refine spec_bind (ks_none_spec heap) ?_
   intro ks hks
   rw [spec_ok]
-  refine ⟨ps, T, MStepL.refl hM, hms, fun s hs => ?_, fun y hy => nomatch hy⟩
+  refine ⟨ps, T, MustStepL.refl hM, hms, fun s hs => ?_, fun y hy => nomatch hy⟩
   cases hs
   rw [hS]
   exact ⟨rfl, hks⟩
@@ -57,7 +57,7 @@ theorem fpost_getL {ms : eval.query.machine.Musts} {W W1 : eval.query.world.Worl
     {heap heap1 : eval.heap.Heap} {ps ps1 : List Place} {T T1 : List Key} {π σ : Place}
     {wanted : alloc.vec.Vec eval.outcome.Place}
     {r : core.result.Result eval.query.machine.KeySet eval.outcome.Place}
-    (hst : MStepL nodes Λ ctx w false G W heap ps T W1 heap1 ps1 T1)
+    (hst : MustStepL nodes Λ ctx w false G W heap ps T W1 heap1 ps1 T1)
     (hms : MustsRep heap1 w A ps1 ms)
     (hok : ∀ s, r = .Ok s → KSet heap1 s (mustSet w A σ))
     (herr : ∀ x, r = .Err x → GetErrAt nodes w heap1 ps1 T1 ms (FinishedCanon W1) (· = σ) x)
@@ -76,7 +76,7 @@ theorem fpost_get_runL {Ask : List Key → Place → Prop} (hwe : WfExprs nodes)
     {ms : eval.query.machine.Musts} {W0 W : eval.query.world.World}
     {heap0 heap : eval.heap.Heap} {ps0 ps : List Place} {T0 T : List Key} {π σ : Place}
     {q : eval.outcome.Place} {wanted : alloc.vec.Vec eval.outcome.Place}
-    (hst0 : MStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T)
+    (hst0 : MustStepL nodes Λ ctx w false G W0 heap0 ps0 T0 W heap ps T)
     (hms : MustsRep heap w A ps ms) (hq : PlaceRep nodes heap q σ) (hn : MustNeeds w π σ)
     (hS : formSet w (mustSet w A) π.frame π.expr = mustSet w A σ)
     (hAsk : ∀ T', T0 <+: T' → G T' → ∀ σ, MustNeeds w π σ → Ask T' σ) :
@@ -86,7 +86,7 @@ theorem fpost_get_runL {Ask : List Key → Place → Prop} (hwe : WfExprs nodes)
       FPostL nodes Λ ctx w A G ms W0 heap0 ps0 T0 π wanted ⦄ := by
   refine spec_bind (musts_get_specL hwe (hens σ) hst0.stateL hms hq
     (hAsk T hst0.tpre hst0.state.run σ hn)) ?_
-  rintro ⟨r, W1, heap1⟩ ⟨ps1, T1, π', hst1, hdone, hms1, hok, herr⟩
+  rintro ⟨r, W1, heap1⟩ ⟨ps1, T1, π', hst1, -, hdone, hms1, hok, herr⟩
   dsimp only at hst1 hdone hms1 hok herr
   have hst := hst0.trans hst1
   show (ok (r, W1, heap1, wanted) : Result _) ⦃ _ ⦄
@@ -129,6 +129,6 @@ theorem fpost_pendingL {Ask : List Key → Place → Prop} (hwe : WfExprs nodes)
   | pending y Φ' =>
     obtain ⟨q, rfl, hq⟩ := ho1
     obtain ⟨hS, hn⟩ := hP y Φ' rfl
-    exact fpost_get_runL hwe hens hcan (MStepL.refl hM) hms hq hn hS hAsk
+    exact fpost_get_runL hwe hens hcan (MustStepL.refl hM) hms hq hn hS hAsk
 
 end Lemma.Link.QueryMust

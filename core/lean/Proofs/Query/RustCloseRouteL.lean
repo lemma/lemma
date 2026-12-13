@@ -114,7 +114,7 @@ theorem route_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
     (by simp [alloc.vec.Vec.deref]; rw [hsegs.length_eq]; omega) as
     ⟨len, hl0, hlr, hlmax⟩
   step with canonical_of_allocationsLF hwe hens hW hp hA as
-    ⟨c1, W1, heap1, ps1, T1, π', hst, hc1, hdone, hcan, hfc1, memo, allocatedId, produced⟩
+    ⟨c1, W1, heap1, ps1, T1, π', hst, hc1, hdone, hcan, hfc1, memo, allocatedId, produced, ensured⟩
   have hG1 : GoodMet w T1 := hGM _ hst.state.run
   have hFx1 : NodesFixed w T1 a := nodesFixed_T_mono hst.tpre hFx
   have hbl : (a.base node.val).length = x.base_len.val := hxl.symm

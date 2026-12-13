@@ -232,9 +232,15 @@ theorem must_top_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
   have hW0e' : eval.query.world.World.new { ctx with request := emptyRequest }
       eval.query.world.Kind.Accepting rows depth = ok W0 := hW0e
   simp only [request_new_eq, hd, hW0e', hmu, bind_ok, uncurry_apply_pair, spec_ok]
-  obtain ⟨⟨ps,T,state⟩,⟨ks,eq,keys⟩,post⟩ := hpost
+  obtain ⟨⟨ps,T,state⟩,⟨ks,eq,keys,run⟩,post⟩ := hpost
   refine ⟨fun plan => ?_,post⟩
   have world := Lemma.Machine.worldBytes state hwe (representable_none F.repr) plan
-  exact ⟨depth,W0,W1,ks,hW0e,hmu,world,eq,Lemma.Machine.keySetRoom keys world.buffers.heap⟩
+  have room := Lemma.Machine.keySetRoom keys world.buffers.heap
+  have start := (Lemma.Machine.GlobalBytes.memoNewWithCanon R.ok.h64 hW0e).2.history
+  have slots := Lemma.Machine.GlobalBytes.SlotHistory.empty hW0.table.2.2.1
+  refine ⟨depth,W0,W1,ks,hW0e,hmu,world,eq,room,
+    Lemma.Machine.mustHistory R.ok.h64 ?_ start slots run world⟩
+  rintro x ⟨W,h,ps0,T0,c0,ps',T',inv⟩
+  exact (Lemma.Machine.mustLoopBytes hS hT he hroom.1 hwe (representable_none F.repr) inv plan).1
 
 end Lemma.Link.QueryTop

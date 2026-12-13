@@ -1,19 +1,16 @@
-# RFC: Violations in the Lemma IR
+# RFC-001. Violations in the Lemma IR
 
-The [Lean definitions](lean/Specification/Ir/Query.lean) and [proved contract](VERIFIED.md) govern the IR. The core implements violations, the partial-request query and `must`. Section 5 records the original static analysis proposal. The public operations are `query` and `must`. A standalone static `may` operation remains outside the contract.
+**Implemented.**
+
+The [Lean definitions](lean/Specification/Ir/Query.lean) and [proved contract](VERIFIED.md) govern the IR. The core implements violations, the partial-request query and `must`. Section 5 describes static analysis. The public operations are `query` and `must`. A standalone static `may` operation remains outside the contract.
 
 ## 1. Summary
 
-The IR gets one outcome without a value, `violation(S)`. It replaces `veto` and `open`. `S` lists unmet requirements and what each is about. The data an answer may need and must have can be derived from the program and narrowed by a partial request.
+The IR represents an outcome without a value as `violation(S)`. `S` lists unmet requirements and what each is about. The data an answer may need and must have can be derived from the program and narrowed by a partial request.
 
-## 2. Motivation
+## 2. Violation guarantees
 
-| Earlier design | Adopted design |
-|---|---|
-| A veto names the first fault read | A violation lists every source read |
-| The origin is a place in the IR | The subject is a member of an instance |
-| A program message is a fixed label | A goal holds its arguments as values |
-| With more data a veto may change its message | A violation whose sources are all final keeps them |
+A violation identifies each source in first-read order. Its subject names a member of an instance. A stated goal carries its arguments as values. When every source is final, supplying more data preserves those sources.
 
 ## 3. Outcomes and sources
 
@@ -47,7 +44,7 @@ The place where a violation arose belongs to the explanation.
 | `keysDistinct(k)` | the key `k` of a row conflicts with the key of another row |
 | `stated(g, v̄)` | the program raises goal `g` |
 
-**`violate(g, ē, T)`** replaces `veto(m, T)`. It has type `T`. Its arguments are booleans, numbers, texts, amounts or ranges. It reads them as a strict operator does, and then gives `stated(g, v̄)`.
+**`violate(g, ē, T)`** has type `T`. Its arguments are booleans, numbers, texts, amounts or ranges. It reads them as a strict operator does, and then gives `stated(g, v̄)`.
 
 ```
 age#checked : number about age =
@@ -152,25 +149,18 @@ Gained: collecting every failed requirement, by `and` over checks that are true 
 | a value with warnings | a separate member |
 | a total over valid rows only | `filter` on a boolean |
 
-**Rejected:**
+## 9. IR contract
 
-- `constraint_violation` as a name: not every requirement is a constraint.
-- A `require` expression: `choose` with `violate` does it.
-- Dropping `present` sources beside final ones, or final ones beside `present` ones: a key whose supply changes the answer would not be named by it.
-- `otherwise` catching final violations: it keeps stability but gives up finality.
-
-## 9. Changes to the IR
-
-- `Outcome` has two constructors, and `Cause` becomes the requirement.
-- `Expr.veto` becomes `Expr.violate`.
+- `Outcome` holds a value or a violation. Each source pairs a subject with a requirement.
+- `Expr.violate` expresses a stated goal.
 - Members declare `about`.
 - Paths and subjects carry binder positions.
-- Strict operators no longer stop at the first veto.
-- Commitment 7 becomes "a final source is final".
+- Strict operators collect the sources of all failing operands.
+- A final source remains final.
 - `query` and `must` are functions of the [specification](lean/Specification/Ir/Answering.lean).
 
 ## 10. Decisions
 
 1. The payloads of each requirement are fixed in [Requirement](lean/Specification/Ir/Values.lean).
-2. How does the query report optional keys? Decided 2026-12-03 and 2026-12-04: `may(answer, σ)` returns two sets. `needed` holds the keys without a fallback that nothing supplies; `known` holds the keys that have a value, supplied or by a fallback. Each holds the keys that the answer reads or that a `present` branch may still read. A request that agrees with σ on `needed ∪ known` gives the same outcome (Irrelevance). Under extension `needed` gains nothing, and `needed ∪ known` gains only keys of the reach of σ that had no value and that the extension supplies; rows becoming concrete are no gain (§7).
+2. `may(answer, σ)` returns two sets. `needed` holds the keys without a fallback that nothing supplies; `known` holds the keys that have a value, supplied or by a fallback. Each holds the keys that the answer reads or that a `present` branch may still read. A request that agrees with σ on `needed ∪ known` gives the same outcome (Irrelevance). Under extension `needed` gains nothing, and `needed ∪ known` gains only keys of the reach of σ that had no value and that the extension supplies; rows becoming concrete are no gain (§7).
 3. Identical sources appear once, in first-read order. A different subject or a different goal distinguishes sources.

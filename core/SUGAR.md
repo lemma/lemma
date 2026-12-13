@@ -2,7 +2,7 @@
 
 This document gives the lowering of the surface language (`cli/documentation`) into the IR of `core/lean/Specification/Ir`, the static errors the front end reports before the IR checks a program, and the layers around the IR: requests, responses and error presentation. The lowering is designed from the IR towards the surface: each construct is stated as the IR terms it denotes. The front end implements it as elaboration into IR terms, then lets the IR checker accept or reject the result (`VERIFIED.md`, Decisions). It is a record of decisions and is removed once the front end is proven.
 
-Two marks are used. **Reading** marks a rule that interprets a decision and that no decision states: it is to be checked. **Undecided** marks a matter that is not decided, or that the IR leaves open: nothing is built on it, and what is written for it is the least that the rest needs. What has no mark is a decision, or a rule of the earlier lowering that no decision has changed.
+**Reading** marks a proposed interpretation that still needs checking. Unmarked rules define the intended behaviour.
 
 Notation: `⟦s⟧` is the IR term a surface construct `s` lowers to. `violate(g, ē)` is the term `Expr.violate`, written without the type it stands for. A goal `g` is a label of the program: the name of a surface construct (`minimum`, `maximum`, `options`, …) or the author's text. Every member the front end makes is declared `about` the surface member it came from (`Program`). `count(l)` is `sum(l, z. 1)`. A surface name that resolves to a member or a binder is written as that name. Every binder a lowering introduces gets a fresh label, distinct from every other binder and member of the definition (`Scoped`), and a fresh label for an application differs from every other application name of the definition (`Program`). Every copy of a lowered subterm, in a lowering that uses it more than once, gets fresh binder labels and application names of its own. The IR admits no application in the body of a list operator that is not closed below (`Program.ClosedBelow`, `Scoped`): it binds every member with a `given` of its definition, and so does every application in the definitions that it reaches through applications, transitively. No lowering places another there. A surface expression that would (a list expression with `-> with` rows inside a condition, key or element expression of a list operation, or a lookup key) is a front-end error that names the expression: it is written as a rule outside the list operation and read there. An application closed below is allowed there: the calendar and the rows of a list that bind every member are such, when no application below them leaves a `given` unbound. `unit(e, M, u)` stands for `unit((e, M, u)^1)` (`Expr`). `Calendar(at: a, offset: o)` and the other definitions of the standard library stand for a closed application with a fresh name. A projection `e.l` is written without its definition set `D̄`; the front end sets `D̄` to the definitions of the inferred instance type of `e` (`Expr.project`).
 
@@ -16,7 +16,7 @@ Notation: `⟦s⟧` is the IR term a surface construct `s` lowers to. `violate(g
 | `spec name 2025-01-01` | A temporal version: one IR definition per version (section 7). |
 | Commentary `"""…"""`, `meta key: value` | Annotations of the definition, with no semantics. Duplicate `meta` keys are a front-end error. |
 | A date or time written with an offset | The instant, or the standing, that it stands for (6.4). The offset and the form are kept for display only. |
-| A date or time written without an offset | **Undecided:** which offset it means. The IR has no offset, so the offset is data. Until it is decided, a front end that meets such a literal reports it and asks for an offset. |
+| A date or time written without an offset | Use UTC. An omitted clock means midnight. A year in a date position starts on 1 January (section 9). |
 | A program that reads dates | The front end synthesizes the definitions of the calendar (6.4) in the program. |
 
 ## 2. Data declarations
@@ -78,22 +78,26 @@ For a counterexample to cancellation by dimension alone, consider two units of m
 
 ## 3. Lists, instance lists and keyed lists
 
+**Row isolation.** Each placement of a spec into a row creates a local copy, recursively including nested uses. Even two placements of the same configured instance have independent open inputs. Preserve explicit `-> with` bindings and the scope in which their expressions were written. A binding to a common employer can therefore read one caller input for every row. An unbound salary belongs to each row separately. Supplying the original instance's salary cannot fill either row.
+
+For a named source row, instantiate the use again with a fresh application label for that position and its original bindings. Apply the same rule inside list arguments. A read of an existing row keeps its identity. The compiler may share definitions and storage whenever sharing is invisible to the author and caller.
+
 A table is a list of instances of one definition (`Value.keyed`).
 
 | Construct | Lowering |
 |---|---|
 | `data staff: employee list` | A member `staff : list(inst([employee])) = given else []`. The request gives a row count, and row `j` has the keys `[…, staff, j, field]` (`Evidence.KeyOf`), written `staff.j.field` (section 9). |
 | `-> with name: "Ada", salary: 9_000 eur` source rows | The fallback `[employee[s₁](name = "Ada", salary = ⟦9_000 eur⟧), …]`, with `sⱼ` a fresh label per source row: an application name is one label. A row's bound members are sealed; the others are open under the keys `[…, sⱼ, field]`, written `staff.j.field` (section 9). Request rows replace the fallback. |
-| `-> with ada, grace` (named `uses` instances as rows) | The fallback `[ada, grace]`, the results of the two uses (section 4). Each row is that use's instance, with its keys `ada.field`: `staff.j.field` is another name of that key (section 9). |
+| `-> with ada, grace` (named `uses` instances as rows) | The fallback contains fresh applications for the two positions, carrying the bindings of `ada` and `grace` respectively. Open fields use `staff.j.field` (section 9). |
 | `-> with rows: catalog.rows` (a list reference) | An argument binding the list member to that list term. The member is sealed. |
 | Self-list `data components: part list` inside `spec part` | A row member (`Elem.row`): `components : list(row(part)) = given else []`. `-> with` rows of its own on a self-list are a front-end error that names the member: every row would have rows again. A use that binds it: copies, below. |
-| A named use as a row, `-> with children: left, right` on `uses mix: node` | An argument `children = [left, right]`. When `children` is a self-list of `node`, `mix` is an application of a copy of `node`, below. |
+| A named use as a row, `-> with children: left, right` on `uses mix: node` | An argument `children` containing two fresh row applications configured from `left` and `right`. Open inputs belong under `mix.children.1` and `mix.children.2`. When `children` is a self-list of `node`, `mix` is an application of a copy of `node`, below. |
 | `data fares: money list -> with 89 eur, 120 eur` | The fallback `[⟦89 eur⟧, ⟦120 eur⟧]`. |
 | `rule catalog: row list -> with n: 5` | A member whose expression is a list literal of applications `row[sⱼ](n = 5)`, with `sⱼ` a fresh label per row. Its rows are sealed, for such a list is a catalog that the caller does not replace: a row that leaves a member with a `given` open, in its own instance or in one that its expressions make, transitively, is a front-end error that names the rule, the row and the member. The same holds for rows that a rule appends (`staff -> with name: "Ada"`, section 6.5). |
 | `-> option` rows on an instance list | A front-end error: a list of spec instances takes no options. |
 | An instance list whose element spec has versions | A use of the element spec: one member whose rows are instances of the element version, or, under a pin or with several selectable versions, instances of a synthesized row definition that holds the use's selection (section 7, rows). |
 
-**Copies.** A row member has no argument (`Elem.row`), and a definition does not apply itself. A use that binds a self-list is an application of a copy of the definition, in which that member is an ordinary list member. `part⁰` is `part` as section 1 lowers it. A use of `part` that binds its self-lists `l₁, …, lₘ` (`m ≥ 1`) to lists whose elements are instances of the definitions `V` is an application of the definition `part⟨l₁, …, lₘ; V⟩`: the members of `part`, with every `lᵢ` of type `list(inst(V))` and every expression that reads an element of `lᵢ` carrying `V` (section 7, where versions meet). Equal `l̄` and `V` are one copy. The copy has the members of `part` and the keys of the use (`mix.is_leaf`), so a copy is not visible in a request or a response.
+**Definition specialisation.** Multiple independent rows can use one specialised definition. A row member has no argument (`Elem.row`), and a definition does not apply itself. A use that binds a self-list is an application of a copy of the definition, in which that member is an ordinary list member. `part⁰` is `part` as section 1 lowers it. A use of `part` that binds its self-lists `l₁, …, lₘ` (`m ≥ 1`) to lists whose elements are instances of the definitions `V` is an application of the definition `part⟨l₁, …, lₘ; V⟩`: the members of `part`, with every `lᵢ` of type `list(inst(V))` and every expression that reads an element of `lᵢ` carrying `V` (section 7, where versions meet). Equal `l̄` and `V` are one copy. The copy has the members of `part` and the keys of the use (`mix.is_leaf`), so a copy is not visible in a request or a response.
 
 - A copy is listed after the definitions of `V` and before the spec that applies it. Its members have higher ranks than theirs: a read of a row is a read of a lower definition. So only the rows of `part⁰` are rows of a request, and `children` of an element of `V` is that element's own.
 - An expression that reads an instance that a use or a list holds carries the definitions that can be there: `[node⁰]`, `[node⁰, node⟨children; [node⁰]⟩]`.
@@ -119,11 +123,15 @@ A table is a list of instances of one definition (`Value.keyed`).
 
 ## 4. `uses`
 
+**Local instances.** Each use imports an isolated instance of the whole spec, including its descendants. Repeated reads of one alias reach the same local instance. Two uses of one definition have separate paths. Each instance requests its own unbound data as needed, even when an ancestor has a member of the same name. The parent need neither redeclare nor forward those inputs. For example, a rule reading only `applicant.income.salary` introduces no demand for `partner.income.salary`.
+
+An explicit `-> with` seals the destination. If its expression needs missing data, follow that expression to its source. Preserve the destination's checks. Adding a new input to a descendant requires no forwarding changes in the ancestors.
+
 | Construct | Lowering |
 |---|---|
 | `uses alias: spec`, `uses spec` | A member `alias = spec[alias]()`. Its open members have keys `alias.x`. A use with several versions is a selection, with one application name per version (section 7). |
 | `-> with x: 42` | An argument `x = 42`: a sealed member. |
-| `-> with x: src`, `-> with x: p.doubled` | An argument that reads a member of the caller. When `p` is a use of the same spec and `doubled` reads `x`, directly or through other members, it is a cycle (below). |
+| `-> with x: src`, `-> with x: p.doubled` | An argument that reads a member of the caller. When `p` is another use of the same spec, specialise as needed to avoid a definition-level cycle (below). Reject an actual dependency cycle. |
 | `-> with x: 12 usd` | An argument `x = 12 * unit(…)`, with `unit` named by the rule of 6.1: the `usd` of the consuming spec. The used spec's own is written `10 shop.usd`. |
 | `-> with pricing.tax_rate: x` (a path into a nested instance) | An application of a copy of the imported spec that passes the argument on, below. |
 | `-> with x: i` with `i` an alias | A front-end error: a spec reference where a value is expected. Only members with a `given` can be provided: a consumer never injects or replaces another spec's `uses` instance. |
@@ -160,7 +168,9 @@ A table is a list of instances of one definition (`Value.keyed`).
 | `25%`, `3%%`, `50 basis_point` | `to_ratio(1/4)`, `to_ratio(3/1000)`, `to_ratio(50/10000)`: the unit is a literal factor (`percent` 100, `permille` 1000, a declared `-> unit basis_point: 10000`). Ratio units are written by the front end, and the IR sees only the ratio. |
 | `9_000 eur` | `9000 * unit(e, money, eur)`, with the instance `e` by the rule below. |
 | Range literal `lo...hi` | `range(⟦lo⟧, ⟦hi⟧)`. |
-| `now` | The member `now : date = given`, which every spec that reads it holds. A use binds the `now` of the used instance to the caller's `now` (`-> with now: now`), so one key, `now`, serves the root and every instance. See section 9 for its value. |
+| `now` | An ordinary local member reference. Declare `data now: date` where needed. Lower it like any other date input, including its fallback, checks, instance path and explicit bindings. |
+
+**Unit qualification.** The full name is the default. For an imported unit use `invoice.money.usd`. Accept `invoice.usd` when the import uniquely identifies the measure, and `usd` when its meaning is unique in context. Resolve shorthand to the same qualified unit for literals, conversions and compound factors. Report ambiguous spellings with the qualified alternatives.
 
 **Which unit a bare name is.** A bare unit written with a number names one unit, and so one instance `e` that holds its table of the measure, only where it has one possible size. The front end decides this from the specs alone:
 
@@ -203,16 +213,16 @@ A value carries no unit (`Value.amt`). A conversion names the unit it uses, in f
 | Construct | Lowering |
 |---|---|
 | `x as u`, `u` a bare unit of `x`'s measure | `⟦x⟧`: the amount stays, and a response shows it in the named units that are available (section 9). |
-| `x as u as number` | `div(⟦x⟧, unit(e, M, u))`: a number. `e` is the instance of the source of `x`: the instance whose table `x`'s measure units come from. A value whose source is several instances needs the full name of `u` (decision of the surface). |
+| `x as u as number` | `div(⟦x⟧, unit(e, M, u))`: a number. `e` is the instance of the source of `x`: the instance whose table `x`'s measure units come from. If the possible sources leave the unit ambiguous, require qualification. |
 | `x as b.money.usd` | The same, with `e = b`: the unit of the instance the name says, whatever the source of the value. |
 | `x as u` across dimensions (`5 eur as gram`) | A front-end error. There is no relabel: moving a number across measures is written out, as in `(x as eur as number) * 1 kilogram`. |
 | `n as eur` with `n` a number | `mul(⟦n⟧, unit(e, money, eur))`. |
 | `n as u` with `n` a number and `u` a ratio unit: percent, permille or a declared one | `to_ratio(⟦n⟧)`: the number keeps its value, so `0.25 as percent` is `25%`. |
 | `r as u` with `r` a ratio and `u` a ratio unit | `⟦r⟧`: a response shows a ratio in every ratio unit (section 9). |
 | `r as number`, `r as u as number` with `r` a ratio | `to_number(⟦r⟧)`: the proportion, so `25% as percent as number` is `0.25`. |
-| `d as time` | `Calendar(at: ⟦d⟧, offset: …).time` (6.4). **Undecided:** the offset, as for date literals (section 1). The identity on a time. |
+| `d as time` | `Calendar(at: ⟦d⟧, offset: offset).time` (6.4). The identity on a time. |
 
-**The source of a value.** **Reading:** the front end knows statically, for every expression of a measure type, the instances whose tables its units come from: a member of an instance `a` has `a`, a sum or a product the union of its operands'. A bare unit in `as u as number` names `u` of that instance when there is one; with more than one, planning fails and asks for the full name. So `(price + fee) as usd`, where `price` and `fee` take `usd` from two instances, is rejected. A value picked from a list of values, as by `lines -> max amount`, has the instances of its rows: with rows that each have their own size, a conversion to a bare unit is a front-end error.
+**The source of a value.** The front end determines statically, for every expression of a measure type, the instances whose tables its units come from: a member of an instance `a` has `a`, a sum or a product the union of its operands'. Apply the same uniqueness check as in section 6.1. If `price` and `fee` use independently supplied USD rates, reject `(price + fee) as usd` and offer the qualified alternatives, such as `invoice.money.usd` and `expenses.money.usd`. A value picked from a list of values, as by `lines -> max amount`, has the instances of its rows: with rows that each have their own size, a conversion to a bare unit is a front-end error.
 
 ### 6.4 Dates, times and ranges
 
@@ -224,7 +234,9 @@ The IR has no date and no time (`VERIFIED.md`, Decisions). The surface has the t
 
 **Arithmetic.** `d + x` and `d - x` for a date or a time `d` and a duration `x` is `r = add(⟦d⟧, ⟦x⟧)` or `sub(⟦d⟧, ⟦x⟧)` under `choose(r; invalid_range(r) ⇒ violate(date_out_of_range, [r]); not_whole(r) ⇒ violate(not_whole_microseconds, [r]))`, with the range of a time for a time and the goal `time_out_of_range`. A difference `a - b` of two dates, or of two times, is `sub(⟦a⟧, ⟦b⟧)`, a duration. So a computed date is valid or a violation, wherever it is made.
 
-**The calendar.** A program that reads dates or calendar periods has these definitions, which the front end must synthesize and call by an application closed below (`Program.ClosedBelow`); each definition that reads `unit(self, duration, second)` or `unit(self, period, month)` has its table of the duration or of the calendar period. Their meaning is the calendar's own, proven of the lowering in work of its own.
+**Relative dates.** In the translations for `past`, `future` and calendar periods relative to today, resolve `now` as a local date member. Apply ordinary name and type checks. An undeclared name is a planning error. A declared input without a value or fallback produces a `present` requirement when demanded. No implicit member or parent binding is generated.
+
+**The calendar.** In the translations below, `offset` is a fixed offset in minutes, zero when omitted (section 9). A program that reads dates or calendar periods has these definitions, which the front end must synthesize and call by an application closed below (`Program.ClosedBelow`); each definition that reads `unit(self, duration, second)` or `unit(self, period, month)` has its table of the duration or of the calendar period. Their meaning is the calendar's own, proven of the lowering in work of its own.
 
 `Calendar(at, offset)`, with `at` a `date` and `offset` a number, has the members:
 
@@ -246,20 +258,20 @@ An instant of a local day `k` and clock `σ` is `(86400 · k + σ - 60 · offset
 |---|---|
 | `d + x`, `x` a duration | `add(⟦d⟧, ⟦x⟧)`, checked as in the arithmetic above. |
 | `d - x`, `x` a duration | `sub(⟦d⟧, ⟦x⟧)`, checked as in the arithmetic above. |
-| `d + x`, `d - x`, `x` a calendar period | `Shifted(at: ⟦d⟧, months: ±⟦x⟧, offset: …).date`. **Undecided:** the offset. |
-| `x in r` | `member(⟦x⟧, ⟦r⟧)`. A date tested against a time range is `member(Calendar(at: ⟦d⟧, offset: …).time, ⟦r⟧)`. |
+| `d + x`, `d - x`, `x` a calendar period | `Shifted(at: ⟦d⟧, months: ±⟦x⟧, offset: offset).date`. |
+| `x in r` | `member(⟦x⟧, ⟦r⟧)`. A date tested against a time range is `member(Calendar(at: ⟦d⟧, offset: offset).time, ⟦r⟧)`. |
 | `lower r`, `upper r` | `lower(⟦r⟧)`, `upper(⟦r⟧)`. |
 | Span `r as u` of a range of measures | The difference `s = sub(upper(⟦r⟧), lower(⟦r⟧))`; then `r as u` is `s`, and `r as u as number` is the conversion of `s` (6.3). |
 | Span `r as u` of a date range, `u` a duration unit | The difference `s = sub(upper(⟦r⟧), lower(⟦r⟧))`, an amount of the duration; then as above. |
-| Span `r as u` of a date range, `u` a calendar unit | `Spanned(between: ⟦r⟧, offset: …).months`. **Undecided:** the offset. A span in a unit of another dimension is a front-end error. |
+| Span `r as u` of a date range, `u` a calendar unit | `Spanned(between: ⟦r⟧, offset: offset).months`. A span in a unit of another dimension is a front-end error. |
 | Span of a time range, `r as u` with `u` a duration unit | `s = sub(upper(⟦r⟧), lower(⟦r⟧))`, then as above. A calendar unit is a front-end error. |
 | Span of a number or a ratio range, `r as number` | `sub(upper(⟦r⟧), lower(⟦r⟧))`. A ratio range `as u` with `u` a ratio unit is the same. |
 | A range where `+`, `-` or a comparison has a number, ratio or measure on the other side: `shift > 7 hour` | The span of the range takes its place, as above. |
 | `x in past`, `x in future` | `lt(⟦x⟧, now)`, `gt(⟦x⟧, now)`. |
 | `x in past N u`, `x in future N u` (inclusive) | `and(ge(⟦x⟧, ⟦now - N u⟧), le(⟦x⟧, now))`, respectively `and(ge(⟦x⟧, now), le(⟦x⟧, ⟦now + N u⟧))`, the sum or difference by the rows above. |
 | `past N u`, `future N u` as a range | `range(⟦now - N u⟧, now)`, `range(now, ⟦now + N u⟧)`. |
-| `x in calendar year` (`month`, `week`) | `member(⟦x⟧, Calendar(at: now, offset: …).year)` (`month`, `week`). **Undecided:** the offset. |
-| `x in past calendar month`, `future` | `member(⟦x⟧, Calendar(at: ⟦now - 1 month⟧, offset: …).month)`, with `1 month` added for `future`; a year shifts by 12 months, a week by 7 days. |
+| `x in calendar year` (`month`, `week`) | `member(⟦x⟧, Calendar(at: now, offset: offset).year)` (`month`, `week`). |
+| `x in past calendar month`, `future` | `member(⟦x⟧, Calendar(at: ⟦now - 1 month⟧, offset: offset).month)`, with `1 month` added for `future`; a year shifts by 12 months, a week by 7 days. |
 | `x not in calendar …` | `not(…)`. |
 
 ### 6.5 Violations, members and lists
@@ -284,37 +296,41 @@ An instant of a local day `k` and clock `σ` is `(86400 · k + σ - 60 · offset
 
 ## 7. Temporal versions
 
-Implementation and proof of version selection are deferred. This section records the proposed lowering for later work.
+The selection rules are settled. The translation to IR is proposed and its proof is deferred.
 
 A spec name `n` has dated versions `n@d₁ … n@dₖ`, ordered by their effective-from dates `d₁ < … < dₖ`, and at most one version without a date, `n@-`, which starts at the beginning of time. `V(n)` is the set of all versions of `n`: the dated ones, and `n@-` when it exists. Versions are different specs: each version is one IR definition, and nothing ties two versions together except a use that selects among them.
 
-**The effective date is data.** Every definition that has versions, uses a spec with versions, or reads `effective`, holds a member `effective : date = given`; the root's is `given else now`. `now` is the member of 6.1. A use binds `effective` of the instance it makes by an argument, so the effective date is passed down like any other data. At the root `effective` and `now` are both the instant that the host gives (section 9). A pin binds `effective` for the pinned instance and never changes `now`; so does an element of a calculation over time. `now` is never rebound.
+**Identity and selection.** A spec's identity is its repository, name and effective-from date. The caller supplies the effective date for root selection. Rules have no access to that parameter. Each instance owns its calculation data, including any declared `now`.
+
+In this section `selectionKey` denotes a compiler-private argument used only to choose versions. It starts at the caller’s effective date. An unpinned use inherits the key. A pin supplies its date for the selected subtree, including nested unpinned uses. A calculation over time uses each interval's key to select its versions. The compiler supplies these arguments internally. Keep the key out of the authored namespace and the data interface.
+
+For example, `uses income_tax 2021` selects the declaration in force on 1 January 2021. Adding `-> with now: 2021-06-01` supplies 1 June to that instance's declared input. Removing the pin leaves the binding intact and restores inherited selection. An author can explicitly use a local date in `-> effective` to select a dependency by that datum.
 
 **Every use is a selection of versions by a key.** Let `vᵢ = n@dᵢ[aᵢ](args)` be the application of version `i` with the arguments of the use. Its name `aᵢ` is the use's alias `a` when the use has one selectable version (below), and the label `a@dᵢ` (`a@-` for `n@-`) otherwise, which no surface name is. So application names are distinct (`Program`): each version has keys of its own in the IR and judges its own data. The caller's key is `a.x`, and the request layer delivers it to the versions that can be read and have `x` (section 9).
 
 | Use | Key | Lowering |
 |---|---|---|
-| unpinned `uses a: n` | the caller's `effective` | `choose(v₀; ge(effective, d₁) ⇒ v₁; …; ge(effective, dₖ) ⇒ vₖ)`, every `vᵢ` applied with the argument `effective = effective`. A dependency computes with the caller's effective date: the host's instant at the root and the pin date inside an instance made by a pin. |
-| dynamic pin `uses a: n -> effective e` | `⟦e⟧` | `choose(v₀; ge(⟦e⟧, d₁) ⇒ v₁; …; ge(⟦e⟧, dₖ) ⇒ vₖ)`, every `vᵢ` applied with `effective = ⟦e⟧`. |
-| literal pin `uses a: n 2025-06-01` | the pin date | One version, no selection: the version in force at the pin date, chosen statically, applied with `effective = 2025-06-01`, so that the pinned dependency's own unpinned uses follow the pin. |
+| unpinned `uses a: n` | the caller's `selectionKey` | `choose(v₀; ge(selectionKey, d₁) ⇒ v₁; …; ge(selectionKey, dₖ) ⇒ vₖ)`. Each application inherits the caller's selection key. |
+| dynamic pin `uses a: n -> effective e` | `⟦e⟧` | `choose(v₀; ge(⟦e⟧, d₁) ⇒ v₁; …; ge(⟦e⟧, dₖ) ⇒ vₖ)`, every `vᵢ` applied with `selectionKey = ⟦e⟧`. |
+| literal pin `uses a: n 2025-06-01` | the pin date | One version, no selection: the version in force at the pin date, chosen statically, applied with `selectionKey = 2025-06-01`, so that the pinned dependency's own unpinned uses follow the pin. |
 
 `v₀` is the application `n@-[a₀](args)` of the version without a date when there is one, `a₀` its name, else `violate(no_version_in_force, [])`. The last true condition wins, so the selection is the version with the greatest `dᵢ` at or before the key. A spec without dated versions has the one version `n@-`, and every use of it is the application `n@-[a](args)`.
 
-The key of a dynamic pin on a use that reads, directly or through other members, an unpinned use anywhere in the program is a cycle through `effective`, even where evaluation would not loop: the ranking has a node per member, not per instance. The front end reports it as a cycle and names its members (section 10).
+The key of a dynamic pin on a use that reads, directly or through other members, an unpinned use anywhere in the program is a cycle through `selectionKey`, even where evaluation would not loop: the ranking has a node per member, not per instance. The front end reports it as a cycle and names its members (section 10).
 
 The arguments of every candidate, and of the version applications of a calculation over time below, follow section 2.
 
-**The domain of `effective`.** The static domain of `effective` in a definition `D` is the set of instants it can have in `D`'s expressions: the union, over every way `D` is reached, of:
+**The domain of `selectionKey`.** The static domain of `selectionKey` in a definition `D` is the set of instants it can have in `D`'s expressions: the union, over every way `D` is reached, of:
 
-- `D`'s own period, when `D` is the root `f₀` (section 9), or a candidate of a dynamic pin: each has, binds, or is read only under, `effective` within that period;
-- the domain of the caller within `D`'s own period, when `D` is a candidate of an unpinned selection: it is selected only when the caller's `effective` lies in that period;
+- `D`'s own period, when `D` is the root `f₀` (section 9), or a candidate of a dynamic pin: each has, binds, or is read only under, `selectionKey` within that period;
+- the domain of the caller within `D`'s own period, when `D` is a candidate of an unpinned selection: it is selected only when the caller's `selectionKey` lies in that period;
 - the pin date, when `D` is the version of a literal pin;
-- the dates `bᵢ` at which a calculation over time applies `D` (`b₀` included), when `D` is one of its versions;
-- the domain of the caller, for every other way `D` is instantiated without a binding of `effective`: an application (a source row included), or a request row of a list member of a definition `C`, whose caller is `C`.
+- the selection keys within `D`'s period that a requested history can reach, including a range starting partway through the period;
+- the domain of the caller, for every other way `D` is instantiated without a binding of `selectionKey`: an application (a source row included), or a request row of a list member of a definition `C`, whose caller is `C`.
 
 The period of a version runs from its date to the next version's date; a definition without dated versions has every instant.
 
-**Selectable versions.** The selectable versions of a use are the versions its key can select: for an unpinned use, the versions whose periods meet the static domain of `effective` in the consumer, `n@-` included when the domain reaches before `d₁`; for a dynamic pin, every version; for a literal pin, its one version. The branch of every version that is not selectable, `v₀` included, keeps its condition and becomes `violate(no_version_in_force, [])`, and the selection has the type `inst(V)` with `V` its selectable versions (`Typed`). A use with no selectable version is a front-end error. So is an unpinned use, or the use of an unpinned instance list, in a consumer whose domain of `effective` holds an instant that no version covers: before `d₁` when there is no `n@-`. A dynamic pin, whose key is data, is still the violation `no_version_in_force`.
+**Selectable versions.** The selectable versions of a use are the versions its key can select: for an unpinned use, the versions whose periods meet the static domain of `selectionKey` in the consumer, `n@-` included when the domain reaches before `d₁`; for a dynamic pin, every version; for a literal pin, its one version. The branch of every version that is not selectable, `v₀` included, keeps its condition and becomes `violate(no_version_in_force, [])`, and the selection has the type `inst(V)` with `V` its selectable versions (`Typed`). A use with no selectable version is a front-end error. So is an unpinned use, or the use of an unpinned instance list, in a consumer whose domain of `selectionKey` holds an instant that no version covers: before `d₁` when there is no `n@-`. A dynamic pin, whose key is data, is still the violation `no_version_in_force`.
 
 **Every selectable version must type.** The expressions of the consumer over a use are typed against every selectable version: every argument of the use (`-> with`), at the member's type in each version; every member read through the use; and every type and unit named through it. A selectable version that does not type is a front-end error that names the versions; the use never gives a violation for it. A dependent depends on exactly what it uses: the members it reads and binds, their types, the units it names, and the units of the data provided for its members. A version that lacks a unit the dependent names is a front-end error. Members it does not read, rules, units it does not name, help text and constraints may change between versions.
 
@@ -332,41 +348,37 @@ The IR rejects a measure whose tables disagree or are not connected (`Program.Me
 **Rows.** An instance list `data l: n list` is a use of `n` (section 3) with alias `a = l`: unpinned, or pinned as the `uses` that imports `n` is. Every row of one list is an instance of the version that the use's key selects.
 
 - When the use is unpinned and has one selectable version `v`, `l` is one member of type `list(inst([v]))`, lowered as in section 3. A self-list is always this case: it is read only in its own version, whose period holds the domain.
-- Otherwise (a pin, or several selectable versions) the front end synthesizes a **row definition** `Row_l` with one member `src : inst(V)` and no result, with `V` the selectable versions, and a member `effective : date`. The fallback of `src` is the lowering of the use itself (the table above): the selection among `vᵢ = n@dᵢ[aᵢ]()`, or for a literal pin its one version applied with the pin date. `l` is one member of type `list(inst([Row_l]))`. `src` has an instance type, so no request gives it (`Ty.Suppliable`): only the row's data is provided.
-  - **Reading:** a request row is made by the request, so no argument reaches its `effective`. The front end uses the split of section 3: the request rows are rows of `Row_l⁻`, which holds the open fields and `src`'s data, and `l` is a `map` over them that applies `Row_l` with `effective` bound. For an unpinned use the argument is the declaring definition's own `effective`; for a dynamic pin `-> effective e` it is `⟦e⟧`, and the selection in `Row_l` is keyed on it, every `vᵢ` applied with `effective` equal to it.
-  - A source row `j` is `Row_l[sⱼ](src = Sⱼ)`, with `Sⱼ` the use's lowering whose applications `n@dᵢ[tⱼᵢ](…)` bind the row's fields as in section 3, and `sⱼ`, `tⱼᵢ` fresh labels, one per row and one per row and version. A named-use row `ada` is `Row_l[sⱼ](src = ada)`, and `V` then also holds the versions `ada` can select.
+- Otherwise (a pin, or several selectable versions) the front end synthesizes a **row definition** `Row_l` with one member `src : inst(V)` and no result, with `V` the selectable versions, and a member `selectionKey : date`. The fallback of `src` is the lowering of the use itself (the table above): the selection among `vᵢ = n@dᵢ[aᵢ]()`, or for a literal pin its one version applied with the pin date. `l` is one member of type `list(inst([Row_l]))`. `src` has an instance type, so no request gives it (`Ty.Suppliable`): only the row's data is provided.
+  - **Reading:** a request row is made by the request, so no argument reaches its `selectionKey`. The front end uses the split of section 3: the request rows are rows of `Row_l⁻`, which holds the open fields and `src`'s data, and `l` is a `map` over them that applies `Row_l` with `selectionKey` bound. For an unpinned use the argument is the declaring definition's own `selectionKey`; for a dynamic pin `-> effective e` it is `⟦e⟧`, and the selection in `Row_l` is keyed on it, every `vᵢ` applied with `selectionKey` equal to it.
+  - A source row `j` is `Row_l[sⱼ](src = Sⱼ)`, with `Sⱼ` the use's lowering whose applications `n@dᵢ[tⱼᵢ](…)` bind the row's fields as in section 3, and `sⱼ`, `tⱼᵢ` fresh labels, one per row and one per row and version. For a named-use row configured from `ada`, build `Sⱼ` with that use’s bindings and fresh per-row version labels. Include its selectable versions in `V`.
   - Every read of a row is read through `src`: the front end writes `t.src` for every expression `t` that yields an element of `l` (an element binder of a list operator over `l`, and `first`, `last` or `find` of `l`, through `filter`, `sort` and `top` of `l`), so a field read `y.f` becomes `y.src.f`, with the common type of `f` in `V`.
 
-**Coverage.** The boundaries `B(n)` are the dates of the versions of `n` and the dates `dᵢ` of every selection keyed on `effective`, `choose(…; ge(effective, dᵢ) ⇒ …)`, that occurs in an expression of a version of `n`, or of a definition instantiated from such a definition without a binding of `effective` (applied from one of its expressions, or the element definition of one of its list members), transitively. These are the selections of unpinned uses and of the row definitions of unpinned instance lists. A pinned or dynamically pinned use binds `effective`, so no selection below it contributes. The key of a selection has a static domain when it is a literal pin, or `effective` with the domain of the consumer. An unpinned selection has no instant that no version covers, or the front end rejects it (above); an uncovered key of a dynamic pin, which is data, is the violation `no_version_in_force`, from `v₀`.
+### Demand-driven temporal history
 
-**Calculations over time.** A fold over the versions of `n` within a finite date range `p` lowers to a list `L` of applications of a synthesized definition `E_n`, with members `period : range(date)` and `version : inst(V(n))`, each with a `given`. Every version of `n` is selectable for it. Every element binds `version`, and `E_n` is neither a root nor the element definition of a list member, so `version` needs no fallback (`Program.MemberOk`). Write `later(a, b)` for `choose(a; lt(a, b) ⇒ b)` and `earlier(a, b)` for `choose(a; lt(b, a) ⇒ b)`, and `n@(b)` for the version of `n` in force at `b`: the one with the greatest `dⱼ ≤ b`, and `n@-` when `b < d₁`.
+Required for the initial frontend. A history belongs to a requested calculation, its supplied data and a finite interval. Different rules of one spec can have different histories. The same rule can have different histories for different data.
 
-The **coverage start** of `n` is the beginning of time when `n` has a version without a date, and `d₁` otherwise. Let `b₁ < … < bₘ` be the boundaries of `B(n)` at or after the coverage start. `n@(bᵢ)` exists for every `i`: without `n@-` every `bᵢ` is at or after `d₁`, and with it `n@-` is in force at every `bᵢ < d₁`. Element `i`, for `i = 1 … m`, with `bₘ₊₁` standing for `upper(p)`, and `pᵢ` and `aᵢ` labels of the element:
+**Demand.** The expression consuming the history determines which members to evaluate. A calculation that reads only `income_tax` discovers no boundaries from an independent `property_tax` rule in the same spec. If the expression reads both, follow both sets of actual reads. Apply the same rule to nested uses.
 
-```
-loᵢ = later(bᵢ, lower(p)),  hiᵢ = earlier(bᵢ₊₁, upper(p))
-Lᵢ  = choose([]; lt(loᵢ, hiᵢ) ⇒ [E_n[pᵢ](period = range(loᵢ, hiᵢ),
-                                       version = n@(bᵢ)[aᵢ](args, effective = bᵢ))])
-```
+**Discovery.** Start at the lower end of the interval. Evaluate the requested calculation and follow the rules it actually consults, recursively. Each consulted version whose selection follows the interval can contribute its next boundary. An unused branch contributes no dates, data requirements or rows. Never enumerate its changes to construct or filter the history.
 
-When `n` has a version `v₀` without a date, the period before `b₁` is `v₀`'s, and an initial element covers it, with `b₀` the origin of the dates, 0001-01-01T00:00 in UTC, the first valid date (6.4). Every selection below `v₀` keyed on `effective` has its dates in `B(n)`, at or after `b₁`, so it selects at `b₀` as at every instant before `b₁`. A version date or selection date at or before `b₀` is a front-end error:
+End the period at the earliest applicable change or the upper end of the interval. At a change, evaluate the calculation again with the new selections and discover demand afresh. A dependency can become active or cease to apply. Simultaneous changes start one period. A fixed pin holds its subtree's selection fixed. A change to a consulted rule that computes a dynamic pin can change the selection.
 
-```
-lo₀ = lower(p),  hi₀ = earlier(b₁, upper(p))       (hi₀ = upper(p) when m = 0)
-L₀  = choose([]; lt(lo₀, hi₀) ⇒ [E_n[p₀](period = range(lo₀, hi₀),
-                                       version = v₀[a₀](args, effective = b₀))])
-```
+**Incomplete data.** When a missing input prevents the calculation from determining the next period, propagate the ordinary `present` requirement. Leave the unresolved period undetermined. Never guess a branch, insert a speculative row or treat an unknown remainder as an empty list. Re-evaluate the demand with the supplied data.
 
-`L` is `L₀ ++ L₁ ++ … ++ Lₘ`, without `L₀` when every version has a date. Each `Lᵢ` holds an element only for a non-empty period, tested before the range is constructed, so no period is a reversed pair of clipped ends. Every element has its own application names; the caller's key `a.x` is one, and the request layer delivers it to the version of every element that has `x` (section 9). When every version has a date, the list is guarded, `L_p = choose(L; lt(lower(p), d₁) ⇒ violate(versions_do_not_cover, [lower(p)]))`; when one has none, every instant is covered and `L_p = L`. Interest over a loan period with rates that change between versions of `rates`, with `principal` a number member of the reader, `annual_rate` a ratio member of every version of `rates`, and `day` a unit of the duration:
+**Row identity.** Within expressions, use ordinary list positions. Caller-supplied data must stay attached to the intended period when earlier rows are discovered. A change of position alone must never redirect data to another period. See the [key design](RFC-002-selection-domains.md#history-row-keys).
+
+**List semantics.** Return an ordinary chronological list of independent rows. Each row exposes its clipped half-open `period` and the selected `version` instance. The first period begins at the requested start. Each subsequent period starts where the previous one ends. Omit empty periods. Keep the existing coverage check: a range starting before the first covered root date gives `violate(versions_do_not_cover, [lower(p)])`. A local `now` follows the ordinary binding and data rules.
+
+A calculation of interest over a loan period can consume the history of `annual_rate` directly. In this lowering sketch, `L_p` is that history, `principal` is a number, `annual_rate` is a ratio and `day` is a duration unit.
 
 ```
 sum(L_p, v. principal * v.version.annual_rate
           * div(sub(upper(v.period), lower(v.period)), unit(self, duration, day)) / 365)
 ```
 
-Each element contributes its own period and its own version's rate. `now` stays the host's instant.
+[Compiler design](RFC-002-selection-domains.md#demand-driven-history) and [conformance tests](ROADMAP.md#history-conformance-tests) cover discovery and list consumption.
 
-A version may import an earlier version of its own name: they are different definitions, so this is no cycle.
+**Version references.** A version may import an earlier version of its own name: they are different definitions, so this is no cycle.
 
 ## 8. Front-end static errors
 
@@ -382,26 +394,33 @@ Besides the errors stated in sections 1 to 7, the front end reports:
 
 1. a key that is not in the interface, or that may not be given: it is sealed;
 2. the same key twice, names that canonicalize to the same identifier and two names of one cell included;
-3. no version of the spec in force at the effective date, or an effective date that is no date;
+3. no root version in force at the supplied effective date, or an invalid selection date;
 4. more rows and elements of lists than the limit, each of the caller's counted once.
 
 A request error is not an outcome: the request asks no question about this program, and nothing is evaluated. A request is valid by the program, its keys and its numbers of rows and elements, never by another value: a value of the wrong shape is the violation `shape` where it is read.
 
 The limit of 4 is the caller's. The limit `N` that `plan` gets (`Planned`) is the caller's limit times the greatest number of members that one key of the caller is delivered to, below. So `intake` accepts what the request layer makes of a request without a request error.
 
-**Time.** `now` and `effective` are keys of the root like any other: the root holds a member `now : date = given`, and `effective : date = given else now`. The caller gives them as one instant each, as a whole: the date the caller gives, or, when the caller gives none, the host's current time. The host never composes one from parts of both. Both are always there and are never `present`. A date the caller gives as a day, or an instant without an offset, is placed by the host: **Undecided:** which offset the host uses, as in section 1. The request layer turns it into an instant (`VERIFIED.md`, Decisions).
+**Fixed offsets.** Apply one rule to effective-from declarations, pins, source literals and request data. Use the written offset, or UTC when omitted. Neither the host timezone nor the offset of `now` changes the interpretation. Omission creates no data requirement. Compare effective starts by instant after normalisation.
 
-**The interface** is the data of the spec at the effective date of the request, whether a rule reads it or not: the keys that the instance sites (`Site`) admit, in the names of the caller, but for the rows that a rule makes: these are sealed (section 3). It is what `lemma show` gives for that date. Of a use it has the data of one version, or of several:
+**Year shorthand.** In a date position, `2027` means `2027-01-01T00:00:00Z`. A contiguous signed offset can follow the year or the full date directly. Both `2027+02:00` and `2027-01-01+02:00` mean midnight on 1 January at `+02:00`. Preserve bare numbers in numeric expressions. The frontend grammar must distinguish offset suffixes from arithmetic.
+
+**Output.** Return dates with a fixed offset, using `Z` for UTC. The caller can change the displayed offset while preserving the instant. Geographical timezone rules and daylight-saving adjustments belong to the caller.
+
+**Selection and data.** Resolve the root using the caller's `effective` parameter. A CLI or SDK may offer a convenience that uses one instant for selection and for specified open date inputs. Keep both independently configurable and translate convenience inputs to ordinary request keys before intake. Respect explicit values and sealed bindings. Neither selection nor evaluation silently supplies missing dates. See the [general principles](ROADMAP.md#general-principles-of-lemma).
+
+**The interface** is the data of the spec at the root selection date, whether a rule reads it or not: the keys that the instance sites (`Site`) admit, in the names of the caller, but for the rows that a rule makes: these are sealed (section 3). It is what `lemma show` gives for that date. Of a use it has the data of one version, or of several:
 
 | Use | The version |
 |---|---|
-| The root, an unpinned use | The one in force at the effective date |
+| The root, an unpinned use | The one in force at the inherited selection key, initially the caller’s effective date |
 | A literal pin | Fixed |
-| A dynamic pin, a calculation over time | Every version it can select; data of the others is listed as not used |
+| A dynamic pin | Every version it can select |
+| A history | Each demanded period has its own row path and selected instance |
 
-Below a pin the key of the pin takes the place of the effective date for the unpinned uses there: the date of a literal pin, and for a dynamic pin or an element of a calculation over time every version that can be in force. The versions of an element spec of an instance list are those of its use (section 7, rows).
+Below a pin, unpinned uses inherit the pin’s selection key. The compiler checks all statically reachable interfaces. Only discovery for the requested calculation creates history rows. Instance lists follow the selection rules of section 7.
 
-**Delivery.** In the IR a key belongs to one member of one application, and the applications of one use have distinct names (section 7). One key of the caller, `a.x`, is delivered to `x` of each application that it stands for and that has it: each version of the use that the interface has, each element of a calculation over time, and each copy of a lowered subexpression. A version that the use cannot select at the effective date is not read, and nothing is delivered to it. Each version judges its own: when versions behind one key disagree on its type, the version that reads it judges it, and a version that no rule reads does not matter.
+**Delivery.** In the IR a key belongs to one member of one application, and the applications of one use have distinct names (section 7). One key of the caller, `a.x`, is delivered to `x` of each application representing that same input, including version candidates and compiler copies of a subexpression. History rows have separate paths. An input for one row never fills another row’s open member. A version that the use cannot select under the applicable selection key is not read, and nothing is delivered to it. Each version judges its own: when versions behind one key disagree on its type, the version that reads it judges it, and a version that no rule reads does not matter.
 
 **Values.** A key has one of these states, per member that it is delivered to:
 
@@ -427,17 +446,17 @@ A key below a row that is not given is not used: it is not delivered, and the an
 
 **Extension.** A request of the caller extends another when what it is delivered as extends it (`Extends`), for the answer that the response is made of: the one for the places of what the response shows (below). So a key of the caller may differ only when every member that it is delivered to, and that this answer has, has no value for it and no fallback. What was shown as a value then stays that value, and the final sources of a violation stay (`Stability`, theorem 7). A key may be `present` for one member while another has its value, or its fallback: two versions with different constraints, for example. Another value there is another question. The response says it of such a key (below).
 
-**The root.** A request names a spec `n`. When `n` has temporal versions, the request layer names as the root `f₀` the version in force at the effective date: the one with the greatest `dᵢ` at or before it, or `n@-` before `d₁`. When no version is in force, it is a request error. The root is not lowered to a selection: `f₀` is one IR definition, and the request keys are those of its members. Inside `f₀`, `effective` is therefore within `f₀`'s own period, the domain section 7 assigns to the root; definitions reached otherwise have the domains section 7 gives them.
+**The root.** A request names a spec `n`. When `n` has temporal versions, the request layer names as the root `f₀` the version with the greatest `dᵢ` at or before the supplied effective date, or `n@-` before `d₁`. When no version is in force, it is a request error. The root is not lowered to a selection: `f₀` is one IR definition, and the request keys are those of its members. Inside `f₀`, `selectionKey` is therefore within `f₀`'s own period, the domain section 7 assigns to the root; definitions reached otherwise have the domains section 7 gives them.
 
 **Ranges and keys.** A request range whose ends are given in reverse order is accepted; the IR stores it ordered. Whole-list replacement and dotted patches are translated into IR keys:
 
 - When the request gives the list `staff` as rows, `staff.j.field` is the key `[…, staff, j, field]` of request row `j`. A whole list and a dotted key for it may be in one request; where both give one cell it is the same key twice.
 - When it gives anything else for `staff`, which is the violation `shape`, nothing is delivered below it, and the key is not used.
-- When it does not give `staff`, it is of row `j` of the fallback. For an inline source row it is the key `[…, sⱼ, field]` (section 3), sealed when the row binds the field. For a row that is a named use `ada` it is the key `ada.field`, sealed when that use binds the field; the two names together are the same key twice.
+- When it does not give `staff`, it is of row `j` of the fallback. For both inline and named source rows use `[…, sⱼ, field]` (section 3), sealed when the row binds the field. With `-> with ada, ada`, the open keys `ada.salary`, `staff.1.salary` and `staff.2.salary` can all occur in one request. The same separation applies to nested keys.
 - When there is no row `j`, it is not used.
 - For a list whose rows are instances of a row definition (section 7, rows), the row count is given for `staff`, and `staff.j.field` is delivered to the keys `[…, staff, j, staffᵢ, field]` of request row `j`, the members of the versions under their application names `staffᵢ` (section 7), and otherwise to the keys `[…, tⱼᵢ, field]` of source row `j`.
 
-**Names of the caller.** A response shows keys and instance paths in the caller's names. An application `aᵢ` of a use or of an element of a calculation over time is its alias `a`; a source row `sⱼ` or `tⱼᵢ` is its list and its number, `staff.j`, and a row that a rule makes is the rule and its number, `catalog.j`; `src` is left out, and so is the application name under it, as `staff.j.staffᵢ` is `staff.j`. Where several versions are meant and differ, the version is shown beside the name.
+**Names of the caller.** A response shows keys and instance paths in the caller's names. An application `aᵢ` of a use is its alias `a`. A history element retains its list name and current position for display. Use the same stable period identity for its input keys, violation subjects and explanations. For other rows, a source row `sⱼ` or `tⱼᵢ` is its list and its number, `staff.j`, and a row that a rule makes is the rule and its number, `catalog.j`; `src` is left out, and so is the application name under it, as `staff.j.staffᵢ` is `staff.j`. Where several versions are meant and differ, the version is shown beside the name.
 
 **Responses.** A response shows the rules of the evaluated spec: the root members that are surface rules. Aliases of uses, `l#key` and other members that the front end makes are not shown. It shows, recursively, the elements of their list values, and the data and rules of their instance values; these are swept occurrences (`Swept`). For each it shows its value, or the sources of its violation:
 
@@ -470,4 +489,4 @@ The IR checker returns every violated premise of its derivation, per expression 
 | Gap | Needed |
 |---|---|
 | Derived-unit lowering | Implement and prove the normalization contract in 2.1. The IR already admits amount-valued sizes for derived measures. |
-| The offset of a date or time written without one, and of a date written as a day in a request | A decision: data, supplied by the host or written by the author (1, 9). |
+| Date shorthand | Implement and test signed offsets directly after years and dates, including their distinction from arithmetic (9). |

@@ -31,8 +31,9 @@ Qualify a unit when its bare name is ambiguous in scope; otherwise qualification
 | `kilogram` | Bare: the one type in scope that declares the unit |
 | `my_weight.kilogram` | Extension (or owning) type |
 | `units.mass.kilogram` | Import alias + type |
+| `units.kilogram` | Short form when the import identifies a single matching unit |
 
-Bare `5 kilogram` binds the declarer. Qualified forms are `Type.unit` or `alias.Type.unit` (not `alias.unit`). When two independent types in scope declare the same unit name, bare use is a planning error that lists the qualified forms; write one of them. Extensions inherit: bare stays on the declarer; use qualification or cast for the extension.
+Bare `5 kilogram` binds the declarer. Use `Type.unit` locally and `alias.Type.unit` for an import. You can shorten the imported form to `alias.unit` when it is unambiguous. When two independent types in scope declare the same unit name, bare use is a planning error that lists the qualified forms; write one of them. Extensions inherit: bare stays on the declarer; use qualification or cast for the extension.
 
 Custom units on `ratio` types follow the same rule. Builtin `percent` and `permille` (`%` / `%%`) are primitive: always usable bare, and part of every ratio type. `as percent` / `as permille` always works; `as` into a uniquely in-scope custom ratio unit works from any ratio.
 

@@ -1,0 +1,96 @@
+# Lemma Core roadmap
+
+## General principles of Lemma
+
+Use these principles to review every language feature, lowering rule and optimisation.
+
+### Language and data
+
+- **Describe knowledge declaratively.** Authors state facts, relationships and requirements. Lemma determines what to evaluate and in which order.
+- **Keep the language small and general.** Express domain policy in specs. Before introducing a new mechanism, show a concrete case that existing composition and rules cannot express.
+- **Make external inputs explicit.** Declare calculation inputs where they are needed. An omitted offset means UTC by definition. Explicit fixed offsets take precedence. Core never consults the machine clock or local timezone. The caller handles geographical timezone rules and daylight-saving transitions.
+
+### Identity and composition
+
+- **A spec has an immutable identity** consisting of its repository, name and effective-from date. A pin selects the declaration in force at the pin date, which can fall anywhere within its period.
+- **One root selection date.** The caller supplies `effective` to select the root and its unpinned dependencies. A pin changes selection for its subtree. Rules cannot read the selection date.
+- **No global calculation data.** A spec that needs the current time declares `data now: date`. It belongs to that instance. A caller can supply it directly or connect it with `-> with`. Pinning a spec leaves its inputs alone. Binding `now` leaves selection alone unless an author explicitly uses that datum in a dynamic pin.
+- **Each spec owns its data requirements.** A parent can use a child without knowing, declaring or forwarding the child's inputs. Lemma discovers them on demand at the child's path, however deeply nested.
+- **Composition has value semantics.** Every use and every row placement creates an isolated local instance, including its descendants. Repeated reads of one instance agree. Copying a configured instance preserves its explicit `-> with` bindings. All open inputs remain independent.
+- **Qualify units by default.** The full name identifies the instance, measure and unit. Allow a shorter spelling only when it resolves unambiguously. Require qualification when two instances can supply different rates, even if their rates happen to agree today.
+- **Connect data intentionally.** Two rows can use the same employer through a binding and still request separate salaries. Matching names never connect inputs. Internal references and shared storage must be invisible to users.
+
+### Evaluation and guarantees
+
+- **Evaluate on demand.** Ask only for data needed by the requested results. Keep the complete input interface, possible dependencies and currently missing inputs distinguishable.
+- **Validate before execution.** Reject invalid programs during planning and invalid requests at intake. For admitted inputs, evaluation must terminate successfully with a value or a violation. Missing data can be a valid violation.
+- **Preserve determinism and explainability.** The same specs and data must give the same evaluation order, results and ordered violation sources. Trace results and requirements back to the author's rules and the caller's instance paths.
+- **Preserve mathematical exactness wherever possible.** State precision and resource limits explicitly. Keep presentation rounding at the presentation boundary.
+
+### Engineering
+
+- **Keep Core small and universal.** Put surface syntax, convenience inputs, presentation and integration in the surrounding layers. Optimisations must preserve all observable semantics.
+- **Prove the guarantees.** Design for correctness by construction, verify the implementation against the specification and test the boundaries. Document assumptions and distinguish proved guarantees from planned work.
+
+## Work plan
+
+Work from the top down. Reorder rows when priorities change. RFC numbers are permanent identifiers.
+
+| Priority | Work | Status | Completion criterion |
+|---|---|---|---|
+| 1 | Core IR correctness | In progress | Finish the current fixes and pass the [verified gate](VERIFIED.md). |
+| 2 | [RFC-003. Compiled artifacts and execution plans](RFC-003-compiled-artifacts.md) | Proposed | Agree on the artifact contract and demonstrate loading, planning once and evaluating independent requests. |
+| 3 | Rust compiler and surface language lowering | Planned | Compile ordinary data, rules and composed instances into checked programs. Pass the composition tests below. Reconcile [RFC-001. Violations](RFC-001-violations.md) with the final Core contract and test caller-visible outcomes. |
+| 4 | [Temporal selection and history](RFC-002-selection-domains.md) | Required for the initial frontend | Validate interfaces across reachable versions. Implement [demand-driven history lists](SUGAR.md#demand-driven-temporal-history) and pass both the selection and history tests below. |
+| 5 | Language conformance and integration | Planned | Extend tests alongside each compiler feature. Exercise compiled artifacts in the products that consume them. |
+| 6 | Compiler verification | Deferred | Revisit proofs of individual translations once the language and lowering stabilise. |
+
+The first production milestone relies on Core checking every compiled program and accepting each request. Conformance tests cover the translation from authored source to observable results. Formal verification of the compiler is deferred.
+
+[VERIFIED.md](VERIFIED.md) describes the proved contract. [SUGAR.md](SUGAR.md) describes surface language lowering, including deferred proposals. A proposed RFC changes neither document.
+
+## Frontend composition milestone
+
+[Local instances](SUGAR.md#4-uses) and [row copies](SUGAR.md#3-lists-instance-lists-and-keyed-lists) have value semantics. Implement the caller key mapping in both directions alongside lowering. Exercise these cases through planning, intake, dependency discovery, evaluation and diagnostics.
+
+1. Import the same income spec through two applicants. Read one salary with no parent declaration. Check that the missing source belongs only to that applicant. Add a required input in the income spec and recompile without editing its parents.
+2. Configure one employee with a common employer through `-> with`. Place it twice in `staff`. Supply different salaries for the original and both rows. Check all three results, reject attempts to override the employer and check that repeated reads of a row agree.
+3. Leave salary missing in the first row and a nested address postcode missing in the second. Demand both fields in both rows. Expect only `staff.1.salary` and `staff.2.address.postcode` as missing inputs. Supply either and check the other remains missing.
+4. Replace the fallback with request rows. Check that row paths resolve to the replacement data and that the original instance is unaffected.
+
+The isolation rule is settled. Still to resolve is how to lower dynamically sized lists with shared bindings and open descendants under the IR’s `ClosedBelow` restriction. Test the proposed split in [SUGAR §3](SUGAR.md#3-lists-instance-lists-and-keyed-lists) before choosing a representation. Keep version selection and artifact encoding in their respective RFCs.
+
+## Temporal conformance tests
+
+1. Select for 15 July 2026 with versions starting on 1 January 2023 and 1 January 2025. An unpinned use selects 2025. A literal pin and a data-driven pin to 1 June 2023 both select 2023. If all three read a declared, unbound `now` without a fallback, expect three separate missing keys.
+2. Give the pinned spec an unpinned child that changes in April 2023. It must select the child in force on 1 June 2023, even though its parent declaration began in January. Sibling uses outside the pin remain independent.
+3. With the same root selection date, bind `now` to 1 June 2023 on an unpinned use. It still selects 2025. Pin another use to 2023 and supply its `now` as 15 July 2026. Verify both local dates and version choices.
+4. Calculate across a version boundary. Check the version and clipped period of each contribution against the [history tests](#history-conformance-tests). No boundary supplies a value for `now`.
+5. Place the same spec twice in a list. Supplying `staff.1.now` leaves `staff.2.now` open. Bind both to one caller datum and check that only the caller's key is requested. A child's own unbound `now` remains independent.
+
+## History conformance tests
+
+The initial frontend must expose the history of a requested calculation over a finite interval as an ordinary chronological list. Each period is an isolated instance. Discover boundaries through the same demand that determines which rules and data the calculation reads.
+
+Use the 2026 tax year. The child allowance changes on 1 March and the mortgage deduction changes on 1 July. The tax rule consults each spec only when the taxpayer qualifies. Assume no other changes.
+
+| Requested calculation | Expected period starts |
+|---|---|
+| Tax with a mortgage and no children | 1 January, 1 July |
+| Tax with children and a mortgage | 1 January, 1 March, 1 July |
+| Tax with neither | 1 January |
+| A flat fee independent of both, for the same taxpayer | 1 January |
+
+- Verify that the first case never consults the child allowance schedule, requests its inputs or creates a March row. Check the reads as well as the returned dates.
+- Change a consulted rule in July so it starts reading another spec. Discover that spec's subsequent changes only while the dependency is active. Check nested uses, pinned subtrees and simultaneous boundaries.
+- Clip the interval at both ends. Check ordered, adjacent, non-empty periods. Map a rule over the returned rows and sum its period contributions inside another Lemma rule. Check that the rows have independent inputs and that their start dates never fill `now`.
+
+- Consume only the flat fee, only the tax, then both through ordinary list operations. With the same taxpayer and interval, check that each consumer discovers exactly the changes it reads.
+- Omit the datum that determines child allowance eligibility. Check for its `present` requirement and no speculative March period. Supply each possible answer in separate requests and verify the corresponding histories above.
+- Compare the first two mortgage cases with a payment assigned to July. July moves from position two to three. The payment must stay with July and leave March independent. Test period starts as candidate keys, including identical dates in different instances.
+
+## Fixed offset conformance tests
+
+- Check declarations, pins, rule literals and request data against the same UTC default. Changing the host timezone or the offset of `now` must leave the meaning of `2027-01-01` unchanged. No timezone input is requested.
+- In date positions, check that `2027` denotes `2027-01-01T00:00:00Z` and `2027+02:00` denotes `2026-12-31T22:00:00Z`. Preserve ordinary numeric expressions. Reject duplicate spec identities even when equivalent starts have different spellings.
+- Check that returned dates carry a fixed offset. The elapsed time from `2026-03-29T01:00+01:00` to `2026-03-29T05:00+02:00` is three hours.

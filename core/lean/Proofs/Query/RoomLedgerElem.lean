@@ -133,7 +133,8 @@ def ByPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : 
         ARep.Same C (joinForced (recOf nodes q.2.1 q.2.2.1 ps') ts A0)) ∧
       (∀ σ ∈ pendingPlaces ts, ∃ a, FinRec nodes q.2.1 q.2.2.1 ps' σ a) ∧
       PlacesOf ps' q.2.2.2.2 (fun σ => S0 σ ∨ σ ∈ pendingPlaces ts)) ∧
-    (∀ e, q.1 = .Err e → ∃ σ ∈ pendingPlaces ts, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ)
+    (∀ e, q.1 = .Err e → (∃ C S, RepRep nodes q.2.2.1 q.2.2.2.1 C ∧ PlacesOf ps' q.2.2.2.2 S) ∧
+      ∃ σ ∈ pendingPlaces ts, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ)
 
 set_option maxHeartbeats 600000 in
 /-- **The loop of `by_elements` in the ledger.** -/
@@ -320,7 +321,7 @@ theorem by_elements_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' 
         refine ⟨hcs2, ps2, covered, hS1.trans hS2, hl2, fun h => (nomatch h), fun e' he' => ?_⟩
         injection he' with he'
         subst he'
-        refine ⟨⟨Ψ, x⟩, ?_, hpe, hu⟩
+        refine ⟨⟨_,_,repRep_mono hS2.1.ext hC1,placesOf_mono hS2.1.pre hrd1⟩,⟨Ψ, x⟩, ?_, hpe, hu⟩
         have hm : Thunk.pending x Ψ ∈ ts := List.mem_of_getElem? hτ
         simp only [pendingPlaces, List.mem_filterMap]
         exact ⟨_, hm, rfl⟩
@@ -369,7 +370,8 @@ def RulePostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
       (∃ C, RepRep nodes q.2.2.1 q.2.2.2.1 C ∧ ARep.Same C (F (recOf nodes q.2.1 q.2.2.1 ps'))) ∧
       (∀ σ ∈ Fin (recOf nodes q.2.1 q.2.2.1 ps'), ∃ a, FinRec nodes q.2.1 q.2.2.1 ps' σ a) ∧
       PlacesOf ps' q.2.2.2.2 (fun σ => S0 σ ∨ σ ∈ Rd (recOf nodes q.2.1 q.2.2.1 ps'))) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
+    (∀ e, q.1 = .Err e → (∃ C S, RepRep nodes q.2.2.1 q.2.2.2.1 C ∧ PlacesOf ps' q.2.2.2.2 S) ∧
+      ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
       Er (recOf nodes q.2.1 q.2.2.1 ps') σ)
 
 /-- **The places `element_rules` gives ids to or recalls at `π`**: the list place of an element
@@ -452,7 +454,7 @@ theorem element_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) 
         refine ⟨hcs1, ps1, fromList (.inl hsome), hS1, hl1, fun h => (nomatch h), fun e' he' => ?_⟩
         injection he' with he'
         subst he'
-        exact ⟨⟨Ψ, l⟩, heapExtends_place hS1.1.ext hlp, hu1, Or.inl hsome⟩
+        exact ⟨⟨_,_,repRep_mono hS1.1.ext hC1,placesOf_mono hS1.1.pre hS⟩,⟨Ψ, l⟩, heapExtends_place hS1.1.ext hlp, hu1, Or.inl hsome⟩
       | Ok val =>
         obtain ⟨a, hra, har, hFa⟩ := hok1 val rfl
         rw [branch_ok', bind_ok]
@@ -481,8 +483,8 @@ theorem element_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) 
             · exact ⟨a, hF2⟩
             · exact hfin σ hσ
           · simpa only [elemReads, hsome, hRa] using hrd
-        · obtain ⟨σ, hσ, hpe, hu⟩ := herr2 e he
-          exact ⟨σ, hpe, hu, Or.inr (by simp only [elemReads, hsome, hRa]; exact hσ)⟩
+        · obtain ⟨buffers,σ, hσ, hpe, hu⟩ := herr2 e he
+          exact ⟨buffers,σ, hpe, hu, Or.inr (by simp only [elemReads, hsome, hRa]; exact hσ)⟩
   · have hbf : b = false := by simpa using hbt
     simp only [hbf, Bool.false_eq_true, ↓reduceIte, spec_ok]
     have hnone : elemList? ⟨Φ, x⟩ = none := by
@@ -546,7 +548,7 @@ theorem pick_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
       refine ⟨hcs1, ps1, fromList (.inl ⟨l,hsome,rfl⟩), hS1, hl1, fun h => (nomatch h), fun e' he' => ?_⟩
       injection he' with he'
       subst he'
-      exact ⟨⟨Φ, l⟩, heapExtends_place hS1.1.ext hlp, hu1, Or.inl ⟨l, hsome, rfl⟩⟩
+      exact ⟨⟨_,_,repRep_mono hS1.1.ext hA,placesOf_mono hS1.1.pre hS⟩,⟨Φ, l⟩, heapExtends_place hS1.1.ext hlp, hu1, Or.inl ⟨l, hsome, rfl⟩⟩
     | Ok val =>
       obtain ⟨a, hra, har, hFa⟩ := hok1 val rfl
       rw [branch_ok', bind_ok]
@@ -586,8 +588,8 @@ theorem pick_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
             · exact ⟨a, hF2⟩
             · exact hfin σ hσ
           · simpa only [pickReads, hsome, hRa, htop, ↓reduceIte] using hrd
-        · obtain ⟨σ, hσ, hpe, hu⟩ := herr2 e he
-          exact ⟨σ, hpe, hu, Or.inr (by
+        · obtain ⟨buffers,σ, hσ, hpe, hu⟩ := herr2 e he
+          exact ⟨buffers,σ, hpe, hu, Or.inr (by
             simp only [pickReads, hsome, hRa, htop, ↓reduceIte]; exact hσ)⟩
       · have hbf : b = false := by simpa using hbt
         simp only [hbf, Bool.false_eq_true, ↓reduceIte, spec_ok]

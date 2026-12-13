@@ -54,7 +54,9 @@ def PickPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
         ∃ ρ ∈ pendingPlaces c.a.elems, t ∈ (recOf nodes q.2.1 q.2.2.1 ps' ρ).elems) ∧
       PlacesOf ps' q.2.2.2.families (fun σ => c.F0 σ ∨
         ∃ ρ ∈ pendingPlaces c.a.elems, σ ∈ (recOf nodes q.2.1 q.2.2.1 ps' ρ).families)) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
+    (∀ e, q.1 = .Err e →
+      (∃ E F, ThunksOf nodes q.2.2.1 q.2.2.2.elems E ∧ PlacesOf ps' q.2.2.2.families F) ∧
+      ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
       σ ∈ pendingPlaces c.a.elems)
 
 /-- The post of a turn of the loop of `picked_elements` in the ledger from `k` elements. -/
@@ -132,7 +134,7 @@ theorem pick_recall_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
     refine ⟨hcs2, ps2, hS02, hl2, hFa2, seen, fun hc => by simp at hc, fun e' he' => ?_⟩
     have he : e = e' := by simpa using he'
     subst he
-    exact ⟨π, heapExtends_place hS2.1.ext hp, hu,
+    exact ⟨⟨_,_,hE2,hFm2⟩,π, heapExtends_place hS2.1.ext hp, hu,
       List.mem_filterMap.mpr ⟨c.a.elems[k.val], List.getElem_mem hkl, hπ⟩⟩
   | Ok val =>
     obtain ⟨a2, hra2, -, hF2⟩ := hok2 val rfl
@@ -297,7 +299,7 @@ theorem picked_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
       refine ⟨⟨hcs1, ps1, u, le_refl _, hS1, hl1, fun hc => by simp at hc, fun e' he' => ?_⟩,initial⟩
       have he : { p with expr := u' } = e' := by simpa using he'
       subst he
-      exact ⟨⟨Φ, l⟩, heapExtends_place hS1.1.ext hlp, hu1, by simp [pickFin, hsome]⟩
+      exact ⟨⟨_,_,thunksOf_mono hS1.1.ext hE,placesOf_mono hS1.1.pre hF⟩,⟨Φ, l⟩, heapExtends_place hS1.1.ext hlp, hu1, by simp [pickFin, hsome]⟩
     | Ok val =>
       obtain ⟨a, hra, hrep, hFa⟩ := hok1 val rfl
       rw [branch_ok', bind_ok]
@@ -334,8 +336,8 @@ theorem picked_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
             rcases List.mem_cons.mp hσ with rfl | hσ
             · exact ⟨a, hFa2⟩
             · exact hFin σ hσ
-          · obtain ⟨σ, hpe, hu, hm⟩ := herr2 e he
-            refine ⟨σ, hpe, hu, ?_⟩
+          · obtain ⟨buffers,σ, hpe, hu, hm⟩ := herr2 e he
+            refine ⟨buffers,σ, hpe, hu, ?_⟩
             beta_reduce
             rw [hfin]
             exact List.mem_cons_of_mem _ hm

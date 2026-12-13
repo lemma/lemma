@@ -131,7 +131,9 @@ def MemPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N :
       PlacesOf ps' q.2.2.2.families (fun σ => c.F0 σ ∨ ∃ ρ,
         MemAt w c.Js c.lab c.rd c.Js.length ρ ∧
           σ ∈ (recOf nodes q.2.1 q.2.2.1 ps' ρ).families)) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
+    (∀ e, q.1 = .Err e →
+      (∃ E F, ThunksOf nodes q.2.2.1 q.2.2.2.elems E ∧ PlacesOf ps' q.2.2.2.families F) ∧
+      ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
       MemAt w c.Js c.lab c.rd c.Js.length σ)
 
 /-- The post of a turn of the loop of `member_elements` in the ledger from `k` instances. -/
@@ -337,7 +339,8 @@ theorem mem_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
           intro e' he'
           have he : (⟨fid, m.expr⟩ : eval.outcome.Place) = e' := by simpa using he'
           subst he
-          exact ⟨_, heapExtends_place hS2.1.ext hpσ, hu2, hmem⟩
+          obtain ⟨-, -, -, els, fams⟩ := memInvL_stable h (hS1p.trans hS2)
+          exact ⟨⟨_,_,els,fams⟩,_, heapExtends_place hS2.1.ext hpσ, hu2, hmem⟩
         | Ok val =>
           obtain ⟨a2, hra2, -, hF2⟩ := hok2 val rfl
           rw [branch_ok', bind_ok]
@@ -479,7 +482,7 @@ theorem member_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
         exact fromOperand
       have he' : { p with expr := j } = e2 := by simpa using he2
       subst he'
-      refine ⟨⟨π.frame, e⟩, heapExtends_place hS1.1.ext hp1, hu1, ?_⟩
+      refine ⟨⟨_,_,thunksOf_mono hS1.1.ext hE,placesOf_mono hS1.1.pre hF⟩,⟨π.frame, e⟩, heapExtends_place hS1.1.ext hp1, hu1, ?_⟩
       show _ ∈ memberFin w _ π rd
       rw [memberFin_of_kind hk]
       exact List.mem_cons_self
@@ -537,8 +540,8 @@ theorem member_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
               ⟨fun ⟨ρ, h1, h2⟩ => ⟨ρ, (hsrc ρ).mpr h1, h2⟩, fun ⟨ρ, h1, h2⟩ => ⟨ρ, (hsrc ρ).mp h1, h2⟩⟩
           · exact or_congr Iff.rfl
               ⟨fun ⟨ρ, h1, h2⟩ => ⟨ρ, (hsrc ρ).mpr h1, h2⟩, fun ⟨ρ, h1, h2⟩ => ⟨ρ, (hsrc ρ).mp h1, h2⟩⟩
-        · obtain ⟨σ, h1, h2, h3⟩ := herr e2 he2
-          refine ⟨σ, h1, h2, ?_⟩
+        · obtain ⟨buffers,σ, h1, h2, h3⟩ := herr e2 he2
+          refine ⟨buffers,σ, h1, h2, ?_⟩
           show σ ∈ memberFin w (recOf nodes q.2.1 q.2.2.1 ps') π rd
           rw [hfin]
           exact List.mem_cons_of_mem _ ((hsrc σ).mpr h3)

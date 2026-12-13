@@ -528,6 +528,39 @@ theorem recall_copy_slots_L {images : Finset Place} {w : World} {A' : Annotation
     · rw [finished_padded hpad h0] at h1'
       cases h1'
 
+theorem recall_source_L {images : Finset Place} {w : World} {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
+    {wid : Bool} {Dr : Place → Nat} (h64 : Usize.max = 2 ^ 64 - 1)
+    (hf : UnivFits P A N U Dr heapB) (hwe : WfExprs nodes) {W : eval.query.world.World}
+    {heap : eval.heap.Heap} {ps : List Place} {T : List Key} (hw : WfHeap nodes heap)
+    (hcs : CellsSmall heap) (h : WL nodes P A N U heapB w wid T rs W heap ps images)
+    {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hπ : π ∈ U.places)
+    (hroom : 4 * S P A N + 2 ≤ Usize.max)
+    (fund : LookupBudget P A N ps π := h.choose_spec.lookupBudget hf hπ)
+    (fixed : images ≠ U.places → ∀ {V : eval.query.world.World} {out} {i c : Usize},
+      WorldRep nodes heap V w wid out T → out[i.val]? = some π →
+      V.canon.val[i.val]? = some (some c) → c.val = i.val := by intro ne; exact (ne rfl).elim) :
+    eval.query.world.World.recall W heap p ⦃ q => (P.queryRoom A N ≤ roomCap → ∀ r, q.1 = .Ok r → ChildRecord q.2.1 q.2.2 r) ∧
+      CellsSmall q.2.2 ∧ ∃ ps',
+      RecallSlots nodes w wid T W q.2.1 q.2.2 ps ps' π ∧
+      ReadStep P A N nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
+      WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' images ∧
+      (∀ r, q.1 = .Ok r → ∃ a, RecordRep nodes q.2.2 ps' r a ∧ ARec.Rep w π a ∧
+        FinRec nodes q.2.1 q.2.2 ps' π a) ∧
+      (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ∧
+      (∀ i : Nat, W.finished.val[i]? = some false → q.2.1.finished.val[i]? = some true →
+        ps'[i]? = some π) ⦄ := by
+  refine spec_mono (with_call (recall_copy_slots_L E h64 hf hwe hw hcs h hp hπ hroom fund fixed)) ?_
+  rintro q ⟨call,run,small,out,slots,step,mem,ledger,success,rest⟩
+  have source (plan : P.queryRoom A N ≤ roomCap) (r) (eq : q.1 = .Ok r) : ChildRecord q.2.1 q.2.2 r := by
+    obtain ⟨a,rep,_,_,stored⟩ := success r eq
+    have led := ledger.choose_spec.ledger
+    have bounds := recordCounts plan (ledger_cells led step.wf hf.toStaticFits)
+      ((length_le_card led.psNodup led.places).trans hf.places)
+    exact ⟨bounds.1,nodes,out,a,bounds.2,rep,π,stored⟩
+  refine ⟨source,small,out,slots,⟨step,.read call run source⟩,mem,ledger,fun r eq => ?_,rest⟩
+  obtain ⟨a,rep,exactRecord,fin,-⟩ := success r eq
+  exact ⟨a,rep,exactRecord,fin⟩
+
 theorem recall_slots_L {images : Finset Place} {w : World} {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
     {wid : Bool} {Dr : Place → Nat} (h64 : Usize.max = 2 ^ 64 - 1)
     (hf : UnivFits P A N U Dr heapB) (hwe : WfExprs nodes) {W : eval.query.world.World}
@@ -548,17 +581,7 @@ theorem recall_slots_L {images : Finset Place} {w : World} {A' : Annotations} {L
       (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ∧
       (∀ i : Nat, W.finished.val[i]? = some false → q.2.1.finished.val[i]? = some true →
         ps'[i]? = some π) ⦄ := by
-  refine spec_mono (with_call (recall_copy_slots_L E h64 hf hwe hw hcs h hp hπ hroom fund fixed)) ?_
-  rintro q ⟨call,run,small,out,slots,step,mem,ledger,success,rest⟩
-  have source (plan : P.queryRoom A N ≤ roomCap) (r) (eq : q.1 = .Ok r) : ChildRecord q.2.1 q.2.2 r := by
-    obtain ⟨a,rep,_,_,stored⟩ := success r eq
-    have led := ledger.choose_spec.ledger
-    have bounds := recordCounts plan (ledger_cells led step.wf hf.toStaticFits)
-      ((length_le_card led.psNodup led.places).trans hf.places)
-    exact ⟨bounds.1,nodes,out,a,bounds.2,rep,π,stored⟩
-  refine ⟨small,out,slots,⟨step,.read call run source⟩,mem,ledger,fun r eq => ?_,rest⟩
-  obtain ⟨a,rep,exactRecord,fin,-⟩ := success r eq
-  exact ⟨a,rep,exactRecord,fin⟩
+  exact spec_mono (recall_source_L E h64 hf hwe hw hcs h hp hπ hroom fund fixed) fun _ result => result.2
 
 /-- Semantic record and state preservation for callers of recall. -/
 theorem recall_L {w : World} {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)

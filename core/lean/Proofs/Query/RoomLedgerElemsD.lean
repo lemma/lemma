@@ -94,7 +94,9 @@ def EndPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N :
       PlacesOf ps' q.2.2.2.families (fun σ => c.F0 σ ∨ ∃ ρ,
         EndSrc (recOf nodes q.2.1 q.2.2.1 ps') c.first c.vs ρ ∧
           σ ∈ (recOf nodes q.2.1 q.2.2.1 ps' ρ).families)) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
+    (∀ e, q.1 = .Err e →
+      (∃ E F, ThunksOf nodes q.2.2.1 q.2.2.2.elems E ∧ PlacesOf ps' q.2.2.2.families F) ∧
+      ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
       σ ∈ endPends c.first c.vs)
 
 /-- The post of a turn of the loop of `end_elements` in the ledger from `k` lists. -/
@@ -250,7 +252,8 @@ theorem end_recall_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr
       omega
     have he : e = e' := by simpa using he'
     subst he
-    exact ⟨π, heapExtends_place hS2.1.ext hp, hu,
+    obtain ⟨-,-,-,hE2,hFm2⟩ := endInvL_stable h hS12
+    exact ⟨⟨_,_,hE2,hFm2⟩,π, heapExtends_place hS2.1.ext hp, hu,
       List.mem_filterMap.mpr ⟨c.vs[k.val], List.getElem_mem hkl, hπ⟩⟩
   | Ok val =>
     obtain ⟨a2, hra2, -, hF2⟩ := hok2 val rfl
@@ -417,7 +420,7 @@ theorem end_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         exact fromList (by simp [endFin,hk])
       have he' : { p with expr := ul } = e := by simpa using he
       subst he'
-      refine ⟨⟨π.frame, l⟩, heapExtends_place hS1.1.ext hp1, hu1, ?_⟩
+      refine ⟨⟨_,_,thunksOf_mono hS1.1.ext hE,placesOf_mono hS1.1.pre hF⟩,⟨π.frame, l⟩, heapExtends_place hS1.1.ext hp1, hu1, ?_⟩
       simp [endFin, hk]
     | Ok val =>
       obtain ⟨a, hra, hFa⟩ := hok1 val rfl
@@ -469,8 +472,8 @@ theorem end_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
             · exact hFin σ hσ
           · simp only [mem_endAdded]
           · simp only [mem_endAdded]
-        · obtain ⟨σ, hp', hu'', hm⟩ := herr e he
-          refine ⟨σ, hp', hu'', ?_⟩
+        · obtain ⟨buffers,σ, hp', hu'', hm⟩ := herr e he
+          refine ⟨buffers,σ, hp', hu'', ?_⟩
           beta_reduce
           rw [hfin]
           exact List.mem_cons_of_mem _ hm

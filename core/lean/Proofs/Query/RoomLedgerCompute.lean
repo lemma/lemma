@@ -197,7 +197,8 @@ def CompPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     (r : core.result.Result eval.query.table.Record eval.outcome.Place ×
       eval.query.world.World × eval.heap.Heap) : Prop :=
   ∃ (id : Nat) (ps' : List Place), ps'[id]? = some π ∧
-    (∃ raw, PlaceRep nodes heap raw π ∧ ComputeReadPrefix nodes w wid T W heap raw π ps ps') ∧
+    (∃ raw, PlaceRep nodes heap raw π ∧ ComputeReadPrefix nodes w wid T W heap raw π ps ps' ∧
+      FundReads P A N (fun cost => ComputeWork cost W heap raw)) ∧
     AskedStep P A N nodes w wid T id W heap ps { r.2.1 with wanted := W.wanted } r.2.2 ps' ∧
     CellsSmall r.2.2 ∧ (∃ rs', WL nodes P A N U heapB w wid T rs' r.2.1 r.2.2 ps' ∧
       AskedRuns w π nodes W heap id r.2.1 r.2.2 fun gs0 gs =>
@@ -217,7 +218,8 @@ theorem compErrL {T : List Key} {W : eval.query.world.World} {heap : eval.heap.H
     {ps : List Place} {π : Place} {id : Nat} {W1 Wz : eval.query.world.World}
     {heap1 heapz : eval.heap.Heap} {ps1 psz : List Place} {rs : Runs}
     {SD : Place → List Place → Prop} {rs0 rs1 : Runs} {uA uz : Nat} (hrs : rs = rs1 ++ [(π, uz)])
-    (sources : ∃ raw, PlaceRep nodes heap raw π ∧ ComputeReadPrefix nodes w wid T W heap raw π ps psz)
+    (sources : ∃ raw, PlaceRep nodes heap raw π ∧ ComputeReadPrefix nodes w wid T W heap raw π ps psz ∧
+      FundReads P A N (fun cost => ComputeWork cost W heap raw))
     (hAR : AskedRuns w π nodes W heap id W1 heap1 fun gs0 gs =>
       AStepRunsOk SD π rs0 gs0 gs (rs1 ++ [(π, uA)]))
     (hid : ps1[id]? = some π) (hA : AskedStep P A N nodes w wid T id W heap ps W1 heap1 ps1)
@@ -262,7 +264,8 @@ theorem compOkPostL {T : List Key} {W : eval.query.world.World} {heap : eval.hea
     {ps : List Place} {π : Place} {id : Nat} {W1 Wz : eval.query.world.World}
     {heap1 heapz : eval.heap.Heap} {ps1 psz : List Place} {rs : Runs}
     {SD : Place → List Place → Prop} {rs0 rs1 : Runs} {uA uz : Nat} (hrs : rs = rs1 ++ [(π, uz)])
-    (sources : ∃ raw, PlaceRep nodes heap raw π ∧ ComputeReadPrefix nodes w wid T W heap raw π ps psz)
+    (sources : ∃ raw, PlaceRep nodes heap raw π ∧ ComputeReadPrefix nodes w wid T W heap raw π ps psz ∧
+      FundReads P A N (fun cost => ComputeWork cost W heap raw))
     (hAR : AskedRuns w π nodes W heap id W1 heap1 fun gs0 gs =>
       AStepRunsOk SD π rs0 gs0 gs (rs1 ++ [(π, uA)]))
     (hid : ps1[id]? = some π) (hA : AskedStep P A N nodes w wid T id W heap ps W1 heap1 ps1)
@@ -297,6 +300,24 @@ theorem finRec_exactR {T : List Key} {W : eval.query.world.World} {heap : eval.h
     (ha : FinRec nodes W heap ps ρ a) : ARec.Rep w ρ (recOf nodes W heap ps ρ) := by
   obtain ⟨i, hi, hf⟩ := finRec_fin ha
   exact (finRec_of h hi hf).2
+
+abbrev FundRules (P : Program) (A : Annotations) (N : Nat) (p : eval.outcome.Place)
+    (step : eval.query.table.Rep) (first : RuleCursor) (stage : RuleStage) (z : RuleCursor)
+    (e : Option eval.outcome.Place) :=
+  FundReads P A N (fun cost => RulePath cost.rule p step first stage z e)
+
+theorem ruleNext {Dr T rs V h ps p step first a z b r d e C S E F} {el : eval.query.world.Elems}
+    (hf : UnivFits P A N U Dr heapB) (ledger : WL nodes P A N U heapB w wid T rs V h ps)
+    (wf : WfHeap nodes h) (path : FundRules P A N p step first a z none)
+    (call : RuleCall p step a z b ⟨V,h,r,d,el⟩ e) (rep : RepRep nodes h r C)
+    (reads : PlacesOf ps d S) (elems : ThunksOf nodes h el.elems E)
+    (fam : PlacesOf ps el.families F) : FundRules P A N p step first b ⟨V,h,r,d,el⟩ e := by
+  intro cost f
+  have led := ledger.choose_spec.ledger
+  have cells := ledger_cells led wf hf.toStaticFits
+  have slots := (length_le_card led.psNodup led.places).trans hf.places
+  exact .next (path cost f) call (f.next (path cost f).last call
+    ⟨cells,nodes,ps,C,S,E,F,slots,rep,reads,elems,fam⟩)
 
 open Lemma.Ir.OutcomeReach in
 /-- **`World::compute` in the ledger** at `π` (`compute_R` with the ledger for the load): every cell
@@ -335,7 +356,7 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
   have r8 : 8 * S P A N + 2 ≤ Usize.max := by omega
   -- `astep`
   unfold eval.query.world.World.compute
-  obtain ⟨⟨r1,W1,heap1⟩,astepCall,id,ps1,hid1,readSlots,leafStep,hA1,hcs1,hm1⟩ :=
+  obtain ⟨⟨r1,W1,heap1⟩,astepCall,id,ps1,hid1,stepTrace,readSlots,leafStep,hA1,hcs1,hm1⟩ :=
     spec_imp_exists (astep_L E h64 hf hwe hP hAS hord hw h hcs hreq hp hπ hwt hfa hreach hF (fun q read => fund q (.inl (.read read)))
       (Finset.mem_filter.mpr ⟨hRC.runs,paid⟩) (by omega) (hOg π hRC.runs) hrun r4)
   simp only [astepCall,bind_ok,Std.uncurry_apply_pair]
@@ -345,7 +366,8 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     obtain ⟨⟨σ, hx, hd, hu⟩, hwd, hfo, rsE, hlE, hARE⟩ := hm1
     rw [branch_err', bind_ok]
     simp only [from_residual_err', bind_ok, spec_ok]
-    exact ⟨id, ps1, hid1, ⟨p,hp,.suspended astepCall (worldRep_wanted hA1.rep W1.wanted) readSlots⟩, hA1, hcs1, ⟨rsE, hlE, fun v0 gs0 hv0 hg0 => by
+    exact ⟨id, ps1, hid1, ⟨p,hp,.suspended astepCall (worldRep_wanted hA1.rep W1.wanted) readSlots,
+      fun cost f => ⟨_,astepCall,stepTrace cost f,trivial⟩⟩, hA1, hcs1, ⟨rsE, hlE, fun v0 gs0 hv0 hg0 => by
       obtain ⟨v, gs, hv, hgs, hpre, offset, hq⟩ := hARE v0 gs0 hv0 hg0
       exact ⟨v, gs, hv, hgs, hpre, offset, Or.inl hq⟩⟩, ⟨σ, hx, ⟨.inl (.read (Record.mayReadOwn_mayRead hd)),.inl (.read hd)⟩, hu⟩, hwd, hfo⟩
   | Ok res =>
@@ -359,11 +381,25 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     have hl1S := wl_load hl1 hw1 hf
     unfold wlR at hl1S
     step with with_call (rep_copy_spec hC (by omega)) as ⟨rep0, copyCall, hrep0⟩
-    step with idSet_new_spec as ⟨rs0, hrs0⟩
-    obtain ⟨fields,readCall,Wl,readsl,rfl,psl,members,emptyLoop,hSl,hPl,hll⟩ :=
+    step with with_call idSet_new_spec as ⟨rs0, new, hrs0⟩
+    obtain ⟨fields,readCall,Wl,readsl,rfl,idPath,psl,members,emptyLoop,hSl,hPl,hll⟩ :=
       spec_imp_exists (compute_loop_L hf hwe hw1 hl1 hrv
-        (fun σ hσ => fund σ (.inl (.read (stepHyp_own hSH hσ)))) r4 hrs0)
+        (fun σ hσ => fund σ (.inl (.read (stepHyp_own hSH hσ)))) r4 new hrs0)
     rw [readCall,bind_ok]
+    let first : RuleCursor := ⟨Wl,heap1,rep0,readsl,⟨rs0,rs0⟩⟩
+    let Path := FundRules P A N p res.rep first
+    have cells := ledger_cells hl1.choose_spec.ledger hw1 hf.toStaticFits
+    have initial : Path .given first none := fun cost f =>
+      .start (f.start (f.result hC cells copyCall hrep0) (idPath cost f).last (f.empty new))
+    have work {stage z e} (path : Path stage z e) (ended : e.isSome ∨ stage = .done) :
+        FundReads P A N (fun cost => ComputeWork cost W heap p) := by
+      intro cost f
+      have count : res.reads.val.length ≤ Pid P A N := by
+        rw [hrv.length_eq]
+        exact (length_le_card hnd (fun σ mem =>
+          fund σ (.inl (.read (stepHyp_own hSH mem))))).trans hf.places
+      exact ⟨_,astepCall,stepTrace cost f,rep0,rs0,Wl,readsl,f.places count,copyCall,
+        f.result hC cells copyCall hrep0,new,f.empty new,readCall,idPath cost f,stage,z,e,path cost f,ended⟩
     have covered : ReadSlots nodes W.ctx w wid T (MayReadOwn w π) ps psl := by
       intro q mem
       rcases members q mem with before | ⟨read,allocated⟩
@@ -399,18 +435,24 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
         rw [off] at givenCall
         simp only [Result.ok.injEq,Prod.mk.injEq] at givenCall
         exact (changed (slots_of_same_world hSl.1.rep h2 hS2.1.pre givenCall.2.1.symm)).elim
-    have sources {out : List Place} (pre : ps2 <+: out) (tail : RuleTail nodes W.ctx w wid T π ps2 out) :
-        ∃ raw, PlaceRep nodes heap raw π ∧ ComputeReadPrefix nodes w wid T W heap raw π ps out :=
-      ⟨p,hp,.rules astepCall hrs0 readCall hSl.1.rep covered hctxl pass pre tail⟩
+    have sources (allocated : FundReads P A N (fun cost => ComputeWork cost W heap p))
+        {out : List Place} (pre : ps2 <+: out) (tail : RuleTail nodes W.ctx w wid T π ps2 out) :
+        ∃ raw, PlaceRep nodes heap raw π ∧ ComputeReadPrefix nodes w wid T W heap raw π ps out ∧
+      FundReads P A N (fun cost => ComputeWork cost W heap raw) :=
+      ⟨p,hp,.rules astepCall hrs0 readCall hSl.1.rep covered hctxl pass pre tail,allocated⟩
     have hS12 := hSl.trans hS2
     cases r2 with
     | Err e =>
-      obtain ⟨σ, hx, hu, hd⟩ := herr2 e rfl
+      obtain ⟨⟨C,S,E,F,rep,reads,elems,fam⟩,σ,hx,hu,hd⟩ := herr2 e rfl
+      have stopped := ruleNext hf hl2 hw2 initial (.given givenCall)
+        rep reads elems fam
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      exact compErrL rfl (sources (List.prefix_refl _) (fun _ mem => .inl mem)) hAR1 hid1 hA1 hwq hW0 hS12 hcs2 hl2 hafin hx ⟨Or.inl hd.1,hd.2⟩ hu
+      exact compErrL rfl (sources (work stopped (.inl rfl)) (List.prefix_refl _) (fun _ mem => .inl mem)) hAR1 hid1 hA1 hwq hW0 hS12 hcs2 hl2 hafin hx ⟨Or.inl hd.1,hd.2⟩ hu
     | Ok b =>
     obtain ⟨hgv2, hb, ⟨CG, hCG, sG⟩, hP2, fin2, hel2, hfam2⟩ := hok2 b rfl
+    have path2 := ruleNext hf hl2 hw2 initial (.given givenCall)
+      hCG hP2 hel2 hfam2
     have hsup2 : ∀ σ, SupRead w π σ → σ ∈ ps2 := fun σ hσ => placesOf_mem hP2 (Or.inr hσ)
     rw [branch_ok', bind_ok]
     have hN2 : W2.ctx.program.exprs.nodes.val = nodes := by rw [hctx2]; exact hc.nodes.symm
@@ -436,17 +478,23 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
       (slots p mem).imp_right fun ⟨src,⟨dem,need⟩,dest⟩ => ⟨src,dem,need,dest⟩
     have keep3 := hS3.1.pre
     have hS13 := hS12.trans hS3
+    have fam3 := placesOf_mono hS3.1.pre hfam2
+    have elem3 := thunksOf_mono hS3.1.ext hel2
     cases r3 with
     | Err e =>
-      obtain ⟨σ, hx, hu, hd⟩ := herr3 e rfl
+      obtain ⟨⟨C,S,rep,reads⟩,σ,hx,hu,hd⟩ := herr3 e rfl
+      have stopped := ruleNext hf hl3 hw3 path2 (.element call3)
+        rep reads elem3 fam3
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      exact compErrL rfl (sources keep3 (paid slots3)) hAR1 hid1 hA1 hwq hW0 hS13 hcs3 hl3 hafin hx
+      exact compErrL rfl (sources (work stopped (.inl rfl)) keep3 (paid slots3)) hAR1 hid1 hA1 hwq hW0 hS13 hcs3 hl3 hafin hx
         ⟨elementErr_demE h3 hd,operandNeed_of_dem (elementErr_demE h3 hd) (by
           rintro Φ l fb rfl
           simp [RecordJoin.elemList?,elemReads] at hd)⟩ hu
     | Ok u3 =>
     obtain ⟨⟨CE, hCE, sE⟩, fin3, hP3⟩ := hok3 rfl
+    have path3 := ruleNext hf hl3 hw3 path2 (.element call3)
+      hCE hP3 elem3 fam3
     rw [branch_ok', bind_ok]
     have hN3 : W3.ctx.program.exprs.nodes.val = nodes := by rw [hctx3]; exact hc.nodes.symm
     -- `pick_rules`
@@ -468,22 +516,28 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
         simp [pickReads,Expr.picksFrom?] at atQ)⟩
     have keep4 := keep3.trans hS4.1.pre
     have hS14 := hS13.trans hS4
+    have fam4 := placesOf_mono (hS3.trans hS4).1.pre hfam2
+    have elem4 := thunksOf_mono (hS3.trans hS4).1.ext hel2
     cases r4 with
     | Err e =>
-      obtain ⟨σ, hx, hu, hd⟩ := herr4 e rfl
+      obtain ⟨⟨C,S,rep,reads⟩,σ,hx,hu,hd⟩ := herr4 e rfl
+      have stopped := ruleNext hf hl4 hw4 path3 (.pick call4)
+        rep reads elem4 fam4
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      exact compErrL rfl (sources keep4 (paid slots4)) hAR1 hid1 hA1 hwq hW0 hS14 hcs4 hl4 hafin hx
+      exact compErrL rfl (sources (work stopped (.inl rfl)) keep4 (paid slots4)) hAR1 hid1 hA1 hwq hW0 hS14 hcs4 hl4 hafin hx
         ⟨Or.inl (pickErr_demands h4 hreach hd),operandNeed_of_dem (Or.inl (pickErr_demands h4 hreach hd)) (by
           rintro Φ l fb rfl
           simp [pickReads,Expr.picksFrom?] at hd)⟩ hu
     | Ok u4 =>
     obtain ⟨⟨CP, hCP, sP⟩, fin4, hP4⟩ := hok4 rfl
+    have path4 := ruleNext hf hl4 hw4 path3 (.pick call4)
+      hCP hP4 elem4 fam4
     rw [branch_ok', bind_ok]
     have hN4 : W4.ctx.program.exprs.nodes.val = nodes := by rw [hctx4]; exact hc.nodes.symm
     -- `body_rules`
     step with with_call (body_rules_L E h64 hf hwe hN4 hw4 hcs4 hl4 hp4 hCP hP4
-        (thunksOf_mono (hS3.trans hS4).1.ext hel2) (by omega) (fun l b hb => ⟨fund _ (.inr (.bodyList hb)),fun own => fund _ (.inl (.read own))⟩) r8)
+        elem4 (by omega) (fun l b hb => ⟨fund _ (.inr (.bodyList hb)),fun own => fund _ (.inl (.read own))⟩) r8)
       as ⟨r5, W5, heap5, rep4, reads5, el1, call5, hq5⟩
     obtain ⟨hcs5, ps5, u5, hu5, alloc5, hS5, hl5, hfam5, hok5, herr5⟩ := hq5
     have h5 : WorldRep nodes heap5 W5 w wid ps5 T := hS5.1.rep
@@ -502,17 +556,23 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
       · exact ⟨.inl (.read (Record.mayReadOwn_mayRead own)),.inl (.read own)⟩
     have keep5 := keep4.trans hS5.1.pre
     have hS15 := hS14.trans hS5
+    have fam5 := placesOf_mono (hS3.trans (hS4.trans hS5)).1.pre hfam2
+    rw [← hfam5] at fam5
     cases r5 with
     | Err e =>
-      obtain ⟨σ, hx, hu, hd⟩ := herr5 e rfl
+      obtain ⟨⟨C,S,E,rep,reads,elems⟩,σ,hx,hu,hd⟩ := herr5 e rfl
+      have stopped := ruleNext hf hl5 hw5 path4 (.body call5)
+        rep reads elems fam5
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      exact compErrL rfl (sources keep5 (paid slots5)) hAR1 hid1 hA1 hwq hW0 hS15 hcs5 hl5 hafin hx
+      exact compErrL rfl (sources (work stopped (.inl rfl)) keep5 (paid slots5)) hAR1 hid1 hA1 hwq hW0 hS15 hcs5 hl5 hafin hx
         ⟨Or.inl (bodyErr_demands h5 hreach hd),operandNeed_of_dem (Or.inl (bodyErr_demands h5 hreach hd)) (by
           rintro Φ l fb rfl
           simp [BodyErr,Expr.bodyOp?] at hd)⟩ hu
     | Ok u5' =>
     obtain ⟨⟨CB, hCB, sB⟩, fin5, hP5, hel5⟩ := hok5 rfl
+    have path5 := ruleNext hf hl5 hw5 path4 (.body call5)
+      hCB hP5 hel5 fam5
     rw [branch_ok', bind_ok]
     have hc5 : WCtx nodes W5.ctx w := by rw [hctx5]; exact hc
     -- `key_rules`
@@ -539,17 +599,22 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     have tail6 := paid slots6
     have keep6 := keep5.trans hS6.1.pre
     have hS16 := hS15.trans hS6
+    have hfam6 := placesOf_mono hS6.1.pre fam5
     cases r6 with
     | Err e =>
-      obtain ⟨σ, hx, hu, hd⟩ := herr6 e rfl
+      obtain ⟨⟨S,reads⟩,σ,hx,hu,hd⟩ := herr6 e rfl
+      have stopped := ruleNext hf hl6 hw6 path5 (.key call6)
+        (repRep_mono hS6.1.ext hCB) reads (thunksOf_mono hS6.1.ext hel5) hfam6
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      exact compErrL rfl (sources keep6 tail6) hAR1 hid1 hA1 hwq hW0 hS16 hcs6 hl6 hafin hx
+      exact compErrL rfl (sources (work stopped (.inl rfl)) keep6 tail6) hAR1 hid1 hA1 hwq hW0 hS16 hcs6 hl6 hafin hx
         ⟨Or.inl (keyErr_demands h6 hreach hd),operandNeed_of_dem (Or.inl (keyErr_demands h6 hreach hd)) (by
           rintro Φ l fb rfl
           simp [keyList?] at hd)⟩ hu
     | Ok u6' =>
     obtain ⟨fin6', hP6, hKx6⟩ := hok6 rfl
+    have path6 := ruleNext hf hl6 hw6 path5 (.key call6)
+      (repRep_mono hS6.1.ext hCB) hP6 (thunksOf_mono hS6.1.ext hel5) hfam6
     have fin6 : ∀ ρ ∈ keyFin π, ∃ a, FinRec nodes W6 heap6 ps6 ρ a := fun ρ hρ => by
       obtain ⟨l, hl, rfl⟩ := keyFin_mem hρ
       exact fin6' l hl
@@ -569,8 +634,6 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     have hPrd : PlacesOf ps6 reads6 (· ∈ rd) := placesOf_iff hP6 fun σ => (hrd σ).symm
     have hrdD : ∀ ρ ∈ rd, Demands w π ρ := fun ρ hρ =>
       rdOf_demands hreach hSH h3 h4 h5 h6 ρ ((hrd ρ).mp hρ)
-    have hfam6 := placesOf_mono (hS3.trans (hS4.trans (hS5.trans hS6))).1.pre hfam2
-    rw [← hfam5] at hfam6
     have readRoute : ∀ q ∈ rd, DemE w π q ∧ OperandNeed w π q := by
       intro q atQ
       have dem : DemE w π q := .inl (hrdD q atQ)
@@ -613,10 +676,12 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     have hS17 := hS16.trans hS7
     cases r7 with
     | Err e =>
-      obtain ⟨σ, hx, hu, hd⟩ := herr7 e rfl
+      obtain ⟨⟨E,F,elems,fam⟩,σ,hx,hu,hd⟩ := herr7 e rfl
+      have stopped := ruleNext hf hl7 hw7 path6 (.elements call7)
+        (repRep_mono hS7.1.ext hCB6) (placesOf_mono hS7.1.pre hP6) elems fam
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      exact compErrL rfl (sources keep7 tail7) hAR1 hid1 hA1 hwq hW0 hS17 hcs7 hl7 hafin hx
+      exact compErrL rfl (sources (work stopped (.inl rfl)) keep7 tail7) hAR1 hid1 hA1 hwq hW0 hS17 hcs7 hl7 hafin hx
         ⟨.inl (elemsFin_demands hQW h7 hreach hrdD hd),
           operandNeed_of_dem (.inl (elemsFin_demands hQW h7 hreach hrdD hd)) (by
             rintro Φ l fb rfl
@@ -624,6 +689,8 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
             exact (readRoute _ hd.1).2)⟩ hu
     | Ok u7' =>
     obtain ⟨fin7, hel7, hfam7⟩ := hok7 rfl
+    have path7 := ruleNext hf hl7 hw7 path6 (.elements call7)
+      (repRep_mono hS7.1.ext hCB6) (placesOf_mono hS7.1.pre hP6) hel7 hfam7
     have leafSlots (leaf : LeafW w π) : ps7 = ps := by
       have emptyReads : rds = [] := List.eq_nil_iff_forall_not_mem.mpr fun _ mem =>
         leaf_noRead leaf (mayReadOwn_mayRead (stepHyp_own hSH mem))
@@ -673,7 +740,7 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
       by_cases hb1t : b1 = true
       · rw [ite_eq_left_of_eq_true _ _ (eq_true hb1t), spec_ok]
         have hRGv := hb1.mp hb1t
-        exact compOkPostL rfl (sources keep7 tail7) hAR1 hid1 hA1 hwq (hS17.trans hS78) hcs8 hl8 hafin hsets
+        exact compOkPostL rfl (sources (work path7 (.inr rfl)) keep7 tail7) hAR1 hid1 hA1 hwq (hS17.trans hS78) hcs8 hl8 hafin hsets
           (compute_final (C := C) (rds := rds) (π := π) (rd := rd) h2 h3 h4 h5 h6 h7 hS3.toR hS4.toR hS5.toR hS6.toR hS7.toR
             hS78.toR fin2 fin3 fin4' fin5 fin6 hKx6 fin7 hsup2 hrd sG sE sP sB hCB7 hel7
             (placesOf_iff (placesOf_mono hS78.1.pre hfam7) fun σ =>
@@ -690,7 +757,7 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
         step with placesOf_insert (placesOf_mono (hS78.trans hS89).1.pre hfam7) hid9 (by omega)
           as ⟨u9, fams, hfamz⟩
         have same := hit (hS17.1.pre.subset (List.mem_of_getElem? hid1))
-        exact compOkPostL rfl (sources (keep7.trans hS89.1.pre) (by rw [same]; exact tail7)) hAR1 hid1 hA1 hwq ((hS17.trans hS78).trans hS89) hcs8 hl9 hafin hsets
+        exact compOkPostL rfl (sources (work path7 (.inr rfl)) (keep7.trans hS89.1.pre) (by rw [same]; exact tail7)) hAR1 hid1 hA1 hwq ((hS17.trans hS78).trans hS89) hcs8 hl9 hafin hsets
           (compute_final (C := C) (rds := rds) (π := π) (rd := rd) h2 h3 h4 h5 h6 h7 hS3.toR hS4.toR hS5.toR hS6.toR hS7.toR
             (hS78.trans hS89).toR fin2 fin3 fin4' fin5 fin6 hKx6 fin7 hsup2 hrd sG sE sP sB hCB7
             hel7 (placesOf_iff hfamz fun σ => or_congr Iff.rfl
@@ -699,7 +766,7 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
           (fun leaf => (hit (hS17.1.pre.subset (List.mem_of_getElem? hid1))).trans (leafSlots leaf))
     · rw [ite_eq_right_of_eq_false _ _ (eq_false hbtt), spec_ok]
       have hntop : ¬ ∃ P, CB = .top P := fun h => hbtt (hbt.mpr h)
-      exact compOkPostL rfl (sources keep7 tail7) hAR1 hid1 hA1 hwq hS17 hcs7 hl7 hafin hsets
+      exact compOkPostL rfl (sources (work path7 (.inr rfl)) keep7 tail7) hAR1 hid1 hA1 hwq hS17 hcs7 hl7 hafin hsets
         (compute_final (C := C) (rds := rds) (π := π) (rd := rd) h2 h3 h4 h5 h6 h7 hS3.toR hS4.toR hS5.toR hS6.toR hS7.toR
             (StpF.refl hw7 h7).toR fin2 fin3 fin4' fin5 fin6 hKx6 fin7 hsup2 hrd sG sE sP sB hCB7 hel7
           (placesOf_iff hfam7 fun σ =>

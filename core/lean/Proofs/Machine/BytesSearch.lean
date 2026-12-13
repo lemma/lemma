@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesWorld
+public import Proofs.Machine.BytesComputeReads
 public import Proofs.Query.QueryAStepOther
 public import Proofs.Query.QueryAStepPair
 public import Proofs.Query.QueryAStepUnit
@@ -17,37 +17,6 @@ open Classical Aeneas Aeneas.Std Lemma.Link Lemma.Ir Lemma.Ir.Room Lemma.Ir.AbsS
 open Lemma.Link.QuerySearch Lemma.Link.RoomLedger Lemma.Link.QueryWorld Lemma.Link.QueryAStep
 
 namespace Lemma.Machine
-
-def SeenRoom (v : alloc.vec.Vec eval.outcome.Place) (t : eval.table.KeyTable) : Prop :=
-  VecFits v.val.length placeBytes ∧ IndexRoom t
-
-theorem seenRoom {nodes heap v t ps} (h : QuerySearch.SeenRep nodes heap v.val t ps)
-    (len : ps.length ≤ 2 ^ 56) : SeenRoom v t := by
-  refine ⟨?_, indexRoom_of_count ((seenRep_entries h).trans len)⟩
-  rw [h.1.length_eq]
-  unfold VecFits placeBytes isizeMax
-  omega
-
-/-- The full copies of the given records have 224 bytes each. A witness
-vector contains at most the three sets of ids and three extra outcomes. -/
-def ReadBuffers (rr : eval.query.astep.ReadReps) : Prop :=
-  SeenRoom rr.places rr.index ∧ VecFits rr.reps.val.length 224 ∧
-  ∀ r ∈ rr.reps.val, RepRoom r ∧ VecFits (3 + repLen r) outcomeBytes
-
-theorem readBuffers {nodes heap rr gs R} (rep : ReadRepsRep nodes heap rr gs R)
-    {P : Program} {A : Annotations} {N : Nat} (plan : P.queryRoom A N ≤ roomCap)
-    (places : gs.length ≤ Pid P A N) (cells : heap.cells.val.length ≤ Hcells P A N) :
-    ReadBuffers rr := by
-  obtain ⟨hc,-,hp,-⟩ := RoomCount.queryRoom_terms P A N
-  have bytes := recordVecFits ((Nat.mul_le_mul_right _ places).trans (hp.trans plan))
-  simp only [bCell,bRecord,roomCap] at hc hp plan
-  refine ⟨seenRoom rep.1 (by omega),VecFits.mono bytes rep.2.length_eq.le (by decide),?_⟩
-  intro r mem
-  obtain ⟨ρ,-,hr⟩ := QuerySearch.forall₂_mem_left rep.2 mem
-  have := repLen_le hr
-  refine ⟨repRoom_of_rep hr (by omega),?_⟩
-  unfold VecFits outcomeBytes isizeMax
-  omega
 
 theorem pool_le_tree {L : LoopEnv} {fs : List LFrame}
     (reach : Reach L.K fs) (len : fs.length ≤ L.D) :

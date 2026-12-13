@@ -44,7 +44,9 @@ def ElemsPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N
         ∃ ρ ∈ Src (recOf nodes q.2.1 q.2.2.1 ps'), t ∈ (recOf nodes q.2.1 q.2.2.1 ps' ρ).elems) ∧
       PlacesOf ps' q.2.2.2.families (fun σ => F0 σ ∨
         ∃ ρ ∈ Src (recOf nodes q.2.1 q.2.2.1 ps'), σ ∈ (recOf nodes q.2.1 q.2.2.1 ps' ρ).families)) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
+    (∀ e, q.1 = .Err e →
+      (∃ E F, ThunksOf nodes q.2.2.1 q.2.2.2.elems E ∧ PlacesOf ps' q.2.2.2.families F) ∧
+      ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
       Er (recOf nodes q.2.1 q.2.2.1 ps') σ)
 
 /-- The same post with fewer places finished, the same places added, a weaker `Er`, a larger
@@ -63,8 +65,8 @@ theorem elemsPostL_congr {T : List Key} {π : Place} {u D D' : Nat} {W0 : eval.q
     · exact hF σ (hFin _ σ hσ)
     · simp only [hSrc]
     · simp only [hSrc]
-  · obtain ⟨σ, h1, h2, h3⟩ := herr e he
-    exact ⟨σ, h1, h2, hEr _ _ h3⟩
+  · obtain ⟨buffers,σ, h1, h2, h3⟩ := herr e he
+    exact ⟨buffers,σ, h1, h2, hEr _ _ h3⟩
 
 /-- A step that finishes nothing and keeps the runs first: the post from where it left is the post
 from the start. -/
@@ -128,8 +130,8 @@ theorem elemsPostL_seq {T : List Key} {π : Place} {u D : Nat} {W0 W1 : eval.que
         · rcases List.mem_append.mp hρ with hρ | hρ
           · exact Or.inl (Or.inr ⟨ρ, hρ, by rw [← hsrc ρ hρ]; exact ht⟩)
           · exact Or.inr ⟨ρ, hρ, ht⟩
-  · obtain ⟨σ, h1, h2, h3⟩ := herr e he
-    exact ⟨σ, h1, h2, List.mem_append_right _ h3⟩
+  · obtain ⟨buffers,σ, h1, h2, h3⟩ := herr e he
+    exact ⟨buffers,σ, h1, h2, List.mem_append_right _ h3⟩
 
 /-- **A part, then the rest from where it left, in the ledger** (`thenE_spec`): the first part
 charges at most `DA`, the rest from any charge `u'` within it at most `DB`. -/
@@ -172,8 +174,8 @@ theorem thenE_L {T : List Key} {π : Place} {u DA DB : Nat} {W0 : eval.query.wor
     obtain ⟨hcs, ps', u', hu', hS, hl, -, herr⟩ := hq
     refine ⟨?_,prior⟩
     refine ⟨hcs, ps', u', by omega, hS, hl, fun hq => (by simp at hq), fun e' he => ?_⟩
-    obtain ⟨σ, h1, h2, h3⟩ := herr e' he
-    exact ⟨σ, h1, h2, List.mem_append_left _ h3⟩
+    obtain ⟨buffers,σ, h1, h2, h3⟩ := herr e' he
+    exact ⟨buffers,σ, h1, h2, List.mem_append_left _ h3⟩
 
 /-! ## `pass_elements` -/
 
@@ -206,7 +208,9 @@ def PassPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
         PassAt c.ps0 c.xs c.π c.xs.length ρ ∧ t ∈ (recOf nodes q.2.1 q.2.2.1 ps' ρ).elems) ∧
       PlacesOf ps' q.2.2.2.families (fun σ => c.F0 σ ∨ ∃ ρ,
         PassAt c.ps0 c.xs c.π c.xs.length ρ ∧ σ ∈ (recOf nodes q.2.1 q.2.2.1 ps' ρ).families)) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
+    (∀ e, q.1 = .Err e →
+      (∃ E F, ThunksOf nodes q.2.2.1 q.2.2.2.elems E ∧ PlacesOf ps' q.2.2.2.families F) ∧
+      ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
       PassAt c.ps0 c.xs c.π c.xs.length σ)
 
 /-- The post of a turn of the loop of `pass_elements` in the ledger from `k` ids. -/
@@ -318,7 +322,8 @@ theorem pass_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
         intro e' he'
         have he : e = e' := by simpa using he'
         subst he
-        exact ⟨ρ, heapExtends_place hS2.1.ext hrho, hu2, hmem⟩
+        obtain ⟨-, -, els, fams⟩ := passInvL_stable h hS2
+        exact ⟨⟨_,_,els,fams⟩,ρ, heapExtends_place hS2.1.ext hrho, hu2, hmem⟩
       | Ok val =>
         obtain ⟨a2, hra2, -, hF2⟩ := hok2 val rfl
         rw [branch_ok', bind_ok]
@@ -455,7 +460,7 @@ theorem pass_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         placesOf_iff hF' fun σ => ?_⟩
       · exact or_congr Iff.rfl (exists_congr fun ρ => and_congr (hiff ρ) Iff.rfl)
       · exact or_congr Iff.rfl (exists_congr fun ρ => and_congr (hiff ρ) Iff.rfl)
-    · obtain ⟨σ, h1, h2, h3⟩ := herr e he
-      exact ⟨σ, h1, h2, (hiff σ).mp h3⟩
+    · obtain ⟨buffers,σ, h1, h2, h3⟩ := herr e he
+      exact ⟨buffers,σ, h1, h2, (hiff σ).mp h3⟩
 
 end Lemma.Link.QueryWorld

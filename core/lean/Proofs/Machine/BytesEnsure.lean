@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesComputeReads
 public import Proofs.Machine.BytesClassHistory
 
 /-! Storage along actual private calls of the two close passes. -/
@@ -14,6 +15,7 @@ namespace Lemma.Machine.GlobalBytes
 def physicalCheck (limit : Nat) : PrivateCheck where
   canon := PaidCanon
   image W h i c q := MaterialSpace RenameSpace W h i c q ∧ ImageHistory W q.1
+  work := ComputeWork readCosts
   reads := FundedReads
   computed := SmallRecord
   heap := PrefixBytes
@@ -61,8 +63,9 @@ theorem advanceSpace (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roo
     | inverse c ne f call run =>
       have image := inverseSpace word plan run
       exact .inverse c ne f call ⟨image,materialHistory image⟩
-    | compute c p call paid asked slot size bound reads chain eq =>
-      refine .compute c p call (sharedSpace plan paid) asked slot size (placesSpace plan bound) reads ⟨P,A,N,plan,chain⟩ ?_
+    | compute c p call paid asked slot size bound reads work chain eq =>
+      refine .compute c p call (sharedSpace plan paid) asked slot size (placesSpace plan bound) reads
+        (work readCosts (readFunding word plan)) ⟨P,A,N,plan,chain⟩ ?_
       unfold ComputedAt at eq ⊢
       split <;> rename_i result <;> rw [result] at eq
       · exact eq

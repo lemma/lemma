@@ -46,7 +46,9 @@ def BodyPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
       PlacesOf ps' q.2.2.2.2.1 (fun σ => S0 σ ∨ σ ∈ bodyReads (recOf nodes q.2.1 q.2.2.1 ps') π) ∧
       ThunksOf nodes q.2.2.1 q.2.2.2.2.2.elems
         (fun t => E0 t ∨ t ∈ mapEls (recOf nodes q.2.1 q.2.2.1 ps') π)) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
+    (∀ e, q.1 = .Err e → (∃ C S E, RepRep nodes q.2.2.1 q.2.2.2.1 C ∧ PlacesOf ps' q.2.2.2.2.1 S ∧
+        ThunksOf nodes q.2.2.1 q.2.2.2.2.2.elems E) ∧
+      ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
       BodyErr (recOf nodes q.2.1 q.2.2.1 ps') π σ)
 
 variable {nodes : List ir.program.Node} {P : Program} {A : Annotations} {N : Nat} {U : Univ}
@@ -102,7 +104,8 @@ theorem body_core_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     refine ⟨hcs1, ps1, u, by omega, fromList, hS1, hl1, rfl, fun h => (nomatch h), fun e' he' => ?_⟩
     injection he' with he'
     subst he'
-    exact ⟨⟨Φ, l⟩, heapExtends_place hS1.1.ext hlp, hu1, l, b, hbo, Or.inl rfl⟩
+    exact ⟨⟨_,_,_,repRep_mono hS1.1.ext hA,placesOf_mono hS1.1.pre hS,
+      thunksOf_mono hS1.1.ext hE⟩,⟨Φ, l⟩, heapExtends_place hS1.1.ext hlp, hu1, l, b, hbo, Or.inl rfl⟩
   | Ok val =>
     obtain ⟨a, hra, hFa⟩ := hok1 val rfl
     rw [branch_ok', bind_ok]
@@ -216,7 +219,8 @@ theorem body_core_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
           have hnd4 := hS15.1.rep.table.2.1
           obtain ⟨-, hRa4⟩ := recOf_stable hS5.keepsR hS5.1.ext hS5.1.pre hnd3 hnd4 hFa3
           rw [hRa3] at hRa4
-          exact ⟨_, heapExtends_place hS5.1.ext hbp, hu5, l, b, hbo,
+          exact ⟨⟨_,_,_,repRep_mono hS15.1.ext hA,placesOf_mono hS5.1.pre hrd2,
+            thunksOf_mono hS15.1.ext hE⟩,_, heapExtends_place hS5.1.ext hbp, hu5, l, b, hbo,
             Or.inr ⟨by rw [hRa4]; exact htop, rfl⟩⟩
         | Ok val1 =>
           obtain ⟨a1, hra1, hFa1⟩ := hok5 val1 rfl

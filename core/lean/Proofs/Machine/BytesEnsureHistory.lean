@@ -96,9 +96,9 @@ theorem dispatchSteps (word : Usize.max = 2^64-1) {n V hv i q}
   | wait c ne f p => exact ⟨.refl,.wait c ne f p⟩
   | inverse c ne f call image =>
     exact ⟨ImageHistory.steps image.2 (materialRecords call image.1),.inverse c ne f call ⟨image,prior,ImageHistory.keep image.2 prior⟩⟩
-  | @compute p r q nodes w wid T src old out c place call heap asked slot size bound reads chain after =>
+  | @compute p r q nodes w wid T src old out c place call heap asked slot size bound reads work chain after =>
     have steps := readSteps word chain
-    refine ⟨?_,.compute c place call heap asked slot size bound reads ⟨chain,steps,?_⟩ ?_⟩
+    refine ⟨?_,.compute c place call heap asked slot size bound reads work ⟨chain,steps,?_⟩ ?_⟩
     · obtain ⟨result,X,hx⟩ := r
       cases result with
       | Err => rw [show q = _ from after]; exact steps

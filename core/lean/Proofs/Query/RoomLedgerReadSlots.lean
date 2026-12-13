@@ -154,6 +154,49 @@ variable {nodes : List ir.program.Node} {P : Program} {A : Annotations} {N : Nat
 
 /-- **`World::rep` in the ledger** with the only id it finishes (`rep_L` with the last conjunct
 of `recall_L`). -/
+theorem rep_source_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
+    {Dr : Place → Nat} (h64 : Usize.max = 2 ^ 64 - 1)
+    (hf : UnivFits P A N U Dr heapB) (hwe : WfExprs nodes) {W : eval.query.world.World}
+    {heap : eval.heap.Heap} {ps : List Place} {T : List Key} {rs : Runs} (hw : WfHeap nodes heap)
+    (hcs : CellsSmall heap) (h : WL nodes P A N U heapB w wid T rs W heap ps)
+    {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hπ : π ∈ U.places)
+    (hroom : 4 * S P A N + 2 ≤ Usize.max) :
+    eval.query.world.World.rep W heap p ⦃ q =>
+      (∀ r, q.1 = .Ok r → ∃ rc : eval.query.table.Record,
+        W.recall heap p = ok (.Ok rc,q.2) ∧ rc.rep = r ∧
+        (P.queryRoom A N ≤ roomCap → ChildRecord q.2.1 q.2.2 rc)) ∧ CellsSmall q.2.2 ∧ ∃ ps',
+      RecallSlots nodes w wid T W q.2.1 q.2.2 ps ps' π ∧
+      ReadStep P A N nodes w wid T W heap ps q.2.1 q.2.2 ps' ∧ π ∈ ps' ∧
+      WL nodes P A N U heapB w wid T rs q.2.1 q.2.2 ps' ∧
+      (∀ r, q.1 = .Ok r → ∃ a, RepRep nodes q.2.2 r a.rep ∧ FinRec nodes q.2.1 q.2.2 ps' π a) ∧
+      (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ∧
+      (∀ i : Nat, W.finished.val[i]? = some false → q.2.1.finished.val[i]? = some true →
+        ps'[i]? = some π) ⦄ := by
+  unfold eval.query.world.World.rep
+  step with with_call (recall_source_L E h64 hf hwe hw hcs h hp hπ hroom) as
+    ⟨r, W1, heap1, call, source, hcs1, ps1, slots, hst, hmem, hl, hok, herr, hfin⟩
+  cases r with
+  | Ok v =>
+    rw [branch_ok', bind_ok]
+    obtain ⟨a, hra, -, haF⟩ := hok v rfl
+    refine (spec_ok _).mpr ⟨?_, hcs1, ps1, slots, hst, hmem, hl, fun r e => ?_, fun e he => ?_, hfin⟩
+    · intro r eq
+      cases eq
+      exact ⟨v,call,rfl,fun plan => source plan v rfl⟩
+    · injection e with e
+      subst e
+      exact ⟨a, hra.1, haF⟩
+    · cases he
+  | Err e =>
+    rw [branch_err', bind_ok]
+    simp only [from_residual_err', bind_ok]
+    refine (spec_ok _).mpr ⟨?_, hcs1, ps1, slots, hst, hmem, hl, fun r e => ?_, fun e' he => ?_, hfin⟩
+    · intro r eq; cases eq
+    · cases e
+    · injection he with he
+      subst he
+      exact herr e rfl
+
 theorem rep_LF {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
     {Dr : Place → Nat} (h64 : Usize.max = 2 ^ 64 - 1)
     (hf : UnivFits P A N U Dr heapB) (hwe : WfExprs nodes) {W : eval.query.world.World}
@@ -169,26 +212,7 @@ theorem rep_LF {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
       (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ∧
       (∀ i : Nat, W.finished.val[i]? = some false → q.2.1.finished.val[i]? = some true →
         ps'[i]? = some π) ⦄ := by
-  unfold eval.query.world.World.rep
-  step with recall_slots_L E h64 hf hwe hw hcs h hp hπ hroom as
-    ⟨r, W1, heap1, hcs1, ps1, slots, hst, hmem, hl, hok, herr, hfin⟩
-  cases r with
-  | Ok v =>
-    rw [branch_ok', bind_ok]
-    obtain ⟨a, hra, -, haF⟩ := hok v rfl
-    refine (spec_ok _).mpr ⟨hcs1, ps1, slots, hst, hmem, hl, fun r e => ?_, fun e he => ?_, hfin⟩
-    · injection e with e
-      subst e
-      exact ⟨a, hra.1, haF⟩
-    · cases he
-  | Err e =>
-    rw [branch_err', bind_ok]
-    simp only [from_residual_err', bind_ok]
-    refine (spec_ok _).mpr ⟨hcs1, ps1, slots, hst, hmem, hl, fun r e => ?_, fun e' he => ?_, hfin⟩
-    · cases e
-    · injection he with he
-      subst he
-      exact herr e rfl
+  exact spec_mono (rep_source_L E h64 hf hwe hw hcs h hp hπ hroom) fun _ result => result.2
 
 end Rep
 

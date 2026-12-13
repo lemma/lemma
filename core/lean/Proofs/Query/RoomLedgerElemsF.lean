@@ -52,7 +52,9 @@ def FoundPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N
       PlacesOf ps' q.2.2.2.families (fun σ => c.F0 σ ∨
         ∃ ρ ∈ foundUpTo c.P c.fs c.ts c.P.length,
           σ ∈ (recOf nodes q.2.1 q.2.2.1 ps' ρ).families)) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
+    (∀ e, q.1 = .Err e →
+      (∃ E F, ThunksOf nodes q.2.2.1 q.2.2.2.elems E ∧ PlacesOf ps' q.2.2.2.families F) ∧
+      ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
       σ ∈ condFinP c.P c.π c.c (c.ts.take c.P.length))
 
 /-- The post of a turn of the loop of `found_elements` in the ledger from `k` elements. -/
@@ -155,7 +157,7 @@ theorem found_recall_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
     refine ⟨hcs2, ps2, hS02, hl2, quiet, hFin2, fun hc => by simp at hc, fun e' he' => ?_⟩
     have he : e = e' := by simpa using he'
     subst he
-    exact ⟨π, heapExtends_place hS2.1.ext hp, hu, hπm⟩
+    exact ⟨⟨_,_,hE2,hFm2⟩,π, heapExtends_place hS2.1.ext hp, hu, hπm⟩
   | Ok val =>
     obtain ⟨a2, hra2, -, hF2⟩ := hok2 val rfl
     rw [branch_ok', bind_ok]
@@ -310,7 +312,7 @@ theorem found_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
       exact condSlots
     have he : e = e' := by simpa using he'
     subst he
-    exact herr1 e rfl
+    exact ⟨⟨_,_,thunksOf_mono hS1.1.ext hE,placesOf_mono hS1.1.pre hF⟩,herr1 e rfl⟩
   | Ok cs =>
     obtain ⟨hts1, hreps1, hfs1, hFin1, hPK⟩ := hok1 cs rfl
     rw [branch_ok', bind_ok]
@@ -380,8 +382,8 @@ theorem found_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         · beta_reduce
           rw [hfi]
           exact hF'
-      · obtain ⟨σ, hpσ, hu, hm⟩ := herrq e he
-        refine ⟨σ, hpσ, hu, ?_⟩
+      · obtain ⟨buffers,σ, hpσ, hu, hm⟩ := herrq e he
+        refine ⟨buffers,σ, hpσ, hu, ?_⟩
         beta_reduce
         rw [hcf, hFinP]
         exact hm
@@ -462,7 +464,9 @@ def FindPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
       PlacesOf ps' q.2.2.2.families (fun σ => c.F0 σ ∨
         ∃ ρ ∈ findSrcL (recOf nodes q.2.1 q.2.2.1 ps') c.π c.c c.vs,
           σ ∈ (recOf nodes q.2.1 q.2.2.1 ps' ρ).families)) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
+    (∀ e, q.1 = .Err e →
+      (∃ E F, ThunksOf nodes q.2.2.1 q.2.2.2.elems E ∧ PlacesOf ps' q.2.2.2.families F) ∧
+      ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
       σ ∈ findFinL (recOf nodes q.2.1 q.2.2.1 ps') c.π c.c c.vs)
 
 /-- The post of a turn of the loop of `find_elements` in the ledger from `k` lists. -/
@@ -545,12 +549,12 @@ theorem find_body_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
     | Err e =>
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      obtain ⟨σ, hpσ, hu, hm⟩ := herr2 e rfl
+      obtain ⟨buffers,σ, hpσ, hu, hm⟩ := herr2 e rfl
       refine ⟨hcs2, ps2, u2, by omega, hS02, hl2, hFa2, seen2.map (fun _ mem => findFinL_take_sub mem), fun hq => by simp at hq,
         fun e' he' => ?_⟩
       have he : e = e' := by simpa using he'
       subst he
-      refine ⟨σ, hpσ, hu, findFinL_take_sub (k := k.val + 1) ?_⟩
+      refine ⟨buffers,σ, hpσ, hu, findFinL_take_sub (k := k.val + 1) ?_⟩
       rw [hTF]
       exact List.mem_append_right _ hm
     | Ok u =>
@@ -674,7 +678,7 @@ theorem find_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         exact fromList (hfin_l _)
       have he' : { p with expr := ul } = e := by simpa using he
       subst he'
-      exact ⟨⟨π.frame, l⟩, heapExtends_place hS1.1.ext hp1, hu1, hfin_l _⟩
+      exact ⟨⟨_,_,thunksOf_mono hS1.1.ext hE,placesOf_mono hS1.1.pre hF⟩,⟨π.frame, l⟩, heapExtends_place hS1.1.ext hp1, hu1, hfin_l _⟩
     | Ok val =>
       obtain ⟨a, hra, hFa⟩ := hok1 val rfl
       rw [branch_ok', bind_ok]
@@ -731,8 +735,8 @@ theorem find_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
           rcases List.mem_cons.mp hσ with rfl | hσ
           · exact ⟨a, hFaq⟩
           · exact hFin σ hσ
-        · obtain ⟨σ, hpσ, hu, hm⟩ := herrq e he
-          refine ⟨σ, hpσ, hu, ?_⟩
+        · obtain ⟨buffers,σ, hpσ, hu, hm⟩ := herrq e he
+          refine ⟨buffers,σ, hpσ, hu, ?_⟩
           beta_reduce
           rw [hfin]
           exact List.mem_cons_of_mem _ hm

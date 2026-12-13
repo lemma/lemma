@@ -361,7 +361,8 @@ def UPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : N
   CellsSmall q.2.2.1 ∧ ∃ ps', (quiet → ps' = ps0) ∧ (∀ p ∈ ps', p ∈ ps0 ∨ fresh ps' p) ∧ ReadStep P A N nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid T rs q.2.1 q.2.2.1 ps' ∧
     (q.1 = .Ok () → PlacesOf ps' q.2.2.2 (fun σ => S0 σ ∨ Rd σ)) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧ Er σ)
+    (∀ e, q.1 = .Err e → (∃ S, PlacesOf ps' q.2.2.2 S) ∧
+      ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧ Er σ)
 
 /-- **The loop of `unit_reads_all` in the ledger** over the named units `fs` (`NamedRep` of `Fs`),
 each walked by `WalkWildL` and covered (`UnitCover`). -/
@@ -452,7 +453,7 @@ theorem unit_reads_all_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (
           fun e' he' => ?_⟩
         injection he' with he'
         subst he'
-        exact ⟨σ, hpq, hu, f, hmem, hwd⟩
+        exact ⟨⟨_,placesOf_mono hS2.pre hrd1⟩,σ, hpq, hu, f, hmem, hwd⟩
     · simp only [hlt, ↓reduceIte, spec_ok]
       have hie : k.val = Fs.length := by
         have : ¬ k.val < fs.val.length := by simpa using hlt
@@ -504,7 +505,7 @@ theorem request_reads_L {L : Limits} {Dr : Place → Nat} (hf : UnivFits P A N U
     refine ⟨hcs', ps', (fun _ => quiet rfl), (fun p mem => .inl (quiet rfl ▸ mem)), hS, hl, fun h => placesOf_iff (hok h) (fun σ => ?_), fun e he => ?_⟩
     · simp only [List.not_mem_nil, false_and, exists_false, or_false, ReqRead]
       exact ⟨Or.inl, fun h => h.elim id (fun h' => absurd h'.1 hns)⟩
-    · obtain ⟨σ, hp, hu, f, hf, -⟩ := herr e he
+    · obtain ⟨-,σ, hp, hu, f, hf, -⟩ := herr e he
       cases hf
   | true =>
     have hS := hb.mp rfl
@@ -538,8 +539,8 @@ theorem request_reads_L {L : Limits} {Dr : Place → Nat} (hf : UnivFits P A N U
           simp only at h1 h2 h3
           subst h1 h2 h3
           exact Or.inr ⟨_, hf', xs, unitReads_pow hxs, hσ⟩
-    · obtain ⟨σ, hp, hu, f, hf, hwd⟩ := herr e he
-      exact ⟨σ, hp, hu, hS, f, hnm f hf, hwd⟩
+    · obtain ⟨buffers,σ, hp, hu, f, hf, hwd⟩ := herr e he
+      exact ⟨buffers,σ, hp, hu, hS, f, hnm f hf, hwd⟩
 
 /-! ## `fallback_elements` and `given_reads` in the ledger -/
 
@@ -560,7 +561,7 @@ the fallback place, not finished. The runs are kept. -/
 def FbPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : Nat) (U : Univ)
     (heapB : eval.heap.Heap) (w : World) (wid : Bool) (T : List Key) (rs : Runs)
     (W0 : eval.query.world.World) (heap0 : eval.heap.Heap) (ps0 : List Place)
-    (fbl : Option Place) (E0 : Thunk → Prop) (F0 : Place → Prop)
+    (el : eval.query.world.Elems) (fbl : Option Place) (E0 : Thunk → Prop) (F0 : Place → Prop)
     (q : core.result.Result Unit eval.outcome.Place × eval.query.world.World × eval.heap.Heap ×
       eval.query.world.Elems) : Prop :=
   CellsSmall q.2.2.1 ∧ ∃ ps', (fbl = none → ps' = ps0) ∧
@@ -573,7 +574,7 @@ def FbPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : 
       PlacesOf ps' q.2.2.2.families (fun σ => F0 σ ∨
         ∃ ρ ∈ fbSrc fbl (recOf nodes q.2.1 q.2.2.1 ps'),
           σ ∈ (recOf nodes q.2.1 q.2.2.1 ps' ρ).families)) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧ fbl = some σ)
+    (∀ e, q.1 = .Err e → q.2.2.2 = el ∧ ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧ fbl = some σ)
 
 /-- **`World::fallback_elements` in the ledger** (`fallback_elements_R` without a bound on the
 load): the fallback place, of the universe of the places, recalled (`recall_L`). -/
@@ -591,7 +592,7 @@ theorem fallback_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A'
     (hE : ThunksOf nodes heap el.elems E0) (hF : PlacesOf ps el.families F0)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.fallback_elements W heap frame fb el
-      ⦃ FbPostL nodes P A N U heapB w wid T rs W heap ps fbl E0 F0 ⦄ := by
+      ⦃ FbPostL nodes P A N U heapB w wid T rs W heap ps el fbl E0 F0 ⦄ := by
   unfold eval.query.world.World.fallback_elements
   cases fb with
   | none =>
@@ -615,7 +616,7 @@ theorem fallback_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A'
       refine ⟨hcs2, ps2, (fun eq => nomatch eq), slots, hS2, hl2, fun h => (nomatch h), fun e2 he2 => ?_⟩
       injection he2 with he2
       subst he2
-      exact ⟨ρ, heapExtends_place hS2.1.ext hp, hu, rfl⟩
+      exact ⟨rfl,ρ, heapExtends_place hS2.1.ext hp, hu, rfl⟩
     | Ok val =>
       obtain ⟨a2, hra, -, hF2⟩ := hok2 val rfl
       have hR2 : recOf nodes W2 h2 ps2 ρ = a2 := recOf_eq hS2.1.rep.table.2.1 hF2
@@ -670,7 +671,9 @@ def GReadsPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (
       PlacesOf ps' q.2.2.2.2.families (fun σ => F0 σ ∨
         (y = none ∧ ∃ ρ ∈ fbSrc fbl (recOf nodes q.2.1 q.2.2.1 ps'),
           σ ∈ (recOf nodes q.2.1 q.2.2.1 ps' ρ).families))) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
+    (∀ e, q.1 = .Err e → (∃ S E F, PlacesOf ps' q.2.2.2.1 S ∧ ThunksOf nodes q.2.2.1 q.2.2.2.2.elems E ∧
+        PlacesOf ps' q.2.2.2.2.families F) ∧
+      ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
       ((y = none ∧ fbl = some σ) ∨ ∃ RV, y = some RV ∧ ReqErr w d l Tm RV σ))
 
 /-- **`World::given_reads` in the ledger** (`given_reads_spec` without a bound on the load): the
@@ -719,8 +722,9 @@ theorem given_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
       refine ⟨placesOf_iff (placesOf_mono hS1.1.pre hS0) (fun σ => by simp), fun _ σ hσ => ?_,
         thunksOf_iff hE1 (fun t => by simp), placesOf_iff hF1 (fun σ => by simp)⟩
       exact hfin σ hσ
-    · obtain ⟨σ, hp, hu, hσ⟩ := herr1 e he
-      exact ⟨σ, hp, hu, Or.inl ⟨rfl, hσ⟩⟩
+    · obtain ⟨rfl,σ, hp, hu, hσ⟩ := herr1 e he
+      exact ⟨⟨_,_,_,placesOf_mono hS1.1.pre hS0,thunksOf_mono hS1.1.ext hE,
+        placesOf_mono hS1.1.pre hF⟩,σ, hp, hu, Or.inl ⟨rfl, hσ⟩⟩
   · dsimp only
     refine spec_bind (request_reads_L hf hrep hδ hset hwalk hc hH hreq hw h hcs (fb := fb) hfr hD hm
       hT hRV (hcost RV rfl) (hNC RV rfl) hS0 hroom) ?_
@@ -733,8 +737,9 @@ theorem given_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
     · refine ⟨placesOf_iff (hok1 hO) (fun σ => by simp), fun h => (nomatch h),
         thunksOf_iff (thunksOf_mono hS1.1.ext hE) (fun t => by simp),
         placesOf_iff (placesOf_mono hS1.1.pre hF) (fun σ => by simp)⟩
-    · obtain ⟨σ, hp, hu, hσ⟩ := herr1 e he
-      exact ⟨σ, hp, hu, Or.inr ⟨RV, rfl, hσ⟩⟩
+    · obtain ⟨⟨_,reads⟩,σ, hp, hu, hσ⟩ := herr1 e he
+      exact ⟨⟨_,_,_,reads,thunksOf_mono hS1.1.ext hE,
+        placesOf_mono hS1.1.pre hF⟩,σ, hp, hu, Or.inr ⟨RV, rfl, hσ⟩⟩
 
 /-! ## `given_rules` in the ledger -/
 
@@ -867,7 +872,9 @@ def GRulesPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (
       PlacesOf ps' q.2.2.2.2.2.families (fun σ => F0 σ ∨
         ∃ ρ ∈ fallbackSrc w (recOf nodes q.2.1 q.2.2.1 ps') π,
           σ ∈ (recOf nodes q.2.1 q.2.2.1 ps' ρ).families)) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧ Demands w π σ ∧ OperandNeed w π σ)
+    (∀ e, q.1 = .Err e → (∃ C S E F, RepRep nodes q.2.2.1 q.2.2.2.1 C ∧ PlacesOf ps' q.2.2.2.2.1 S ∧
+        ThunksOf nodes q.2.2.1 q.2.2.2.2.2.elems E ∧ PlacesOf ps' q.2.2.2.2.2.families F) ∧
+      ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧ Demands w π σ ∧ OperandNeed w π σ)
 
 /-- `given_rules` at a place that is no free `given`, in the ledger: everything kept. -/
 theorem gRulesPostL_off {T : List Key} {W : eval.query.world.World} {heap : eval.heap.Heap}
@@ -1171,11 +1178,13 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
   | Err e =>
     rw [branch_err', bind_ok]
     simp only [from_residual_err', bind_ok, spec_ok]
-    obtain ⟨σ, hpe, hu', hσ⟩ := herr6 e rfl
+    obtain ⟨⟨_,_,_,readsOk,els,fams⟩,σ, hpe, hu', hσ⟩ := herr6 e rfl
     refine ⟨hcs6, ps6, _, hule, leafSlots, growth, hSall, hl6, fun b hbv => (nomatch hbv),
       fun e' he' => ?_⟩
     cases he'
-    refine ⟨σ, hpe, hu', ?_⟩
+    obtain ⟨C,hC,-⟩ := hrep1
+    refine ⟨⟨C,_,_,_,repRep_mono (heapExtends_trans (heapExtends_trans hg3.1 hst4.1)
+      (heapExtends_trans hgr5.1 hS6.1.ext)) hC,readsOk,els,fams⟩,σ, hpe, hu', ?_⟩
     rcases hσ with ⟨hy, hfσ⟩ | ⟨RV, hy, hrq⟩
     · cases fbx with
       | none => cases hfσ

@@ -466,7 +466,8 @@ theorem key_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       ∃ v, v + unheld nodes q.2.2.1 X ≤ cap ∧
       WL nodes P A N U heapB w wid T (rs ++ [(π, v)]) q.2.1 q.2.2.1 ps' ∧
       (q.1 = .Ok () → PlacesOf ps' q.2.2.2 (fun σ => S0 σ ∨ KeyReadsF w τ σ)) ∧
-      (∀ e, q.1 = .Err e → ∃ x Ψ, τ = .pending x Ψ ∧ PlaceRep nodes q.2.2.1 e ⟨Ψ, x⟩ ∧
+      (∀ e, q.1 = .Err e → (∃ S, PlacesOf ps' q.2.2.2 S) ∧
+      ∃ x Ψ, τ = .pending x Ψ ∧ PlaceRep nodes q.2.2.1 e ⟨Ψ, x⟩ ∧
         Unfin q.2.1 ps' ⟨Ψ, x⟩) ∧
       (q.1 = .Ok () → ∀ x Ψ, τ = .pending x Ψ → ∃ a, FinRec nodes q.2.1 q.2.2.1 ps' ⟨Ψ, x⟩ a) ⦄ := by
   have hUp : ∀ x Ψ, τ = .pending x Ψ → (⟨Ψ, x⟩ : Place) ∈ U.places := by
@@ -489,7 +490,7 @@ theorem key_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr 
       fun h => (nomatch h), fun e' he' => ?_, fun h => (nomatch h)⟩
     injection he' with he'
     subst he'
-    exact herr e rfl
+    exact ⟨⟨_,placesOf_mono hS1.1.pre hS⟩,herr e rfl⟩
   | Ok fs =>
     rw [branch_ok', bind_ok]
     obtain ⟨hF, Js, hJs, -, hJm⟩ := hok fs rfl
@@ -589,7 +590,8 @@ def KLoopPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N
     ReadStep P A N nodes w wid T W0 heap0 ps0 q.2.1 q.2.2.1 ps' ∧
     WL nodes P A N U heapB w wid T (rs ++ [(π, u')]) q.2.1 q.2.2.1 ps' ∧
     (q.1 = .Ok () → PlacesOf ps' q.2.2.2 (fun σ => S0 σ ∨ ∃ t ∈ ts, KeyReadsF w t σ)) ∧
-    (∀ e, q.1 = .Err e → ∃ σ ∈ pendingPlaces ts, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ) ∧
+    (∀ e, q.1 = .Err e → (∃ S, PlacesOf ps' q.2.2.2 S) ∧
+      ∃ σ ∈ pendingPlaces ts, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ) ∧
     (q.1 = .Ok () → ∀ t ∈ ts, ∀ x Ψ, t = .pending x Ψ → ∃ a, FinRec nodes q.2.1 q.2.2.1 ps' ⟨Ψ, x⟩ a)
 
 /-- **The loop of `key_rules` in the ledger** over the ids of the elements `ts` of a list. -/
@@ -670,14 +672,14 @@ theorem key_rules_loop_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
         · show ts.length + 1 - k2.val < ts.length + 1 - k.val
           omega
       | Err e =>
-        obtain ⟨x, Ψ, rfl, hpe, hu'⟩ := herr e rfl
+        obtain ⟨buffers,x, Ψ, rfl, hpe, hu'⟩ := herr e rfl
         rw [branch_err', bind_ok]
         simp only [from_residual_err', bind_ok, spec_ok]
         refine ⟨hcs2, ps2, _, by omega, covered, hS1.trans hS2, hl2, fun h => (nomatch h),
           fun e' he' => ?_, fun h => (nomatch h)⟩
         injection he' with he'
         subst he'
-        refine ⟨⟨Ψ, x⟩, ?_, hpe, hu'⟩
+        refine ⟨buffers,⟨Ψ, x⟩, ?_, hpe, hu'⟩
         simp only [pendingPlaces, List.mem_filterMap]
         exact ⟨_, hmem, rfl⟩
     · simp only [hlt, ↓reduceIte, spec_ok]
@@ -722,7 +724,8 @@ def KeyPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N :
       (∀ l, keyList? π.expr = some l → ∃ a, FinRec nodes q.2.1 q.2.2.1 ps' ⟨π.frame, l⟩ a) ∧
       PlacesOf ps' q.2.2.2 (fun σ => S0 σ ∨ KeyRd w (recOf nodes q.2.1 q.2.2.1 ps') π σ) ∧
       KeyExact w (recOf nodes q.2.1 q.2.2.1 ps') π) ∧
-    (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
+    (∀ e, q.1 = .Err e → (∃ S, PlacesOf ps' q.2.2.2 S) ∧
+      ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧
       ∃ l, keyList? π.expr = some l ∧
         (σ = ⟨π.frame, l⟩ ∨ ((recOf nodes q.2.1 q.2.2.1 ps' ⟨π.frame, l⟩).rep.isTop = true ∧
           σ ∈ pendingPlaces (recOf nodes q.2.1 q.2.2.1 ps' ⟨π.frame, l⟩).elems)))
@@ -763,7 +766,7 @@ theorem key_list_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
       refine ⟨hcs1, ps1, u, by omega, fromList (.inl ⟨l,hkl,rfl⟩), hS1, hl1, fun h => (nomatch h), fun e' he' => ?_⟩
       injection he' with he'
       subst he'
-      exact ⟨⟨Φ, l⟩, heapExtends_place hS1.1.ext hlp, hu1, l, hkl, Or.inl rfl⟩
+      exact ⟨⟨_,placesOf_mono hS1.1.pre hS⟩,⟨Φ, l⟩, heapExtends_place hS1.1.ext hlp, hu1, l, hkl, Or.inl rfl⟩
     | Ok val =>
       obtain ⟨a, hra, hex, hFa⟩ := hok1 val rfl
       rw [branch_ok', bind_ok]
@@ -817,8 +820,8 @@ theorem key_list_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr :
           obtain ⟨a', ha'⟩ := hfn2 hO t ht e Ψ hte
           rw [recOf_eq hnd2 ha']
           exact finRec_exact hS2.1.rep ha'
-        · obtain ⟨σ, hσ, hpe, hu'⟩ := herr2 e he
-          exact ⟨σ, hpe, hu', l, hkl, Or.inr ⟨by rw [hRa]; exact htop, by rw [hRa]; exact hσ⟩⟩
+        · obtain ⟨buffers,σ, hσ, hpe, hu'⟩ := herr2 e he
+          exact ⟨buffers,σ, hpe, hu', l, hkl, Or.inr ⟨by rw [hRa]; exact htop, by rw [hRa]; exact hσ⟩⟩
       · have hbf : b = false := by simpa using hbt
         simp only [hbf, Bool.false_eq_true, ↓reduceIte, spec_ok]
         have hntop : a.rep.isTop = false := by

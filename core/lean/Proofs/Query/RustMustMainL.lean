@@ -51,6 +51,7 @@ theorem must_loop_specL
     (hDT : ∀ T σ π', G T → Stk T σ → Done w T σ π' → π' ∈ DT T)
     (hroom : ∀ T, G T → 4 * ∑ π ∈ DT T, (1 + nd w π) + 3 ≤ Usize.max)
     (hKm : K ≤ Usize.max)
+    (strict : ∀ T σ π, G T → Stk T σ → Done w T σ π → π.expr.strictParts.length ≤ 2^28)
     {W0 : eval.query.world.World} {heap0 : eval.heap.Heap} {ps0 : List Place} {T0 : List Key}
     {c0 : Nat}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {kt : eval.table.KeyTable}
@@ -65,7 +66,7 @@ theorem must_loop_specL
   refine historyGhost (WellFounded.prod_lex wellFounded_lt wellFounded_lt)
     (MIL nodes Λ ctx w A G Stk m D W0 heap0 ps0 T0 c0) _ mustBody _ _ ?_ d hx
   rintro ⟨a,b,c,e,f,s⟩ k state
-  refine spec_mono (must_body_specL hwe hc hens hcan P hDT hroom hKm _ k state) ?_
+  refine spec_mono (must_body_specL hwe hc hens hcan P hDT hroom hKm strict _ k state) ?_
   intro r post
   cases r <;> exact post
 
@@ -80,7 +81,8 @@ theorem must_specL
     {DT : List Key → Finset Place}
     (hDT : ∀ T σ π', G T → Stk T σ → Done w T σ π' → π' ∈ DT T)
     (hroom : ∀ T, G T → 4 * ∑ π ∈ DT T, (1 + nd w π) + 3 ≤ Usize.max)
-    (hKm : K ≤ Usize.max) (hAm : ∀ T T' σ, T <+: T' → Ask T σ → Ask T' σ)
+    (hKm : K ≤ Usize.max)
+    (strict : ∀ T σ π, G T → Stk T σ → Done w T σ π → π.expr.strictParts.length ≤ 2^28) (hAm : ∀ T T' σ, T <+: T' → Ask T σ → Ask T' σ)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}
     {place : eval.outcome.Place} {π : Place} (hM : MWorldL nodes Λ ctx w false G W heap ps T)
     (hp : PlaceRep nodes heap place π) (hA : Ask T π) (hS : Stk T π) :
@@ -136,9 +138,9 @@ theorem must_specL
     · simp
     · simp [hke]
     · simp
-  refine spec_bind (with_call (must_loop_specL hwe hc hens hcan P hDT hroom hKm
+  refine spec_bind (with_call (must_loop_specL hwe hc hens hcan P hDT hroom hKm strict
     (d := (4 * D.card + 2 - pot D ps1 kt [] st.val, st.val.length))
-    ⟨W1, heap1, kt, _, _, st, ps1, T1, rfl, hLI, .refl _ _, rfl⟩)) ?_
+    ⟨W1, heap1, kt, _, _, st, ps1, T1, rfl, hLI, .refl _ _, by simp [CacheKeys], rfl⟩)) ?_
   rintro z ⟨loopCall,turns,Wf, heapf, kt', sets', wt', psf, Tf, rfl, hstf, hmsf, hkf⟩
   simp only [tup]
   have hMf := hstf.stateL

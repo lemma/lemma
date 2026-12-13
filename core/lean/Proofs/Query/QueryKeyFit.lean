@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.MustEntry
 public import Proofs.Query.RustLists2KeyedTyped
-public import Proofs.Machine.TypedFacts
+public import Proofs.Query.MustParts
 
 /-! Part C11 of goal 5, run SL 1: **the search facts `KeyFit` and `MustLen` of `QSearch`**.
 
@@ -110,15 +110,6 @@ theorem formLen_le_parts (x : Expr) : QueryMust.formLen x ≤ x.parts.length := 
   | choose d bs t => simp [QueryMust.formLen, Expr.parts]; omega
   | _ => simp [QueryMust.formLen, Expr.parts]
 
-/-- The strict parts of an expression are at most its parts. -/
-theorem strictParts_le_parts (x : Expr) : x.strictParts.length ≤ x.parts.length := by
-  cases x <;> simp [Expr.strictParts, Expr.parts, Expr.bodyOp?]
-
-/-- The parts of an expression of a representable program are at most `2^28`. -/
-theorem parts_le_28 {P : Program} (hrep : P.Representable) {x : Expr} (h : P.HasExpr x) :
-    x.parts.length ≤ 2 ^ 28 :=
-  hrep.2.2.1.2.2.2.2.2.2.2.1 x h
-
 /-- **`MustLen` holds with `K = 2^28`**: a place that `must` finishes has the expression of a place
 on its stack (`loop_expr`), which is good (`asked_must`), so an expression of the program or a
 `sizeOf` (`occ_hasExpr`, `good_placeTyW`); a `sizeOf` has no parts, an expression of the program at
@@ -131,12 +122,9 @@ theorem mustLen_holds {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
   have hgσ := ((asked_must hS hT he).1 T hG σ ⟨σ, hσ, .entry⟩).1
   obtain ⟨s, hl, -⟩ := hd
   have hx : π'.expr = σ.expr := loop_expr hl
-  obtain ⟨d, Γ, ns, a, hP⟩ := good_placeTyW hgσ
   have hle : π'.expr.parts.length ≤ 2 ^ 28 := by
     rw [hx]
-    rcases Lemma.Machine.occ_hasExpr hP.1 with h | ⟨m, u, h⟩
-    · exact parts_le_28 hrep.1 h
-    · rw [h]; simp [Expr.parts]
+    exact goodParts hrep.1 hgσ
   exact ⟨(formLen_le_parts _).trans hle, (strictParts_le_parts _).trans hle⟩
 
 end Lemma.Link.QueryTop

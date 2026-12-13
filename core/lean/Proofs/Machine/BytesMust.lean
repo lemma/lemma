@@ -13,18 +13,6 @@ open Lemma.Link.QueryMust Lemma.Link.QueryWorld Lemma.Link.RoomLedger
 
 namespace Lemma.Machine
 
-def KeySetRoom : eval.query.machine.KeySet → Prop
-  | .All => True
-  | .Keys s => SetRoom s
-
-theorem keySetRoom {heap : eval.heap.Heap} {ks : eval.query.machine.KeySet} {S : Set Key}
-    (h : KSet heap ks S) (bytes : HeapBytes heap) : KeySetRoom ks := by
-  cases ks with
-  | All => trivial
-  | Keys s =>
-    obtain ⟨xs,rep,paths,-⟩ := h
-    exact setRoom_of_count rep ((ids_length_le rep.2.1 paths).trans (cells_le_of_bytes bytes))
-
 structure MustLoopBytes (W : eval.query.world.World) (heap : eval.heap.Heap)
     (kt : eval.table.KeyTable) (sets : alloc.vec.Vec eval.query.machine.KeySet)
     (wt : alloc.vec.Vec Bool) (st : alloc.vec.Vec Usize) : Prop where
@@ -113,62 +101,6 @@ theorem mustLoopBytes (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.rows
 
 open GlobalBytes Aeneas.Std.Result Lemma.Proofs Lemma.Link.HeapSpec Lemma.eval.query.machine
 
-/-- Finite sets moved into the cache or returned by get own a fresh index. -/
-def StoredKeys : KeySet → Prop
-  | .All => True
-  | .Keys s => Retained s
-
-theorem unionKeys (word : Usize.max = 2^64-1) {a b s}
-    (call : KeySet.union a b = ok s) (room : KeySetRoom s) : StoredKeys s := by
-  cases a with
-  | All => cases Result.ok_injective call; trivial
-  | Keys x =>
-    cases b with
-    | All => cases Result.ok_injective call; trivial
-    | Keys y =>
-      unfold KeySet.union at call
-      obtain ⟨t,join,eq⟩ := (bind_eq_ok ..).mp call
-      cases Result.ok_injective eq
-      exact retainSet word room (Creator.union t join)
-
-theorem copiedKeys (word : Usize.max = 2^64-1) {src dst h S}
-    (rep : KSet h src S) (heap : HeapBytes h) (made : src.copy = ok dst) : StoredKeys dst := by
-  have count := cells_le_of_bytes heap
-  obtain ⟨copy,call,keys⟩ := spec_imp_exists (ks_copy_spec rep (by omega))
-  cases Result.ok_injective (call.symm.trans made)
-  have room := keySetRoom keys heap
-  cases src with
-  | All => cases Result.ok_injective made; trivial
-  | Keys s =>
-    unfold KeySet.copy at made
-    obtain ⟨t,dup,eq⟩ := (bind_eq_ok ..).mp made
-    cases Result.ok_injective eq
-    exact retainSet word room (copyBuilt dup)
-
-def CacheKeys (v : alloc.vec.Vec KeySet) : Prop :=
-  ∀ s ∈ v.val, StoredKeys s ∧ ∀ dst, s.copy = ok dst → StoredKeys dst
-
-/-- This applies also to intermediate gets while compute holds the waiting
-flags. Only the sets vector needs to be shared with the loop input. -/
-theorem CacheKeys.get {ms : Musts} {W h p ks V hv} (cache : CacheKeys ms.sets)
-    (call : ms.get W h p = ok (.Ok ks,V,hv)) :
-    StoredKeys ks ∧ ∃ i : Nat, ∃ src : KeySet, ms.sets.val[i]? = some src ∧
-      StoredKeys src ∧ src.copy = ok ks := by
-  unfold Musts.get at call
-  obtain ⟨⟨c,X,hx⟩,_,call⟩ := (bind_eq_ok ..).mp call
-  obtain ⟨o,_,call⟩ := (bind_eq_ok ..).mp call
-  cases o with
-  | none =>
-    obtain ⟨_,_,eq⟩ := (bind_eq_ok ..).mp call
-    cases Result.ok_injective eq
-  | some i =>
-    obtain ⟨src,atSlot,call⟩ := (bind_eq_ok ..).mp call
-    obtain ⟨copy,made,eq⟩ := (bind_eq_ok ..).mp call
-    cases Result.ok_injective eq
-    have slot := QueryCanon.vec_index_eq_ok atSlot
-    have stored := cache src (List.mem_of_getElem? slot)
-    exact ⟨stored.2 _ made,i.val,src,slot,stored.1,made⟩
-
 def LoopRoom (x : MustState) :=
   MustLoopBytes x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2
 
@@ -217,22 +149,15 @@ theorem cacheStep (word : Usize.max = 2^64-1) {x y : MustState}
     Inserts x.2.2.1 y.2.2.1 ∧ CacheKeys y.2.2.2.1 := by
   obtain ⟨W,h,kt,sets,wt,st⟩ := x
   obtain ⟨V,hv,next,values,waiting,stack⟩ := y
-  rcases action with ⟨_,_,rfl,rfl,_⟩ | ⟨top,live,p,r,more,_,_,_,_,_,post⟩
+  rcases action with ⟨_,_,rfl,rfl,_⟩ | ⟨top,live,p,r,more,_,_,_,_,_,_,_,_,post⟩
   · exact ⟨.refl,before⟩
   cases r with
   | Err q =>
     obtain ⟨rfl,rfl,_⟩ := post
     exact ⟨.refl,before⟩
   | Ok s =>
-    obtain ⟨_,append,⟨_,insert⟩,⟨a,b,join⟩,S,rep⟩ := post
-    refine ⟨.step .refl insert,?_⟩
-    intro k mem
-    change k ∈ values.val at mem
-    rw [append,List.mem_append,List.mem_singleton] at mem
-    rcases mem with old | rfl
-    · exact before _ old
-    exact ⟨unionKeys word join (keySetRoom rep room.world.buffers.heap),
-      fun _ call => copiedKeys word rep room.world.buffers.heap call⟩
+    obtain ⟨_,append,⟨_,insert⟩,joined,S,rep⟩ := post
+    exact ⟨.step .refl insert,cacheAppend word before append joined rep room.world.buffers.heap⟩
 
 theorem mustTurns (word : Usize.max = 2^64-1) {check : MustState → Prop}
     (pay : ∀ x, check x → LoopRoom x) {x t first}

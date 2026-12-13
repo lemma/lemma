@@ -6,7 +6,7 @@ public import Proofs.Query.RustMustProjectSet
 
 @[expose] public section
 
-open Classical
+open Classical Lemma.Machine Lemma.Ir.Room
 
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 
@@ -38,13 +38,35 @@ theorem nd_project {Φ : Frame} {e : Expr} {lab : Nat} {ds : Finset Nat} {ty : T
   simp only [nd]
   rw [hs, Set.ncard_coe_finset, List.toFinset_card_of_nodup hnd]
 
+/-- From the first operand read through either the missing tail or the
+member intersections. The machine starts every attempt with empty wanted. -/
+def ProjectionPath (ms : eval.query.machine.Musts) (W : eval.query.world.World)
+    (h : eval.heap.Heap) (frame e l : Usize) (wanted : alloc.vec.Vec eval.outcome.Place)
+    (result : KeyAnswer) (V : eval.query.world.World) (hv : eval.heap.Heap)
+    (more : alloc.vec.Vec eval.outcome.Place) : Prop :=
+  ∃ operand X hx, LookupAt ms W h ⟨frame,e⟩ operand X hx ∧
+    match operand with
+    | .Err q => result = .Err q ∧ V = X ∧ hv = hx ∧ more = wanted
+    | .Ok s => ∃ recd Y hy js Z hz missing,
+        X.record hx ⟨frame,e⟩ = ok (recd,Y,hy) ∧ GatheredAt hy recd.rep js ∧
+        History (missingBody ms l js) (MissingTurn ms l js)
+          (Y,hy,alloc.vec.Vec.new _,0#usize) (tup Z (hz,missing)) ∧
+        GraphRoom missing.val.length placeBytes ∧
+        match result with
+        | .Ok out => missing.val = [] ∧ more = wanted ∧ ∃ all,
+            History (membersBody ms l js) (MembersTurn ms l js)
+              (Z,hz,.All,0#usize) (tup V (hv,all)) ∧
+            eval.query.machine.KeySet.union s all = ok out ∧ StoredKeys out
+        | .Err q => V = Z ∧ hv = hz ∧ missing.val = q :: more.val ∧
+            GraphRoom more.val.length placeBytes ∧ WantedPath missing wanted more
+
 /-- **`Musts::project_set`**: `formSet` of the projection, or the canonical place (not computed) of
 a place it needs, and those of the other member places with no set after `wanted`. -/
 theorem project_set_specL {Ask : List Key → Place → Prop}
     (hwe : WfExprs nodes) (hc : WCtx nodes ctx w)
     (hens : ∀ σ, EnsureAtL nodes Λ.P Λ.A Λ.N Λ.U Λ.heapB ctx w A false Λ.SD G Ask σ)
     (hcan : ∀ T σ π', G T → Ask T σ → Done w T σ π' → mustSet w A σ = mustSet w A π')
-    {ms : eval.query.machine.Musts} {W : eval.query.world.World} {heap : eval.heap.Heap}
+    {ms : eval.query.machine.Musts} (cache : CacheKeys ms.sets) {W : eval.query.world.World} {heap : eval.heap.Heap}
     {ps : List Place} {T : List Key} (hM : MWorldL nodes Λ ctx w false G W heap ps T)
     (hms : MustsRep heap w A ps ms) {frame eu lu : Usize} {Φ : Frame} {e : Expr} {lab : Nat}
     {ds : Finset Nat} {ty : Ty} (hΦ : FrameRep nodes heap frame.val Φ)
@@ -54,7 +76,9 @@ theorem project_set_specL {Ask : List Key → Place → Prop}
       ∃ i, FrameRep nodes heap i σ.frame)
     {wanted : alloc.vec.Vec eval.outcome.Place}
     (hroom : wanted.val.length + S Λ.P Λ.A Λ.N ≤ Usize.max) :
-    eval.query.machine.Musts.project_set ms W heap frame eu lu wanted ⦃ r => ∃ ps' T',
+    eval.query.machine.Musts.project_set ms W heap frame eu lu wanted ⦃ r =>
+      (wanted.val = [] → ProjectionPath ms W heap frame eu lu wanted r.1 r.2.1 r.2.2.1 r.2.2.2) ∧
+      ∃ ps' T',
       MustStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2.1 ps' T' ∧ MustsRep r.2.2.1 w A ps' ms ∧
       (∀ s, r.1 = .Ok s → r.2.2.2 = wanted ∧
         KSet r.2.2.1 s (formSet w (mustSet w A) Φ (.project e lab ds ty))) ∧
@@ -65,9 +89,9 @@ theorem project_set_specL {Ask : List Key → Place → Prop}
           GetErrAt nodes w r.2.2.1 ps' T' ms (FinishedCanon r.2.1) (MustNeeds w ⟨Φ, .project e lab ds ty⟩) z) ⦄ := by
   unfold eval.query.machine.Musts.project_set
   refine spec_bind (get_runL (q := { frame := frame, expr := eu })
-    hwe hens hcan (MustStepL.refl hM) hms ⟨hΦ, he⟩
+    hwe hens hcan cache (MustStepL.refl hM) hms ⟨hΦ, he⟩
     (fun T' h1 h2 => hAsk T' h1 h2 _ .operand)) ?_
-  rintro ⟨r1, W1, heap1⟩ ⟨ps1, T1, hst1, -, hms1, hok1, herr1⟩
+  rintro ⟨r1, W1, heap1⟩ ⟨operand,ps1, T1, hst1, -, hms1, hok1, herr1⟩
   dsimp only at hst1 hms1 hok1 herr1
   cases r1 with
   | Err y =>
@@ -77,7 +101,7 @@ theorem project_set_specL {Ask : List Key → Place → Prop}
     show (Std.bind (core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       eval.query.machine.KeySet (core.convert.FromSame eval.outcome.Place) (.Err y)) _) ⦃ _ ⦄
     rw [from_residual_err', bind_ok, spec_ok]
-    refine ⟨ps1, T1, hst1, hms1, (fun s h => by cases h), fun y' hy => ?_⟩
+    refine ⟨fun _ => ⟨_,_,_,operand,rfl,rfl,rfl,rfl⟩,ps1, T1, hst1, hms1, (fun s h => by cases h), fun y' hy => ?_⟩
     cases hy
     refine ⟨getErr_imp (fun σ h => by rw [h]; exact .operand) (herr1 y rfl), [], by simp, by simp,
       fun z hz => nomatch hz⟩
@@ -86,16 +110,19 @@ theorem project_set_specL {Ask : List Key → Place → Prop}
     show (Std.bind (core.result.Result.Insts.CoreOpsTry.branch
       (core.result.Result.Ok val : core.result.Result eval.query.machine.KeySet eval.outcome.Place)) _) ⦃ _ ⦄
     rw [branch_ok', bind_ok]
-    refine spec_bind (record_allocationsL (p := { frame := frame, expr := eu }) (π := ⟨Φ, e⟩) hwe
+    refine spec_bind (with_call (record_allocationsL (p := { frame := frame, expr := eu }) (π := ⟨Φ, e⟩) hwe
       (hens _) hst1.stateL ⟨frameRep_mono (nodesMono_refl nodes) hst1.ext hΦ, he⟩
-      (hAsk T1 hst1.tpre hst1.state.run _ .operand)) ?_
-    rintro ⟨orec, W2, heap2⟩ ⟨ps2, T2, a, id, ensured, -, hrr, hrep, -⟩
+      (hAsk T1 hst1.tpre hst1.state.run _ .operand))) ?_
+    rintro ⟨orec, W2, heap2⟩ ⟨record,ps2, T2, a, id, ensured, -, hrr, hrep, -⟩
     have hst2 := MustStepL.mk ensured.toMStepL ensured.trail
     dsimp only at hst2 hrr hrep
     have hst12 := hst1.trans hst2
     have hms2 := mustsRep_mono hst2.ext hst2.pre hms1
-    refine spec_bind (insts_of_spec hrr.1) ?_
-    intro js hjs
+    refine spec_bind (with_call (insts_of_spec hrr.1)) ?_
+    rintro js ⟨gather,hjs⟩
+    have limit := (rep_insts_le hrr.1).trans
+      (cells_budget hst2.stateL.ok.plan (world_counts hst2.stateL).1)
+    have gathered := gatheredAt gather (hjs.length_eq.le.trans limit)
     have hn : a.rep.parts.insts.length ≤ S Λ.P Λ.A Λ.N := by
       have h1 := rep_insts_le hrr.1
       have h2 := hst2.stateL.small_le
@@ -109,11 +136,12 @@ theorem project_set_specL {Ask : List Key → Place → Prop}
       (fun σ hσ => by
         obtain ⟨J, hJ, hσJ⟩ := hσ
         rw [List.take_length] at hJ
-        exact (hU J ((hI J).mpr hJ) σ hσJ).imp fun _ => Lists.frameMono hst12.ext)
+        exact (hU J ((hI J).mpr hJ) σ hσJ).imp fun _ => Lists.frameMono hst12.ext) limit
       (W2, heap2, alloc.vec.Vec.new eval.outcome.Place, 0#usize)
       ⟨ps2, T2, by simp, MustStepL.refl hst2.stateL, hms2, by simp, by simp,
         fun _ σ hσ => by obtain ⟨J, hJ, -⟩ := hσ; simp at hJ⟩) ?_
-    rintro x ⟨W3, heap3, missing, ps3, T3, rfl, hst3, hms3, hml, herr3, hall3⟩
+    rintro x ⟨scan,W3, heap3, missing, ps3, T3, rfl, hst3, hms3, hml, herr3, hall3⟩
+    have space := GlobalBytes.wideRoomOf (hml.trans limit) (show placeBytes ≤ 96 by decide)
     have hst13 := hst12.trans hst3
     have hcells3 := hst3.stateL.small_le
     show (do
@@ -144,7 +172,7 @@ theorem project_set_specL {Ask : List Key → Place → Prop}
       simp only [↓reduceIte]
       have hH := hall3 hem
       unfold eval.query.machine.Musts.project_set_loop1
-      refine spec_bind (sets_loop_specL (W0 := W3) hwe hc hens hcan hl
+      refine spec_bind (sets_loop_specL (W0 := W3) hwe hc hens hcan cache hl
         (hjs.imp fun _ _ h => heapExtends_instance hst3.ext h)
         (fun T' h1 h2 σ hσ => hAsk T' (hst13.tpre.trans h1) h2 σ (memIn_needs hI hσ))
         (fun σ hσ => by
@@ -154,16 +182,18 @@ theorem project_set_specL {Ask : List Key → Place → Prop}
         (W3, heap3, eval.query.machine.KeySet.All, 0#usize)
         ⟨ps3, T3, by simp, MustStepL.refl hst3.stateL, hms3,
           by show KSet heap3 .All (interM w A lab a.rep.parts.insts 0); rw [interM_zero]; rfl⟩) ?_
-      rintro x ⟨W4, heap4, all, ps4, T4, rfl, hst4, hms4, hall4⟩
+      rintro x ⟨members,W4, heap4, all, ps4, T4, rfl, hst4, hms4, hall4⟩
       show (do
         let ks ← eval.query.machine.KeySet.union val all
         ok (core.result.Result.Ok ks, W4, heap4, wanted)) ⦃ _ ⦄
       have hcells4 := hst4.stateL.small_le
       have hext14 := (hst2.trans (hst3.trans hst4)).ext
-      refine spec_bind (ks_union_spec (kSet_mono hext14 hval) hall4 (by omega)) ?_
-      intro ks hks
+      refine spec_bind (with_call (ks_union_spec (kSet_mono hext14 hval) hall4 (by omega))) ?_
+      rintro ks ⟨join,hks⟩
       rw [spec_ok]
-      refine ⟨ps4, T4, hst13.trans hst4, hms4, fun s' hs' => ?_, fun y hy => by cases hy⟩
+      refine ⟨fun _ => ⟨_,_,_,operand,orec,W2,heap2,js,W3,heap3,missing,record,gathered,
+        scan,space,hem,rfl,all,members,join,
+        unionKeys hst4.stateL.ok.h64 join (keySetRoom hks (mustHeap hst4.stateL))⟩,ps4, T4, hst13.trans hst4, hms4, fun s' hs' => ?_, fun y hy => by cases hy⟩
       cases hs'
       refine ⟨rfl, ?_⟩
       simp only [formSet]
@@ -174,11 +204,17 @@ theorem project_set_specL {Ask : List Key → Place → Prop}
       rw [hb]
       simp only [Bool.false_eq_true, ↓reduceIte]
       obtain ⟨p1, rest, hpr⟩ := List.exists_cons_of_ne_nil hem
-      refine spec_bind (wanted_loop_spec missing wanted (by omega)) ?_
-      intro wanted1 hw1
+      refine spec_bind (with_call (wanted_loop_spec missing wanted (by omega))) ?_
+      rintro wanted1 ⟨copy,hw1⟩
       have hp1 : missing.val[0]? = some p1 := by rw [hpr]; rfl
       rw [vec_index_ok hp1, bind_ok, spec_ok]
-      refine ⟨ps3, T3, hst13, hms3, (fun s' hs' => by cases hs'), fun y hy => ?_⟩
+      refine ⟨?_,ps3, T3, hst13, hms3, (fun s' hs' => by cases hs'), fun y hy => ?_⟩
+      · intro empty
+        have tail : wanted1.val = rest := by simp [hw1,empty,hpr]
+        have count : wanted1.val.length ≤ missing.val.length := by simp [tail,hpr]
+        have room := GlobalBytes.wideRoomOf (count.trans (hml.trans limit)) (show placeBytes ≤ 96 by decide)
+        exact ⟨_,_,_,operand,orec,W2,heap2,js,W3,heap3,missing,record,gathered,scan,space,
+          rfl,rfl,by rw [tail,hpr],room,wantedPath copy room⟩
       cases hy
       refine ⟨getErr_imp (fun σ h => memIn_needs hI h) (herr3 p1 (by rw [hpr]; simp)),
         missing.val.drop 1, hw1, by rw [List.length_drop, hnd]; omega, fun z hz => ?_⟩

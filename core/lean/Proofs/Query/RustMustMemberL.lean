@@ -6,7 +6,7 @@ public import Proofs.Query.RustMustMember
 
 @[expose] public section
 
-open Classical
+open Classical Lemma.Machine
 
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 
@@ -90,27 +90,39 @@ theorem member_lacks_specL {Ask : List Key → Place → Prop}
       rw [this]
       simp
 
+/-- A missing definition contributes All without a lookup. When a member
+exists its held frame precedes the successful get. -/
+def MemberRead (ms : eval.query.machine.Musts) (W : eval.query.world.World)
+    (h : eval.heap.Heap) (u l : Usize) (s : eval.query.machine.KeySet)
+    (V : eval.query.world.World) (hv : eval.heap.Heap) : Prop :=
+  ∃ d, eval.cells.instance_definition h u = ok d ∧
+    ((W.ctx.member d l = ok none ∧ s = .All ∧ V = W ∧ hv = h) ∨
+      ∃ m q hx, W.ctx.member d l = ok (some m) ∧ eval.cells.member_place h u l m.expr = ok (q,hx) ∧
+        LookupAt ms W hx q (.Ok s) V hv)
+
 /-- **`Musts::member_set`** of an instance whose member place, if any, has a set: that set. -/
 theorem member_set_specL {Ask : List Key → Place → Prop} 
     (hwe : WfExprs nodes) (hc : WCtx nodes ctx w)
     (hens : ∀ σ, EnsureAtL nodes Λ.P Λ.A Λ.N Λ.U Λ.heapB ctx w A false Λ.SD G Ask σ)
     (hcan : ∀ T σ π', G T → Ask T σ → Done w T σ π' → mustSet w A σ = mustSet w A π')
-    {ms : eval.query.machine.Musts} {W : eval.query.world.World} {heap : eval.heap.Heap}
+    {ms : eval.query.machine.Musts} (cache : CacheKeys ms.sets) {W : eval.query.world.World} {heap : eval.heap.Heap}
     {ps : List Place} {T : List Key} (hM : MWorldL nodes Λ ctx w false G W heap ps T)
     (hms : MustsRep heap w A ps ms) {u lu : Usize} {J : Instance} {lab : Nat}
     (hJ : InstanceRep nodes heap u.val J) (hl : NatRep lu lab)
     (hAsk : ∀ T', T <+: T' → G T' → ∀ σ, memberPlace? w lab J = some σ → Ask T' σ)
     (hH : ∀ σ, memberPlace? w lab J = some σ → HasSet w T ps ms σ)
     (hU : ∀ σ, memberPlace? w lab J = some σ → ∃ i, FrameRep nodes heap i σ.frame) :
-    eval.query.machine.Musts.member_set ms W heap u lu ⦃ r => ∃ ps' T',
+    eval.query.machine.Musts.member_set ms W heap u lu ⦃ r =>
+      MemberRead ms W heap u lu r.1 r.2.1 r.2.2 ∧ ∃ ps' T',
       MustStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2 ps' T' ∧ MustsRep r.2.2 w A ps' ms ∧
       KSet r.2.2 r.1 (memberSet w A lab J) ⦄ := by
   unfold eval.query.machine.Musts.member_set
   rw [hM.hctx]
-  refine spec_bind (gv_instance_definition hJ) ?_
-  intro d hd
-  refine spec_bind (given_member hc.agree.prog hc.agree.tables d lu) ?_
-  intro o ho
+  refine spec_bind (with_call (gv_instance_definition hJ)) ?_
+  rintro d ⟨defn,hd⟩
+  refine spec_bind (with_call (given_member hc.agree.prog hc.agree.tables d lu)) ?_
+  rintro o ⟨member,ho⟩
+  rw [← hM.hctx] at member
   have ho' := member_of_post hc hd hl ho
   cases hm : memberOf? w J lab with
   | none =>
@@ -118,7 +130,7 @@ theorem member_set_specL {Ask : List Key → Place → Prop}
     subst ho'
     show (ok (eval.query.machine.KeySet.All, W, heap) : Result _) ⦃ _ ⦄
     rw [spec_ok]
-    refine ⟨ps, T, MustStepL.refl hM, hms, ?_⟩
+    refine ⟨⟨d,defn,Or.inl ⟨member,rfl,rfl,rfl⟩⟩,ps, T, MustStepL.refl hM, hms, ?_⟩
     have : memberSet w A lab J = Set.univ := by simp [memberSet, memberPlace?, hm]
     rw [this]
     rfl
@@ -130,20 +142,20 @@ theorem member_set_specL {Ask : List Key → Place → Prop}
     have hS : memberSet w A lab J = mustSet w A ⟨J.frame lab, md.expr⟩ := by
       simp [memberSet, hσ]
     dsimp only
-    refine spec_bind (member_place_mstepL hwe hM hJ hl hmr.2.2.2 (hU _ hσ)) ?_
-    rintro ⟨q, heap1⟩ ⟨hst1, hq⟩
+    refine spec_bind (with_call (member_place_mstepL hwe hM hJ hl hmr.2.2.2 (hU _ hσ))) ?_
+    rintro ⟨q, heap1⟩ ⟨place,hst1, hq⟩
     dsimp only at hst1 hq
     have hms1 := mustsRep_mono hst1.ext hst1.pre hms
     have hA1 := hAsk T hst1.tpre hst1.state.run _ hσ
-    refine spec_bind (musts_get_specL hwe (hens _) hst1.stateL hms1 hq hA1) ?_
-    rintro ⟨r2, W2, heap2⟩ ⟨ps2, T2, π', hst2, -, hdone, hms2, hok, herr⟩
+    refine spec_bind (with_call (musts_get_specL hwe (hens _) hst1.stateL hms1 hq hA1)) ?_
+    rintro ⟨r2, W2, heap2⟩ ⟨get,ps2, T2, π', hst2, -, hdone, hms2, hok, herr⟩
     dsimp only at hst2 hdone hms2 hok herr
     have hst := hst1.trans hst2
     cases r2 with
     | Ok s =>
       show (ok (s, W2, heap2) : Result _) ⦃ _ ⦄
       rw [spec_ok]
-      refine ⟨ps2, T2, hst, hms2, ?_⟩
+      refine ⟨⟨d,defn,Or.inr ⟨m,q,heap1,member,place,lookupAt cache get⟩⟩,ps2, T2, hst, hms2, ?_⟩
       rw [hS, hcan T2 _ π' hst.state.run (hAsk T2 hst.tpre hst.state.run _ hσ) hdone]
       exact hok s rfl
     | Err y =>

@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.MustParts
 public import Proofs.Query.RustMustMainL
 public import Proofs.Query.RustMustRun
 public import Proofs.Query.RoomLedgerEnsureAt
@@ -136,7 +137,9 @@ theorem must_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.ro
     Finset.mem_filter.mpr ⟨(Finset.mem_filter.mp ((mprem_must hS hT he hlen).inD T σ π' hG hσ hd)).1,
       T, σ, hG, List.prefix_refl T, hσ, hd⟩
   refine spec_mono (must_specL hn hc hens hcan (mprem_must hS hT he hlen)
-    hDT hroom hKm (fun _ _ _ hp h => askedMust_prefix hp h) hM hp .entry .entry) ?_
+    hDT hroom hKm (fun _ _ _ run ask done => (QueryTop.strictParts_le_parts _).trans
+      (QueryTop.goodParts hc.repr (mustM_done hS hT he run (mustM_stack ask) done).2.1))
+    (fun _ _ _ hp h => askedMust_prefix hp h) hM hp .entry .entry) ?_
   rintro ⟨mk, W', heap'⟩ ⟨world, ks, hmk, hks, run⟩
   refine ⟨world, ⟨ks, hmk, hks, run⟩, ?_⟩
   dsimp only at hmk hks ⊢

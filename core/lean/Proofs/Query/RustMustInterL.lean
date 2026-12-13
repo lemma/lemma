@@ -6,7 +6,7 @@ public import Proofs.Query.RustMustInter
 
 @[expose] public section
 
-open Classical
+open Classical Lemma.Machine
 
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 
@@ -45,11 +45,24 @@ def IPostL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (
     (need = none → KSet heap acc (interUpTo (mustSet w A) Φ E E.length)) ∧
     (∀ y, need = some y → GetErrAt nodes w heap ps T ms (FinishedCanon W) (fun σ => ∃ e ∈ E, σ = ⟨Φ, e⟩) y)
 
+def interBody (ms : eval.query.machine.Musts) (frame : Usize) (es : Slice Usize) :
+    FoldInput → Result (ControlFlow FoldInput FoldOutput) :=
+  (fun (p1, a1, t1, r2, k1, i5, i6, pt1, v7, v8, v9, v10, v11, v12, i7, i8,
+      kt3, kt4, r3, dt1, kt5, v13, heap1, acc1, need1, i9) =>
+      eval.query.machine.Musts.inter_of_loop.body ms frame es p1 a1 t1 r2 k1
+      i5 i6 pt1 v7 v8 v9 v10 v11 v12 i7 i8 kt3 kt4 r3 dt1 kt5 v13 heap1 acc1
+      need1 i9)
+
+def InterPath (ms : eval.query.machine.Musts) (frame : Usize) (es : Slice Usize)
+    (W : eval.query.world.World) (h : eval.heap.Heap) :=
+  FoldPath (interBody ms frame es) (FoldWork ms frame es eval.query.machine.KeySet.inter)
+    W h (· = .All)
+
 /-- **The loop of `inter_of`.** -/
 theorem inter_of_loop_specL {Ask : List Key → Place → Prop} 
     (hwe : WfExprs nodes) 
     (hens : ∀ σ, EnsureAtL nodes Λ.P Λ.A Λ.N Λ.U Λ.heapB ctx w A false Λ.SD G Ask σ)
-    {ms : eval.query.machine.Musts} {W0 : eval.query.world.World} {heap0 : eval.heap.Heap}
+    {ms : eval.query.machine.Musts} (cache : CacheKeys ms.sets) {W0 : eval.query.world.World} {heap0 : eval.heap.Heap}
     {ps0 : List Place} {T0 : List Key} {frame : Usize} {Φ : Frame} {es : Slice Usize}
     {E : List Expr} (hΦ : FrameRep nodes heap0 frame.val Φ)
     (hE : List.Forall₂ (ExprRep nodes) (es.val.map (·.val)) E)
@@ -57,22 +70,20 @@ theorem inter_of_loop_specL {Ask : List Key → Place → Prop}
     (hcan : ∀ T σ π', G T → Ask T σ → Done w T σ π' → mustSet w A σ = mustSet w A π')
     (x : WTup (eval.heap.Heap × eval.query.machine.KeySet × Option eval.outcome.Place × Usize))
     (hx : IInvL nodes Λ ctx w A G ms W0 heap0 ps0 T0 Φ E x) :
-    loop (fun (p1, a1, t1, r2, k1, i5, i6, pt1, v7, v8, v9, v10, v11, v12, i7, i8,
-      kt3, kt4, r3, dt1, kt5, v13, heap1, acc1, need1, i9) =>
-      eval.query.machine.Musts.inter_of_loop.body ms frame es p1 a1 t1 r2 k1
-      i5 i6 pt1 v7 v8 v9 v10 v11 v12 i7 i8 kt3 kt4 r3 dt1 kt5 v13 heap1 acc1
-      need1 i9) x ⦃ IPostL nodes Λ ctx w A G ms W0 heap0 ps0 T0 Φ E ⦄ := by
+    loop (interBody ms frame es) x ⦃ z =>
+      History (interBody ms frame es) (FoldWork ms frame es eval.query.machine.KeySet.inter) x z ∧
+      IPostL nodes Λ ctx w A G ms W0 heap0 ps0 T0 Φ E z ⦄ := by
   have hEl : E.length = es.val.length := by have := hE.length_eq; simpa using this.symm
-  apply loop.spec_decr_nat
+  apply history
     (measure := fun q => 2 * (E.length - (wx q).2.2.2.val) + (wx q).2.2.1.elim 1 (fun _ => 0))
     (inv := IInvL nodes Λ ctx w A G ms W0 heap0 ps0 T0 Φ E)
   · rintro x ⟨W1, heap1, ps1, T1, acc, need, j, rfl, hj, hst, hms, hacc, herr⟩
-    dsimp only [tup]
+    dsimp only [tup, interBody]
     unfold eval.query.machine.Musts.inter_of_loop.body
     cases need with
     | some y =>
       simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, spec_ok]
-      refine ⟨W1, heap1, ps1, T1, acc, some y, rfl, hst, hms, ?_, herr⟩
+      refine ⟨trivial, W1, heap1, ps1, T1, acc, some y, rfl, hst, hms, ?_, herr⟩
       intro h
       simp at h
     | none =>
@@ -91,10 +102,10 @@ theorem inter_of_loop_specL {Ask : List Key → Place → Prop}
         rw [slice_index_ok hu, bind_ok]
         have hmem : eE ∈ E := List.mem_of_getElem? heE
         have hAsk1 := hAsk T1 hst.tpre hst.state.run eE hmem
-        refine spec_bind (musts_get_specL (W := W1) (π := ⟨Φ, eE⟩) hwe (hens _) hst.stateL hms
+        refine spec_bind (with_call (musts_get_specL (W := W1) (π := ⟨Φ, eE⟩) hwe (hens _) hst.stateL hms
           (q := { frame := frame, expr := u })
-          ⟨frameRep_mono (nodesMono_refl nodes) hst.ext hΦ, huE⟩ hAsk1) ?_
-        rintro ⟨r2, W2, heap2⟩ ⟨ps2, T2, π', hst2, -, hdone, hms2, hok, herr2⟩
+          ⟨frameRep_mono (nodesMono_refl nodes) hst.ext hΦ, huE⟩ hAsk1)) ?_
+        rintro ⟨r2, W2, heap2⟩ ⟨get, ps2, T2, π', hst2, -, hdone, hms2, hok, herr2⟩
         dsimp only at hst2 hdone hms2 hok herr2
         have hst12 := hst.trans hst2
         have hcells := hst2.stateL.small_le
@@ -111,16 +122,19 @@ theorem inter_of_loop_specL {Ask : List Key → Place → Prop}
             (fun q => Std.bind (j + 1#usize) (fun i7 => ok (cont (tup W2 (heap2, q.1, q.2, i7))))))
             ⦃ _ ⦄
           refine spec_bind (Pₘ := fun q => q.2 = none ∧
+            eval.query.machine.KeySet.inter acc s = ok q.1 ∧
             KSet heap2 q.1 (interUpTo (mustSet w A) Φ E j.val ∩ mustSet w A ⟨Φ, eE⟩)) ?_ ?_
-          · refine spec_bind (ks_inter_spec hst2.state.wf (kSet_mono hst2.ext (hacc rfl)) hs (by omega)) ?_
-            intro acc2 hacc2
+          · refine spec_bind (with_call (ks_inter_spec hst2.state.wf (kSet_mono hst2.ext (hacc rfl)) hs (by omega))) ?_
+            rintro acc2 ⟨built,hacc2⟩
             rw [spec_ok]
-            exact ⟨rfl, hacc2⟩
-          rintro ⟨acc2, need2⟩ ⟨hn2, hacc2⟩
+            exact ⟨rfl, built, hacc2⟩
+          rintro ⟨acc2, need2⟩ ⟨hn2, built, hacc2⟩
           dsimp only at hn2 hacc2 ⊢
           subst hn2
           rw [hj1, bind_ok, spec_ok]
-          refine ⟨⟨W2, heap2, ps2, T2, acc2, none, j1, rfl, by omega, hst12, hms2, fun _ => ?_, fun _ h => nomatch h⟩, ?_⟩
+          refine ⟨⟨W1,heap1,acc,j,u,W2,heap2,j1,_,rfl,hu,lookupAt cache get,acc2,built,
+              interKeys hst2.stateL (kSet_mono hst2.ext (hacc rfl)) hs built hacc2,rfl⟩,
+            ⟨W2, heap2, ps2, T2, acc2, none, j1, rfl, by omega, hst12, hms2, fun _ => ?_, fun _ h => nomatch h⟩, ?_⟩
           · rw [hj1', interUpTo_succ _ _ heE]
             exact hacc2
           · simp only [wx, tup, Option.elim]
@@ -130,7 +144,8 @@ theorem inter_of_loop_specL {Ask : List Key → Place → Prop}
             (fun q => Std.bind (j + 1#usize) (fun i7 => ok (cont (tup W2 (heap2, q.1, q.2, i7))))))
             ⦃ _ ⦄
           rw [bind_ok, hj1, bind_ok, spec_ok]
-          refine ⟨⟨W2, heap2, ps2, T2, acc, some y, j1, rfl, by omega, hst12, hms2, (fun h => nomatch h), fun y' hy => ?_⟩, ?_⟩
+          refine ⟨⟨W1,heap1,acc,j,u,W2,heap2,j1,_,rfl,hu,lookupAt cache get,rfl⟩,
+            ⟨W2, heap2, ps2, T2, acc, some y, j1, rfl, by omega, hst12, hms2, (fun h => nomatch h), fun y' hy => ?_⟩, ?_⟩
           · cases hy
             obtain ⟨c, hpr, hc, hk, hcc⟩ := herr2 y rfl
             exact ⟨c, ⟨Φ, eE⟩, π', ⟨eE, hmem, rfl⟩, hdone, hpr, hc, hk, hcc⟩
@@ -138,25 +153,26 @@ theorem inter_of_loop_specL {Ask : List Key → Place → Prop}
             omega
       · simp only [hlt, ↓reduceIte, spec_ok]
         have hje : j.val = E.length := by rw [hEl]; scalar_tac
-        refine ⟨W1, heap1, ps1, T1, acc, none, rfl, hst, hms, fun _ => ?_,
+        refine ⟨trivial, W1, heap1, ps1, T1, acc, none, rfl, hst, hms, fun _ => ?_,
           fun _ h => nomatch h⟩
         rw [← hje]
         exact hacc rfl
   · exact hx
 
-/-- **`Musts::inter_of`**: the union of the sets of the places of `E` in `Φ`, or the canonical place
+/-- **`Musts::inter_of`**: the intersection of the sets of the places of `E` in `Φ`, or the canonical place
 (not computed) of the first place of `E` whose set is not computed. -/
 theorem inter_of_specL {Ask : List Key → Place → Prop} 
     (hwe : WfExprs nodes) 
     (hens : ∀ σ, EnsureAtL nodes Λ.P Λ.A Λ.N Λ.U Λ.heapB ctx w A false Λ.SD G Ask σ)
-    {ms : eval.query.machine.Musts} {W : eval.query.world.World} {heap : eval.heap.Heap}
+    {ms : eval.query.machine.Musts} (cache : CacheKeys ms.sets) {W : eval.query.world.World} {heap : eval.heap.Heap}
     {ps : List Place} {T : List Key} (hM : MWorldL nodes Λ ctx w false G W heap ps T)
     (hms : MustsRep heap w A ps ms) {frame : Usize} {Φ : Frame} {es : Slice Usize}
     {E : List Expr} (hΦ : FrameRep nodes heap frame.val Φ)
     (hE : List.Forall₂ (ExprRep nodes) (es.val.map (·.val)) E)
     (hAsk : ∀ T', T <+: T' → G T' → ∀ e ∈ E, Ask T' ⟨Φ, e⟩)
     (hcan : ∀ T σ π', G T → Ask T σ → Done w T σ π' → mustSet w A σ = mustSet w A π') :
-    eval.query.machine.Musts.inter_of ms W heap frame es ⦃ r => ∃ ps' T',
+    eval.query.machine.Musts.inter_of ms W heap frame es ⦃ r =>
+      InterPath ms frame es W heap r.1 r.2.1 r.2.2 ∧ ∃ ps' T',
       MustStepL nodes Λ ctx w false G W heap ps T r.2.1 r.2.2 ps' T' ∧ MustsRep r.2.2 w A ps' ms ∧
       (∀ s, r.1 = .Ok s → KSet r.2.2 s (interUpTo (mustSet w A) Φ E E.length)) ∧
       (∀ y, r.1 = .Err y →
@@ -164,21 +180,23 @@ theorem inter_of_specL {Ask : List Key → Place → Prop}
   unfold eval.query.machine.Musts.inter_of
   have hacc : KSet heap eval.query.machine.KeySet.All Set.univ := rfl
   unfold eval.query.machine.Musts.inter_of_loop
-  refine spec_bind (inter_of_loop_specL hwe hens hΦ hE hAsk hcan
+  refine spec_bind (inter_of_loop_specL hwe hens cache hΦ hE hAsk hcan
     (tup W (heap, eval.query.machine.KeySet.All, none, 0#usize))
     ⟨W, heap, ps, T, eval.query.machine.KeySet.All, none, 0#usize, rfl, by simp, MustStepL.refl hM, hms,
       fun _ => by show KSet heap eval.query.machine.KeySet.All (interUpTo (mustSet w A) Φ E 0); rw [interUpTo_zero]; exact hacc, fun _ h => nomatch h⟩) ?_
-  rintro x ⟨W', heap', ps', T', acc', need', rfl, hst, hms', hacc', herr'⟩
+  rintro x ⟨path,W', heap', ps', T', acc', need', rfl, hst, hms', hacc', herr'⟩
   dsimp only [tup]
   cases need' with
   | none =>
     show (ok (core.result.Result.Ok acc', W', heap') : Result _) ⦃ _ ⦄
     rw [spec_ok]
-    exact ⟨ps', T', hst, hms', (fun s h => by cases h; exact hacc' rfl),
+    exact ⟨⟨eval.query.machine.KeySet.All,acc',none,rfl,trivial,path,rfl⟩,
+      ps', T', hst, hms', (fun s h => by cases h; exact hacc' rfl),
       fun y h => by cases h⟩
   | some y =>
     show (ok (core.result.Result.Err y, W', heap') : Result _) ⦃ _ ⦄
     rw [spec_ok]
-    exact ⟨ps', T', hst, hms', (fun s h => by cases h), fun y' h => by cases h; exact herr' y rfl⟩
+    exact ⟨⟨eval.query.machine.KeySet.All,acc',some y,rfl,trivial,path,rfl⟩,
+      ps', T', hst, hms', (fun s h => by cases h), fun y' h => by cases h; exact herr' y rfl⟩
 
 end Lemma.Link.QueryMust

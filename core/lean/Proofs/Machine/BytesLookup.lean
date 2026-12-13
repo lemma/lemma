@@ -152,7 +152,12 @@ theorem lookupRun (word : Usize.max = 2^64-1) {P : Program} {A A' N}
         exact .inr ⟨σ,hσm,fun x hx => (Decide.rep_isEmpty (E.hA _ (hin _ hσm))).mp he ⟨x,hx⟩⟩
       simp only [lift,bind_ok] at call
       obtain ⟨⟨res,hv,dv,more⟩,searchEq,call⟩ := (bind_eq_ok ..).mp call
-      have paid := passRun word plan E (charged gate) (fun M rs o step => by
+      have source : RawSite ctx p := by
+        intro n node
+        rw [(hp.2.parts_rep node).length_eq]
+        simp only [Expr.parts,List.length_cons]
+        omega
+      have paid := passRun word plan E (charged gate) source (fun M rs o step => by
         rw [(lookup_step_reads step).1]
         unfold Lemma.Bytes.readsCap longest nameLimit
         omega) count budget searchEq

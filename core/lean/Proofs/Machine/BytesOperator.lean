@@ -203,7 +203,7 @@ theorem operatorStorage (word : Usize.max = 2^64-1) {P : Program} {A N}
     rw [other]
     exact handoff word elem slot storage other bound call
   | search launch =>
-    obtain ⟨n,mode,L,lim,paid,elem,slot,kind,H,C,sched,rfl,len,fixed,logical,wf,small,depth,dom,leaves,budget⟩ := launch
+    obtain ⟨n,mode,L,lim,paid,elem,slot,kind,H,C,sched,rfl,len,fixed,logical,wf,small,depth,dom,leaves,site,budget⟩ := launch
     refine .inr ⟨elem,n,slot,?_⟩
     rw [kind]
     have schedule : SearchSchedule L paid := sched.imp_right Or.inr
@@ -215,7 +215,7 @@ theorem operatorStorage (word : Usize.max = 2^64-1) {P : Program} {A N}
       rw [abstract_step_search elem slot plain] at call
       simp only [searchRule,lift,bind_ok] at call
       obtain ⟨⟨a,hv,dv,v⟩,step,call⟩ := (bind_eq_ok ..).mp call
-      have run := searchRun (look := ⟨ctx,rr,limit⟩) word H C leaves space places dom fixed logical wf small depth step
+      have run := searchRun (look := ⟨ctx,rr,limit⟩) word H C leaves site space places dom fixed logical wf small depth step
       cases a with
       | Err q =>
         simp only [Std.uncurry_apply_pair,branch_err',bind_ok,from_residual_err'] at call
@@ -229,7 +229,7 @@ theorem operatorStorage (word : Usize.max = 2^64-1) {P : Program} {A N}
     rw [abstract_step_project elem slot] at call
     simp only [projectRule,lift,bind_ok] at call
     obtain ⟨⟨a,hv,dv,v⟩,step,call⟩ := (bind_eq_ok ..).mp call
-    have run := searchRun (look := ⟨ctx,rr,limit⟩) word H C leaves space places dom fixed logical wf small depth step
+    have run := searchRun (look := ⟨ctx,rr,limit⟩) word H C leaves site space places dom fixed logical wf small depth step
     cases a with
     | Err q =>
       simp only [Std.uncurry_apply_pair,branch_err',bind_ok,from_residual_err'] at call

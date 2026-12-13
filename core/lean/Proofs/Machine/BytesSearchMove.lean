@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.BytesDepth
+public import Proofs.Machine.BytesRawStep
 
 /-! A visit includes the actual result of step, including the depth test,
 the missing-table hit, the transient witnesses and the backtracking call. -/
@@ -53,6 +54,7 @@ inductive SearchMove (look : Look) (p : eval.outcome.Place) (mode : Mode) :
     LState → LState → Prop where
   | gather {h dt m c g v t rs o h' keep dt' g' b c' m'} :
       eval.steps.step look.ctx h m p 0#usize = ok (.Done rs o,h') →
+      RawWork look.ctx h m p (.Done rs o) h' →
       RawDone look h' rs o → dt.within h' o look.limit = ok (keep,dt') →
       OutcomeDepthWork h' dt o dt' →
       (if keep then g.add h' rs.deref o else ok g) = ok g' →
@@ -61,6 +63,7 @@ inductive SearchMove (look : Look) (p : eval.outcome.Place) (mode : Mode) :
       SearchMove look p mode (h,dt,m,c,g,v,t,true) (h',dt',m',c',g',v,t,b)
   | miss {h dt m c g v t q k h' added t' v' b c' m'} :
       eval.steps.step look.ctx h m p 0#usize = ok (.Need q k,h') →
+      RawWork look.ctx h m p (.Need q k) h' →
       look.reps.rep q = ok none →
       t.insert (q.frame,q.expr,0#usize) (alloc.vec.Vec.len v) = ok (added,t') →
       (if added then alloc.vec.Vec.push v q else ok v) = ok v' →
@@ -68,12 +71,14 @@ inductive SearchMove (look : Look) (p : eval.outcome.Place) (mode : Mode) :
       SearchMove look p mode (h,dt,m,c,g,v,t,true) (h',dt,m',c',g,v',t',b)
   | empty {h dt m c g v t q k h' r ws h'' b c' m'} :
       eval.steps.step look.ctx h m p 0#usize = ok (.Need q k,h') →
+      RawWork look.ctx h m p (.Need q k) h' →
       look.reps.rep q = ok (some r) → witnesses look.ctx h' q r mode = ok (ws,h'') →
       ws.val.length = 0 → GraphRoom ws.val.length outcomeBytes →
       c.advance m = ok (b,c',m') →
       SearchMove look p mode (h,dt,m,c,g,v,t,true) (h'',dt,m',c',g,v,t,b)
   | push {h dt m c g v t q k h' r ws h'' c' m'} :
       eval.steps.step look.ctx h m p 0#usize = ok (.Need q k,h') →
+      RawWork look.ctx h m p (.Need q k) h' →
       look.reps.rep q = ok (some r) → witnesses look.ctx h' q r mode = ok (ws,h'') →
       ws.val.length ≠ 0 → GraphRoom ws.val.length outcomeBytes →
       c.open m q ws.deref = ok (c',m') → c'.pool.val = c.pool.val ++ ws.val →
@@ -84,17 +89,18 @@ def MadeState (s : LState) : Prop := MadeGathered s.2.2.2.2.1 ∧ FromNew s.2.2.
 theorem SearchMove.made {look p mode s u} (move : SearchMove look p mode s u)
     (start : MadeState s) : MadeState u := by
   cases move with
-  | gather step bytes test depth add work back =>
+  | gather step workRaw bytes test depth add work back =>
     split at add
     · exact ⟨madeAdd start.1 add,start.2⟩
     cases Result.ok_injective add
     exact start
-  | miss step get ins push back => exact ⟨start.1,start.2.more (.step .refl ins)⟩
+  | miss step workRaw get ins push back => exact ⟨start.1,start.2.more (.step .refl ins)⟩
   | empty | push => exact start
 
 theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid Lim}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid) (leaves : QueryAStep.RawLeaves L)
+    (site : QueryAStep.RawSite look.ctx p)
     (inv : LoopInvAt L paid s) (call : searchBodyAt look p mode s = ok (.cont u))
     (endRoom : SearchBuffers L u) : SearchMove look p mode s u := by
   obtain ⟨h,dt,m,c,g,v,t,run⟩ := s
@@ -104,6 +110,7 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
     simp only [searchBodyAt,search_loop1.body,↓reduceIte] at call
     obtain ⟨⟨step,h'⟩,raw,call⟩ := (bind_eq_ok ..).mp call
     simp only [Std.uncurry_apply_pair] at call
+    have built := rawWork site raw
     cases step with
     | Done rs o =>
       obtain ⟨⟨h2,d2,m2,c2,g2,v2,t2,leaf⟩,action,call⟩ := (bind_eq_ok ..).mp call
@@ -114,7 +121,7 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
       obtain ⟨⟨b,c',m'⟩,back,call⟩ := (bind_eq_ok ..).mp call
       cases Result.ok_injective call
       obtain ⟨done,depth,work⟩ := rawDone word H C leaves inv raw
-      refine .gather raw done within (depth endRoom.cells _ _ within) add ?_ back
+      refine .gather raw built done within (depth endRoom.cells _ _ within) add ?_ back
       intro kept
       rw [ite_eq_left kept] at add
       exact work endRoom.cells _ add
@@ -131,7 +138,7 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
         simp only [Std.uncurry_apply_pair,↓reduceIte] at call
         obtain ⟨⟨b,c',m'⟩,back,call⟩ := (bind_eq_ok ..).mp call
         cases Result.ok_injective call
-        exact .miss raw get ins push back
+        exact .miss raw built get ins push back
       | some r =>
         obtain ⟨⟨ws,h''⟩,wit,part⟩ := (bind_eq_ok ..).mp part
         simp only [Std.uncurry_apply_pair,alloc.vec.Vec.is_empty,bind_ok] at part
@@ -144,7 +151,7 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
           have room : GraphRoom ws.length outcomeBytes := by
             rw [empty]
             exact graphRoom (by unfold VecFits; decide) (by decide)
-          exact .empty raw get wit empty room back
+          exact .empty raw built get wit empty room back
         · simp only [empty,decide_false,Bool.false_eq_true,↓reduceIte] at part
           obtain ⟨⟨m',c'⟩,opening,part⟩ := (bind_eq_ok ..).mp part
           obtain ⟨⟨cc',mm'⟩,push,opening⟩ := (bind_eq_ok ..).mp opening
@@ -155,7 +162,7 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
           have copy := poolCopy push
           rw [QueryAStep.deref_val] at copy
           have fit := (endRoom.choices rfl).pool
-          refine .push raw get wit empty (graphRoom (VecFits.mono fit ?_ le_rfl) (by decide)) push copy
+          refine .push raw built get wit empty (graphRoom (VecFits.mono fit ?_ le_rfl) (by decide)) push copy
           dsimp only
           rw [copy,List.length_append]
           omega

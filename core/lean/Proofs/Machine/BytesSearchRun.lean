@@ -62,7 +62,7 @@ def Complete (seed : Slice eval.outcome.Entry) (look : Look) (p : eval.outcome.P
 theorem visits (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt seed Lim m c g v t r}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid)
-    (leaves : QueryAStep.RawLeaves L)
+    (leaves : QueryAStep.RawLeaves L) (site : QueryAStep.RawSite look.ctx p)
     (space : ∀ s, LoopInvAt L paid s → SearchBuffers L s)
     (start : Visits seed look p mode L paid dt (L.heap0,dt,m,c,g,v,t,true))
     (call : search_loop1 L.heap0 dt p mode look.ctx.program look.ctx.annotations look.ctx.tables
@@ -94,7 +94,7 @@ theorem visits (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt seed 
       · cases Result.ok_injective body
     | cont u =>
       have next := space u post.1
-      have move := searchMove word H C leaves inv body next
+      have move := searchMove word H C leaves site inv body next
       exact .next path body move post.1 (searchStorage word next (move.made made))
 
 abbrev SearchAnswer := core.result.Result Gathered eval.outcome.Place × eval.heap.Heap ×
@@ -119,7 +119,7 @@ abbrev SearchRun := PrefixRun noFixed
 theorem prefixRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Lim r}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid)
-    (leaves : QueryAStep.RawLeaves L)
+    (leaves : QueryAStep.RawLeaves L) (site : QueryAStep.RawSite look.ctx p)
     (space : ∀ s, LoopInvAt L paid s → SearchBuffers L s)
     (places : L.ps.length ≤ 2^55) (dom : DoneDom L)
     {seed : Slice eval.outcome.Entry} (fixed : seed.val = L.fixedR)
@@ -135,7 +135,7 @@ theorem prefixRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Li
   unfold search at call
   simp only [new,init,choices,gather,index,bind_ok] at call
   obtain ⟨⟨hv,dv,y,v⟩,loopCall,call⟩ := (bind_eq_ok ..).mp call
-  have complete := visits word H C leaves space path loopCall
+  have complete := visits word H C leaves site space path loopCall
   simp only [Std.uncurry_apply_pair,alloc.vec.Vec.is_empty,bind_ok] at call
   split at call
   · rename_i empty
@@ -164,14 +164,14 @@ theorem prefixRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Li
 theorem searchRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Lim r}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid)
-    (leaves : QueryAStep.RawLeaves L)
+    (leaves : QueryAStep.RawLeaves L) (site : QueryAStep.RawSite look.ctx p)
     (space : ∀ s, LoopInvAt L paid s → SearchBuffers L s)
     (places : L.ps.length ≤ 2^55) (dom : DoneDom L)
     (fixed : L.fixedR = []) (logical : L.fixedL = []) (wf : WfHeap L.nodes L.heap0)
     (small : CellsSmall L.heap0) (depth : DepthRep L.nodes L.heap0 dt)
     (call : search L.heap0 dt look p mode noFixed (alloc.vec.Vec.new _) = ok r) :
     SearchRun look p mode L.heap0 dt r :=
-  prefixRun word H C leaves space places dom (by rw [fixed]; rfl)
+  prefixRun word H C leaves site space places dom (by rw [fixed]; rfl)
     (by rw [fixed,logical]; exact .nil) (by rw [logical]; exact List.nodup_nil) wf small depth call
 
 end Lemma.Machine.GlobalBytes

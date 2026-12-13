@@ -191,7 +191,7 @@ theorem elementwiseRun (word : Usize.max = 2^64-1) {P : Program} {A A' N}
             obtain ⟨⟨a,hs,ds,tail⟩,searchCall,act⟩ := (bind_eq_ok ..).mp act
             have gate : EwRuns gs R (elementPlaces x Φ ts e) :=
               ⟨allGiven,semantic.1.symm,semantic.2.1.symm,semantic.2.2.2.symm⟩
-            have path := valuesRun word plan E kind rho val list pin prem gate cap grew count budget searchCall
+            have path := valuesRun word plan E kind place rho val list pin prem gate cap grew count budget searchCall
             cases a with
             | Err q =>
               obtain ⟨arg,-,act⟩ := (bind_eq_ok ..).mp act

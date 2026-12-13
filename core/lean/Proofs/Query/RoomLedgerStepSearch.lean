@@ -217,7 +217,8 @@ theorem dispatch_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : 
         (L := L) (ctx := ctx) rfl rfl rfl rfl hp trivial B.hfits B.hx total E.hC E.hWf
         E.hR E.hδ B.hLim E.hA E.hg good (searchStep_searched hk) B.hcost B.hCost B.hCostN B.hOb)
       refine .search ⟨n,m,L,b,_,hb,slot,kind,H,uniform_searchCharge _ _ _,.inl rfl,rfl,rfl,
-        rfl,rfl,E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves E.hR B.hx (.inl hk),?_⟩
+        rfl,rfl,E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves E.hR B.hx (.inl hk),
+      rawSite E.hR B.hx hp.2,?_⟩
       exact (Nat.add_le_add (Nat.add_le_add_left bill _) le_rfl).trans room
     · obtain ⟨Φ,x⟩ := π
       obtain ⟨d,Γ,ns,a,site⟩ := Family.good_placeTyW (reached_good hre)

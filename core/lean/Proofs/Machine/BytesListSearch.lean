@@ -20,6 +20,7 @@ theorem passRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap
     (E : AStepEnv w A LL ctx h dt limit rr gs R)
     (prem : MapPrem L lim ⟨ctx,rr,limit⟩ p w A LL ctx.program.exprs.nodes.val h gs R
       π freshMore bill sz)
+    (source : RawSite ctx p)
     (raw : ∀ M rs o, Step L.c M π rs o → rs.length ≤ Lemma.Bytes.readsCap)
     (count : gs.length ≤ Pid P A' N) (budget : h.cells.val.length + bill ≤ Hcells P A' N)
     (call : search h dt ⟨ctx,rr,limit⟩ p .Pass noFixed freshMore = ok r) :
@@ -36,7 +37,7 @@ theorem passRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap
     rw [loopK_eq step logical] at reach leaf
     obtain ⟨M,-,-,hs,-⟩ := leaf_done_sound reach leaf
     exact raw M rs o hs
-  exact searchRun word H C leaves space (len.trans (limitsFit plan).places) dom fixed logical
+  exact searchRun word H C leaves source space (len.trans (limitsFit plan).places) dom fixed logical
     (nodes ▸ E.hw) E.hcs (nodes ▸ E.hD) call
 
 theorem mapRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap)
@@ -44,10 +45,15 @@ theorem mapRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap)
     (E : AStepEnv w A LL ctx h dt limit rr gs R)
     (prem : MapPrem L lim ⟨ctx,rr,limit⟩ p w A LL ctx.program.exprs.nodes.val h gs R
       ⟨Φ,.map l e⟩ freshMore bill sz)
+    (place : PlaceRep ctx.program.exprs.nodes.val h p ⟨Φ,.map l e⟩)
     (count : gs.length ≤ Pid P A' N) (budget : h.cells.val.length + bill ≤ Hcells P A' N)
     (call : search h dt ⟨ctx,rr,limit⟩ p .Pass noFixed freshMore = ok r) :
     SearchRun ⟨ctx,rr,limit⟩ p .Pass h dt r := by
-  refine passRun word plan E prem ?_ count budget call
+  have source : RawSite ctx p := by
+    intro n slot
+    rw [(place.2.parts_rep slot).length_eq]
+    simp [Expr.parts]
+  refine passRun word plan E prem source ?_ count budget call
   intro M rs o hs
   rw [map_read_eq hs]
   exact show 1 ≤ Lemma.Bytes.readsCap by decide
@@ -58,6 +64,7 @@ abbrev listSeed (p : eval.outcome.Place) (v : Usize) :=
 theorem valuesRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap)
     {w LL ctx h dt limit rr gs R p Φ x l e lI vI v ts bill sz hv r}
     (E : AStepEnv w A LL ctx h dt limit rr gs R) (kind : EwX x l e)
+    (place : PlaceRep ctx.program.exprs.nodes.val h p ⟨Φ,x⟩)
     (rho : PlaceRep ctx.program.exprs.nodes.val h {p with expr := lI} ⟨Φ,l⟩)
     (val : ValueRep ctx.program.exprs.nodes.val h (vI : Usize).val v) (list : v.asList? = some ts)
     (pin : ∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val v)
@@ -98,7 +105,11 @@ theorem valuesRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomC
   have seed : List.Forall₂ (EntryRep L.nodes hv) L.fixedR L.fixedL := by
     rw [fixed,logical,nodes]
     exact .cons ⟨placeRep_mono (nodesMono_refl _) ext rho,.val (heapExtends_value ext val)⟩ .nil
-  exact prefixRun (look := ⟨ctx,rr,limit⟩) word H1 C leaves space
+  have source : RawSite ctx p := by
+    intro n slot
+    rw [(place.2.parts_rep slot).length_eq]
+    rcases kind with rfl | ⟨dir,rfl⟩ | ⟨ty,rfl⟩ | rfl <;> simp [Expr.parts]
+  exact prefixRun (look := ⟨ctx,rr,limit⟩) word H1 C leaves source space
     (given.trans (limitsFit plan).places) dom (by exact fixed.symm) seed
     (by change (L.fixedL.map (·.place)).Nodup; rw [logical]; simp [ewF])
     (nodes ▸ wf) (cs E.hcs) (nodes ▸ depthRep_extend ext E.hD) call

@@ -230,7 +230,11 @@ theorem endRun (word : Usize.max = 2^64-1) {P : Program} {A N}
     have depth : DepthRep L.nodes L.heap0 dt := H.nodes ▸ E.hD
     obtain ⟨cap,places⟩ := recordCounts plan budget count
     rw [opLists_of_mem mem,← values.length_eq] at cap
-    have path := searchRun (look := ⟨ctx,rr,limit⟩) word H (uniform_searchCharge _ _ _) leaves
+    have site : RawSite ctx p := by
+      intro n eq
+      cases Option.some.inj (slot.symm.trans eq)
+      cases first <;> simp [nodeParts]
+    have path := searchRun (look := ⟨ctx,rr,limit⟩) word H (uniform_searchCharge _ _ _) leaves site
       space places dom fixed logical wf E.hcs depth run
     refine ⟨vs,a,hv,dv,more,copy,wideRoomOf (by omega) (by decide),run,path,?_⟩
     cases a with

@@ -190,7 +190,7 @@ theorem bodyRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap
           rw [Lists.vec_index_ok _ _ _ slot,bind_ok] at call
           simp only [lift,bind_ok] at call
           obtain ⟨⟨r,hv,dv,more⟩,step,call⟩ := (bind_eq_ok ..).mp call
-          have path := mapRun word plan E (B.hMap rfl) count budget step
+          have path := mapRun word plan E (B.hMap rfl) place count budget step
           cases r <;> simp only [Std.uncurry_apply_pair,branch_ok',branch_err',from_residual_err',
             bind_ok,Gathered.into_result] at call <;> cases Result.ok_injective call <;>
             exact .inl ⟨_,_,_,slot,step,path,rfl⟩

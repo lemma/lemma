@@ -127,7 +127,8 @@ theorem unit_abstract (E : AStepEnv w A LL ctx heap depths limit rr gs R)
   obtain ⟨n,m,slot,kind,md⟩ := searchNode_of_expr hp.2 hk np ao
   have H := searchHyp E md leaves room node
   refine ⟨⟨n,m,L,Lim,_,hb,slot,directMode_of_search kind,H,uniform_searchCharge _ _ _,.inl rfl,rfl,rfl,rfl,rfl,
-    E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves E.hR stat.hx (.inl hk),?_⟩,full,⟨by omega,by omega⟩,det⟩
+    E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves E.hR stat.hx (.inl hk),
+      rawSite E.hR stat.hx hp.2,?_⟩,full,⟨by omega,by omega⟩,det⟩
   have un := unheld_le_length L.nodes heap s
   change heap.cells.val.length + L.T * (0 + 5) + unheld L.nodes heap s ≤ Lim
   omega

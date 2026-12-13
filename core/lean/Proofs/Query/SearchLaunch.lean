@@ -1,6 +1,7 @@
 module
 public import Proofs.Query.RustLists2Keyed
 public import Proofs.Bytes.Reads
+public import Proofs.Plan.OccRep
 public import Proofs.Query.QueryAStepLookup
 public import Proofs.Query.RustAStepAdd
 
@@ -63,6 +64,19 @@ theorem rawLeaves {c : Ctx} {π : Place} {R gs m} (rep : c.Representable)
   obtain ⟨Φ,x⟩ := π
   cases x <;> simp [Searched,Folded,Expr.bodyOp?] at kind list
 
+/-- The actual operand count before any lookup can suspend or remove duplicates. -/
+def RawSite (ctx : eval.context.Ctx) (p : eval.outcome.Place) : Prop :=
+  ∀ n, ctx.program.exprs.nodes.val[p.expr.val]? = some n → (nodeParts n).length ≤ 2^28
+
+theorem rawSite {ctx : eval.context.Ctx} {p : eval.outcome.Place} {c : Ctx} {x : Expr}
+    (rep : c.Representable) (site : c.prog.HasExpr x ∨ ∃ a b, x = .sizeOf a b)
+    (expr : ExprRep ctx.program.exprs.nodes.val p.expr.val x) : RawSite ctx p := by
+  intro n slot
+  rw [(expr.parts_rep slot).length_eq]
+  rcases site with mem | ⟨a,b,rfl⟩
+  · exact rep.1.2.2.1.2.2.2.2.2.2.2.1 _ mem
+  · simp [Expr.parts]
+
 def Launch (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (depths : eval.query.table.DepthTable)
     (limit : Usize) (rr : eval.query.astep.ReadReps) (p : eval.outcome.Place)
     (count budget : Nat) : Prop :=
@@ -72,7 +86,7 @@ def Launch (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (depths : eval.query
     LoopHyp L Lim ctx.program ctx.annotations ctx.tables ctx.request p mode rr limit ∧
     SearchCharge L ctx p paid ∧ (paid = uniformCharge L ∨ ∃ extra, paid = unaryPaid L.T extra) ∧
     L.heap0 = heap ∧ L.ps.length = count ∧ L.fixedR = [] ∧ L.fixedL = [] ∧
-    WfHeap L.nodes L.heap0 ∧ CellsSmall L.heap0 ∧ DepthRep L.nodes L.heap0 depths ∧ DoneDom L ∧ RawLeaves L ∧
+    WfHeap L.nodes L.heap0 ∧ CellsSmall L.heap0 ∧ DepthRep L.nodes L.heap0 depths ∧ DoneDom L ∧ RawLeaves L ∧ RawSite ctx p ∧
     L.heap0.cells.val.length + paid L.T + unheld L.nodes L.heap0 L.Ob ≤ budget
 
 inductive Dispatch (ctx : eval.context.Ctx) (heap : eval.heap.Heap)

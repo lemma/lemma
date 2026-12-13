@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.History
 public import Proofs.Plan.AcyclicBuild
 public import Proofs.Plan.ScopeBase
 
@@ -160,6 +161,19 @@ theorem ac_visit_loop {n : Nat} {S : Nat → List Nat} (successors : Slice (allo
       exact ⟨⟨hlen, hlt, hnd, hmark⟩, hA, hB, hC⟩
   · exact ⟨hk, hinv, h1, h2, h3⟩
 
+abbrev ReachState := alloc.vec.Vec Bool × alloc.vec.Vec Usize × Usize
+
+abbrev reachBody (successors : Slice (alloc.vec.Vec Usize)) (q : ReachState) :=
+  plan.scope.reached_loop1.body successors q.1 q.2.1 q.2.2
+
+/-- The search retains all earlier pushes, including processed definitions. -/
+def ReachPending (n : Nat) (S : Nat → List Nat) (start : Usize) (q : ReachState) : Prop :=
+  q.2.2.val ≤ q.2.1.val.length ∧ AcInv n q.1 q.2.1 ∧
+    (∀ y ∈ S start.val, y ∈ q.2.1.val.map (·.val)) ∧
+    (∀ y ∈ q.2.1.val.map (·.val), Relation.TransGen (fun a b => b ∈ S a) start.val y) ∧
+    ∀ i, i < q.2.2.val → ∀ x, (q.2.1.val.map (·.val))[i]? = some x →
+      ∀ y ∈ S x, y ∈ q.2.1.val.map (·.val)
+
 /-- The search from one definition: what is marked at the end is what is reached. -/
 theorem ac_bfs_loop {n : Nat} {S : Nat → List Nat} (successors : Slice (alloc.vec.Vec Usize))
     (hs : successors.val.length = n)
@@ -172,18 +186,16 @@ theorem ac_bfs_loop {n : Nat} {S : Nat → List Nat} (successors : Slice (alloc.
     (h3 : ∀ i, i < next.val → ∀ x, (stack.val.map (·.val))[i]? = some x →
       ∀ y ∈ S x, y ∈ stack.val.map (·.val)) :
     plan.scope.reached_loop1 successors seen stack next ⦃ r =>
+      Lemma.Machine.History (reachBody successors) (fun q _ => ReachPending n S start q)
+        (seen,stack,next) r ∧
       r.val.length = n ∧
       ∀ y, y < n → (r.val[y]? = some true ↔ Relation.TransGen (fun a b => b ∈ S a) start.val y) ⦄ := by
   unfold plan.scope.reached_loop1
-  apply loop.spec_decr_nat
+  apply QueryWorld.invariantHistory
     (measure := fun (q : alloc.vec.Vec Bool × alloc.vec.Vec Usize × Usize) => n - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ q.2.1.val.length ∧ AcInv n q.1 q.2.1 ∧
-      (∀ y ∈ S start.val, y ∈ q.2.1.val.map (·.val)) ∧
-      (∀ y ∈ q.2.1.val.map (·.val), Relation.TransGen (fun a b => b ∈ S a) start.val y) ∧
-      ∀ i, i < q.2.2.val → ∀ x, (q.2.1.val.map (·.val))[i]? = some x →
-        ∀ y ∈ S x, y ∈ q.2.1.val.map (·.val))
+    (inv := ReachPending n S start)
   · rintro ⟨sn, stk, j⟩ ⟨hj, hi, hA, hB, hC⟩
-    simp only at hj hi hA hB hC ⊢
+    simp only [ReachPending] at hj hi hA hB hC ⊢
     unfold plan.scope.reached_loop1.body
     have hlenstk := ac_stack_len hi
     by_cases hjl : j.val < stk.val.length
@@ -243,18 +255,27 @@ theorem ac_bfs_loop {n : Nat} {S : Nat → List Nat} (successors : Slice (alloc.
       exact ⟨hB y, hcomp y⟩
   · exact ⟨hnext, hinv, h1, h2, h3⟩
 
+def ReachTrace (successors : Slice (alloc.vec.Vec Usize)) (n : Nat) (S : Nat → List Nat)
+    (start : Usize) (out : alloc.vec.Vec Bool) : Prop :=
+  ∃ seen first stack,
+    plan.scope.reached_loop0 successors (alloc.vec.Vec.new Bool) 0#usize = ok seen ∧
+    seen.val.length = n ∧
+    plan.scope.visit_successors successors start seen (alloc.vec.Vec.new Usize) = ok (first,stack) ∧
+    Lemma.Machine.History (reachBody successors) (fun q _ => ReachPending n S start q)
+      (first,stack,0#usize) out
+
 /-- `reached`: what is marked is what the definition `start` reaches, in one step or more. -/
-theorem ac_reached {n : Nat} {S : Nat → List Nat} (successors : Slice (alloc.vec.Vec Usize))
+theorem ac_reached_history {n : Nat} {S : Nat → List Nat} (successors : Slice (alloc.vec.Vec Usize))
     (hs : successors.val.length = n)
     (hSucc : ∀ d, d < n → ∃ w, successors.val[d]? = some w ∧ w.val.map (·.val) = S d)
     (hSn : ∀ d, d < n → ∀ y ∈ S d, y < n) (start : Usize) (hstart : start.val < n) :
     plan.scope.reached successors start ⦃ r =>
-      r.val.length = n ∧
+      ReachTrace successors n S start r ∧ r.val.length = n ∧
       ∀ y, y < n → (r.val[y]? = some true ↔ Relation.TransGen (fun a b => b ∈ S a) start.val y) ⦄ := by
   unfold plan.scope.reached
   have hseen0 := ac_seen_loop successors (alloc.vec.Vec.new Bool) 0#usize (by simp)
     (by simp [alloc.vec.Vec.new])
-  step with hseen0 as ⟨seen, hseen⟩
+  step with QueryWorld.with_call hseen0 as ⟨seen, initial, hseen⟩
   rw [hs] at hseen
   have hinv0 : AcInv n seen (alloc.vec.Vec.new Usize) := by
     refine ⟨by simp [hseen], by simp [alloc.vec.Vec.new], by simp [alloc.vec.Vec.new], ?_⟩
@@ -264,12 +285,23 @@ theorem ac_reached {n : Nat} {S : Nat → List Nat} (successors : Slice (alloc.v
     (alloc.vec.Vec.new Usize) seen (alloc.vec.Vec.new Usize) 0#usize (by simp) hinv0 (by simp)
     (by simp) (List.prefix_refl _)
   unfold plan.scope.visit_successors
-  step with hvisit as ⟨seen1, stack, hi1, hv1, hv2, hv3⟩
-  exact ac_bfs_loop (S := S) successors hs hSucc hSn start seen1 stack 0#usize (by simp) hi1
+  step with QueryWorld.with_call hvisit as ⟨seen1, stack, visit, hi1, hv1, hv2, hv3⟩
+  refine spec_mono (ac_bfs_loop (S := S) successors hs hSucc hSn start seen1 stack 0#usize (by simp) hi1
     hv1 (fun y hy => by
       rcases hv2 y hy with h | h
       · simp [alloc.vec.Vec.new] at h
       · exact Relation.TransGen.single h)
-    (fun i' hi' => by simp at hi')
+    (fun i' hi' => by simp at hi')) ?_
+  exact fun _ h => ⟨⟨seen,seen1,stack,initial,by simp [hseen],visit,h.1⟩,h.2⟩
+
+/-- `reached`: what is marked is what the definition `start` reaches, in one step or more. -/
+theorem ac_reached {n : Nat} {S : Nat → List Nat} (successors : Slice (alloc.vec.Vec Usize))
+    (hs : successors.val.length = n)
+    (hSucc : ∀ d, d < n → ∃ w, successors.val[d]? = some w ∧ w.val.map (·.val) = S d)
+    (hSn : ∀ d, d < n → ∀ y ∈ S d, y < n) (start : Usize) (hstart : start.val < n) :
+    plan.scope.reached successors start ⦃ r =>
+      r.val.length = n ∧
+      ∀ y, y < n → (r.val[y]? = some true ↔ Relation.TransGen (fun a b => b ∈ S a) start.val y) ⦄ := by
+  exact spec_mono (ac_reached_history successors hs hSucc hSn start hstart) (fun _ h => h.2)
 
 end Lemma.Link

@@ -179,6 +179,8 @@ theorem must_top_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
     exact ⟨F.prog, F.wfProg, F.ann, F.wfAnn, F.repr.1, F.repr.2.1⟩
   obtain ⟨depth, hd, hdv⟩ := spec_imp_exists (depth_limit_spec hin rows (hrows ▸ hrl)
     (hrows ▸ hS.planned.hlimit))
+  have depthSpace := Lemma.Machine.GlobalBytes.entryDepthBuffers hin (hrows ▸ hrl)
+    (hrows ▸ hS.planned.hlimit) hd hdv
   -- World::new on the context that supplies nothing
   have hwn := world_new_spec ctx.program.exprs.nodes.val heap (c.accepting A L) false (mustCtx ctx)
     .Accepting rows depth (by simp) (fun _ => by simp [mustCtx, emptyRequest, alloc.vec.Vec.new])
@@ -238,7 +240,7 @@ theorem must_top_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
   have room := Lemma.Machine.keySetRoom keys world.buffers.heap
   have start := (Lemma.Machine.GlobalBytes.memoNewWithCanon R.ok.h64 hW0e).2.history
   have slots := Lemma.Machine.GlobalBytes.SlotHistory.empty hW0.table.2.2.1
-  refine ⟨depth,W0,W1,ks,hW0e,hmu,world,eq,room,
+  refine ⟨depth,W0,W1,ks,depthSpace,hW0e,hmu,world,eq,room,
     Lemma.Machine.mustHistory R.ok.h64 ?_ start slots run world⟩
   rintro x ⟨W,h,ps0,T0,c0,ps',T',inv⟩
   exact (Lemma.Machine.mustLoopBytes hS hT he hroom.1 hwe (representable_none F.repr) inv plan).1

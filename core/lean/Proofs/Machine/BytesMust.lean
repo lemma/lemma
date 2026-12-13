@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesPlanShared
 public import Proofs.Machine.BytesPassHistory
 public import Proofs.Machine.BytesWorld
 public import Proofs.Query.RustMustEntry
@@ -242,6 +243,7 @@ theorem mustHistory (word : Usize.max = 2^64-1) {check : MustState → Prop}
 def MustBuffers (ctx : eval.context.Ctx) (base : eval.heap.Heap) (place : eval.outcome.Place)
     (rows : Usize) (out : eval.query.machine.MustKeys) (last : eval.heap.Heap) : Prop :=
   ∃ depth W0 W ks,
+    GlobalBytes.EntryDepthBuffers ctx rows depth ∧
     eval.query.world.World.new ctx .Accepting rows depth = .ok W0 ∧
     eval.query.machine.must W0 base place = .ok (out,W,last) ∧
     WorldBytes W last ∧ out = mkOf ks ∧ KeySetRoom ks ∧

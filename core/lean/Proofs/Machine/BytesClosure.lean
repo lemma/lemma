@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesPlanShared
 public import Proofs.Machine.BytesPassHistory
 public import Proofs.Machine.BytesKeyWalk
 public import Proofs.Machine.BytesGlobalMemo
@@ -109,6 +110,7 @@ def QueryBuffers (ctx : eval.context.Ctx) (base : eval.heap.Heap) (place : eval.
     (rows : Usize) (gn gk : eval.query.graph.KeyGraph) (last : eval.heap.Heap) : Prop :=
   PrefixBytes last ∧
   ∃ depth W0 cl1 W1 h1 cl2 W2 h2 W3,
+    GlobalBytes.EntryDepthBuffers ctx rows depth ∧
     eval.query.world.World.new ctx .Widening rows depth = .ok W0 ∧
     eval.query.machine.close W0 base place .Pending = .ok (cl1,W1,h1) ∧
     eval.query.graph.needed_graph h1 cl1 = .ok gn ∧

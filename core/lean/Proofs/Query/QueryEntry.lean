@@ -171,6 +171,8 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     exact ⟨F.prog, F.wfProg, F.ann, F.wfAnn, F.repr.1, F.repr.2.1⟩
   obtain ⟨depth, hd, hdv⟩ := spec_imp_exists (depth_limit_spec hin rows (hrows ▸ hrl)
     (hrows ▸ hS.planned.hlimit))
+  have depthSpace := Lemma.Machine.GlobalBytes.entryDepthBuffers hin (hrows ▸ hrl)
+    (hrows ▸ hS.planned.hlimit) hd hdv
   -- World::new
   have hwn := world_new_spec ctx.program.exprs.nodes.val heap (c.widening A L) true ctx .Widening rows
     depth (by simp) (by intro h; cases h) hrows (by rw [hdv, hrows]; rfl)
@@ -310,7 +312,7 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
   simp only [hd, hW0e, hc1, hgn, hc2, hgk, bind_ok, uncurry_apply_pair, spec_ok]
   exact ⟨fun k => (closed_needed hS hT he hsem1 k).trans (hspN k).symm, fun k => (hspK k).symm,
     graphSizes_of hS hT he inv1 hsem1 inv2 hsem2 sizeN sizeK,
-    ⟨last,depth,W0,cl1,W1,heap1,cl2,W2,heap2,W3,hW0e,hc1,hgn,hc2,hgk,
+    ⟨last,depth,W0,cl1,W1,heap1,cl2,W2,heap2,W3,depthSpace,hW0e,hc1,hgn,hc2,hgk,
       bytes1.1,bytes1.2.2 _ hrep1,bytes2.1,bytes2.2.2 _ hrep2,hw1,hw2,hst1.ext,hst2.ext,hext3,
       pendingGraph.1,reachesGraph.1,sameW,c.widening A L,L,ps1,ps2,a1,a2,hrep1,hrep2,
       ⟨e.place,hp,pendingSpace,reachesSpace,

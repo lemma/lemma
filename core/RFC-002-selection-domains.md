@@ -1,8 +1,8 @@
 # RFC-002. Selection domains for spec families
 
-**Proposed compiler design.** [SUGAR §7](SUGAR.md#7-temporal-versions) defines the settled selection rules. The [roadmap](ROADMAP.md#temporal-conformance-tests) records the required behaviour.
+**Selection contract.** [SUGAR §7](SUGAR.md#7-temporal-versions) defines the settled selection rules. The [roadmap](ROADMAP.md#temporal-conformance-tests) records the required behaviour.
 
-## 1. Decision proposed
+## 1. Decision
 
 Keep the [Core IR and its proved contract](VERIFIED.md) unchanged. Analyse which declarations a composition can reach. Repository and name identify a family. Each declaration has a distinct effective-from date, with at most one undated base. Business conditions belong in ordinary rules. The compiler can analyse them alongside version dates without introducing additional spec selectors or precedence rules.
 
@@ -101,10 +101,8 @@ Test these properties during implementation. Formalising the source semantics an
 
 Use the country and reform cases above as regression tests, together with a grandchild change, a pinned subtree, an uncovered dynamic date and a calculation whose demanded periods differ from the static slices.
 
-## 8. Open compiler questions
+## 8. Compiler coverage
 
-- Which dynamic bindings admit exact preimages? How should diagnostics distinguish a proven incompatibility from conservative rejection?
-- How can the compiler share slices without losing instance paths, request keys or the correlations needed for typing?
-- Can the translation meet the current ranking rules for dynamic pins, including the cycles described in [SUGAR §7](SUGAR.md#7-temporal-versions)?
+The [resolver](../compiler/src/resolve.rs) partitions a dynamic selection at the effective starts of the selected declaration and its unpinned descendants. An unpinned child changes within its parent’s interval. A literal pin starts a separate selection. The [concurrent reform test](../compiler/src/tests.rs) changes a parent and child on the same day. Moving just the parent change later produces a diagnostic for the intervening interval.
 
-Require a concrete case that cannot be expressed in the existing IR before proposing an IR extension.
+The [history tests](../compiler/src/tests/history.rs) check which of those candidate boundaries each calculation actually consults. The [supported scope](../compiler/README.md#supported-scope) describes restrictions on nested selection. Analysis of arbitrary correlations between separate data-driven selectors and formal proofs of translation remain separate work.

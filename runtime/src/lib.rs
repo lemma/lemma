@@ -1,0 +1,423 @@
+//! Admission and execution of in-memory Lemma IR on 64-bit hosts.
+//! A plan owns its checked program. Each answer owns its request-local storage.
+
+/// The first microsecond outside the supported UTC calendar.
+pub const END_OF_DATES: u64 = 315_537_897_600_000_000;
+
+mod codec;
+pub use codec::CodecError;
+mod input;
+mod representation;
+mod rows;
+mod source;
+
+/// A private size-one row is mapped to its declaring measure in traces.
+pub const BASIS_PREFIX: &str = "#basis:";
+use rows::{Replacements, Rows};
+pub use source::{
+    Declaration, DefinitionSource, Diagnostic, Identity, Origin, Segment, Sources, Span, Temporal,
+    TraceStep, ViolationSource,
+};
+
+pub use input::{Input, RequestError};
+use lemma_core::eval::{
+    self,
+    context::{Ctx, Prepared},
+    heap::Heap,
+    outcome::{Explained, Memo, Outcome, Place},
+    query::{graph::KeyGraph, machine::MustKeys},
+    request::Request,
+};
+use lemma_core::ir::{annotations::Annotations, program::Program};
+use lemma_core::plan::{plan, reports::Limits};
+
+pub struct Artifact {
+    pub program: Program,
+    pub sources: Sources,
+    pub annotations: Annotations,
+    pub limits: Limits,
+}
+
+pub enum LoadError {
+    Platform,
+    HostLimits,
+    Representation(&'static str),
+    Expression(usize),
+    Annotation(usize),
+    Rejected(Vec<Diagnostic>),
+}
+
+impl std::fmt::Debug for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Platform => f.write_str("Core requires a 64-bit target"),
+            Self::HostLimits => f.write_str("artifact exceeds host limits"),
+            Self::Representation(reason) => f.write_str(reason),
+            Self::Expression(i) => write!(f, "invalid expression node {i}"),
+            Self::Annotation(i) => write!(f, "invalid annotation node {i}"),
+            Self::Rejected(reports) => {
+                write!(f, "Core rejected program with {} reports", reports.len())
+            }
+        }
+    }
+}
+
+pub struct ExecutionPlan {
+    prepared: Prepared,
+    rows: Rows,
+    names: Vec<source::Names>,
+    bases: source::Bases,
+    sources: Sources,
+    limits: Limits,
+}
+
+/// An immutable artifact admitted by Core for the supplied host limits.
+/// Extracting the editable artifact consumes the admission.
+pub struct Admitted(Artifact);
+
+impl Artifact {
+    /// Verify the representation before Core traverses any expression or annotation.
+    pub fn checked(self, host: Limits) -> Result<Self, LoadError> {
+        self.admit(host).map(Admitted::into_artifact)
+    }
+
+    /// Check once and retain ownership until preparation.
+    pub fn admit(mut self, host: Limits) -> Result<Admitted, LoadError> {
+        if usize::BITS != 64 {
+            return Err(LoadError::Platform);
+        }
+        let limits = self.limits;
+        if limits.rows > host.rows || limits.steps > host.steps {
+            return Err(LoadError::HostLimits);
+        }
+        let sizes = representation::validate(&mut self)?;
+        self.sources.check(&self.program, &sizes)?;
+        plan(&self.program, &self.annotations, &limits).map_err(|reports| {
+            LoadError::Rejected(
+                reports
+                    .into_iter()
+                    .map(|r| self.sources.diagnose(&self.program, &sizes, r))
+                    .collect(),
+            )
+        })?;
+        Ok(Admitted(self))
+    }
+
+    /// Prepare a freshly admitted artifact for repeated requests.
+    pub fn load(self, host: Limits) -> Result<ExecutionPlan, LoadError> {
+        self.admit(host)?.prepare()
+    }
+}
+
+impl Admitted {
+    pub fn artifact(&self) -> &Artifact {
+        &self.0
+    }
+
+    pub fn into_artifact(self) -> Artifact {
+        self.0
+    }
+
+    pub fn prepare(self) -> Result<ExecutionPlan, LoadError> {
+        let mut artifact = self.0;
+        let limits = artifact.limits;
+        Ok(ExecutionPlan {
+            rows: Rows::new(&artifact.program, &artifact.sources)?,
+            bases: artifact.sources.take_bases(),
+            names: artifact
+                .sources
+                .definitions
+                .iter()
+                .map(source::Names::from)
+                .collect(),
+            sources: artifact.sources,
+            prepared: Prepared::new(artifact.program, artifact.annotations),
+            limits,
+        })
+    }
+}
+
+impl ExecutionPlan {
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    /// Evaluate only if the caller selected the instant compiled into this plan.
+    /// A descendant may change even while the root declaration stays in force.
+    pub fn evaluate_at(&self, instant: u64, input: Input) -> Result<Answer<'_>, RequestError> {
+        if self.sources.selection != instant {
+            return Err(RequestError::Selection);
+        }
+        self.evaluate(input)
+    }
+
+    /// Evaluate the root members. Deeper inspection builds the total memo on first use.
+    pub fn evaluate(&self, input: Input) -> Result<Answer<'_>, RequestError> {
+        self.run(input, false)
+    }
+
+    /// Build the total memo immediately when the caller needs rows, traces or dependencies.
+    pub fn evaluate_detailed(&self, input: Input) -> Result<Answer<'_>, RequestError> {
+        self.run(input, true)
+    }
+
+    fn run(&self, mut input: Input, mut total: bool) -> Result<Answer<'_>, RequestError> {
+        if !self.bases.is_empty() {
+            for (i, value) in input.values.iter().enumerate() {
+                if matches!(value, eval::request::ReqVal::Amount(_, fs) if fs.iter().any(|f|self.bases.contains_key(&(f.measure,f.unit))))
+                {
+                    return Err(RequestError::InvalidValue(i));
+                }
+            }
+        }
+        let replacements = self.deliver(&mut input)?;
+        let (mut heap, request) = input.finish()?;
+        let ctx = Ctx::new(&self.prepared, &request);
+        if !eval::intake(ctx, &mut heap, self.limits.rows) {
+            return Err(RequestError::Intake);
+        }
+        let memo = if total {
+            eval::total(ctx, &mut heap)
+        } else {
+            let paths = heap.cells.len();
+            let roots = eval::eval(ctx, &mut heap);
+            // A second machine call requires InitialHeap. If the root run
+            // crossed its cell ceiling, restart from the request paths before
+            // publishing any IDs. Intake only reads already interned prefixes.
+            if heap.cells.len() > 1 << 40 {
+                let mut initial = Heap::new();
+                for cell in &heap.cells[1..paths] {
+                    let eval::heap::Cell::PathPush(before, part) = cell else {
+                        unreachable!("BUG: request heap holds only paths")
+                    };
+                    eval::cells::path_push(&mut initial, *before, *part);
+                }
+                heap = initial;
+                total = true;
+                eval::total(ctx, &mut heap)
+            } else {
+                roots
+            }
+        };
+        let roots = ctx.root_places(&mut heap);
+        Ok(Answer {
+            plan: self,
+            replacements,
+            request,
+            heap,
+            memo,
+            total,
+            roots,
+        })
+    }
+}
+
+/// All cell IDs and places returned by this answer are local to its heap.
+pub struct Answer<'a> {
+    plan: &'a ExecutionPlan,
+    replacements: Replacements,
+    request: Request,
+    heap: Heap,
+    memo: Memo,
+    total: bool,
+    roots: Vec<Place>,
+}
+
+impl Answer<'_> {
+    pub fn heap(&self) -> &Heap {
+        &self.heap
+    }
+
+    fn ensure_total(&mut self) {
+        if !self.total {
+            let ctx = Ctx::new(&self.plan.prepared, &self.request);
+            self.memo = eval::total(ctx, &mut self.heap);
+            self.total = true;
+        }
+    }
+
+    fn response_label(&self, definition: usize, label: usize) -> Option<usize> {
+        let source = &self.plan.sources.definitions[definition];
+        Some(source.members.get(&label)?.response.unwrap_or(label))
+    }
+
+    fn root(&self, label: usize) -> Option<Place> {
+        let ctx = Ctx::new(&self.plan.prepared, &self.request);
+        let label = self.response_label(ctx.program.root, label)?;
+        let index = ctx.member_index(ctx.program.root, label)?;
+        Some(self.roots[index])
+    }
+
+    /// Returns None only for a label outside the root definition.
+    pub fn outcome(&self, label: usize) -> Option<Outcome> {
+        let index = self
+            .memo
+            .index_of(self.root(label)?)
+            .expect("BUG: evaluation contains every root");
+        Some(self.memo.entries[index].outcome)
+    }
+
+    /// Read a named field of a one-based row in a root list. A violation
+    /// on the list, item or member propagates. Unknown paths return None.
+    pub fn row_field(&mut self, label: usize, position: usize, name: &str) -> Option<Outcome> {
+        use lemma_core::eval::{cells, reads};
+        let index = position.checked_sub(1)?;
+        let result = self.outcome(label)?;
+        let Outcome::Val(list) = result else {
+            return Some(result);
+        };
+        if index >= cells::list_len(&self.heap, list)? {
+            return None;
+        }
+        self.ensure_total();
+        let thunk = cells::element(&mut self.heap, list, index);
+        let reads::Forced::Got(_, row) = reads::force(&self.heap, &self.memo, thunk) else {
+            unreachable!("BUG: total contains each list item")
+        };
+        let Outcome::Val(value) = row else {
+            return Some(row);
+        };
+        let instance = cells::instance_of_value(&self.heap, value)?;
+        let d = cells::instance_definition(&self.heap, instance);
+        let field = self.response_label(d, *self.plan.names[d].members.get(name)?)?;
+        let ctx = Ctx::new(&self.plan.prepared, &self.request);
+        let expr = ctx
+            .member_expr(d, field)
+            .expect("BUG: checked member mapping");
+        let place = cells::member_place(&mut self.heap, instance, field, expr);
+        Some(reads::get(&self.memo, place).expect("BUG: total contains every row member"))
+    }
+
+    pub fn explain(&mut self, label: usize) -> Option<Vec<Explained>> {
+        let root = self.root(label)?;
+        self.ensure_total();
+        let ctx = Ctx::new(&self.plan.prepared, &self.request);
+        Some(eval::explain(ctx, &mut self.heap, &self.memo, root))
+    }
+
+    /// Returns the Needed and Known graphs, in that order.
+    pub fn query(&mut self, label: usize) -> Option<(KeyGraph, KeyGraph)> {
+        let root = self.root(label)?;
+        self.ensure_total();
+        let ctx = Ctx::new(&self.plan.prepared, &self.request);
+        Some(eval::query(
+            ctx,
+            &mut self.heap,
+            &self.memo,
+            root,
+            self.plan.limits.rows,
+        ))
+    }
+
+    pub fn must(&mut self, label: usize) -> Option<MustKeys> {
+        let root = self.root(label)?;
+        self.ensure_total();
+        let ctx = Ctx::new(&self.plan.prepared, &self.request);
+        Some(eval::must(
+            ctx,
+            &mut self.heap,
+            &self.memo,
+            root,
+            self.plan.limits.rows,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum DateError {
+    UnknownMember,
+    ExpectedDate,
+    ExpectedTime,
+    InvalidInstant,
+    Violation(usize),
+}
+
+impl Answer<'_> {
+    /// Signed UTC microseconds from midnight, without wrapping at the day boundary.
+    pub fn time(&self, label: usize) -> Result<i64, DateError> {
+        let micros = self.micros(label, Temporal::Time)?;
+        if micros <= -86_400_000_000 || micros >= 172_800_000_000 {
+            return Err(DateError::InvalidInstant);
+        }
+        Ok(micros)
+    }
+
+    fn micros(&self, label: usize, kind: Temporal) -> Result<i64, DateError> {
+        use lemma_core::{
+            eval::cells::num_of,
+            math::rationals::{from_i64, multiply, small_integer, Exact},
+        };
+        let ctx = Ctx::new(&self.plan.prepared, &self.request);
+        let source = &self.plan.sources.definitions[ctx.program.root];
+        if source
+            .members
+            .get(&label)
+            .ok_or(DateError::UnknownMember)?
+            .temporal
+            != kind
+        {
+            return Err(if kind == Temporal::Time {
+                DateError::ExpectedTime
+            } else {
+                DateError::ExpectedDate
+            });
+        }
+        let value = match self.outcome(label).expect("BUG: validated declaration") {
+            Outcome::Violation(id) => return Err(DateError::Violation(id)),
+            Outcome::Val(value) => value,
+        };
+        let seconds = num_of(&self.heap, value).ok_or(DateError::InvalidInstant)?;
+        let Exact::Value(us) = multiply(&seconds, &from_i64(1_000_000)) else {
+            return Err(DateError::InvalidInstant);
+        };
+        small_integer(&us)
+            .and_then(|n| i64::try_from(n).ok())
+            .ok_or(DateError::InvalidInstant)
+    }
+
+    /// Read a date as a fixed-offset UTC instant. A violation ID refers to
+    /// this answer's ordered sources. Durations have a distinct surface type.
+    pub fn date(&self, label: usize) -> Result<chrono::DateTime<chrono::FixedOffset>, DateError> {
+        date_at(self.micros(label, Temporal::Date)?)
+    }
+}
+
+/// Convert UTC microseconds since the start of year one to a fixed-offset date.
+pub fn date_at(micros: i64) -> Result<chrono::DateTime<chrono::FixedOffset>, DateError> {
+    use chrono::{NaiveDate, NaiveTime, TimeDelta};
+    if !(0..END_OF_DATES as i64).contains(&micros) {
+        return Err(DateError::InvalidInstant);
+    }
+    let epoch = NaiveDate::from_ymd_opt(1, 1, 1)
+        .expect("BUG: valid origin")
+        .and_time(NaiveTime::MIN);
+    Ok((epoch + TimeDelta::microseconds(micros))
+        .and_utc()
+        .fixed_offset())
+}
+
+/// Labels in stated requirements emitted by the source compiler.
+/// The payload of a bound is its literal. Options carry the allowed values.
+pub mod goal {
+    pub const DATE_RANGE: usize = 0;
+    pub const WHOLE_MICROSECONDS: usize = 1;
+    pub const NO_VERSION_IN_FORCE: usize = 2;
+    pub const MINIMUM: usize = 3;
+    pub const MAXIMUM: usize = 4;
+    pub const OPTIONS: usize = 5;
+    pub const DECIMALS: usize = 6;
+    pub const LENGTH: usize = 7;
+    pub const DUPLICATE_KEY: usize = 8;
+    pub const LIST_EMPTY: usize = 9;
+    pub const MONTHS_WHOLE: usize = 10;
+    pub const LOWER: usize = 11;
+    pub const UPPER: usize = 12;
+    pub const VETO: usize = 13;
+    pub const TIME_RANGE: usize = 14;
+    pub const VERSIONS_DO_NOT_COVER: usize = 15;
+    pub const NO_ROW: usize = 16;
+    pub const FIRST_MESSAGE: usize = 17;
+}

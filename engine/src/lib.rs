@@ -229,12 +229,17 @@ pub mod __test_support {
 }
 
 // Tier 1 — language surface (always)
+pub use literals::Value as ParsedValue;
 pub use parsing::ast::{
     try_parse_type_constraint_command, CommandArg, DataValue, Expression, ExpressionKind,
     InstanceListBody, InstanceListKey, InstanceListRow, LemmaData, ParentType, Span, SpecRef,
     TimezoneValue, TypeConstraintCommand, UsesBindingRhs, WithRhs,
 };
+pub use parsing::ast::{
+    ConversionTarget, ListCommand, ListPredicate, ListWithRows, PrimitiveKind, Reference, UnitArg,
+};
 pub use parsing::lexer::{can_be_label, Lexer, TokenKind, COMPLETION_KEYWORD_LABELS};
+pub use parsing::parser::parse_for_lowering;
 pub use parsing::source::Source;
 pub use parsing::{parse, ParseResult};
 pub use quality::Recommendation;

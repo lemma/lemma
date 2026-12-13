@@ -2,6 +2,15 @@
 
 The [roadmap](ROADMAP.md) defines the release criteria. The initial frontend includes demand-driven history. Build one source-to-result path first, then extend that path. Keep the compiler and artifact loader outside the translated Core crate.
 
+## Design for formal verification
+
+Apply these requirements from the first implementation. Defer Lean proofs until the lowering stabilises, as set out in the [roadmap](ROADMAP.md#work-plan).
+
+- Split lowering into pure, deterministic transformations that can be tested and verified independently. Pass all dependencies explicitly and keep file access and other external effects outside the transformations.
+- Define each transformation’s contract before implementing it. Specify the inputs and their required invariants, the outputs and their guaranteed invariants, the errors it can report and the observable behaviour it must preserve.
+- Trace each generated IR occurrence back to its source construct and instance path, including when several occurrences share an interned expression.
+- Add conformance tests for each transformation alongside its implementation. Check the contract on successful inputs, boundary cases and rejected inputs. For example, when two rows use the same definition, verify that each missing input maps back to its own row.
+
 ## 1. Load a checked program and reuse the plan
 
 Start with the in-memory contents of [RFC-003](RFC-003-compiled-artifacts.md). A runtime package depends on Core. A compiler package depends on the runtime's artifact types and consumes the [parser output](../engine/src/parsing/mod.rs). Loading a saved program must work without the parser.

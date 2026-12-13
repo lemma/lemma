@@ -41,10 +41,10 @@ Work from the top down. Reorder rows when priorities change. RFC numbers are per
 | Priority | Work | Status | Completion criterion |
 |---|---|---|---|
 | 1 | Core IR correctness | In progress | Finish the current fixes and pass the [verified gate](VERIFIED.md). |
-| 2 | [RFC-003. Compiled artifacts and execution plans](RFC-003-compiled-artifacts.md) | Proposed | Agree on the artifact contract and demonstrate loading, planning once and evaluating independent requests. |
-| 3 | Rust compiler and surface language lowering | Planned | Compile ordinary data, rules and composed instances into checked programs. Pass the composition tests below. Reconcile [RFC-001. Violations](RFC-001-violations.md) with the final Core contract and test caller-visible outcomes. |
-| 4 | [Temporal selection and history](RFC-002-selection-domains.md) | Required for the initial frontend | Validate interfaces across reachable versions. Implement [demand-driven history lists](SUGAR.md#demand-driven-temporal-history) and pass both the selection and history tests below. |
-| 5 | Language conformance and integration | Planned | Extend tests alongside each compiler feature. Exercise compiled artifacts in the products that consume them. |
+| 2 | [RFC-003. Compiled artifacts and execution plans](RFC-003-compiled-artifacts.md) | [Runtime implemented](../runtime/README.md) | Agree on the artifact contract and demonstrate loading, planning once and evaluating independent requests. |
+| 3 | Rust compiler and surface language lowering | [Initial lowering implemented](../compiler/README.md#supported-scope) | Compile ordinary data, rules and composed instances into checked programs. Pass the composition tests below. Reconcile [RFC-001. Violations](RFC-001-violations.md) with the final Core contract and test caller-visible outcomes. |
+| 4 | [Temporal selection and history](RFC-002-selection-domains.md) | [Initial histories implemented](../compiler/README.md#histories) | Validate interfaces across reachable versions. Implement [demand-driven history lists](SUGAR.md#demand-driven-temporal-history) and pass both the selection and history tests below. |
+| 5 | Language conformance and integration | [In progress](../compiler/src/tests.rs) | Extend tests alongside each compiler feature. Exercise compiled artifacts in the products that consume them. |
 | 6 | Compiler verification | Deferred | Revisit proofs of individual translations once the language and lowering stabilise. |
 
 The first production milestone relies on Core checking every compiled program and accepting each request. Conformance tests cover the translation from authored source to observable results. Formal verification of the compiler is deferred.
@@ -60,7 +60,7 @@ The first production milestone relies on Core checking every compiled program an
 3. Leave salary missing in the first row and a nested address postcode missing in the second. Demand both fields in both rows. Expect only `staff.1.salary` and `staff.2.address.postcode` as missing inputs. Supply either and check the other remains missing.
 4. Replace the fallback with request rows. Check that row paths resolve to the replacement data and that the original instance is unaffected.
 
-The isolation rule is settled. Still to resolve is how to lower dynamically sized lists with shared bindings and open descendants under the IR’s `ClosedBelow` restriction. Test the proposed split in [SUGAR §3](SUGAR.md#3-lists-instance-lists-and-keyed-lists) before choosing a representation. Keep version selection and artifact encoding in their respective RFCs.
+For dynamically sized lists with shared bindings and open descendants, the [compiler](../compiler/src/lower.rs) keeps the open fields on the request row and maps each row to a closed application with the shared bindings. The [runtime](../runtime/src/rows.rs) translates caller paths for written and supplied rows. The [composition tests](../compiler/src/tests/composition.rs) exercise this split under the IR’s `ClosedBelow` restriction. They check caller paths on configured rows, nested bindings and aggregates over multiple enclosing rows. The [history tests](../compiler/src/tests/history.rs) cover cases where filtering, replacement or early termination changes which version boundaries are relevant.
 
 ## Temporal conformance tests
 

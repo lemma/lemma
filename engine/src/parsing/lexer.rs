@@ -285,6 +285,7 @@ pub struct LexerCheckpoint {
 }
 
 pub struct Lexer {
+    pub(super) core_syntax: bool,
     line: usize,
     col: usize,
     byte_offset: usize,
@@ -300,6 +301,7 @@ impl Lexer {
         source_type: &crate::parsing::source::SourceType,
     ) -> Self {
         Lexer {
+            core_syntax: false,
             line: 1,
             col: 1,
             byte_offset: 0,
@@ -803,7 +805,10 @@ impl Lexer {
         }
 
         let span = self.make_span(start_byte, start_line, start_col);
-        let kind = keyword_from_identifier(&self.source_text[start_byte..self.byte_offset]);
+        let kind = match keyword_from_identifier(&self.source_text[start_byte..self.byte_offset]) {
+            TokenKind::Now if self.core_syntax => TokenKind::Identifier,
+            kind => kind,
+        };
         Token {
             kind,
             text: TokenText {

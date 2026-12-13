@@ -653,7 +653,7 @@ impl<'a> Ctx<'a> {
 
     /// The definition of the instance that a member of a type makes of a row: the type is a list
     /// of the instances of the definition `f`, or of its rows.
-    pub(crate) fn row_definition(ty: &Ty) -> Option<usize> {
+    pub fn row_definition(ty: &Ty) -> Option<usize> {
         match ty {
             Ty::List(Elem::Inst(ds)) => {
                 if ds.len() == 1 {

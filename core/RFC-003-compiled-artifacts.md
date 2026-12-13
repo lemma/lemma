@@ -1,12 +1,12 @@
 # RFC-003. Compiled artifacts and execution plans
 
-**Proposed.** The compiler produces a portable artifact. A runtime can load it without the compiler or source files, check it once, then evaluate independent requests. This proposal keeps the Core IR unchanged. See the [roadmap](ROADMAP.md) for priorities.
+**Implemented in the [runtime](../runtime/README.md).** The compiler produces a portable artifact. A runtime can load it without the compiler or source files, check it once, then evaluate independent requests. The runtime keeps the Core IR unchanged. See the [roadmap](ROADMAP.md) for priorities.
 
 ## 1. Core contract
 
 [plan](src/plan/mod.rs) checks a program, annotations and limits. It returns success or reports. [Prepared](src/eval/context.rs) adds internal expressions for unit sizes and builds reusable lookup tables. Its constructor accepts a program and annotations directly. It does not check admission or retain the limits.
 
-The proposed execution plan owns a prepared program and the exact limits under which it passed planning. Only successful loading can construct a plan. The runtime keeps its contents immutable.
+The execution plan owns a prepared program and the exact limits under which it passed planning. Only successful loading can construct a plan. The runtime keeps its contents immutable.
 
 ## 2. What travels between processes
 
@@ -20,13 +20,13 @@ The proposed execution plan owns a prepared program and the exact limits under w
 
 Preserve the [composition rules](SUGAR.md#4-uses) across export and load. The interface maps caller paths to internal keys and back, including row positions and nested uses. Shared definitions and internal specialisations must preserve separate input paths and the source of each binding.
 
-Keep derived lookup tables, heap identifiers, request data and evaluation memos local to the runtime. Rebuild the tables on load. The first implementation can use a single resolved root per artifact. Preserve the resolved repository, name and effective-from date for each declaration. Root selection follows [SUGAR §7](SUGAR.md#7-temporal-versions).
+Keep derived lookup tables, heap identifiers, request data and evaluation memos local to the runtime. Rebuild the tables on load. The runtime uses a single resolved root per artifact. Preserve the resolved repository, name and effective-from date for each declaration. Root selection follows [SUGAR §7](SUGAR.md#7-temporal-versions).
 
 For [demand-driven history](RFC-002-selection-domains.md#demand-driven-history), retain enough information to identify consulted applications, follow their selection contexts and find their next version changes. Discover periods separately for each requested calculation and its data.
 
 ## 3. Loading and evaluation
 
-1. Check compatibility and host limits before allocating from encoded counts. Validate the structure, references and mapping tables. Establish the [representation requirements](lean/Specification/Ir/Representable.lean) for the program, annotations and limits before calling Core.
+1. Check the host byte limit before decoding. Check compatibility and the step and row limits before planning. Validate the structure, references and mapping tables. Establish the [representation requirements](lean/Specification/Ir/Representable.lean) for the program, annotations and limits before calling Core.
 2. Run `plan` on those inputs. Reject a failed plan with its reports. An artifact cannot assert its own admission.
 3. Build `Prepared` once and retain the accepted limits. A change to the program, annotations or limits requires a new plan.
 4. For each request, check that the resolved root matches the caller's selection date. Keep the selection key private. Map any declared `now` by its ordinary instance path. Create fresh request storage and a heap, translate the caller's data and check request representability. Construct the context from the shared plan and run [intake](src/eval/mod.rs) with the plan's row limit. Reject invalid requests before evaluation.
@@ -50,8 +50,8 @@ The current representation assumes a 64-bit platform. Assess other targets, incl
 - Repeat the [row isolation tests](ROADMAP.md#frontend-composition-milestone) after loading without source files. Check that missing inputs and violation subjects identify the correct row and nested member.
 - Reject unsupported versions, malformed references, invalid evidence and limits above host policy. Check that failed intake never reaches evaluation.
 
-## 6. Open decisions
+## 6. Artifact format
 
-- Which encoding and version compatibility rules should the first runtime support?
-- How should one artifact package and index multiple selectable roots?
-- Which source mapping details are needed for explanations when source files are unavailable?
+The [codec](../runtime/src/codec.rs) uses JSON format 1 and requires an exact match for the workspace Core version. A caller selecting among several roots stores one artifact per resolved root. A history artifact can expose several calculations under that root.
+
+The [source map](../runtime/src/source.rs) retains identities, application names, member and unit names, temporal types, requirement messages and occurrence spans. An explanation can report every matching occurrence of an interned expression within its owner without reopening the document. The artifact does not contain the source text.

@@ -74,6 +74,8 @@ For example, with `newton = kilogram * meter / second^2` and constant positive b
 
 For a counterexample to cancellation by dimension alone, consider two units of money with different exchange rates. Their quotient has zero money exponent, yet its value still depends on both rates. Even dividing a unit by itself can read a missing or invalid rate. Keep those reads and their order in the emitted expression. The front-end proof must cover supplied, missing and invalid rates, nested powers, alias cycles, distinct instances and exact-limit failures, as well as equality on successful constant examples.
 
+**Products across instances.** The [compiler](../compiler/src/lower/units.rs) reads the sizes of the individual factors in their own instances. It uses exact size-one units to recover scalar coefficients and to express the final dimension. A generated size-one unit has a fresh label local to its owning table. It cannot connect two declarations of a measure, appear as a caller unit or be supplied in a request. The [conformance tests](../compiler/src/tests/units.rs) cover the order of missing rates, invalid sizes and arithmetic limits.
+
 **Full names.** The IR names every unit in full: instance, measure and unit (`Expr.unit`). The front end writes the full name for every shorthand by the rules of 6.1, and never leaves a name for the IR to resolve.
 
 ## 3. Lists, instance lists and keyed lists
@@ -483,10 +485,3 @@ A response has the explanation of a result only when the request asks for it: it
 ## 10. Errors and their presentation
 
 The IR checker returns every violated premise of its derivation, per expression and per member (`Reports`). The front end attaches source spans, names the members of a cycle from the strongly connected components of the dependency graph, and reports every error of one run, ordered by span.
-
-## 11. Gaps
-
-| Gap | Needed |
-|---|---|
-| Derived-unit lowering | Implement and prove the normalization contract in 2.1. The IR already admits amount-valued sizes for derived measures. |
-| Date shorthand | Implement and test signed offsets directly after years and dates, including their distinction from arithmetic (9). |

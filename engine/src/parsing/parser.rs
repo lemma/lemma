@@ -65,6 +65,25 @@ pub fn parse(
     source_type: crate::parsing::source::SourceType,
     limits: &ResourceLimits,
 ) -> Result<ParseResult, Error> {
+    parse_document(content, source_type, limits, false)
+}
+
+/// Parse a Core source document with local name resolution for `now` and
+/// fixed offsets on date selectors.
+pub fn parse_for_lowering(
+    content: &str,
+    source_type: crate::parsing::source::SourceType,
+    limits: &ResourceLimits,
+) -> Result<ParseResult, Error> {
+    parse_document(content, source_type, limits, true)
+}
+
+fn parse_document(
+    content: &str,
+    source_type: crate::parsing::source::SourceType,
+    limits: &ResourceLimits,
+    core_syntax: bool,
+) -> Result<ParseResult, Error> {
     if content.len() > limits.max_source_size_bytes {
         return Err(Error::resource_limit_exceeded(
             "max_source_size_bytes",
@@ -86,6 +105,7 @@ pub fn parse(
     }
 
     let mut parser = Parser::new(content, source_type, limits);
+    parser.lexer.core_syntax = core_syntax;
     let repositories = parser.parse_file()?;
     let mut result = ParseResult {
         repositories,
@@ -572,6 +592,37 @@ impl Parser {
             let num_tok = self.next()?; // consume the year number
             dt_str.push_str(num_tok.text.of(&self.source));
 
+            if self.lexer.core_syntax {
+                let mut zone = String::new();
+                self.try_consume_timezone(&mut zone)?;
+                if zone.is_empty() && self.at(&TokenKind::Minus)? {
+                    let checkpoint = self.checkpoint();
+                    self.next()?;
+                    let month = self.expect(&TokenKind::NumberLit)?;
+                    self.try_consume_timezone(&mut zone)?;
+                    if zone.is_empty() && self.at(&TokenKind::Minus)? {
+                        self.restore(checkpoint);
+                        let Value::Date(date) = self.parse_date_literal(&dt_str, peeked_span)?
+                        else {
+                            unreachable!("BUG: parsed a date literal")
+                        };
+                        return Ok(Some(date));
+                    }
+                    dt_str.push('-');
+                    dt_str.push_str(month.text.of(&self.source));
+                }
+                let mut date = dt_str
+                    .parse::<DateTimeValue>()
+                    .map_err(|e| self.error_at_token(&peeked, e))?;
+                if !zone.is_empty() {
+                    date.timezone = Some(
+                        zone.parse()
+                            .map_err(|e: String| self.error_at_token(&peeked, e))?,
+                    );
+                }
+                return Ok(Some(date));
+            }
+
             // Try to consume -MM-DD and optional T... parts
             while self.at(&TokenKind::Minus)? {
                 self.next()?; // consume -
@@ -784,7 +835,15 @@ impl Parser {
                     list,
                 });
             }
-            let constraints = self.parse_trailing_constraints()?;
+            let constraints = self.parse_trailing_constraints(
+                self.lexer.core_syntax
+                    && matches!(
+                        base,
+                        ParentType::Primitive {
+                            primitive: super::ast::PrimitiveKind::Date
+                        }
+                    ),
+            )?;
             return Ok(DataValue::Definition {
                 base: Some(base),
                 constraints,
@@ -1042,7 +1101,7 @@ impl Parser {
                     ),
                 ));
             } else {
-                commands.push(self.parse_one_constraint()?);
+                commands.push(self.parse_one_constraint(false)?);
             }
         }
         let constraints = if commands.is_empty() {
@@ -1577,10 +1636,10 @@ impl Parser {
         Ok(ParentType::custom(name))
     }
 
-    fn parse_trailing_constraints(&mut self) -> Result<Option<Vec<Constraint>>, Error> {
+    fn parse_trailing_constraints(&mut self, date: bool) -> Result<Option<Vec<Constraint>>, Error> {
         let mut commands = Vec::new();
         while self.at(&TokenKind::Arrow)? {
-            commands.push(self.parse_one_constraint()?);
+            commands.push(self.parse_one_constraint(date)?);
         }
         let constraints = if commands.is_empty() {
             None
@@ -1590,10 +1649,10 @@ impl Parser {
         Ok(constraints)
     }
 
-    fn parse_one_constraint(&mut self) -> Result<Constraint, Error> {
+    fn parse_one_constraint(&mut self, date: bool) -> Result<Constraint, Error> {
         let arrow_token = self.next()?;
         let constraint_start_span = arrow_token.span;
-        let (cmd, cmd_args, deprecated_without_colon) = self.parse_constraint_command()?;
+        let (cmd, cmd_args, deprecated_without_colon) = self.parse_constraint_command(date)?;
         let constraint_span = self.span_covering(&constraint_start_span, &self.last_span);
         Ok(Constraint {
             command: cmd,
@@ -1605,6 +1664,7 @@ impl Parser {
 
     fn parse_constraint_command(
         &mut self,
+        date: bool,
     ) -> Result<(TypeConstraintCommand, Vec<CommandArg>, bool), Error> {
         let name_tok = self.next()?;
         if matches!(name_tok.kind, TokenKind::Key) {
@@ -1657,6 +1717,31 @@ impl Parser {
             )
         })?;
 
+        if date
+            && !(cmd == TypeConstraintCommand::Options && can_be_label(&self.peek()?.kind))
+            && matches!(
+                cmd,
+                TypeConstraintCommand::With
+                    | TypeConstraintCommand::Minimum
+                    | TypeConstraintCommand::Maximum
+                    | TypeConstraintCommand::Option
+                    | TypeConstraintCommand::Options
+                    | TypeConstraintCommand::Suggest
+            )
+        {
+            let mut args = Vec::new();
+            loop {
+                let value = self
+                    .try_parse_effective_from()?
+                    .ok_or_else(|| self.error_at_token(&name_tok, "expected a date literal"))?;
+                args.push(CommandArg::Literal(Value::Date(value)));
+                if cmd != TypeConstraintCommand::Options || !self.at(&TokenKind::Comma)? {
+                    break;
+                }
+                self.next()?;
+            }
+            return Ok((cmd, args, false));
+        }
         match cmd.continuation_shape() {
             ContinuationShape::Assignment => {
                 let (args, deprecated_without_colon) = self.parse_unit_as_assignment()?;
@@ -2358,12 +2443,25 @@ impl Parser {
                     }
                 }
 
-                // Check for timezone
-                self.try_consume_timezone(&mut dt_str)?;
+                if self.lexer.core_syntax && dt_str.matches(':').count() == 1 {
+                    dt_str.push_str(":00");
+                }
             }
         }
+        let mut zone = String::new();
+        if self.lexer.core_syntax {
+            self.try_consume_timezone(&mut zone)?;
+        } else if dt_str.contains(['T', 't']) {
+            self.try_consume_timezone(&mut dt_str)?;
+        }
 
-        if let Ok(dtv) = dt_str.parse::<crate::literals::DateTimeValue>() {
+        self.check_microseconds(&dt_str, start_span)?;
+        if let Ok(mut dtv) = dt_str.parse::<crate::literals::DateTimeValue>() {
+            if !zone.is_empty() {
+                dtv.timezone = Some(zone.parse().map_err(|e: String| {
+                    Error::parsing(e, self.make_source(start_span), None::<String>)
+                })?);
+            }
             return Ok(Value::Date(dtv));
         }
 
@@ -2372,6 +2470,21 @@ impl Parser {
             self.make_source(start_span),
             None::<String>,
         ))
+    }
+
+    fn check_microseconds(&self, text: &str, start_span: Span) -> Result<(), Error> {
+        if self.lexer.core_syntax
+            && text
+                .split_once('.')
+                .is_some_and(|(_, digits)| digits.bytes().skip(6).any(|b| b != b'0'))
+        {
+            return Err(Error::parsing(
+                "the seconds are not a whole number of microseconds",
+                self.make_source(start_span),
+                None::<String>,
+            ));
+        }
+        Ok(())
     }
 
     fn try_consume_timezone(&mut self, dt_str: &mut String) -> Result<(), Error> {
@@ -2447,6 +2560,7 @@ impl Parser {
         }
 
         // Try timezone
+        self.check_microseconds(&time_str, start_span)?;
         self.try_consume_timezone(&mut time_str)?;
 
         if let Ok(t) = time_str.parse::<TimeValue>() {

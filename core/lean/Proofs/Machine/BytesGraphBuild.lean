@@ -200,6 +200,54 @@ theorem requestPrefixes (cap : KnownCount W w L a) (req : RequestRep last W.ctx.
   unfold KnownCount at cap
   exact ⟨A,I.rep,sz.mono (by omega),I.ends_le⟩
 
+/-- Consultations with no declaration or no supplied value skip shape.
+A false shape returns before row_keys, independently of the open walk. -/
+def ShapeVisit (W : eval.query.world.World) (v : Consultation) :=
+  ∃ decl, W.ctx.member v.x.definition v.x.label = ok decl ∧
+    ∀ m id, decl = some m → v.x.supplied = some id → ∃ p b,
+      W.table.place v.x.place = ok p ∧
+      eval.given.shape_of_member W.ctx v.heap p.frame v.x.label m.ty id = ok b ∧
+      GlobalBytes.ShapeMember W.ctx v.heap p.frame v.x.label m.ty id b ∧
+      (b = true → ∃ keys h, row_keys W.ctx v.heap id = ok (keys,h))
+
+theorem shapeVisit {ps ends v} (env : CEnv nodes W w L base ps)
+    (issued : Consulted nodes W w L base cl a ends v) : ShapeVisit W v := by
+  have call := issued.call
+  unfold consults_rows at call
+  obtain ⟨flag,-,call⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨u,-,call⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨opt,member,call⟩ := (bind_eq_ok ..).mp call
+  refine ⟨opt,member,?_⟩
+  rintro m id rfl supplied
+  have V := vEnv_of_w env.wc env.wh env.rep.2.1
+  have decl := spec_at (given_member V.prog V.tables v.x.definition v.x.label) member
+  split at decl
+  · cases decl
+  rename_i D hd
+  split at decl
+  · cases decl
+  rename_i md hm
+  obtain ⟨mr,eq,rep⟩ := decl
+  cases Option.some.inj eq
+  have space := memberTypeSpace env.rep hd hm rep.2.1
+  simp only [supplied] at call
+  obtain ⟨p,atPlace,call⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨b,check,call⟩ := (bind_eq_ok ..).mp call
+  have val := issued.supplied
+  rw [supplied] at val
+  cases present : v.givenAt.supplied with
+  | none => rw [present] at val; exact val.elim
+  | some x =>
+    rw [present] at val
+    obtain ⟨k,req⟩ := issued.source x present
+    have cap := env.rep.2.2.2.2.1 k x req
+    refine ⟨p,b,atPlace,check,GlobalBytes.shapeMember
+      ⟨w.ctx,V.prog,V.rep,env.set.planned.haccepted.htyped.2.1⟩ issued.wf space val cap check,?_⟩
+    rintro rfl
+    simp only [↓reduceIte] at call
+    obtain ⟨⟨keys,h⟩,rows,-⟩ := (bind_eq_ok ..).mp call
+    exact ⟨keys,h,rows⟩
+
 /-- The issued calls, including both sides of the walked insertion.
 Copies at a row-loop prefix cover the extra site lookup on a fallback. -/
 structure ConsultBuffers (nodes : List ir.program.Node) (W : eval.query.world.World)
@@ -207,6 +255,7 @@ structure ConsultBuffers (nodes : List ir.program.Node) (W : eval.query.world.Wo
     (v : Consultation) : Prop where
   prior : IndexHistory first v.walked
   updated : IndexHistory first v.updated
+  shape : ShapeVisit W v
   rows : RowVisit nodes W w.ctx v
   sites : SiteVisit W w.ctx L ends v
   units : UnitVisit W w.ctx ends v
@@ -266,7 +315,7 @@ theorem consultStorage {ps first ends updated} (word : Usize.max = 2 ^ 64 - 1)
     have sz := issued.cells.trans cells
     have bytes := sameCellsBytes hx issued.wf sz small fit
     have mem := List.mem_of_getElem? issued.abstractGiven
-    refine ⟨.step v path issued ⟨prior,next,
+    refine ⟨.step v path issued ⟨prior,next,shapeVisit env issued,
       rowVisit word (env.mono issued.ext issued.wf) limits bytes mem issued.supplied issued.source,
       siteVisit word limits sites mem issued.site,unitVisit env sites rep issued,?_⟩,next⟩
     intro h more wf size id k hp

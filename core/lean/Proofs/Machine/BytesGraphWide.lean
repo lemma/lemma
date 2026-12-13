@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.MeasuresDimDecide
 public import Proofs.Machine.BytesNatural
 
 /-! Storage of the sparse dimensions computed for a unit. The fuel loop

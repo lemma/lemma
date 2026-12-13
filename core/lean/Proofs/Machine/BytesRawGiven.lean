@@ -18,6 +18,7 @@ def TopRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
   reads_top ctx h m sup id 0#usize = ok y ∧
   ∃ x rv b, ReqValRep ctx.request.values.val h id.val x ∧ x.cost + 64 ≤ 2^32 ∧
     ctx.request.values.val[id.val]? = some rv ∧ shape_top ctx h sup rv = ok b ∧
+    TypeSpace sup.ty ∧ ShapeTop ctx h sup rv b ∧
     if b then
       match sup.ty,rv with
       | .Elem e,_ => ElementRaw ctx h m sup e id x.cost y.1 y.2
@@ -28,7 +29,8 @@ def TopRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     else wrong ctx h sup = ok y
 
 theorem topRaw (H : AmHyps) {ctx h c L m es sup id Φ l T x y}
-    (env : StepEnvCore ctx h c L m es) (pd : PendingOk c (Memo.ofEntries es))
+    (env : StepEnvCore ctx h c L m es) (space : TypeSpace (sup : Sup).ty)
+    (pd : PendingOk c (Memo.ofEntries es))
     (mem : ∃ D md, c.prog.definitions[(Φ : Frame).instance.definition]? = some D ∧ D.member l = some md)
     (rep : SupRep ctx.program.exprs.nodes.val h sup Φ Φ.instance l T)
     (val : ReqValRep ctx.request.values.val h (id : Usize).val x) (dim : GvDimTy T)
@@ -41,7 +43,8 @@ theorem topRaw (H : AmHyps) {ctx h c L m es sup id Φ l T x y}
   have sz := sizeNodes_of_program env.1.1
   obtain ⟨rv,slot⟩ := gvr_reqval_get val
   obtain ⟨b,test,iff⟩ := shape ctx h c L m es sup id rv Φ Φ.instance l T x env mem rep slot val cap
-  refine ⟨call,x,rv,b,val,cap,slot,test,?_⟩
+  refine ⟨call,x,rv,b,val,cap,slot,test,space,
+    shapeTop ⟨c,F1.envParts env⟩ env.2.1.2.2.1 space val cap slot test,?_⟩
   unfold reads_top at call
   rw [gv_index_ok slot,bind_ok,test,bind_ok] at call
   split
@@ -193,7 +196,7 @@ theorem givenRaw {ctx h m p u fb y} (ready : QueryAStep.GivenReady ctx p h m u)
           gvClassifyGrow_proof gvSite_proof gvSealed_proof,
           gvPathReadGrow_proof gvPathSegments_proof gvApplication_proof,
           gvSizePlaces_proof,gvSuppliedOut_proof,gvFactorsDim_proof,Lists.gvRaise_proof,gvSizeSmall_proof⟩
-        exact topRaw H (gv_stepEnv_ext core ext wf1) pd ⟨D,decl,hd,hm⟩ sup val dim cap named
+        exact topRaw H (gv_stepEnv_ext core ext wf1) ty pd ⟨D,decl,hd,hm⟩ sup val dim cap named
           (by omega) small1 call
 
 end Lemma.Machine.GlobalBytes

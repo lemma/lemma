@@ -1,5 +1,7 @@
 module
-public import Proofs.Query.RustWorldRulesGivenAll
+public import Proofs.Query.RustSearchLoop
+public import Proofs.Heap.Copy
+public import Proofs.TypeSound.F_Read
 public import Proofs.Machine.BytesCapacity
 
 /-! A member type is copied into the shape probe, and again into a

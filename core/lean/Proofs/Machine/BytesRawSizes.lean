@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.BytesRawFactor
+public import Proofs.Machine.BytesShapeUnits
 
 /-! The terminal edge of the supplied factor loop. The outcome gather
 can suspend after both name vectors and all the size places were built. -/
@@ -51,45 +52,12 @@ theorem namePath {fs : Slice eval.request.ReqFactor} {v w} (le : fs.val.length �
     rw [eq]
     exact room
 
-abbrev strictBody (os : Slice eval.outcome.Outcome) (z : RawCursor Usize) :=
-  eval.outcomes.strict_loop.body os z.1 z.2
-
-def ValuePath (os : Slice eval.outcome.Outcome) (vs : alloc.vec.Vec Usize) :=
-  CountedPushPath (strictBody os) os.val.length idBytes (alloc.vec.Vec.new _) vs
-
-theorem valuePath {h os vs hv} (size : (os : Slice eval.outcome.Outcome).val.length ≤ 2^30)
-    (call : eval.outcomes.strict h os = ok (.Values vs,hv)) : ValuePath os vs := by
-  unfold eval.outcomes.strict at call
-  obtain ⟨b,-,call⟩ := (bind_eq_ok ..).mp call
-  split at call
-  · obtain ⟨xs,run,call⟩ := (bind_eq_ok ..).mp call
-    cases Result.ok_injective call
-    refine pushPathOf (by simpa using size) (by decide) run ?_
-    intro u i r body
-    dsimp only [strictBody,eval.outcomes.strict_loop.body] at body
-    split at body
-    · obtain ⟨o,-,body⟩ := (bind_eq_ok ..).mp body
-      cases o with
-      | Violation => simp at body
-      | Val =>
-        obtain ⟨y,push,body⟩ := (bind_eq_ok ..).mp body
-        obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
-        cases Result.ok_injective body
-        exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push⟩
-    · cases Result.ok_injective body
-      exact ⟨by scalar_tac,rfl⟩
-  obtain ⟨⟨opt,h1⟩,-,call⟩ := (bind_eq_ok ..).mp call
-  cases opt <;> simp [Std.uncurry_apply_pair] at call
-
-abbrev measureBody (fs : Slice eval.request.ReqFactor) (z : RawCursor (Usize × I64)) :=
-  measure_exponents_loop.body fs z.1 z.2
-
 def AmountValues (ctx : eval.context.Ctx) (fs : Slice eval.request.ReqFactor) (os : OutcomeVec)
     (vs : alloc.vec.Vec Usize) :=
   ValuePath os.deref vs ∧ ∃ pairs dim tail,
     measure_exponents fs = ok pairs ∧
     CountedPushPath (measureBody fs) fs.val.length 16 (alloc.vec.Vec.new _) pairs ∧
-    ctx.factors_dimension_narrow pairs.deref = ok dim ∧
+    ctx.factors_dimension_narrow pairs.deref = ok dim ∧ NarrowPath ctx pairs.deref dim ∧
     eval.copies.copy_tail vs.deref fs.len = ok tail ∧ tail.val = vs.val.drop fs.val.length ∧
     GraphRoom tail.val.length idBytes
 
@@ -109,7 +77,7 @@ def AmountSizes (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.
       eval.outcomes.strict h1 all.deref = ok (strict,h2) ∧
       ∀ vs, strict = .Values vs → AmountValues ctx fs all vs
 
-theorem amountSizes {ctx h m sup n fs v os s hv}
+theorem amountSizes {ctx h m sup n fs v os s hv} (env : DimensionEnv ctx)
     (size : (fs : Slice eval.request.ReqFactor).val.length ≤ 2^28)
     (len : (os : OutcomeVec).val.length = fs.val.length)
     (total : (v : ReadVec).val.length + fs.val.length ≤ 2^32)
@@ -146,17 +114,9 @@ theorem amountSizes {ctx h m sup n fs v os s hv}
     obtain ⟨tail,copy,-⟩ := (bind_eq_ok ..).mp call
     have suffix := spec_at (ga_copy_tail vs.deref fs.len (by simp; omega)) copy
     simp only [deref_val,Slice.len_val] at suffix
-    refine ⟨values,pairs,dim,tail,measure,pushPathOf (by simp; omega) (by decide) measure ?_,
-      narrow,copy,suffix,rawRoom (by rw [suffix,List.length_drop]; omega) (by decide)⟩
-    intro u i r body
-    dsimp only [measureBody,measure_exponents_loop.body] at body
-    split at body
-    · obtain ⟨f,-,body⟩ := (bind_eq_ok ..).mp body
-      obtain ⟨y,push,body⟩ := (bind_eq_ok ..).mp body
-      obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
-      cases Result.ok_injective body
-      exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push⟩
-    · cases Result.ok_injective body
-      exact ⟨by scalar_tac,rfl⟩
+    have measured := measurePairs size measure
+    have le : pairs.deref.val.length ≤ 2^28 := by simpa [measured.2.1] using size
+    exact ⟨values,pairs,dim,tail,measure,measured,narrow,narrowPath env le narrow,copy,suffix,
+      rawRoom (by rw [suffix,List.length_drop]; omega) (by decide)⟩
 
 end Lemma.Machine.GlobalBytes

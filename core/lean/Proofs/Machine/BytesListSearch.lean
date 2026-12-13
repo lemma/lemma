@@ -53,7 +53,7 @@ theorem mapRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap)
     intro n slot
     rw [(place.2.parts_rep slot).length_eq]
     simp [Expr.parts]
-  refine passRun word plan E prem (visitOther source place.2 (by simp)) ?_ count budget call
+  refine passRun word plan E prem (visitOther (visitDimensions E) source place.2 (by simp)) ?_ count budget call
   intro M rs o hs
   rw [map_read_eq hs]
   exact show 1 ≤ Lemma.Bytes.readsCap by decide
@@ -110,7 +110,7 @@ theorem valuesRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomC
     rw [(place.2.parts_rep slot).length_eq]
     rcases kind with rfl | ⟨dir,rfl⟩ | ⟨ty,rfl⟩ | rfl <;> simp [Expr.parts]
   exact prefixRun (look := ⟨ctx,rr,limit⟩) word H1 C leaves
-    (visitOther source place.2 (by
+    (visitOther (visitDimensions E) source place.2 (by
       rcases kind with rfl | ⟨dir,rfl⟩ | ⟨ty,rfl⟩ | rfl <;> simp)) space
     (given.trans (limitsFit plan).places) dom (by exact fixed.symm) seed
     (by change (L.fixedL.map (·.place)).Nodup; rw [logical]; simp [ewF])

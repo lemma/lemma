@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesShape
 public import Proofs.Machine.BytesRawAmount
 
 /-! The two endpoints are separate calls. In particular, keep the left
@@ -25,6 +26,7 @@ theorem readCap {ctx h c es Φ I l Tm T x s hv}
 def LeafRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo) (sup : Sup)
     (e : ir.syntax.Elem) (id : Usize) (cost : Nat) (s : eval.outcome.Stepped) (hv : eval.heap.Heap) :=
   reads_leaf ctx h m sup e id = ok (s,hv) ∧ ReadCap cost s ∧
+  (∃ rv b, ctx.request.values.val[id.val]? = some rv ∧ ShapeLeaf ctx h sup e rv b) ∧
   ∀ n fs, ctx.request.values.val[id.val]? = some (.Amount n fs) →
     shape_leaf ctx h sup e (.Amount n fs) = ok true →
     reads_amount ctx h m sup n fs.deref = ok (s,hv) ∧ AmountRaw ctx h m sup n fs.deref (s,hv)
@@ -55,7 +57,12 @@ theorem leafRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : PendingOk 
   have sound : RsfSoundC ctx h c es Φ Φ.instance l T (.elem E) x s hv :=
     (leaf ctx h c L m es sup e id Φ Φ.instance l T E x env pd sz mem rep el nr val cap named room small).1
       s hv call
-  refine ⟨⟨call,readCap cap sound,?_⟩,sound⟩
+  refine ⟨⟨call,readCap cap sound,?_,?_⟩,sound⟩
+  · unfold reads_leaf at call
+    obtain ⟨rv,idx,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨b,check,-⟩ := (bind_eq_ok ..).mp call
+    have get := QueryCanon.vec_index_eq_ok idx
+    exact ⟨rv,b,get,shapeLeaf ⟨c,F1.envParts env⟩ env.2.1.2.2.1 val cap get check⟩
   intro n fs slot test
   obtain ⟨b,eq,shape⟩ := supplyLeafShape ctx h c L m es sup e id _ Φ Φ.instance l T E x env
     mem rep el nr slot val cap
@@ -80,6 +87,7 @@ theorem leafRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : PendingOk 
 
 def RangeRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     (sup : Sup) (r : ir.syntax.RangeOf) (id : Usize) (cost : Nat) (y : SupplyResult) : Prop :=
+  (∃ rv b, ctx.request.values.val[id.val]? = some rv ∧ ShapeElement ctx h sup (.Range r) rv b) ∧
   ∀ rv, ctx.request.values.val[id.val]? = some rv → shape_elem ctx h sup (.Range r) rv = ok true →
     ∃ a b en x z left h1, rv = .Range a b ∧ range_end_elem r = ok en ∧ x+z ≤ cost ∧
       LeafRaw ctx h m sup en a x left h1 ∧
@@ -126,6 +134,13 @@ theorem elementRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : Pending
   obtain ⟨rr,rfl⟩ := range
   cases e with
   | Range r =>
+    refine ⟨?_,?_⟩
+    · dsimp only [reads_elem] at call
+      obtain ⟨rv,idx,call⟩ := (bind_eq_ok ..).mp call
+      obtain ⟨b,check,-⟩ := (bind_eq_ok ..).mp call
+      have get := QueryCanon.vec_index_eq_ok idx
+      exact ⟨rv,b,get,shapeElement ⟨c,F1.envParts env⟩ env.2.1.2.2.1
+        (elementSpace el) val cap get check⟩
     intro rv slot test
     obtain ⟨b,eq,shape⟩ := supplyElemShape ctx h c L m es sup (.Range r) id rv Φ Φ.instance
       l T (.range rr) x env mem rep el slot val cap

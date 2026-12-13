@@ -48,13 +48,7 @@ theorem amountRaw (H : AmHyps) (A : AmIn) (valid : AmOk A) {y}
     AmountRaw A.ctx A.heap0 A.memo A.s A.n A.fs y := by
   have cap : A.cost + 64 ≤ 2^32 := valid.hcost
   rw [A.cost_eq] at cap
-  have width : A.fs.val.length ≤ 2^28 := by
-    have low := ga_sum_take_le A.fl (fun _ => 24) (fun f => 8*(f.1.length+3))
-      (fun f _ => by omega) A.fl.length
-    simp [List.map_const'] at low
-    unfold AmIn.fsum at cap
-    rw [valid.len_eq]
-    omega
+  have width := factorLimit valid.hF valid.hcost
   have start : AmState A A.heap0 (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0 [] [] :=
     ⟨by simp,heapExtends_refl _,valid.hE.2.1.2.2.1,valid.hcs,by simp [AmIn.growth],
       .nil,.nil,by simp; exact .nil,fun _ _ => grow_refl _ _ _⟩
@@ -119,6 +113,6 @@ theorem amountRaw (H : AmHyps) (A : AmIn) (valid : AmOk A) {y}
   rw [ite_eq_right (by omega)]
   obtain ⟨result,finish,rfl⟩ := (am_end_ok _ _ _ _ _ _ _ _ _ last.ge).2 r body
   obtain ⟨s,hv⟩ := result
-  exact ⟨⟨paid,last.le,_,rfl,finish,amountSizes width (count.trans last) (by omega) finish⟩,True.intro⟩
+  exact ⟨⟨paid,last.le,_,rfl,finish,amountSizes ⟨A.c,F1.envParts valid.hE⟩ width (count.trans last) (by omega) finish⟩,True.intro⟩
 
 end Lemma.Machine.GlobalBytes

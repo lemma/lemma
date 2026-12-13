@@ -1,5 +1,6 @@
 module
 public import Proofs.Query.KeyWalk
+public import Proofs.Query.RustWorldRulesGivenAll
 public import Proofs.Query.GivenTypeSpace
 
 /-! A unit result has a shorter lifetime than the accumulating read set.
@@ -72,6 +73,7 @@ def RequestTrace (unit : UnitCheck) (check : IdSet → Prop) (W : RawWorld) (h :
     (a : eval.query.world.GivenAt) (ty : ir.syntax.Ty) (rv : Usize) (d : IdSet) (q : UnitBatch) : Prop :=
   ∃ b fs, eval.given.shape_of_member W.ctx h a.frame a.l ty rv = ok b ∧
     eval.copies.copy_ty ty = ok ty ∧
+    Machine.GlobalBytes.ShapeMember W.ctx h a.frame a.l ty rv b ∧
     (if b then eval.query.world.named W.ctx rv = ok fs ∧ NamedWork W.ctx rv fs
      else fs = alloc.vec.Vec.new _) ∧ Machine.GraphRoom fs.val.length 24 ∧
     W.unit_reads_all h fs.deref d = ok q ∧ UnitHistory unit check fs.deref (W,h,d,0#usize) q

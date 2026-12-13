@@ -86,7 +86,7 @@ theorem secondRaw {base y} (item : ItemProof ctx h m (gvrSup f i d lb e) e items
   rintro ⟨heap,v,os,j⟩ ⟨st,le,len,eq⟩ r body
   dsimp only at st le len eq
   have total := len.trans ((gvr_costs_take_le xs _).trans cap)
-  have room := requestRoom total (show placeBytes ≤ 16 by decide)
+  have room := requestRoom total (show placeBytes ≤ 40 by decide)
   have out := rawRoom (eq.le.trans (le.trans size)) (show outcomeBytes ≤ 16 by decide)
   dsimp only [secondBody,reads_top_loop0_loop0.body,gvrSup] at body
   split at body

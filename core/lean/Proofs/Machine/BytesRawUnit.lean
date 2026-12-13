@@ -1,5 +1,7 @@
 module
-public import Proofs.Machine.BytesRawGather
+public import Proofs.Machine.BytesDimension
+public import Proofs.Steps.GivenAmountLoops
+public import Proofs.Steps.GrowWalk
 
 /-! The two gathers in step_unit. The first can discard four parallel
 factor buffers. The second can also discard the whole first gather and
@@ -125,6 +127,44 @@ theorem unitOutcomePath {extra os all : alloc.vec.Vec eval.outcome.Outcome}
   · cases Result.ok_injective body
     exact ⟨by scalar_tac,rfl⟩
 
+abbrev strictBody (os : Slice eval.outcome.Outcome) (z : RawCursor Usize) :=
+  eval.outcomes.strict_loop.body os z.1 z.2
+
+def ValuePath (os : Slice eval.outcome.Outcome) (vs : alloc.vec.Vec Usize) :=
+  CountedPushPath (strictBody os) os.val.length idBytes (alloc.vec.Vec.new _) vs
+
+theorem valuePath {h os vs hv} (size : (os : Slice eval.outcome.Outcome).val.length ≤ 2^30)
+    (call : eval.outcomes.strict h os = ok (.Values vs,hv)) : ValuePath os vs := by
+  unfold eval.outcomes.strict at call
+  obtain ⟨b,-,call⟩ := (bind_eq_ok ..).mp call
+  split at call
+  · obtain ⟨xs,run,call⟩ := (bind_eq_ok ..).mp call
+    cases Result.ok_injective call
+    refine pushPathOf (by simpa using size) (by decide) run ?_
+    intro u i r body
+    dsimp only [strictBody,eval.outcomes.strict_loop.body] at body
+    split at body
+    · obtain ⟨o,-,body⟩ := (bind_eq_ok ..).mp body
+      cases o with
+      | Violation => simp at body
+      | Val =>
+        obtain ⟨y,push,body⟩ := (bind_eq_ok ..).mp body
+        obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
+        cases Result.ok_injective body
+        exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push⟩
+    · cases Result.ok_injective body
+      exact ⟨by scalar_tac,rfl⟩
+  obtain ⟨⟨opt,h1⟩,-,call⟩ := (bind_eq_ok ..).mp call
+  cases opt <;> simp [Std.uncurry_apply_pair] at call
+
+def UnitFinish (ctx : eval.context.Ctx) (h : eval.heap.Heap) (me : Narrow)
+    (all : alloc.vec.Vec eval.outcome.Outcome) (n : Usize) :=
+  ∃ result hv, eval.outcomes.strict h all.deref = ok (result,hv) ∧
+    ∀ vs, result = .Values vs → ValuePath all.deref vs ∧ ∃ dim tail,
+      ctx.factors_dimension_narrow me.deref = ok dim ∧ NarrowPath ctx me.deref dim ∧
+      eval.copies.copy_tail vs.deref n = ok tail ∧ tail.val = vs.val.drop n.val ∧
+      GraphRoom tail.val.length idBytes
+
 def UnitRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     (p : eval.outcome.Place) (fs : Slice ir.program.Factor) (s : eval.outcome.Stepped) :=
   ∃ e n x me ps g,
@@ -145,15 +185,17 @@ def UnitRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
         eval.steps.step_unit_loop1 ps sizes 0#usize = ok reads ∧
         CountedPushPath (unitReadBody sizes) sizes.val.length placeBytes ps reads ∧
         eval.steps.step_unit_loop2 extra os 0#usize = ok all ∧
-        CountedPushPath (unitOutcomeBody extra) extra.val.length outcomeBytes os all
+        CountedPushPath (unitOutcomeBody extra) extra.val.length outcomeBytes os all ∧
+        UnitFinish ctx hv me all fs.len
 
-theorem unitRaw {ctx h m p fs s hv} (size : (fs : Slice ir.program.Factor).val.length ≤ 2^28)
+theorem unitRaw {ctx h m p fs s hv} (env : DimensionEnv ctx)
+    (size : (fs : Slice ir.program.Factor).val.length ≤ 2^28)
     (call : eval.steps.step_unit ctx h m p fs = ok (s,hv)) : UnitRaw ctx h m p fs s := by
   unfold eval.steps.step_unit at call
   obtain ⟨⟨e,n,x,me⟩,start,call⟩ := (bind_eq_ok ..).mp call
   have factors := factorPath size start
-  obtain ⟨a,b,-⟩ := factors.2
-  dsimp only at a b
+  obtain ⟨a,b,-,width,-⟩ := factors.2
+  dsimp only at a b width
   simp only [Std.uncurry_apply_pair] at call
   obtain ⟨ps,make,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨g,read,call⟩ := (bind_eq_ok ..).mp call
@@ -177,9 +219,11 @@ theorem unitRaw {ctx h m p fs s hv} (size : (fs : Slice ir.program.Factor).val.l
     | Got extra =>
       have extraLen : extra.val.length = sizes.val.length := by simpa using second.2.1
       obtain ⟨reads,one,call⟩ := (bind_eq_ok ..).mp call
-      obtain ⟨all,two,-⟩ := (bind_eq_ok ..).mp call
+      obtain ⟨all,two,call⟩ := (bind_eq_ok ..).mp call
+      obtain ⟨⟨result,h2⟩,test,call⟩ := (bind_eq_ok ..).mp call
+      have pushes := unitOutcomePath (extra := extra) (os := os) (by omega) two
       refine ⟨reads,all,one,pushPathOf (by omega) (by decide) one ?_,two,
-        unitOutcomePath (by omega) two⟩
+        pushes,result,h2,test,?_⟩
       · intro u i r body
         dsimp only [unitReadBody,eval.steps.step_unit_loop1.body] at body
         split at body
@@ -190,5 +234,16 @@ theorem unitRaw {ctx h m p fs s hv} (size : (fs : Slice ir.program.Factor).val.l
           exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push⟩
         · cases Result.ok_injective body
           exact ⟨by scalar_tac,rfl⟩
+      rintro vs rfl
+      have count := pushes.2.1
+      have values := valuePath (by simpa using (show all.val.length ≤ 2^30 by omega)) test
+      have full : vs.val.length = all.val.length := by simpa using values.2.1
+      simp only [Std.uncurry_apply_pair] at call
+      obtain ⟨dim,narrow,call⟩ := (bind_eq_ok ..).mp call
+      obtain ⟨tail,copy,-⟩ := (bind_eq_ok ..).mp call
+      have suffix := spec_at (ga_copy_tail vs.deref fs.len (by simp; omega)) copy
+      simp only [deref_val,Slice.len_val] at suffix
+      exact ⟨values,dim,tail,narrow,narrowPath env (by simpa [width] using size) narrow,copy,
+        suffix,rawRoom (by rw [suffix,List.length_drop]; omega) (by decide)⟩
 
 end Lemma.Machine.GlobalBytes

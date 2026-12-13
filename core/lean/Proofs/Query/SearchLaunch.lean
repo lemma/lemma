@@ -85,16 +85,20 @@ def GivenReady (ctx : eval.context.Ctx) (p : eval.outcome.Place) (h : eval.heap.
   ∃ c LL es Φ l, StepEnv ctx h c LL m es ∧ PendingOk c (Memo.ofEntries es) ∧
     FrameRep ctx.program.exprs.nodes.val h p.frame.val Φ ∧ NatRep u l
 
+theorem visitDimensions {w A LL ctx heap depths limit rr gs R}
+    (E : AStepEnv w A LL ctx heap depths limit rr gs R) : Machine.GlobalBytes.DimensionEnv ctx :=
+  ⟨w.ctx,E.hC.1,E.hR.1,E.H.setup.planned.haccepted.htyped.2.1⟩
+
 def VisitSite (ctx : eval.context.Ctx) (p : eval.outcome.Place) (L : LoopEnv) (lim : Nat) : Prop :=
-  RawSite ctx p ∧ ∀ u fb, ctx.program.exprs.nodes.val[p.expr.val]? = some (.Given u fb) →
+  RawSite ctx p ∧ Machine.GlobalBytes.DimensionEnv ctx ∧ ∀ u fb, ctx.program.exprs.nodes.val[p.expr.val]? = some (.Given u fb) →
     ∀ fs h m, Reach L.K fs → HeapExtends L.heap0 h → WfHeap L.nodes h → CellsSmall h →
       h.cells.val.length ≤ lim → MemoEntriesRep L.nodes h m (nodeEntries L.fixedL fs) →
       ((nodeEntries L.fixedL fs).map (·.place)).Nodup → GivenReady ctx p h m u
 
-theorem visitOther {ctx p L lim x} (raw : RawSite ctx p)
+theorem visitOther {ctx p L lim x} (dims : Machine.GlobalBytes.DimensionEnv ctx) (raw : RawSite ctx p)
     (expr : ExprRep ctx.program.exprs.nodes.val p.expr.val x)
     (other : ∀ l fb, x ≠ .given l fb) : VisitSite ctx p L lim := by
-  refine ⟨raw,?_⟩
+  refine ⟨raw,dims,?_⟩
   intro u fb slot
   rcases QueryWorld.given_node expr with ⟨_,_,l,f,_,eq,_⟩ | ⟨n,node,ne,-⟩
   · exact (other l f eq).elim

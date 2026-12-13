@@ -424,6 +424,9 @@ theorem request_reads_L {L : Limits} {Dr : Place → Nat} (hf : UnivFits P A N U
   have hca := hc.agree
   unfold eval.query.world.World.request_reads
   step with with_call (shape_of_member_spec hrep hδ hset hca hH hw hreq hfr hD hm hT hRV hcost) as ⟨b,shape, hb⟩
+  have checked := Machine.GlobalBytes.shapeMember
+    ⟨w.ctx,hca.prog,hrep.1,hset.planned.haccepted.htyped.2.1⟩ hw
+    (memberTypeSpace hrep hD hm hT) hRV hcost shape
   cases b with
   | false =>
     have hns : ¬ Shape w.ctx Φ.instance.definition l.val m.ty RV := fun h => by
@@ -433,7 +436,7 @@ theorem request_reads_L {L : Limits} {Dr : Place → Nat} (hf : UnivFits P A N U
       (alloc.vec.Vec.deref (alloc.vec.Vec.new (Usize × Usize × Usize))) (Fs := [])
       (by simp [alloc.vec.Vec.deref, alloc.vec.Vec.new]) (by simp) hS0 hroom)) ?_
     rintro q ⟨batch,path,hcs', ps', quiet, slots, hS, hl, hok, herr⟩
-    refine ⟨fun plan => ⟨false,alloc.vec.Vec.new _,shape,copy_ty_ok ty,rfl,
+    refine ⟨fun plan => ⟨false,alloc.vec.Vec.new _,shape,copy_ty_ok ty,checked,rfl,
       Machine.graphRoom (by unfold VecFits; decide) (by decide),batch,path plan⟩,
       hcs', ps', (fun _ => quiet rfl), (fun p mem => .inl (quiet rfl ▸ mem)), hS, hl, fun h => placesOf_iff (hok h) (fun σ => ?_), fun e he => ?_⟩
     · simp only [List.not_mem_nil, false_and, exists_false, or_false, ReqRead]
@@ -453,7 +456,7 @@ theorem request_reads_L {L : Limits} {Dr : Place → Nat} (hf : UnivFits P A N U
       (fun f hf => ⟨⟨shape_names_no_zero hS (hnm f hf), shape_names_sizeNode hc hS (hnm f hf)⟩,
         hNC hS f (hnm f hf)⟩) hS0 hroom)) ?_
     rintro q ⟨batch,path,hcs', ps', quiet, slots, hSt, hl, hok, herr⟩
-    refine ⟨fun plan => ⟨true,fs,shape,copy_ty_ok ty,⟨names,work⟩,namedRoom hlen hcost,batch,path plan⟩,
+    refine ⟨fun plan => ⟨true,fs,shape,copy_ty_ok ty,checked,⟨names,work⟩,namedRoom hlen hcost,batch,path plan⟩,
       hcs', ps', (fun hn => quiet (List.eq_nil_iff_forall_not_mem.mpr fun f hf => hn hS f (hnm f hf))),
       (fun p mem => (slots p mem).imp_right fun ⟨f,hf,slot⟩ => ⟨hS,f,hnm f hf,slot⟩), hSt, hl, fun h => placesOf_iff (hok h) (fun σ => ?_), fun e he => ?_⟩
     · simp only [ReqRead]

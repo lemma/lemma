@@ -36,7 +36,7 @@ def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
   | _ => eval.steps.step ctx h m p 0#usize = ok (s,hv)
 
 set_option maxHeartbeats 600000 in
-theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p)
+theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : DimensionEnv ctx)
     (call : eval.steps.step ctx h m p 0#usize = ok (s,hv))
     (ready : ∀ u fb, ctx.program.exprs.nodes.val[p.expr.val]? = some (.Given u fb) →
       QueryAStep.GivenReady ctx p h m u) : RawWork ctx h m p s hv := by
@@ -47,7 +47,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p)
   have size := site n slot
   refine ⟨n,slot,size,?_⟩
   cases n with
-  | Unit fs => exact unitRaw (by simpa [nodeParts] using size) call
+  | Unit fs => exact unitRaw dims (by simpa [nodeParts] using size) call
   | Choose d bs ty =>
     obtain ⟨y,choose,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call

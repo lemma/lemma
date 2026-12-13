@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesShapeTop
 public import Proofs.Machine.History
 public import Proofs.Query.SupplySpace
 public import Proofs.Query.RustWorldRulesPrem
@@ -751,6 +752,7 @@ def ProbeTrace (W : eval.query.world.World) (h : eval.heap.Heap) (frame l : Usiz
         | none => q.1 = false
         | some rv => ∃ shaped, eval.given.shape_of_member W.ctx q.2.2 frame l ty rv = ok shaped ∧
           eval.copies.copy_ty ty = ok ty ∧
+          Machine.GlobalBytes.ShapeMember W.ctx q.2.2 frame l ty rv shaped ∧
           match shaped with
           | false => q.1 = false
           | true => ∃ fs, eval.query.world.named W.ctx rv = ok fs ∧ NamedWork W.ctx rv fs ∧
@@ -854,12 +856,14 @@ theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : B
         exact hiff
       refine spec_bind (with_call hsh) ?_
       rintro b1 ⟨shape,hb1⟩
+      have work := Machine.GlobalBytes.shapeMember ⟨w.ctx,F1.envParts hE⟩ hst2.2.1
+        (memberTypeSpace hrep hD hm hT) hRV hcost shape
       cases b1 with
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
         rw [spec_ok]
         refine ⟨fun cap => ⟨false,heap1,scan cap,.inr ⟨rfl,i,path,key,some v,fi,ip,hpush,lookup,
-          false,shape,gvCopyTy_proof ty,rfl⟩⟩,rfl, hg2, hcs2, iff_of_false (by simp) ?_, hcl2, growth, j, gv_pathRep_ext hst2.1 held⟩
+          false,shape,gvCopyTy_proof ty,work,rfl⟩⟩,rfl, hg2, hcs2, iff_of_false (by simp) ?_, hcl2, growth, j, gv_pathRep_ext hst2.1 held⟩
         rintro (h | ⟨rv, f, hr, hS, -⟩)
         · exact hns h
         · rw [hrv rv hr] at hS
@@ -874,7 +878,7 @@ theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : B
         step with with_call (unsettled_loop_spec hE hcs2 (by omega) fs hfs) as ⟨heap3, pend, loopCall, h3, hpend⟩
         subst heap3
         refine ⟨fun cap => ⟨false,heap1,scan cap,.inr ⟨rfl,i,path,key,some v,fi,ip,hpush,lookup,
-          true,shape,gvCopyTy_proof ty,fs,named,history,loopCall,pathCopies hst2.2.1 cap,hfs⟩⟩,
+          true,shape,gvCopyTy_proof ty,work,fs,named,history,loopCall,pathCopies hst2.2.1 cap,hfs⟩⟩,
           hg2, hcs2, ?_, hcl2, growth, j, gv_pathRep_ext hst2.1 held⟩
         rw [hpend]
         constructor

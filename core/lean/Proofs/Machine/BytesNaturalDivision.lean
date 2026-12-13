@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesGraphSites
 public import Proofs.Machine.BytesNatural
 
 /-! Division scratch. Scaling can grow the dividend by one limb before

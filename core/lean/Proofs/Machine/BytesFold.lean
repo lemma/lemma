@@ -215,7 +215,8 @@ theorem foldSearch (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomC
   subst a
   exact ⟨values,hv,dv,more,call,searchRun (look := ⟨ctx,rr,limit⟩) word H
     (uniform_searchCharge _ _ _) (rawLeaves F.hR F.hx (.inr (folded_of_operands F.hfo)))
-    (visitOther (rawSite F.hR F.hx F.hp.2) F.hp.2 (by
+    (visitOther ⟨w.ctx,F.hC.1,F.hR.1,F.hH.setup.planned.haccepted.htyped.2.1⟩
+      (rawSite F.hR F.hx F.hp.2) F.hp.2 (by
       intro l f eq
       have folded := folded_of_operands F.hfo
       rw [eq] at folded

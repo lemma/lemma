@@ -1,6 +1,6 @@
 module
 public import Proofs.Machine.History
-public import Proofs.Machine.BytesGraphSites
+public import Proofs.Machine.BytesGraphLimit
 
 /-! Raw limb allocations, before removal of high zeros. A carry is
 appended even when zero. A product grows once per left input limb. -/
@@ -162,8 +162,7 @@ theorem productHistory (a b : Slice U32) (z : Digits) (hz : z.val.length = b.val
       obtain ⟨r,push,val⟩ := spec_imp_exists (with_spec work carry (by omega))
       have size : r.val.length = work.val.length + 1 := by simp [val]
       rw [HeapSpec.slice_index_ok get,bind_ok,add,bind_ok]
-      step with (QueryWorld.spec_eq_ok push) as ⟨out,eq⟩
-      subst out
+      simp only [Std.uncurry_apply_pair,push,bind_ok]
       step as ⟨j,hj⟩
       refine ⟨⟨hl,fit,_,work,carry,get,add,len,graphRoomOf (by omega) (by decide),push,size⟩,?_⟩
       scalar_tac

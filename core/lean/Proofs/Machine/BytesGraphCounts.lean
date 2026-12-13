@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesGraphLimit
 public import Proofs.Machine.BytesGraphPaths
 
 /-! A common high water bound for the graph builders, before pruning. -/
@@ -69,9 +70,6 @@ theorem terminalGivens : a.givens.length ≤ a.nodes * Dc c.prog A L.rows := by
   have bound := Finset.card_le_card sub
   rw [List.toFinset_card_of_nodup inv.gone,List.length_map,Finset.card_product,Finset.card_range] at bound
   exact bound.trans (Nat.mul_le_mul_left _ places)
-
-/-- Leaves room for doubling even the 40-byte returned edge vector. -/
-def graphLimit : Nat := 2 ^ 61 / 21
 
 omit hs ht he inv sem in
 /-- Charge the quadratic terms together with the route slots. In particular

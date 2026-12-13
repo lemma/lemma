@@ -89,7 +89,7 @@ theorem atWrites {ctx m segs z r} (size : (segs : alloc.vec.Vec eval.heap.Seg).v
   obtain ⟨h,a,p,v,i⟩ := z
   obtain ⟨len,le⟩ := bound
   dsimp only at len le
-  have room := requestRoom (len.trans (le.trans size)) (show placeBytes ≤ 16 by decide)
+  have room := requestRoom (len.trans (le.trans size)) (show placeBytes ≤ 40 by decide)
   dsimp only [AtWrites]
   dsimp only [atBody,instance_at_loop0.body] at body
   split at body

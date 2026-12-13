@@ -12,9 +12,6 @@ open Lemma.Link.QueryGraph Lemma.Link.QueryGraphKnown Lemma.eval.query.graph Lem
 
 namespace Lemma.Machine
 
-theorem graphFit {n width} (count : n ≤ graphLimit) (small : width ≤ 40) : VecFits n width :=
-  VecFits.mono (show VecFits graphLimit 40 by unfold VecFits; decide) count small
-
 /-- Old slots, new slots and entries at every insert, including a lookup
 hit that retained an earlier allocation. -/
 structure GraphIndex (t : KeyTable) : Prop where

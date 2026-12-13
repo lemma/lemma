@@ -218,7 +218,7 @@ theorem dispatch_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : 
         E.hR E.hδ B.hLim E.hA E.hg good (searchStep_searched hk) B.hcost B.hCost B.hCostN B.hOb)
       refine .search ⟨n,m,L,b,_,hb,slot,kind,H,uniform_searchCharge _ _ _,.inl rfl,rfl,rfl,
         rfl,rfl,E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves E.hR B.hx (.inl hk),
-        ⟨rawSite E.hR B.hx hp.2,?_⟩,?_⟩
+        ⟨rawSite E.hR B.hx hp.2,visitDimensions E,?_⟩,?_⟩
       · intro u fb pos fs h memo reach ext wf small lim entries nd
         rcases QueryWorld.given_node hp.2 with ⟨v,j,l,f,node,eq,label,-⟩ | ⟨n,node,ne,-⟩
         · cases Option.some.inj (node.symm.trans pos)

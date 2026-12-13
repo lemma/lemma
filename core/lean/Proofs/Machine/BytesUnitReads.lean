@@ -70,8 +70,8 @@ theorem readTraceStorage (word : Usize.max = 2^64-1) {W h a ty sup d el q}
     ReadTrace UnitStorage Retained PaidCopy W h a ty sup d el q := by
   cases sup with
   | some rv =>
-    obtain ⟨same,r,call,⟨b,fs,shape,copy,named,fit,batch,path⟩,eq⟩ := trace
-    exact ⟨same,r,call,⟨b,fs,shape,copy,named,fit,batch,unitHistory word path prior⟩,eq⟩
+    obtain ⟨same,r,call,⟨b,fs,shape,copy,checked,named,fit,batch,path⟩,eq⟩ := trace
+    exact ⟨same,r,call,⟨b,fs,shape,copy,checked,named,fit,batch,unitHistory word path prior⟩,eq⟩
   | none =>
     obtain ⟨same,r,call,work,eq⟩ := trace
     refine ⟨same,r,call,?_,eq⟩

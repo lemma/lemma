@@ -17,9 +17,6 @@ variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   {W : eval.query.world.World} {w : World} {L : Limits} {ps : List Place}
   {a : AClosed} {ends : Ends}
 
-theorem graphRoomOf {n width} (le : n ≤ graphLimit) (small : width ≤ 40) : GraphRoom n width :=
-  graphRoom (graphFit le small) small
-
 abbrev SiteEdges := alloc.vec.Vec (alloc.vec.Vec (eval.heap.Seg × Usize))
 
 structure SiteStorage (W : eval.query.world.World) (edges : SiteEdges) : Prop where

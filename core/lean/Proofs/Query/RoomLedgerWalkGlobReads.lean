@@ -330,6 +330,8 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
       obtain ⟨ob1, localLedger⟩ := hS1.wl.1
       have hl1 : WorldLedger W.ctx.program.exprs.nodes.val Λ.P Λ.A Λ.N (Λ.U.current T) Λ.heapB heap1 W w wid ps T rs ob1 ps.toFinset :=
         ⟨localLedger.rep,{localLedger.ledger with},localLedger.mat,localLedger.fams⟩
+      have placed := Machine.GlobalBytes.emptyInstance hmk
+        (ledgerBytes (fits_slots hf ((List.toFinset_card_le ps).trans bound)) hS1.wl.1 hw1 hcs1 plan)
       have hreq1 := gv_requestRep_ext hext1 hreq
       have hsite : SiteSpec W.ctx.program.exprs.nodes.val W.ctx w :=
         siteSpec_holds hc.agree (fun k dd hk => by
@@ -382,7 +384,7 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
         obtain ⟨ps2, T2, ⟨he2, hw2, hcs2, hctx2, hKF2, changes, hps2, hT2, newSlots, hG2, ob2, hl2⟩, σ, hσ, hdem,
           hun⟩ := hpost
         refine ⟨.inr ⟨hO,units,edges,leads,is,hU1,hE1,hL1,leadsLen,hI1,.inr ⟨hue,
-          root,heap1,kt,v,added,kt1,_,_,_,hmk,hkt,hv1,rootInsert,rfl,rfl,hR,trace,changes,
+          root,heap1,kt,v,added,kt1,_,_,_,placed,hkt,hv1,rootInsert,rfl,rfl,hR,trace,changes,
           hKF2.1.2.2,?_⟩⟩,ps2, T2, mstepL_grow hM hgh (heapExtends_trans hext1 he2) hw2 hcs2 hctx2
           hKF2.1.1 hKF2.1.2.1 hps2 hT2 hG2 hl2
             (((hcov _ hu').1 T2 hG2).advance newSlots |>.length hl2.rep.table.2.1),
@@ -493,7 +495,7 @@ theorem global_reads_of_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
           (keys_globalRoot_of_rep hEs fun e he => (hek' e he).1) hiff
         have hl8 := worldLedger_memo hl2 hM8
         refine ⟨.inr ⟨hO,units,edges,leads,is,hU1,hE1,hL1,leadsLen,hI1,.inr ⟨hue,
-          root,heap1,kt,v,added,kt1,_,_,_,hmk,hkt,hv1,rootInsert,rfl,rfl,hR,trace,changes,
+          root,heap1,kt,v,added,kt1,_,_,_,placed,hkt,hv1,rootInsert,rfl,rfl,hR,trace,changes,
           hKF2.1.2.2,?_⟩⟩,ps2, T2, mstepL_grow hM hgh (heapExtends_trans hext1 he2) hw2 hcs2 hctx2
           hKF2.1.1 hKF2.1.2.1 hps2 hT2 hG2 hl8 bound2,
           (fun _ _ h => indices newSlots hps2 hl2.ledger.psNodup h), fun g hg => ?_, fun e he => by simp at he⟩

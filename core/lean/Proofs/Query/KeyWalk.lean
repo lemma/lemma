@@ -50,7 +50,7 @@ abbrev KeyPath (app : AppCheck) (row : RowCheck) (merge : MergeCheck) (read : Li
 def KeyWalkRun (app : AppCheck) (row : RowCheck) (merge : MergeCheck) (read : ListCheck)
     (W : eval.query.world.World) (h : eval.heap.Heap) (root : Usize) (wild : Bool) (q : WalkAnswer) : Prop :=
   ∃ segs rid h1 initial st r lists, eval.cells.path_segments h root = ok segs ∧
-    eval.cells.make_instance h W.ctx.program.root 0#usize (alloc.vec.Vec.new _) = ok (rid,h1) ∧
+    Machine.GlobalBytes.EmptyInstance h W.ctx.program.root 0#usize rid h1 ∧
     IdSet.new = ok initial ∧ (alloc.vec.Vec.new Reached).push ⟨rid,initial⟩ = ok st ∧
     W.walk_steps h1 segs.deref st wild initial = ok (r,q.2.1,q.2.2,lists) ∧
     KeyPath app row merge read segs.deref wild (W,h1,initial,st,0#usize) (r,q.2.1,q.2.2,lists) ∧

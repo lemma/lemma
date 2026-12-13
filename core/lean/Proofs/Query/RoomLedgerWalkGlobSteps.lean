@@ -49,7 +49,7 @@ def CanonDetail (work : RootWork) (copy : ReadCheck) (path : Usize)
     (need.isSome ∨ ¬ i < children.len ∨
       ∃ ch r V hv, children.val[i.val]? = some ch ∧
         W.canonical_child h path ch.«instance» = ok (r,V,hv) ∧
-        ChildCanon work W h path ch.«instance» ∧
+        ChildCanon work W h path ch.«instance» (r,V,hv) ∧
         match r with
         | .Err _ => True
         | .Ok _ => ∃ dst, V.canonical_ids ch.reads = ok (dst,V) ∧ copy V ch.reads dst)

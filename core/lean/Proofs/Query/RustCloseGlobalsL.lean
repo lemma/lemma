@@ -267,7 +267,7 @@ theorem globals_follow_specL
             by
               rw [hi6v]
               exact .next scan hc placeCall followCall keep2
-                ⟨segs,len,s1,root,copy,innerCall,sliceCall,pathCall,pairCall,change⟩
+                ⟨segs,len,s1,root,copy,innerCall,sliceCall,Machine.GlobalBytes.pathBuilt pathCall (closeCells hS3.stateL),pairCall,change⟩
                 (by rw [hmR.length_eq]; simp; omega) (need_le_met hv)⟩, by simp [wx, tup]; omega⟩
           · intro m hm
             rcases List.mem_append.mp hm with hm | hm

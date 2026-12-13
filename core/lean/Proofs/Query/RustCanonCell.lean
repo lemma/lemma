@@ -540,6 +540,7 @@ def CellEvent (nodes : List ir.program.Node) (s : eval.query.canon.Swap)
       z.2.1.cells.val[top.val]? = some c ∧ Stands nodes z.2.1 top.val ∧
       (∀ j ∈ cellKids z.2.1 c, ∃ y, memoGet {memo := z.1} s j = some y) ∧
       eval.query.canon.Renamer.build {memo := z.1} z.2.1 s top = ok (x,{memo := z.1},u.2.1) ∧
+      (∃ op, SelectedBuild {memo := z.1} z.2.1 s top c op ∧ BuildRun nodes z.2.1 s top x u.2.1 op) ∧
       z.1.insert key x = ok (added,u.1) ∧ z.2.2.1.val.length = u.2.2.1.val.length + 1
 
 abbrev CellTrace (nodes : List ir.program.Node) (h : eval.heap.Heap) (r : eval.query.canon.Renamer)
@@ -734,7 +735,7 @@ theorem cell_loop_spec {nodes : List ir.program.Node} {H0 : eval.heap.Heap}
         hKp t hreach k (pathRep_back he1 hTs (by rw [← htxv]; exact hk))
       refine spec_bind (QueryWorld.with_call (build_kp_spec hw1 hwe hr1 hp1 hp2 tx hc1 hTs1 hkids
         (by rw [hk1]; omega) hKt (by omega))) ?_
-      rintro ⟨x, r2, H2⟩ ⟨buildCall,hr2, he2, hw2, hcr, hlen2, hnk2, hcs2⟩
+      rintro ⟨x, r2, H2⟩ ⟨buildCall,hr2, he2, hw2, hcr, hlen2, hnk2, hcs2, operation⟩
       simp only at hr2 he2 hw2 hcr hlen2 hnk2 hcs2
       subst r2
       simp only [uncurry_apply_pair]
@@ -809,7 +810,7 @@ theorem cell_loop_spec {nodes : List ir.program.Node} {H0 : eval.heap.Heap}
           (kidsSum H0 (id + 1) + 1) * (id + 1 - (pre.length + 1)) + (kidsSum H0 (id + 1) + 1) := by
         rw [show id + 1 - pre.length = (id + 1 - (pre.length + 1)) + 1 by omega, Nat.mul_succ]
       refine ⟨frame.1,frame.2.1,frame.2.2,.inr
-        ⟨tx,c0,x,_,added,hc1,hTs1,hkids,buildCall,insCall,by simp only; omega⟩,
+        ⟨tx,c0,x,_,added,hc1,hTs1,hkids,buildCall,operation,insCall,by simp only; omega⟩,
         ⟨he12, hw2, renamerRep_insert (renamerRep_extend he2 hr1)
         (heapExtends_path he12 ha) (heapExtends_path he12 hb) hinc hins hwk hcr, ?_, ?_, ?_,
         newKidsLe_trans hw1 he2 hnk1 (newKidsLe_mono hnk2 (by rw [hk1]; exact hK)),

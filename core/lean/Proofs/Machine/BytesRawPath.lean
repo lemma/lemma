@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesPathStores
 public import Proofs.Machine.BytesRawUnit
 public import Proofs.Query.SegmentSpace
 public import Proofs.Query.ComputeReads
@@ -62,10 +63,7 @@ theorem pathWrite {h p seg key hv}
     DraftCall h (.PathPush p seg) key hv ∧ hv.cells.val.length ≤ h.cells.val.length + 1 := by
   unfold eval.cells.path_push at call
   have bound := internUpper call
-  refine ⟨scalarDraft call (bound.trans cap) ?_,bound⟩
-  intro before c placed step
-  cases Result.ok_injective step
-  rfl
+  exact ⟨pathStore call (bound.trans cap),bound⟩
 
 /-- Each visited segment makes its frame before the read. A suspended
 read retains the frame and leaves the path unchanged. -/
@@ -224,21 +222,24 @@ theorem atWrites {ctx m segs z r} (size : (segs : alloc.vec.Vec eval.heap.Seg).v
 def InstancePath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     (q : Usize) (n : Nat) (r : eval.given.InstanceAt × eval.heap.Heap) :=
   ∃ segs a h1, SegmentSpace h q segs ∧ segs.val.length = n ∧
-    eval.cells.make_instance h ctx.program.root 0#usize (alloc.vec.Vec.new _) = ok (a,h1) ∧
+    Machine.GlobalBytes.EmptyInstance h ctx.program.root 0#usize a h1 ∧
     History (atBody ctx m segs) (AtWrites m n) (h1,a,0#usize,alloc.vec.Vec.new _,0#usize) r ∧
     FoundBound n r
 
-theorem instancePath {nodes ctx h m q k r} (wf : WfHeap nodes h) (rep : PathRep h (q : Usize).val k)
+theorem instancePath {ctx h m q k r c L es} (env : StepEnvCore ctx h c L m es)
+    (small : CellsSmall h) (room : h.cells.val.length + 2 ≤ Usize.max) (rep : PathRep h (q : Usize).val k)
     (cells : h.cells.val.length ≤ visitCells) (le : k.length ≤ 2^32) (call : instance_at ctx h m q = ok r) : InstancePath ctx h m q k.length r := by
+  have wf := env.2.1.2.2.1
   obtain ⟨v,read,space,rel⟩ := spec_imp_exists (segmentSpaceBound wf rep (.inr le))
   unfold instance_at at call
   rw [read,bind_ok] at call
   obtain ⟨⟨a,h1⟩,make,call⟩ := (bind_eq_ok ..).mp call
-  refine ⟨v,a,h1,space,rel.length_eq,make,?_⟩
+  have root : PathRep h (0#usize).val [] := .nil wf.1
+  obtain ⟨id,mid,eq,-,count,sm,post,-⟩ := gvr_make_instance_small
+    (gvInternAt_of env.2.1.1.1) wf room env.1.1.2.2.1 root small
+  cases Result.ok_injective (eq.symm.trans make)
+  refine ⟨v,a,h1,space,rel.length_eq,emptyInstance make (visitBytes post sm (by omega)),?_⟩
   rw [← rel.length_eq] at le ⊢
-  have upper := make
-  unfold eval.cells.make_instance at upper
-  have count := internUpper upper
   exact historyOfCall (AtBound v.val.length) (FoundBound v.val.length)
     call (by simp [AtBound]; omega) (fun _ valid r eq => by cases r <;> exact atWrites le valid eq)
 

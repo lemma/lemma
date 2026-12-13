@@ -91,7 +91,7 @@ inductive FormPath (ms : eval.query.machine.Musts) (W : eval.query.world.World)
   | all {a b c} : FormPath ms W h wanted frame inst (.Violate a b c) (.Ok .All) W h wanted
   | given {l path first id b s hv} : eval.cells.instance_argument h inst l = ok none →
       eval.cells.instance_path h inst = ok path → eval.query.canon.has_zero h path = ok false →
-      eval.query.table.IdSet.new = ok first → eval.cells.path_push h path (.Label l) = ok (id,hv) →
+      eval.query.table.IdSet.new = ok first → Machine.GlobalBytes.PathWrite h path (.Label l) id hv →
       first.insert id = ok (b,s) → StoredKeys (.Keys s) →
       FormPath ms W h wanted frame inst (.Given l none) (.Ok (.Keys s)) W hv wanted
   | read {n hx q r V hv} : ReadAt W h frame inst n q hx → HeapExtends h hx → LookupAt ms W hx q r V hv →

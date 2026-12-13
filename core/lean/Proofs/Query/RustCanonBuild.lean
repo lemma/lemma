@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.History
 public import Proofs.Query.RustCanon
 public import Proofs.Heap.Complete
 public import Proofs.Heap.InternKeyed
@@ -1008,6 +1009,52 @@ theorem forall₂_rowWith {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   | _ :: _, [], h => by simp at h
   | _ :: _, _ :: _, .cons h hs => .cons ⟨h, rfl, rfl⟩ (forall₂_rowWith hs)
 
+/-- The selected operation, before the result is inserted in the memo.
+The table case retains the renamed representation on the input heap. -/
+inductive BuildOp where
+  | keep
+  | swap
+  | draft (d : eval.heap.Draft)
+  | table (rows : Slice eval.heap.Row) (values : Slice Usize)
+
+/-- The selected operation is fixed by the cell and the actual mapping.
+In particular, a hit returning the original id cannot stand in for the
+unchanged branch when the build loop reported a change. -/
+def BuildChoice (h : eval.heap.Heap) (mapped : List Usize) (same : Bool)
+    (c : eval.heap.Cell) : BuildOp → Prop
+  | .keep => cellKind c ≠ 0 ∧ same = true
+  | .swap => cellKind c = 0
+  | .draft d => same ≠ true ∧ match c,d with
+    | .Range .., .Range a b => mapped = [a,b]
+    | .List .., .List v => v.val = mapped
+    | .Inst .., .Inst i | .Ready .., .Ready i => mapped = [i]
+    | .Pending e _, .Pending f i => e = f ∧ mapped = [i]
+    | .FrameRoot _ o, .FrameRoot i u => o = u ∧ mapped = [i]
+    | .Frame _ o b _, .Frame i u v j => o = u ∧ v = { b with thunk := v.thunk } ∧
+        mapped = [i,v.thunk,j]
+    | .Instance d _ a, .Instance e i args => d = e ∧ (∃ rest, mapped = i :: rest) ∧
+        args.val = List.zipWith argWith (spanOf h.args.val a) (mapped.drop 1)
+    | _,_ => False
+  | .table rows values => same ≠ true ∧ match c with
+    | .Keyed rr _ => rows.val = List.zipWith rowWith (spanOf h.rows.val rr) mapped ∧
+        values.val = mapped.drop (spanOf h.rows.val rr).length
+    | _ => False
+
+def SelectedBuild (r : eval.query.canon.Renamer) (h : eval.heap.Heap) (s : eval.query.canon.Swap)
+    (id : Usize) (c : eval.heap.Cell) (op : BuildOp) : Prop :=
+  ∃ ks mapped same, eval.query.canon.kids h id = ok ks ∧
+    eval.query.canon.Renamer.build_loop0 r s ks (alloc.vec.Vec.new _) true 0#usize = ok (mapped,same) ∧
+    BuildChoice h mapped.val same c op
+
+def BuildRun (nodes : List ir.program.Node) (h : eval.heap.Heap) (s : eval.query.canon.Swap)
+    (id x : Usize) (hv : eval.heap.Heap) : BuildOp → Prop
+  | .keep => x = id ∧ hv = h
+  | .swap => eval.query.canon.swap_path h s id = ok (x,hv)
+  | .draft d => h.intern d = ok (x,hv) ∧ (∀ i t, d ≠ .Source i (.Shape t))
+  | .table rows values => eval.keyed.intern_table h rows values = ok (x,hv) ∧
+      (CellsSmall h → DraftSmall h.cells.val.length (.Keyed rows values)) ∧
+      ∃ rl, RowsRep nodes h (values.val.map (·.val)) rows.val rl ∧ ∀ r ∈ rl, KeyRangeLast r.2
+
 /-- THE SPEC of `Renamer::build`: for a cell that stands for something and every cell of which
 the memo has, the cell renamed by the swap of the roots `Ra` and `Rb`, in a well formed extension
 of the heap; the memo is unchanged. It adds at most `Kp + max |Ra| |Rb| + 1` cells, for `Kp` a bound
@@ -1024,16 +1071,17 @@ theorem build_kp_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     eval.query.canon.Renamer.build r heap s id ⦃ res => res.2.1 = r ∧ HeapExtends heap res.2.2 ∧
       WfHeap nodes res.2.2 ∧ CellRenamed nodes res.2.2 (swapK Ra Rb) id.val res.1.val ∧
       res.2.2.cells.val.length ≤ heap.cells.val.length + Kp + max Ra.length Rb.length + 1 ∧
-      NewKidsLe heap res.2.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2.2) ⦄ := by
+      NewKidsLe heap res.2.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2.2) ∧
+        ∃ op, SelectedBuild r heap s id c op ∧ BuildRun nodes heap s id res.1 res.2.2 op ⦄ := by
   unfold eval.query.canon.Renamer.build
   rw [vec_index_ok hc, bind_ok]
   obtain ⟨hko, hkst⟩ := stands_kids hw hs hc
-  refine spec_bind (kids_spec heap id hc hko (by omega)) ?_
-  intro ks hks
+  refine spec_bind (QueryWorld.with_call (kids_spec heap id hc hko (by omega))) ?_
+  rintro ks ⟨read,hks⟩
   have hall : ∀ j ∈ ks.val, ∃ x, memoGet r s j.val = some x := fun j hj =>
     hkids j.val (by rw [← hks]; exact List.mem_map_of_mem hj)
-  refine spec_bind (build_loop0_spec hr.1 s ks hall) ?_
-  rintro ⟨mapped, same⟩ ⟨hmap, hsame⟩
+  refine spec_bind (QueryWorld.with_call (build_loop0_spec hr.1 s ks hall)) ?_
+  rintro ⟨mapped, same⟩ ⟨loopCall,hmap,hsame⟩
   simp only at hmap hsame
   simp only [uncurry_apply_pair]
   have hCR : List.Forall₂ (CellRenamed nodes heap (swapK Ra Rb)) (cellKids heap c)
@@ -1059,23 +1107,29 @@ theorem build_kp_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       WfHeap nodes res.2 ∧ CellRenamed nodes res.2 (swapK Ra Rb) id.val res.1.val ∧
       res.2.cells.val.length ≤ heap.cells.val.length + 1 ∧
       NewKidsLe heap res.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2) ⦄ →
+      (∀ x hv, m = ok (x,hv) → ∃ op, BuildChoice heap mapped.val same c op ∧ BuildRun nodes heap s id x hv op) →
       (do let (id1, heap1) ← m; ok (id1, r, heap1)) ⦃ res => res.2.1 = r ∧
         HeapExtends heap res.2.2 ∧ WfHeap nodes res.2.2 ∧
         CellRenamed nodes res.2.2 (swapK Ra Rb) id.val res.1.val ∧
         res.2.2.cells.val.length ≤ heap.cells.val.length + Kp + max Ra.length Rb.length + 1 ∧
-        NewKidsLe heap res.2.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2.2) ⦄ := by
-    intro m hm
-    refine spec_bind hm ?_
-    rintro ⟨x, h'⟩ ⟨hext, hw', hcr, hlen, hnk, hcs⟩
-    exact (spec_ok (x, r, h')).mpr ⟨rfl, hext, hw', hcr, hlen.trans (by omega), hnk, hcs⟩
+        NewKidsLe heap res.2.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2.2) ∧
+        ∃ op, SelectedBuild r heap s id c op ∧ BuildRun nodes heap s id res.1 res.2.2 op ⦄ := by
+    intro m hm run
+    refine spec_bind (QueryWorld.with_call hm) ?_
+    rintro ⟨x, h'⟩ ⟨call, hext, hw', hcr, hlen, hnk, hcs⟩
+    obtain ⟨op,choice,action⟩ := run x h' call
+    exact (spec_ok (x, r, h')).mpr ⟨rfl, hext, hw', hcr, hlen.trans (by omega), hnk, hcs,
+      op,⟨ks,mapped,same,read,loopCall,choice⟩,action⟩
   have same_ok : ∀ hk : cellKind c ≠ 0, same = true →
       (ok (id, r, heap) : Result (Usize × eval.query.canon.Renamer × eval.heap.Heap)) ⦃ res =>
         res.2.1 = r ∧ HeapExtends heap res.2.2 ∧ WfHeap nodes res.2.2 ∧
         CellRenamed nodes res.2.2 (swapK Ra Rb) id.val res.1.val ∧
         res.2.2.cells.val.length ≤ heap.cells.val.length + Kp + max Ra.length Rb.length + 1 ∧
-        NewKidsLe heap res.2.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2.2) ⦄ :=
+        NewKidsLe heap res.2.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2.2) ∧
+        ∃ op, SelectedBuild r heap s id c op ∧ BuildRun nodes heap s id res.1 res.2.2 op ⦄ :=
     fun hk h => (spec_ok _).mpr ⟨rfl, heapExtends_refl _, hw, hself h hk,
-      show heap.cells.val.length ≤ _ by omega, newKidsLe_refl _ _, fun h => h⟩
+      show heap.cells.val.length ≤ _ by omega, newKidsLe_refl _ _, (fun h => h), .keep,
+      ⟨ks,mapped,same,read,loopCall,hk,h⟩,rfl,rfl⟩
   cases c
   case Bool | Num | Amount | Text =>
     have hk0 : ks.val = [] := by simpa [cellKids, cellParts] using hks
@@ -1091,7 +1145,8 @@ theorem build_kp_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     split
     · rename_i h
       exact same_ok (by simp [cellKind]) h
-    · cases d <;> simp only [CellDraft] at hcd
+    · rename_i changed
+      cases d <;> simp only [CellDraft] at hcd
       obtain ⟨rfl, rfl⟩ := hcd
       simp only [cellKids, cellParts] at hCR
       rcases hmv : mapped.val with _ | ⟨m0, _ | ⟨m1, _ | ⟨m2, rest⟩⟩⟩ <;> rw [hmv] at hCR <;>
@@ -1100,77 +1155,90 @@ theorem build_kp_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         vec_index_ok (x := m1) (by simp [hmv]), bind_ok]
       exact fin _ (intern_renamed_spec hw hwe hc hv hs (d' := .Range m0 m1) ⟨hCR.1, hCR.2⟩
         trivial hcl)
+        (fun _ _ call => ⟨.draft (.Range m0 m1),⟨changed,hmv⟩,call,by intros i t eq; cases eq⟩)
   case PathEnd | PathPush =>
     obtain ⟨k, hk⟩ := path_of_stands hc rfl hs
     have hkl := hKp k hk
-    refine spec_bind (swap_path_spec heap hw s id ha hb hk (by omega)) ?_
-    rintro ⟨x, h'⟩ ⟨hext, hw', hp', hlen, hnp⟩
+    refine spec_bind (QueryWorld.with_call (swap_path_spec heap hw s id ha hb hk (by omega))) ?_
+    rintro ⟨x, h'⟩ ⟨call, hext, hw', hp', hlen, hnp⟩
     refine (spec_ok (x, r, h')).mpr ?_
     exact ⟨rfl, hext, hw', Or.inl ⟨k, heapExtends_path hext hk, hp'⟩, hlen.trans (by omega),
-      newKidsLe_of_paths hnp _, cellsSmall_of_paths hext hnp⟩
+      newKidsLe_of_paths hnp _, cellsSmall_of_paths hext hnp, .swap,
+      ⟨ks,mapped,same,read,loopCall,rfl⟩,call⟩
   case List sp =>
     simp only
     split
     · rename_i h
       exact same_ok (by simp [cellKind]) h
-    · cases d <;> simp only [CellDraft] at hcd
+    · rename_i changed
+      cases d <;> simp only [CellDraft] at hcd
       rename_i l
       simp only [cellKids, cellParts, spanIds] at hCR
       rw [← hcd.2] at hCR
       exact fin _ (intern_renamed_spec hw hwe hc hv hs (d' := .List (alloc.vec.Vec.deref mapped))
         (by simpa [DraftRenamed, deref_val] using hCR) trivial hcl)
+        (fun _ _ call => ⟨.draft (.List mapped.deref),⟨changed,deref_val _⟩,call,by intros i t eq; cases eq⟩)
   case Inst j =>
     simp only
     split
     · rename_i h
       exact same_ok (by simp [cellKind]) h
-    · cases d <;> simp only [CellDraft] at hcd
+    · rename_i changed
+      cases d <;> simp only [CellDraft] at hcd
       simp only [cellKids, cellParts] at hCR
       rcases hmv : mapped.val with _ | ⟨m0, _ | ⟨m1, rest⟩⟩ <;> rw [hmv] at hCR <;> simp at hCR
       rw [vec_index_ok (x := m0) (by simp [hmv]), bind_ok]
       subst hcd
       exact fin _ (intern_renamed_spec hw hwe hc hv hs (d' := .Inst m0) hCR trivial hcl)
+        (fun _ _ call => ⟨.draft (.Inst m0),⟨changed,hmv⟩,call,by intros i t eq; cases eq⟩)
   case Ready j =>
     simp only
     split
     · rename_i h
       exact same_ok (by simp [cellKind]) h
-    · cases d <;> simp only [CellDraft] at hcd
+    · rename_i changed
+      cases d <;> simp only [CellDraft] at hcd
       simp only [cellKids, cellParts] at hCR
       rcases hmv : mapped.val with _ | ⟨m0, _ | ⟨m1, rest⟩⟩ <;> rw [hmv] at hCR <;> simp at hCR
       rw [vec_index_ok (x := m0) (by simp [hmv]), bind_ok]
       subst hcd
       exact fin _ (intern_renamed_spec hw hwe hc hv hs (d' := .Ready m0) hCR trivial hcl)
+        (fun _ _ call => ⟨.draft (.Ready m0),⟨changed,hmv⟩,call,by intros i t eq; cases eq⟩)
   case Pending e f =>
     simp only
     split
     · rename_i h
       exact same_ok (by simp [cellKind]) h
-    · cases d <;> simp only [CellDraft] at hcd
+    · rename_i changed
+      cases d <;> simp only [CellDraft] at hcd
       simp only [cellKids, cellParts] at hCR
       rcases hmv : mapped.val with _ | ⟨m0, _ | ⟨m1, rest⟩⟩ <;> rw [hmv] at hCR <;> simp at hCR
       rw [vec_index_ok (x := m0) (by simp [hmv]), bind_ok]
       obtain ⟨rfl, rfl⟩ := hcd
       exact fin _ (intern_renamed_spec hw hwe hc hv hs (d' := .Pending e m0) ⟨rfl, hCR⟩ trivial
         hcl)
+        (fun _ _ call => ⟨.draft (.Pending e m0),⟨changed,⟨rfl,hmv⟩⟩,call,by intros i t eq; cases eq⟩)
   case FrameRoot j o =>
     simp only
     split
     · rename_i h
       exact same_ok (by simp [cellKind]) h
-    · cases d <;> simp only [CellDraft] at hcd
+    · rename_i changed
+      cases d <;> simp only [CellDraft] at hcd
       simp only [cellKids, cellParts] at hCR
       rcases hmv : mapped.val with _ | ⟨m0, _ | ⟨m1, rest⟩⟩ <;> rw [hmv] at hCR <;> simp at hCR
       rw [vec_index_ok (x := m0) (by simp [hmv]), bind_ok]
       obtain ⟨rfl, rfl⟩ := hcd
       exact fin _ (intern_renamed_spec hw hwe hc hv hs (d' := .FrameRoot m0 o) ⟨hCR, rfl⟩ trivial
         hcl)
+        (fun _ _ call => ⟨.draft (.FrameRoot m0 o),⟨changed,⟨rfl,hmv⟩⟩,call,by intros i t eq; cases eq⟩)
   case Frame j o b p =>
     simp only
     split
     · rename_i h
       exact same_ok (by simp [cellKind]) h
-    · cases d <;> simp only [CellDraft] at hcd
+    · rename_i changed
+      cases d <;> simp only [CellDraft] at hcd
       obtain ⟨rfl, rfl, rfl, rfl⟩ := hcd
       simp only [cellKids, cellParts] at hCR
       rcases hmv : mapped.val with _ | ⟨m0, _ | ⟨m1, _ | ⟨m2, _ | ⟨m3, rest⟩⟩⟩⟩ <;>
@@ -1179,13 +1247,16 @@ theorem build_kp_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         bind_ok, vec_index_ok (x := m2) (by simp [hmv]), bind_ok]
       exact fin _ (intern_renamed_spec hw hwe hc hv hs (d' := .Frame m0 o { b with thunk := m1 } m2)
         ⟨hCR.1, rfl, hCR.2.1, rfl, rfl, hCR.2.2⟩ trivial hcl)
+        (fun _ _ call => ⟨.draft (.Frame m0 o { b with thunk := m1 } m2),
+          ⟨changed,⟨rfl,rfl,hmv⟩⟩,call,by intros i t eq; cases eq⟩)
   case Subject | Source | Violation => simp [KidsOk] at hko
   case Instance dd p a =>
     simp only
     split
     · rename_i h
       exact same_ok (by simp [cellKind]) h
-    · cases d <;> simp only [CellDraft] at hcd
+    · rename_i changed
+      cases d <;> simp only [CellDraft] at hcd
       obtain ⟨rfl, rfl, -, ha'⟩ := hcd
       simp only [cellKids, cellParts] at hCR
       simp only [KidsOk] at hko
@@ -1207,6 +1278,8 @@ theorem build_kp_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       rw [vec_index_ok (x := m0) (by simp [hmv]), bind_ok]
       refine fin _ (intern_renamed_spec hw hwe hc hv hs
         (d' := .Instance dd m0 (alloc.vec.Vec.deref args)) ⟨rfl, hCR.1, ?_⟩ trivial hcl)
+        (fun _ _ call => ⟨.draft (.Instance dd m0 args.deref),⟨changed,⟨rfl,⟨rest,hmv⟩,by
+          rw [deref_val,hargs,hold']⟩⟩,call,by intros i t eq; cases eq⟩)
       rw [deref_val, hargs, ha', hmv, ← hold']
       simp only [List.drop_succ_cons, List.drop_zero]
       rw [← hold'] at hCR
@@ -1216,7 +1289,8 @@ theorem build_kp_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     split
     · rename_i h
       exact same_ok (by simp [cellKind]) h
-    · cases d <;> simp only [CellDraft] at hcd
+    · rename_i changed
+      cases d <;> simp only [CellDraft] at hcd
       rename_i rsd vsd
       obtain ⟨-, hrsd, -, hvsd⟩ := hcd
       simp only [KidsOk] at hko
@@ -1298,6 +1372,9 @@ theorem build_kp_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         obtain ⟨i, hi⟩ := draftRenamed_parts hdr j hj
         exact cellRenamed_lt hi
       refine fin _ (spec_mono (intern_keyed_spec heap _ _ hw hcl hlay hp ⟨L, hL, Lemma.Proofs.KdIdx.sized hidx⟩) ?_)
+        (fun _ _ call => ⟨.table _ _,⟨changed,⟨by rw [deref_val,hrows,hold',hrsd],
+          by rw [deref_val,hvals,hold',hrsd]⟩⟩,call,fun small => draftSmall_renamed small hc hv hdr,
+          _,hrows',hlast⟩)
       rintro ⟨x, h'⟩ ⟨table, e, hext, hw', hlen', ⟨c', hc', hv'⟩, -, hcase⟩
       simp only at e hc' hv' hext hw' hlen' hcase ⊢
       subst e
@@ -1322,7 +1399,7 @@ theorem build_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       res.2.2.cells.val.length ≤ heap.cells.val.length + id.val + Ra.length + Rb.length + 1 ∧
       NewKidsLe heap res.2.2 (cellKids heap c).length ∧ (CellsSmall heap → CellsSmall res.2.2) ⦄ :=
   spec_mono (build_kp_spec hw hwe hr ha hb id hc hs hkids hroomk
-    (fun _ hk => pathRep_length_le hw hk) (by omega)) fun _ ⟨eq, he, wf, ren, hc', hn, hcs⟩ =>
+    (fun _ hk => pathRep_length_le hw hk) (by omega)) fun _ ⟨eq, he, wf, ren, hc', hn, hcs, _⟩ =>
       ⟨eq, he, wf, ren, by omega, hn, hcs⟩
 
 end Lemma.Link.QueryCanon

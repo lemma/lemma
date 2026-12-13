@@ -143,7 +143,7 @@ theorem key_of_fallback_hit {nodes : List ir.program.Node} {ctx : eval.context.C
   obtain ⟨i, hi⟩ := held
   unfold eval.query.graph.key_of_fallback
   refine spec_bind (zero_to_one_hit hw key k hk (by rwa [map_zeroToOne])) ?_
-  rintro ⟨one, heap1⟩ ⟨same, hp1⟩
+  rintro ⟨one, heap1⟩ ⟨same, hp1, -⟩
   dsimp only at hp1 ⊢
   dsimp only at same
   subst heap1

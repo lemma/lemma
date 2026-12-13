@@ -37,7 +37,7 @@ def WantRun (np : Nat) (W : eval.query.world.World) (gw : GlobalWalk) (out g : G
 def WalkRun (ni ng np : Nat) (W : eval.query.world.World) (h : eval.heap.Heap)
     (d l : Usize) (units : TourUnits) (leads : Slice Bool) (initial : IdSet) (r : AttemptResult) : Prop :=
   ∃ root h1 first v added index start empty result,
-    eval.cells.make_instance h W.ctx.program.root 0#usize (alloc.vec.Vec.new _) = ok (root,h1) ∧
+    Machine.GlobalBytes.EmptyInstance h W.ctx.program.root 0#usize root h1 ∧
     eval.table.KeyTable.new = ok first ∧ (alloc.vec.Vec.new Usize).push root = ok v ∧
     first.insert (root,0#usize,0#usize) 0#usize = ok (added,index) ∧
     start = (⟨v,index,alloc.vec.Vec.new _,alloc.vec.Vec.new _,first⟩ : GlobalWalk) ∧

@@ -54,9 +54,10 @@ theorem writeSpace (word : Usize.max = 2^64-1) {X g}
   unfold nameLimit at bound
   omega
 
-def WalkStorage (W : eval.query.world.World) (d l : Usize) (units : TourUnits)
+def WalkStorage (W : eval.query.world.World) (h : eval.heap.Heap) (d l : Usize) (units : TourUnits)
     (leads : Slice Bool) (r : AttemptResult) : Prop :=
-  ∃ h1 first start empty result, KeyTable.new = ok first ∧
+  ∃ root h1 first start empty result, EmptyInstance h W.ctx.program.root 0#usize root h1 ∧
+    KeyTable.new = ok first ∧
     W.global_walk h1 units leads start empty = ok result ∧
     TourStorage first units leads (W,h1,start,empty,0#usize) result ∧
     TourSpace first result.2.2.2.1 result.2.2.2.2 ∧
@@ -68,11 +69,11 @@ def WalkStorage (W : eval.query.world.World) (d l : Usize) (units : TourUnits)
 theorem walkStorage (word : Usize.max = 2^64-1) {ni ng np units leads initial}
     (limits : LimitsFit ni ng np) (prior : MemoSpace W) (after : MemoSpace r.2.1)
     (fresh : IdSet.new = ok initial) (run : WalkRun ni ng np W h d l units leads initial r)
-    (cap : ∀ a, r.1 = .Ok a → SmallOutput a) : WalkStorage W d l units leads r := by
-  obtain ⟨root,h1,first,v,added,index,start,empty,result,-,new,push,ins,rfl,rfl,call,
+    (cap : ∀ a, r.1 = .Ok a → SmallOutput a) : WalkStorage W h d l units leads r := by
+  obtain ⟨root,h1,first,v,added,index,start,empty,result,placed,new,push,ins,rfl,rfl,call,
     trace,_,same,done⟩ := run
   obtain ⟨path,last⟩ := tourStorage word new limits trace (tourStart word new fresh push ins)
-  refine ⟨h1,first,_,_,result,new,call,path,last,?_⟩
+  refine ⟨root,h1,first,_,_,result,placed,new,call,path,last,?_⟩
   cases eq : result.1 with
   | Err q => rw [eq] at done; exact ⟨done,same⟩
   | Ok u =>
@@ -154,7 +155,7 @@ def AttemptStorage (c : Ctx) (d l : Usize) (W : eval.query.world.World) (h : eva
     (W.globals.get (d,l,0#usize) = ok none ∧
       ∃ units edges leads initial, MissSpace W c d l units edges leads ∧ IdSet.new = ok initial ∧
         ((units.val = [] ∧ WriteSpace W d l ⟨initial,alloc.vec.Vec.new _⟩ r) ∨
-          (units.val ≠ [] ∧ WalkStorage W d l units.deref leads.deref r))))
+          (units.val ≠ [] ∧ WalkStorage W h d l units.deref leads.deref r))))
 
 theorem attemptStorage (word : Usize.max = 2^64-1) (env : CEnv nodes ref w L base ps)
     (same : W.ctx = ref.ctx)

@@ -144,7 +144,7 @@ theorem node_of_specL {vals : List eval.request.ReqVal}
         · rw [he]; omega
       refine ⟨hst1.trans hst2,
         ⟨((Writes.contexts (m := M) hv1).trans (.places newCall hv2)).trans (.node insertCall),
-          .inr ⟨p,segs,len,s1,heap1,base,placeCall,copy,rootCall,sliceCall,pathCall,
+          .inr ⟨p,segs,len,s1,heap1,base,placeCall,copy,rootCall,sliceCall,Machine.GlobalBytes.pathBuilt pathCall (closeCells hst1.stateL),
             rootCopies hw1 hbase hext2 hw2 ⟨_,hone⟩ normCall
             (closeCells hst2.stateL)⟩⟩, ⟨rfl, rfl, rfl, rfl, rfl⟩, hnlen,
         cNode a B (some π),

@@ -48,7 +48,7 @@ inductive GlobalScan (m : Machine) (ids : List Usize) (w : eval.query.world.Worl
         PlaceCopy hx q segs ∧ eval.query.canon.innermost_root segs.deref = ok len ∧
         alloc.vec.Vec.index (core.slice.index.SliceIndexRangeToUsizeSlice eval.heap.Seg)
           segs {«end» := len} = ok slice ∧
-        eval.query.canon.path_of hx slice = ok (root,last) ∧
+        Machine.GlobalBytes.PathBuilt hx slice root last ∧
         met.push (root,id) = ok pairs ∧
         ((root = 0#usize ∨ root ∈ needed.val) ∧ roots = needed ∨
           root ≠ 0#usize ∧ root ∉ needed.val ∧ needed.push root = ok roots)

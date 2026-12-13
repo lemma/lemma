@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.SupplySpace
 public import Proofs.Query.KeyWalk
 public import Proofs.Query.RecallChain
 public import Proofs.Query.SegmentSpace
@@ -27,7 +28,7 @@ def ReachTrace (work : RootWork) (W : eval.query.world.World) (h : eval.heap.Hea
     (root d : Usize) : Prop :=
   (∃ x, W.reached.get (root,0#usize,0#usize) = ok (some x)) ∨
   (W.reached.get (root,0#usize,0#usize) = ok none ∧
-    ∃ target h1 q segs, eval.cells.make_instance h d root (alloc.vec.Vec.new _) = ok (target,h1) ∧
+    ∃ target h1 q segs, Machine.GlobalBytes.EmptyInstance h d root target h1 ∧
       W.walk h1 root false = ok q ∧ SegmentSpace h1 root segs ∧ work W h1 root q)
 
 def TableWrite (old new : eval.table.KeyTable) (key : Usize × Usize × Usize) (value : Usize) : Prop :=

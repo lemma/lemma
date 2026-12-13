@@ -44,7 +44,7 @@ theorem insertedSmall {a b c d : IdSet} {id changed added}
 
 def ListStorage : ListCheck := fun W h s l lists V hv out =>
   W.list_read h s l lists = ok (V,hv,out) ∧ Kept lists ∧ Kept s.reads ∧ Kept out ∧
-  ((W.rows_place h s.«instance» l = ok (none,hv) ∧ lists = out) ∨
+  ((RowsAbsent W h s.«instance» l hv ∧ lists = out) ∨
     ∃ p mid ids b, RowsMade W h s.«instance» l p hv ∧
       s.reads.copy = ok mid ∧ Kept mid ∧ W.insert_id p mid = ok (V,ids) ∧ Kept ids ∧
       Inserts mid.index ids.index ∧ lists.insert_all ids = ok (b,out) ∧ Inserts lists.index out.index)
@@ -59,7 +59,7 @@ theorem listStorage {W h s l lists V hv out} (word : Usize.max = 2^64-1)
   cases lp with
   | none =>
     cases Result.ok_injective call
-    exact ⟨init,.inl ⟨place,rfl⟩⟩
+    exact ⟨init,.inl ⟨rowsAbsent place cap,rfl⟩⟩
   | some p =>
     obtain ⟨mid,copy,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨⟨X,ids⟩,insert,call⟩ := (bind_eq_ok ..).mp call

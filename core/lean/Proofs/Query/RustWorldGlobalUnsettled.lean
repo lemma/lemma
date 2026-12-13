@@ -746,7 +746,7 @@ def ProbeTrace (W : eval.query.world.World) (h : eval.heap.Heap) (frame l : Usiz
     ((b = true ∧ q = (true,W,h1)) ∨
       (b = false ∧ ∃ i path key supplied, eval.cells.frame_instance h1 frame = ok i ∧
         eval.cells.instance_path h1 i = ok path ∧
-        eval.cells.path_push h1 path (.Label l) = ok (key,q.2.2) ∧
+        Machine.GlobalBytes.PathWrite h1 path (.Label l) key q.2.2 ∧
         W.ctx.request.lookup key = ok supplied ∧
         match supplied with
         | none => q.1 = false
@@ -827,7 +827,7 @@ theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : B
     step with with_call (given_request_lookup hst2.2.1 hreq2 hkey) as ⟨o3, lookup, ho3⟩
     rcases ho3 with ⟨rfl, hnone⟩ | ⟨v, RV, rfl, hRV, hsome⟩
     · rw [spec_ok]
-      refine ⟨fun cap => ⟨false,heap1,scan cap,.inr ⟨rfl,i,path,key,none,fi,ip,hpush,lookup,rfl⟩⟩,
+      refine ⟨fun cap => ⟨false,heap1,scan cap,.inr ⟨rfl,i,path,key,none,fi,ip,Machine.GlobalBytes.pathStore hpush cap,lookup,rfl⟩⟩,
         rfl, hg2, hcs2, iff_of_false (by simp) ?_, hcl2, growth, j, gv_pathRep_ext hst2.1 held⟩
       rintro (h | ⟨rv, f, hr, -⟩)
       · exact hns h
@@ -862,7 +862,7 @@ theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : B
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
         rw [spec_ok]
-        refine ⟨fun cap => ⟨false,heap1,scan cap,.inr ⟨rfl,i,path,key,some v,fi,ip,hpush,lookup,
+        refine ⟨fun cap => ⟨false,heap1,scan cap,.inr ⟨rfl,i,path,key,some v,fi,ip,Machine.GlobalBytes.pathStore hpush cap,lookup,
           false,shape,gvCopyTy_proof ty,work,rfl⟩⟩,rfl, hg2, hcs2, iff_of_false (by simp) ?_, hcl2, growth, j, gv_pathRep_ext hst2.1 held⟩
         rintro (h | ⟨rv, f, hr, hS, -⟩)
         · exact hns h
@@ -877,7 +877,7 @@ theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : B
           exact ⟨f.1, hr.1⟩
         step with with_call (unsettled_loop_spec hE hcs2 (by omega) fs hfs) as ⟨heap3, pend, loopCall, h3, hpend⟩
         subst heap3
-        refine ⟨fun cap => ⟨false,heap1,scan cap,.inr ⟨rfl,i,path,key,some v,fi,ip,hpush,lookup,
+        refine ⟨fun cap => ⟨false,heap1,scan cap,.inr ⟨rfl,i,path,key,some v,fi,ip,Machine.GlobalBytes.pathStore hpush cap,lookup,
           true,shape,gvCopyTy_proof ty,work,fs,named,history,loopCall,pathCopies hst2.2.1 cap,hfs⟩⟩,
           hg2, hcs2, ?_, hcl2, growth, j, gv_pathRep_ext hst2.1 held⟩
         rw [hpend]

@@ -542,7 +542,7 @@ theorem row_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
   | none =>
     dsimp only
     rw [spec_ok]
-    refine ⟨fun _ => .inl ⟨placeCall,rfl⟩, ?_, fun r hr y hy => by
+    refine ⟨fun plan => .inl ⟨rowsAbsent placeCall (walkCounts plan hf hS1.wl hS1.stp.wf).1,rfl⟩, ?_, fun r hr y hy => by
       injection hr with hr; subst hr; simp [alloc.vec.Vec.new] at hy⟩
     refine ⟨ps, hS1, fun r hr => ?_, fun e he => (by cases he)⟩
     injection hr with hr
@@ -614,7 +614,7 @@ theorem row_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
         have c4 := walkCounts plan hf hS4.wl hS4.stp.wf
         exact .inr ⟨p,heap1,
           rowsMade placeCall (walkCounts plan hf hS1.wl hS1.stp.wf).1,val,W2,heap2,lid,base,key,j,recallCall,
-          ⟨c2.1,nodes,ps2,a,c2.2,hra,_,source⟩,idCall,baseCall,hpush,last,events,
+          ⟨c2.1,nodes,ps2,a,c2.2,hra,_,source⟩,idCall,baseCall,Machine.GlobalBytes.pathStore hpush c4.1,last,events,
           hol.trans (hts_len.trans c4.1),fun x hx => ⟨ps3,c4.2,hrs x hx⟩⟩
       refine ⟨ps3, hS, fun r hr => ?_, fun e he => (by cases he)⟩
       injection hr with hr

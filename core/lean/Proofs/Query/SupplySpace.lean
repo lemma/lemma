@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesPathStores
 public import Proofs.Query.RustWorldGlobalReq
 public import Proofs.Query.SegmentSpace
 
@@ -12,6 +13,24 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Ir Lemma.Link.Hea
 namespace Lemma.Link.QueryWorld
 
 open Lemma.Link.QueryCanon
+
+def Normalized (h : eval.heap.Heap) (root one : Usize) (h1 : eval.heap.Heap) : Prop :=
+  eval.query.canon.zero_to_one h root = ok (one,h1) ∧
+  ∃ raw out, SegmentSpace h root raw ∧ eval.query.canon.zero_to_one_loop raw 0#usize = ok out ∧
+    out.val.length = raw.val.length ∧ Machine.GraphRoom out.val.length 16 ∧
+    Machine.GlobalBytes.PathBuilt h out.deref one h1
+
+theorem normalized {nodes h k one h1} {root : Usize} (wf : WfHeap nodes h) (hp : PathRep h root.val k)
+    (bound : h.cells.val.length ≤ 2^55)
+    (final : h1.cells.val.length ≤ 2^55)
+    (call : eval.query.canon.zero_to_one h root = ok (one,h1)) : Normalized h root one h1 := by
+  obtain ⟨v,read,space,rep⟩ := spec_imp_exists (segmentSpace wf hp bound)
+  obtain ⟨out,run,after⟩ := spec_imp_exists (QueryCanon.zero_to_one_segments v k rep)
+  have length : out.val.length = v.val.length := by simpa [rep.length_eq] using after.length_eq
+  refine ⟨call,v,out,space,run,length,length.symm ▸ space.2.choose_spec.2.2.2,?_⟩
+  unfold eval.query.canon.zero_to_one at call
+  rw [read,bind_ok,run,bind_ok] at call
+  exact Machine.GlobalBytes.pathBuilt call final
 
 abbrev SupplyAnswer := Bool × eval.query.world.World × eval.heap.Heap
 
@@ -29,11 +48,11 @@ def SupplySpace (W : eval.query.world.World) (h : eval.heap.Heap) (frame l : Usi
   W.supplies h frame l = ok q ∧
   ∃ i path one h1 key h2 b segs site,
     eval.cells.frame_instance h frame = ok i ∧ eval.cells.instance_path h i = ok path ∧
-    Normalized h path one h1 ∧ eval.cells.path_push h1 one (.Label l) = ok (key,h2) ∧
+    Normalized h path one h1 ∧ Machine.GlobalBytes.PathWrite h1 one (.Label l) key h2 ∧
     eval.intake.key_of_member W.ctx h2 key = ok (b,h2) ∧ SegmentSpace h2 key segs ∧
     SegmentSpace h2 one site ∧ PathCopies h2 ∧
     (b = true → W.kind = .Widening → ∃ d k v, W.ctx.site h2 one = ok d ∧
-      eval.cells.path_push h2 path (.Label l) = ok (k,q.2.2) ∧ SegmentSpace q.2.2 path v)
+      Machine.GlobalBytes.PathWrite h2 path (.Label l) k q.2.2 ∧ SegmentSpace q.2.2 path v)
 
 theorem supplySpace {nodes : List ir.program.Node} (hwe : WfExprs nodes) {w : World}
     {W : eval.query.world.World} {h : eval.heap.Heap}
@@ -55,7 +74,7 @@ theorem supplySpace {nodes : List ir.program.Node} (hwe : WfExprs nodes) {w : Wo
   have ho2 := gv_pathRep_ext g2.1 ho
   have len := path_push_len (s := .Label l) (g := .label l.val) hwe g1.2.1 (by omega) ho ⟨rfl,hl⟩ push
   have rest : HeapExtends h2 q.2.2 ∧ (b = true → W.kind = .Widening → ∃ d k v,
-      W.ctx.site h2 one = ok d ∧ eval.cells.path_push h2 path (.Label l) = ok (k,q.2.2) ∧
+      W.ctx.site h2 one = ok d ∧ Machine.GlobalBytes.PathWrite h2 path (.Label l) k q.2.2 ∧
       SegmentSpace q.2.2 path v) := by
     unfold eval.query.world.World.supplies at call
     rw [fi, bind_ok,ip,bind_ok,norm,bind_ok] at call
@@ -90,13 +109,14 @@ theorem supplySpace {nodes : List ir.program.Node} (hwe : WfExprs nodes) {w : Wo
           · cases Result.ok_injective call; rfl
         rw [eq4] at cap ⊢
         obtain ⟨v,space⟩ := pathCopies g4.2.1 cap path _ (gv_pathRep_ext g4.1 hp2)
-        exact ⟨g4.1,fun _ _ => ⟨d,k,v,site,push4,space⟩⟩
+        exact ⟨g4.1,fun _ _ => ⟨d,k,v,site,Machine.GlobalBytes.pathStore push4 cap,space⟩⟩
   have bound := rest.1.1.length_le.trans cap
   have copies := pathCopies g2.2.1 bound
   obtain ⟨segs,sk⟩ := copies key _ hk
   obtain ⟨site,so⟩ := copies one _ ho2
   exact ⟨call,i,path,one,h1,key,h2,b,segs,site,fi,ip,
-    normalized wf hp ((heapExtends_trans g1.1 g2.1).1.length_le.trans bound) norm,
-    push,test,sk,so,copies,rest.2⟩
+    normalized wf hp ((heapExtends_trans g1.1 g2.1).1.length_le.trans bound)
+      (g2.1.1.length_le.trans bound) norm,
+    Machine.GlobalBytes.pathStore push bound,test,sk,so,copies,rest.2⟩
 
 end Lemma.Link.QueryWorld

@@ -71,14 +71,14 @@ theorem rootCopies {nodes h h1 k} {one : Usize} {root : Usize}
   obtain ⟨K,hK⟩ := rep1
   obtain ⟨site,_,s,_⟩ := spec_imp_exists (segmentSpace wf1 hK cap)
   obtain ⟨rows,_,r,_⟩ := spec_imp_exists (segmentSpace wf1 (pathRep_mono ext rep) cap)
-  exact ⟨one,site,rows,normalized wf rep (ext.1.length_le.trans cap) call,s,r⟩
+  exact ⟨one,site,rows,normalized wf rep (ext.1.length_le.trans cap) cap call,s,r⟩
 
 def RegionWork (m : Machine) (w : eval.query.world.World) (h : eval.heap.Heap)
     (c : Usize) (n : Machine) (last : eval.heap.Heap) : Prop :=
   Writes m n ∧ ((m = n ∧ last = h) ∨ ∃ p v len slice mid root,
     w.table.place c = ok p ∧ PlaceCopy h p v ∧ eval.query.canon.innermost_root v.deref = ok len ∧
     alloc.vec.Vec.index (core.slice.index.SliceIndexRangeToUsizeSlice eval.heap.Seg)
-      v {«end» := len} = ok slice ∧ eval.query.canon.path_of h slice = ok (root,mid) ∧
+      v {«end» := len} = ok slice ∧ Machine.GlobalBytes.PathBuilt h slice root mid ∧
     RootCopies mid root last)
 
 /-- Before the ledger closes, copies are conditional on the post-heap bound.
@@ -111,7 +111,7 @@ def RouteWork (m : Machine) (world : eval.query.world.World) (h : eval.heap.Heap
         (len ≠ x.base_len ∧ ∃ slice path mid t a last b,
           alloc.vec.Vec.index (core.slice.index.SliceIndexRangeUsizeSlice eval.heap.Seg)
             v {start := x.base_len, «end» := len} = ok slice ∧
-          eval.query.canon.path_of h1 slice = ok (path,mid) ∧
+          Machine.GlobalBytes.PathBuilt h1 slice path mid ∧
           m.node_of w mid c = ok (t,a,w,last) ∧ RegionWork m w mid c a last ∧
           EdgePut a node path t b ∧ b.meet t c = ok n ∧ Writes b n))
 
@@ -119,10 +119,10 @@ def GivenWork (m : Machine) (W : eval.query.world.World) (h : eval.heap.Heap) (n
     (p : eval.outcome.Place) (n : Machine) (last : eval.heap.Heap) : Prop :=
   Writes m n ∧ ((m = n ∧ last = h) ∨ ∃ x v mid rel parts l fb before opn,
     m.out.contexts.val[node.val]? = some x ∧ PlaceCopy h p v ∧
-    eval.query.canon.path_of h (Slice.drop v.slice x.base_len) = ok (rel,mid) ∧
+    Machine.GlobalBytes.PathBuilt h (Slice.drop v.slice x.base_len) rel mid ∧
     SegmentSpace mid rel parts ∧ eval.query.canon.has_zero mid rel = ok false ∧
     W.ctx.program.exprs.nodes.val[p.expr.val]? = some (.Given l fb) ∧
-    (if node = 0#usize then ∃ k, eval.cells.path_push mid rel (.Label l) = ok (k,before)
+    (if node = 0#usize then ∃ k, Machine.GlobalBytes.PathWrite mid rel (.Label l) k before
      else before = mid) ∧ SupplySpace W before p.frame l (opn,W,last))
 
 end Lemma.Link.QueryClose

@@ -174,7 +174,8 @@ theorem form_set_specL {Ask : List Key → Place → Prop}
         rw [spec_ok]
         have keep := GlobalBytes.retainSet hM.ok.h64 (setRoom_of_count hs1 (by simp))
           (GlobalBytes.Built.more (GlobalBytes.builtNew new) (GlobalBytes.single insert))
-        refine ⟨fun _ => .given arg key (by simpa [hz] using zero) new hpp insert keep,ps, T, ⟨hst1, (PrivateKeep.refl W heap).extend hst1.ext⟩, mustsRep_mono hst1.ext hst1.pre hms,
+        refine ⟨fun _ => .given arg key (by simpa [hz] using zero) new
+          (GlobalBytes.pathStore hpp (closeCells hst1.stateL)) insert keep,ps, T, ⟨hst1, (PrivateKeep.refl W heap).extend hst1.ext⟩, mustsRep_mono hst1.ext hst1.pre hms,
           fun s' hs' => ?_,
           fun y hy => by cases hy⟩
         cases hs'

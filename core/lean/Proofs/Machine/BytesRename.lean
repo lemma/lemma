@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesBuildStores
 public import Proofs.Machine.BytesRebuild
 public import Proofs.Machine.BytesCanon
 
@@ -65,7 +66,9 @@ def CellSpace (first : KeyTable) (s : Swap) (id : Nat) (z : CellCursor)
     | .cont u => (u.1 = z.1 ∧ u.2.1 = z.2.1 ∧ z.2.2.1.val.length ≤ u.2.2.1.val.length) ∨
       ∃ top : Usize, ∃ c x key added, z.2.1.cells.val[top.val]? = some c ∧
         Renamer.build {memo := z.1} z.2.1 s top = ok (x,{memo := z.1},u.2.1) ∧
-        Rebuild {memo := z.1} z.2.1 s top c ∧ z.1.insert key x = ok (added,u.1) ∧
+        Rebuild {memo := z.1} z.2.1 s top c ∧
+        (∃ op, SelectedBuild {memo := z.1} z.2.1 s top c op ∧
+          BuildWrites z.2.1 s top x u.2.1 op) ∧ z.1.insert key x = ok (added,u.1) ∧
         z.2.2.1.val.length = u.2.2.1.val.length + 1
 
 def RenameSpace : RenameCheck := fun r h s id last final =>
@@ -81,14 +84,24 @@ theorem renameSpace {P : Program} {A N r h s id last final}
     have := (RoomCount.queryRoom_terms P A N).2.1.trans plan
     unfold bKeyEntry roomCap at this
     omega
+  have funded {z : CellCursor} (ledger : CellLedger h r s id.val B {memo := z.1} z.2.1) :
+      z.2.1.cells.val.length ≤ Hcells P A N := by
+    obtain ⟨alloc,used,_⟩ := ledger
+    dsimp only at alloc used
+    have mul := Nat.mul_le_mul_right B (show z.1.entries.val.length ≤
+        r.memo.entries.val.length + missingR r s h id.val by omega)
+    rw [Nat.add_mul] at mul
+    omega
   have pay {z : CellCursor} {step} (pre : Inserts r.memo z.1)
       (grow : CellGrows nodes h r s id.val B {memo := z.1} z.2.1)
       (ledger : CellLedger h r s id.val B {memo := z.1} z.2.1)
       (path : CellPath nodes h s id.val {memo := z.1} z.2.2.1 z.2.2.2)
-      (event : CellEvent nodes s z step) : CellSpace r.memo s id.val z step := by
+      (event : CellEvent nodes s z step)
+      (post : ∀ u, step = .cont u → WfHeap nodes u.2.1 ∧ CellsSmall u.2.1 ∧
+        u.2.1.cells.val.length ≤ Hcells P A N) : CellSpace r.memo s id.val z step := by
     obtain ⟨ext,now,ren,_,_,_,_,sizes⟩ := grow
-    obtain ⟨alloc,used,_⟩ := ledger
-    dsimp only at alloc used
+    have used := ledger.2.1
+    dsimp only at used
     have count : z.1.entries.val.length ≤ Hren P A N := by omega
     refine ⟨?_,pre,count.trans memoCap,fun t new built =>
       indexHistory word new (built.trans pre) (by unfold graphLimit; omega),?_⟩
@@ -104,14 +117,14 @@ theorem renameSpace {P : Program} {A N r h s id last final}
     cases step with
     | done t => exact event
     | cont u =>
-      rcases event with same | ⟨top,c,x,key,added,hc,hs,kids,call,ins,pop⟩
+      rcases event with same | ⟨top,c,x,key,added,hc,hs,kids,call,⟨op,choice,run⟩,ins,pop⟩
       · exact .inl same
-      have mul := Nat.mul_le_mul_right B (show z.1.entries.val.length ≤
-          r.memo.entries.val.length + missingR r s h id.val by omega)
-      rw [Nat.add_mul] at mul
-      have fit := cells_budget plan (show z.2.1.cells.val.length ≤ Hcells P A N by omega)
+      have fit := cells_budget plan (funded (z := z) ledger)
+      obtain ⟨after,size,cap⟩ := post u rfl
+      have bytes := heapBytes_of_cells after size (VecFits.mono (ledgerIndexFits plan) cap le_rfl)
       exact .inr ⟨top,c,x,key,added,hc,call,rebuild word now (sizes small) fit ren
-        (heapExtends_path ext ha) (heapExtends_path ext hb) hc hs kids,ins,pop⟩
+        (heapExtends_path ext ha) (heapExtends_path ext hb) hc hs kids,
+        ⟨op,choice,buildWrites word now (sizes small) after bytes (cells_budget plan cap) run⟩,ins,pop⟩
   refine ⟨p,n,?_⟩
   suffices ∀ z t, CellTrace nodes h r s id.val B z t → Inserts r.memo z.1 →
       History (fun (table,H,path,next) => Renamer.cell_loop.body s table H path next)
@@ -120,12 +133,19 @@ theorem renameSpace {P : Program} {A N r h s id last final}
   induction hist with
   | stop eq facts =>
     obtain ⟨grow,ledger,path,event⟩ := facts
-    exact fun pre => .stop eq (pay pre grow ledger path event)
+    exact fun pre => .stop eq (pay pre grow ledger path event (by intros u eq; cases eq))
   | @more z u t eq facts tail ih =>
     obtain ⟨grow,ledger,path,event⟩ := facts
     intro pre
-    refine .more eq (pay pre grow ledger path event) (ih ?_)
-    rcases event with ⟨same,_,_⟩ | ⟨_,_,_,_,_,_,_,_,_,ins,_⟩
+    have next : CellGrows nodes h r s id.val B {memo := u.1} u.2.1 ∧
+        CellLedger h r s id.val B {memo := u.1} u.2.1 := by
+      cases tail with
+      | stop _ facts | more _ facts _ => exact ⟨facts.1,facts.2.1⟩
+    refine .more eq (pay pre grow ledger path event ?_) (ih ?_)
+    · rintro v eq
+      cases eq
+      exact ⟨next.1.2.1,next.1.2.2.2.2.2.2.2 small,funded (z := u) next.2⟩
+    rcases event with ⟨same,_,_⟩ | ⟨_,_,_,_,_,_,_,_,_,_,ins,_⟩
     · rw [same]; exact pre
     exact .step pre ins
 

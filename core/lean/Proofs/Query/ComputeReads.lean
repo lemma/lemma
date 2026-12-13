@@ -216,7 +216,7 @@ def RuleEnd (C : ReadCosts) (p : eval.outcome.Place) (stage : RuleStage) (z : Ru
     (e : Option eval.outcome.Place) : Prop :=
   e.isSome ∨ (stage = .done ∧ ∃ top, z.rep.is_top = ok top ∧
     (top = true → ∃ rows hv, z.world.rows_given z.heap p = ok (rows,hv) ∧
-      RowsPath z.world z.heap p (rows,hv) ∧ hv.cells.val.length ≤ 2^55 ∧
+      RowsStores z.world z.heap p (rows,hv) ∧ hv.cells.val.length ≤ 2^55 ∧
       (rows = false → ∃ i V added dest, z.world.id p = ok (i,V) ∧
         z.el.families.insert i = ok (added,dest) ∧ C.ids dest)))
 

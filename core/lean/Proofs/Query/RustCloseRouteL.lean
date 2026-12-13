@@ -273,7 +273,7 @@ theorem route_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
         by rw [s5']; exact hne, by rw [s7']; exact hklen, by rw [s3']; exact hvl,
         ⟨(region.1.trans (.edge edgeCall hv)).trans meetWrites,x,segs,hx,copy,baseCopy,
           len,c1,W2,heap1,rootCall,canonCall,
-          .inr ⟨heq,s1,path,heap2,t,M1,heap3,_,sliceCall,pathCall,nodeCall,region,
+          .inr ⟨heq,s1,path,heap2,t,M1,heap3,_,sliceCall,Machine.GlobalBytes.pathBuilt pathCall (closeCells hst2.stateL),nodeCall,region,
             ⟨.edge edgeCall hv,b,kt,v,edgeCall,pushCall,rfl⟩,meetCall,meetWrites⟩⟩,
         allocatedId,produced⟩
       · exact entryBase_meet (a := cEdge a1 (node.val, P, t.val)) hE1 t.val π'

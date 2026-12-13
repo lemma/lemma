@@ -330,7 +330,7 @@ theorem visit_given_specL (hwe : WfExprs nodes) (hN : ctx.program.exprs.nodes.va
             let supplied1 ← W.ctx.request.lookup key
             ok (heap3, supplied1)) else ok (heap1, none)) ⦃ r =>
           MStepL nodes Λ ctx w wid G W heap1 ps T W r.1 ps T ∧
-          (if node = 0#usize then ∃ k, eval.cells.path_push heap1 rel (.Label u) = ok (k,r.1)
+          (if node = 0#usize then ∃ k, Machine.GlobalBytes.PathWrite heap1 rel (.Label u) k r.1
            else r.1 = heap1) ∧
           SuppliedRep ctx.request.values.val r.1 r.2
             (if node.val = 0 then w.ctx.req (π.frame.keyOf l) else none) ⦄ := by
@@ -357,7 +357,7 @@ theorem visit_given_specL (hwe : WfExprs nodes) (hN : ctx.program.exprs.nodes.va
             rw [hK0, hu.1]; rfl
           rw [hk] at hr
           simp only [show node.val = 0 by rw [hn0]; rfl, ↓reduceIte]
-          refine ⟨hS2,⟨key,rfl⟩, ?_⟩
+          refine ⟨hS2,⟨key,Machine.GlobalBytes.pathStore hpush (closeCells hS2.stateL)⟩, ?_⟩
           rcases hr with ⟨rfl, h0⟩ | ⟨v, x', rfl, hv, hx'⟩
           · rw [h0]; trivial
           · rw [hx', ← hctx]; exact hv
@@ -415,7 +415,7 @@ theorem visit_given_specL (hwe : WfExprs nodes) (hN : ctx.program.exprs.nodes.va
       have work := supplySpace (w := w) hwe (by rw [hctx]; exact hca) hS12.stateL.wf
         (heapExtends_frame he2 hp.1) hul (by have := hS12.stateL.small_le; omega) supply (closeCells hS3.stateL)
       refine ⟨rfl, hS12.trans hS3, ?_, rfl,
-        ⟨.given hgv,.inr ⟨x,segs,heap1,rel,parts,u,fb',heap2,opn,hx,copy,pathCall,space,hasCall,by assumption,rootPush,work⟩⟩, by rw [hgvv]; simp⟩
+        ⟨.given hgv,.inr ⟨x,segs,heap1,rel,parts,u,fb',heap2,opn,hx,copy,Machine.GlobalBytes.pathBuilt pathCall (closeCells hst1.stateL),space,hasCall,by assumption,rootPush,work⟩⟩, by rw [hgvv]; simp⟩
       rw [hga]
       exact machRep_given (machRep_mono he3 h) hgr hgvv
   · have hng : ∀ u fb', nodes[p.expr.val]? ≠ some (.Given u fb') := fun u fb' hx =>

@@ -346,7 +346,8 @@ theorem root_reached_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
       intro plan
       obtain ⟨segs,-,paid,-⟩ := spec_imp_exists (segmentSpace hw1 (pathRep_mono hext1 hp)
         (cells_budget plan (ledger_cells hl1 hw1 hf.toStaticFits)))
-      exact .inr ⟨lookup,target,heap2,_,segs,hmk,walkCall,paid,walkRun plan⟩
+      exact .inr ⟨lookup,target,heap2,_,segs,
+        Machine.GlobalBytes.emptyInstance hmk (ledgerBytes hf ⟨_,h1⟩ hw1 (hsm1 hcs) plan),walkCall,paid,walkRun plan⟩
     have hL2 := ledger_load h2.ledger hw2 hf
     unfold wlR at hL2
     cases r with
@@ -484,7 +485,7 @@ theorem class_root_ledger_spec (hn : WfExprs nodes) {Dr : Place → Nat}
       obtain ⟨v,-,siteSpace,-⟩ := spec_imp_exists (segmentSpace hw1 hone count)
       obtain ⟨u,-,rowSpace,-⟩ := spec_imp_exists (segmentSpace hw1 hp1 count)
       exact ⟨one,heap2,d,rows,_,v,u,normalized hw hp
-        (cells_budget plan (ledger_cells h.ledger hw hf.toStaticFits)) zeroCall,
+        (cells_budget plan (ledger_cells h.ledger hw hf.toStaticFits)) count zeroCall,
         siteCall,siteSpace,rowCall,rowSpace,reachCall,reachTrace plan,⟨P,A,N,plan,reads⟩,write,hcls,
         classIndex plan before,classIndex plan after,classIndex plan (h.rep.classes.2.1.trans h.ledger.roots),classes⟩
     have hext12 := heapExtends_trans hext1 hext2
@@ -797,7 +798,8 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
       simp only [branch_err', bind_ok, from_residual_err', spec_ok]
       exact ⟨fun plan => ⟨⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
         ⟨i4,path,segs,i5,_,frameCall,pathCall,readSegments hw hpath (cells_budget plan cells) segments,
-          hi5,firstCall,s1,root,heap1',_,self,heap2,borrow,intern,called,classRun plan,trivial⟩⟩,
+          hi5,firstCall,s1,root,heap1',_,self,heap2,borrow,
+          Machine.GlobalBytes.pathBuilt intern (cells_budget plan (ledger_cells hl1 hw1 hf.toStaticFits)),called,classRun plan,trivial⟩⟩,
         .suspend called (classRun plan)⟩,hhe2, hw2, hcs2, hctx2.trans hctx, cpost_of_keepsF (keepsF_trans hkp hkp2), ps', T, ob',
         hps.trans hps', trace.tables, hG, h2, π, start.val, len.val, σ, ps, trace, hps', hf',
         ⟨⟨W,heap1',root,h1.rep,hroot,called⟩,h2.rep.table.2.1,growth,sited_iff.mpr hex,hwd,hσ,hun⟩⟩
@@ -835,7 +837,8 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
             (alloc.vec.Vec.len v7).val π := by rw [hv7len]; exact selected
         refine ⟨fun plan => ⟨⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
         ⟨i4,path,segs,i5,_,frameCall,pathCall,readSegments hw hpath (cells_budget plan cells) segments,
-          hi5,firstCall,s1,val,heap1',_,self,heap2,borrow,intern,called,classRun plan,.inl ⟨rfl,v7,
+          hi5,firstCall,s1,val,heap1',_,self,heap2,borrow,
+          Machine.GlobalBytes.pathBuilt intern (cells_budget plan (ledger_cells hl1 hw1 hf.toStaticFits)),called,classRun plan,.inl ⟨rfl,v7,
           readSegments hw2 hval (cells_budget plan cells2) nextCall⟩⟩⟩,
           .select called (classRun plan)⟩,⟨self, heap2, cur, swaps, alloc.vec.Vec.len v7, true, rfl, hhe2, hw2, hcs2,
           hctx2.trans hctx, keepsF_trans hkp hkp2, ps', ins w T ((Place.path π).take len.val),
@@ -907,7 +910,8 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
           exact Lemma.Machine.graphRoom (by unfold Lemma.Link.VecFits Lemma.Link.isizeMax; omega) (by decide)
         refine ⟨fun plan => ⟨⟨W,heap,cur,swaps,start,true,rfl,room plan,fun _ =>
         ⟨i4,path,segs,i5,_,frameCall,pathCall,readSegments hw hpath (cells_budget plan cells) segments,
-          hi5,firstCall,s1,root,heap1',_,self,heap2,borrow,intern,called,classRun plan,.inr ⟨hvr,
+          hi5,firstCall,s1,root,heap1',_,self,heap2,borrow,
+          Machine.GlobalBytes.pathBuilt intern (cells_budget plan (ledger_cells hl1 hw1 hf.toStaticFits)),called,classRun plan,.inr ⟨hvr,
           ⟨nodes,_,hw2,hs2,hroot2,cells_budget plan cells2,belowCall,below⟩,
           swaps2,cur2,r3,heap4,v7,pushed,outRoom plan,placeCall,rename,
           readSegments hw4 hval4 (cells_budget plan cells4) nextCall⟩⟩⟩,

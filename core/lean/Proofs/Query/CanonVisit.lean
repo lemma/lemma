@@ -44,7 +44,7 @@ def Scan (walk : RootWork) (work : RenameCheck) (W : eval.query.world.World) (h 
     | some len => ∃ pre root hx r V hy,
       alloc.vec.Vec.index (core.slice.index.SliceIndexRangeToUsizeSlice eval.heap.Seg)
         segs {«end» := len} = ok pre ∧
-      eval.query.canon.path_of h pre = ok (root,hx) ∧ W.class_root hx root = ok (r,V,hy) ∧
+      Machine.GlobalBytes.PathBuilt h pre root hx ∧ W.class_root hx root = ok (r,V,hy) ∧
       ClassTrace walk W hx root ∧ Chosen work V hy cur swaps root r
 
 def Visit (walk : RootWork) (work : RenameCheck) (z : CState) : Prop :=

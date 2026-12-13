@@ -103,7 +103,7 @@ theorem first_rows_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (pl
     | none =>
       dsimp only
       rw [spec_ok]
-      refine ⟨.inr (.inl ⟨_,rfl,placeCall,rfl⟩),ps, hS1, fun r hr => ?_, fun e he => (by cases he)⟩
+      refine ⟨.inr (.inl ⟨_,rfl,rowsAbsent placeCall (walkCounts plan hf hS1.wl hS1.stp.wf).1,rfl⟩),ps, hS1, fun r hr => ?_, fun e he => (by cases he)⟩
       injection hr with hr
       subst hr
       refine ⟨⟨fun x hx => by simp at hx, fun x hx => by simp at hx, fun J hJ => ?_⟩, by simp,

@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.SupplySpace
 public import Proofs.Query.RoomLedgerWalkGlobMembers
 public import Proofs.Query.RoomLedgerWalkGlobCover
 
@@ -60,7 +61,7 @@ theorem zero_to_one_W {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB)
 def ChildStart (W : eval.query.world.World) (h : eval.heap.Heap) (i d : Usize)
     (h1 : eval.heap.Heap) (site : Option Usize) : Prop :=
   ∃ path one, eval.cells.instance_definition h i = ok d ∧ eval.cells.instance_path h i = ok path ∧
-    eval.query.canon.zero_to_one h path = ok (one,h1) ∧ W.ctx.site h1 one = ok site
+    Normalized h path one h1 ∧ W.ctx.site h1 one = ok site
 
 /-- The application vector is still live during the row pass. Preserve both
 allocations even when a child demand aborts the caller before push_reached. -/
@@ -175,7 +176,8 @@ theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
   refine spec_bind (with_call (hsite heap1 one (Demand.zeroToOne I.path) hw1 hone)) ?_
   rintro site ⟨siteCall,hsv, -⟩
   have beginBatch : ChildStart W heap i d heap1 site :=
-    ⟨path,one,defCall,pathCall,zeroCall,siteCall⟩
+    ⟨path,one,defCall,pathCall,
+      normalized hw hpath (walkCounts plan hf h hw).1 (walkCounts plan hf hS1.wl hw1).1 zeroCall,siteCall⟩
   have hI1 := gv_instanceRep_ext hS1.stp.ext hI
   have hm1 := readsOk_mono hS1.stp.pre hmine
   have hsU : ∀ sd, site = some sd → SizeCover U T I sd units.val := by

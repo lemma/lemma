@@ -397,6 +397,8 @@ theorem walk_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : Pla
   rintro segs ⟨segments, hR, hsl⟩
   obtain ⟨rid, heap1, hmk, hrid, hS1⟩ := ws_make_instance (p := 0#usize) hf hwe hw hcs h hroom
     hc.agree.prog.2.2.1 (PathRep.nil (by simpa using hw.1)) (hU.1 T)
+  have placed (plan : P.queryRoom A N ≤ roomCap) := Machine.GlobalBytes.emptyInstance hmk
+    (ledgerBytes hf hS1.wl.1 hS1.stp.wf hS1.small plan)
   rw [hmk, bind_ok]
   step with (with_call idSet_new_spec) as ⟨is, fresh, his⟩
   obtain ⟨st, hst, hstv⟩ := vpush_ok (alloc.vec.Vec.new eval.query.world.Reached)
@@ -442,12 +444,12 @@ theorem walk_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : Pla
       massert (¬ (i > alloc.vec.Vec.len segs))
       ok (core.result.Result.Ok (st1, lists), W2, heap2)) ⦃ _ ⦄
     rw [(massert_ok _).mpr (by have := hR.length_eq; simp; omega), bind_ok, spec_ok]
-    refine ⟨fun plan => ⟨segs,rid,heap1,is,st,.Ok (st1,i),lists,segments,hmk,fresh,hst,call,path plan,rfl⟩,?_⟩
+    refine ⟨fun plan => ⟨segs,rid,heap1,is,st,.Ok (st1,i),lists,segments,placed plan,fresh,hst,call,path plan,rfl⟩,?_⟩
     exact ⟨ps2, hS, hat2, hls, hlr2, hsl2⟩
   | Err q =>
     rw [branch_err', bind_ok]
     simp only [from_residual_err', bind_ok, spec_ok]
-    refine ⟨fun plan => ⟨segs,rid,heap1,is,st,.Err q,lists,segments,hmk,fresh,hst,call,path plan,rfl⟩,?_⟩
+    refine ⟨fun plan => ⟨segs,rid,heap1,is,st,.Err q,lists,segments,placed plan,fresh,hst,call,path plan,rfl⟩,?_⟩
     exact ⟨ps2, hS, herr q rfl⟩
 
 /-! ## The premises of layer 5 -/

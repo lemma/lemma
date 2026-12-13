@@ -157,7 +157,7 @@ def GivenRun (unit : UnitCheck) (check : IdSet → Prop) (copy : CopyCheck) (sup
             supply W h1 p rep el (W,h2,q.2.2.2.1,el1)
           else (h2,q.2.2.2.1,el1) = (h1,rep,el)) ∧
         SupplySpace W h2 p.frame l (glob,W,h3) ∧ eval.cells.instance_path h3 i = ok path ∧
-        eval.cells.path_push h3 path (.Label l) = ok (key,h4) ∧ W.ctx.request.lookup key = ok sup ∧
+        Machine.GlobalBytes.PathWrite h3 path (.Label l) key h4 ∧ W.ctx.request.lookup key = ok sup ∧
         eval.query.world.given_rows W.ctx h4 sup m.ty step el1 = ok (h5,el2) ∧
         RowsCopy h4 step el1 (h5,el2) ∧ el2.families = el1.families ∧ elements el2 ∧
         W.given_reads h5 ⟨p.frame,l,fb⟩ m.ty sup d el2 =
@@ -174,13 +174,26 @@ abbrev GivenRaw := GivenRun RawUnit SmallReads ChildRecord
 
 /-- The row test borrows the member and request. Its only growing store
 is the heap of the member key. -/
-def RowsPath (W : RawWorld) (h : eval.heap.Heap) (p : eval.outcome.Place) (q : Bool × eval.heap.Heap) : Prop :=
+def RowsPathWith (push : eval.heap.Heap → Usize → eval.heap.Seg → Usize → eval.heap.Heap → Prop)
+    (W : RawWorld) (h : eval.heap.Heap) (p : eval.outcome.Place) (q : Bool × eval.heap.Heap) : Prop :=
   q = (false,h) ∨ ∃ l fb i d m row path key supplied,
     W.ctx.program.exprs.nodes.val[p.expr.val]? = some (.Given l fb) ∧
     eval.cells.frame_instance h p.frame = ok i ∧ eval.cells.instance_argument h i l = ok none ∧
     eval.cells.instance_definition h i = ok d ∧ W.ctx.member d l = ok (some m) ∧
     eval.context.Ctx.row_definition m.ty = ok (some row) ∧ eval.cells.instance_path h i = ok path ∧
-    eval.cells.path_push h path (.Label l) = ok (key,q.2) ∧ W.ctx.request.lookup key = ok supplied ∧
+    push h path (.Label l) key q.2 ∧ W.ctx.request.lookup key = ok supplied ∧
     q.2.cells.val.length ≤ h.cells.val.length + 1
+
+abbrev RowsPath := RowsPathWith (fun h path seg key hv =>
+  eval.cells.path_push h path seg = ok (key,hv))
+
+abbrev RowsStores := RowsPathWith Machine.GlobalBytes.PathWrite
+
+theorem rowsStores {W h p q} (trace : RowsPath W h p q) (cap : q.2.cells.val.length ≤ 2^55) :
+    RowsStores W h p q := by
+  refine trace.imp_right ?_
+  rintro ⟨l,fb,i,d,m,row,path,key,supplied,node,frame,arg,defn,member,check,ip,push,rest⟩
+  exact ⟨l,fb,i,d,m,row,path,key,supplied,node,frame,arg,defn,member,check,ip,
+    Machine.GlobalBytes.pathStore push cap,rest⟩
 
 end Lemma.Link.QueryWorld

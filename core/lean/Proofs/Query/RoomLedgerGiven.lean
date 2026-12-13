@@ -1110,7 +1110,7 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
     refine .inr ⟨l,j,i,hNn,frameCall,.inr ⟨argCall,d,mr,b1,heap1,heap2,el1,glob,heap3,path,key,
       heap4,sup,heap5,el2,r,defCall,memberCall,probeCall,probe mr memberCall,
       memberTypeSpace hrep hD hm hTy,fun _ => free,cap1,?_,opened,
-      pathCall,hpush,lookup,rowsCall,rowsCopy hSt4 cap4 h64 hst4.2.1 (ledgerBytes hf hl5 hgr5.2.1 hcs5 plan) rowsCall,hfam5,
+      pathCall,Machine.GlobalBytes.pathStore hpush cap4,lookup,rowsCall,rowsCopy hSt4 cap4 h64 hst4.2.1 (ledgerBytes hf hl5 hgr5.2.1 hcs5 plan) rowsCall,hfam5,
       ⟨nodes,heap5,_,hel5,cap5⟩,readsCall,readTrace plan,by cases r <;> rfl⟩⟩
     split at produced
     · rename_i yes

@@ -111,7 +111,8 @@ theorem app_children_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {
         have c4 := walkCounts plan hf hS4.wl hS4.stp.wf
         exact ⟨d,defCall,.inr ⟨owner,e,frame,heap1,lookup,
           ⟨hfr,Machine.GlobalBytes.rootWrite hfr (walkCounts plan hf hS1.wl hS1.stp.wf).1⟩,val,W2,heap2,base,path,js,pid,
-          recallCall,⟨c2.1,nodes,ps2,a,c2.2,hra,_,source⟩,baseCall,hpush,instances,idCall,loopCall,jsOne,
+          recallCall,⟨c2.1,nodes,ps2,a,c2.2,hra,_,source⟩,baseCall,
+          Machine.GlobalBytes.pathStore hpush (walkCounts plan hf hS3.wl hS3.stp.wf).1,instances,idCall,loopCall,jsOne,
           hone,fun x hx => ⟨ps4,c4.2,hrs x hx⟩⟩⟩
       rotate_left
       · injection hr with hr

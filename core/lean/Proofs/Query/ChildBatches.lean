@@ -61,7 +61,7 @@ abbrev MemberResult := core.result.Result Children eval.outcome.Place ×
 def FirstWork (check : RowCheck) (W : eval.query.world.World) (h : eval.heap.Heap) (i l : Usize) (lead : Bool)
     (mine : IdSet) (q : MemberResult) : Prop :=
   (lead = false ∧ q = (.Ok (alloc.vec.Vec.new _),W,h,mine)) ∨
-    (∃ h1, lead = true ∧ W.rows_place h i l = ok (none,h1) ∧
+    (∃ h1, lead = true ∧ RowsAbsent W h i l h1 ∧
       q = (.Ok (alloc.vec.Vec.new _),W,h1,mine)) ∨
     ∃ p h1 V empty, lead = true ∧ RowsMade W h i l p h1 ∧
       W.insert_id p mine = ok (V,q.2.2.2) ∧ IdSet.new = ok empty ∧

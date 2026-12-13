@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesPathStores
 public import Proofs.Steps.ListsFound
 public import Proofs.Encode.IntakeKey
 public import Proofs.Query.RustCanonPath
@@ -71,7 +72,9 @@ theorem zero_to_one_hit {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) (path : Usize) (k : Key) (hp : PathRep heap path.val k)
     {j : Nat} (held : PathRep heap j (k.map QueryCanon.zeroToOne)) :
     eval.query.canon.zero_to_one heap path ⦃ r => r.2 = heap ∧
-      PathRep heap r.1.val (k.map QueryCanon.zeroToOne) ⦄ := by
+      PathRep heap r.1.val (k.map QueryCanon.zeroToOne) ∧
+      ∃ v : Slice eval.heap.Seg, List.Forall₂ SegRep v.val (k.map QueryCanon.zeroToOne) ∧
+        Machine.GlobalBytes.PathBuilt heap v r.1 heap ⦄ := by
   unfold eval.query.canon.zero_to_one
   refine spec_bind (Encode.path_segments_spec heap hw path k hp) ?_
   rintro segs ⟨hs, -⟩
@@ -81,7 +84,11 @@ theorem zero_to_one_hit {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   have rep : List.Forall₂ SegRep s.val (k.map QueryCanon.zeroToOne) := by simpa [s, alloc.vec.Vec.deref] using hn
   have len : (Slice.len s).val = (k.map QueryCanon.zeroToOne).length := rep.length_eq
   change eval.cells.path_of_prefix heap s (Slice.len s) ⦃ _ ⦄
-  exact spec_mono (path_of_prefix_hit hw s _ rep held _ len.le) fun r hr =>
-    ⟨hr.1, by simpa only [len, List.take_length] using hr.2⟩
+  obtain ⟨⟨id,last⟩,call,same,pathRep⟩ := spec_imp_exists (path_of_prefix_hit hw s _ rep held _ len.le)
+  change last = heap at same
+  subst last
+  rw [call,spec_ok]
+  exact ⟨rfl,by simpa only [len, List.take_length] using pathRep,
+    s,rep,Machine.GlobalBytes.pathBuiltWith (h := heap) (segs := s) call (.inr rfl)⟩
 
 end Lemma.Link.QueryGraphKnown

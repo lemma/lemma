@@ -31,13 +31,13 @@ theorem classStorage {W h root} (word : Usize.max = 2^64-1)
   · exact .inl hit
   exact .inr ⟨miss,target,h2,r,segs,mk,walk,segments,keyStorage word run⟩
 
-theorem childCanonStorage {W h parent child} (word : Usize.max = 2^64-1)
-    (trace : ChildCanon RootRun W h parent child) : ChildCanon RootStorage W h parent child := by
+theorem childCanonStorage {W h parent child q} (word : Usize.max = 2^64-1)
+    (trace : ChildCanon RootRun W h parent child q) : ChildCanon RootStorage W h parent child q := by
   obtain ⟨ip,v,u,pb,cb,call,sv,su,p,c,branch⟩ := trace
   refine ⟨ip,v,u,pb,cb,call,sv,su,p,c,?_⟩
-  rcases branch with skip | ⟨gt,pre,root,h1,r,borrow,intern,select,path⟩
+  rcases branch with skip | ⟨gt,pre,root,h1,r,borrow,intern,select,path,finish⟩
   · exact .inl skip
-  exact .inr ⟨gt,pre,root,h1,r,borrow,intern,select,classStorage word path⟩
+  exact .inr ⟨gt,pre,root,h1,r,borrow,intern,select,classStorage word path,finish⟩
 
 abbrev aliasBody (W : eval.query.world.World) (src : IdSet) (z : IdSet × Usize) :=
   eval.query.world.World.canonical_ids_loop.body W.ctx.program W.ctx.annotations W.ctx.tables

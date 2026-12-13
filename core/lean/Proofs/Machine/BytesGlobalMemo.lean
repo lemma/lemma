@@ -83,7 +83,7 @@ theorem attemptMemo (word : Usize.max = 2^64-1) {c}
     exact history
   obtain ⟨-,units,edges,leads,initial,-,fresh,empty | walk⟩ := miss
   · exact history.write word after (builtNew fresh) empty.2
-  obtain ⟨-,h1,first,start,out,result,new,-,-,-,done⟩ := walk
+  obtain ⟨-,root,h1,first,start,out,result,-,new,-,-,-,done⟩ := walk
   cases eq : result.1 with
   | Err q =>
     rw [eq] at done

@@ -70,7 +70,7 @@ theorem factorWork (H : AmHyps) {ctx h c L m es q s k r hv Φ I l T}
     refine ⟨call,?_⟩
     simp only [path_read] at call
     obtain ⟨⟨ia,h2⟩,get,call⟩ := (bind_eq_ok ..).mp call
-    have path := instancePath wf rep cells le get
+    have path := instancePath env small (by omega) rep cells le get
     refine ⟨_,get,path,?_⟩
     simp only [Std.uncurry_apply_pair] at call
     cases ia with
@@ -92,7 +92,7 @@ theorem factorWork (H : AmHyps) {ctx h c L m es q s k r hv Φ I l T}
     refine ⟨call,?_⟩
     simp only [path_read] at call
     obtain ⟨⟨ia,h2⟩,get,call⟩ := (bind_eq_ok ..).mp call
-    have path := instancePath wf prefixRep cells (by omega) get
+    have path := instancePath env small (by omega) prefixRep cells (by omega) get
     refine ⟨ia,h2,pre.length,get,path,short,?_⟩
     obtain ⟨_,_,_,-,-,-,-,count,found⟩ := path
     dsimp only at count

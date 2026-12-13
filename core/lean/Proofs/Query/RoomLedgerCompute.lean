@@ -752,7 +752,7 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
       · rw [ite_eq_left_of_eq_true _ _ (eq_true hb1t), spec_ok]
         have hRGv := hb1.mp hb1t
         exact compOkPostL rfl (sources (work path7 (fun _ f => .inr ⟨rfl,bt,topCall,fun _ =>
-          ⟨b1,heap8,rowsCall,rowsTrace,(givenCounts hf hl8 hS78.wf f.plan).1,fun no => by
+          ⟨b1,heap8,rowsCall,rowsStores rowsTrace (givenCounts hf hl8 hS78.wf f.plan).1,(givenCounts hf hl8 hS78.wf f.plan).1,fun no => by
             rw [hb1t] at no; cases no⟩⟩)) keep7 tail7) hAR1 hid1 hA1 hwq (hS17.trans hS78) hcs8 hl8 hafin hsets
           (compute_final (C := C) (rds := rds) (π := π) (rd := rd) h2 h3 h4 h5 h6 h7 hS3.toR hS4.toR hS5.toR hS6.toR hS7.toR
             hS78.toR fin2 fin3 fin4' fin5 fin6 hKx6 fin7 hsup2 hrd sG sE sP sB hCB7 hel7
@@ -771,7 +771,7 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
           as ⟨u9, fams,insertCall, hfamz⟩
         have same := hit (hS17.1.pre.subset (List.mem_of_getElem? hid1))
         exact compOkPostL rfl (sources (work path7 (fun cost f => .inr ⟨rfl,bt,topCall,fun _ =>
-          ⟨b1,heap8,rowsCall,rowsTrace,(givenCounts hf hl8 hw8 f.plan).1,fun _ =>
+          ⟨b1,heap8,rowsCall,rowsStores rowsTrace (givenCounts hf hl8 hw8 f.plan).1,(givenCounts hf hl8 hw8 f.plan).1,fun _ =>
             ⟨i4,W8,u9,fams,idCall,insertCall,f.insert (f.families (path7 cost f).last) insertCall hfamz
               ((length_le_card hl9.choose_spec.ledger.psNodup hl9.choose_spec.ledger.places).trans hf.places)⟩⟩⟩)) (keep7.trans hS89.1.pre) (by rw [same]; exact tail7)) hAR1 hid1 hA1 hwq ((hS17.trans hS78).trans hS89) hcs8 hl9 hafin hsets
           (compute_final (C := C) (rds := rds) (π := π) (rd := rd) h2 h3 h4 h5 h6 h7 hS3.toR hS4.toR hS5.toR hS6.toR hS7.toR

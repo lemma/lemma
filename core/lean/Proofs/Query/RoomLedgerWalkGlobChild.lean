@@ -101,19 +101,41 @@ inductive CanonChanges : CanonIndices → CanonIndices → Prop
       CanonChanges (indices W) (indices V)
   | trans {a b c} : CanonChanges a b → CanonChanges b c → CanonChanges a c
 
+abbrev ChildAnswer := core.result.Result (Usize × Option (Usize × Usize × Usize)) eval.outcome.Place ×
+  eval.query.world.World × eval.heap.Heap
+
+def EdgePaths (segs : alloc.vec.Vec eval.heap.Seg) (pb cb : Usize)
+    (h : eval.heap.Heap) (fr rel : Usize) (last : eval.heap.Heap) :=
+  ∃ first mid tail,
+    alloc.vec.Vec.index (core.slice.index.SliceIndexRangeToUsizeSlice eval.heap.Seg)
+      segs {«end» := pb} = ok first ∧ Machine.GlobalBytes.PathBuilt h first fr mid ∧
+    alloc.vec.Vec.index (core.slice.index.SliceIndexRangeUsizeSlice eval.heap.Seg)
+      segs {start := pb,«end» := cb} = ok tail ∧ Machine.GlobalBytes.PathBuilt mid tail rel last
+
+def ChildFinish (segs : alloc.vec.Vec eval.heap.Seg) (pb cb child root : Usize)
+    (r : core.result.Result Usize eval.outcome.Place × eval.query.world.World × eval.heap.Heap)
+    (q : ChildAnswer) : Prop :=
+  match r.1 with
+  | .Err p => q = (.Err p,r.2)
+  | .Ok val => ∃ c h fr rel, q = (.Ok (c,some (fr,rel,val)),r.2.1,q.2.2) ∧
+      ((val = root ∧ c = child ∧ h = r.2.2) ∨
+        (val ≠ root ∧ ∃ d args, r.2.2.cells.val[child.val]? = some (.Instance d root args) ∧
+          args.len = 0#usize ∧ Machine.GlobalBytes.EmptyInstance r.2.2 d val c h)) ∧
+      EdgePaths segs pb cb h fr rel q.2.2
+
 /-- The borrowed prefix only exists for a new root. The class lookup may
 itself stop at a missing operand. -/
 def ChildCanon (work : RootWork) (W : eval.query.world.World) (h : eval.heap.Heap)
-    (parent child : Usize) : Prop :=
+    (parent child : Usize) (q : ChildAnswer) : Prop :=
   ∃ ip segs v pb cb, eval.cells.instance_path h child = ok ip ∧
     SegmentSpace h ip segs ∧ SegmentSpace h parent v ∧
     eval.query.canon.innermost_root v.deref = ok pb ∧
     eval.query.canon.innermost_root segs.deref = ok cb ∧
-    (cb ≤ pb ∨ (¬ cb ≤ pb) ∧ ∃ pre root h1 r,
+    ((cb ≤ pb ∧ q = (.Ok (child,none),W,h)) ∨ (¬ cb ≤ pb) ∧ ∃ pre root h1 r,
       alloc.vec.Vec.index (core.slice.index.SliceIndexRangeToUsizeSlice eval.heap.Seg)
         segs { «end» := cb } = ok pre ∧
-      eval.query.canon.path_of h pre = ok (root,h1) ∧ W.class_root h1 root = ok r ∧
-      ClassTrace work W h1 root)
+      Machine.GlobalBytes.PathBuilt h pre root h1 ∧ W.class_root h1 root = ok r ∧
+      ClassTrace work W h1 root ∧ ChildFinish segs pb cb child root r q)
 
 /-- **`World::canonical_child` in the ledger** at the path `Kp` of a canonical instance of the
 global walk of the member `l` of `d` and a child `I` one part below it that `AInstanceAt` reaches at
@@ -138,7 +160,7 @@ theorem canonical_child_L {images : Finset Place} (hn : WfExprs nodes) {w : Worl
     (hroom : 18 * S P A N + 2 ^ 34 ≤ Usize.max)
     (hcov : GlobCoverAt P A N U w d l T Kp I) (allowed : ∀ p ∈ U.places, p ∈ ps ∨ GlobalDem w d l p ∨ GlobalRead w d l p) :
     eval.query.world.World.canonical_child W heap parent child ⦃ r =>
-      (P.queryRoom A N ≤ roomCap → ChildCanon RootRun W heap parent child ∧
+      (P.queryRoom A N ≤ roomCap → ChildCanon RootRun W heap parent child r ∧
         CanonChanges (indices W) (indices r.2.1)) ∧
       CChildPostL images nodes P A N U heapB w wid d l rs W heap ps T Kp I r ⦄ := by
   have hL := ledger_load h.ledger hw hf
@@ -176,7 +198,7 @@ theorem canonical_child_L {images : Finset Place} (hn : WfExprs nodes) {w : Worl
   by_cases hle : cb ≤ pb
   · simp only [hle, ↓reduceIte]
     rw [spec_ok]
-    refine ⟨fun plan => ⟨⟨ip,segs,v,pb,cb,ipCall,(buffers plan).1,(buffers plan).2,pbCall,cbCall,.inl hle⟩,.refl⟩,
+    refine ⟨fun plan => ⟨⟨ip,segs,v,pb,cb,ipCall,(buffers plan).1,(buffers plan).2,pbCall,cbCall,.inl ⟨hle,rfl⟩⟩,.refl⟩,
       heapExtends_refl _, hw, hcs, rfl, keepsF_same rfl rfl rfl rfl rfl rfl rfl rfl, ps, T,
       ob, List.prefix_refl _, List.prefix_refl _, (fun _ mem => .inl mem), Or.inl rfl, h, pb.val, cb.val, hpbI, hcbI,
       fun _ => ⟨rfl, hi⟩, fun h' => by have : cb.val ≤ pb.val := hle; omega⟩
@@ -218,10 +240,13 @@ theorem canonical_child_L {images : Finset Place} (hn : WfExprs nodes) {w : Worl
       hGR hroot hex hwid hcovR0 hTl hrc hroom4 allowed)) as
       ⟨r2, self, heap2, classCall, classRun, hext2, hw2, hcs2, hctx2, hkp2, ps', ob', hps', newSlots, hres⟩
     have hhe2 := heapExtends_trans hext1 hext2
-    have paid : P.queryRoom A N ≤ roomCap → ChildCanon RootRun W heap parent child := by
-      intro plan
+    have paid (plan : P.queryRoom A N ≤ roomCap) {q : ChildAnswer}
+        (finish : ChildFinish segs pb cb child root (r2,self,heap2) q) :
+        ChildCanon RootRun W heap parent child q := by
       exact ⟨ip,segs,v,pb,cb,ipCall,(buffers plan).1,(buffers plan).2,pbCall,cbCall,
-        .inr ⟨hle,s2,root,heap1,_,prefixCall,pathCall,classCall,classRun plan⟩⟩
+        .inr ⟨hle,s2,root,heap1,_,prefixCall,
+          Machine.GlobalBytes.pathBuilt pathCall (cells_budget plan (ledger_cells h1.ledger hw1 hf.toStaticFits)),
+          classCall,classRun plan,finish⟩⟩
     have change (plan : P.queryRoom A N ≤ roomCap) : CanonChanges (indices W) (indices self) :=
       .select classCall (classRun plan)
     cases r2 with
@@ -229,7 +254,7 @@ theorem canonical_child_L {images : Finset Place} (hn : WfExprs nodes) {w : Worl
       obtain ⟨h2, σ, hσ, hwd, hun⟩ := hres
       simp only [branch_err', bind_ok, from_residual_err']
       rw [spec_ok]
-      exact ⟨fun plan => ⟨paid plan,change plan⟩,hhe2, hw2, hcs2, hctx2, hkp2, ps', T, ob', hps', List.prefix_refl _, newSlots, Or.inl rfl,
+      exact ⟨fun plan => ⟨paid plan rfl,change plan⟩,hhe2, hw2, hcs2, hctx2, hkp2, ps', T, ob', hps', List.prefix_refl _, newSlots, Or.inl rfl,
         h2, σ, hσ, ⟨_, hGR, hwd⟩, hun⟩
     | Ok val =>
       obtain ⟨h2, hval⟩ := hres
@@ -262,41 +287,45 @@ theorem canonical_child_L {images : Finset Place} (hn : WfExprs nodes) {w : Worl
             Result ((core.result.Result (Usize × Option (Usize × Usize × Usize))
               eval.outcome.Place) × eval.query.world.World × eval.heap.Heap)) ⦃ r =>
             ∃ heap6 fr rel, r = (core.result.Result.Ok (c, some (fr, rel, val)), W3, heap6) ∧
-              Q heap6 fr rel ⦄ := by
+              (P.queryRoom A N ≤ roomCap → EdgePaths segs pb cb heap3 fr rel heap6) ∧ Q heap6 fr rel ⦄ := by
         intro W3 heap3 ob3 c he3 hw3 hcs3 h3 Q hQ
         have hL3 := ledger_load h3.ledger hw3 hf
         unfold wlR at hL3
         have hip3 := heapExtends_path he3 hip
-        step with alloc.vec.Vec.index_RangeTo_spec segs { «end» := pb } (by simp; omega) as
-          ⟨s3, hs3v, hs3l⟩
+        step with (with_call (alloc.vec.Vec.index_RangeTo_spec segs { «end» := pb } (by simp; omega))) as
+          ⟨s3, first, hs3v, hs3l⟩
         have hs3 : List.Forall₂ SegRep s3.val (I.path.take pb.val) := by
           rw [hs3v]
           simpa [List.slice] using List.forall₂_take pb.val hsegs
         have hs3len : s3.val.length = pb.val := by simpa using hs3l
-        refine spec_bind (path_of_WL h3 hw3 hcs3 s3 _ hs3 (by omega) (fun k' hk' hno => ?_)) ?_
+        refine spec_bind (with_call (path_of_WL h3 hw3 hcs3 s3 _ hs3 (by omega) (fun k' hk' hno => ?_))) ?_
         · obtain ⟨j, hj⟩ := held_prefix hip3 (hk'.trans (List.take_prefix _ _))
           exact absurd hj (hno j)
-        rintro ⟨fr, heap4⟩ ⟨hext4, hw4, hcs4, hfr, ob4, h4⟩
+        rintro ⟨fr, heap4⟩ ⟨build3,hext4, hw4, hcs4, hfr, ob4, h4⟩
         simp only at hext4 hw4 hcs4 hfr h4 ⊢
         have hL4 := ledger_load h4.ledger hw4 hf
         unfold wlR at hL4
-        step with alloc.vec.Vec.index_Range_spec segs { start := pb, «end» := cb } (by simp; omega)
-          (by simp; omega) as ⟨s4, hs4v, hs4l⟩
+        step with (with_call (alloc.vec.Vec.index_Range_spec segs { start := pb, «end» := cb } (by simp; omega)
+          (by simp; omega))) as ⟨s4, tail, hs4v, hs4l⟩
         have hs4 : List.Forall₂ SegRep s4.val ((I.path.drop pb.val).take (cb.val - pb.val)) := by
           rw [hs4v]
           simpa [List.slice] using List.forall₂_take (cb.val - pb.val) (List.forall₂_drop pb.val hsegs)
         have hs4len : s4.val.length = cb.val - pb.val := by simpa using hs4l
-        refine spec_bind (path_of_WL h4 hw4 hcs4 s4 _ hs4 (by omega) (fun k' hk' hno => ?_)) ?_
+        refine spec_bind (with_call (path_of_WL h4 hw4 hcs4 s4 _ hs4 (by omega) (fun k' hk' hno => ?_))) ?_
         · have hk0 : k' ≠ [] := by
             rintro rfl
             exact hno 0 (PathRep.nil hw4.1)
           rcases hcovC.2 k' hk' hk0 with h' | h'
           · exact Or.inl h'
           · exact Or.inr (U.robjMono T T' hinsT h')
-        rintro ⟨rel, heap5⟩ ⟨hext5, hw5, hcs5, hrel, ob5, h5⟩
+        rintro ⟨rel, heap5⟩ ⟨build4,hext5, hw5, hcs5, hrel, ob5, h5⟩
         simp only [uncurry_apply_pair] at hext5 hw5 hcs5 hrel h5 ⊢
         rw [spec_ok]
-        exact ⟨heap5, fr, rel, rfl, hQ heap5 fr rel ob5 (heapExtends_trans hext4 hext5) hw5 hcs5
+        exact ⟨heap5, fr, rel, rfl, fun plan =>
+          ⟨s3,heap4,s4,first,
+            Machine.GlobalBytes.pathBuilt build3 (cells_budget plan (ledger_cells h4.ledger hw4 hf.toStaticFits)),
+            tail,Machine.GlobalBytes.pathBuilt build4 (cells_budget plan (ledger_cells h5.ledger hw5 hf.toStaticFits))⟩,
+          hQ heap5 fr rel ob5 (heapExtends_trans hext4 hext5) hw5 hcs5
           (heapExtends_path hext5 hfr) hrel h5⟩
       have hval0 := heapExtends_path (heapExtends_refl heap2) hval
       by_cases hrep : firstMet w T' (I.path.take cb.val) = I.path.take cb.val
@@ -309,8 +338,9 @@ theorem canonical_child_L {images : Finset Place} (hn : WfExprs nodes) {w : Worl
             PathRep heap6 rel.val ((I.path.drop pb.val).take (cb.val - pb.val)) ∧
             WorldLedger nodes P A N U heapB heap6 self w wid ps' T' rs ob6 U.places images)
           (fun _ _ _ ob6 a b c d e f => ⟨ob6, a, b, c, d, e, f⟩)) ?_
-        rintro r ⟨heap6, fr, rel, rfl, ob6, he6, hw6, hcs6, hfr, hrel, h6⟩
-        refine ⟨fun plan => ⟨paid plan,change plan⟩,heapExtends_trans hhe2 he6, hw6, hcs6, hctx2, hkp2, ps', T', ob6, hps', hinsT,
+        rintro r ⟨heap6, fr, rel, rfl, paths, ob6, he6, hw6, hcs6, hfr, hrel, h6⟩
+        refine ⟨fun plan => ⟨paid plan
+          ⟨child,heap2,fr,rel,rfl,.inl ⟨rfl,rfl,rfl⟩,paths plan⟩,change plan⟩,heapExtends_trans hhe2 he6, hw6, hcs6, hctx2, hkp2, ps', T', ob6, hps', hinsT,
           (fun π mem => (newSlots π mem).imp_right (fun h => ⟨h.1.extend hinsT,h.2⟩)), Or.inr ⟨_, hGR, rfl⟩, h6, pb.val, cb.val, hpbI, hcbI, fun h => absurd h (by omega),
           fun _ => ⟨inT_ins_self _ _, ?_, fr, rel, val, rfl, hfr, hrel,
             heapExtends_path he6 hval⟩⟩
@@ -341,8 +371,11 @@ theorem canonical_child_L {images : Finset Place} (hn : WfExprs nodes) {w : Worl
             PathRep heap6 rel.val ((I.path.drop pb.val).take (cb.val - pb.val)) ∧
             WorldLedger nodes P A N U heapB heap6 self w wid ps' T' rs ob6 U.places images)
           (fun _ _ _ ob6 a b c d e f => ⟨ob6, a, b, c, d, e, f⟩)) ?_
-        rintro r ⟨heap6, fr, rel, rfl, ob6, he6, hw6, hcs6, hfr, hrel, h6⟩
-        refine ⟨fun plan => ⟨paid plan,change plan⟩,heapExtends_trans (heapExtends_trans hhe2 hext4) he6, hw6, hcs6, hctx2,
+        rintro r ⟨heap6, fr, rel, rfl, paths, ob6, he6, hw6, hcs6, hfr, hrel, h6⟩
+        refine ⟨fun plan => ⟨paid plan
+          ⟨c1,heap4,fr,rel,rfl,.inr ⟨hvr,d,args,hcell,hargs,
+            Machine.GlobalBytes.emptyInstance hmk (ledgerBytes hf ⟨_,h4⟩ hw4 hstep.small plan)⟩,
+            paths plan⟩,change plan⟩,heapExtends_trans (heapExtends_trans hhe2 hext4) he6, hw6, hcs6, hctx2,
           hkp2, ps', T', ob6, hps',
           hinsT, (fun π mem => (newSlots π mem).imp_right (fun h => ⟨h.1.extend hinsT,h.2⟩)), Or.inr ⟨_, hGR, rfl⟩, h6, pb.val, cb.val, hpbI, hcbI,
           fun h => absurd h (by omega), fun _ => ⟨inT_ins_self _ _, ?_, fr, rel, val,

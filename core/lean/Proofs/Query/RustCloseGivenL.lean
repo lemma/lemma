@@ -241,7 +241,7 @@ theorem visit_given_specL (hwe : WfExprs nodes) (hN : ctx.program.exprs.nodes.va
       MStepL nodes Λ ctx w wid G W heap ps T W r.2.2 ps T ∧
       MachRep ctx.request.values.val r.2.2 ps r.1 { a with givens := a.givens ++ givenAt w a node.val π } ∧
       r.1 = { M with out := { M.out with givens := r.1.out.givens } } ∧
-      r.1.out.givens.val.length ≤ M.out.givens.val.length + 1 ⦄ := by
+      GivenWork M heap node p r.1 ∧ r.1.out.givens.val.length ≤ M.out.givens.val.length + 1 ⦄ := by
   have hrefl : MStepL nodes Λ ctx w wid G W heap ps T W heap ps T := MStepL.refl hW
   have hkeep : MachRep ctx.request.values.val heap ps M { a with givens := a.givens ++ [] } := by
     simpa using h
@@ -249,10 +249,10 @@ theorem visit_given_specL (hwe : WfExprs nodes) (hN : ctx.program.exprs.nodes.va
       MStepL nodes Λ ctx w wid G W heap ps T W r.2.2 ps T ∧
       MachRep ctx.request.values.val r.2.2 ps r.1 { a with givens := a.givens ++ givenAt w a node.val π } ∧
       r.1 = { M with out := { M.out with givens := r.1.out.givens } } ∧
-      r.1.out.givens.val.length ≤ M.out.givens.val.length + 1 ⦄ := by
+      GivenWork M heap node p r.1 ∧ r.1.out.givens.val.length ≤ M.out.givens.val.length + 1 ⦄ := by
     intro hg
     rw [spec_ok, hg]
-    exact ⟨rfl, hrefl, hkeep, rfl,
+    exact ⟨rfl, hrefl, hkeep, rfl, ⟨.refl,.inl rfl⟩,
       show M.out.givens.val.length ≤ _ by omega⟩
   unfold eval.query.machine.Machine.visit_given
   have hnodes : W.ctx.program.exprs.nodes.val = nodes := by rw [hW.hctx]; exact hN
@@ -281,7 +281,7 @@ theorem visit_given_specL (hwe : WfExprs nodes) (hN : ctx.program.exprs.nodes.va
       obtain ⟨x, hx⟩ : ∃ x, M.out.contexts.val[node.val]? = some x :=
         ⟨_, List.getElem?_eq_getElem hlt⟩
       obtain ⟨hxb, hxl, -⟩ := h.out.ctx _ x hx
-      step with place_segments_spec hW.wf hp as ⟨segs, hsegs⟩
+      step with placeCopy hW.wf hp (closeCells hW) as ⟨segs, copy, hsegs⟩
       rw [Lists.vec_index_usize_ok _ _ _ hx, bind_ok]
       set K := π.frame.instance.path.drop (a.base node.val).length with hK
       have hbl : (a.base node.val).length ≤ π.frame.instance.path.length := hpre.length_le
@@ -312,10 +312,10 @@ theorem visit_given_specL (hwe : WfExprs nodes) (hN : ctx.program.exprs.nodes.va
           obtain ⟨ip, -, hip⟩ := spec_imp_exists (gv_instance_path hinst)
           exact ⟨_, hip⟩
         · exact path_of_specL hW _ K hsK (by omega) (hUK l fb hge hb (Nat.pos_of_ne_zero hb0))
-      step with hpo as ⟨rel, heap1, hrel, hst1⟩
+      step with (with_call hpo) as ⟨rel, heap1, pathCall, hrel, hst1⟩
       have hg1 : HeapExtends heap heap1 ∧ WfHeap nodes heap1 := ⟨hst1.ext, hst1.stateL.wf⟩
       have hsm1 := hst1.stateL.small_le
-      step with has_zero_spec heap1 hg1.2 rel K hrel as ⟨b1, hb1⟩
+      step with (with_call (has_zero_spec heap1 hg1.2 rel K hrel)) as ⟨b1,hasCall, hb1⟩
       have hb1f : b1 = false := by
         rw [hb1]; simpa using hz l fb hge hb
       subst hb1f
@@ -409,7 +409,9 @@ theorem visit_given_specL (hwe : WfExprs nodes) (hN : ctx.program.exprs.nodes.va
         unfold givenAt
         rw [hge]
         simp only [hb, ↓reduceIte, hK]
-      refine ⟨rfl, hS12.trans hS3, ?_, rfl, by rw [hgvv]; simp⟩
+      obtain ⟨parts,_,space,_⟩ := spec_imp_exists (segmentSpace hg1.2 hrel (closeCells hst1.stateL))
+      refine ⟨rfl, hS12.trans hS3, ?_, rfl,
+        ⟨.given hgv,.inr ⟨x,segs,heap1,rel,parts,hx,copy,pathCall,space,hasCall⟩⟩, by rw [hgvv]; simp⟩
       rw [hga]
       exact machRep_given (machRep_mono he3 h) hgr hgvv
   · have hng : ∀ u fb', nodes[p.expr.val]? ≠ some (.Given u fb') := fun u fb' hx =>

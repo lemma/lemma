@@ -795,7 +795,8 @@ def CloseLoopEntry (W : eval.query.world.World) (heap : eval.heap.Heap) (raw : e
     let initial : eval.query.machine.Machine :=
       { out := { closure := k, contexts := cs, edges := alloc.vec.Vec.new _, givens := alloc.vec.Vec.new _, places := pl },
         nodes := kt, edge_index := kt, classes := kt, work := alloc.vec.Vec.new _ }
-    if b then initial.route W1 h1 0#usize raw = ok (M,V,h) else M = initial ∧ V = W1 ∧ h = h1
+    if b then initial.route W1 h1 0#usize raw = ok (M,V,h) ∧ RouteWork initial W1 h1 0#usize raw M
+    else M = initial ∧ V = W1 ∧ h = h1
 
 /-- At the first visit both the entry test and the initial route have been
 charged. An empty initial work list returns that entire physical vector. -/

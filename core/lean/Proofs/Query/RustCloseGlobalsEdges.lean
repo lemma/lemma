@@ -194,10 +194,11 @@ def EdgeKeys (Es : List (Key × Key × Key)) (k : Key) : Prop :=
 def GEInv (nodes : List ir.program.Node) (vals : List eval.request.ReqVal) (w : World)
     (T : List Key) (ps : List Place) (M : eval.query.machine.Machine) (a : AClosed)
     (heap0 : eval.heap.Heap) (Es : List (Key × Key × Key)) (Nd : Nat → Prop)
+    (v : ClassEdges) (needed : CloseIds)
     (W : eval.query.world.World) (q : eval.query.machine.Machine × WTup (eval.heap.Heap × Usize)) :
     Prop :=
   ∃ (M1 : eval.query.machine.Machine) (heap1 : eval.heap.Heap) (e : Usize) (a1 : AClosed),
-    q = (M1, tup W (heap1, e)) ∧ e.val ≤ Es.length ∧
+    q = (M1, tup W (heap1, e)) ∧ EdgeScan false v needed W M heap0 e.val M1 heap1 ∧ e.val ≤ Es.length ∧
     HeapExtends heap0 heap1 ∧ WfHeap nodes heap1 ∧ (CellsSmall heap0 → CellsSmall heap1) ∧
     NewPaths heap0 heap1 ∧ NewKeysIn heap0 heap1 (EdgeKeys Es) ∧
     heap1.cells.val.length ≤ heap0.cells.val.length + ((ew Es).take e.val).sum ∧
@@ -234,7 +235,7 @@ theorem globals_edges_spec {nodes : List ir.program.Node} {vals : List eval.requ
       W.ctx.request W.kind W.rows_limit W.depth_limit W.table W.canon W.swaps W.finished
       W.waiting W.asked W.wanted W.runs W.gives W.classes W.reached W.renamer W.depths
       W.globals W.global_sets heap v needed 0#usize ⦃ r => ∃ M' heap' a',
-      r = (M', tup W heap') ∧ HeapExtends heap heap' ∧ WfHeap nodes heap' ∧
+      r = (M', tup W heap') ∧ EdgeScan false v needed W M heap v.val.length M' heap' ∧ HeapExtends heap heap' ∧ WfHeap nodes heap' ∧
       (CellsSmall heap → CellsSmall heap') ∧ NewPaths heap heap' ∧ NewKeysIn heap heap' (EdgeKeys Es) ∧
       heap'.cells.val.length ≤ heap.cells.val.length + (ew Es).sum ∧
       MachRep vals heap' ps M' a' ∧ GEdge a Es (NdOf v.val needed.val) Es.length a' ∧
@@ -249,8 +250,8 @@ theorem globals_edges_spec {nodes : List ir.program.Node} {vals : List eval.requ
   apply loop.spec_decr_nat
     (measure := fun q : eval.query.machine.Machine × WTup (eval.heap.Heap × Usize) =>
       Es.length - (wx q.2).2.val)
-    (inv := GEInv nodes vals w T ps M a heap Es (NdOf v.val needed.val) W)
-  · rintro x ⟨M1, heap1, e, a1, rfl, hel, hext, hw1, hs1, hnp1, hnk1, hc1, hM1, hG1, hn1, hE1, hF1, hpc1,
+    (inv := GEInv nodes vals w T ps M a heap Es (NdOf v.val needed.val) v needed W)
+  · rintro x ⟨M1, heap1, e, a1, rfl, scan, hel, hext, hw1, hs1, hnp1, hnk1, hc1, hM1, hG1, hn1, hE1, hF1, hpc1,
       s1, s2, s3, s4, s5, s6, s7⟩
     dsimp only [tup]
     unfold eval.query.machine.Machine.globals_loop2.body
@@ -286,10 +287,10 @@ theorem globals_edges_spec {nodes : List ir.program.Node} {vals : List eval.requ
           simpa [alloc.vec.Vec.deref] using hb
         have hnd : NdOf v.val needed.val e.val := ⟨_, hy, hb⟩
         simp only [hd, ↓reduceIte]
-        step with class_edge_spec hM1 hw1 hsite (pathRep_mono hext hF) (pathRep_mono hext hP)
+        step with (with_call (class_edge_spec hM1 hw1 hsite (pathRep_mono hext hF) (pathRep_mono hext hP)
           (pathRep_mono hext hT) (hsiteE k hkm).1 (hsiteE k hkm).2 (hroomH heap1 hext hw1 hs1 hnk1 k hkm)
-          (by omega) (by omega) (by omega) (by omega) as
-          ⟨rM, hW2, hext2, hw2, hs2, hnp2, hnk2, hc2, t1, t2, t3, t4, t5, t6, t7, a2, a3, f, t, ha2, ha3, hM3, hf,
+          (by omega) (by omega) (by omega) (by omega))) as
+          ⟨rM, edgeCall, hW2, hext2, hw2, hs2, hnp2, hnk2, hc2, t1, t2, t3, t4, edgeWork, t5, t6, t7, a2, a3, f, t, ha2, ha3, hM3, hf,
             hbf, hef, hf0, ht, hbt, het, ht0, hold⟩
         clear hold
         obtain ⟨M2, W2, heap2⟩ := rM
@@ -318,8 +319,9 @@ theorem globals_edges_spec {nodes : List ir.program.Node} {vals : List eval.requ
           · exact nodesFixed_node_none hF2 _
         have hpc3 : pcount a3 = pcount a1 := by
           rcases ha2 with rfl | rfl <;> rcases ha3 with rfl | rfl <;> simp only [pcount_node]
-        refine ⟨⟨M2, heap2, e1, cEdge a3 (f, k.2.1, t), rfl, by omega,
-          heapExtends_trans hext hext2, hw2, fun h0 => hs2 (hs1 h0),
+        refine ⟨⟨M2, heap2, e1, cEdge a3 (f, k.2.1, t), rfl,
+          by rw [he1v]; exact .next scan hy (by rw [ite_eq_left hb]; exact ⟨edgeCall,edgeWork⟩) hext2,
+          by omega, heapExtends_trans hext hext2, hw2, fun h0 => hs2 (hs1 h0),
           newPaths_trans hext2.1 hnp1 hnp2,
           newKeysIn_trans hext2 hnk1 (newKeysIn_mono (fun _ hx => ⟨k, hkm, hx⟩) hnk2), ?_, hM3,
           ?_, ?_, hE3, nodesFixed_edge hF3 _, ?_, by rw [t3, s1], by rw [t4, s2],
@@ -339,7 +341,9 @@ theorem globals_edges_spec {nodes : List ir.program.Node} {vals : List eval.requ
         simp only [hd, Bool.false_eq_true, ↓reduceIte, bind_ok, he1, Std.uncurry_apply_pair]
         show (ok (cont (M1, tup W (heap1, e1))) : Result _) ⦃ _ ⦄
         rw [spec_ok]
-        refine ⟨⟨M1, heap1, e1, a1, rfl, by omega, hext, hw1, hs1, hnp1, hnk1, by rw [he1v, hsum1]; omega,
+        refine ⟨⟨M1, heap1, e1, a1, rfl,
+          by rw [he1v]; exact .next scan hy (by rw [ite_eq_right hb]; exact ⟨rfl,rfl⟩) (heapExtends_refl _),
+          by omega, hext, hw1, hs1, hnp1, hnk1, by rw [he1v, hsum1]; omega,
           hM1, by rw [he1v]; exact hG1.skip hnd, by omega, hE1, hF1, hpc1, s1, s2, s3, s4,
           by omega, by omega, by omega⟩, ?_⟩
         simp [wx, tup]; omega
@@ -349,9 +353,9 @@ theorem globals_edges_spec {nodes : List ir.program.Node} {vals : List eval.requ
       simp only [hlt, ↓reduceIte, spec_ok]
       have hie : e.val = Es.length := by omega
       rw [hie, List.take_of_length_le (by simp [ew])] at hc1
-      exact ⟨M1, heap1, a1, rfl, hext, hw1, hs1, hnp1, hnk1, hc1, hM1, by rw [← hie]; exact hG1, by omega, hE1,
+      exact ⟨M1, heap1, a1, rfl, by rw [hlen,← hie]; exact scan, hext, hw1, hs1, hnp1, hnk1, hc1, hM1, by rw [← hie]; exact hG1, by omega, hE1,
         hF1, hpc1, s1, s2, s3, s4, by omega, by omega, by omega⟩
-  · exact ⟨M, heap, 0#usize, a, rfl, by simp, heapExtends_refl _, hw, id, newPaths_refl heap,
+  · exact ⟨M, heap, 0#usize, a, rfl, .start, by simp, heapExtends_refl _, hw, id, newPaths_refl heap,
       newKeysIn_refl _ _, by simp, h,
       GEdge.refl a Es _, by simp, hE, hFx, rfl, rfl, rfl, rfl, rfl, by simp, by simp, by simp⟩
 

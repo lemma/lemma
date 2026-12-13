@@ -157,7 +157,7 @@ theorem close_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
         simp [alloc.vec.Vec.is_empty, hemp]
       rw [hb, bind_ok]
       simp only [↓reduceIte, spec_ok]
-      exact ⟨W, heap, ps, T, M, a, rfl, hst, hI, ⟨tm, et, clk, hO⟩, hemp,seen,history,M,path,hemp,
+      exact ⟨W, heap, ps, T, M, a, rfl, hst, hI, ⟨tm, et, clk, hO⟩, hemp,seen,history,M,path,hemp,rfl,⟨_,_,_,hI.mach⟩,
         by simp [closeBodyAt,eval.query.machine.close_loop.body,hb,tup]⟩
     · obtain ⟨wk0, x, hsplit⟩ : ∃ wk0 x, M.work.val = wk0 ++ [x] :=
         ⟨M.work.val.dropLast, M.work.val.getLast hemp, (List.dropLast_append_getLast hemp).symm⟩
@@ -372,7 +372,7 @@ theorem close_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
       refine ⟨⟨W', heap', ps', T', M', a', rfl, hst.trans returned, hI',
         ⟨seen ++ calls,fun H law prior start => by
           simpa only [List.append_assoc] using steps H law _ (history H law prior start),
-          path.next body hi hxi resize visit turn⟩,
+          path.next body hi hxi resize (by rw [hv7']; exact hsplit) visit turn⟩,
         next, _, _, _, hO'⟩, ?_⟩
       have hb' := closeInvL_pcount hAO hI'
       have hb0 := closeInvL_pcount hAO hI

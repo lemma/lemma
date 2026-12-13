@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.RoomCountCloseTerms
 public import Proofs.Query.RustCloseGlobalsRun
 public import Proofs.Query.RustCloseBaseL
 public import Proofs.Query.RustCloseKeys
@@ -54,7 +55,7 @@ theorem mstepL_newKeys {W : eval.query.world.World} {heap heap' : eval.heap.Heap
 def G0InvL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (w : World)
     (wid : Bool) (G : List Key → Prop) (kind : ClosureKind)
     (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place) (T : List Key)
-    (items : List Usize) (P : List Nat)
+    (M : eval.query.machine.Machine) (items : List Usize) (P : List Nat)
     (q : WTup (eval.heap.Heap × alloc.vec.Vec (Usize × Usize) × alloc.vec.Vec Usize × Usize)) :
     Prop :=
   ∃ (W1 : eval.query.world.World) (heap1 : eval.heap.Heap) (met : alloc.vec.Vec (Usize × Usize))
@@ -66,12 +67,13 @@ def G0InvL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (
     MetRep heap1 ps1 met.val ms ∧ ms.length ≤ i.val ∧ (∀ m ∈ ms, MetOf w kind ps P m) ∧
     (∀ j x π, j < i.val → items[j]? = some x → ps[x.val]? = some π →
       Closure.Follows w kind π → ∃ m ∈ ms, m.2 = π) ∧
-    NeededOf met.val needed.val
+    NeededOf met.val needed.val ∧ GlobalScan M items W heap i.val W1 heap1 met needed
 
 /-- What the first loop of `globals` gives, in the ledger. -/
 def G0DoneL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (w : World)
     (wid : Bool) (G : List Key → Prop) (kind : ClosureKind)
     (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place) (T : List Key)
+    (M : eval.query.machine.Machine) (items : List Usize)
     (edges : alloc.vec.Vec (Usize × Usize × Usize)) (n : Nat) (P : List Nat)
     (q : WTup (eval.heap.Heap × alloc.vec.Vec (Usize × Usize × Usize) ×
       alloc.vec.Vec (Usize × Usize) × alloc.vec.Vec Usize)) : Prop :=
@@ -82,7 +84,7 @@ def G0DoneL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) 
     VisitCalls nodes ctx w wid G (fun q => ∃ x ∈ P, ps[x]? = some q) ps T ps1 T1 ∧
     MetRep heap1 ps1 met.val ms ∧ ms.length ≤ n ∧ (∀ m ∈ ms, MetOf w kind ps P m) ∧
     (∀ x ∈ P, ∀ π, ps[x]? = some π → Closure.Follows w kind π → ∃ m ∈ ms, m.2 = π) ∧
-    NeededOf met.val needed.val
+    NeededOf met.val needed.val ∧ GlobalScan M items W heap n W1 heap1 met needed
 
 /-- The keys of the innermost roots of the places of `P` (in the table `ps`), and those keys with
 every position `0` made `1`, are covered against the table `T`. -/
@@ -148,15 +150,15 @@ theorem globals_follow_specL
       W.ctx.request W.kind W.rows_limit W.depth_limit W.table W.canon W.swaps W.finished
       W.waiting W.asked W.wanted W.runs W.gives W.classes W.reached W.renamer W.depths
       W.globals W.global_sets heap gl (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize
-      ⦃ G0DoneL nodes Λ ctx w wid G kind W heap ps T gl.edges gl.places.items.val.length P ⦄ := by
+      ⦃ G0DoneL nodes Λ ctx w wid G kind W heap ps T M gl.places.items.val gl.edges gl.places.items.val.length P ⦄ := by
   set items := gl.places.items.val with hitems
   have hPi : items.map (·.val) = P := hP.1
   have hil : items.length ≤ Usize.max := gl.places.items.property
   unfold eval.query.machine.Machine.globals_loop0
   apply loop.spec_decr_nat
     (measure := fun q => items.length - (wx q).2.2.2.val)
-    (inv := G0InvL nodes Λ ctx w wid G kind W heap ps T items P)
-  · rintro x ⟨W1, heap1, met, needed, i, ps1, T1, ms, rfl, hi, hS1, memo, history, hm1, hml, hmo, hcmp, hnd⟩
+    (inv := G0InvL nodes Λ ctx w wid G kind W heap ps T M items P)
+  · rintro x ⟨W1, heap1, met, needed, i, ps1, T1, ms, rfl, hi, hS1, memo, history, hm1, hml, hmo, hcmp, hnd, scan⟩
     dsimp only [tup]
     unfold eval.query.machine.Machine.globals_loop0.body
     by_cases hlt : i < alloc.vec.Vec.len gl.places.items
@@ -170,10 +172,10 @@ theorem globals_follow_specL
       have hπ1 : ps1[c.val]? = some π := getElem?_of_prefix hS1.pre hπ
       rw [vec_index_ok hc, bind_ok]
       have hst1 := hS1.stateL
-      step with placeTable_place_spec hst1.rep.table hπ1 as ⟨q, hq, hqt⟩
+      step with (with_call (placeTable_place_spec hst1.rep.table hπ1)) as ⟨q, placeCall, hq, hqt⟩
       clear hqt
-      step with follows_specL (M := M) hk hwe (hens _ hcP _ hπ) hst1 hq
-        (hAsk _ hcP _ hπ _ hS1.tpre) as ⟨b, W2, heap2, ps2, T2, hS2, keep2, hb, followOrigin⟩
+      step with (with_call (follows_specL (M := M) hk hwe (hens _ hcP _ hπ) hst1 hq
+        (hAsk _ hcP _ hπ _ hS1.tpre))) as ⟨b, W2, heap2, followCall, ps2, T2, hS2, keep2, hb, followOrigin⟩
       have hist2 := history.advance hS1.tpre hS1.state.run hS2.tpre hS2.pre ⟨c.val,hcP,hπ⟩ followOrigin
       have hS12 := hS1.trans hS2
       obtain ⟨i6, hi6, hi6v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; omega)
@@ -197,7 +199,11 @@ theorem globals_follow_specL
         rw [spec_ok]
         have hnf : ¬ Closure.Follows w kind π := fun h => by simpa using hb.mpr h
         refine ⟨⟨W2, heap2, met, needed, i6, ps2, T2, ms, rfl, by omega, hS12, memo.trans keep2, hist2,
-          metRep_mono hS2.ext (?_), hml.trans (by omega), hmo, ?_, hnd⟩, ?_⟩
+          metRep_mono hS2.ext (?_), hml.trans (by omega), hmo, ?_, hnd,
+          by
+            rw [hi6v]
+            exact .next scan hc placeCall followCall keep2 ⟨rfl,rfl,rfl⟩
+              (by rw [hm1.length_eq]; omega) (need_le_met hnd)⟩, ?_⟩
         · obtain ⟨U, hU⟩ := hS2.pre
           refine hm1.imp fun _ _ h => ⟨h.1, ?_⟩
           rw [← hU]; exact getElem?_append_of h.2
@@ -214,11 +220,11 @@ theorem globals_follow_specL
         have hpl : π.frame.instance.path.length ≤ heap2.cells.val.length :=
           placeRep_path_le hst2.wf hq2
         have hsm2 := hst2.small_le
-        step with place_segments_spec hst2.wf hq2 as ⟨segs, hsegs⟩
+        step with placeCopy hst2.wf hq2 (closeCells hst2) as ⟨segs, copy, hsegs⟩
         have hsl : segs.val.length < Usize.max := by rw [hsegs.length_eq]; omega
-        step with innermost_root_spec (segs := alloc.vec.Vec.deref segs)
-          (by simpa [alloc.vec.Vec.deref] using hsegs) (by simpa [alloc.vec.Vec.deref] using hsl) as
-          ⟨len, hl0, hlr, hlmax⟩
+        step with (with_call (innermost_root_spec (segs := alloc.vec.Vec.deref segs)
+          (by simpa [alloc.vec.Vec.deref] using hsegs) (by simpa [alloc.vec.Vec.deref] using hsl))) as
+          ⟨len, innerCall, hl0, hlr, hlmax⟩
         have hinn : Innermost (Place.path π) len.val := by
           by_cases hz : len.val = 0
           · exact Or.inl ⟨hz, hl0 hz⟩
@@ -227,20 +233,20 @@ theorem globals_follow_specL
           rcases hinn with ⟨h0, -⟩ | ⟨hr, -⟩
           · omega
           · exact hr.le_length
-        step with alloc.vec.Vec.index_RangeTo_spec segs { «end» := len }
-          (by simp; rw [hsegs.length_eq]; exact hll) as ⟨s1, hs1v, hs1l⟩
+        step with (with_call (alloc.vec.Vec.index_RangeTo_spec segs { «end» := len }
+          (by simp; rw [hsegs.length_eq]; exact hll))) as ⟨s1, sliceCall, hs1v, hs1l⟩
         have hs1 : List.Forall₂ SegRep s1.val (π.frame.instance.path.take len.val) := by
           rw [hs1v]
           simpa [List.slice] using List.forall₂_take len.val hsegs
         have hs1len : s1.val.length ≤ heap2.cells.val.length := by
           rw [hs1.length_eq]; simp; omega
-        refine spec_bind (path_of_specL hst2 s1 _ hs1 (by omega)
-          ((hUR _ hcP _ hπ _ hinn).1.mono (Λ.U.robjMono _ _ hS12.tpre))) ?_
-        rintro ⟨root, heap3⟩ ⟨hroot, hS3'⟩
+        refine spec_bind (with_call (path_of_specL hst2 s1 _ hs1 (by omega)
+          ((hUR _ hcP _ hπ _ hinn).1.mono (Λ.U.robjMono _ _ hS12.tpre)))) ?_
+        rintro ⟨root, heap3⟩ ⟨pathCall,hroot, hS3'⟩
         dsimp only at hroot hS3'
         have hml' : met.val.length < Usize.max := by
           rw [← hm1.length_eq] at hml; omega
-        step with alloc.vec.Vec.push_spec met (root, c) hml' as ⟨met2, hmet2v⟩
+        step with (with_call (alloc.vec.Vec.push_spec met (root, c) hml')) as ⟨met2, pairCall, hmet2v⟩
         have hS3 : MStepL nodes Λ ctx w wid G W heap ps T W2 heap3 ps2 T2 := hS12.trans hS3'
         have hmR : MetRep heap3 ps2 met2.val (ms ++ [(π.frame.instance.path.take len.val, π)]) := by
           rw [hmet2v]
@@ -250,12 +256,19 @@ theorem globals_follow_specL
           refine hm1.imp fun _ _ h => ⟨pathRep_mono (heapExtends_trans hS2.ext hS3'.ext) h.1, ?_⟩
           rw [← hU]; exact getElem?_append_of h.2
         have fin : ∀ v : alloc.vec.Vec Usize, NeededOf met2.val v.val →
-            G0InvL nodes Λ ctx w wid G kind W heap ps T items P
+            ((root = 0#usize ∨ root ∈ needed.val) ∧ v = needed ∨
+              root ≠ 0#usize ∧ root ∉ needed.val ∧ needed.push root = ok v) →
+            G0InvL nodes Λ ctx w wid G kind W heap ps T M items P
               (tup W2 (heap3, met2, v, i6)) ∧
             items.length - (wx (tup W2 (heap3, met2, v, i6))).2.2.2.val < items.length - i.val := by
-          intro v hv
+          intro v hv change
           refine ⟨⟨W2, heap3, met2, v, i6, ps2, T2, ms ++ [(π.frame.instance.path.take len.val, π)],
-            rfl, by omega, hS3, (memo.trans keep2).extend hS3'.ext, hist2, hmR, by simp; omega, ?_, ?_, hv⟩, by simp [wx, tup]; omega⟩
+            rfl, by omega, hS3, (memo.trans keep2).extend hS3'.ext, hist2, hmR, by simp; omega, ?_, ?_, hv,
+            by
+              rw [hi6v]
+              exact .next scan hc placeCall followCall keep2
+                ⟨segs,len,s1,root,copy,innerCall,sliceCall,pathCall,pairCall,change⟩
+                (by rw [hmR.length_eq]; simp; omega) (need_le_met hv)⟩, by simp [wx, tup]; omega⟩
           · intro m hm
             rcases List.mem_append.mp hm with hm | hm
             · exact hmo m hm
@@ -271,7 +284,7 @@ theorem globals_follow_specL
           simp only [Std.uncurry_apply_pair, bind_ok]
           show (ok (cont (tup W2 (heap3, met2, needed, i6))) : Result _) ⦃ _ ⦄
           rw [spec_ok]
-          exact fin needed (by rw [hmet2', hr0] at *; exact neededOf_snoc hnd (Or.inl rfl))
+          exact fin needed (by rw [hmet2', hr0] at *; exact neededOf_snoc hnd (Or.inl rfl)) (.inl ⟨.inl hr0,rfl⟩)
         · have hr0' : (root != 0#usize) = true := by simpa using hr0
           simp only [hr0', ↓reduceIte, Lemma.Link.RoomUnit.contains_usize, bind_ok]
           by_cases hin : root ∈ needed.val
@@ -280,7 +293,7 @@ theorem globals_follow_specL
             simp only [hd, ↓reduceIte, bind_ok, hi6, Std.uncurry_apply_pair]
             show (ok (cont (tup W2 (heap3, met2, needed, i6))) : Result _) ⦃ _ ⦄
             rw [spec_ok]
-            exact fin needed (by rw [hmet2']; exact neededOf_snoc hnd (Or.inr hin))
+            exact fin needed (by rw [hmet2']; exact neededOf_snoc hnd (Or.inr hin)) (.inl ⟨.inr hin,rfl⟩)
           · have hnl : needed.val.length < Usize.max := by
               have := need_le_met hnd
               rw [← hm1.length_eq] at hml
@@ -291,20 +304,20 @@ theorem globals_follow_specL
             simp only [hd, Bool.false_eq_true, ↓reduceIte, hn2, bind_ok, hi6, Std.uncurry_apply_pair]
             show (ok (cont (tup W2 (heap3, met2, n2, i6))) : Result _) ⦃ _ ⦄
             rw [spec_ok]
-            exact fin n2 (by rw [hmet2', hn2v]; exact neededOf_push hnd hr0 hin)
+            exact fin n2 (by rw [hmet2', hn2v]; exact neededOf_push hnd hr0 hin) (.inr ⟨hr0,hin,hn2⟩)
     · have hge : items.length ≤ i.val := by
         have : ¬ i.val < items.length := by simpa [alloc.vec.Vec.len] using hlt
         omega
       simp only [hlt, ↓reduceIte, spec_ok]
       have hie : i.val = items.length := by omega
-      refine ⟨W1, heap1, met, needed, ps1, T1, ms, rfl, hS1, memo, history, hm1, by omega, hmo, ?_, hnd⟩
+      refine ⟨W1, heap1, met, needed, ps1, T1, ms, rfl, hS1, memo, history, hm1, by omega, hmo, ?_, hnd, by rw [← hie]; exact scan⟩
       intro x hx π hπ hf
       rw [← hPi] at hx
       obtain ⟨c, hcm, rfl⟩ := List.mem_map.mp hx
       obtain ⟨j, hj, hjc⟩ := List.getElem_of_mem hcm
       exact hcmp j c π (by omega) (by rw [List.getElem?_eq_getElem hj, hjc]) hπ hf
   · exact ⟨W, heap, _, _, 0#usize, ps, T, [], rfl, by simp, MStepL.refl hM, PrivateKeep.refl W heap, (fun _ initial _ => initial),
-      List.Forall₂.nil, by simp, by simp, by simp, by simp [NeededOf]⟩
+      List.Forall₂.nil, by simp, by simp, by simp, by simp [NeededOf],.start⟩
 
 /-- **`Machine::globals` in the ledger** of the global reads `gl` (places `P`, edges `Es`, of the walk
 and spelling the innermost roots of the places, `EdgesWf`, `PlacesWf`): in a step of the world,
@@ -326,6 +339,7 @@ theorem globals_specL {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (h
       EnsureAtL nodes Λ.P Λ.A Λ.N Λ.U Λ.heapB ctx w A wid Λ.SD G Ask π)
     (hAsk : ∀ x ∈ P, ∀ π, ps[x]? = some π → ∀ T', T <+: T' → Ask T' π)
     (hUR : RootsCover Λ.U T ps P) (hUE : EdgesCover Λ.U T Es)
+    (placesBound : P.length ≤ Room.Dc Λ.P Λ.A Λ.N) (edgeBound : Es.length ≤ Room.Sw Λ.P Λ.A Λ.N)
     (hroomN : a.nodes + 2 * Es.length + gl.places.items.val.length + 2 < Usize.max)
     (hroomC : M.classes.entries.val.length + 2 * Es.length + gl.places.items.val.length + 3 ≤
       Usize.max)
@@ -335,6 +349,7 @@ theorem globals_specL {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (h
     eval.query.machine.Machine.globals M W heap gl ⦃ r => ∃ (ps' : List Place) (T' : List Key)
       (a1 a' : AClosed) (ms : List (Key × Place)) (Nd : Nat → Prop),
       MStepL nodes Λ ctx w wid G W heap ps T r.2.1 r.2.2 ps' T' ∧ PrivateKeep W heap r.2.1 r.2.2 ∧
+      GlobalWork M W heap gl r.1 r.2.1 r.2.2 ∧
       VisitCalls nodes ctx w wid G (fun q => ∃ x ∈ P, ps[x]? = some q) ps T ps' T' ∧
       MachRep vals r.2.2 ps' r.1 a' ∧ EntryBase a' ∧ NodesFixed w T' a' ∧
       GEdge a Es Nd Es.length a1 ∧ GMeet a1 ms a' ∧ (∀ m ∈ ms, MetOf w kind ps P m) ∧
@@ -355,7 +370,7 @@ theorem globals_specL {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (h
   unfold eval.query.machine.Machine.globals
   refine spec_bind (globals_follow_specL (M := M) (A := A) hwe hM hk gl hGR.1 hPs hens
     hAsk hUR) ?_
-  rintro q0 ⟨W1, heap1, met, needed, ps1, T1, ms, rfl, hS1, memo, history, hm1, hml, hmo, hcmp, hnd⟩
+  rintro q0 ⟨W1, heap1, met, needed, ps1, T1, ms, rfl, hS1, memo, history, hm1, hml, hmo, hcmp, hnd, scan⟩
   simp only [tup, Std.uncurry_apply_pair]
   have hst1 := hS1.stateL
   have hw1 := hst1.wf
@@ -363,8 +378,8 @@ theorem globals_specL {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (h
   have hv1 := (globalsRep_mono hS1.ext hGR).2
   have hnl : needed.val.length ≤ I := by
     have := need_le_met hnd; rw [hm1.length_eq] at this; omega
-  step with needed_spec gl.edges needed hnd.1 (by rw [hv1.length_eq]; omega) as
-    ⟨needed1, hN1, hN2, hN3, hN4, hN5⟩
+  step with (with_call (needed_spec gl.edges needed hnd.1 (by rw [hv1.length_eq]; omega))) as
+    ⟨needed1,needCall,needScan, hN1, hN2, hN3, hN4, hN5⟩
   have hM1 : MachRep vals heap1 ps1 M a := machRep_ps_mono hS1.pre (machRep_mono hS1.ext h)
   have hFx1 : NodesFixed w T1 a := nodesFixed_T_mono hS1.tpre hFx
   have hsite1 : SiteSpec nodes W1.ctx w := by rw [hst1.hctx]; exact hsite
@@ -406,7 +421,7 @@ theorem globals_specL {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (h
       have := hroomAt heap' he hw' (hcs hst1.small) (newKeysIn_mono (fun _ hx => Or.inl hx) hn)
       have := hEs k hk
       omega) (by omega) (by omega) (by omega) (by omega)) ?_
-  rintro q2 ⟨M2, heap2, a1, rfl, hext2, hw2, hs2, hnp2, hnk2, hc2, hM2, hGE, hn2, hEB2, hFx2, hpc2,
+  rintro q2 ⟨M2, heap2, a1, rfl, edgeScan, hext2, hw2, hs2, hnp2, hnk2, hc2, hM2, hGE, hn2, hEB2, hFx2, hpc2,
     w2, n2, cl2, g2, k2, ei2, ed2⟩
   simp only [tup, Std.uncurry_apply_pair]
   have hG1 : GoodMet w T1 := hGM _ hst1.run
@@ -445,7 +460,7 @@ theorem globals_specL {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (h
       have := hmsB m hm
       omega) (by omega) (by omega) (by omega)
     (by rw [w2]; omega)) ?_
-  rintro q3 ⟨M3, heap3, a2, rfl, hext3, hw3, hs3, hnp3, hnk3, hc3, hM3, hGMt, hn3, hEB3, hFx3, hWM3,
+  rintro q3 ⟨M3, heap3, a2, rfl, meetScan, hext3, hw3, hs3, hnp3, hnk3, hc3, hM3, hGMt, hn3, hEB3, hFx3, hWM3,
     hxl, cl3, n3, clo3, ed3, gv3, ei3⟩
   simp only [tup, Std.uncurry_apply_pair, spec_ok]
   have hext23 := heapExtends_trans hext2 hext3
@@ -458,7 +473,19 @@ theorem globals_specL {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (h
   have hWM : WorkMet ps1 M.work.val M3.work.val a a2 := by
     rw [w2] at hWM3
     exact workMet_trans (gEdge_workMet hGE hpc2 ps1 M.work.val) hWM3 (gMeet_aExt hGMt)
-  refine ⟨ps1, T1, a1, a2, ms, NdOf gl.edges.val needed1.val, hCS, memo.extend hext23, history, hM3, hEB3, hFx3, hGE, hGMt, hmo,
+  have storage : GlobalWork M W heap gl M3 W1 heap3 := by
+    obtain ⟨_,_,_,_,sw,dc,_⟩ := RoomCount.close_terms_lt hM.ok.plan
+    have items : I = P.length := by rw [← hGR.1.1,List.length_map]
+    have edges := hv1.length_eq
+    refine ⟨heap1,met,needed,needed1,M2,heap2,scan,needCall,needScan,
+      edgeScan.pay (hext3.1.length_le.trans (closeCells hCS.stateL)),meetScan.pay (closeCells hCS.stateL),
+      closeCells hCS.stateL,?_,?_,hN1⟩
+    all_goals
+      intro i hi
+      apply Lemma.Machine.graphRoom _ (by decide)
+      unfold VecFits isizeMax
+      omega
+  refine ⟨ps1, T1, a1, a2, ms, NdOf gl.edges.val needed1.val, hCS, memo.extend hext23, storage, history, hM3, hEB3, hFx3, hGE, hGMt, hmo,
     ?_, hWM, (gEdge_aExt hGE).trans (gMeet_aExt hGMt), by rw [w2] at hxl; omega, by omega,
     by rw [n3, n2],
     by rw [clo3, cl2], by rw [gv3, g2], by omega, by rw [ei3]; exact ei2, by rw [ed3]; exact ed2⟩

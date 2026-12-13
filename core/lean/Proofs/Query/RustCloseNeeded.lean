@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.CloseScans
 public import Proofs.Query.RustCloseEnsure
 public import Proofs.Room.U13Vectors
 
@@ -47,17 +48,17 @@ theorem needed_inner_spec (v : alloc.vec.Vec (Usize × Usize × Usize)) {K : Usi
     (hnd : needed.val.Nodup) (hroom : needed.val.length + v.val.length < Usize.max)
     (he : e.val ≤ v.val.length) :
     eval.query.machine.Machine.globals_loop1_loop0 v needed k e ⦃ r =>
-      needed.val <+: r.val ∧ r.val.Nodup ∧ r.val.length ≤ needed.val.length + (v.val.length - e.val) ∧
+      NeedRow v k needed e.val v.val.length r ∧ needed.val <+: r.val ∧ r.val.Nodup ∧ r.val.length ≤ needed.val.length + (v.val.length - e.val) ∧
       (∀ x ∈ r.val, x ∈ needed.val ∨ ∃ y ∈ v.val, y.1 = x ∧ x ≠ 0#usize ∧ y.2.2 = K) ∧
       (∀ j, e.val ≤ j → ∀ y, v.val[j]? = some y → y.2.2 = K → y.1 ≠ 0#usize → y.1 ∈ r.val) ⦄ := by
   unfold eval.query.machine.Machine.globals_loop1_loop0
   apply loop.spec_decr_nat (measure := fun q : alloc.vec.Vec Usize × Usize => v.val.length - q.2.val)
-    (inv := fun q => e.val ≤ q.2.val ∧ q.2.val ≤ v.val.length ∧ needed.val <+: q.1.val ∧
+    (inv := fun q => NeedRow v k needed e.val q.2.val q.1 ∧ e.val ≤ q.2.val ∧ q.2.val ≤ v.val.length ∧ needed.val <+: q.1.val ∧
       q.1.val.Nodup ∧ q.1.val.length ≤ needed.val.length + (q.2.val - e.val) ∧
       (∀ x ∈ q.1.val, x ∈ needed.val ∨ ∃ y ∈ v.val, y.1 = x ∧ x ≠ 0#usize ∧ y.2.2 = K) ∧
       (∀ j, e.val ≤ j → j < q.2.val → ∀ y, v.val[j]? = some y → y.2.2 = K → y.1 ≠ 0#usize →
         y.1 ∈ q.1.val))
-  · rintro ⟨N, i⟩ ⟨hei, hiv, hpre, hnd1, hlen, hfrom, hcl⟩
+  · rintro ⟨N, i⟩ ⟨row, hei, hiv, hpre, hnd1, hlen, hfrom, hcl⟩
     dsimp only at hei hiv hpre hnd1 hlen hfrom hcl ⊢
     unfold eval.query.machine.Machine.globals_loop1_loop0.body
     by_cases hlt : i < alloc.vec.Vec.len v
@@ -74,40 +75,43 @@ theorem needed_inner_spec (v : alloc.vec.Vec (Usize × Usize × Usize)) {K : Usi
       obtain ⟨i1, hi1, hi1v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; omega)
       replace hi1v : i1.val = i.val + 1 := by simpa using hi1v
       -- the list after this edge
-      obtain ⟨N', hN', hcase, hin⟩ : ∃ N' : alloc.vec.Vec Usize,
+      obtain ⟨N', hN', change, hcase, hin⟩ : ∃ N' : alloc.vec.Vec Usize,
           (if t = K then
             (if (f != 0#usize) = true then do
               let b ← core.slice.Slice.contains core.cmp.PartialEqUsize (alloc.vec.Vec.deref N) f
               if b = true then ok N else alloc.vec.Vec.push N f
             else ok N)
           else ok N) = ok N' ∧
+          (((t ≠ K ∨ f = 0#usize ∨ f ∈ N.val) ∧ N' = N) ∨
+            t = K ∧ f ≠ 0#usize ∧ f ∉ N.val ∧ N.push f = ok N') ∧
           (N'.val = N.val ∨ (t = K ∧ f ≠ 0#usize ∧ f ∉ N.val ∧ N'.val = N.val ++ [f])) ∧
           (t = K → f ≠ 0#usize → f ∈ N'.val) := by
         by_cases htK : t = K
         · by_cases hf0 : f = 0#usize
-          · refine ⟨N, ?_, Or.inl rfl, fun _ h => absurd hf0 h⟩
+          · refine ⟨N, ?_, .inl ⟨.inr (.inl hf0),rfl⟩, Or.inl rfl, fun _ h => absurd hf0 h⟩
             have hne : (f != 0#usize) = false := by rw [hf0]; rfl
             simp only [htK, hne, ↓reduceIte, Bool.false_eq_true]
           · have hne : (f != 0#usize) = true := by simpa using hf0
             by_cases hm : f ∈ N.val
             · have hd : decide (f ∈ (alloc.vec.Vec.deref N).val) = true := by
                 simpa [alloc.vec.Vec.deref] using hm
-              refine ⟨N, ?_, Or.inl rfl, fun _ _ => hm⟩
+              refine ⟨N, ?_, .inl ⟨.inr (.inr hm),rfl⟩, Or.inl rfl, fun _ _ => hm⟩
               simp only [htK, hne, ↓reduceIte, Lemma.Link.RoomUnit.contains_usize, bind_ok, hd]
             · have hd : decide (f ∈ (alloc.vec.Vec.deref N).val) = false := by
                 simpa [alloc.vec.Vec.deref] using hm
               obtain ⟨N2, h2, h2v⟩ := QuerySearch.vpush_ok N f hlenN
-              refine ⟨N2, ?_, Or.inr ⟨htK, hf0, hm, h2v⟩, fun _ _ => by rw [h2v]; simp⟩
+              refine ⟨N2, ?_, .inr ⟨htK,hf0,hm,h2⟩, Or.inr ⟨htK, hf0, hm, h2v⟩, fun _ _ => by rw [h2v]; simp⟩
               simp only [htK, hne, ↓reduceIte, Lemma.Link.RoomUnit.contains_usize, bind_ok, hd,
                 Bool.false_eq_true, h2]
-        · exact ⟨N, by simp only [htK, ↓reduceIte], Or.inl rfl, fun h => absurd h htK⟩
+        · exact ⟨N, by simp only [htK, ↓reduceIte], .inl ⟨.inl htK,rfl⟩, Or.inl rfl, fun h => absurd h htK⟩
       rw [hN', bind_ok, hi1, bind_ok, spec_ok]
       dsimp only
       have hpre' : N.val <+: N'.val := by
         rcases hcase with e1 | ⟨-, -, -, e1⟩
         · rw [e1]
         · rw [e1]; exact List.prefix_append _ _
-      refine ⟨by omega, by omega, hpre.trans hpre', ?_, ?_, ?_, ?_, by omega⟩
+      refine ⟨by rw [hi1v]; exact .next row hy hkN change hpre',
+        by omega, by omega, hpre.trans hpre', ?_, ?_, ?_, ?_, by omega⟩
       · rcases hcase with e1 | ⟨-, -, hm, e1⟩ <;> rw [e1]
         · exact hnd1
         · exact List.nodup_append.mpr ⟨hnd1, List.nodup_singleton _,
@@ -135,9 +139,9 @@ theorem needed_inner_spec (v : alloc.vec.Vec (Usize × Usize × Usize)) {K : Usi
         have : ¬ i.val < v.val.length := by simpa [alloc.vec.Vec.len] using hlt
         omega
       simp only [hlt, ↓reduceIte, spec_ok]
-      refine ⟨hpre, hnd1, by omega, hfrom, fun j h1 z hz => hcl j h1 ?_ z hz⟩
+      refine ⟨by simpa only [show i.val = v.val.length by omega] using row, hpre, hnd1, by omega, hfrom, fun j h1 z hz => hcl j h1 ?_ z hz⟩
       exact (List.getElem?_eq_some_iff.mp hz).1.trans_le hge
-  · exact ⟨le_rfl, he, List.prefix_refl _, hnd, by simp, fun x hx => Or.inl hx,
+  · exact ⟨.first, le_rfl, he, List.prefix_refl _, hnd, by simp, fun x hx => Or.inl hx,
       fun j h1 h2 => absurd h2 (by simp only at h2 ⊢; omega)⟩
 
 /-- **The second loop of `globals`**: from `N0` (distinct roots), the least list of roots closed
@@ -146,24 +150,24 @@ under the edges (`NeedClosed`) that holds `N0`, each root of it from `N0` or an 
 theorem needed_spec (v : alloc.vec.Vec (Usize × Usize × Usize)) (N0 : alloc.vec.Vec Usize)
     (hnd : N0.val.Nodup) (hroom : N0.val.length + 2 * v.val.length < Usize.max) :
     eval.query.machine.Machine.globals_loop1 v N0 0#usize ⦃ r =>
-      N0.val <+: r.val ∧ r.val.Nodup ∧ NeedFrom v.val N0.val r.val ∧ NeedClosed v.val r.val ∧
+      NeedScan v N0 r.val.length r ∧ N0.val <+: r.val ∧ r.val.Nodup ∧ NeedFrom v.val N0.val r.val ∧ NeedClosed v.val r.val ∧
       r.val.length ≤ N0.val.length + v.val.length ⦄ := by
   unfold eval.query.machine.Machine.globals_loop1
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Usize × Usize => N0.val.length + v.val.length - q.2.val)
-    (inv := fun q => N0.val <+: q.1.val ∧ q.1.val.Nodup ∧ NeedFrom v.val N0.val q.1.val ∧
+    (inv := fun q => NeedScan v N0 q.2.val q.1 ∧ N0.val <+: q.1.val ∧ q.1.val.Nodup ∧ NeedFrom v.val N0.val q.1.val ∧
       q.2.val ≤ q.1.val.length ∧ q.1.val.length ≤ N0.val.length + v.val.length ∧
       ∀ j K, j < q.2.val → q.1.val[j]? = some K → ∀ y ∈ v.val, y.2.2 = K → y.1 ≠ 0#usize →
         y.1 ∈ q.1.val)
-  · rintro ⟨N, k⟩ ⟨hpre, hnd1, hfrom, hkl, hlen, hcl⟩
+  · rintro ⟨N, k⟩ ⟨scan, hpre, hnd1, hfrom, hkl, hlen, hcl⟩
     dsimp only at hpre hnd1 hfrom hkl hlen hcl ⊢
     unfold eval.query.machine.Machine.globals_loop1.body
     by_cases hlt : k < alloc.vec.Vec.len N
     · have hlt' : k.val < N.val.length := by simpa [alloc.vec.Vec.len] using hlt
       simp only [hlt, ↓reduceIte]
       obtain ⟨K, hK⟩ : ∃ K, N.val[k.val]? = some K := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      refine spec_bind (needed_inner_spec v N hK 0#usize hnd1 (by omega) (by simp)) ?_
-      rintro N' ⟨hpre', hnd', -, hfrom', hcl'⟩
+      refine spec_bind (QueryWorld.with_call (needed_inner_spec v N hK 0#usize hnd1 (by omega) (by simp))) ?_
+      rintro N' ⟨inner,row,hpre', hnd', -, hfrom', hcl'⟩
       obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; omega)
       replace hk1v : k1.val = k.val + 1 := by simpa using hk1v
       rw [hk1, bind_ok, spec_ok]
@@ -181,7 +185,7 @@ theorem needed_spec (v : alloc.vec.Vec (Usize × Usize × Usize)) (N0 : alloc.ve
           rcases hF x hx with h | ⟨e, he, e1, -, -⟩
           · exact Or.inl h
           · exact Or.inr ⟨e, he, e1⟩
-      refine ⟨⟨hpre.trans hpre', hnd', hF, by rw [hk1v]; have := hpre'.length_le; omega, hL,
+      refine ⟨⟨by rw [hk1v]; exact .next scan inner row hpre', hpre.trans hpre', hnd', hF, by rw [hk1v]; have := hpre'.length_le; omega, hL,
         fun j K' hj hjK y hy hyK hy0 => ?_⟩, by omega⟩
       rw [hk1v] at hj
       by_cases hjk : j = k.val
@@ -200,10 +204,10 @@ theorem needed_spec (v : alloc.vec.Vec (Usize × Usize × Usize)) (N0 : alloc.ve
         have : ¬ k.val < N.val.length := by simpa [alloc.vec.Vec.len] using hlt
         omega
       simp only [hlt, ↓reduceIte, spec_ok]
-      refine ⟨hpre, hnd1, hfrom, fun K hK y hy hyK hy0 => ?_, hlen⟩
+      refine ⟨by simpa only [show k.val = N.val.length by omega] using scan, hpre, hnd1, hfrom, fun K hK y hy hyK hy0 => ?_, hlen⟩
       obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hK
       exact hcl j _ (by omega) (List.getElem?_eq_getElem hj) y hy hyK hy0
-  · exact ⟨List.prefix_refl _, hnd, fun x hx => Or.inl hx, by simp, by simp,
+  · exact ⟨.start, List.prefix_refl _, hnd, fun x hx => Or.inl hx, by simp, by simp,
       fun j _ hj => absurd hj (by simp)⟩
 
 end Lemma.Link.QueryClose

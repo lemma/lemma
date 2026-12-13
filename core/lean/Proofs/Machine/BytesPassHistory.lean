@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesCloseLoop
 public import Proofs.Machine.BytesEnsureHistory
 
 /-! A single creation history across launches, ordinary visits, suspended
@@ -74,27 +75,27 @@ theorem turnHistory (word : Usize.max = 2^64-1) {M node id result calls}
     (paid : ∀ v ∈ calls, PaidVisit w v) :
     IndexSteps (indices W) (indices result.2.1) ∧
     VisitTurn M W h node id result calls CreatedSpan ∧ ∀ v ∈ calls, CreatedVisit w v := by
-  obtain ⟨p,r,V,hv,N,h1,P,X,hx,slot,recordCall,first,given,loop,second,branch⟩ := turn
+  obtain ⟨p,r,V,hv,N,h1,P,X,hx,slot,recordCall,first,given,givenWork,loop,second,scan,branch⟩ := turn
   have a := spanHistory word prior first
   have b := spanHistory word a.finish second
   have pre := a.steps.trans b.steps
   split at branch
   · rename_i yes
-    obtain ⟨slots,table,d,u,fb,pos,rfl,i,g,Y,hy,frame,defn,call,out,keep⟩ := branch
+    obtain ⟨slots,table,d,u,fb,pos,rfl,i,g,Y,hy,frame,defn,call,out,storage,keep⟩ := branch
     obtain ⟨_,_,_,other,chain⟩ := paid _ (List.mem_singleton_self _)
     cases Result.ok_injective (other.symm.trans call)
     obtain ⟨changes,checked⟩ := retryHistory word b.finish chain
     have tail := spanHistory word (changes.keep b.finish) keep
     refine ⟨(pre.trans changes).trans tail.steps,
-      ⟨p,r,V,hv,N,h1,P,X,hx,slot,recordCall,a,given,loop,b,?_⟩,?_⟩
+      ⟨p,r,V,hv,N,h1,P,X,hx,slot,recordCall,a,given,givenWork,loop,b,scan,?_⟩,?_⟩
     · rw [ite_eq_left yes]
-      exact ⟨slots,table,d,u,fb,pos,rfl,i,g,Y,hy,frame,defn,call,out,tail⟩
+      exact ⟨slots,table,d,u,fb,pos,rfl,i,g,Y,hy,frame,defn,call,out,storage,tail⟩
     intro v mem
     cases List.mem_singleton.mp mem
     exact ⟨_,_,_,call,checked⟩
   · rename_i no
     obtain ⟨rfl,rfl⟩ := branch
-    refine ⟨pre,⟨p,r,V,hv,N,h1,P,X,hx,slot,recordCall,a,given,loop,b,?_⟩,by simp⟩
+    refine ⟨pre,⟨p,r,V,hv,N,h1,P,X,hx,slot,recordCall,a,given,givenWork,loop,b,scan,?_⟩,by simp⟩
     rw [ite_eq_right no]
     exact ⟨rfl,rfl⟩
 
@@ -105,12 +106,27 @@ theorem prefixHistory (word : Usize.max = 2^64-1) {M N visits}
     ∀ v ∈ visits, CreatedVisit w v := by
   induction path with
   | start => exact ⟨.refl,.start,by simp⟩
-  | next _ body sub slot resize call turn ih =>
+  | next _ body sub slot resize pop call turn ih =>
     obtain ⟨before,pre,old⟩ := ih fun v hv => paid v (List.mem_append_left _ hv)
     obtain ⟨steps,visit,new⟩ := turnHistory (w := w) word (before.keep prior) turn fun v hv =>
       paid v (List.mem_append_right _ hv)
-    exact ⟨before.trans steps,.next pre body sub slot resize call visit,
+    exact ⟨before.trans steps,.next pre body sub slot resize pop call visit,
       fun v hv => (List.mem_append.mp hv).elim (old v) (new v)⟩
+
+/-- The resize and visit history starts at the result of the entry route.
+The empty machine and that first state split the very same write sequence
+as the later visits. Each global input retains all of its retry attempts. -/
+def MachinePass (w : Lemma.Ir.World) (W : eval.query.world.World) (h : eval.heap.Heap)
+    (raw : eval.outcome.Place) (kind : eval.query.machine.Closure)
+    (X : eval.query.world.World) (hx : eval.heap.Heap) (cl : eval.query.machine.Closed) : Prop :=
+  ∃ V hv M visits last first,
+    CloseLoopEntry W h raw kind V hv M CreatedSpan ∧
+    closeLoopAt V hv M = ok (tup X (hx,cl)) ∧
+    ClosePrefix CreatedSpan V hv M X hx last visits ∧
+    last.work.val = [] ∧ last.out = cl ∧
+    (∀ v ∈ visits, CreatedVisit w v) ∧
+    Writes (emptyMachine kind first) M ∧ Writes M last ∧
+    LoopStorage first (emptyMachine kind first) last
 
 structure CreatedPass (ctx : eval.context.Ctx) (w : Lemma.Ir.World) (entry : Lemma.Ir.Place)
     (W : eval.query.world.World) (h : eval.heap.Heap) (raw : eval.outcome.Place)
@@ -123,12 +139,13 @@ structure CreatedPass (ctx : eval.context.Ctx) (w : Lemma.Ir.World) (entry : Lem
   finalSlots : SlotHistory X.table.records.val
   prefixes : RecordPrefixes W.table.records.val X.table.records.val
   stored : StoredPath W.table.records.val X.table.records.val
+  machine : MachinePass w W h raw kind X hx cl
   trace : PrivatePass ctx w entry W h raw kind X hx cl out CreatedSpan (CreatedVisit w)
 
 theorem passHistory (word : Usize.max = 2^64-1) {ctx entry raw kind cl out}
     (prior : CanonHistory W) (slotsAtStart : SlotHistory W.table.records.val)
     (capacity : Lemma.Link.VecFits X.table.records.val.length Lemma.Ir.Room.bRecord)
-    (run : PrivatePass ctx w entry W h raw kind X hx cl out) :
+    (limits : CloseLimits cl) (run : PrivatePass ctx w entry W h raw kind X hx cl out) :
     CreatedPass ctx w entry W h raw kind X hx cl out := by
   obtain ⟨V,hv,M,slots,t,final,calls,start,loop,rep,seq,⟨last,path,empty,done⟩,paid⟩ := run
   obtain ⟨cs,ids,pl,kt,b,W1,h1,push,new,init,key,starts,keep1,keep2,route⟩ := start
@@ -137,9 +154,17 @@ theorem passHistory (word : Usize.max = 2^64-1) {ctx entry raw kind cl out}
   obtain ⟨steps,trace,visits⟩ := prefixHistory word b1.finish path paid
   have path := (a.steps.trans b1.steps).trans steps
   obtain ⟨lastSlots,stored⟩ := recordHistory word path.records slotsAtStart
+  have launch : CloseLoopEntry W h raw kind V hv M CreatedSpan :=
+    ⟨cs,ids,pl,kt,b,W1,h1,push,new,init,key,starts,a,b1,route⟩
+  obtain ⟨first,fresh,enter⟩ := launchWrites launch
+  have rest := prefixWrites trace
+  obtain ⟨vals,ps,ac,mach⟩ := done.2.1
+  have space := loopStorage word fresh (m := emptyMachine kind first) rfl rfl rfl rfl
+    (by simp [MemberStarts]) (enter.trans rest) mach (done.1.symm ▸ limits)
   exact ⟨prior,steps.keep b1.finish,path,slotsAtStart,lastSlots,
     recordPrefixes word slotsAtStart capacity,stored,
-    V,hv,M,slots,t,final,calls,⟨cs,ids,pl,kt,b,W1,h1,push,new,init,key,starts,a,b1,route⟩,
+    ⟨V,hv,M,calls,last,first,launch,loop,trace,empty,done.1,visits,enter,rest,space⟩,
+    V,hv,M,slots,t,final,calls,launch,
     loop,rep,seq,⟨last,trace,empty,done⟩,visits⟩
 
 end Lemma.Machine.GlobalBytes

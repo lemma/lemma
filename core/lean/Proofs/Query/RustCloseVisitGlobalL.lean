@@ -228,8 +228,8 @@ theorem visit_global_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) {π₀ :
   refine spec_mono (with_call (globals_specL E hwe hGM hsite hS2.stateL hk
     (machRep_ps_mono hS2.pre (machRep_mono hS2.ext h)) hEB (nodesFixed_T_mono hS2.tpre hFx) gl
     hGR hPs hEW hPW (fun _ _ σ _ => hEns σ) start
-    hUR hUE r1 r2 r3 r4 r5)) ?_
-  rintro res ⟨machineCall,ps3, T3, a1, a3, ms, Nd, hCS, keep, history, hM3, hEB3, hFx3, hGE, hGMt, hmo, hwalk, hWM, hAE,
+    hUR hUE (size.trans count) hEsS r1 r2 r3 r4 r5)) ?_
+  rintro res ⟨machineCall,ps3, T3, a1, a3, ms, Nd, hCS, keep, storage, history, hM3, hEB3, hFx3, hGE, hGMt, hmo, hwalk, hWM, hAE,
     -, -, hn3, hcl3, hgv3, -, -, -⟩
   have hp23 := hCS.pre
   have hT23 := hCS.tpre
@@ -253,7 +253,7 @@ theorem visit_global_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) {π₀ :
     exact law.ordinary run grow kept ⟨p,p,.global (src.prefix (hT2.trans pre))
       ((openRead_iff_global w Φ l fb _).mpr ⟨hog,read⟩) self,.inl rfl⟩ made prior
   refine ⟨ps3, T3, a3, hS2.trans hCS,
-    ⟨dd,charged,i4,gl,W2,heap2,frameCall,defCall,globalCall,machineCall,keep⟩, hM3, hEB3, hFx3, hWM, hAE,
+    ⟨dd,charged,i4,gl,W2,heap2,frameCall,defCall,globalCall,machineCall,storage,keep⟩, hM3, hEB3, hFx3, hWM, hAE,
     by rw [hGMt.same.2.1, hGE.same.1], ?_, hn3, hcl3, hgv3, hclean, ?_, ?_, ?_, ?_⟩
   · intro n hn he hb
     by_cases hna : n < a.nodes

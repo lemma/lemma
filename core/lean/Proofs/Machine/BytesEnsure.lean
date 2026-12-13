@@ -132,12 +132,12 @@ theorem spanSpace (word : Usize.max = 2^64-1) {W h V hv}
 theorem visitTurnSpace (word : Usize.max = 2^64-1) {M W h node id result calls}
     (turn : VisitTurn M W h node id result calls) :
     VisitTurn M W h node id result calls PaidSpan := by
-  obtain ⟨p,r,V,hv,N,h1,P,X,hx,slot,recordCall,keep1,given,loop,keep2,branch⟩ := turn
-  refine ⟨p,r,V,hv,N,h1,P,X,hx,slot,recordCall,spanSpace word keep1,given,loop,spanSpace word keep2,?_⟩
+  obtain ⟨p,r,V,hv,N,h1,P,X,hx,slot,recordCall,keep1,given,givenWork,loop,keep2,scan,branch⟩ := turn
+  refine ⟨p,r,V,hv,N,h1,P,X,hx,slot,recordCall,spanSpace word keep1,given,givenWork,loop,spanSpace word keep2,scan,?_⟩
   split <;> rename_i eq
   · rw [ite_eq_left eq] at branch
-    obtain ⟨slots,table,d,u,fb,pos,seq,i,g,Y,hy,frame,defn,call,out,keep⟩ := branch
-    exact ⟨slots,table,d,u,fb,pos,seq,i,g,Y,hy,frame,defn,call,out,spanSpace word keep⟩
+    obtain ⟨slots,table,d,u,fb,pos,seq,i,g,Y,hy,frame,defn,call,out,storage,keep⟩ := branch
+    exact ⟨slots,table,d,u,fb,pos,seq,i,g,Y,hy,frame,defn,call,out,storage,spanSpace word keep⟩
   rwa [ite_eq_right eq] at branch
 
 theorem closeSpace (word : Usize.max = 2^64-1) {W h M X hx N visits}
@@ -145,7 +145,7 @@ theorem closeSpace (word : Usize.max = 2^64-1) {W h M X hx N visits}
     ClosePrefix PaidSpan W h M X hx N visits := by
   induction path with
   | start => exact .start
-  | next _ body sub slot resize call turn ih => exact .next ih body sub slot resize call (visitTurnSpace word turn)
+  | next _ body sub slot resize pop call turn ih => exact .next ih body sub slot resize pop call (visitTurnSpace word turn)
 
 theorem retrySpace (word : Usize.max = 2^64-1) {check d l W h X hx out}
     (calls : CheckedAttempts Recorded check d l W h X hx out) :

@@ -155,9 +155,10 @@ theorem GMeet.snoc {a a1 a2 : AClosed} {ms : List (Key × Place)} {R : Key} {π 
 /-- The state of the last loop of `globals` after `i` pairs. -/
 structure GMInv (nodes : List ir.program.Node) (vals : List eval.request.ReqVal) (w : World)
     (T : List Key) (ps : List Place) (M : eval.query.machine.Machine) (a : AClosed)
-    (heap0 : eval.heap.Heap) (ms : List (Key × Place)) (W : eval.query.world.World)
+    (heap0 : eval.heap.Heap) (ms : List (Key × Place)) (W : eval.query.world.World) (met : MetPairs)
     (q : eval.query.machine.Machine × eval.query.world.World × eval.heap.Heap × Usize) : Prop where
   world : q.2.1 = W
+  scan : MeetScan false met W M heap0 q.2.2.2.val q.1 q.2.2.1
   ext : HeapExtends heap0 q.2.2.1
   wf : WfHeap nodes q.2.2.1
   small : CellsSmall heap0 → CellsSmall q.2.2.1
@@ -205,7 +206,7 @@ theorem globals_meet_spec {nodes : List ir.program.Node} {vals : List eval.reque
     (hroomP : ps.length + 2 ≤ Usize.max)
     (hroomW : M.work.val.length + ms.length < Usize.max) :
     eval.query.machine.Machine.globals_loop3 M W heap met 0#usize ⦃ r => ∃ M' heap' a',
-      r = (M', tup W heap') ∧ HeapExtends heap heap' ∧ WfHeap nodes heap' ∧
+      r = (M', tup W heap') ∧ MeetScan false met W M heap met.val.length M' heap' ∧ HeapExtends heap heap' ∧ WfHeap nodes heap' ∧
       (CellsSmall heap → CellsSmall heap') ∧ NewPaths heap heap' ∧
       NewKeysIn heap heap' (fun k => ∃ m ∈ ms, k <+: Demand.zeroToOne m.1) ∧
       heap'.cells.val.length ≤ heap.cells.val.length + (ms.map (·.1.length)).sum ∧
@@ -220,9 +221,9 @@ theorem globals_meet_spec {nodes : List ir.program.Node} {vals : List eval.reque
   apply loop.spec_decr_nat
     (measure := fun q : eval.query.machine.Machine × eval.query.world.World × eval.heap.Heap ×
       Usize => ms.length - q.2.2.2.val)
-    (inv := GMInv nodes vals w T ps M a heap ms W)
+    (inv := GMInv nodes vals w T ps M a heap ms W met)
   · rintro ⟨M1, W1, heap1, i⟩ I
-    obtain ⟨hW1, hext, hw1, hs1, hnp1, hnk1, hc1, hil, ⟨a1, hM1, hG1, hn1, hE1, hF1, hWM, hxl⟩,
+    obtain ⟨hW1, scan, hext, hw1, hs1, hnp1, hnk1, hc1, hil, ⟨a1, hM1, hG1, hn1, hE1, hF1, hWM, hxl⟩,
       hcl1, ⟨s1, s2, s3, s4, s5⟩⟩ := I
     dsimp only at *
     subst hW1
@@ -256,16 +257,16 @@ theorem globals_meet_spec {nodes : List ir.program.Node} {vals : List eval.reque
       step with Lemma.Link.QueryWorld.index_usize_spec' hrc as ⟨root', c', hz⟩
       rename_i h2
       subst root' c'
-      step with class_node_spec hM1 hw1 hsite hR1 (hsiteR _ hmR) (hroomH heap1 hext hw1 hs1 hnk1 _ hmR)
-        (by omega) (by omega) as
-        ⟨n, M2, W2, heap2, hW2, hext2, hw2, hs2, hnp2, hnk2, hc2, hg2, hn2, hcl2, a2, hM2, ha2, hnl, hnb,
+      step with (with_call (class_node_spec hM1 hw1 hsite hR1 (hsiteR _ hmR) (hroomH heap1 hext hw1 hs1 hnk1 _ hmR)
+        (by omega) (by omega))) as
+        ⟨n, M2, W2, heap2, nodeCall, hW2, hext2, hw2, hs2, hnp2, hnk2, hc2, nodeWork, hg2, hn2, hcl2, a2, hM2, ha2, hnl, hnb,
           hne, hn0, hcg⟩
       clear hcg
       subst hW2
       obtain ⟨g1, g2, g3, g4, g5⟩ := hg2
       have ha2n : a2.nodes ≤ a1.nodes + 1 := by rcases ha2 with rfl | rfl <;> simp [cNode]
-      step with meet_spec hM2 hnd hnl hπ hroomP (by rw [g5]; omega) as
-        ⟨M3, hM3, hsame3, hwork3⟩
+      step with (with_call (meet_spec hM2 hnd hnl hπ hroomP (by rw [g5]; omega))) as
+        ⟨M3, meetCall, hM3, meetWrites, hsame3, hwork3⟩
       obtain ⟨t1, t2, t3, t4, t5, t6, t7⟩ := hsame3
       obtain ⟨i1, hi1, hi1v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; omega)
       replace hi1v : i1.val = i.val + 1 := by simpa using hi1v
@@ -291,7 +292,8 @@ theorem globals_meet_spec {nodes : List ir.program.Node} {vals : List eval.reque
         · exact workMet_trans hWM (workMet_node _ _ _ _ _) (aExt_node _ _ _)
       have hWM3 : WorkMet ps M.work.val M3.work.val a (cMeet a2 n.val π) :=
         workMet_trans hWM2 (workMet_meet hnl hπ hwork3) (aExt_meet _ _ _)
-      refine ⟨⟨rfl, heapExtends_trans hext hext2, hw2, fun h0 => hs2 (hs1 h0),
+      refine ⟨⟨rfl, by dsimp only; rw [hi1v]; exact .next scan hrc nodeCall nodeWork meetCall meetWrites hext2,
+        heapExtends_trans hext hext2, hw2, fun h0 => hs2 (hs1 h0),
         newPaths_trans hext2.1 hnp1 hnp2,
         newKeysIn_trans hext2 hnk1 (newKeysIn_mono (fun _ hx => ⟨_, hmR, hx⟩) hnk2),
         by dsimp only; rw [hi1v]; exact hcells2, by dsimp only; omega, ⟨cMeet a2 n.val π, hM3, ?_, ?_,
@@ -317,9 +319,9 @@ theorem globals_meet_spec {nodes : List ir.program.Node} {vals : List eval.reque
       have hi : i.val = ms.length := by omega
       rw [hi, List.take_length] at hG1 hc1
       rw [hi] at hn1 hcl1 hxl
-      exact ⟨M1, heap1, a1, rfl, hext, hw1, hs1, hnp1, hnk1, hc1, hM1, hG1, hn1, hE1, hF1, hWM, hxl,
+      exact ⟨M1, heap1, a1, rfl, by rw [hlen,← hi]; exact scan, hext, hw1, hs1, hnp1, hnk1, hc1, hM1, hG1, hn1, hE1, hF1, hWM, hxl,
         hcl1, s1, s2, s3, s4, s5⟩
-  · refine ⟨rfl, heapExtends_refl _, hw, id, newPaths_refl heap, newKeysIn_refl _ _, by simp, by simp,
+  · refine ⟨rfl, .start, heapExtends_refl _, hw, id, newPaths_refl heap, newKeysIn_refl _ _, by simp, by simp,
       ⟨a, h, GMeet.refl a, by simp, hE, hFx, workMet_refl _ _ _, by simp⟩, by simp, rfl, rfl, rfl,
       rfl, rfl⟩
 

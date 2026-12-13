@@ -179,7 +179,7 @@ theorem close_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
       (by simp [aInit]; omega) (by simp [hkt]; omega)
       (by simp [hkt]; omega) (by simp; omega) (by simp; omega))) ?_
     rintro ⟨M2, W2, heap2⟩ ⟨routeCall,ps2, T2, π', a2, hst2, keep2, hd2, -, hfin2, hM2, hE2, hFx2, hRS, -, hWM,
-      hAE, hcl2, hgv2, _, _, _, _, id, produced⟩
+      hAE, hcl2, hgv2, _, _, _, _, routeWork, id, produced⟩
     dsimp only at hst2 hd2 hfin2 hM2 hE2 hFx2 hRS hWM hAE hcl2 hgv2
     simp only [Std.uncurry_apply_pair, bind_ok]
     have hI2 := closeInvL_route hIi hst2 hd2 hfin2 hM2 hE2 hFx2 hP0 hRS hWM hAE hcl2 hgv2 rfl
@@ -195,7 +195,7 @@ theorem close_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
     show (ok (M3.out, W3, heap3) : Result _) ⦃ _ ⦄
     rw [spec_ok]
     exact ⟨ps3, T3, M3, a3, hst12.trans hst3, hI3, hO3, rfl, hwk3, start.extend (hst2.pre.trans hst3.pre) (hst2.tpre.trans hst3.tpre),
-      QueryTop.VisitInputBalance.ofLoop ⟨cs,s,pl,kt,true,W1,heap1,hcs,idsCall,hpl,ktCall,startCall,keep1,keep2,routeCall⟩
+      QueryTop.VisitInputBalance.ofLoop ⟨cs,s,pl,kt,true,W1,heap1,hcs,idsCall,hpl,ktCall,startCall,keep1,keep2,routeCall,routeWork⟩
         loopCall hst2.state.rep hst3.state.rep hst3.pre hst3.tpre (fun skip => (skip (hb.mp rfl)).elim) visitHistory
         (fun debt prior => (paid debt prior).ensure (hst1.state.hctx ▸ produced) .entryAt hst2.tpre
           hst1.state.run hst2.pre E hGM hg0 hF0)⟩

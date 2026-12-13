@@ -287,9 +287,9 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
   have pendingPrivate := Lemma.Machine.GlobalBytes.privatePass h64 pendingSpace
   have reachesPrivate := Lemma.Machine.GlobalBytes.privatePass h64 reachesSpace
   have pendingHistory := Lemma.Machine.GlobalBytes.passHistory h64 canonStart.history
-    (.empty hW0.table.2.2.1) bytes1.1.records pendingPrivate
+    (.empty hW0.table.2.2.1) bytes1.1.records (bytes1.2.2 _ hrep1).limits pendingPrivate
   have reachesHistory := Lemma.Machine.GlobalBytes.passHistory h64 pendingHistory.finish
-    pendingHistory.finalSlots bytes2.1.records reachesPrivate
+    pendingHistory.finalSlots bytes2.1.records (bytes2.2.2 _ hrep2).limits reachesPrivate
   have privateCalls : Lemma.Machine.GlobalBytes.PrivateCalls ctx.program.exprs.nodes.val (c.widening A L) heap L.rows := by
     obtain rfl := hS.ann
     apply Lemma.Machine.GlobalBytes.privateCalls h64 (env_widening hS) hwe hS.planned.hroom

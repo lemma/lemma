@@ -134,10 +134,10 @@ theorem turnMemo (word : Usize.max = 2^64-1) {M node id result calls}
     (prior : MemoHistory W) (turn : VisitTurn M W h node id result calls)
     (charged : ∀ v ∈ calls, VisitStorage w v) :
     MemoHistory result.2.1 ∧ ∀ v ∈ calls, RetainedVisit w v := by
-  obtain ⟨p,r,V,hv,N,h1,P,X,hx,-,-,keep1,-,-,keep2,branch⟩ := turn
+  obtain ⟨p,r,V,hv,N,h1,P,X,hx,-,-,keep1,-,-,-,keep2,-,branch⟩ := turn
   have input := (prior.keep keep1.memo).keep keep2.memo
   split at branch
-  · obtain ⟨slots,table,d,u,fb,-,rfl,i,g,Y,hy,-,-,call,-,keep⟩ := branch
+  · obtain ⟨slots,table,d,u,fb,-,rfl,i,g,Y,hy,-,-,call,-,-,keep⟩ := branch
     obtain ⟨out,Z,hz,other,-,chain⟩ := charged _ (List.mem_singleton_self _)
     cases Result.ok_injective (other.symm.trans call)
     obtain ⟨after,checked⟩ := attemptsMemo word input chain
@@ -154,7 +154,7 @@ theorem prefixMemo (word : Usize.max = 2^64-1) {M X hx N visits}
     MemoHistory X ∧ ∀ v ∈ visits, RetainedVisit w v := by
   induction path with
   | start => exact ⟨prior,by simp⟩
-  | next _ _ _ _ _ _ turn ih =>
+  | next _ _ _ _ _ _ _ turn ih =>
     have before := ih fun v hv => charged v (List.mem_append_left _ hv)
     have step := turnMemo (w := w) word before.1 turn fun v hv =>
       charged v (List.mem_append_right _ hv)

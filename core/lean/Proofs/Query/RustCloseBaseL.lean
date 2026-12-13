@@ -62,6 +62,12 @@ theorem done_cover {U : Univ} {w : World} {T : List Key} (hG : GoodMet w T)
 variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w : World}
   {wid : Bool} {G : List Key → Prop}
 
+theorem closeCells {account W h ps T} (state : MWorldL nodes Λ ctx w wid G W h ps T account) :
+    h.cells.val.length ≤ 2^55 := by
+  obtain ⟨⟨rs,ob,eg,ledger,-⟩,-⟩ := state.physical.led
+  exact cells_budget state.ok.plan
+    (ledger_cells ledger.ledger state.wf (Dr := Λ.Dr) {state.ok.fits with})
+
 /-- **A larger heap, its new cells objects of the universe, is a step of the world of the run.** -/
 theorem mstepL_heap {W : eval.query.world.World} {heap heap' : eval.heap.Heap} {ps : List Place}
     {T : List Key} (hM : MWorldL nodes Λ ctx w wid G W heap ps T) (he : HeapExtends heap heap')

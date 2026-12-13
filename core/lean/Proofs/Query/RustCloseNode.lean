@@ -42,7 +42,7 @@ theorem class_node_spec {nodes : List ir.program.Node} {vals : List eval.request
       r.2.2.1 = W ∧ HeapExtends heap r.2.2.2 ∧ WfHeap nodes r.2.2.2 ∧
       (CellsSmall heap → CellsSmall r.2.2.2) ∧ NewPaths heap r.2.2.2 ∧
       NewKeysIn heap r.2.2.2 (· <+: Demand.zeroToOne R) ∧
-      r.2.2.2.cells.val.length ≤ heap.cells.val.length + R.length ∧ SameGraph M r.2.1 ∧
+      r.2.2.2.cells.val.length ≤ heap.cells.val.length + R.length ∧ ClassWork false M heap root r.2.1 r.2.2.2 ∧ SameGraph M r.2.1 ∧
       r.2.1.nodes = M.nodes ∧
       r.2.1.classes.entries.val.length ≤ M.classes.entries.val.length + 1 ∧
       ∃ a', MachRep vals r.2.2.2 ps r.2.1 a' ∧ (a' = a ∨ a' = cNode a R none) ∧
@@ -56,7 +56,7 @@ theorem class_node_spec {nodes : List ir.program.Node} {vals : List eval.request
     rw [spec_ok]
     refine ⟨rfl, heapExtends_refl _, hw, id, newPaths_refl heap, newKeysIn_refl _ _,
       Nat.le_add_right _ _,
-      sameGraph_refl M, rfl, Nat.le_add_right _ _, a, h, Or.inl rfl, ?_,
+      ⟨.refl,fun _ => .inl ⟨rfl,rfl⟩⟩, sameGraph_refl M, rfl, Nat.le_add_right _ _, a, h, Or.inl rfl, ?_,
       ?_, h0e, fun _ => rfl, fun h' => absurd hRn h'⟩
     · simpa using h0n
     · simpa [hRn] using h0b
@@ -71,7 +71,7 @@ theorem class_node_spec {nodes : List ir.program.Node} {vals : List eval.request
       obtain ⟨h1, -, h3⟩ := h.out.ctx _ x hx
       refine ⟨rfl, heapExtends_refl _, hw, id, newPaths_refl heap, newKeysIn_refl _ _,
       Nat.le_add_right _ _,
-        sameGraph_refl M, rfl, Nat.le_add_right _ _, a, h, Or.inl rfl, ?_, ?_,
+        ⟨.refl,fun _ => .inl ⟨rfl,rfl⟩⟩, sameGraph_refl M, rfl, Nat.le_add_right _ _, a, h, Or.inl rfl, ?_, ?_,
         ?_, fun h' => absurd h' hRn, fun _ => hk⟩
       · rw [← h.out.nodes]; exact (List.getElem?_eq_some_iff.mp hx).1
       · rw [hxb] at h1; exact Lists.pathFun h1 _ hR
@@ -79,8 +79,8 @@ theorem class_node_spec {nodes : List ir.program.Node} {vals : List eval.request
     | none =>
       have hk : keyGet M.classes root.val 0 0 = none := by simpa using ho.symm
       step with Encode.path_segments_spec heap hw root R hR as ⟨segs, hsegs, _⟩
-      step with zero_to_one_new_spec heap hw root R hR hroom as
-        ⟨one, heap1, hext1, hw1, hone, hlen1, hnp1, hnk1⟩
+      step with (with_call (zero_to_one_new_spec heap hw root R hR hroom)) as
+        ⟨one, heap1, normCall, hext1, hw1, hone, hlen1, hnp1, hnk1⟩
       have hnk1' : NewKeysIn heap heap1 (· <+: Demand.zeroToOne R) := by
         rw [← map_zeroToOne]; exact hnk1
       have hsm1 : CellsSmall heap → CellsSmall heap1 := cellsSmall_of_paths hext1 hnp1
@@ -98,7 +98,7 @@ theorem class_node_spec {nodes : List ir.program.Node} {vals : List eval.request
         obtain ⟨v1, hv1, hvv1⟩ := QuerySearch.vpush_ok M.out.contexts
           (⟨none, root, alloc.vec.Vec.len segs, d, rows⟩ : eval.query.machine.Context) hcl
         rw [hv1, bind_ok]
-        step with idSet_new_spec as ⟨is, his⟩
+        step with (with_call idSet_new_spec) as ⟨is, newCall, his⟩
         have hpl : M.out.places.val.length < Usize.max := by rw [h.out.placesLen]; omega
         obtain ⟨v2, hv2, hvv2⟩ := QuerySearch.vpush_ok M.out.places is hpl
         rw [hv2, bind_ok]
@@ -108,8 +108,8 @@ theorem class_node_spec {nodes : List ir.program.Node} {vals : List eval.request
           have := keyGet_entry he
           rw [hek] at this
           simp [hk] at this
-        step with insert_spec M.classes (root, 0#usize, 0#usize)
-          (alloc.vec.Vec.len M.out.contexts) h.classesWf (fun _ => hroomC) as ⟨added, kt, hins, hkt⟩
+        step with (with_call (insert_spec M.classes (root, 0#usize, 0#usize)
+          (alloc.vec.Vec.len M.out.contexts) h.classesWf (fun _ => hroomC))) as ⟨added, kt, insertCall, hins, hkt⟩
         have hget := keyGet_inserted hins
         have hlenc : (alloc.vec.Vec.len M.out.contexts).val = a.nodes := by
           simp [alloc.vec.Vec.len, h.out.nodes]
@@ -121,7 +121,11 @@ theorem class_node_spec {nodes : List ir.program.Node} {vals : List eval.request
           rcases hins with ⟨-, -, he⟩ | ⟨-, -, he⟩
           · rw [he]; simp
           · rw [he]; omega
-        refine ⟨hext1, hw1, hsm1, hnp1, hnk1', hlen1, ⟨rfl, rfl, rfl, rfl, rfl⟩, hclen, cNode a R none,
+        refine ⟨hext1, hw1, hsm1, hnp1, hnk1', hlen1,
+          ⟨((Writes.contexts (m := M) hv1).trans (.places newCall hv2)).trans (.classRoot insertCall),
+            fun cap => .inr ⟨by
+              obtain ⟨v,_,space,_⟩ := spec_imp_exists (segmentSpace hw hR (hext1.1.length_le.trans cap))
+              exact ⟨v,space⟩,rootCopies hw hR hext1 hw1 ⟨_,hone⟩ normCall cap⟩⟩, ⟨rfl, rfl, rfl, rfl, rfl⟩, hclen, cNode a R none,
           ⟨hout, h.nodesWf, fun c b dd n hn => ?_, fun n x c hx hxe => ?_, hkt,
             fun r b dd n hn => ?_, fun n x hn0 hx hxe => ?_, h.edgesWf, h.edgesGet, ?_,
             fun q hq => ?_, fun r b dd n hn => ?_, h.edgesNd⟩, Or.inr rfl, ?_, ?_, ?_, fun h' => absurd h' hRn, fun _ => ?_⟩
@@ -331,6 +335,7 @@ theorem class_edge_spec {nodes : List ir.program.Node} {vals : List eval.request
       r.2.2.cells.val.length ≤ heap.cells.val.length + RF.length + RT.length ∧
       r.1.out.closure = M.out.closure ∧ r.1.out.givens = M.out.givens ∧ r.1.work = M.work ∧
       r.1.nodes = M.nodes ∧
+      EdgeWork false M W heap fr path tt r.1 r.2.2 ∧
       r.1.classes.entries.val.length ≤ M.classes.entries.val.length + 2 ∧
       r.1.edge_index.entries.val.length ≤ M.edge_index.entries.val.length + 1 ∧
       r.1.out.edges.val.length ≤ M.out.edges.val.length + 1 ∧
@@ -340,8 +345,8 @@ theorem class_edge_spec {nodes : List ir.program.Node} {vals : List eval.request
         t < a2.nodes ∧ a2.base t = RT ∧ a2.entry t = none ∧ (RT = [] → t = 0) ∧
         (∀ n, n < a.nodes → a2.base n = a.base n ∧ a2.entry n = a.entry n) ⦄ := by
   unfold eval.query.machine.Machine.class_edge
-  step with class_node_spec h hw hsite hF hexF (by omega) (by omega) (by omega) as
-    ⟨f, M1, W1, heap1, hW1, hext1, hw1, hs1, hnp1, hnk1, hc1, hg1, hn1, hcl1, a1, h1, ha1, hf1, hfb, hfe, hf0, hcg1⟩
+  step with (with_call (class_node_spec h hw hsite hF hexF (by omega) (by omega) (by omega))) as
+    ⟨f, M1, W1, heap1, firstCall, hW1, hext1, hw1, hs1, hnp1, hnk1, hc1, firstWork, hg1, hn1, hcl1, a1, h1, ha1, hf1, hfb, hfe, hf0, hcg1⟩
   have hgrow1 : a.nodes ≤ a1.nodes ∧ a1.nodes ≤ a.nodes + 1 := by
     rcases ha1 with rfl | rfl <;> simp [cNode]
   have hkeep1 : ∀ n, n < a.nodes → a1.base n = a.base n ∧ a1.entry n = a.entry n := by
@@ -350,8 +355,8 @@ theorem class_edge_spec {nodes : List ir.program.Node} {vals : List eval.request
     · exact ⟨rfl, rfl⟩
     · simp [cNode, Function.update_of_ne (Nat.ne_of_lt hn)]
   subst hW1
-  step with class_node_spec h1 hw1 hsite (pathRep_mono hext1 hT) hexT (by omega) (by omega)
-    (by omega) as ⟨t, M2, W2, heap2, hW2, hext2, hw2, hs2, hnp2, hnk2, hc2, hg2, hn2, hcl2, a2, h2, ha2, ht2, htb, hte,
+  step with (with_call (class_node_spec h1 hw1 hsite (pathRep_mono hext1 hT) hexT (by omega) (by omega)
+    (by omega))) as ⟨t, M2, W2, heap2, secondCall, hW2, hext2, hw2, hs2, hnp2, hnk2, hc2, secondWork, hg2, hn2, hcl2, a2, h2, ha2, ht2, htb, hte,
       ht0, hcg2⟩
   subst hW2
   have hgrow2 : a1.nodes ≤ a2.nodes ∧ a2.nodes ≤ a1.nodes + 1 := by
@@ -366,8 +371,8 @@ theorem class_edge_spec {nodes : List ir.program.Node} {vals : List eval.request
   have hP2 : PathRep heap2 path.val P := pathRep_mono (heapExtends_trans hext1 hext2) hP
   have hEi : M2.edge_index = M.edge_index := g2d.trans g1d
   have hEv : M2.out.edges = M.out.edges := g2b.trans g1b
-  step with insert_spec M2.edge_index (f, path, t) (alloc.vec.Vec.len M2.out.edges) h2.edgesWf
-    (fun _ => by rw [hEi]; exact hroomE) as ⟨b, kt, hins, hkt⟩
+  step with (with_call (insert_spec M2.edge_index (f, path, t) (alloc.vec.Vec.len M2.out.edges) h2.edgesWf
+    (fun _ => by rw [hEi]; exact hroomE))) as ⟨b, kt, edgeCall, hins, hkt⟩
   have hfin : ∀ (v : alloc.vec.Vec eval.query.machine.Edge),
       v.val = (if b then M2.out.edges.val ++ [⟨f, path, t⟩] else M2.out.edges.val) →
       MachRep vals heap2 ps { M2 with out := { M2.out with edges := v }, edge_index := kt }
@@ -398,14 +403,20 @@ theorem class_edge_spec {nodes : List ir.program.Node} {vals : List eval.request
     dsimp only
     refine ⟨by simp, heapExtends_trans hext1 hext2, hw2, fun h0 => hs2 (hs1 h0),
       newPaths_trans hext2.1 hnp1 hnp2, hnk, by omega, g2a.trans g1a, g2c.trans g1c,
-      g2e.trans g1e, hn2.trans hn1, by omega, hklen, by rw [hvv, hEv]; simp, a1, a2, f.val, t.val,
+      g2e.trans g1e, hn2.trans hn1,
+      ⟨f,t,M1,heap1,M2,firstCall,firstWork,secondCall,secondWork,
+        ⟨.edge edgeCall (by simpa using hvv),true,kt,v,edgeCall,hv,rfl⟩,hext2⟩,
+      by omega, hklen, by rw [hvv, hEv]; simp, a1, a2, f.val, t.val,
       ha1, ha2, hfin v (by simpa using hvv), hft.1, hft.2.1, hft.2.2, hf0, ht2, htb, hte, ht0, hkeep⟩
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
     have := hfin M2.out.edges (by simp)
     refine ⟨by simp, heapExtends_trans hext1 hext2, hw2, fun h0 => hs2 (hs1 h0),
       newPaths_trans hext2.1 hnp1 hnp2, hnk, by omega, g2a.trans g1a, g2c.trans g1c,
-      g2e.trans g1e, hn2.trans hn1, by omega, hklen, by rw [hEv]; omega, a1, a2, f.val, t.val,
+      g2e.trans g1e, hn2.trans hn1,
+      ⟨f,t,M1,heap1,M2,firstCall,firstWork,secondCall,secondWork,
+        ⟨.edge edgeCall (by simp),false,kt,M2.out.edges,edgeCall,rfl,rfl⟩,hext2⟩,
+      by omega, hklen, by rw [hEv]; omega, a1, a2, f.val, t.val,
       ha1, ha2, this, hft.1, hft.2.1, hft.2.2, hf0, ht2, htb, hte, ht0, hkeep⟩
 
 end Lemma.Link.QueryClose

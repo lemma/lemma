@@ -16,6 +16,7 @@ open Lemma.Link.QueryMust Lemma.Link.QueryClose Lemma.Link.QueryTop Lemma.Link.Q
 namespace Lemma.Machine
 
 structure ClosedBytes (cl : eval.query.machine.Closed) : Prop where
+  limits : GlobalBytes.CloseLimits cl
   contexts : VecFits cl.contexts.val.length bContext
   places : VecFits cl.places.val.length bIdSet
   members : ∀ s ∈ cl.places.val, SetRoom s
@@ -65,8 +66,24 @@ theorem closureBytes {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.cont
     intro j hj
     obtain ⟨π,-,hp⟩ := QuerySearch.forall₂_mem_left ids hj
     exact (List.getElem?_eq_some_iff.mp hp).1.trans_le small
+  obtain ⟨D,dc,covered⟩ := closeInvL_metDc inv counts.canon
+  obtain ⟨entries,cap,assigned⟩ := counts.ents
+  have total := RoomCount.pcount_le_meets inv.mach inv.world.wf inv.world.rep.table.2.1
+    dc covered entries cap assigned inv.nodeBases
   have result (cl) (rep : ClosedRep ctx.request.values.val heap ps cl a) : ClosedBytes cl := by
-    refine ⟨?_,?_,members cl rep,?_,?_⟩
+    have met : (cl.places.val.map fun s => s.items.val.length).sum = pcount a := by
+      unfold pcount
+      rw [← rep.placesLen]
+      refine sum_map_range _ _ _ fun i s atI => ?_
+      obtain ⟨xs,set,ids⟩ := rep.places i s atI
+      rw [← ids.length_eq, QueryTable.idSetRep_length set]
+    refine ⟨⟨?_,?_,?_,met.le.trans (total.trans g)⟩,?_,?_,members cl rep,?_,?_⟩
+    · rw [rep.nodes]
+      exact ns.trans n
+    · rw [rep.edges.length_eq, ← inv.mach.out.edges.length_eq]
+      exact em
+    · rw [rep.givens.length_eq, ← inv.mach.out.givens.length_eq]
+      exact gs.trans g
     · rw [rep.nodes]
       unfold VecFits isizeMax bContext
       omega

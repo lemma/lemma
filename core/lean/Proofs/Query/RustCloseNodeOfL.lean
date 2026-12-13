@@ -37,7 +37,7 @@ theorem node_of_specL {vals : List eval.request.ReqVal}
     (hroomN : a.nodes + 1 < Usize.max) (hroomI : M.nodes.entries.val.length + 2 ≤ Usize.max) :
     eval.query.machine.Machine.node_of M W heap c ⦃ r =>
       r.2.2.1 = W ∧ MStepL nodes Λ ctx w wid G W heap ps T W r.2.2.2 ps T ∧
-      SameGraph M r.2.1 ∧ r.2.1.classes = M.classes ∧
+      RegionWork M W heap c r.2.1 r.2.2.2 ∧ SameGraph M r.2.1 ∧ r.2.1.classes = M.classes ∧
       r.2.1.nodes.entries.val.length ≤ M.nodes.entries.val.length + 1 ∧
       ∃ a', MachRep vals r.2.2.2 ps r.2.1 a' ∧ EntryBase a' ∧
         (a' = a ∨ a' = cNode a (a'.base r.1.val) (some π)) ∧
@@ -75,35 +75,35 @@ theorem node_of_specL {vals : List eval.request.ReqVal}
           cases h3
           rfl
     obtain ⟨hi, hl, hb⟩ := hE _ _ hn hen
-    exact ⟨rfl, MStepL.refl hM, sameGraph_refl M, rfl,
+    exact ⟨rfl, MStepL.refl hM, ⟨.refl,.inl ⟨rfl,rfl⟩⟩, sameGraph_refl M, rfl,
       Nat.le_add_right _ _, a, h, hE,
       Or.inl rfl, hn, hen, hi, hl, hb⟩
   | none =>
     have hk : keyGet M.nodes c.val 0 0 = none := by simpa using ho.symm
-    step with placeTable_place_spec hT hc as ⟨p, hp, _⟩
-    step with place_segments_spec hw hp as ⟨segs, hsegs⟩
+    step with (with_call (placeTable_place_spec hT hc)) as ⟨p, placeCall, hp, _⟩
+    step with placeCopy hw hp (closeCells hM) as ⟨segs, copy, hsegs⟩
     have hsl : segs.val.length < Usize.max := by rw [hsegs.length_eq]; omega
-    step with innermost_root_spec (segs := alloc.vec.Vec.deref segs)
-      (by simpa [alloc.vec.Vec.deref] using hsegs) (by simpa [alloc.vec.Vec.deref] using hsl) as
-      ⟨len, hl0, hlr, hlmax⟩
+    step with (with_call (innermost_root_spec (segs := alloc.vec.Vec.deref segs)
+      (by simpa [alloc.vec.Vec.deref] using hsegs) (by simpa [alloc.vec.Vec.deref] using hsl))) as
+      ⟨len, rootCall, hl0, hlr, hlmax⟩
     obtain ⟨n0, hn0⟩ := hroot
     have hlne : len.val ≠ 0 := fun h0 => hl0 h0 n0 hn0
     have hrl := hlr hlne
     have hll : len.val ≤ π.frame.instance.path.length := hrl.le_length
     have hne : ¬ (len = 0#usize) := fun h0 => hlne (by simp [h0])
     simp only [hne, not_false_eq_true, massert, ↓reduceIte, bind_ok]
-    step with alloc.vec.Vec.index_RangeTo_spec segs { «end» := len }
-      (by simp; rw [hsegs.length_eq]; exact hll) as ⟨s1, hs1v, hs1l⟩
+    step with (with_call (alloc.vec.Vec.index_RangeTo_spec segs { «end» := len }
+      (by simp; rw [hsegs.length_eq]; exact hll))) as ⟨s1, sliceCall, hs1v, hs1l⟩
     have hs1 : List.Forall₂ SegRep s1.val (π.frame.instance.path.take len.val) := by
       rw [hs1v]
       simpa [List.slice] using List.forall₂_take len.val hsegs
     obtain ⟨hU1, hU2⟩ := hU _ hrl hlmax
-    step with path_of_specL hM s1 _ hs1 (by rw [hs1.length_eq]; simp; omega) hU1 as
-      ⟨base, heap1, hbase, hst1⟩
+    step with (with_call (path_of_specL hM s1 _ hs1 (by rw [hs1.length_eq]; simp; omega) hU1)) as
+      ⟨base, heap1, pathCall, hbase, hst1⟩
     have hBl : (π.frame.instance.path.take len.val).length = len.val := by simp; omega
     have hsm1 := hst1.stateL.small_le
-    step with zero_to_one_specL hst1.stateL base _ hbase (by rw [hBl]; omega) hU2 as
-      ⟨one, heap2, hone, hst2⟩
+    step with (with_call (zero_to_one_specL hst1.stateL base _ hbase (by rw [hBl]; omega) hU2)) as
+      ⟨one, heap2, normCall, hone, hst2⟩
     have hext1 := hst1.ext
     have hext2 := hst2.ext
     have hw1 := hst1.stateL.wf
@@ -121,12 +121,12 @@ theorem node_of_specL {vals : List eval.request.ReqVal}
       obtain ⟨v1, hv1, hvv1⟩ := QuerySearch.vpush_ok M.out.contexts
         (⟨some c, base, len, d, rows⟩ : eval.query.machine.Context) hcl
       rw [hv1, bind_ok]
-      step with idSet_new_spec as ⟨is, his⟩
+      step with (with_call idSet_new_spec) as ⟨is, newCall, his⟩
       have hpl : M.out.places.val.length < Usize.max := by rw [h.out.placesLen]; omega
       obtain ⟨v2, hv2, hvv2⟩ := QuerySearch.vpush_ok M.out.places is hpl
       rw [hv2, bind_ok]
-      step with insert_spec M.nodes (c, 0#usize, 0#usize)
-        (alloc.vec.Vec.len M.out.contexts) h.nodesWf (fun _ => hroomI) as ⟨added, kt, hins, hkt⟩
+      step with (with_call (insert_spec M.nodes (c, 0#usize, 0#usize)
+        (alloc.vec.Vec.len M.out.contexts) h.nodesWf (fun _ => hroomI))) as ⟨added, kt, insertCall, hins, hkt⟩
       have hget := keyGet_inserted hins
       have hlenc : (alloc.vec.Vec.len M.out.contexts).val = a.nodes := by
         simp [alloc.vec.Vec.len, h.out.nodes]
@@ -142,7 +142,11 @@ theorem node_of_specL {vals : List eval.request.ReqVal}
         rcases hins with ⟨-, -, he⟩ | ⟨-, -, he⟩
         · rw [he]; simp
         · rw [he]; omega
-      refine ⟨hst1.trans hst2, ⟨rfl, rfl, rfl, rfl, rfl⟩, hnlen,
+      refine ⟨hst1.trans hst2,
+        ⟨((Writes.contexts (m := M) hv1).trans (.places newCall hv2)).trans (.node insertCall),
+          .inr ⟨p,segs,len,s1,heap1,base,placeCall,copy,rootCall,sliceCall,pathCall,
+            rootCopies hw1 hbase hext2 hw2 ⟨_,hone⟩ normCall
+            (closeCells hst2.stateL)⟩⟩, ⟨rfl, rfl, rfl, rfl, rfl⟩, hnlen,
         cNode a B (some π),
         ⟨hout, hkt, fun c' b dd' n hn => ?_, fun n x c' hx hxe => ?_, h.classesWf,
           fun r b dd' n hn => ?_, fun n x hn0 hx hxe => ?_, h.edgesWf, h.edgesGet, ?_,

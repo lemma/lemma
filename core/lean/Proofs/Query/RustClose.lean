@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.CloseGrowth
 public import Proofs.QueryClosure
 public import Proofs.Query.RustWorldDemand
 public import Proofs.Steps.GivenAccess
@@ -181,7 +182,7 @@ theorem meet_spec {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {ps 
     (hπ : ps[c.val]? = some π) (hroom : ps.length + 2 ≤ Usize.max)
     (hwork : M.work.val.length < Usize.max) :
     eval.query.machine.Machine.meet M node c ⦃ M' => MachRep vals heap ps M' (cMeet a node.val π) ∧
-      SameButPlaces M M' ∧
+      Writes M M' ∧ SameButPlaces M M' ∧
       M'.work.val = (if π ∈ a.places node.val then M.work.val else M.work.val ++ [(node, c)]) ⦄ := by
   have hlt : node.val < M.out.places.val.length := by rw [h.out.placesLen]; exact hn
   obtain ⟨s, hs⟩ : ∃ s, M.out.places.val[node.val]? = some s := ⟨_, List.getElem?_eq_getElem hlt⟩
@@ -190,7 +191,7 @@ theorem meet_spec {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {ps 
   have hmem := idsRep_mem hnd hids hπ
   unfold eval.query.machine.Machine.meet
   rw [vec_index_mut_ok hs, bind_ok]
-  step with idSet_insert_spec hxs c (by omega) as ⟨b, s1, hb, hs1⟩
+  step with (with_call (idSet_insert_spec hxs c (by omega))) as ⟨b, s1, insertCall, hb, hs1⟩
   have hplaces : ∀ (v : alloc.vec.Vec eval.query.table.IdSet), v.val = M.out.places.val.set node.val s1 →
       ∀ n s', v.val[n]? = some s' → ∃ ys, IdSetRep s' ys ∧ IdsRep ps ys ((cMeet a node.val π).places n) := by
     intro v hv n s' hs'
@@ -236,7 +237,7 @@ theorem meet_spec {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {ps 
       alloc.vec.Vec.set_val_eq _ _ _
     refine ⟨⟨hout _ hv, h.nodesWf, h.nodesGet, h.nodesAll, h.classesWf, h.classesGet, h.classesAll,
       h.edgesWf, h.edgesGet, h.ctx0, hwork_old _ hv, h.classesNz, h.edgesNd⟩,
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
+      .meet hs insertCall rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
     simp only [hmem.mp hc, ↓reduceIte]
   · have hbt : b = true := by simpa [hc] using hb
     subst hbt
@@ -247,7 +248,7 @@ theorem meet_spec {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {ps 
       alloc.vec.Vec.set_val_eq _ _ _
     refine ⟨⟨hout _ hv, h.nodesWf, h.nodesGet, h.nodesAll, h.classesWf, h.classesGet, h.classesAll,
       h.edgesWf, h.edgesGet, h.ctx0, fun q hq => ?_, h.classesNz, h.edgesNd⟩,
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
+      .meet hs insertCall hwv, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
     · rw [hwvv] at hq
       rcases List.mem_append.mp hq with hq | hq
       · exact hwork_old _ hv q hq

@@ -20,7 +20,8 @@ def GlobalTail (M : Machine) (p : eval.outcome.Place) (v : GlobalVisitInput)
   ∃ i g X hx, eval.cells.frame_instance v.heap p.frame = ok i ∧
     eval.cells.instance_definition v.heap i = ok v.definition ∧
     v.world.global_reads v.heap v.definition v.member = ok (g,X,hx) ∧
-    M.globals X hx g = ok result ∧ keep X hx result.2.1 result.2.2
+    M.globals X hx g = ok result ∧ GlobalWork M X hx g result.1 result.2.1 result.2.2 ∧
+    keep X hx result.2.1 result.2.2
 
 abbrev visitLoopAt (M : Machine) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (node : Usize) (r : eval.query.table.Record) :=
@@ -33,8 +34,9 @@ def VisitTurn (M : Machine) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (node c : Usize) (result : VisitResult) (calls : List GlobalVisitInput) (keep : SpanCheck := PrivateKeep) : Prop :=
   ∃ p r V hv N h1 P X hx,
     W.table.place c = ok p ∧ W.record heap p = ok (r,V,hv) ∧ keep W heap V hv ∧
-    M.visit_given V hv node c p = ok (N,V,h1) ∧
+    M.visit_given V hv node c p = ok (N,V,h1) ∧ GivenWork M hv node p N ∧
     visitLoopAt N V h1 node r = ok (P,tup X (hx,r.global)) ∧ keep V h1 X hx ∧
+    OwnScan node r.reads.items.val N V h1 r.reads.items.val.length P X hx ∧
     if r.global then
       ∃ slots table d u fb,
         V.ctx.program.exprs.nodes.val[p.expr.val]? = some (.Given u fb) ∧
@@ -57,6 +59,7 @@ inductive ClosePrefix (keep : SpanCheck) (W : eval.query.world.World) (heap : ev
       closeBodyAt V h N = ok (.cont (tup X (hx,P))) →
       N.work.len - 1#usize = ok i → N.work.val[i.val]? = some (node,c) →
       alloc.vec.Vec.resize (BuiltinClone (Usize × Usize)) N.work i (0#usize,0#usize) = ok work →
+      N.work.val = work.val ++ [(node,c)] →
       Machine.visit {N with work} V h node c = ok (P,X,hx) →
       VisitTurn {N with work} V h node c (P,X,hx) calls keep →
       ClosePrefix keep W heap M X hx P (seen ++ calls)
@@ -65,6 +68,7 @@ def CloseTrace (W : eval.query.world.World) (heap : eval.heap.Heap) (M : Machine
     (X : eval.query.world.World) (hx : eval.heap.Heap) (out : Closed)
     (calls : List GlobalVisitInput) (keep : SpanCheck := PrivateKeep) : Prop :=
   ∃ last, ClosePrefix keep W heap M X hx last calls ∧ last.work.val = [] ∧
+    last.out = out ∧ (∃ vals ps a, MachRep vals hx ps last a) ∧
     closeBodyAt X hx last = ok (.done (tup X (hx,out)))
 
 end Lemma.Link.QueryClose

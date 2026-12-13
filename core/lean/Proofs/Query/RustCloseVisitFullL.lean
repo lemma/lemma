@@ -163,7 +163,7 @@ theorem visit_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
     (placeRep_mono (nodesMono_refl nodes) hst1.ext hp) hpre (met_noZero E hgP hNZ hinn)
     (fun l fb hg hb h0 => (hUK l fb hg hb h0).mono (Λ.U.robjMono _ _ hst1.tpre)) hHs
     hroomG)) ?_
-  rintro ⟨M2, W2, heap2⟩ ⟨givenCall,hW2, hst2, hM2, hM2e, hgv2⟩
+  rintro ⟨M2, W2, heap2⟩ ⟨givenCall,hW2, hst2, hM2, hM2e, givenWork, hgv2⟩
   dsimp only at hW2 hst2 hM2 hM2e hgv2
   subst W2
   simp only [Std.uncurry_apply_pair]
@@ -200,7 +200,7 @@ theorem visit_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
     (show a.nodes + _ + 1 < _ by omega)
     (by rw [ene]; omega)
     (by rw [eei]; omega) (by rw [eed]; omega) (by rw [ewk]; omega))) ?_
-  rintro res ⟨loopCall,M3, W3, heap3, ps3, T3, a3, hres, hst3, keep3, ownCalls, hM3, hE3, hFx3, hWM3, hAE3, hn3,
+  rintro res ⟨loopCall,M3, W3, heap3, ps3, T3, a3, hres, hst3, keep3, scan, ownCalls, hM3, hE3, hFx3, hWM3, hAE3, hn3,
     hwk3, hcl3, hgv3, hcs3, hne3, hee3, hve3, hcln3, hei3, hor3, hnew3, hedg3, hrd3⟩
   subst hres
   have hst13 := hst12.trans hst3
@@ -303,7 +303,7 @@ theorem visit_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
     have hn3a : node.val < a3.nodes := lt_of_lt_of_le hn hAE3.nodes
     refine ⟨ps4, T4, a4, hst13.trans hst4,
       ⟨[⟨W3,heap3,ps3,T3,dd,u⟩],?_,p,rc,W1,heap1,M2,heap2,M3,W3,heap3,
-        placeCall,recordCall,keep1,givenCall,loopCall,keep3,?_⟩, hM4, hE4, hFx4,
+        placeCall,recordCall,keep1,givenCall,givenWork,loopCall,keep3,scan,?_⟩, hM4, hE4, hFx4,
       workMet_trans (workMet_ps_mono hst4.pre (by rw [← ewk]; exact hWM3)) hWM4 hAE4,
       hAE3.trans hAE4, by rw [hgv4, hgv13], by rw [hcl4, hcl3, ecl], hcln4,
       entryIn_ext hei3 hAE4 hfr4, hCR4, entryOrigins_noNew hor3 hst4.tpre hAE4 hfr4, ?_, ?_, ?_, hglob4⟩
@@ -336,8 +336,8 @@ theorem visit_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSp
       exact hgl (by rw [hrr.2.2.2.2]; exact har.global.mpr hog)
     simp only [tup, Std.uncurry_apply_pair, hgl', Bool.false_eq_true, ↓reduceIte, spec_ok]
     refine ⟨ps3, T3, a3, hst13,
-      ⟨[],ownVisit,p,rc,W1,heap1,M2,heap2,M3,W3,heap3,placeCall,recordCall,keep1,givenCall,
-        loopCall,keep3,by rw [ite_eq_right hgl]; exact ⟨rfl,rfl⟩⟩, hM3, hE3, hFx3, by rw [← ewk]; exact hWM3, hAE3, hgv13,
+      ⟨[],ownVisit,p,rc,W1,heap1,M2,heap2,M3,W3,heap3,placeCall,recordCall,keep1,givenCall,givenWork,
+        loopCall,keep3,scan,by rw [ite_eq_right hgl]; exact ⟨rfl,rfl⟩⟩, hM3, hE3, hFx3, by rw [← ewk]; exact hWM3, hAE3, hgv13,
       by rw [hcl3, ecl], hcln3, hei3, hCR3, hor3, fun n σ hn' hσ => hnewL T3 ps3 W3 a3 (List.prefix_refl _)
         (List.prefix_refl _) (keepsW_of_keeps (keeps_refl W3)) (AExt.refl _) n σ hn' hσ,
       hreadsL, ⟨ar, finRec_keep (hst2.trans hst3).keeps.1 (hst2.trans hst3).recs

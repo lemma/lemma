@@ -196,6 +196,17 @@ theorem ite_ok_bool (b x : Bool) :
     (if b = true then (ok true : Result Bool) else ok x) = ok (b || x) := by
   cases b <;> rfl
 
+open Lemma.eval.query.astep.lists
+
+/-- Preserve the actual keys before the ordered copy, including a suspended copy. -/
+def ChoiceSlice (P : Program) (a : At) (h : eval.heap.Heap) (x : Usize) :=
+  eval.cells.instance_of_value h x = ok none ∨
+    ∃ i j ps len hv keys ans, eval.cells.instance_of_value h x = ok (some i) ∧
+      keyPlaces P j = some ps ∧ eval.keyed.key_len a.ctx h i = ok len ∧ len.val = ps.length ∧
+      choice_of_loop0 h a.ctx.program a.ctx.annotations a.ctx.tables a.ctx.request i len
+        (alloc.vec.Vec.new _) 0#usize = ok (hv,keys) ∧ keys.val.length = ps.length ∧
+      reps_in_order a.look keys.deref = ok ans
+
 /-- **`choice_of`** of the value id `x` of a value `u` (lines 738 to 778): when `u` is an instance,
 its key places are made (`keyGrow` cells at most) and looked up in order (`reps_in_order`); `Ok`
 adds `KR.add` and the places looked up are given (`KeysLooked`); `Err` is the first key place not
@@ -213,6 +224,7 @@ theorem choice_of_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap}
       S.reads.length + ps.length ≤ Usize.max)
     (hpool : S.pool.length < Usize.max) :
     eval.query.astep.lists.choice_of heap atc x run ⦃ r =>
+      ChoiceSlice c.prog atc heap x ∧
       Grew atc.ctx.program.exprs.nodes.val heap r.2.1 (keyGrow c.prog u) ∧
       (r.1 = .Ok () → KeyRunRep atc.ctx.program.exprs.nodes.val r.2.1 r.2.2
           (S.add c.prog (fun p => (R p).rep) u) ∧
@@ -244,13 +256,15 @@ theorem choice_of_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap}
     obtain ⟨r0, hr0, herr, hok⟩ := spec_imp_exists
       (reps_in_order_spec hn hw1 hrr1 hsz (v := alloc.vec.Vec.deref keys) (πs := ps)
         (by simpa [alloc.vec.Vec.deref] using hkeys))
+    have slice : ChoiceSlice c.prog atc heap x :=
+      .inr ⟨k,I,ps,len,heap1,keys,r0,ho,hps,hlen,hlen',hl0,hkeys.length_eq,hr0⟩
     rw [hr0, bind_ok]
     cases r0 with
     | Err q =>
       obtain ⟨d, σ, hσ, hq, hσgv, hbefore⟩ := herr q rfl
       simp only [branch_err', bind_ok, from_residual_err']
       rw [spec_ok]
-      refine ⟨hg, fun h => (by cases h), fun q' hq' => ?_⟩
+      refine ⟨slice, hg, fun h => (by cases h), fun q' hq' => ?_⟩
       cases hq'
       exact ⟨rfl, I, ps, d, σ, rfl, hps, hσ, hq, hσgv, hbefore⟩
     | Ok val =>
@@ -304,7 +318,7 @@ theorem choice_of_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap}
         have hpl : run.pool.val.length < Usize.max := by
           rw [hrun.2.2.2.2.2.length_eq]; exact hpool
         step as ⟨v1, hv1⟩
-        refine ⟨hg, fun _ => ⟨?_, fun j ps' hj hps' => ?_⟩, fun q hq => by cases hq⟩
+        refine ⟨slice, hg, fun _ => ⟨?_, fun j ps' hj hps' => ?_⟩, fun q hq => by cases hq⟩
         · obtain ⟨hr1, hr2, hr3, hr4, hr5, hr6⟩ := keyRunRep_mono hg.1 hrun
           simp only [KR.add, hps, hall, ↓reduceIte]
           refine ⟨?_, by simp [hr2], by simp [hr3, List.any_map, Function.comp_def], hr4, hr5, ?_⟩
@@ -319,7 +333,7 @@ theorem choice_of_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap}
           exact hlooked
       · have hf : ps.all (fun p => !(R p).rep.isEmptyB) = false := by simpa using hall
         simp only [Std.uncurry_apply_pair, hf, Bool.false_eq_true, ↓reduceIte, spec_ok]
-        refine ⟨hg, fun _ => ⟨?_, fun j ps' hj hps' => ?_⟩, fun q hq => by cases hq⟩
+        refine ⟨slice, hg, fun _ => ⟨?_, fun j ps' hj hps' => ?_⟩, fun q hq => by cases hq⟩
         · simp only [KR.add, hps, hf, Bool.false_eq_true, ↓reduceIte]
           exact keyRunRep_mono hg.1 hrun
         · cases hj
@@ -335,6 +349,6 @@ theorem choice_of_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap}
     have hg0 : keyGrow c.prog u = 0 := by
       cases u <;> first | rfl | exact absurd rfl (hu' _)
     rw [hadd, hg0]
-    refine ⟨Grew.refl hw, fun _ => ⟨hrun, fun j ps hj => absurd hj (hu' j)⟩, fun q hq => by cases hq⟩
+    refine ⟨.inl ho, Grew.refl hw, fun _ => ⟨hrun, fun j ps hj => absurd hj (hu' j)⟩, fun q hq => by cases hq⟩
 
 end Lemma.Link.QueryLists

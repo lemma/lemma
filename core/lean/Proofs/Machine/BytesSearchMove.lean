@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesRepScratch
+public import Proofs.Machine.BytesDepth
 
 /-! A visit includes the actual result of step, including the depth test,
 the missing-table hit, the transient witnesses and the backtracking call. -/
@@ -28,9 +28,11 @@ theorem rawDone (word : Usize.max = 2^64-1) {look : Look} {p mode L paid Lim h d
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid) (leaves : QueryAStep.RawLeaves L)
     (inv : LoopInvAt L paid (h,dt,m,c,g,v,t,true))
     (call : eval.steps.step look.ctx h m p 0#usize = ok (.Done rs o,h')) :
-    RawDone look h' rs o ∧ (h'.cells.val.length ≤ 2^55 → ∀ y, g.add h' rs.deref o = ok y →
+    RawDone look h' rs o ∧ (h'.cells.val.length ≤ 2^55 → ∀ b y,
+      dt.within h' o look.limit = ok (b,y) → OutcomeDepthWork h' dt o y) ∧
+    (h'.cells.val.length ≤ 2^55 → ∀ y, g.add h' rs.deref o = ok y →
       AddWork h' g o y) := by
-  obtain ⟨ext,wf,small,-,live,-⟩ := inv
+  obtain ⟨ext,wf,small,depth,live,-⟩ := inv
   obtain ⟨frames,fs,rep,acc,grow⟩ := live rfl
   obtain ⟨-,-,memo,nd,⟨-,rank,-⟩,-⟩ := live_facts H.wit rep
   have reach := rep.2.2.2.1
@@ -41,7 +43,8 @@ theorem rawDone (word : Usize.max = 2^64-1) {look : Look} {p mode L paid Lim h d
   have cap := leaves fs reads outcome reach (by simp only [LoopEnv.K,kindOf,eq])
   have len := done.1.length_eq
   refine ⟨⟨reads,outcome,H.nodes.symm ▸ done,cap,len,
-    graphRoom (Lemma.Bytes.readsCap_fits (len.le.trans cap)) (by decide)⟩,?_⟩
+    graphRoom (Lemma.Bytes.readsCap_fits (len.le.trans cap)) (by decide)⟩,
+    fun size _ _ within => outcomeDepthWork wf1 size (depthRep_extend ext1 depth) done.2 within,?_⟩
   intro size y add
   obtain ⟨a,reads,any,ms,hg,-⟩ := acc
   exact addWork word wf1 size (repRep_mono ext1 hg.1) done.2 add
@@ -51,6 +54,7 @@ inductive SearchMove (look : Look) (p : eval.outcome.Place) (mode : Mode) :
   | gather {h dt m c g v t rs o h' keep dt' g' b c' m'} :
       eval.steps.step look.ctx h m p 0#usize = ok (.Done rs o,h') →
       RawDone look h' rs o → dt.within h' o look.limit = ok (keep,dt') →
+      OutcomeDepthWork h' dt o dt' →
       (if keep then g.add h' rs.deref o else ok g) = ok g' →
       (keep = true → AddWork h' g o g') →
       c.advance m = ok (b,c',m') →
@@ -80,7 +84,7 @@ def MadeState (s : LState) : Prop := MadeGathered s.2.2.2.2.1 ∧ FromNew s.2.2.
 theorem SearchMove.made {look p mode s u} (move : SearchMove look p mode s u)
     (start : MadeState s) : MadeState u := by
   cases move with
-  | gather step bytes test add work back =>
+  | gather step bytes test depth add work back =>
     split at add
     · exact ⟨madeAdd start.1 add,start.2⟩
     cases Result.ok_injective add
@@ -109,8 +113,8 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
       simp only [Std.uncurry_apply_pair,↓reduceIte] at call
       obtain ⟨⟨b,c',m'⟩,back,call⟩ := (bind_eq_ok ..).mp call
       cases Result.ok_injective call
-      obtain ⟨done,work⟩ := rawDone word H C leaves inv raw
-      refine .gather raw done within add ?_ back
+      obtain ⟨done,depth,work⟩ := rawDone word H C leaves inv raw
+      refine .gather raw done within (depth endRoom.cells _ _ within) add ?_ back
       intro kept
       rw [ite_eq_left kept] at add
       exact work endRoom.cells _ add

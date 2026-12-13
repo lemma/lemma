@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesEnd
+public import Proofs.Machine.BytesKeyedRun
 public import Proofs.Query.ComputeReads
 
 /-! Dispatch and storage of the private operator call before the world copies its result. -/
@@ -99,12 +99,6 @@ def JunctionCall (look : Look) (h : eval.heap.Heap) (dt : DepthTable)
     JunctionRun h look none ps.deref b g (a,r.2.1,y) ∧ r.2.2 = (dt,freshMore) ∧
     r.1 = match a with | .Err q => .Err q | .Ok _ => .Ok ⟨y.rep,y.reads⟩
 
-/-- At the two key operators the caller still has to identify the key slice
-and bound its length. The copies are tied to this call's actual read table. -/
-def KeyCopies (look : Look) :=
-  ∀ ps : PlaceSlice, ps.val.length ≤ 2^30 → ∀ a,
-    lists.reps_in_order look ps = ok a → OrderedResult look ps a
-
 def Handoff (look : Look) (h : eval.heap.Heap) (dt : DepthTable) (p : eval.outcome.Place)
     (r : OperatorAnswer) (n : ir.program.Node) : Prop :=
   match n with
@@ -112,9 +106,9 @@ def Handoff (look : Look) (h : eval.heap.Heap) (dt : DepthTable) (p : eval.outco
   | .Sum l _ _ | .Product l _ => BodyRun look h dt p l r
   | .First l => EndRun look h dt p l true r
   | .Last l => EndRun look h dt p l false r
-  | .Unique l | .Index l =>
-    lists.keyed look.ctx h look p l = ok (r.1,r.2.1) ∧ r.2.2 = (dt,freshMore) ∧ KeyCopies look
-  | .Lookup _ _ => lists.lookup look.ctx h dt look p freshMore = ok r ∧ KeyCopies look
+  | .Unique l => KeyedRun look h p l false (r.1,r.2.1) ∧ r.2.2 = (dt,freshMore)
+  | .Index l => KeyedRun look h p l true (r.1,r.2.1) ∧ r.2.2 = (dt,freshMore)
+  | .Lookup t ks => LookupRun look h dt p t ks r
   | .And es => JunctionCall look h dt p es false r
   | .Or es => JunctionCall look h dt p es true r
   | .Prim .. | .Range .. | .Lower .. | .Upper .. | .Member .. | .Violate .. | .SizeOf .. =>
@@ -128,18 +122,9 @@ theorem handoff (word : Usize.max = 2^64-1) {ctx h dt limit rr p n r}
     Handoff ⟨ctx,rr,limit⟩ h dt p r n := by
   cases n <;> cases other
   all_goals try exact bound.elim
-  case Lookup =>
-    obtain ⟨cells,nodes,gs,R,given⟩ := bound
-    exact ⟨(abstract_step_lookup elem slot).symm.trans call,
-      fun _ len _ step => repsOrdered word cells given storage len step⟩
   all_goals
     unfold abstract_step at call
     simp only [elem,bind_ok,Bool.false_eq_true,↓reduceIte,s1_node_index ctx p _ slot] at call
-  case Unique | Index =>
-    obtain ⟨⟨a,hv⟩,key,call⟩ := (bind_eq_ok ..).mp call
-    cases Result.ok_injective call
-    obtain ⟨cells,nodes,gs,R,given⟩ := bound
-    exact ⟨key,rfl,fun _ len _ step => repsOrdered word cells given storage len step⟩
   case And | Or =>
     obtain ⟨v,places,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨ps,uniq,call⟩ := (bind_eq_ok ..).mp call
@@ -197,6 +182,21 @@ theorem operatorStorage (word : Usize.max = 2^64-1) {P : Program} {A N}
     have path := endRun word plan E slot rho B (len.le.trans cap) budget storage call
     refine .inr ⟨elem,_,slot,?_⟩
     cases first <;> exact path
+  | @keyed w A' LL gs R Φ x l b lI D elem E hp kind slot hl prem funds budget =>
+    have step : keyedNode (if b then .Index lI else .Unique lI) = some lI := by cases b <;> rfl
+    rw [abstract_step_keyed elem slot step] at call
+    obtain ⟨⟨ans,hv⟩,key,call⟩ := (bind_eq_ok ..).mp call
+    cases Result.ok_injective call
+    have path := keyedRun E hp kind slot hl prem funds (recordCounts plan budget (Nat.zero_le _)).1 storage key
+    refine .inr ⟨elem,_,slot,?_⟩
+    cases b <;> exact ⟨path,rfl⟩
+  | lookup elem E good hp dem room len budget =>
+    have node := hp.2
+    cases node with
+    | lookup slot =>
+      rw [abstract_step_lookup elem slot] at call
+      obtain ⟨t,ks,site,path⟩ := lookupRun word plan E good hp dem room (len.le.trans cap) budget storage call
+      exact .inr ⟨elem,_,site,path⟩
   | operator elem slot other bound =>
     refine .inr ⟨elem,_,slot,?_⟩
     rw [other]

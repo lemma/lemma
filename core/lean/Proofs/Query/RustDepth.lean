@@ -2,6 +2,7 @@ module
 public import Proofs.Query.RustOutcome
 public import Proofs.Steps.HeapReads
 public import Proofs.Steps.ListsMemo
+public import Proofs.Machine.History
 
 /-! Part C1 of goal 5, the table of depths of `core/src/eval/query/table.rs` against `DepthRep`:
 `DepthLE` is monotone (`thunk_depth_mono` and the others), so the least depth of a cell is
@@ -1363,6 +1364,32 @@ theorem take_push {α : Type} (L : List α) (top : Nat) (w : α) (h : L.length =
   subst h
   simp
 
+abbrev DepthState := alloc.vec.Vec (Option Usize) × alloc.vec.Vec eval.query.table.Visit × Usize
+
+theorem DepthLoopInv.top {nodes heap ds id q} (inv : DepthLoopInv nodes heap ds id q) :
+    q.2.2.val ≤ heap.cells.val.length := by
+  by_contra! h
+  have len : heap.cells.val.length < (q.2.1.val.take q.2.2.val).length := by
+    rw [List.length_take]
+    exact lt_min h (h.trans_le inv.1)
+  have := (inv.2.2.2.2.1 _ _ (List.getElem?_eq_getElem len)).1
+  omega
+
+def depthBody (h : eval.heap.Heap) (s : DepthState) :=
+  eval.query.table.DepthTable.depth_loop.body h.cells h.ids h.words h.dims h.rows h.args
+    h.enclosings h.types h.index h.lookups h.lookup_of s.1 s.2.1 s.2.2
+
+def DepthWalk (ns : List ir.program.Node) (h : eval.heap.Heap) (ds : List (Option Usize))
+    (id : Nat) := Machine.History (depthBody h) (fun s _ => DepthLoopInv ns h ds id s)
+
+def DepthPath (ns : List ir.program.Node) (h : eval.heap.Heap) (d : eval.query.table.DepthTable)
+    (id : Usize) (y : eval.query.table.DepthTable) :=
+  ∃ g, d.grow h.cells.len = ok g ∧
+    ((∃ n, g.depths.val[id.val]? = some (some n) ∧ y = g) ∨
+     (g.depths.val[id.val]? = some none ∧ ∃ st,
+      (alloc.vec.Vec.new eval.query.table.Visit).push ⟨id,0#usize⟩ = ok st ∧
+      DepthWalk ns h g.depths.val id.val (g.depths,st,1#usize) y.depths))
+
 /-- The loop of `DepthTable::depth`: once the stack is empty the cell asked about is made, the
 table holds only least depths, and the entries made before stay. -/
 theorem depth_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -1371,11 +1398,12 @@ theorem depth_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hinv : DepthLoopInv nodes heap ds0 id (ds, st, top)) :
     eval.query.table.DepthTable.depth_loop ds heap.cells heap.ids heap.words heap.dims heap.rows
       heap.args heap.enclosings heap.types heap.index heap.lookups heap.lookup_of st top ⦃ v =>
+      DepthWalk nodes heap ds0 id (ds,st,top) v ∧
       DepthRep nodes heap ⟨v⟩ ∧ heap.cells.val.length ≤ v.val.length ∧ Keeps ds0 v.val ∧
         Made v.val id ⦄ := by
   have hNmax : heap.cells.val.length ≤ Usize.max := heap.cells.property
   unfold eval.query.table.DepthTable.depth_loop
-  apply loop.spec (wf := Prod.lex Nat.lt_wfRel (Prod.lex Nat.lt_wfRel Nat.lt_wfRel))
+  apply QueryWorld.invariantHistoryWF (wf := Prod.lex Nat.lt_wfRel (Prod.lex Nat.lt_wfRel Nat.lt_wfRel))
     (measure := depthMeasure heap) (inv := DepthLoopInv nodes heap ds0 id)
   · rintro ⟨ds, st, top⟩ ⟨htop, hN, hD, hK, hS⟩
     dsimp only at htop hN hD hK hS
@@ -1583,6 +1611,7 @@ theorem depthTable_depth_spec {nodes : List ir.program.Node} {heap : eval.heap.H
     (hw : WfHeap nodes heap) {d : eval.query.table.DepthTable} (hD : DepthRep nodes heap d)
     {id : Usize} (hdec : CellDecodes nodes heap id.val) :
     eval.query.table.DepthTable.depth d heap id ⦃ r =>
+      DepthPath nodes heap d id r.2 ∧
       Least (CellDepthLE nodes heap id.val) r.1.val ∧ DepthRep nodes heap r.2 ∧
         Keeps d.depths.val r.2.depths.val ∧ heap.cells.val.length ≤ r.2.depths.val.length ⦄ := by
   obtain ⟨c, hc, -, -⟩ := decodes_cell hdec
@@ -1643,16 +1672,16 @@ theorem depthTable_depth_spec {nodes : List ir.program.Node} {heap : eval.heap.H
       · simp only [List.getElem?_cons_zero, Option.some.injEq] at ha
         subst ha
         rfl
-    obtain ⟨v, hv, hD', hN', hK', hM'⟩ := spec_imp_exists
+    obtain ⟨v, hv, trace, hD', hN', hK', hM'⟩ := spec_imp_exists
       (depth_loop_spec hw g.depths.val id.val g.depths st 1#usize hinv)
     rw [hv, bind_ok]
     obtain ⟨n, hn⟩ := hM'
     rw [depthTable_known_spec ⟨v⟩ hn, bind_ok, spec_ok]
-    exact ⟨depthRep_least hD' hn, hD', fun j m h => hK' j m (hgK j m h), hN'⟩
+    exact ⟨⟨g,hg,.inr ⟨ho,st,hst,trace⟩⟩,depthRep_least hD' hn, hD', fun j m h => hK' j m (hgK j m h), hN'⟩
   | some n =>
     simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
     rw [depthTable_known_spec g ho, bind_ok, spec_ok]
-    exact ⟨depthRep_least hgD ho, hgD, hgK, hglen⟩
+    exact ⟨⟨g,hg,.inl ⟨n,ho,rfl⟩⟩,depthRep_least hgD ho, hgD, hgK, hglen⟩
 
 /-- `DepthTable::outcome_depth`: the least `n` with `Outcome.DepthLE n`. -/
 theorem depthTable_outcome_depth_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -1665,7 +1694,7 @@ theorem depthTable_outcome_depth_spec {nodes : List ir.program.Node} {heap : eva
   cases ho with
   | @val v x hx =>
     refine spec_mono (depthTable_depth_spec hw hD (Or.inl ⟨x, hx⟩)) ?_
-    rintro ⟨n, d'⟩ ⟨hl, hD', hK', -⟩
+    rintro ⟨n, d'⟩ ⟨-, hl, hD', hK', -⟩
     refine ⟨fun m => ?_, hD', hK'⟩
     rw [← hl m, cellDepth_value hx]
     rfl

@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.History
 
 public import Proofs.Query.RustLists2One
 
@@ -116,6 +117,26 @@ theorem spanOf_eq (v : alloc.vec.Vec Usize) (P : List eval.query.astep.lists.Cho
   rw [List.getD_eq_getElem _ _ (by simp; omega), List.getD_eq_getElem _ _ (by simp; omega)]
   simp
 
+open Lemma.eval.query.astep.lists
+
+abbrev SpanState := alloc.vec.Vec (alloc.vec.Vec Usize) × Bool × Usize
+abbrev SpanEnd := alloc.vec.Vec (alloc.vec.Vec Usize) × Bool
+
+def spanBody (n : Usize) (v : alloc.vec.Vec Usize) (pool : alloc.vec.Vec Choice) (z : SpanState) :=
+  keys_of_list_loop2.body n v pool z.1 z.2.1 z.2.2
+
+def SpanVisit (n : Usize) (v : alloc.vec.Vec Usize) (pool : alloc.vec.Vec Choice)
+    (z : SpanState) (out : ControlFlow SpanState SpanEnd) :=
+  match out with
+  | .done _ => True
+  | .cont _ => z.1.val.length < n.val ∧ ∃ start span,
+      v.val[z.2.2.val]? = some start ∧
+      keys_of_list_loop2_loop0 v pool z.2.2 (alloc.vec.Vec.new _) start = ok span ∧
+      span.val.length ≤ pool.val.length
+
+def SpanVisits (n : Usize) (v : alloc.vec.Vec Usize) (pool : alloc.vec.Vec Choice) :=
+  Machine.History (spanBody n v pool) (SpanVisit n v pool) (alloc.vec.Vec.new _,true,0#usize)
+
 /-- **The spans** (lines 655 to 672): `full` iff no span of the `n` elements is empty, and then the
 spans are those of `spanOf`. -/
 theorem spans_loop_spec (n : Usize) (v : alloc.vec.Vec Usize)
@@ -123,13 +144,13 @@ theorem spans_loop_spec (n : Usize) (v : alloc.vec.Vec Usize)
     (hmono : ∀ i (h : i + 1 < v.val.length), v.val[i].val ≤ v.val[i + 1].val)
     (hP : ∀ i (h : i < v.val.length), v.val[i].val ≤ v1.val.length) :
     eval.query.astep.lists.keys_of_list_loop2 n v v1 (alloc.vec.Vec.new (alloc.vec.Vec Usize)) true
-      0#usize ⦃ x =>
+      0#usize ⦃ x => SpanVisits n v v1 x ∧
       (x.2 = true ↔ ∀ k < n.val, spanOf (v.val.map (·.val)) v1.val k ≠ []) ∧
       (x.2 = true → x.1.val.map (fun s => s.val.map (·.val)) =
         (List.range n.val).map (spanOf (v.val.map (·.val)) v1.val)) ⦄ := by
   unfold eval.query.astep.lists.keys_of_list_loop2
   set S := v.val.map (·.val) with hS
-  apply loop.spec_decr_nat
+  apply Machine.history
     (measure := fun x : alloc.vec.Vec (alloc.vec.Vec Usize) × Bool × Usize =>
       if x.2.1 then n.val + 1 - x.2.2.val else 0)
     (inv := fun x => x.2.2.val ≤ n.val ∧
@@ -143,7 +164,7 @@ theorem spans_loop_spec (n : Usize) (v : alloc.vec.Vec Usize)
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
       obtain ⟨i, hi, he⟩ := hf rfl
-      refine ⟨⟨fun h => absurd h (by simp), fun h => absurd (h i hi) (by simp [he])⟩,
+      refine ⟨trivial,⟨fun h => absurd h (by simp), fun h => absurd (h i hi) (by simp [he])⟩,
         fun h => absurd h (by simp)⟩
     | true =>
       obtain ⟨hne, hsp⟩ := ht rfl
@@ -153,8 +174,14 @@ theorem spans_loop_spec (n : Usize) (v : alloc.vec.Vec Usize)
         have hk1 : k.val + 1 < v.val.length := by scalar_tac
         have hvi := vec_index_usize_ok v k v.val[k.val] (List.getElem?_eq_getElem (by omega))
         simp only [alloc.vec.Vec.index_slice_index, hvi, bind_ok]
-        refine spec_bind (span_loop_spec v v1 k hk1 (hmono k.val hk1) (hP _ hk1)) ?_
-        intro span hspan
+        refine spec_bind (QueryWorld.with_call (span_loop_spec v v1 k hk1 (hmono k.val hk1) (hP _ hk1))) ?_
+        rintro span ⟨call,hspan⟩
+        have visit (u : SpanState) : SpanVisit n v v1 (sp,true,k) (.cont u) := by
+          have := congrArg List.length hsp
+          simp only [List.length_map,List.length_range] at this
+          refine ⟨by dsimp only; scalar_tac,_,span,List.getElem?_eq_getElem (by dsimp only; omega),call,?_⟩
+          rw [← List.length_map (f := fun x : Usize => x.val),hspan]
+          exact (spanFrom_length_le ..).trans ((Nat.sub_le ..).trans (hP _ hk1))
         rw [← spanOf_eq v v1.val hk1] at hspan
         have hemp : alloc.vec.Vec.is_empty span = ok (decide (span.val.length = 0)) := rfl
         rw [hemp, bind_ok]
@@ -163,6 +190,7 @@ theorem spans_loop_spec (n : Usize) (v : alloc.vec.Vec Usize)
           step as ⟨k1, hk1'⟩
           have hex : ∃ i < n.val, spanOf S v1.val i = [] :=
             ⟨k.val, by scalar_tac, by rw [← hspan]; simp [List.length_eq_zero_iff.mp he]⟩
+          refine ⟨visit _,?_⟩
           and_intros <;> scalar_tac
         · simp only [he, decide_false, Bool.false_eq_true, ↓reduceIte]
           have hspl : sp.val.length < Usize.max := by
@@ -183,11 +211,12 @@ theorem spans_loop_spec (n : Usize) (v : alloc.vec.Vec Usize)
               (List.range k1.val).map (spanOf S v1.val) := by
             rw [hsp1, hk1', List.map_append, hsp, List.range_succ, List.map_append]
             simp [hspan, hS]
+          refine ⟨visit _,?_⟩
           and_intros <;> scalar_tac
       · simp only [hlt, ↓reduceIte, spec_ok]
         have hkn : k.val = n.val := by scalar_tac
         rw [hkn] at hne hsp
-        exact ⟨⟨fun _ => hne, fun _ => trivial⟩, fun _ => hsp⟩
+        exact ⟨trivial,⟨fun _ => hne, fun _ => trivial⟩, fun _ => hsp⟩
   · exact ⟨by simp, fun _ => ⟨fun i hi => absurd hi (by simp), by simp [alloc.vec.Vec.new]⟩,
       fun h => absurd h (by simp)⟩
 

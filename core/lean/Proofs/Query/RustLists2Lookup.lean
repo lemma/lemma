@@ -319,7 +319,7 @@ theorem lookup_read_spec (Lm : LoopEnv) (Lim : Nat) {w : World} {A : Annotations
           have hK : keys.val.map (·.val) = (lookupKeys ks).2 := hk
           refine spec_bind (lookup_tables_loop_spec heap depths limit keys val1 hkr tables htabs hw
             hD rep hrep topR_exact (by rw [topR_size]; omega)) ?_
-          rintro ⟨heap1, depths1, rep1⟩ ⟨hG, hD1, C, hC, hCx, hCs⟩
+          rintro ⟨heap1, depths1, rep1⟩ ⟨-, hG, hD1, C, hC, hCx, hCs⟩
           dsimp only at hG hD1 hC hCx hCs ⊢
           rw [hK, hlim] at hCx
           rw [topR_size] at hCs

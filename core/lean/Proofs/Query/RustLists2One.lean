@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.History
 
 public import Proofs.Query.RustLists2Values
 public import Proofs.Query.RustLists2Odo
@@ -86,6 +87,19 @@ theorem inst_lens_spec (spans : Slice (alloc.vec.Vec Usize)) (n : Usize)
       exact hv
   · exact ⟨by simp, by simp [alloc.vec.Vec.new]⟩
 
+open Lemma.eval.query.astep Lemma.eval.query.astep.lists
+
+def InnerPick (heap : eval.heap.Heap) (ctx : eval.context.Ctx) (place : eval.outcome.Place)
+    (pool : Slice Choice) (index : Bool) (g : Gathered) (n : Usize) (chosen : alloc.vec.Vec Usize)
+    (values : alloc.vec.Vec (alloc.vec.Vec Usize)) (lens pick : alloc.vec.Vec Usize)
+    (h : eval.heap.Heap) (out : Gathered) :=
+  ∃ vs o O rp s, keyed_values_loop1_loop1_loop0 pool n chosen values pick
+      (alloc.vec.Vec.new _) 0#usize 0#usize = ok vs ∧ vs.val.length ≤ 2^51 ∧
+    eval.keyed.keyed_out ctx heap place.frame index vs.deref = ok (some o,h) ∧
+    OutcomeRep ctx.program.exprs.nodes.val h o O ∧
+    eval.query.table.Rep.of_outcome h o = ok rp ∧ g.join_rep rp = ok out ∧
+    advance pick.slice lens.deref = ok (false,s)
+
 /-- **The inner odometer over one row** (lines 848 to 870): with every key place of one value, the
 row of the chosen instances and their key values is one row `xs`; `keyed_out` gives its outcome,
 which is joined into the gathered rep, and `advance` of the zero pick stops. -/
@@ -118,12 +132,14 @@ theorem kv_inner_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap) (p : ir.pro
     (hsz : A.size + 3 ≤ Usize.max) :
     eval.query.astep.lists.keyed_values_loop1_loop1 heap p a t r p1 pool index g n chosen
       key_values key_lens key_pick true ⦃ x =>
+      InnerPick heap ⟨p,a,t,r⟩ p1 pool index g n chosen key_values key_lens key_pick x.1 x.2.2 ∧
       Grew p.exprs.nodes.val heap x.1 (Kd2OutGrowth c Φ index xs) ∧ x.2.1 = p1 ∧
       ∃ O, keyedOut c Φ index xs = some O ∧ ∃ C, GatheredRep p.exprs.nodes.val x.1 x.2.2 C rs true ∧
         Exact (Clo (Union T (· = O))) C ∧ C.size ≤ A.size + 1 ⦄ := by
   unfold eval.query.astep.lists.keyed_values_loop1_loop1
   set nodes := p.exprs.nodes.val with hnodes
   set Q : eval.heap.Heap × eval.query.astep.Gathered → Prop := fun y =>
+      InnerPick heap ⟨p,a,t,r⟩ p1 pool index g n chosen key_values key_lens key_pick y.1 y.2 ∧
     Grew nodes heap y.1 (Kd2OutGrowth c Φ index xs) ∧
       ∃ O, keyedOut c Φ index xs = some O ∧ ∃ C, GatheredRep nodes y.1 y.2 C rs true ∧
         Exact (Clo (Union T (· = O))) C ∧ C.size ≤ A.size + 1 with hQ
@@ -150,44 +166,46 @@ theorem kv_inner_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap) (p : ir.pro
         have := congrArg List.length hkp
         simp only [List.length_map, List.length_replicate] at this
         omega
-      step with row_loop_spec pool n chosen key_values key_pick hn hc hlen htot hval hroomR
-        as ⟨vs, hvs⟩
+      obtain ⟨vs,row,hvs⟩ := spec_imp_exists
+        (row_loop_spec pool n chosen key_values key_pick hn hc hlen htot hval hroomR)
+      rw [row,bind_ok]
       have hvr : ValuesRep nodes heap (alloc.vec.Vec.deref vs) xs := by
         unfold ValuesRep
         rw [deref_val, hvs]
         exact hxs
-      refine spec_bind (kd2_keyed_out_spec hraise ⟨p, a, t, r⟩ heap c p1.frame Φ index
-        (alloc.vec.Vec.deref vs) xs hpe hbig hΦ hvr hx51 hrl hcap hroom hlast) ?_
-      rintro ⟨o, heap1⟩ ⟨hgr, hor⟩
+      refine spec_bind (QueryWorld.with_call (kd2_keyed_out_spec hraise ⟨p, a, t, r⟩ heap c p1.frame Φ index
+        (alloc.vec.Vec.deref vs) xs hpe hbig hΦ hvr hx51 hrl hcap hroom hlast)) ?_
+      rintro ⟨o, heap1⟩ ⟨generated,⟨hgr, hor⟩⟩
       obtain ⟨O, hO⟩ := Option.isSome_iff_exists.mp hsome
       rw [hO] at hor
       cases o with
       | none => exact hor.elim
       | some o1 =>
-      refine spec_bind (rep_of_outcome_spec hgr.2.1 hor) ?_
-      intro rp hrp
+      refine spec_bind (QueryWorld.with_call (rep_of_outcome_spec hgr.2.1 hor)) ?_
+      intro rp ⟨made,hrp⟩
       have hg1 := gatheredRep_mono hgr.1 hg
       have hBs := ofOutcome_size O
-      refine spec_bind (gathered_join_rep_spec hgr.2.1 hg1 hrp (by omega) hA
-        (exact_clo (aRep_ofOutcome_exact O))) ?_
-      rintro g1 ⟨C, hC, hCx, hCs⟩
+      refine spec_bind (QueryWorld.with_call (gathered_join_rep_spec hgr.2.1 hg1 hrp (by omega) hA
+        (exact_clo (aRep_ofOutcome_exact O)))) ?_
+      rintro g1 ⟨joined,C, hC, hCx, hCs⟩
       have hdm : lift (alloc.vec.Vec.deref_mut key_pick) =
           ok (key_pick.slice, fun s => ({ slice := s } : alloc.vec.Vec Usize)) := rfl
       rw [hdm, bind_ok]
       have hkl' : (alloc.vec.Vec.deref key_lens).val.map (·.val) =
           List.replicate key_values.val.length 1 := by rw [deref_val]; exact hkl
       have hkp' : key_pick.slice.val.map (·.val) = List.replicate key_values.val.length 0 := hkp
-      refine spec_bind (advance_ones key_pick.slice (alloc.vec.Vec.deref key_lens) hkp' hkl') ?_
-      rintro ⟨b1, s3⟩ hb1
+      refine spec_bind (QueryWorld.with_call (advance_ones key_pick.slice (alloc.vec.Vec.deref key_lens) hkp' hkl')) ?_
+      rintro ⟨b1, s3⟩ ⟨advanced,hb1⟩
       simp only at hb1
       subst hb1
       show (ok (cont (heap1, g1, ({ slice := s3 } : alloc.vec.Vec Usize), false)) : Result _) ⦃ _ ⦄
       rw [spec_ok]
-      refine ⟨Or.inr ⟨by simp, hgr, O, hO, C, hC, hCx, by omega⟩, by simp⟩
+      refine ⟨Or.inr ⟨by simp, ?_, hgr, O, hO, C, hC, hCx, by omega⟩, by simp⟩
+      exact ⟨vs,o1,O,rp,s3,row,by rw [← List.length_map (f := fun x : Usize => x.val),hvs,hxs.length_eq]; exact hx51,generated,hor,made,joined,advanced⟩
     · simp only at hb hq
       subst b0
       simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      exact ⟨hq.1, trivial, hq.2⟩
+      exact ⟨hq.1,hq.2.1,trivial,hq.2.2⟩
   · exact Or.inl ⟨rfl, rfl, rfl, rfl⟩
 
 /-! ## One pick of the instances -/
@@ -260,6 +278,29 @@ theorem oneChosen_length (spans : List (alloc.vec.Vec Usize)) :
     (oneChosen spans).length = spans.length := by
   simp [oneChosen, chosenOf, idsOf]
 
+def OuterPick (h : eval.heap.Heap) (a : At) (pool : Slice Choice) (spans : Slice (alloc.vec.Vec Usize))
+    (index : Bool) (g : Gathered) (n : Usize) (lens pick : alloc.vec.Vec Usize) (count : Nat)
+    (hv : eval.heap.Heap) (out : Gathered) :=
+  ∃ ch vs ls kp s, keyed_values_loop1_loop0 a.ctx.program a.ctx.annotations a.ctx.tables
+      a.ctx.request a.look.ctx.program a.look.ctx.annotations a.look.ctx.tables a.look.ctx.request
+      a.look.reps a.look.limit a.place a.rho pool spans n pick
+      (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize = ok (ch,vs,ls) ∧
+    ch.val.length = spans.val.length ∧ vs.val.length = count ∧
+    (∀ v ∈ vs.val, v.val.length = 1 ∧ ∃ q, key_values_of a q = ok v) ∧
+    ls.val.map (·.val) = List.replicate vs.val.length 1 ∧
+    alloc.vec.from_elem core.clone.CloneUsize 0#usize vs.len = ok kp ∧
+    kp.val.map (·.val) = List.replicate vs.val.length 0 ∧
+    InnerPick h a.ctx a.place pool index g n ch vs ls kp hv out ∧
+    advance pick.slice lens.deref = ok (false,s)
+
+def ProductData (h : eval.heap.Heap) (a : At) (pool : Slice Choice) (spans : Slice (alloc.vec.Vec Usize))
+    (index : Bool) (g : Gathered) (count : Nat) (hv : eval.heap.Heap) (out : Gathered) :=
+  ∃ lens pick, keyed_values_loop0 spans spans.len (alloc.vec.Vec.new _) 0#usize = ok lens ∧
+    lens.val.map (·.val) = List.replicate spans.val.length 1 ∧
+    alloc.vec.from_elem core.clone.CloneUsize 0#usize spans.len = ok pick ∧
+    pick.val = List.replicate spans.val.length 0#usize ∧
+    OuterPick h a pool spans index g spans.len lens pick count hv out
+
 /-- **The outer odometer over one pick** (lines 829 to 872): the spans of length one give one pick
 of instances, its row is `oneRow`, and `advance` stops. -/
 theorem kv_outer_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap) (p : ir.program.Program)
@@ -295,13 +336,17 @@ theorem kv_outer_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap) (p : ir.pro
     (hsz : A.size + 3 ≤ Usize.max) :
     eval.query.astep.lists.keyed_values_loop1 heap p a t r p1 a1 t1 r1 rr i place rho pool spans
       index g n inst_lens inst_pick true ⦃ x =>
+      OuterPick heap (mkAt p a t r p1 a1 t1 r1 rr i place rho) pool spans index g n
+        inst_lens inst_pick (oneKVs pool.val spans.val KVv).length x.1 x.2 ∧
       Grew p.exprs.nodes.val heap x.1 (Kd2OutGrowth c Φ index xs) ∧
       ∃ O, keyedOut c Φ index xs = some O ∧ ∃ C, GatheredRep p.exprs.nodes.val x.1 x.2 C rs true ∧
         Exact (Clo (Union T (· = O))) C ∧ C.size ≤ A.size + 1 ⦄ := by
   unfold eval.query.astep.lists.keyed_values_loop1
   set nodes := p.exprs.nodes.val with hnodes
   set Q : eval.heap.Heap × eval.query.astep.Gathered → Prop := fun y =>
-    Grew nodes heap y.1 (Kd2OutGrowth c Φ index xs) ∧
+    OuterPick heap (mkAt p a t r p1 a1 t1 r1 rr i place rho) pool spans index g n
+        inst_lens inst_pick (oneKVs pool.val spans.val KVv).length y.1 y.2 ∧
+      Grew nodes heap y.1 (Kd2OutGrowth c Φ index xs) ∧
       ∃ O, keyedOut c Φ index xs = some O ∧ ∃ C, GatheredRep nodes y.1 y.2 C rs true ∧
         Exact (Clo (Union T (· = O))) C ∧ C.size ≤ A.size + 1 with hQ
   apply loop.spec_decr_nat
@@ -328,15 +373,15 @@ theorem kv_outer_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap) (p : ir.pro
         simp only [oneKVs, List.length_flatMap, List.length_map]
         congr 1
         exact List.map_congr_left (fun x _ => poolCount_keys pool.val x)
-      refine spec_bind (chosen_loop_spec p a t r p1 a1 t1 r1 rr i place rho pool spans n hn
-        inst_pick hipF hsp KVv hKV (by rw [hcs, htot0]; omega)) ?_
-      rintro ⟨chosen, key_values, key_lens⟩ ⟨hch, hkv, hkl⟩
+      refine spec_bind (QueryWorld.with_call (chosen_loop_spec p a t r p1 a1 t1 r1 rr i place rho pool spans n hn
+        inst_pick hipF hsp KVv hKV (by rw [hcs, htot0]; omega))) ?_
+      rintro ⟨chosen, key_values, key_lens⟩ ⟨chosenCall,⟨hch, hkv, hkl⟩⟩
       rw [hcs] at hch hkv hkl
       simp only at hch hkv hkl
       have hkvO : key_values.val = oneKVs pool.val spans.val KVv := hkv
-      refine spec_bind (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize
-        (alloc.vec.Vec.len key_values) (by rfl)) ?_
-      rintro key_pick ⟨hkp, -⟩
+      refine spec_bind (QueryWorld.with_call (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize
+        (alloc.vec.Vec.len key_values) (by rfl))) ?_
+      rintro key_pick ⟨keyCall,hkp,-⟩
       have hchl : chosen.val.length = spans.val.length := by
         have := congrArg List.length hch
         simp only [List.length_map, oneChosen_length] at this
@@ -348,7 +393,8 @@ theorem kv_outer_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap) (p : ir.pro
         intro c hc
         obtain ⟨s, hs, c', hc', he⟩ := hmemc c hc
         rw [← he]; exact hsp s hs c' hc'
-      have hkv1 : ∀ v ∈ key_values.val, v.val.length = 1 := by
+      have nested : ∀ v ∈ key_values.val, v.val.length = 1 ∧
+          ∃ q, key_values_of (mkAt p a t r p1 a1 t1 r1 rr i place rho) q = ok v := by
         intro v hv
         rw [hkvO, oneKVs, List.mem_flatMap] at hv
         obtain ⟨x, hx, hv⟩ := hv
@@ -356,7 +402,8 @@ theorem kv_outer_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap) (p : ir.pro
         have hcl := hsp s hs c' hc'
         rw [← he, poolKeys_eq hcl, List.mem_map] at hv
         obtain ⟨q, hq, rfl⟩ := hv
-        exact hKV1 s hs c' hc' hcl q hq
+        exact ⟨hKV1 s hs c' hc' hcl q hq,q,hKV s hs c' hc' hcl q hq⟩
+      have hkv1 : ∀ v ∈ key_values.val, v.val.length = 1 := fun v hv => (nested v hv).1
       have hkp' : key_pick.val.map (·.val) = List.replicate key_values.val.length 0 := by
         rw [hkp]; simp [alloc.vec.Vec.len]
       have hkl' : key_lens.val.map (·.val) = List.replicate key_values.val.length 1 := by
@@ -380,20 +427,21 @@ theorem kv_outer_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap) (p : ir.pro
         key_lens key_pick c Φ xs hpe hbig hΦ (by rw [hn, hchl]) hc' hkv1 hkp' hkl' htot
         (by rw [hchl, hkvO]; exact hroomR) (by rw [hrow]; exact hxs) hx51 hrl hcap hroom hlast
         hsome hg hA hsz) ?_
-      rintro ⟨heap1, p4, g1⟩ ⟨hgr, -, hrest⟩
+      rintro ⟨heap1, p4, g1⟩ ⟨innerPick,hgr, -, hrest⟩
       have hdm : lift (alloc.vec.Vec.deref_mut inst_pick) =
           ok (inst_pick.slice, fun s => ({ slice := s } : alloc.vec.Vec Usize)) := rfl
       simp only [hdm, bind_ok]
       have hil' : (alloc.vec.Vec.deref inst_lens).val.map (·.val) =
           List.replicate spans.val.length 1 := by rw [deref_val]; exact hil
       have hip' : inst_pick.slice.val.map (·.val) = List.replicate spans.val.length 0 := hipv
-      refine spec_bind (advance_ones inst_pick.slice (alloc.vec.Vec.deref inst_lens) hip' hil') ?_
-      rintro ⟨b1, s3⟩ hb1
+      refine spec_bind (QueryWorld.with_call (advance_ones inst_pick.slice (alloc.vec.Vec.deref inst_lens) hip' hil')) ?_
+      rintro ⟨b1, s3⟩ ⟨advanced,hb1⟩
       simp only at hb1
       subst hb1
       show (ok (cont (heap1, p4, g1, ({ slice := s3 } : alloc.vec.Vec Usize), false)) : Result _) ⦃ _ ⦄
       rw [spec_ok]
-      exact ⟨Or.inr ⟨by simp, hgr, hrest⟩, by simp⟩
+      exact ⟨Or.inr ⟨by simp, ⟨chosen,key_values,key_lens,key_pick,s3,chosenCall,hchl,
+        congrArg List.length hkvO,nested,hkl',keyCall,hkp',innerPick,advanced⟩, hgr, hrest⟩, by simp⟩
     · simp only at hb hq
       subst b0
       simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
@@ -427,6 +475,7 @@ theorem keyed_values_one_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap)
     (hg : GatheredRep at_.ctx.program.exprs.nodes.val heap g A rs any) (hA : Exact (Clo T) A)
     (hsz : A.size + 3 ≤ Usize.max) :
     eval.query.astep.lists.keyed_values heap at_ pool spans index g ⦃ x =>
+      ProductData heap at_ pool spans index g (oneKVs pool.val spans.val KVv).length x.1 x.2 ∧
       Grew at_.ctx.program.exprs.nodes.val heap x.1 (Kd2OutGrowth c Φ index xs) ∧
       ∃ O, keyedOut c Φ index xs = some O ∧
         ∃ C, GatheredRep at_.ctx.program.exprs.nodes.val x.1 x.2 C rs true ∧
@@ -434,8 +483,8 @@ theorem keyed_values_one_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap)
   obtain ⟨⟨p, a, t, r⟩, ⟨⟨p1, a1, t1, r1⟩, rr, i⟩, place, rho⟩ := at_
   unfold eval.query.astep.lists.keyed_values
   simp only
-  refine spec_bind (inst_lens_spec spans (Slice.len spans) (by simp)) ?_
-  intro inst_lens hil
+  refine spec_bind (QueryWorld.with_call (inst_lens_spec spans (Slice.len spans) (by simp))) ?_
+  intro inst_lens ⟨lensCall,hil⟩
   have hil' : inst_lens.val.map (·.val) = List.replicate spans.val.length 1 := by
     rw [hil]
     apply List.eq_replicate_iff.mpr
@@ -444,11 +493,13 @@ theorem keyed_values_one_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap)
     simp only [List.mem_map] at hb
     obtain ⟨v, hv, rfl⟩ := hb
     exact hsp1 v hv
-  refine spec_bind (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize (Slice.len spans)
-    (by rfl)) ?_
-  rintro inst_pick ⟨hip, -⟩
-  exact kv_outer_spec hraise heap p a t r p1 a1 t1 r1 rr i place rho pool spans index g
+  refine spec_bind (QueryWorld.with_call (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize (Slice.len spans)
+    (by rfl))) ?_
+  rintro inst_pick ⟨pickCall,hip,-⟩
+  refine spec_mono (kv_outer_spec hraise heap p a t r p1 a1 t1 r1 rr i place rho pool spans index g
     (Slice.len spans) inst_lens inst_pick c Φ xs KVv hpe hbig hΦ (by simp) hil'
-    (by rw [hip]; simp) hsp1 hsp hKV hKV1 hroomR hxs hx51 hrl hcap hroom hlast hsome hg hA hsz
+    (by rw [hip]; simp) hsp1 hsp hKV hKV1 hroomR hxs hx51 hrl hcap hroom hlast hsome hg hA hsz) ?_
+  rintro x ⟨path,rest⟩
+  exact ⟨⟨inst_lens,inst_pick,lensCall,hil',pickCall,by rw [hip]; simp,path⟩,rest⟩
 
 end Lemma.Link.QueryLists

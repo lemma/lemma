@@ -226,9 +226,19 @@ theorem dispatch_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : 
       have expr := hp.2
       have max := QueryLists.room_cells hplan
       cases expr with
-      | unique slot | index slot | lookup slot =>
-        change ledgerB w A N ≤ 2^55 at max
-        exact .operator hb slot rfl ⟨by omega,_,_,_,E.hrr⟩
+      | unique slot hl =>
+        obtain ⟨K,funds⟩ := keyedFunds (b := false) E (.inl ⟨rfl,rfl⟩) (reached_good hre)
+          hplan hmax st le_rfl cells
+        exact .keyed hb E hp (.inl ⟨rfl,rfl⟩) slot hl K funds cells
+      | index slot hl =>
+        obtain ⟨K,funds⟩ := keyedFunds (b := true) E (.inr ⟨rfl,rfl⟩) (reached_good hre)
+          hplan hmax st le_rfl cells
+        exact .keyed hb E hp (.inr ⟨rfl,rfl⟩) slot hl K funds cells
+      | lookup =>
+        refine .lookup hb E (reached_good hre) hp dem ?_ rfl cells
+        intro rows hr
+        have := st rows hr
+        omega
       | and slot ids | or slot ids =>
         refine .operator hb slot rfl ?_
         have len := (forall₂_ids ids).length_eq

@@ -72,13 +72,7 @@ theorem depthBuffers : DepthBuffers := by
   have cells := cells_le_of_bytes bytes
   constructor
   · intro nodes ds id q inv
-    have top : q.2.2.val ≤ heap.cells.val.length := by
-      by_contra! h
-      have len : heap.cells.val.length < (q.2.1.val.take q.2.2.val).length := by
-        rw [List.length_take]
-        exact lt_min h (h.trans_le inv.1)
-      have := (inv.2.2.2.2.1 _ _ (List.getElem?_eq_getElem len)).1
-      omega
+    have top := inv.top
     unfold VecFits pairBytes isizeMax
     exact ⟨by omega,fun eq => by omega⟩
   · intro d out n len call grows

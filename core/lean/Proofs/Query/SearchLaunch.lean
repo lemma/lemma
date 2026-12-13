@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.RustLists2Keyed
 public import Proofs.Bytes.Reads
 public import Proofs.Query.QueryAStepLookup
 public import Proofs.Query.RustAStepAdd
@@ -38,8 +39,7 @@ theorem directMode_of_search {n m} (h : searchNode n = some m) : directMode n = 
 def OperandLimit (h : eval.heap.Heap) (rr : eval.query.astep.ReadReps) : ir.program.Node → Prop
   | .And es | .Or es => es.val.length ≤ 2^28 ∧ h.cells.val.length + es.val.length + 1 ≤ 2^55 ∧
       ∃ nodes gs R, WfHeap nodes h ∧ ReadRepsRep nodes h rr gs R
-  | .Unique .. | .Index .. | .Lookup .. => h.cells.val.length ≤ 2^55 ∧
-      ∃ nodes gs R, ReadRepsRep nodes h rr gs R
+  | .Unique .. | .Index .. | .Lookup .. => False
   | .Prim .. | .Range .. | .Lower .. | .Upper .. | .Member .. | .Violate .. | .SizeOf .. => False
   | .First .. | .Last .. | .Map .. | .Filter .. | .Sort .. | .Find .. | .Any .. | .All .. | .Sum .. | .Product .. => False
   | _ => True
@@ -104,6 +104,27 @@ inductive Dispatch (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
       EndRest w ctx heap limit rr gs R p Φ first l (alloc.vec.Vec.new _) L lim →
       gs.length = count → heap.cells.val.length + (L.T * (L.Cost + 5) +
         2 * QueryLists.opLists gs R ⟨Φ,l⟩) ≤ budget →
+      Dispatch ctx heap depths limit rr p count budget
+  | keyed {w A LL gs R Φ x l b lI D} :
+      eval.query.astep.is_element ctx heap p = ok false →
+      AStepEnv w A LL ctx heap depths limit rr gs R →
+      PlaceRep ctx.program.exprs.nodes.val heap p ⟨Φ,x⟩ →
+      ((x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true)) →
+      ctx.program.exprs.nodes.val[p.expr.val]? = some (if b then .Index lI else .Unique lI) →
+      ExprRep ctx.program.exprs.nodes.val lI.val l →
+      QueryLists.KeyedPrem w heap gs R Φ l →
+      (∀ v ts, (∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val v) → v.asList? = some ts →
+        QueryLists.keyedListGrow w.ctx.prog (repOf (QueryLists.hideR gs R)) ts ≤ D) →
+      heap.cells.val.length + D ≤ budget →
+      Dispatch ctx heap depths limit rr p count budget
+  | lookup {w A LL gs R Φ t ks} :
+      eval.query.astep.is_element ctx heap p = ok false →
+      AStepEnv w A LL ctx heap depths limit rr gs R →
+      GoodP w A ⟨Φ,.lookup t ks⟩ →
+      PlaceRep ctx.program.exprs.nodes.val heap p ⟨Φ,.lookup t ks⟩ →
+      (∀ q ∈ gs, Demand.Demands w ⟨Φ,.lookup t ks⟩ q) →
+      (∀ rows, MayOut w ⟨Φ,t⟩ (.val (.keyed rows)) → heap.cells.val.length + rows.length + 8 ≤ Usize.max) →
+      gs.length = count → heap.cells.val.length + lookupBill ks ≤ budget →
       Dispatch ctx heap depths limit rr p count budget
   | operator {n} : eval.query.astep.is_element ctx heap p = ok false →
       ctx.program.exprs.nodes.val[p.expr.val]? = some n → directMode n = none → OperandLimit heap rr n →

@@ -482,7 +482,7 @@ theorem keyed_spec (hraise : KdRaiseAllR) {w : World} {A : Annotations} {ctx : e
         (fun ρ h => hideR_hid h) (fun ρ hρ => by rw [hideR_of_mem hρ]; exact hsz ρ hρ)
         hxb hpin hts hvI hΦ hrho hKP hkey hlast hmax hcellsG hreadsN hpoolN hlen30 hg0
       refine spec_bind (keyed_loop_one (lists := lists) (hl := hlv) (hK := hK) ..) ?_
-      rintro ⟨heap1, g1, need⟩ ⟨⟨y1, heapy, gy⟩, ⟨hgr, herr, hok, hkd⟩, hx⟩
+      rintro ⟨heap1, g1, need⟩ ⟨⟨y1, heapy, gy⟩, ⟨-, hgr, herr, hok, hkd⟩, hx⟩
       simp only [Prod.mk.injEq] at hx
       obtain ⟨h1, h2, h3⟩ := hx
       subst heap1 g1 need

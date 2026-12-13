@@ -260,6 +260,32 @@ theorem premG_junction {w : World} {A : Annotations} {N : Nat} {heap : eval.heap
   have := andOrPlaces_length_le Φ es
   exact ⟨⟨by omega, by omega, by omega⟩, by omega⟩
 
+theorem keyedFunds {w : World} {A : Annotations} {LL : Limits} {N : Nat}
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable}
+    {limit : Usize} {rr : eval.query.astep.ReadReps} {gs : List Place} {R : Place → ARec}
+    {Φ : Ir.Frame} {x l : Expr} {b : Bool}
+    {D : Nat}
+    (E : AStepEnv w A LL ctx heap depths limit rr gs R)
+    (hxb : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
+    (hgπ : GoodP w A ⟨Φ, x⟩)
+    (hplan : w.ctx.prog.queryRoom A N ≤ Room.roomCap) (hmax : Usize.max = 2 ^ 64 - 1)
+    {Ck : Nat}
+    (hcount : ∀ v ts, (∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val v) →
+      v.asList? = some ts → keyedBill w ts ≤ Ck)
+    (hdr : Ck ≤ D) (hB : heap.cells.val.length + D ≤ ledgerB w A N) :
+    KeyedPrem w heap gs R Φ l ∧
+    ∀ v ts, (∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val v) → v.asList? = some ts →
+      keyedListGrow w.ctx.prog (repOf (hideR gs R)) ts ≤ D := by
+  have localBound : ∀ v ts, (∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val v) →
+      v.asList? = some ts → keyedLocal w.ctx.prog (repOf (hideR gs R)) ts ≤ D :=
+    fun v ts pin hv => (keyed_local_le E ts).trans ((hcount v ts pin hv).trans hdr)
+  have K : KeyedPrem w heap gs R Φ l := by
+    refine keyedPrem_of_rooms E.H (keyed_hx hxb) hgπ E.hA E.hg hmax ?_
+    intro hk v ts pin hv
+    exact keyed_local_rooms hk ((Nat.add_le_add_left (localBound v ts pin hv) _).trans
+      (hB.trans (room_cells hplan)))
+  exact ⟨K,fun v ts pin hv => (keyedListGrow_le_local _ _ ts).trans (localBound v ts pin hv)⟩
+
 /-- The actual read reps bound both the temporary work and the emitted cells
 of a pinned list. No scan is performed on the Top path. -/
 theorem premG_keyed {w : World} {A : Annotations} {LL : Limits} {N : Nat}
@@ -280,18 +306,10 @@ theorem premG_keyed {w : World} {A : Annotations} {LL : Limits} {N : Nat}
         KeyedErrPost ctx heap limit rr place lI more w ⟨Φ, x⟩ ∧
           KeyedGrow ctx heap limit rr place lI D ∧ KeyedDet ctx heap limit rr place lI w gs R Φ l := by
   intro lI hl
-  have localBound : ∀ v ts, (∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val v) →
-      v.asList? = some ts → keyedLocal w.ctx.prog (repOf (hideR gs R)) ts ≤ D :=
-    fun v ts pin hv => (keyed_local_le E ts).trans ((hcount v ts pin hv).trans hdr)
-  have K : KeyedPrem w heap gs R Φ l := by
-    refine keyedPrem_of_rooms E.H (keyed_hx hxb) hgπ E.hA E.hg hmax ?_
-    intro hk v ts pin hv
-    exact keyed_local_rooms hk ((Nat.add_le_add_left (localBound v ts pin hv) _).trans
-      (hB.trans (room_cells hplan)))
+  obtain ⟨K,paid⟩ := keyedFunds E hxb hgπ hplan hmax hcount hdr hB
   exact ⟨keyedPost_holds kdRaiseAllR_proof E hxb hp hl K,
     keyedErrPost_of_good kdRaiseAllR_proof E hxb hp hl K hgπ,
-    keyedGrow_holds kdRaiseAllR_proof E hxb hp hl K fun v ts pin hv =>
-      (keyedListGrow_le_local _ _ ts).trans (localBound v ts pin hv),
+    keyedGrow_holds kdRaiseAllR_proof E hxb hp hl K paid,
     keyedDet_holds kdRaiseAllR_proof E hxb hp hl K⟩
 
 /-- Charge the unary lookup search and reuse the table's row values. -/

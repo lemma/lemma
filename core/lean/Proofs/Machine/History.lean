@@ -14,15 +14,15 @@ inductive History {S T : Type} (body : S → Result (ControlFlow S T))
   | more {s u t} : body s = ok (.cont u) → work s (.cont u) →
       History body work u t → History body work s t
 
-theorem history {S T : Type} (measure : S → Nat) (inv : S → Prop)
+theorem historyWF {S T B : Type} (measure : S → B) [wf : WellFoundedRelation B] (inv : S → Prop)
     (post : T → Prop) (body : S → Result (ControlFlow S T)) (work : S → ControlFlow S T → Prop)
     (start : S)
     (step : ∀ s, inv s → body s ⦃ r => work s r ∧ match r with
         | .done t => post t
-        | .cont u => inv u ∧ measure u < measure s ⦄)
+        | .cont u => inv u ∧ wf.rel (measure u) (measure s) ⦄)
     (init : inv start) :
     loop body start ⦃ t => History body work start t ∧ post t ⦄ := by
-  apply loop.spec_decr_nat measure (fun s => inv s ∧
+  apply loop.spec measure (fun s => inv s ∧
     ∀ t, History body work s t → History body work start t)
   · rintro s ⟨hs,pre⟩
     obtain ⟨r,eq,cost,h⟩ := spec_imp_exists (step s hs)
@@ -31,6 +31,16 @@ theorem history {S T : Type} (measure : S → Nat) (inv : S → Prop)
     | done t => exact ⟨pre t (.stop eq cost),h⟩
     | cont u => exact ⟨⟨h.1,fun t tail => pre t (.more eq cost tail)⟩,h.2⟩
   exact ⟨init,fun _ h => h⟩
+
+theorem history {S T : Type} (measure : S → Nat) (inv : S → Prop)
+    (post : T → Prop) (body : S → Result (ControlFlow S T)) (work : S → ControlFlow S T → Prop)
+    (start : S)
+    (step : ∀ s, inv s → body s ⦃ r => work s r ∧ match r with
+        | .done t => post t
+        | .cont u => inv u ∧ measure u < measure s ⦄)
+    (init : inv start) :
+    loop body start ⦃ t => History body work start t ∧ post t ⦄ :=
+  historyWF measure inv post body work start step init
 
 end Lemma.Machine
 
@@ -42,6 +52,16 @@ theorem with_call {α : Type} {m : Result α} {P : α → Prop} (spec : m ⦃ P 
   rw [eq]
   exact (spec_ok _).mpr ⟨rfl,post⟩
 
+theorem invariantHistoryWF {S T B : Type} (measure : S → B) [wf : WellFoundedRelation B] (inv : S → Prop)
+    (post : T → Prop) (body : S → Result (ControlFlow S T)) (start : S)
+    (step : ∀ s, inv s → body s ⦃ r => match r with
+        | .done t => post t
+        | .cont u => inv u ∧ wf.rel (measure u) (measure s) ⦄)
+    (init : inv start) :
+    loop body start ⦃ t => Lemma.Machine.History body (fun z _ => inv z) start t ∧ post t ⦄ :=
+  Lemma.Machine.historyWF measure inv post body _ start
+    (fun s h => spec_mono (step s h) (fun _ valid => ⟨h,valid⟩)) init
+
 theorem invariantHistory {S T : Type} (measure : S → Nat) (inv : S → Prop)
     (post : T → Prop) (body : S → Result (ControlFlow S T)) (start : S)
     (step : ∀ s, inv s → body s ⦃ r => match r with
@@ -49,7 +69,6 @@ theorem invariantHistory {S T : Type} (measure : S → Nat) (inv : S → Prop)
         | .cont u => inv u ∧ measure u < measure s ⦄)
     (init : inv start) :
     loop body start ⦃ t => Lemma.Machine.History body (fun z _ => inv z) start t ∧ post t ⦄ :=
-  Lemma.Machine.history measure inv post body _ start
-    (fun s h => spec_mono (step s h) (fun _ valid => ⟨h,valid⟩)) init
+  invariantHistoryWF measure inv post body start step init
 
 end Lemma.Link.QueryWorld

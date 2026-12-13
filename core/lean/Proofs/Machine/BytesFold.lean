@@ -85,14 +85,14 @@ inductive FoldReads (ops : ReadVec) (start : Gathered) : Gathered → Usize → 
 
 theorem foldReads (word : Usize.max = 2^64-1) {nodes n} {h : eval.heap.Heap} {g} {ops : ReadVec} {y}
     (cells : h.cells.val.length ≤ 2^55) (bound : GatherBound nodes h g n)
-    (len : n + ops.val.length ≤ 2^55) (call : strict_fold_loop1 ops g 0#usize = ok y) :
-    ∃ i : Usize, i.val = ops.val.length ∧ FoldReads ops g y i ∧ GatherPoint y := by
+    (len : n + ops.val.length ≤ graphLimit) (call : strict_fold_loop1 ops g 0#usize = ok y) :
+    ∃ i : Usize, i.val = ops.val.length ∧ FoldReads ops g y i ∧ GatherPoint y ∧ GatherBound nodes h y (n + ops.val.length) := by
   unfold strict_fold_loop1 at call
   refine QueryCanon.loop_ok_inv
     (fun z : Gathered × Usize => FoldReads ops g z.1 z.2 ∧ GatherBound nodes h z.1 (n + z.2.val) ∧
       z.2.val ≤ ops.val.length)
-    (fun u => ∃ i : Usize, i.val = ops.val.length ∧ FoldReads ops g u i ∧ GatherPoint u) ?_
-    ⟨.startAt (bound.point word cells (by unfold graphLimit; omega)),by simpa using bound,by simp⟩ call
+    (fun u => ∃ i : Usize, i.val = ops.val.length ∧ FoldReads ops g u i ∧ GatherPoint u ∧ GatherBound nodes h u (n + ops.val.length)) ?_
+    ⟨.startAt (bound.point word cells (by omega)),by simpa using bound,by simp⟩ call
   rintro ⟨x,i⟩ ⟨prior,b,le⟩ out body
   change strict_fold_loop1.body ops x i = ok out at body
   have edge := body
@@ -109,9 +109,9 @@ theorem foldReads (word : Usize.max = 2^64-1) {nodes n} {h : eval.heap.Heap} {g}
     have step : j.val = i.val + 1 := by simpa using hk
     have next := b.read read
     exact ⟨.read prior edge ((vec_index_usize_eq_ok_iff ..).mp get) read
-      (next.point word cells (by unfold graphLimit; omega)),by simpa only [step,Nat.add_assoc] using next,by dsimp only; omega⟩
+      (next.point word cells (by omega)),by simpa only [step,Nat.add_assoc] using next,by dsimp only; omega⟩
   · cases Result.ok_injective body
-    exact ⟨i,by scalar_tac,prior,b.point word cells (by unfold graphLimit; omega)⟩
+    exact ⟨i,by scalar_tac,prior,b.point word cells (by omega),by rwa [show ops.val.length = i.val by scalar_tac]⟩
 
 def FoldDelivery (ops : ReadVec) (g : Gathered) (a : core.result.Result AResult eval.outcome.Place) :=
   GatherPoint g ∧ ∃ y, (if g.any then strict_fold_loop1 ops g 0#usize = ok y ∧
@@ -300,8 +300,8 @@ theorem foldRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomCap)
       · rename_i any
         obtain ⟨z,reads,call⟩ := (bind_eq_ok ..).mp call
         cases Result.ok_injective call
-        obtain ⟨i,len,path,last⟩ := foldReads word small bound
-          (by have := operands.length_eq.le.trans (foldLength F); omega) reads
+        obtain ⟨i,len,path,last,-⟩ := foldReads word small bound
+          (by have := operands.length_eq.le.trans (foldLength F); unfold graphLimit; omega) reads
         exact ⟨y,history,point,z,by rw [ite_eq_left any]; exact ⟨reads,i,len,path⟩,last,rfl⟩
       · rename_i any
         cases Result.ok_injective call

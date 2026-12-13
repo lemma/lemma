@@ -15,11 +15,12 @@ namespace Lemma.Machine.GlobalBytes
 
 variable {P : Program} {A A' : Annotations} {N : Nat}
 
-theorem mapRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap)
-    {w LL ctx h dt limit rr gs R p Φ l e L lim bill sz r}
+theorem passRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap)
+    {w LL ctx h dt limit rr gs R p π L lim bill sz r}
     (E : AStepEnv w A LL ctx h dt limit rr gs R)
     (prem : MapPrem L lim ⟨ctx,rr,limit⟩ p w A LL ctx.program.exprs.nodes.val h gs R
-      ⟨Φ,.map l e⟩ freshMore bill sz)
+      π freshMore bill sz)
+    (raw : ∀ M rs o, Step L.c M π rs o → rs.length ≤ Lemma.Bytes.readsCap)
     (count : gs.length ≤ Pid P A' N) (budget : h.cells.val.length + bill ≤ Hcells P A' N)
     (call : search h dt ⟨ctx,rr,limit⟩ p .Pass noFixed freshMore = ok r) :
     SearchRun ⟨ctx,rr,limit⟩ p .Pass h dt r := by
@@ -34,10 +35,22 @@ theorem mapRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap)
     intro fs rs o reach leaf
     rw [loopK_eq step logical] at reach leaf
     obtain ⟨M,-,-,hs,-⟩ := leaf_done_sound reach leaf
-    rw [map_read_eq hs]
-    exact show 1 ≤ Lemma.Bytes.readsCap by decide
+    exact raw M rs o hs
   exact searchRun word H C leaves space (len.trans (limitsFit plan).places) dom fixed logical
     (nodes ▸ E.hw) E.hcs (nodes ▸ E.hD) call
+
+theorem mapRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomCap)
+    {w LL ctx h dt limit rr gs R p Φ l e L lim bill sz r}
+    (E : AStepEnv w A LL ctx h dt limit rr gs R)
+    (prem : MapPrem L lim ⟨ctx,rr,limit⟩ p w A LL ctx.program.exprs.nodes.val h gs R
+      ⟨Φ,.map l e⟩ freshMore bill sz)
+    (count : gs.length ≤ Pid P A' N) (budget : h.cells.val.length + bill ≤ Hcells P A' N)
+    (call : search h dt ⟨ctx,rr,limit⟩ p .Pass noFixed freshMore = ok r) :
+    SearchRun ⟨ctx,rr,limit⟩ p .Pass h dt r := by
+  refine passRun word plan E prem ?_ count budget call
+  intro M rs o hs
+  rw [map_read_eq hs]
+  exact show 1 ≤ Lemma.Bytes.readsCap by decide
 
 abbrev listSeed (p : eval.outcome.Place) (v : Usize) :=
   Array.to_slice (Array.make 1#usize [({place := p,outcome := .Val v} : eval.outcome.Entry)])

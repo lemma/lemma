@@ -95,7 +95,7 @@ theorem ewReturn (word : Usize.max = 2^64-1) {nodes h dt y rho more out} {ps : R
     cases Result.ok_injective call
     have eq := scan
     rw [ew_loop1_eq] at eq
-    obtain ⟨i,stop,path,last⟩ := foldReads word cells (bound.read read) (by omega) eq
+    obtain ⟨i,stop,path,last,-⟩ := foldReads word cells (bound.read read) (by unfold graphLimit; omega) eq
     exact ⟨z,⟨x,i,read,scan,path,stop⟩,last,rfl⟩
 
 theorem elementwiseRun (word : Usize.max = 2^64-1) {P : Program} {A A' N}

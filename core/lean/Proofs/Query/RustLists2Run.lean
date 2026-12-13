@@ -104,6 +104,31 @@ theorem keyRunRep_empty (nodes : List ir.program.Node) (heap : eval.heap.Heap) :
   ⟨by simp [alloc.vec.Vec.new, KR.empty], rfl, rfl, rfl, by simp [alloc.vec.Vec.new, KR.empty],
     by simp [alloc.vec.Vec.new, KR.empty]⟩
 
+open Lemma.eval.query.astep.lists
+
+def elementBody (a : At) (v n : Usize) (z : ScanState) :=
+  keys_of_list_loop0.body a.ctx.program a.ctx.annotations a.ctx.tables a.ctx.request
+    a.look.ctx.program a.look.ctx.annotations a.look.ctx.tables a.look.ctx.request
+    a.look.reps a.look.limit a.place a.rho v n z.1 z.2.1 z.2.2.1 z.2.2.2
+
+def ElementVisit (P : Program) (a : At) (v : Usize) (R : Place → ARep) (ts : List Thunk)
+    (z : ScanState) (out : ControlFlow ScanState ScanEnd) :=
+  match out with
+  | .done _ => True
+  | .cont (h,r,_,_) =>
+    KeyRunRep a.ctx.program.exprs.nodes.val z.1 z.2.1 (KR.empty.elems P R (ts.take z.2.2.2.val)) ∧
+    ∃ ans extra count, element_keys z.1 a v z.2.2.2 z.2.1 = ok (ans,h,r) ∧
+      z.2.1.reads.val.length + 1 + extra ≤ (ts.map (elemReads P R)).sum ∧
+      z.2.1.pool.val.length + count ≤ (ts.map fun t => (elemVals R t).length).sum ∧
+      ElementScan P a z.1 v z.2.2.2 z.2.1 extra count
+
+abbrev freshKeyRun : KeyRun :=
+  ⟨alloc.vec.Vec.new _,false,false,true,alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩
+
+def ElementVisits (P : Program) (a : At) (v n : Usize) (R : Place → ARep) (ts : List Thunk)
+    (h : eval.heap.Heap) :=
+  Machine.History (elementBody a v n) (ElementVisit P a v R ts) (h,freshKeyRun,none,0#usize)
+
 /-- **The loop of `keys_of_list` over the elements** (lines 625 to 632): `element_keys` per
 element while there is no error and `every` holds. -/
 theorem elems_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap} {c : Ctx}
@@ -127,6 +152,7 @@ theorem elems_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap
       (eval.query.astep.lists.KeyRun.mk (alloc.vec.Vec.new eval.outcome.Place) false false true
         (alloc.vec.Vec.new Usize) (alloc.vec.Vec.new eval.query.astep.lists.Choice)) none
       0#usize ⦃ r =>
+      ElementVisits c.prog atc v n (fun p => (R p).rep) ts heap r ∧
       ∃ k ≤ ts.length,
         Grew atc.ctx.program.exprs.nodes.val heap r.1
           ((ts.take k).map (elemGrow c.prog fun p => (R p).rep)).sum ∧
@@ -141,7 +167,7 @@ theorem elems_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap
   set nodes := atc.ctx.program.exprs.nodes.val with hnodes
   set G := ts.map (elemGrow c.prog (fun p => (R p).rep)) with hG
   unfold eval.query.astep.lists.keys_of_list_loop0
-  apply loop.spec_decr_nat
+  apply Machine.history
     (measure := fun x : eval.heap.Heap × eval.query.astep.lists.KeyRun ×
         Option eval.outcome.Place × Usize =>
       if x.2.2.1.isSome then 0 else if x.2.1.every then ts.length + 1 - x.2.2.2.val else 0)
@@ -160,14 +186,14 @@ theorem elems_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap
     | some q =>
       simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
         spec_ok]
-      refine ⟨k.val, hk, by rw [List.map_take]; exact hg, fun h => (by cases h), herr⟩
+      refine ⟨trivial,k.val, hk, by rw [List.map_take]; exact hg, fun h => (by cases h), herr⟩
     | none =>
     obtain ⟨hrn, hlk⟩ := hok rfl
     simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte]
     cases hev : rn.every with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      refine ⟨k.val, hk, by rw [List.map_take]; exact hg, fun _ => ⟨hrn, Or.inr ?_, hlk⟩,
+      refine ⟨trivial,k.val, hk, by rw [List.map_take]; exact hg, fun _ => ⟨hrn, Or.inr ?_, hlk⟩,
         fun q hq => by cases hq⟩
       rw [← hrn.2.2.2.1, hev]
     | true =>
@@ -197,7 +223,7 @@ theorem elems_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap
       have hc := hg.2.2.1
       have hEG : elemGrow c.prog (fun p => (R p).rep) t = 2 + ((elemVals (fun p => (R p).rep) t).map (keyGrow c.prog)).sum := rfl
       have hER : elemReads c.prog (fun p => (R p).rep) t = 1 + ((elemVals (fun p => (R p).rep) t).map (keyGrow c.prog)).sum := rfl
-      obtain ⟨⟨r2, heap1, kr⟩, he, hge, heok, heerr⟩ := spec_imp_exists
+      obtain ⟨⟨r2, heap1, kr⟩, he, scan, hge, heok, heerr⟩ := spec_imp_exists
         (element_keys_spec atc hn (hpe.grew hg) (readRepsRep_mono hg.1 hrr) hsz
           (valueRep_mono (nodesMono_refl _) hg.1 hv) hts ht hrn hl3 (by omega)
           (hKP t (List.mem_of_getElem? ht))
@@ -206,12 +232,15 @@ theorem elems_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap
       have hg' : Grew nodes heap heap1 (G.take (k.val + 1)).sum := by
         rw [sum_take_succ hGk]
         exact hg.trans (by rw [hEG]; exact hge)
+      have reads := hrn.1.length_eq.le.trans hl1
+      have pool := hrn.2.2.2.2.2.length_eq.le.trans hl2
       cases r2 with
       | Ok _ =>
         obtain ⟨hR1, hlk1, hlk2⟩ := heok rfl
         simp only [bind_ok]
         step as ⟨k1, hk1⟩
-        refine ⟨by scalar_tac, by rw [hk1]; exact hg', fun _ => ⟨?_, ?_⟩, fun q hq => (by cases hq), ?_⟩
+        refine ⟨⟨hrn,_,_,_,he,by dsimp only; omega,by dsimp only; omega,scan⟩,
+          by scalar_tac, by rw [hk1]; exact hg', fun _ => ⟨?_, ?_⟩, fun q hq => (by cases hq), ?_⟩
         · rw [hk1, take_succ_of ht, elems_snoc]
           exact hR1
         · intro t' ht'
@@ -227,14 +256,15 @@ theorem elems_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap
         have hee := heerr q rfl
         simp only [bind_ok]
         step as ⟨k1, hk1⟩
-        refine ⟨by scalar_tac, by rw [hk1]; exact hg', fun h => (by cases h), fun q' hq' => ?_, ?_⟩
+        refine ⟨⟨hrn,_,_,_,he,by dsimp only; omega,by dsimp only; omega,scan⟩,
+          by scalar_tac, by rw [hk1]; exact hg', fun h => (by cases h), fun q' hq' => ?_, ?_⟩
         · cases hq'
           exact ⟨k.val, t, ht, by rw [← hrn.2.2.2.1, hev], hlk, hee⟩
         · simp only [Option.isSome_some, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
           omega
     · simp only [hlt, ↓reduceIte, spec_ok]
       have hkn : k.val = ts.length := by scalar_tac
-      refine ⟨k.val, hk, by rw [List.map_take]; exact hg, fun _ => ⟨hrn, Or.inl hkn, hlk⟩,
+      refine ⟨trivial,k.val, hk, by rw [List.map_take]; exact hg, fun _ => ⟨hrn, Or.inl hkn, hlk⟩,
         fun q hq => by cases hq⟩
   · refine ⟨by simp, (Grew.refl hpe.2.2.1).mono (by simp), fun _ => ⟨?_, by simp⟩,
       fun q hq => by cases hq⟩

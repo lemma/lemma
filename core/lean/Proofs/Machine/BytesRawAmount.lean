@@ -44,7 +44,7 @@ def AmountRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Me
     (h,alloc.vec.Vec.new _,alloc.vec.Vec.new _,0#usize) y
 
 theorem amountRaw (H : AmHyps) (A : AmIn) (valid : AmOk A) {y}
-    (space : TypeSpace A.s.ty) (cells : A.heap0.cells.val.length + A.cost ≤ 2^56)
+    (space : TypeSpace A.s.ty) (cells : A.heap0.cells.val.length + A.cost ≤ visitCells)
     (call : reads_amount A.ctx A.heap0 A.memo A.s A.n A.fs = ok y) :
     AmountRaw A.ctx A.heap0 A.memo A.s A.n A.fs y := by
   have cap : A.cost + 64 ≤ 2^32 := valid.hcost
@@ -88,7 +88,7 @@ theorem amountRaw (H : AmHyps) (A : AmIn) (valid : AmOk A) {y}
     have limit := st.len
     have growth := A.growth_le i.val
     have cost := A.cost_eq
-    have path := factorWork H env st.small rep short room space (by omega) read
+    have path := factorWork H env (gvr_supRep_ext st.ext valid.hS) st.small rep short room space (by omega) read
     cases x with
     | Err q =>
       rw [amCont_err] at body
@@ -118,9 +118,9 @@ theorem amountRaw (H : AmHyps) (A : AmIn) (valid : AmOk A) {y}
   obtain ⟨result,finish,rfl⟩ := (am_end_ok _ _ _ _ _ _ _ _ _ last.ge).2 r body
   obtain ⟨s,hv⟩ := result
   have st' : AmState A h v os A.fl.length rs outs := by rwa [← eq,← last]
-  obtain ⟨-,wf,-,len,-⟩ := (am_tail H A valid st').1 _ finish st'.paths
+  obtain ⟨-,wf,small,len,-⟩ := (am_tail H A valid st').1 _ finish st'.paths
   have word := Encode.usize_max_64 valid.hE.2.2.1.1.1
   exact ⟨⟨paid,last.le,_,rfl,finish,amountSizes ⟨A.c,F1.envParts valid.hE⟩ width (count.trans last)
-    (by omega) word st.wf wf (len.trans cells) finish⟩,True.intro⟩
+    (by omega) word st.wf wf small (len.trans cells) finish⟩,True.intro⟩
 
 end Lemma.Machine.GlobalBytes

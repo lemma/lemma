@@ -63,11 +63,12 @@ def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
 set_option maxHeartbeats 600000 in
 theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : DimensionEnv ctx)
     {nodes} (word : Usize.max = 2^64-1) (wf : WfHeap nodes h) (small : CellsSmall h)
-    (limit : h.cells.val.length ≤ 2^55)
-    (post : ∀ v o, s = eval.outcome.Stepped.Done v o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56)
+    (budget : 96 * h.cells.val.length ≤ 2^61)
+    (post : ∀ v o, s = eval.outcome.Stepped.Done v o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56 ∧ HeapBytes hv)
     (call : eval.steps.step ctx h m p 0#usize = ok (s,hv))
     (ready : ∀ u fb, ctx.program.exprs.nodes.val[p.expr.val]? = some (.Given u fb) →
       QueryAStep.GivenReady ctx p h m u) : RawWork ctx h m p s hv := by
+  have limit : h.cells.val.length ≤ visitCells := by unfold visitCells; omega
   have original := call
   unfold eval.steps.step at call
   obtain ⟨n,index,call⟩ := (bind_eq_ok ..).mp call
@@ -90,7 +91,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     obtain ⟨g,get,call⟩ := (bind_eq_ok ..).mp call
     simp only [nodeParts,ids,List.length_map] at size
     have cap : es.deref.val.length ≤ 2^30 := by simpa using (show es.val.length ≤ 2^30 by omega)
-    refine ⟨rawOperands word wf limit cap make get ?_,valueFinish cap make get ?_⟩
+    refine ⟨rawOperands word wf small limit cap make get ?_,valueFinish cap make get ?_⟩
     · rintro os rfl
       obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
       exact ⟨t,test⟩
@@ -99,20 +100,21 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     obtain ⟨⟨out,hv'⟩,put,call⟩ := (bind_eq_ok ..).mp call
     first
     | cases Result.ok_injective call
-      exact ⟨out,raisePath wf (by omega) put,rfl⟩
+      obtain ⟨wf',-,bytes⟩ := post _ _ rfl
+      exact ⟨out,raisePath wf (by omega) bytes (Replay.wf_room wf') (by intro t eq; cases eq) put,rfl⟩
     | cases out with
       | none => simp at call
       | some o =>
         cases Result.ok_injective call
-        obtain ⟨wf',cap'⟩ := post _ _ rfl
-        exact ⟨o,primitivePath word wf small (by simpa using count) wf' cap' put,rfl⟩
+        obtain ⟨wf',cap',bytes⟩ := post _ _ rfl
+        exact ⟨o,primitivePath word wf small (by simpa using count) wf' bytes cap' put,rfl⟩
   | Lower a | Upper a =>
     obtain ⟨v,make,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨u,put,one⟩ := spec_imp_exists (s1_one_id a)
     cases Result.ok_injective (make.symm.trans put)
     obtain ⟨ps,places,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨g,get,call⟩ := (bind_eq_ok ..).mp call
-    refine ⟨v,make,one,rawRoom (by simp [one]) (by decide),rawOperands word wf limit (by simp [one]) places get ?_⟩
+    refine ⟨v,make,one,rawRoom (by simp [one]) (by decide),rawOperands word wf small limit (by simp [one]) places get ?_⟩
     rintro os rfl
     obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
     exact ⟨t,test⟩
@@ -123,13 +125,13 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     cases Result.ok_injective (make.symm.trans put)
     obtain ⟨ps,places,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨g,get,call⟩ := (bind_eq_ok ..).mp call
-    refine ⟨v,make,two,rawRoom (by simp [two]) (by decide),rawOperands word wf limit (by simp [two]) places get ?_⟩
+    refine ⟨v,make,two,rawRoom (by simp [two]) (by decide),rawOperands word wf small limit (by simp [two]) places get ?_⟩
     rintro os rfl
     obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
     exact ⟨t,test⟩
   | Lookup t ks =>
     simp only [step_list_operator,index,bind_ok] at call
-    exact lookupRaw word wf limit (by simpa [nodeParts,ids] using size) call
+    exact lookupRaw word wf small limit (by simpa [nodeParts,ids] using size) call
   | First l | Last l =>
     simp only [step_list_operator,index,bind_ok] at call
     rintro q k rfl
@@ -147,7 +149,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     obtain ⟨desc,-,call⟩ := (bind_eq_ok ..).mp call
     rintro q k rfl
     exact elementNeed call
-  | Given u fb => exact givenRaw (ready u fb slot) limit call
+  | Given u fb => exact givenRaw (ready u fb slot) budget call
   | _ => exact original
 
 end Lemma.Machine.GlobalBytes

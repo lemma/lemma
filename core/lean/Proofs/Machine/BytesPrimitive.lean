@@ -116,26 +116,26 @@ def OperandWrite (h : eval.heap.Heap) (x : primitives.Operand) (id : Usize) (hv 
       if b then DraftCall h (.Num d) id hv
       else DraftCall h (.Amount d (.Dimension x.dimension.deref)) id hv
 
-theorem operandWrite {h x id hv} (call : eval.cells.value_of_operand h x = ok (id,hv)) :
+theorem operandWrite {h x id hv} (room : StoreBytes hv) (call : eval.cells.value_of_operand h x = ok (id,hv)) :
     OperandWrite h x id hv := by
   refine ⟨call,?_⟩
   unfold eval.cells.value_of_operand at call
   obtain ⟨sc,dim⟩ := x
   cases sc with
-  | Bool | Text => exact draftCall call
+  | Bool | Text => exact draftCall call room
   | Ratio =>
     obtain ⟨d,make,put⟩ := (bind_eq_ok ..).mp call
-    exact ⟨d,make,draftCall put⟩
+    exact ⟨d,make,draftCall put room⟩
   | Num =>
     obtain ⟨b,empty,call⟩ := (bind_eq_ok ..).mp call
     split at call
     · rename_i yes
       unfold eval.cells.value_num at call
       obtain ⟨d,make,put⟩ := (bind_eq_ok ..).mp call
-      exact ⟨b,d,empty,make,by rw [ite_eq_left yes]; exact draftCall put⟩
+      exact ⟨b,d,empty,make,by rw [ite_eq_left yes]; exact draftCall put room⟩
     · rename_i no
       obtain ⟨d,make,put⟩ := (bind_eq_ok ..).mp call
-      exact ⟨b,d,empty,make,by rw [ite_eq_right no]; exact draftCall put⟩
+      exact ⟨b,d,empty,make,by rw [ite_eq_right no]; exact draftCall put room⟩
 
 def CausePath (h : eval.heap.Heap) (op : ir.syntax.Op) (vs : Slice Usize)
     (cause : primitives.Cause) (req : eval.heap.Requirement) (hv : eval.heap.Heap) :=
@@ -146,7 +146,12 @@ def CausePath (h : eval.heap.Heap) (op : ir.syntax.Op) (vs : Slice Usize)
   | .StepNotPositive x => ∃ id, OperandWrite h x id hv ∧ req = .StepPositive id
   | _ => hv = h
 
-theorem causePath {h op vs cause req hv} (le : (vs : Slice Usize).val.length ≤ 2^30)
+theorem causeSpace {h op vs cause req hv}
+    (call : cause_requirement h op vs cause = ok (req,hv)) : ReqSpace req := by
+  rintro t rfl
+  cases cause <;> simp [cause_requirement,bind_eq_ok] at call
+
+theorem causePath {h op vs cause req hv} (room : StoreBytes hv) (le : (vs : Slice Usize).val.length ≤ 2^30)
     (call : cause_requirement h op vs cause = ok (req,hv)) : CausePath h op vs cause req hv := by
   refine ⟨call,?_⟩
   cases cause with
@@ -156,7 +161,7 @@ theorem causePath {h op vs cause req hv} (le : (vs : Slice Usize).val.length ≤
   | StepNotPositive x =>
     obtain ⟨⟨v,h1⟩,put,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
-    exact ⟨v,operandWrite put,rfl⟩
+    exact ⟨v,operandWrite room put,rfl⟩
   | _ => cases Result.ok_injective call; rfl
 
 def PrimitivePath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize) (op : ir.syntax.Op)
@@ -171,7 +176,7 @@ def PrimitivePath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize) (op 
 
 theorem primitivePath {ctx h f op vs o hv nodes} (word : Usize.max = 2^64-1)
     (wf : WfHeap nodes h) (small : CellsSmall h) (le : (vs : Slice Usize).val.length ≤ 2^30)
-    (post : WfHeap nodes hv) (limit : hv.cells.val.length ≤ 2^56)
+    (post : WfHeap nodes hv) (bytes : HeapBytes hv) (limit : hv.cells.val.length ≤ 2^56)
     (call : prim_out ctx h f op vs = ok (some o,hv)) : PrimitivePath ctx h f op vs o hv := by
   refine ⟨call,?_⟩
   unfold prim_out at call
@@ -195,7 +200,7 @@ theorem primitivePath {ctx h f op vs o hv nodes} (word : Usize.max = 2^64-1)
       obtain ⟨⟨id,h2⟩,put,apply⟩ := (bind_eq_ok ..).mp apply
       cases Result.ok_injective apply
       cases Result.ok_injective call
-      exact ⟨id,operandWrite put,rfl⟩
+      exact ⟨id,operandWrite (storePrefix (heapExtends_refl _) bytes) put,rfl⟩
     | Fault c =>
       obtain ⟨⟨req,h2⟩,make,apply⟩ := (bind_eq_ok ..).mp apply
       cases Result.ok_injective apply
@@ -207,6 +212,7 @@ theorem primitivePath {ctx h f op vs o hv nodes} (word : Usize.max = 2^64-1)
       have len : h1.cells.val.length ≤ hv.cells.val.length := after.2.1
       have light := (pre.2.2 (Replay.lightInv_of_wf wf) (by change h1.cells.val.length < _; omega)).1
       have ext := (after.2.2 light (by change hv.cells.val.length < _; omega)).2.1
-      exact ⟨req,h1,causePath le make,raisePathExt ext post (len.trans limit) raised⟩
+      exact ⟨req,h1,causePath (storePrefix ext bytes) le make,
+        raisePathExt ext post (len.trans limit) light bytes (Replay.wf_room post) (causeSpace make) raised⟩
 
 end Lemma.Machine.GlobalBytes

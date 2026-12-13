@@ -60,7 +60,7 @@ theorem leafRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : PendingOk 
       D.member l = some md) (rep : SupRep ctx.program.exprs.nodes.val h sup Φ Φ.instance l T)
     (el : ElemRep e E) (nr : ∀ r, E ≠ .range r) (val : ReqValRep ctx.request.values.val h id.val x)
     (cap : x.cost + 64 ≤ 2^32) (named : x.Named) (room : h.cells.val.length + x.cost + 8 < Usize.max)
-    (small : CellsSmall h) (space : TypeSpace sup.ty) (cells : h.cells.val.length + x.cost ≤ 2^56)
+    (small : CellsSmall h) (space : TypeSpace sup.ty) (cells : h.cells.val.length + x.cost ≤ visitCells)
     (call : reads_leaf ctx h m sup e id = ok (s,hv)) :
     LeafRaw ctx h m sup e id x.cost s hv ∧ RsfSoundC ctx h c es Φ Φ.instance l T (.elem E) x s hv := by
   have leaf := helper_readsLeaf_proof H.raise supplyLeafShape (supplyAmount H)
@@ -68,6 +68,7 @@ theorem leafRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : PendingOk 
   have sound : RsfSoundC ctx h c es Φ Φ.instance l T (.elem E) x s hv :=
     (leaf ctx h c L m es sup e id Φ Φ.instance l T E x env pd sz mem rep el nr val cap named room small).1
       s hv call
+  have bytes := visitBytes sound.2.1 sound.2.2.1 (by have := sound.2.2.2.1; omega)
   obtain ⟨rv,slot⟩ := gvr_reqval_get val
   obtain ⟨b,test,shape⟩ := supplyLeafShape ctx h c L m es sup e id rv Φ Φ.instance l T E x env
     mem rep el nr slot val cap
@@ -78,7 +79,7 @@ theorem leafRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : PendingOk 
   split
   case isFalse no =>
     rw [ite_eq_right no] at call
-    exact wrongPath env.2.1.2.2.1 (by omega) space call
+    exact wrongPath env rep small (by omega) (by omega) space call
   rename_i yes
   rw [ite_eq_left yes] at call
   have trueShape := shape.mp yes
@@ -88,7 +89,7 @@ theorem leafRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : PendingOk 
     obtain rfl := Option.some.inj get
     obtain ⟨⟨v,h1⟩,put,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
-    exact ⟨v,draftCall put,rfl⟩
+    exact ⟨v,draftCall put (storePrefix (heapExtends_refl _) bytes),rfl⟩
   | @text i t ps get hp =>
     rw [slot] at get
     obtain rfl := Option.some.inj get
@@ -97,7 +98,7 @@ theorem leafRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : PendingOk 
       | text _ hc => rw [← hp,List.length_map] at hc; exact hc
     obtain ⟨⟨v,h1⟩,put,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
-    exact ⟨v,len,draftCall put,rfl⟩
+    exact ⟨v,len,draftCall put (storePrefix (heapExtends_refl _) bytes),rfl⟩
   | @num i r q get valid rat =>
     rw [slot] at get
     obtain rfl := Option.some.inj get
@@ -105,13 +106,13 @@ theorem leafRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : PendingOk 
     simp only [rational_clone_eq,bind_ok] at call
     obtain ⟨⟨v,h1⟩,put,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
-    exact ⟨v,rational_clone_eq _,numberCall (Rational.valid_iff.mpr ⟨valid,by rw [rat]; exact fit⟩) put,rfl⟩
+    exact ⟨v,rational_clone_eq _,numberCall (Rational.valid_iff.mpr ⟨valid,by rw [rat]; exact fit⟩) bytes put,rfl⟩
   | @ratio i r u q get valid rat =>
     rw [slot] at get
     obtain rfl := Option.some.inj get
     have fit : Fits q := by cases trueShape; assumption
     exact ratioPath env rep small (by simp [ReqVal.cost] at cells; omega)
-      (Rational.valid_iff.mpr ⟨valid,by rw [rat]; exact fit⟩) call
+      (Rational.valid_iff.mpr ⟨valid,by rw [rat]; exact fit⟩) bytes call
   | @amount i n fs nq fl get valid rat factors =>
     rw [slot] at get
     obtain rfl := Option.some.inj get
@@ -160,7 +161,7 @@ theorem elementRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : Pending
       D.member l = some md) (rep : SupRep ctx.program.exprs.nodes.val h sup Φ Φ.instance l T)
     (el : ElemRep e E) (val : ReqValRep ctx.request.values.val h id.val x) (dim : GvDimElem E)
     (cap : x.cost + 64 ≤ 2^32) (named : x.Named) (room : h.cells.val.length + x.cost + 8 < Usize.max)
-    (small : CellsSmall h) (space : TypeSpace sup.ty) (cells : h.cells.val.length + x.cost ≤ 2^56)
+    (small : CellsSmall h) (space : TypeSpace sup.ty) (cells : h.cells.val.length + x.cost ≤ visitCells)
     (call : reads_elem ctx h m sup e id = ok (s,hv)) :
     ElementRaw ctx h m sup e id x.cost s hv ∧ RsfSoundC ctx h c es Φ Φ.instance l T (.elem E) x s hv := by
   have elem := helper_readsElem_proof H.raise supplyLeafShape supplyElemShape (supplyAmount H)
@@ -191,7 +192,7 @@ theorem elementRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : Pending
         (elementSpace el) val cap get check⟩
     · intro rv slot test
       simp only [reads_elem,gv_index_ok slot,bind_ok,test,Bool.false_eq_true,↓reduceIte] at call
-      exact wrongPath env.2.1.2.2.1 (by omega) space call
+      exact wrongPath env rep small (by omega) (by omega) space call
     intro rv slot test
     obtain ⟨b,eq,shape⟩ := supplyElemShape ctx h c L m es sup (.Range r) id rv Φ Φ.instance
       l T (.range rr) x env mem rep el slot val cap
@@ -216,7 +217,7 @@ theorem elementRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : Pending
         | Done va oa =>
           simp only [Std.uncurry_apply_pair,eval.given.split,bind_ok] at call
           obtain ⟨⟨right,h2⟩,rc,call⟩ := gvr_bind_ok_inv call
-          obtain ⟨rwk,-,wf2,-,len2,-⟩ := leafRaw H (gvr_stepEnv_ext env ext wf) pd sz mem (gvr_supRep_ext ext rep)
+          obtain ⟨rwk,-,wf2,small2,len2,-⟩ := leafRaw H (gvr_stepEnv_ext env ext wf) pd sz mem (gvr_supRep_ext ext rep)
             rel nr (gv_reqValRep_ext ext rb) (by omega) nb (by omega) small1 space (by omega) rc
           refine ⟨right,h2,rwk,?_⟩
           cases right with
@@ -238,7 +239,8 @@ theorem elementRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : Pending
             exact ⟨w,one,os,fin,appended (by omega) append,push,two,by simp [both,first],
               rawRoom (by simp [first]) (by decide),rawRoom (by simp [both,first]) (by decide),
               result,h3,test,strictSources (Encode.usize_max_64 env.2.2.1.1.1) test
-                (fun _ _ => ⟨_,h2,heapExtends_refl _,wf2,by omega⟩),
+                (fun _ _ => ⟨_,h2,heapExtends_refl _,wf2,le_trans (by omega : h2.cells.val.length ≤ visitCells) (by decide),
+                  .inr ⟨wf2,small2,by omega⟩⟩),
               fun vs eq => valuePath (by simp [both,first]) (eq ▸ test)⟩
   | _ => simp [ElemRep] at el
 

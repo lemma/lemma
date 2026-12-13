@@ -82,7 +82,7 @@ theorem amountSizes {ctx h m sup n fs v os s hv} (env : DimensionEnv ctx)
     (len : (os : OutcomeVec).val.length = fs.val.length)
     (total : (v : ReadVec).val.length + fs.val.length ≤ 2^32)
     (word : Usize.max = 2^64-1) (wf : WfHeap ctx.program.exprs.nodes.val h)
-    (post : WfHeap ctx.program.exprs.nodes.val hv) (limit : hv.cells.val.length ≤ 2^56)
+    (post : WfHeap ctx.program.exprs.nodes.val hv) (small : CellsSmall hv) (limit : hv.cells.val.length ≤ visitCells)
     (call : amount_sizes ctx h m sup n fs ⟨v,os⟩ = ok (s,hv)) :
     AmountSizes ctx h m fs v os s := by
   unfold amount_sizes at call
@@ -109,7 +109,7 @@ theorem amountSizes {ctx h m sup n fs v os s hv} (env : DimensionEnv ctx)
       sizeSources word wf build test ?_,?_⟩
     · rintro o rfl
       cases Result.ok_injective call
-      exact ⟨post,limit⟩
+      exact ⟨post,limit.trans (by decide),visitBytes post small (by omega)⟩
     rintro vs rfl
     have count := pushes.2.1
     have values := valuePath (by simpa using (show all.val.length ≤ 2^30 by omega)) test

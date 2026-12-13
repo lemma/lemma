@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesRawGather
+public import Proofs.Machine.BytesHeapVisit
 public import Proofs.Machine.BytesGraphFinish
 public import Proofs.Steps.ReplayRuns
 
@@ -140,15 +140,6 @@ theorem sourcePath {h h' nodes os v} (word : Usize.max = 2^64-1)
   · cases Result.ok_injective body
     exact ⟨⟨room,rfl⟩,prev.2.2.1,room.2.1⟩
 
-/-- An intern hit discards the draft, while a miss appends one cell. -/
-def DraftCall (h : eval.heap.Heap) (d : eval.heap.Draft) (i : Usize) (hv : eval.heap.Heap) :=
-  h.intern d = ok (i,hv) ∧
-  ((h.find d = ok (some i) ∧ hv = h) ∨
-    (h.find d = ok none ∧ hv.cells.val.length = h.cells.val.length+1 ∧ DraftFits d))
-
-theorem draftCall {h : eval.heap.Heap} {d i hv} (call : h.intern d = ok (i,hv)) :
-    DraftCall h d i hv := ⟨call,Replay.intern_ok_shape call⟩
-
 def StrictSources (h : eval.heap.Heap) (os : Slice eval.outcome.Outcome)
     (result : Strict) (hv : eval.heap.Heap) :=
   ∀ o, result = .Violation o → ∃ v id, all_val os = ok false ∧ combined h os = ok (some o,hv) ∧
@@ -158,9 +149,10 @@ def StrictSources (h : eval.heap.Heap) (os : Slice eval.outcome.Outcome)
 theorem strictSources {h os result hv} (word : Usize.max = 2^64-1)
     (call : strict h os = ok (result,hv))
     (bounds : ∀ o, result = .Violation o → ∃ nodes h', HeapExtends h h' ∧ WfHeap nodes h' ∧
-      h'.cells.val.length ≤ 2^56) : StrictSources h os result hv := by
+      h'.cells.val.length ≤ 2^56 ∧
+      (StoreBytes hv ∨ (WfHeap nodes h ∧ CellsSmall h ∧ h.cells.val.length ≤ visitCells))) : StrictSources h os result hv := by
   rintro o rfl
-  obtain ⟨nodes,h',ext,wf,cap⟩ := bounds o rfl
+  obtain ⟨nodes,h',ext,wf,cap,paid⟩ := bounds o rfl
   unfold strict at call
   obtain ⟨b,check,call⟩ := (bind_eq_ok ..).mp call
   cases b with
@@ -183,7 +175,12 @@ theorem strictSources {h os result hv} (word : Usize.max = 2^64-1)
       · cases Result.ok_injective put
       obtain ⟨⟨id,h2⟩,intern,put⟩ := (bind_eq_ok ..).mp put
       cases Result.ok_injective put
-      exact ⟨v,id,check,comb,build,sourcePath word ext wf cap build,finish,rfl,draftCall intern⟩
+      have path := sourcePath word ext wf cap build
+      refine ⟨v,id,check,comb,build,path,finish,rfl,draftCall intern ?_⟩
+      rcases paid with room | ⟨pre,small,bound⟩
+      · exact room
+      obtain ⟨first,-,-,-,room⟩ := path
+      exact violationStore word pre small bound (by simpa using room.1) intern
 
 /-- On a size violation the returned heap is the strict result itself.
 Recover the extension from the actual size builder and strict call. -/
@@ -191,15 +188,15 @@ theorem sizeSources {ctx h names os ps h1 all result hv nodes}
     (word : Usize.max = 2^64-1) (wf : WfHeap nodes h)
     (build : eval.units.size_places ctx h names os = ok (ps,h1))
     (test : strict h1 all = ok (result,hv))
-    (post : ∀ o, result = .Violation o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56) :
+    (post : ∀ o, result = .Violation o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56 ∧ HeapBytes hv) :
     StrictSources h1 all result hv := by
   refine strictSources word test ?_
   intro o eq
-  obtain ⟨wf',cap⟩ := post o eq
+  obtain ⟨wf',cap,bytes⟩ := post o eq
   have before := Replay.runs_size_places (nodes := nodes) ctx names os (fun _ => True) h _ build
   have after := Replay.runs_strict (nodes := nodes) all (fun _ => True) h1 _ test
   have le : h1.cells.val.length ≤ hv.cells.val.length := after.2.1
   have light := (before.2.2 (Replay.lightInv_of_wf wf) (by change h1.cells.val.length < _; omega)).1
-  exact ⟨nodes,hv,(after.2.2 light (by change hv.cells.val.length < _; omega)).2.1,wf',cap⟩
+  exact ⟨nodes,hv,(after.2.2 light (by change hv.cells.val.length < _; omega)).2.1,wf',cap,.inl (storePrefix (heapExtends_refl _) bytes)⟩
 
 end Lemma.Machine.GlobalBytes

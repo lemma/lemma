@@ -38,6 +38,7 @@ are bounded even at the last, non-searching iteration. -/
 structure SearchBuffers (L : LoopEnv) (st : LState) : Prop where
   heap : PrefixBytes st.1
   cells : st.1.cells.val.length ≤ 2^55
+  cellBudget : 96 * st.1.cells.val.length ≤ 2^61
   entries : VecFits st.2.2.1.entries.val.length entryBytes
   slots : VecFits st.2.2.1.slots.val.length slotBytes
   entryMark : VecFits (L.fixedR.length + L.D) entryBytes
@@ -119,7 +120,7 @@ theorem searchBuffersBound (plan : P.queryRoom A N ≤ roomCap)
   obtain ⟨high,entries,slots⟩ := mark.bytes count
   have frames : VecFits L.D placeBytes := VecFits.mono high (by omega) (by decide)
   have pool : VecFits L.T outcomeBytes := by unfold VecFits outcomeBytes isizeMax; omega
-  refine ⟨bytes,by dsimp only; omega,entries,slots,high,Lemma.Bytes.vecFits_slots le_rfl count,frames,pool,?_,
+  refine ⟨bytes,by dsimp only; omega,by dsimp only; omega,entries,slots,high,Lemma.Bytes.vecFits_slots le_rfl count,frames,pool,?_,
     acc.1,acc.2.1,acc.2.2⟩
   intro running
   obtain ⟨fs,gs,h,-,-⟩ := live running

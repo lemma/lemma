@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.BytesSources
 public import Proofs.Machine.BytesChains
-public import Proofs.Query.GivenTypeSpace
+public import Proofs.Steps.ListsATop
 
 /-! The two fresh subject vectors and the three drafts of a raised violation. -/
 
@@ -77,8 +77,19 @@ def RaisePath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize) (req : e
     DraftCall h1 (.Source subjectId rd) src h2 ∧ o = .Violation id ∧
     DraftCall h2 (.Violation (Array.to_slice (Array.make 1#usize [src]))) id hv
 
+def ReqSpace (r : eval.heap.Requirement) := ∀ t, r = .Shape t → TypeSpace t
+
+theorem sourceSpace {r d} (space : ReqSpace r) (draft : eval.heap.req_draft r = ok d)
+    (id : Usize) : ShapeSpace (.Source id d) := by
+  intro i t eq
+  cases eq
+  cases r <;> simp [eval.heap.req_draft,bind_eq_ok] at draft
+  exact space t (by rw [draft])
+
 theorem raisePathExt {ctx h h' f req o hv nodes} (ext : HeapExtends h h') (wf : WfHeap nodes h')
-    (cap : h.cells.val.length ≤ 2^56) (call : raise ctx h f req = ok (o,hv)) :
+    (cap : h.cells.val.length ≤ 2^56) (light : Replay.LightInv h)
+    (bytes : HeapBytes hv) (endRoom : hv.cells.val.length < Usize.max) (space : ReqSpace req)
+    (call : raise ctx h f req = ok (o,hv)) :
     RaisePath ctx h f req o hv := by
   refine ⟨call,?_⟩
   unfold raise at call
@@ -99,26 +110,39 @@ theorem raisePathExt {ctx h h' f req o hv nodes} (ext : HeapExtends h h') (wf : 
   obtain ⟨owner,-,run⟩ := (bind_eq_ok ..).mp run
   obtain ⟨member,-,run⟩ := (bind_eq_ok ..).mp run
   obtain ⟨en,build,run⟩ := (bind_eq_ok ..).mp run
-  exact ⟨path,member,en,sub,h1,rd,src,h2,id,get,build,enclosingPath ext wf cap build,draftCall run,
-    make,draft,draftCall mk,rfl,draftCall put⟩
+  have len2 := (Replay.intern_ok_len put).trans_lt endRoom
+  have one := Replay.intern_ok_light light run ((Replay.intern_ok_len mk).trans_lt len2)
+  have two := Replay.intern_ok_light (Replay.lightInv_of_internLight one) mk len2
+  have last := Replay.intern_ok_light (Replay.lightInv_of_internLight two) put endRoom
+  exact ⟨path,member,en,sub,h1,rd,src,h2,id,get,build,enclosingPath ext wf cap build,
+    draftCall run (storePrefix (heapExtends_trans two.1 last.1) bytes),make,draft,
+    draftCall mk (storePrefix last.1 bytes) (sourceSpace space draft sub),rfl,
+    draftCall put (storePrefix (heapExtends_refl _) bytes)⟩
 
 theorem raisePath {ctx h f req o hv nodes} (wf : WfHeap nodes h)
-    (cap : h.cells.val.length ≤ 2^56) (call : raise ctx h f req = ok (o,hv)) :
+    (cap : h.cells.val.length ≤ 2^56)
+    (bytes : HeapBytes hv) (endRoom : hv.cells.val.length < Usize.max) (space : ReqSpace req)
+    (call : raise ctx h f req = ok (o,hv)) :
     RaisePath ctx h f req o hv :=
-  raisePathExt (heapExtends_refl _) wf cap call
+  raisePathExt (heapExtends_refl _) wf cap (Replay.lightInv_of_wf wf) bytes endRoom space call
 
 def WrongPath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (sup : Sup)
     (y : eval.outcome.Stepped × eval.heap.Heap) :=
-  wrong ctx h sup = ok y ∧ TypeSpace sup.ty ∧ ∃ o, y.1 = .Done (alloc.vec.Vec.new _) o ∧
+  wrong ctx h sup = ok y ∧ (TypeSpace sup.ty ∧ TypeCopy sup.ty) ∧ ∃ o, y.1 = .Done (alloc.vec.Vec.new _) o ∧
     RaisePath ctx h sup.frame (.Shape sup.ty) o y.2
 
-theorem wrongPath {ctx h sup y nodes} (wf : WfHeap nodes h) (cap : h.cells.val.length ≤ 2^56)
+theorem wrongPath {ctx h sup y c L m es Φ I l T} (env : StepEnvCore ctx h c L m es)
+    (rep : SupRep ctx.program.exprs.nodes.val h sup Φ I l T) (small : CellsSmall h)
+    (cap : h.cells.val.length ≤ visitCells) (room : h.cells.val.length + 3 < Usize.max)
     (space : TypeSpace (sup : Sup).ty) (call : wrong ctx h sup = ok y) : WrongPath ctx h sup y := by
-  refine ⟨call,space,?_⟩
+  obtain ⟨out,last,eq,-,len,sm,wf,-⟩ := gvr_wrong Lists.gvRaise_proof env rep room small
+  cases Result.ok_injective (eq.symm.trans call)
+  refine ⟨call,⟨space,typeCopy space⟩,?_⟩
   unfold wrong at call
   rw [space.1,bind_ok] at call
   obtain ⟨⟨o,hv⟩,make,call⟩ := (bind_eq_ok ..).mp call
   cases Result.ok_injective call
-  exact ⟨o,rfl,raisePath wf cap make⟩
+  exact ⟨out,rfl,raisePath env.2.1.2.2.1 (cap.trans (by decide)) (visitBytes wf sm (by dsimp only; omega))
+    (Replay.wf_room wf) (by intro t eq; cases eq; exact space) make⟩
 
 end Lemma.Machine.GlobalBytes

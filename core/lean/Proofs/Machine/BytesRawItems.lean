@@ -131,7 +131,7 @@ theorem listRaw (H : AmHyps) {c : Ctx} {L : Limits} {es : List Entry} {Φ : Fram
     (hit : List.Forall₂ (ReqValRep ctx.request.values.val h) (ids items) xs)
     (cap : (ReqVal.list xs).cost + 64 ≤ 2^32) (named : (ReqVal.list xs).Named)
     (room : h.cells.val.length + 2*(ReqVal.list xs).cost + 8 < Usize.max) (small : CellsSmall h)
-    (space : TypeSpace (gvrSup f i d lb e).ty) (cells : h.cells.val.length + 2*(ReqVal.list xs).cost ≤ 2^56)
+    (space : TypeSpace (gvrSup f i d lb e).ty) (cells : h.cells.val.length + 2*(ReqVal.list xs).cost ≤ visitCells)
     (call : reads_top_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
       ctx.request.entries ctx.request.first h m f i d lb e items e 0#usize = ok y) :
     ListRaw ctx h m (gvrSup f i d lb e) e items y := by
@@ -198,7 +198,7 @@ theorem listRaw (H : AmHyps) {c : Ctx} {L : Limits} {es : List Entry} {Φ : Fram
     have beginLen := st.2.2.2
     simp only [List.take_length] at len beginLen
     have fin := listFinish (work.2.2.1.le.trans size) (Encode.usize_max_64 env.2.2.1.1.1)
-      endState.2.1 (by dsimp only; omega) body
+      endState.2.1 endState.2.2.1 (by dsimp only; omega) body
     refine ⟨⟨le,_,work,body,fin⟩,?_⟩
     unfold gvrListFin at body
     obtain ⟨⟨strict,h2⟩,-,body⟩ := (bind_eq_ok ..).mp body

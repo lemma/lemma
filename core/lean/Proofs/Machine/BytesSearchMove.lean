@@ -111,8 +111,8 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
     obtain ⟨⟨step,h'⟩,raw,call⟩ := (bind_eq_ok ..).mp call
     simp only [Std.uncurry_apply_pair] at call
     have built := fun (post : ∀ v o, step = eval.outcome.Stepped.Done v o →
-        WfHeap L.nodes h' ∧ h'.cells.val.length ≤ 2^56) =>
-      rawWork site.1 site.2.1 word inv.2.1 inv.2.2.1 startRoom.cells post raw (by
+        WfHeap L.nodes h' ∧ h'.cells.val.length ≤ 2^56 ∧ HeapBytes h') =>
+      rawWork site.1 site.2.1 word inv.2.1 inv.2.2.1 startRoom.cellBudget post raw (by
       intro u fb pos
       obtain ⟨ext,wf,small,-,live,-⟩ := inv
       obtain ⟨frames,fs,rep,-,grow⟩ := live rfl
@@ -129,7 +129,7 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
       obtain ⟨⟨b,c',m'⟩,back,call⟩ := (bind_eq_ok ..).mp call
       cases Result.ok_injective call
       obtain ⟨done,depth,work⟩ := rawDone word H C leaves inv raw
-      have builtDone := built (fun _ _ _ => ⟨postInv.2.1,endRoom.cells.trans (by decide)⟩)
+      have builtDone := built (fun _ _ _ => ⟨postInv.2.1,endRoom.cells.trans (by decide),endRoom.heap.heap⟩)
       refine .gather raw builtDone done within (depth endRoom.cells _ _ within) add ?_ back
       intro kept
       rw [ite_eq_left kept] at add

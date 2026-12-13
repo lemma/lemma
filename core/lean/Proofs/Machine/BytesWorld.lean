@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesHeapIntern
 public import Proofs.Machine.BytesQuery
 public import Proofs.Plan.ReportsBounds
 public import Proofs.Query.RustWorldSwap
@@ -132,6 +133,7 @@ theorem ledgerIndexFits {P : Program} {A : Annotations} {N : Nat}
 heaps and the temporary depth table indexed by cell id. -/
 structure PrefixBytes (last : eval.heap.Heap) : Prop where
   heap : HeapBytes last
+  intern : GlobalBytes.InternCover last
   depths : VecFits last.cells.val.length optUsizeBytes
   earlier : ∀ (ns : List ir.program.Node) (h : eval.heap.Heap),
     HeapExtends h last → WfHeap ns h → CellsSmall h → HeapBytes h
@@ -142,7 +144,8 @@ theorem prefixBytes (wf : WfHeap nodes heap) (small : CellsSmall heap)
   have earlier (ns : List ir.program.Node) (h : eval.heap.Heap) (ext : HeapExtends h heap)
       (hw : WfHeap ns h) (hs : CellsSmall h) : HeapBytes h :=
     heapBytes_of_cells hw hs (VecFits.mono fits ext.1.length_le le_rfl)
-  refine ⟨heapBytes_of_cells wf small fits, VecFits.mono fits le_rfl (by decide), earlier, ?_⟩
+  have bytes := heapBytes_of_cells wf small fits
+  refine ⟨bytes,GlobalBytes.internCover bytes,VecFits.mono fits le_rfl (by decide), earlier, ?_⟩
   intro ctx h c L memo es ext env
   exact stepStatesBytes ctx h c L memo es env
     (earlier _ h ext env.2.1.2.2.1 env.2.2.2.2.2.2.2.2)

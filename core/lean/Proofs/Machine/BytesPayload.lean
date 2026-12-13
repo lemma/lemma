@@ -34,12 +34,12 @@ def NumberCall (h : eval.heap.Heap) (q : math.rationals.Rational) (v : Usize) (h
   eval.cells.value_num h q = ok (v,hv) ∧ RationalRoom q ∧
   ∃ d, eval.heap.number_draft q = ok d ∧ DraftCall h (.Num d) v hv
 
-theorem numberCall {h q v hv} (valid : Rational.Valid q)
+theorem numberCall {h q v hv} (valid : Rational.Valid q) (bytes : HeapBytes hv)
     (call : eval.cells.value_num h q = ok (v,hv)) : NumberCall h q v hv := by
   refine ⟨call,rationalRoom valid,?_⟩
   unfold eval.cells.value_num at call
   obtain ⟨d,draft,put⟩ := (bind_eq_ok ..).mp call
-  exact ⟨d,draft,draftCall put⟩
+  exact ⟨d,draft,draftCall put (storePrefix (heapExtends_refl _) bytes)⟩
 
 abbrev LimbCursor := alloc.vec.Vec U32 × alloc.vec.Vec U32 × Usize
 abbrev limbBody (n : Usize) (w : Slice U32) (z : LimbCursor) :=
@@ -92,27 +92,4 @@ theorem numberRead {h : eval.heap.Heap} {x r}
   · cases Result.ok_injective body
     trivial
 
-abbrev copyBody {α : Type} (xs : Slice α) (z : RawCursor α) :
-    Result (ControlFlow (RawCursor α) (alloc.vec.Vec α)) := do
-  if z.2 < xs.len then
-    let x ← Slice.index_usize xs z.2
-    let v ← z.1.push x
-    let j ← z.2 + 1#usize
-    ok (.cont (v,j))
-  else ok (.done z.1)
-
-theorem copyPath {α : Type} {xs : Slice α} {out width} (limit : xs.val.length ≤ 2^32)
-    (item : width ≤ 40) (call : loop (copyBody xs) (alloc.vec.Vec.new _,0#usize) = ok out) :
-    CountedPushPath (copyBody xs) xs.val.length width (alloc.vec.Vec.new _) out := by
-  refine pushPathWide (by simpa using limit) item call ?_
-  intro u i r body
-  dsimp only [copyBody] at body
-  split at body
-  · obtain ⟨x,-,body⟩ := (bind_eq_ok ..).mp body
-    obtain ⟨v,push,body⟩ := (bind_eq_ok ..).mp body
-    obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
-    cases Result.ok_injective body
-    exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push⟩
-  · cases Result.ok_injective body
-    exact ⟨by scalar_tac,rfl⟩
 end Lemma.Machine.GlobalBytes

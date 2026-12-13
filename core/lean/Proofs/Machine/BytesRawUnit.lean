@@ -192,7 +192,7 @@ def UnitRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
 theorem unitRaw {ctx h m p fs s hv} (env : DimensionEnv ctx)
     (size : (fs : Slice ir.program.Factor).val.length ≤ 2^28)
     {nodes} (word : Usize.max = 2^64-1) (wf : WfHeap nodes h)
-    (post : ∀ v o, s = eval.outcome.Stepped.Done v o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56)
+    (post : ∀ v o, s = eval.outcome.Stepped.Done v o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56 ∧ HeapBytes hv)
     (call : eval.steps.step_unit ctx h m p fs = ok (s,hv)) : UnitRaw ctx h m p fs s := by
   unfold eval.steps.step_unit at call
   obtain ⟨⟨e,n,x,me⟩,start,call⟩ := (bind_eq_ok ..).mp call

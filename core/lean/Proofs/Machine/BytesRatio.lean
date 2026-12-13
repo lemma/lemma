@@ -29,9 +29,10 @@ def RatioPath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (s : Sup)
 theorem ratioPath {ctx h c L m es s Φ l T n u y}
     (env : StepEnvCore ctx h c L m es)
     (rep : SupRep ctx.program.exprs.nodes.val h s Φ Φ.instance l T)
-    (small : CellsSmall h) (cells : h.cells.val.length + 24 ≤ 2^56)
-    (valid : Rational.Valid n) (call : reads_ratio ctx h s n u = ok y) : RatioPath ctx h s n u y := by
+    (small : CellsSmall h) (cells : h.cells.val.length + 24 ≤ visitCells)
+    (valid : Rational.Valid n) (bytes : HeapBytes (Prod.snd y)) (call : reads_ratio ctx h s n u = ok y) : RatioPath ctx h s n u y := by
   have word := Encode.usize_max_64 env.2.2.1.1.1
+  have limit : visitCells ≤ 2^56 := by decide
   obtain ⟨prog,wp,wf,δ,tables⟩ := gvr_env_parts env
   refine ⟨call,?_⟩
   unfold reads_ratio at call
@@ -53,7 +54,7 @@ theorem ratioPath {ctx h c L m es s Φ l T n u y}
     unfold ValuesRep
     rw [deref_val,both]
     exact .cons (Lists.repMono g2.1 num) (.cons sz .nil)
-  obtain ⟨opt,h3,mul,-,len3,-,wf3,-⟩ := gvPrimOutSBounded_proof ctx h2 c s.frame Φ .Mul ids.deref _
+  obtain ⟨opt,h3,mul,-,len3,sm3,wf3,-⟩ := gvPrimOutSBounded_proof ctx h2 c s.frame Φ .Mul ids.deref _
     ⟨prog,wp,g2.2.1,δ,sm,tables⟩ (Lists.frameMono (heapExtends_trans g1.1 g2.1) rep.1)
     vals (by omega) (gvr_usize_big env) (by simp [Value.DimBounded]) (by
       intro v hit
@@ -68,9 +69,9 @@ theorem ratioPath {ctx h c L m es s Φ l T n u y}
   cases opt with
   | none => simp [uncurry] at call
   | some o =>
-    refine ⟨number,h1,r,size,h2,ids,o,h3,rational_clone_eq n,numberCall valid one,unit,
-      numberCall vr two,pair,both,rawRoom (by simp [both]) (by decide),
-      primitivePath word g2.2.1 sm (by simp [both]) wf3 (by omega) mul,?_⟩
+    refine ⟨number,h1,r,size,h2,ids,o,h3,rational_clone_eq n,numberCall valid (visitBytes g1.2.1 (g1.2.2.2 small) (by omega)) one,unit,
+      numberCall vr (visitBytes g2.2.1 sm (by omega)) two,pair,both,rawRoom (by simp [both]) (by decide),
+      primitivePath word g2.2.1 sm (by simp [both]) wf3 (visitBytes wf3 sm3 (by omega)) (le_trans (by omega : h3.cells.val.length ≤ visitCells) (by decide)) mul,?_⟩
     cases o with
     | Violation => exact (Result.ok_injective call).symm
     | Val v =>
@@ -82,6 +83,6 @@ theorem ratioPath {ctx h c L m es s Φ l T n u y}
       obtain ⟨d,draft,call⟩ := (bind_eq_ok ..).mp call
       obtain ⟨⟨a,h4⟩,put,call⟩ := (bind_eq_ok ..).mp call
       cases Result.ok_injective call
-      exact ⟨x,q,d,a,pos,numberRead (wf3.inv.valid _ _ pos) read,draft,draftCall put,rfl⟩
+      exact ⟨x,q,d,a,pos,numberRead (wf3.inv.valid _ _ pos) read,draft,draftCall put (storePrefix (heapExtends_refl _) bytes),rfl⟩
 
 end Lemma.Machine.GlobalBytes

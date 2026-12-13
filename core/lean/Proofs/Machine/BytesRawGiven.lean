@@ -35,7 +35,7 @@ theorem topRaw (H : AmHyps) {ctx h c L m es sup id Φ l T x y}
     (rep : SupRep ctx.program.exprs.nodes.val h sup Φ Φ.instance l T)
     (val : ReqValRep ctx.request.values.val h (id : Usize).val x) (dim : GvDimTy T)
     (cap : x.cost + 64 ≤ 2^32) (named : x.Named) (room : h.cells.val.length + 2*x.cost + 8 < Usize.max)
-    (small : CellsSmall h) (cells : h.cells.val.length + 2*x.cost ≤ 2^56)
+    (small : CellsSmall h) (cells : h.cells.val.length + 2*x.cost ≤ visitCells)
     (call : reads_top ctx h m sup id 0#usize = ok y) :
     TopRaw ctx h m sup id y := by
   obtain ⟨s,hv⟩ := y
@@ -51,7 +51,7 @@ theorem topRaw (H : AmHyps) {ctx h c L m es sup id Φ l T x y}
   split
   case isFalse no =>
     rw [ite_eq_right no] at call
-    exact wrongPath env.2.1.2.2.1 (by omega) space call
+    exact wrongPath env rep small (by omega) (by omega) space call
   rename_i yes
   rw [ite_eq_left yes] at call
   have good := iff.mp yes
@@ -115,18 +115,19 @@ def GivenRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Mem
     | some t => ∃ forced, eval.reads.force h m t = ok forced ∧
         ∀ v o, forced = .Got v o → v.val.length ≤ 1 ∧ GraphRoom v.val.length placeBytes
     | none => ∃ base key h1 opt, eval.cells.instance_path h inst = ok base ∧
-        eval.cells.path_push h base (.Label u) = ok (key,h1) ∧ ctx.request.lookup key = ok opt ∧
+        eval.cells.path_push h base (.Label u) = ok (key,h1) ∧ DraftCall h (.PathPush base (.Label u)) key h1 ∧
+        ctx.request.lookup key = ok opt ∧
         match opt with
         | none => (fb = none → ∃ o, y.1 = .Done (alloc.vec.Vec.new _) o ∧
               RaisePath ctx h1 p.frame .Present o y.2) ∧
             ∀ e, fb = some e → eval.reads.pass m {p with expr := e} = ok y.1 ∧
             y.2 = h1 ∧ ReadCap 1 y.1
         | some id => ∃ d md, eval.cells.instance_definition h1 inst = ok d ∧
-            ctx.member d u = ok (some md) ∧ TypeSpace md.ty ∧
+            ctx.member d u = ok (some md) ∧ TypeSpace md.ty ∧ TypeCopy md.ty ∧
             TopRaw ctx h1 m ⟨p.frame,inst,d,u,md.ty⟩ id y
 
 theorem givenRaw {ctx h m p u fb y} (ready : QueryAStep.GivenReady ctx p h m u)
-    (cells : h.cells.val.length ≤ 2^55)
+    (cells : 96 * h.cells.val.length ≤ 2^61)
     (call : step_given ctx h m p u fb 0#usize = ok y) : GivenRaw ctx h m p u fb y := by
   obtain ⟨c,L,es,Φ,l,env,pd,frame,label⟩ := ready
   have small := env.cellsSmall
@@ -150,7 +151,9 @@ theorem givenRaw {ctx h m p u fb y} (ready : QueryAStep.GivenReady ctx p h m u)
     obtain ⟨key,h1,push,ext,len,small1,wf1,kr,-⟩ := gv_path_push_small (gvInternAt_of wp.1) wf
       (by omega) br (show SegRep (.Label u) (.label l) from label) small
     obtain ⟨opt,lookup,found⟩ := gv_spec_ok (given_request_lookup wf1 (gv_requestRep_ext ext req) kr)
-    refine ⟨base,key,h1,opt,baseEq,push,lookup,?_⟩
+    have bytes := visitBytes wf1 small1 (by unfold visitCells; omega)
+    refine ⟨base,key,h1,opt,baseEq,push,draftCall (d := .PathPush base (.Label u)) push
+      (storePrefix (heapExtends_refl _) bytes),lookup,?_⟩
     simp only [baseEq,push,bind_ok,uncurry,lookup] at call
     cases opt with
     | none =>
@@ -158,7 +161,13 @@ theorem givenRaw {ctx h m p u fb y} (ready : QueryAStep.GivenReady ctx p h m u)
       · rintro rfl
         obtain ⟨⟨o,hv⟩,make,call⟩ := (bind_eq_ok ..).mp call
         cases Result.ok_injective call
-        exact ⟨o,rfl,raisePath wf1 (by omega) make⟩
+        obtain ⟨progRep,good,-,delta,tbl⟩ := gvr_env_parts core
+        obtain ⟨out,last,eq,-,le,sm,post,-⟩ := Lists.gvRaise_proof ctx h1 c p.frame Φ .Present .present
+          ⟨progRep,good,wf1,delta,tbl⟩ (Lists.frameMono ext frame) trivial
+          (by simp [ReqSmall,reqValueLens]) (by omega) small1
+        cases Result.ok_injective (eq.symm.trans make)
+        exact ⟨o,rfl,raisePath wf1 (by omega) (visitBytes post sm (by dsimp only; unfold visitCells; omega))
+          (Replay.wf_room post) (by intro t eq; cases eq) make⟩
       rintro e rfl
       obtain ⟨s,pass,call⟩ := (bind_eq_ok ..).mp call
       cases Result.ok_injective call
@@ -196,7 +205,7 @@ theorem givenRaw {ctx h m p u fb y} (ready : QueryAStep.GivenReady ctx p h m u)
         obtain ⟨md',eq,rep⟩ := rel
         cases Option.some.inj eq
         have ty := memberTypeSpace repr hd hm rep.2.1
-        refine ⟨d,md,defn,member,ty,?_⟩
+        refine ⟨d,md,defn,member,ty,typeCopy ty,?_⟩
         simp only [ty.1,bind_ok] at call
         have sup : SupRep ctx.program.exprs.nodes.val h1 ⟨p.frame,inst,d,u,md.ty⟩ Φ Φ.instance l decl.ty :=
           ⟨Lists.frameMono ext frame,ir1,rfl,dr,label,rep.2.1⟩
@@ -208,6 +217,6 @@ theorem givenRaw {ctx h m p u fb y} (ready : QueryAStep.GivenReady ctx p h m u)
           gvPathReadGrow_proof gvPathSegments_proof gvApplication_proof,
           gvSizePlaces_proof,gvSuppliedOut_proof,gvFactorsDim_proof,Lists.gvRaise_proof,gvSizeSmall_proof⟩
         exact topRaw H (gv_stepEnv_ext core ext wf1) ty pd ⟨D,decl,hd,hm⟩ sup val dim cap named
-          (by omega) small1 (by omega) call
+          (by omega) small1 (by unfold visitCells; omega) call
 
 end Lemma.Machine.GlobalBytes

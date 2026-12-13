@@ -23,7 +23,7 @@ def RawOperands (h : eval.heap.Heap) (m : eval.outcome.Memo) (frame : Usize) (es
     eval.reads.gather m ps.deref = ok g ∧ RawGatherPath m ps.deref g ∧ GatherFinish h g
 
 theorem rawOperands {h nodes m frame es ps g} (word : Usize.max = 2^64-1)
-    (wf : WfHeap nodes h) (limit : h.cells.val.length ≤ 2^55)
+    (wf : WfHeap nodes h) (small : CellsSmall h) (limit : h.cells.val.length ≤ visitCells)
     (size : (es : Slice Usize).val.length ≤ 2^30)
     (make : eval.reads.places_of frame es = ok ps) (call : eval.reads.gather m ps.deref = ok g)
     (finish : ∀ os, g = .Got os → ∃ t, eval.outcomes.strict h os.deref = ok t) :
@@ -35,7 +35,7 @@ theorem rawOperands {h nodes m frame es ps g} (word : Usize.max = 2^64-1)
   rintro os rfl
   obtain ⟨⟨result,hv⟩,test⟩ := finish os rfl
   have count : os.val.length = ps.val.length := by simpa using gather.2.1
-  refine ⟨result,hv,test,strictSources word test (fun _ _ => ⟨nodes,h,heapExtends_refl _,wf,by omega⟩),?_⟩
+  refine ⟨result,hv,test,strictSources word test (fun _ _ => ⟨nodes,h,heapExtends_refl _,wf,limit.trans (by decide),.inr ⟨wf,small,limit⟩⟩),?_⟩
   rintro vs rfl
   exact valuePath (by simpa [count,len] using size) test
 
@@ -52,7 +52,7 @@ def LookupRaw (h : eval.heap.Heap) (m : eval.outcome.Memo) (p : eval.outcome.Pla
     CountedPushPath (lookupBody ks) ks.val.length idBytes head es ∧ RawOperands h m p.frame es.deref
 
 theorem lookupRaw {ctx h m p t ks s nodes} (word : Usize.max = 2^64-1)
-    (wf : WfHeap nodes h) (limit : h.cells.val.length ≤ 2^55)
+    (wf : WfHeap nodes h) (small : CellsSmall h) (limit : h.cells.val.length ≤ visitCells)
     (size : (ks : Slice Usize).val.length + 1 ≤ 2^28)
     (call : step_lookup ctx h m p t ks = ok s) : LookupRaw h m p t ks := by
   unfold step_lookup at call
@@ -75,7 +75,7 @@ theorem lookupRaw {ctx h m p t ks s nodes} (word : Usize.max = 2^64-1)
       exact ⟨by scalar_tac,rfl⟩
   have len := path.2.1
   refine ⟨head,es,put,rawRoom (by omega) (by decide),run,path,
-    rawOperands word wf limit (by simpa using (show es.val.length ≤ 2^30 by omega)) make get ?_⟩
+    rawOperands word wf small limit (by simpa using (show es.val.length ≤ 2^30 by omega)) make get ?_⟩
   rintro os rfl
   obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
   exact ⟨t,test⟩

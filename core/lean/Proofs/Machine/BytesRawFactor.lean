@@ -31,7 +31,7 @@ def FactorWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.M
     (sup : Sup) (q : Usize) (n : Nat) (r : FactorResult) (hv : eval.heap.Heap) : Prop :=
   ∃ segs cls, SegmentSpace h q segs ∧ segs.val.length = n ∧ classify ctx h q = ok (cls,h) ∧
   match cls with
-  | .Wrong => ∃ o, r = core.result.Result.Ok (alloc.vec.Vec.new _,o) ∧ TypeSpace sup.ty ∧
+  | .Wrong => ∃ o, r = core.result.Result.Ok (alloc.vec.Vec.new _,o) ∧ TypeSpace sup.ty ∧ TypeCopy sup.ty ∧
       RaisePath ctx h sup.frame (.Shape sup.ty) o hv
   | .Made => path_read ctx h m q cls = ok (r,hv) ∧ ∃ ia,
       instance_at ctx h m q = ok ia ∧ InstancePath ctx h m q n ia
@@ -39,10 +39,11 @@ def FactorWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.M
       instance_at ctx h m b = ok (ia,h1) ∧ InstancePath ctx h m b k (ia,h1) ∧
       k+2 ≤ n ∧ PendingPush ctx h1 m l ia n r
 
-theorem factorWork (H : AmHyps) {ctx h c L m es q s k r hv}
-    (env : StepEnvCore ctx h c L m es) (small : CellsSmall h) (rep : PathRep h (q : Usize).val k)
+theorem factorWork (H : AmHyps) {ctx h c L m es q s k r hv Φ I l T}
+    (env : StepEnvCore ctx h c L m es) (sup : SupRep ctx.program.exprs.nodes.val h s Φ I l T)
+    (small : CellsSmall h) (rep : PathRep h (q : Usize).val k)
     (le : k.length ≤ 2^32) (room : h.cells.val.length + 8*(k.length+3) < Usize.max)
-    (space : TypeSpace (s : Sup).ty) (cells : h.cells.val.length ≤ 2^56)
+    (space : TypeSpace (s : Sup).ty) (cells : h.cells.val.length ≤ visitCells)
     (call : read_factor ctx h m s q = ok (r,hv)) : FactorWork ctx h m s q k.length r hv := by
   have wf := env.2.1.2.2.1
   obtain ⟨segs,-,segments,rel⟩ := spec_imp_exists (segmentSpaceBound wf rep (.inr le))
@@ -57,7 +58,11 @@ theorem factorWork (H : AmHyps) {ctx h c L m es q s k r hv}
     simp only [copy_ty_ok,bind_ok] at call
     obtain ⟨⟨o,h2⟩,make,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
-    exact ⟨o,rfl,space,raisePath wf cells make⟩
+    obtain ⟨out,last,eq,-,len,sm,post,-⟩ := gvr_wrong H.raise env sup (by omega) small
+    simp only [wrong,copy_ty_ok,bind_ok,make,Std.uncurry_apply_pair] at eq
+    cases Result.ok_injective eq
+    exact ⟨o,rfl,space,typeCopy space,raisePath wf (cells.trans (by decide))
+      (visitBytes post sm (by omega)) (Replay.wf_room post) (by intro t eq; cases eq; exact space) make⟩
   | Made =>
     refine ⟨call,?_⟩
     simp only [path_read] at call

@@ -36,7 +36,7 @@ def AmountEdge (ctx : eval.context.Ctx) (m : eval.outcome.Memo) (sup : Sup)
       | .Ok (v,o) => ∃ w os j, r = .cont (hv,w,os,j) ∧ Appended z.2.1 v w ∧
           z.2.2.1.push o = ok os ∧ j.val = i+1
   else ∃ y, r = .done y ∧ amount_sizes ctx z.1 m sup n fs ⟨z.2.1,z.2.2.1⟩ = ok y ∧
-    AmountSizes ctx z.1 m fs z.2.1 z.2.2.1 y.1
+    AmountSizes ctx z.1 m fs z.2.1 z.2.2.1 y.1 sup.frame n y.2
 
 def AmountRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo) (sup : Sup)
     (n : math.rationals.Rational) (fs : Slice eval.request.ReqFactor) (y : SupplyResult) :=
@@ -121,6 +121,6 @@ theorem amountRaw (H : AmHyps) (A : AmIn) (valid : AmOk A) {y}
   obtain ⟨-,wf,small,len,-⟩ := (am_tail H A valid st').1 _ finish st'.paths
   have word := Encode.usize_max_64 valid.hE.2.2.1.1.1
   exact ⟨⟨paid,last.le,_,rfl,finish,amountSizes ⟨A.c,F1.envParts valid.hE⟩ width (count.trans last)
-    (by omega) word st.wf wf small (len.trans cells) finish⟩,True.intro⟩
+    (by omega) word st.wf wf small (len.trans cells) valid.hn finish⟩,True.intro⟩
 
 end Lemma.Machine.GlobalBytes

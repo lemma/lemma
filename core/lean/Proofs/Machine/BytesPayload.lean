@@ -54,11 +54,11 @@ def NumberRead (h : eval.heap.Heap) (x : eval.heap.Number) (r : math.rationals.R
       (alloc.vec.Vec.new _,alloc.vec.Vec.new _,0#usize) (num,den) ∧
     r = .Large ⟨neg,⟨num⟩,⟨den⟩⟩
 
-theorem numberRead {h : eval.heap.Heap} {x r}
-    (valid : ∃ q, NumberRep h x q ∧ Rational.Valid q) (call : h.rational x = ok r) :
+theorem numberReadExt {h hv : eval.heap.Heap} {x r} (ext : HeapExtends h hv)
+    (valid : ∃ q, NumberRep hv x q ∧ Rational.Valid q) (call : h.rational x = ok r) :
     NumberRead h x r := by
   obtain ⟨q,rep,good⟩ := valid
-  have eq := spec_at (rational_spec h rep) call
+  have eq := spec_at (rational_spec hv rep) (Replay.rx_rational ext call)
   subst q
   refine ⟨call,rationalRoom good,?_⟩
   rintro neg s n rfl
@@ -91,5 +91,14 @@ theorem numberRead {h : eval.heap.Heap} {x r}
       simp only [Replay.vec_push_ok_val push,List.length_append,List.length_singleton] <;> omega
   · cases Result.ok_injective body
     trivial
+
+theorem numberRead {h : eval.heap.Heap} {x r}
+    (valid : ∃ q, NumberRep h x q ∧ Rational.Valid q) (call : h.rational x = ok r) :
+    NumberRead h x r :=
+  numberReadExt (heapExtends_refl _) valid call
+
+def ProbeNumber (h : eval.heap.Heap) (i : Usize) (r : math.rationals.Rational) :=
+  Rational.Valid r ∧ ∃ c n, h.cells.val[i.val]? = some c ∧
+    (c = .Num n ∨ ∃ m, c = .Amount n m) ∧ NumberRead h n r
 
 end Lemma.Machine.GlobalBytes

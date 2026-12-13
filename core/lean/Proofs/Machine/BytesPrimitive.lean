@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.BytesPayload
+public import Proofs.Machine.BytesPrimitiveApply
 
 /-! The operand builder, including a rejected operand after a nonempty prefix.
 The three copy loops have the same generated body at their respective types. -/
@@ -13,6 +13,7 @@ namespace Lemma.Machine.GlobalBytes
 
 def OperandRead (h : eval.heap.Heap) (v : Usize) (o : Option primitives.Operand) :=
   eval.cells.operand_of h v = ok o ∧ ∃ c, h.cells.val[v.val]? = some c ∧
+  (∀ x, o = some x → OperandRoom x) ∧
   match c with
   | .Num x | .Amount x .Ratio => ∃ r, NumberRead h x r
   | .Amount x (.Dimension s) => ∃ r ds w, NumberRead h x r ∧ h.dims_of s = ok ds ∧
@@ -31,31 +32,41 @@ theorem operandRead {h v o nodes} (wf : WfHeap nodes h) (small : CellsSmall h)
   have valid := wf.inv.valid _ _ pos
   have size := small _ (List.mem_of_getElem? pos)
   refine ⟨c,pos,?_⟩
-  cases c <;> try trivial
+  cases c <;> try exact ⟨by cases Result.ok_injective call; simp [OperandRoom],True.intro⟩
   case Num =>
-    obtain ⟨r,get,-⟩ := (bind_eq_ok ..).mp call
-    exact ⟨r,numberRead valid get⟩
+    obtain ⟨r,get,call⟩ := (bind_eq_ok ..).mp call
+    cases Result.ok_injective call
+    have paid := numberRead valid get
+    exact ⟨by rintro x eq; cases eq; exact ⟨by simp,paid.2.1⟩,r,paid⟩
   case Amount x m =>
     cases m with
     | Ratio =>
-      obtain ⟨r,get,-⟩ := (bind_eq_ok ..).mp call
-      exact ⟨r,numberRead valid get⟩
+      obtain ⟨r,get,call⟩ := (bind_eq_ok ..).mp call
+      cases Result.ok_injective call
+      have paid := numberRead valid get
+      exact ⟨by rintro x eq; cases eq; exact ⟨by simp,paid.2.1⟩,r,paid⟩
     | Dimension s =>
       obtain ⟨r,get,call⟩ := (bind_eq_ok ..).mp call
       obtain ⟨ds,read,call⟩ := (bind_eq_ok ..).mp call
-      obtain ⟨w,copy,-⟩ := (bind_eq_ok ..).mp call
+      obtain ⟨w,copy,call⟩ := (bind_eq_ok ..).mp call
       obtain ⟨inside,eq⟩ := (range_of_eq_ok_iff h.dims s ds).mp read
       have le : ds.val.length ≤ 2^32 := by rw [eq,spanOf_length inside]; exact size
-      exact ⟨r,ds,w,numberRead valid get,read,copy,by have eq := spec_at (Lists.copy_dimension_spec ds) copy; exact eq,
-        copyPath le (by decide) copy⟩
+      cases Result.ok_injective call
+      have paid := numberRead valid get
+      have same := spec_at (Lists.copy_dimension_spec ds) copy
+      refine ⟨?_,r,ds,w,paid,read,copy,same,copyPath le (by decide) copy⟩
+      rintro x eq
+      cases eq
+      exact ⟨by simpa [same] using le,paid.2.1⟩
   case Text s =>
     obtain ⟨xs,read,call⟩ := (bind_eq_ok ..).mp call
-    obtain ⟨w,copy,-⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨w,copy,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨inside,eq⟩ := (range_of_eq_ok_iff h.words s xs).mp read
     have le : xs.val.length ≤ 2^32 := by
       rw [eq,spanOf_length inside]
       exact Nat.le_of_lt (show s.len.val < 2^32 from size)
-    exact ⟨xs,w,read,copy,by have eq := spec_at (kd_copy_words_spec xs) copy; exact eq,copyPath le (by decide) copy⟩
+    cases Result.ok_injective call
+    exact ⟨by simp [OperandRoom],xs,w,read,copy,by have eq := spec_at (kd_copy_words_spec xs) copy; exact eq,copyPath le (by decide) copy⟩
 
 abbrev OperandVec := alloc.vec.Vec primitives.Operand
 abbrev operandBody (h : eval.heap.Heap) (vs : Slice Usize) (z : RawCursor primitives.Operand) :=
@@ -72,16 +83,18 @@ def OperandEdge (h : eval.heap.Heap) (vs : Slice Usize) (z : RawCursor primitive
   else r = .done (some z.1)
 
 def OperandPath (h : eval.heap.Heap) (vs : Slice Usize) (out : Option OperandVec) :=
-  History (operandBody h vs) (OperandEdge h vs) (alloc.vec.Vec.new _,0#usize) out
+  History (operandBody h vs) (OperandEdge h vs) (alloc.vec.Vec.new _,0#usize) out ∧
+  ∀ v, out = some v → ∀ x ∈ v.val, OperandRoom x
 
 theorem operandPath {h vs out nodes} (wf : WfHeap nodes h) (small : CellsSmall h)
     (le : (vs : Slice Usize).val.length ≤ 2^30) (call : operands_of h vs = ok out) :
     OperandPath h vs out := by
-  refine (historyOfCall (fun z : RawCursor primitives.Operand =>
-    z.1.val.length = z.2.val ∧ z.2.val ≤ vs.val.length) (fun _ => True)
-    (work := OperandEdge h vs) call (by simp) ?_).1
-  rintro ⟨a,i⟩ ⟨len,cap⟩ r body
-  dsimp only at len cap
+  refine historyOfCall (fun z : RawCursor primitives.Operand =>
+    z.1.val.length = z.2.val ∧ z.2.val ≤ vs.val.length ∧ ∀ x ∈ z.1.val, OperandRoom x)
+    (fun y => ∀ v, y = some v → ∀ x ∈ v.val, OperandRoom x)
+    (work := OperandEdge h vs) call (by simp) ?_
+  rintro ⟨a,i⟩ ⟨len,cap,paid⟩ r body
+  dsimp only at len cap paid
   have room : GraphRoom a.val.length 112 := graphRoomWide (by unfold VecFits isizeMax; omega) (by decide)
   dsimp only [operandBody,operands_of_loop.body] at body
   dsimp only [OperandEdge]
@@ -93,18 +106,28 @@ theorem operandPath {h vs out nodes} (wf : WfHeap nodes h) (small : CellsSmall h
     have work := operandRead wf small read
     cases o with
     | none => exact ⟨⟨len,cap,room,v,none,QueryCanon.slice_index_eq_ok idx,work,
-        (Result.ok_injective body).symm⟩,by cases Result.ok_injective body; trivial⟩
+        (Result.ok_injective body).symm⟩,by cases Result.ok_injective body; simp⟩
     | some x =>
       obtain ⟨w,push,body⟩ := (bind_eq_ok ..).mp body
       obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
       cases Result.ok_injective body
       have next : j.val = i.val+1 := by simpa using (usize_add_eq_ok.mp inc).2
       refine ⟨⟨len,cap,room,v,_,QueryCanon.slice_index_eq_ok idx,work,w,j,push,next,rfl⟩,?_⟩
+      obtain ⟨-,c,-,good,-⟩ := work
       simp only [Replay.vec_push_ok_val push,List.length_append,List.length_singleton]
-      omega
+      refine ⟨by omega,by omega,?_⟩
+      intro t mem
+      rcases List.mem_append.mp mem with old | new
+      · exact paid t old
+      cases List.mem_singleton.mp new
+      exact good x rfl
   · cases Result.ok_injective body
     rw [ite_eq_right (by scalar_tac)]
-    exact ⟨⟨len,cap,room,rfl⟩,True.intro⟩
+    exact ⟨⟨len,cap,room,rfl⟩,by rintro v eq; cases eq; exact paid⟩
+
+theorem operandApply {h vs operands op a} (path : OperandPath h vs (some operands))
+    (call : primitives.apply op operands.deref = ok a) : ApplyWork op operands.deref a :=
+  applyWork (by simpa using path.2 operands rfl) call
 
 def OperandWrite (h : eval.heap.Heap) (x : primitives.Operand) (id : Usize) (hv : eval.heap.Heap) :=
   eval.cells.value_of_operand h x = ok (id,hv) ∧
@@ -168,7 +191,7 @@ def PrimitivePath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize) (op 
     (vs : Slice Usize) (o : eval.outcome.Outcome) (hv : eval.heap.Heap) :=
   prim_out ctx h f op vs = ok (some o,hv) ∧ ∃ operands a,
     operands_of h vs = ok (some operands) ∧ OperandPath h vs (some operands) ∧
-    primitives.apply op operands.deref = ok a ∧
+    applied_to h op vs = ok a ∧ ApplyWork op operands.deref a ∧
     match a with
     | .Undefined => False
     | .Done x => ∃ id, OperandWrite h x id hv ∧ o = .Val id
@@ -183,6 +206,7 @@ theorem primitivePath {ctx h f op vs o hv nodes} (word : Usize.max = 2^64-1)
   obtain ⟨⟨p,h1⟩,apply,call⟩ := (bind_eq_ok ..).mp call
   unfold apply_primitive at apply
   obtain ⟨a,run,apply⟩ := (bind_eq_ok ..).mp apply
+  have applied := run
   unfold applied_to at run
   obtain ⟨opt,build,run⟩ := (bind_eq_ok ..).mp run
   cases opt with
@@ -191,7 +215,8 @@ theorem primitivePath {ctx h f op vs o hv nodes} (word : Usize.max = 2^64-1)
     cases Result.ok_injective apply
     cases Result.ok_injective call
   | some operands =>
-    refine ⟨operands,a,build,operandPath wf small le build,run,?_⟩
+    have path := operandPath wf small le build
+    refine ⟨operands,a,build,path,applied,operandApply path run,?_⟩
     cases a with
     | Undefined =>
       cases Result.ok_injective apply

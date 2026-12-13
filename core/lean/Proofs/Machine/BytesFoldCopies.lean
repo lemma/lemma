@@ -47,12 +47,13 @@ def FoldVisit (h : eval.heap.Heap) (op : ir.syntax.Op) (acc : Usize) (vs : Slice
     (z : Option primitives.Operand × Usize) :=
   z.2.val ≤ vs.val.length ∧ (z.2.val < vs.val.length →
     ∃ v, vs.index_usize z.2 = ok v ∧ match z.1 with
-    | none => ∃ pair out, eval.copies.two_ids acc v = ok pair ∧ pair.val = [acc,v] ∧
-        GraphRoom pair.val.length idBytes ∧ eval.outcomes.operands_of h pair.deref = ok out ∧
-        OperandPath h pair.deref out
+    | none => ∃ pair operands a, eval.copies.two_ids acc v = ok pair ∧ pair.val = [acc,v] ∧
+        GraphRoom pair.val.length idBytes ∧ eval.outcomes.operands_of h pair.deref = ok (some operands) ∧
+        OperandPath h pair.deref (some operands) ∧ eval.outcomes.applied_to h op pair.deref = ok a ∧
+        ApplyWork op operands.deref a
     | some m => ∃ y a, OperandRead h v (some y) ∧ CopyWork m ∧
         fold_step h op m v = ok a ∧
-        primitives.apply op (Array.to_slice (Array.make 2#usize [m,y])) = ok a)
+        ApplyWork op (Array.to_slice (Array.make 2#usize [m,y])) a)
 
 def FoldCopies (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize) (op : ir.syntax.Op)
     (acc : Usize) (vs : Slice Usize) (o : eval.outcome.Outcome) (hv : eval.heap.Heap) :=
@@ -80,11 +81,15 @@ theorem foldCopies {ctx h f op acc vs o hv nodes} (wf : WfHeap nodes h) (small :
     | none =>
       obtain ⟨v,read,call⟩ := (bind_eq_ok ..).mp call
       obtain ⟨pair,make,call⟩ := (bind_eq_ok ..).mp call
+      have applied := call
       unfold eval.outcomes.applied_to at call
-      obtain ⟨out,build,-⟩ := (bind_eq_ok ..).mp call
+      obtain ⟨out,build,run⟩ := (bind_eq_ok ..).mp call
+      obtain _ | operands := out
+      · cases Result.ok_injective run; exact (defined rfl).elim
       have two := spec_at (Lists.lb_two_ids acc v) make
-      exact ⟨v,read,pair,out,make,two,rawRoom (by simp [two]) (by decide),build,
-        operandPath wf small (by simp [two]) build⟩
+      have path := operandPath wf small (by simp [two]) build
+      exact ⟨v,read,pair,operands,ap,make,two,rawRoom (by simp [two]) (by decide),build,
+        path,applied,operandApply path run⟩
     | some m =>
       obtain ⟨v,read,step⟩ := (bind_eq_ok ..).mp call
       have run := step
@@ -94,7 +99,19 @@ theorem foldCopies {ctx h f op acc vs o hv nodes} (wf : WfHeap nodes h) (small :
       · cases Result.ok_injective run; exact (defined rfl).elim
       have copy := copyWork (inv.2 m rfl).1 (inv.2 m rfl).2
       simp only [copy.1,lift,bind_ok] at run
-      exact ⟨v,read,y,ap,operandRead wf small get,copy,step,run⟩
+      have paid := operandRead wf small get
+      refine ⟨v,read,y,ap,paid,copy,step,applyWork ?_ run⟩
+      change ∀ x ∈ [m,y], OperandRoom x
+      obtain ⟨-,c,-,good,-⟩ := paid
+      obtain ⟨valid,keys⟩ := inv.2 m rfl
+      obtain ⟨-,-,-,-,cap,-⟩ := F1.operandOf_toValue valid keys
+      intro x mem
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+      rcases mem with rfl | rfl
+      · refine ⟨cap,?_⟩
+        have sc := valid.1
+        cases eq : x.sc <;> rw [eq] at sc <;> first | exact True.intro | exact rationalRoom sc
+      exact good x rfl
   unfold Lists.FoldTrace at trace
   unfold FoldCopies
   generalize (none,0#usize) = start at trace ⊢

@@ -53,16 +53,19 @@ theorem namePath {fs : Slice eval.request.ReqFactor} {v w} (le : fs.val.length �
     exact room
 
 def AmountValues (ctx : eval.context.Ctx) (fs : Slice eval.request.ReqFactor) (os : OutcomeVec)
-    (vs : alloc.vec.Vec Usize) :=
+    (vs : alloc.vec.Vec Usize) (h : eval.heap.Heap) (f : Usize) (n : math.rationals.Rational)
+    (exps : Slice I64) (reads : ReadVec) (s : eval.outcome.Stepped) (hv : eval.heap.Heap) :=
   ValuePath os.deref vs ∧ ∃ pairs dim tail,
     measure_exponents fs = ok pairs ∧
     CountedPushPath (measureBody fs) fs.val.length 16 (alloc.vec.Vec.new _) pairs ∧
     ctx.factors_dimension_narrow pairs.deref = ok dim ∧ NarrowPath ctx pairs.deref dim ∧
     eval.copies.copy_tail vs.deref fs.len = ok tail ∧ tail.val = vs.val.drop fs.val.length ∧
-    GraphRoom tail.val.length idBytes
+    GraphRoom tail.val.length idBytes ∧ ∃ o, s = .Done reads o ∧
+      SuppliedOutPath ctx h f n exps dim.deref tail.deref o hv
 
 def AmountSizes (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
-    (fs : Slice eval.request.ReqFactor) (v : ReadVec) (os : OutcomeVec) (s : eval.outcome.Stepped) :=
+    (fs : Slice eval.request.ReqFactor) (v : ReadVec) (os : OutcomeVec) (s : eval.outcome.Stepped)
+    (f : Usize) (n : math.rationals.Rational) (hv : eval.heap.Heap) :=
   ∃ names exps ps h1 g,
     amount_sizes_loop0 fs (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize = ok (names,exps) ∧
     NamePath fs names exps ∧ eval.units.size_places ctx h names.deref os.deref = ok (ps,h1) ∧
@@ -75,7 +78,7 @@ def AmountSizes (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.
       amount_sizes_loop2 extra os 0#usize = ok all ∧
       CountedPushPath (unitOutcomeBody extra) extra.val.length outcomeBytes os all ∧
       eval.outcomes.strict h1 all.deref = ok (strict,h2) ∧ StrictSources h1 all.deref strict h2 ∧
-      ∀ vs, strict = .Values vs → AmountValues ctx fs all vs
+      ∀ vs, strict = .Values vs → AmountValues ctx fs all vs h2 f n exps.deref w s hv
 
 theorem amountSizes {ctx h m sup n fs v os s hv} (env : DimensionEnv ctx)
     (size : (fs : Slice eval.request.ReqFactor).val.length ≤ 2^28)
@@ -83,8 +86,8 @@ theorem amountSizes {ctx h m sup n fs v os s hv} (env : DimensionEnv ctx)
     (total : (v : ReadVec).val.length + fs.val.length ≤ 2^32)
     (word : Usize.max = 2^64-1) (wf : WfHeap ctx.program.exprs.nodes.val h)
     (post : WfHeap ctx.program.exprs.nodes.val hv) (small : CellsSmall hv) (limit : hv.cells.val.length ≤ visitCells)
-    (call : amount_sizes ctx h m sup n fs ⟨v,os⟩ = ok (s,hv)) :
-    AmountSizes ctx h m fs v os s := by
+    (valid : Rational.Valid n) (call : amount_sizes ctx h m sup n fs ⟨v,os⟩ = ok (s,hv)) :
+    AmountSizes ctx h m fs v os s sup.frame n hv := by
   unfold amount_sizes at call
   obtain ⟨⟨ns,exps⟩,make,call⟩ := (bind_eq_ok ..).mp call
   have names := namePath size make
@@ -117,12 +120,22 @@ theorem amountSizes {ctx h m sup n fs v os s hv} (env : DimensionEnv ctx)
     simp only [Std.uncurry_apply_pair] at call
     obtain ⟨pairs,measure,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨dim,narrow,call⟩ := (bind_eq_ok ..).mp call
-    obtain ⟨tail,copy,-⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨tail,copy,call⟩ := (bind_eq_ok ..).mp call
     have suffix := spec_at (ga_copy_tail vs.deref fs.len (by simp; omega)) copy
     simp only [deref_val,Slice.len_val] at suffix
     have measured := measurePairs size measure
     have le : pairs.deref.val.length ≤ 2^28 := by simpa [measured.2.1] using size
-    exact ⟨values,pairs,dim,tail,measure,measured,narrow,narrowPath env le narrow,copy,suffix,
-      rawRoom (by rw [suffix,List.length_drop]; omega) (by decide)⟩
+    have bound : tail.val.length ≤ 2^30 := by rw [suffix,List.length_drop]; omega
+    obtain ⟨⟨out,h3⟩,finish,call⟩ := (bind_eq_ok ..).mp call
+    obtain _ | o := out
+    · simp at call
+    cases Result.ok_injective call
+    have same := s1_strict_values_heap test
+    subst h2
+    have pathDim := narrowPath env le narrow
+    exact ⟨values,pairs,dim,tail,measure,measured,narrow,pathDim,copy,suffix,
+      rawRoom bound (by decide),o,rfl,suppliedOutPath (sizeLight wf build) post
+        (limit.trans (by decide)) (visitBytes post small (by omega)) valid (narrowLength pathDim)
+        (by simpa using bound) finish⟩
 
 end Lemma.Machine.GlobalBytes

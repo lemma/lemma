@@ -1,6 +1,6 @@
 module
 public import Proofs.Machine.BytesSources
-public import Proofs.Machine.BytesDimension
+public import Proofs.Machine.BytesUnitExit
 public import Proofs.Steps.GivenAmountLoops
 public import Proofs.Steps.GrowWalk
 
@@ -159,15 +159,18 @@ theorem valuePath {h os vs hv} (size : (os : Slice eval.outcome.Outcome).val.len
   cases opt <;> simp [Std.uncurry_apply_pair] at call
 
 def UnitFinish (ctx : eval.context.Ctx) (h : eval.heap.Heap) (me : Narrow)
-    (all : alloc.vec.Vec eval.outcome.Outcome) (n : Usize) :=
+    (all : alloc.vec.Vec eval.outcome.Outcome) (n f : Usize) (exps : Slice I64)
+    (reads : alloc.vec.Vec eval.outcome.Place) (s : eval.outcome.Stepped) (finalHeap : eval.heap.Heap) :=
   ∃ result hv, eval.outcomes.strict h all.deref = ok (result,hv) ∧ StrictSources h all.deref result hv ∧
     ∀ vs, result = .Values vs → ValuePath all.deref vs ∧ ∃ dim tail,
       ctx.factors_dimension_narrow me.deref = ok dim ∧ NarrowPath ctx me.deref dim ∧
       eval.copies.copy_tail vs.deref n = ok tail ∧ tail.val = vs.val.drop n.val ∧
-      GraphRoom tail.val.length idBytes
+      GraphRoom tail.val.length idBytes ∧ ∃ o, s = .Done reads o ∧
+        UnitOutPath ctx hv f exps dim.deref tail.deref o finalHeap
 
 def UnitRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
-    (p : eval.outcome.Place) (fs : Slice ir.program.Factor) (s : eval.outcome.Stepped) :=
+    (p : eval.outcome.Place) (fs : Slice ir.program.Factor) (s : eval.outcome.Stepped)
+    (finalHeap : eval.heap.Heap) :=
   ∃ e n x me ps g,
     eval.steps.step_unit_loop0 fs (alloc.vec.Vec.new _) (alloc.vec.Vec.new _)
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize = ok (e,n,x,me) ∧
@@ -187,13 +190,13 @@ def UnitRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
         CountedPushPath (unitReadBody sizes) sizes.val.length placeBytes ps reads ∧
         eval.steps.step_unit_loop2 extra os 0#usize = ok all ∧
         CountedPushPath (unitOutcomeBody extra) extra.val.length outcomeBytes os all ∧
-        UnitFinish ctx hv me all fs.len
+        UnitFinish ctx hv me all fs.len p.frame x.deref reads s finalHeap
 
 theorem unitRaw {ctx h m p fs s hv} (env : DimensionEnv ctx)
     (size : (fs : Slice ir.program.Factor).val.length ≤ 2^28)
     {nodes} (word : Usize.max = 2^64-1) (wf : WfHeap nodes h)
     (post : ∀ v o, s = eval.outcome.Stepped.Done v o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56 ∧ HeapBytes hv)
-    (call : eval.steps.step_unit ctx h m p fs = ok (s,hv)) : UnitRaw ctx h m p fs s := by
+    (call : eval.steps.step_unit ctx h m p fs = ok (s,hv)) : UnitRaw ctx h m p fs s hv := by
   unfold eval.steps.step_unit at call
   obtain ⟨⟨e,n,x,me⟩,start,call⟩ := (bind_eq_ok ..).mp call
   have factors := factorPath size start
@@ -246,10 +249,19 @@ theorem unitRaw {ctx h m p fs s hv} (env : DimensionEnv ctx)
       have full : vs.val.length = all.val.length := by simpa using values.2.1
       simp only [Std.uncurry_apply_pair] at call
       obtain ⟨dim,narrow,call⟩ := (bind_eq_ok ..).mp call
-      obtain ⟨tail,copy,-⟩ := (bind_eq_ok ..).mp call
+      obtain ⟨tail,copy,call⟩ := (bind_eq_ok ..).mp call
       have suffix := spec_at (ga_copy_tail vs.deref fs.len (by simp; omega)) copy
       simp only [deref_val,Slice.len_val] at suffix
+      have bound : tail.val.length ≤ 2^30 := by rw [suffix,List.length_drop]; omega
+      obtain ⟨⟨out,h3⟩,finish,call⟩ := (bind_eq_ok ..).mp call
+      obtain _ | o := out
+      · simp at call
+      cases Result.ok_injective call
+      obtain ⟨wf',limit,bytes⟩ := post _ _ rfl
+      have eq := s1_strict_values_heap test
+      subst h2
       exact ⟨values,dim,tail,narrow,narrowPath env (by simpa [width] using size) narrow,copy,
-        suffix,rawRoom (by rw [suffix,List.length_drop]; omega) (by decide)⟩
+        suffix,rawRoom bound (by decide),o,rfl,unitOutPath (sizeLight wf build) wf' limit bytes
+          (by simpa using bound) finish⟩
 
 end Lemma.Machine.GlobalBytes

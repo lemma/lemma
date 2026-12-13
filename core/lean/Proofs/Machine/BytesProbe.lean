@@ -11,10 +11,6 @@ open Lemma.eval.orders Lemma.eval.keyed
 
 namespace Lemma.Machine.GlobalBytes
 
-def ProbeNumber (h : eval.heap.Heap) (i : Usize) (r : math.rationals.Rational) :=
-  Rational.Valid r ∧ ∃ c n, h.cells.val[i.val]? = some c ∧
-    (c = .Num n ∨ ∃ m, c = .Amount n m) ∧ NumberRead h n r
-
 theorem probeNumber {nodes h i ratio r} (wf : WfHeap nodes h)
     (call : number_of h i ratio = ok (some r)) : ProbeNumber h i r := by
   unfold number_of at call

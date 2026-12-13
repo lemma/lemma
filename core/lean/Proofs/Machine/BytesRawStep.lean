@@ -29,7 +29,7 @@ def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
   | .Text t => ∃ v, DraftCall h (.Text t.deref) v hv ∧ s = .Done (alloc.vec.Vec.new _) (.Val v)
   | .List es _ => LiteralList h p es.deref s hv
   | .Apply f n args => ApplicationRaw h p f n args.deref s hv
-  | .Unit fs => UnitRaw ctx h m p fs.deref s
+  | .Unit fs => UnitRaw ctx h m p fs.deref s hv
   | .Choose d bs _ => ChooseRaw h m p d bs.deref s
   | .Prim op es => RawOperands h m p.frame es.deref ∧ ValueFinish h m p.frame es.deref
       (fun ps vs => ∃ o, PrimitivePath ctx h p.frame op vs.deref o hv ∧ s = .Done ps o)

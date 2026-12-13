@@ -13,6 +13,20 @@ open Lemma.Link.HeapSpec Lemma.Ir.AbsStep
 
 namespace Lemma.Link.QueryAStep
 
+/-- An end reads its operand and at most the pending place of the selected thunk. -/
+theorem end_read_tail (first : Bool) {c : Ctx} {M : Memo} {Φ : Ir.Frame} {l : Expr} {rs o}
+    (hs : Step c M ⟨Φ, Lists.endExpr first l⟩ rs o) :
+    ∃ tl, rs = ⟨Φ, l⟩ :: tl ∧ tl.length ≤ 1 := by
+  rcases Lists.end_step_inv first hs with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl, _⟩ |
+    ⟨_, _, _, rt, _, _, _, hf, rfl⟩
+  · exact ⟨[], rfl, by simp⟩
+  · exact ⟨[], rfl, by simp⟩
+  · exact ⟨rt, rfl, Lists.forces_len_le hf⟩
+
+/-- A map step reads exactly its operand. -/
+theorem map_read_eq {c : Ctx} {M : Memo} {Φ : Ir.Frame} {l b : Expr} {rs o}
+    (hs : Step c M ⟨Φ, .map l b⟩ rs o) : rs = [⟨Φ, l⟩] := by cases hs <;> rfl
+
 def directMode (n : ir.program.Node) : Option eval.query.astep.Mode :=
   match n with
   | .Project .. => some .Pass
@@ -24,7 +38,10 @@ theorem directMode_of_search {n m} (h : searchNode n = some m) : directMode n = 
 def OperandLimit (h : eval.heap.Heap) (rr : eval.query.astep.ReadReps) : ir.program.Node → Prop
   | .And es | .Or es => es.val.length ≤ 2^28 ∧ h.cells.val.length + es.val.length + 1 ≤ 2^55 ∧
       ∃ nodes gs R, WfHeap nodes h ∧ ReadRepsRep nodes h rr gs R
+  | .Unique .. | .Index .. | .Lookup .. => h.cells.val.length ≤ 2^55 ∧
+      ∃ nodes gs R, ReadRepsRep nodes h rr gs R
   | .Prim .. | .Range .. | .Lower .. | .Upper .. | .Member .. | .Violate .. | .SizeOf .. => False
+  | .First .. | .Last .. | .Map .. | .Filter .. | .Sort .. | .Find .. | .Any .. | .All .. | .Sum .. | .Product .. => False
   | _ => True
 
 /-- The step producer returns every occurrence before the depth test.
@@ -69,6 +86,24 @@ inductive Dispatch (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
       FoldPrem stepAtAll A LL w ctx heap depths limit rr gs R p π parts cost lim →
       gs.length = count →
       heap.cells.val.length + foldGrowth R π parts (foldEnv ctx heap w R gs π parts cost) ≤ budget →
+      Dispatch ctx heap depths limit rr p count budget
+  | body {w A LL gs R Φ x l e lI L lim bill sz} :
+      eval.query.astep.is_element ctx heap p = ok false →
+      AStepEnv w A LL ctx heap depths limit rr gs R →
+      PlaceRep ctx.program.exprs.nodes.val heap p ⟨Φ,x⟩ →
+      Expr.bodyOp? x = some (l,e) → ExprRep ctx.program.exprs.nodes.val (lI : Usize).val l →
+      (∃ n, ctx.program.exprs.nodes.val[p.expr.val]? = some n ∧ bodyNode n = some lI) →
+      BodyRest w A LL ctx heap limit rr gs R p lI Φ x l e (alloc.vec.Vec.new _) L lim bill sz →
+      gs.length = count → heap.cells.val.length + bill ≤ budget →
+      Dispatch ctx heap depths limit rr p count budget
+  | ends {w A LL gs R Φ first l lI L lim} :
+      eval.query.astep.is_element ctx heap p = ok false →
+      AStepEnv w A LL ctx heap depths limit rr gs R →
+      ctx.program.exprs.nodes.val[p.expr.val]? = some (if first then .First lI else .Last lI) →
+      PlaceRep ctx.program.exprs.nodes.val heap {p with expr := lI} ⟨Φ,l⟩ →
+      EndRest w ctx heap limit rr gs R p Φ first l (alloc.vec.Vec.new _) L lim →
+      gs.length = count → heap.cells.val.length + (L.T * (L.Cost + 5) +
+        2 * QueryLists.opLists gs R ⟨Φ,l⟩) ≤ budget →
       Dispatch ctx heap depths limit rr p count budget
   | operator {n} : eval.query.astep.is_element ctx heap p = ok false →
       ctx.program.exprs.nodes.val[p.expr.val]? = some n → directMode n = none → OperandLimit heap rr n →

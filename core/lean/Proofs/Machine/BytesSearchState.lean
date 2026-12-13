@@ -82,8 +82,9 @@ theorem SearchSchedule.bounds {L : LoopEnv} {paid : Nat → Nat} (schedule : Sea
 
 variable {P : Program} {A : Annotations} {N : Nat} {L : LoopEnv} {paid : Nat → Nat}
 
-theorem searchBuffers (plan : P.queryRoom A N ≤ roomCap)
-    (state : LState) (inv : LoopInvAt L paid state) (schedule : SearchSchedule L paid)
+theorem searchBuffersBound (plan : P.queryRoom A N ≤ roomCap)
+    (state : LState) (inv : LoopInvAt L paid state) (mono : Monotone paid)
+    (tree : L.T ≤ 2 ^ 56)
     (wit : WitBound L) (dom : DoneDom L)
     (fixed : L.fixedR.length ≤ 1) (fixed' : L.fixedL.length ≤ 1)
     (places : L.ps.length ≤ Pid P A N)
@@ -91,7 +92,6 @@ theorem searchBuffers (plan : P.queryRoom A N ≤ roomCap)
     SearchBuffers L state := by
   obtain ⟨heap,depths,memo,choices,g,missing,seen,searching⟩ := state
   obtain ⟨-,wf,small,-,live,final,mark⟩ := inv
-  obtain ⟨mono,visits⟩ := schedule.bounds
   have limit (i : Nat) (hi : i ≤ L.T) (grow : Grow L.nodes L.Ob (paid i) L.heap0 heap) :
       heap.cells.val.length ≤ Hcells P A N :=
     (grow_len_unheld (grow_mono_c grow (mono hi))).trans budget
@@ -107,7 +107,6 @@ theorem searchBuffers (plan : P.queryRoom A N ≤ roomCap)
   simp only [bCell,bRecord,roomCap] at hc hp plan
   have count : L.fixedR.length + L.D ≤ 2 ^ 56 := by omega
   have count' : L.fixedL.length + L.D ≤ 2 ^ 56 := by omega
-  have tree : L.T ≤ 2 ^ 56 := by omega
   have acc : RepRoom g.rep ∧ SeenRoom g.reads g.seen ∧ SeenRoom missing seen := by
     cases searching with
     | false =>
@@ -131,5 +130,17 @@ theorem searchBuffers (plan : P.queryRoom A N ≤ roomCap)
     VecFits.mono frames (t.le.trans len) (by decide),VecFits.mono pool ?_ le_rfl⟩
   rw [cf,flatten_len_eq fr]
   exact pool_le_tree reach (fr.length_eq.symm.le.trans len)
+
+theorem searchBuffers (plan : P.queryRoom A N ≤ roomCap)
+    (state : LState) (inv : LoopInvAt L paid state) (schedule : SearchSchedule L paid)
+    (wit : WitBound L) (dom : DoneDom L)
+    (fixed : L.fixedR.length ≤ 1) (fixed' : L.fixedL.length ≤ 1)
+    (places : L.ps.length ≤ Pid P A N)
+    (budget : L.heap0.cells.val.length + paid L.T + unheld L.nodes L.heap0 L.Ob ≤ Hcells P A N) :
+    SearchBuffers L state := by
+  obtain ⟨mono,visits⟩ := schedule.bounds
+  have := (RoomCount.queryRoom_terms P A N).1
+  simp only [bCell,roomCap] at this plan
+  exact searchBuffersBound plan state inv mono (by omega) wit dom fixed fixed' places budget
 
 end Lemma.Machine

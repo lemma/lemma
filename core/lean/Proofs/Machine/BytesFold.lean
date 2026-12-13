@@ -28,11 +28,11 @@ theorem freshGathered (word : Usize.max = 2^64-1) {g} (call : Gathered.new = ok 
   exact ⟨⟨kept,kept,kept⟩,graphRoom (by change VecFits 0 placeBytes; unfold VecFits; decide)
     (by decide),t,init,path⟩
 
-theorem searchSuccess {look p mode h dt g hv dv v}
-    (path : SearchRun look p mode h dt (.Ok g,hv,dv,v)) :
+theorem prefixSuccess {seed look p mode h dt g hv dv v}
+    (path : PrefixRun seed look p mode h dt (.Ok g,hv,dv,v)) :
     v = freshMore ∧ WfHeap look.ctx.program.exprs.nodes.val hv ∧
     hv.cells.val.length ≤ 2^55 ∧ HeapExtends h hv ∧
-    GatherBound look.ctx.program.exprs.nodes.val hv g (2^55) := by
+    GatherBound look.ctx.program.exprs.nodes.val hv g (seed.val.length + 2^55) := by
   obtain ⟨L,paid,y,miss,rfl,nodes,limit,dom,fixed,⟨m,c,t,trace,room⟩,exit⟩ := path
   rcases exit with ⟨-,eq,same⟩ | ⟨q,-,eq,-⟩
   · cases eq
@@ -43,11 +43,19 @@ theorem searchSuccess {look p mode h dt g hv dv v}
       obtain ⟨fs,qs,o,hv,hk,-,hq⟩ := (read ρ).mp mem
       exact dom fs qs o hv.1 hk ρ hq
     have len := hg.2.1.2.1.length_le_of_subset sub
-    simp only [fixed,List.map_nil,List.nil_append] at len
+    rw [List.length_append,List.length_map,← fixed.2.1.length_eq,← fixed.1] at len
+    have cap := len.trans (Nat.add_le_add_left limit _)
     rw [← nodes]
     exact ⟨same,wf,room.buffers.cells,ext,⟨a,hg.1⟩,made.1,
-      hg.2.1.1.length_eq.le.trans (len.trans limit),(seenRep_entries hg.2.1).trans (len.trans limit)⟩
+      hg.2.1.1.length_eq.le.trans cap,(seenRep_entries hg.2.1).trans cap⟩
   · cases eq
+
+theorem searchSuccess {look p mode h dt g hv dv v}
+    (path : SearchRun look p mode h dt (.Ok g,hv,dv,v)) :
+    v = freshMore ∧ WfHeap look.ctx.program.exprs.nodes.val hv ∧
+    hv.cells.val.length ≤ 2^55 ∧ HeapExtends h hv ∧
+    GatherBound look.ctx.program.exprs.nodes.val hv g (2^55) := by
+  simpa only [show noFixed.val.length = 0 from rfl,Nat.zero_add] using prefixSuccess path
 
 theorem GatherBound.extend {nodes h g n hv} (bound : GatherBound nodes h g n)
     (ext : HeapExtends h hv) : GatherBound nodes hv g n := by
@@ -75,16 +83,16 @@ inductive FoldReads (ops : ReadVec) (start : Gathered) : Gathered → Usize → 
       ops.val[i.val]? = some p → x.read p = ok y → GatherPoint y →
       FoldReads ops start y j
 
-theorem foldReads (word : Usize.max = 2^64-1) {nodes} {h : eval.heap.Heap} {g} {ops : ReadVec} {y}
-    (cells : h.cells.val.length ≤ 2^55) (bound : GatherBound nodes h g 0)
-    (len : ops.val.length ≤ 2^28) (call : strict_fold_loop1 ops g 0#usize = ok y) :
+theorem foldReads (word : Usize.max = 2^64-1) {nodes n} {h : eval.heap.Heap} {g} {ops : ReadVec} {y}
+    (cells : h.cells.val.length ≤ 2^55) (bound : GatherBound nodes h g n)
+    (len : n + ops.val.length ≤ 2^55) (call : strict_fold_loop1 ops g 0#usize = ok y) :
     ∃ i : Usize, i.val = ops.val.length ∧ FoldReads ops g y i ∧ GatherPoint y := by
   unfold strict_fold_loop1 at call
   refine QueryCanon.loop_ok_inv
-    (fun z : Gathered × Usize => FoldReads ops g z.1 z.2 ∧ GatherBound nodes h z.1 z.2.val ∧
+    (fun z : Gathered × Usize => FoldReads ops g z.1 z.2 ∧ GatherBound nodes h z.1 (n + z.2.val) ∧
       z.2.val ≤ ops.val.length)
     (fun u => ∃ i : Usize, i.val = ops.val.length ∧ FoldReads ops g u i ∧ GatherPoint u) ?_
-    ⟨.startAt (bound.point word cells (by decide)),by simpa using bound,by simp⟩ call
+    ⟨.startAt (bound.point word cells (by unfold graphLimit; omega)),by simpa using bound,by simp⟩ call
   rintro ⟨x,i⟩ ⟨prior,b,le⟩ out body
   change strict_fold_loop1.body ops x i = ok out at body
   have edge := body
@@ -101,7 +109,7 @@ theorem foldReads (word : Usize.max = 2^64-1) {nodes} {h : eval.heap.Heap} {g} {
     have step : j.val = i.val + 1 := by simpa using hk
     have next := b.read read
     exact ⟨.read prior edge ((vec_index_usize_eq_ok_iff ..).mp get) read
-      (next.point word cells (by unfold graphLimit; omega)),step.symm ▸ next,by dsimp only; omega⟩
+      (next.point word cells (by unfold graphLimit; omega)),by simpa only [step,Nat.add_assoc] using next,by dsimp only; omega⟩
   · cases Result.ok_injective body
     exact ⟨i,by scalar_tac,prior,b.point word cells (by unfold graphLimit; omega)⟩
 
@@ -293,7 +301,7 @@ theorem foldRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomCap)
         obtain ⟨z,reads,call⟩ := (bind_eq_ok ..).mp call
         cases Result.ok_injective call
         obtain ⟨i,len,path,last⟩ := foldReads word small bound
-          (operands.length_eq.le.trans (foldLength F)) reads
+          (by have := operands.length_eq.le.trans (foldLength F); omega) reads
         exact ⟨y,history,point,z,by rw [ite_eq_left any]; exact ⟨reads,i,len,path⟩,last,rfl⟩
       · rename_i any
         cases Result.ok_injective call

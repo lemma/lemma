@@ -1,6 +1,7 @@
 module
 public import Proofs.Query.RoomLedgerStepOwn
 public import Proofs.Query.QueryAStepOther
+public import Proofs.Query.QueryAStepEw
 
 /-! Own-read origins for the output of the translated abstract step. -/
 
@@ -92,7 +93,8 @@ theorem given_own_miss {w : World} {A : Annotations} {L : Limits}
     exact (spec_ok _).mpr (by intro q eq; cases eq)
 
 theorem dispatch_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : Nat}
-    {Cr Cost Dx Ck Db : Place → Nat} (dx : dxOf w Cr Cost Db = Dx) {heap depths limit rr gs R p π LL S}
+    {Cr Cost Dx Ck Db : Place → Nat} (dx : dxOf w Cr Cost Db = Dx)
+    (rest : OtherPrem ctx w A N Dx) {heap depths limit rr gs R p π LL S}
     {more : alloc.vec.Vec eval.outcome.Place}
     (E : AStepEnv w A LL ctx heap depths limit rr gs R)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p π)
@@ -143,6 +145,43 @@ theorem dispatch_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : 
         ⟨E.H,E.hann,E.hC,E.hWf,E.hR,E.hδ,E.hn,E.hcs,E.hD,E.hrr,E.hlimit,B.hfo,B.hsz,hp,
           trivial,B.hfits,B.hx,E.hA,E.hg,reached_good hre,qWorld_rowsFixed E.hW,B.hcost,
           B.hCost,B.hCostN,B.hroomL,B.hLim,B.hroom⟩ rfl (by omega)
+    by_cases body : ∃ l e, π.expr.bodyOp? = some (l,e)
+    · obtain ⟨Φ,x⟩ := π
+      obtain ⟨l,e,op⟩ := body
+      change x.bodyOp? = some (l,e) at op
+      obtain ⟨n,lI,slot,node,hl⟩ := bodyNode_of_expr hp.2 op
+      have actual : OtherRule x ∧ drAS w Cr Cost Dx Ck ⟨Φ,x⟩ = Dx ⟨Φ,x⟩ := by
+        cases x <;> first | exact ⟨trivial,rfl⟩ | cases op
+      rw [actual.2] at cells cap
+      have prem := rest LL heap depths limit rr gs R p ⟨Φ,x⟩ (alloc.vec.Vec.new _)
+        actual.1 ne hre E dem hp cells (by simp; omega)
+      have found : ∃ L lim bill sz, BodyRest w A LL ctx heap limit rr gs R p lI Φ x l e
+          (alloc.vec.Vec.new _) L lim bill sz ∧ bill ≤ Dx ⟨Φ,x⟩ := by
+        cases x <;> simp only [Expr.bodyOp?,reduceCtorEq,Option.some.injEq,Prod.mk.injEq] at op <;>
+          obtain ⟨rfl,rfl⟩ := op <;> exact prem lI hl
+      obtain ⟨L,lim,bill,sz,B,le⟩ := found
+      exact .body hb E hp op hl ⟨n,slot,node⟩ B rfl (by omega)
+    by_cases ends : ∃ first l, π.expr = QueryLists.endX first l
+    · obtain ⟨Φ,x⟩ := π
+      obtain ⟨first,l,eq⟩ := ends
+      change x = _ at eq
+      subst x
+      have actual : OtherRule (QueryLists.endX first l) ∧
+          drAS w Cr Cost Dx Ck ⟨Φ,QueryLists.endX first l⟩ = Dx ⟨Φ,QueryLists.endX first l⟩ := by
+        cases first <;> exact ⟨trivial,rfl⟩
+      rw [actual.2] at cells cap
+      have prem := rest LL heap depths limit rr gs R p ⟨Φ,QueryLists.endX first l⟩
+        (alloc.vec.Vec.new _) actual.1 ne hre E dem hp cells (by simp; omega)
+      have found : ∃ L lim, EndRest w ctx heap limit rr gs R p Φ first l (alloc.vec.Vec.new _) L lim ∧
+          L.T * (L.Cost + 5) + 2 * QueryLists.opLists gs R ⟨Φ,l⟩ ≤ Dx ⟨Φ,QueryLists.endX first l⟩ := by
+        cases first <;> exact prem
+      obtain ⟨L,lim,B,le⟩ := found
+      have src : ∃ i, ctx.program.exprs.nodes.val[p.expr.val]? =
+          some (if first then .First i else .Last i) ∧ ExprRep ctx.program.exprs.nodes.val i.val l := by
+        cases first <;> cases hp.2 <;> exact ⟨_,by assumption,by assumption⟩
+      obtain ⟨i,slot,hl⟩ := src
+      have rho : PlaceRep ctx.program.exprs.nodes.val heap {p with expr := i} ⟨Φ,l⟩ := ⟨hp.1,hl⟩
+      exact .ends hb E slot rho B rfl (by omega)
     by_cases ordinary : Searched π.expr ∧ (∀ es, π.expr ≠ .and es ∧ π.expr ≠ .or es)
     · obtain ⟨hk,ao⟩ := ordinary
       have cost : ∃ cr k, SearchStatic w π cr k ∧
@@ -187,6 +226,9 @@ theorem dispatch_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : 
       have expr := hp.2
       have max := QueryLists.room_cells hplan
       cases expr with
+      | unique slot | index slot | lookup slot =>
+        change ledgerB w A N ≤ 2^55 at max
+        exact .operator hb slot rfl ⟨by omega,_,_,_,E.hrr⟩
       | and slot ids | or slot ids =>
         refine .operator hb slot rfl ?_
         have len := (forall₂_ids ids).length_eq
@@ -197,11 +239,12 @@ theorem dispatch_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : 
         simp [Expr.parts] at known count
         specialize count known
         exact ⟨by omega,by omega,_,_,_,E.hw,E.hrr⟩
-      | _ => first | exact False.elim (folded trivial) | (exact .operator hb (by assumption) rfl (by trivial)) |
-          exact False.elim (ordinary ⟨trivial,by simp⟩)
+      | _ => first | exact False.elim (folded trivial) |
+          exact False.elim (ordinary ⟨trivial,by simp⟩) | exact False.elim (body ⟨_,_,rfl⟩) |
+          exact False.elim (ends ⟨true,_,rfl⟩) | exact False.elim (ends ⟨false,_,rfl⟩)
 
 theorem ownStepSpecG_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : Nat}
-    {Cr Cost Dx Ck Db : Place → Nat} (dx : dxOf w Cr Cost Db = Dx) (F : AStepCtx ctx w)
+    {Cr Cost Dx Ck : Place → Nat} (dx : dxOf w Cr Cost (ewDb w) = Dx) (F : AStepCtx ctx w)
     (hplan : w.ctx.prog.queryRoom A N ≤ Room.roomCap) (hmax : Usize.max = 2 ^ 64 - 1)
     (stat : ∀ π, Reached w A π → ¬ π.IsElement → StepStatic w A N Cr Cost Ck π)
     (step : AbstractStepSpecG ctx.program.exprs.nodes.val ctx w A N (drAS w Cr Cost Dx Ck) (givenOg w)) :
@@ -209,7 +252,8 @@ theorem ownStepSpecG_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {
   intro heap depths limit rr gs R p π more S objs req wfReq hw cs depth lim reps exacts dem hp hre room cap
   have orig := step heap depths limit rr gs R p π more S objs req wfReq hw cs depth lim reps exacts dem hp hre room cap
   obtain ⟨LL,E,DE⟩ := aStepEnv_of F hplan req wfReq hw cs depth lim reps exacts dem hre (by omega) hmax
-  have path := dispatch_of (more := more) dx E hp hre dem (demands_finite DE (reached_good hre))
+  have rest : OtherPrem ctx w A N Dx := dx ▸ otherPrem_of F hplan hmax stat (ew_loop hplan hmax)
+  have path := dispatch_of (more := more) dx rest E hp hre dem (demands_finite DE (reached_good hre))
     hplan hmax (stat _ hre) objs room cap
   by_cases given : ∃ l fb, π.expr = .given l fb
   · obtain ⟨Φ,x⟩ := π

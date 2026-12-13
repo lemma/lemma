@@ -13,7 +13,7 @@ def GraphRoom (n width : Nat) : Prop :=
   VecFits n width ∧ ∀ old next : Nat, old ≤ max 8 (2*n+4) → next ≤ max 8 (2*n+4) →
     old * width ≤ isizeMax ∧ next * width ≤ isizeMax
 
-theorem graphRoomWide {n width} (fit : VecFits n width) (small : width ≤ 224) : GraphRoom n width := by
+theorem graphRoomWide {n width} (fit : VecFits n width) (small : width ≤ 248) : GraphRoom n width := by
   have cap : max 8 (2*n+4) * width ≤ isizeMax := by
     rcases max_choice 8 (2*n+4) with h | h <;> rw [h]
     · unfold isizeMax; omega

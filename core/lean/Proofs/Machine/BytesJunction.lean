@@ -122,7 +122,7 @@ def JunctionRun (h : eval.heap.Heap) (look : Look) (list : Option eval.outcome.P
       r = (.Err p,h,g)) ∨ ((go = false ∨ v.val.length = ps.val.length) ∧
         ∃ nodes, JunctionTail nodes h list ps b g v r))
 
-theorem repVectorRoom {n : Nat} (cap : n ≤ 2^28) : GraphRoom n 224 :=
+theorem repVectorRoom {n : Nat} (cap : n ≤ 2^30) : GraphRoom n 224 :=
   graphRoomWide (by unfold VecFits isizeMax; omega) (by decide)
 
 /-- With a leading place, the list read precedes the condition reads. The
@@ -131,7 +131,7 @@ theorem junctionRun (word : Usize.max = 2^64-1) {nodes h list b g n r gs R}
     {look : Look} {ps : PlaceSlice} (wf : WfHeap nodes h)
     (cells : h.cells.val.length + ps.val.length + 1 ≤ 2^55)
     (initial : GatherBound nodes h g n) (size : n + 1 + ps.val.length ≤ graphLimit)
-    (length : ps.val.length ≤ 2^28)
+    (length : ps.val.length ≤ 2^30)
     (given : ReadRepsRep nodes h look.reps gs R) (storage : GivenStorage look.reps)
     (call : lists.junction h look list ps b g = ok r) : JunctionRun h look list ps b g r := by
   have point := initial.point word (by omega) (by omega)

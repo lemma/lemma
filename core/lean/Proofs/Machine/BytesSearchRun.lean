@@ -33,19 +33,19 @@ theorem searchStorage (word : Usize.max = 2^64-1) {L s} (room : SearchBuffers L 
 
 abbrev noFixed := Array.to_slice (Std.Array.empty eval.outcome.Entry)
 
-inductive Visits (look : Look) (p : eval.outcome.Place) (mode : Mode) (L : LoopEnv)
+inductive Visits (seed : Slice eval.outcome.Entry) (look : Look) (p : eval.outcome.Place) (mode : Mode) (L : LoopEnv)
     (paid : Nat → Nat) (dt : eval.query.table.DepthTable) : LState → Prop where
   | start {m0 m c g t} :
-      eval.outcome.Memo.new = ok m0 → search_loop0 noFixed m0 0#usize = ok m →
+      eval.outcome.Memo.new = ok m0 → search_loop0 seed m0 0#usize = ok m →
       Choices.new = ok c → Gathered.new = ok g → KeyTable.new = ok t →
       LoopInvAt L paid (L.heap0,dt,m,c,g,alloc.vec.Vec.new _,t,true) →
       SearchStorage L (L.heap0,dt,m,c,g,alloc.vec.Vec.new _,t,true) →
-      Visits look p mode L paid dt (L.heap0,dt,m,c,g,alloc.vec.Vec.new _,t,true)
-  | next {s u} : Visits look p mode L paid dt s → searchBodyAt look p mode s = ok (.cont u) →
+      Visits seed look p mode L paid dt (L.heap0,dt,m,c,g,alloc.vec.Vec.new _,t,true)
+  | next {s u} : Visits seed look p mode L paid dt s → searchBodyAt look p mode s = ok (.cont u) →
       SearchMove look p mode s u → LoopInvAt L paid u → SearchStorage L u →
-      Visits look p mode L paid dt u
+      Visits seed look p mode L paid dt u
 
-theorem Visits.last {look p mode L paid dt s} (path : Visits look p mode L paid dt s) :
+theorem Visits.last {seed look p mode L paid dt s} (path : Visits seed look p mode L paid dt s) :
     LoopInvAt L paid s ∧ SearchStorage L s ∧ MadeState s := by
   induction path with
   | start new fixed choices gather index inv room =>
@@ -54,22 +54,22 @@ theorem Visits.last {look p mode L paid dt s} (path : Visits look p mode L paid 
 
 abbrev SearchReturn := eval.heap.Heap × eval.query.table.DepthTable × Gathered × ReadVec
 
-def Complete (look : Look) (p : eval.outcome.Place) (mode : Mode) (L : LoopEnv)
+def Complete (seed : Slice eval.outcome.Entry) (look : Look) (p : eval.outcome.Place) (mode : Mode) (L : LoopEnv)
     (paid : Nat → Nat) (dt : eval.query.table.DepthTable) (r : SearchReturn) :=
-  ∃ m c t, Visits look p mode L paid dt (r.1,r.2.1,m,c,r.2.2.1,r.2.2.2,t,false) ∧
+  ∃ m c t, Visits seed look p mode L paid dt (r.1,r.2.1,m,c,r.2.2.1,r.2.2.2,t,false) ∧
     SearchStorage L (r.1,r.2.1,m,c,r.2.2.1,r.2.2.2,t,false)
 
-theorem visits (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Lim m c g v t r}
+theorem visits (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt seed Lim m c g v t r}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid)
     (leaves : QueryAStep.RawLeaves L)
     (space : ∀ s, LoopInvAt L paid s → SearchBuffers L s)
-    (start : Visits look p mode L paid dt (L.heap0,dt,m,c,g,v,t,true))
+    (start : Visits seed look p mode L paid dt (L.heap0,dt,m,c,g,v,t,true))
     (call : search_loop1 L.heap0 dt p mode look.ctx.program look.ctx.annotations look.ctx.tables
       look.ctx.request look.reps look.limit m c g v t true = ok r) :
-    Complete look p mode L paid dt r := by
+    Complete seed look p mode L paid dt r := by
   unfold search_loop1 at call
-  refine QueryCanon.loop_ok_inv (Visits look p mode L paid dt) (Complete look p mode L paid dt)
+  refine QueryCanon.loop_ok_inv (Visits seed look p mode L paid dt) (Complete seed look p mode L paid dt)
     ?_ start call
   rintro ⟨h,d,m,c,g,v,t,b⟩ path out body
   change searchBodyAt look p mode (h,d,m,c,g,v,t,b) = ok out at body
@@ -106,26 +106,30 @@ def SearchExit (g : Gathered) (v : ReadVec) (a : core.result.Result Gathered eva
     ∃ p, v.val = p :: more.val ∧ a = .Err p ∧
       search_loop2 (alloc.vec.Vec.new _) v 1#usize = ok more ∧ GraphRoom more.val.length placeBytes
 
-def SearchRun (look : Look) (p : eval.outcome.Place) (mode : Mode) (h : eval.heap.Heap)
+def PrefixRun (seed : Slice eval.outcome.Entry) (look : Look) (p : eval.outcome.Place) (mode : Mode) (h : eval.heap.Heap)
     (dt : eval.query.table.DepthTable) (r : SearchAnswer) : Prop :=
   ∃ L paid g v, L.heap0 = h ∧ L.nodes = look.ctx.program.exprs.nodes.val ∧
-    L.ps.length ≤ 2^55 ∧ DoneDom L ∧ L.fixedL = [] ∧ Complete look p mode L paid dt (r.2.1,r.2.2.1,g,v) ∧
+    L.ps.length ≤ 2^55 ∧ DoneDom L ∧
+    (seed.val = L.fixedR ∧ List.Forall₂ (EntryRep L.nodes L.heap0) L.fixedR L.fixedL ∧
+      (L.fixedL.map (·.place)).Nodup) ∧ Complete seed look p mode L paid dt (r.2.1,r.2.2.1,g,v) ∧
     SearchExit g v r.1 r.2.2.2
 
-theorem searchRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Lim r}
+abbrev SearchRun := PrefixRun noFixed
+
+theorem prefixRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Lim r}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid)
     (leaves : QueryAStep.RawLeaves L)
     (space : ∀ s, LoopInvAt L paid s → SearchBuffers L s)
     (places : L.ps.length ≤ 2^55) (dom : DoneDom L)
-    (fixed : L.fixedR = []) (logical : L.fixedL = []) (wf : WfHeap L.nodes L.heap0)
+    {seed : Slice eval.outcome.Entry} (fixed : seed.val = L.fixedR)
+    (logical : List.Forall₂ (EntryRep L.nodes L.heap0) L.fixedR L.fixedL)
+    (nd : (L.fixedL.map (·.place)).Nodup) (wf : WfHeap L.nodes L.heap0)
     (small : CellsSmall L.heap0) (depth : DepthRep L.nodes L.heap0 dt)
-    (call : search L.heap0 dt look p mode noFixed (alloc.vec.Vec.new _) = ok r) :
-    SearchRun look p mode L.heap0 dt r := by
+    (call : search L.heap0 dt look p mode seed (alloc.vec.Vec.new _) = ok r) :
+    PrefixRun seed look p mode L.heap0 dt r := by
   obtain ⟨m0,m,c,g,t,new,init,choices,gather,index,inv⟩ :=
-    search_initial (look := look) (paid := paid) H dt noFixed
-      (by rw [fixed]; rfl) wf small depth (by rw [fixed,logical]; exact .nil)
-      (by rw [logical]; exact List.nodup_nil)
+    search_initial (look := look) (paid := paid) H dt seed fixed wf small depth logical nd
   have path := Visits.start (look := look) (p := p) (mode := mode) new init choices gather index inv
     (searchStorage word (space _ inv) ⟨madeNew gather,_,index,.refl⟩)
   unfold search at call
@@ -136,7 +140,7 @@ theorem searchRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Li
   split at call
   · rename_i empty
     cases Result.ok_injective call
-    exact ⟨L,paid,y,v,rfl,H.nodes.symm,places,dom,logical,complete,.inl ⟨by simpa using empty,rfl,rfl⟩⟩
+    exact ⟨L,paid,y,v,rfl,H.nodes.symm,places,dom,⟨fixed,logical,nd⟩,complete,.inl ⟨by simpa using empty,rfl,rfl⟩⟩
   · rename_i nonempty
     obtain ⟨more,tail,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨q,head,call⟩ := (bind_eq_ok ..).mp call
@@ -151,10 +155,23 @@ theorem searchRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Li
       cases he : v.val with
       | nil => simp [he] at slot
       | cons a xs => simp [he] at slot; subst a; rfl
-    refine ⟨L,paid,y,v,rfl,H.nodes.symm,places,dom,logical,complete,.inr ⟨q,split,rfl,tail,?_⟩⟩
+    refine ⟨L,paid,y,v,rfl,H.nodes.symm,places,dom,⟨fixed,logical,nd⟩,complete,.inr ⟨q,split,rfl,tail,?_⟩⟩
     obtain ⟨m',c',t',-,last⟩ := complete
     have cap : VecFits v.val.length placeBytes := last.missing.1.1
     rw [split,List.length_cons] at cap
     exact graphRoom (VecFits.mono cap (Nat.le_succ _) le_rfl) (by decide)
+
+theorem searchRun (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt Lim r}
+    (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
+      p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid)
+    (leaves : QueryAStep.RawLeaves L)
+    (space : ∀ s, LoopInvAt L paid s → SearchBuffers L s)
+    (places : L.ps.length ≤ 2^55) (dom : DoneDom L)
+    (fixed : L.fixedR = []) (logical : L.fixedL = []) (wf : WfHeap L.nodes L.heap0)
+    (small : CellsSmall L.heap0) (depth : DepthRep L.nodes L.heap0 dt)
+    (call : search L.heap0 dt look p mode noFixed (alloc.vec.Vec.new _) = ok r) :
+    SearchRun look p mode L.heap0 dt r :=
+  prefixRun word H C leaves space places dom (by rw [fixed]; rfl)
+    (by rw [fixed,logical]; exact .nil) (by rw [logical]; exact List.nodup_nil) wf small depth call
 
 end Lemma.Machine.GlobalBytes

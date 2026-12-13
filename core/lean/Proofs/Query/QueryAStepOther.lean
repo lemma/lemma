@@ -266,20 +266,6 @@ theorem project_read_tail {c : Ctx} {M : Memo} {Φ : Ir.Frame} {e : Expr} {lab d
     (hs : Step c M ⟨Φ, .project e lab ds ty⟩ rs o) :
     ∃ tl, rs = ⟨Φ, e⟩ :: tl ∧ tl.length ≤ 1 := by cases hs <;> exact ⟨_, rfl, by simp⟩
 
-/-- An end reads its operand and at most the pending place of the selected thunk. -/
-theorem end_read_tail (first : Bool) {c : Ctx} {M : Memo} {Φ : Ir.Frame} {l : Expr} {rs o}
-    (hs : Step c M ⟨Φ, Lists.endExpr first l⟩ rs o) :
-    ∃ tl, rs = ⟨Φ, l⟩ :: tl ∧ tl.length ≤ 1 := by
-  rcases Lists.end_step_inv first hs with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl, _⟩ |
-    ⟨_, _, _, rt, _, _, _, hf, rfl⟩
-  · exact ⟨[], rfl, by simp⟩
-  · exact ⟨[], rfl, by simp⟩
-  · exact ⟨rt, rfl, Lists.forces_len_le hf⟩
-
-/-- A map step reads exactly its operand. -/
-theorem map_read_eq {c : Ctx} {M : Memo} {Φ : Ir.Frame} {l b : Expr} {rs o}
-    (hs : Step c M ⟨Φ, .map l b⟩ rs o) : rs = [⟨Φ, l⟩] := by cases hs <;> rfl
-
 /-- After the operand witness is chosen, a map cannot open another branch. -/
 theorem map_children_leaf {c : Ctx} {R : Place → ARec} {gs : List Place} {m : Mode}
     {Φ : Ir.Frame} {l b : Expr} {q : Place} {ws : List Outcome}

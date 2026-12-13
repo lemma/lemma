@@ -34,6 +34,8 @@ Use these principles to review every language feature, lowering rule and optimis
 
 ## Work plan
 
+The [frontend implementation plan](FRONTEND.md) gives the build order and acceptance cases for the initial release.
+
 Work from the top down. Reorder rows when priorities change. RFC numbers are permanent identifiers.
 
 | Priority | Work | Status | Completion criterion |

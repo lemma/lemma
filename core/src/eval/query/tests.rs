@@ -4268,3 +4268,68 @@ fn global_swap_below_an_unread_list() {
         assert!(known.spells(&below));
     }
 }
+
+/// A mortgage deduction of zero has the same value as the default. Only the
+/// selected branch depends on the deduction schedule, even when another
+/// requested rule has already read that schedule into the same memo.
+#[test]
+fn history_follows_the_consumers_reads_even_when_the_values_agree() {
+    use crate::eval::cells::{instance_definition, path_push};
+    use crate::eval::explain;
+
+    let mut exprs = Exprs::new();
+    let mortgage = exprs.intern(Node::Given(0, None));
+    let eligible = exprs.intern(Node::Name(0));
+    let zero = num(&mut exprs, 0);
+    let schedule = exprs.intern(Node::Apply(1, 0, vec![]));
+    let rate = exprs.intern(Node::Project(schedule, 0, vec![1], num_ty()));
+    let rate_read = exprs.intern(Node::Name(1));
+    let deduction = exprs.intern(Node::Choose(
+        zero,
+        vec![Branch {
+            condition: eligible,
+            value: rate_read,
+        }],
+        num_ty(),
+    ));
+    let taxpayer = def(vec![
+        member(0, bool_ty(), mortgage),
+        member(1, num_ty(), rate),
+        member(2, num_ty(), deduction),
+    ]);
+    let rates = def(vec![member(0, num_ty(), zero)]);
+    let prepared = planned(program(exprs, vec![taxpayer, rates], vec![]), 0, &[]);
+
+    for supplied in [Some(false), Some(true), None, Some(false)] {
+        let mut heap = Heap::new();
+        let mut input = Request::new();
+        if let Some(value) = supplied {
+            let key = path_push(&mut heap, 0, l(0));
+            let id = input.add(ReqVal::Bool(value));
+            input.supply(key, id);
+        }
+        let ctx = Ctx::new(&prepared, &input);
+        let memo = answer(ctx, &mut heap, 0);
+        let roots = ctx.root_places(&mut heap);
+        let direct = explain(ctx, &mut heap, &memo, roots[1]);
+        let conditional = explain(ctx, &mut heap, &memo, roots[2]);
+        let reads_schedule = |entry: &crate::eval::outcome::Explained| {
+            let instance = frame_instance(&heap, entry.place.frame);
+            instance_definition(&heap, instance) == 1
+        };
+        assert!(direct.iter().any(reads_schedule));
+        assert_eq!(
+            conditional.iter().any(reads_schedule),
+            supplied == Some(true)
+        );
+        let result = outcome_at(&memo, roots[2]);
+        if supplied.is_some() {
+            assert!(matches!(result, Outcome::Val(_)));
+            assert!(same_outcome(result, outcome_at(&memo, roots[1])));
+        } else {
+            let missing = present_keys(&heap, result);
+            assert_eq!(missing.len(), 1);
+            assert!(same_key(&missing[0], &[l(0)]));
+        }
+    }
+}

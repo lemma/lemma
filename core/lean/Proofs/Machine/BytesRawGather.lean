@@ -49,8 +49,8 @@ theorem requestRoom {n width} (size : n ≤ 2^32) (item : width ≤ 40) : GraphR
   unfold VecFits isizeMax
   exact (Nat.mul_le_mul (show 2*n+4 ≤ 2*2^32+4 by omega) item).trans (by decide)
 
-theorem pushPathWide {α : Type} {body : RawCursor α → Result (ControlFlow (RawCursor α) (alloc.vec.Vec α))}
-    {n width : Nat} {v w : alloc.vec.Vec α} (size : v.val.length + n ≤ 2^32) (item : width ≤ 40)
+theorem pushPathBound {α : Type} {body : RawCursor α → Result (ControlFlow (RawCursor α) (alloc.vec.Vec α))}
+    {n width : Nat} {v w : alloc.vec.Vec α} (size : VecFits (v.val.length + n) width) (item : width ≤ 248)
     (run : loop body (v,0#usize) = ok w)
     (step : ∀ u i r, body (u,i) = ok r →
       match r with
@@ -61,7 +61,7 @@ theorem pushPathWide {α : Type} {body : RawCursor α → Result (ControlFlow (R
     (fun y => y.val.length = v.val.length + n ∧ GraphRoom y.val.length width) run (by simp) ?_
   rintro ⟨u,i⟩ ⟨le,len⟩ r eq
   dsimp only at le len
-  have room := requestRoom (show u.val.length ≤ 2^32 by omega) item
+  have room := graphRoomWide (VecFits.mono size (show u.val.length ≤ v.val.length + n by omega) le_rfl) item
   refine ⟨⟨le,len,room⟩,?_⟩
   have edge := step u i r eq
   match r with
@@ -73,6 +73,16 @@ theorem pushPathWide {α : Type} {body : RawCursor α → Result (ControlFlow (R
   | .done y =>
     obtain ⟨ge,rfl⟩ := edge
     exact ⟨by omega,room⟩
+
+theorem pushPathWide {α : Type} {body : RawCursor α → Result (ControlFlow (RawCursor α) (alloc.vec.Vec α))}
+    {n width : Nat} {v w : alloc.vec.Vec α} (size : v.val.length + n ≤ 2^32) (item : width ≤ 40)
+    (run : loop body (v,0#usize) = ok w)
+    (step : ∀ u i r, body (u,i) = ok r →
+      match r with
+      | .cont (y,j) => i.val < n ∧ j.val = i.val + 1 ∧ ∃ x, u.push x = ok y
+      | .done y => n ≤ i.val ∧ y = u) :
+    CountedPushPath body n width v w :=
+  pushPathBound (requestRoom size item).1 (by omega) run step
 
 theorem pushPathOf {α : Type} {body : RawCursor α → Result (ControlFlow (RawCursor α) (alloc.vec.Vec α))}
     {n width : Nat} {v w : alloc.vec.Vec α} (size : v.val.length + n ≤ 2^30) (item : width ≤ 16)

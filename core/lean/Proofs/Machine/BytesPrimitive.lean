@@ -1,0 +1,212 @@
+module
+public import Proofs.Machine.BytesPayload
+
+/-! The operand builder, including a rejected operand after a nonempty prefix.
+The three copy loops have the same generated body at their respective types. -/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std Result ControlFlow Lemma.Link Lemma.Link.HeapSpec Lemma.Proofs
+open Lemma.eval.outcomes
+
+namespace Lemma.Machine.GlobalBytes
+
+def OperandRead (h : eval.heap.Heap) (v : Usize) (o : Option primitives.Operand) :=
+  eval.cells.operand_of h v = ok o ∧ ∃ c, h.cells.val[v.val]? = some c ∧
+  match c with
+  | .Num x | .Amount x .Ratio => ∃ r, NumberRead h x r
+  | .Amount x (.Dimension s) => ∃ r ds w, NumberRead h x r ∧ h.dims_of s = ok ds ∧
+      eval.copies.copy_dimension ds = ok w ∧ w.val = ds.val ∧
+      CountedPushPath (copyBody ds) ds.val.length dimBytes (alloc.vec.Vec.new _) w
+  | .Text s => ∃ xs w, h.words_of s = ok xs ∧ eval.copies.copy_words xs = ok w ∧
+      w.val = xs.val ∧ CountedPushPath (copyBody xs) xs.val.length wordBytes (alloc.vec.Vec.new _) w
+  | _ => True
+
+theorem operandRead {h v o nodes} (wf : WfHeap nodes h) (small : CellsSmall h)
+    (call : eval.cells.operand_of h v = ok o) : OperandRead h v o := by
+  refine ⟨call,?_⟩
+  unfold eval.cells.operand_of at call
+  obtain ⟨c,idx,call⟩ := (bind_eq_ok ..).mp call
+  have pos := QueryCanon.vec_index_eq_ok idx
+  have valid := wf.inv.valid _ _ pos
+  have size := small _ (List.mem_of_getElem? pos)
+  refine ⟨c,pos,?_⟩
+  cases c <;> try trivial
+  case Num =>
+    obtain ⟨r,get,-⟩ := (bind_eq_ok ..).mp call
+    exact ⟨r,numberRead valid get⟩
+  case Amount x m =>
+    cases m with
+    | Ratio =>
+      obtain ⟨r,get,-⟩ := (bind_eq_ok ..).mp call
+      exact ⟨r,numberRead valid get⟩
+    | Dimension s =>
+      obtain ⟨r,get,call⟩ := (bind_eq_ok ..).mp call
+      obtain ⟨ds,read,call⟩ := (bind_eq_ok ..).mp call
+      obtain ⟨w,copy,-⟩ := (bind_eq_ok ..).mp call
+      obtain ⟨inside,eq⟩ := (range_of_eq_ok_iff h.dims s ds).mp read
+      have le : ds.val.length ≤ 2^32 := by rw [eq,spanOf_length inside]; exact size
+      exact ⟨r,ds,w,numberRead valid get,read,copy,by have eq := spec_at (Lists.copy_dimension_spec ds) copy; exact eq,
+        copyPath le (by decide) copy⟩
+  case Text s =>
+    obtain ⟨xs,read,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨w,copy,-⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨inside,eq⟩ := (range_of_eq_ok_iff h.words s xs).mp read
+    have le : xs.val.length ≤ 2^32 := by
+      rw [eq,spanOf_length inside]
+      exact Nat.le_of_lt (show s.len.val < 2^32 from size)
+    exact ⟨xs,w,read,copy,by have eq := spec_at (kd_copy_words_spec xs) copy; exact eq,copyPath le (by decide) copy⟩
+
+abbrev OperandVec := alloc.vec.Vec primitives.Operand
+abbrev operandBody (h : eval.heap.Heap) (vs : Slice Usize) (z : RawCursor primitives.Operand) :=
+  operands_of_loop.body h vs z.1 z.2
+
+def OperandEdge (h : eval.heap.Heap) (vs : Slice Usize) (z : RawCursor primitives.Operand)
+    (r : ControlFlow (RawCursor primitives.Operand) (Option OperandVec)) :=
+  z.1.val.length = z.2.val ∧ z.2.val ≤ vs.val.length ∧ GraphRoom z.1.val.length 112 ∧
+  if z.2.val < vs.val.length then
+    ∃ v o, vs.val[z.2.val]? = some v ∧ OperandRead h v o ∧
+      match o with
+      | none => r = .done none
+      | some x => ∃ w j, z.1.push x = ok w ∧ j.val = z.2.val+1 ∧ r = .cont (w,j)
+  else r = .done (some z.1)
+
+def OperandPath (h : eval.heap.Heap) (vs : Slice Usize) (out : Option OperandVec) :=
+  History (operandBody h vs) (OperandEdge h vs) (alloc.vec.Vec.new _,0#usize) out
+
+theorem operandPath {h vs out nodes} (wf : WfHeap nodes h) (small : CellsSmall h)
+    (le : (vs : Slice Usize).val.length ≤ 2^30) (call : operands_of h vs = ok out) :
+    OperandPath h vs out := by
+  refine (historyOfCall (fun z : RawCursor primitives.Operand =>
+    z.1.val.length = z.2.val ∧ z.2.val ≤ vs.val.length) (fun _ => True)
+    (work := OperandEdge h vs) call (by simp) ?_).1
+  rintro ⟨a,i⟩ ⟨len,cap⟩ r body
+  dsimp only at len cap
+  have room : GraphRoom a.val.length 112 := graphRoomWide (by unfold VecFits isizeMax; omega) (by decide)
+  dsimp only [operandBody,operands_of_loop.body] at body
+  dsimp only [OperandEdge]
+  split at body
+  · have lt : i.val < vs.val.length := by scalar_tac
+    rw [ite_eq_left lt]
+    obtain ⟨v,idx,body⟩ := (bind_eq_ok ..).mp body
+    obtain ⟨o,read,body⟩ := (bind_eq_ok ..).mp body
+    have work := operandRead wf small read
+    cases o with
+    | none => exact ⟨⟨len,cap,room,v,none,QueryCanon.slice_index_eq_ok idx,work,
+        (Result.ok_injective body).symm⟩,by cases Result.ok_injective body; trivial⟩
+    | some x =>
+      obtain ⟨w,push,body⟩ := (bind_eq_ok ..).mp body
+      obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
+      cases Result.ok_injective body
+      have next : j.val = i.val+1 := by simpa using (usize_add_eq_ok.mp inc).2
+      refine ⟨⟨len,cap,room,v,_,QueryCanon.slice_index_eq_ok idx,work,w,j,push,next,rfl⟩,?_⟩
+      simp only [Replay.vec_push_ok_val push,List.length_append,List.length_singleton]
+      omega
+  · cases Result.ok_injective body
+    rw [ite_eq_right (by scalar_tac)]
+    exact ⟨⟨len,cap,room,rfl⟩,True.intro⟩
+
+def OperandWrite (h : eval.heap.Heap) (x : primitives.Operand) (id : Usize) (hv : eval.heap.Heap) :=
+  eval.cells.value_of_operand h x = ok (id,hv) ∧
+  match x.sc with
+  | .Bool b => DraftCall h (.Bool b) id hv
+  | .Text t => DraftCall h (.Text t.deref) id hv
+  | .Ratio q => ∃ d, eval.heap.number_draft q = ok d ∧ DraftCall h (.Amount d .Ratio) id hv
+  | .Num q => ∃ b d, x.dimension.is_empty = ok b ∧ eval.heap.number_draft q = ok d ∧
+      if b then DraftCall h (.Num d) id hv
+      else DraftCall h (.Amount d (.Dimension x.dimension.deref)) id hv
+
+theorem operandWrite {h x id hv} (call : eval.cells.value_of_operand h x = ok (id,hv)) :
+    OperandWrite h x id hv := by
+  refine ⟨call,?_⟩
+  unfold eval.cells.value_of_operand at call
+  obtain ⟨sc,dim⟩ := x
+  cases sc with
+  | Bool | Text => exact draftCall call
+  | Ratio =>
+    obtain ⟨d,make,put⟩ := (bind_eq_ok ..).mp call
+    exact ⟨d,make,draftCall put⟩
+  | Num =>
+    obtain ⟨b,empty,call⟩ := (bind_eq_ok ..).mp call
+    split at call
+    · rename_i yes
+      unfold eval.cells.value_num at call
+      obtain ⟨d,make,put⟩ := (bind_eq_ok ..).mp call
+      exact ⟨b,d,empty,make,by rw [ite_eq_left yes]; exact draftCall put⟩
+    · rename_i no
+      obtain ⟨d,make,put⟩ := (bind_eq_ok ..).mp call
+      exact ⟨b,d,empty,make,by rw [ite_eq_right no]; exact draftCall put⟩
+
+def CausePath (h : eval.heap.Heap) (op : ir.syntax.Op) (vs : Slice Usize)
+    (cause : primitives.Cause) (req : eval.heap.Requirement) (hv : eval.heap.Heap) :=
+  cause_requirement h op vs cause = ok (req,hv) ∧
+  match cause with
+  | .OutsideDomain | .PrecisionNotEnough => ∃ copy, eval.copies.copy_ids vs = ok copy ∧
+      copy.val = vs.val ∧ CountedPushPath (copyBody vs) vs.val.length idBytes (alloc.vec.Vec.new _) copy
+  | .StepNotPositive x => ∃ id, OperandWrite h x id hv ∧ req = .StepPositive id
+  | _ => hv = h
+
+theorem causePath {h op vs cause req hv} (le : (vs : Slice Usize).val.length ≤ 2^30)
+    (call : cause_requirement h op vs cause = ok (req,hv)) : CausePath h op vs cause req hv := by
+  refine ⟨call,?_⟩
+  cases cause with
+  | OutsideDomain | PrecisionNotEnough =>
+    obtain ⟨v,copy,-⟩ := (bind_eq_ok ..).mp call
+    exact ⟨v,copy,by have eq := spec_at (Lists.copy_ids_spec vs) copy; exact eq,copyPath (le.trans (by decide)) (by decide) copy⟩
+  | StepNotPositive x =>
+    obtain ⟨⟨v,h1⟩,put,call⟩ := (bind_eq_ok ..).mp call
+    cases Result.ok_injective call
+    exact ⟨v,operandWrite put,rfl⟩
+  | _ => cases Result.ok_injective call; rfl
+
+def PrimitivePath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize) (op : ir.syntax.Op)
+    (vs : Slice Usize) (o : eval.outcome.Outcome) (hv : eval.heap.Heap) :=
+  prim_out ctx h f op vs = ok (some o,hv) ∧ ∃ operands a,
+    operands_of h vs = ok (some operands) ∧ OperandPath h vs (some operands) ∧
+    primitives.apply op operands.deref = ok a ∧
+    match a with
+    | .Undefined => False
+    | .Done x => ∃ id, OperandWrite h x id hv ∧ o = .Val id
+    | .Fault c => ∃ req h1, CausePath h op vs c req h1 ∧ RaisePath ctx h1 f req o hv
+
+theorem primitivePath {ctx h f op vs o hv nodes} (word : Usize.max = 2^64-1)
+    (wf : WfHeap nodes h) (small : CellsSmall h) (le : (vs : Slice Usize).val.length ≤ 2^30)
+    (post : WfHeap nodes hv) (limit : hv.cells.val.length ≤ 2^56)
+    (call : prim_out ctx h f op vs = ok (some o,hv)) : PrimitivePath ctx h f op vs o hv := by
+  refine ⟨call,?_⟩
+  unfold prim_out at call
+  obtain ⟨⟨p,h1⟩,apply,call⟩ := (bind_eq_ok ..).mp call
+  unfold apply_primitive at apply
+  obtain ⟨a,run,apply⟩ := (bind_eq_ok ..).mp apply
+  unfold applied_to at run
+  obtain ⟨opt,build,run⟩ := (bind_eq_ok ..).mp run
+  cases opt with
+  | none =>
+    cases Result.ok_injective run
+    cases Result.ok_injective apply
+    cases Result.ok_injective call
+  | some operands =>
+    refine ⟨operands,a,build,operandPath wf small le build,run,?_⟩
+    cases a with
+    | Undefined =>
+      cases Result.ok_injective apply
+      cases Result.ok_injective call
+    | Done x =>
+      obtain ⟨⟨id,h2⟩,put,apply⟩ := (bind_eq_ok ..).mp apply
+      cases Result.ok_injective apply
+      cases Result.ok_injective call
+      exact ⟨id,operandWrite put,rfl⟩
+    | Fault c =>
+      obtain ⟨⟨req,h2⟩,make,apply⟩ := (bind_eq_ok ..).mp apply
+      cases Result.ok_injective apply
+      simp only [Std.uncurry_apply_pair] at call
+      obtain ⟨⟨out,h3⟩,raised,call⟩ := (bind_eq_ok ..).mp call
+      cases Result.ok_injective call
+      have pre := Replay.runs_cause_requirement (nodes := nodes) op vs c (fun _ => True) h _ make
+      have after := Replay.runs_raise (nodes := nodes) ctx f req (fun _ => True) h1 _ raised
+      have len : h1.cells.val.length ≤ hv.cells.val.length := after.2.1
+      have light := (pre.2.2 (Replay.lightInv_of_wf wf) (by change h1.cells.val.length < _; omega)).1
+      have ext := (after.2.2 light (by change hv.cells.val.length < _; omega)).2.1
+      exact ⟨req,h1,causePath le make,raisePathExt ext post (len.trans limit) raised⟩
+
+end Lemma.Machine.GlobalBytes

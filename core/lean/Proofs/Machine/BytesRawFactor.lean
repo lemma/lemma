@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesRaise
 public import Proofs.Machine.BytesRawPath
 public import Proofs.Bytes.Reads
 
@@ -27,10 +28,11 @@ def PendingPush (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.
           w.val.length = v.val.length+1 ∧ w.val.length ≤ n ∧ GraphRoom w.val.length placeBytes
 
 def FactorWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
-    (q : Usize) (n : Nat) (r : FactorResult) (hv : eval.heap.Heap) : Prop :=
+    (sup : Sup) (q : Usize) (n : Nat) (r : FactorResult) (hv : eval.heap.Heap) : Prop :=
   ∃ segs cls, SegmentSpace h q segs ∧ segs.val.length = n ∧ classify ctx h q = ok (cls,h) ∧
   match cls with
-  | .Wrong => ∃ o, r = core.result.Result.Ok (alloc.vec.Vec.new _,o)
+  | .Wrong => ∃ o, r = core.result.Result.Ok (alloc.vec.Vec.new _,o) ∧ TypeSpace sup.ty ∧
+      RaisePath ctx h sup.frame (.Shape sup.ty) o hv
   | .Made => path_read ctx h m q cls = ok (r,hv) ∧ ∃ ia,
       instance_at ctx h m q = ok ia ∧ InstancePath ctx h m q n ia
   | .Pending b l => path_read ctx h m q cls = ok (r,hv) ∧ ∃ ia h1 k,
@@ -40,21 +42,22 @@ def FactorWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.M
 theorem factorWork (H : AmHyps) {ctx h c L m es q s k r hv}
     (env : StepEnvCore ctx h c L m es) (small : CellsSmall h) (rep : PathRep h (q : Usize).val k)
     (le : k.length ≤ 2^32) (room : h.cells.val.length + 8*(k.length+3) < Usize.max)
-    (call : read_factor ctx h m s q = ok (r,hv)) : FactorWork ctx h m q k.length r hv := by
+    (space : TypeSpace (s : Sup).ty) (cells : h.cells.val.length ≤ 2^56)
+    (call : read_factor ctx h m s q = ok (r,hv)) : FactorWork ctx h m s q k.length r hv := by
   have wf := env.2.1.2.2.1
-  obtain ⟨segs,-,space,rel⟩ := spec_imp_exists (segmentSpaceBound wf rep (.inr le))
+  obtain ⟨segs,-,segments,rel⟩ := spec_imp_exists (segmentSpaceBound wf rep (.inr le))
   obtain ⟨cls,h1,cl,-,-,cr⟩ := H.classify ctx h c L m es q k env rep room
   have eq := H.classifyGrow ctx h c L m es q k env rep small room cls h1 cl
   subst h1
-  refine ⟨segs,cls,space,rel.length_eq,cl,?_⟩
+  refine ⟨segs,cls,segments,rel.length_eq,cl,?_⟩
   unfold read_factor at call
   rw [cl,bind_ok] at call
   cases cls with
   | Wrong =>
     simp only [copy_ty_ok,bind_ok] at call
-    obtain ⟨⟨o,h2⟩,-,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨⟨o,h2⟩,make,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
-    exact ⟨o,rfl⟩
+    exact ⟨o,rfl,space,raisePath wf cells make⟩
   | Made =>
     refine ⟨call,?_⟩
     simp only [path_read] at call

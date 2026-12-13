@@ -82,15 +82,16 @@ abbrev readyBody (vs : alloc.vec.Vec Usize) (z : ThunkCursor) :=
   reads_top_loop0_loop1.body vs z.1 z.2.1 z.2.2
 
 def ListFinish (h : eval.heap.Heap) (os : OutcomeVec) : Prop :=
-  ∃ strict hv, eval.outcomes.strict h os.deref = ok (strict,hv) ∧
+  ∃ strict hv, eval.outcomes.strict h os.deref = ok (strict,hv) ∧ StrictSources h os.deref strict hv ∧
     ∀ vs, strict = .Values vs → ValuePath os.deref vs ∧ ∃ out,
       ThunkPath (readyBody vs) vs.val.length hv out
 
 theorem listFinish {γ : Type} {h v os r} (le : (os : OutcomeVec).val.length ≤ 2^30)
+    {nodes} (word : Usize.max = 2^64-1) (wf : WfHeap nodes h) (limit : h.cells.val.length ≤ 2^56)
     (call : gvrListFin (γ := γ) h v os = ok r) : ListFinish h os := by
   unfold gvrListFin at call
   obtain ⟨⟨strict,hv⟩,test,call⟩ := (bind_eq_ok ..).mp call
-  refine ⟨strict,hv,test,?_⟩
+  refine ⟨strict,hv,test,strictSources word test (fun _ _ => ⟨nodes,h,heapExtends_refl _,wf,limit⟩),?_⟩
   rintro vs rfl
   have path := valuePath (by simpa using le) test
   have len : vs.val.length = os.val.length := by simpa using path.2.1

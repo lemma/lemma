@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesRawUnit
 public import Proofs.Machine.BytesRawGather
 public import Proofs.Steps.ListsStepMap
 
@@ -12,37 +13,53 @@ open Lemma.eval.steps_lists
 
 namespace Lemma.Machine.GlobalBytes
 
-def RawOperands (m : eval.outcome.Memo) (frame : Usize) (es : Slice Usize) :=
+def GatherFinish (h : eval.heap.Heap) (g : eval.reads.Gathered) :=
+  ∀ os, g = .Got os → ∃ result hv, eval.outcomes.strict h os.deref = ok (result,hv) ∧
+    StrictSources h os.deref result hv ∧ ∀ vs, result = .Values vs → ValuePath os.deref vs
+
+def RawOperands (h : eval.heap.Heap) (m : eval.outcome.Memo) (frame : Usize) (es : Slice Usize) :=
   ∃ ps g, eval.reads.places_of frame es = ok ps ∧
     CountedPushPath (placesBody frame es) es.val.length placeBytes (alloc.vec.Vec.new _) ps ∧
-    eval.reads.gather m ps.deref = ok g ∧ RawGatherPath m ps.deref g
+    eval.reads.gather m ps.deref = ok g ∧ RawGatherPath m ps.deref g ∧ GatherFinish h g
 
-theorem rawOperands {m frame es ps g} (size : (es : Slice Usize).val.length ≤ 2^30)
-    (make : eval.reads.places_of frame es = ok ps) (call : eval.reads.gather m ps.deref = ok g) :
-    RawOperands m frame es := by
+theorem rawOperands {h nodes m frame es ps g} (word : Usize.max = 2^64-1)
+    (wf : WfHeap nodes h) (limit : h.cells.val.length ≤ 2^55)
+    (size : (es : Slice Usize).val.length ≤ 2^30)
+    (make : eval.reads.places_of frame es = ok ps) (call : eval.reads.gather m ps.deref = ok g)
+    (finish : ∀ os, g = .Got os → ∃ t, eval.outcomes.strict h os.deref = ok t) :
+    RawOperands h m frame es := by
   have places := rawPlaces size make
   have len : ps.val.length = es.val.length := by simpa using places.2.1
-  exact ⟨ps,g,make,places,call,rawGatherPath (by simpa [len] using size) call⟩
+  have gather := rawGatherPath (by simpa [len] using size) call
+  refine ⟨ps,g,make,places,call,gather,?_⟩
+  rintro os rfl
+  obtain ⟨⟨result,hv⟩,test⟩ := finish os rfl
+  have count : os.val.length = ps.val.length := by simpa using gather.2.1
+  refine ⟨result,hv,test,strictSources word test (fun _ _ => ⟨nodes,h,heapExtends_refl _,wf,by omega⟩),?_⟩
+  rintro vs rfl
+  exact valuePath (by simpa [count,len] using size) test
 
-def FixedRaw (m : eval.outcome.Memo) (frame : Usize) (make : Result (alloc.vec.Vec Usize))
+def FixedRaw (h : eval.heap.Heap) (m : eval.outcome.Memo) (frame : Usize) (make : Result (alloc.vec.Vec Usize))
     (xs : List Usize) :=
-  ∃ es, make = ok es ∧ es.val = xs ∧ GraphRoom es.val.length idBytes ∧ RawOperands m frame es.deref
+  ∃ es, make = ok es ∧ es.val = xs ∧ GraphRoom es.val.length idBytes ∧ RawOperands h m frame es.deref
 
 abbrev lookupBody (ks : Slice Usize) (z : RawCursor Usize) :=
   step_lookup_loop.body ks z.1 z.2
 
-def LookupRaw (m : eval.outcome.Memo) (p : eval.outcome.Place) (t : Usize) (ks : Slice Usize) :=
+def LookupRaw (h : eval.heap.Heap) (m : eval.outcome.Memo) (p : eval.outcome.Place) (t : Usize) (ks : Slice Usize) :=
   ∃ head es, (alloc.vec.Vec.new _).push t = ok head ∧ GraphRoom head.val.length idBytes ∧
     step_lookup_loop ks head 0#usize = ok es ∧
-    CountedPushPath (lookupBody ks) ks.val.length idBytes head es ∧ RawOperands m p.frame es.deref
+    CountedPushPath (lookupBody ks) ks.val.length idBytes head es ∧ RawOperands h m p.frame es.deref
 
-theorem lookupRaw {ctx h m p t ks s} (size : (ks : Slice Usize).val.length + 1 ≤ 2^28)
-    (call : step_lookup ctx h m p t ks = ok s) : LookupRaw m p t ks := by
+theorem lookupRaw {ctx h m p t ks s nodes} (word : Usize.max = 2^64-1)
+    (wf : WfHeap nodes h) (limit : h.cells.val.length ≤ 2^55)
+    (size : (ks : Slice Usize).val.length + 1 ≤ 2^28)
+    (call : step_lookup ctx h m p t ks = ok s) : LookupRaw h m p t ks := by
   unfold step_lookup at call
   obtain ⟨head,put,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨es,run,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨ps,make,call⟩ := (bind_eq_ok ..).mp call
-  obtain ⟨g,get,-⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨g,get,call⟩ := (bind_eq_ok ..).mp call
   have one : head.val.length = 1 := by simp [Replay.vec_push_ok_val put]
   have path : CountedPushPath (lookupBody ks) ks.val.length idBytes head es := by
     refine pushPathOf (by omega) (by decide) run ?_
@@ -57,8 +74,11 @@ theorem lookupRaw {ctx h m p t ks s} (size : (ks : Slice Usize).val.length + 1 �
     · cases Result.ok_injective body
       exact ⟨by scalar_tac,rfl⟩
   have len := path.2.1
-  exact ⟨head,es,put,rawRoom (by omega) (by decide),run,path,
-    rawOperands (by simpa using (show es.val.length ≤ 2^30 by omega)) make get⟩
+  refine ⟨head,es,put,rawRoom (by omega) (by decide),run,path,
+    rawOperands word wf limit (by simpa using (show es.val.length ≤ 2^30 by omega)) make get ?_⟩
+  rintro os rfl
+  obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
+  exact ⟨t,test⟩
 
 /-- A missing list has no read vector. A missing thunk drops the singleton
 already built for the list. The generated index differs for first and last. -/

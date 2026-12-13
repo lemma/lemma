@@ -74,13 +74,15 @@ def AmountSizes (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.
       amount_sizes_loop1 v ps 0#usize = ok w ∧ Appended v ps w ∧
       amount_sizes_loop2 extra os 0#usize = ok all ∧
       CountedPushPath (unitOutcomeBody extra) extra.val.length outcomeBytes os all ∧
-      eval.outcomes.strict h1 all.deref = ok (strict,h2) ∧
+      eval.outcomes.strict h1 all.deref = ok (strict,h2) ∧ StrictSources h1 all.deref strict h2 ∧
       ∀ vs, strict = .Values vs → AmountValues ctx fs all vs
 
 theorem amountSizes {ctx h m sup n fs v os s hv} (env : DimensionEnv ctx)
     (size : (fs : Slice eval.request.ReqFactor).val.length ≤ 2^28)
     (len : (os : OutcomeVec).val.length = fs.val.length)
     (total : (v : ReadVec).val.length + fs.val.length ≤ 2^32)
+    (word : Usize.max = 2^64-1) (wf : WfHeap ctx.program.exprs.nodes.val h)
+    (post : WfHeap ctx.program.exprs.nodes.val hv) (limit : hv.cells.val.length ≤ 2^56)
     (call : amount_sizes ctx h m sup n fs ⟨v,os⟩ = ok (s,hv)) :
     AmountSizes ctx h m fs v os s := by
   unfold amount_sizes at call
@@ -103,7 +105,11 @@ theorem amountSizes {ctx h m sup n fs v os s hv} (env : DimensionEnv ctx)
     obtain ⟨all,two,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨⟨strict,h2⟩,test,call⟩ := (bind_eq_ok ..).mp call
     have pushes := unitOutcomePath (extra := extra) (os := os) (by omega) two
-    refine ⟨w,all,strict,h2,one,appended (by omega) (by rwa [← ga_loop3_eq]),two,pushes,test,?_⟩
+    refine ⟨w,all,strict,h2,one,appended (by omega) (by rwa [← ga_loop3_eq]),two,pushes,test,
+      sizeSources word wf build test ?_,?_⟩
+    · rintro o rfl
+      cases Result.ok_injective call
+      exact ⟨post,limit⟩
     rintro vs rfl
     have count := pushes.2.1
     have values := valuePath (by simpa using (show all.val.length ≤ 2^30 by omega)) test

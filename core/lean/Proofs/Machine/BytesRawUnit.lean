@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesSources
 public import Proofs.Machine.BytesDimension
 public import Proofs.Steps.GivenAmountLoops
 public import Proofs.Steps.GrowWalk
@@ -159,7 +160,7 @@ theorem valuePath {h os vs hv} (size : (os : Slice eval.outcome.Outcome).val.len
 
 def UnitFinish (ctx : eval.context.Ctx) (h : eval.heap.Heap) (me : Narrow)
     (all : alloc.vec.Vec eval.outcome.Outcome) (n : Usize) :=
-  ∃ result hv, eval.outcomes.strict h all.deref = ok (result,hv) ∧
+  ∃ result hv, eval.outcomes.strict h all.deref = ok (result,hv) ∧ StrictSources h all.deref result hv ∧
     ∀ vs, result = .Values vs → ValuePath all.deref vs ∧ ∃ dim tail,
       ctx.factors_dimension_narrow me.deref = ok dim ∧ NarrowPath ctx me.deref dim ∧
       eval.copies.copy_tail vs.deref n = ok tail ∧ tail.val = vs.val.drop n.val ∧
@@ -190,6 +191,8 @@ def UnitRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
 
 theorem unitRaw {ctx h m p fs s hv} (env : DimensionEnv ctx)
     (size : (fs : Slice ir.program.Factor).val.length ≤ 2^28)
+    {nodes} (word : Usize.max = 2^64-1) (wf : WfHeap nodes h)
+    (post : ∀ v o, s = eval.outcome.Stepped.Done v o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56)
     (call : eval.steps.step_unit ctx h m p fs = ok (s,hv)) : UnitRaw ctx h m p fs s := by
   unfold eval.steps.step_unit at call
   obtain ⟨⟨e,n,x,me⟩,start,call⟩ := (bind_eq_ok ..).mp call
@@ -223,7 +226,7 @@ theorem unitRaw {ctx h m p fs s hv} (env : DimensionEnv ctx)
       obtain ⟨⟨result,h2⟩,test,call⟩ := (bind_eq_ok ..).mp call
       have pushes := unitOutcomePath (extra := extra) (os := os) (by omega) two
       refine ⟨reads,all,one,pushPathOf (by omega) (by decide) one ?_,two,
-        pushes,result,h2,test,?_⟩
+        pushes,result,h2,test,sizeSources word wf build test ?_,?_⟩
       · intro u i r body
         dsimp only [unitReadBody,eval.steps.step_unit_loop1.body] at body
         split at body
@@ -234,6 +237,9 @@ theorem unitRaw {ctx h m p fs s hv} (env : DimensionEnv ctx)
           exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push⟩
         · cases Result.ok_injective body
           exact ⟨by scalar_tac,rfl⟩
+      · rintro o rfl
+        cases Result.ok_injective call
+        exact post _ _ rfl
       rintro vs rfl
       have count := pushes.2.1
       have values := valuePath (by simpa using (show all.val.length ≤ 2^30 by omega)) test

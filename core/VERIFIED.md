@@ -174,7 +174,9 @@ Each [closure pass](lean/Proofs/Machine/BytesPassHistory.lean) starts with fresh
 
 The [concrete step proofs](lean/Proofs/Machine/BytesRawStep.lean) cover partial read buffers discarded when strict operands, lookups, choices, units and list operations request a dependency. They count repeated operand positions even if the accumulator keeps only one read. For [supplied values](lean/Proofs/Machine/BytesRawGiven.lean), the proofs cover completed list items and range endpoints discarded when a later read suspends. They also cover nested path prefixes, amount factors and partial size reads across retries.
 
-[Unit shape checks](lean/Proofs/Machine/BytesShapeUnits.lean) cover each attempted path, including failed lookups before a value is read. The [dimension proofs](lean/Proofs/Machine/BytesDimension.lean) bound each intermediate sum and replacement buffer, even when later factors cancel earlier terms. Open cases include temporary buffers in violation construction, arithmetic and heap interning. The bounds do not limit total simultaneous memory use.
+[Unit shape checks](lean/Proofs/Machine/BytesShapeUnits.lean) cover each attempted path, including failed lookups before a value is read. The [dimension proofs](lean/Proofs/Machine/BytesDimension.lean) bound each intermediate sum and replacement buffer, even when later factors cancel earlier terms.
+
+For strict operations, the [source collection proof](lean/Proofs/Machine/BytesSources.lean) tracks every insertion attempt and bounds the retained vector by the number of distinct violation sources. The proofs also cover missing and ill-shaped inputs, [primitive operands and fault payloads](lean/Proofs/Machine/BytesPrimitive.lean), and stated requirements. Open cases include separate source deduplication in keyed operations, arithmetic scratch buffers and heap interning. The bounds do not limit total simultaneous memory use.
 
 ## Trusted without proof
 

@@ -94,7 +94,7 @@ theorem visits (word : Usize.max = 2^64-1) {look : Look} {p mode L paid dt seed 
       · cases Result.ok_injective body
     | cont u =>
       have next := space u post.1
-      have move := searchMove word H C leaves site inv body next
+      have move := searchMove word H C leaves site inv body room.buffers post.1 next
       exact .next path body move post.1 (searchStorage word next (move.made made))
 
 abbrev SearchAnswer := core.result.Result Gathered eval.outcome.Place × eval.heap.Heap ×

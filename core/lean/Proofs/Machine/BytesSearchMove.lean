@@ -102,7 +102,7 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
       p mode look.reps look.limit) (C : SearchCharge L look.ctx p paid) (leaves : QueryAStep.RawLeaves L)
     (site : QueryAStep.VisitSite look.ctx p L Lim)
     (inv : LoopInvAt L paid s) (call : searchBodyAt look p mode s = ok (.cont u))
-    (endRoom : SearchBuffers L u) : SearchMove look p mode s u := by
+    (startRoom : SearchBuffers L s) (postInv : LoopInvAt L paid u) (endRoom : SearchBuffers L u) : SearchMove look p mode s u := by
   obtain ⟨h,dt,m,c,g,v,t,run⟩ := s
   cases run with
   | false => simp [searchBodyAt,search_loop1.body] at call
@@ -110,7 +110,9 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
     simp only [searchBodyAt,search_loop1.body,↓reduceIte] at call
     obtain ⟨⟨step,h'⟩,raw,call⟩ := (bind_eq_ok ..).mp call
     simp only [Std.uncurry_apply_pair] at call
-    have built := rawWork site.1 site.2.1 raw (by
+    have built := fun (post : ∀ v o, step = eval.outcome.Stepped.Done v o →
+        WfHeap L.nodes h' ∧ h'.cells.val.length ≤ 2^56) =>
+      rawWork site.1 site.2.1 word inv.2.1 inv.2.2.1 startRoom.cells post raw (by
       intro u fb pos
       obtain ⟨ext,wf,small,-,live,-⟩ := inv
       obtain ⟨frames,fs,rep,-,grow⟩ := live rfl
@@ -127,11 +129,13 @@ theorem searchMove (word : Usize.max = 2^64-1) {look : Look} {p mode s u L paid 
       obtain ⟨⟨b,c',m'⟩,back,call⟩ := (bind_eq_ok ..).mp call
       cases Result.ok_injective call
       obtain ⟨done,depth,work⟩ := rawDone word H C leaves inv raw
-      refine .gather raw built done within (depth endRoom.cells _ _ within) add ?_ back
+      have builtDone := built (fun _ _ _ => ⟨postInv.2.1,endRoom.cells.trans (by decide)⟩)
+      refine .gather raw builtDone done within (depth endRoom.cells _ _ within) add ?_ back
       intro kept
       rw [ite_eq_left kept] at add
       exact work endRoom.cells _ add
     | Need q k =>
+      have built := built (by intro v o eq; cases eq)
       obtain ⟨⟨h2,d2,m2,c2,g2,v2,t2,leaf⟩,action,call⟩ := (bind_eq_ok ..).mp call
       obtain ⟨rep,get,action⟩ := (bind_eq_ok ..).mp action
       obtain ⟨⟨hh,mm,cc,vv,tt,b⟩,part,action⟩ := (bind_eq_ok ..).mp action

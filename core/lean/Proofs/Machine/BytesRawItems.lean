@@ -40,7 +40,8 @@ def SecondRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Me
   History (secondBody ctx m sup e items) (SecondWrites ctx m sup e items xs)
     (h,alloc.vec.Vec.new _,alloc.vec.Vec.new _,0#usize) y ∧
   y.2.1.val.length ≤ ReqVal.costs xs ∧ y.2.2.val.length = items.val.length ∧
-  GraphRoom y.2.1.val.length placeBytes ∧ GraphRoom y.2.2.val.length outcomeBytes
+  GraphRoom y.2.1.val.length placeBytes ∧ GraphRoom y.2.2.val.length outcomeBytes ∧
+  FirstSt ctx h xs xs.length y.1
 
 def FirstWrites (ctx : eval.context.Ctx) (m : eval.outcome.Memo) (sup : Sup)
     (e : ir.syntax.Elem) (items : alloc.vec.Vec Usize) (xs : List ReqVal)
@@ -81,7 +82,8 @@ theorem secondRaw {base y} (item : ItemProof ctx h m (gvrSup f i d lb e) e items
     z.2.2.2.val ≤ items.val.length ∧ z.2.1.val.length ≤ ReqVal.costs (xs.take z.2.2.2.val) ∧
     z.2.2.1.val.length = z.2.2.2.val)
     (fun t => t.2.1.val.length ≤ ReqVal.costs xs ∧ t.2.2.val.length = items.val.length ∧
-      GraphRoom t.2.1.val.length placeBytes ∧ GraphRoom t.2.2.val.length outcomeBytes)
+      GraphRoom t.2.1.val.length placeBytes ∧ GraphRoom t.2.2.val.length outcomeBytes ∧
+      FirstSt ctx base xs xs.length t.1)
     call ⟨⟨heapExtends_refl _,mid.2.1,mid.2.2.1,by simp [ReqVal.costs]⟩,by simp⟩ ?_
   rintro ⟨heap,v,os,j⟩ ⟨st,le,len,eq⟩ r body
   dsimp only at st le len eq
@@ -116,7 +118,7 @@ theorem secondRaw {base y} (item : ItemProof ctx h m (gvrSup f i d lb e) e items
     have last : j.val = items.val.length := by scalar_tac
     have endEq := eq.trans last
     rw [last,count,List.take_length] at len
-    refine ⟨⟨⟨?_,eq,room,out⟩,le,last,rfl⟩,len,endEq,room,out⟩
+    refine ⟨⟨⟨?_,eq,room,out⟩,le,last,rfl⟩,len,endEq,room,out,by rwa [← count,← last]⟩
     simpa [last,count] using len
 
 theorem listRaw (H : AmHyps) {c : Ctx} {L : Limits} {es : List Entry} {Φ : Frame}
@@ -129,6 +131,7 @@ theorem listRaw (H : AmHyps) {c : Ctx} {L : Limits} {es : List Entry} {Φ : Fram
     (hit : List.Forall₂ (ReqValRep ctx.request.values.val h) (ids items) xs)
     (cap : (ReqVal.list xs).cost + 64 ≤ 2^32) (named : (ReqVal.list xs).Named)
     (room : h.cells.val.length + 2*(ReqVal.list xs).cost + 8 < Usize.max) (small : CellsSmall h)
+    (space : TypeSpace (gvrSup f i d lb e).ty) (cells : h.cells.val.length + 2*(ReqVal.list xs).cost ≤ 2^56)
     (call : reads_top_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
       ctx.request.entries ctx.request.first h m f i d lb e items e 0#usize = ok y) :
     ListRaw ctx h m (gvrSup f i d lb e) e items y := by
@@ -153,7 +156,7 @@ theorem listRaw (H : AmHyps) {c : Ctx} {L : Limits} {es : List Entry} {Φ : Fram
       have bound := gvr_costs_take_le xs (k+1)
       have good : x.Named := by cases named with | list all => exact all x (List.mem_of_getElem? hx)
       obtain ⟨raw,ext1,wf1,small2,len1,-⟩ := elementRaw H (gvr_stepEnv_ext env sub wf) pd sz mem
-        (gvr_supRep_ext sub rep) el (gv_reqValRep_ext sub rel) dim (by omega) good (by omega) small1 step
+        (gvr_supRep_ext sub rep) el (gv_reqValRep_ext sub rel) dim (by omega) good (by omega) small1 space (by omega) step
       exact ⟨x,rfl,raw,heapExtends_trans ext ext1,wf1,small2,by omega⟩
   have init : FirstSt ctx h xs xs.length h :=
     ⟨heapExtends_refl _,env.2.1.2.2.1,small,Nat.le_add_right _ _⟩
@@ -190,7 +193,12 @@ theorem listRaw (H : AmHyps) {c : Ctx} {L : Limits} {es : List Entry} {Φ : Fram
     obtain ⟨⟨h1,v,os⟩,second,body⟩ := (bind_eq_ok ..).mp body
     have work := secondRaw item st count (by omega) size second
     change gvrListFin h1 v os = ok r at body
-    have fin := listFinish (work.2.2.1.le.trans size) body
+    have endState := work.2.2.2.2.2
+    have len := endState.2.2.2
+    have beginLen := st.2.2.2
+    simp only [List.take_length] at len beginLen
+    have fin := listFinish (work.2.2.1.le.trans size) (Encode.usize_max_64 env.2.2.1.1.1)
+      endState.2.1 (by dsimp only; omega) body
     refine ⟨⟨le,_,work,body,fin⟩,?_⟩
     unfold gvrListFin at body
     obtain ⟨⟨strict,h2⟩,-,body⟩ := (bind_eq_ok ..).mp body

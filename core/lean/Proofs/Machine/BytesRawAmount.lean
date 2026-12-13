@@ -30,7 +30,7 @@ def AmountEdge (ctx : eval.context.Ctx) (m : eval.outcome.Memo) (sup : Sup)
   SupplyRoom z (2^32 - fs.val.length) ∧ i ≤ fs.val.length ∧
   if i < fs.val.length then
     ∃ f x hv k, fs.val[i]? = some f ∧ read_factor ctx z.1 m sup f.path = ok (x,hv) ∧
-      k ≤ 2^32 ∧ FactorWork ctx z.1 m f.path k x hv ∧
+      k ≤ 2^32 ∧ FactorWork ctx z.1 m sup f.path k x hv ∧
       match x with
       | .Err q => r = .done (.Need q 0#usize,hv)
       | .Ok (v,o) => ∃ w os j, r = .cont (hv,w,os,j) ∧ Appended z.2.1 v w ∧
@@ -44,6 +44,7 @@ def AmountRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Me
     (h,alloc.vec.Vec.new _,alloc.vec.Vec.new _,0#usize) y
 
 theorem amountRaw (H : AmHyps) (A : AmIn) (valid : AmOk A) {y}
+    (space : TypeSpace A.s.ty) (cells : A.heap0.cells.val.length + A.cost ≤ 2^56)
     (call : reads_amount A.ctx A.heap0 A.memo A.s A.n A.fs = ok y) :
     AmountRaw A.ctx A.heap0 A.memo A.s A.n A.fs y := by
   have cap : A.cost + 64 ≤ 2^32 := valid.hcost
@@ -84,7 +85,10 @@ theorem amountRaw (H : AmHyps) (A : AmIn) (valid : AmOk A) {y}
     change amCont v os i x hv = ok r at body
     have env := ga_stepEnv_ext valid.hE st.ext st.wf
     have short : fl.1.length ≤ 2^32 := by omega
-    have path := factorWork H env st.small rep short room read
+    have limit := st.len
+    have growth := A.growth_le i.val
+    have cost := A.cost_eq
+    have path := factorWork H env st.small rep short room space (by omega) read
     cases x with
     | Err q =>
       rw [amCont_err] at body
@@ -113,6 +117,10 @@ theorem amountRaw (H : AmHyps) (A : AmIn) (valid : AmOk A) {y}
   rw [ite_eq_right (by omega)]
   obtain ⟨result,finish,rfl⟩ := (am_end_ok _ _ _ _ _ _ _ _ _ last.ge).2 r body
   obtain ⟨s,hv⟩ := result
-  exact ⟨⟨paid,last.le,_,rfl,finish,amountSizes ⟨A.c,F1.envParts valid.hE⟩ width (count.trans last) (by omega) finish⟩,True.intro⟩
+  have st' : AmState A h v os A.fl.length rs outs := by rwa [← eq,← last]
+  obtain ⟨-,wf,-,len,-⟩ := (am_tail H A valid st').1 _ finish st'.paths
+  have word := Encode.usize_max_64 valid.hE.2.2.1.1.1
+  exact ⟨⟨paid,last.le,_,rfl,finish,amountSizes ⟨A.c,F1.envParts valid.hE⟩ width (count.trans last)
+    (by omega) word st.wf wf (len.trans cells) finish⟩,True.intro⟩
 
 end Lemma.Machine.GlobalBytes

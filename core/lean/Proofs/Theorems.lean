@@ -18,6 +18,7 @@ public import Proofs.Machine.BytesQuery
 public import Proofs.Bytes.Supply
 public import Proofs.Machine.Explain
 public import Proofs.Math.LinkApproximate
+public import Proofs.Math.RationalAccess
 public import Proofs.Plan.Decisions
 public import Proofs.Room.Decide
 public import Proofs.Room.SuppliedSteps
@@ -182,6 +183,7 @@ others are proven of the Lean semantics, and `Proofs/Axioms.lean` prints the axi
 | 7 | Stability, also of the places that evaluation does not reach; a violation whose sources are all final is kept as it is | `stability`, `stabilityTotal`, `stabilityTotalExact`, `framesSited` |
 | | Range order | `rangeOrder` |
 | 8 | Exact arithmetic is exact; an approximate function gives the result of `approximate` | `primitiveSound`, `primitiveSoundAll`, `exactArithmetic`, `approximateIsDefined`, `primitiveFlat`, `primitiveRequirements`, `primitiveRanges`, `orderingIsTotalPreorder`, `arithmeticDefined`, `roundingDefined`, `comparisonsDefined`, `simpleOperatorsDefined`, `approximateDefined`, `roundedIsNearest`, `precisionFailsOnlyNearHalves` |
+| | Reading the exact stored fraction and rebuilding the original rational | `rationals_parts_ok`, `rationals_parts_roundtrip` |
 | 9 | List keys | `listKeys`, `listKeys_eval` |
 | 10 | A final violation is final | `finalIsFinal` |
 | 11 | Empty request, available targets, coverage under widening and the exact missing keys. Least accepted predecessors give the static unions of needed and reach | `Answering.empty_request`, `Answering.empty_query`, `Answering.empty_unchanged`, `EmptyQuery.widens_iff`, `EmptyQuery.bounds`, `EmptyQuery.missed_iff`, `EmptyQuery.newly_known`, `EmptyQuery.reads`, `EmptyQuery.all_requests`, `EmptyQuery.static_union` |

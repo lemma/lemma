@@ -7,6 +7,8 @@ public import Proofs.QueryFinite
 missing report. -/
 
 #print axioms Lemma.Proofs.answering
+#print axioms Lemma.Proofs.rationals_parts_ok
+#print axioms Lemma.Proofs.rationals_parts_roundtrip
 #print axioms Lemma.Proofs.query_graph_sizes
 #print axioms Lemma.Proofs.query_graph_weight
 #print axioms Lemma.Proofs.key_graphs_with_paths

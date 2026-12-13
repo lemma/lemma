@@ -29,6 +29,23 @@ pub struct Parts {
     pub(crate) denominator: Natural,
 }
 
+impl Parts {
+    /// Whether the stored value is less than zero.
+    pub fn is_negative(&self) -> bool {
+        self.negative
+    }
+
+    /// The magnitude of the numerator in lowest terms.
+    pub fn numerator(&self) -> &Natural {
+        &self.numerator
+    }
+
+    /// The positive denominator in lowest terms.
+    pub fn denominator(&self) -> &Natural {
+        &self.denominator
+    }
+}
+
 /// A rational number, in the small form when it fits and in the large form otherwise.
 #[derive(Clone)]
 pub enum Rational {
@@ -164,7 +181,13 @@ pub fn from_i64(x: i64) -> Rational {
     small_of(x < 0, magnitude(x) as u128, 1)
 }
 
-/// A number as a sign and two natural numbers; a small one is copied into them.
+/// Returns the exact stored fraction in lowest terms, including for a result of approximation.
+/// Reading it adds no rounding. The sign applies to the numerator and the denominator is
+/// positive. Zero is nonnegative with numerator zero and denominator one.
+///
+/// Both magnitudes use base 2^32, least significant limb first, with no leading zeros.
+/// Zero has no limbs. This converts a small number or clones the parts of a large one.
+/// The accessors borrow the magnitudes without further copies.
 pub fn parts(a: &Rational) -> Parts {
     match a {
         Rational::Small(x) => Parts {

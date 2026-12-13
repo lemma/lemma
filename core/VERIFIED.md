@@ -42,6 +42,12 @@ The assembly in [Link/Answering.lean](lean/Specification/Link/Answering.lean) us
 
 `Specification/Link` states the refinement: a Rust datum stands for a Lean datum (`Rep` relations, `Static.lean`, `Heap.lean`); a function returns `ok` (it ends and does not panic) and what it returns stands for what the law says. `Steps.lean` states, for each family, that the rule is sound and complete against the place it reads, and how many cells of the heap it adds; the machine sums those over an answer and shows that the heap stays below `usize`.
 
+## Reading a stored number
+
+Call [`rationals::parts(&value)`](src/math/rationals.rs) to obtain the reduced fraction. `is_negative()` gives the sign. `numerator()` and `denominator()` borrow the unsigned magnitudes. Each magnitude stores base-2³² limbs with the least significant limb first. Zero has an empty numerator, a positive denominator of one and no negative sign.
+
+The [accessor proofs](lean/Proofs/Math/RationalAccess.lean) show that the signed quotient equals the stored value and that rebuilding a valid operand returns the same Rust representation. For an exact third, the caller gets 1 and 3. For an approximation, the caller gets the fraction chosen by the operation, without further rounding. The [external Rust tests](tests/rational_access.rs) cover both representations.
+
 ## Dependency guarantees
 
 [Query.lean](lean/Specification/Ir/Query.lean) defines the sets. Graph membership agrees exactly with these definitions. The analysis treats unknown conditions independently, so it can include keys that correlated conditions would rule out.

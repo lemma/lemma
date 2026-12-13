@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesSuffix
 public import Proofs.Machine.BytesJunctionJoin
 
 /-! The reachable prefix of copied reps survives in this history when the
@@ -29,7 +30,7 @@ def JunctionEnd (h : eval.heap.Heap) (g : Gathered) (b every vals : Bool)
 
 def JunctionTail (nodes : List ir.program.Node) (h : eval.heap.Heap) (list : Option eval.outcome.Place)
     (ps : PlaceSlice) (b : Bool) (g : Gathered) (reps : RepVec) (out : JunctionResult) : Prop :=
-  ∃ m, eval.query.decide.junction_reads h b reps.deref = ok m ∧
+  ∃ m, eval.query.decide.junction_reads h b reps.deref = ok m ∧ JunctionFlags h b reps.deref m ∧
     if Slice.len ps > 0#usize ∧ m = 0#usize then out = (.Ok (),h,g)
     else ∃ x hv y every vals v,
       (match list with | none => ok g | some p => g.read p) = ok x ∧ GatherPoint x ∧
@@ -40,10 +41,10 @@ def JunctionTail (nodes : List ir.program.Node) (h : eval.heap.Heap) (list : Opt
       (∃ k, Violations nodes hv b (Slice.len ps) reps (decide (m = Slice.len ps)) every vals v k) ∧
       PaidOption nodes hv v ∧ JunctionEnd hv y b every vals v out
 
-theorem junctionTail (word : Usize.max = 2^64-1) {nodes h look list b g n reps out} {ps : PlaceSlice}
+theorem junctionTail (word : Usize.max = 2^64-1) {nodes h look list b g n out} {reps : RepVec} {ps : PlaceSlice}
     (wf : WfHeap nodes h) (cells : h.cells.val.length + ps.val.length + 1 ≤ 2^55)
     (initial : GatherBound nodes h g n) (size : n + 1 + ps.val.length ≤ graphLimit)
-    (body : junctionBody h look list ps b g reps false = ok out) :
+    (cap : reps.val.length ≤ 2^30) (body : junctionBody h look list ps b g reps false = ok out) :
     ∃ r, out = .done r ∧ JunctionTail nodes h list ps b g reps r := by
   simp only [junctionBody,junction_loop0.body,Bool.false_eq_true,↓reduceIte,
     QueryLists.jloop6_eq,QueryLists.jloop7_eq,QueryLists.jloop4_eq,QueryLists.jloop5_eq] at body
@@ -52,7 +53,7 @@ theorem junctionTail (word : Usize.max = 2^64-1) {nodes h look list b g n reps o
   split at body
   · rename_i stop
     cases Result.ok_injective body
-    exact ⟨_,rfl,m,readCount,by rw [ite_eq_left stop]⟩
+    exact ⟨_,rfl,m,readCount,junctionSuffix (by simpa using cap) readCount,by rw [ite_eq_left stop]⟩
   · rename_i run
     obtain ⟨x,lead,body⟩ := (bind_eq_ok ..).mp body
     have first : GatherBound nodes h x (n+1) := by
@@ -99,7 +100,7 @@ theorem junctionTail (word : Usize.max = 2^64-1) {nodes h look list b g n reps o
             cases eq
             exact joinWork word room next.rep.choose_spec rep,final.point word room size,rfl⟩
     obtain ⟨r,eq,last⟩ := last
-    refine ⟨r,eq,m,readCount,?_⟩
+    refine ⟨r,eq,m,readCount,junctionSuffix (by simpa using cap) readCount,?_⟩
     rw [ite_eq_right run]
     exact ⟨x,hv,y,every,vals,v,by cases list <;> exact lead,
       first.point word (by omega) (by omega),reads,path,bound.point word (by omega) size,
@@ -188,7 +189,7 @@ theorem junctionRun (word : Usize.max = 2^64-1) {nodes h list b g n r gs R}
         unfold junctionBody at body ⊢
         rw [QueryLists.body_true_eq _ _ _ _ _ _ _ _ _ _ _ _ _ ge] at body
         exact ⟨.inr (by scalar_tac),body⟩
-    obtain ⟨result,rfl,tail⟩ := junctionTail word wf cells initial size stop.2
+    obtain ⟨result,rfl,tail⟩ := junctionTail word wf cells initial size (le.trans length) stop.2
     exact ⟨point,v,go,prior,room,body,.inr ⟨stop.1,nodes,tail⟩⟩
 
 end Lemma.Machine.GlobalBytes

@@ -16,28 +16,6 @@ open Lemma.eval.steps_lists
 
 namespace Lemma.Machine.GlobalBytes
 
-def ValueFinish (h : eval.heap.Heap) (m : eval.outcome.Memo) (frame : Usize) (es : Slice Usize)
-    (P : alloc.vec.Vec eval.outcome.Place → alloc.vec.Vec Usize → Prop) :=
-  ∀ ps os vs h1, eval.reads.places_of frame es = ok ps → eval.reads.gather m ps.deref = ok (.Got os) →
-    eval.outcomes.strict h os.deref = ok (.Values vs,h1) → P ps vs
-
-theorem valueFinish {h m frame es ps g P}
-    (size : (es : Slice Usize).val.length ≤ 2^30)
-    (make : eval.reads.places_of frame es = ok ps) (get : eval.reads.gather m ps.deref = ok g)
-    (finish : ∀ os vs, g = .Got os → eval.outcomes.strict h os.deref = ok (.Values vs,h) →
-      vs.val.length ≤ 2^30 → P ps vs) : ValueFinish h m frame es P := by
-  intro ps' os vs h1 make' get' test
-  cases Result.ok_injective (make.symm.trans make')
-  cases Result.ok_injective (get.symm.trans get')
-  have same := s1_strict_values_heap test
-  subst h1
-  have count : ps.val.length = es.val.length := by simpa using (rawPlaces size make).2.1
-  have len : os.val.length = ps.val.length := by
-    simpa using (rawGatherPath (by simpa [count] using size) get).2.1
-  have ids : vs.val.length = os.val.length := by
-    simpa using (valuePath (by simpa [len,count] using size) test).2.1
-  exact finish os vs rfl test (by omega)
-
 def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     (p : eval.outcome.Place) (s : eval.outcome.Stepped) (hv : eval.heap.Heap) : Prop :=
   ∃ n, ctx.program.exprs.nodes.val[p.expr.val]? = some n ∧ (nodeParts n).length ≤ 2^28 ∧
@@ -51,7 +29,7 @@ def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
   | .Lower a | .Upper a => FixedRaw h m p.frame (eval.copies.one_id a) [a]
   | .Range a b | .Member a b | .Append a b | .Top a b =>
     FixedRaw h m p.frame (eval.copies.two_ids a b) [a,b]
-  | .Lookup t ks => LookupRaw h m p t ks.deref
+  | .Lookup t ks => LookupRaw ctx h m p t ks.deref s hv
   | .First l => ∀ q k, s = .Need q k → EndNeed h m p l true q k hv
   | .Last l => ∀ q k, s = .Need q k → EndNeed h m p l false q k hv
   | .Map l _ => ∀ q k, s = .Need q k → list_operand h m p.frame l = ok (.Need q,hv) ∧ k = 0#usize
@@ -131,7 +109,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     exact ⟨t,test⟩
   | Lookup t ks =>
     simp only [step_list_operator,index,bind_ok] at call
-    exact lookupRaw word wf small limit (by simpa [nodeParts,ids] using size) call
+    exact lookupRaw word wf small limit (by simpa [nodeParts,ids] using size) post call
   | First l | Last l =>
     simp only [step_list_operator,index,bind_ok] at call
     rintro q k rfl

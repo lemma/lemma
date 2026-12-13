@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesLookupOut
 public import Proofs.Machine.BytesRawUnit
 public import Proofs.Machine.BytesRawGather
 public import Proofs.Steps.ListsStepMap
@@ -43,18 +44,44 @@ def FixedRaw (h : eval.heap.Heap) (m : eval.outcome.Memo) (frame : Usize) (make 
     (xs : List Usize) :=
   ∃ es, make = ok es ∧ es.val = xs ∧ GraphRoom es.val.length idBytes ∧ RawOperands h m frame es.deref
 
+def ValueFinish (h : eval.heap.Heap) (m : eval.outcome.Memo) (frame : Usize) (es : Slice Usize)
+    (P : alloc.vec.Vec eval.outcome.Place → alloc.vec.Vec Usize → Prop) :=
+  ∀ ps os vs h1, eval.reads.places_of frame es = ok ps → eval.reads.gather m ps.deref = ok (.Got os) →
+    eval.outcomes.strict h os.deref = ok (.Values vs,h1) → P ps vs
+
+theorem valueFinish {h m frame es ps g P}
+    (size : (es : Slice Usize).val.length ≤ 2^30)
+    (make : eval.reads.places_of frame es = ok ps) (get : eval.reads.gather m ps.deref = ok g)
+    (finish : ∀ os vs, g = .Got os → eval.outcomes.strict h os.deref = ok (.Values vs,h) →
+      vs.val.length ≤ 2^30 → P ps vs) : ValueFinish h m frame es P := by
+  intro ps' os vs h1 make' get' test
+  cases Result.ok_injective (make.symm.trans make')
+  cases Result.ok_injective (get.symm.trans get')
+  have same := s1_strict_values_heap test
+  subst h1
+  have count : ps.val.length = es.val.length := by simpa using (rawPlaces size make).2.1
+  have len : os.val.length = ps.val.length := by
+    simpa using (rawGatherPath (by simpa [count] using size) get).2.1
+  have ids : vs.val.length = os.val.length := by
+    simpa using (valuePath (by simpa [len,count] using size) test).2.1
+  exact finish os vs rfl test (by omega)
+
 abbrev lookupBody (ks : Slice Usize) (z : RawCursor Usize) :=
   step_lookup_loop.body ks z.1 z.2
 
-def LookupRaw (h : eval.heap.Heap) (m : eval.outcome.Memo) (p : eval.outcome.Place) (t : Usize) (ks : Slice Usize) :=
+def LookupRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo) (p : eval.outcome.Place)
+    (t : Usize) (ks : Slice Usize) (s : eval.outcome.Stepped) (hv : eval.heap.Heap) :=
   ∃ head es, (alloc.vec.Vec.new _).push t = ok head ∧ GraphRoom head.val.length idBytes ∧
     step_lookup_loop ks head 0#usize = ok es ∧
-    CountedPushPath (lookupBody ks) ks.val.length idBytes head es ∧ RawOperands h m p.frame es.deref
+    CountedPushPath (lookupBody ks) ks.val.length idBytes head es ∧ RawOperands h m p.frame es.deref ∧
+    ValueFinish h m p.frame es.deref
+      (fun ps vs => ∃ o, LookupPath ctx h p.frame vs.deref o hv ∧ s = .Done ps o)
 
-theorem lookupRaw {ctx h m p t ks s nodes} (word : Usize.max = 2^64-1)
+theorem lookupRaw {ctx h m p t ks s hv nodes} (word : Usize.max = 2^64-1)
     (wf : WfHeap nodes h) (small : CellsSmall h) (limit : h.cells.val.length ≤ visitCells)
     (size : (ks : Slice Usize).val.length + 1 ≤ 2^28)
-    (call : step_lookup ctx h m p t ks = ok s) : LookupRaw h m p t ks := by
+    (post : ∀ v o, s = eval.outcome.Stepped.Done v o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56 ∧ HeapBytes hv)
+    (call : step_lookup ctx h m p t ks = ok (s,hv)) : LookupRaw ctx h m p t ks s hv := by
   unfold step_lookup at call
   obtain ⟨head,put,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨es,run,call⟩ := (bind_eq_ok ..).mp call
@@ -74,11 +101,21 @@ theorem lookupRaw {ctx h m p t ks s nodes} (word : Usize.max = 2^64-1)
     · cases Result.ok_injective body
       exact ⟨by scalar_tac,rfl⟩
   have len := path.2.1
+  have cap : es.deref.val.length ≤ 2^30 := by simpa using (show es.val.length ≤ 2^30 by omega)
   refine ⟨head,es,put,rawRoom (by omega) (by decide),run,path,
-    rawOperands word wf small limit (by simpa using (show es.val.length ≤ 2^30 by omega)) make get ?_⟩
-  rintro os rfl
-  obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
-  exact ⟨t,test⟩
+    rawOperands word wf small limit cap make get ?_,valueFinish cap make get ?_⟩
+  · rintro os rfl
+    obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
+    exact ⟨t,test⟩
+  rintro os vs rfl test count
+  simp only [test,bind_ok,Std.uncurry_apply_pair] at call
+  obtain ⟨⟨out,hv'⟩,lookup,call⟩ := (bind_eq_ok ..).mp call
+  cases out with
+  | none => simp at call
+  | some o =>
+    cases Result.ok_injective call
+    obtain ⟨wf',-,bytes⟩ := post _ _ rfl
+    exact ⟨o,lookupPath wf small limit (by simpa using count) wf' bytes lookup,rfl⟩
 
 /-- A missing list has no read vector. A missing thunk drops the singleton
 already built for the list. The generated index differs for first and last. -/

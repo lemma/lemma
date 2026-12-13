@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesFiltered
 public import Proofs.Machine.BytesEnd
 public import Proofs.Machine.BytesDepth
 
@@ -38,6 +39,7 @@ def RowStorageAt (limit : Usize) (keys : IdVec) (reps : RepVec)
       alloc.slice.Slice.to_vec core.clone.CloneUsize s = ok parts ∧
       GraphRoom parts.val.length idBytes ∧
       eval.query.decide.lookup_row h reps.deref keys.deref parts.deref = ok hit ∧
+      FilteredKeys h reps.deref keys.deref parts.deref hit ∧
       if hit then ∃ id keep, eval.cells.value_inst h row.instance = ok (id,h) ∧
         z.2.1.within h (.Val id) limit = ok (keep,d) ∧ DepthWork h z.2.1 id d ∧
         if keep then Rep.add h z.2.2.1 (.Val id) = ok y ∧ AddedRep h z.2.2.1 (.Val id) y
@@ -49,7 +51,7 @@ def RowStoragePath (limit : Usize) (keys : IdVec) (reps : RepVec) (rows values :
     z.1 z.2.1 z.2.2.1 z.2.2.2) (RowStorageAt limit keys reps rows values)
 
 theorem lookupRowStorage (word : Usize.max = 2^64-1) {nodes i ks rs rows values s r}
-    (path : RowTrace nodes i ks rs rows values s r) (wf : WfHeap nodes s.1)
+    (path : RowTrace nodes i ks rs rows values s r) (wf : WfHeap nodes s.1) (small : CellsSmall s.1)
     (cells : s.1.cells.val.length ≤ 2^55) (len : values.len.val ≤ 2^51)
     (built : RepSets Built s.2.2.1) :
     r.1 = s.1 ∧ RepSets Built r.2.2 ∧ RowStoragePath i ks rs rows values s r := by
@@ -69,9 +71,9 @@ theorem lookupRowStorage (word : Usize.max = 2^64-1) {nodes i ks rs rows values 
         cases keep with
         | false => rw [add]; exact built
         | true => exact Creator.addRep _ add.2
-    obtain ⟨last,final,rest⟩ := ih wf cells made
+    obtain ⟨last,final,rest⟩ := ih wf small cells made
     refine ⟨last,final,.more eq ⟨rfl,row,s,parts,b,slot,slice,copy,
-      wideRoomOf (by omega) (by decide),test,?_⟩ rest⟩
+      wideRoomOf (by omega) (by decide),test,filteredKeys wf small (by simpa using size.trans len) test,?_⟩ rest⟩
     cases b with
     | false => exact next
     | true =>
@@ -105,7 +107,7 @@ theorem tableStorage (word : Usize.max = 2^64-1) {nodes i ks rs tables s r}
     obtain ⟨h,d,y,j⟩ := u
     obtain ⟨id,rows,values,slot,cell,run,trace⟩ := work
     have len : values.len.val ≤ 2^51 := (small _ (List.mem_of_getElem? cell)).2
-    obtain ⟨same,made,paid⟩ := lookupRowStorage word trace wf cells len built
+    obtain ⟨same,made,paid⟩ := lookupRowStorage word trace wf small cells len built
     change h = z.1 at same
     subst h
     obtain ⟨last,final,rest⟩ := ih wf small cells made

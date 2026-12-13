@@ -103,7 +103,7 @@ theorem findReadsRun (word : Usize.max = 2^64-1) {nodes h reps fs ys m g z} {ps 
 
 def FindFinish (h : eval.heap.Heap) (a : lists.At) (ps : ReadVec) (reps : RepVec)
     (fs : Flags) (ys : FoundVec) (g : Gathered) (out : JunctionResult) :=
-  ∃ m, eval.query.decide.find_reads h reps.deref fs.deref = ok m ∧
+  ∃ m, eval.query.decide.find_reads h reps.deref fs.deref = ok m ∧ FindFlags h reps.deref fs.deref m ∧
     if ps.len > 0#usize ∧ m = 0#usize then out = (.Ok (),h,g)
     else ∃ x y, g.read a.rho = ok x ∧ findTail h a ps reps fs ys m g = ok out ∧
       (∃ i, FindReads h ps reps fs ys m x y i) ∧ GatherPoint y ∧
@@ -117,10 +117,10 @@ theorem findFinish (word : Usize.max = 2^64-1) {h c Φ ys g m out} {reps : RepVe
     (cells : h.cells.val.length + 3 ≤ 2^55) (len : ps.val.length ≤ 2^30)
     (start : GatherBound a.ctx.program.exprs.nodes.val h g 1)
     (paid : FoundPaid a.ctx.program.exprs.nodes.val h ys)
-    (count : eval.query.decide.find_reads h reps.deref fs.deref = ok m)
+    (cap : reps.val.length ≤ 2^30) (count : eval.query.decide.find_reads h reps.deref fs.deref = ok m)
     (active : ¬ (ps.len > 0#usize ∧ m = 0#usize))
     (call : findTail h a ps reps fs ys m g = ok out) : FindFinish h a ps reps fs ys g out := by
-  refine ⟨m,count,?_⟩
+  refine ⟨m,count,findSuffix (by simpa using cap) count,?_⟩
   rw [ite_eq_right active]
   have edge := call
   unfold findTail at call
@@ -203,9 +203,9 @@ theorem findRun (word : Usize.max = 2^64-1) {h c Φ l cond gs R g out val} {xs :
       obtain ⟨m,read,call⟩ := (bind_eq_ok ..).mp call
       by_cases skip : ps.len > 0#usize ∧ m = 0#usize
       · simp only [skip.1,skip.2,↓reduceIte] at call
-        exact ⟨m,read,by rw [ite_eq_left skip]; exact (Result.ok_injective call).symm⟩
+        exact ⟨m,read,findSuffix (by simpa using count.trans len) read,by rw [ite_eq_left skip]; exact (Result.ok_injective call).symm⟩
       apply findFinish word env valid (small room.2) (heapExtends_frame ext place.1)
-        (by omega) len (start.extend ext) paid read skip
+        (by omega) len (start.extend ext) paid (count.trans len) read skip
       by_cases pos : ps.len > 0#usize
       · simp only [pos,show m ≠ 0#usize from fun z => skip ⟨pos,z⟩,↓reduceIte] at call
         exact call

@@ -43,31 +43,31 @@ theorem rows_given_of_given_cells {nodes : List ir.program.Node} (hwe : WfExprs 
     (ofb : Option Expr) (hnode : W.ctx.program.exprs.nodes.val[pi.expr.val]? = some (.Given u fb))
     {X : Expr} (hX : X = .given l ofb) (hu : NatRep u l) :
     eval.query.world.World.rows_given W heap pi ⦃ r =>
-      r.2.cells.val.length ≤ heap.cells.val.length + rgCost w ⟨Φ, X⟩ ⦄ := by
+      r.2.cells.val.length ≤ heap.cells.val.length + rgCost w ⟨Φ, X⟩ ∧ RowsPath W heap pi r ⦄ := by
   unfold eval.query.world.World.rows_given
   rw [gv_index_ok hnode, bind_ok]
   dsimp only
   subst hX
   obtain ⟨hul, hl⟩ := hu
   subst hul
-  step with gv_frame_instance hf as ⟨inst, hi⟩
-  step with gv_instance_argument hi u as ⟨o, ho⟩
+  step with with_call (gv_frame_instance hf) as ⟨inst,fi, hi⟩
+  step with with_call (gv_instance_argument hi u) as ⟨o,arg, ho⟩
   cases o with
   | some t =>
     simp only [Option.isSome_some, ↓reduceIte, spec_ok]
-    omega
+    exact ⟨by omega,.inl rfl⟩
   | none =>
     simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-    step with gv_instance_definition hi as ⟨d, hd⟩
+    step with with_call (gv_instance_definition hi) as ⟨d,defn, hd⟩
     obtain ⟨hdv, -⟩ := hd
-    step with given_member hca.prog hca.tables d u as ⟨o1, ho1⟩
+    step with with_call (given_member hca.prog hca.tables d u) as ⟨o1,member, ho1⟩
     rw [hdv] at ho1
     cases hD : w.ctx.prog.definitions[Φ.instance.definition]? with
     | none =>
       rw [hD] at ho1
       subst ho1
       simp only [spec_ok]
-      omega
+      exact ⟨by omega,.inl rfl⟩
     | some D =>
       rw [hD] at ho1
       dsimp only at ho1
@@ -76,40 +76,42 @@ theorem rows_given_of_given_cells {nodes : List ir.program.Node} (hwe : WfExprs 
         rw [hm] at ho1
         subst ho1
         simp only [spec_ok]
-        omega
+        exact ⟨by omega,.inl rfl⟩
       | some md =>
         rw [hm] at ho1
         obtain ⟨m, rfl, hmr⟩ := ho1
         dsimp only
-        step with Encode.row_definition_agree m.ty md.ty hmr.2.1 as ⟨o2, ho2n, ho2s⟩
+        step with with_call (Encode.row_definition_agree m.ty md.ty hmr.2.1) as ⟨o2,row, ho2n, ho2s⟩
         cases o2 with
         | none =>
           simp only [Option.isNone_none, ↓reduceIte, spec_ok]
-          omega
+          exact ⟨by omega,.inl rfl⟩
         | some f =>
           obtain hT := ho2s f rfl
           simp only [Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
           have hc1 : rgCost w ⟨Φ, .given u.val ofb⟩ = 1 := by
             unfold rgCost
             exact ite_eq_left_of_eq_true _ _ (eq_true ⟨u.val, ofb, D, md, f.val, rfl, ho, hD, hm, hT⟩)
-          step with gv_instance_path hi as ⟨path, hpath⟩
+          step with with_call (gv_instance_path hi) as ⟨path,ip, hpath⟩
           obtain ⟨key, heap1, hpush, hst, hkey⟩ := path_push_step (s := .Label u)
             (g := .label u.val) hwe hw hroom hpath ⟨rfl, hl⟩
           have hlen := path_push_len (s := .Label u) (g := .label u.val) hwe hw hroom hpath ⟨rfl, hl⟩
             hpush
           rw [hpush, bind_ok]
           have hreq1 := gv_requestRep_ext hst.1 hreq
-          step with given_request_lookup hst.2.1 hreq1 hkey as ⟨o3, ho3⟩
+          step with with_call (given_request_lookup hst.2.1 hreq1 hkey) as ⟨o3,lookup, ho3⟩
           rcases ho3 with ⟨rfl, hnone⟩ | ⟨v, y, rfl, hy, hsome⟩
           · dsimp only
             rw [spec_ok]
+            refine ⟨?_,.inr ⟨u,fb,inst,d,m,f,path,key,none,hnode,fi,arg,defn,member,row,ip,hpush,lookup,hlen⟩⟩
             show heap1.cells.val.length ≤ _
             rw [hc1]
             exact hlen
           · dsimp only
             obtain ⟨cv, hcv, hrows⟩ := reqVal_rows hy
             rw [(vec_index_usize_eq_ok_iff _ _ _).mpr hcv, bind_ok]
-            cases cv <;> simp only [spec_ok] <;> (show heap1.cells.val.length ≤ _; rw [hc1]; exact hlen)
+            cases cv <;> simp only [spec_ok] <;>
+              refine ⟨?_,.inr ⟨u,fb,inst,d,m,f,path,key,some v,hnode,fi,arg,defn,member,row,ip,hpush,lookup,hlen⟩⟩ <;> (show heap1.cells.val.length ≤ _; rw [hc1]; exact hlen)
 
 /-- **`World::rows_given` with its exact count of cells**: `rows_given_spec_small` and at most
 `rgCost w π` cells. -/
@@ -122,7 +124,7 @@ theorem rows_given_cells {nodes : List ir.program.Node} (hwe : WfExprs nodes) {w
     eval.query.world.World.rows_given W heap pi ⦃ r =>
       HeapStep nodes heap r.2 ∧ (r.1 = true ↔ Family.RowsGiven w π) ∧
         (CellsSmall heap → CellsSmall r.2) ∧
-        r.2.cells.val.length ≤ heap.cells.val.length + rgCost w π ⦄ := by
+        r.2.cells.val.length ≤ heap.cells.val.length + rgCost w π ∧ RowsPath W heap pi r ⦄ := by
   refine spec_mono (spec_and (rows_given_spec_small hwe hn hca hw hreq hp hroom) ?_)
     fun _ h => ⟨h.1.1, h.1.2.1, h.1.2.2, h.2⟩
   obtain ⟨hf, hx⟩ := hp
@@ -137,6 +139,6 @@ theorem rows_given_cells {nodes : List ir.program.Node} (hwe : WfExprs nodes) {w
   | _ =>
     unfold eval.query.world.World.rows_given
     rw [gv_index_ok (by assumption), bind_ok, spec_ok]
-    exact Nat.le_add_right _ _
+    exact ⟨Nat.le_add_right _ _,.inl rfl⟩
 
 end Lemma.Link.QueryWorld

@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.SearchLaunch
-public import Proofs.Query.RoomLedgerReadSlots
+public import Proofs.Query.GivenTrace
 
 /-! The three loops share one growing table. The two kinds of lookup retain
 the whole copied record before its rep is moved and the other fields drop. -/
@@ -34,34 +34,35 @@ def stopOf {α} : core.result.Result α eval.outcome.Place → Option eval.outco
   | .Err e => some e
 
 /-- Only a successful helper can pass its buffers to the next helper. -/
-inductive RuleCall (p : eval.outcome.Place) (step : Rep) :
+inductive RuleCall (givenWork : GivenCheck) (p : eval.outcome.Place) (step : Rep) :
     RuleStage → RuleCursor → RuleStage → RuleCursor → Option eval.outcome.Place → Prop where
   | given {W h r d el b V hv s e f} :
       eval.query.world.World.given_rules W h p step r d el = ok (b,V,hv,s,e,f) →
-      RuleCall p step .given ⟨W,h,r,d,el⟩ .element ⟨V,hv,s,e,f⟩ (stopOf b)
+      givenWork W h p step r d el (b,V,hv,s,e,f) →
+      RuleCall givenWork p step .given ⟨W,h,r,d,el⟩ .element ⟨V,hv,s,e,f⟩ (stopOf b)
   | element {W h r d el b V hv s e} :
       eval.query.world.World.element_rules W h p r d = ok (b,V,hv,s,e) →
-      RuleCall p step .element ⟨W,h,r,d,el⟩ .pick ⟨V,hv,s,e,el⟩ (stopOf b)
+      RuleCall givenWork p step .element ⟨W,h,r,d,el⟩ .pick ⟨V,hv,s,e,el⟩ (stopOf b)
   | pick {W h r d el b V hv s e} :
       eval.query.world.World.pick_rules W h p r d = ok (b,V,hv,s,e) →
-      RuleCall p step .pick ⟨W,h,r,d,el⟩ .body ⟨V,hv,s,e,el⟩ (stopOf b)
+      RuleCall givenWork p step .pick ⟨W,h,r,d,el⟩ .body ⟨V,hv,s,e,el⟩ (stopOf b)
   | body {W h r d el b V hv s e f} :
       eval.query.world.World.body_rules W h p r d el = ok (b,V,hv,s,e,f) →
-      RuleCall p step .body ⟨W,h,r,d,el⟩ .key ⟨V,hv,s,e,f⟩ (stopOf b)
+      RuleCall givenWork p step .body ⟨W,h,r,d,el⟩ .key ⟨V,hv,s,e,f⟩ (stopOf b)
   | key {W h r d el b V hv e} :
       eval.query.world.World.key_rules W h p d = ok (b,V,hv,e) →
-      RuleCall p step .key ⟨W,h,r,d,el⟩ .elements ⟨V,hv,r,e,el⟩ (stopOf b)
+      RuleCall givenWork p step .key ⟨W,h,r,d,el⟩ .elements ⟨V,hv,r,e,el⟩ (stopOf b)
   | elements {W h r d el b V hv f} :
       eval.query.world.World.elements W h p r d el = ok (b,V,hv,f) →
-      RuleCall p step .elements ⟨W,h,r,d,el⟩ .done ⟨V,hv,r,d,f⟩ (stopOf b)
+      RuleCall givenWork p step .elements ⟨W,h,r,d,el⟩ .done ⟨V,hv,r,d,f⟩ (stopOf b)
 
-inductive RulePath (check : RuleCursor → Prop) (p : eval.outcome.Place) (step : Rep)
+inductive RulePath (givenWork : GivenCheck) (check : RuleCursor → Prop) (p : eval.outcome.Place) (step : Rep)
     (first : RuleCursor) : RuleStage → RuleCursor → Option eval.outcome.Place → Prop where
-  | start : check first → RulePath check p step first .given first none
-  | next {a z b y e} : RulePath check p step first a z none → RuleCall p step a z b y e →
-      check y → RulePath check p step first b y e
+  | start : check first → RulePath givenWork check p step first .given first none
+  | next {a z b y e} : RulePath givenWork check p step first a z none → RuleCall givenWork p step a z b y e →
+      check y → RulePath givenWork check p step first b y e
 
-theorem RulePath.last {check p step first a z e} (path : RulePath check p step first a z e) :
+theorem RulePath.last {givenWork check p step first a z e} (path : RulePath givenWork check p step first a z e) :
     check z := by
   cases path <;> assumption
 
@@ -76,6 +77,7 @@ structure ReadCosts where
   result : Rep → Rep → Prop
   ids : IdSet → Prop
   rule : RuleCursor → Prop
+  given : GivenCheck
 
 structure ReadFunding (P : Program) (A : Annotations) (N : Nat) (C : ReadCosts) : Prop where
   operator : ∀ {ctx h dt limit rr p r count}, C.table rr →
@@ -94,7 +96,10 @@ structure ReadFunding (P : Program) (A : Annotations) (N : Nat) (C : ReadCosts) 
   insert : ∀ {s id added next ps S}, C.ids s → IdSet.insert s id = ok (added,next) →
     PlacesOf ps next S → ps.length ≤ Pid P A N → C.ids next
   start : ∀ {W h src r d s}, C.result src r → C.ids d → C.ids s → C.rule ⟨W,h,r,d,⟨s,s⟩⟩
-  next : ∀ {p step a z b y e}, C.rule z → RuleCall p step a z b y e → SizedRule P A N y → C.rule y
+  given : ∀ {W h p step r d el q}, C.rule ⟨W,h,r,d,el⟩ → GivenRaw W h p step r d el q →
+    C.given W h p step r d el q
+  families : ∀ {z}, C.rule z → C.ids z.el.families
+  next : ∀ {p step a z b y e}, C.rule z → RuleCall C.given p step a z b y e → SizedRule P A N y → C.rule y
 
 inductive ComputeIds (C : ReadCosts) (W : eval.query.world.World) (v : ReadVec)
     (first : IdSet) : Nat → eval.query.world.World → IdSet → Prop where
@@ -194,6 +199,19 @@ def StepReads (C : ReadCosts) (W : eval.query.world.World) (h : eval.heap.Heap)
     | .Ok r => out = some r ∧ need = none
     | .Err x => need = some x
 
+/-- The terminal family insertion only runs for Top without supplied rows.
+A suspended computation stops before either test. -/
+def RuleEnd (C : ReadCosts) (p : eval.outcome.Place) (stage : RuleStage) (z : RuleCursor)
+    (e : Option eval.outcome.Place) : Prop :=
+  e.isSome ∨ (stage = .done ∧ ∃ top, z.rep.is_top = ok top ∧
+    (top = true → ∃ rows hv, z.world.rows_given z.heap p = ok (rows,hv) ∧
+      RowsPath z.world z.heap p (rows,hv) ∧ hv.cells.val.length ≤ 2^55 ∧
+      (rows = false → ∃ i V added dest, z.world.id p = ok (i,V) ∧
+        z.el.families.insert i = ok (added,dest) ∧ C.ids dest)))
+
+theorem RuleEnd.ended {C p stage z e} (h : RuleEnd C p stage z e) :
+    e.isSome ∨ stage = .done := h.imp_right And.left
+
 /-- The shared compute prefix starts at the actual step. Every successful
 step passes its copy and the new read set through the helpers until a
 specific miss or the end of the chain, even if the record is never written. -/
@@ -206,7 +224,7 @@ def ComputeWork (C : ReadCosts) (W : eval.query.world.World) (h : eval.heap.Heap
         r.rep.copy = ok copy ∧ C.result r.rep copy ∧ IdSet.new = ok init ∧ C.ids init ∧
         a.2.1.compute_loop r.reads init 0#usize = ok (worldFields X ids) ∧
         ComputeIds C a.2.1 r.reads init r.reads.val.length X ids ∧
-        ∃ stage z e, RulePath C.rule p r.rep ⟨X,a.2.2,copy,ids,⟨init,init⟩⟩ stage z e ∧
-          (e.isSome ∨ stage = .done)
+        ∃ stage z e, RulePath C.given C.rule p r.rep ⟨X,a.2.2,copy,ids,⟨init,init⟩⟩ stage z e ∧
+          RuleEnd C p stage z e
 
 end Lemma.Link.QueryWorld

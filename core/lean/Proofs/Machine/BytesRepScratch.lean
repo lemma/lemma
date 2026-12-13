@@ -92,23 +92,35 @@ theorem outcomeBuilt {h o r} (call : Rep.of_outcome h o = ok r) : RepSets Built 
       first | exact ⟨l,i,o.more (single ins)⟩ | exact ⟨l,i.more (single ins),o⟩ |
         exact ⟨l.more (single ins),i,o⟩
 
-def AddWork (h : eval.heap.Heap) (g : Gathered) (o : eval.outcome.Outcome) (y : Gathered) :=
+def RepAddWork (h : eval.heap.Heap) (src : Rep) (o : eval.outcome.Outcome) (dst : Rep) :=
   ∃ one, Rep.of_outcome h o = ok one ∧ RepSets Retained one ∧
-    g.rep.join one = ok y.rep ∧ JoinWork g.rep one
+    src.join one = ok dst ∧ JoinWork src one
+
+theorem repAddWork (word : Usize.max = 2^64-1) {nodes h} {src a o outcome dst}
+    (wf : WfHeap nodes h) (cells : h.cells.val.length ≤ 2^55)
+    (prev : RepRep nodes h src a) (rep : OutcomeRep nodes h o outcome)
+    (call : Rep.add h src o = ok dst) : RepAddWork h src o dst := by
+  unfold Rep.add at call
+  obtain ⟨one,make,join⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨x,eq,hr⟩ := spec_imp_exists (QueryTable.rep_of_outcome_spec wf rep)
+  cases Result.ok_injective (eq.symm.trans make)
+  exact ⟨one,make,retainRep word (repRoom_of_rep hr (cells.trans (by decide))) (outcomeBuilt make),
+    join,joinWork word cells prev hr⟩
+
+abbrev AddWork (h : eval.heap.Heap) (g : Gathered) (o : eval.outcome.Outcome) (y : Gathered) :=
+  RepAddWork h g.rep o y.rep
 
 theorem addWork (word : Usize.max = 2^64-1) {nodes h} {g : Gathered} {a o outcome rs y}
     (wf : WfHeap nodes h) (cells : h.cells.val.length ≤ 2^55)
     (prev : RepRep nodes h g.rep a) (rep : OutcomeRep nodes h o outcome)
     (call : Gathered.add g h rs o = ok y) : AddWork h g o y := by
-  unfold Gathered.add Rep.add at call
+  unfold Gathered.add at call
   obtain ⟨r,add,call⟩ := (bind_eq_ok ..).mp call
-  obtain ⟨one,make,join⟩ := (bind_eq_ok ..).mp add
   obtain ⟨z,reads,call⟩ := (bind_eq_ok ..).mp call
   cases Result.ok_injective call
-  obtain ⟨x,eq,hr⟩ := spec_imp_exists (QueryTable.rep_of_outcome_spec wf rep)
-  cases Result.ok_injective (eq.symm.trans make)
   have same : z.rep = r := (addGrowth reads).1
-  exact ⟨one,make,retainRep word (repRoom_of_rep hr (cells.trans (by decide))) (outcomeBuilt make),
-    by change g.rep.join one = ok z.rep; rw [same]; exact join,joinWork word cells prev hr⟩
+  change RepAddWork h g.rep o z.rep
+  rw [same]
+  exact repAddWork word wf cells prev rep add
 
 end Lemma.Machine.GlobalBytes

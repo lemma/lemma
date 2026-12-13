@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.RoomLedgerGiven
 public import Proofs.Query.RoomLedgerClassWalk
 
 /-! The walk of a unit in the ledger with the flags (rd-run-26): `WalkWildF` from the Rust walk
@@ -58,8 +59,8 @@ theorem walkWildF_holds {A' : Annotations} {L : Limits} {Dr : Place → Nat}
       exact ⟨frame,hWu.2.2 _ demand,fun _ => demand⟩
   refine spec_mono (walk_W (U := B) E h64 hf hwe hc hreq hw hcs ⟨hwl,trivial⟩ hp (wild := true)
     (fun _ => hz) hroom tracked) ?_
-  rintro ⟨r, W', heap'⟩ ⟨-, ps', hS, hm⟩
-  refine ⟨hS.small, ps', ⟨⟨hS.stp, hS.stp.keeps.2.1, hS.fin, hS.dec⟩,hS.reads⟩, hS.wl.1,
+  rintro ⟨r, W', heap'⟩ ⟨walk, ps', hS, hm⟩
+  refine ⟨walk,hS.small, ps', ⟨⟨hS.stp, hS.stp.keeps.2.1, hS.fin, hS.dec⟩,hS.reads⟩, hS.wl.1,
     fun site => hS.allocations.reads.map (fun _ slot => slot.2 site), ?_⟩
   cases r with
   | Ok x => exact ⟨hm.1, hm.2.1, hm.2.2.1⟩

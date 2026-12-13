@@ -1,5 +1,5 @@
 module
-public import Proofs.Query.RoomLedgerGiven
+public import Proofs.Query.RoomLedgerGivenBase
 public import Proofs.Query.RoomLedgerCanonPrefix
 public import Proofs.Query.RustWorldGlobalWalk
 public import Proofs.Query.RustWorldGlobalComplete

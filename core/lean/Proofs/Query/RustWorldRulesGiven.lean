@@ -325,7 +325,7 @@ theorem request_reads_spec {A : Annotations} {L : Limits} (E : Demand.Env w A L)
   | true =>
     have hS := hb.mp rfl
     simp only [↓reduceIte]
-    step with named_spec W.ctx hH.wfReq hRV hcost as ⟨fs, hsound, hcomp, hlen⟩
+    step with named_spec W.ctx hH.wfReq hRV hcost as ⟨fs, _, hsound, hcomp, hlen⟩
     obtain ⟨Fs, hFs⟩ := exists_forall₂_of (P := fun e f => RV.Names f ∧ NamedRep heap e f) hsound
     have hFl : Fs.length ≤ RV.cost := hFs.length_eq ▸ hlen
     have hnm : ∀ f ∈ Fs, RV.Names f := fun f hf => by

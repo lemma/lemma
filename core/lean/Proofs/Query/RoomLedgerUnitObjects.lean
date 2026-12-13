@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.RoomLedgerGiven
 public import Proofs.Query.RoomLedgerWalkUniv
 public import Proofs.Query.RoomLedgerWalkGlob
 public import Proofs.Query.RoomLedgerClassWalk

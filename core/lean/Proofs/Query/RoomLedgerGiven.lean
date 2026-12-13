@@ -1,10 +1,5 @@
 module
-public import Proofs.Query.RoomLedgerReadSlots
-public import Proofs.Query.RoomLedgerKey
-public import Proofs.Query.RoomLedgerWalkRaw
-public import Proofs.Query.RoomLedgerWalkAllocation
-public import Proofs.Query.RoomLedgerCanonPrefix
-public import Proofs.Query.RustWorldRulesGivenAll
+public import Proofs.Query.GivenTrace
 
 /-! The room of `compute`, route B, layer 4 (rd-run-12): **`given_rules` in the ledger**
 (`given_rules_L`), charged by its exact count of cells per call (`givenDr`).
@@ -35,97 +30,6 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
 variable {nodes : List ir.program.Node} {P : Program} {A : Annotations} {N : Nat} {U : Univ}
   {heapB : eval.heap.Heap} {w : World} {wid : Bool} {rs : Runs}
 
-/-! ## The room of the open run -/
-
-/-- **The cells the open run may still make fit below `S`**: a ledger whose open run at `π` has made
-`u` cells, with `u + c ≤ U.dr π`, has room for `c` more cells within `Hcells`. -/
-theorem ledger_room {Dr : Place → Nat} {W : eval.query.world.World} {heap : eval.heap.Heap}
-    {ps : List Place} {T : List Key} {G : List SObj} {π : Place} {u c : Nat}
-    (hl : LedgerInv nodes P A N U heapB W heap ps T (rs ++ [(π, u)]) G) (hw : WfHeap nodes heap)
-    (hf : UnivFits P A N U Dr heapB) (hu : u + c ≤ U.dr π) :
-    heap.cells.val.length + c ≤ S P A N := by
-  have hl' := ledger_bump hl (heapExtends_refl heap) (Nat.le_add_right _ c) hu
-  have h1 := hl.cells
-  have h2 := (Nat.add_le_add_right (runs_le hl'.runs hl'.runCount hf.step) _).trans (hf.runs T)
-  have h3 := Nat.mul_le_mul_right (Bren P A N) (ledger_memo hl hw hf.toStaticFits)
-  have h4 := objs_req_le (nodes := nodes) (heap := heap) hl.objNodup hl.obj hl.reqSub
-  have h4' := hf.obj
-  have h4'' := hl.robj
-  have h5 := hf.base
-  simp only [runCells, List.map_append, List.map_cons, List.map_nil, List.sum_append,
-    List.sum_cons, List.sum_nil] at h1 h2
-  have union : (U.paidObjs T).card ≤ (U.robj T).card + (normObjs (U.activeRuns T)).card :=
-    Finset.card_union_le _ _
-  unfold objectRoom at h4''
-  unfold S Hcells
-  omega
-
-/-- `ledger_room` in the world ledger. -/
-theorem wl_room {Dr : Place → Nat} {T : List Key} {W : eval.query.world.World}
-    {heap : eval.heap.Heap} {ps : List Place} {π : Place} {u c : Nat}
-    (h : WL nodes P A N U heapB w wid T (rs ++ [(π, u)]) W heap ps) (hw : WfHeap nodes heap)
-    (hf : UnivFits P A N U Dr heapB) (hu : u + c ≤ U.dr π) :
-    heap.cells.val.length + c ≤ S P A N := by
-  obtain ⟨ob, h⟩ := h
-  exact ledger_room h.ledger hw hf hu
-
-/-! ## New hash-consed objects in the world ledger -/
-
-/-- **New objects of the universe in the world ledger**: a grown heap whose new cells stand for
-new objects of `U.obj` keeps the world ledger, the objects added to `G`. -/
-theorem wl_newObjs {T : List Key} {W : eval.query.world.World} {heap heap' : eval.heap.Heap}
-    {ps : List Place} {X : SObj → Prop} (h : WL nodes P A N U heapB w wid T rs W heap ps)
-    (he : HeapExtends heap heap') (hn : NewObjs nodes X heap heap') (hX : ∀ o, X o → o ∈ U.obj) :
-    WL nodes P A N U heapB w wid T rs W heap' ps := by
-  obtain ⟨ob, h⟩ := h
-  obtain ⟨os, hnd, hXo, hheld, hnew, hc⟩ := hn
-  exact ⟨ob ++ os, worldRep_mono he h.rep,
-    ledger_grow h.ledger he hnd (fun o ho => hX o (hXo o ho)) hheld hnew hc,
-    decCover_grown h.mat he (List.prefix_refl _) (grown_refl W),
-    famInv_mono h.fams h.rep.finishedLen he (List.prefix_refl _)⟩
-
-/-- **`make_frame`, one object**: the root frame of an instance; its cell is new only for a frame
-with no cell before. -/
-theorem make_frame_new (hwe : WfExprs nodes) {heap : eval.heap.Heap} {i : Usize}
-    {o : Option Usize} {I : Instance} {ol : Option Nat} (hw : WfHeap nodes heap)
-    (hroom : heap.cells.val.length + 2 ≤ Usize.max) (hi : InstanceRep nodes heap i.val I)
-    (ho : OptNatRep o ol) :
-    ∃ (id : Usize) (heap' : eval.heap.Heap), eval.cells.make_frame heap i o = ok (id, heap') ∧
-      HeapStep nodes heap heap' ∧ FrameRep nodes heap' id.val (.mk I [] ol) ∧
-      NewObjs nodes (· = .frame (.mk I [] ol)) heap heap' := by
-  obtain ⟨id, heap', e1, hst, hfr⟩ := make_frame_step hwe hw hroom hi ho
-  obtain ⟨id', heap'', e2, -, hw'', hcase⟩ := intern_case (d := .FrameRoot i o) hw (fun _ => hwe)
-    hroom (by simp [DraftValid]) (by simp [draftParts]; exact Lists.instance_lt hi)
-    (by simp [DraftInRange]) (by simp [KeysFit])
-  have e3 : eval.cells.make_frame heap i o = eval.heap.Heap.intern heap (.FrameRoot i o) := rfl
-  rw [e3, e2] at e1
-  simp only [Result.ok.injEq, Prod.mk.injEq] at e1
-  obtain ⟨rfl, rfl⟩ := e1
-  exact ⟨_, _, by rw [e3, e2], hst, hfr, newObjs_one hw'' hst.1 hcase hfr⟩
-
-/-! ## The walk of a unit, a premise of layer 5 -/
-
-/-- **Premise (layer 5): the walk of a unit in the ledger** (`wild`). From a world with its ledger
-and a key `R` of `Wu` (the keys of units named by supplied values) with no position `0`, `walk`
-gives the states at the keys that match `R` and the lists of rows read on the way (as
-`walk_spec`'s `WalkOut`), or a place on the way that is not finished; the heap stays small and the
-world keeps its ledger with more places and objects and the same runs (the walk makes no cell of a
-run: its cells are hash-consed objects of `U.obj` and places of `U.places`). -/
-def WalkWildL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : Nat) (U : Univ)
-    (heapB : eval.heap.Heap) (ctx : eval.context.Ctx) (w : World) (wid : Bool) (T : List Key)
-    (Wu : Key → Prop) : Prop :=
-  ∀ (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place) (rs : Runs)
-    (root : Usize) (R : Key), W.ctx = ctx → RequestRep heap ctx.request w.ctx.req →
-    WfHeap nodes heap → CellsSmall heap → WL nodes P A N U heapB w wid T rs W heap ps →
-    PathRep heap root.val R → Segment.position 0 ∉ R → Wu R →
-    eval.query.world.World.walk W heap root true ⦃ r => CellsSmall r.2.2 ∧
-      ∃ ps', Stp nodes w wid T W heap ps r.2.1 r.2.2 ps' ∧
-        WL nodes P A N U heapB w wid T rs r.2.1 r.2.2 ps' ∧
-        match r.1 with
-        | .Ok x => AtKeyW nodes w r.2.2 ps' true R x.1.val ∧ ReadsOk ps' x.2 ∧
-            (∀ ρ, Holds ps' x.2 ρ ↔ LRd w true R R.length ρ)
-        | .Err q => ∃ σ, PlaceRep nodes r.2.2 q σ ∧ WalkDem w (WTo true R) σ ∧ Unfin r.2.1 ps' σ ⦄
-
 /-- **Premise (layer 5): the walk of a unit in the ledger, with the flags** (rd-run-26):
 `WalkWildL` with `StpF` for `Stp`: the walk also keeps the records of the finished places, finishes
 only the places `recall` materializes (`FinMat`) and decides no place (`NoDec`). The compute chain
@@ -137,7 +41,9 @@ def WalkWildF (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N 
     (root : Usize) (R : Key), W.ctx = ctx → RequestRep heap ctx.request w.ctx.req →
     WfHeap nodes heap → CellsSmall heap → WL nodes P A N U heapB w wid T rs W heap ps →
     PathRep heap root.val R → Segment.position 0 ∉ R → Wu R →
-    eval.query.world.World.walk W heap root true ⦃ r => CellsSmall r.2.2 ∧
+    eval.query.world.World.walk W heap root true ⦃ r =>
+      (P.queryRoom A N ≤ roomCap → KeyWalkRun AppRun RowRun MergeRun ListRun W heap root true r) ∧
+      CellsSmall r.2.2 ∧
       ∃ ps', ReadStep P A N nodes w wid T W heap ps r.2.1 r.2.2 ps' ∧
         WL nodes P A N U heapB w wid T rs r.2.1 r.2.2 ps' ∧
         (Sited w R → ReadSlots nodes W.ctx w wid T (WalkDem w (ToUnit R)) ps ps') ∧
@@ -155,18 +61,26 @@ def UnitCover (U : Univ) (w : World) (R : Key) (ml ul : Nat) : Prop :=
 
 /-! ## `unit_reads_of` in the ledger -/
 
+theorem givenCounts {Dr W heap ps T} (hf : UnivFits P A N U Dr heapB)
+    (h : WL nodes P A N U heapB w wid T rs W heap ps) (wf : WfHeap nodes heap)
+    (plan : P.queryRoom A N ≤ roomCap) :
+    heap.cells.val.length ≤ 2^55 ∧ ps.length ≤ 2^55 :=
+  walkCounts (B := ⟨U,none,none⟩) plan hf ⟨h,trivial⟩ wf
+
 /-- What the loop of `unit_reads_of` gives, in the ledger. -/
 abbrev UnitLoopDoneL (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : Nat)
     (U : Univ) (heapB : eval.heap.Heap) (w : World) (wid : Bool) (T : List Key) (rs : Runs)
     (W0 : eval.query.world.World) (heap0 : eval.heap.Heap) (ps0 : List Place)
-    (states : List eval.query.world.Reached) (out0 : eval.query.table.IdSet) (ml ul : Nat)
+    (states : Children) (expr : Usize) (out0 : eval.query.table.IdSet) (ml ul : Nat)
     (r : WTup (eval.heap.Heap × eval.query.table.IdSet)) : Prop :=
   ∃ (W' : eval.query.world.World) (heap' : eval.heap.Heap) (out : eval.query.table.IdSet)
-    (ps' : List Place), r = tup W' (heap', out) ∧ ReadStep P A N nodes w wid T W0 heap0 ps0 W' heap' ps' ∧
-    (∀ p ∈ ps', p ∈ ps0 ∨ (InternAt nodes W0.ctx w wid T p ∧ SQ nodes heap0 ps0 states (UnitP ml ul) states.length J0 p)) ∧
+    (ps' : List Place), r = tup W' (heap', out) ∧
+    (P.queryRoom A N ≤ roomCap → SizePrefix SmallReads states expr W0 heap0 out0 states.val.length W' heap' out) ∧
+    ReadStep P A N nodes w wid T W0 heap0 ps0 W' heap' ps' ∧
+    (∀ p ∈ ps', p ∈ ps0 ∨ (InternAt nodes W0.ctx w wid T p ∧ SQ nodes heap0 ps0 states.val (UnitP ml ul) states.val.length J0 p)) ∧
     WL nodes P A N U heapB w wid T rs W' heap' ps' ∧ CellsSmall heap' ∧ ReadsOk ps' out ∧
     (∀ ρ, Holds ps' out ρ ↔ Holds ps0 out0 ρ ∨
-      SQ nodes heap0 ps0 states (UnitP ml ul) states.length J0 ρ)
+      SQ nodes heap0 ps0 states.val (UnitP ml ul) states.val.length J0 ρ)
 
 /-- **The loop of `unit_reads_of` in the ledger**: each state's reads, and the size of the unit at
 its instance (a new frame object, a place of the universe). -/
@@ -182,18 +96,19 @@ theorem unit_loop_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe :
     {expr : Usize} (hex : ExprRep nodes expr.val (.sizeOf ml ul))
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.unit_reads_of_loop W0 heap0 states out0 expr 0#usize ⦃
-      UnitLoopDoneL nodes P A N U heapB w wid T rs W0 heap0 ps0 states.val out0 ml ul ⦄ := by
+      UnitLoopDoneL nodes P A N U heapB w wid T rs W0 heap0 ps0 states expr out0 ml ul ⦄ := by
   unfold eval.query.world.World.unit_reads_of_loop
   apply loop.spec_decr_nat
     (measure := fun q : eval.query.world.World × eval.heap.Heap × eval.query.table.IdSet × Usize =>
       states.val.length + 1 - q.2.2.2.val)
     (inv := fun q => ∃ ps', q.2.2.2.val ≤ states.val.length ∧
+      (P.queryRoom A N ≤ roomCap → SizePrefix SmallReads states expr W0 heap0 out0 q.2.2.2.val q.1 q.2.1 q.2.2.1) ∧
       ReadStep P A N nodes w wid T W0 heap0 ps0 q.1 q.2.1 ps' ∧
       (∀ p ∈ ps', p ∈ ps0 ∨ (InternAt nodes W0.ctx w wid T p ∧ SQ nodes heap0 ps0 states.val (UnitP ml ul) states.val.length J0 p)) ∧
       WL nodes P A N U heapB w wid T rs q.1 q.2.1 ps' ∧ CellsSmall q.2.1 ∧ ReadsOk ps' q.2.2.1 ∧
       (∀ ρ, Holds ps' q.2.2.1 ρ ↔ Holds ps0 out0 ρ ∨
         SQ nodes heap0 ps0 states.val (UnitP ml ul) q.2.2.2.val J0 ρ))
-  · rintro ⟨W1, heap1, out, i⟩ ⟨ps1, hi, hS1, prior, hl1, hsm1, hout1, hh1⟩
+  · rintro ⟨W1, heap1, out, i⟩ ⟨ps1, hi, prefixRun, hS1, prior, hl1, hsm1, hout1, hh1⟩
     dsimp only at hi hS1 hl1 hsm1 hout1 hh1 ⊢
     unfold eval.query.world.World.unit_reads_of_loop.body
     have hL1 := wl_load hl1 hS1.wf hf
@@ -220,8 +135,8 @@ theorem unit_loop_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe :
       obtain ⟨ys, hys, hyl⟩ := hsr x hxm
       have hxlen := readsOk_length hxs hxl
       have hylen := readsOk_length hys hyl
-      refine spec_bind (idSet_insert_all_spec hxs hys (by omega)) ?_
-      rintro ⟨b, out1⟩ ⟨-, hout1'⟩
+      refine spec_bind (with_call (idSet_insert_all_spec hxs hys (by omega))) ?_
+      rintro ⟨b, out1⟩ ⟨joinCall,-, hout1'⟩
       have hp : PlaceRep nodes heap2 { frame := frame, expr := expr }
           ⟨I.sizeFrame, .sizeOf ml ul⟩ := ⟨hfrr, hex⟩
       step with with_call (id_slots_L hf hwe hst2.2.1 hl2 hp hcP (by omega)) as
@@ -238,8 +153,8 @@ theorem unit_loop_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe :
       have hL3 := wl_load hl3 hst2.2.1 hf
       unfold wlR at hL3
       have hzl : (idUnion xs ys).length ≤ xs.length + ys.length := idUnion_length
-      refine spec_bind (idSet_insert_spec hout1' sid (by omega)) ?_
-      rintro ⟨b2, out2⟩ ⟨-, hout2⟩
+      refine spec_bind (with_call (idSet_insert_spec hout1' sid (by omega))) ?_
+      rintro ⟨b2, out2⟩ ⟨insertCall,-, hout2⟩
       have hsl := states.property
       obtain ⟨i2, hi2e, hi2v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; omega)
       have hi2' : i2.val = i.val + 1 := by simpa using hi2v
@@ -248,9 +163,14 @@ theorem unit_loop_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe :
       rw [bind_ok, spec_ok]
       have hp13 : ps1 <+: ps3 := hS3.1.pre
       have hp03 : ps0 <+: ps3 := hS1.pre.trans hp13
-      refine ⟨⟨ps3, show i2.val ≤ _ by omega, hS1.trans (hS2.trans hS3), growth, hl3, hsm2,
-        ⟨_, hout2, ?_⟩, ?_⟩, show _ - i2.val < _ by omega⟩
-      · intro y hy
+      have paidMid : ReadsOk ps3 out1 := by
+        refine ⟨_,hout1',fun y hy => ?_⟩
+        rcases mem_idUnion.mp hy with old | more
+        · exact lt_of_lt_of_le (hxl y old) hp13.length_le
+        · exact lt_of_lt_of_le (hyl y more) hp03.length_le
+      have paidOut : ReadsOk ps3 out2 := by
+        refine ⟨_,hout2,?_⟩
+        intro y hy
         have hy' : y ∈ idUnion xs ys ∨ y = sid.val := by
           split at hy
           · exact Or.inl hy
@@ -260,18 +180,25 @@ theorem unit_loop_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (hwe :
           · exact lt_of_lt_of_le (hxl y hy') hp13.length_le
           · exact lt_of_lt_of_le (hyl y hy') hp03.length_le
         · exact (List.getElem?_eq_some_iff.mp hid).1
+      refine ⟨⟨ps3, show i2.val ≤ _ by omega, ?_, hS1.trans (hS2.trans hS3), growth, hl3, hsm2,
+        paidOut, ?_⟩, show _ - i2.val < _ by omega⟩
+      · intro plan
+        have cap := (givenCounts hf hl3 hst2.2.1 plan).2
+        change SizePrefix _ _ _ _ _ _ i2.val _ _ _
+        rw [hi2']
+        exact .next (prefixRun plan) hx hfr joinCall ⟨ps3,cap,paidMid⟩ lookup insertCall ⟨ps3,cap,paidOut⟩
       · intro ρ
         rw [hi2', holds_ins hout1' hout2 hid, holds_idUnion hxs hys hout1',
           holds_iff hp13 ⟨xs, hxs, hxl⟩, holds_iff hp03 ⟨ys, hys, hyl⟩, hh1 ρ, sq_succ hx hI0]
-        tauto
+        simp only [or_assoc]
     · simp only [hlt, ↓reduceIte, spec_ok]
       have hie : i.val = states.val.length := by
         have : ¬ i.val < states.val.length := by simpa using hlt
         omega
-      refine ⟨W1, heap1, out, ps1, rfl, hS1, prior, hl1, hsm1, hout1, fun ρ => ?_⟩
+      refine ⟨W1, heap1, out, ps1, rfl, by rw [← hie]; exact prefixRun, hS1, prior, hl1, hsm1, hout1, fun ρ => ?_⟩
       rw [← hie]
       exact hh1 ρ
-  · refine ⟨ps0, by simp, ReadStep.refl hw0 h0.rep, (fun _ h => .inl h), h0, hcs0, hout, fun ρ => ?_⟩
+  · refine ⟨ps0, by simp, fun plan => .start ⟨ps0,(givenCounts hf h0 hw0 plan).2,hout⟩, ReadStep.refl hw0 h0.rep, (fun _ h => .inl h), h0, hcs0, hout, fun ρ => ?_⟩
     exact ⟨Or.inl, fun h => h.elim id (fun h' => absurd h' sq_zero)⟩
 
 /-- What `World::unit_reads_of` gives, in the ledger. -/
@@ -303,10 +230,13 @@ theorem unit_reads_of_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (h
     (hex : ∃ i, ExprRep nodes i (.sizeOf ml ul)) (hcov : UnitCover U w R ml ul)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.unit_reads_of W heap key m u ⦃
-      UnitOutL nodes P A N U heapB w wid T rs W heap ps R ml ul ⦄ := by
+      q => (P.queryRoom A N ≤ roomCap → RawUnit W heap key m u q) ∧
+      UnitOutL nodes P A N U heapB w wid T rs W heap ps R ml ul q ⦄ := by
   unfold eval.query.world.World.unit_reads_of
   step with with_call (hwalk W heap ps rs key R hctx (hctx ▸ hreq) hw hcs h hp hz hWu) as
-    ⟨r, W1, heap1, walk, hsm1, ps1, hS1, hl1, origins, hres⟩
+    ⟨r, W1, heap1, walk, history, hsm1, ps1, hS1, hl1, origins, hres⟩
+  have segments (plan : P.queryRoom A N ≤ roomCap) :=
+    pathCopies hw (givenCounts hf h hw plan).1 key _ hp
   have walked (p : Place) (mem : p ∈ ps1) : p ∈ ps ∨ ∀ z, UnitSlot nodes W.ctx w wid T (R,ml,ul,z) ps1 p := by
     by_cases old : p ∈ ps
     · exact .inl old
@@ -317,7 +247,7 @@ theorem unit_reads_of_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (h
   | Err q =>
     rw [branch_err', bind_ok]
     simp only [from_residual_err', bind_ok, spec_ok]
-    exact ⟨hsm1, ps1, walked, hS1, hl1, hres⟩
+    exact ⟨fun plan => ⟨_,_,_,_,walk,(segments plan).choose_spec,history plan,rfl⟩,hsm1, ps1, walked, hS1, hl1, hres⟩
   | Ok val =>
     rw [branch_ok', bind_ok]
     obtain ⟨states, out0⟩ := val
@@ -325,8 +255,8 @@ theorem unit_reads_of_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (h
     dsimp only at hS1 hl1 hat hout0 hlr ⊢
     have hex' : ∃ i, ExprRep W1.ctx.program.exprs.nodes.val i (.sizeOf ml ul) := by
       rw [hS1.ctx, ← hc.nodes]; exact hex
-    refine spec_bind (size_of_expr_rep (hS1.ctx ▸ hc.agree.tables) hm hu hex') ?_
-    intro expr hexpr
+    refine spec_bind (with_call (size_of_expr_rep (hS1.ctx ▸ hc.agree.tables) hm hu hex')) ?_
+    rintro expr ⟨exprCall,hexpr⟩
     rw [hS1.ctx, ← hc.nodes] at hexpr
     have hst : ∀ x ∈ states.val, ∃ I, InstanceRep nodes heap1 x.«instance».val I := fun x hx => by
       obtain ⟨J, hJ, -⟩ := hat.1.2.1 x hx
@@ -337,15 +267,17 @@ theorem unit_reads_of_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (h
       obtain ⟨J, hJ, κ, xs, hκ, hA⟩ := hat.1.2.1 x hx
       rw [Lists.instanceFun hI _ hJ]
       exact hcov κ J xs hκ hA
-    refine spec_bind (unit_loop_L hf hwe hS1.wf hsm1 hl1 hst hcv hat.1.1 hout0 hexpr hroom) ?_
-    rintro _ ⟨W2, heap2, out, ps2, rfl, hS2, sizes, hl2, hsm2, hout, hh⟩
+    refine spec_bind (with_call (unit_loop_L hf hwe hS1.wf hsm1 hl1 hst hcv hat.1.1 hout0 hexpr hroom)) ?_
+    rintro _ ⟨loopCall,W2, heap2, out, ps2, rfl, prefixRun,hS2, sizes, hl2, hsm2, hout, hh⟩
     show (ok (core.result.Result.Ok out, W2, heap2) : Result _) ⦃ _ ⦄
     rw [spec_ok]
     have covered (p : Place) (mem : p ∈ ps2) : p ∈ ps ∨ ∀ z, UnitSlot nodes W.ctx w wid T (R,ml,ul,z) ps2 p := by
       rcases sizes p mem with earlier | ⟨lookup,source⟩
       · exact (walked p earlier).imp_right fun slot z => (slot z).extend hS2.pre
       exact .inr fun z => .inr ⟨hS1.ctx ▸ lookup,(unitReads_iff hat ml ul z p).mpr (.inr (sq_all.mp source))⟩
-    refine ⟨hsm2, ps2, covered, hS1.trans hS2, hl2, hout, fun z ρ => ?_⟩
+    refine ⟨fun plan => ⟨_,_,_,_,walk,(segments plan).choose_spec,history plan,
+      expr,out,exprCall,loopCall,prefixRun plan,rfl,ps2,(givenCounts hf hl2 hS2.wf plan).2,hout⟩,
+      hsm2, ps2, covered, hS1.trans hS2, hl2, hout, fun z ρ => ?_⟩
     rw [hh ρ, unitReads_iff hat ml ul z ρ, hlr, sq_all]
 
 /-! ## `unit_reads_all` and `request_reads` in the ledger -/
@@ -377,13 +309,14 @@ theorem unit_reads_all_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (
     {reads0 : eval.query.table.IdSet} {S0 : Place → Prop} (hS0 : PlacesOf ps0 reads0 S0)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.unit_reads_all W0 heap0 fs reads0
-      ⦃ UPostL nodes P A N U heapB w wid T rs W0 heap0 ps0 (Fs = []) (fun out p => ∃ f ∈ Fs, UnitSlot nodes W0.ctx w wid T f out p) S0
+      ⦃ q => (P.queryRoom A N ≤ roomCap → UnitHistory RawUnit SmallReads fs (W0,heap0,reads0,0#usize) q) ∧
+      UPostL nodes P A N U heapB w wid T rs W0 heap0 ps0 (Fs = []) (fun out p => ∃ f ∈ Fs, UnitSlot nodes W0.ctx w wid T f out p) S0
           (fun σ => ∃ f ∈ Fs, ∃ xs, UnitReads w f xs ∧ σ ∈ xs)
-          (fun σ => ∃ f ∈ Fs, WalkDem w (ToUnit f.1) σ) ⦄ := by
+          (fun σ => ∃ f ∈ Fs, WalkDem w (ToUnit f.1) σ) q ⦄ := by
   have hlen : fs.val.length = Fs.length := hfs.length_eq
   have hmax := fs.property
   unfold eval.query.world.World.unit_reads_all eval.query.world.World.unit_reads_all_loop
-  apply loop.spec_decr_nat
+  apply plannedHistory (P.queryRoom A N ≤ roomCap)
     (measure := fun q => Fs.length + 1 - q.2.2.2.val)
     (inv := fun x => ∃ (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
       (reads : eval.query.table.IdSet) (k : Usize), x = (W, heap, reads, k) ∧ k.val ≤ Fs.length ∧ (Fs = [] → ps = ps0) ∧
@@ -409,8 +342,8 @@ theorem unit_reads_all_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (
       have hc1 : WCtx nodes W1.ctx w := hS1.1.ctx ▸ hc
       have hreq1 : RequestRep heap1 W1.ctx.request w.ctx.req := by
         rw [hS1.1.ctx]; exact gv_requestRep_ext hS1.1.ext hreq
-      step with unit_reads_of_L hf hwe hwalk hS1.1.ctx hc1 hreq1 hS1.1.wf hcs1 hl1 hp1 hz hWu
-        hef.2.1 hef.2.2 hex hcov hroom as ⟨r2, W2, heap2, hpost⟩
+      step with with_call (unit_reads_of_L hf hwe hwalk hS1.1.ctx hc1 hreq1 hS1.1.wf hcs1 hl1 hp1 hz hWu
+        hef.2.1 hef.2.2 hex hcov hroom) as ⟨r2, W2, heap2,unitCall,trace,hpost⟩
       obtain ⟨hcs2, ps2, slots, hS2, hl2, hres⟩ := hpost
       have covered (p : Place) (mem : p ∈ ps2) : p ∈ ps0 ∨ ∃ f ∈ Fs, UnitSlot nodes W0.ctx w wid T f ps2 p := by
         rcases slots p mem with old | added
@@ -423,13 +356,16 @@ theorem unit_reads_all_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (
         obtain ⟨hro, hho⟩ := hres
         rw [branch_ok', bind_ok]
         dsimp only
-        step with placesOf_insert_all (placesOf_mono hS2.pre hrd1) hro (by omega) as
-          ⟨b2, reads2, hrd2⟩
+        step with with_call (placesOf_insert_all (placesOf_mono hS2.pre hrd1) hro (by omega)) as
+          ⟨b2, reads2,insertAll, hrd2⟩
         obtain ⟨k2, hk2, hk2v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; omega)
         have hk2' : k2.val = k.val + 1 := by simpa using hk2v
         rw [hk2, bind_ok, spec_ok]
-        refine ⟨⟨W2, heap2, ps2, reads2, k2, rfl, by omega, (fun nil => by simp [nil] at hmem), covered, hS1.trans (hS2), hl2,
+        refine ⟨fun plan => .inr ⟨_,_,_,_,_,_,he,unitCall,trace plan,b2,reads2,k2,insertAll,
+          ⟨ps2,(givenCounts hf hl2 hS2.wf plan).2,?_⟩,hk2',rfl⟩,⟨W2, heap2, ps2, reads2, k2, rfl, by omega, (fun nil => by simp [nil] at hmem), covered, hS1.trans (hS2), hl2,
           hcs2, ?_⟩, ?_⟩
+        · obtain ⟨xs,rep,bound,-⟩ := hrd2
+          exact ⟨xs,rep,bound⟩
         · rw [hk2', take_succ_of hf']
           refine placesOf_iff hrd2 (fun σ => ?_)
           rw [hho f.2.2.2 σ]
@@ -449,7 +385,7 @@ theorem unit_reads_all_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (
         obtain ⟨σ, hpq, hwd, hu⟩ := hres
         rw [branch_err', bind_ok]
         simp only [from_residual_err', bind_ok, spec_ok]
-        refine ⟨hcs2, ps2, (fun nil => by simp [nil] at hmem), covered, hS1.trans (hS2), hl2, fun h => (nomatch h),
+        refine ⟨fun plan => .inr ⟨_,_,_,_,_,_,he,unitCall,trace plan,rfl⟩,hcs2, ps2, (fun nil => by simp [nil] at hmem), covered, hS1.trans (hS2), hl2, fun h => (nomatch h),
           fun e' he' => ?_⟩
         injection he' with he'
         subst he'
@@ -459,7 +395,7 @@ theorem unit_reads_all_L {Dr : Place → Nat} (hf : UnivFits P A N U Dr heapB) (
         have : ¬ k.val < fs.val.length := by simpa using hlt
         omega
       rw [hie, List.take_length] at hrd1
-      exact ⟨hcs1, ps1, quiet, prior, hS1, hl1, fun _ => hrd1, fun e he => (nomatch he)⟩
+      exact ⟨fun _ => .inl ⟨by rw [hlen]; exact hie,rfl⟩,hcs1, ps1, quiet, prior, hS1, hl1, fun _ => hrd1, fun e he => (nomatch he)⟩
   · refine ⟨W0, heap0, ps0, reads0, 0#usize, rfl, by simp, (fun _ => rfl), (fun _ old => .inl old), ReadStep.refl hw0 h0.rep, h0, hcs0, ?_⟩
     exact placesOf_iff hS0 (fun σ => by simp)
 
@@ -486,23 +422,26 @@ theorem request_reads_L {L : Limits} {Dr : Place → Nat} (hf : UnivFits P A N U
     {reads : eval.query.table.IdSet} {S0 : Place → Prop} (hS0 : PlacesOf ps reads S0)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.request_reads W heap { frame := frame, l := l, fb := fb } ty rv reads
-      ⦃ UPostL nodes P A N U heapB w wid T rs W heap ps (Shape w.ctx Φ.instance.definition l.val m.ty RV → ∀ f, ¬ RV.Names f)
+      ⦃ q => (P.queryRoom A N ≤ roomCap → RequestTrace RawUnit SmallReads W heap ⟨frame,l,fb⟩ ty rv reads q) ∧
+      UPostL nodes P A N U heapB w wid T rs W heap ps (Shape w.ctx Φ.instance.definition l.val m.ty RV → ∀ f, ¬ RV.Names f)
           (fun out p => Shape w.ctx Φ.instance.definition l.val m.ty RV ∧ ∃ f, RV.Names f ∧ UnitSlot nodes W.ctx w wid T f out p) S0
           (ReqRead w Φ.instance.definition l.val m.ty RV)
-          (ReqErr w Φ.instance.definition l.val m.ty RV) ⦄ := by
+          (ReqErr w Φ.instance.definition l.val m.ty RV) q ⦄ := by
   have hca := hc.agree
   unfold eval.query.world.World.request_reads
-  step with shape_of_member_spec hrep hδ hset hca hH hw hreq hfr hD hm hT hRV hcost as ⟨b, hb⟩
+  step with with_call (shape_of_member_spec hrep hδ hset hca hH hw hreq hfr hD hm hT hRV hcost) as ⟨b,shape, hb⟩
   cases b with
   | false =>
     have hns : ¬ Shape w.ctx Φ.instance.definition l.val m.ty RV := fun h => by
       simpa using hb.mpr h
     simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
-    refine spec_mono (unit_reads_all_L hf hH.wfExprs hwalk hc hreq hw h hcs
+    refine spec_mono (with_call (unit_reads_all_L hf hH.wfExprs hwalk hc hreq hw h hcs
       (alloc.vec.Vec.deref (alloc.vec.Vec.new (Usize × Usize × Usize))) (Fs := [])
-      (by simp [alloc.vec.Vec.deref, alloc.vec.Vec.new]) (by simp) hS0 hroom) ?_
-    rintro q ⟨hcs', ps', quiet, slots, hS, hl, hok, herr⟩
-    refine ⟨hcs', ps', (fun _ => quiet rfl), (fun p mem => .inl (quiet rfl ▸ mem)), hS, hl, fun h => placesOf_iff (hok h) (fun σ => ?_), fun e he => ?_⟩
+      (by simp [alloc.vec.Vec.deref, alloc.vec.Vec.new]) (by simp) hS0 hroom)) ?_
+    rintro q ⟨batch,path,hcs', ps', quiet, slots, hS, hl, hok, herr⟩
+    refine ⟨fun plan => ⟨false,alloc.vec.Vec.new _,shape,copy_ty_ok ty,rfl,
+      Machine.graphRoom (by unfold VecFits; decide) (by decide),batch,path plan⟩,
+      hcs', ps', (fun _ => quiet rfl), (fun p mem => .inl (quiet rfl ▸ mem)), hS, hl, fun h => placesOf_iff (hok h) (fun σ => ?_), fun e he => ?_⟩
     · simp only [List.not_mem_nil, false_and, exists_false, or_false, ReqRead]
       exact ⟨Or.inl, fun h => h.elim id (fun h' => absurd h'.1 hns)⟩
     · obtain ⟨-,σ, hp, hu, f, hf, -⟩ := herr e he
@@ -510,17 +449,18 @@ theorem request_reads_L {L : Limits} {Dr : Place → Nat} (hf : UnivFits P A N U
   | true =>
     have hS := hb.mp rfl
     simp only [↓reduceIte]
-    step with named_spec W.ctx hH.wfReq hRV hcost as ⟨fs, hsound, hcomp, hlen⟩
+    step with with_call (named_spec W.ctx hH.wfReq hRV hcost) as ⟨fs,names,work, hsound, hcomp, hlen⟩
     obtain ⟨Fs, hFs⟩ := exists_forall₂_of (P := fun e f => RV.Names f ∧ NamedRep heap e f) hsound
     have hnm : ∀ f ∈ Fs, RV.Names f := fun f hf => by
       obtain ⟨e, -, he⟩ := forall₂_mem_right hFs hf
       exact he.1
-    refine spec_mono (unit_reads_all_L hf hH.wfExprs hwalk hc hreq hw h hcs
+    refine spec_mono (with_call (unit_reads_all_L hf hH.wfExprs hwalk hc hreq hw h hcs
       (alloc.vec.Vec.deref fs) (by simpa [alloc.vec.Vec.deref] using hFs.imp fun _ _ h => h.2)
       (fun f hf => ⟨⟨shape_names_no_zero hS (hnm f hf), shape_names_sizeNode hc hS (hnm f hf)⟩,
-        hNC hS f (hnm f hf)⟩) hS0 hroom) ?_
-    rintro q ⟨hcs', ps', quiet, slots, hSt, hl, hok, herr⟩
-    refine ⟨hcs', ps', (fun hn => quiet (List.eq_nil_iff_forall_not_mem.mpr fun f hf => hn hS f (hnm f hf))),
+        hNC hS f (hnm f hf)⟩) hS0 hroom)) ?_
+    rintro q ⟨batch,path,hcs', ps', quiet, slots, hSt, hl, hok, herr⟩
+    refine ⟨fun plan => ⟨true,fs,shape,copy_ty_ok ty,⟨names,work⟩,namedRoom hlen hcost,batch,path plan⟩,
+      hcs', ps', (fun hn => quiet (List.eq_nil_iff_forall_not_mem.mpr fun f hf => hn hS f (hnm f hf))),
       (fun p mem => (slots p mem).imp_right fun ⟨f,hf,slot⟩ => ⟨hS,f,hnm f hf,slot⟩), hSt, hl, fun h => placesOf_iff (hok h) (fun σ => ?_), fun e he => ?_⟩
     · simp only [ReqRead]
       constructor
@@ -592,20 +532,21 @@ theorem fallback_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A'
     (hE : ThunksOf nodes heap el.elems E0) (hF : PlacesOf ps el.families F0)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.fallback_elements W heap frame fb el
-      ⦃ FbPostL nodes P A N U heapB w wid T rs W heap ps el fbl E0 F0 ⦄ := by
+      ⦃ q => (P.queryRoom A N ≤ roomCap → FallbackTrace ChildRecord W heap frame fb el q) ∧
+      FbPostL nodes P A N U heapB w wid T rs W heap ps el fbl E0 F0 q ⦄ := by
   unfold eval.query.world.World.fallback_elements
   cases fb with
   | none =>
     subst hfb
     simp only [spec_ok]
-    refine ⟨hcs, ps, (fun _ => rfl), (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, fun _ => ⟨fun σ hσ => (by cases hσ), ?_, ?_⟩,
+    refine ⟨fun _ => rfl,hcs, ps, (fun _ => rfl), (fun _ mem => .inl mem), ReadStep.refl hw h.rep, h, fun _ => ⟨fun σ hσ => (by cases hσ), ?_, ?_⟩,
       fun e he => (nomatch he)⟩
     · exact thunksOf_iff hE (fun t => by simp [fbSrc])
     · exact placesOf_iff hF (fun σ => by simp [fbSrc])
   | some e =>
     obtain ⟨ρ, rfl, hp⟩ := hfb
-    step with recall_slots_L E h64 hf hwe hw hcs h hp (hfbU ρ rfl) hroom as
-      ⟨r, W2, h2, hcs2, ps2, recalled, hS2, hmem2, hl2, hok2, herr2, hfin2⟩
+    step with with_call (recall_source_L E h64 hf hwe hw hcs h hp (hfbU ρ rfl) hroom) as
+      ⟨r, W2, h2, recallCall,source,hcs2, ps2, recalled, hS2, hmem2, hl2, hok2, herr2, hfin2⟩
     have slots : ReadSlots nodes W.ctx w wid T (fun src => some ρ = some src) ps ps2 := by
       exact recalled.readSlots rfl hS2.ctx hS2.wf hl2.rep hl2.choose_spec.fams
     cases r with
@@ -613,7 +554,7 @@ theorem fallback_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A'
       obtain ⟨rfl, hu⟩ := herr2 _ rfl
       rw [branch_err', bind_ok]
       simp only [from_residual_err', bind_ok, spec_ok]
-      refine ⟨hcs2, ps2, (fun eq => nomatch eq), slots, hS2, hl2, fun h => (nomatch h), fun e2 he2 => ?_⟩
+      refine ⟨fun _ => ⟨_,recallCall,rfl,rfl⟩,hcs2, ps2, (fun eq => nomatch eq), slots, hS2, hl2, fun h => (nomatch h), fun e2 he2 => ?_⟩
       injection he2 with he2
       subst he2
       exact ⟨rfl,ρ, heapExtends_place hS2.1.ext hp, hu, rfl⟩
@@ -625,12 +566,12 @@ theorem fallback_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A'
       have hF2' := placesOf_mono hS2.1.pre hF
       have hL2 := wl_load hl2 hS2.1.wf hf
       unfold wlR at hL2
-      step with QuerySearch.rep_isEmptyB_spec hra.1 as ⟨b, hb⟩
+      step with with_call (QuerySearch.rep_isEmptyB_spec hra.1) as ⟨b,empty, hb⟩
       cases b with
       | true =>
         simp only [↓reduceIte, spec_ok]
         have he : (recOf nodes W2 h2 ps2 ρ).rep.isEmptyB = true := by rw [hR2, ← hb]
-        refine ⟨hcs2, ps2, (fun eq => nomatch eq), slots, hS2, hl2, fun _ => ⟨fun σ hσ => ?_, ?_, ?_⟩,
+        refine ⟨fun plan => ⟨_,recallCall,source plan _ rfl,true,empty,rfl⟩,hcs2, ps2, (fun eq => nomatch eq), slots, hS2, hl2, fun _ => ⟨fun σ hσ => ?_, ?_, ?_⟩,
           fun e2 he2 => (nomatch he2)⟩
         · injection hσ with hσ
           subst hσ; exact ⟨a2, hF2⟩
@@ -640,8 +581,8 @@ theorem fallback_elements_L {A' : Annotations} {L : Limits} (E : Demand.Env w A'
         simp only [Bool.false_eq_true, ↓reduceIte]
         have he : (recOf nodes W2 h2 ps2 ρ).rep.isEmptyB = false := by rw [hR2, ← hb]
         have he' : a2.rep.isEmptyB = false := hR2 ▸ he
-        step with elems_add_spec hE2 hF2' hra (by omega) (by omega) as ⟨el2, hE3, hF3⟩
-        refine ⟨hcs2, ps2, (fun eq => nomatch eq), slots, hS2, hl2, fun _ => ⟨fun σ hσ => ?_, ?_, ?_⟩,
+        step with with_call (elems_add_spec hE2 hF2' hra (by omega) (by omega)) as ⟨el2,add, hE3, hF3⟩
+        refine ⟨fun plan => ⟨_,recallCall,source plan _ rfl,false,empty,add⟩,hcs2, ps2, (fun eq => nomatch eq), slots, hS2, hl2, fun _ => ⟨fun σ hσ => ?_, ?_, ?_⟩,
           fun e2 he2 => (nomatch he2)⟩
         · injection hσ with hσ
           subst hσ; exact ⟨a2, hF2⟩
@@ -706,17 +647,19 @@ theorem given_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
     (hE : ThunksOf nodes heap el.elems E0) (hF : PlacesOf ps el.families F0)
     (hroom : 4 * S P A N + 2 ≤ Usize.max) :
     eval.query.world.World.given_reads W heap { frame := frame, l := l, fb := fb } ty supplied
-      reads el ⦃ GReadsPostL nodes P A N U heapB w wid T rs W heap ps Φ.instance.definition l.val
-        m.ty y fbl S0 E0 F0 ⦄ := by
+      reads el ⦃ q => (P.queryRoom A N ≤ roomCap →
+        ReadTrace RawUnit SmallReads ChildRecord W heap ⟨frame,l,fb⟩ ty supplied reads el q) ∧
+        GReadsPostL nodes P A N U heapB w wid T rs W heap ps Φ.instance.definition l.val
+        m.ty y fbl S0 E0 F0 q ⦄ := by
   unfold eval.query.world.World.given_reads
   rcases hsup with ⟨rfl, rfl⟩ | ⟨v, RV, rfl, hRV, rfl⟩
   · dsimp only
-    refine spec_bind (fallback_elements_L E h64 hf hH.wfExprs hw hcs h hfb hfbU hE hF hroom) ?_
-    rintro ⟨r, W1, heap1, el1⟩ ⟨hcs1, ps1, quiet, slots, hS1, hl1, hok1, herr1⟩
+    refine spec_bind (with_call (fallback_elements_L E h64 hf hH.wfExprs hw hcs h hfb hfbU hE hF hroom)) ?_
+    rintro ⟨r, W1, heap1, el1⟩ ⟨call,trace,hcs1, ps1, quiet, slots, hS1, hl1, hok1, herr1⟩
     dsimp only at hS1 hl1 hcs1 hok1 herr1 ⊢
     show (ok _ : Result _) ⦃ _ ⦄
     rw [spec_ok]
-    refine ⟨hcs1, ps1, (fun fb _ => quiet (fb rfl)), (fun p mem => (slots p mem).imp_right
+    refine ⟨fun plan => ⟨rfl,_,call,trace plan,rfl⟩,hcs1, ps1, (fun fb _ => quiet (fb rfl)), (fun p mem => (slots p mem).imp_right
       fun ⟨src,fb,dest⟩ => .inl ⟨src,rfl,fb,dest⟩), hS1, hl1, fun hO => ?_, fun e he => ?_⟩
     · obtain ⟨hfin, hE1, hF1⟩ := hok1 hO
       refine ⟨placesOf_iff (placesOf_mono hS1.1.pre hS0) (fun σ => by simp), fun _ σ hσ => ?_,
@@ -726,13 +669,13 @@ theorem given_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {D
       exact ⟨⟨_,_,_,placesOf_mono hS1.1.pre hS0,thunksOf_mono hS1.1.ext hE,
         placesOf_mono hS1.1.pre hF⟩,σ, hp, hu, Or.inl ⟨rfl, hσ⟩⟩
   · dsimp only
-    refine spec_bind (request_reads_L hf hrep hδ hset hwalk hc hH hreq hw h hcs (fb := fb) hfr hD hm
-      hT hRV (hcost RV rfl) (hNC RV rfl) hS0 hroom) ?_
-    rintro ⟨r, W1, heap1, reads1⟩ ⟨hcs1, ps1, quiet, slots, hS1, hl1, hok1, herr1⟩
+    refine spec_bind (with_call (request_reads_L hf hrep hδ hset hwalk hc hH hreq hw h hcs (fb := fb) hfr hD hm
+      hT hRV (hcost RV rfl) (hNC RV rfl) hS0 hroom)) ?_
+    rintro ⟨r, W1, heap1, reads1⟩ ⟨call,trace,hcs1, ps1, quiet, slots, hS1, hl1, hok1, herr1⟩
     dsimp only at hS1 hl1 hcs1 hok1 herr1 ⊢
     show (ok _ : Result _) ⦃ _ ⦄
     rw [spec_ok]
-    refine ⟨hcs1, ps1, (fun _ names => quiet (names RV rfl)), (fun p mem => (slots p mem).imp_right
+    refine ⟨fun plan => ⟨rfl,_,call,trace plan,rfl⟩,hcs1, ps1, (fun _ names => quiet (names RV rfl)), (fun p mem => (slots p mem).imp_right
       fun ⟨shape,f,named,slot⟩ => .inr ⟨RV,f,rfl,shape,named,slot⟩), hS1, hl1, fun hO => ?_, fun e he => ?_⟩
     · refine ⟨placesOf_iff (hok1 hO) (fun σ => by simp), fun h => (nomatch h),
         thunksOf_iff (thunksOf_mono hS1.1.ext hE) (fun t => by simp),
@@ -807,20 +750,25 @@ theorem unsettled_given_cells {L : Limits} (hrep : w.ctx.Representable) (hδ : w
     (ho : OpenOf w wid) (hf : FrameRep nodes heap frame.val Φ) (hd : d.val = Φ.instance.definition)
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l.val = some m)
     (hl : l.val < nameLimit) (hroom : guF heap.cells.val.length + 2 ≤ Usize.max) :
-    eval.query.world.World.unsettled_given W heap frame d l ⦃ r => r.2.1 = W ∧
+    eval.query.world.World.unsettled_given W heap frame d l ⦃ r =>
+      (∀ mr, W.ctx.member d l = ok (some mr) → ProbeTrace W heap frame l mr.ty r) ∧ r.2.1 = W ∧
       HeapGrow nodes (guF heap.cells.val.length) heap r.2.2 ∧ CellsSmall r.2.2 ∧
       (r.1 = true ↔ w.Unsettled Φ l.val m.ty) ∧
       r.2.2.cells.val.length ≤ heap.cells.val.length + normCells Φ.instance.path + 3 ∧
       NormalizedGrowth nodes heap r.2.2 Φ.instance.path 3 ∧
       ∃ i, PathRep r.2.2 i (Demand.zeroToOne Φ.instance.path) ⦄ := by
   unfold eval.query.world.World.unsettled_given
-  step with given_member hca.prog hca.tables d l as ⟨o, hom⟩
+  step with with_call (given_member hca.prog hca.tables d l) as ⟨o,member, hom⟩
   rw [hd, hD] at hom
   dsimp only at hom
   rw [hm] at hom
   obtain ⟨mr, rfl, hmr⟩ := hom
   dsimp only
-  exact unsettled_cells_held hrep hδ hset hca hH hw hcs hreq hkind ho hf hD hm hmr.2.1 hl hroom
+  refine spec_mono (unsettled_cells_held hrep hδ hset hca hH hw hcs hreq hkind ho hf hD hm hmr.2.1 hl hroom) ?_
+  rintro r ⟨work,post⟩
+  refine ⟨fun other eq => ?_,post⟩
+  cases Option.some.inj (Result.ok_injective (member.symm.trans eq))
+  exact work
 
 /-- A free given can make three pushes in `unsettled_given`, two in
 the second `supplies`, and one further member key. An opened given adds
@@ -918,8 +866,10 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
     (hE : ThunksOf nodes heap el.elems E0) (hF : PlacesOf ps el.families F0)
     (objects : GivenObjects U w Wu π) (roots : GivenRoots U T π) (fund : ∀ p, OperandNeed w π p → p ∈ U.places) (hu : u + givenDr w St π ≤ U.dr π)
     (hroom : 18 * S P A N + 2 ^ 34 ≤ Usize.max) :
-    eval.query.world.World.given_rules W heap p step rep reads el ⦃ GRulesPostL nodes P A N U heapB
-      w wid T rs W heap ps π u St A0 S0 E0 F0 ⦄ := by
+    eval.query.world.World.given_rules W heap p step rep reads el ⦃ q =>
+      (P.queryRoom A N ≤ roomCap → GivenRaw W heap p step rep reads el q) ∧
+      GRulesPostL nodes P A N U heapB
+      w wid T rs W heap ps π u St A0 S0 E0 F0 q ⦄ := by
   obtain ⟨Φ, x⟩ := π
   have hwe := hH.wfExprs
   have hca := hc.agree
@@ -928,24 +878,26 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
   swap
   · have hNn : W.ctx.program.exprs.nodes.val[p.expr.val]? = some n := hc.nodes ▸ hn
     rw [given_rules_other hNn hG, spec_ok]
+    refine ⟨fun _ => .inl ⟨fun u j eq => hG u j (Option.some.inj (hNn.symm.trans eq)),rfl⟩,?_⟩
     exact gRulesPostL_off hw h hcs (fun l fb he => absurd he (hx l fb)) hA hS0 hE hF
   subst hul
   have hNn : W.ctx.program.exprs.nodes.val[p.expr.val]? = some (.Given l j) := hc.nodes ▸ hnG
   unfold eval.query.world.World.given_rules
   rw [s1_node_index W.ctx p _ hNn, bind_ok]
   dsimp only
-  step with gv_frame_instance hp.1 as ⟨i, hi⟩
-  step with gv_instance_argument hi l as ⟨o, ho'⟩
+  step with with_call (gv_frame_instance hp.1) as ⟨i,frameCall, hi⟩
+  step with with_call (gv_instance_argument hi l) as ⟨o,argCall, ho'⟩
   cases o with
   | some t =>
     obtain ⟨T0, hT0, -⟩ := ho'
     simp only [Option.isSome_some, ↓reduceIte, spec_ok]
+    refine ⟨fun _ => .inr ⟨l,j,i,hNn,frameCall,.inl ⟨t,argCall,rfl⟩⟩,?_⟩
     exact gRulesPostL_off hw h hcs (fun l fb he => by cases he; simp [hT0]) hA hS0 hE hF
   | none =>
   have hb : Φ.instance.argument l.val = none := ho'
   simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
   obtain ⟨D, m, hD, hm⟩ := given_member_of_reached hπ rfl
-  step with gv_instance_definition hi as ⟨d, hd⟩
+  step with with_call (gv_instance_definition hi) as ⟨d,defCall, hd⟩
   have hOpen : OpenedAt w ⟨Φ, .given l.val fbx⟩ ↔ w.Unsettled Φ l.val m.ty :=
     opened_free_iff hb hD hm
   have hgd : givenDr w St ⟨Φ, .given l.val fbx⟩ = 6 +
@@ -957,8 +909,8 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
   have hL0 := wl_load h hw hf
   unfold wlR at hL0
   -- `unsettled_given`
-  step with unsettled_given_cells hrep hδ hset W heap p.frame d l Φ D m hca hH hw hcs hreq hkind ho
-    hp.1 hd.1 hD hm hlt (by unfold guF; omega) as ⟨b1, W1, heap1, hW1, hg1, hcs1, hb1, _, growth, normalizedId, held⟩
+  step with with_call (unsettled_given_cells hrep hδ hset W heap p.frame d l Φ D m hca hH hw hcs hreq hkind ho
+    hp.1 hd.1 hD hm hlt (by unfold guF; omega)) as ⟨b1, W1, heap1,probeCall,probe, hW1, hg1, hcs1, hb1, _, growth, normalizedId, held⟩
   subst hW1
   obtain ⟨path, -, hpath⟩ := spec_imp_exists (gv_instance_path hi)
   have hl1 := wl_normalized h roots (by trivial) hpath growth (by omega)
@@ -968,7 +920,8 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
   have hL1 := wl_room hl1 hg1.2.1 hf (c := 0) (by omega)
   refine spec_bind (Pₘ := fun q : eval.query.world.World × eval.heap.Heap × eval.query.table.Rep ×
       eval.query.world.Elems =>
-      q.1 = W1 ∧ ReadStep P A N nodes w wid T W1 heap ps W1 q.2.1 ps ∧
+      (if b1 then W1.supplied_rules heap1 p rep el = ok q ∧ SupTrace W1 heap1 p rep el q
+       else q.2 = (heap1,rep,el)) ∧ q.1 = W1 ∧ ReadStep P A N nodes w wid T W1 heap ps W1 q.2.1 ps ∧
       WL nodes P A N U heapB w wid T (rs ++ [(⟨Φ, .given l.val fbx⟩,
         u + 3 +
           (if OpenedAt w ⟨Φ, .given l.val fbx⟩ then 9 else 0))]) W1 q.2.1 ps ∧
@@ -982,15 +935,15 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
       have hUn := hb1.mp rfl
       have hO := hOpen.mpr hUn
       simp only [↓reduceIte]
-      refine spec_mono (supplied_rules_cells hca (wHeap_mono hg1.1 hH) hδ hg1.2.1 hl1.rep hcs1
+      refine spec_mono (with_call (supplied_rules_cells hca (wHeap_mono hg1.1 hH) hδ hg1.2.1 hl1.rep hcs1
         (heapExtends_place hg1.1 hp) hb hD hm (repRep_mono hg1.1 hA) (thunksOf_mono hg1.1 hE)
-        (by omega)) ?_
-      rintro ⟨W2, heap2, rep1, el1⟩ ⟨hW2, he2, hw2, hc2, hcs2, Os, -, hOs, ⟨C, hC, hCs⟩, hfam, hel⟩
+        (by omega))) ?_
+      rintro ⟨W2, heap2, rep1, el1⟩ ⟨made,history,hW2, he2, hw2, hc2, hcs2, Os, -, hOs, ⟨C, hC, hCs⟩, hfam, hel⟩
       dsimp only at hW2 he2 hw2 hc2 hcs2 hOs hC hCs hfam hel ⊢
       subst hW2
       rw [ite_eq_left_of_eq_true _ _ (eq_true hO)] at hu
       obtain ⟨hS2, hl2⟩ := wl_grow (c := 9) hl1 he2 hw2 hc2 (by omega)
-      refine ⟨rfl, hS1.trans hS2, by rw [ite_eq_left_of_eq_true _ _ (eq_true hO)]; exact hl2, hcs2,
+      refine ⟨⟨made,history⟩,rfl, hS1.trans hS2, by rw [ite_eq_left_of_eq_true _ _ (eq_true hO)]; exact hl2, hcs2,
         gv_pathRep_ext he2 held, ⟨C, hC, ARep.Same.trans' hCs (supplied_given_same hO
           (fun o ho => (hOs o).mp ho) A0)⟩, hfam,
         thunksOf_iff hel (fun t => or_congr Iff.rfl (supEls_iff hb hD hm hUn hOs t))⟩
@@ -998,17 +951,17 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
       have hUn : ¬ w.Unsettled Φ l.val m.ty := fun hU => by simpa using hb1.mpr hU
       have hO : ¬ OpenedAt w ⟨Φ, .given l.val fbx⟩ := fun h' => hUn (hOpen.mp h')
       simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      refine ⟨trivial, hS1, by rw [ite_eq_right_of_eq_false _ _ (eq_false hO), Nat.add_zero]; exact hl1, hcs1, held,
+      refine ⟨trivial,trivial, hS1, by rw [ite_eq_right_of_eq_false _ _ (eq_false hO), Nat.add_zero]; exact hl1, hcs1, held,
         ⟨A0, repRep_mono hg1.1 hA, by rw [givenRep_settled hb hD hm hUn]; exact ARep.Same.refl _⟩,
         trivial, thunksOf_iff (thunksOf_mono hg1.1 hE)
           (fun t => by simp [suppliedEls_settled hD hm hUn])⟩
-  rintro ⟨W2, heap2, rep1, el1⟩ ⟨hW2, hS2, hl2, hcs2, held2, hrep1, hfam1, hel1⟩
+  rintro ⟨W2, heap2, rep1, el1⟩ ⟨produced,hW2, hS2, hl2, hcs2, held2, hrep1, hfam1, hel1⟩
   dsimp only at hW2 hS2 hl2 hcs2 held2 hrep1 hfam1 hel1 ⊢
   subst hW2
   set Op := (if OpenedAt w ⟨Φ, .given l.val fbx⟩ then 9 else 0) with hOp
   set Rw := (if (∃ n, w.ctx.req (Φ.keyOf l.val) = some (.rows n)) ∧ rowDef? m.ty ≠ none then
         2 * keyedSum (listsOf St) else 0) with hRw
-  step with given_member hca.prog hca.tables d l as ⟨o1, hom⟩
+  step with with_call (given_member hca.prog hca.tables d l) as ⟨o1,memberCall, hom⟩
   rw [hd.1, hD] at hom
   dsimp only at hom
   rw [hm] at hom
@@ -1019,14 +972,14 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
   have hreq2 : RequestRep heap2 W2.ctx.request w.ctx.req :=
     Lemma.Machine.requestRep_mono hS2.1.ext hw.2.1 hreq hH.wfReq
   -- `supplies`
-  step with supplies_cells_paid hwe hca hS2.1.wf hreq2 hkind ho (heapExtends_frame hS2.1.ext hp.1)
-    hlt (by omega) 0 (.inr ⟨normalizedId, held2⟩) as ⟨glob, W3, heap3, hW3, hg3, hcs3f, hglob, hc3, _, _, _, ks3, hks3⟩
+  step with with_call (supplies_cells_paid hwe hca hS2.1.wf hreq2 hkind ho (heapExtends_frame hS2.1.ext hp.1)
+    hlt (by omega) 0 (.inr ⟨normalizedId, held2⟩)) as ⟨glob, W3, heap3,supplyCall, hW3, hg3, hcs3f, hglob, hc3, _, _, _, ks3, hks3⟩
   subst hW3
   obtain ⟨hS3, hl3⟩ := wl_grow (c := 2) hl2 hg3.1 hg3.2.1 hc3 (by omega)
   have hcs3 := hcs3f hcs2
   have he3 : HeapExtends heap heap3 := heapExtends_trans hS2.1.ext hg3.1
   -- `path_push`
-  step with gv_instance_path (heapExtends_instance he3 hi) as ⟨path, hpath⟩
+  step with with_call (gv_instance_path (heapExtends_instance he3 hi)) as ⟨path,pathCall, hpath⟩
   obtain ⟨key, heap4, hpush, hst4, hkey⟩ := path_push_step (s := .Label l) (g := .label l.val) hwe
     hg3.2.1 (by omega) hpath ⟨rfl, hlt⟩
   have hc4 := path_push_len (s := .Label l) (g := .label l.val) hwe hg3.2.1 (by omega) hpath
@@ -1038,14 +991,14 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
   have hreq4 : RequestRep heap4 W3.ctx.request w.ctx.req :=
     Lemma.Machine.requestRep_mono he4 hw.2.1 hreq hH.wfReq
   -- `given_rows`
-  step with given_request_lookup hst4.2.1 hreq4 hkey as ⟨sup, hsup⟩
+  step with with_call (given_request_lookup hst4.2.1 hreq4 hkey) as ⟨sup,lookup, hsup⟩
   have hSt4 := repRep_mono he4 hSt
   have hel1' := thunksOf_mono (heapExtends_trans hg3.1 hst4.1) hel1
   have hL4 := wl_room hl4 hst4.2.1 hf (c := Rw) (by omega)
-  step with given_rows_spec (y := w.ctx.req (Φ.keyOf l.val)) hst4.2.1 hsup hTy hSt4 hel1'
+  step with with_call (given_rows_spec (y := w.ctx.req (Φ.keyOf l.val)) hst4.2.1 hsup hTy hSt4 hel1'
     (fun hy hr => by
       have : Rw = 2 * keyedSum (listsOf St) := by rw [hRw, ite_eq_left_of_eq_true _ _ (eq_true ⟨hy, hr⟩)]
-      omega) as ⟨heap5, el2, hG5, hgr5, hfam5, hel5⟩
+      omega)) as ⟨heap5, el2,rowsCall, hG5, hgr5, hfam5, hel5⟩
   obtain ⟨hS5, hl5⟩ := wl_grow (c := Rw) hl4 hG5.1 hG5.2.1 hG5.2.2.1 (by omega)
   have hcs5 : CellsSmall heap5 := hG5.2.2.2 hcs4
   have he5 : HeapExtends heap heap5 := heapExtends_trans he4 hgr5.1
@@ -1092,13 +1045,13 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
       ⟨frames κ I xs matchesKey reached,?_⟩⟩
     exact fund _ (.inl (.read (.supplied hb hD hm found shape named (.size matchesKey reached)
       (by simp))))
-  step with (given_reads_L E h64 hrep hδ hset hf hwalk hc (wHeap_mono he5 hH)
+  step with with_call (given_reads_L E h64 hrep hδ hset hf hwalk hc (wHeap_mono he5 hH)
     (Lemma.Machine.requestRep_mono he5 hw.2.1 hreq hH.wfReq) hgr5.2.1 hl5 hcs5
     (heapExtends_frame he5 hp.1) hD hm hTy hfb hfbU hsup5
     (fun RV hy => hrep.2.2.2.2.1 _ RV hy)
     namedCover hS0 hel5
     (by rw [hfam5, hfam1]; exact hF) (by omega)) as
-    ⟨r, W6, heap6, reads1, el3, hpost⟩
+    ⟨r, W6, heap6, reads1, el3,readsCall,readTrace, hpost⟩
   obtain ⟨hcs6, ps6, quiet, origins, hS6, hl6, hok6, herr6⟩ := hpost
   dsimp only at hS6 hl6 hcs6 hok6 herr6
   have leafSlots (leaf : LeafW w ⟨Φ,.given l.val fbx⟩) : ps6 = ps := by
@@ -1134,13 +1087,47 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
   have hule : u + 3 + Op + 2 + 1 + Rw ≤
       u + givenDr w St ⟨Φ, .given l.val fbx⟩ := by
     rw [hgd]; omega
+  have work (plan : P.queryRoom A N ≤ roomCap) :
+      GivenRaw W3 heap p step rep reads el
+        ((match r with | .Ok _ => .Ok glob | .Err x => .Err x),W6,heap6,rep1,reads1,el3) := by
+    have free : ∃ u ty, eval.query.astep.unbound_given W3.ctx heap1 p = ok (some (u,ty)) ∧
+        TypeSpace ty := by
+      have hp1 : PlaceRep W3.ctx.program.exprs.nodes.val heap1 p ⟨Φ,.given l.val fbx⟩ :=
+        hc.nodes ▸ heapExtends_place hg1.1 hp
+      obtain ⟨o,call,post⟩ := spec_imp_exists (QuerySearch.unbound_given_spec hca.prog hca.tables
+        hp1 (fun _ => ⟨D,m,hD,hm⟩))
+      cases o with
+      | none => exact (post hb).elim
+      | some pair =>
+        obtain ⟨u,ty⟩ := pair
+        obtain ⟨_,_,D1,m1,defn,member,rep⟩ := post
+        exact ⟨u,ty,call,memberTypeSpace hrep defn member rep⟩
+    have cap1 := (givenCounts hf hl1 hg1.2.1 plan).1
+    have cap2 := (givenCounts hf hl2 hS2.wf plan).1
+    have cap3 := (givenCounts hf hl3 hg3.2.1 plan).1
+    have cap4 := (givenCounts hf hl4 hst4.2.1 plan).1
+    have cap5 := (givenCounts hf hl5 hgr5.2.1 plan).1
+    have opened := supplySpace (w := w) hwe hca hS2.wf (heapExtends_frame hS2.ext hp.1)
+      hlt (by omega) supplyCall cap3
+    refine .inr ⟨l,j,i,hNn,frameCall,.inr ⟨argCall,d,mr,b1,heap1,heap2,el1,glob,heap3,path,key,
+      heap4,sup,heap5,el2,r,defCall,memberCall,probeCall,probe mr memberCall,
+      memberTypeSpace hrep hD hm hTy,fun _ => free,cap1,?_,opened,
+      pathCall,hpush,lookup,rowsCall,rowsCopy hSt4 cap4 rowsCall,hfam5,
+      ⟨nodes,heap5,_,hel5,cap5⟩,readsCall,readTrace plan,by cases r <;> rfl⟩⟩
+    split at produced
+    · rename_i yes
+      rw [ite_eq_left_of_eq_true _ _ (eq_true yes)]
+      exact ⟨produced.1,produced.2,cap2⟩
+    · rename_i no
+      rw [ite_eq_right_of_eq_false _ _ (eq_false no)]
+      exact produced
   cases r with
   | Ok v =>
     cases v
     rw [branch_ok', bind_ok]
     simp only [spec_ok]
     obtain ⟨hrd, hfin, hel6, hfam6⟩ := hok6 rfl
-    refine ⟨hcs6, ps6, _, hule, leafSlots, growth, hSall, hl6, fun b hbv => ?_, fun e he => (nomatch he)⟩
+    refine ⟨work,hcs6, ps6, _, hule, leafSlots, growth, hSall, hl6, fun b hbv => ?_, fun e he => (nomatch he)⟩
     cases hbv
     obtain ⟨C, hC, hCs⟩ := hrep1
     have he46 : HeapExtends heap4 heap6 := heapExtends_trans hgr5.1 hS6.1.ext
@@ -1179,7 +1166,7 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
     rw [branch_err', bind_ok]
     simp only [from_residual_err', bind_ok, spec_ok]
     obtain ⟨⟨_,_,_,readsOk,els,fams⟩,σ, hpe, hu', hσ⟩ := herr6 e rfl
-    refine ⟨hcs6, ps6, _, hule, leafSlots, growth, hSall, hl6, fun b hbv => (nomatch hbv),
+    refine ⟨work,hcs6, ps6, _, hule, leafSlots, growth, hSall, hl6, fun b hbv => (nomatch hbv),
       fun e' he' => ?_⟩
     cases he'
     obtain ⟨C,hC,-⟩ := hrep1

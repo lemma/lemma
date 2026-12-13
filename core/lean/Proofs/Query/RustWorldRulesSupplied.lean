@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.History
 
 public import Proofs.Query.RustWorldElemsAdd
 public import Proofs.Query.RustWorldRulesGrow
@@ -83,6 +84,12 @@ theorem supAdd_snoc (A : ARep) (Os : List Outcome) (O : Outcome) :
     supAdd A (Os ++ [O]) = ARep.join eqvV (supAdd A Os) (ARep.ofOutcome O) := by
   simp [supAdd, List.foldl_append]
 
+abbrev SupCursor := eval.heap.Heap × eval.query.table.Rep × eval.query.world.Elems × Usize
+
+abbrev SupHistory (outs : alloc.vec.Vec eval.outcome.Outcome) (check : SupCursor → Prop) :=
+  Machine.History (fun (h,r,el,k) => eval.query.world.World.supplied_rules_loop.body outs h r el k)
+    (fun z _ => check z)
+
 /-- **The loop of `supplied_rules`**, for a small heap (each value holds at most `2^30` elements),
 with the exact count of its cells: two a row of a table among the values (`supKeyed`). -/
 theorem supplied_rules_loop_spec {heap0 : eval.heap.Heap} (hw0 : WfHeap nodes heap0)
@@ -92,11 +99,12 @@ theorem supplied_rules_loop_spec {heap0 : eval.heap.Heap} (hw0 : WfHeap nodes he
     (hE : ThunksOf nodes heap0 el0.elems E0)
     (hroom : 3 * (heap0.cells.val.length + 2 * supKeyed Os) + 2 ^ 31 + 3 ≤ Usize.max) :
     eval.query.world.World.supplied_rules_loop heap0 rep0 el0 outs 0#usize
-      ⦃ SupPost nodes heap0 Os A el0 E0 ⦄ := by
+      ⦃ q => SupHistory outs (SupInv nodes heap0 Os A el0 E0) (heap0,rep0,el0,0#usize) q ∧
+        SupPost nodes heap0 Os A el0 E0 q ⦄ := by
   have hlen : outs.val.length = Os.length := hO.length_eq
   have hmax := alloc.vec.Vec.len_ineq outs
   unfold eval.query.world.World.supplied_rules_loop
-  apply loop.spec_decr_nat
+  apply invariantHistory
     (measure := fun q => Os.length + 1 - q.2.2.2.val)
     (inv := SupInv nodes heap0 Os A el0 E0)
   · rintro x ⟨heap1, rep1, el1, k, C1, rfl, hk, hG1, hsm1, hC1, hC1s, hfam1, hT1⟩
@@ -231,7 +239,7 @@ theorem supplied_rules_R {w : World} {wid : Bool} {T : List Key} {W : eval.query
   unfold eval.query.world.World.supplied_rules
   step with QuerySearch.supplied_outcomes_spec (c := w.ctx) ⟨hca.prog, hH.wfProg, hδ, hca.tables⟩
     (Lemma.Machine.gvInternAt_of hwe) hw hcs hp (fun _ => ⟨D, m, hD, hm⟩) W.rows_limit
-    (by omega) as ⟨outs, heap1, hg1, hlen, hnb, hall⟩
+    (by omega) as ⟨outs, heap1, _, hg1, hlen, hnb, hall⟩
   clear hnb
   obtain ⟨Os, hO, -, hOs⟩ := hall D m hb hD hm
   have hOl : Os.length ≤ 2 := by rw [← hO.length_eq]; exact hlen
@@ -239,7 +247,7 @@ theorem supplied_rules_R {w : World} {wid : Bool} {T : List Key} {W : eval.query
   have hc1 := hg1.2.2.1
   have hcs1 := hg1.2.2.2 hcs
   step with supplied_rules_loop_spec hg1.2.1 hcs1 outs hO (repRep_mono hg1.1 hA) el
-    (thunksOf_mono hg1.1 hE) (by omega) as ⟨heap2, rep1, el1, hpost⟩
+    (thunksOf_mono hg1.1 hE) (by omega) as ⟨heap2, rep1, el1, _, hpost⟩
   obtain ⟨hg2, hsm2, ⟨C1, hC1, hC1s⟩, hfam, hT⟩ := hpost
   have hcs2 := hsm2 hcs1
   have hc2 := hg2.2.2.1
@@ -274,6 +282,21 @@ def SupCPost (nodes : List ir.program.Node) (w : World) (W : eval.query.world.Wo
       r.2.2.2.families = el0.families ∧
       ThunksOf nodes r.2.1 r.2.2.2.elems (fun t => E0 t ∨ SupEls Os t)
 
+abbrev SupResult := eval.query.world.World × eval.heap.Heap × eval.query.table.Rep × eval.query.world.Elems
+
+/-- All overwritten accumulators, including the last one before the Top join. -/
+def SupTrace (W : eval.query.world.World) (h : eval.heap.Heap) (p : eval.outcome.Place)
+    (rep : eval.query.table.Rep) (el : eval.query.world.Elems) (q : SupResult) : Prop :=
+  ∃ outs h1 mid empty nodes Os A E C,
+    eval.query.astep.supplied_outcomes W.ctx h p W.rows_limit = ok (outs,h1) ∧
+    QuerySearch.OutcomeWork W.ctx h p W.rows_limit (outs,h1) ∧
+    outs.val.length ≤ 2 ∧ List.Forall₂ (OutcomeRep nodes h1) outs.val Os ∧ supKeyed Os = 0 ∧
+    HeapExtends h1 q.2.1 ∧
+    eval.query.world.World.supplied_rules_loop h1 rep el outs 0#usize = ok (q.2.1,mid,q.2.2.2) ∧
+    SupHistory outs (SupInv nodes h1 Os A el E) (h1,rep,el,0#usize) (q.2.1,mid,q.2.2.2) ∧
+    eval.query.table.Parts.empty = ok empty ∧ RepRep nodes q.2.1 mid C ∧
+    RepRep nodes q.2.1 (.Top empty) topR ∧ mid.join (.Top empty) = ok q.2.2.1
+
 /-- **`World::supplied_rules` with its exact count of cells** (rd-run-12, for the ledger): at most
 `9` cells, those of `supplied_outcomes`. -/
 theorem supplied_rules_cells {w : World} {wid : Bool} {T : List Key} {W : eval.query.world.World}
@@ -287,34 +310,35 @@ theorem supplied_rules_cells {w : World} {wid : Bool} {T : List Key} {W : eval.q
     {rep : eval.query.table.Rep} {A : ARep} (hA : RepRep nodes heap rep A)
     {el : eval.query.world.Elems} {E0 : Thunk → Prop} (hE : ThunksOf nodes heap el.elems E0)
     (hroom : 3 * heap.cells.val.length + 2 ^ 34 ≤ Usize.max) :
-    eval.query.world.World.supplied_rules W heap p rep el ⦃ SupCPost nodes w W heap Φ l m A el E0 ⦄ := by
+    eval.query.world.World.supplied_rules W heap p rep el ⦃ q => SupTrace W heap p rep el q ∧ SupCPost nodes w W heap Φ l m A el E0 q ⦄ := by
   have hwe := hH.wfExprs
   have hN := hH.nodes
   subst hN
   unfold eval.query.world.World.supplied_rules
-  step with QuerySearch.supplied_outcomes_spec (c := w.ctx) ⟨hca.prog, hH.wfProg, hδ, hca.tables⟩
+  step with with_call (QuerySearch.supplied_outcomes_spec (c := w.ctx) ⟨hca.prog, hH.wfProg, hδ, hca.tables⟩
     (Lemma.Machine.gvInternAt_of hwe) hw hcs hp (fun _ => ⟨D, m, hD, hm⟩) W.rows_limit
-    (by omega) as ⟨outs, heap1, hg1, hlen, hnb, hall⟩
+    (by omega)) as ⟨outs, heap1, create, work, hg1, hlen, hnb, hall⟩
   clear hnb
   obtain ⟨Os, hO, -, hOs⟩ := hall D m hb hD hm
   have hOl : Os.length ≤ 2 := by rw [← hO.length_eq]; exact hlen
   have hk0 := supKeyed_supplied hOs
   have hc1 := hg1.2.2.1
   have hcs1 := hg1.2.2.2 hcs
-  step with supplied_rules_loop_spec hg1.2.1 hcs1 outs hO (repRep_mono hg1.1 hA) el
-    (thunksOf_mono hg1.1 hE) (by omega) as ⟨heap2, rep1, el1, hpost⟩
+  step with with_call (supplied_rules_loop_spec hg1.2.1 hcs1 outs hO (repRep_mono hg1.1 hA) el
+    (thunksOf_mono hg1.1 hE) (by omega)) as ⟨heap2, rep1, el1, loopCall, hist, hpost⟩
   obtain ⟨hg2, hsm2, ⟨C1, hC1, hC1s⟩, hfam, hT⟩ := hpost
   have hcs2 := hsm2 hcs1
   have hc2 := hg2.2.2.1
-  step with parts_empty_spec W.ctx.program.exprs.nodes.val heap2 as ⟨p0, hp0⟩
+  step with with_call (parts_empty_spec W.ctx.program.exprs.nodes.val heap2) as ⟨p0, fresh, hp0⟩
   have hsz := repSize_le hC1
-  step with rep_join_spec eqvV (eqvV_iff hg2.2.1) hC1 (b := .Top p0) (B := topR) hp0
-    (by have : topR.size = 0 := rfl; omega) as
-    ⟨rep2, C2, hC2, hC2s⟩
+  step with with_call (rep_join_spec eqvV (eqvV_iff hg2.2.1) hC1 (b := .Top p0) (B := topR) hp0
+    (by have : topR.size = 0 := rfl; omega)) as
+    ⟨rep2, joined, C2, hC2, hC2s⟩
   have hc21 : heap2.cells.val.length ≤ heap.cells.val.length + 9 := by
     have : heap2.cells.val.length ≤ heap1.cells.val.length + 2 * supKeyed Os := hc2
     omega
-  refine ⟨rfl, heapExtends_trans hg1.1 hg2.1, hg2.2.1, hc21, hcs2, Os, hOl, ?_, ⟨C2, hC2, ?_⟩,
+  refine ⟨⟨outs,heap1,rep1,p0,_,Os,A,E0,C1,create,work,hlen,hO,hk0,hg2.1,loopCall,hist,
+    fresh,hC1,hp0,joined⟩,rfl, heapExtends_trans hg1.1 hg2.1, hg2.2.1, hc21, hcs2, Os, hOl, ?_, ⟨C2, hC2, ?_⟩,
     hfam, hT⟩
   · intro o
     rw [hOs, h.rowsLimit]

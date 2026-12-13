@@ -34,7 +34,7 @@ def VisitTurn (M : Machine) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (node c : Usize) (result : VisitResult) (calls : List GlobalVisitInput) (keep : SpanCheck := PrivateKeep) : Prop :=
   ∃ p r V hv N h1 P X hx,
     W.table.place c = ok p ∧ W.record heap p = ok (r,V,hv) ∧ keep W heap V hv ∧
-    M.visit_given V hv node c p = ok (N,V,h1) ∧ GivenWork M hv node p N ∧
+    M.visit_given V hv node c p = ok (N,V,h1) ∧ GivenWork M V hv node p N h1 ∧
     visitLoopAt N V h1 node r = ok (P,tup X (hx,r.global)) ∧ keep V h1 X hx ∧
     OwnScan node r.reads.items.val N V h1 r.reads.items.val.length P X hx ∧
     if r.global then

@@ -1,4 +1,6 @@
 module
+public import Proofs.Query.SegmentSpace
+public import Proofs.Machine.History
 
 public import Proofs.Query.RustSearchMakers
 public import Proofs.Query.RustSearchMember
@@ -85,6 +87,32 @@ theorem rowsOf_unique {T : Ty} {a b : Nat} (ha : RowsOf T a) (hb : RowsOf T b) :
 def rowsValue (Φ : Frame) (l dd : Nat) : Outcome :=
   .val (.list [.ready (.inst (.mk dd (Φ.keyOf l ++ [.position 0]) []))])
 
+abbrev SupOut := alloc.vec.Vec eval.outcome.Outcome × eval.heap.Heap
+
+def SupRowWork (h : eval.heap.Heap) (p : eval.outcome.Place) (u dd limit : Usize)
+    (out : alloc.vec.Vec eval.outcome.Outcome) (q : SupOut) : Prop :=
+  ∃ inst base key h3 path h4 n,
+    eval.cells.frame_instance h p.frame = ok inst ∧ eval.cells.instance_path h inst = ok base ∧
+    eval.cells.path_push h base (.Label u) = ok (key,h3) ∧
+    eval.cells.path_push h3 key (.Position 0#usize) = ok (path,h4) ∧
+    eval.query.astep.key_rows h4 path = ok n ∧
+    (q.2.cells.val.length ≤ 2^55 → ∃ segs, QueryWorld.SegmentSpace h4 path segs) ∧
+    if n ≤ limit then ∃ row h5 v h6 thunk h7 ids value,
+      eval.cells.make_instance h4 dd path (alloc.vec.Vec.new _) = ok (row,h5) ∧
+      eval.cells.value_inst h5 row = ok (v,h6) ∧ eval.cells.thunk_ready h6 v = ok (thunk,h7) ∧
+      eval.copies.one_id thunk = ok ids ∧ ids.val = [thunk] ∧
+      eval.cells.value_list h7 ids = ok (value,q.2) ∧
+      alloc.vec.Vec.push out (.Val value) = ok q.1
+    else q = (out,h4)
+
+def OutcomeWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (p : eval.outcome.Place)
+    (limit : Usize) (q : SupOut) : Prop :=
+  (eval.query.astep.unbound_given ctx h p = ok none ∧ q = (alloc.vec.Vec.new _,h)) ∨
+  ∃ u ty o h1 out, eval.query.astep.unbound_given ctx h p = ok (some (u,ty)) ∧
+    eval.copies.copy_ty ty = ok ty ∧ eval.outcomes.raise ctx h p.frame (.Shape ty) = ok (o,h1) ∧
+    alloc.vec.Vec.push (alloc.vec.Vec.new _) o = ok out ∧ out.val = [o] ∧
+    (q = (out,h1) ∨ ∃ dd, SupRowWork h1 p u dd limit out q)
+
 /-- The rows part of `supplied_outcomes`: the list of the row at the position `0` when its path
 passes through at most `rows_limit` rows. -/
 theorem supplied_rows_spec {ctx : eval.context.Ctx}
@@ -112,40 +140,57 @@ theorem supplied_rows_spec {ctx : eval.context.Ctx}
         let out1 ← alloc.vec.Vec.push out (eval.outcome.Outcome.Val i1)
         ok (out1, heap8)
       else ok (out, heap4)) ⦃ r =>
+      SupRowWork heap place u dd1 rows_limit out r ∧
       Lists.Grew ctx.program.exprs.nodes.val heap r.2 6 ∧ ∃ W', W'.length ≤ 1 ∧
         List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val r.2) r.1.val (W ++ W') ∧
         ∀ x, x ∈ W' ↔ Key.rows (Φ.keyOf l ++ [.position 0]) ≤ rows_limit.val ∧
           x = rowsValue Φ l dd ⦄ := by
-  step with gv_frame_instance hfr as ⟨inst, hinst⟩
-  step with gv_instance_path hinst as ⟨base, hbase⟩
-  step with Apply.path_push_grew hI hw (by omega) hbase (s := .Label u) (g := .label l) hl as
-    ⟨key, heap3, hg3, hkey⟩
+  step with QueryWorld.with_call (gv_frame_instance hfr) as
+      ⟨inst, frameCall, hinst⟩
+  step with QueryWorld.with_call (gv_instance_path hinst) as
+      ⟨base, baseCall, hbase⟩
+  step with QueryWorld.with_call (Apply.path_push_grew hI hw (by omega) hbase (s := .Label u) (g := .label l) hl) as
+      ⟨key, heap3, keyCall, hg3, hkey⟩
   have h3 := hg3.2.2.1
-  step with Apply.path_push_grew hI hg3.2.1 (by omega) hkey (s := .Position 0#usize)
-    (g := .position 0) (by simp [SegRep, NatRep, nameLimit]) as ⟨path, heap4, hg4, hpath⟩
+  step with QueryWorld.with_call (Apply.path_push_grew hI hg3.2.1 (by omega) hkey (s := .Position 0#usize)
+    (g := .position 0) (by simp [SegRep, NatRep, nameLimit])) as
+      ⟨path, heap4, pathCall, hg4, hpath⟩
   have h4 := hg4.2.2.1
-  step with QueryWorld.key_rows_spec heap4 hg4.2.1 path _ hpath as ⟨i, hi⟩
+  step with QueryWorld.with_call (QueryWorld.key_rows_spec heap4 hg4.2.1 path _ hpath) as
+      ⟨i, rowCount, hi⟩
   have hk : Φ.instance.path ++ [Segment.label l] ++ [Segment.position 0] =
       Φ.keyOf l ++ [.position 0] := rfl
   rw [hk] at hi
+  have segments (cap : heap4.cells.val.length ≤ 2^55) :
+      ∃ segs, QueryWorld.SegmentSpace heap4 path segs := by
+    obtain ⟨segs,_,room,_⟩ := spec_imp_exists (QueryWorld.segmentSpace hg4.2.1 hpath cap)
+    exact ⟨_,room⟩
   by_cases hc : i ≤ rows_limit
   · simp only [hc, ↓reduceIte]
-    step with Apply.make_instance_grew hI hg4.2.1 (by omega) hdd hpath (args := alloc.vec.Vec.new _)
-      (al := []) .nil (by simp [alloc.vec.Vec.new]) as ⟨row, heap5, hg5, hrow⟩
+    step with QueryWorld.with_call (Apply.make_instance_grew hI hg4.2.1 (by omega) hdd hpath (args := alloc.vec.Vec.new _)
+      (al := []) .nil (by simp [alloc.vec.Vec.new])) as
+      ⟨row, heap5, makeCall, hg5, hrow⟩
     have h5 := hg5.2.2.1
-    step with Lists.value_inst_spec heap5 row _ hg5.2.1 (by omega) hrow as ⟨v, heap6, hg6, hv⟩
+    step with QueryWorld.with_call (Lists.value_inst_spec heap5 row _ hg5.2.1 (by omega) hrow) as
+      ⟨v, heap6, valueCall, hg6, hv⟩
     have h6 := hg6.2.2.1
-    step with Lists.thunk_ready_spec heap6 v _ hg6.2.1 (by omega) hv as ⟨t1, heap7, hg7, ht⟩
+    step with QueryWorld.with_call (Lists.thunk_ready_spec heap6 v _ hg6.2.1 (by omega) hv) as
+      ⟨t1, heap7, readyCall, hg7, ht⟩
     have h7 := hg7.2.2.1
-    step with s1_one_id t1 as ⟨v1, hv1⟩
-    step with Lists.value_list_spec heap7 v1 [.ready (.inst (.mk dd (Φ.keyOf l ++ [.position 0]) []))]
-      hg7.2.1 (by omega) (by rw [hv1]; simp) (by simp [ids, hv1]; exact ht) as
-      ⟨i1, heap8, hg8, hlist⟩
+    step with QueryWorld.with_call (s1_one_id t1) as
+      ⟨v1, oneCall, hv1⟩
+    step with QueryWorld.with_call (Lists.value_list_spec heap7 v1 [.ready (.inst (.mk dd (Φ.keyOf l ++ [.position 0]) []))]
+      hg7.2.1 (by omega) (by rw [hv1]; simp) (by simp [ids, hv1]; exact ht)) as
+      ⟨i1, heap8, listCall, hg8, hlist⟩
     obtain ⟨out1, hpush, hout1⟩ := vpush_ok out (.Val i1) hlen
     simp only [hpush, bind_ok, spec_ok]
     have hg : Lists.Grew ctx.program.exprs.nodes.val heap heap8 6 :=
       ((((((hg3.trans hg4).trans hg5).trans hg6).trans hg7).trans hg8).mono (by omega))
-    refine ⟨hg, [rowsValue Φ l dd], by simp, ?_, fun x => ?_⟩
+    refine ⟨?_,hg, [rowsValue Φ l dd], by simp, ?_, fun x => ?_⟩
+    · refine ⟨inst,base,key,heap3,path,heap4,i,frameCall,baseCall,keyCall,pathCall,rowCount,
+        fun cap => segments (((((hg5.trans hg6).trans hg7).trans hg8).1.length_le).trans cap),?_⟩
+      rw [ite_eq_left hc]
+      exact ⟨row,heap5,v,heap6,t1,heap7,v1,i1,makeCall,valueCall,readyCall,oneCall,hv1,listCall,hpush⟩
     · rw [hout1]
       exact List.rel_append (hout.imp fun _ _ h => gv_outcomeRep_ext hg.1 h) (.cons (.val hlist) .nil)
     · simp only [List.mem_singleton]
@@ -155,7 +200,9 @@ theorem supplied_rows_spec {ctx : eval.context.Ctx}
   · simp only [hc, ↓reduceIte, spec_ok]
     have hg : Lists.Grew ctx.program.exprs.nodes.val heap heap4 6 :=
       (hg3.trans hg4).mono (by omega)
-    refine ⟨hg, [], by simp, by simpa using hout.imp fun _ _ h => gv_outcomeRep_ext hg.1 h, fun x => ?_⟩
+    refine ⟨?_,hg, [], by simp, by simpa using hout.imp fun _ _ h => gv_outcomeRep_ext hg.1 h, fun x => ?_⟩
+    · refine ⟨inst,base,key,heap3,path,heap4,i,frameCall,baseCall,keyCall,pathCall,rowCount,segments,?_⟩
+      rw [ite_eq_right hc]
     simp only [List.not_mem_nil, false_iff, not_and]
     intro h _
     have : i.val ≤ rows_limit.val := by rw [hi]; exact h
@@ -205,7 +252,7 @@ theorem supplied_outcomes_spec {ctx : eval.context.Ctx} {c : Ctx} (hE : RaiseEnv
     (hdm : GivenDecl c.prog Φ l) (rows_limit : Usize)
     (hroom : heap.cells.val.length + 12 ≤ Usize.max) :
     eval.query.astep.supplied_outcomes ctx heap place rows_limit ⦃ r =>
-      Lists.Grew ctx.program.exprs.nodes.val heap r.2 9 ∧ r.1.val.length ≤ 2 ∧
+      OutcomeWork ctx heap place rows_limit r ∧ Lists.Grew ctx.program.exprs.nodes.val heap r.2 9 ∧ r.1.val.length ≤ 2 ∧
       (Φ.instance.argument l ≠ none → r.1.val = []) ∧
       ∀ D m, Φ.instance.argument l = none →
         c.prog.definitions[Φ.instance.definition]? = some D → D.member l = some m →
@@ -213,11 +260,11 @@ theorem supplied_outcomes_spec {ctx : eval.context.Ctx} {c : Ctx} (hE : RaiseEnv
           W.head? = some (c.raise Φ (.shape m.ty)) ∧
           ∀ o, o ∈ W ↔ Supplied c rows_limit.val Φ l m.ty o ⦄ := by
   unfold eval.query.astep.supplied_outcomes
-  step with unbound_given_spec hE.1 hE.2.2.2 hpl hdm as ⟨o, ho⟩
+  step with QueryWorld.with_call (unbound_given_spec hE.1 hE.2.2.2 hpl hdm) as ⟨o, unbound, ho⟩
   cases o with
   | none =>
     simp only [spec_ok]
-    exact ⟨(Lists.Grew.refl hw).mono (by omega), by simp, fun _ => rfl, fun D m hb => absurd hb ho⟩
+    exact ⟨.inl ⟨unbound,rfl⟩,(Lists.Grew.refl hw).mono (by omega), by simp, fun _ => rfl, fun D m hb => absurd hb ho⟩
   | some x =>
     obtain ⟨u, ty⟩ := x
     obtain ⟨hb, hl, D, m, hD, hm, hty⟩ := ho
@@ -232,6 +279,9 @@ theorem supplied_outcomes_spec {ctx : eval.context.Ctx} {c : Ctx} (hE : RaiseEnv
     have hW : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap1) out.val
         [c.raise Φ (.shape m.ty)] := by
       rw [hout]; exact .cons hor .nil
+    have start (q : SupOut) (finish : q = (out,heap1) ∨
+        ∃ dd, SupRowWork heap1 place u dd rows_limit out q) : OutcomeWork ctx heap place rows_limit q :=
+      .inr ⟨u,ty,o1,heap1,out,unbound,HeapSpec.copy_ty_ok _,hr,hpush,hout,finish⟩
     have huniq : ∀ D' m', c.prog.definitions[Φ.instance.definition]? = some D' →
         D'.member l = some m' → m' = m := by
       intro D' m' hD' hm'
@@ -243,7 +293,7 @@ theorem supplied_outcomes_spec {ctx : eval.context.Ctx} {c : Ctx} (hE : RaiseEnv
     -- no rows: only the violation `shape`
     have none_case : (∀ e, ¬ RowsOf m.ty e) →
         (ok (out, heap1) : Result _) ⦃ r =>
-          Lists.Grew ctx.program.exprs.nodes.val heap r.2 9 ∧ r.1.val.length ≤ 2 ∧
+          OutcomeWork ctx heap place rows_limit r ∧ Lists.Grew ctx.program.exprs.nodes.val heap r.2 9 ∧ r.1.val.length ≤ 2 ∧
           (Φ.instance.argument l ≠ none → r.1.val = []) ∧
           ∀ D m', Φ.instance.argument l = none →
             c.prog.definitions[Φ.instance.definition]? = some D → D.member l = some m' →
@@ -252,7 +302,7 @@ theorem supplied_outcomes_spec {ctx : eval.context.Ctx} {c : Ctx} (hE : RaiseEnv
               ∀ o, o ∈ W ↔ Supplied c rows_limit.val Φ l m'.ty o ⦄ := by
       intro hno
       simp only [spec_ok]
-      refine ⟨hg1.mono (by omega), by simp [hout], fun h => absurd hb h, fun D' m' _ hD' hm' => ?_⟩
+      refine ⟨start _ (.inl rfl),hg1.mono (by omega), by simp [hout], fun h => absurd hb h, fun D' m' _ hD' hm' => ?_⟩
       rw [huniq D' m' hD' hm']
       refine ⟨_, hW, supplied_close (W' := []) fun x => ?_⟩
       simp only [List.not_mem_nil, false_iff, not_exists, not_and]
@@ -277,7 +327,7 @@ theorem supplied_outcomes_spec {ctx : eval.context.Ctx} {c : Ctx} (hE : RaiseEnv
             let out1 ← alloc.vec.Vec.push out (eval.outcome.Outcome.Val i1)
             ok (out1, heap8)
           else ok (out, heap4) : Result _) ⦃ r =>
-          Lists.Grew ctx.program.exprs.nodes.val heap r.2 9 ∧ r.1.val.length ≤ 2 ∧
+          OutcomeWork ctx heap place rows_limit r ∧ Lists.Grew ctx.program.exprs.nodes.val heap r.2 9 ∧ r.1.val.length ≤ 2 ∧
           (Φ.instance.argument l ≠ none → r.1.val = []) ∧
           ∀ D m', Φ.instance.argument l = none →
             c.prog.definitions[Φ.instance.definition]? = some D → D.member l = some m' →
@@ -287,12 +337,12 @@ theorem supplied_outcomes_spec {ctx : eval.context.Ctx} {c : Ctx} (hE : RaiseEnv
       intro dd1 e hdd hR
       apply spec_mono (supplied_rows_spec hI hwf1 (HeapSpec.heapExtends_frame hext1 hpl.1) hl hdd rows_limit
         hW (by simp [hout]; scalar_tac) (by omega))
-      rintro r ⟨hg, W', hW1, hr', hW'⟩
+      rintro r ⟨work, hg, W', hW1, hr', hW'⟩
       have hlenr : r.1.val.length ≤ 2 := by
         have := hr'.length_eq
         simp only [List.length_append, List.length_singleton] at this
         omega
-      refine ⟨(hg1.trans hg).mono (by omega), hlenr, fun h => absurd hb h,
+      refine ⟨start _ (.inr ⟨_,work⟩),(hg1.trans hg).mono (by omega), hlenr, fun h => absurd hb h,
         fun D' m' _ hD' hm' => ?_⟩
       rw [huniq D' m' hD' hm']
       rw [List.singleton_append] at hr'

@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.BytesGiven
 public import Proofs.Machine.BytesKeyedRun
 public import Proofs.Query.ComputeReads
 
@@ -263,6 +264,7 @@ def readCosts : ReadCosts where
   result src r := RepRoom src ∧ RepRoom r ∧ RepSets Retained r
   ids := Retained
   rule := RuleStorage
+  given := PaidGiven
 
 variable {P : Program} {A : Annotations} {N : Nat}
 
@@ -293,6 +295,8 @@ theorem givenPush (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomCa
 theorem readFunding (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomCap) :
     ReadFunding P A N readCosts where
   operator := operatorStorage word plan
+  given := givenStorage word
+  families prior := prior.2.2.2.2
   plan := plan
   places le := wideRoomOf (le.trans (limitsFit plan).places) (by decide)
   fresh := givenNew word

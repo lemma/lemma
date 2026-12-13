@@ -78,19 +78,20 @@ theorem retainedBuilt {s} (stored : Retained s) : Built s := by
   obtain ⟨-,t,new,path⟩ := stored
   exact ⟨t,new,path.1⟩
 
-theorem ruleBuilt {p step a z b y e} (prior : RuleStorage z)
-    (call : RuleCall p step a z b y e) :
+theorem builtRepOfRetained {r} (sets : RepSets Retained r) : RepSets Built r := by
+  cases r with
+  | Single => trivial
+  | Plain | Top => exact ⟨retainedBuilt sets.1,retainedBuilt sets.2.1,retainedBuilt sets.2.2⟩
+
+theorem ruleBuilt {givenWork p step a z b y e} (prior : RuleStorage z)
+    (call : RuleCall givenWork p step a z b y e) :
     RepSets Built y.rep ∧ Built y.reads ∧ Creator.BuiltElems y.el := by
   obtain ⟨-,sets,d,el,fam⟩ := prior
-  have rep : RepSets Built z.rep := by
-    generalize z.rep = r at sets ⊢
-    cases r with
-    | Single => trivial
-    | Plain | Top => exact ⟨retainedBuilt sets.1,retainedBuilt sets.2.1,retainedBuilt sets.2.2⟩
+  have rep := builtRepOfRetained sets
   have reads := retainedBuilt d
   have elems : Creator.BuiltElems z.el := ⟨retainedBuilt el,retainedBuilt fam⟩
   cases call with
-  | given run => exact Creator.given_rules rep reads elems _ run
+  | given run _ => exact Creator.given_rules rep reads elems _ run
   | element run =>
     have made := Creator.element_rules rep reads _ run
     exact ⟨made.1,made.2,elems⟩

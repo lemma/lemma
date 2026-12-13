@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.SupplySpace
 public import Proofs.Query.CanonTrace
 public import Proofs.Steps.GivenAccess
 
@@ -114,11 +115,14 @@ def RouteWork (m : Machine) (world : eval.query.world.World) (h : eval.heap.Heap
           m.node_of w mid c = ok (t,a,w,last) ∧ RegionWork m w mid c a last ∧
           EdgePut a node path t b ∧ b.meet t c = ok n ∧ Writes b n))
 
-def GivenWork (m : Machine) (h : eval.heap.Heap) (node : Usize)
-    (p : eval.outcome.Place) (n : Machine) : Prop :=
-  Writes m n ∧ (m = n ∨ ∃ x v mid rel parts,
+def GivenWork (m : Machine) (W : eval.query.world.World) (h : eval.heap.Heap) (node : Usize)
+    (p : eval.outcome.Place) (n : Machine) (last : eval.heap.Heap) : Prop :=
+  Writes m n ∧ ((m = n ∧ last = h) ∨ ∃ x v mid rel parts l fb before opn,
     m.out.contexts.val[node.val]? = some x ∧ PlaceCopy h p v ∧
     eval.query.canon.path_of h (Slice.drop v.slice x.base_len) = ok (rel,mid) ∧
-    SegmentSpace mid rel parts ∧ eval.query.canon.has_zero mid rel = ok false)
+    SegmentSpace mid rel parts ∧ eval.query.canon.has_zero mid rel = ok false ∧
+    W.ctx.program.exprs.nodes.val[p.expr.val]? = some (.Given l fb) ∧
+    (if node = 0#usize then ∃ k, eval.cells.path_push mid rel (.Label l) = ok (k,before)
+     else before = mid) ∧ SupplySpace W before p.frame l (opn,W,last))
 
 end Lemma.Link.QueryClose

@@ -1,4 +1,6 @@
 module
+public import Proofs.Machine.History
+public import Proofs.Query.SupplySpace
 public import Proofs.Query.RustWorldRulesPrem
 public import Proofs.Steps.GivenShapeTop
 public import Proofs.Steps.GivenPathReadClassify
@@ -353,22 +355,77 @@ theorem forall₂_append' {α β : Type} {R : α → β → Prop} :
   | _ :: _, _ :: _, _, _, .cons h1 h2, h => .cons h1 (forall₂_append' h2 h)
 
 /-- **`named`**: the entries are the units that the value names, each a unit it names. -/
+abbrev NamedVector := alloc.vec.Vec (Usize × Usize × Usize)
+abbrev NamedState := NamedVector × alloc.vec.Vec Usize
+
+def NamedSpace (n : Nat) (z : NamedState) : Prop :=
+  z.1.val.length + 4 * z.2.val.length ≤ n ∧
+  Machine.GraphRoom z.1.val.length 24 ∧ Machine.GraphRoom z.2.val.length 8
+
+abbrev NameHistory (ctx : eval.context.Ctx) (n : Nat) :=
+  Machine.History (fun z : NamedState => eval.query.world.named_loop0.body ctx.request z.1 z.2)
+    (fun z _ => NamedSpace n z)
+
+/-- The stack shrinks on each pop. Its allocation can retain the high water
+of any earlier state. The same cost bounds every intermediate push. -/
+def NamedWork (ctx : eval.context.Ctx) (rv : Usize) (out : NamedVector) : Prop :=
+  ∃ stk n, (alloc.vec.Vec.new Usize).push rv = ok stk ∧ n + 64 ≤ 2^32 ∧
+    Machine.GraphRoom out.val.length 24 ∧ NameHistory ctx n (alloc.vec.Vec.new _,stk) out ∧
+    Machine.GraphRoom (n / 4) 8
+
+theorem namedRoom {m n width : Nat} (le : m ≤ n) (cost : n + 64 ≤ 2^32)
+    (small : width ≤ 24 := by decide) : Machine.GraphRoom m width := by
+  apply Machine.graphRoom _ (by omega)
+  unfold VecFits isizeMax
+  exact (Nat.mul_le_mul (show 2*m+4 ≤ 2*2^32+4 by omega) small).trans (by decide)
+
+theorem namedHistory {ctx : eval.context.Ctx} {vals heap RV z out}
+    (cost : ReqVal.cost RV + 64 ≤ 2^32)
+    (hist : Machine.History (fun z : NamedState => eval.query.world.named_loop0.body ctx.request z.1 z.2)
+      (fun z _ => NamedInv vals heap RV z) z out) :
+    NameHistory ctx RV.cost z out ∧ Machine.GraphRoom (RV.cost / 4) 8 := by
+  refine ⟨?_,namedRoom (Nat.div_le_self _ _) cost⟩
+  have space (s) (h : NamedInv vals heap RV s) : NamedSpace RV.cost s := by
+    obtain ⟨xs,rel,bound,-⟩ := h
+    have le : 4 * xs.length ≤ (xs.map ReqVal.cost).sum := by
+      clear rel bound
+      induction xs with
+      | nil => simp
+      | cons x xs ih =>
+        simp only [List.map_cons,List.sum_cons,List.length_cons]
+        have := cost_pos x
+        omega
+    rw [← rel.length_eq] at le
+    exact ⟨by omega,namedRoom (by omega) cost,namedRoom (by omega) cost⟩
+  induction hist with
+  | stop call h => exact .stop call (space _ h)
+  | more call h _ ih => exact .more call (space _ h) ih
+
 theorem named_spec (ctx : eval.context.Ctx) {heap : eval.heap.Heap}
     (hwf : WfRequest heap ctx.request) {rv : Usize} {RV : ReqVal}
     (hrv : ReqValRep ctx.request.values.val heap rv.val RV) (hcost : RV.cost + 64 ≤ 2 ^ 32) :
-    eval.query.world.named ctx rv ⦃ out =>
+    eval.query.world.named ctx rv ⦃ out => NamedWork ctx rv out ∧
       (∀ e ∈ out.val, ∃ f, RV.Names f ∧ NamedRep heap e f) ∧
       (∀ f, RV.Names f → ∃ e ∈ out.val, NamedRep heap e f) ∧ out.val.length ≤ RV.cost ⦄ := by
   have hw1 := hwf.1
   have hmax : 4294967295 ≤ Usize.max := by scalar_tac
   set vals := ctx.request.values.val with hvals
   unfold eval.query.world.named
-  step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) rv (by simp; omega) as ⟨stk, hstk⟩
+  step with with_call (alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) rv (by simp; omega)) as ⟨stk, push, hstk⟩
   unfold eval.query.world.named_loop0
-  apply loop.spec_decr_nat
+  refine spec_mono (invariantHistory
     (measure := fun q : alloc.vec.Vec (Usize × Usize × Usize) × alloc.vec.Vec Usize =>
       (q.2.val.map fun x => szOf vals heap x.val).sum)
-    (inv := NamedInv vals heap RV)
+    (inv := NamedInv vals heap RV) (post := fun out : NamedVector =>
+      (∀ e ∈ out.val, ∃ f, RV.Names f ∧ NamedRep heap e f) ∧
+      (∀ f, RV.Names f → ∃ e ∈ out.val, NamedRep heap e f) ∧ out.val.length ≤ RV.cost)
+    _ _ ?_ ?_) ?_
+  rotate_left 2
+  · rintro out ⟨hist,post⟩
+    refine ⟨⟨stk,RV.cost,push,by omega,?_,?_⟩,post⟩
+    · exact namedRoom post.2.2 hcost
+    · clear post
+      exact namedHistory hcost hist
   · rintro ⟨out, st⟩ ⟨St, hSt, hcI, hsound, hcomp, hsub⟩
     dsimp only at hSt hcI hsound hcomp hsub ⊢
     have hm0 : (st.val.map fun x => szOf vals heap x.val).sum = (St.map ReqVal.cost).sum :=
@@ -679,6 +736,28 @@ theorem unsettled_loop_spec {ctx : eval.context.Ctx}
 `9 n + 24`). -/
 def guF (n : Nat) : Nat := 18 * n + 80
 
+/-- The first supplies test, the optional lookup and the separate named
+stack of the pending scan. Every path passed to classify has segment room. -/
+def ProbeTrace (W : eval.query.world.World) (h : eval.heap.Heap) (frame l : Usize)
+    (ty : ir.syntax.Ty) (q : SupplyAnswer) : Prop :=
+  q.2.2.cells.val.length ≤ 2^55 →
+  ∃ b h1, SupplySpace W h frame l (b,W,h1) ∧
+    ((b = true ∧ q = (true,W,h1)) ∨
+      (b = false ∧ ∃ i path key supplied, eval.cells.frame_instance h1 frame = ok i ∧
+        eval.cells.instance_path h1 i = ok path ∧
+        eval.cells.path_push h1 path (.Label l) = ok (key,q.2.2) ∧
+        W.ctx.request.lookup key = ok supplied ∧
+        match supplied with
+        | none => q.1 = false
+        | some rv => ∃ shaped, eval.given.shape_of_member W.ctx q.2.2 frame l ty rv = ok shaped ∧
+          eval.copies.copy_ty ty = ok ty ∧
+          match shaped with
+          | false => q.1 = false
+          | true => ∃ fs, eval.query.world.named W.ctx rv = ok fs ∧ NamedWork W.ctx rv fs ∧
+            eval.query.world.World.unsettled_loop W.ctx.program W.ctx.annotations W.ctx.tables
+              W.ctx.request q.2.2 fs false 0#usize = ok (q.2.2,q.1) ∧
+            PathCopies q.2.2 ∧ ∀ e ∈ fs.val, ∃ k, PathRep q.2.2 e.1.val k))
+
 /-- **`World::unsettled`**: `World.Unsettled` of the member `l` of the instance of the frame, of the
 type of the member; the world is kept, the heap grows by `guF` and stays small, and by at most
 `|Φ.instance.path| + 3` cells (rd-run-12: `supplies`, then one `path_push`; `classify` interns
@@ -694,7 +773,7 @@ theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : B
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l.val = some m)
     (hT : TyRep ty m.ty) (hl : l.val < nameLimit)
     (hroom : guF heap.cells.val.length + 2 ≤ Usize.max) :
-    eval.query.world.World.unsettled W heap frame l ty ⦃ r => r.2.1 = W ∧
+    eval.query.world.World.unsettled W heap frame l ty ⦃ r => ProbeTrace W heap frame l ty r ∧ r.2.1 = W ∧
       HeapGrow nodes (guF heap.cells.val.length) heap r.2.2 ∧ CellsSmall r.2.2 ∧
       (r.1 = true ↔ w.Unsettled Φ l.val m.ty) ∧
       r.2.2.cells.val.length ≤ heap.cells.val.length + normCells Φ.instance.path + 3 ∧
@@ -703,25 +782,27 @@ theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : B
   have hwe := hH.wfExprs
   unfold guF at hroom
   unfold eval.query.world.World.unsettled
-  step with supplies_cells_paid hwe hca hw hreq hkind ho hf hl (by omega) _ (.inl le_rfl) as
-    ⟨b, W1, heap1, hW1,
+  step with with_call (supplies_cells_paid hwe hca hw hreq hkind ho hf hl (by omega) _ (.inl le_rfl)) as
+    ⟨b, W1, heap1, supply, hW1,
     hg1, hcs1, hb, hcl1, normalized, j, held, _, _⟩
   obtain ⟨mid, ext, wf, fresh, post, bound⟩ := normalized
   subst W1
   have hc1 := heapGrow_cells hw hg1
+  have space (cap : heap1.cells.val.length ≤ 2^55) :=
+    supplySpace (w := w) hwe hca hw hf hl (by omega) supply cap
   cases b with
   | true =>
     simp only [↓reduceIte]
     rw [spec_ok]
-    exact ⟨rfl, hg1.mono (by unfold guF; omega), hcs1 hcs, iff_of_true rfl (.inl (hb.mp rfl)),
+    exact ⟨fun cap => ⟨true,heap1,space cap,.inl ⟨rfl,rfl⟩⟩,rfl, hg1.mono (by unfold guF; omega), hcs1 hcs, iff_of_true rfl (.inl (hb.mp rfl)),
       le_trans (show heap1.cells.val.length ≤ heap.cells.val.length + normCells Φ.instance.path + 2
         from hcl1) (by omega), ⟨mid, ext, wf, fresh, post, bound.trans (Nat.le_succ _)⟩, j, held⟩
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte]
     have hns : ¬ w.Supplies Φ l.val := fun h => absurd (hb.mpr h) (by simp)
     have hf1 := Lists.frameMono hg1.1 hf
-    step with gv_frame_instance hf1 as ⟨i, hi⟩
-    step with gv_instance_path hi as ⟨path, hpath⟩
+    step with with_call (gv_frame_instance hf1) as ⟨i, fi, hi⟩
+    step with with_call (gv_instance_path hi) as ⟨path, ip, hpath⟩
     obtain ⟨key, heap2, hpush, hst2, hkey⟩ := path_push_step (s := .Label l) (g := .label l.val) hwe
       hg1.2.1 (by omega) hpath ⟨rfl, hl⟩
     have hcs2 : CellsSmall heap2 := path_push_small hg1.2.1 (by omega) hpath hpush (hcs1 hcs)
@@ -740,10 +821,12 @@ theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : B
     have hreq2 := gv_requestRep_ext hext2 hreq
     have hH2 := wHeap_mono hext2 hH
     have hkeyOf : Φ.keyOf l.val = Φ.instance.path ++ [.label l.val] := rfl
-    step with given_request_lookup hst2.2.1 hreq2 hkey as ⟨o3, ho3⟩
+    have scan (cap : heap2.cells.val.length ≤ 2^55) := space (hst2.1.1.length_le.trans cap)
+    step with with_call (given_request_lookup hst2.2.1 hreq2 hkey) as ⟨o3, lookup, ho3⟩
     rcases ho3 with ⟨rfl, hnone⟩ | ⟨v, RV, rfl, hRV, hsome⟩
     · rw [spec_ok]
-      refine ⟨rfl, hg2, hcs2, iff_of_false (by simp) ?_, hcl2, growth, j, gv_pathRep_ext hst2.1 held⟩
+      refine ⟨fun cap => ⟨false,heap1,scan cap,.inr ⟨rfl,i,path,key,none,fi,ip,hpush,lookup,rfl⟩⟩,
+        rfl, hg2, hcs2, iff_of_false (by simp) ?_, hcl2, growth, j, gv_pathRep_ext hst2.1 held⟩
       rintro (h | ⟨rv, f, hr, -⟩)
       · exact hns h
       · rw [hkeyOf, hnone] at hr
@@ -769,27 +852,30 @@ theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : B
           Φ.instance l.val m.ty hd2.1 rfl ⟨D, m, hD, hm⟩ hT v.val rvR RV hRV hid hcost
         rw [hbe, spec_ok]
         exact hiff
-      refine spec_bind hsh ?_
-      intro b1 hb1
+      refine spec_bind (with_call hsh) ?_
+      rintro b1 ⟨shape,hb1⟩
       cases b1 with
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
         rw [spec_ok]
-        refine ⟨rfl, hg2, hcs2, iff_of_false (by simp) ?_, hcl2, growth, j, gv_pathRep_ext hst2.1 held⟩
+        refine ⟨fun cap => ⟨false,heap1,scan cap,.inr ⟨rfl,i,path,key,some v,fi,ip,hpush,lookup,
+          false,shape,gvCopyTy_proof ty,rfl⟩⟩,rfl, hg2, hcs2, iff_of_false (by simp) ?_, hcl2, growth, j, gv_pathRep_ext hst2.1 held⟩
         rintro (h | ⟨rv, f, hr, hS, -⟩)
         · exact hns h
         · rw [hrv rv hr] at hS
           exact absurd (hb1.mpr hS) (by simp)
       | true =>
         simp only [↓reduceIte]
-        refine spec_bind (named_spec W.ctx hH2.wfReq hRV hcost) ?_
-        rintro fs ⟨hsound, hcomp, -⟩
+        refine spec_bind (with_call (named_spec W.ctx hH2.wfReq hRV hcost)) ?_
+        rintro fs ⟨named,history, hsound, hcomp, -⟩
         have hfs : ∀ e ∈ fs.val, ∃ k, PathRep heap2 e.1.val k := fun e he => by
           obtain ⟨f, -, hr⟩ := hsound e he
           exact ⟨f.1, hr.1⟩
-        step with unsettled_loop_spec hE hcs2 (by omega) fs hfs as ⟨heap3, pend, h3, hpend⟩
+        step with with_call (unsettled_loop_spec hE hcs2 (by omega) fs hfs) as ⟨heap3, pend, loopCall, h3, hpend⟩
         subst heap3
-        refine ⟨hg2, hcs2, ?_, hcl2, growth, j, gv_pathRep_ext hst2.1 held⟩
+        refine ⟨fun cap => ⟨false,heap1,scan cap,.inr ⟨rfl,i,path,key,some v,fi,ip,hpush,lookup,
+          true,shape,gvCopyTy_proof ty,fs,named,history,loopCall,pathCopies hst2.2.1 cap,hfs⟩⟩,
+          hg2, hcs2, ?_, hcl2, growth, j, gv_pathRep_ext hst2.1 held⟩
         rw [hpend]
         constructor
         · rintro ⟨e, he, k, hk, hpk⟩
@@ -819,7 +905,7 @@ theorem unsettled_cells_spec {nodes : List ir.program.Node} {w : World} {wid : B
       (r.1 = true ↔ w.Unsettled Φ l.val m.ty) ∧
       r.2.2.cells.val.length ≤ heap.cells.val.length + Φ.instance.path.length + 3 ⦄ := by
   refine spec_mono (unsettled_cells_held hrep hδ hset hca hH hw hcs hreq hkind ho hf hD hm hT hl hroom) ?_
-  rintro r ⟨eq, grow, small, result, bound, _⟩
+  rintro r ⟨-, eq, grow, small, result, bound, _⟩
   have := normCells_le Φ.instance.path
   exact ⟨eq, grow, small, result, by omega⟩
 

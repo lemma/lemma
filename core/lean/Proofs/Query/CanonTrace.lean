@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.KeyWalk
 public import Proofs.Query.RecallChain
-public import Proofs.Machine.BytesCapacity
+public import Proofs.Query.SegmentSpace
 
 /-! The two segment buffers built by path_segments, and the optional
 walk inside a class lookup. All trace arguments are physical ids. -/
@@ -18,44 +18,6 @@ theorem cells_budget {P : Program} {A N n} (plan : P.queryRoom A N ≤ roomCap)
   have cap := (RoomCount.queryRoom_terms P A N).1.trans plan
   unfold bCell roomCap at cap
   omega
-
-def SegmentSpace (h : eval.heap.Heap) (path : Usize) (out : alloc.vec.Vec eval.heap.Seg) : Prop :=
-  eval.cells.path_segments h path = ok out ∧
-  ∃ back, eval.cells.path_segments_loop0 h (alloc.vec.Vec.new _) path = ok back ∧
-    eval.cells.path_segments_loop1 back (alloc.vec.Vec.new _) back.len = ok out ∧
-    GraphRoom back.val.length 16 ∧ GraphRoom out.val.length 16
-
-theorem segmentSpace {nodes h k} {path : Usize} (wf : WfHeap nodes h) (hp : PathRep h path.val k)
-    (bound : h.cells.val.length ≤ 2^55) :
-    eval.cells.path_segments h path ⦃ v => SegmentSpace h path v ∧ List.Forall₂ SegRep v.val k ⦄ := by
-  obtain ⟨v,call,rep,len⟩ := spec_imp_exists (Encode.path_segments_spec h wf path k hp)
-  obtain ⟨back,first,-,count⟩ := spec_imp_exists (Encode.path_loop0_spec h wf path k hp)
-  rw [call,spec_ok]
-  refine ⟨⟨call,back,first,?_,graphRoom ?_ (by decide),graphRoom ?_ (by decide)⟩,rep⟩
-  · unfold eval.cells.path_segments at call
-    rw [first,bind_ok] at call
-    exact call
-  all_goals
-    have := hp.lt
-    unfold VecFits isizeMax
-    omega
-
-def Normalized (h : eval.heap.Heap) (root one : Usize) (h1 : eval.heap.Heap) : Prop :=
-  eval.query.canon.zero_to_one h root = ok (one,h1) ∧
-  ∃ raw out, SegmentSpace h root raw ∧ eval.query.canon.zero_to_one_loop raw 0#usize = ok out ∧
-    out.val.length = raw.val.length ∧ GraphRoom out.val.length 16 ∧
-    eval.query.canon.path_of h out.deref = ok (one,h1)
-
-theorem normalized {nodes h k one h1} {root : Usize} (wf : WfHeap nodes h) (hp : PathRep h root.val k)
-    (bound : h.cells.val.length ≤ 2^55)
-    (call : eval.query.canon.zero_to_one h root = ok (one,h1)) : Normalized h root one h1 := by
-  obtain ⟨v,read,space,rep⟩ := spec_imp_exists (segmentSpace wf hp bound)
-  obtain ⟨out,run,after⟩ := spec_imp_exists (QueryCanon.zero_to_one_segments v k rep)
-  have length : out.val.length = v.val.length := by simpa [rep.length_eq] using after.length_eq
-  refine ⟨call,v,out,space,run,length,length.symm ▸ space.2.choose_spec.2.2.2,?_⟩
-  unfold eval.query.canon.zero_to_one at call
-  rw [read,bind_ok,run,bind_ok] at call
-  exact call
 
 abbrev RootWork := eval.query.world.World → eval.heap.Heap → Usize → WalkAnswer → Prop
 

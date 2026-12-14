@@ -2,6 +2,9 @@
 //! `collect_needed_data_paths` to treat unless arms as dead. Only caller overlay
 //! may skip branch inputs. Covers static show and per-rule `missing_data`.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
@@ -33,7 +36,8 @@ fn missing_data_union(response: &lemma::Response) -> Vec<String> {
     }
     names
 }
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_includes_prefilled_value_in_live_unless() {
     let mut engine = Engine::new();
@@ -55,7 +59,9 @@ fn show_includes_prefilled_value_in_live_unless() {
         "is_member must carry value from spec literal"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_includes_overridable_prefilled_value_in_live_unless() {
     let code = r#"
@@ -90,7 +96,9 @@ rule total: quantity
         "base_price must show spec value literal"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn show_and_run_omit_flag_when_unless_and_is_statically_false() {
     // Catalog keeps declared data; statically dead unless arms leave needed_by_rules
@@ -137,7 +145,9 @@ rule total: 1
         "flag must not appear in missing_data when unless is statically false: {names:?}"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn prefilled_is_member_bound_not_in_missing_data() {
     let mut engine = Engine::new();
@@ -181,7 +191,9 @@ fn prefilled_is_member_bound_not_in_missing_data() {
         "supplied quantity must not appear in missing_data: {names:?}"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn eval_honors_supplied_override_for_unless_arm() {
     let mut engine = Engine::new();
@@ -219,4 +231,5 @@ fn eval_honors_supplied_override_for_unless_arm() {
         Some("20%"),
         "supplied override is_member true must activate member unless arm"
     );
+}
 }

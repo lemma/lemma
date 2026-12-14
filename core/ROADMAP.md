@@ -14,9 +14,9 @@ Use these principles to review every language feature, lowering rule and optimis
 
 - **A spec has an immutable identity** consisting of its repository, name and effective-from date. A pin selects the declaration in force at the pin date, which can fall anywhere within its period.
 - **One explicit root selection date.** The caller must supply `effective` whenever it selects a spec, even if only one version exists. Never infer it from the clock or the latest declaration. Unpinned dependencies inherit the selection date. A pin changes selection for its subtree. Rules cannot read the selection date. A prepared plan retains its selection and accepts data alone.
-- **No global calculation data.** A spec that needs the current time declares `data now: date`. It belongs to that instance. A caller can supply it directly or connect it with `-> with`. Pinning a spec leaves its inputs alone. Binding `now` leaves selection alone unless an author explicitly uses that datum in a dynamic pin.
+- **Share inputs explicitly within a repository.** A [global spec](SUGAR.md#repository-inputs) shares its external inputs across uses in the consuming repository. Each instance still computes independently. Use `uses lemma std` for standard units and `std.now`. A locally declared `now` remains ordinary instance data. No clock is implicit. Binding a date leaves selection alone unless an author uses it in a dynamic pin.
 - **Each spec owns its data requirements.** A parent can use a child without knowing, declaring or forwarding the child's inputs. Lemma discovers them on demand at the child's path, however deeply nested.
-- **Composition has value semantics.** Every use and every row placement creates an isolated local instance, including its descendants. Repeated reads of one instance agree. Copying a configured instance preserves its explicit `-> with` bindings. All open inputs remain independent.
+- **Composition has value semantics.** Every use and every row placement creates an isolated local instance, including its descendants. Repeated reads of one instance agree. Copying a configured instance preserves its explicit `-> with` bindings. All ordinary open inputs remain independent.
 - **Qualify units by default.** The full name identifies the instance, measure and unit. Allow a shorter spelling only when it resolves unambiguously. Require qualification when two instances can supply different rates, even if their rates happen to agree today.
 - **Connect data intentionally.** Two rows can use the same employer through a binding and still request separate salaries. Matching names never connect inputs. Internal references and shared storage must be invisible to users.
 
@@ -64,6 +64,8 @@ Extend the [verified IR contract](VERIFIED.md) to the [public runtime](runtime/R
 State the assumptions for JSON decoding, calendar conversion and host resources explicitly. Source translation belongs to the separate compiler verification milestone.
 
 ## Frontend composition milestone
+
+Next implement [repository inputs and lemma std](FRONTEND.md#repository-inputs-and-lemma-std). First demonstrate one physical Core input across two uses. Then cover explicit overrides, repository crossings, row copies, selection and history before extending range arithmetic. Keep the existing Core admission and proof contracts.
 
 [Local instances](SUGAR.md#4-uses) and [row copies](SUGAR.md#3-lists-instance-lists-and-keyed-lists) have value semantics. Implement the caller key mapping in both directions alongside lowering. Exercise these cases through planning, intake, dependency discovery, evaluation and diagnostics.
 

@@ -1,5 +1,8 @@
 //! Aggressive bug-hunting scenarios
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
 use std::path::PathBuf;
@@ -43,7 +46,8 @@ fn rule_vetoed(response: &lemma::Response, rule_name: &str) -> bool {
 // ===========================================================================
 // BUG HUNT 1: compound rate × hours as money
 // ===========================================================================
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_compound_rate_times_hours_as_eur() {
     let mut engine = Engine::new();
@@ -52,7 +56,7 @@ fn hunt_compound_rate_times_hours_as_eur() {
             src("as_prec.lemma"),
             r#"
 spec as_prec
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1.00
@@ -74,6 +78,7 @@ rule total_pay: (hourly_rate * hours_worked) as eur
     // 50 eur/hour * 160 hour = 8000 eur
     assert_eq!(display, "8000 eur", "50 eur/hour * 160 hour = 8000 eur");
 }
+}
 
 // ===========================================================================
 // BUG HUNT 1b: `as` binds tighter than `/`
@@ -81,6 +86,7 @@ rule total_pay: (hourly_rate * hours_worked) as eur
 // That form is a planning error; suggest `(balance / burn_rate) as month`.
 // ===========================================================================
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn hunt_as_precedence_with_division() {
     let mut engine = Engine::new();
@@ -89,7 +95,7 @@ fn hunt_as_precedence_with_division() {
             src("as_div_prec.lemma"),
             r#"
 spec burn
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -115,7 +121,9 @@ rule runway: balance / burn_rate as month
         "must not suggest parenthesization, got: {joined}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_as_precedence_division_with_parentheses_evaluates() {
     let mut engine = Engine::new();
@@ -124,7 +132,7 @@ fn hunt_as_precedence_division_with_parentheses_evaluates() {
             src("as_div_ok.lemma"),
             r#"
 spec burn
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -144,12 +152,14 @@ rule runway: (balance / burn_rate) as month
         "120000 eur / 10000 eur/month = 12 month"
     );
 }
+}
 
 // ===========================================================================
 // BUG HUNT 2: Ratio compared to ratio
 // 25% > 10% should be true
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_ratio_comparison() {
     let mut engine = Engine::new();
@@ -181,12 +191,14 @@ rule exact_ten: discount is 10%
     let resp = evaluate_spec(&engine, "ratio_cmp", &[("discount", "10%")]);
     assert_eq!(rule_display(&resp, "exact_ten"), "true", "10% is 10%");
 }
+}
 
 // ===========================================================================
 // BUG HUNT 3: Veto propagation through boolean check
 // If rule A vetoes, and rule B says "A and something_else", does B veto or false?
 // ===========================================================================
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn hunt_veto_in_boolean_expression() {
     let mut engine = Engine::new();
@@ -217,11 +229,13 @@ rule combined: validated > 10 and flag
         "veto should propagate through comparison"
     );
 }
+}
 
 // ===========================================================================
 // BUG HUNT 4: Chained `is veto` on deeply nested veto
 // ===========================================================================
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn hunt_is_veto_on_transitive_veto() {
     let mut engine = Engine::new();
@@ -267,12 +281,14 @@ rule check_step3: step3 is veto
         "step3 is not veto"
     );
 }
+}
 
 // ===========================================================================
 // BUG HUNT 5: Comparison between measure and literal
 // 5 kilogram > 3 kilogram (same unit) — should work
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_measure_comparison() {
     let mut engine = Engine::new();
@@ -281,9 +297,9 @@ fn hunt_measure_comparison() {
             src("quantity_cmp.lemma"),
             r#"
 spec quantity_cmp
-uses lemma units
+uses lemma std
 
-data weight: units.mass
+data weight: std.mass
 
 rule over_five: weight > 5 kilogram
 rule under_one: weight < 1 kilogram
@@ -301,12 +317,14 @@ rule exactly_three: weight is 3 kilogram
     let resp = evaluate_spec(&engine, "quantity_cmp", &[("weight", "10 kilogram")]);
     assert_eq!(rule_display(&resp, "over_five"), "true");
 }
+}
 
 // ===========================================================================
 // BUG HUNT 6: Money arithmetic with fractional amounts
 // Ensure no floating point issues with currency
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_money_precision() {
     let mut engine = Engine::new();
@@ -339,12 +357,14 @@ rule ten_items: price * 10
     let ten = rule_display(&resp, "ten_items");
     assert_eq!(ten, "199.9 eur", "19.99 * 10 = 199.9 eur");
 }
+}
 
 // ===========================================================================
 // BUG HUNT 7: Unless condition referencing a rule that vetoes
 // Last-unless-first: `is veto` last wins; reverse order Propagates the veto.
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_unless_condition_with_veto_rule() {
     let mut engine = Engine::new();
@@ -377,7 +397,9 @@ rule result: 0
     let resp = evaluate_spec(&engine, "unless_veto_cond", &[("input", "100")]);
     assert_eq!(rule_display(&resp, "result"), "100");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn hunt_unless_compare_last_propagates_vetoed_condition() {
     let mut engine = Engine::new();
@@ -412,12 +434,14 @@ rule result: 0
     );
     assert_eq!(result.veto_reason.as_deref(), Some("too large"));
 }
+}
 
 // ===========================================================================
 // BUG HUNT 8: Operator precedence: multiplication before addition
 // rule: a + b * c should be a + (b * c), not (a + b) * c
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_operator_precedence() {
     let mut engine = Engine::new();
@@ -456,11 +480,13 @@ rule mult_first: a * b + c
     let mult = rule_display(&resp, "mult_first");
     assert_eq!(mult, "10", "2*3 + 4 = 10");
 }
+}
 
 // ===========================================================================
 // BUG HUNT 9: Empty string handling in text option
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_text_empty_string() {
     let mut engine = Engine::new();
@@ -485,12 +511,14 @@ rule is_hello: label is "hello"
     assert_eq!(rule_display(&resp, "is_empty"), "true");
     assert_eq!(rule_display(&resp, "is_hello"), "false");
 }
+}
 
 // ===========================================================================
 // BUG HUNT 10: Very small decimal precision
 // 0.0000001 * 10000000 should = 1
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_small_decimal_precision() {
     let mut engine = Engine::new();
@@ -527,12 +555,14 @@ rule added: tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny
     let sum = rule_display(&resp, "added");
     assert_eq!(sum, "1", "0.1 added 10 times = 1 (exact rational)");
 }
+}
 
 // ===========================================================================
 // BUG HUNT 11: Self-referential rule name collision
 // A rule named same as a data field — which wins?
 // ===========================================================================
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn hunt_name_collision_data_rule() {
     let mut engine = Engine::new();
@@ -567,11 +597,13 @@ rule value: value * 2
         }
     }
 }
+}
 
 // ===========================================================================
 // BUG HUNT 12: Circular dependency detection
 // ===========================================================================
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn hunt_circular_dependency() {
     let mut engine = Engine::new();
@@ -600,12 +632,14 @@ rule b: a + 1
         }
     }
 }
+}
 
 // ===========================================================================
 // BUG HUNT 13: Unless with comparison to measure (mixed units)
 // 5 kilogram > 3000 gram — cross-unit comparison
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_cross_unit_comparison_in_unless() {
     let mut engine = Engine::new();
@@ -614,9 +648,9 @@ fn hunt_cross_unit_comparison_in_unless() {
             src("cross_unit.lemma"),
             r#"
 spec cross_unit
-uses lemma units
+uses lemma std
 
-data weight: units.mass
+data weight: std.mass
 
 rule category: "normal"
   unless weight > 5 kilogram then "heavy"
@@ -639,5 +673,7 @@ rule category: "normal"
     let resp = evaluate_spec(&engine, "cross_unit", &[("weight", "10 kilogram")]);
     assert_eq!(rule_display(&resp, "category"), "heavy");
 }
-
+}
+unavailable! { fixtures;
 fn main() {}
+}

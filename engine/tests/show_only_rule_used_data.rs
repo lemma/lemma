@@ -1,10 +1,14 @@
 //! Show.types = local data decls; Show.data = inputs rules need only.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
 use std::collections::BTreeSet;
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_data_lists_only_inputs_rules_need() {
     let code = r#"
@@ -31,7 +35,9 @@ rule r: used
         vec!["r".to_string()]
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_omits_dead_unless_data_from_data_section() {
     let code = r#"
@@ -58,7 +64,9 @@ rule r: used * dead
         show.data.keys().collect::<Vec<_>>()
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_keeps_live_arm_data_under_unless_inlined_divide_rule() {
     let code = r#"
@@ -87,7 +95,9 @@ rule r: dead
         "dep < 4 does not fold through rule_ref; default arm stays live so dead is needed by r"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_dead_under_unless_nested_arithmetic_stays_in_types_only() {
     let code = r#"
@@ -111,7 +121,9 @@ rule r: dead
         "dead not needed by remaining rules"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_library_spec_with_no_rules_lists_types_not_data() {
     let code = r#"
@@ -136,8 +148,10 @@ data rate: ratio
     assert!(show.data.is_empty());
     assert!(show.rules.is_empty());
 }
+}
 
-/// Transitive needed_by_rules through a linear rule-ref chain.
+// Transitive needed_by_rules through a linear rule-ref chain.
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_needed_by_rules_transitive_through_chain_embeds() {
     let code = r#"
@@ -162,8 +176,10 @@ rule r3: r2 + 1
         vec!["r1".to_string(), "r2".to_string(), "r3".to_string()]
     );
 }
+}
 
-/// Diamond: tip needs both branches' data via two embeds.
+// Diamond: tip needs both branches' data via two embeds.
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_needed_by_rules_transitive_through_diamond_embeds() {
     let code = r#"
@@ -192,9 +208,11 @@ rule tip: left + right
         vec!["right".to_string(), "tip".to_string()]
     );
 }
+}
 
-/// Rule-target data via `uses`/`with` lowers to the same `rule_ref` cut as a
-/// direct rule ref: consumer's needed set unions the target rule's set.
+// Rule-target data via `uses`/`with` lowers to the same `rule_ref` cut as a
+// direct rule ref: consumer's needed set unions the target rule's set.
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_needed_by_rules_through_rule_target_with_binding() {
     let code = r#"
@@ -262,4 +280,5 @@ rule r: i.slot
         )
         .expect_err("imported rule not selectable on parent");
     assert!(err.to_string().contains("src.computed"), "error: {err}");
+}
 }

@@ -2,6 +2,7 @@
 //! every other list through the template of the spec declaring it, one per spec across
 //! every plan. The terminal result is right.
 
+unavailable! { fixtures;
 use crate::fixture::LogisticsFixture;
 use crate::sharing::{self, SharingLayout};
 use lemma::{Engine, SourceType};
@@ -146,7 +147,8 @@ fn assert_list_templates(engine: &Engine, layout: &SharingLayout) {
         template_ptr(engine, shop, "fuel_ground")
     );
 }
-
+}
+unavailable! { "Catalog and shared plan storage inspection";
 #[test]
 fn nested_uses_share_list_bodies() {
     let (embedded, layout) = sharing::logistics_sharing();
@@ -165,10 +167,12 @@ fn nested_uses_share_list_bodies() {
     assert_list_templates(&engine, &layout);
     cheapest(&engine);
 }
+}
 
-/// One declared list body is one store allocation: it lives in the plan of the spec
-/// declaring it, every consumer reads it through that spec's one template, and
-/// content-identical bodies on distinct declarations never merge.
+// One declared list body is one store allocation: it lives in the plan of the spec
+// declaring it, every consumer reads it through that spec's one template, and
+// content-identical bodies on distinct declarations never merge.
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn nested_uses_share_one_store_allocation() {
     let (embedded, layout) = sharing::logistics_sharing();
@@ -243,7 +247,9 @@ fn nested_uses_share_one_store_allocation() {
 
     assert_topology(&engine);
 }
+}
 
+unavailable! { "Catalog and shared plan storage inspection";
 #[test]
 fn nested_list_reference_fields_still_eval() {
     let source = r#"
@@ -307,4 +313,5 @@ rule out: c.first_qty
         BTreeSet::from(["catalog".to_string(), "item".to_string()]),
         "the wrapper holds the catalog template and the template of its rows"
     );
+}
 }

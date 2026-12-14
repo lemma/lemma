@@ -11,6 +11,11 @@
 //!
 //! Calendar measure-range span `as` is not supported.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateGranularity, DateTimeValue, Engine, TimezoneValue};
 use std::path::PathBuf;
@@ -79,28 +84,9 @@ fn expect_plan_error(code: &str, expected_fragment: &str) {
     );
 }
 
-fn assert_no_range_syntax(actual: &str) {
-    assert!(
-        !actual.contains("..."),
-        "Expected scalar output, got range-like '{}'",
-        actual
-    );
 }
 
-fn assert_contains_parts(actual: &str, parts: &[&str]) {
-    assert_no_range_syntax(actual);
-    let lower = actual.to_lowercase();
-    for part in parts {
-        assert!(
-            lower.contains(&part.to_lowercase()),
-            "Expected '{}' to contain '{}'",
-            actual,
-            part
-        );
-    }
-}
-
-const USES_UNITS: &str = "uses lemma units";
+const USES_UNITS: &str = "uses lemma std";
 
 const MONEY: &str = r#"data money: measure
   -> unit eur: 1.00
@@ -124,7 +110,7 @@ mod date_range {
 {USES_UNITS}
 rule span: 2024-01-01...2024-01-11 as day as number"#
         );
-        assert_contains_parts(&eval_rule(&code, "test", "span"), &["10"]);
+        assert_eq!(document::formatted(&code, "test", "span"), "10");
     }
 
     #[test]
@@ -134,23 +120,23 @@ rule span: 2024-01-01...2024-01-11 as day as number"#
 {USES_UNITS}
 rule span: 2024-01-01...2024-01-02 as second as number"#
         );
-        assert_contains_parts(&eval_rule(&code, "test", "span"), &["86400"]);
+        assert_eq!(document::formatted(&code, "test", "span"), "86400");
     }
 
     #[test]
     fn span_as_years_calendar_unit() {
         let code = r#"spec test
-uses lemma units
+uses lemma std
 rule span: 2024-01-15...2025-01-15 as year as number"#;
-        assert_contains_parts(&eval_rule(code, "test", "span"), &["1"]);
+        assert_eq!(document::formatted(code, "test", "span"), "1");
     }
 
     #[test]
     fn span_as_months_calendar_unit() {
         let code = r#"spec test
-uses lemma units
+uses lemma std
 rule span: 2024-01-16...2024-02-16 as month as number"#;
-        assert_contains_parts(&eval_rule(code, "test", "span"), &["1"]);
+        assert_eq!(document::formatted(code, "test", "span"), "1");
     }
 
     #[test]
@@ -161,7 +147,7 @@ rule span: 2024-01-16...2024-02-16 as month as number"#;
 {USES_UNITS}
 rule bad: 2024-01-01...2024-01-11 as number"#
         );
-        expect_plan_error(&code, "unit");
+        document::expect_plan_error_insensitive(&code, "unit");
     }
 
     #[test]
@@ -172,14 +158,14 @@ rule bad: 2024-01-01...2024-01-11 as number"#
 {WEIGHT}
 rule bad: 2024-01-01...2024-01-11 as stone as number"#
         );
-        expect_plan_error(&code, "convert");
+        document::expect_plan_error_insensitive(&code, "convert");
     }
 
     #[test]
     fn rejects_span_as_ratio_unit() {
         let code = r#"spec test
 rule bad: 2024-01-01...2024-01-11 as percent as number"#;
-        expect_plan_error(code, "convert");
+        document::expect_plan_error_insensitive(code, "convert");
     }
 }
 
@@ -197,9 +183,9 @@ mod number_range {
         let code = r#"spec test
 rule span: (0...100) as number
 rule scalar: 100 as number"#;
-        let span = eval_rule(code, "test", "span");
-        let scalar = eval_rule(code, "test", "scalar");
-        assert_contains_parts(&span, &["100"]);
+        let span = document::formatted(code, "test", "span");
+        let scalar = document::formatted(code, "test", "scalar");
+        assert_eq!(span, "100");
         assert_eq!(span, scalar, "span and scalar cast should match");
     }
 
@@ -207,14 +193,14 @@ rule scalar: 100 as number"#;
     fn span_48_as_number() {
         let code = r#"spec test
 rule span: (0...48) as number"#;
-        assert_contains_parts(&eval_rule(code, "test", "span"), &["48"]);
+        assert_eq!(document::formatted(code, "test", "span"), "48");
     }
 
     #[test]
     fn reversed_endpoints_span_as_number() {
         let code = r#"spec test
 rule span: (100...0) as number"#;
-        assert_contains_parts(&eval_rule(code, "test", "span"), &["100"]);
+        assert_eq!(document::formatted(code, "test", "span"), "100");
     }
 
     #[test]
@@ -226,19 +212,19 @@ rule span: (100...0) as number"#;
 {WEIGHT}
 rule bad: (0...100) as stone"#
         );
-        expect_plan_error(&code, "convert");
+        document::expect_plan_error_insensitive(&code, "convert");
     }
 
     #[test]
     fn rejects_span_as_ratio_unit() {
         let code = r#"spec test
 rule bad: (0...100) as percent"#;
-        expect_plan_error(code, "convert");
+        document::expect_plan_error_insensitive(code, "convert");
     }
 }
 
 // =============================================================================
-// MeasureRange (trait duration / units.duration)
+// MeasureRange (trait duration / std.duration)
 // =============================================================================
 
 mod duration_measure_range {
@@ -251,7 +237,7 @@ mod duration_measure_range {
 {USES_UNITS}
 rule span: (7 day...14 day) as day as number"#
         );
-        assert_contains_parts(&eval_rule(&code, "test", "span"), &["7"]);
+        assert_eq!(document::formatted(&code, "test", "span"), "7");
     }
 
     #[test]
@@ -261,7 +247,7 @@ rule span: (7 day...14 day) as day as number"#
 {USES_UNITS}
 rule span: (2 hour...5 hour) as hour as number"#
         );
-        assert_contains_parts(&eval_rule(&code, "test", "span"), &["3"]);
+        assert_eq!(document::formatted(&code, "test", "span"), "3");
     }
 
     #[test]
@@ -271,7 +257,7 @@ rule span: (2 hour...5 hour) as hour as number"#
 {USES_UNITS}
 rule span: (7 day...14 day) as second as number"#
         );
-        assert_contains_parts(&eval_rule(&code, "test", "span"), &["604800"]);
+        assert_eq!(document::formatted(&code, "test", "span"), "604800");
     }
 
     #[test]
@@ -281,7 +267,7 @@ rule span: (7 day...14 day) as second as number"#
 {USES_UNITS}
 rule span: (7 day...2 week) as day as number"#
         );
-        assert_contains_parts(&eval_rule(&code, "test", "span"), &["7"]);
+        assert_eq!(document::formatted(&code, "test", "span"), "7");
     }
 
     #[test]
@@ -292,7 +278,7 @@ rule span: (7 day...2 week) as day as number"#
 {USES_UNITS}
 rule bad: (7 day...14 day) as number"#
         );
-        expect_plan_error(&code, "unit");
+        document::expect_plan_error_insensitive(&code, "unit");
     }
 
     #[test]
@@ -303,7 +289,7 @@ rule bad: (7 day...14 day) as number"#
 {WEIGHT}
 rule bad: (7 day...14 day) as stone as number"#
         );
-        expect_plan_error(&code, "convert");
+        document::expect_plan_error_insensitive(&code, "convert");
     }
 
     #[test]
@@ -313,7 +299,7 @@ rule bad: (7 day...14 day) as stone as number"#
 {USES_UNITS}
 rule bad: (7 day...14 day) as percent as number"#
         );
-        expect_plan_error(&code, "convert");
+        document::expect_plan_error_insensitive(&code, "convert");
     }
 }
 
@@ -333,7 +319,7 @@ mod mass_measure_range {
 {WEIGHT}
 rule bad: (3 stone...5 stone) as day as number"#
         );
-        expect_plan_error(&code, "convert");
+        document::expect_plan_error_insensitive(&code, "convert");
     }
 
     #[test]
@@ -343,7 +329,7 @@ rule bad: (3 stone...5 stone) as day as number"#
 {WEIGHT}
 rule span: (3 stone...5 stone) as stone as number"#
         );
-        assert_contains_parts(&eval_rule(&code, "test", "span"), &["2"]);
+        assert_eq!(document::formatted(&code, "test", "span"), "2");
     }
 
     #[test]
@@ -353,7 +339,8 @@ rule span: (3 stone...5 stone) as stone as number"#
 {WEIGHT}
 rule span: (1 stone...3 stone) as lb as number"#
         );
-        assert_contains_parts(&eval_rule(&code, "test", "span"), &["28"]);
+        let span = document::formatted(&code, "test", "span");
+        assert_eq!(span, "28");
     }
 
     #[test]
@@ -364,7 +351,7 @@ rule span: (1 stone...3 stone) as lb as number"#
 data cargo: measure -> unit crate: 1
 rule bad: (3 crate...5 crate) as day as number"#
         );
-        expect_plan_error(&code, "convert");
+        document::expect_plan_error_insensitive(&code, "convert");
     }
 }
 
@@ -379,7 +366,7 @@ mod money_measure_range {
 {MONEY}
 rule bad: (10 eur...50 eur) as day as number"#
         );
-        expect_plan_error(&code, "convert");
+        document::expect_plan_error_insensitive(&code, "convert");
     }
 
     #[test]
@@ -389,7 +376,7 @@ rule bad: (10 eur...50 eur) as day as number"#
 {MONEY}
 rule span: (10 eur...50 eur) as eur as number"#
         );
-        assert_contains_parts(&eval_rule(&code, "test", "span"), &["40"]);
+        assert_eq!(document::formatted(&code, "test", "span"), "40");
     }
 
     #[test]
@@ -399,7 +386,10 @@ rule span: (10 eur...50 eur) as eur as number"#
 {MONEY}
 rule span: (10 eur...50 eur) as usd as number"#
         );
-        assert_contains_parts(&eval_rule(&code, "test", "span"), &["43.956"]);
+        assert_eq!(
+            document::formatted(&code, "test", "span"),
+            "43.956043956043956043956043956"
+        );
     }
 }
 
@@ -415,14 +405,14 @@ mod ratio_range {
         // Ratio range span in same ratio unit.
         let code = r#"spec test
 rule span: (10%...50%) as percent"#;
-        assert_contains_parts(&eval_rule(code, "test", "span"), &["40", "%"]);
+        assert_eq!(document::formatted(code, "test", "span"), "40%");
     }
 
     #[test]
     fn span_as_permille() {
         let code = r#"spec test
 rule span: (100 permille...500 permille) as permille"#;
-        assert_contains_parts(&eval_rule(code, "test", "span"), &["400", "%%"]);
+        assert_eq!(document::formatted(code, "test", "span"), "400%%");
     }
 
     #[test]
@@ -432,7 +422,7 @@ rule span: (100 permille...500 permille) as permille"#;
 {USES_UNITS}
 rule bad: (10%...50%) as day as number"#
         );
-        expect_plan_error(&code, "convert");
+        document::expect_plan_error_insensitive(&code, "convert");
     }
 
     #[test]
@@ -443,7 +433,7 @@ rule bad: (10%...50%) as day as number"#
 {WEIGHT}
 rule bad: (10%...50%) as stone as number"#
         );
-        expect_plan_error(&code, "convert");
+        document::expect_plan_error_insensitive(&code, "convert");
     }
 }
 
@@ -462,14 +452,14 @@ mod calendar_range_span {
 {USES_UNITS}
 rule bad: (18 year...67 year) as day as number"#
         );
-        expect_plan_error(&code, "convert");
+        document::expect_plan_error_insensitive(&code, "convert");
     }
 
     #[test]
     fn rejects_bare_as_number() {
         let code = r#"spec test
-uses lemma units
+uses lemma std
 rule bad: (18 year...67 year) as number"#;
-        expect_plan_error(code, "measure range");
+        document::expect_plan_error_insensitive(code, "measure range");
     }
 }

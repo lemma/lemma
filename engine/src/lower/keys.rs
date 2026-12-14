@@ -44,7 +44,7 @@ fn literal(graph: &Graph, heap: &mut Heap, expr: usize) -> Result<Option<Part>, 
                 let Exact::Value(amount) = multiply(n, scale) else {
                     return Err(error(
                         &node.at,
-                        "literal key exceeds the exact arithmetic limit",
+                        "literal exceeds the exact arithmetic limit",
                     ));
                 };
                 value_num(heap, amount)
@@ -186,4 +186,62 @@ impl LiteralKeys {
         }
         Ok(())
     }
+}
+
+/// A magnitude independent of any supplied rate. Keep clock literals in
+/// seconds so that their difference has the same basis as a duration.
+pub(super) fn fixed(graph: &Graph, heap: &mut Heap, expr: usize) -> Result<Option<usize>, Error> {
+    use lemma_core::math::rationals::{divide, from_i64};
+    let node = &graph.nodes[expr];
+    if let Some(part) = literal(graph, heap, expr)? {
+        if matches!(node.form, Form::Time) {
+            let micros = lemma_core::eval::cells::num_of(heap, part.id)
+                .expect("BUG: time literal has a numeric value");
+            let Exact::Value(seconds) = divide(&micros, &from_i64(1_000_000)) else {
+                unreachable!("BUG: a time in microseconds fits the exact limit")
+            };
+            return Ok(Some(value_num(heap, seconds)));
+        }
+        return Ok(part.size.is_none().then_some(part.id));
+    }
+    // Calendar shorthand can produce a multiplier and a built-in unit
+    // without an authored unit declaration.
+    let Form::Primitive(Op::Mul) = node.form else {
+        return Ok(None);
+    };
+    let Form::Number(amount) = &graph.nodes[node.parts[0]].form else {
+        return Ok(None);
+    };
+    let unit = &graph.nodes[node.parts[1]];
+    let base = |form: &Form| match form {
+        Form::Unit(0) => Some(from_i64(1)),
+        Form::Unit(1) => Some(super::decimal(1, 6)),
+        Form::NamedUnit(u) if Some(u.measure) == graph.measures.month => {
+            graph.measures.constants.get(&u.size).cloned()
+        }
+        _ => None,
+    };
+    let value = if let Some(scale) = base(&unit.form) {
+        multiply(amount, &scale)
+    } else if matches!(unit.form, Form::Primitive(Op::Mul)) {
+        let (Form::Number(scale), Some(unit_size)) = (
+            &graph.nodes[unit.parts[0]].form,
+            base(&graph.nodes[unit.parts[1]].form),
+        ) else {
+            return Ok(None);
+        };
+        let Exact::Value(size) = multiply(scale, &unit_size) else {
+            return Err(error(&node.at, "unit exceeds the exact arithmetic limit"));
+        };
+        multiply(amount, &size)
+    } else {
+        return Ok(None);
+    };
+    let Exact::Value(amount) = value else {
+        return Err(error(
+            &node.at,
+            "literal exceeds the exact arithmetic limit",
+        ));
+    };
+    Ok(Some(value_num(heap, amount)))
 }

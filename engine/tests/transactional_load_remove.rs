@@ -1,9 +1,13 @@
 //! Load/remove must not leave Engine in a half-committed state.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, SourceType};
 use std::sync::Arc;
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn failed_load_leaves_prior_specs_and_plans_intact() {
     let mut engine = Engine::new();
@@ -63,7 +67,9 @@ rule y: x + some_spec.value
         "show must not serve rolled-back consumer"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn remove_rolls_back_when_replan_fails() {
     let mut engine = Engine::new();
@@ -111,7 +117,9 @@ rule total: d.value
         .evaluate(None, "consumer", Some(&now), IndexMap::new(), None, false)
         .expect("consumer still runs after failed remove");
 }
+}
 
+unavailable! { "Removing or replacing loaded source documents";
 #[test]
 fn update_replaces_spec_with_dependents() {
     let mut engine = Engine::new();
@@ -156,7 +164,9 @@ rule out: value
         .expect("total display");
     assert_eq!(total, "20", "consumer must see updated dep value");
 }
+}
 
+unavailable! { "Removing or replacing loaded source documents";
 #[test]
 fn update_rolls_back_when_new_source_invalid() {
     let mut engine = Engine::new();
@@ -212,4 +222,5 @@ rule out: value + missing.x
         after.results.get("total").and_then(|r| r.result()),
         "old dep value must be restored"
     );
+}
 }

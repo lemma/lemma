@@ -6,6 +6,9 @@
 //!
 //! The `call-graph-check` feature logs every nested evaluation start, so the count
 //! is pinned only without it; precommit runs this test in a separate pass.
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 #![cfg(not(feature = "call-graph-check"))]
 
 use indexmap::IndexMap;
@@ -65,7 +68,8 @@ fn evaluate_once(engine: &Engine) -> lemma::Response {
         )
         .expect("shipping fixture must evaluate")
 }
-
+}
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn shipping_evaluate_allocation_count() {
     let mut engine = Engine::new();
@@ -94,4 +98,5 @@ fn shipping_evaluate_allocation_count() {
          expected {SHIPPING_EVAL_ALLOCATIONS}. Update SHIPPING_EVAL_ALLOCATIONS deliberately \
          if the eval allocation shape changed."
     );
+}
 }

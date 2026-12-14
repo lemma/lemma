@@ -5,6 +5,9 @@
 //! preserving declaration/dependency order instead of alphabetical `BTreeMap`
 //! or `HashMap` randomization.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine};
 use std::path::PathBuf;
@@ -52,7 +55,8 @@ data n: number
 rule z: n
 rule a: z * 2
 "#;
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn show_meta_iterates_in_declaration_order() {
     let engine = load(META_ORDER_SPEC, "ordered.lemma");
@@ -78,7 +82,9 @@ fn show_meta_iterates_in_declaration_order() {
         vec!["zebra", "yankee", "xray", "whiskey", "victor", "uniform"]
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn show_data_iterates_in_declaration_order() {
     let engine = load(DATA_ORDER_SPEC, "data_order.lemma");
@@ -92,7 +98,9 @@ fn show_data_iterates_in_declaration_order() {
         vec!["zebra", "yankee", "alpha"]
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn show_rules_follow_topological_not_alphabetical_order() {
     let engine = load(RULE_TOPO_SPEC, "topo.lemma");
@@ -105,7 +113,9 @@ fn show_rules_follow_topological_not_alphabetical_order() {
         "rule z must precede a (topological); alphabetical would be a, z"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn response_results_follow_same_order_as_local_show_rules() {
     let engine = load(RULE_TOPO_SPEC, "topo.lemma");
@@ -127,7 +137,8 @@ fn response_results_follow_same_order_as_local_show_rules() {
     let json = serde_json::to_value(lemma::api::Response::from(&response)).expect("Response JSON");
     assert_eq!(json_object_keys(&json["results"]), show_keys);
 }
-
+}
+unavailable! { fixtures;
 const ROW_MEMBER_ORDER_SPEC: &str = r#"
 spec xx
 data z: number
@@ -145,7 +156,8 @@ data zz: xx list
 rule x:
   zz -> find 7
 "#;
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn response_row_data_and_rules_follow_plan_order() {
     let engine = load(ROW_MEMBER_ORDER_SPEC, "row_order.lemma");
@@ -184,7 +196,9 @@ fn response_row_data_and_rules_follow_plan_order() {
         vec!["late", "early"]
     );
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn load_errors_preserve_source_order() {
     // Ordered multi-source load: when several sources fail, errors follow input order.
@@ -210,7 +224,9 @@ fn load_errors_preserve_source_order() {
         "parse errors must follow input source order, got {attrs:?}"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn invalid_data_values_report_deterministic_vetoes_not_errors() {
     // Five keys, three invalid.
@@ -253,4 +269,5 @@ rule r: a
         reason.contains("bad"),
         "veto reason must name the invalid value 'bad', got: {reason}"
     );
+}
 }

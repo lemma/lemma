@@ -161,19 +161,36 @@ impl ExecutionPlan {
     }
 
     /// Evaluate root members. The answer computes nested results and dependencies on demand.
-    pub fn evaluate(&self, mut input: Input) -> Result<Answer<'_>, RequestError> {
-        if !self.bases.is_empty() {
+    pub fn evaluate(&self, input: Input) -> Result<Answer<'_>, RequestError> {
+        Response::evaluate(self, input)
+    }
+
+    /// Retain the plan for queries after the caller releases its handle.
+    pub fn evaluate_shared(
+        self: &std::sync::Arc<Self>,
+        input: Input,
+    ) -> Result<SharedAnswer, RequestError> {
+        Response::evaluate(self.clone(), input)
+    }
+}
+
+pub type Answer<'a> = Response<&'a ExecutionPlan>;
+pub type SharedAnswer = Response<std::sync::Arc<ExecutionPlan>>;
+
+impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
+    fn evaluate(plan: P, mut input: Input) -> Result<Self, RequestError> {
+        if !plan.bases.is_empty() {
             for (i, value) in input.values.iter().enumerate() {
-                if matches!(value, eval::request::ReqVal::Amount(_, fs) if fs.iter().any(|f|self.bases.contains_key(&(f.measure,f.unit))))
+                if matches!(value, eval::request::ReqVal::Amount(_, fs) if fs.iter().any(|f|plan.bases.contains_key(&(f.measure,f.unit))))
                 {
                     return Err(RequestError::InvalidValue(i));
                 }
             }
         }
-        let replacements = self.deliver(&mut input)?;
+        let replacements = plan.deliver(&mut input)?;
         let (mut heap, request) = input.finish()?;
-        let ctx = Ctx::new(&self.prepared, &request);
-        if !eval::intake(ctx, &mut heap, self.limits.rows) {
+        let ctx = Ctx::new(&plan.prepared, &request);
+        if !eval::intake(ctx, &mut heap, plan.limits.rows) {
             return Err(RequestError::Intake);
         }
         // Every root run interns the root instance and one frame per member.
@@ -198,8 +215,8 @@ impl ExecutionPlan {
         } else {
             result
         };
-        Ok(Answer {
-            plan: self,
+        Ok(Self {
+            plan,
             replacements,
             request,
             heap,
@@ -211,8 +228,8 @@ impl ExecutionPlan {
 }
 
 /// All cell IDs and places returned by this answer are local to its heap.
-pub struct Answer<'a> {
-    plan: &'a ExecutionPlan,
+pub struct Response<P> {
+    plan: P,
     replacements: Replacements,
     request: Request,
     heap: Heap,
@@ -221,7 +238,7 @@ pub struct Answer<'a> {
     roots: Vec<Place>,
 }
 
-impl Answer<'_> {
+impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     pub fn heap(&self) -> &Heap {
         &self.heap
     }
@@ -255,19 +272,50 @@ impl Answer<'_> {
         Some(self.memo.entries[index].outcome)
     }
 
+    /// Read the checked unit size in this instance. An empty path denotes the
+    /// root instance. The lookup shares the answer's total memo.
+    pub fn unit_size(&mut self, path: &[Segment], measure: usize, unit: usize) -> Option<Outcome> {
+        use lemma_ir::eval::{cells, reads};
+        let instance = if path.is_empty() {
+            cells::frame_instance(&self.heap, self.roots.first()?.frame)
+        } else {
+            match self.outcome_at(path)? {
+                Outcome::Val(id) => cells::instance_of_value(&self.heap, id)?,
+                violation @ Outcome::Violation(_) => return Some(violation),
+            }
+        };
+        let d = cells::instance_definition(&self.heap, instance);
+        Ctx::new(&self.plan.prepared, &self.request).size_row(d, measure, unit)?;
+        self.ensure_total();
+        let ctx = Ctx::new(&self.plan.prepared, &self.request);
+        let expr = ctx.size_of_expr(measure, unit);
+        let frame = self
+            .heap
+            .find(lemma_ir::eval::heap::Draft::FrameRoot(instance, None))?;
+        reads::get(&self.memo, Place { frame, expr })
+    }
+
     /// Follow a result path through members, applied specs and one-based list positions.
     /// A violation stops traversal. Empty, unknown and out-of-range paths return None.
     pub fn outcome_at(&mut self, path: &[Segment]) -> Option<Outcome> {
+        self.resolve_outcome(path).map(|(_, result)| result)
+    }
+
+    /// Keep the place that produced a nested result. A ready list item
+    /// already holds its value and has no expression to replay.
+    fn resolve_outcome(&mut self, path: &[Segment]) -> Option<(Option<Place>, Outcome)> {
         use lemma_ir::eval::{cells, reads};
         let (first, rest) = path.split_first()?;
         let (Segment::Member(name) | Segment::Application(name)) = first else {
             return None;
         };
         let root = self.plan.prepared.program.root;
-        let mut result = self.outcome(self.plan.public_member(root, name)?)?;
+        let label = self.plan.public_member(root, name)?;
+        let mut origin = Some(self.root(label)?);
+        let mut result = self.outcome(label)?;
         for segment in rest {
             let Outcome::Val(value) = result else {
-                return Some(result);
+                return Some((origin, result));
             };
             result = match segment {
                 Segment::Position(position) => {
@@ -277,10 +325,12 @@ impl Answer<'_> {
                     }
                     self.ensure_total();
                     let thunk = cells::element(&mut self.heap, value, index);
-                    let reads::Forced::Got(_, item) = reads::force(&self.heap, &self.memo, thunk)
+                    let reads::Forced::Got(reads, item) =
+                        reads::force(&self.heap, &self.memo, thunk)
                     else {
                         unreachable!("BUG: total contains each list item")
                     };
+                    origin = reads.first().copied();
                     item
                 }
                 Segment::Member(name) | Segment::Application(name) => {
@@ -293,16 +343,21 @@ impl Answer<'_> {
                         .member_expr(d, field)
                         .expect("BUG: checked member mapping");
                     let place = cells::member_place(&mut self.heap, instance, field, expr);
+                    origin = Some(place);
                     reads::get(&self.memo, place)
                         .expect("BUG: total contains every instance member")
                 }
             };
         }
-        Some(result)
+        Some((origin, result))
     }
 
     pub fn explain(&mut self, label: usize) -> Option<Vec<Explained>> {
         let root = self.root(label)?;
+        Some(self.explain_place(root))
+    }
+
+    fn explain_place(&mut self, root: Place) -> Vec<Explained> {
         // RootExplain reserves the step, supplied value and shape costs per
         // entry so that the heap can still start a total run after replay.
         let cells = self.heap.cells.len();
@@ -315,21 +370,28 @@ impl Answer<'_> {
         if !self.total && self.heap.cells.len() != cells {
             self.ensure_total();
         }
-        Some(reads)
+        reads
     }
 
     /// Returns the Needed and Known graphs, in that order.
     pub fn query(&mut self, label: usize) -> Option<(KeyGraph, KeyGraph)> {
         let root = self.root(label)?;
+        Some(self.query_place(root))
+    }
+
+    /// A ready element reads no additional data.
+    pub fn needed_at(&mut self, path: &[Segment]) -> Option<KeyGraph> {
+        let (place, _) = self.resolve_outcome(path)?;
+        Some(match place {
+            Some(target) => self.query_place(target).0,
+            None => eval::query::graph::GraphBuilder::new().finish(),
+        })
+    }
+
+    fn query_place(&mut self, root: Place) -> (KeyGraph, KeyGraph) {
         self.ensure_total();
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        Some(eval::query(
-            ctx,
-            &mut self.heap,
-            &self.memo,
-            root,
-            self.plan.limits.rows,
-        ))
+        eval::query(ctx, &mut self.heap, &self.memo, root, self.plan.limits.rows)
     }
 
     pub fn must(&mut self, label: usize) -> Option<MustKeys> {
@@ -358,7 +420,7 @@ pub enum DateError {
     Violation(usize),
 }
 
-impl Answer<'_> {
+impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     /// Signed UTC microseconds from midnight, without wrapping at the day boundary.
     pub fn time(&self, label: usize) -> Result<i64, DateError> {
         let micros = self.micros(label, Temporal::Time)?;

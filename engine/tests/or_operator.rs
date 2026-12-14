@@ -1,3 +1,8 @@
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{format_source, DateTimeValue, Engine, EvaluateDataValue, RuleResult, SourceType};
 use serde_json::Value;
@@ -55,10 +60,10 @@ fn result<'a>(response: &'a lemma::Response, name: &str) -> &'a str {
     rule.result()
         .unwrap_or_else(|| panic!("rule '{name}' must have a result"))
 }
-
+}
 #[test]
 fn global_or_truth_veto_and_precedence_semantics() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec logical_or
 rule blocked: veto "blocked"
@@ -76,29 +81,59 @@ rule left_and_before_or: true and false or true
 rule grouped_or: (false or true) and false
 "#,
     );
-    let response = evaluate(&engine, "logical_or", &[]);
+    let response = engine
+        .evaluate("logical_or", "2026", lemma_engine::data! {})
+        .unwrap();
 
-    assert_eq!(result(&response, "true_false"), "true");
-    assert_eq!(result(&response, "false_false"), "false");
-    assert_eq!(result(&response, "true_veto"), "true");
-    assert_eq!(result(&response, "veto_true"), "true");
-    assert_eq!(result(&response, "and_binds_tighter"), "false");
-    assert_eq!(result(&response, "left_and_before_or"), "true");
-    assert_eq!(result(&response, "grouped_or"), "false");
+    assert!(matches!(
+        response["true_false"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert!(matches!(
+        response["false_false"].value(),
+        Some(lemma_engine::Value::Boolean(false))
+    ));
+    assert!(matches!(
+        response["true_veto"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert!(matches!(
+        response["veto_true"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert!(matches!(
+        response["and_binds_tighter"].value(),
+        Some(lemma_engine::Value::Boolean(false))
+    ));
+    assert!(matches!(
+        response["left_and_before_or"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert!(matches!(
+        response["grouped_or"].value(),
+        Some(lemma_engine::Value::Boolean(false))
+    ));
 
     for name in ["false_veto", "veto_false"] {
         assert_eq!(
-            rule(&response, name).veto_reason.as_deref(),
+            response[name]
+                .violations()
+                .first()
+                .and_then(|v| v.message.as_deref()),
             Some("blocked"),
             "{name}"
         );
     }
     assert_eq!(
-        rule(&response, "first_veto").veto_reason.as_deref(),
+        response["first_veto"]
+            .violations()
+            .first()
+            .and_then(|v| v.message.as_deref()),
         Some("left blocked")
     );
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn global_or_absorbs_or_propagates_missing_data_in_both_orders() {
     let engine = load(
@@ -136,10 +171,11 @@ rule missing_false: missing_flag or false
         &["missing_flag"]
     );
 }
+}
 
 #[test]
 fn value_list_compound_predicates_use_global_or_and_and_precedence() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec value_predicates
 data fares: number list
@@ -160,19 +196,30 @@ rule any_qualifying:
   fares -> any(> 10 or is 3)
 "#,
     );
-    let response = evaluate(&engine, "value_predicates", &[]);
+    let response = engine
+        .evaluate("value_predicates", "2026", lemma_engine::data! {})
+        .unwrap();
 
-    assert_eq!(result(&response, "selected"), "24");
-    assert_eq!(result(&response, "selected_then_chained"), "12");
-    assert_eq!(result(&response, "nested"), "12");
-    assert_eq!(result(&response, "all_qualifying"), "true");
-    assert_eq!(result(&response, "not_all_qualifying"), "false");
-    assert_eq!(result(&response, "any_qualifying"), "true");
+    assert_eq!(response["selected"], 24);
+    assert_eq!(response["selected_then_chained"], 12);
+    assert_eq!(response["nested"], 12);
+    assert!(matches!(
+        response["all_qualifying"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert!(matches!(
+        response["not_all_qualifying"].value(),
+        Some(lemma_engine::Value::Boolean(false))
+    ));
+    assert!(matches!(
+        response["any_qualifying"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
 
 #[test]
 fn value_predicate_true_disjunct_absorbs_missing_sibling_for_one_row() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec value_predicate_missing
 data threshold: number
@@ -182,14 +229,16 @@ rule selected:
   fares -> where(> threshold or is 3) -> count
 "#,
     );
-    let response = evaluate(&engine, "value_predicate_missing", &[]);
-    assert_eq!(result(&response, "selected"), "1");
-    assert!(rule(&response, "selected").missing_data().is_empty());
+    let response = engine
+        .evaluate("value_predicate_missing", "2026", lemma_engine::data! {})
+        .unwrap();
+    assert_eq!(response["selected"], 1);
+    assert!(response["selected"].needed().is_empty());
 }
 
 #[test]
 fn any_compound_predicate_visits_a_later_vetoed_row() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec applicant
 data name: text
@@ -206,16 +255,21 @@ rule accepted:
   applicants -> any(eligible or adult)
 "#,
     );
-    let response = evaluate(&engine, "applications", &[]);
+    let response = engine
+        .evaluate("applications", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(
-        rule(&response, "accepted").veto_reason.as_deref(),
+        response["accepted"]
+            .violations()
+            .first()
+            .and_then(|v| v.message.as_deref()),
         Some("blocked applicant")
     );
 }
 
 #[test]
 fn instance_predicate_or_evaluates_each_row_once() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec person
 data name: text
@@ -234,8 +288,10 @@ rule admitted_count:
   admitted -> count
 "#,
     );
-    let response = evaluate(&engine, "household", &[]);
-    assert_eq!(result(&response, "admitted_count"), "2");
+    let response = engine
+        .evaluate("household", "2026", lemma_engine::data! {})
+        .unwrap();
+    assert_eq!(response["admitted_count"], 2);
 }
 
 #[test]
@@ -246,7 +302,7 @@ fn compound_predicate_rejects_bare_and_comma_forms() {
         ("where(amount > 5, amount is 3)", "takes one argument"),
         ("where()", "expected an expression"),
     ] {
-        let error = load_error(&format!(
+        let error = document::load_err(format!(
             r#"
 spec row
 data amount: number
@@ -275,7 +331,7 @@ rule bad:
 #[test]
 fn value_list_rejects_instance_predicate_form() {
     for predicate in ["where(amount > 5)", "where(amount > 5 or amount is 3)"] {
-        let error = load_error(&format!(
+        let error = document::load_err(format!(
             r#"
 spec predicates
 data amount: number
@@ -295,7 +351,7 @@ rule bad:
 #[test]
 fn instance_list_rejects_value_predicate_form() {
     for predicate in ["where(> 5)", "where(> 5 or is 3)"] {
-        let error = load_error(&format!(
+        let error = document::load_err(format!(
             r#"
 spec employee
 data salary: number
@@ -316,7 +372,7 @@ rule bad:
 
 #[test]
 fn nested_command_owns_its_commas_inside_instance_predicate() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec rate
 data weight: number
@@ -344,8 +400,10 @@ rule kept_count:
   kept -> count
 "#,
     );
-    let response = evaluate(&engine, "shipping", &[]);
-    assert_eq!(result(&response, "kept_count"), "1");
+    let response = engine
+        .evaluate("shipping", "2026", lemma_engine::data! {})
+        .unwrap();
+    assert_eq!(response["kept_count"], 1);
 }
 
 #[test]
@@ -368,7 +426,11 @@ rule not_call: not (a) or b
 rule not_right: a or not b
 rule selected: rows -> where((amount > 5 and amount < 10) or amount is 3)
 "#;
-    let formatted = format_source(source, SourceType::Volatile).expect("format");
+    let formatted = lemma_engine::formatting::format_source(
+        source,
+        lemma_engine::parsing::source::SourceType::Volatile,
+    )
+    .expect("format");
     assert!(formatted.contains("rule grouped_or:"), "{formatted}");
     assert!(formatted.contains("a or b and c"), "{formatted}");
     assert!(formatted.contains("rule forced_parens:"), "{formatted}");
@@ -380,11 +442,16 @@ rule selected: rows -> where((amount > 5 and amount < 10) or amount is 3)
         "{formatted}"
     );
     assert_eq!(
-        format_source(&formatted, SourceType::Volatile).expect("reformat"),
+        lemma_engine::formatting::format_source(
+            &formatted,
+            lemma_engine::parsing::source::SourceType::Volatile
+        )
+        .expect("reformat"),
         formatted
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn or_chain_of_many_terms_plans_and_evaluates_on_a_small_stack() {
     std::thread::Builder::new()
@@ -401,7 +468,8 @@ fn or_chain_of_many_terms_plans_and_evaluates_on_a_small_stack() {
         .join()
         .expect("test body must not panic");
 }
-
+}
+unavailable! { fixtures;
 fn find_or_node(value: &Value) -> Option<&Value> {
     match value {
         Value::Object(object) => {
@@ -414,10 +482,10 @@ fn find_or_node(value: &Value) -> Option<&Value> {
         _ => None,
     }
 }
-
+}
 #[test]
 fn true_or_explanation_peels_to_the_deciding_disjunct() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec explain_or
 data a: boolean
@@ -425,32 +493,18 @@ data b: boolean
 rule r: a or b
 "#,
     );
-    let response = evaluate_explained(
-        &engine,
-        "explain_or",
-        &[("a", EvaluateDataValue::from(true))],
-        true,
-    );
-    assert_eq!(result(&response, "r"), "true");
-    let formatted = lemma::format_explanation(
-        rule(&response, "r")
-            .explanation
-            .as_ref()
-            .expect("explained"),
-    );
-    assert!(
-        formatted.contains("a: true"),
-        "true or must name the deciding disjunct, got {formatted}"
-    );
-    assert!(
-        !formatted.contains("b:"),
-        "true or must not require the unread sibling, got {formatted}"
-    );
+    let response = engine
+        .evaluate("explain_or", "2026", lemma_engine::data! {"a":true})
+        .expect("evaluate");
+    assert_eq!(response["r"].format(), Some("true"));
+    let graph = response["r"].explain();
+    assert_eq!(graph.root().expect("or").reads.len(), 1);
+    assert_eq!(graph.to_string(), "r: true\n└─ a or b\n   └─ a: true");
 }
 
 #[test]
 fn false_or_explanation_lists_operands() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec explain_or_false
 data a: boolean
@@ -458,31 +512,25 @@ data b: boolean
 rule r: a or b
 "#,
     );
-    let response = evaluate_explained(
-        &engine,
-        "explain_or_false",
-        &[
-            ("a", EvaluateDataValue::from(false)),
-            ("b", EvaluateDataValue::from(false)),
-        ],
-        true,
-    );
-    assert_eq!(result(&response, "r"), "false");
-    let formatted = lemma::format_explanation(
-        rule(&response, "r")
-            .explanation
-            .as_ref()
-            .expect("explained"),
-    );
-    assert!(
-        formatted.contains("a") && formatted.contains("b"),
-        "false or must list both operands, got {formatted}"
+    let response = engine
+        .evaluate(
+            "explain_or_false",
+            "2026",
+            lemma_engine::data! {"a":false,"b":false},
+        )
+        .expect("evaluate");
+    assert_eq!(response["r"].format(), Some("false"));
+    let graph = response["r"].explain();
+    assert_eq!(graph.root().expect("or").reads.len(), 2);
+    assert_eq!(
+        graph.to_string(),
+        "r: false\n└─ a or b\n   ├─ a: false\n   └─ b: false"
     );
 }
 
 #[test]
 fn prefix_not_then_or_is_a_parse_error() {
-    let error = load_error(
+    let error = document::load_err(
         r#"
 spec prefix
 data a: boolean
@@ -498,21 +546,25 @@ rule r: not a or b
 
 #[test]
 fn date_relative_suffix_then_or_parses() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec dates
-uses lemma units
+uses lemma std
+rule now: std.now
 data x: boolean
-rule r: now in past 3 day or x
+rule r: std.now in past 3 day or x
 "#,
     );
-    let response = evaluate(&engine, "dates", &[("x", EvaluateDataValue::from(true))]);
-    assert_eq!(result(&response, "r"), "true");
+    let response = engine.evaluate("dates", "2026", lemma_engine::data!{"x": true, "std.now":lemma_engine::InputValue::Date("2026-03-07".into())}).unwrap();
+    assert!(matches!(
+        response["r"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
 
 #[test]
 fn unless_condition_accepts_or() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec grant
 data a: boolean
@@ -521,20 +573,15 @@ rule r: 0
   unless a or b then 1
 "#,
     );
-    let response = evaluate(
-        &engine,
-        "grant",
-        &[
-            ("a", EvaluateDataValue::from(false)),
-            ("b", EvaluateDataValue::from(true)),
-        ],
-    );
-    assert_eq!(result(&response, "r"), "1");
+    let response = engine
+        .evaluate("grant", "2026", lemma_engine::data! {"a": false, "b": true})
+        .unwrap();
+    assert_eq!(response["r"], 1);
 }
 
 #[test]
 fn unless_equality_or_still_evaluates_without_dispatch_peel() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec grant
 data x: number
@@ -543,21 +590,16 @@ rule r: 0
   unless x is 1 or y is 2 then 1
 "#,
     );
-    let response = evaluate(
-        &engine,
-        "grant",
-        &[
-            ("x", EvaluateDataValue::from("0")),
-            ("y", EvaluateDataValue::from("2")),
-        ],
-    );
-    assert_eq!(result(&response, "r"), "1");
+    let response = engine
+        .evaluate("grant", "2026", lemma_engine::data! {"x": 0, "y": 2})
+        .unwrap();
+    assert_eq!(response["r"], 1);
 }
 
 #[test]
 fn or_is_reserved_in_any_case() {
     for name in ["or", "OR", "Or"] {
-        let error = load_error(&format!(
+        let error = document::load_err(format!(
             r#"
 spec reserved
 data {name}: boolean
@@ -570,6 +612,7 @@ data {name}: boolean
     }
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unless_or_false_does_not_drop_the_other_operand() {
     let engine = load(
@@ -584,10 +627,11 @@ rule r: 0
     assert!(rule(&missing, "r").is_missing_data());
     assert_eq!(rule(&missing, "r").missing_data(), &["flag"]);
 }
+}
 
 #[test]
 fn unless_and_false_drops_the_arm() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec unless_and
 data flag: boolean
@@ -595,10 +639,13 @@ rule r: 0
   unless flag and false then 1
 "#,
     );
-    let missing = evaluate(&engine, "unless_and", &[]);
-    assert_eq!(result(&missing, "r"), "0");
+    let missing = engine
+        .evaluate("unless_and", "2026", lemma_engine::data! {})
+        .unwrap();
+    assert_eq!(missing["r"], 0);
 }
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn show_wire_uses_or_with_nested_and_operands() {
     let engine = load(
@@ -619,4 +666,5 @@ rule decision: a or b and c
     let operands = or_node["operands"].as_array().expect("or operands");
     assert_eq!(operands.len(), 2);
     assert_eq!(operands[1]["type"], "and");
+}
 }

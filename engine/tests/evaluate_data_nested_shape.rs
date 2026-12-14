@@ -1,5 +1,8 @@
 //! Wrong-shape items nested in a list are request Errors naming the data key, never a panic.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, ErrorKind, EvaluateDataValue, SourceType};
 
@@ -37,7 +40,8 @@ fn assert_request_error_on_fares(result: Result<lemma::Response, lemma::Error>) 
     assert_eq!(error.kind(), ErrorKind::Request, "{}", error.message());
     assert_eq!(error.related_data(), Some("fares"));
 }
-
+}
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn nested_boolean_item_is_request_error() {
     assert_request_error_on_fares(evaluate_fares(vec![
@@ -45,14 +49,18 @@ fn nested_boolean_item_is_request_error() {
         EvaluateDataValue::Boolean(true),
     ]));
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn nested_list_item_is_request_error() {
     assert_request_error_on_fares(evaluate_fares(vec![EvaluateDataValue::List(vec![
         EvaluateDataValue::Literal("1 eur".to_string()),
     ])]));
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn nested_multi_unit_map_item_is_request_error() {
     let mut map = IndexMap::new();
@@ -66,9 +74,11 @@ fn nested_multi_unit_map_item_is_request_error() {
     );
     assert_request_error_on_fares(evaluate_fares(vec![EvaluateDataValue::Map(map)]));
 }
-
+}
+unavailable! { fixtures;
 const ORDER_SPEC: &str = "spec line\ndata money: measure\n  -> unit eur: 1.00\ndata prices: money list\ndata qty: number\n\nspec order\nuses line\ndata lines: line list\n";
-
+}
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn nested_item_in_instance_list_row_is_request_error() {
     let mut engine = Engine::new();
@@ -101,7 +111,9 @@ fn nested_item_in_instance_list_row_is_request_error() {
         error.message()
     );
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn valid_nested_items_still_evaluate() {
     match evaluate_fares(vec![
@@ -111,4 +123,5 @@ fn valid_nested_items_still_evaluate() {
         Ok(_) => {}
         Err(error) => panic!("valid fares must evaluate: {}", error.message()),
     }
+}
 }

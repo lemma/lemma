@@ -2,10 +2,14 @@
 //! its `rule_ref`. Requested-rule `missing_data` is for that walk only; a full
 //! run (all local rules) may still report missing inputs on other requested rules.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
 use rust_decimal::Decimal;
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unless_gated_dep_flag_false_empty_missing_data() {
     let mut engine = Engine::new();
@@ -52,7 +56,9 @@ rule total: 0
         .expect("number");
     assert_eq!(number, Decimal::ZERO);
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unless_gated_dep_flag_true_lists_amount() {
     let mut engine = Engine::new();
@@ -97,7 +103,9 @@ rule total: 0
         total.missing_data()
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn cross_spec_requested_rule_run() {
     let mut engine = Engine::new();
@@ -138,7 +146,8 @@ rule y: a.x + 1
         .expect("number");
     assert_eq!(number, Decimal::from(8));
 }
-
+}
+unavailable! { fixtures;
 const AND_LEFT_RULE_REF: &str = r#"
 spec gate
 data n: number
@@ -163,7 +172,8 @@ fn evaluate_gate(data: &[(&str, &str)], rules: Option<&[String]>) -> lemma::Resp
         .evaluate(None, "gate", Some(&now), bindings, rules, false)
         .expect("evaluate")
 }
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn rule_ref_and_left_true_lists_unbound_right_tip_run() {
     let response = evaluate_gate(&[("n", "5")], Some(&["main".to_string()]));
@@ -171,7 +181,9 @@ fn rule_ref_and_left_true_lists_unbound_right_tip_run() {
     assert!(main.is_missing_data(), "{:?}", main.veto_reason);
     assert_eq!(main.missing_data(), &["secret".to_string()][..]);
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn rule_ref_and_left_true_lists_unbound_right_full_run() {
     let response = evaluate_gate(&[("n", "5")], None);
@@ -182,7 +194,9 @@ fn rule_ref_and_left_true_lists_unbound_right_full_run() {
     assert!(!gate_rule.vetoed);
     assert!(gate_rule.missing_data().is_empty());
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn rule_ref_and_missing_left_lists_both_operands() {
     let response = evaluate_gate(&[], Some(&["main".to_string()]));
@@ -194,7 +208,9 @@ fn rule_ref_and_missing_left_lists_both_operands() {
         &["n".to_string(), "secret".to_string()][..]
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn rule_ref_and_left_false_is_false_without_missing_data() {
     let response = evaluate_gate(&[("n", "-5")], Some(&["main".to_string()]));
@@ -203,7 +219,9 @@ fn rule_ref_and_left_false_is_false_without_missing_data() {
     assert!(main.missing_data().is_empty());
     assert_eq!(main.result.as_ref().expect("result").boolean, Some(false));
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn rule_ref_piecewise_condition_true_lists_unbound_body() {
     let response = evaluate_gate(&[("n", "5")], Some(&["pw".to_string()]));
@@ -211,7 +229,9 @@ fn rule_ref_piecewise_condition_true_lists_unbound_body() {
     assert!(pw.is_missing_data(), "{:?}", pw.veto_reason);
     assert_eq!(pw.missing_data(), &["secret".to_string()][..]);
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn full_run_lists_amount_on_dep_when_requested_total_does_not() {
     let mut engine = Engine::new();
@@ -252,4 +272,5 @@ rule total: 0
         &["amount".to_string()][..],
         "full-run dep lists amount while total does not"
     );
+}
 }

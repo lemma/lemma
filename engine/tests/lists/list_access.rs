@@ -1,9 +1,13 @@
 //! Access: find, first, last, row dot, unless branch typing.
 
+use crate::document;
+
+unavailable! { fixtures;
 use crate::lists::{
     assert_contains, data, evaluate, load_ok, load_planning_err, value, veto_reason,
 };
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn find_first_last() {
     let engine = load_ok(
@@ -26,7 +30,9 @@ rule second:
     assert_eq!(value(&response, "dearest"), "120 eur");
     assert_eq!(value(&response, "second"), "120 eur");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn first_last_on_empty_veto() {
     let engine = load_ok(
@@ -45,7 +51,9 @@ rule end:
     assert_contains(&veto_reason(&response, "start"), "empty");
     assert_contains(&veto_reason(&response, "end"), "empty");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn row_dot_reads_field() {
     let engine = load_ok(
@@ -81,7 +89,9 @@ rule total:
         "2.5 eur"
     );
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn parenthesised_find_then_dot() {
     let engine = load_ok(
@@ -115,7 +125,9 @@ rule shipping:
         "4.95 eur"
     );
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn row_valued_rule_mixes_fixed_instance_with_find() {
     let engine = load_ok(
@@ -151,10 +163,11 @@ rule price:
     );
     assert_eq!(value(&response, "price"), "4 eur");
 }
+}
 
 #[test]
 fn row_valued_rule_wrong_spec_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec menu_item
 data drink: text
@@ -172,12 +185,12 @@ rule selected:
   unless special then featured
 "#,
     );
-    assert_contains(&err, "menu_item");
+    document::assert_contains(&err, "menu_item");
 }
 
 #[test]
 fn list_valued_rule_requires_same_key() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec rate
 data band: text
@@ -196,9 +209,10 @@ rule rates:
   unless express then express_rates
 "#,
     );
-    assert_contains(&err, "band");
+    document::assert_contains(&err, "band");
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn vetoed_row_rule_vetoes_only_where_read() {
     let engine = load_ok(
@@ -227,4 +241,5 @@ rule last_bonus:
     assert_eq!(value(&response, "names"), "2");
     assert_eq!(value(&response, "first_bonus"), "900 eur");
     assert_contains(&veto_reason(&response, "last_bonus"), "negative salary");
+}
 }

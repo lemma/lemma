@@ -4262,3 +4262,48 @@ fn root_explanations_keep_the_same_ordered_reads_after_dependency_queries() {
         }
     }
 }
+
+#[test]
+fn repository_input_is_one_core_key() {
+    let source = "global spec settings
+data rate: number
+spec tax
+uses settings
+rule due: settings.rate * 2
+spec annual_return
+uses local_tax: tax
+uses federal_tax: tax
+rule result: local_tax.due + federal_tax.due";
+    let plan = load(artifact(source).expect("global rate"));
+    let result = label(&plan, "result");
+    let path = [
+        Segment::Application("settings".into()),
+        Segment::Member("rate".into()),
+    ];
+    let key = plan.key(&path).expect("shared key");
+    assert_eq!(plan.caller_path(&key).unwrap(), path);
+    let mut open = plan.evaluate(Input::default()).unwrap();
+    let Some(Outcome::Violation(v)) = open.outcome(result) else {
+        panic!("missing rate")
+    };
+    assert_eq!(open.heap().sources_of(v).len(), 1);
+    let (needed, known) = open.query(result).unwrap();
+    assert!(needed.spells(&key));
+    assert!(!known.spells(&key));
+    let Some(MustKeys::Keys(keys)) = open.must(result) else {
+        panic!("finite inputs")
+    };
+    assert_eq!(keys.len(), 1);
+    assert_eq!(
+        plan.caller_path(&path_segments(open.heap(), keys[0]))
+            .unwrap(),
+        path
+    );
+    let mut input = Input::default();
+    input.supply(key.clone(), ReqVal::Num(from_i64(3)));
+    let mut filled = plan.evaluate(input).unwrap();
+    assert_eq!(integer(&filled, result), 12);
+    let (needed, known) = filled.query(result).unwrap();
+    assert!(!needed.spells(&key));
+    assert!(known.spells(&key));
+}

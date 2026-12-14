@@ -1,139 +1,16 @@
 //! Integration tests for unit-agnostic plan-time arithmetic and calendar units.
 
-use indexmap::IndexMap;
-use lemma::{Engine, ValueKind};
-use std::path::PathBuf;
-use std::sync::Arc;
-
-fn source() -> lemma::SourceType {
-    lemma::SourceType::Path(Arc::new(PathBuf::from("symbolic_unit_arithmetic.lemma")))
-}
-
-fn eval_str(code: &str, spec_name: &str, rule_name: &str) -> String {
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("spec must load");
-    let response = engine
-        .evaluate(None, spec_name, None, IndexMap::new(), None, true)
-        .expect("spec must evaluate");
-    response
-        .results
-        .get(rule_name)
-        .unwrap_or_else(|| panic!("rule '{}' missing", rule_name))
-        .result()
-        .expect("result")
-        .to_string()
-}
-
-fn eval_measure_in_unit(
-    code: &str,
-    spec_name: &str,
-    rule_name: &str,
-    unit: &str,
-) -> rust_decimal::Decimal {
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("spec must load");
-    let response = engine
-        .evaluate(None, spec_name, None, IndexMap::new(), None, true)
-        .expect("spec must evaluate");
-    let rule = response
-        .results
-        .get(rule_name)
-        .unwrap_or_else(|| panic!("rule '{rule_name}' missing"));
-    let measure = rule
-        .result
-        .as_ref()
-        .and_then(|v| v.measure.as_ref())
-        .unwrap_or_else(|| panic!("rule '{rule_name}' has no measure map"));
-    *measure
-        .get(unit)
-        .unwrap_or_else(|| panic!("measure map missing unit '{unit}' for '{rule_name}'"))
-}
-
-fn eval_decimal(code: &str, spec_name: &str, rule_name: &str) -> rust_decimal::Decimal {
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("spec must load");
-    let response = engine
-        .evaluate(None, spec_name, None, IndexMap::new(), None, true)
-        .expect("spec must evaluate");
-    let rule = response
-        .results
-        .get(rule_name)
-        .unwrap_or_else(|| panic!("rule '{}' missing", rule_name));
-    if let Some(measure) = rule.result.as_ref().and_then(|v| v.measure.as_ref()) {
-        let unit = rule
-            .rule
-            .rule_type
-            .unit()
-            .map(str::to_string)
-            .filter(|u| measure.contains_key(u))
-            .or_else(|| {
-                rule.result().and_then(|display| {
-                    let lower = display.to_lowercase();
-                    measure
-                        .keys()
-                        .find(|u| lower.contains(&u.to_lowercase()))
-                        .cloned()
-                })
-            })
-            .or_else(|| measure.keys().next().cloned())
-            .unwrap_or_else(|| panic!("BUG: measure map empty for rule '{rule_name}'"));
-        return *measure
-            .get(&unit)
-            .unwrap_or_else(|| panic!("measure map missing unit '{unit}'"));
-    }
-    if let Some(calendar) = rule.result.as_ref().and_then(|v| v.calendar.as_ref()) {
-        return calendar.value;
-    }
-    let value = rule
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("rule must return a value");
-    match &value.value {
-        ValueKind::Number(n) => lemma::ValueKind::Number(n.clone())
-            .as_decimal_magnitude()
-            .expect("numeric value kind"),
-        other => panic!("expected numeric value, got {:?}", other),
-    }
-}
-
-fn load_expect_error(code: &str) -> String {
-    let mut engine = Engine::new();
-    let errors = engine
-        .load([(source(), code.to_string())])
-        .expect_err("expected load to fail");
-    errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
-fn assert_loads(code: &str) {
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("expected spec to load");
-}
+#[path = "support/document.rs"]
+pub mod document;
 
 // ---------------------------------------------------------------------------
 // Plan-time typing: cross-type promotion without as-cast
 // ---------------------------------------------------------------------------
 
-/// rule pay: rate * hour — must plan to `money` without an `as eur` cast.
-/// Today planning rejects this with "anonymous intermediate at rule boundary".
 #[test]
 fn cross_type_arithmetic_promotes_without_as_cast() {
     let code = r#"spec pay_calc
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -141,29 +18,13 @@ data rate: measure
 data hours_worked: 40 hour
 data hourly_rate: 30 eur_per_hour
 rule pay: hourly_rate * hours_worked"#;
-    // Must load (plan) without any as-cast.
-    assert_loads(code);
-    let displayed = eval_str(code, "pay_calc", "pay");
-    let decimal = eval_decimal(code, "pay_calc", "pay");
-    assert_eq!(
-        decimal,
-        rust_decimal::Decimal::from(1200),
-        "magnitude must be 1200"
-    );
-    assert!(
-        displayed.to_lowercase().contains("eur"),
-        "expected unit 'eur' in display, got: {}",
-        displayed
-    );
-    assert!(
-        !displayed.to_lowercase().contains("eur_per_hour"),
-        "Measure×Measure product binding is None: display result type eur, not left eur_per_hour, got: {}",
-        displayed
-    );
+    let answer = document::evaluate(code, "pay_calc");
+    document::assert_amount(&answer["pay"], "eur", 1200, 1);
+    assert_eq!(answer["pay"].format(), Some("1200 eur"));
 }
 
-/// Two types sharing the same decomposition in scope — rule must be rejected with
-/// both candidate names in the error.
+// Two types sharing the same decomposition in scope — rule must be rejected with
+// both candidate names in the error.
 #[test]
 fn ambiguous_decomposition_lists_both_candidates() {
     let code = r#"spec ambiguous
@@ -178,7 +39,7 @@ data length: measure
 data f: 3 newton
 data d: 5 meter
 rule work: f * d"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     let lower = error.to_lowercase();
     assert!(
         lower.contains("ambiguous") || lower.contains("multiple") || lower.contains("matches"),
@@ -193,9 +54,9 @@ rule work: f * d"#;
     );
 }
 
-/// Two types with different names but the same base-measure decomposition ({length:1})
-/// produce an ambiguous result when their base units are multiplied by a scalar. The
-/// planner must reject this with both candidate names in the error (not a panic).
+// Two types with different names but the same base-measure decomposition ({length:1})
+// produce an ambiguous result when their base units are multiplied by a scalar. The
+// planner must reject this with both candidate names in the error (not a panic).
 #[test]
 fn ambiguity_across_distinct_types_same_decomposition() {
     let code = r#"spec ambiguous_length
@@ -207,10 +68,8 @@ data x: 3 inch
 data y: 4 inch
 rule total: x + y"#;
     // Same-type add — should not be ambiguous; this tests the non-error path:
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("same-type add must load without error");
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(&mut engine, code).expect("same-type add must load without error");
 
     // Cross-type multiply is the ambiguous case (inch * meter → both types have {length:1}
     // if we multiply two instances with the same decomposition; currently this promotes
@@ -225,15 +84,15 @@ data y: 4 meter
 rule multiplied: x * y"#;
     // Multiplication produces {length:2} — no named type → anonymous boundary rejection
     // OR ambiguity. Either way, it must not panic; it must produce a planning error.
-    let err = load_expect_error(cross_code);
+    let err = document::load_err(cross_code);
     assert!(
         !err.is_empty(),
         "expected a planning error for inch * meter with no length² type, got empty error"
     );
 }
 
-/// force / area with no pressure type declared: error must name the decomposition
-/// and suggest a remedy.
+// force / area with no pressure type declared: error must name the decomposition
+// and suggest a remedy.
 #[test]
 fn no_named_type_for_decomposition_clear_error() {
     let code = r#"spec pressure_calc
@@ -244,7 +103,7 @@ data area: measure
 data f: 10 newton
 data a: 2 square_meter
 rule pressure: f / a"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     // Must mention that no type matches, not a raw panic or generic "anonymous".
     assert!(
         error.to_lowercase().contains("anonymous")
@@ -255,13 +114,13 @@ rule pressure: f / a"#;
     );
 }
 
-/// A rule that only references data nodes (no inline literals) must plan
-/// purely via decomposition. Three different bound-unit combinations must
-/// all evaluate to a coherent result.
+// A rule that only references data nodes (no inline literals) must plan
+// purely via decomposition. Three different bound-unit combinations must
+// all evaluate to a coherent result.
 #[test]
 fn input_only_data_uses_decomposition() {
     let base = r#"spec rate_calc
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -271,26 +130,15 @@ data rate_value: {RATE}
 data duration_value: {DURATION}
 rule pay: (rate_value * duration_value)"#;
 
-    // Expected values in eur after `as eur` conversion.
-    // Today the middle case (60 eur_per_hour * 90 minute) returns 5400 (wrong:
-    // magnitude pre-normalization bug). After implementation it must return 90.
-    let cases: &[(&str, &str, i64)] = &[
+    let cases = [
         ("30 eur_per_hour", "2 hour", 60),
         ("60 eur_per_hour", "90 minute", 90),
         ("1 eur_per_minute", "120 minute", 120),
     ];
     for (rate, duration, expected_eur) in cases {
         let code = base.replace("{RATE}", rate).replace("{DURATION}", duration);
-        let decimal = eval_decimal(&code, "rate_calc", "pay");
-        assert_eq!(
-            decimal,
-            rust_decimal::Decimal::from(*expected_eur),
-            "rate={}, duration={}: expected {} eur, got {}",
-            rate,
-            duration,
-            expected_eur,
-            decimal
-        );
+        let answer = document::evaluate(&code, "rate_calc");
+        document::assert_amount(&answer["pay"], "eur", expected_eur, 1);
     }
 }
 
@@ -301,11 +149,11 @@ rule pay: (rate_value * duration_value)"#;
 #[test]
 fn time_minus_time_rejected_with_datetime_range_suggestion() {
     let code = r#"spec clock
-uses lemma units
+uses lemma std
 data start: 09:00:00
 data finish: 17:30:00
 rule worked: (finish - start) as hour"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     assert!(
         error.to_lowercase().contains("datetime range"),
         "expected datetime range suggestion, got: {}",
@@ -316,11 +164,11 @@ rule worked: (finish - start) as hour"#;
 #[test]
 fn date_minus_date_rejected_with_date_range_suggestion() {
     let code = r#"spec tenure
-uses lemma units
+uses lemma std
 data start: 2024-01-01
 data end_date: 2024-04-01
 rule tenure_days: (end_date - start) as day"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     assert!(
         error.to_lowercase().contains("date range"),
         "expected date range suggestion, got: {}",
@@ -334,7 +182,7 @@ fn date_arithmetic_requires_duration_type_in_scope() {
 data start: 2024-01-01
 data finish: 2024-12-31
 rule gap: finish - start"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     assert!(
         error.to_lowercase().contains("date range"),
         "expected date range suggestion, got: {}",
@@ -346,8 +194,8 @@ rule gap: finish - start"#;
 // Type-system permissiveness
 // ---------------------------------------------------------------------------
 
-/// A base measure type with no factor-1 unit must be accepted.
-/// Pins: no "canonical" requirement.
+// A base measure type with no factor-1 unit must be accepted.
+// Pins: no "canonical" requirement.
 #[test]
 fn base_measure_without_factor_one_unit_accepted_and_displays_in_declared_units() {
     let code = r#"spec weird_units
@@ -358,25 +206,13 @@ data a: 5 half_kg
 data b: 3 quarter_kg
 rule added: a + b
 rule converted: (a) as quarter_kg"#;
-    assert_loads(code);
-    // 5 half_kg + 3 quarter_kg:
-    // Convert b to half_kg: 3 * (0.25/0.5) = 1.5 half_kg
-    // Sum = 6.5 half_kg
-    assert_eq!(
-        eval_decimal(code, "weird_units", "added"),
-        rust_decimal::Decimal::new(65, 1),
-        "expected 6.5 half_kg in measure map"
-    );
-    // 5 half_kg as quarter_kg = 5 * (0.5/0.25) = 10 quarter_kg
-    assert_eq!(
-        eval_decimal(code, "weird_units", "converted"),
-        rust_decimal::Decimal::from(10),
-        "expected 10 quarter_kg in measure map"
-    );
+    let answer = document::evaluate(code, "weird_units");
+    document::assert_amount(&answer["added"], "half_kg", 13, 2);
+    document::assert_amount(&answer["converted"], "quarter_kg", 10, 1);
 }
 
-/// A compound type (no factor-1 unit) for which a cross-type result resolves
-/// via decomposition. The result should display via signature_index hit.
+// A compound type (no factor-1 unit) for which a cross-type result resolves
+// via decomposition. The result should display via signature_index hit.
 #[test]
 fn compound_type_without_factor_one_unit_evaluates_and_displays_via_signature() {
     let code = r#"spec rate_display
@@ -389,29 +225,17 @@ data rate: measure
 data total: 120 eur
 data duration: 2 hour
 rule rate_result: total / duration"#;
-    assert_loads(code);
-    let displayed = eval_str(code, "rate_display", "rate_result");
-    assert!(
-        displayed.contains("60"),
-        "expected magnitude 60, got: {}",
-        displayed
-    );
-    assert!(
-        displayed.to_lowercase().contains("eur_per_hour")
-            || displayed.to_lowercase().contains("eur/hour")
-            || (displayed.to_lowercase().contains("eur")
-                && displayed.to_lowercase().contains("hour")),
-        "expected eur_per_hour or operator-style unit in display, got: {}",
-        displayed
-    );
+    let answer = document::evaluate(code, "rate_display");
+    document::assert_amount(&answer["rate_result"], "eur_per_hour", 60, 1);
+    assert_eq!(answer["rate_result"].format(), Some("60 eur_per_hour"));
 }
 
 // ---------------------------------------------------------------------------
 // Runtime behavior: display format
 // ---------------------------------------------------------------------------
 
-/// A Measure value whose signature matches a signature_index entry must display
-/// using the friendly unit name.
+// A Measure value whose signature matches a signature_index entry must display
+// using the friendly unit name.
 #[test]
 fn value_with_compound_signature_renders_friendly_name_when_signature_index_matches() {
     let code = r#"spec rate_display
@@ -424,19 +248,14 @@ data rate: measure
 data total: 120 eur
 data duration: 2 hour
 rule rate_result: total / duration"#;
-    assert_loads(code);
-    let displayed = eval_str(code, "rate_display", "rate_result");
-    // signature [("eur",1),("hour",-1)] should hit signature_index -> "eur_per_hour"
-    assert!(
-        displayed.contains("eur_per_hour"),
-        "expected friendly name 'eur_per_hour', got: {}",
-        displayed
-    );
+    let answer = document::evaluate(code, "rate_display");
+    document::assert_amount(&answer["rate_result"], "eur_per_hour", 60, 1);
+    assert_eq!(answer["rate_result"].format(), Some("60 eur_per_hour"));
 }
 
-/// A Measure with a compound signature that does NOT match any signature_index
-/// entry must be rejected at planning — rule results require a named type with
-/// declared units for API serialization.
+// A Measure with a compound signature that does NOT match any signature_index
+// entry must be rejected at planning — rule results require a named type with
+// declared units for API serialization.
 #[test]
 fn value_with_compound_signature_renders_operator_style_when_signature_index_misses() {
     let code = r#"spec weird_compound
@@ -450,7 +269,7 @@ data amount: 40 eur
 data h: 2 hour
 data m: 3 minute
 rule compound: amount * h / m"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     assert!(
         error.to_lowercase().contains("anonymous")
             || error.to_lowercase().contains("cast")
@@ -460,12 +279,12 @@ rule compound: amount * h / m"#;
     );
 }
 
-/// ce_per_minute * minute -> Measure(15, [("ce",1)]). Signature cancels; lookup
-/// hits the `batch` type; emits named lemma_type.
+// ce_per_minute * minute -> Measure(15, [("ce",1)]). Signature cancels; lookup
+// hits the `batch` type; emits named lemma_type.
 #[test]
 fn signature_combination_cancels_to_named_unit() {
     let code = r#"spec packaging
-uses lemma units
+uses lemma std
 data batch: measure
   -> unit ce: 1
 data packaging_speed: measure
@@ -473,21 +292,12 @@ data packaging_speed: measure
 data speed: 5 ce_per_minute
 data duration: 3 minute
 rule throughput: speed * duration"#;
-    assert_loads(code);
-    let displayed = eval_str(code, "packaging", "throughput");
-    assert!(
-        displayed.contains("15"),
-        "expected magnitude 15, got: {}",
-        displayed
-    );
-    assert!(
-        displayed.to_lowercase().contains("ce"),
-        "expected unit 'ce', got: {}",
-        displayed
-    );
+    let answer = document::evaluate(code, "packaging");
+    document::assert_amount(&answer["throughput"], "ce", 15, 1);
+    assert_eq!(answer["throughput"].format(), Some("15 ce"));
 }
 
-/// eur_per_minute * hour -> anonymous compound; rejected at planning.
+// eur_per_minute * hour -> anonymous compound; rejected at planning.
 #[test]
 fn signature_combination_misses_yields_operator_style_display() {
     let code = r#"spec weird_rate
@@ -502,7 +312,7 @@ data rate: measure
 data r: 40 eur_per_minute
 data h: 2 hour
 rule compound: r * h"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     assert!(
         error.to_lowercase().contains("anonymous")
             || error.to_lowercase().contains("cast")
@@ -512,8 +322,8 @@ rule compound: r * h"#;
     );
 }
 
-/// Two Measure values with identical signatures must sum magnitudes directly,
-/// no factor conversion applied.
+// Two Measure values with identical signatures must sum magnitudes directly,
+// no factor conversion applied.
 #[test]
 fn measure_plus_measure_same_signature_direct_sum() {
     let code = r#"spec sums
@@ -522,21 +332,18 @@ data money: measure
 data a: 100 eur
 data b: 50 eur
 rule total: a + b"#;
-    let displayed = eval_str(code, "sums", "total");
-    assert!(
-        displayed.contains("150"),
-        "expected 150 eur (direct sum), got: {}",
-        displayed
-    );
+    let answer = document::evaluate(code, "sums");
+    document::assert_amount(&answer["total"], "eur", 150, 1);
+    assert_eq!(answer["total"].format(), Some("150 eur"));
 }
 
-/// Two Measure values with different-but-compatible signatures (eur/sec and
-/// eur/minute) convert via signature_factor and sum in the LHS signature.
-/// 10 eur/sec + 20 eur/minute = 10 + 20/60 = 31/3 eur/sec ≈ 10.333...
+// Two Measure values with different-but-compatible signatures (eur/sec and
+// eur/minute) convert via signature_factor and sum in the LHS signature.
+// 10 eur/sec + 20 eur/minute = 10 + 20/60 = 31/3 eur/sec ≈ 10.333...
 #[test]
 fn measure_plus_measure_different_signature_converts_via_signature_factor() {
     let code = r#"spec rate_sum
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -545,55 +352,37 @@ data rate: measure
 data a: 10 eur_per_second
 data b: 20 eur_per_minute
 rule total_rate: (a + b)"#;
-    let decimal = eval_decimal(code, "rate_sum", "total_rate");
-    // 10 + 20/60 = 10 + 1/3 = 31/3
-    let expected = rust_decimal::Decimal::new(10333, 3); // 10.333 approx
-    let diff = (decimal - expected).abs();
-    assert!(
-        diff < rust_decimal::Decimal::new(1, 2),
-        "expected ~10.333 eur_per_second, got {}",
-        decimal
-    );
+    let answer = document::evaluate(code, "rate_sum");
+    document::assert_amount(&answer["total_rate"], "eur_per_second", 31, 3);
 }
 
 // ---------------------------------------------------------------------------
 // Q*Calendar
 // ---------------------------------------------------------------------------
 
-/// eur_per_month * 3 month: signature [(eur,1),(month,-1),(month,1)] cancels to
-/// [(eur,1)]; signature_index hits; emits named Measure(300, eur).
+// eur_per_month * 3 month: signature [(eur,1),(month,-1),(month,1)] cancels to
+// [(eur,1)]; signature_index hits; emits named Measure(300, eur).
 #[test]
 fn q_times_calendar_uses_builtin_calendar_factor() {
     let code = r#"spec monthly_pay
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate: measure
   -> unit eur_per_month: eur/month
 data monthly: 100 eur_per_month
 rule quarterly: monthly * 3 month"#;
-    assert_loads(code);
-    let decimal = eval_decimal(code, "monthly_pay", "quarterly");
-    assert_eq!(
-        decimal,
-        rust_decimal::Decimal::from(300),
-        "expected 300 eur, got {}",
-        decimal
-    );
-    let displayed = eval_str(code, "monthly_pay", "quarterly");
-    assert!(
-        displayed.to_lowercase().contains("eur"),
-        "expected 'eur' in display, got: {}",
-        displayed
-    );
+    let answer = document::evaluate(code, "monthly_pay");
+    document::assert_amount(&answer["quarterly"], "eur", 300, 1);
+    assert_eq!(answer["quarterly"].format(), Some("300 eur"));
 }
 
-/// Inverse of `q_times_calendar_uses_builtin_calendar_factor`:
-/// `300 eur / 100 eur_per_month as month` must plan and evaluate to 3 month.
+// Inverse of `q_times_calendar_uses_builtin_calendar_factor`:
+// `300 eur / 100 eur_per_month as month` must plan and evaluate to 3 month.
 #[test]
 fn q_divide_rate_yields_months() {
     let code = r#"spec runway_inverse
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate_type: measure
@@ -601,52 +390,40 @@ data rate_type: measure
 data balance: 300 eur
 data burn: 100 eur_per_month
 rule month: (balance / burn) as month"#;
-    assert_loads(code);
-    let decimal = eval_decimal(code, "runway_inverse", "month");
-    assert_eq!(
-        decimal,
-        rust_decimal::Decimal::from(3),
-        "expected 3 month runway, got {}",
-        decimal
-    );
+    let answer = document::evaluate(code, "runway_inverse");
+    document::assert_amount(&answer["month"], "month", 3, 1);
 }
 
-/// eur_per_month * 1 year: magnitude is direct product (100 * 1 = 100) with
-/// signature [(eur,1),(month,-1),(year,1)] — no pre-canonicalization.
-/// Casting `as eur` uses signature_factor: month factor 1, year factor 12,
-/// result = 100 * 12 = 1200 eur.
+// eur_per_month * 1 year: magnitude is direct product (100 * 1 = 100) with
+// signature [(eur,1),(month,-1),(year,1)] — no pre-canonicalization.
+// Casting `as eur` uses signature_factor: month factor 1, year factor 12,
+// result = 100 * 12 = 1200 eur.
 #[test]
 fn q_times_calendar_mismatched_unit_keeps_operand_magnitudes() {
     let code = r#"spec annual_pay
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate: measure
   -> unit eur_per_month: eur/month
 data monthly: 100 eur_per_month
 rule annual: (monthly * 1 year)"#;
-    assert_loads(code);
-    let decimal = eval_decimal(code, "annual_pay", "annual");
-    assert_eq!(
-        decimal,
-        rust_decimal::Decimal::from(1200),
-        "expected 1200 eur (100 * 12 month in a year), got {}",
-        decimal
-    );
+    let answer = document::evaluate(code, "annual_pay");
+    document::assert_amount(&answer["annual"], "eur", 1200, 1);
 }
 
 // ---------------------------------------------------------------------------
 // Validation: calendar unit name collision
 // ---------------------------------------------------------------------------
 
-/// Declaring a measure unit named after a calendar unit must be rejected at
-/// plan time (it would shadow the built-in calendar factor table).
+// Declaring a measure unit named after a calendar unit must be rejected at
+// plan time (it would shadow the built-in calendar factor table).
 #[test]
 fn user_declared_unit_named_after_calendar_unit_is_rejected() {
     let code = r#"spec bad_unit
 data duration: measure
   -> unit month: 1"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     assert!(
         error.to_lowercase().contains("month")
             || error.to_lowercase().contains("calendar")
@@ -656,25 +433,25 @@ data duration: measure
     );
 }
 
-/// Companion to `user_declared_unit_named_after_calendar_unit_is_rejected`:
-/// month must be declared on `uses lemma units`, not per-spec.
+// Companion to `user_declared_unit_named_after_calendar_unit_is_rejected`:
+// month must be declared on `uses lemma std`, not per-spec.
 #[test]
 fn uses_lemma_calendar_stdlib_loads() {
     let code = r#"spec calendar_smoke
-uses lemma units
+uses lemma std
 rule span: 3 month"#;
-    assert_loads(code);
+    document::load_ok(code);
 }
 
 // ---------------------------------------------------------------------------
 // User scenario: burn-rate runway (money / eur_month rate → month)
 // ---------------------------------------------------------------------------
 
-/// Full user-reported spec. Must load and yield 15 month with pinned inputs.
+// Full user-reported spec. Must load and yield 15 month with pinned inputs.
 #[test]
 fn burn_baby_burn_deadline_months() {
     let code = r#"spec burn_baby_burn
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit usd: 1.00
@@ -695,89 +472,81 @@ data revenue: money_flow
 rule deadline: veto "Everything is fine: no deadline"
   unless burn_rate - revenue > 0 eur_month
     then (balance / (burn_rate - revenue)) as month"#;
-    let mut data = IndexMap::new();
-    data.insert("balance".to_string(), "120000 eur".into());
-    data.insert("burn_rate".to_string(), "10000 eur_month".into());
-    data.insert("revenue".to_string(), "2000 eur_month".into());
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("burn_baby_burn must load and plan");
-    let response = engine
-        .evaluate(None, "burn_baby_burn", None, data, None, true)
-        .expect("burn_baby_burn must evaluate");
-    let deadline = response.results.get("deadline").expect("deadline rule");
-    assert!(
-        !deadline.vetoed,
-        "expected deadline value, got veto: {:?}",
-        deadline.veto_reason
-    );
-    let value = deadline
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("deadline value");
-    let decimal = match &value.value {
-        ValueKind::Measure(n) => lemma::ValueKind::Number(n.clone())
-            .as_decimal_magnitude()
-            .expect("deadline magnitude must commit to decimal"),
-        other => panic!("expected measure deadline, got {:?}", other),
+    use lemma_engine::{data, InputValue, Value};
+    let answer = document::load_ok(code)
+        .evaluate(
+            "burn_baby_burn",
+            "2026-03-07",
+            data! {
+                "balance": InputValue::Amount(120000.into(), "eur".into()),
+                "burn_rate": InputValue::Amount(10000.into(), "eur_month".into()),
+                "revenue": InputValue::Amount(2000.into(), "eur_month".into())
+            },
+        )
+        .expect("evaluate deadline");
+    let deadline = &answer["deadline"];
+    assert!(deadline.violations().is_empty());
+    document::assert_amount(deadline, "month", 15, 1);
+    let explanation = deadline.explain().last().expect("deadline explanation");
+    let Some(Value::Amount(months, _)) = explanation.value() else {
+        panic!("expected a measure in the deadline explanation");
     };
-    assert_eq!(
-        decimal,
-        rust_decimal::Decimal::from(15),
-        "120000 eur / 8000 eur_month net burn = 15 month runway"
-    );
+    assert!(Value::Number(months) == rust_decimal::Decimal::from(15));
 }
 
 // ---------------------------------------------------------------------------
 // Validation: singular calendar form required
 // ---------------------------------------------------------------------------
 
-/// Plural calendar unit `months` is unknown after singular-only stdlib.
-/// Singular `month` must still load.
+// Plural calendar unit `months` is unknown after singular-only stdlib.
+// Singular `month` must still load.
 #[test]
 fn plural_calendar_unit_rejected_with_import() {
     let plural_code = r#"spec pl
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate: measure
   -> unit eur_per_month: eur/month
 data r: 10 eur_per_month
 rule x: r * 3 months"#;
-    let mut engine = Engine::new();
-    let result = engine.load([(source(), plural_code.to_string())]);
+    let mut engine = lemma_engine::Engine::new();
+    let result = document::plan_all(&mut engine, plural_code);
     assert!(
         result.is_err(),
         "plural '3 months' must be rejected; stdlib calendar is singular-only"
     );
 
     let singular_code = r#"spec sing
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate: measure
   -> unit eur_per_month: eur/month
 data r: 10 eur_per_month
 rule x: r * 3 month"#;
-    assert_loads(singular_code);
+    document::load_ok(singular_code);
 }
 
 // ---------------------------------------------------------------------------
 // End-to-end: manufacturing spec without as-casts
 // ---------------------------------------------------------------------------
 
-/// The full manufacturing spec with every `as eur` removed from cross-type rules.
-/// Loads, plans, and evaluates. Asserts the magnitude of total_production_cost
-/// and manufacturing_cost_per_ce.
+fn assert_packaging_duration(answer: &lemma_engine::Answer) {
+    let minutes = answer["packaging_duration"]
+        .amount_in("minute")
+        .expect("packaging duration in minutes");
+    assert!(lemma_engine::Value::Number(minutes) == rust_decimal::Decimal::from(20));
+}
+
+// The full manufacturing spec with every `as eur` removed from cross-type rules.
+// Loads, plans, and evaluates. Asserts the magnitude of total_production_cost
+// and manufacturing_cost_per_ce.
 #[test]
 fn manufacturing_spec_full_eval_no_casts() {
     // All cross-type rules removed of `as eur` cast — planning must auto-promote.
     let code = r#"spec manufacturing
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1
@@ -820,34 +589,15 @@ rule total_direct_cost: unpack_and_mix_cost + direct_labor_cost + direct_var_mac
 rule indirect_overhead_cost: (total_direct_cost * indirect_overhead_pct)
 rule total_production_cost: total_direct_cost + indirect_overhead_cost
 rule manufacturing_cost_per_ce: (total_production_cost / batch_size_ce)"#;
-
-    assert_loads(code);
-    // packaging_duration = 100 ce / 5 ce_per_minute = 20 minute (canonical seconds on display)
-    let duration_decimal =
-        eval_measure_in_unit(code, "manufacturing", "packaging_duration", "minute");
-    assert_eq!(
-        duration_decimal,
-        rust_decimal::Decimal::from(20),
-        "packaging_duration must be 20 minute, got {}",
-        duration_decimal
-    );
-    // total_production_cost: 5 + 60 + 10 + 400/60 + 15% overhead = 1127/12 eur exactly
-    let total = eval_decimal(code, "manufacturing", "total_production_cost");
-    let total_times_12 = total * rust_decimal::Decimal::from(12);
-    assert_eq!(
-        total_times_12.round(),
-        rust_decimal::Decimal::from(1127),
-        "total_production_cost must be 1127/12 eur, got {}",
-        total
-    );
-    // manufacturing_cost_per_ce = 1127/12 / 100 = 1127/1200 eur/ce
-    let cost_per_ce = eval_decimal(code, "manufacturing", "manufacturing_cost_per_ce");
-    let cost_times_1200 = cost_per_ce * rust_decimal::Decimal::from(1200);
-    assert_eq!(
-        cost_times_1200.round(),
-        rust_decimal::Decimal::from(1127),
-        "manufacturing_cost_per_ce must be 1127/1200 eur/ce, got {}",
-        cost_per_ce
+    let answer = document::evaluate(code, "manufacturing");
+    assert_packaging_duration(&answer);
+    // Direct costs of 5 + 60 + 10 + 400/60 eur, plus 15 percent overhead.
+    document::assert_amount(&answer["total_production_cost"], "eur", 1127, 12);
+    document::assert_amount(
+        &answer["manufacturing_cost_per_ce"],
+        "eur_per_ce",
+        1127,
+        1200,
     );
 }
 
@@ -855,13 +605,13 @@ rule manufacturing_cost_per_ce: (total_production_cost / batch_size_ce)"#;
 // Serialization round-trip
 // ---------------------------------------------------------------------------
 
-/// Evaluating a rule that produces a compound-signature Measure (not cast),
-/// round-tripping via serialize then deserialize must preserve the magnitude
-/// and the unit display.
+// Evaluating a rule that produces a compound-signature Measure (not cast),
+// round-tripping via serialize then deserialize must preserve the magnitude
+// and the unit display.
 #[test]
 fn value_round_trip_via_evaluator_unit_conversion() {
     let code = r#"spec round_trip
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -869,28 +619,17 @@ data rate: measure
 data fee: 120 eur
 data hrs: 2 hour
 rule hourly: (fee / hrs)"#;
-    assert_loads(code);
-    let original_decimal = eval_decimal(code, "round_trip", "hourly");
-    assert_eq!(
-        original_decimal,
-        rust_decimal::Decimal::from(60),
-        "expected 60 eur_per_hour, got {}",
-        original_decimal
-    );
+    let answer = document::evaluate(code, "round_trip");
+    document::assert_amount(&answer["hourly"], "eur_per_hour", 60, 1);
 }
 
 // ---------------------------------------------------------------------------
-// Pre-existing tests preserved from the original symbolic_unit_arithmetic suite.
-// These test behavior that must continue to work through and after the rewrite.
-// Pattern matches on ValueKind::Measure use the OLD (RationalInteger, String,
-// BaseMeasureVector) shape; they will be updated to (RationalInteger, Vec<(String,i32)>)
-// when the rewrite_measure_value_kind_shape todo lands.
-// ---------------------------------------------------------------------------
+// Packaging duration and throughput
 
 #[test]
 fn ce_divided_by_ce_per_minute_yields_minute() {
     let code = r#"spec packaging
-uses lemma units
+uses lemma std
 data batch_size: measure
   -> unit ce: 1
 data packaging_speed: measure
@@ -898,24 +637,15 @@ data packaging_speed: measure
 data batch_size_ce: 100 ce
 data speed: 5 ce_per_minute
 rule packaging_duration: batch_size_ce / speed"#;
-    let displayed = eval_str(code, "packaging", "packaging_duration");
-    let decimal = eval_measure_in_unit(code, "packaging", "packaging_duration", "minute");
-    assert!(
-        displayed.to_lowercase().contains("second"),
-        "unbound duration displays first written unit, got: {}",
-        displayed
-    );
-    assert_eq!(
-        decimal,
-        rust_decimal::Decimal::from(20),
-        "expected 20 minute"
-    );
+    let answer = document::evaluate(code, "packaging");
+    assert_packaging_duration(&answer);
+    assert_eq!(answer["packaging_duration"].format(), Some("1200 second"));
 }
 
 #[test]
 fn ce_per_minute_times_minute_yields_ce_with_correct_magnitude() {
     let code = r#"spec packaging
-uses lemma units
+uses lemma std
 data batch_size: measure
   -> unit ce: 1
 data packaging_speed: measure
@@ -923,20 +653,15 @@ data packaging_speed: measure
 data speed: 2 ce_per_minute
 data shift: 60 minute
 rule throughput: speed * shift"#;
-    let displayed = eval_str(code, "packaging", "throughput");
-    let decimal = eval_decimal(code, "packaging", "throughput");
-    assert!(
-        displayed.to_lowercase().contains("ce"),
-        "expected 'ce' in display, got: {}",
-        displayed
-    );
-    assert_eq!(decimal, rust_decimal::Decimal::from(120), "expected 120");
+    let answer = document::evaluate(code, "packaging");
+    document::assert_amount(&answer["throughput"], "ce", 120, 1);
+    assert_eq!(answer["throughput"].format(), Some("120 ce"));
 }
 
 #[test]
 fn ce_per_minute_times_hour_requires_as_cast() {
     let code = r#"spec packaging
-uses lemma units
+uses lemma std
 data batch_size: measure
   -> unit ce: 1
 data packaging_speed: measure
@@ -944,20 +669,15 @@ data packaging_speed: measure
 data speed: 2 ce_per_minute
 data shift: 1 hour
 rule throughput: (speed * shift) as ce"#;
-    let displayed = eval_str(code, "packaging", "throughput");
-    let decimal = eval_decimal(code, "packaging", "throughput");
-    assert!(
-        displayed.to_lowercase().contains("ce"),
-        "expected 'ce' in display, got: {}",
-        displayed
-    );
-    assert_eq!(decimal, rust_decimal::Decimal::from(120), "expected 120");
+    let answer = document::evaluate(code, "packaging");
+    document::assert_amount(&answer["throughput"], "ce", 120, 1);
+    assert_eq!(answer["throughput"].format(), Some("120 ce"));
 }
 
 #[test]
 fn manufacturing_packaging_duration_and_labor_cost() {
     let code = r#"spec manufacturing
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1.00
 data rate: measure
@@ -972,20 +692,9 @@ data packaging_speed: 5 ce_per_minute
 data labor_rate_hr: 60 eur_per_hour
 rule packaging_duration: batch_size_ce / packaging_speed
 rule direct_labor_cost: (labor_rate_hr * packaging_duration)"#;
-    let duration_decimal =
-        eval_measure_in_unit(code, "manufacturing", "packaging_duration", "minute");
-    assert_eq!(
-        duration_decimal,
-        rust_decimal::Decimal::from(20),
-        "expected 20 minute"
-    );
-
-    let cost_decimal = eval_decimal(code, "manufacturing", "direct_labor_cost");
-    assert_eq!(
-        cost_decimal,
-        rust_decimal::Decimal::from(20),
-        "expected 20 eur"
-    );
+    let answer = document::evaluate(code, "manufacturing");
+    assert_packaging_duration(&answer);
+    document::assert_amount(&answer["direct_labor_cost"], "eur", 20, 1);
 }
 
 #[test]
@@ -998,7 +707,7 @@ data force: measure
 data x: 3 meter
 data y: 5 newton
 rule weird: x * y"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     assert!(
         error.to_lowercase().contains("anonymous")
             || error.to_lowercase().contains("dimension")
@@ -1011,7 +720,7 @@ rule weird: x * y"#;
 #[test]
 fn derived_type_without_factor_one_unit_plans_and_runs() {
     let code = r#"spec rates
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1.00
 data rate: measure
@@ -1019,21 +728,21 @@ data rate: measure
 data fee: 10 eur_per_hour
 data minute: 30 minute
 rule charge: (fee * minute)"#;
-    let decimal = eval_decimal(code, "rates", "charge");
-    assert_eq!(decimal, rust_decimal::Decimal::from(5), "expected 5 eur");
+    let answer = document::evaluate(code, "rates");
+    document::assert_amount(&answer["charge"], "eur", 5, 1);
 }
 
 // ---------------------------------------------------------------------------
 // `as` binding precedence: detection and error messages
 // ---------------------------------------------------------------------------
 
-/// `balance / burn_rate as month` parses as `balance / (burn_rate as month)`.
-/// burn_rate is money/calendar; month is calendar — incompatible families.
-/// Planning checks the AST as written (no parenthesization reinterpretation).
+// `balance / burn_rate as month` parses as `balance / (burn_rate as month)`.
+// burn_rate is money/calendar; month is calendar — incompatible families.
+// Planning checks the AST as written (no parenthesization reinterpretation).
 #[test]
 fn as_binding_division_rejects_operand_conversion() {
     let code = r#"spec burn
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -1041,7 +750,7 @@ data rate: measure
 data balance: 120000 eur
 data burn_rate: 10000 eur_per_month
 rule runway: balance / burn_rate as month"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     assert!(
         error.contains("Cannot convert") || error.contains("different measure families"),
         "expected conversion error for burn_rate as month, got: {}",
@@ -1054,8 +763,8 @@ rule runway: balance / burn_rate as month"#;
     );
 }
 
-/// Same pattern for multiplication: `fee * shift as eur` where shift is duration
-/// and eur is money. `shift as eur` is incompatible; planning rejects as written.
+// Same pattern for multiplication: `fee * shift as eur` where shift is duration
+// and eur is money. `shift as eur` is incompatible; planning rejects as written.
 #[test]
 fn as_binding_multiplication_rejects_operand_conversion() {
     let code = r#"spec payroll
@@ -1068,7 +777,7 @@ data rate_type: measure
 data fee: 10 eur_per_hour
 data shift: 8 hour
 rule wages: fee * shift as eur"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     assert!(
         error.contains("Cannot convert") || error.contains("different measure families"),
         "expected conversion error for shift as eur, got: {}",
@@ -1081,12 +790,12 @@ rule wages: fee * shift as eur"#;
     );
 }
 
-/// Compound operand: `balance / (burn_rate - revenue) as month`.
-/// The suggestion label must expand the arithmetic sub-expression, not produce `<expr>`.
+// Compound operand: `balance / (burn_rate - revenue) as month`.
+// The suggestion label must expand the arithmetic sub-expression, not produce `<expr>`.
 #[test]
 fn as_binding_compound_operand_suggestion_is_readable() {
     let code = r#"spec burn
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -1095,7 +804,7 @@ data balance: 120000 eur
 data burn_rate: 10000 eur_per_month
 data revenue: 2000 eur_per_month
 rule runway: balance / (burn_rate - revenue) as month"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     assert!(
         !error.contains("<expr>") && !error.contains("<measure>"),
         "expected readable operand labels in error, got: {}",
@@ -1108,32 +817,32 @@ rule runway: balance / (burn_rate - revenue) as month"#;
     );
 }
 
-/// `speed * time as hour`: time and hour are same-family (duration).
-/// The operand conversion is valid, so this must succeed as `speed * (time as hour)`.
+// `speed * time as hour`: time and hour are same-family (duration).
+// The operand conversion is valid, so this must succeed as `speed * (time as hour)`.
 #[test]
 fn as_binding_valid_operand_conversion_succeeds() {
     let code = r#"spec motion
-uses lemma units
+uses lemma std
 data speed_val: 10 meter_per_second
 data duration: 2 hour
 rule distance: speed_val * duration as second"#;
-    assert_loads(code);
+    document::load_ok(code);
 }
 
-/// `mass / time as gram`: gram is mass; time is duration. gram doesn't match time,
-/// and doesn't match mass/time either. Must produce the standard conversion error,
-/// not a parenthesization suggestion.
+// `mass / time as gram`: gram is mass; time is duration. gram doesn't match time,
+// and doesn't match mass/time either. Must produce the standard conversion error,
+// not a parenthesization suggestion.
 #[test]
 fn as_binding_neither_interpretation_valid_emits_standard_error() {
     let code = r#"spec bad
-uses lemma units
+uses lemma std
 data mass_type: measure
   -> unit kilogram: 1
   -> unit gram: 0.001
 data m: 5 kilogram
 data t: 2 second
 rule weird: m / t as gram"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     assert!(
         !error.contains("Write '("),
         "must not suggest parenthesization when neither interpretation is valid, got: {}",
@@ -1141,18 +850,18 @@ rule weird: m / t as gram"#;
     );
 }
 
-/// `mass * acceleration as newton`: acceleration is not same-family as force.
-/// Planning rejects the operand conversion as written (no parentheses reinterpretation).
+// `mass * acceleration as newton`: acceleration is not same-family as force.
+// Planning rejects the operand conversion as written (no parentheses reinterpretation).
 #[test]
 fn as_binding_compound_unit_newton_rejects_operand_conversion() {
     let code = r#"spec mechanics
-uses lemma units
+uses lemma std
 data acceleration_type: measure
   -> unit mps2: meter/second^2
 data m: 10 kilogram
 data a: 5 mps2
 rule f: m * a as newton"#;
-    let error = load_expect_error(code);
+    let error = document::load_err(code);
     assert!(
         error.contains("Cannot convert") || error.contains("different measure families"),
         "expected conversion error for a as newton, got: {}",
@@ -1165,31 +874,27 @@ rule f: m * a as newton"#;
     );
 }
 
-/// `(mass * acceleration) as newton` with explicit parentheses must succeed.
-/// Uses stdlib `newton` (no local redeclaration) plus local `mps2`.
+// `(mass * acceleration) as newton` with explicit parentheses must succeed.
+// Uses stdlib `newton` (no local redeclaration) plus local `mps2`.
 #[test]
 fn as_binding_compound_unit_newton_explicit_parentheses_succeeds() {
     let code = r#"spec mechanics
-uses lemma units
+uses lemma std
 data acceleration_type: measure
   -> unit mps2: meter/second^2
 data m: 10 kilogram
 data a: 5 mps2
 rule f: (m * a) as newton"#;
-    let decimal = eval_decimal(code, "mechanics", "f");
-    assert_eq!(
-        decimal,
-        rust_decimal::Decimal::from(50),
-        "10 kg * 5 m/s^2 = 50 newton"
-    );
+    let answer = document::evaluate(code, "mechanics");
+    document::assert_amount(&answer["f"], "newton", 50, 1);
 }
 
-/// `(balance / burn_rate) as month` with explicit parentheses must succeed and
-/// produce the correct number of month.
+// `(balance / burn_rate) as month` with explicit parentheses must succeed and
+// produce the correct number of month.
 #[test]
 fn as_binding_explicit_parentheses_succeeds() {
     let code = r#"spec burn
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data rate: measure
@@ -1197,12 +902,8 @@ data rate: measure
 data balance: 120000 eur
 data burn_rate: 10000 eur_per_month
 rule runway: (balance / burn_rate) as month"#;
-    let decimal = eval_decimal(code, "burn", "runway");
-    assert_eq!(
-        decimal,
-        rust_decimal::Decimal::from(12),
-        "expected 12 month"
-    );
+    let answer = document::evaluate(code, "burn");
+    document::assert_amount(&answer["runway"], "month", 12, 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -1224,7 +925,7 @@ fn anonymous_measure_addition_rejected_at_planning() {
         "{}rule result: ((10 meter * 2 meter) + (5 meter * 4 meter)) / 2 meter",
         length_elapsed_prelude()
     );
-    let err = load_expect_error(&code);
+    let err = document::load_err(&code);
     assert!(
         err.to_lowercase().contains("anonymous")
             || err.to_lowercase().contains("cannot add")
@@ -1239,7 +940,7 @@ fn anonymous_measure_subtraction_rejected_at_planning() {
         "{}rule result: ((10 meter * 2 meter) - (5 meter * 4 meter)) / 2 meter",
         length_elapsed_prelude()
     );
-    let err = load_expect_error(&code);
+    let err = document::load_err(&code);
     assert!(
         err.to_lowercase().contains("anonymous")
             || err.to_lowercase().contains("cannot subtract")
@@ -1254,7 +955,7 @@ fn anonymous_measure_comparison_rejected_at_planning() {
         "{}rule result: (10 meter * 2 meter) > (5 meter * 4 meter)",
         length_elapsed_prelude()
     );
-    let err = load_expect_error(&code);
+    let err = document::load_err(&code);
     assert!(
         err.to_lowercase().contains("anonymous") || err.to_lowercase().contains("cannot compare"),
         "unnamed (meter*meter) > (meter*meter) must fail planning, got: {err}"
@@ -1267,7 +968,7 @@ fn anonymous_measure_range_endpoint_rejected_at_planning() {
         "{}rule result: (10 meter * 2 meter)...(5 meter * 4 meter)",
         length_elapsed_prelude()
     );
-    let err = load_expect_error(&code);
+    let err = document::load_err(&code);
     assert!(
         err.to_lowercase().contains("anonymous")
             || err.to_lowercase().contains("range")
@@ -1282,7 +983,7 @@ fn anonymous_measure_unary_math_rejected_at_planning() {
         "{}rule result: abs(10 meter * 2 meter) / 2 meter",
         length_elapsed_prelude()
     );
-    let err = load_expect_error(&code);
+    let err = document::load_err(&code);
     assert!(
         err.to_lowercase().contains("anonymous")
             || err.to_lowercase().contains("cannot")
@@ -1297,7 +998,7 @@ fn anonymous_measure_as_number_rejected_at_planning() {
         "{}rule result: (10 meter * 2 meter) as number",
         length_elapsed_prelude()
     );
-    let err = load_expect_error(&code);
+    let err = document::load_err(&code);
     assert!(
         err.to_lowercase().contains("anonymous") || err.to_lowercase().contains("as number"),
         "bare 'as number' on unnamed (meter*meter) must fail planning, got: {err}"
@@ -1313,12 +1014,8 @@ data elapsed_val: 5 second
 rule result: (dist * factor) / elapsed_val",
         length_elapsed_prelude()
     );
-    let decimal = eval_measure_in_unit(&code, "t", "result", "meter");
-    assert_eq!(
-        decimal,
-        rust_decimal::Decimal::from(40),
-        "(100 meter * 2 second) / 5 second must cancel to 40 meter"
-    );
+    let answer = document::evaluate(&code, "t");
+    document::assert_amount(&answer["result"], "meter", 40, 1);
 }
 
 #[test]
@@ -1333,10 +1030,6 @@ data mps: measure
 data dist: 100 meter
 data elapsed_val: 20 second
 rule result: (dist / elapsed_val) as mps"#;
-    let decimal = eval_measure_in_unit(code, "t", "result", "mps");
-    assert_eq!(
-        decimal,
-        rust_decimal::Decimal::from(5),
-        "(100 meter / 20 second) as mps must be 5 mps"
-    );
+    let answer = document::evaluate(code, "t");
+    document::assert_amount(&answer["result"], "mps", 5, 1);
 }

@@ -1,7 +1,9 @@
 //! Exact ASCII explanation trees for lists_explain (from coffee_order_lists).
 
-use indexmap::IndexMap;
-use lemma::{format_explanation, DateTimeValue, Engine, EvaluateDataValue, SourceType};
+#[path = "support/explain.rs"]
+mod fixture;
+
+use lemma_engine::{data, Outcome};
 
 const SPEC: &str = include_str!("fixtures/explain/lists_explain.lemma");
 const CENSUS: &str = include_str!("fixtures/explain/lists_census.lemma");
@@ -9,39 +11,18 @@ const EMPTY_AVG: &str = include_str!("fixtures/explain/lists_empty_avg.lemma");
 const WITH_AVG: &str = include_str!("fixtures/explain/lists_with_avg.lemma");
 const CATALOG_KEY: &str = include_str!("fixtures/explain/lists_catalog_key.lemma");
 
-fn explain_spec(spec: &str, target: &str, rule: &str) -> lemma::Explanation {
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, spec.to_string())])
-        .expect("spec must load");
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            target,
-            Some(&now),
-            IndexMap::<String, EvaluateDataValue>::new(),
-            Some(&[rule.to_string()]),
-            true,
-        )
-        .expect("eval must succeed");
-    response
-        .results
-        .get(rule)
-        .expect("rule")
-        .explanation
-        .clone()
-        .expect("explanation")
+fn explain_spec(source: &str, spec: &str, rule: &str) -> Outcome {
+    fixture::evaluate(source, spec, rule, data! {}, "2026")
 }
 
-fn explain(rule: &str) -> lemma::Explanation {
+fn explain(rule: &str) -> Outcome {
     explain_spec(SPEC, "coffee_order", rule)
 }
 
 #[test]
 fn selected_price_ascii() {
     assert_eq!(
-        format_explanation(&explain("selected_price")),
+        explain("selected_price").explain().to_string(),
         include_str!("fixtures/explain/lists_selected_price.ascii.txt")
     );
 }
@@ -49,7 +30,7 @@ fn selected_price_ascii() {
 #[test]
 fn total_ascii() {
     assert_eq!(
-        format_explanation(&explain("total")),
+        explain("total").explain().to_string(),
         include_str!("fixtures/explain/lists_total.ascii.txt")
     );
 }
@@ -57,7 +38,7 @@ fn total_ascii() {
 #[test]
 fn any_large_ascii() {
     assert_eq!(
-        format_explanation(&explain("any_large")),
+        explain("any_large").explain().to_string(),
         include_str!("fixtures/explain/lists_any_large.ascii.txt")
     );
 }
@@ -65,7 +46,7 @@ fn any_large_ascii() {
 #[test]
 fn large_where_ascii() {
     assert_eq!(
-        format_explanation(&explain("large")),
+        explain("large").explain().to_string(),
         include_str!("fixtures/explain/lists_large_where.ascii.txt")
     );
 }
@@ -73,7 +54,9 @@ fn large_where_ascii() {
 #[test]
 fn census_where_rules_ascii() {
     assert_eq!(
-        format_explanation(&explain_spec(CENSUS, "household", "selected")),
+        explain_spec(CENSUS, "household", "selected")
+            .explain()
+            .to_string(),
         include_str!("fixtures/explain/lists_census.ascii.txt")
     );
 }
@@ -81,7 +64,9 @@ fn census_where_rules_ascii() {
 #[test]
 fn empty_avg_ascii() {
     assert_eq!(
-        format_explanation(&explain_spec(EMPTY_AVG, "scores", "average")),
+        explain_spec(EMPTY_AVG, "scores", "average")
+            .explain()
+            .to_string(),
         include_str!("fixtures/explain/lists_empty_avg.ascii.txt")
     );
 }
@@ -89,7 +74,9 @@ fn empty_avg_ascii() {
 #[test]
 fn with_then_avg_ascii() {
     assert_eq!(
-        format_explanation(&explain_spec(WITH_AVG, "scores", "average")),
+        explain_spec(WITH_AVG, "scores", "average")
+            .explain()
+            .to_string(),
         include_str!("fixtures/explain/lists_with_avg.ascii.txt")
     );
 }
@@ -97,24 +84,34 @@ fn with_then_avg_ascii() {
 #[test]
 fn total_json_is_list_command_sum() {
     let explanation = explain("total");
-    let json = serde_json::to_value(&explanation).expect("serialize");
-    let child = &json["children"][0];
-    assert_eq!(child["type"], "list_command");
+    let json = serde_json::to_value(explanation.explain()).expect("serialize");
+    let child = json["steps"].as_array().unwrap().last().unwrap();
     assert_eq!(child["expression"], "menu -> sum price");
-    assert_eq!(child["stage"], "sum price");
     assert_eq!(child["op"], "sum");
+    assert_eq!(
+        child["pipeline"],
+        serde_json::json!({
+            "input":"menu", "commands":[{"op":"sum","stage":"sum price"}]
+        })
+    );
 }
 
 #[test]
 fn catalog_key_json_is_list_command_key() {
     let explanation = explain_spec(CATALOG_KEY, "catalog", "items");
-    let json = serde_json::to_value(&explanation).expect("serialize");
-    let with = &json["children"][0];
-    assert_eq!(with["type"], "list_command");
-    assert_eq!(with["op"], "with");
-    let key = &with["operands"][0];
-    assert_eq!(key["type"], "list_command");
-    assert_eq!(key["expression"], "row list -> key name");
-    assert_eq!(key["stage"], "key name");
+    let json = serde_json::to_value(explanation.explain()).expect("serialize");
+    let root = json["steps"].as_array().unwrap().last().unwrap();
+    let pipeline = &root["pipeline"];
+    assert_eq!(pipeline["input"], "row list");
+    let [key, with] = pipeline["commands"].as_array().unwrap().as_slice() else {
+        panic!("expected key and with")
+    };
     assert_eq!(key["op"], "key");
+    assert_eq!(key["stage"], "key name");
+    assert_eq!(with["op"], "with");
+    assert_eq!(with["stage"], r#"with name: "Ada", score: 10"#);
+    assert_eq!(
+        root["expression"],
+        r#"row list -> key name -> with name: "Ada", score: 10"#
+    );
 }

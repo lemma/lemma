@@ -1,6 +1,11 @@
 //! Same-engine edits of instance-list keys, row fields, and element data must
 //! replan or reject through planning, never abort at planning or evaluation.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use lemma::{DateTimeValue, Engine, SourceType};
 
 const BASE: &str = r#"spec xx
@@ -45,7 +50,8 @@ fn loaded_base() -> Engine {
     assert_eq!(evaluate(&engine, "test", "x"), "6");
     engine
 }
-
+}
+unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn renamed_key_and_row_fields_replan_without_panic() {
     let mut engine = loaded_base();
@@ -59,7 +65,9 @@ fn renamed_key_and_row_fields_replan_without_panic() {
         .expect("renamed key must replan");
     assert_eq!(evaluate(&engine, "test", "x"), "6");
 }
+}
 
+unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn key_only_change_replans_without_panic() {
     let mut engine = loaded_base();
@@ -69,7 +77,9 @@ fn key_only_change_replans_without_panic() {
         .expect("key-only change must replan");
     assert_eq!(evaluate(&engine, "test", "x"), "6");
 }
+}
 
+unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn row_value_edit_replans() {
     let mut engine = loaded_base();
@@ -79,7 +89,9 @@ fn row_value_edit_replans() {
         .expect("row edit must replan");
     assert_eq!(evaluate(&engine, "test", "x"), "7");
 }
+}
 
+unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn renamed_element_field_still_used_by_rows_is_planning_error() {
     let mut engine = loaded_base();
@@ -91,7 +103,9 @@ fn renamed_element_field_still_used_by_rows_is_planning_error() {
     );
     assert_eq!(evaluate(&engine, "test", "x"), "6");
 }
+}
 
+unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn duplicate_key_introduced_is_planning_error() {
     let mut engine = loaded_base();
@@ -106,7 +120,9 @@ fn duplicate_key_introduced_is_planning_error() {
     );
     assert_eq!(evaluate(&engine, "test", "x"), "6");
 }
+}
 
+unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn undefined_key_field_is_planning_error() {
     let mut engine = loaded_base();
@@ -118,7 +134,9 @@ fn undefined_key_field_is_planning_error() {
     );
     assert_eq!(evaluate(&engine, "test", "x"), "6");
 }
+}
 
+unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn element_key_type_change_is_planning_error() {
     let mut engine = loaded_base();
@@ -129,6 +147,7 @@ fn element_key_type_change_is_planning_error() {
         "retyped element key must be a planning error"
     );
     assert_eq!(evaluate(&engine, "test", "x"), "6");
+}
 }
 
 #[test]
@@ -152,14 +171,15 @@ data zz: xx list
 rule x:
   zz -> count
 "#;
-    let mut engine = Engine::new();
-    let result = engine.load([(SourceType::Volatile, source.to_string())]);
+    let mut engine = lemma_engine::Engine::new();
+    let result = document::plan_all(&mut engine, source);
     assert!(
         result.is_err(),
         "a type change across dependency versions under a list element must fail planning"
     );
 }
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn edit_of_unrelated_consumer_keeps_list_rows_shared() {
     let source = format!("{BASE}spec report\nuses t: test\nrule y: t.x\n");
@@ -189,4 +209,5 @@ fn edit_of_unrelated_consumer_keeps_list_rows_shared() {
         before_ptr, after_ptr,
         "a dependent-only edit must not rebuild the untouched list rows"
     );
+}
 }

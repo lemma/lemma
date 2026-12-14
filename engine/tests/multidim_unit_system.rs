@@ -5,100 +5,8 @@
 //! demonstrates.  Tests that should succeed use `eval_rule`; tests that must be rejected at
 //! plan time use `expect_plan_error`.
 
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::Engine;
-use rust_decimal::Decimal;
-use std::path::PathBuf;
-use std::sync::Arc;
-
-fn source() -> lemma::SourceType {
-    lemma::SourceType::Path(Arc::new(PathBuf::from("test.lemma")))
-}
-
-fn eval_rule(code: &str, spec_name: &str, rule_name: &str) -> String {
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("Should parse and plan");
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, spec_name, Some(&now), IndexMap::new(), None, false)
-        .expect("Should evaluate");
-    let result = response
-        .results
-        .get(rule_name)
-        .unwrap_or_else(|| panic!("Rule '{}' not found in response", rule_name));
-    if result.vetoed {
-        panic!(
-            "Rule '{}' returned veto: {:?}",
-            rule_name, result.veto_reason
-        );
-    }
-    result.result().expect("result").to_string()
-}
-
-fn eval_rule_measure_unit(code: &str, spec_name: &str, rule_name: &str, unit: &str) -> Decimal {
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("Should parse and plan");
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, spec_name, Some(&now), IndexMap::new(), None, false)
-        .expect("Should evaluate");
-    let result = response
-        .results
-        .get(rule_name)
-        .unwrap_or_else(|| panic!("Rule '{}' not found in response", rule_name));
-    if result.vetoed {
-        panic!(
-            "Rule '{}' returned veto: {:?}",
-            rule_name, result.veto_reason
-        );
-    }
-    let value = result.result.as_ref().expect("rule result value");
-    if let Some(calendar) = &value.calendar {
-        assert_eq!(
-            calendar.unit, unit,
-            "expected calendar unit '{unit}', got '{}'",
-            calendar.unit
-        );
-        return calendar.value;
-    }
-    let measure = value.measure.as_ref().expect("measure map");
-    *measure
-        .get(unit)
-        .unwrap_or_else(|| panic!("measure map missing unit '{unit}'"))
-}
-
-fn expect_plan_error(code: &str, expected_fragment: &str) {
-    let mut engine = Engine::new();
-    let result = engine.load([(source(), code.to_string())]);
-    assert!(
-        result.is_err(),
-        "Expected planning error containing '{}', but loading succeeded",
-        expected_fragment
-    );
-    if !expected_fragment.is_empty() {
-        let errors = result.unwrap_err();
-        let combined = errors
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("; ");
-        assert!(
-            combined.contains(expected_fragment),
-            "Expected error containing '{}', got: {}",
-            expected_fragment,
-            combined
-        );
-    }
-}
-
-// =============================================================================
-// D1: Base measure decomposition — each base measure gets {measure_name: 1}
-// =============================================================================
+#[path = "support/document.rs"]
+pub mod document;
 
 #[test]
 fn d1_base_measure_decomposition_self_cancels() {
@@ -108,8 +16,8 @@ data money: measure -> unit eur: 1.00 -> unit cent: 0.01
 data price1: 10 eur
 data price2: 5 eur
 rule price_ratio: price1 / price2"#;
-    let val = eval_rule(code, "d1", "price_ratio");
-    assert!(val.contains('2'), "Expected 2 (10/5), got: {val}");
+    let val = document::formatted(code, "d1", "price_ratio");
+    assert_eq!(val, "2");
     // The result must be a plain number, not a measure value.
     assert!(
         !val.to_lowercase().contains("eur"),
@@ -125,11 +33,8 @@ data money: measure -> unit eur: 1.00 -> unit cent: 0.01
 data price_cents: 100 cent
 data price_eur: 1 eur
 rule price_ratio: price_cents / price_eur"#;
-    let val = eval_rule(code, "d1b", "price_ratio");
-    assert!(
-        val.contains('1'),
-        "Expected 1.00 (100 cent == 1 eur), got: {val}"
-    );
+    let val = document::formatted(code, "d1b", "price_ratio");
+    assert_eq!(val, "1");
 }
 
 // =============================================================================
@@ -141,17 +46,13 @@ fn d2_velocity_compound_unit_decomposition() {
     // `mps` has decomposition {length:1, duration:-1}.
     // 100 meter / 20 second → anonymous {length:1, duration:-1} → `as mps` → 5 mps.
     let code = r#"spec d2
-uses lemma units
+uses lemma std
 data velocity: measure -> unit mps: meter/second -> unit kmh: kilometer/hour
 data dist: 100 meter
 data secs: 20 second
 rule speed: (dist / secs) as mps"#;
-    let val = eval_rule(code, "d2", "speed");
-    assert!(val.contains('5'), "Expected 5 mps, got: {val}");
-    assert!(
-        val.to_lowercase().contains("mps"),
-        "Result should be in mps, got: {val}"
-    );
+    let val = document::formatted(code, "d2", "speed");
+    assert_eq!(val, "5 mps");
 }
 
 #[test]
@@ -159,15 +60,13 @@ fn d2_velocity_in_kmh_conversion() {
     // 100 meter / 20 second → 5 mps; cast to kmh.
     // 5 m/s × (3600 s/h ÷ 1000 m/km) = 18 km/h exactly.
     let code = r#"spec d2b
-uses lemma units
+uses lemma std
 data velocity: measure -> unit mps: meter/second -> unit kmh: kilometer/hour
 data dist: 100 meter
 data secs: 20 second
 rule speed_kmh: (dist / secs) as kmh"#;
-    assert_eq!(
-        eval_rule_measure_unit(code, "d2b", "speed_kmh", "kmh"),
-        Decimal::from(18)
-    );
+    let answer = document::evaluate(code, "d2b");
+    document::assert_amount(&answer["speed_kmh"], "kmh", 18, 1);
 }
 
 // =============================================================================
@@ -178,9 +77,9 @@ rule speed_kmh: (dist / secs) as kmh"#;
 fn d3_inconsistent_unit_decompositions_rejected() {
     // One unit is `meter/second` (velocity), another is `meter` (length) — inconsistent.
     let code = r#"spec d3
-uses lemma units
+uses lemma std
 data velocity: measure -> unit mps: meter/second -> unit just_meters: meter"#;
-    expect_plan_error(code, "inconsistent");
+    document::expect_plan_error(code, "inconsistent");
 }
 
 // =============================================================================
@@ -195,16 +94,12 @@ fn d4_same_measure_self_reference_rejected() {
     // When the reference is to a unit of the same type, it's "same measure type".
     // Both cases are rejected at plan time.
     let code = r#"spec d4
-uses lemma units
+uses lemma std
 data velocity: measure -> unit mps: velocity/second"#;
-    let mut engine = Engine::new();
-    let result = engine.load([(source(), code.to_string())]);
+    let mut engine = lemma_engine::Engine::new();
+    let result = document::plan_all(&mut engine, code);
     let errors = result.expect_err("self-referential compound unit must fail planning");
-    let combined = errors
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("; ");
+    let combined = errors.to_string();
     assert!(
         combined.contains("Unknown unit")
             || combined.contains("Declare it")
@@ -221,14 +116,14 @@ data velocity: measure -> unit mps: velocity/second"#;
 fn d5_uses_does_not_import_measure_types_for_compound_units() {
     // `uses lb: spec_b` brings `meter` from `spec_b` into scope for compounds.
     // `second` is not defined on either user spec, so planning fails on `second`
-    // (not on `meter`). Contrast d6, which adds `uses lemma units` + typed import.
+    // (not on `meter`). Contrast d6, which adds `uses lemma std` + typed import.
     let code = r#"spec spec_b
 data length: measure -> unit meter: 1
 
 spec spec_a
 uses lb: spec_b
 data velocity: measure -> unit mps: meter/second"#;
-    expect_plan_error(code, "second");
+    document::expect_plan_error(code, "second");
 }
 
 // =============================================================================
@@ -243,15 +138,15 @@ fn d6_uses_and_qualified_parent_makes_type_available_for_compound_units() {
 data length: measure -> unit metre: 1
 
 spec spec_a
-uses lemma units
+uses lemma std
 uses spec_b
 data length: spec_b.length
 data velocity: measure -> unit mps: metre/second
 data dist: 100 metre
 data secs: 20 second
 rule speed: (dist / secs) as mps"#;
-    let val = eval_rule(code, "spec_a", "speed");
-    assert!(val.contains('5'), "Expected 5 mps, got: {val}");
+    let val = document::formatted(code, "spec_a", "speed");
+    assert_eq!(val, "5 mps");
 }
 
 // =============================================================================
@@ -260,31 +155,24 @@ rule speed: (dist / secs) as mps"#;
 
 #[test]
 fn d7_cross_library_same_named_measure_resolves_speed_literal() {
-    // Two `length` types from different specs, both extending `units.length`: `spec_a`
+    // Two `length` types from different specs, both extending `std.length`: `spec_a`
     // defines its own `length` and imports `velocity` from `spec_b`. Anonymous `dist / secs` must still cast to
     // the imported `mps` unit; planning and evaluation complete without error.
     let code = r#"spec spec_b
-uses lemma units
-data length: units.length
+uses lemma std
+data length: std.length
 data velocity: measure -> unit mps: meter/second
 
 spec spec_a
-uses lemma units
-data length: units.length
+uses lemma std
+data length: std.length
 uses spec_b_ref: spec_b
 data velocity: spec_b_ref.velocity
 data dist: 100 meter
 data secs: 20 second
 rule speed: (dist / secs) as mps"#;
-    let val = eval_rule(code, "spec_a", "speed");
-    assert!(
-        val.contains('5'),
-        "Expected speed near 5 mps for 100 meter / 20 second, got: {val}"
-    );
-    assert!(
-        val.to_lowercase().contains("mps"),
-        "Result should be in mps, got: {val}"
-    );
+    let val = document::formatted(code, "spec_a", "speed");
+    assert_eq!(val, "5 mps");
 }
 
 // =============================================================================
@@ -300,7 +188,7 @@ fn d8_compound_unit_with_numeric_prefix() {
     //            unit standard 28.50 eur/hour   (factor = 28.50/3600)
     // 40 hour * standard rate = 40 * 3600 s * (28.50/3600 eur/s) = 40 * 28.50 = 1140 eur.
     let code = r#"spec d8
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1.00
 data wage_rate: measure
   -> unit eur_per_second: eur/second
@@ -308,8 +196,8 @@ data wage_rate: measure
 data hours_worked: 40 hour
 data rate: 1 standard
 rule total: (rate * hours_worked)"#;
-    let val = eval_rule(code, "d8", "total");
-    assert!(val.contains("1140"), "Expected 1140 eur, got: {val}");
+    let val = document::formatted(code, "d8", "total");
+    assert_eq!(val, "1140 eur");
 }
 
 // =============================================================================
@@ -322,11 +210,8 @@ fn d9_measure_without_factor_one_unit_accepted() {
 data length: measure -> unit kilometer: 1000 -> unit mile: 1609
 data dist: 5 kilometer
 rule miles: dist as mile"#;
-    let miles = eval_rule_measure_unit(code, "d9", "miles", "mile");
-    assert!(
-        miles > Decimal::from(3) && miles < Decimal::from(4),
-        "5 km ≈ 3.1 mile, got: {miles}"
-    );
+    let answer = document::evaluate(code, "d9");
+    document::assert_amount(&answer["miles"], "mile", 5000, 1609);
 }
 
 // =============================================================================
@@ -338,95 +223,71 @@ fn d10_calendar_unit_cross_axis_arithmetic_at_rule_boundary() {
     // `sales / month` where `sales` is a money measure produces an anonymous intermediate
     // {money:1, calendar:-1}. At the rule boundary this is rejected as anonymous.
     let code = r#"spec d10
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1.00
 data sales: 1200 eur
 rule rate: sales / 1 month"#;
-    expect_plan_error(code, "anonymous intermediate");
+    document::expect_plan_error(code, "anonymous intermediate");
 }
 
 #[test]
 fn d10_calendar_unit_in_derived_measure_definition_allowed() {
     let code = r#"spec d10b
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1.00
 data monthly_rate: measure
   -> unit eur_per_month: eur/month
 data sales: 1200 eur
 data month: 1 month
 rule rate: (sales / month)"#;
-    let val = eval_rule(code, "d10b", "rate");
-    assert!(
-        val.contains("1200") && val.to_lowercase().contains("eur_per_month"),
-        "Expected 1200 eur_per_month, got: {val}"
-    );
+    let val = document::formatted(code, "d10b", "rate");
+    assert_eq!(val, "1200 eur_per_month");
 }
 
-/// Inline calendar literal `1 month` with a declared rate type must promote like d10b.
+// Inline calendar literal `1 month` with a declared rate type must promote like d10b.
 #[test]
 fn d10_calendar_literal_inline_with_rate_type_promotes() {
     let code = r#"spec d10_inline
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1.00
 data monthly_rate: measure
   -> unit eur_per_month: eur/month
 data sales: 1200 eur
 rule rate: sales / 1 month"#;
-    let val = eval_rule(code, "d10_inline", "rate");
-    assert!(
-        val.contains("1200") && val.to_lowercase().contains("eur_per_month"),
-        "Expected 1200 eur_per_month, got: {val}"
-    );
+    let val = document::formatted(code, "d10_inline", "rate");
+    assert_eq!(val, "1200 eur_per_month");
 }
 
 #[test]
 fn d10_exact_duration_compound_cast_allowed() {
     let code = r#"spec d10c
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1.00
 data per_second_rate: measure
   -> unit eur_per_second: eur/second
 data sales: 1200 eur
 data second: 1 second
 rule rate: (sales / second)"#;
-    let val = eval_rule(code, "d10c", "rate");
-    assert!(
-        val.contains("1200") && val.to_lowercase().contains("eur_per_second"),
-        "Expected 1200 eur_per_second, got: {val}"
-    );
+    let val = document::formatted(code, "d10c", "rate");
+    assert_eq!(val, "1200 eur_per_second");
 }
 
-/// Inverse of `d10_calendar_unit_in_derived_measure_definition_allowed`:
-/// balance / monthly burn rate → month of runway (not eur/month).
-/// Fails until calendar measure trait + `uses lemma units` exist.
+// Inverse of `d10_calendar_unit_in_derived_measure_definition_allowed`:
+// balance / monthly burn rate → month of runway (not eur/month).
+// Fails until calendar measure trait + `uses lemma std` exist.
 #[test]
 fn d10_runway_balance_over_monthly_rate_as_month() {
     let code = r#"spec d10_runway
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1.00
 data money_flow: measure
   -> unit eur_month: eur/month
 data balance: 120000 eur
 data burn_rate: 8000 eur_month
 rule runway_months: (balance / burn_rate) as month"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("runway spec must load and plan");
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "d10_runway", Some(&now), IndexMap::new(), None, false)
-        .expect("runway spec must evaluate");
-    let display = response
-        .results
-        .get("runway_months")
-        .expect("runway_months rule")
-        .result()
-        .expect("result")
-        .to_string();
-    assert!(
-        display.contains("15"),
-        "120000 eur / 8000 eur_month = 15 month runway, got: {display}"
+    assert_eq!(
+        document::formatted(code, "d10_runway", "runway_months"),
+        "15 month"
     );
 }
 
@@ -437,14 +298,12 @@ rule runway_months: (balance / burn_rate) as month"#;
 #[test]
 fn d11_calendar_duration_in_date_arithmetic() {
     let code = r#"spec d11
-uses lemma units
+uses lemma std
 data d1: 3 month
 data d2: 9 month
 rule total: d1 + d2"#;
-    assert_eq!(
-        eval_rule_measure_unit(code, "d11", "total", "month"),
-        Decimal::from(12)
-    );
+    let answer = document::evaluate(code, "d11");
+    document::assert_amount(&answer["total"], "month", 12, 1);
 }
 
 // =============================================================================
@@ -456,13 +315,13 @@ fn d12_duration_keyword_in_compound_unit() {
     // `hour` in a compound unit expression resolves to the built-in Duration dimension.
     // This is the basic mechanism that makes velocity `meter/second` work.
     let code = r#"spec d12
-uses lemma units
+uses lemma std
 data velocity: measure -> unit mps: meter/second
 data dist: 200 meter
 data secs: 40 second
 rule speed: (dist / secs) as mps"#;
-    let val = eval_rule(code, "d12", "speed");
-    assert!(val.contains('5'), "Expected 5 mps, got: {val}");
+    let val = document::formatted(code, "d12", "speed");
+    assert_eq!(val, "5 mps");
 }
 
 // =============================================================================
@@ -472,18 +331,15 @@ rule speed: (dist / secs) as mps"#;
 #[test]
 fn integration_velocity_basic() {
     let code = r#"spec phys
-uses lemma units
+uses lemma std
 data velocity: measure -> unit mps: meter/second -> unit kmh: kilometer/hour
 data dist: 1000 meter
 data elapsed: 200 second
 rule speed_mps: (dist / elapsed) as mps
 rule speed_kmh: (dist / elapsed) as kmh"#;
-    let mps = eval_rule(code, "phys", "speed_mps");
-    assert!(mps.contains('5'), "Expected 5 mps, got: {mps}");
-    assert_eq!(
-        eval_rule_measure_unit(code, "phys", "speed_kmh", "kmh"),
-        Decimal::from(18)
-    );
+    let answer = document::evaluate(code, "phys");
+    document::assert_amount(&answer["speed_kmh"], "kmh", 18, 1);
+    assert_eq!(answer["speed_mps"].format(), Some("5 mps"));
 }
 
 // =============================================================================
@@ -493,7 +349,7 @@ rule speed_kmh: (dist / elapsed) as kmh"#;
 #[test]
 fn integration_wage_rate() {
     let code = r#"spec wage
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1.00 -> unit cent: 0.01
 data wage_rate: measure
   -> unit eur_per_second: eur/second
@@ -501,9 +357,9 @@ data wage_rate: measure
 data hour: 8 hour
 data rate: 85 eur_per_hour
 rule total: (rate * hour)"#;
-    let val = eval_rule(code, "wage", "total");
+    let val = document::formatted(code, "wage", "total");
     // 85 eur/hour × 8 hour = 680 eur
-    assert!(val.contains("680"), "Expected 680 eur, got: {val}");
+    assert_eq!(val, "680 eur");
 }
 
 // =============================================================================
@@ -512,43 +368,37 @@ rule total: (rate * hour)"#;
 
 #[test]
 fn integration_velocity_compound_at_rule_boundary_promotes_to_stdlib() {
-    // `dist / time` matches units.velocity (meter/second).
+    // `dist / time` matches std.velocity (meter/second).
     let code = r#"spec phys
-uses lemma units
+uses lemma std
 data dist: 100 meter
 data elapsed: 20 second
 rule speed: dist / elapsed"#;
-    let val = eval_rule(code, "phys", "speed");
-    assert!(
-        val.contains('5') && val.to_lowercase().contains("meter_per_second"),
-        "expected 5 meter_per_second via units.velocity, got: {val}"
-    );
+    let val = document::formatted(code, "phys", "speed");
+    assert_eq!(val, "5 meter_per_second");
 }
 
 #[test]
 fn integration_as_number_on_velocity_compound() {
     // Named velocity strips via unit then number.
     let code = r#"spec phys
-uses lemma units
+uses lemma std
 data dist: 100 meter
 data elapsed: 20 second
 rule speed: (dist / elapsed) as meter_per_second as number"#;
-    let val = eval_rule(code, "phys", "speed");
-    assert!(
-        val.contains('5'),
-        "expected 5 (stripped velocity), got: {val}"
-    );
+    let val = document::formatted(code, "phys", "speed");
+    assert_eq!(val, "5");
 }
 
 #[test]
 fn integration_anonymous_acceleration_at_rule_boundary_rejected() {
     // meter/second^2 has no stdlib type — still anonymous at the rule boundary.
     let code = r#"spec phys
-uses lemma units
+uses lemma std
 data dist: 100 meter
 data elapsed: 20 second
 rule accel: dist / elapsed / elapsed"#;
-    expect_plan_error(code, "anonymous intermediate");
+    document::expect_plan_error(code, "anonymous intermediate");
 }
 
 // =============================================================================
@@ -563,7 +413,7 @@ data money: measure -> unit eur: 1.00
 data a: 10 eur
 data b: 5 eur
 rule multiplied: a * b"#;
-    expect_plan_error(code, "anonymous intermediate");
+    document::expect_plan_error(code, "anonymous intermediate");
 }
 
 #[test]
@@ -574,8 +424,8 @@ data money: measure -> unit eur: 1.00
 data a: 10 eur
 data b: 5 eur
 rule multiplied: (a as eur as number) * (b as eur as number)"#;
-    let val = eval_rule(code, "t", "multiplied");
-    assert!(val.contains("50"), "Expected 50, got: {val}");
+    let val = document::formatted(code, "t", "multiplied");
+    assert_eq!(val, "50");
 }
 
 // =============================================================================
@@ -589,8 +439,8 @@ data money: measure -> unit eur: 1.00 -> unit cent: 0.01
 data a: 100 eur
 data b: 25 eur
 rule price_ratio: a / b"#;
-    let val = eval_rule(code, "t", "price_ratio");
-    assert!(val.contains('4'), "Expected 4, got: {val}");
+    let val = document::formatted(code, "t", "price_ratio");
+    assert_eq!(val, "4");
     assert!(
         !val.to_lowercase().contains("eur"),
         "Result should be dimensionless number, got: {val}"
@@ -605,12 +455,12 @@ rule price_ratio: a / b"#;
 fn integration_typedef_cast_dimension_mismatch_rejected() {
     // Cross-dimension cast is rejected: velocity cannot be cast to `money`.
     let code = r#"spec phys
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1.00
 data dist: 100 meter
 data elapsed: 20 second
 rule speed_as_eur: (dist / elapsed) as eur"#;
-    expect_plan_error(code, "Cannot convert");
+    document::expect_plan_error(code, "Cannot convert");
 }
 
 // =============================================================================
@@ -623,7 +473,7 @@ fn integration_eur_cubed_without_declared_unit_is_rejected() {
 data money: measure -> unit eur: 1.00
 data a: 3 eur
 rule cube: a ^ 3"#;
-    expect_plan_error(code, "anonymous intermediate");
+    document::expect_plan_error(code, "anonymous intermediate");
 }
 
 #[test]
@@ -632,7 +482,7 @@ fn integration_measure_power_fractional_rejected() {
 data money: measure -> unit eur: 1.00
 data a: 4 eur
 rule frac_pow: a ^ 0.5"#;
-    expect_plan_error(code, "integer literal");
+    document::expect_plan_error(code, "integer literal");
 }
 
 #[test]
@@ -642,14 +492,14 @@ data money: measure -> unit eur: 1.00
 data a: 4 eur
 data exponent: 2
 rule powered: a ^ exponent"#;
-    expect_plan_error(code, "integer literal");
+    document::expect_plan_error(code, "integer literal");
 }
 
 #[test]
 fn power_of_area_over_volume_is_length() {
     let code = r#"spec tile
 
-uses lemma units
+uses lemma std
 
 data width: 3 meter
 data depth: 3 meter
@@ -657,18 +507,18 @@ data thickness: 1 meter
 
 rule edge:
   ((width * depth) ^ 2) / (thickness * thickness * thickness)"#;
-    assert_eq!(eval_rule(code, "tile", "edge"), "81 meter");
+    assert_eq!(document::formatted(code, "tile", "edge"), "81 meter");
 }
 
 #[test]
 fn compound_intermediate_in_modulo_rejected_at_planning() {
     let code = r#"spec t
-uses lemma units
+uses lemma std
 data a: 3 meter
 data b: 3 meter
 data c: 1 meter
 rule bad: ((a * b) mod 2) / c"#;
-    expect_plan_error(code, "modulo");
+    document::expect_plan_error(code, "modulo");
 }
 
 // =============================================================================
@@ -688,7 +538,7 @@ data scaled_mass_type: measure
 data base_mass: 10 kg
 data scale: 2 mass_ratio
 rule result: (base_mass * scale) as scaled_kg"#;
-    eval_rule(code, "units", "result");
+    document::formatted(code, "units", "result");
 }
 
 #[test]
@@ -701,6 +551,6 @@ data ratio_type: measure
 data m: 5 kg
 data r: 3 mass_ratio
 rule scaled: (m * r) as kg"#;
-    let result = eval_rule(code, "units", "scaled");
-    assert!(result.contains("15"), "expected 15, got: {result}");
+    let result = document::formatted(code, "units", "scaled");
+    assert_eq!(result, "15 kg");
 }

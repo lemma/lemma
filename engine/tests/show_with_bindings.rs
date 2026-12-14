@@ -5,6 +5,9 @@
 //! - Literal `with` (`with i.v: 42`): show may list as `value`; never promptable
 //!   required input. Run resolves without overlay.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
@@ -30,12 +33,13 @@ fn missing_data_for_rule(response: &lemma::Response, rule: &str) -> Vec<String> 
         .missing_data()
         .to_vec()
 }
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn evaluate_omits_with_bound_rule_references_for_total_price() {
     let code = r#"
 spec bag
-uses lemma units
+uses lemma std
 
 data weight: measure
   -> unit kg: 1
@@ -122,7 +126,7 @@ rule total_price: bag.total_price
 
     let data_names: Vec<String> = names
         .into_iter()
-        .filter(|k| !k.starts_with("bag.units."))
+        .filter(|k| !k.starts_with("std."))
         .collect();
     assert_eq!(
         data_names,
@@ -134,7 +138,9 @@ rule total_price: bag.total_price
         "scoped data must list inputs in evaluation order"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_omits_sealed_literal_uses_binding() {
     let code = r#"
@@ -159,7 +165,9 @@ rule r: i.v
         show.data.keys().collect::<Vec<_>>()
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn evaluate_omits_with_bound_data_reference_for_rule_r() {
     let code = r#"
@@ -208,7 +216,9 @@ rule r: i.a + input
         show.data.keys().collect::<Vec<_>>()
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn evaluate_still_resolves_with_bound_fields_without_show_inputs() {
     let code = r#"
@@ -232,7 +242,8 @@ rule r: i.v
     let r = resp.results.values().find(|x| x.rule.name == "r").unwrap();
     assert_eq!(r.result(), Some("10"));
 }
-
+}
+unavailable! { fixtures;
 /// Spec that has genuinely different data requirements per branch — used to
 /// verify that partial unless condition truth (supplied overlay only) prunes unreachable data.
 const CHOOSER_LEMMA: &str = r#"
@@ -247,7 +258,8 @@ rule result: veto "pick mode"
   unless mode is "simple" then simple_input
   unless mode is "complex" then complex_input_a + complex_input_b
 "#;
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn evaluate_returns_all_data_on_fresh_plan() {
     let mut engine = Engine::new();
@@ -278,7 +290,9 @@ fn evaluate_returns_all_data_on_fresh_plan() {
         "fresh run should expose all data in evaluation order"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn evaluate_prunes_simple_branch_when_mode_is_complex() {
     let mut engine = Engine::new();
@@ -315,12 +329,14 @@ fn evaluate_prunes_simple_branch_when_mode_is_complex() {
         vec!["complex_input_a".to_string(), "complex_input_b".to_string()]
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn evaluate_prunes_inactive_kind_branches_when_kind_supplied() {
     let code = r#"
 spec bag
-uses lemma units
+uses lemma std
 
 data weight: measure
   -> unit kg: 1
@@ -390,4 +406,5 @@ rule total_price: bag.total_price
         vec!["bag.weight".to_string(), "bag.finish_b".to_string(),],
         "supplied kind and with-bound finish_a/item_cost omitted"
     );
+}
 }

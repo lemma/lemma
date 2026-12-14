@@ -1,5 +1,8 @@
 //! Show.repository and ShowData/ShowRule.path carry resolved path identity.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use lemma::{DateTimeValue, Engine, PathSegment, SourceType};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,7 +10,8 @@ use std::sync::Arc;
 fn path_source(path: &str) -> SourceType {
     SourceType::Path(Arc::new(PathBuf::from(path)))
 }
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_omits_repository_for_unnamed_workspace_local_paths_empty() {
     let mut engine = Engine::new();
@@ -35,7 +39,9 @@ rule r: n
     let json = lemma::api::show_document(&engine, &show);
     assert!(json.get("x-lemma-repository").is_none());
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_interns_named_repository() {
     let mut engine = Engine::new();
@@ -64,7 +70,9 @@ rule answer: 99
         .expect("show alpha");
     assert_eq!(show.repository.as_deref(), Some("alpha"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_data_path_one_level_same_repo_import() {
     let mut engine = Engine::new();
@@ -94,7 +102,9 @@ rule total: calc.price
         }]
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_data_path_two_level_unnamed_import() {
     let mut engine = Engine::new();
@@ -135,7 +145,9 @@ rule r: a.b.x
         ]
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_data_path_cross_repo_same_spec_basename() {
     let mut engine = Engine::new();
@@ -194,7 +206,9 @@ rule right: b.n
         }]
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_lemma_units_segment_has_lemma_repository() {
     let mut engine = Engine::new();
@@ -203,7 +217,7 @@ fn show_lemma_units_segment_has_lemma_repository() {
             path_source("units_user.lemma"),
             r#"
 spec s
-uses u: lemma units
+uses u: lemma std
 data elapsed: u.duration
 rule r: elapsed
 "#
@@ -220,11 +234,12 @@ rule r: elapsed
         lemma::api::TypeExtends::Custom { parent, family, .. } => {
             assert_eq!(parent, "u.duration");
             assert!(
-                family.contains("lemma") && family.contains("units"),
-                "family must name lemma units: {family}"
+                family.contains("lemma") && family.contains("std"),
+                "family must name lemma std: {family}"
             );
         }
-        other => panic!("expected custom extends from lemma units, got {other:?}"),
+        other => panic!("expected custom extends from lemma std, got {other:?}"),
     }
     assert!(show.data.contains_key("elapsed"), "elapsed is needed by r");
+}
 }

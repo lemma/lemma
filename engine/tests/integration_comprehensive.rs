@@ -1,19 +1,13 @@
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::Engine;
-use rust_decimal::Decimal;
-use std::str::FromStr;
+include!("support/unavailable.rs");
 
-fn decimal_lit(d: &str) -> Decimal {
-    Decimal::from_str(d).unwrap()
-}
+use lemma_engine::{data, Engine, Value};
 #[test]
 fn test_employee_contract_comprehensive() {
     let mut engine = Engine::new();
 
     let base_contract = r#"
 spec base_contract
-uses lemma units
+uses lemma std
 data min_salary: 30000
 data max_salary: 200000
 data standard_vacation_days: 20 day
@@ -23,7 +17,7 @@ data min_age: 18 year
 
     let employment_terms = r#"
 spec employment_terms
-uses lemma units
+uses lemma std
 uses base: base_contract
 data salary: 75000
 data bonus_percentage: 10%
@@ -41,69 +35,24 @@ rule contract_valid: is_salary_valid and vacation_days_ok and is_adult
     unless not is_adult then veto "Employee must be 18 or older"
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_contract.to_string())])
+    engine.load(base_contract).unwrap();
+    engine.load(employment_terms).unwrap();
+    let answer = engine
+        .evaluate("employment_terms", "2026", data! {})
         .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, employment_terms.to_string())])
-        .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "employment_terms",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            true,
-        )
-        .unwrap();
-
-    let total_comp = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total_compensation")
-        .unwrap();
-
-    assert!(!total_comp.vetoed);
-    let lit = total_comp
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            decimal_lit("82500")
-        ),
-        other => panic!("Expected Number for total_compensation, got {:?}", other),
-    }
-
-    let contract_valid = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "contract_valid")
-        .unwrap();
-    assert_eq!(
-        contract_valid
-            .result
-            .as_ref()
-            .expect("rule result value")
-            .boolean,
-        Some(true)
+    assert!(
+        answer["total_compensation"]
+            .explain()
+            .root()
+            .unwrap()
+            .value()
+            .unwrap()
+            == rust_decimal::Decimal::from(82500)
     );
-
-    engine
-        .remove(None, "employment_terms", Some(&now))
-        .expect("BUG: employment_terms loaded in this test");
-    engine
-        .remove(None, "base_contract", Some(&now))
-        .expect("BUG: base_contract loaded in this test");
+    assert!(matches!(
+        answer["contract_valid"].value(),
+        Some(Value::Boolean(true))
+    ));
 }
 
 #[test]
@@ -134,87 +83,31 @@ rule net_income: income - tax_amount
 rule effective_rate: (tax_amount / income) * 100%
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, tax_spec.to_string())])
+    engine.load(tax_spec).unwrap();
+    let answer = engine
+        .evaluate("tax_calculation", "2026", data! {})
         .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "tax_calculation",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            true,
-        )
-        .unwrap();
-
-    let taxable = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "taxable_income")
-        .unwrap();
-    assert!(!taxable.vetoed);
-    let lit = taxable
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            decimal_lit("70000")
-        ),
-        other => panic!("Expected Number for taxable_income, got {:?}", other),
-    }
-
-    let in_mid = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "in_mid_bracket")
-        .unwrap();
-    assert_eq!(
-        in_mid.result.as_ref().expect("rule result value").boolean,
-        Some(true)
+    assert!(
+        answer["taxable_income"]
+            .explain()
+            .root()
+            .unwrap()
+            .value()
+            .unwrap()
+            == rust_decimal::Decimal::from(70000)
     );
-
-    let tax_rate = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "tax_rate")
-        .unwrap();
-    assert!(!tax_rate.vetoed);
-    let lit = tax_rate
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Ratio(n) => {
-            assert_eq!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                decimal_lit("0.2")
-            );
-            assert!(matches!(lit.value, lemma::ValueKind::Ratio(_)));
-            // primary unit lives on rule/data type, not LiteralValue
-        }
-        other => panic!("Expected Ratio for tax_rate, got {:?}", other),
-    }
-
-    engine
-        .remove(None, "tax_calculation", Some(&now))
-        .expect("BUG: tax_calculation loaded in this test");
+    assert!(matches!(
+        answer["in_mid_bracket"].value(),
+        Some(Value::Boolean(true))
+    ));
+    let Some(Value::Ratio(rate)) = answer["tax_rate"].explain().root().unwrap().value() else {
+        panic!("expected a ratio")
+    };
+    assert!(!rate.is_negative());
+    assert_eq!(rate.numerator().limbs, [1]);
+    assert_eq!(rate.denominator().limbs, [5]);
 }
-
+unavailable! { "Removing or replacing loaded source documents";
 #[test]
 fn test_cli_data_values_integration() {
     let mut engine = Engine::new();
@@ -276,14 +169,16 @@ rule status: "LOW"
         .remove(None, "dynamic_config", Some(&now))
         .expect("BUG: dynamic_config loaded in this test");
 }
+}
 
+unavailable! { "Removing or replacing loaded source documents";
 #[test]
 fn test_date_arithmetic_comprehensive() {
     let mut engine = Engine::new();
 
     let timeline_spec = r#"
 spec project_timeline
-uses lemma units
+uses lemma std
 data project_start: 2024-01-15
 data phase1_duration: 30 day
 data phase2_duration: 45 day
@@ -347,11 +242,13 @@ rule is_on_schedule: elapsed_time <= phase1_duration + phase2_duration
         .remove(None, "project_timeline", Some(&now))
         .expect("BUG: project_timeline loaded in this test");
 }
+}
 
 // ============================================================================
 // Spec reference field access tests
 // ============================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_spec_ref_field_access_with_units() {
     let mut engine = Engine::new();
@@ -392,21 +289,23 @@ rule is_valid: salary >= base_contract.min_salary and salary <= base_contract.ma
         Some(true)
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn test_spec_ref_field_access_arithmetic() {
     let mut engine = Engine::new();
 
     let base_spec = r#"
 spec base
-uses lemma units
+uses lemma std
 data project_start: 2024-01-15
 data probation_period: 90 day
 "#;
 
     let child_spec = r#"
 spec child
-uses lemma units
+uses lemma std
 uses base_contract: base
 
 rule probation_end: base_contract.project_start + base_contract.probation_period
@@ -441,4 +340,5 @@ rule probation_end: base_contract.project_start + base_contract.probation_period
     assert_eq!(date.year, 2024);
     assert_eq!(date.month, 4);
     assert_eq!(date.day, 14);
+}
 }

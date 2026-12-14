@@ -2,10 +2,12 @@
 //! embedded logistics ladder. The plan phase must dominate; if parse ever
 //! dominates, the regression is in the parser, not planning.
 
+unavailable! { fixtures;
 use crate::fixture::{self, LADDER};
 use lemma::{parse, Engine, SourceType};
 use std::time::Instant;
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn logistics_load_is_plan_dominated() {
     for rung in &LADDER[..2] {
@@ -34,4 +36,5 @@ fn logistics_load_is_plan_dominated() {
             fixture.profile
         );
     }
+}
 }

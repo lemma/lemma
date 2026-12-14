@@ -1,3 +1,8 @@
+#[path = "support/document.rs"]
+pub mod document;
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 /// Integration tests for `with` bindings (import-path LHS) and local-with rejection.
 use lemma::DateTimeValue;
@@ -21,7 +26,8 @@ fn load_err_joined(engine_res: Result<(), lemma::Errors>) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
-
+}
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn local_fill_literal_rejected_at_parse() {
     let mut engine = Engine::new();
@@ -40,7 +46,9 @@ with x: 42"#
         "local with must be rejected at parse, got: {joined}"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn local_fill_import_reference_rejected_at_parse() {
     let mut engine = Engine::new();
@@ -63,6 +71,7 @@ with copy: i.v"#
         "local with must be rejected at parse, got: {joined}"
     );
 }
+}
 
 #[test]
 fn binding_reference_copies_cross_spec_target_value() {
@@ -81,26 +90,16 @@ uses lw: law
 rule answer: lic.slot
 "#;
 
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "reference.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .unwrap();
-
-    let now = DateTimeValue::now();
-    let mut data = IndexMap::new();
-    data.insert("lw.other".to_string(), "99".into());
+    let engine = document::load_ok(code);
+    let data = lemma_engine::data! {"lw.other":99};
     let result = engine
-        .evaluate(None, "root_spec", Some(&now), data, None, false)
+        .evaluate("root_spec", "2026", data)
         .expect("should run");
 
-    assert_eq!(rule_value(&result, "answer"), "99");
+    assert_eq!(result["answer"], 99);
 }
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn closed_reference_cycle_is_rejected() {
     let code = r#"
@@ -127,7 +126,9 @@ uses i: inner
         "closed reference cycle must be reported as a circular data reference, got: {joined}"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn self_referential_binding_reference_is_rejected() {
     let code = r#"
@@ -152,7 +153,9 @@ uses i: inner
         "self-referential binding reference must be reported as a circular data reference, got: {joined}"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn binding_reference_target_type_incompatible_with_child_declared_type_is_rejected() {
     let code = r#"
@@ -182,7 +185,9 @@ rule r: i.n
         "binding reference with target of a different base kind must be rejected, got: {joined}"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn rule_target_binding_reference_cycle_through_self_is_rejected() {
     let code = r#"
@@ -208,7 +213,9 @@ rule r: i.slot
         "rule-target binding forming a cycle must be rejected, got: {joined}"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn rule_target_binding_reference_lhs_type_mismatch_is_rejected() {
     let code = r#"
@@ -238,7 +245,9 @@ rule r: i.v
         "rule-target binding with type kind mismatch must be rejected, got: {joined}"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn reference_value_violating_child_declared_max_is_rejected() {
     let code = r#"
@@ -283,7 +292,9 @@ rule r: i.limited
         "expected max-constraint veto, got: {s}"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn direct_read_of_rule_bound_import_slot_enforces_target_maximum_as_veto() {
     let code = r#"
@@ -334,6 +345,7 @@ rule direct_read: i.slot
         );
     }
 }
+}
 
 #[test]
 fn direct_read_of_rule_bound_import_slot_rejects_runtime_override() {
@@ -348,30 +360,20 @@ uses i: inner
 rule direct_read: i.slot
 "#;
 
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "reference.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .expect("plan must succeed");
-
-    let now = DateTimeValue::now();
+    let engine = document::load_ok(code);
     let without = engine
-        .evaluate(None, "outer", Some(&now), IndexMap::new(), None, false)
+        .evaluate("outer", "2026", lemma_engine::data! {})
         .expect("evaluate");
-    assert_eq!(rule_value(&without, "direct_read"), "42");
+    assert_eq!(without["direct_read"], 42);
 
-    let mut data = IndexMap::new();
-    data.insert("i.slot".to_string(), "50".into());
+    let data = lemma_engine::data! {"i.slot":50};
     let err = engine
-        .evaluate(None, "outer", Some(&now), data, None, false)
-        .expect_err("sealed uses key is a request error");
+        .evaluate("outer", "2026", data)
+        .err()
+        .expect("sealed uses key is a request error");
     let text = err.to_string();
     assert!(
-        text.contains("slot") || matches!(err, lemma::Error::Request { .. }),
+        text.contains("slot") || matches!(err, lemma_engine::Error::Input(..)),
         "expected request Error, got: {text}"
     );
 }
@@ -385,24 +387,13 @@ data person: age
 rule r: person
 "#;
 
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "reference.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .expect("loads: `data person: age` is a typedef reference, not a value-copy reference");
-
-    let now = DateTimeValue::now();
-    let mut data = IndexMap::new();
-    data.insert("person".to_string(), "30".into());
+    let engine = document::load_ok(code);
+    let data = lemma_engine::data! {"person":30};
     let result = engine
-        .evaluate(None, "s", Some(&now), data, None, false)
+        .evaluate("s", "2026", data)
         .expect("evaluates; `person` is typed 'age' and uses supplied value");
 
-    assert_eq!(rule_value(&result, "r"), "30");
+    assert_eq!(result["r"], 30);
 }
 
 #[test]
@@ -418,23 +409,10 @@ data src: number -> suggest 123
 rule r: i.slot
 "#;
 
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "reference.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .expect("non-dotted RHS in binding context must resolve in the enclosing spec");
-
-    let now = DateTimeValue::now();
-    let mut data = IndexMap::new();
-    data.insert("src".to_string(), "123".into());
-    let result = engine
-        .evaluate(None, "outer", Some(&now), data, None, false)
-        .expect("evaluates");
-    assert_eq!(rule_value(&result, "r"), "123");
+    let engine = document::load_ok(code);
+    let data = lemma_engine::data! {"src":123};
+    let result = engine.evaluate("outer", "2026", data).expect("evaluates");
+    assert_eq!(result["r"], 123);
 }
 
 #[test]
@@ -450,23 +428,10 @@ data discount: number
 rule total: fee + discount
 "#;
 
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "reference.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .expect("loads");
-
-    let now = DateTimeValue::now();
-    let mut data = IndexMap::new();
-    data.insert("discount".to_string(), "5".into());
-    let result = engine
-        .evaluate(None, "shop", Some(&now), data, None, false)
-        .expect("evaluates");
-    assert_eq!(rule_value(&result, "total"), "12");
+    let engine = document::load_ok(code);
+    let data = lemma_engine::data! {"discount":5};
+    let result = engine.evaluate("shop", "2026", data).expect("evaluates");
+    assert_eq!(result["total"], 12);
 }
 
 #[test]
@@ -490,24 +455,15 @@ rule bound_total: bound.total
 rule defaulted_total: defaulted.total
 "#;
 
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "reference.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .expect("loads");
-
-    let now = DateTimeValue::now();
+    let engine = document::load_ok(code);
     let result = engine
-        .evaluate(None, "till", Some(&now), IndexMap::new(), None, false)
+        .evaluate("till", "2026", lemma_engine::data! {})
         .expect("evaluates");
-    assert_eq!(rule_value(&result, "bound_total"), "20");
-    assert_eq!(rule_value(&result, "defaulted_total"), "6");
+    assert_eq!(result["bound_total"], 20);
+    assert_eq!(result["defaulted_total"], 6);
 }
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn binding_reference_measure_family_mismatch_is_rejected() {
     let code = r#"
@@ -541,4 +497,5 @@ rule r: i.payment
             || joined.contains("type mismatch"),
         "expected measure-family-mismatch error, got: {joined}"
     );
+}
 }

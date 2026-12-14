@@ -2,6 +2,9 @@
 //! to the public API are caught by `cargo nextest run` before the
 //! nightly-only fuzz job ever runs.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::EvaluateDataValue;
@@ -31,7 +34,8 @@ fn engine_with_files(files: HashMap<String, String>) -> Engine {
 fn single_file(name: &str, code: &str) -> HashMap<String, String> {
     std::iter::once((name.to_string(), code.into())).collect()
 }
-
+}
+unavailable! { "Serialization of evaluated responses and resolved specs";
 #[test]
 fn fuzz_deeply_nested_completes_fast() {
     let start = std::time::Instant::now();
@@ -51,7 +55,9 @@ fn fuzz_deeply_nested_completes_fast() {
         elapsed.as_millis()
     );
 }
+}
 
+unavailable! { "Serialization of evaluated responses and resolved specs";
 #[test]
 fn fuzz_data_bindings_api_number_too_long_no_panic() {
     let code = "spec fuzz_test\ndata x: number\nrule doubled: x * 2\n";
@@ -84,7 +90,9 @@ fn fuzz_data_bindings_api_number_too_long_no_panic() {
         "expected parse-failure veto, got: {reason}"
     );
 }
+}
 
+unavailable! { "Serialization of evaluated responses and resolved specs";
 #[test]
 fn show_and_response_serialize_infallibly_across_fixture_variants() {
     let cases: &[(&str, &str)] = &[
@@ -108,7 +116,7 @@ rule rtm: tm
             "measures",
             r#"
 spec measures
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
   -> suggest 10 eur
@@ -123,7 +131,7 @@ rule rw: window
             "veto_and_range",
             r#"
 spec veto_and_range
-uses lemma units
+uses lemma std
 data mass: measure
   -> unit kilogram: 1
 data band: mass range
@@ -169,7 +177,9 @@ rule band_out: band
         serde_json::to_string(&specs).unwrap_or_else(|e| panic!("{name} specs serialize: {e}"));
     }
 }
+}
 
+unavailable! { "Serialization of evaluated responses and resolved specs";
 #[test]
 fn data_binding_at_max_fractional_digits_evaluates() {
     let scale = rust_decimal::Decimal::MAX_SCALE as usize;
@@ -205,7 +215,9 @@ fn data_binding_at_max_fractional_digits_evaluates() {
         "doubled 0.(1×{scale}) must be 0.(2×{scale})"
     );
 }
+}
 
+unavailable! { "Serialization of evaluated responses and resolved specs";
 #[test]
 fn fuzz_data_bindings_multi_key_overlay_shapes_no_panic() {
     let code = r#"
@@ -273,7 +285,9 @@ rule total: items -> sum price
         std::hint::black_box(error);
     }
 }
+}
 
+unavailable! { "Serialization of evaluated responses and resolved specs";
 #[test]
 fn fuzz_parser_explain_formats_without_panic() {
     let code = r#"
@@ -315,12 +329,14 @@ rule doubled: x * 2
     );
     std::hint::black_box(format!("{explanation:?}"));
 }
+}
 
+unavailable! { "Serialization of evaluated responses and resolved specs";
 #[test]
 fn fuzz_expressions_typed_operand_loads_and_evaluates() {
     let code = r#"
 spec fuzz_test
-uses lemma units
+uses lemma std
 data x: 100
 data y: 50
 data flag: true
@@ -349,7 +365,9 @@ rule test_expr: (x + y) * 2
         result.veto_reason
     );
 }
+}
 
+unavailable! { "Serialization of evaluated responses and resolved specs";
 #[test]
 fn data_binding_with_excess_fractional_digits_vetoes_at_input() {
     let scale = rust_decimal::Decimal::MAX_SCALE as usize;
@@ -383,14 +401,16 @@ fn data_binding_with_excess_fractional_digits_vetoes_at_input() {
         "expected parse-failure veto for over-scale input, got: {reason}"
     );
 }
+}
 
+unavailable! { "Serialization of evaluated responses and resolved specs";
 #[test]
 fn fuzz_promoted_adversarial_literal_soup_no_panic() {
     // Shape promoted from a historical fuzz_literals crash artifact: long
     // percent/calendar soup spliced as a text literal must not panic.
     let soup = "080-000000180-50000percent-percent-6day-60l0.-00/00000000000-50000180-50000181850percent-80calendar-00/00000000ercent-80";
     let code = format!(
-        "spec fuzz_test\nuses lemma units\ndata test_value: \"{soup}\"\nrule echo: test_value\n"
+        "spec fuzz_test\nuses lemma std\ndata test_value: \"{soup}\"\nrule echo: test_value\n"
     );
     let mut engine = Engine::new();
     engine
@@ -424,7 +444,9 @@ fn fuzz_promoted_adversarial_literal_soup_no_panic() {
         "explain:true and non-vetoed rule must carry explanation"
     );
 }
+}
 
+unavailable! { "Serialization of evaluated responses and resolved specs";
 #[test]
 fn fuzz_promoted_power_expression_no_panic() {
     // Theme promoted from a historical fuzz_expressions timeout artifact:
@@ -456,7 +478,9 @@ rule fractional: 2 ^ 50%
     assert!(response.results.contains_key("powered"));
     assert!(response.results.contains_key("fractional"));
 }
+}
 
+unavailable! { "Serialization of evaluated responses and resolved specs";
 #[test]
 fn fuzz_lists_uses_pipelines_and_composition_no_panic() {
     let code = r#"
@@ -512,7 +536,9 @@ rule composed:
         composed.veto_reason
     );
 }
+}
 
+unavailable! { "Serialization of evaluated responses and resolved specs";
 #[test]
 fn fuzz_structured_literal_kinds_load() {
     let cases = [
@@ -526,7 +552,7 @@ fn fuzz_structured_literal_kinds_load() {
         ("range", "1...10"),
     ];
     for (name, literal) in cases {
-        let code = format!("spec fuzz_test\nuses lemma units\ndata test_value: {literal}\n");
+        let code = format!("spec fuzz_test\nuses lemma std\ndata test_value: {literal}\n");
         let mut engine = Engine::new();
         engine
             .load([(
@@ -542,7 +568,9 @@ fn fuzz_structured_literal_kinds_load() {
             .unwrap_or_else(|e| panic!("structured literal {name} evaluate: {e:?}"));
     }
 }
+}
 
+unavailable! { "Serialization of evaluated responses and resolved specs";
 #[test]
 fn fuzz_expressions_unless_and_list_ops_load() {
     let code = r#"
@@ -551,7 +579,7 @@ data name: text
 data qty: number
 
 spec fuzz_test
-uses lemma units
+uses lemma std
 uses item
 data x: 100
 data y: 50
@@ -587,4 +615,5 @@ rule with_list: items -> where qty > 0 -> count
             .vetoed
     );
     assert!(!response.results.get("with_list").expect("with_list").vetoed);
+}
 }

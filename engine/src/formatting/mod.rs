@@ -99,6 +99,9 @@ pub fn format_source(
 
 pub(crate) fn format_spec(spec: &LemmaSpec, max_cols: usize) -> String {
     let mut out = String::new();
+    if spec.global {
+        out.push_str("global ");
+    }
     out.push_str("spec ");
     out.push_str(&spec.name);
     if let crate::parsing::ast::EffectiveDate::DateTimeValue(ref af) = spec.effective_from {
@@ -370,18 +373,14 @@ fn emit_data_row_group(rows: &[&LemmaData], line_prefix: &str, max_cols: usize, 
 
 fn format_import_header(data: &LemmaData) -> String {
     let alias = &data.reference.name;
-    let DataValue::Import {
-        spec_ref, global, ..
-    } = &data.value
-    else {
+    let DataValue::Import { spec_ref, .. } = &data.value else {
         unreachable!("BUG: format_import_header called on non-Import data")
     };
-    let keyword = if *global { "uses global" } else { "uses" };
     let spec_name = &spec_ref.name;
     if alias == spec_name {
-        format!("{keyword} {spec_ref}")
+        format!("uses {spec_ref}")
     } else {
-        format!("{keyword} {alias}: {spec_ref}")
+        format!("uses {alias}: {spec_ref}")
     }
 }
 
@@ -1286,7 +1285,7 @@ rule total: price
     #[test]
     fn format_deprecated_unit_space_emits_assignment_colon() {
         let source = r#"spec test
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1.00
@@ -1316,7 +1315,7 @@ data rate: measure
     #[test]
     fn format_canonical_unit_colon_round_trips() {
         let source = r#"spec test
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1.00

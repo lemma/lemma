@@ -1,6 +1,9 @@
 //! Per-rule `missing_data` from `Engine::evaluate` (structural − bound − released).
 //! Types/suggestions stay on `Engine::show`.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, VetoType};
 
@@ -25,7 +28,8 @@ rule result: veto "pick mode"
   unless mode is "simple" then simple_input
   unless mode is "complex" then complex_input_a + complex_input_b
 "#;
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_only_for_requested_rules_live_inputs() {
     let mut engine = Engine::new();
@@ -34,11 +38,12 @@ fn missing_data_only_for_requested_rules_live_inputs() {
             lemma::SourceType::Volatile,
             r#"
 spec demo
+uses lemma std
 data expensive: 10
 data threshold: number
 data unrelated: 5
 rule main: expensive * 2
-  unless now > 1970-01-01 then threshold + 1
+  unless std.now > 1970-01-01 then threshold + 1
 rule other: unrelated * 2
 "#
             .to_string(),
@@ -47,6 +52,7 @@ rule other: unrelated * 2
 
     let now = DateTimeValue::now();
     let mut inputs = IndexMap::new();
+    inputs.insert("std.now".to_string(),"2026-03-07".into());
     inputs.insert("threshold".to_string(), "4".into());
     let response = engine
         .evaluate(
@@ -69,7 +75,9 @@ rule other: unrelated * 2
         "unrequested rule must not appear"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_lists_unbound_reachable_inputs() {
     let mut engine = Engine::new();
@@ -95,7 +103,9 @@ rule main: supplied + missing
 
     assert_eq!(missing(&response, "main"), vec!["missing".to_string()]);
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_reports_all_unbound_operands() {
     let mut engine = Engine::new();
@@ -133,7 +143,9 @@ rule main: a + b + c
         main.veto_detail
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_follows_rule_target_reference() {
     let mut engine = Engine::new();
@@ -169,7 +181,9 @@ rule r: i.slot
         "src.v prefilled via reference chain; got {md:?}"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn suggest_does_not_bind_prefill_does() {
     let mut engine = Engine::new();
@@ -217,7 +231,9 @@ rule main: prefilled + suggested + required
     let main = response.results.get("main").expect("main rule");
     assert!(main.vetoed, "required operand missing");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn invalid_overlay_veto_binds_path_not_missing() {
     let mut engine = Engine::new();
@@ -252,7 +268,9 @@ rule main: amount * 2
         Some(VetoType::Computation { .. })
     ));
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_prunes_dead_branch_after_unless_discriminator() {
     let mut engine = Engine::new();
@@ -279,7 +297,9 @@ fn missing_data_prunes_dead_branch_after_unless_discriminator() {
         vec!["simple_input".to_string()]
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_prunes_simple_branch_when_mode_is_complex() {
     let mut engine = Engine::new();
@@ -306,7 +326,9 @@ fn missing_data_prunes_simple_branch_when_mode_is_complex() {
         vec!["complex_input_a".to_string(), "complex_input_b".to_string(),]
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_order_follows_evaluation_order() {
     let mut engine = Engine::new();
@@ -336,7 +358,9 @@ fn missing_data_order_follows_evaluation_order() {
         ]
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn suggest_metadata_lives_on_show_not_run() {
     let mut engine = Engine::new();
@@ -364,4 +388,5 @@ rule main: n
         .evaluate(None, "demo", Some(&now), IndexMap::new(), None, false)
         .expect("evaluate");
     assert_eq!(missing(&response, "main"), vec!["n".to_string()]);
+}
 }

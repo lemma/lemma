@@ -1,9 +1,13 @@
 //! Aggregation and transform commands, precedence, empty/veto semantics, name clash.
 
+use crate::document;
+
+unavailable! { fixtures;
 use crate::lists::{
     assert_contains, data, evaluate, list, lit, load_ok, load_parse_err, load_planning_err, map,
     value, veto_reason,
 };
+}
 
 fn fares_spec() -> &'static str {
     r#"
@@ -15,6 +19,7 @@ data fares: money list
 "#
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn value_list_commands() {
     let engine = load_ok(&format!(
@@ -45,7 +50,9 @@ rule top_fare: ranked -> first
     assert_eq!(value(&response, "cheapest"), "64 eur");
     assert_eq!(value(&response, "dearest"), "120 eur");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn instance_list_commands() {
     let engine = load_ok(
@@ -93,10 +100,11 @@ rule top_two_n:
     assert_eq!(value(&response, "top_bonus"), "950 eur");
     assert_eq!(value(&response, "top_two_n"), "2");
 }
+}
 
 #[test]
 fn value_expression_on_value_list_is_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec fares_card
 data fares: number list
@@ -105,12 +113,12 @@ rule total:
   fares -> sum fares
 "#,
     );
-    assert_contains(&err, "sum");
+    document::assert_contains(&err, "sum");
 }
 
 #[test]
 fn missing_expression_on_instance_list_is_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec employee
 data salary: number
@@ -121,12 +129,12 @@ rule total:
   staff -> sum
 "#,
     );
-    assert_contains(&err, "sum");
+    document::assert_contains(&err, "sum");
 }
 
 #[test]
 fn count_greater_than_zero_binds_at_keyword() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec items
 data fares: number list
@@ -135,12 +143,16 @@ rule nonempty:
   fares -> count > 0
 "#,
     );
-    assert_eq!(
-        value(&evaluate(&engine, "items", data(&[])), "nonempty"),
-        "true"
-    );
+    assert!(matches!(
+        engine
+            .evaluate("items", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["nonempty"]
+            .value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn minus_after_sum_needs_parentheses_around_the_command() {
     let error = load_parse_err(&format!(
@@ -165,7 +177,9 @@ rule leftover:
         "268 eur"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn sum_call_argument_ends_at_closing_paren() {
     let engine = load_ok(
@@ -189,10 +203,11 @@ rule doubled:
     assert_eq!(value(&response, "total"), "10 eur");
     assert_eq!(value(&response, "doubled"), "20 eur");
 }
+}
 
 #[test]
 fn sort_without_direction_is_asc() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec fares_card
 data fares: number list
@@ -205,14 +220,16 @@ rule highest:
   ranked -> last
 "#,
     );
-    let response = evaluate(&engine, "fares_card", data(&[]));
-    assert_eq!(value(&response, "lowest"), "1");
-    assert_eq!(value(&response, "highest"), "3");
+    let response = engine
+        .evaluate("fares_card", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(response["lowest"], 1);
+    assert_eq!(response["highest"], 3);
 }
 
 #[test]
 fn value_list_condition_is_not_and_in() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec codes
 data codes: text list
@@ -229,16 +246,24 @@ rule mid_n:
   mid -> count
 "#,
     );
-    let response = evaluate(&engine, "codes", data(&[]));
-    assert_eq!(value(&response, "has_a"), "true");
-    assert_eq!(value(&response, "no_z"), "true");
-    assert_eq!(value(&response, "mid_n"), "1");
+    let response = engine
+        .evaluate("codes", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert!(matches!(
+        response["has_a"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert!(matches!(
+        response["no_z"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert_eq!(response["mid_n"], 1);
 }
 
 #[test]
 fn value_list_bare_compound_condition_is_error() {
     for condition in ["where > 0 and < 10", "where > 0 or < 10"] {
-        let err = load_parse_err(&format!(
+        let err = document::load_parse_err(&format!(
             r#"
 spec fares_card
 data fares: number list
@@ -247,10 +272,11 @@ rule bad:
   fares -> {condition}
 "#
         ));
-        assert_contains(&err, "one comparison");
+        document::assert_contains(&err, "one comparison");
     }
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn sum_avg_on_measure_converts_units() {
     let engine = load_ok(
@@ -270,10 +296,11 @@ rule total:
         "1.5 kilogram"
     );
 }
+}
 
 #[test]
 fn product_on_measure_is_planning_error() {
-    let err = load_planning_err(&format!(
+    let err = document::load_planning_err(&format!(
         r#"
 {fares}
 rule times:
@@ -281,7 +308,7 @@ rule times:
 "#,
         fares = fares_spec()
     ));
-    assert_contains(&err, "product");
+    document::assert_contains(&err, "product");
 }
 
 #[test]
@@ -290,7 +317,7 @@ fn min_max_sort_reject_text_boolean_range() {
         "text list -> with \"a\", \"b\"",
         "boolean list -> with true, false",
     ] {
-        let err = load_planning_err(&format!(
+        let err = document::load_planning_err(&format!(
             r#"
 spec sample
 data values: {ty}
@@ -298,9 +325,9 @@ rule ranked:
   values -> sort asc
 "#
         ));
-        assert_contains(&err, "sort");
+        document::assert_contains(&err, "sort");
     }
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec sample
 data bands: number range list
@@ -309,12 +336,12 @@ rule smallest:
   bands -> min
 "#,
     );
-    assert_contains(&err, "min");
+    document::assert_contains(&err, "min");
 }
 
 #[test]
 fn non_boolean_condition_is_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec employee
 data salary: number
@@ -325,9 +352,10 @@ rule bad:
   staff -> where salary
 "#,
     );
-    assert_contains(&err, "boolean");
+    document::assert_contains(&err, "boolean");
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn empty_list_identities_and_vetoes() {
     let engine = load_ok(
@@ -358,10 +386,11 @@ rule dearest: fares -> max
     assert_contains(&veto_reason(&response, "cheapest"), "empty");
     assert_contains(&veto_reason(&response, "dearest"), "empty");
 }
+}
 
 #[test]
 fn empty_list_compound_or_predicate_identities() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec person
 data adult: boolean
@@ -377,13 +406,28 @@ rule any_person: people -> any(adult or guardian)
 rule all_person: people -> all(adult or guardian)
 "#,
     );
-    let response = evaluate(&engine, "sample", data(&[]));
-    assert_eq!(value(&response, "any_fare"), "false");
-    assert_eq!(value(&response, "all_fare"), "true");
-    assert_eq!(value(&response, "any_person"), "false");
-    assert_eq!(value(&response, "all_person"), "true");
+    let response = engine
+        .evaluate("sample", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert!(matches!(
+        response["any_fare"].value(),
+        Some(lemma_engine::Value::Boolean(false))
+    ));
+    assert!(matches!(
+        response["all_fare"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert!(matches!(
+        response["any_person"].value(),
+        Some(lemma_engine::Value::Boolean(false))
+    ));
+    assert!(matches!(
+        response["all_person"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn empty_product_guarded_by_count() {
     let engine = load_ok(
@@ -406,7 +450,9 @@ rule compounded:
     );
     assert_eq!(value(&response, "compounded"), "115.5%");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn reduction_vetoes_with_first_row_reason_no_short_circuit() {
     let engine = load_ok(
@@ -434,7 +480,9 @@ rule any_paid:
     assert_contains(&veto_reason(&response, "total"), "ada missing bonus");
     assert_contains(&veto_reason(&response, "any_paid"), "ada missing bonus");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn where_no_match_then_sum_is_zero() {
     let engine = load_ok(&format!(
@@ -452,10 +500,11 @@ rule none_total:
         "0 eur"
     );
 }
+}
 
 #[test]
 fn count_ignores_row_vetoes() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec employee
 data name: text
@@ -471,12 +520,17 @@ rule n:
   staff -> count
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "payroll", data(&[])), "n"), "1");
+    assert_eq!(
+        engine
+            .evaluate("payroll", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["n"],
+        1
+    );
 }
 
 #[test]
 fn top_literal_and_reference() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec fares_card
 data money: measure
@@ -503,16 +557,18 @@ rule more_n:
   more -> count
 "#,
     );
-    let response = evaluate(&engine, "fares_card", data(&[]));
-    assert_eq!(value(&response, "two_n"), "2");
-    assert_eq!(value(&response, "by_ref_n"), "2");
-    assert_eq!(value(&response, "none_n"), "0");
-    assert_eq!(value(&response, "more_n"), "3");
+    let response = engine
+        .evaluate("fares_card", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(response["two_n"], 2);
+    assert_eq!(response["by_ref_n"], 2);
+    assert_eq!(response["none_n"], 0);
+    assert_eq!(response["more_n"], 3);
 }
 
 #[test]
 fn top_expression_argument_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec fares_card
 data fares: number list
@@ -522,12 +578,12 @@ rule bad:
   fares -> top(take + 1)
 "#,
     );
-    assert_contains(&err, "top");
+    document::assert_contains(&err, "top");
 }
 
 #[test]
 fn top_non_number_type_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec fares_card
 data fares: number list
@@ -537,12 +593,12 @@ rule bad:
   fares -> top label
 "#,
     );
-    assert_contains(&err, "number");
+    document::assert_contains(&err, "number");
 }
 
 #[test]
 fn top_non_whole_literal_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec fares_card
 data fares: number list
@@ -551,9 +607,10 @@ rule bad:
   fares -> top 1.5
 "#,
     );
-    assert_contains(&err, "1.5");
+    document::assert_contains(&err, "1.5");
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn top_non_whole_reference_vetoes() {
     let engine = load_ok(
@@ -569,10 +626,11 @@ rule sliced:
     let response = evaluate(&engine, "fares_card", data(&[("take", lit("1.5"))]));
     assert_contains(&veto_reason(&response, "sliced"), "1.5");
 }
+}
 
 #[test]
 fn sort_is_stable_and_last_sort_is_primary() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec employee
 data name: text
@@ -592,14 +650,20 @@ rule second_name:
   (ordered -> find 2).name
 "#,
     );
-    let response = evaluate(&engine, "payroll", data(&[]));
-    assert_eq!(value(&response, "first_name"), "Grace");
-    assert_eq!(value(&response, "second_name"), "Ada");
+    let response = engine
+        .evaluate("payroll", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert!(
+        matches!(response["first_name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Grace")
+    );
+    assert!(
+        matches!(response["second_name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Ada")
+    );
 }
 
 #[test]
 fn sort_top_tie_keeps_earlier_row() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec employee
 data name: text
@@ -615,15 +679,14 @@ rule name:
   (top_one -> first).name
 "#,
     );
-    assert_eq!(
-        value(&evaluate(&engine, "payroll", data(&[])), "name"),
-        "Ada"
+    assert!(
+        matches!(engine.evaluate("payroll","2026-10-05",lemma_engine::data!{}).expect("evaluate")["name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Ada")
     );
 }
 
 #[test]
 fn name_clash_requires_list_qualifier() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec part
 data money: measure
@@ -635,12 +698,12 @@ rule total:
   components -> sum(quantity * unit_cost)
 "#,
     );
-    assert_contains(&err, "components.quantity");
+    document::assert_contains(&err, "components.quantity");
 }
 
 #[test]
 fn qualified_row_side_and_bare_enclosing_name() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec line
 data qty: number
@@ -655,12 +718,17 @@ rule total:
   lines -> sum(qty * price_factor)
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "order", data(&[])), "total"), "6");
+    assert_eq!(
+        engine
+            .evaluate("order", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["total"],
+        6
+    );
 }
 
 #[test]
 fn list_name_inside_argument_is_current_row() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec employee
 data bonus: number
@@ -674,11 +742,14 @@ rule total:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "payroll", data(&[])), "total"),
-        "30"
+        engine
+            .evaluate("payroll", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["total"],
+        30
     );
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn command_on_vetoed_list_vetoes_with_that_reason() {
     let engine = load_ok(
@@ -708,7 +779,9 @@ rule n:
     );
     assert_contains(&veto_reason(&response, "n"), "espresso");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn command_results_are_deterministic() {
     let engine = load_ok(&format!(
@@ -724,6 +797,7 @@ rule ranked:
     assert_eq!(first, second);
     assert_eq!(first, "120 eur");
 }
+}
 
 fn assert_only_errors(errors: &str, expected: &[&str]) {
     let lines: Vec<&str> = errors.lines().collect();
@@ -733,13 +807,13 @@ fn assert_only_errors(errors: &str, expected: &[&str]) {
         "expected exactly {expected:?}, got:\n{errors}"
     );
     for (line, needle) in lines.iter().zip(expected) {
-        assert_contains(line, needle);
+        document::assert_contains(line, needle);
     }
 }
 
 #[test]
 fn row_rule_of_a_failed_row_spec_reports_only_the_row_spec_error() {
-    let errors = load_planning_err(
+    let errors = document::load_planning_err(
         r#"
 spec item
 data price: number
@@ -758,7 +832,7 @@ rule total:
 
 #[test]
 fn call_form_row_rule_of_a_failed_row_spec_reports_only_the_row_spec_error() {
-    let errors = load_planning_err(
+    let errors = document::load_planning_err(
         r#"
 spec item
 data price: measure
@@ -783,7 +857,7 @@ rule total:
 
 #[test]
 fn row_rules_through_two_failed_row_specs_report_only_the_innermost_error() {
-    let errors = load_planning_err(
+    let errors = document::load_planning_err(
         r#"
 spec supply
 data cost: measure

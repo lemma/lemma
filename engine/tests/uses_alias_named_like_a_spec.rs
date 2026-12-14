@@ -3,33 +3,11 @@
 //! to spec `c`. Everywhere else in the spec (list elements, member reads) a name is a
 //! local name.
 
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, Errors, SourceType};
-
-fn load(code: &str) -> Result<Engine, Errors> {
+use lemma_engine::{data, Engine, Error, Plan};
+fn load(code: &str) -> Result<Plan, Error> {
     let mut engine = Engine::new();
-    engine.load([(
-        SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-            "local_names.lemma",
-        ))),
-        code.to_string(),
-    )])?;
-    Ok(engine)
-}
-
-fn rule_value(engine: &Engine, spec: &str, rule: &str) -> String {
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, spec, Some(&now), IndexMap::new(), None, false)
-        .unwrap_or_else(|error| panic!("{spec} evaluates: {error}"));
-    response
-        .results
-        .values()
-        .find(|result| result.rule.name == rule)
-        .unwrap_or_else(|| panic!("rule `{rule}` in response"))
-        .result()
-        .expect("rule has a value")
-        .to_string()
+    engine.load(("local_names.lemma", code))?;
+    engine.plan("team", "2026")
 }
 
 #[test]
@@ -48,7 +26,7 @@ rule headcount: staff -> count
 "#,
     )
     .expect("`e` is the local name of `employee`");
-    assert_eq!(rule_value(&engine, "team", "headcount"), "2");
+    assert_eq!(engine.evaluate(data! {}).expect("team")["headcount"], 2);
 }
 
 #[test]
@@ -88,10 +66,8 @@ data staff: employee list
 fn uses_alias_named_like_an_imported_spec_resolves_its_own_target() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "alias_names.lemma",
-            ))),
+        .load((
+            "alias_names.lemma",
             r#"
 spec c
 rule r: 3
@@ -104,25 +80,13 @@ uses a: b
 uses b: c
 rule from_a: a.r
 rule from_b: b.r
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .expect("`a` is spec `b`, `b` is spec `c`");
 
-    let now = DateTimeValue::now();
     let response = engine
-        .evaluate(None, "app", Some(&now), IndexMap::new(), None, false)
+        .evaluate("app", "2026", data! {})
         .expect("app evaluates");
-    let value = |name: &str| {
-        response
-            .results
-            .values()
-            .find(|result| result.rule.name == name)
-            .unwrap_or_else(|| panic!("rule `{name}` in response"))
-            .result()
-            .expect("rule has a value")
-            .to_string()
-    };
-    assert_eq!(value("from_a"), "2");
-    assert_eq!(value("from_b"), "3");
+    assert_eq!(response["from_a"], 2);
+    assert_eq!(response["from_b"], 3);
 }

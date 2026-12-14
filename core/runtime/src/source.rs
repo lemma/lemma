@@ -88,14 +88,31 @@ pub enum Segment {
 pub(super) struct Names {
     pub members: BTreeMap<String, usize>,
     applications: BTreeMap<String, usize>,
+    repository_inputs: BTreeMap<Vec<Segment>, usize>,
+}
+
+fn repository_path(name: &str) -> Option<Vec<Segment>> {
+    let (prefix, field) = name.rsplit_once('.')?;
+    Some(
+        prefix
+            .split('.')
+            .map(|s| Segment::Application(s.into()))
+            .chain(std::iter::once(Segment::Member(field.into())))
+            .collect(),
+    )
 }
 
 impl From<&DefinitionSource> for Names {
     fn from(src: &DefinitionSource) -> Self {
+        let mut repository_inputs = BTreeMap::new();
         let mut members = BTreeMap::new();
         let mut applications = BTreeMap::new();
         for (&id, member) in &src.members {
-            members.entry(member.name.clone()).or_insert(id);
+            if let Some(path) = repository_path(&member.name) {
+                repository_inputs.entry(path).or_insert(id);
+            } else {
+                members.entry(member.name.clone()).or_insert(id);
+            }
         }
         for (&id, name) in &src.applications {
             applications.entry(name.clone()).or_insert(id);
@@ -103,6 +120,7 @@ impl From<&DefinitionSource> for Names {
         Self {
             members,
             applications,
+            repository_inputs,
         }
     }
 }
@@ -386,9 +404,16 @@ impl ExecutionPlan {
         &'a self,
         path: &'a [Segment],
     ) -> impl Iterator<Item = Vec<Seg>> + 'a {
+        let shared = self.names[self.prepared.program.root]
+            .repository_inputs
+            .get(path)
+            .copied();
         let mut pending = vec![Vec::<usize>::new()];
         std::iter::from_fn(move || loop {
             let choices = pending.pop()?;
+            if let Some(label) = shared {
+                return Some(vec![Seg::Label(label)]);
+            }
             let mut index = 0;
             let resolved = self.translate(path.iter(), false, |d, s| {
                 let names = &self.names[d];
@@ -444,6 +469,13 @@ impl ExecutionPlan {
         let mut result = Vec::new();
         if path.is_empty() {
             return Some(result);
+        }
+        if let [Seg::Label(label)] = path {
+            let root = &self.sources.definitions[self.prepared.program.root];
+            let name = &root.members.get(label)?.name;
+            if let Some(path) = repository_path(name) {
+                return Some(path);
+            }
         }
         self.translate(path.iter(), public, |d, s| {
             let src = &self.sources.definitions[d];
@@ -554,12 +586,26 @@ pub struct ViolationSource<'a> {
     pub requirement: &'a lemma_ir::eval::heap::Req,
 }
 
-impl crate::Answer<'_> {
+impl<P: std::ops::Deref<Target = ExecutionPlan>> crate::Response<P> {
+    pub fn sources(&self) -> &Sources {
+        self.plan.sources()
+    }
+
     /// An admitted root value has no sources. An unknown label returns None.
     pub fn violations(&self, label: usize) -> Option<Vec<ViolationSource<'_>>> {
+        Some(self.outcome_sources(self.outcome(label)?))
+    }
+
+    pub fn violations_at(&mut self, path: &[Segment]) -> Option<Vec<ViolationSource<'_>>> {
+        let outcome = self.outcome_at(path)?;
+        Some(self.outcome_sources(outcome))
+    }
+
+    /// Resolve the ordered sources of an outcome from this answer's own heap.
+    pub fn outcome_sources(&self, outcome: crate::Outcome) -> Vec<ViolationSource<'_>> {
         use lemma_ir::eval::{cells::path_segments, heap::Cell, outcome::Outcome};
-        let Outcome::Violation(id) = self.outcome(label)? else {
-            return Some(Vec::new());
+        let Outcome::Violation(id) = outcome else {
+            return Vec::new();
         };
         let mut result = Vec::new();
         for &source in self.heap.sources_of(id) {
@@ -589,7 +635,7 @@ impl crate::Answer<'_> {
                 requirement,
             });
         }
-        Some(result)
+        result
     }
 }
 
@@ -605,6 +651,11 @@ pub struct Origin<'a> {
 /// instance path and list positions (nearest binder first).
 pub struct TraceStep<'a> {
     pub step: lemma_ir::eval::outcome::Explained,
+    pub node: &'a Node,
+    pub definition: usize,
+    pub owner: Option<usize>,
+    /// The step returns the value of its owning member.
+    pub member_root: bool,
     pub identity: &'a Identity,
     pub instance: Vec<Segment>,
     pub positions: Vec<usize>,
@@ -612,22 +663,48 @@ pub struct TraceStep<'a> {
 }
 
 impl<'a> crate::Answer<'a> {
+    pub fn trace(&mut self, label: usize) -> Option<Vec<TraceStep<'a>>> {
+        let steps = self.explain(label)?;
+        Some(self.trace_steps(self.plan, steps))
+    }
+}
+
+impl crate::SharedAnswer {
+    pub fn trace_at(&mut self, path: &[Segment]) -> Option<Vec<TraceStep<'_>>> {
+        let (place, _) = self.resolve_outcome(path)?;
+        let steps = match place {
+            Some(target) => self.explain_place(target),
+            None => Vec::new(),
+        };
+        Some(self.trace_steps(&self.plan, steps))
+    }
+
+    pub fn trace(&mut self, label: usize) -> Option<Vec<TraceStep<'_>>> {
+        let steps = self.explain(label)?;
+        Some(self.trace_steps(&self.plan, steps))
+    }
+}
+
+impl<P> crate::Response<P> {
     /// Resolve only the places reached from this result. The artifact supplies
     /// the occurrence ranges even when the source document is unavailable.
-    pub fn trace(&mut self, label: usize) -> Option<Vec<TraceStep<'a>>> {
+    fn trace_steps<'a>(
+        &self,
+        plan: &'a ExecutionPlan,
+        steps: Vec<crate::Explained>,
+    ) -> Vec<TraceStep<'a>> {
         use lemma_ir::eval::cells::{
             frame_instance, frame_owner, frame_positions, instance_definition, instance_path,
             path_segments,
         };
-        let steps = self.explain(label)?;
-        let ctx = Ctx::new(&self.plan.prepared, &self.request);
+        let ctx = Ctx::new(&plan.prepared, &self.request);
         // The literal one is interned with ordinary unit sizes. Attribute
         // it to a private basis only in frames that actually read the basis.
         let mut used_bases = BTreeSet::new();
-        if !self.plan.bases.is_empty() {
+        if !plan.bases.is_empty() {
             for step in &steps {
                 if let Node::SizeOf(m, u) = ctx.program.exprs.nodes[step.place.expr] {
-                    if self.plan.bases.contains_key(&(m, u)) {
+                    if plan.bases.contains_key(&(m, u)) {
                         used_bases.insert((step.place.frame, (m, u)));
                     }
                 }
@@ -639,7 +716,7 @@ impl<'a> crate::Answer<'a> {
             let frame = step.place.frame;
             let instance = frame_instance(&self.heap, frame);
             let d = instance_definition(&self.heap, instance);
-            let src = &self.plan.sources.definitions[d];
+            let src = &plan.sources.definitions[d];
             let owner = frame_owner(&self.heap, frame);
             let basis_frame = (owner.is_none() && !used_bases.is_empty()).then_some(frame);
             let index = indexes.entry((d, owner, basis_frame)).or_insert_with(|| {
@@ -656,7 +733,7 @@ impl<'a> crate::Answer<'a> {
                     let expr = ctx.member_expr(d, l).expect("BUG: frame owner is a member");
                     add(expr, &src.members[&l]);
                 } else {
-                    let bases = self.plan.bases.iter().filter_map(|(key, (owner, decl))| {
+                    let bases = plan.bases.iter().filter_map(|(key, (owner, decl))| {
                         (*owner == d && used_bases.contains(&(frame, *key))).then_some((key, decl))
                     });
                     for (&(m, u), decl) in src.sizes.iter().chain(bases) {
@@ -673,7 +750,7 @@ impl<'a> crate::Answer<'a> {
                     let decl = src
                         .sizes
                         .get(&(m, u))
-                        .or_else(|| self.plan.bases.get(&(m, u)).map(|(_, decl)| decl))
+                        .or_else(|| plan.bases.get(&(m, u)).map(|(_, decl)| decl))
                         .expect("BUG: admitted unit has a declaration");
                     vec![Origin {
                         declaration: &decl.name,
@@ -687,16 +764,20 @@ impl<'a> crate::Answer<'a> {
             };
             let path = path_segments(&self.heap, instance_path(&self.heap, instance));
             result.push(TraceStep {
+                node: &plan.prepared.program.exprs.nodes[step.place.expr],
+                definition: d,
+                owner,
+                member_root: owner
+                    .is_some_and(|label| ctx.member_expr(d, label) == Some(step.place.expr)),
                 step,
                 identity: &src.identity,
-                instance: self
-                    .plan
+                instance: plan
                     .caller_path(&path)
                     .expect("BUG: admitted instance has a caller path"),
                 positions: frame_positions(&self.heap, frame),
                 origins,
             });
         }
-        Some(result)
+        result
     }
 }

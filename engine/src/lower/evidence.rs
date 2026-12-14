@@ -14,7 +14,7 @@ use lemma_core::{
     },
 };
 use lemma_core::{Declaration, DefinitionSource, Identity, Sources, Temporal};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 pub(super) struct Ordering {
     pub(super) nodes: Vec<usize>,
@@ -133,7 +133,20 @@ pub(super) fn order(g: &Graph, scopes: &[Scope]) -> Result<Ordering, Error> {
             }
         }
     }
-    let mut nodes = dependency_order(dependencies, roots, |i| g.nodes[i].at.clone())?;
+    let mut nodes = ordered_nodes(dependencies, roots).map_err(|cycle| {
+        let sites = cycle.iter().map(|&i| g.nodes[i].at.clone()).collect();
+        let participants: std::collections::BTreeSet<_> = cycle.into_iter().collect();
+        let mut rules = Vec::new();
+        for (&(definition, label), node) in &g.roots {
+            if !participants.contains(node) {
+                continue;
+            }
+            if let Some(path) = rule_path(scopes, definition, label) {
+                rules.push(path);
+            }
+        }
+        Error::Cycle(crate::Cycle { sites, rules })
+    })?;
     if !recursive.is_empty() {
         nodes.sort_by_key(|&i| groups[i]);
     }
@@ -144,11 +157,39 @@ pub(super) fn order(g: &Graph, scopes: &[Scope]) -> Result<Ordering, Error> {
     })
 }
 
+fn rule_path(scopes: &[Scope], mut definition: usize, label: usize) -> Option<String> {
+    let scope = &scopes[definition];
+    let rule = scope
+        .spec
+        .rules
+        .get(label.checked_sub(scope.spec.data.len())?)?;
+    let mut names = vec![rule.name.as_str()];
+    while let Some(parent) = scopes[definition].parent {
+        let owner = &scopes[parent];
+        let (&alias, _) = owner
+            .children
+            .iter()
+            .find(|&(_, &child)| child == definition)?;
+        names.push(&owner.spec.data.get(alias)?.reference.name);
+        definition = parent;
+    }
+    names.reverse();
+    Some(names.join("."))
+}
+
 pub(crate) fn dependency_order(
-    mut dependencies: Vec<Vec<usize>>,
+    dependencies: Vec<Vec<usize>>,
     roots: impl IntoIterator<Item = usize>,
     span: impl Fn(usize) -> Span,
 ) -> Result<Vec<usize>, Error> {
+    ordered_nodes(dependencies, roots)
+        .map_err(|cycle| Error::cycle(cycle.into_iter().map(span).collect()))
+}
+
+fn ordered_nodes(
+    mut dependencies: Vec<Vec<usize>>,
+    roots: impl IntoIterator<Item = usize>,
+) -> Result<Vec<usize>, Vec<usize>> {
     let mut done = vec![false; dependencies.len()];
     let mut active = vec![false; dependencies.len()];
     let mut ordered = Vec::new();
@@ -161,13 +202,11 @@ pub(crate) fn dependency_order(
             active[id] = true;
             if let Some(dep) = dependencies[id].pop() {
                 if active[dep] {
-                    return Err(Error::Cycle(
-                        stack
-                            .iter()
-                            .skip_while(|&&i| i != dep)
-                            .map(|&i| span(i))
-                            .collect(),
-                    ));
+                    let start = stack
+                        .iter()
+                        .position(|&i| i == dep)
+                        .expect("BUG: active dependency missing from stack");
+                    return Err(stack.split_off(start));
                 }
                 if !done[dep] {
                     stack.push(dep)
@@ -184,6 +223,7 @@ pub(crate) fn dependency_order(
 }
 
 struct Emitted {
+    format_input: Option<Arc<[lemma_core::Segment]>>,
     expr: usize,
     ann: usize,
     elem: Elem,
@@ -192,6 +232,34 @@ struct Emitted {
 }
 
 impl Emitted {
+    fn primitive_kind(&self) -> Option<crate::parsing::PrimitiveKind> {
+        use crate::parsing::PrimitiveKind as Kind;
+        if self.list {
+            return None;
+        }
+        let temporal = self.temporal;
+        let elem = &self.elem;
+        Some(match elem {
+            Elem::Boolean => Kind::Boolean,
+            Elem::Number => Kind::Number,
+            Elem::Text => Kind::Text,
+            Elem::Measure(Meas::Ratio) => Kind::Ratio,
+            Elem::Measure(_) => match temporal {
+                Temporal::Date => Kind::Date,
+                Temporal::Time => Kind::Time,
+                Temporal::Plain => Kind::Measure,
+            },
+            Elem::Range(RangeOf::Number) => Kind::NumberRange,
+            Elem::Range(RangeOf::Measure(Meas::Ratio)) => Kind::RatioRange,
+            Elem::Range(RangeOf::Measure(_)) => match temporal {
+                Temporal::Date => Kind::DateRange,
+                Temporal::Time => Kind::TimeRange,
+                Temporal::Plain => Kind::MeasureRange,
+            },
+            Elem::Inst(_) | Elem::Row(_) => return None,
+        })
+    }
+
     fn is_date(&self) -> bool {
         !self.list && self.temporal == Temporal::Date && super::units::date_type(&self.elem)
     }
@@ -204,10 +272,51 @@ impl Emitted {
     }
 }
 
-fn temporal_type(elem: &Elem, time: bool) -> Temporal {
+pub(super) fn check_time_offsets(
+    at: &Span,
+    left: Option<&crate::literals::TimezoneValue>,
+    right: Option<&crate::literals::TimezoneValue>,
+) -> Result<(), Error> {
+    if left.map_or(0, |z| z.offset_minutes) != right.map_or(0, |z| z.offset_minutes) {
+        return Err(error(
+            at,
+            "time range endpoints must have the same timezone offset",
+        ));
+    }
+    Ok(())
+}
+
+fn range_requirement(kind: &RangeOf, temporal: Temporal) -> &'static str {
+    match kind {
+        RangeOf::Number => "a number range requires two bare numbers",
+        RangeOf::Measure(Meas::Ratio) => {
+            "a ratio range requires a ratio unit such as % on both endpoints"
+        }
+        RangeOf::Measure(_) if temporal == Temporal::Time => "a time range requires two times",
+        RangeOf::Measure(_) if temporal == Temporal::Date => "a date range requires two dates",
+        RangeOf::Measure(_) => "a measure range requires compatible units on both endpoints",
+    }
+}
+
+pub(super) fn input_mismatch(context: &str, elem: &Elem, temporal: Temporal) -> String {
+    let requirement = match elem {
+        Elem::Boolean => "expected a boolean",
+        Elem::Text => "expected text",
+        Elem::Number => "expected a number",
+        Elem::Measure(Meas::Ratio) => "expected a ratio",
+        Elem::Measure(_) if temporal == Temporal::Date => "expected a date",
+        Elem::Measure(_) if temporal == Temporal::Time => "expected a time",
+        Elem::Measure(_) => "expected a compatible measure unit",
+        Elem::Range(kind) => range_requirement(kind, temporal),
+        Elem::Inst(_) | Elem::Row(_) => "expected a compatible instance",
+    };
+    format!("{context} type mismatch: {requirement}")
+}
+
+pub(super) fn temporal_type(elem: &Elem, time: bool, duration: bool) -> Temporal {
     if time {
         Temporal::Time
-    } else if super::checks::calendar_input(elem) {
+    } else if !duration && super::checks::calendar_input(elem) {
         Temporal::Date
     } else {
         Temporal::Plain
@@ -239,7 +348,10 @@ fn recursive_type(
                 pending.extend(o.parts.iter().rev())
             }
             Form::Items(ref ty) => {
-                return Ok((clone_elem(ty), temporal_type(ty, g.time_items.contains(&i))))
+                return Ok((
+                    clone_elem(ty),
+                    temporal_type(ty, g.time_items.contains(&i), g.duration_items.contains(&i)),
+                ))
             }
             Form::First | Form::Last | Form::Top | Form::Filter | Form::Sort(_) => {
                 pending.push(o.parts[0])
@@ -252,7 +364,9 @@ fn recursive_type(
             Form::All
             | Form::Any
             | Form::Junction(_)
-            | Form::Contains
+            | Form::Contains(_)
+            | Form::WidthCheck(..)
+            | Form::Compare(..)
             | Form::Primitive(Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::Is | Op::Not) => {
                 return Ok((Elem::Boolean, Temporal::Plain))
             }
@@ -263,6 +377,121 @@ fn recursive_type(
         &g.nodes[root].at,
         "cannot infer the type of this recursive member",
     ))
+}
+
+impl Graph {
+    pub(super) fn range_bounds(&mut self, at: &Span, range: usize) -> [usize; 2] {
+        use crate::parsing::RangeBound::{Lower, Upper};
+        [Lower, Upper].map(|bound| self.push(at, Form::Endpoint(bound), vec![range]))
+    }
+
+    pub(super) fn range_span(&mut self, at: &Span, range: usize) -> usize {
+        let [lo, hi] = self.range_bounds(at, range);
+        self.push(at, Form::Primitive(Op::Sub), vec![hi, lo])
+    }
+
+    fn calendar_amount(&self, item: &Emitted) -> bool {
+        !item.list && item.temporal == Temporal::Plain && self.measures.is_calendar(&item.elem)
+    }
+
+    fn expand_ranges<'s, 'a>(
+        &mut self,
+        i: usize,
+        get: impl Fn(usize) -> &'s Emitted,
+        scopes: &mut Vec<Scope<'a>>,
+        calendar_spec: &'a crate::parsing::LemmaSpec,
+    ) -> Result<(), Error> {
+        let (d, op, comparison) = match self.nodes[i].form {
+            Form::Additive(d, op) => (d, op, false),
+            Form::Compare(d, op) => (d, op, true),
+            Form::Contains(d) => {
+                let x = self.nodes[i].parts[0];
+                let r = get(self.nodes[i].parts[1]);
+                if get(x).is_date()
+                    && !r.list
+                    && r.temporal == Temporal::Time
+                    && matches!(r.elem, Elem::Range(_))
+                {
+                    let at = self.nodes[i].at.clone();
+                    self.nodes[i].parts[0] = self.push(&at, Form::AsTime(d), vec![x]);
+                }
+                return Ok(());
+            }
+            _ => return Ok(()),
+        };
+        let args = [self.nodes[i].parts[0], self.nodes[i].parts[1]];
+        for (index, range) in args.into_iter().enumerate() {
+            let item = get(range);
+            let Elem::Range(kind) = &item.elem else {
+                continue;
+            };
+            let at = self.nodes[i].at.clone();
+            let other = args[1 - index];
+            let scalar = get(other);
+            if item.list || scalar.list {
+                return Err(error(&at, "expected scalar operands"));
+            }
+            if !comparison
+                && item.temporal == Temporal::Plain
+                && scalar.temporal == Temporal::Plain
+                && matches!(kind, RangeOf::Measure(_))
+                && matches!(scalar.elem, Elem::Range(RangeOf::Measure(_)))
+                && !lemma_core::ir::syntax::same_elem(&item.elem, &scalar.elem)
+            {
+                return Err(error(
+                    &at,
+                    "Cannot apply arithmetic to ranges of unrelated measures.",
+                ));
+            }
+            if scalar.temporal != Temporal::Plain && !matches!(scalar.elem, Elem::Range(_)) {
+                return Err(error(
+                    &at,
+                    "invalid range span operand: expected a duration or calendar period, found a date or time instant",
+                ));
+            }
+            if matches!(scalar.elem, Elem::Number) && !matches!(kind, RangeOf::Number) {
+                return Err(error(&at,"Cannot apply a bare number to a measured range. Convert the span to a number in an explicit unit."));
+            }
+            if self.calendar_amount(scalar) {
+                if item.temporal == Temporal::Time {
+                    return Err(error(
+                        &at,
+                        "a time range has a duration, not a calendar span",
+                    ));
+                }
+                let calendar_range = matches!(kind, RangeOf::Measure(Meas::Dimension(v))
+                    if matches!(v.as_slice(), [(m, 1)] if Some(*m) == self.measures.month));
+                if !comparison && (item.temporal == Temporal::Date || calendar_range) {
+                    let [lo, hi] = self.range_bounds(&at, range);
+                    let end = self.push(&at, Form::Additive(d, op), vec![hi, other]);
+                    if let Some(style) = self.formats.get(&range).cloned() {
+                        self.formats.insert(i, style);
+                    }
+                    self.nodes[i].form = Form::Range;
+                    self.nodes[i].parts = vec![lo, end];
+                    return Ok(());
+                }
+                if comparison && item.temporal == Temporal::Date {
+                    let span = super::calendar::Calendar::with_inputs(
+                        self,
+                        d,
+                        i,
+                        scopes,
+                        calendar_spec,
+                        vec![range],
+                    )?
+                    .span();
+                    self.nodes[i].parts[index] = span;
+                    continue;
+                }
+            }
+            self.nodes[i].parts[index] = self.range_span(&at, range);
+        }
+        if comparison {
+            self.nodes[i].form = Form::Primitive(op);
+        }
+        Ok(())
+    }
 }
 
 fn emit_nodes<'s>(
@@ -282,6 +511,7 @@ fn emit_nodes<'s>(
         .copied()
         .collect::<std::collections::BTreeSet<_>>();
     let mut group_ranks = BTreeMap::new();
+    let mut calendar_widths = BTreeMap::new();
     let mut pending = ordering.nodes;
     pending.reverse();
     while let Some(i) = pending.pop() {
@@ -297,70 +527,77 @@ fn emit_nodes<'s>(
                 .as_ref()
                 .expect("BUG: dependency precedes its consumer")
         };
+        let first = g.nodes.len();
+        if let Form::WidthCheck(d, op) = g.nodes[i].form {
+            let item = g.nodes[i].parts[0];
+            let calendar = g.calendar_amount(get(g.nodes[i].parts[1]));
+            if get(item).temporal == Temporal::Date
+                && calendar_widths
+                    .insert(item, calendar)
+                    .is_some_and(|prior| prior != calendar)
+            {
+                return Err(error(
+                    &g.nodes[i].at,
+                    "date range minimum and maximum cannot mix calendar periods and durations",
+                ));
+            }
+            g.nodes[i].form = Form::Compare(d, op);
+        }
+        g.expand_ranges(i, get, scopes, calendar_spec)?;
         if let Form::Cast(d) = g.nodes[i].form {
             let value = g.nodes[i].parts[0];
-            if let Elem::Range(_) = &get(value).elem {
-                let target = get(g.nodes[i].parts[1]);
-                let month = g.measures.month.is_some_and(|m| {
-                    lemma_core::ir::syntax::same_elem(&target.elem, &super::units::dimension(m))
-                });
+            if let Elem::Range(kind) = &get(value).elem {
                 let at = g.nodes[i].at.clone();
-                if month && (get(value).list || get(value).temporal != Temporal::Date) {
-                    return Err(error(&at, "calendar spans require a date range"));
+                if get(value).list || !matches!(kind, RangeOf::Measure(Meas::Dimension(_))) {
+                    return Err(error(&at, "cannot convert this range to a measure unit"));
                 }
-                let first = g.nodes.len();
-                let span = if month {
-                    super::calendar::Calendar::new(g, d, i, scopes, calendar_spec)?.span()
+                let span = if g.calendar_amount(get(g.nodes[i].parts[1]))
+                    && get(value).temporal != Temporal::Plain
+                {
+                    if get(value).temporal != Temporal::Date {
+                        return Err(error(&at, "cannot convert a time range to a calendar unit"));
+                    }
+                    super::calendar::Calendar::with_inputs(
+                        g,
+                        d,
+                        i,
+                        scopes,
+                        calendar_spec,
+                        vec![value],
+                    )?
+                    .span()
                 } else {
-                    let lower = g.push(
-                        &at,
-                        Form::Endpoint(crate::parsing::RangeBound::Lower),
-                        vec![value],
-                    );
-                    let upper = g.push(
-                        &at,
-                        Form::Endpoint(crate::parsing::RangeBound::Upper),
-                        vec![value],
-                    );
-                    g.push(&at, Form::Primitive(Op::Sub), vec![upper, lower])
+                    g.range_span(&at, value)
                 };
                 g.nodes[i].parts[0] = span;
-                results.resize_with(g.nodes.len(), || None);
-                pending.push(i);
-                pending.extend((first..g.nodes.len()).rev());
-                continue;
             }
         }
-        if matches!(g.nodes[i].form, Form::Primitive(Op::ToNumber | Op::ToRatio)) {
+        if let Form::Primitive(op @ (Op::ToNumber | Op::ToRatio)) = g.nodes[i].form {
             let range = g.nodes[i].parts[0];
-            let to_number = matches!(g.nodes[i].form, Form::Primitive(Op::ToNumber));
-            let ratio_range = matches!(get(range).elem, Elem::Range(RangeOf::Measure(Meas::Ratio)));
-            if ratio_range || (to_number && matches!(get(range).elem, Elem::Range(RangeOf::Number)))
-            {
+            if let Elem::Range(kind) = &get(range).elem {
                 let at = g.nodes[i].at.clone();
-                let first = g.nodes.len();
-                let lo = g.push(
-                    &at,
-                    Form::Endpoint(crate::parsing::RangeBound::Lower),
-                    vec![range],
-                );
-                let hi = g.push(
-                    &at,
-                    Form::Endpoint(crate::parsing::RangeBound::Upper),
-                    vec![range],
-                );
-                if ratio_range && to_number {
-                    let span = g.push(&at, Form::Primitive(Op::Sub), vec![hi, lo]);
-                    g.nodes[i].parts = vec![span];
-                } else {
-                    g.nodes[i].parts = vec![hi, lo];
-                    g.nodes[i].form = Form::Primitive(Op::Sub);
+                if get(range).list {
+                    return Err(error(&at, "expected a scalar range"));
                 }
-                results.resize_with(g.nodes.len(), || None);
-                pending.push(i);
-                pending.extend((first..g.nodes.len()).rev());
-                continue;
+                match (kind, op) {
+                    (RangeOf::Measure(Meas::Ratio), _) | (RangeOf::Number, Op::ToNumber) => {
+                        g.nodes[i].parts[0] = g.range_span(&at, range);
+                    }
+                    (_, Op::ToNumber) => {
+                        return Err(error(
+                            &at,
+                            "Cannot use 'as number' on a measure range, date range or time range without an explicit unit",
+                        ))
+                    }
+                    _ => return Err(error(&at, "cannot convert this range to a ratio")),
+                }
             }
+        }
+        if g.nodes.len() != first {
+            results.resize_with(g.nodes.len(), || None);
+            pending.push(i);
+            pending.extend((first..g.nodes.len()).rev());
+            continue;
         }
         if let Form::Calendar(d, kind, unit) = g.nodes[i].form {
             if !g.nodes[i].parts.iter().all(|&p| get(p).is_date()) {
@@ -404,10 +641,15 @@ fn emit_nodes<'s>(
         }
         if let Form::Additive(d, op) = g.nodes[i].form {
             let args = &g.nodes[i].parts;
+            if matches!(op, Op::Add)
+                && get(args[0]).temporal == Temporal::Plain
+                && get(args[1]).temporal != Temporal::Plain
+            {
+                g.nodes[i].parts.swap(0, 1);
+            }
+            let args = &g.nodes[i].parts;
             let right = get(args[1]);
-            let calendar = g.measures.month.is_some_and(|m| {
-                lemma_core::ir::syntax::same_elem(&right.elem, &super::units::dimension(m))
-            });
+            let calendar = g.calendar_amount(right);
             if get(args[0]).temporal != Temporal::Plain
                 && right.temporal == Temporal::Plain
                 && !right.list
@@ -438,7 +680,7 @@ fn emit_nodes<'s>(
                 unreachable!("BUG: a recursive read is a projection")
             };
             if get(o.parts[0]).list || !matches!(get(o.parts[0]).elem, Elem::Row(row) if row == d) {
-                return Err(Error::Cycle(vec![o.at.clone(), g.nodes[root].at.clone()]));
+                return Err(Error::cycle(vec![o.at.clone(), g.nodes[root].at.clone()]));
             }
             let (elem, temporal) = recursive_type(g, &results, root)?;
             inferred = Some(temporal);
@@ -448,6 +690,7 @@ fn emit_nodes<'s>(
             )
         } else {
             Emission {
+                scopes,
                 g,
                 exprs,
                 a,
@@ -464,8 +707,15 @@ fn emit_nodes<'s>(
             Form::Time | Form::AsTime(_) => Temporal::Time,
             Form::Shift(_) | Form::Range | Form::Endpoint(_) => get(o.parts[0]).temporal,
             Form::Violation(_, raw) => get(raw).temporal,
-            Form::Given(m, _) => temporal_type(&elem, g.times.contains(&m)),
-            Form::Items(_) => temporal_type(&elem, g.time_items.contains(&i)),
+            Form::Given(_, None) => get(o.parts[0]).temporal,
+            Form::Given(m, Some(_)) => {
+                temporal_type(&elem, g.times.contains(&m), g.durations.contains(&m))
+            }
+            Form::Items(_) => temporal_type(
+                &elem,
+                g.time_items.contains(&i),
+                g.duration_items.contains(&i),
+            ),
             Form::Binder(operand) | Form::OuterBinder(operand, _) | Form::AddedItems(operand) => {
                 get(operand).temporal
             }
@@ -611,7 +861,29 @@ fn emit_nodes<'s>(
             }
             elem => elem,
         };
+        let compatible = |j: usize| {
+            results[j].as_ref().is_some_and(|other| {
+                other.temporal == temporal && lemma_core::ir::syntax::same_elem(&other.elem, &elem)
+            })
+        };
+        let mut format_input = None;
+        if !g.formats.contains_key(&i) {
+            if !list && matches!(elem, Elem::Measure(_)) {
+                format_input = g.format_input(
+                    scopes,
+                    i,
+                    |j| results[j].as_ref()?.format_input.clone(),
+                    compatible,
+                );
+            }
+            if !g.formats.is_empty() {
+                if let Some(style) = g.inherited_format(scopes, i, compatible) {
+                    g.formats.insert(i, style);
+                }
+            }
+        }
         results[i] = Some(Emitted {
+            format_input,
             expr: exprs.intern(node),
             ann,
             elem,
@@ -638,6 +910,7 @@ fn emit_nodes<'s>(
 }
 
 struct Emission<'a> {
+    scopes: &'a [Scope<'a>],
     g: &'a Graph,
     exprs: &'a mut Exprs,
     a: &'a Annotations,
@@ -650,12 +923,148 @@ impl Emission<'_> {
             .as_ref()
             .expect("BUG: dependency precedes its consumer")
     }
+    fn date_difference(&self, i: usize) -> bool {
+        let o = &self.g.nodes[i];
+        matches!(o.form, Form::Primitive(Op::Sub)) && o.parts.iter().all(|&p| self.get(p).is_date())
+    }
+
+    fn operand_error(&self, i: usize, op: Op) -> Error {
+        use crate::parsing::{ArithmeticComputation as Arithmetic, PrimitiveKind as Kind};
+        let o = &self.g.nodes[i];
+        let [left, right] = o.parts.as_slice() else {
+            return error(
+                &o.at,
+                match op {
+                    Op::Sqrt => "sqrt requires a number",
+                    Op::ToRatio | Op::ToNumber => "expected a number or ratio",
+                    _ => "incompatible operand",
+                },
+            );
+        };
+        let describe = |p: usize| {
+            let item = self.get(p);
+            if self.date_difference(p) {
+                use crate::parsing::RangeBound::{Lower, Upper};
+                let args = &self.g.nodes[p].parts;
+                let hi = &self.g.nodes[args[0]];
+                let lo = &self.g.nodes[args[1]];
+                if matches!(hi.form, Form::Endpoint(Upper))
+                    && matches!(lo.form, Form::Endpoint(Lower))
+                    && hi.parts == lo.parts
+                {
+                    return String::from("a date range span");
+                }
+                return String::from("a duration between dates");
+            }
+            if item.list || matches!(item.elem, Elem::Measure(Meas::Dimension(_))) {
+                if let Form::Name((d, label)) | Form::Projection((d, label)) = self.g.nodes[p].form
+                {
+                    if let Some(data) = self.scopes[d].spec.data.get(label) {
+                        return data.reference.name.clone();
+                    }
+                }
+            }
+            if item.list {
+                return String::from("list");
+            }
+            item.primitive_kind()
+                .map_or_else(|| String::from("spec instance"), |kind| kind.to_string())
+        };
+        let a = self.get(*left);
+        let b = self.get(*right);
+        let kinds = (a.primitive_kind(), b.primitive_kind());
+        let amounts = matches!(kinds, (Some(Kind::Measure), Some(Kind::Measure)));
+        let operator = match op {
+            Op::Add => Arithmetic::Add,
+            Op::Sub => Arithmetic::Subtract,
+            Op::Mul => Arithmetic::Multiply,
+            Op::Div => Arithmetic::Divide,
+            Op::Mod => Arithmetic::Modulo,
+            Op::Pow => Arithmetic::Power,
+            Op::Is | Op::Gt | Op::Ge | Op::Lt | Op::Le => {
+                let reason = if amounts {
+                    "unrelated measure types "
+                } else {
+                    ""
+                };
+                return error(
+                    &o.at,
+                    format!(
+                        "Cannot compare {reason}{} and {}.",
+                        describe(*left),
+                        describe(*right)
+                    ),
+                );
+            }
+            _ => return error(&o.at, "incompatible operands"),
+        };
+        for item in [a, b] {
+            if let Elem::Inst(defs) = &item.elem {
+                if !item.list {
+                    let names = defs
+                        .iter()
+                        .map(|&d| self.scopes[d].spec.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return error(
+                        &o.at,
+                        format!("spec instance is not a value here (got {names})"),
+                    );
+                }
+            }
+        }
+        let operands = format!("{} and {}", describe(*left), describe(*right));
+        if amounts && matches!(op, Op::Add | Op::Sub) {
+            let verb = if matches!(op, Op::Add) {
+                "add"
+            } else {
+                "subtract"
+            };
+            let note = if [a, b].iter().any(|item| self.g.calendar_amount(item))
+                && [a, b]
+                    .iter()
+                    .any(|item| super::units::date_type(&item.elem))
+            {
+                " Combining duration and calendar amounts requires a reference date."
+            } else {
+                ""
+            };
+            return error(
+                &o.at,
+                format!("Cannot {verb} unrelated measure types: {operands}.{note}"),
+            );
+        }
+        let advice = match op {
+            Op::Add | Op::Sub
+                if matches!(
+                    kinds,
+                    (Some(Kind::Ratio), Some(Kind::Number | Kind::Measure))
+                        | (Some(Kind::Number | Kind::Measure), Some(Kind::Ratio))
+                ) =>
+            {
+                " To apply a ratio, scale explicitly with multiplication."
+            }
+            Op::Mod => " Both modulo operands must be numbers.",
+            Op::Pow if matches!(a.elem, Elem::Measure(Meas::Dimension(_))) => {
+                " A measure requires an integer literal exponent."
+            }
+            Op::Pow => " A scalar power requires a number or ratio for each operand.",
+            _ => "",
+        };
+        error(
+            &o.at,
+            format!("Cannot apply '{operator}' to {operands}.{advice}"),
+        )
+    }
+
     fn node(&self, i: usize, children: Vec<usize>) -> Result<(Node, Elem), Error> {
         let g = self.g;
         let o = &g.nodes[i];
         let get = |j| self.get(j);
         let (node, elem) = match &o.form {
-            Form::Calendar(..) | Form::Additive(..) => unreachable!("BUG: unresolved arithmetic"),
+            Form::Calendar(..) | Form::Additive(..) | Form::WidthCheck(..) | Form::Compare(..) => {
+                unreachable!("BUG: unresolved arithmetic")
+            }
             Form::AsTime(_) => (
                 Node::Choose(children[0], vec![], Ty::Elem(duration())),
                 duration(),
@@ -716,7 +1125,12 @@ impl Emission<'_> {
                 } else if lemma_core::ir::syntax::same_elem(&x.elem, &unit.elem) {
                     Node::Choose(children[0], vec![], x.ty())
                 } else {
-                    return Err(error(&o.at, "incompatible unit dimension"));
+                    let (source, cast) = &g.cast_sources[&i];
+                    let written = crate::parsing::display_expression(&source.table, *cast);
+                    return Err(error(
+                        &o.at,
+                        format!("Cannot convert '{written}': units belong to different measure families with incompatible unit dimensions"),
+                    ));
                 };
                 (node, clone_elem(&unit.elem))
             }
@@ -737,18 +1151,46 @@ impl Emission<'_> {
                     || left.temporal != right.temporal
                     || !lemma_core::ir::syntax::same_elem(&left.elem, &right.elem)
                 {
-                    return Err(error(&o.at, "incompatible range endpoints"));
+                    let message = if matches!(left.elem, Elem::Measure(Meas::Ratio))
+                        || matches!(right.elem, Elem::Measure(Meas::Ratio))
+                    {
+                        range_requirement(&RangeOf::Measure(Meas::Ratio), Temporal::Plain)
+                    } else if left.temporal != right.temporal {
+                        "incompatible range endpoints: dates, times and durations are distinct"
+                    } else {
+                        "incompatible range endpoints: use two numbers or two compatible measure units"
+                    };
+                    return Err(error(&o.at, message));
+                }
+                if left.temporal == Temporal::Time {
+                    let offset = |id: &usize| match g.formats.get(id)?.as_ref() {
+                        super::display::Format::Time(zone) => Some(zone.as_ref()),
+                        _ => None,
+                    };
+                    if let (Some(a), Some(b)) = (offset(&o.parts[0]), offset(&o.parts[1])) {
+                        check_time_offsets(&o.at, a, b)?;
+                    }
                 }
                 let kind = match &left.elem {
                     Elem::Number => RangeOf::Number,
                     Elem::Measure(m) => RangeOf::Measure(lemma_core::plan::types::clone_meas(m)),
-                    _ => return Err(error(&o.at, "expected numeric, amount or date endpoints")),
+                    _ => {
+                        return Err(error(
+                            &o.at,
+                            "range endpoints must be numbers, ratios, measures, dates or times",
+                        ))
+                    }
                 };
                 (Node::Range(children[0], children[1]), Elem::Range(kind))
             }
             Form::Endpoint(bound) => {
-                let Elem::Range(kind) = &get(o.parts[0]).elem else {
-                    return Err(error(&o.at, "expected a range"));
+                let Emitted {
+                    elem: Elem::Range(kind),
+                    list: false,
+                    ..
+                } = get(o.parts[0])
+                else {
+                    return Err(error(&o.at, format!("{bound} requires a range")));
                 };
                 (
                     match bound {
@@ -758,7 +1200,7 @@ impl Emission<'_> {
                     lemma_core::plan::types::range_elem(kind),
                 )
             }
-            Form::Contains => {
+            Form::Contains(_) => {
                 let x = get(o.parts[0]);
                 let compatible = match get(o.parts[1]).elem {
                     Elem::Range(RangeOf::Number) => matches!(x.elem, Elem::Number),
@@ -766,9 +1208,9 @@ impl Emission<'_> {
                         matches!(&x.elem,Elem::Measure(a) if lemma_core::ir::syntax::same_meas(a,m))
                             && x.temporal == get(o.parts[1]).temporal
                     }
-                    _ => false,
+                    _ => return Err(error(&o.at, "Right side of 'in' must be a range")),
                 };
-                if x.list || !compatible {
+                if x.list || get(o.parts[1]).list || !compatible {
                     return Err(error(&o.at, "value does not match the range"));
                 }
                 (Node::Member(children[0], children[1]), Elem::Boolean)
@@ -818,7 +1260,11 @@ impl Emission<'_> {
                         || get(p).temporal
                             != match o.form {
                                 Form::AddedItems(id) => get(id).temporal,
-                                _ => temporal_type(ty, g.time_items.contains(&i)),
+                                _ => temporal_type(
+                                    ty,
+                                    g.time_items.contains(&i),
+                                    g.duration_items.contains(&i),
+                                ),
                             }
                         || !elem_sub(&get(p).elem, ty)
                 }) {
@@ -1049,7 +1495,26 @@ impl Emission<'_> {
             Form::Number(q) => (Node::Number(q.clone()), Elem::Number),
             Form::Primitive(op) => {
                 if o.parts.iter().any(|&p| get(p).list) {
-                    return Err(error(&o.at, "expected scalar operands"));
+                    return Err(self.operand_error(i, *op));
+                }
+                if o.parts
+                    .iter()
+                    .any(|&p| matches!(get(p).elem, Elem::Range(_)))
+                {
+                    return Err(error(
+                        &o.at,
+                        "convert the range to a scalar span before using this operator",
+                    ));
+                }
+                if matches!(op, Op::ToNumber)
+                    && matches!(get(o.parts[0]).elem, Elem::Measure(Meas::Dimension(_)))
+                {
+                    let advice = if self.date_difference(o.parts[0]) {
+                        "Cannot use 'as number' on measure values without an explicit unit. Use 'as day as number' for elapsed days or a date range for calendar periods."
+                    } else {
+                        "Cannot use 'as number' on measure values without an explicit unit"
+                    };
+                    return Err(error(&o.at, advice));
                 }
                 if o.parts.iter().any(|&p| get(p).temporal != Temporal::Plain)
                     && !(matches!(op, Op::Sub | Op::Is | Op::Gt | Op::Ge | Op::Lt | Op::Le)
@@ -1057,19 +1522,33 @@ impl Emission<'_> {
                             .iter()
                             .all(|&p| get(p).temporal == get(o.parts[0]).temporal))
                 {
-                    return Err(error(
-                        &o.at,
-                        "dates can be compared or subtracted from one another",
-                    ));
+                    let message = if matches!(op, Op::Sub)
+                        && o.parts.iter().any(|&p| get(p).is_date())
+                        && o.parts.iter().any(|&p| get(p).temporal == Temporal::Time)
+                    {
+                        "Cannot subtract a date and a time. Convert the date with 'as time' to compare clock times."
+                    } else {
+                        "Compare or subtract two dates or two times. A shift requires a duration or, for dates, a calendar period."
+                    };
+                    return Err(error(&o.at, message));
                 }
                 if matches!(op, Op::Round | Op::Floor | Op::Ceil)
                     && o.parts.len() == 1
                     && !matches!(get(o.parts[0]).elem, Elem::Number)
                 {
-                    return Err(error(&o.at, "rounding an amount requires an explicit step"));
+                    let item = get(o.parts[0]);
+                    if !item.list && matches!(item.elem, Elem::Measure(_)) {
+                        let rounding = g
+                            .bare_rounding
+                            .get(&i)
+                            .expect("BUG: only authored rounding accepts an amount");
+                        return Err(rounding.error(g, self.scopes, i, &item.elem));
+                    }
+                    return Err(error(&o.at, "rounding without a step requires a number"));
                 }
-                if matches!(op, Op::ToRatio)
-                    && matches!(get(o.parts[0]).elem, Elem::Measure(Meas::Ratio))
+                if (matches!(op, Op::ToRatio)
+                    && matches!(get(o.parts[0]).elem, Elem::Measure(Meas::Ratio)))
+                    || (matches!(op, Op::ToNumber) && matches!(get(o.parts[0]).elem, Elem::Number))
                 {
                     let x = get(o.parts[0]);
                     return Ok((
@@ -1085,8 +1564,7 @@ impl Emission<'_> {
                         _ => Literal::NotLiteral,
                     })
                     .collect();
-                let ty = op_type(*op, &args, &lits)
-                    .ok_or_else(|| error(&o.at, "incompatible operands"))?;
+                let ty = op_type(*op, &args, &lits).ok_or_else(|| self.operand_error(i, *op))?;
                 (Node::Prim(*op, children), ty)
             }
             Form::Name(m) => (Node::Name(m.1), clone_elem(&get(g.roots[m]).elem)),
@@ -1103,7 +1581,15 @@ impl Emission<'_> {
                     Some(t) => clone_elem(t),
                     None => clone_elem(&get(o.parts[0]).elem),
                 };
-                let date = temporal_type(&elem, g.times.contains(member));
+                let date = if ty.is_some() {
+                    temporal_type(
+                        &elem,
+                        g.times.contains(member),
+                        g.durations.contains(member),
+                    )
+                } else {
+                    get(o.parts[0]).temporal
+                };
                 for &arg in g.bindings.get(member).into_iter().chain(
                     g.arguments
                         .iter()
@@ -1115,7 +1601,7 @@ impl Emission<'_> {
                     {
                         return Err(error(
                             &g.nodes[arg].at,
-                            "binding does not match the input type",
+                            input_mismatch("binding", &elem, date),
                         ));
                     }
                 }
@@ -1123,7 +1609,7 @@ impl Emission<'_> {
                     .iter()
                     .any(|&p| get(p).temporal != date || !elem_sub(&get(p).elem, &elem))
                 {
-                    return Err(error(&o.at, "fallback does not match the input type"));
+                    return Err(error(&o.at, input_mismatch("fallback", &elem, date)));
                 }
                 (Node::Given(member.1, children.first().copied()), elem)
             }
@@ -1221,6 +1707,7 @@ pub(crate) fn build(
     program: Span,
     limits: Limits,
     resources: &crate::ResourceLimits,
+    formats: Option<&mut super::display::Formats>,
 ) -> Result<lemma_core::Admitted, Error> {
     if scopes.len() > resources.max_dag_specs || graph.nodes.len() > resources.max_expression_count
     {
@@ -1237,7 +1724,8 @@ pub(crate) fn build(
         unit_ranks: vec![],
     };
     let mut exprs = Exprs::new();
-    let temporal = !graph.measures.spans.is_empty()
+    let temporal = graph.measures.duration.is_some()
+        || !graph.measures.spans.is_empty()
         || graph.nodes.iter().any(|o| matches!(o.form, Form::Unit(_)));
     let mut units = Vec::new();
     if temporal {
@@ -1270,6 +1758,95 @@ pub(crate) fn build(
         &mut exprs,
         &mut annotations,
     )?;
+    let mut formats = formats;
+    if let Some(out) = formats.as_mut() {
+        for (&name, &label) in &scopes[0].labels {
+            if let Some(kind) = results[graph.roots[&(0, label)]]
+                .as_ref()
+                .and_then(Emitted::primitive_kind)
+            {
+                out.primitives.insert(name.to_owned(), kind);
+            }
+        }
+    }
+    for (&key, &id) in &graph.roots {
+        if let (Some(out), Some(input)) = (
+            formats.as_mut(),
+            results[id]
+                .as_ref()
+                .and_then(|item| item.format_input.as_ref()),
+        ) {
+            out.inputs.insert(key, input.clone());
+        }
+        if let Some(format) = graph.formats.get(&id) {
+            if let Some(out) = formats.as_mut() {
+                out.styles.insert(key, format.clone());
+            }
+            continue;
+        }
+        let Some(item) = &results[id] else { continue };
+        if item.temporal != Temporal::Plain {
+            continue;
+        }
+        let endpoint;
+        let elem = match &item.elem {
+            Elem::Measure(Meas::Dimension(_)) => &item.elem,
+            Elem::Range(kind @ RangeOf::Measure(Meas::Dimension(_))) => {
+                endpoint = lemma_core::plan::types::range_elem(kind);
+                &endpoint
+            }
+            _ => continue,
+        };
+        let scope = &scopes[key.0];
+        let authored = (scope.spec.data.len()..scope.labels.len()).contains(&key.1);
+        let boundary = authored.then_some(&graph.nodes[id].at);
+        if boundary.is_none() && (formats.is_none() || item.list) {
+            continue;
+        }
+        let style = graph.dimension_format(&scopes, key.0, elem, boundary)?;
+        if let (Some(out), Some(style)) = (formats.as_mut(), style) {
+            let style = if matches!(item.elem, Elem::Range(_)) {
+                Arc::new(super::Format::Range(Some(style.clone()), Some(style)))
+            } else {
+                style
+            };
+            out.styles.insert(key, style);
+        }
+    }
+    if let Some(out) = formats {
+        for (&d, units) in &graph.measures.tables {
+            for (name, unit) in units {
+                if !name.starts_with('#') {
+                    out.units
+                        .entry((d, unit.measure))
+                        .or_default()
+                        .insert(name.clone(), graph.display_size(*unit));
+                }
+            }
+        }
+        out.subjects.clone_from(&graph.about);
+        out.formulas = super::formulas::Formulas::new(&scopes, &mut graph);
+        for (id, result) in results.iter().enumerate() {
+            if let Some(item) = result {
+                let style = graph.formats.get(&id);
+                if style.is_none() && item.format_input.is_none() {
+                    continue;
+                }
+                let at = &graph.nodes[id].at;
+                out.step_styles.entry(at.file.clone()).or_default().insert(
+                    (item.expr, at.start, at.end),
+                    super::display::StepStyle {
+                        format: style.cloned(),
+                        input: item.format_input.clone(),
+                        temporal: item.temporal,
+                        conversion: matches!(graph.nodes[id].form, Form::Cast(_)),
+                    },
+                );
+            }
+        }
+        out.month = graph.measures.month;
+        out.measure_names = graph.take_measure_names();
+    }
     let mut messages = std::mem::take(&mut graph.messages)
         .into_iter()
         .collect::<Vec<_>>();
@@ -1286,20 +1863,21 @@ pub(crate) fn build(
         definitions: vec![],
     };
     let mut definitions = Vec::new();
-    for (d, s) in scopes.into_iter().enumerate() {
+    for (d, s) in scopes.iter().enumerate() {
         let mut members = Vec::new();
         let mut src = DefinitionSource {
             identity: Identity {
-                repository: s.repo,
+                repository: s.repo.clone(),
                 name: s.spec.name.clone(),
                 effective_from: s.effective,
             },
-            span: s.at,
+            span: s.at.clone(),
             members: Default::default(),
             applications: graph.row_names.remove(&d).unwrap_or_default(),
             sizes: Default::default(),
         };
         let mut tables = Vec::new();
+        let mut own = BTreeMap::<usize, Vec<UnitRow>>::new();
         if temporal {
             let mut rows = Vec::new();
             for (unit, &(name, size, root)) in units.iter().enumerate() {
@@ -1326,10 +1904,13 @@ pub(crate) fn build(
                     },
                 );
             }
-            tables.push(Table { measure: 0, rows });
+            own.insert(0, rows);
         }
-        let mut own = BTreeMap::<usize, Vec<UnitRow>>::new();
+
         for (name, u) in graph.measures.tables.remove(&d).into_iter().flatten() {
+            if u.measure == 0 && u.label <= 1 {
+                continue;
+            }
             let size = results[u.size].as_ref().expect("BUG: emitted unit size");
             let at = &graph.nodes[u.size].at;
             if size.list
@@ -1342,6 +1923,7 @@ pub(crate) fn build(
                 return Err(error(at, "expected a numeric unit size"));
             }
             let (expr, occurrences) = Emission {
+                scopes: &scopes,
                 g: &graph,
                 exprs: &mut exprs,
                 a: &annotations,
@@ -1396,6 +1978,7 @@ pub(crate) fn build(
         let derived = s
             .templates
             .keys()
+            .chain(&s.repository_rows)
             .chain(
                 s.mapped_children
                     .keys()
@@ -1415,6 +1998,8 @@ pub(crate) fn build(
             .chain(graph.extra.remove(&d).into_iter().flatten())
         {
             if !name.starts_with("#supplied")
+                && !name.starts_with("#bound")
+                && !name.starts_with("#override")
                 && s.open_fields.as_ref().is_some_and(|open| {
                     !open.contains(graph.about.get(&(d, label)).unwrap_or(&label))
                 })
@@ -1423,10 +2008,13 @@ pub(crate) fn build(
             }
             let id = graph.roots[&(d, label)];
             let result = results[id].as_ref().expect("BUG: each root was emitted");
-            let configured = label
-                .checked_sub(s.labels.len())
-                .filter(|l| s.templates.contains_key(l) || s.mapped_children.contains_key(l));
+            let configured = label.checked_sub(s.labels.len()).filter(|l| {
+                s.templates.contains_key(l)
+                    || s.repository_rows.contains(l)
+                    || s.mapped_children.contains_key(l)
+            });
             let (expr, occurrences) = Emission {
+                scopes: &scopes,
                 g: &graph,
                 exprs: &mut exprs,
                 a: &annotations,
@@ -1476,7 +2064,8 @@ pub(crate) fn build(
                 label,
                 root: result.ann,
             });
-            if (s.storage.is_none() && s.children.contains_key(&label))
+            if (s.children.contains_key(&label)
+                && matches!(graph.nodes[id].form, Form::Application(_, app, _) if app == label))
                 || configured.is_some_and(|l| !graph.row_versions.contains_key(&s.rows[&l]))
             {
                 src.applications.insert(label, name.clone());
@@ -1535,8 +2124,41 @@ pub(crate) fn build(
     }
     .admit(limits)
     .map_err(Error::Admission)?;
-    check_constants(artifact.artifact(), &graph, &results)?;
-    Ok(artifact)
+    if graph
+        .range_checks
+        .iter()
+        .any(|group| !group.samples.is_empty())
+    {
+        // Unit reads in the validation expressions need Core's synthetic
+        // size nodes. Only the original expression table belongs in the artifact.
+        use lemma_core::eval::context::{Ctx, Prepared};
+        let mut source = artifact.into_artifact();
+        let count = source.program.exprs.nodes.len();
+        let slots = source.program.exprs.slots.clone();
+        let prepared = Prepared::new(source.program, source.annotations);
+        check_constants(Ctx::new(&prepared, &Default::default()), &graph, &results)?;
+        source.program = prepared.program;
+        source.annotations = prepared.annotations;
+        source.program.exprs.nodes.truncate(count);
+        source.program.exprs.slots = slots;
+        source.admit(limits).map_err(Error::Admission)
+    } else {
+        let source = artifact.artifact();
+        let program = &source.program;
+        let annotations = &source.annotations;
+        let tables = lemma_core::eval::context::tables_of(program, annotations);
+        check_constants(
+            lemma_core::eval::context::Ctx {
+                program,
+                annotations,
+                tables: &tables,
+                request: &Default::default(),
+            },
+            &graph,
+            &results,
+        )?;
+        Ok(artifact)
+    }
 }
 
 // A list literal or projection can run in every enclosing frame. Updating
@@ -1634,24 +2256,166 @@ fn complete_list_totals(
     Err(error(at, "cyclic list size dependencies"))
 }
 
+fn check_ranges(
+    ctx: lemma_core::eval::context::Ctx,
+    graph: &Graph,
+    results: &[Option<Emitted>],
+) -> Result<(), Error> {
+    use super::keys::fixed;
+    use crate::parsing::TypeConstraintCommand::{Lower, Maximum, Minimum, Upper};
+    use lemma_core::eval::{
+        cells::{is_bool_value, make_frame, make_instance, num_of, thunk_ready, value_num},
+        heap::{meas_draft, number_draft, Arg, Draft, Heap},
+        machine::run_place,
+        orders::ordered_range,
+        outcome::{Memo, Outcome, Place},
+        outcomes::{apply_primitive, Primitive},
+        reads,
+    };
+    use lemma_core::math::rationals::zero;
+
+    fn greater(heap: &mut Heap, a: usize, b: usize) -> bool {
+        let Primitive::Value(v) = apply_primitive(heap, Op::Gt, &[a, b]) else {
+            unreachable!("BUG: comparing two fixed magnitudes")
+        };
+        is_bool_value(heap, v, true)
+    }
+
+    for group in &graph.range_checks {
+        let (d, label) = group.field;
+        let root = graph.roots[&group.field];
+        let Some(input) = &results[root] else {
+            continue;
+        };
+        let mut calendar_span = false;
+        let mut heap = Heap::new();
+        let zero = value_num(&mut heap, zero());
+        let mut endpoints = (None, None);
+        let mut widths = (None, None);
+        let mut conditions = vec![];
+        for &(command, bound, condition) in &group.checks {
+            let Some(value) = fixed(graph, &mut heap, bound)? else {
+                continue;
+            };
+            let at = &graph.nodes[bound].at;
+            let width = matches!(command, Minimum | Maximum);
+            let (lo, hi) = if width { &mut widths } else { &mut endpoints };
+            if width && greater(&mut heap, zero, value) {
+                return Err(error(at, "range minimum and maximum cannot be negative"));
+            }
+            match command {
+                Lower | Minimum => {
+                    if lo.is_none_or(|prior| greater(&mut heap, value, prior)) {
+                        *lo = Some(value);
+                    }
+                }
+                Upper | Maximum => {
+                    if hi.is_none_or(|prior| greater(&mut heap, prior, value)) {
+                        *hi = Some(value);
+                    }
+                }
+                _ => unreachable!("BUG: expected a range constraint"),
+            }
+            if let (Some(a), Some(b)) = (*lo, *hi) {
+                if greater(&mut heap, a, b) {
+                    return Err(error(
+                        at,
+                        if width {
+                            "range minimum exceeds maximum"
+                        } else {
+                            "range lower bound exceeds upper bound"
+                        },
+                    ));
+                }
+            }
+            if width && input.temporal == lemma_core::Temporal::Date {
+                calendar_span |= results[bound]
+                    .as_ref()
+                    .is_some_and(|b| graph.calendar_amount(b));
+            }
+            conditions.push((condition, command));
+        }
+        // A date span in completed months depends on the start of the
+        // interval. Only fixed differences share the endpoints' scale.
+        if let ((Some(lo), Some(hi)), (Some(minimum), _), false) =
+            (endpoints, widths, calendar_span)
+        {
+            if let Primitive::Value(available) = apply_primitive(&mut heap, Op::Sub, &[hi, lo]) {
+                if greater(&mut heap, minimum, available) {
+                    return Err(error(
+                        &graph.nodes[root].at,
+                        "range minimum exceeds the span from lower to upper",
+                    ));
+                }
+            }
+        }
+        if conditions.is_empty() || group.samples.is_empty() {
+            continue;
+        }
+        let Elem::Range(kind) = &input.elem else {
+            unreachable!("BUG: expected a declared range input")
+        };
+        let mut memo = Memo::new();
+        for &(sample, source) in &group.samples {
+            let node = &graph.nodes[sample];
+            let mut endpoint = |id| -> Result<Option<usize>, Error> {
+                let Some(value) = fixed(graph, &mut heap, id)? else {
+                    return Ok(None);
+                };
+                Ok(Some(match kind {
+                    RangeOf::Number => value,
+                    RangeOf::Measure(m) => {
+                        let amount = num_of(&heap, value).expect("BUG: numeric endpoint");
+                        heap.intern(Draft::Amount(number_draft(&amount), meas_draft(m)))
+                    }
+                }))
+            };
+            let (Some(a), Some(b)) = (endpoint(node.parts[0])?, endpoint(node.parts[1])?) else {
+                continue;
+            };
+            let range = ordered_range(&mut heap, a, b);
+            let thunk = thunk_ready(&mut heap, range);
+            let instance = make_instance(&mut heap, d, 0, vec![Arg { label, thunk }]);
+            let frame = make_frame(&mut heap, instance, Some(group.checked));
+            for &(condition, command) in &conditions {
+                let Some(check) = &results[condition] else {
+                    continue;
+                };
+                let place = Place {
+                    frame,
+                    expr: check.expr,
+                };
+                run_place(ctx, &mut heap, &mut memo, place);
+                let outcome =
+                    reads::get(&memo, place).expect("BUG: checked range condition has an outcome");
+                if !matches!(outcome, Outcome::Val(value) if is_bool_value(&heap, value, false)) {
+                    return Err(error(
+                        &node.at,
+                        format!("range {source} violates the {command} constraint"),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Only evaluate terms whose operands are independent of request and frame.
 /// For a declared constraint the input itself can also be fixed by its literal
 /// fallback. The generated check runs with that fallback in an empty request.
 fn check_constants(
-    artifact: &Artifact,
+    ctx: lemma_core::eval::context::Ctx,
     graph: &Graph,
     results: &[Option<Emitted>],
 ) -> Result<(), Error> {
     use lemma_core::eval::{
         cells::{make_frame, make_instance},
-        context::{tables_of, Ctx},
         heap::Heap,
         machine::run_place,
         outcome::{Memo, Outcome, Place},
-        request::Request,
     };
     use lemma_core::plan::occurrences::node_parts;
-    let program = &artifact.program;
+    let program = ctx.program;
     let nodes = &program.exprs.nodes;
     let mut closed = Vec::with_capacity(nodes.len());
     for node in nodes {
@@ -1683,15 +2447,7 @@ fn check_constants(
     if checks.is_empty() && graph.about.is_empty() {
         return Ok(());
     }
-    let annotations = &artifact.annotations;
-    let tables = tables_of(program, annotations);
-    let request = Request::new();
-    let ctx = Ctx {
-        program,
-        annotations,
-        tables: &tables,
-        request: &request,
-    };
+    check_ranges(ctx, graph, results)?;
     let mut heap = Heap::new();
     let mut memo = Memo::new();
     let mut violates = |d, owner, expr| {

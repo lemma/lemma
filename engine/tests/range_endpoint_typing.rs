@@ -1,43 +1,12 @@
 //! Range endpoint typing: every range kind × endpoint shape × with/suggest/eval/row.
 //! Also instance-list row field references must planning-Err on kind/family mismatch.
 
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
-use std::path::PathBuf;
-use std::sync::Arc;
-
-fn path_source(file: &str) -> SourceType {
-    SourceType::Path(Arc::new(PathBuf::from(file)))
-}
-
-fn load_ok(code: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(path_source("range_endpoint_typing.lemma"), code.to_string())])
-        .unwrap_or_else(|errs| {
-            let joined = errs
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("\n");
-            panic!("expected load to succeed, got: {joined}");
-        });
-    engine
-}
-
-fn load_err(code: &str) -> String {
-    let mut engine = Engine::new();
-    let err = engine
-        .load([(path_source("range_endpoint_typing.lemma"), code.to_string())])
-        .expect_err("expected load failure");
-    err.iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n")
-}
+#[path = "support/document.rs"]
+pub mod document;
+use lemma_engine::InputValue;
 
 fn assert_plan_err_unit_hint(code: &str) {
-    let joined = load_err(code);
+    let joined = document::load_err(code);
     assert!(
         joined.contains("hour")
             || joined.contains("unit")
@@ -49,7 +18,7 @@ fn assert_plan_err_unit_hint(code: &str) {
 }
 
 fn assert_plan_err_ratio_hint(code: &str) {
-    let joined = load_err(code).to_lowercase();
+    let joined = document::load_err(code).to_lowercase();
     assert!(
         joined.contains("ratio")
             && (joined.contains("unit")
@@ -58,18 +27,6 @@ fn assert_plan_err_ratio_hint(code: &str) {
                 || joined.contains("bare")),
         "expected ratio unit syntax error, got: {joined}"
     );
-}
-
-fn now() -> DateTimeValue {
-    DateTimeValue::now()
-}
-
-fn evaluate_rule(
-    engine: &Engine,
-    spec: &str,
-    data: IndexMap<String, EvaluateDataValue>,
-) -> Result<lemma::Response, lemma::Error> {
-    engine.evaluate(None, spec, Some(&now()), data, None, false)
 }
 
 fn hours_type_block() -> &'static str {
@@ -88,7 +45,7 @@ data mass: measure
 
 #[test]
 fn measure_range_with_both_units_same_ok() {
-    load_ok(&format!(
+    document::load_ok(format!(
         r#"
 spec s
 {hours}
@@ -102,7 +59,7 @@ rule out: band
 
 #[test]
 fn measure_range_suggest_both_units_same_ok() {
-    load_ok(&format!(
+    document::load_ok(format!(
         r#"
 spec s
 {hours}
@@ -116,7 +73,7 @@ rule out: band
 
 #[test]
 fn measure_range_with_mixed_compatible_units_ok() {
-    load_ok(&format!(
+    document::load_ok(format!(
         r#"
 spec s
 {hours}
@@ -214,7 +171,7 @@ rule out: band
 
 #[test]
 fn measure_range_with_cross_family_units_is_err() {
-    let joined = load_err(&format!(
+    let joined = document::load_err(format!(
         r#"
 spec s
 {hours}
@@ -236,7 +193,7 @@ rule out: band
 
 #[test]
 fn measure_range_with_date_endpoint_is_err() {
-    let joined = load_err(&format!(
+    let joined = document::load_err(format!(
         r#"
 spec s
 {hours}
@@ -254,7 +211,7 @@ rule out: band
 
 #[test]
 fn measure_range_with_time_endpoint_is_err() {
-    let joined = load_err(&format!(
+    let joined = document::load_err(format!(
         r#"
 spec s
 {hours}
@@ -272,7 +229,7 @@ rule out: band
 
 #[test]
 fn measure_range_eval_overlay_unit_left_bare_right_no_panic() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         r#"
 spec s
 {hours}
@@ -281,34 +238,17 @@ rule out: band
 "#,
         hours = hours_type_block()
     ));
-    let mut data = IndexMap::new();
-    data.insert("band".to_string(), "8 hour...12".into());
-    let result = evaluate_rule(&engine, "s", data);
-    match result {
-        Ok(resp) => {
-            let rule = resp.results.get("out").expect("out");
-            assert!(
-                rule.vetoed,
-                "bare measure-range endpoint must Veto, got value {:?}",
-                rule.result()
-            );
-        }
-        Err(err) => {
-            let msg = err.to_string();
-            assert!(
-                msg.contains("hour")
-                    || msg.contains("unit")
-                    || msg.contains("cannot")
-                    || msg.contains("measure"),
-                "request Err must mention typing, got: {msg}"
-            );
-        }
-    }
+    let data = lemma_engine::data! {"band":InputValue::Amount(8.into(),"hour".into())..InputValue::Integer(12)};
+    let result = engine.evaluate("s", "2026-03-07", data);
+    let answer = result.expect("evaluate");
+    let violations = answer["out"].violations();
+    assert_eq!(violations.len(), 1);
+    assert_eq!(violations[0].requirement, lemma_engine::Requirement::Shape);
 }
 
 #[test]
 fn measure_range_eval_overlay_valid_ok() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         r#"
 spec s
 {hours}
@@ -317,14 +257,13 @@ rule out: band
 "#,
         hours = hours_type_block()
     ));
-    let mut data = IndexMap::new();
-    data.insert("band".to_string(), "8 hour...12 hour".into());
-    let resp = evaluate_rule(&engine, "s", data).expect("evaluate");
-    let rule = resp.results.get("out").expect("out");
+    let data = lemma_engine::data! {"band":InputValue::Amount(8.into(),"hour".into())..InputValue::Amount(12.into(),"hour".into())};
+    let result = engine.evaluate("s", "2026-03-07", data);
+    let answer = result.expect("evaluate");
     assert!(
-        !rule.vetoed,
-        "valid measure range must not Veto: {:?}",
-        rule.veto_reason
+        matches!(answer["out"].value(), Some(lemma_engine::Value::Range(_))),
+        "{:?}",
+        answer["out"]
     );
 }
 
@@ -346,7 +285,7 @@ data shifts: shift list
 
 #[test]
 fn measure_range_instance_list_row_literal_both_units_ok() {
-    load_ok(&format!(
+    document::load_ok(format!(
         r#"
 spec shift
 {hours}
@@ -365,7 +304,7 @@ rule n: shifts -> count
 
 #[test]
 fn ratio_range_with_both_percent_ok() {
-    load_ok(
+    document::load_ok(
         r#"
 spec s
 data band: ratio range
@@ -377,7 +316,7 @@ rule out: band
 
 #[test]
 fn ratio_range_suggest_both_percent_ok() {
-    load_ok(
+    document::load_ok(
         r#"
 spec s
 data band: ratio range
@@ -449,7 +388,7 @@ rule out: band
 
 #[test]
 fn ratio_range_with_measure_endpoint_is_err() {
-    let joined = load_err(&format!(
+    let joined = document::load_err(format!(
         r#"
 spec s
 {hours}
@@ -467,52 +406,47 @@ rule out: band
 
 #[test]
 fn ratio_range_eval_overlay_mixed_bare_ok() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec s
 data band: ratio range
 rule out: band
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("band".to_string(), "10%...50%".into());
-    let resp = evaluate_rule(&engine, "s", data).expect("evaluate must not panic");
-    let rule = resp.results.get("out").expect("out");
+    let data =
+        lemma_engine::data! {"band":InputValue::Percent(10.into())..InputValue::Percent(50.into())};
+    let result = engine.evaluate("s", "2026-03-07", data);
+    let answer = result.expect("evaluate");
     assert!(
-        !rule.vetoed,
-        "ratio range overlay must succeed: {:?}",
-        rule.veto_reason
+        matches!(answer["out"].value(), Some(lemma_engine::Value::Range(_))),
+        "{:?}",
+        answer["out"]
     );
 }
 
 #[test]
 fn ratio_range_eval_overlay_percent_then_bare_no_panic() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec s
 data band: ratio range
 rule out: band
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("band".to_string(), "10%...0.5".into());
-    let result = evaluate_rule(&engine, "s", data);
-    match result {
-        Ok(resp) => {
-            let _ = resp.results.get("out").expect("out");
-        }
-        Err(err) => {
-            let msg = err.to_string();
-            assert!(!msg.is_empty(), "request Err is fine; must not panic");
-        }
-    }
+    let data =
+        lemma_engine::data! {"band":InputValue::Percent(10.into())..InputValue::Fraction(1,2)};
+    let result = engine.evaluate("s", "2026-03-07", data);
+    let answer = result.expect("evaluate");
+    let violations = answer["out"].violations();
+    assert_eq!(violations.len(), 1);
+    assert_eq!(violations[0].requirement, lemma_engine::Requirement::Shape);
 }
 
 // ─── C. Number range ────────────────────────────────────────────────────────
 
 #[test]
 fn number_range_with_both_bare_ok() {
-    load_ok(
+    document::load_ok(
         r#"
 spec s
 data band: number range
@@ -524,7 +458,7 @@ rule out: band
 
 #[test]
 fn number_range_suggest_both_bare_ok() {
-    load_ok(
+    document::load_ok(
         r#"
 spec s
 data band: number range
@@ -536,7 +470,7 @@ rule out: band
 
 #[test]
 fn number_range_with_unit_on_right_is_err() {
-    let joined = load_err(&format!(
+    let joined = document::load_err(format!(
         r#"
 spec s
 {hours}
@@ -551,7 +485,7 @@ rule out: band
 
 #[test]
 fn number_range_with_unit_on_left_is_err() {
-    let joined = load_err(&format!(
+    let joined = document::load_err(format!(
         r#"
 spec s
 {hours}
@@ -566,7 +500,7 @@ rule out: band
 
 #[test]
 fn number_range_with_date_endpoint_is_err() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec s
 data band: number range
@@ -579,7 +513,7 @@ rule out: band
 
 #[test]
 fn number_range_with_time_endpoint_is_err() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec s
 data band: number range
@@ -592,25 +526,28 @@ rule out: band
 
 #[test]
 fn number_range_eval_overlay_ok() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec s
 data band: number range
 rule out: band
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("band".to_string(), "10...100".into());
-    let resp = evaluate_rule(&engine, "s", data).expect("evaluate");
-    let rule = resp.results.get("out").expect("out");
-    assert!(!rule.vetoed, "{:?}", rule.veto_reason);
+    let data = lemma_engine::data! {"band":10..100};
+    let result = engine.evaluate("s", "2026-03-07", data);
+    let answer = result.expect("evaluate");
+    assert!(
+        matches!(answer["out"].value(), Some(lemma_engine::Value::Range(_))),
+        "{:?}",
+        answer["out"]
+    );
 }
 
 // ─── D. Date range ──────────────────────────────────────────────────────────
 
 #[test]
 fn date_range_with_both_dates_ok() {
-    load_ok(
+    document::load_ok(
         r#"
 spec s
 data band: date range
@@ -622,7 +559,7 @@ rule out: band
 
 #[test]
 fn date_range_suggest_both_dates_ok() {
-    load_ok(
+    document::load_ok(
         r#"
 spec s
 data band: date range
@@ -634,7 +571,7 @@ rule out: band
 
 #[test]
 fn date_range_with_number_endpoint_is_err() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec s
 data band: date range
@@ -647,7 +584,7 @@ rule out: band
 
 #[test]
 fn date_range_with_time_endpoint_is_err() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec s
 data band: date range
@@ -660,7 +597,7 @@ rule out: band
 
 #[test]
 fn date_range_with_measure_endpoint_is_err() {
-    let joined = load_err(&format!(
+    let joined = document::load_err(format!(
         r#"
 spec s
 {hours}
@@ -677,7 +614,7 @@ rule out: band
 
 #[test]
 fn time_range_with_both_times_ok() {
-    load_ok(
+    document::load_ok(
         r#"
 spec s
 data band: time range
@@ -689,7 +626,7 @@ rule out: band
 
 #[test]
 fn time_range_suggest_both_times_ok() {
-    load_ok(
+    document::load_ok(
         r#"
 spec s
 data band: time range
@@ -701,7 +638,7 @@ rule out: band
 
 #[test]
 fn time_range_with_number_endpoint_is_err() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec s
 data band: time range
@@ -714,7 +651,7 @@ rule out: band
 
 #[test]
 fn time_range_with_date_endpoint_is_err() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec s
 data band: time range
@@ -727,7 +664,7 @@ rule out: band
 
 #[test]
 fn time_range_with_measure_endpoint_is_err() {
-    let joined = load_err(&format!(
+    let joined = document::load_err(format!(
         r#"
 spec s
 {hours}
@@ -744,7 +681,7 @@ rule out: band
 
 #[test]
 fn measure_range_literal_on_number_range_data_is_err() {
-    let joined = load_err(&format!(
+    let joined = document::load_err(format!(
         r#"
 spec s
 {hours}
@@ -762,7 +699,7 @@ rule out: band
 
 #[test]
 fn measure_range_literal_on_ratio_range_data_is_err() {
-    let joined = load_err(&format!(
+    let joined = document::load_err(format!(
         r#"
 spec s
 {hours}
@@ -780,7 +717,7 @@ rule out: band
 
 #[test]
 fn ratio_range_literal_on_measure_range_data_is_err() {
-    let joined = load_err(&format!(
+    let joined = document::load_err(format!(
         r#"
 spec s
 {hours}
@@ -800,7 +737,7 @@ rule out: band
 
 #[test]
 fn row_ref_measure_field_to_number_is_err() {
-    let joined = load_err(&format!(
+    let joined = document::load_err(format!(
         r#"
 spec shift
 {hours}
@@ -822,7 +759,7 @@ data shifts: shift list
 
 #[test]
 fn row_ref_measure_field_to_other_family_is_err() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec units
 data hours: measure
@@ -852,7 +789,7 @@ data shifts: shift list
 
 #[test]
 fn row_ref_measure_field_to_same_family_ok() {
-    load_ok(
+    document::load_ok(
         r#"
 spec units
 data hours: measure
@@ -875,7 +812,7 @@ rule n: shifts -> count
 
 #[test]
 fn row_ref_hours_range_field_to_number_is_err() {
-    let joined = load_err(&format!(
+    let joined = document::load_err(format!(
         r#"
 spec shift
 {hours}
@@ -897,7 +834,7 @@ data shifts: shift list
 
 #[test]
 fn row_ref_hours_range_field_to_money_range_is_err() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec units
 data hours: measure
@@ -927,7 +864,7 @@ data shifts: shift list
 
 #[test]
 fn row_ref_hours_range_field_to_hours_range_ok() {
-    load_ok(
+    document::load_ok(
         r#"
 spec units
 data hours: measure
@@ -951,7 +888,7 @@ rule n: shifts -> count
 
 #[test]
 fn row_ref_number_field_to_text_is_err() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec item
 data qty: number
@@ -971,7 +908,7 @@ data items: item list
 
 #[test]
 fn row_ref_text_field_to_number_is_err() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec item
 data label: text

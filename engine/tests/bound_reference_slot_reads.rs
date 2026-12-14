@@ -2,8 +2,10 @@
 //! (`uses s: source -> with base: doubled_rate`). The row's binding wins, and the
 //! value read for the slot does not depend on which row fields were read before it.
 
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, SourceType};
+#[path = "support/document.rs"]
+pub mod document;
+
+use lemma_engine::{data, Requirement};
 
 const TEMPLATE: &str = r#"
 spec source
@@ -18,139 +20,95 @@ uses s: source
 rule shown: s.out
 "#;
 
-fn load(consumer: &str) -> Engine {
-    let code = format!("{TEMPLATE}\n{consumer}");
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, code)])
-        .unwrap_or_else(|errors| {
-            panic!(
-                "load failed: {}",
-                errors
-                    .iter()
-                    .map(|e| e.to_string())
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            )
-        });
-    engine
-}
-
-fn rule_value(engine: &Engine, spec: &str, rule: &str) -> String {
-    let response = engine
-        .evaluate(
-            None,
-            spec,
-            Some(&DateTimeValue::now()),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .expect("evaluates");
-    let result = response
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule '{rule}' not found"));
-    if result.vetoed {
-        return format!(
-            "VETO({})",
-            result.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    result.result().expect("result").to_string()
+fn order(consumer: &str) -> lemma_engine::Answer {
+    document::evaluate(&format!("{TEMPLATE}\n{consumer}"), "order")
 }
 
 const LITERAL_ROW: &str = "uses item\ndata items: item list\n  -> with rate: 3, s.base: 5\n";
-
 #[test]
 fn literal_bound_slot_read_first() {
-    let engine = load(&format!(
+    let answer = order(&format!(
         "spec order\n{LITERAL_ROW}rule x_only: (items -> first).s.base\n"
     ));
-    assert_eq!(rule_value(&engine, "order", "x_only"), "5");
+    assert_eq!(answer["x_only"], 5);
 }
 
 #[test]
 fn literal_bound_slot_read_after_rate() {
-    let engine = load(&format!(
+    let answer = order(&format!(
         "spec order\n{LITERAL_ROW}rule rate_then_x: (items -> first).rate + (items -> first).s.base\n"
     ));
-    assert_eq!(rule_value(&engine, "order", "rate_then_x"), "8");
+    assert_eq!(answer["rate_then_x"], 8);
 }
 
 #[test]
 fn literal_bound_slot_read_after_rule_of_row() {
-    let engine = load(&format!(
+    let answer = order(&format!(
         "spec order\n{LITERAL_ROW}rule shown_then_x: (items -> first).shown + (items -> first).s.base\n"
     ));
-    assert_eq!(rule_value(&engine, "order", "shown_then_x"), "15");
+    assert_eq!(answer["shown_then_x"], 15);
 }
 
 #[test]
 fn literal_bound_slot_both_orders_in_one_spec() {
-    let engine = load(&format!(
+    let answer = order(&format!(
         "spec order\n{LITERAL_ROW}rule rate_then_x: (items -> first).rate + (items -> first).s.base\nrule x_only: (items -> first).s.base\nrule shown: (items -> first).shown\n"
     ));
-    assert_eq!(rule_value(&engine, "order", "x_only"), "5");
-    assert_eq!(rule_value(&engine, "order", "rate_then_x"), "8");
-    assert_eq!(rule_value(&engine, "order", "shown"), "10");
+    assert_eq!(answer["x_only"], 5);
+    assert_eq!(answer["rate_then_x"], 8);
+    assert_eq!(answer["shown"], 10);
 }
-
 const DEFERRED_ROW: &str =
     "uses item\ndata seed: 7\nrule given: seed\ndata items: item list\n  -> with rate: 3, s.base: given\n";
-
 #[test]
 fn deferred_bound_slot_read_first() {
-    let engine = load(&format!(
+    let answer = order(&format!(
         "spec order\n{DEFERRED_ROW}rule x_only: (items -> first).s.base\n"
     ));
-    assert_eq!(rule_value(&engine, "order", "x_only"), "7");
+    assert_eq!(answer["x_only"], 7);
 }
 
 #[test]
 fn deferred_bound_slot_read_after_rate() {
-    let engine = load(&format!(
+    let answer = order(&format!(
         "spec order\n{DEFERRED_ROW}rule rate_then_x: (items -> first).rate + (items -> first).s.base\n"
     ));
-    assert_eq!(rule_value(&engine, "order", "rate_then_x"), "10");
+    assert_eq!(answer["rate_then_x"], 10);
 }
 
 #[test]
 fn deferred_bound_slot_read_after_rule_of_row() {
-    let engine = load(&format!(
+    let answer = order(&format!(
         "spec order\n{DEFERRED_ROW}rule shown_then_x: (items -> first).shown + (items -> first).s.base\n"
     ));
-    assert_eq!(rule_value(&engine, "order", "shown_then_x"), "21");
+    assert_eq!(answer["shown_then_x"], 21);
 }
 
 #[test]
 fn unbound_row_slot_reads_the_template_rule() {
-    let engine = load(
+    let answer = order(
         "spec order\nuses item\ndata items: item list\n  -> with rate: 3\nrule rate_then_x: (items -> first).rate + (items -> first).s.base\nrule x_only: (items -> first).s.base\n",
     );
-    assert_eq!(rule_value(&engine, "order", "x_only"), "6");
-    assert_eq!(rule_value(&engine, "order", "rate_then_x"), "9");
+    assert_eq!(answer["x_only"], 6);
+    assert_eq!(answer["rate_then_x"], 9);
 }
-
 const ALIAS_ROW: &str =
     "uses item\nuses a: item\n  -> with rate: 3, s.base: 5\ndata items: item list\n  -> with a\n";
-
 #[test]
 fn alias_copy_bound_slot_read_first() {
-    let engine = load(&format!(
+    let answer = order(&format!(
         "spec order\n{ALIAS_ROW}rule x_only: (items -> first).s.base\n"
     ));
-    assert_eq!(rule_value(&engine, "order", "x_only"), "5");
+    assert_eq!(answer["x_only"], 5);
 }
 
 #[test]
 fn alias_copy_bound_slot_read_after_rule_of_row() {
-    let engine = load(&format!(
+    let answer = order(&format!(
         "spec order\n{ALIAS_ROW}rule shown_then_x: (items -> first).shown + (items -> first).s.base\n"
     ));
-    assert_eq!(rule_value(&engine, "order", "shown_then_x"), "15");
+    assert_eq!(answer["shown_then_x"], 15);
 }
-
 /// A slot bound to a rule of a sibling import (`-> with slot: src.computed`) whose own
 /// data is missing reports that data as missing. The missing-data walk reads the target
 /// as a member cell of the owner plan, where `uses` hops live.
@@ -169,38 +127,24 @@ uses i: inner
 rule r: i.slot
 "#;
 
-fn evaluate_outer(data: IndexMap<String, lemma::EvaluateDataValue>) -> lemma::Response {
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, SIBLING_RULE.to_string())])
-        .expect("loads");
-    engine
-        .evaluate(
-            None,
-            "outer",
-            Some(&DateTimeValue::now()),
-            data,
-            None,
-            false,
-        )
-        .expect("evaluates")
-}
-
 #[test]
 fn slot_bound_to_sibling_rule_reports_its_missing_data() {
-    let response = evaluate_outer(IndexMap::new());
-    let result = response.results.get("r").expect("rule 'r'");
-    assert!(result.vetoed, "r must veto without src.x");
-    let reason = result.veto_reason.as_deref().expect("a veto reason");
-    assert!(reason.contains("src.x"), "{reason}");
+    let answer = document::evaluate(SIBLING_RULE, "outer");
+    let result = &answer["r"];
+    assert!(result.value().is_none());
+    assert!(result.needed().contains("src.x"));
+    assert!(result
+        .violations()
+        .iter()
+        .any(|v| v.path == "src.x" && v.requirement == Requirement::Present));
 }
 
 #[test]
 fn slot_bound_to_sibling_rule_evaluates_with_its_data() {
-    let mut data = IndexMap::new();
-    data.insert("src.x".to_string(), lemma::EvaluateDataValue::from("5"));
-    let response = evaluate_outer(data);
-    let result = response.results.get("r").expect("rule 'r'");
-    assert!(!result.vetoed);
-    assert_eq!(result.result().expect("result").to_string(), "10");
+    let engine = document::load_ok(SIBLING_RULE);
+    let response = engine
+        .evaluate("outer", "2026", data! {"src.x": 5})
+        .unwrap();
+    assert!(response["r"].violations().is_empty());
+    assert_eq!(response["r"], 10);
 }

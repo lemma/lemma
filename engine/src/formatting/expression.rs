@@ -345,7 +345,16 @@ enum Piece<'a, N: SyntaxNode<'a>> {
 fn render<'a, N: SyntaxNode<'a>>(
     out: &mut impl Write,
     pieces: Vec<Piece<'a, N>>,
+    line_break: Option<&str>,
+) -> fmt::Result {
+    render_with_prefix(out, pieces, line_break, |_| None)
+}
+
+fn render_with_prefix<'a, 'p, N: SyntaxNode<'a>>(
+    out: &mut impl Write,
+    pieces: Vec<Piece<'a, N>>,
     mut line_break: Option<&str>,
+    prefix: impl Fn(N) -> Option<&'p str>,
 ) -> fmt::Result {
     let mut stack: Vec<Piece<'a, N>> = pieces.into_iter().rev().collect();
     while let Some(piece) = stack.pop() {
@@ -355,6 +364,9 @@ fn render<'a, N: SyntaxNode<'a>>(
             Piece::Shown(shown) => write!(out, "{shown}")?,
             Piece::Atom(atom) => write!(out, "{atom}")?,
             Piece::Node { node, alternate } => {
+                if let Some(qualifier) = prefix(node) {
+                    write!(out, "{qualifier}.")?;
+                }
                 let pieces = node_pieces(node, alternate, line_break.take());
                 stack.extend(pieces.into_iter().rev());
             }
@@ -1010,6 +1022,28 @@ fn predicate_pieces<'a, N: SyntaxNode<'a>>(form: &PredicateView<N>) -> Vec<Piece
             node: *expr,
             alternate: false,
         }],
+    }
+}
+
+impl<'a, N: SyntaxNode<'a>> Syntax<N> {
+    /// Qualify references in an instance without changing literal text,
+    /// field labels, or the formatter's precedence rules.
+    pub(crate) fn qualified(self, instance: &str, qualifies: impl Fn(N) -> bool) -> String {
+        if instance.is_empty() {
+            return self.to_string();
+        }
+        let mut text = String::new();
+        render_with_prefix(
+            &mut text,
+            vec![Piece::Node {
+                node: self.0,
+                alternate: false,
+            }],
+            None,
+            |node| qualifies(node).then_some(instance),
+        )
+        .expect("BUG: writing to a String cannot fail");
+        text
     }
 }
 

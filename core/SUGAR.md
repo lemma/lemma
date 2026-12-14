@@ -13,6 +13,7 @@ Notation: `⟦s⟧` is the IR term a surface construct `s` lowers to. `violate(g
 | `repo name` | A namespace for definition names. Two definitions of one name in two repositories are two IR definitions. |
 | Repository qualifier on `uses` (`accounting invoice`, `@owner/name x`) | Name resolution to an IR definition. Spec names and repository names contain no dots. |
 | `spec name` | An IR definition. |
+| `global spec name` | An ordinary definition whose external data is shared within each consuming repository. See [repository inputs](#repository-inputs). |
 | `spec name 2025-01-01` | A temporal version: one IR definition per version (section 7). |
 | Commentary `"""…"""`, `meta key: value` | Annotations of the definition, with no semantics. Duplicate `meta` keys are a front-end error. |
 | A date or time written with an offset | The instant, or the standing, that it stands for (6.4). The offset and the form are kept for display only. |
@@ -28,18 +29,20 @@ A `data` declaration declares a member and may declare a measure that other decl
 | `data x: 35` | A member `x : number = given else 35`. |
 | `data x: number`, `date`, `text`, … | A member `x : T about x = given`: a `present` violation when nothing supplies it. |
 | `data x: number -> with 50` | `x : number = given else 50`. |
-| `-> suggest v`, `-> help "…"` | Annotations for interviews and documentation. They are not lowered. A suggestion is never a fallback: data with a suggestion only is required. |
+| `-> suggest v`, `-> help "…"` | Annotations for interviews and documentation. Planning checks a scalar or range suggestion against its declared type. Both endpoints must match the range type, and clock times must use the same offset. Suggestions and help produce no evaluation expressions. An input with only a suggestion remains required. |
 | `-> minimum t`, `-> maximum t` | The constraints `(y. ge(y, ⟦t⟧), minimum, [⟦t⟧])` and `(y. le(y, ⟦t⟧), maximum, [⟦t⟧])` of the datum. |
 | `-> option v`, `-> options v₁, …, vₙ` | One constraint `(y. any([⟦v₁⟧, …, ⟦vₙ⟧], z. eq(y, z)), options, [⟦v₁⟧, …, ⟦vₙ⟧])`, with `eq(y, z)` the term `is(y, z)`, and on a range type `and(is(lower(y), lower(z)), is(upper(y), upper(z)))`. `any` is decided by an option that matches, so an option that is a violation matters only when none matches: then the check is that violation. A later `-> option` adds to the same list. |
 | `-> options some_rule` (a rule whose result is a list) | `(y. any(some_rule, z. eq(y, z)), options, [])`: a list is no argument of a goal. When the rule itself is a violation and nothing matches, so is the check. |
 | `-> decimals n` (number only) | `(y. is(round(y, 10⁻ⁿ), y), decimals, [n])`. On a ratio or a measure it is a front-end error: their precision depends on the unit, and a rule rounds them to a step instead. |
 | `-> length n` (text) | `(y. is(text_length(y), n), length, [n])`. |
 | `-> lower t`, `-> upper t` on a range | `(y. ge(lower(y), ⟦t⟧), lower, [⟦t⟧])`, `(y. le(upper(y), ⟦t⟧), upper, [⟦t⟧])`. |
-| Span `-> minimum t`, `-> maximum t` on a range | A comparison of the span of `y` (6.4) with `⟦t⟧`. |
+| Span `-> minimum t`, `-> maximum t` on a range | A comparison of the span of `y` (6.4) with `⟦t⟧`. A named element type contributes its scalar minimum and maximum as lower and upper endpoint limits. Its scalar fallback and suggestion stay on that type. |
 | Parent type `data price: money` | The parent's type, with the parent's constraints before the child's. |
 | Parent type from another spec `data country: iso.code` | The type declared by that definition. |
 | `data period: date range`, `money range` | `range(date)`, `range(measure(M))`. `boolean range` and `text range` are front-end errors: the element has no order. |
 | A value list `data fares: money list`, `data codes: text list` | A member of type `list(E)`, with `E` the element type, `= given else []` (the empty list is the fallback: a list with nothing supplied and no fallback would be a `present` violation). Each constraint `(y. c, g, ā)` of the element type, and that of the options of the list, is `(y. all(y, e. c[e/y]), g, ā)` of the list, with `e` a fresh binder. `minimum`, `maximum`, `decimals` and `length` on the list itself are a front-end error. |
+
+Planning rejects negative width limits, a lower endpoint above the upper endpoint, and a minimum width above the maximum. A fixed minimum width must fit between fixed endpoint limits. A date range uses either calendar periods or durations for its width limits. For literal ranges, Core checks suggestions and fallbacks against the bounds whose unit sizes are known at planning time. Bounds that depend on a supplied rate are checked during evaluation.
 
 **Constraints.** A constraint `(y. c, g, ā)` of a datum `x : T` is a check: `c` is a boolean expression, `y` stands for the member `x`, `g` is its goal, a fixed label per construct that names the constraint (`minimum`), and `ā` are its arguments, the bound as written (`18`). A datum with constraints `(y. c₁, g₁, ā₁), …, (y. cₙ, gₙ, āₙ)` lowers to two members. `x : T about x = given [else e]` is the external value. `x#checked : T about x = choose(x; not(cₙ[x/y]) ⇒ violate(gₙ, āₙ, T); …; not(c₁[x/y]) ⇒ violate(g₁, ā₁, T))` is the checked value, with a label that no other member has. The branches are in reverse order, so that the first check that is false decides (`Chooses`). A refused value is a violation with the source `(x, stated(g, ā))`. When `x` is a `present` violation, so is `x#checked`, because `choose` reads `x` in its conditions and passes the violation on.
 
@@ -80,7 +83,7 @@ For a counterexample to cancellation by dimension alone, consider two units of m
 
 ## 3. Lists, instance lists and keyed lists
 
-**Row isolation.** Each placement of a spec into a row creates a local copy, recursively including nested uses. Even two placements of the same configured instance have independent open inputs. Preserve explicit `-> with` bindings and the scope in which their expressions were written. A binding to a common employer can therefore read one caller input for every row. An unbound salary belongs to each row separately. Supplying the original instance's salary cannot fill either row.
+**Row isolation.** Each placement of a spec into a row creates a local copy, recursively including nested uses. Even two placements of the same configured instance have independent local inputs. An explicit binding or a [repository input](#repository-inputs) can supply both rows. Preserve explicit `-> with` bindings and the scope in which their expressions were written. A binding to a common employer can therefore read one caller input for every row. An unbound salary belongs to each row separately. Supplying the original instance's salary cannot fill either row.
 
 For a named source row, instantiate the use again with a fresh application label for that position and its original bindings. Apply the same rule inside list arguments. A read of an existing row keeps its identity. The compiler may share definitions and storage whenever sharing is invisible to the author and caller.
 
@@ -125,7 +128,7 @@ A table is a list of instances of one definition (`Value.keyed`).
 
 ## 4. `uses`
 
-**Local instances.** Each use imports an isolated instance of the whole spec, including its descendants. Repeated reads of one alias reach the same local instance. Two uses of one definition have separate paths. Each instance requests its own unbound data as needed, even when an ancestor has a member of the same name. The parent need neither redeclare nor forward those inputs. For example, a rule reading only `applicant.income.salary` introduces no demand for `partner.income.salary`.
+**Local instances.** Each use imports an isolated instance of the whole spec, including its descendants. Repeated reads of one alias reach the same local instance. Two uses of one definition have separate paths. Each ordinary instance requests its own unbound data as needed, even when an ancestor has a member of the same name. The parent need neither redeclare nor forward those inputs. For example, a rule reading only `applicant.income.salary` introduces no demand for `partner.income.salary`.
 
 An explicit `-> with` seals the destination. If its expression needs missing data, follow that expression to its source. Preserve the destination's checks. Adding a new input to a descendant requires no forwarding changes in the ancestors.
 
@@ -148,7 +151,33 @@ An explicit `-> with` seals the destination. If its expression needs missing dat
 
 **Arguments through another instance of the same spec.** The ranking has one node per member of a definition, not per instance (`Ranked`). So where an argument `x: e` of a use of `n` reads, directly or through other members, a member of another instance of `n` that reads `x`, as in `uses a: tax` with `uses b: tax -> with income: a.net` where `net` reads `income`, the front end applies a copy of `n` for the use that is fed: another definition, with the members and application names of `n`, so that no cycle is left. Copies are made along a chain of such uses, one per link, and are listed as the copies of section 3. An argument that reads, directly or through other members, a member of the very instance it binds is a cycle: the front end reports it and names its members (section 10).
 
-**No globals.** Specs share data only through `uses` and `-> with`. `uses global x` is a front-end error.
+### Repository inputs
+
+The author of a spec declares `global spec`. Consumers write ordinary `uses`. Reject `uses global x` at the use site. Every use still creates an isolated instance. Only the external inputs declared by the global spec are shared. Its rules, bindings, ordinary descendants and row-local calculations belong to each instance.
+
+The embedded [standard library](FRONTEND.md#repository-inputs-and-lemma-std) declares `global spec std` in `repo lemma`. It contains the standard measures and units and declares `data now: date`. A calculation that uses only kilograms has no demand for the date.
+
+```lemma
+repo tax
+spec income_tax
+uses lemma std
+data birth_date: date
+rule age: birth_date...std.now as year
+
+repo payroll
+spec salary
+uses lemma std
+uses current: tax income_tax
+  -> with std.now: std.now
+uses historical: tax income_tax 2021
+  -> with std.now: 2021-06-01
+```
+
+- **Ownership.** Two specs in `payroll` importing `lemma std` share one source for `std.now`, even under different aliases or in different rows. A use in `tax` has its own source. The repository publishing the global declaration does not tie those consumers together. Every evaluation starts with its own request.
+- **Crossing a boundary.** In `current`, the destination on the left resolves inside `income_tax`. The expression on the right resolves in `salary`. The binding supplies that global field throughout the imported `tax` subtree, including deeper imports of the same global declaration. A further crossing into another repository requires its own binding. Removing the binding makes `tax` request its own date.
+- **Overrides.** A nearer explicit binding for the field takes precedence over an inherited binding, which takes precedence over the repository input. A missing value or violation in a chosen binding follows that expression. Never retry a lower-priority source. An override affects only its branch. Preserve duplicate destination and sealed ordinary input errors.
+- **Selection.** The pin in `historical` selects the spec in force at the start of 2021. Its date binding supplies the calculation instant. Neither supplies the other. The two birth dates remain independently writable.
+- **Demand.** Lower all consumers of a shared input to one Core source. One request entry supplies it. With no supplied value, demand for it produces one public key, even through multiple read paths. Preserve the distinct meanings of Needed, Known and must. A branch that cannot read the input introduces no demand for it.
 
 ## 5. Rules
 
@@ -170,6 +199,7 @@ An explicit `-> with` seals the destination. If its expression needs missing dat
 | `25%`, `3%%`, `50 basis_point` | `to_ratio(1/4)`, `to_ratio(3/1000)`, `to_ratio(50/10000)`: the unit is a literal factor (`percent` 100, `permille` 1000, a declared `-> unit basis_point: 10000`). Ratio units are written by the front end, and the IR sees only the ratio. |
 | `9_000 eur` | `9000 * unit(e, money, eur)`, with the instance `e` by the rule below. |
 | Range literal `lo...hi` | `range(⟦lo⟧, ⟦hi⟧)`. |
+| `std.now` | A projection through `uses lemma std`. A different alias changes the reference spelling. |
 | `now` | An ordinary local member reference. Declare `data now: date` where needed. Lower it like any other date input, including its fallback, checks, instance path and explicit bindings. |
 
 **Unit qualification.** The full name is the default. For an imported unit use `invoice.money.usd`. Accept `invoice.usd` when the import uniquely identifies the measure, and `usd` when its meaning is unique in context. Resolve shorthand to the same qualified unit for literals, conversions and compound factors. Report ambiguous spellings with the qualified alternatives.

@@ -1,53 +1,20 @@
-//! Flat explain formula parentheses: body / Compose expression must re-parse
-//! to the same association as the AST.
-//!
-//! explanation_display parenthesizes by shared precedence and associativity
-//! (same rule as Expression Display).
+//! Flat formulas retain the precedence and association of the parsed tree.
 
-use indexmap::IndexMap;
-use lemma::{format_explanation, DateTimeValue, Engine, EvaluateDataValue, Explanation};
+#[path = "support/document.rs"]
+pub mod document;
 
-fn load(code: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("spec must load");
-    engine
-}
+use lemma_engine::Outcome;
 
-fn evaluate_out(engine: &Engine, data: IndexMap<String, EvaluateDataValue>) -> lemma::Response {
-    let now = DateTimeValue::now();
-    engine
-        .evaluate(
-            None,
-            "t",
-            Some(&now),
-            data,
-            Some(&["out".to_string()]),
-            true,
-        )
-        .expect("evaluation must succeed")
-}
-
-fn out_explanation(response: &lemma::Response) -> &Explanation {
-    response
-        .results
+fn assert_out_body(code: &str, expected_body: &str) -> Outcome {
+    let outcome = document::evaluate(code, "t")
         .get("out")
-        .expect("out in response")
-        .explanation
-        .as_ref()
-        .expect("out explanation")
-}
-
-fn assert_out_body(code: &str, expected_body: &str) -> Explanation {
-    let engine = load(code);
-    let response = evaluate_out(&engine, IndexMap::new());
-    let explanation = out_explanation(&response).clone();
+        .expect("out in answer");
     assert_eq!(
-        explanation.body, expected_body,
-        "explanation.body must match parenthesized flat formula"
+        outcome.explain().body(),
+        expected_body,
+        "explanation body must match parenthesized flat formula"
     );
-    explanation
+    outcome
 }
 
 fn numbers_abc() -> &'static str {
@@ -60,10 +27,9 @@ data c: 5
 }
 
 // ── A. Motivating cost_price case ───────────────────────────────────────────
-
 #[test]
 fn product_times_sum_of_rate_keeps_parens_in_body() {
-    let engine = load(
+    let response = document::evaluate(
         r#"
 spec t
 data q: 120
@@ -72,14 +38,11 @@ data l: 21.58
 data tput: 12
 rule out: q * (p + l / tput)
 "#,
+        "t",
     );
-    let response = evaluate_out(&engine, IndexMap::new());
-    assert_eq!(
-        response.results.get("out").expect("out").result(),
-        Some("695.8")
-    );
-    let explanation = out_explanation(&response);
-    assert_eq!(explanation.body, "q * (p + l / tput)");
+    assert_eq!(response["out"].format(), Some("695.8"));
+    let explanation = response["out"].explain();
+    assert_eq!(explanation.body(), "q * (p + l / tput)");
 }
 
 // ── B. Mixed precedence ─────────────────────────────────────────────────────
@@ -289,47 +252,47 @@ rule out: 1 / (a + b)
 
 #[test]
 fn not_wraps_and() {
-    let engine = load(
+    let response = document::evaluate(
         r#"
 spec t
 data a: true
 data b: false
 rule out: not (a and b)
 "#,
+        "t",
     );
-    let response = evaluate_out(&engine, IndexMap::new());
-    let explanation = out_explanation(&response);
-    assert_eq!(explanation.body, "not(a and b)");
+    let explanation = response["out"].explain();
+    assert_eq!(explanation.body(), "not(a and b)");
 }
 
 #[test]
 fn and_does_not_wrap_comparison() {
-    let engine = load(
+    let response = document::evaluate(
         r#"
 spec t
 data a: 2
 data b: 3
 rule out: a > 0 and b > 0
 "#,
+        "t",
     );
-    let response = evaluate_out(&engine, IndexMap::new());
-    let explanation = out_explanation(&response);
-    assert_eq!(explanation.body, "a > 0 and b > 0");
+    let explanation = response["out"].explain();
+    assert_eq!(explanation.body(), "a > 0 and b > 0");
 }
 
 #[test]
 fn unit_conversion_binds_tight() {
-    let engine = load(
+    let response = document::evaluate(
         r#"
 spec t
 data n: 100
 rule out: n / 2 as number
 "#,
+        "t",
     );
-    let response = evaluate_out(&engine, IndexMap::new());
-    let explanation = out_explanation(&response);
+    let explanation = response["out"].explain();
     // `as` binds tighter than `/`, so this is n / (2 as number) with no extra parens.
-    assert_eq!(explanation.body, "n / 2 as number");
+    assert_eq!(explanation.body(), "n / 2 as number");
 }
 
 // ── F. Deeper nesting ───────────────────────────────────────────────────────
@@ -380,7 +343,7 @@ rule out: (a + b) * (c + a)
 
 #[test]
 fn format_explanation_shows_parenthesized_body_line() {
-    let explanation = assert_out_body(
+    let outcome = assert_out_body(
         &format!(
             r#"{}
 rule out: a * (b + c)
@@ -389,12 +352,8 @@ rule out: a * (b + c)
         ),
         "a * (b + c)",
     );
-    let formatted = format_explanation(&explanation);
-    let first_lines: Vec<&str> = formatted.lines().take(3).collect();
-    assert!(
-        first_lines.iter().any(|line| line.contains("a * (b + c)")),
-        "format_explanation must show parenthesized body, got:\n{formatted}"
-    );
+    let formatted = outcome.explain().to_string();
+    assert_eq!(formatted.lines().nth(1), Some("└─ a * (b + c)"));
 }
 
 #[test]
@@ -412,7 +371,7 @@ rule out: (sqrt 4) * (sqrt 9)
 
 #[test]
 fn unnecessary_parens_not_invented_for_flat_sum() {
-    assert_out_body(
+    let outcome = assert_out_body(
         &format!(
             r#"{}
 rule out: a + b + c
@@ -421,6 +380,13 @@ rule out: a + b + c
         ),
         "a + b + c",
     );
+    let graph = outcome.explain();
+    let sum = graph.root().expect("sum");
+    let [prefix, last] = sum.reads.as_slice() else {
+        panic!("sum must read both operands");
+    };
+    assert_eq!(graph[*prefix].expression, "a + b");
+    assert_eq!(graph[*last].expression, "c");
 }
 
 #[test]

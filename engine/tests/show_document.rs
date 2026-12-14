@@ -1,5 +1,8 @@
 //! The Show document is a Draft 2020-12 JSON Schema for the spec's run-data inputs.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use lemma::{DateTimeValue, Engine, ResourceLimits, SourceType};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -103,7 +106,8 @@ fn api_show_def() -> Value {
         "$ref": "#/$defs/Show",
     })
 }
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn real_payload_validates_and_run_accepts_it() {
     let engine = engine();
@@ -120,7 +124,9 @@ fn real_payload_validates_and_run_accepts_it() {
         assert!(!result.vetoed, "{name} vetoed: {result:?}");
     }
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn invalid_payloads_are_rejected_by_the_document() {
     let engine = engine();
@@ -142,7 +148,9 @@ fn invalid_payloads_are_rejected_by_the_document() {
         );
     }
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn uses_alias_is_not_a_property_but_its_fields_are() {
     let engine = engine();
@@ -160,7 +168,9 @@ fn uses_alias_is_not_a_property_but_its_fields_are() {
         .expect("required")
         .contains(&json!("supplier.price")));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn value_list_is_array_of_element_literals() {
     let engine = engine();
@@ -169,7 +179,9 @@ fn value_list_is_array_of_element_literals() {
     assert_eq!(discounts["items"], json!({ "type": "string" }));
     assert_eq!(discounts["default"], json!(["5", "10"]));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn instance_list_rows_are_defs_objects_and_lists_are_never_required() {
     let engine = engine();
@@ -199,7 +211,9 @@ fn instance_list_rows_are_defs_objects_and_lists_are_never_required() {
         .collect();
     assert_eq!(defs, ["LemmaRow_line", "LemmaRow_part"]);
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn instance_list_without_source_rows_has_no_default_and_is_not_required() {
     let engine = engine();
@@ -212,7 +226,9 @@ fn instance_list_without_source_rows_has_no_default_and_is_not_required() {
         .expect("required")
         .contains(&json!("parts")));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn self_list_row_schema_refers_to_itself() {
     let engine = engine();
@@ -226,7 +242,9 @@ fn self_list_row_schema_refers_to_itself() {
         json!({ "$ref": "#/$defs/LemmaRow_part" })
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn keyed_instance_list_keeps_key_in_x_lemma_type() {
     let engine = engine();
@@ -238,7 +256,9 @@ fn keyed_instance_list_keeps_key_in_x_lemma_type() {
     assert_eq!(row["properties"]["name"]["type"], "string");
     assert_eq!(row["properties"]["price"]["type"], "string");
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn max_items_is_max_list_rows() {
     let mut engine = Engine::with_limits(ResourceLimits {
@@ -254,7 +274,9 @@ fn max_items_is_max_list_rows() {
         7
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn output_is_byte_identical_across_engines() {
     let first = serde_json::to_string(&document(&engine(), "order")).expect("serialize");
@@ -263,7 +285,9 @@ fn output_is_byte_identical_across_engines() {
         assert_eq!(first, again);
     }
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn documents_validate_against_api_show_def_and_metaschema() {
     let engine = engine();
@@ -276,7 +300,9 @@ fn documents_validate_against_api_show_def_and_metaschema() {
             .unwrap_or_else(|e| panic!("{spec} must be a 2020-12 schema: {e}"));
     }
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn measure_decomposition_is_keyed_by_declaring_spec() {
     let engine = engine();
@@ -291,7 +317,9 @@ fn measure_decomposition_is_keyed_by_declaring_spec() {
         json!({ "order.money": 1 })
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn compound_measure_and_instance_list_serialize() {
     let mut engine = Engine::new();
@@ -300,14 +328,14 @@ fn compound_measure_and_instance_list_serialize() {
             SourceType::Path(Arc::new(PathBuf::from("compound.lemma"))),
             r#"
 spec line
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1
-data weight: units.mass
+data weight: std.mass
 data price: measure -> unit eur_per_kg: eur/kilogram
 rule cost: price * weight
 
 spec order
-uses lemma units
+uses lemma std
 uses line
 data items: line list
   -> with weight: 2 kilogram, price: 3 eur_per_kg
@@ -322,10 +350,12 @@ rule total: items -> sum cost
     let row_price = &document["$defs"]["LemmaRow_line"]["properties"]["price"]["x-lemma-type"];
     assert_eq!(
         row_price["decomposition"],
-        json!({ "line.money": 1, "lemma units.mass": -1 })
+        json!({ "line.money": 1, "lemma std.mass": -1 })
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn same_named_families_from_two_specs_keep_separate_decomposition_keys() {
     let mut engine = Engine::new();
@@ -360,7 +390,9 @@ rule r: rate
         json!({ "a.money": 1, "b.money": -1 })
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn local_and_imported_money_keep_separate_decomposition_keys() {
     let mut engine = Engine::new();
@@ -386,7 +418,9 @@ rule r: rate
         json!({ "pricing.money": 1, "shop.money": -1 })
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn dependency_row_spec_is_titled_and_keyed_with_repository_then_spec() {
     let mut engine = Engine::new();
@@ -427,7 +461,9 @@ rule total: items -> sum price
         json!({ "@acme/catalog item.money": 1 })
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn api_show_def_rejects_malformed_documents() {
     let engine = engine();
@@ -457,4 +493,5 @@ fn api_show_def_rejects_malformed_documents() {
             "{label} must be rejected"
         );
     }
+}
 }

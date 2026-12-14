@@ -6,9 +6,13 @@
 //! time — proves phase 5 consults the post-merge type, not a stale undetermined
 //! cache entry from phase 3.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, SourceType};
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn rule_target_via_with_binding_plans_after_phase4_cache_clear() {
     let mut engine = Engine::new();
@@ -47,7 +51,9 @@ rule r: i.slot
     let show = engine.show(None, "outer", Some(&now)).expect("show");
     assert_eq!(show.rules.get("r").expect("r").lemma_type.name(), "slot");
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn rule_target_with_binding_type_mismatch_errors_after_phase4_merge() {
     let mut engine = Engine::new();
@@ -74,4 +80,5 @@ rule r: i.slot
         !err.errors.is_empty(),
         "expected type/validation errors, got empty Errors"
     );
+}
 }

@@ -1,47 +1,20 @@
 //! Range endpoint (`lower`/`upper`) and width (`minimum`/`maximum`) constraints.
 
-use indexmap::IndexMap;
-use lemma::type_detail_lines;
-use lemma::DateTimeValue;
-use lemma::Engine;
-use lemma::TypeSpecification;
-use std::path::PathBuf;
-use std::sync::Arc;
+#[path = "support/document.rs"]
+pub mod document;
+use lemma_engine::parsing::{CommandArg, PrimitiveKind as Kind, TypeConstraintCommand as Bound};
 
-fn load(engine: &mut Engine, code: &str, path: &str) {
-    engine
-        .load([(
-            lemma::SourceType::Path(Arc::new(PathBuf::from(path))),
-            code.to_string(),
-        )])
-        .unwrap_or_else(|errs| {
-            let joined = errs
-                .errors
-                .iter()
-                .map(|e| e.to_string())
-                .collect::<Vec<_>>()
-                .join("\n");
-            panic!("expected load to succeed, got: {joined}");
-        });
-}
-
-fn load_err(code: &str) -> String {
-    let mut engine = Engine::new();
-    let err = engine
-        .load([(
-            lemma::SourceType::Path(Arc::new(PathBuf::from("range_bound_constraints.lemma"))),
-            code.to_string(),
-        )])
-        .expect_err("expected load failure");
-    err.errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn now() -> DateTimeValue {
-    DateTimeValue::now()
+fn assert_bounds(code: &str, field: &str, kind: Kind, expected: &[(Bound, &str)]) {
+    let plan = document::load_ok(code)
+        .plan("s", "2026-03-07")
+        .expect("plan");
+    assert_eq!(plan.primitive(field), Some(kind));
+    let bounds = plan.bounds(field).expect("static input bounds");
+    assert_eq!(bounds.len(), expected.len());
+    for (row, (command, value)) in bounds.iter().zip(expected) {
+        assert_eq!(row.command, *command);
+        assert_eq!(row.value.to_string(), *value);
+    }
 }
 
 fn cargo_mass_shipment_ok() -> &'static str {
@@ -63,29 +36,19 @@ rule out: shipment
 }
 
 // ─── A. Custom multi-unit measure ───────────────────────────────────────────
-
 #[test]
 fn custom_measure_range_accepts_cross_unit_bounds() {
-    let mut engine = Engine::new();
-    load(&mut engine, cargo_mass_shipment_ok(), "cargo_ok.lemma");
-
-    let show = engine.show(None, "s", Some(&now())).expect("show");
-    let entry = show.data.get("shipment").expect("shipment");
-    match &entry.lemma_type.specifications {
-        TypeSpecification::MeasureRange {
-            lower,
-            upper,
-            minimum,
-            maximum,
-            ..
-        } => {
-            assert_eq!(lower.as_ref().unwrap().1, "kilogram");
-            assert_eq!(upper.as_ref().unwrap().1, "tonne");
-            assert_eq!(minimum.as_ref().unwrap().1, "kilogram");
-            assert_eq!(maximum.as_ref().unwrap().1, "tonne");
-        }
-        other => panic!("expected MeasureRange, got {other:?}"),
-    }
+    assert_bounds(
+        cargo_mass_shipment_ok(),
+        "shipment",
+        Kind::MeasureRange,
+        &[
+            (Bound::Lower, "100 kilogram"),
+            (Bound::Upper, "50 tonne"),
+            (Bound::Minimum, "500 kilogram"),
+            (Bound::Maximum, "2 tonne"),
+        ],
+    );
 }
 
 #[test]
@@ -102,7 +65,7 @@ data shipment: cargo_mass range
 
 rule out: shipment
 "#;
-    let err = load_err(code);
+    let err = document::load_err(code);
     assert!(
         err.to_lowercase().contains("lower") || err.to_lowercase().contains("invalid"),
         "expected lower>upper planning error, got: {err}"
@@ -125,7 +88,7 @@ data shipment: cargo_mass range
 
 rule out: shipment
 "#;
-    let err = load_err(code);
+    let err = document::load_err(code);
     assert!(
         err.to_lowercase().contains("minimum") || err.to_lowercase().contains("invalid"),
         "expected width minimum>maximum planning error, got: {err}"
@@ -149,7 +112,7 @@ data shipment: cargo_mass range
 
 rule out: shipment
 "#;
-    let err = load_err(code);
+    let err = document::load_err(code);
     assert!(
         err.to_lowercase().contains("below")
             || err.to_lowercase().contains("minimum")
@@ -177,7 +140,7 @@ data shipment: cargo_mass range
 
 rule out: shipment
 "#;
-    let err = load_err(code);
+    let err = document::load_err(code);
     assert!(
         err.to_lowercase().contains("span")
             || err.to_lowercase().contains("minimum")
@@ -190,40 +153,34 @@ rule out: shipment
 
 #[test]
 fn custom_measure_range_overlay_vetoes_endpoint() {
-    let mut engine = Engine::new();
-    load(&mut engine, cargo_mass_shipment_ok(), "cargo_veto_ep.lemma");
-
-    let mut data = IndexMap::new();
-    data.insert("shipment".to_string(), "50 kilogram...1 tonne".into());
-    let response = engine
-        .evaluate(None, "s", Some(&now()), data, None, false)
-        .expect("evaluate must complete with veto, not Error");
-    let out = response.results.get("out").expect("out");
-    assert!(out.vetoed, "overlay below lower must veto rule out");
-    let reason = out.veto_reason.as_deref().expect("veto reason");
-    assert!(
-        reason.contains("is below the minimum"),
-        "endpoint veto must be element minimum, got: {reason}"
+    use lemma_engine::InputValue::Amount;
+    let code = cargo_mass_shipment_ok();
+    let answer = document::load_ok(code).evaluate("s","2026-03-07",lemma_engine::data!{"shipment":Amount(50.into(),"kilogram".into())..Amount(1.into(),"tonne".into())}).expect("evaluate");
+    let violations = answer["out"].violations();
+    assert_eq!(violations.len(), 1);
+    assert_eq!(violations[0].path, "shipment");
+    assert_eq!(violations[0].requirement, lemma_engine::Requirement::Lower);
+    assert_eq!(
+        violations[0].message.as_deref(),
+        Some("The lower endpoint is below the minimum")
     );
 }
 
 #[test]
 fn custom_measure_range_overlay_vetoes_width() {
-    let mut engine = Engine::new();
-    load(&mut engine, cargo_mass_shipment_ok(), "cargo_veto_w.lemma");
-
-    let mut data = IndexMap::new();
-    // Endpoints inside envelope but span 100kg < minimum 500kg
-    data.insert("shipment".to_string(), "1 tonne...1.1 tonne".into());
-    let response = engine
-        .evaluate(None, "s", Some(&now()), data, None, false)
-        .expect("evaluate must complete with veto, not Error");
-    let out = response.results.get("out").expect("out");
-    assert!(out.vetoed, "overlay below width minimum must veto rule out");
-    let reason = out.veto_reason.as_deref().expect("veto reason");
-    assert!(
-        reason.contains("The span is below the minimum width"),
-        "width veto reason must be span minimum, got: {reason}"
+    use lemma_engine::InputValue::Amount;
+    let code = cargo_mass_shipment_ok();
+    let answer = document::load_ok(code).evaluate("s","2026-03-07",lemma_engine::data!{"shipment":Amount(1.into(),"tonne".into())..Amount(rust_decimal::Decimal::new(11,1),"tonne".into())}).expect("evaluate");
+    let violations = answer["out"].violations();
+    assert_eq!(violations.len(), 1);
+    assert_eq!(violations[0].path, "shipment");
+    assert_eq!(
+        violations[0].requirement,
+        lemma_engine::Requirement::Minimum
+    );
+    assert_eq!(
+        violations[0].message.as_deref(),
+        Some("The span is below the minimum width")
     );
 }
 
@@ -240,7 +197,7 @@ data shipment: cargo_mass range
 
 rule out: shipment
 "#;
-    let err = load_err(code);
+    let err = document::load_err(code);
     assert!(
         err.to_lowercase().contains("eur") || err.to_lowercase().contains("unit"),
         "expected foreign unit error, got: {err}"
@@ -264,25 +221,17 @@ data band: money range
 
 rule out: band
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code, "money_range.lemma");
-    let show = engine.show(None, "s", Some(&now())).expect("show");
-    let entry = show.data.get("band").expect("band");
-    match &entry.lemma_type.specifications {
-        TypeSpecification::MeasureRange {
-            lower,
-            upper,
-            minimum,
-            maximum,
-            ..
-        } => {
-            assert_eq!(lower.as_ref().unwrap().1, "eur");
-            assert_eq!(upper.as_ref().unwrap().1, "usd");
-            assert_eq!(minimum.as_ref().unwrap().1, "eur");
-            assert_eq!(maximum.as_ref().unwrap().1, "usd");
-        }
-        other => panic!("expected MeasureRange, got {other:?}"),
-    }
+    assert_bounds(
+        code,
+        "band",
+        Kind::MeasureRange,
+        &[
+            (Bound::Lower, "0 eur"),
+            (Bound::Upper, "100000 usd"),
+            (Bound::Minimum, "100 eur"),
+            (Bound::Maximum, "10000 usd"),
+        ],
+    );
 }
 
 #[test]
@@ -301,8 +250,8 @@ data band: mass range
 
 rule out: band
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code, "anon_measure_range.lemma");
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(&mut engine, ("anon_measure_range.lemma", code)).expect("plan");
 }
 
 // ─── B. Accept / reject by range kind ───────────────────────────────────────
@@ -320,8 +269,8 @@ data tier: number range
 
 rule out: tier
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code, "number_range_ok.lemma");
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(&mut engine, ("number_range_ok.lemma", code)).expect("plan");
 }
 
 #[test]
@@ -337,15 +286,15 @@ data band: ratio range
 
 rule out: band
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code, "ratio_range_ok.lemma");
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(&mut engine, ("ratio_range_ok.lemma", code)).expect("plan");
 }
 
 #[test]
 fn date_range_accepts_all_four_commands() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data window: date range
   -> lower 2020-01-01
   -> upper 2030-12-31
@@ -355,15 +304,15 @@ data window: date range
 
 rule out: window
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code, "date_range_ok.lemma");
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(&mut engine, ("date_range_ok.lemma", code)).expect("plan");
 }
 
 #[test]
 fn time_range_accepts_duration_width() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data shift: time range
   -> lower 09:00
   -> upper 17:00
@@ -373,8 +322,8 @@ data shift: time range
 
 rule out: shift
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code, "time_range_ok.lemma");
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(&mut engine, ("time_range_ok.lemma", code)).expect("plan");
 }
 
 #[test]
@@ -403,7 +352,7 @@ data x: {ty}
 rule out: x
 "#
         );
-        let err = load_err(&code);
+        let err = document::load_err(&code);
         assert!(
             err.to_lowercase().contains("lower") || err.to_lowercase().contains("invalid"),
             "scalar {ty} must reject lower, got: {err}"
@@ -420,7 +369,7 @@ data window: date range
 
 rule out: window
 "#;
-    let err = load_err(code);
+    let err = document::load_err(code);
     assert!(
         err.to_lowercase().contains("minimum") || err.to_lowercase().contains("invalid"),
         "expected reject date as width, got: {err}"
@@ -431,13 +380,13 @@ rule out: window
 fn time_range_rejects_calendar_width() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data shift: time range
   -> minimum 1 month
 
 rule out: shift
 "#;
-    let err = load_err(code);
+    let err = document::load_err(code);
     assert!(
         err.to_lowercase().contains("month")
             || err.to_lowercase().contains("calendar")
@@ -456,7 +405,7 @@ data tier: number range
 
 rule out: tier
 "#;
-    let err = load_err(code);
+    let err = document::load_err(code);
     assert!(
         err.to_lowercase().contains("negative")
             || err.to_lowercase().contains("minimum")
@@ -475,7 +424,7 @@ data tier: number range
 
 rule out: tier
 "#;
-    let err = load_err(code);
+    let err = document::load_err(code);
     assert!(
         err.to_lowercase().contains("lower") || err.to_lowercase().contains("invalid"),
         "expected lower>upper error, got: {err}"
@@ -492,7 +441,7 @@ data tier: number range
 
 rule out: tier
 "#;
-    let err = load_err(code);
+    let err = document::load_err(code);
     assert!(
         err.to_lowercase().contains("minimum") || err.to_lowercase().contains("invalid"),
         "expected width min>max error, got: {err}"
@@ -505,44 +454,44 @@ rule out: tier
 fn date_range_calendar_width_minimum() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data window: date range
   -> minimum 1 month
   -> suggest 2024-01-01...2024-03-01
 
 rule out: window
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code, "date_calendar_width.lemma");
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(&mut engine, ("date_calendar_width.lemma", code)).expect("plan");
 }
 
 #[test]
 fn date_range_duration_width_minimum() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data window: date range
   -> minimum 7 day
   -> suggest 2024-01-01...2024-01-15
 
 rule out: window
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code, "date_duration_width.lemma");
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(&mut engine, ("date_duration_width.lemma", code)).expect("plan");
 }
 
 #[test]
 fn date_range_rejects_mixed_calendar_and_duration_width() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data window: date range
   -> minimum 1 month
   -> maximum 90 day
 
 rule out: window
 "#;
-    let err = load_err(code);
+    let err = document::load_err(code);
     assert!(
         err.to_lowercase().contains("calendar")
             || err.to_lowercase().contains("duration")
@@ -560,27 +509,27 @@ fn date_range_calendar_vs_duration_not_interchangeable() {
     // exceeds the actual second-span it must fail as default width.
     let calendar_ok = r#"
 spec s
-uses lemma units
+uses lemma std
 data window: date range
   -> minimum 2 month
   -> suggest 2024-01-15...2024-03-15
 
 rule out: window
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, calendar_ok, "cal_ok.lemma");
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(&mut engine, ("cal_ok.lemma", calendar_ok)).expect("plan");
 
     // Same endpoints: ~60 days. Require 90 day minimum → default must fail.
     let duration_fail = r#"
 spec s
-uses lemma units
+uses lemma std
 data window: date range
   -> minimum 90 day
   -> suggest 2024-01-15...2024-03-15
 
 rule out: window
 "#;
-    let err = load_err(duration_fail);
+    let err = document::load_err(duration_fail);
     assert!(
         err.to_lowercase().contains("span")
             || err.to_lowercase().contains("minimum")
@@ -605,7 +554,7 @@ data tier: number range
 
 rule out: tier
 "#;
-    let err = load_err(code);
+    let err = document::load_err(code);
     assert!(!err.is_empty(), "bad default must be planning error");
 }
 
@@ -621,22 +570,19 @@ data tier: number range
 
 rule out: tier
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code, "number_overlay.lemma");
-    let mut data = IndexMap::new();
-    data.insert("tier".to_string(), "0...5".into());
-    let response = engine
-        .evaluate(None, "s", Some(&now()), data, None, false)
-        .expect("evaluate must complete");
-    let out = response.results.get("out").expect("out");
-    assert!(
-        out.vetoed,
-        "out-of-bound number range overlay must veto rule out"
+    let answer = document::load_ok(code)
+        .evaluate("s", "2026-03-07", lemma_engine::data! {"tier":0..5})
+        .expect("evaluate");
+    let violations = answer["out"].violations();
+    assert_eq!(violations.len(), 1);
+    assert_eq!(violations[0].path, "tier");
+    assert_eq!(
+        violations[0].requirement,
+        lemma_engine::Requirement::Minimum
     );
-    let reason = out.veto_reason.as_deref().expect("veto reason");
-    assert!(
-        reason.contains("The span is below the minimum width"),
-        "range overlay veto reason must be span minimum, got: {reason}"
+    assert_eq!(
+        violations[0].message.as_deref(),
+        Some("The span is below the minimum width")
     );
 }
 
@@ -655,25 +601,16 @@ data window: score range
 
 rule out: window
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code, "named_score.lemma");
-    let show = engine.show(None, "s", Some(&now())).expect("show");
-    let entry = show.data.get("window").expect("window");
-    match &entry.lemma_type.specifications {
-        TypeSpecification::NumberRange {
-            lower,
-            upper,
-            minimum,
-            maximum,
-            ..
-        } => {
-            assert!(lower.is_some(), "inherited lower from score.minimum");
-            assert!(upper.is_some(), "inherited upper from score.maximum");
-            assert!(minimum.is_some(), "width minimum 10");
-            assert!(maximum.is_none(), "width maximum unset");
-        }
-        other => panic!("expected NumberRange, got {other:?}"),
-    }
+    assert_bounds(
+        code,
+        "window",
+        Kind::NumberRange,
+        &[
+            (Bound::Lower, "0"),
+            (Bound::Upper, "100"),
+            (Bound::Minimum, "10"),
+        ],
+    );
 }
 
 #[test]
@@ -690,67 +627,71 @@ data band: money range
 
 rule out: band
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code, "named_money.lemma");
-    let show = engine.show(None, "s", Some(&now())).expect("show");
-    let entry = show.data.get("band").expect("band");
-    match &entry.lemma_type.specifications {
-        TypeSpecification::MeasureRange {
-            lower,
-            upper,
-            minimum,
-            maximum,
-            ..
-        } => {
-            assert!(lower.is_some());
-            assert!(upper.is_some());
-            assert!(minimum.is_none());
-            assert!(maximum.is_none());
-        }
-        other => panic!("expected MeasureRange, got {other:?}"),
-    }
+    assert_bounds(
+        code,
+        "band",
+        Kind::MeasureRange,
+        &[(Bound::Lower, "0 eur"), (Bound::Upper, "1000000 eur")],
+    );
 }
 
 // ─── F. Show / detail lines ─────────────────────────────────────────────────
 
 #[test]
 fn type_detail_lines_emit_range_bounds() {
-    let mut engine = Engine::new();
-    load(&mut engine, cargo_mass_shipment_ok(), "detail.lemma");
-    let show = engine.show(None, "s", Some(&now())).expect("show");
-    let entry = show.data.get("shipment").expect("shipment");
-    let lines = type_detail_lines(&entry.lemma_type.specifications);
-    let joined = lines.join("\n");
-    assert!(joined.contains("lower:"), "got: {joined}");
-    assert!(joined.contains("upper:"), "got: {joined}");
-    assert!(joined.contains("minimum:"), "got: {joined}");
-    assert!(joined.contains("maximum:"), "got: {joined}");
+    let plan = document::load_ok(cargo_mass_shipment_ok())
+        .plan("s", "2026")
+        .expect("plan");
+    let lines = plan
+        .bounds("shipment")
+        .expect("shipment bounds")
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        lines,
+        [
+            "lower: 100 kilogram",
+            "upper: 50 tonne",
+            "minimum: 500 kilogram",
+            "maximum: 2 tonne"
+        ]
+    );
 }
 
 #[test]
 fn measure_range_units_do_not_gain_lower_upper_fields() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
-        cargo_mass_shipment_ok(),
-        "no_unit_fields.lemma",
-    );
-    let show = engine.show(None, "s", Some(&now())).expect("show");
-    let entry = show.data.get("shipment").expect("shipment");
-    match &entry.lemma_type.specifications {
-        TypeSpecification::MeasureRange { units, .. } => {
-            for unit in units.iter() {
-                assert!(
-                    unit.minimum.is_none(),
-                    "units[] must not sync range endpoint/width into minimum"
-                );
-                assert!(
-                    unit.maximum.is_none(),
-                    "units[] must not sync range endpoint/width into maximum"
-                );
-            }
-        }
-        other => panic!("expected MeasureRange, got {other:?}"),
+    use lemma_engine::parsing::{DataValue, UnitArg};
+    let plan = document::load_ok(cargo_mass_shipment_ok())
+        .plan("s", "2026")
+        .expect("plan");
+    assert_eq!(plan.primitive("shipment"), Some(Kind::MeasureRange));
+    assert_eq!(plan.bounds("shipment").expect("shipment bounds").len(), 4);
+    assert_eq!(plan.bounds("cargo_mass"), Some([].as_slice()));
+    let mass = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .find(|d| d.reference.name == "cargo_mass")
+        .expect("cargo_mass");
+    let DataValue::Definition {
+        constraints: Some(rows),
+        ..
+    } = &mass.value
+    else {
+        panic!("expected a measure declaration")
+    };
+    assert_eq!(rows.len(), 2);
+    for (row, (name, scale)) in rows.iter().zip([("kilogram", 1), ("tonne", 1000)]) {
+        assert_eq!(row.command, Bound::Unit);
+        assert_eq!(
+            row.args,
+            [
+                CommandArg::Label(name.into()),
+                CommandArg::UnitExpr(UnitArg::Factor(scale.into()))
+            ]
+        );
     }
 }
 
@@ -759,7 +700,7 @@ fn date_range_temporal_width_uses_exact_rational_path() {
     // Regression: temporal width bounds must not require Decimal conversion for RuleResultValue.
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data window: date range
   -> minimum 7 day
   -> maximum 90 day
@@ -767,20 +708,12 @@ data window: date range
 
 rule out: window
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code, "temporal_rational_width.lemma");
-
-    let show = engine.show(None, "s", Some(&now())).expect("show");
-    let entry = show.data.get("window").expect("window");
-    match &entry.lemma_type.specifications {
-        TypeSpecification::DateRange {
-            minimum, maximum, ..
-        } => {
-            assert_eq!(minimum.as_ref().unwrap().1, "day");
-            assert_eq!(maximum.as_ref().unwrap().1, "day");
-        }
-        other => panic!("expected DateRange, got {other:?}"),
-    }
+    assert_bounds(
+        code,
+        "window",
+        Kind::DateRange,
+        &[(Bound::Minimum, "7 day"), (Bound::Maximum, "90 day")],
+    );
 }
 
 #[test]
@@ -792,7 +725,7 @@ data band: measure range
 
 rule out: band
 "#;
-    let err = load_err(code);
+    let err = document::load_err(code);
     assert!(
         err.contains("Unknown unit") && err.contains("kilogram"),
         "generic measure range suggest without units must planning Error, not panic or Ok: {err}"

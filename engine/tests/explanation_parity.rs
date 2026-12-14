@@ -1,43 +1,15 @@
-//! Parity tests: the explanation must agree with the authoritative tree-walk
-//! result on non-happy paths, and must keep narrating source parts the
-//! evaluator logically skipped (e.g. short-circuit).
+//! An explanation reflects the same outcome, including failed conditions.
+//! Short-circuited operands remain in the formula without invented reads.
 
-use indexmap::IndexMap;
-use lemma::{format_explanation, DateTimeValue, Engine, EvaluateDataValue};
+#[path = "support/explain.rs"]
+mod explain;
 
-fn load(code: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("spec must load");
-    engine
-}
-
-fn evaluate_explain(engine: &Engine, spec: &str, inputs: &[(&str, &str)]) -> lemma::Response {
-    let now = DateTimeValue::now();
-    let data: IndexMap<String, EvaluateDataValue> = inputs
-        .iter()
-        .map(|(name, value)| (name.to_string(), (*value).into()))
-        .collect();
-    engine
-        .evaluate(None, spec, Some(&now), data, None, true)
-        .expect("evaluation must succeed")
-}
-
-fn rule_result<'response>(
-    response: &'response lemma::Response,
-    rule_name: &str,
-) -> &'response lemma::RuleResult {
-    response
-        .results
-        .values()
-        .find(|result| result.rule.name == rule_name)
-        .unwrap_or_else(|| panic!("rule '{rule_name}' must be in the response"))
-}
+use explain::evaluate;
+use lemma_engine::{data, Requirement};
 
 #[test]
 fn vetoed_unless_condition_explains_the_veto_not_a_branch() {
-    let engine = load(
+    let result = evaluate(
         r#"
 spec condition_veto
 data input: number
@@ -46,40 +18,30 @@ rule guard: input
 rule r: 1
   unless guard > 50 then 2
 "#,
+        "condition_veto",
+        "r",
+        data! {"input":2000},
+        "2026",
     );
-
-    let response = evaluate_explain(&engine, "condition_veto", &[("input", "2000")]);
-    let result = rule_result(&response, "r");
-    assert!(
-        result.vetoed,
-        "the vetoed condition must propagate as the rule result"
-    );
-    assert_eq!(result.veto_reason.as_deref(), Some("too large"));
-
-    let explanation = result.explanation.as_ref().expect("explanation built");
-    assert!(
-        explanation.result.vetoed(),
-        "explanation.result must agree with the response result"
-    );
-    assert!(
-        explanation.body.contains("guard"),
-        "the body must name the vetoing condition, not a branch result: {}",
-        explanation.body
-    );
-    assert_ne!(
-        explanation.body, "2",
-        "no branch body was selected; the explanation must not claim one"
-    );
-    let rendered = format_explanation(explanation);
-    assert!(
-        rendered.contains("too large"),
-        "the rendered explanation must surface the veto reason:\n{rendered}"
-    );
+    assert!(result.value().is_none());
+    let graph = result.explain();
+    let root = graph.root().unwrap();
+    assert!(root.value().is_none());
+    let sources = result.violations();
+    for causes in [sources.as_slice(), root.violations()] {
+        let [cause] = causes else {
+            panic!("expected a single failed guard")
+        };
+        assert_eq!(cause.requirement, Requirement::Stated);
+        assert_eq!(cause.message.as_deref(), Some("too large"));
+    }
+    assert_eq!(graph.body(), "guard > 50");
+    assert_eq!(graph.to_string().lines().next(), Some("r: too large"));
 }
 
 #[test]
 fn missing_data_unless_condition_explains_the_missing_data() {
-    let engine = load(
+    let result = evaluate(
         r#"
 spec condition_missing
 data input: number
@@ -88,111 +50,129 @@ rule guard: input
 rule r: 1
   unless guard > 50 then 2
 "#,
+        "condition_missing",
+        "r",
+        data! {},
+        "2026",
     );
-
-    let response = evaluate_explain(&engine, "condition_missing", &[]);
-    let result = rule_result(&response, "r");
-    assert!(
-        result.vetoed,
-        "missing data in the condition must propagate as the rule result"
-    );
-
-    let explanation = result.explanation.as_ref().expect("explanation built");
-    assert!(
-        explanation.result.vetoed(),
-        "explanation.result must agree with the response result"
-    );
-    let rendered = format_explanation(explanation);
-    assert!(
-        rendered.contains("input"),
-        "the rendered explanation must point at the missing data:\n{rendered}"
+    assert!(result.value().is_none());
+    let graph = result.explain();
+    let root = graph.root().unwrap();
+    assert!(root.value().is_none());
+    let sources = result.violations();
+    for causes in [sources.as_slice(), root.violations()] {
+        let [cause] = causes else {
+            panic!("expected a single missing input")
+        };
+        assert_eq!(cause.requirement, Requirement::Present);
+        assert_eq!(cause.path, "input");
+    }
+    assert_eq!(
+        graph.to_string().lines().next(),
+        Some("r: Required data 'input' was not provided.")
     );
 }
 
-#[test]
-fn decimal_limit_veto_is_visible_to_the_explanation() {
-    let engine = load(
+fn huge_number() -> lemma_engine::Outcome {
+    evaluate(
         r#"
 spec decimal_limit
 rule huge: 10 ^ 100
 "#,
-    );
-
-    let response = evaluate_explain(&engine, "decimal_limit", &[]);
-    let result = rule_result(&response, "huge");
-    assert!(
-        result.vetoed,
-        "a result exceeding the decimal limit must veto"
-    );
-    assert_eq!(
-        result.veto_reason.as_deref(),
-        Some("The calculated result exceeds the decimal value limit.")
-    );
-
-    let explanation = result.explanation.as_ref().expect("explanation built");
-    assert!(
-        !explanation.result.vetoed(),
-        "explanation.result reflects exact rule_results storage; RuleResultValue veto is separate"
-    );
-    assert_eq!(
-        serde_json::to_value(explanation).unwrap()["result"].as_str(),
-        Some("The calculated result exceeds the decimal value limit."),
-        "explanation result must match the RuleResult veto reason"
-    );
+        "decimal_limit",
+        "huge",
+        data! {},
+        "2026",
+    )
 }
 
 #[test]
-fn explanation_narrates_operands_the_evaluator_skipped() {
-    let engine = load(
+fn decimal_limit_veto_is_visible_to_the_explanation() {
+    let result = huge_number();
+    let causes = result.violations();
+    let [cause] = causes.as_slice() else {
+        panic!("expected a decimal limit violation")
+    };
+    let message = "The calculated result exceeds the decimal value limit.";
+    assert_eq!(cause.message.as_deref(), Some(message));
+    let root = result.explain().root().unwrap();
+    assert!(root.value().is_some());
+    assert_eq!(serde_json::to_value(root).unwrap()["formatted"], message);
+}
+
+#[test]
+fn exact_large_integer_survives_explanation() {
+    let result = huge_number();
+    let expected = format!("1{}", "0".repeat(100));
+    assert_eq!(result.format(), Some(expected.as_str()));
+    let graph = result.explain();
+    let root = graph.root().unwrap();
+    assert!(root.violations().is_empty());
+    assert_eq!(root.format(), result.format());
+    let json = serde_json::to_value(root).unwrap();
+    assert_eq!(json["formatted"], expected);
+}
+
+fn short_circuit() -> lemma_engine::Outcome {
+    evaluate(
         r#"
 spec vision
 data flag: boolean
 data expensive_check: boolean
 rule r: flag and expensive_check
 "#,
-    );
-
-    // `flag` is false, so conjunction short-circuits and the value walk never
-    // reads `expensive_check`. The explanation still narrates the skipped
-    // operand with its value.
-    let response = evaluate_explain(
-        &engine,
         "vision",
-        &[("flag", "no"), ("expensive_check", "yes")],
-    );
-    let result = rule_result(&response, "r");
-    assert!(!result.vetoed);
-    assert_eq!(result.result(), Some("false"));
+        "r",
+        data! {"flag":false,"expensive_check":true},
+        "2026",
+    )
+}
 
-    let explanation = result.explanation.as_ref().expect("explanation built");
-    let rendered = format_explanation(explanation);
-    assert!(
-        rendered.contains("expensive_check"),
-        "the explanation must narrate the source operand the value walk \
-         short-circuited past:\n{rendered}"
+#[test]
+fn explanation_narrates_operands_the_evaluator_skipped() {
+    let result = short_circuit();
+    assert_eq!(result.format(), Some("false"));
+    assert!(result
+        .explain()
+        .to_string()
+        .lines()
+        .any(|line| line.ends_with("expensive_check: true")));
+}
+
+#[test]
+fn short_circuit_has_no_read_for_skipped_operand() {
+    let result = short_circuit();
+    assert_eq!(result.format(), Some("false"));
+    let graph = result.explain();
+    assert_eq!(graph.body(), "flag and expensive_check");
+    assert_eq!(graph.root().unwrap().reads.len(), 1);
+    assert!(graph
+        .iter()
+        .all(|s| s.member.as_deref() != Some("expensive_check")));
+    assert_eq!(
+        graph.to_string(),
+        "r: false\n└─ flag and expensive_check\n   └─ flag: false"
     );
 }
 
 #[test]
 fn comparison_explanation_includes_operand_values() {
-    let engine = load(
+    let result = evaluate(
         r#"
 spec comparison_operands
 data a: number
 data b: number
 rule active: a >= b
 "#,
+        "comparison_operands",
+        "active",
+        data! {"a":7,"b":3},
+        "2026",
     );
-
-    let response = evaluate_explain(&engine, "comparison_operands", &[("a", "7"), ("b", "3")]);
-    let result = rule_result(&response, "active");
-    assert!(!result.vetoed);
-    assert_eq!(result.result(), Some("true"));
-
-    let explanation = result.explanation.as_ref().expect("explanation built");
-    let rendered = format_explanation(explanation);
-    assert!(
-        rendered.contains("a: 7") && rendered.contains("b: 3"),
-        "the explanation must show the operand values that drove the comparison:\n{rendered}"
+    assert_eq!(result.format(), Some("true"));
+    let graph = result.explain();
+    assert_eq!(
+        graph.to_string(),
+        "active: true\n└─ a >= b\n   ├─ a: 7\n   └─ b: 3"
     );
 }

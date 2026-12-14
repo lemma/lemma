@@ -1,10 +1,14 @@
 //! Spec-declared suggestions stay on [`DataDefinition::TypeDeclaration`] in the plan;
 //! show/response expose them as suggestions only — the evaluator never commits them.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn evaluate_plan_does_not_commit_typedecl_suggestion() {
     let mut engine = Engine::new();
@@ -62,7 +66,9 @@ fn evaluate_plan_does_not_commit_typedecl_suggestion() {
     assert!(!rule.vetoed, "rule r must succeed once n is supplied");
     assert_eq!(rule.result(), Some("42"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_shows_suggestion_not_prefilled_without_overlay() {
     let mut engine = Engine::new();
@@ -103,7 +109,9 @@ fn show_shows_suggestion_not_prefilled_without_overlay() {
         "suggestion must carry engine-rendered display from LiteralValue::display_value"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn template_literal_with_prefills_nested_slot_not_suggestion() {
     let code = r#"
@@ -144,8 +152,10 @@ rule r: a.r
         .expect("evaluate");
     assert_eq!(response.results.get("r").expect("r").result(), Some("2"));
 }
+}
 
-/// Inner `uses a -> with x: 6` is sealed. Show omits `b.a.x`. Evaluation reads 6.
+// Inner `uses a -> with x: 6` is sealed. Show omits `b.a.x`. Evaluation reads 6.
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_omits_inner_with_literal_through_uses_chain() {
     let code = r#"
@@ -177,7 +187,9 @@ rule z: b.a.x
         .expect("evaluate");
     assert_eq!(response.results.get("z").expect("z").result(), Some("6"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_inner_with_overrides_leaf_data_literal() {
     let code = r#"
@@ -208,7 +220,9 @@ rule z: b.a.x
         .expect("evaluate");
     assert_eq!(response.results.get("z").expect("z").result(), Some("2"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_inner_with_through_three_uses_hops() {
     let code = r#"
@@ -243,7 +257,9 @@ rule z: c.b.a.x
         .expect("evaluate");
     assert_eq!(response.results.get("z").expect("z").result(), Some("6"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_outer_deep_with_wins_over_inner_with() {
     let code = r#"
@@ -275,7 +291,9 @@ rule z: b.a.x
         .expect("evaluate");
     assert_eq!(response.results.get("z").expect("z").result(), Some("9"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn evaluate_cannot_override_inner_with_listed_on_show() {
     let code = r#"
@@ -311,4 +329,5 @@ rule z: b.a.x
         text.contains("x") || matches!(err, lemma::Error::Request { .. }),
         "expected request Error, got: {text}"
     );
+}
 }

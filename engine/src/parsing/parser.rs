@@ -60,6 +60,20 @@ pub fn parse_repository_qualifier_str(
     Ok(qualifier)
 }
 
+pub(crate) fn selection_date(input: &str) -> Result<DateTimeValue, Error> {
+    let mut parser = Parser::new(
+        input,
+        crate::parsing::source::SourceType::Volatile,
+        &ResourceLimits::default(),
+    );
+    let Some(date) = parser.try_parse_effective_from()? else {
+        let token = *parser.peek()?;
+        return Err(parser.error_at_token(&token, "Expected a selection date"));
+    };
+    parser.expect(&TokenKind::Eof)?;
+    Ok(date)
+}
+
 pub fn parse(
     content: &str,
     source_type: crate::parsing::source::SourceType,
@@ -324,7 +338,7 @@ impl Parser {
                 continue;
             }
 
-            if self.at(&TokenKind::Spec)? {
+            if self.at_any(&[TokenKind::Global, TokenKind::Spec])? {
                 let spec = self.parse_spec()?;
                 map.entry(Arc::clone(&current_repo)).or_default().push(spec);
                 continue;
@@ -345,6 +359,10 @@ impl Parser {
     }
 
     fn parse_spec(&mut self) -> Result<LemmaSpec, Error> {
+        let global = self.at(&TokenKind::Global)?;
+        if global {
+            self.next()?;
+        }
         let spec_token = self.expect(&TokenKind::Spec)?;
         let start_line = spec_token.span.line;
 
@@ -364,6 +382,7 @@ impl Parser {
         let mut spec = LemmaSpec::new(name.clone())
             .with_source_type(self.source_type())
             .with_start_line(start_line);
+        spec.global = global;
         spec.effective_from = crate::parsing::ast::EffectiveDate::from_option(effective_from);
 
         if let Some(commentary_text) = commentary {
@@ -396,7 +415,7 @@ impl Parser {
                     let uses_data = self.parse_uses_statement()?;
                     data.push(uses_data);
                 }
-                TokenKind::Spec | TokenKind::Repo | TokenKind::Eof => break,
+                TokenKind::Global | TokenKind::Spec | TokenKind::Repo | TokenKind::Eof => break,
                 TokenKind::With => {
                     let token = self.next()?;
                     return Err(self.error_at_token_with_suggestion(
@@ -462,7 +481,7 @@ impl Parser {
     }
 
     /// A spec or repository name has no `.`: `.` separates path segments (`alias.Type`,
-    /// `global.x.field`, `<repo> global.x.field`), so a dotted name would make those paths
+    /// `policy.rate`), so a dotted name would make those paths
     /// ambiguous. `kind` is `spec` or `repository`.
     fn reject_dotted_name(&self, kind: &str, name: &str, span: Span) -> Result<(), Error> {
         if !name.contains('.') {
@@ -866,10 +885,10 @@ impl Parser {
         Ok(())
     }
 
-    /// Parse a single `uses` item after `uses` and an optional `global`: `[alias ':']` then
+    /// Parse a single `uses` item after `uses`: `[alias ':']` then
     /// [`Self::parse_spec_ref_target`] (optional repository qualifier, spec name, optional
     /// effective date pin).
-    fn parse_uses_item(&mut self, start_span: &Span, global: bool) -> Result<LemmaData, Error> {
+    fn parse_uses_item(&mut self, start_span: &Span) -> Result<LemmaData, Error> {
         let explicit_alias = if self.lexer.peek_second()?.kind == TokenKind::Colon {
             let peek = *self.peek()?;
             if is_keyword(&peek.kind) {
@@ -986,7 +1005,6 @@ impl Parser {
                 spec_ref,
                 bindings,
                 effective_ref,
-                global,
             },
             self.make_source(span),
         ))
@@ -1356,20 +1374,15 @@ impl Parser {
     fn parse_uses_statement(&mut self) -> Result<LemmaData, Error> {
         let uses_token = self.expect(&TokenKind::Uses)?;
         let start_span = uses_token.span;
-        let global = if self.at(&TokenKind::Global)? {
-            let global_token = self.next()?;
-            if self.at(&TokenKind::Colon)? {
-                return Err(self.error_at_token_with_suggestion(
-                    &global_token,
-                    "'global' is a reserved keyword and cannot be used as a name",
-                    "Choose a different name that is not a reserved keyword",
-                ));
-            }
-            true
-        } else {
-            false
-        };
-        self.parse_uses_item(&start_span, global)
+        if self.at(&TokenKind::Global)? {
+            let token = self.next()?;
+            return Err(self.error_at_token_with_suggestion(
+                &token,
+                "'global' is a reserved keyword and cannot be used after 'uses'",
+                "Declare 'global spec' at the definition and import it with 'uses'",
+            ));
+        }
+        self.parse_uses_item(&start_span)
     }
 
     // ========================================================================
@@ -3021,8 +3034,10 @@ impl Parser {
             // If minus is immediately adjacent to the number (no space), it's a date
             if minus_span.start == start_span.end {
                 let value = self.parse_date_literal(num_text, start_span)?;
-                return self
-                    .new_expression(ExpressionKind::Literal(value), self.make_source(start_span));
+                return self.new_expression(
+                    ExpressionKind::Literal(value),
+                    self.make_source(self.span_covering(&start_span, &self.last_span)),
+                );
             }
         }
 
@@ -3034,8 +3049,10 @@ impl Parser {
             let colon_span = self.peek()?.span;
             if colon_span.start == start_span.end {
                 let value = self.try_parse_time_literal(num_text, start_span)?;
-                return self
-                    .new_expression(ExpressionKind::Literal(value), self.make_source(start_span));
+                return self.new_expression(
+                    ExpressionKind::Literal(value),
+                    self.make_source(self.span_covering(&start_span, &self.last_span)),
+                );
             }
         }
 
@@ -3053,13 +3070,12 @@ impl Parser {
             let decimal = parse_decimal_string(num_text, &start_span, self)?;
             return self.new_expression(
                 ExpressionKind::Literal(Value::NumberWithUnit(decimal, "permille".to_string())),
-                self.make_source(start_span),
+                self.make_source(self.span_covering(&start_span, &self.last_span)),
             );
         }
 
         // Check for % (percent)
         if self.at(&TokenKind::Percent)? {
-            let pct_span = self.peek()?.span;
             // Only consume % if it's directly adjacent (no space) for the shorthand syntax
             // Or if it's "50 %" (space separated is also valid per the grammar)
             let pct_tok = self.next()?;
@@ -3074,7 +3090,7 @@ impl Parser {
             let decimal = parse_decimal_string(num_text, &start_span, self)?;
             return self.new_expression(
                 ExpressionKind::Literal(Value::NumberWithUnit(decimal, "percent".to_string())),
-                self.make_source(self.span_covering(&start_span, &pct_span)),
+                self.make_source(self.span_covering(&start_span, &self.last_span)),
             );
         }
 
@@ -3084,7 +3100,7 @@ impl Parser {
             let decimal = parse_decimal_string(num_text, &start_span, self)?;
             return self.new_expression(
                 ExpressionKind::Literal(Value::NumberWithUnit(decimal, "permille".to_string())),
-                self.make_source(start_span),
+                self.make_source(self.span_covering(&start_span, &self.last_span)),
             );
         }
 
@@ -3101,7 +3117,7 @@ impl Parser {
         let decimal = parse_decimal_string(num_text, &start_span, self)?;
         self.new_expression(
             ExpressionKind::Literal(Value::Number(decimal)),
-            self.make_source(start_span),
+            self.make_source(self.span_covering(&start_span, &self.last_span)),
         )
     }
 
@@ -3901,7 +3917,9 @@ impl Parser {
             }
             ExprCont::ParenEnd { start_span } => {
                 let mut inner = expr_of(value);
-                self.expect(&TokenKind::RParen)?;
+                let close = self.expect(&TokenKind::RParen)?;
+                let span = self.span_covering(&start_span, &close.span);
+                self.table.set_source(inner, self.make_source(span));
                 if self.at(&TokenKind::Dot)? {
                     self.next()?;
                     let path = self.parse_reference()?;

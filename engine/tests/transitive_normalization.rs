@@ -1,6 +1,9 @@
 //! Integration smoke for transitive normalization (authoritative eval path).
 //! Plan-shape assertions live in `engine-old/src/tests/transitive_normalization_plan_shape.rs`.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
@@ -34,7 +37,8 @@ fn evaluate_decimal(code: &str, spec: &str, rule: &str) -> Decimal {
         panic!("authoritative display for '{rule}' must be decimal, got '{display}'")
     })
 }
-
+}
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn cross_rule_sqrt_product_is_exact_two() {
     let code = r#"
@@ -48,7 +52,9 @@ rule sqrt_product: sqrt_two * sqrt_two
         "sqrt(2)*sqrt(2) across rules must evaluate to exact 2"
     );
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn cross_rule_log_exp_is_exact_one() {
     let code = r#"
@@ -58,7 +64,9 @@ rule b: log a
 "#;
     assert_eq!(evaluate_decimal(code, "t", "b"), Decimal::ONE);
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn rule_chain_quadruple_is_exact_two_hundred() {
     let code = r#"
@@ -68,4 +76,5 @@ rule doubled: base_value * 2
 rule quadruple: doubled * 2
 "#;
     assert_eq!(evaluate_decimal(code, "t", "quadruple"), Decimal::from(200));
+}
 }

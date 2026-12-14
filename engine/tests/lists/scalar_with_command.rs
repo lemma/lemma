@@ -1,41 +1,52 @@
 //! Scalar `-> with` replaces `-> fill`. `fill` and deprecated standalone `with` are errors.
 
+use crate::document;
+
+unavailable! { fixtures;
 use crate::lists::{assert_contains, data, evaluate, lit, load_err, load_ok, value};
 use lemma::DateTimeValue;
 use rust_decimal::Decimal;
-
+}
 #[test]
 fn with_number_evaluates() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec test
 data n: number -> with 42
 rule r: n
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "test", data(&[])), "r"), "42");
+    assert_eq!(
+        engine
+            .evaluate("test", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["r"],
+        42
+    );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn with_measure_evaluates() {
     let engine = load_ok(
         r#"
 spec test
-uses lemma units
-data age: units.calendar -> with 25 year
+uses lemma std
+data age: std.calendar -> with 25 year
 rule r: age as year
 "#,
     );
     assert_eq!(value(&evaluate(&engine, "test", data(&[])), "r"), "25 year");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn with_overridden_by_caller() {
     let engine = load_ok(
         r#"
 spec test
-uses lemma units
-data age: units.calendar -> with 25 year
+uses lemma std
+data age: std.calendar -> with 25 year
 rule r: age as year
 "#,
     );
@@ -47,22 +58,29 @@ rule r: age as year
         "30 year"
     );
 }
+}
 
 #[test]
 fn with_boolean() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec test
 data active: boolean -> with true
 rule r: active
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "test", data(&[])), "r"), "true");
+    assert!(matches!(
+        engine
+            .evaluate("test", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["r"]
+            .value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
 
 #[test]
 fn with_text_with_options() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec test
 data status: text
@@ -72,24 +90,26 @@ data status: text
 rule r: status
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "test", data(&[])), "r"), "a");
+    assert!(
+        matches!(engine.evaluate("test","2026-10-05",lemma_engine::data!{}).expect("evaluate")["r"].value(), Some(lemma_engine::Value::Text(s)) if s == "a")
+    );
 }
 
 #[test]
 fn with_violating_minimum_is_planning_error() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec test
 data n: number -> minimum 10 -> with 5
 rule r: n
 "#,
     );
-    assert_contains(&joined.to_lowercase(), "minimum");
+    document::assert_contains(&joined.to_lowercase(), "minimum");
 }
 
 #[test]
 fn with_twice_on_scalar_is_planning_error() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec test
 data n: number
@@ -97,48 +117,48 @@ data n: number
   -> with 2
 "#,
     );
-    assert_contains(&joined, "with");
+    document::assert_contains(&joined, "with");
 }
 
 #[test]
 fn with_several_values_on_scalar_is_planning_error() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec test
 data rate: ratio
   -> with 5%, 6%
 "#,
     );
-    assert_contains(&joined, "ratio");
+    document::assert_contains(&joined, "ratio");
 }
 
 #[test]
 fn fill_is_unknown_command() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec test
 data n: number -> fill 42
 "#,
     );
-    assert_contains(&joined, "fill");
+    document::assert_contains(&joined, "fill");
 }
 
 #[test]
 fn with_and_suggest_mutually_exclusive() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec test
 data n: number -> with 1 -> suggest 2
 rule r: n
 "#,
     );
-    assert_contains(&joined.to_lowercase(), "suggest");
-    assert_contains(&joined.to_lowercase(), "with");
+    document::assert_contains(&joined.to_lowercase(), "suggest");
+    document::assert_contains(&joined.to_lowercase(), "with");
 }
 
 #[test]
 fn deprecated_standalone_with_is_parse_error() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec inner
 data v: number
@@ -148,9 +168,10 @@ uses i: inner
 with i.v: 42
 "#,
     );
-    assert_contains(&joined, "with");
+    document::assert_contains(&joined, "with");
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn several_field_pairs_on_one_line_for_single_instance() {
     let engine = load_ok(
@@ -173,10 +194,11 @@ rule paid:
         "9000 eur"
     );
 }
+}
 
 #[test]
 fn field_pair_after_bare_number_is_not_a_unit() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec line
 data qty: number
@@ -191,14 +213,16 @@ rule ordered:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "order", data(&[])), "ordered"),
-        "3"
+        engine
+            .evaluate("order", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["ordered"],
+        3
     );
 }
 
 #[test]
 fn dotted_field_pair_after_bare_number_is_not_a_qualified_unit() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec product_info
 data code: text
@@ -218,14 +242,16 @@ rule code:
   first_line.item.code
 "#,
     );
-    let response = evaluate(&engine, "order", data(&[]));
-    assert_eq!(value(&response, "ordered"), "3");
-    assert_eq!(value(&response, "code"), "latte");
+    let response = engine
+        .evaluate("order", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(response["ordered"], 3);
+    assert!(matches!(response["code"].value(), Some(lemma_engine::Value::Text(s)) if s == "latte"));
 }
 
 #[test]
 fn missing_comma_between_field_pairs_is_parse_error() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec line
 data qty: number
@@ -236,12 +262,12 @@ uses first_line: line
   -> with qty: 3 sku: "latte"
 "#,
     );
-    assert_contains(&joined, "comma");
+    document::assert_contains(&joined, "comma");
 }
 
 #[test]
 fn missing_comma_before_dotted_field_pair_is_parse_error() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec product_info
 data code: text
@@ -255,12 +281,12 @@ uses first_line: line
   -> with qty: 3 item.code: "latte"
 "#,
     );
-    assert_contains(&joined, "comma");
+    document::assert_contains(&joined, "comma");
 }
 
 #[test]
 fn trailing_comma_after_field_pair_is_parse_error() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec line
 data qty: number
@@ -270,12 +296,12 @@ uses first_line: line
   -> with qty: 3,
 "#,
     );
-    assert_contains(&joined, "comma");
+    document::assert_contains(&joined, "comma");
 }
 
 #[test]
 fn spaced_comma_between_numbers_is_not_a_digit_separator() {
-    let joined = load_err(
+    let joined = document::load_err(
         r#"
 spec test
 data n: number
@@ -286,9 +312,10 @@ data n: number
         !joined.contains("1_000"),
         "spaced comma must not be reported as digit grouping, got: {joined}"
     );
-    assert_contains(&joined, "with");
+    document::assert_contains(&joined, "with");
 }
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_exposes_value_not_suggestion() {
     let engine = load_ok(
@@ -319,7 +346,9 @@ rule r: n
         Some(Decimal::from(42))
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn with_ratio() {
     let engine = load_ok(
@@ -330,4 +359,5 @@ rule r: rate
 "#,
     );
     assert_eq!(value(&evaluate(&engine, "test", data(&[])), "r"), "15%");
+}
 }

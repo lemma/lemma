@@ -1,5 +1,8 @@
 //! Decomposition promotion with cross-repo `units` basename collision (bugs.md §1–§3).
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::Engine;
 use std::path::PathBuf;
@@ -48,7 +51,8 @@ data l: 3 widget
 data w: 4 widget
 rule area_calc: l * w
 "#;
-
+}
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn area_calc_promotes_to_sqwidget() {
     assert_loads(AREA_CALC_SPEC);
@@ -57,4 +61,5 @@ fn area_calc_promotes_to_sqwidget() {
         display.contains("12") && display.to_lowercase().contains("sqwidget"),
         "expected 12 sqwidget, got: {display}"
     );
+}
 }

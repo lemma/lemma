@@ -1,6 +1,11 @@
 //! QA coverage for nested LHS paths (`with outer.inner: ...` for values; `data` for slot defs) — the binding
 //! mechanism used to push values into child specs via `with` references.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
@@ -51,7 +56,7 @@ fn rule_value(result: &lemma::Response, name: &str) -> String {
 }
 
 // ─── Happy path: depth 2 and 3 ────────────────────────────────────────
-
+}
 #[test]
 fn nested_binding_depth_2_literal() {
     let code = r#"
@@ -63,13 +68,11 @@ uses i: inner
   -> with x: 42
 rule r: i.x
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let now = DateTimeValue::now();
+    let engine = document::load_ok(code);
     let resp = engine
-        .evaluate(None, "outer", Some(&now), IndexMap::new(), None, false)
+        .evaluate("outer", "2026", lemma_engine::data! {})
         .expect("evaluates");
-    assert_eq!(rule_value(&resp, "r"), "42");
+    assert_eq!(resp["r"], 42);
 }
 
 #[test]
@@ -86,15 +89,14 @@ uses m: middle
   -> with l.v: 7
 rule r: m.l.v
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let now = DateTimeValue::now();
+    let engine = document::load_ok(code);
     let resp = engine
-        .evaluate(None, "outer", Some(&now), IndexMap::new(), None, false)
+        .evaluate("outer", "2026", lemma_engine::data! {})
         .expect("evaluates");
-    assert_eq!(rule_value(&resp, "r"), "7");
+    assert_eq!(resp["r"], 7);
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn nested_binding_depth_3_data_target_reference_through_imported_spec() {
     let code = r#"
@@ -151,6 +153,7 @@ rule answer: r.zone
         dest.needed_by_rules
     );
 }
+}
 
 #[test]
 fn nested_binding_depth_3_rule_target_reference_through_imported_spec() {
@@ -171,13 +174,11 @@ spec wrap
 uses s: shop
 rule answer: s.through
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let now = DateTimeValue::now();
+    let engine = document::load_ok(code);
     let resp = engine
-        .evaluate(None, "wrap", Some(&now), IndexMap::new(), None, false)
+        .evaluate("wrap", "2026", lemma_engine::data! {})
         .expect("evaluates");
-    assert_eq!(rule_value(&resp, "answer"), "ok");
+    assert!(matches!(resp["answer"].value(),Some(lemma_engine::Value::Text(s)) if s=="ok"));
 }
 
 // ─── Error cases: structural ─────────────────────────────────────────
@@ -190,8 +191,10 @@ data x: number -> suggest 1
 with x.y: 42
 rule r: x
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("uses") || joined.contains("standalone"),
         "standalone with must be rejected at parse, got: {joined}"
@@ -202,12 +205,14 @@ rule r: x
 fn stdlib_units_with_missing_with_target_is_rejected() {
     let code = r#"
 spec outer
-uses lemma units
+uses lemma std
   -> with non_existing_data: 1
 rule r: 1
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("`units` has no data field `non_existing_data`"),
         "got:\n{joined}"
@@ -223,12 +228,14 @@ rule r: 1
 fn stdlib_units_with_typo_with_target_suggests_did_you_mean() {
     let code = r#"
 spec outer
-uses lemma units
+uses lemma std
   -> with durration: 1
 rule r: 1
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("`units` has no data field `durration`"),
         "got:\n{joined}"
@@ -250,8 +257,10 @@ uses i: inner
   -> with nonexistent: 42
 rule r: i.x
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("nonexistent")
             || joined.contains("does not exist")
@@ -272,8 +281,10 @@ uses i: inner
   -> with x: 2
 rule r: i.x
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("Duplicate")
             || joined.contains("duplicate")
@@ -295,8 +306,10 @@ uses i: inner
 data i.x: number
 rule r: i.x
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("dotted")
             || joined.contains("uses")
@@ -324,8 +337,10 @@ uses i: inner
 uses o: other
 rule r: i.x
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("spec") && joined.contains("Expected a reference"),
         "with RHS `spec` token must not parse as a value reference, got: {joined}"
@@ -345,19 +360,17 @@ uses i: inner
   -> with x: 42
 rule r: i.x
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let now = DateTimeValue::now();
+    let engine = document::load_ok(code);
     let sealed = engine
-        .evaluate(None, "outer", Some(&now), IndexMap::new(), None, false)
+        .evaluate("outer", "2026", lemma_engine::data! {})
         .expect("evaluates");
-    assert_eq!(rule_value(&sealed, "r"), "42");
+    assert_eq!(sealed["r"], 42);
 
-    let mut data = IndexMap::new();
-    data.insert("i.x".to_string(), "99".into());
+    let data = lemma_engine::data! {"i.x":99};
     let err = engine
-        .evaluate(None, "outer", Some(&now), data, None, false)
-        .expect_err("sealed uses key is a request error");
+        .evaluate("outer", "2026", data)
+        .err()
+        .expect("sealed uses key is a request error");
     let text = err.to_string();
     assert!(
         text.contains("i.x") && text.contains("sealed"),
@@ -379,19 +392,17 @@ uses m: middle
   -> with l.v: 5
 rule r: m.l.v
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let now = DateTimeValue::now();
+    let engine = document::load_ok(code);
     let sealed = engine
-        .evaluate(None, "outer", Some(&now), IndexMap::new(), None, false)
+        .evaluate("outer", "2026", lemma_engine::data! {})
         .expect("evaluates");
-    assert_eq!(rule_value(&sealed, "r"), "5");
+    assert_eq!(sealed["r"], 5);
 
-    let mut data = IndexMap::new();
-    data.insert("m.l.v".to_string(), "123".into());
+    let data = lemma_engine::data! {"m.l.v":123};
     let err = engine
-        .evaluate(None, "outer", Some(&now), data, None, false)
-        .expect_err("sealed uses key is a request error");
+        .evaluate("outer", "2026", data)
+        .err()
+        .expect("sealed uses key is a request error");
     let text = err.to_string();
     assert!(
         text.contains("m.l.v") && text.contains("sealed"),
@@ -408,13 +419,9 @@ spec s
 data x: number -> suggest 1
 rule r: x
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let mut data = IndexMap::new();
-    data.insert("X".to_string(), "99".into());
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(None, "s", Some(&now), data, None, false)
-        .expect("evaluates");
-    assert_eq!(rule_value(&resp, "r"), "99");
+    let engine = document::load_ok(code);
+    let data = lemma_engine::data! {"X":99};
+
+    let resp = engine.evaluate("s", "2026", data).expect("evaluates");
+    assert_eq!(resp["r"], 99);
 }

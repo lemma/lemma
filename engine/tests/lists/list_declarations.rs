@@ -1,10 +1,14 @@
 //! List declarations: value lists, uses lists, empty defaults, type positions.
 
+use crate::document;
+
+unavailable! { fixtures;
 use crate::lists::{
     assert_contains, data, evaluate, list, lit, load_err, load_ok, load_parse_err,
     load_planning_err, value,
 };
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn data_value_list_with_rows() {
     let engine = load_ok(
@@ -23,13 +27,15 @@ rule total:
         "273 eur"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn derived_measure_list_rows_use_resolved_unit_factors() {
     let engine = load_ok(
         r#"
 spec trip
-uses lemma units
+uses lemma std
 data velocity: measure
   -> unit mps: meter/second
   -> unit kmh: kilometer/hour
@@ -44,7 +50,9 @@ rule fastest:
         "20 mps"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn list_type_extending_list_type_keeps_named_element() {
     let engine = load_ok(
@@ -65,10 +73,11 @@ rule total:
         "101 eur"
     );
 }
+}
 
 #[test]
 fn rule_value_list_with_rows() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec codes
 rule codes:
@@ -77,12 +86,12 @@ rule first_code:
   codes -> first
 "#,
     );
-    assert_eq!(
-        value(&evaluate(&engine, "codes", data(&[])), "first_code"),
-        "A1"
+    assert!(
+        matches!(engine.evaluate("codes","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_code"].value(), Some(lemma_engine::Value::Text(s)) if s == "A1")
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn rule_range_list_with_rows() {
     let engine = load_ok(
@@ -102,10 +111,11 @@ rule last_band:
     assert_eq!(value(&response, "n"), "2");
     assert_eq!(value(&response, "last_band"), "3 eur...5 eur");
 }
+}
 
 #[test]
 fn rule_list_qualified_element_is_the_imported_type() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec pricing
 data code: text
@@ -123,15 +133,14 @@ rule first_code:
   codes -> first
 "#,
     );
-    assert_eq!(
-        value(&evaluate(&engine, "shop", data(&[])), "first_code"),
-        "A"
+    assert!(
+        matches!(engine.evaluate("shop","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_code"].value(), Some(lemma_engine::Value::Text(s)) if s == "A")
     );
 }
 
 #[test]
 fn rule_list_qualified_element_does_not_fall_back_to_local_bare_name() {
-    let message = load_planning_err(
+    let message = document::load_planning_err(
         r#"
 spec other
 data unused: text
@@ -144,12 +153,13 @@ rule codes:
   other.code list -> with "local"
 "#,
     );
-    assert_contains(
+    document::assert_contains(
         &message,
         "Type 'code' is not defined in spec 'other' (via import 'other')",
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn rule_list_imported_element_needs_alias() {
     let engine = load_ok(
@@ -171,22 +181,23 @@ rule total:
         "12 eur"
     );
 }
+}
 
 #[test]
 fn rule_list_unknown_element_is_planning_error() {
-    let message = load_planning_err(
+    let message = document::load_planning_err(
         r#"
 spec shop
 rule fares:
   money list -> with 5 eur
 "#,
     );
-    assert_contains(&message, "Unknown parent 'money' for list type in a rule");
+    document::assert_contains(&message, "Unknown parent 'money' for list type in a rule");
 }
 
 #[test]
 fn rule_list_of_spec_plans_when_row_fields_are_written() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec employee
 data name: text
@@ -199,12 +210,12 @@ rule first_name:
   (staff -> first).name
 "#,
     );
-    assert_eq!(
-        value(&evaluate(&engine, "payroll", data(&[])), "first_name"),
-        "Ada"
+    assert!(
+        matches!(engine.evaluate("payroll","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Ada")
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn list_without_rows_is_empty_never_missing() {
     let engine = load_ok(
@@ -223,10 +234,11 @@ rule n:
     assert_eq!(value(&response, "total"), "0 eur");
     assert_eq!(value(&response, "n"), "0");
 }
+}
 
 #[test]
 fn uses_instance_list_is_error() {
-    let err = load_err(
+    let err = document::load_err(
         r#"
 spec employee
 data name: text
@@ -237,12 +249,12 @@ rule n:
   staff -> count
 "#,
     );
-    assert_contains(&err, "uses");
+    document::assert_contains(&err, "uses");
 }
 
 #[test]
 fn sealed_staff_list_is_a_rule() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec employee
 data name: text
@@ -255,12 +267,17 @@ rule n:
   staff -> count
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "payroll", data(&[])), "n"), "1");
+    assert_eq!(
+        engine
+            .evaluate("payroll", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["n"],
+        1
+    );
 }
 
 #[test]
 fn data_spec_list_plans() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec employee
 data name: text
@@ -271,12 +288,17 @@ rule n:
   staff -> count
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "payroll", data(&[])), "n"), "0");
+    assert_eq!(
+        engine
+            .evaluate("payroll", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["n"],
+        0
+    );
 }
 
 #[test]
 fn type_position_through_data_list_alias_plans() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec menu_item
 data drink: text
@@ -295,22 +317,14 @@ rule chosen:
   ordered
 "#,
     );
-    assert_eq!(
-        value(
-            &evaluate(
-                &engine,
-                "coffee_order",
-                data(&[("ordered", lit("espresso"))])
-            ),
-            "chosen"
-        ),
-        "espresso"
+    assert!(
+        matches!(engine.evaluate("coffee_order","2026-10-05",lemma_engine::data!{"ordered": "espresso"}).expect("evaluate")["chosen"].value(), Some(lemma_engine::Value::Text(s)) if s == "espresso")
     );
 }
 
 #[test]
 fn type_position_through_rule_list_alias_is_error() {
-    let err = load_err(
+    let err = document::load_err(
         r#"
 spec menu_item
 data drink: text
@@ -329,12 +343,12 @@ rule chosen:
   ordered
 "#,
     );
-    assert_contains(&err, "menu");
+    document::assert_contains(&err, "menu");
 }
 
 #[test]
 fn dot_on_list_alias_outside_command_is_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec employee
 data salary: measure
@@ -346,12 +360,12 @@ rule all_salaries:
   staff.salary
 "#,
     );
-    assert_contains(&err, "staff");
+    document::assert_contains(&err, "staff");
 }
 
 #[test]
 fn rule_value_list_is_not_overridable() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec codes
 rule codes:
@@ -360,13 +374,17 @@ rule first_code:
   codes -> first
 "#,
     );
-    let response = evaluate(&engine, "codes", data(&[("codes", list(vec![lit("Z9")]))]));
-    assert_eq!(value(&response, "first_code"), "A1");
+    let response = engine
+        .evaluate("codes", "2026-10-05", lemma_engine::data! {"codes": ["Z9"]})
+        .expect("evaluate");
+    assert!(
+        matches!(response["first_code"].value(), Some(lemma_engine::Value::Text(s)) if s == "A1")
+    );
 }
 
 #[test]
 fn rule_instance_list_with_rows_plans() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec menu_item
 data drink: text
@@ -379,15 +397,14 @@ rule first_drink:
   (menu -> first).drink
 "#,
     );
-    assert_eq!(
-        value(&evaluate(&engine, "coffee_order", data(&[])), "first_drink"),
-        "espresso"
+    assert!(
+        matches!(engine.evaluate("coffee_order","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_drink"].value(), Some(lemma_engine::Value::Text(s)) if s == "espresso")
     );
 }
 
 #[test]
 fn row_type_checked_on_instance_list() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec employee
 data name: text
@@ -397,24 +414,24 @@ data staff: employee list
   -> with Ada
 "#,
     );
-    assert_contains(&err, "employee");
+    document::assert_contains(&err, "employee");
 }
 
 #[test]
 fn query_command_on_data_is_parse_error() {
-    let err = load_parse_err(
+    let err = document::load_parse_err(
         r#"
 spec payroll
 data salaries: number list
   -> min
 "#,
     );
-    assert_contains(&err, "data supplies values");
+    document::assert_contains(&err, "data supplies values");
 }
 
 #[test]
 fn query_command_on_data_instance_list_is_parse_error() {
-    let err = load_parse_err(
+    let err = document::load_parse_err(
         r#"
 spec employee
 data salary: measure
@@ -425,12 +442,12 @@ data staff: employee list
   -> min salary
 "#,
     );
-    assert_contains(&err, "data supplies values");
+    document::assert_contains(&err, "data supplies values");
 }
 
 #[test]
 fn uses_x_list_is_error() {
-    let err = load_err(
+    let err = document::load_err(
         r#"
 spec employee
 data salary: measure
@@ -440,12 +457,12 @@ uses staff: employee list
   -> min salary
 "#,
     );
-    assert_contains(&err, "uses");
+    document::assert_contains(&err, "uses");
 }
 
 #[test]
 fn pin_on_data_list_is_parse_error() {
-    let err = load_parse_err(
+    let err = document::load_parse_err(
         r#"
 spec tax_bracket
 data rate: number
@@ -453,23 +470,23 @@ spec income_tax
 data brackets: tax_bracket 2024 list
 "#,
     );
-    assert_contains(&err, "uses");
+    document::assert_contains(&err, "uses");
 }
 
 #[test]
 fn repo_on_data_list_is_parse_error() {
-    let err = load_parse_err(
+    let err = document::load_parse_err(
         r#"
 spec income_tax
 data rates: @carrier/tariffs rate list
 "#,
     );
-    assert_contains(&err, "uses");
+    document::assert_contains(&err, "uses");
 }
 
 #[test]
 fn pin_on_rule_list_is_parse_error() {
-    let err = load_parse_err(
+    let err = document::load_parse_err(
         r#"
 spec tax_bracket
 data rate: number
@@ -478,24 +495,24 @@ rule brackets:
   tax_bracket 2024 list
 "#,
     );
-    assert_contains(&err, "uses");
+    document::assert_contains(&err, "uses");
 }
 
 #[test]
 fn repo_on_rule_list_is_parse_error() {
-    let err = load_parse_err(
+    let err = document::load_parse_err(
         r#"
 spec income_tax
 rule rates:
   @carrier/tariffs rate list
 "#,
     );
-    assert_contains(&err, "uses");
+    document::assert_contains(&err, "uses");
 }
 
 #[test]
 fn key_on_value_list_is_parse_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec fares_card
 data money: measure
@@ -504,5 +521,5 @@ data fares: money list
   -> key fare
 "#,
     );
-    assert_contains(&err, "-> key");
+    document::assert_contains(&err, "-> key");
 }

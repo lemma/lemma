@@ -1,18 +1,12 @@
 //! A row key field bound to a rule that itself scans the same list's keys is a cycle.
 //! Planning must reject it; a valid acyclic spec must evaluate to the defined value.
 
-use lemma::{DateTimeValue, Engine, SourceType};
+use lemma_engine::{data, Engine, Error, Outcome, Plan};
 
-fn load(code: &str) -> Result<Engine, String> {
+fn plan(code: &str, spec: &str) -> Result<Plan, Error> {
     let mut engine = Engine::new();
-    match engine.load([(SourceType::Volatile, code.to_string())]) {
-        Ok(()) => Ok(engine),
-        Err(errs) => Err(errs
-            .iter()
-            .map(|e| e.to_string())
-            .collect::<Vec<_>>()
-            .join("\n")),
-    }
+    engine.load(code)?;
+    engine.plan(spec, "2026")
 }
 
 fn assert_cycle(code: &str) {
@@ -20,32 +14,13 @@ fn assert_cycle(code: &str) {
 }
 
 fn assert_cycle_in(code: &str, spec: &str) {
-    match load(code) {
-        Err(msg) => assert!(
-            msg.contains("Circular dependency"),
-            "expected circular dependency error, got: {msg}"
-        ),
-        Ok(engine) => {
-            let response = engine
-                .evaluate(
-                    None,
-                    spec,
-                    Some(&DateTimeValue::now()),
-                    Default::default(),
-                    None,
-                    false,
-                )
-                .expect("evaluate");
-            panic!(
-                "planning accepted a cycle through the key scan; results: {:?}",
-                response
-                    .results
-                    .iter()
-                    .map(|(k, v)| (k.clone(), v.vetoed, v.veto_reason.clone()))
-                    .collect::<Vec<_>>()
-            );
-        }
-    }
+    let err = plan(code, spec)
+        .err()
+        .expect("planning accepted a cycle through the key scan");
+    assert!(
+        err.to_string().contains("Circular dependency"),
+        "expected circular dependency error, got: {err}"
+    );
 }
 
 #[test]
@@ -87,7 +62,7 @@ rule r: "a"
 /// A declared `-> key` closes the path: key fields must be written as literal values.
 #[test]
 fn declared_key_field_bound_to_rule_is_rejected_as_non_literal_key() {
-    let msg = load(
+    let msg = plan(
         r#"
 spec item
 data code: text
@@ -101,31 +76,25 @@ data items: item list
 rule r: "a"
   unless (items -> find "b").price > 0 then "b"
 "#,
+        "shop",
     )
     .err()
-    .expect("declared key bound to a rule must fail planning");
+    .expect("declared key bound to a rule must fail planning")
+    .to_string();
     assert!(
         msg.contains("key values must be written as values"),
         "got: {msg}"
     );
 }
 
-/// The value of rule `rule` of `spec` with no data, which must not veto.
-fn value(code: &str, spec: &str, rule: &str) -> String {
-    let engine = load(code).unwrap_or_else(|msg| panic!("planning rejected a valid spec: {msg}"));
-    let response = engine
-        .evaluate(
-            None,
-            spec,
-            Some(&DateTimeValue::now()),
-            Default::default(),
-            None,
-            false,
-        )
+fn value(code: &str, spec: &str, rule: &str) -> Outcome {
+    let answer = plan(code, spec)
+        .expect("valid plan")
+        .evaluate(data! {})
         .expect("evaluate");
-    let result = &response.results[rule];
-    assert!(!result.vetoed, "{rule} vetoed: {:?}", result.veto_reason);
-    result.result().expect("a value").to_string()
+    let result = answer.get(rule).expect("rule");
+    assert!(result.violations().is_empty());
+    result
 }
 
 /// A key bound to a rule the scan does not depend on is no cycle: the scan forces that
@@ -145,7 +114,7 @@ data items: item list
 rule second_code: "b"
 rule found: (items -> key code -> find "b").price
 "#;
-    assert_eq!(value(code, "shop", "found"), "4");
+    assert_eq!(value(code, "shop", "found"), 4);
 }
 
 /// A key scan in a row spec's own rule, over rows that spec writes, read from the
@@ -214,7 +183,7 @@ data tiers: tier list
   -> with band: 10 eur...20 eur, fee: 3, gbp_rate: s
 rule s: (tiers -> find 5 eur).fee
 "#;
-    assert_eq!(value(code, "shop", "s"), "2");
+    assert_eq!(value(code, "shop", "s"), 2);
 }
 
 /// A key scan in a used spec's rule over rows the evaluated spec hands it, whose key is

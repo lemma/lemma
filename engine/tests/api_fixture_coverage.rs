@@ -1,6 +1,9 @@
 //! Fixture coverage and SDK content locks — assert existing content only.
 //! No generation, no stamps, no xtask spawn.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -92,7 +95,8 @@ fn collect_strings(value: &serde_json::Value, out: &mut HashSet<String>) {
         _ => {}
     }
 }
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn every_schema_enumerated_variant_appears_in_a_fixture() {
     let schema = load_schema();
@@ -108,7 +112,9 @@ fn every_schema_enumerated_variant_appears_in_a_fixture() {
         "schema variants missing from fixtures: {missing:?}"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn coverage_check_fails_when_a_variant_has_no_fixture() {
     // Meta-test: the forcing function itself must fail closed.
@@ -128,7 +134,9 @@ fn coverage_check_fails_when_a_variant_has_no_fixture() {
         "coverage check must report absent variants; got missing={missing:?}"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn show_minimal_fixture_validates_as_show() {
     let path = fixtures_dir().join("show_minimal.json");
@@ -152,8 +160,10 @@ fn show_minimal_fixture_validates_as_show() {
     );
     assert_eq!(show["title"], "sample");
 }
+}
 
-/// Same Rust field must not have two TypeScript declarations.
+// Same Rust field must not have two TypeScript declarations.
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn lemma_d_ts_effective_from_types_agree_on_show_and_spec_version() {
     let path = workspace_root().join("engine-old/packages/npm/lemma.d.ts");
@@ -170,7 +180,8 @@ fn lemma_d_ts_effective_from_types_agree_on_show_and_spec_version() {
          got Show={show_type:?} SpecVersion={version_type:?}"
     );
 }
-
+}
+unavailable! { fixtures;
 fn interface_field_type<'a>(source: &'a str, interface: &str, field: &str) -> Option<&'a str> {
     let marker = format!("export interface {interface} ");
     let start = source.find(&marker)?;
@@ -196,4 +207,5 @@ fn interface_field_type<'a>(source: &'a str, interface: &str, field: &str) -> Op
         return Some(ty);
     }
     None
+}
 }

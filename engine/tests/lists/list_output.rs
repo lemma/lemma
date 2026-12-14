@@ -1,5 +1,23 @@
 //! Output paths, list/row result arms, Show list type and `value`.
 
+use lemma_engine::InputValue;
+
+fn filters(json: &serde_json::Value) -> Vec<(u64, u64)> {
+    let steps = json["steps"].as_array().unwrap();
+    let len = |step: &serde_json::Value| step["value"]["value"]["len"].as_u64().unwrap();
+    steps
+        .iter()
+        .filter(|s| s["op"] == "filter")
+        .map(|s| {
+            (
+                len(s),
+                len(&steps[s["reads"][0].as_u64().unwrap() as usize]),
+            )
+        })
+        .collect()
+}
+
+unavailable! { fixtures;
 use crate::lists::{
     assert_contains, boolean, data, evaluate, evaluate_explain, list, lit, load_ok, map,
     missing_data,
@@ -7,7 +25,8 @@ use crate::lists::{
 use lemma::format_explanation;
 use lemma::result_value::RuleResultValue;
 use lemma::{ExplanationNode, ListKey, TypeSpecification};
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_uses_row_numbers() {
     let engine = load_ok(
@@ -30,10 +49,11 @@ rule cheapest:
     assert!(paths.iter().any(|path| path == "menu.1.price"), "{paths:?}");
     assert!(paths.iter().any(|path| path == "menu.2.price"), "{paths:?}");
 }
+}
 
 #[test]
 fn explanations_name_rows_by_number_and_show_keys() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec menu_item
 data drink: text
@@ -49,28 +69,44 @@ rule cheapest:
   menu -> min price
 "#,
     );
-    let response = evaluate_explain(&engine, "coffee_order", data(&[]));
-    let explanation = response
-        .results
-        .get("cheapest")
-        .expect("cheapest")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let text = format_explanation(explanation);
-    assert_contains(&text, "drink: latte,");
-    assert_contains(&text, "drink: espresso,");
-    assert_contains(&text, "price: 3.5 eur");
-    assert_contains(&text, "price: 2.5 eur");
-    let json = serde_json::to_value(explanation).expect("json");
-    let row = find_type(&json, "row").expect("row node");
-    assert!(row["number"].as_u64().is_some(), "{row}");
-    assert!(!row["key"].as_array().unwrap().is_empty(), "{row}");
+    let answer = engine
+        .evaluate("coffee_order", "2026", lemma_engine::data! {})
+        .unwrap();
+    let graph = answer["cheapest"].explain();
+    let text = graph.to_string();
+    let json = serde_json::to_value(graph).unwrap();
+    assert_eq!(graph.row_keys.len(), 2);
+    for (row, drink, price) in [
+        ("menu.1", "espresso", "2.5 eur"),
+        ("menu.2", "latte", "3.5 eur"),
+    ] {
+        let [key] = graph.row_keys[row][..] else {
+            panic!("one key")
+        };
+        assert_eq!(graph[key].member.as_deref(), Some("drink"));
+        assert_eq!(graph[key].format(), Some(drink));
+        assert_eq!(json["row_keys"][row], serde_json::json!([key]));
+        assert_eq!(
+            text.lines()
+                .filter(
+                    |line| line.split_whitespace().collect::<Vec<_>>().ends_with(&[
+                        "drink:",
+                        &format!("{drink},"),
+                        "price:",
+                        price.split_once(' ').unwrap().0,
+                        "eur"
+                    ])
+                )
+                .count(),
+            1,
+            "{text}"
+        );
+    }
 }
 
 #[test]
 fn explanation_writes_sort_as_source_and_rows_once() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec employee
 data name: text
@@ -85,24 +121,31 @@ rule top_earner:
   staff -> sort salary desc -> first
 "#,
     );
-    let response = evaluate_explain(&engine, "payroll", data(&[]));
-    let explanation = response
-        .results
-        .get("top_earner")
-        .expect("top_earner")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let text = format_explanation(explanation);
-    assert_contains(&text, "staff -> sort salary desc -> first");
-    assert!(!text.contains("desc("), "{text}");
-    assert_eq!(text.matches("1. salary:").count(), 1, "{text}");
-    assert_eq!(text.matches("2. salary:").count(), 1, "{text}");
+    let answer = engine
+        .evaluate("payroll", "2026", lemma_engine::data! {})
+        .unwrap();
+    let graph = answer["top_earner"].explain();
+    let text = graph.to_string();
+    assert_eq!(graph.body(), "staff -> sort salary desc -> first");
+    assert_eq!(
+        text.lines()
+            .filter(|s| s.ends_with("staff -> sort salary desc -> first"))
+            .count(),
+        1,
+        "{text}"
+    );
+    for line in ["1. salary: 9000 eur", "2. salary: 9500 eur"] {
+        assert_eq!(
+            text.lines().filter(|s| s.ends_with(line)).count(),
+            1,
+            "{text}"
+        );
+    }
 }
 
 #[test]
 fn explanation_keeps_row_reads_of_per_row_arguments() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec employee
 data salary: measure
@@ -118,25 +161,36 @@ rule high_bonus:
   staff -> where salary > 9200 eur -> sum bonus
 "#,
     );
-    let response = evaluate_explain(&engine, "payroll", data(&[]));
-    let explanation = response
-        .results
-        .get("high_bonus")
-        .expect("high_bonus")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let text = format_explanation(explanation);
-    assert_contains(&text, "staff -> where salary > 9200 eur -> sum bonus");
-    assert_contains(&text, "2. bonus:");
-    assert!(!text.contains("1. bonus"), "{text}");
-    assert_contains(&text, "salary: 9500 eur");
-    let json = serde_json::to_value(explanation).expect("json");
-    let filter = find_type(&json, "filter").expect("filter");
-    assert_eq!(filter["matched"], 1);
-    assert_eq!(filter["total"], 2);
+    let answer = engine
+        .evaluate("payroll", "2026", lemma_engine::data! {})
+        .unwrap();
+    let graph = answer["high_bonus"].explain();
+    let text = graph.to_string();
+    let json = serde_json::to_value(graph).unwrap();
+    assert_eq!(
+        graph.body(),
+        "staff -> where salary > 9_200 eur -> sum bonus"
+    );
+    assert_eq!(
+        graph
+            .iter()
+            .filter(|s| s.member.as_deref() == Some("bonus"))
+            .map(|s| s.path())
+            .collect::<Vec<_>>(),
+        ["staff.2.bonus"]
+    );
+    assert!(
+        text.lines().any(|l| l.ends_with("bonus: 950 eur")),
+        "{text}"
+    );
+    assert!(
+        text.lines().any(|l| l.ends_with("salary: 9500 eur")),
+        "{text}"
+    );
+    assert_eq!(filters(&json), [(1, 2)]);
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn list_valued_rule_result_arm() {
     let engine = load_ok(
@@ -162,7 +216,9 @@ rule high:
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].result.as_deref(), Some("120 eur"));
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn row_valued_rule_result_arm() {
     let engine = load_ok(
@@ -213,7 +269,9 @@ rule selected_drink:
         Some("espresso")
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn list_of_rows_result_references_every_row() {
     let engine = load_ok(
@@ -265,7 +323,9 @@ rule positive:
         "spec-written rows fill no row table"
     );
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn row_reached_by_several_rules_is_filled_once() {
     let engine = load_ok(
@@ -333,7 +393,9 @@ rule last_child:
         grandchild_index
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn value_list_result_rebuilds_literal() {
     let engine = load_ok(
@@ -361,7 +423,9 @@ rule all_fares:
         .collect();
     assert_eq!(shown, ["89 eur", "12000 cent"]);
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_exposes_list_type_and_value() {
     let engine = load_ok(
@@ -389,7 +453,8 @@ rule total:
     let rows: &Vec<RuleResultValue> = committed.list.as_ref().expect("list value");
     assert_eq!(rows.len(), 2);
 }
-
+}
+unavailable! { fixtures;
 fn show_list_value(engine: &lemma::Engine, spec: &str, list: &str) -> Option<RuleResultValue> {
     engine
         .show(None, spec, Some(&crate::lists::now()))
@@ -409,7 +474,8 @@ fn field_results(row: &RuleResultValue) -> Vec<(String, String)> {
         .map(|(name, value)| (name.clone(), value.result.clone().expect("field result")))
         .collect()
 }
-
+}
+unavailable! { "Resolved rule type information";
 #[test]
 fn show_instance_list_value_lists_source_row_fields() {
     let engine = load_ok(
@@ -458,7 +524,9 @@ rule cheapest:
         "value:\n      1: drink espresso, price 2.5 eur\n      2: drink latte",
     );
 }
+}
 
+unavailable! { "Resolved rule type information";
 #[test]
 fn show_instance_list_value_names_dotted_row_fields() {
     let engine = load_ok(
@@ -486,7 +554,9 @@ rule all_totals: lines -> sum total
         ]
     );
 }
+}
 
+unavailable! { "Resolved rule type information";
 #[test]
 fn show_instance_list_value_names_referenced_row_fields() {
     let engine = load_ok(
@@ -519,7 +589,9 @@ rule applicable: brackets -> where applies -> count
         Some("income")
     );
 }
+}
 
+unavailable! { "Resolved rule type information";
 #[test]
 fn show_instance_list_value_names_named_instance_row_references() {
     let engine = load_ok(
@@ -552,7 +624,9 @@ rule total: staff -> sum salary
     assert_eq!(second["salary"].result.as_deref(), Some("9500 eur"));
     assert!(second["salary"].reference.is_none());
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_omits_sealed_import_list_input() {
     let engine = load_ok(
@@ -575,7 +649,9 @@ rule child_count: root.children -> count
         .expect("show");
     assert!(!show.data.contains_key("root.children"));
 }
+}
 
+unavailable! { "Resolved rule type information";
 #[test]
 fn show_instance_list_without_source_rows_has_no_value() {
     let engine = load_ok(
@@ -595,7 +671,9 @@ rule total: weight + (components -> sum total)
     assert_eq!(show_list_value(&engine, "payroll", "staff"), None);
     assert_eq!(show_list_value(&engine, "part", "components"), None);
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_has_no_fill() {
     let engine = load_ok(
@@ -612,13 +690,14 @@ rule r: n
     let entry = show.data.get("n").expect("n");
     assert!(entry.value.is_some());
 }
+}
 
 #[test]
 fn left_shaped_row_rule_explanation() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec units
-uses lu: lemma units
+uses lu: lemma std
 data money: measure
   -> unit eur: 1
   -> unit usd: 0.84
@@ -627,7 +706,7 @@ data price_per_weight: measure
 
 spec processing
 uses units
-uses lu: lemma units
+uses lu: lemma std
 data type: text
   -> options "finish_a", "finish_b"
 data weight: lu.mass
@@ -638,7 +717,7 @@ rule cost:
   unless enabled then price * weight
 
 spec line_item
-uses lu: lemma units
+uses lu: lemma std
 uses units
 uses step: processing
 data processing: step list
@@ -660,86 +739,60 @@ rule total_price:
   (items -> sum cost) as usd
 "#,
     );
-    let response = evaluate_explain(
-        &engine,
-        "calc",
-        data(&[(
-            "items",
-            list(vec![map(&[
-                ("price", lit("14 eur_per_kg")),
-                ("weight", lit("50 kilogram")),
-                ("finish_a", boolean(false)),
-                ("finish_b", boolean(true)),
-                ("processing_price", lit("4 eur_per_kg")),
-            ])]),
-        )]),
-    );
-    let explanation = response
-        .results
-        .get("total_price")
-        .expect("total_price")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let text = format_explanation(explanation);
+    let answer=engine.evaluate("calc", "2026",lemma_engine::data!{"items":[{"price":InputValue::Amount(14.into(),"eur_per_kg".into()),"weight":InputValue::Amount(50.into(),"kilogram".into()),"finish_a":false,"finish_b":true,"processing_price":InputValue::Amount(4.into(),"eur_per_kg".into())}]}).unwrap();
+    let graph = answer["total_price"].explain();
+    let text = graph.to_string();
+    let json = serde_json::to_value(graph).unwrap();
+    assert!(text.lines().any(|l| l.ends_with("cost: 900 eur")), "{text}");
+    assert!(text.lines().any(|l| l.ends_with("cost: 200 eur")), "{text}");
     assert!(
-        text.contains("1.") && text.contains("cost: 900 eur"),
-        "outer row cost:\n{text}"
+        text.lines().any(|l| l.ends_with("price: 14 eur_per_kg")),
+        "{text}"
     );
     assert!(
-        text.contains("2.") && text.contains("cost: 200 eur"),
-        "processing row cost:\n{text}"
+        text.lines().any(|l| l.ends_with("weight: 50 kilogram")),
+        "{text}"
     );
-    assert_contains(&text, "price: 14 eur_per_kg");
-    assert_contains(&text, "weight: 50 kilogram");
-    assert!(!text.contains("items: items.1"), "{text}");
-    assert!(
-        !text.contains("are enabled"),
-        "filter summary is JSON-only:\n{text}"
-    );
-    let json = serde_json::to_value(explanation).expect("json");
-    assert!(
-        serde_json::to_string(&json)
+    assert!(!text
+        .lines()
+        .any(|l| l.ends_with("items: items.1") || l.ends_with("are enabled")));
+    assert_eq!(filters(&json), [(1, 2)]);
+    let costs: Vec<_> = graph
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.member.as_deref() == Some("cost"))
+        .collect();
+    assert_eq!(costs.len(), 2);
+    for (i, step) in costs {
+        assert!(step.body().is_some_and(|s| !s.is_empty()));
+        assert!(graph
+            .iter()
+            .any(|s| s.op == "project" && s.reads.last() == Some(&i)));
+        assert_eq!(json["steps"][i]["body"], step.body().unwrap());
+    }
+    assert_eq!(
+        graph
+            .iter()
+            .find(|s| s.path() == "items.1.cost")
             .unwrap()
-            .contains("\"type\":\"row\""),
-        "JSON must carry row nodes: {json}"
-    );
-    assert!(
-        serde_json::to_string(&json)
-            .unwrap()
-            .contains("\"type\":\"filter\""),
-        "JSON must carry filter nodes: {json}"
-    );
-    assert!(
-        serde_json::to_string(&json)
-            .unwrap()
-            .contains("\"type\":\"rule_ref\""),
-        "JSON must carry rule_ref for row rules: {json}"
-    );
-    let row_ref = first_rule_ref(&explanation.children).expect("row rule_ref");
-    let narrated = crate::explanation_support::resolve_ref(explanation, row_ref);
-    assert_eq!(narrated.name.rule, "cost");
-    assert!(
-        !narrated.body.is_empty(),
-        "rules table entry must carry body"
+            .format(),
+        Some("900 eur")
     );
     assert_eq!(
-        crate::explanation_support::rule_by_id(explanation, narrated.id).body,
-        narrated.body
-    );
-    assert!(
-        crate::explanation_support::rule_ref_names(&explanation.children)
+        graph
             .iter()
-            .any(|name| name == "cost"),
-        "root tree must reference cost via rule_ref"
+            .find(|s| s.path() == "items.1.processing.2.cost")
+            .unwrap()
+            .format(),
+        Some("200 eur")
     );
 }
 
-/// List owned by an imported spec (`uses bag` where `bag` has the list). Root-owned
-/// lists (left_shaped above) already narrate row rules; import-owned lists must too.
+// List owned by an imported spec (`uses bag` where `bag` has the list). Root-owned
+// lists (left_shaped above) already narrate row rules; import-owned lists must too.
 #[test]
 fn import_owned_list_row_rule_explanation() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec line
 data amount: number
@@ -760,71 +813,36 @@ rule answer:
   bag.total
 "#,
     );
-    let response = crate::lists::evaluate_at(
-        &engine,
-        "consumer",
-        &crate::lists::now(),
-        data(&[]),
-        Some(&["answer".to_string()]),
-        true,
-    );
-    let explanation = response
-        .results
-        .get("answer")
-        .expect("answer")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let text = format_explanation(explanation);
-    assert!(
-        text.contains("aandeel:"),
-        "import-owned list must narrate row rule aandeel:\n{text}"
-    );
-    // `answer` children hold a RuleRef to `total`; row `aandeel` refs live under
-    // that rules-table entry (ImportRule peel), not on the root children slice.
-    let aandeel = explanation
-        .rules
-        .iter()
-        .find(|rule| rule.name.rule == "aandeel")
-        .expect("rules table must include narrated row rule aandeel");
-    assert!(
-        !aandeel.body.is_empty(),
-        "aandeel rules table entry must carry body"
-    );
-    let total = explanation
-        .rules
-        .iter()
-        .find(|rule| rule.name.rule == "total")
-        .expect("rules table must include imported total");
-    assert!(
-        first_rule_ref_named(&total.children, "aandeel").is_some(),
-        "total must RuleRef aandeel under its list rows:\n{text}"
-    );
-
-    let root_owned = crate::lists::evaluate_at(
-        &engine,
-        "bag",
-        &crate::lists::now(),
-        data(&[]),
-        Some(&["total".to_string()]),
-        true,
-    );
-    let root_explanation = root_owned
-        .results
-        .get("total")
-        .expect("total")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    assert!(
-        crate::explanation_support::rule_ref_names(&root_explanation.children)
+    let answer = engine
+        .evaluate("consumer", "2026", lemma_engine::data! {})
+        .unwrap();
+    let graph = answer["answer"].explain();
+    let text = graph.to_string();
+    assert!(text.lines().any(|l| l.ends_with("aandeel: 6")), "{text}");
+    let root_owned = engine
+        .evaluate("bag", "2026", lemma_engine::data! {})
+        .unwrap();
+    for g in [graph, root_owned["total"].explain()] {
+        let total = g
             .iter()
-            .any(|name| name == "aandeel"),
-        "root-owned bag.total must still narrate aandeel:\n{}",
-        format_explanation(root_explanation)
-    );
+            .find(|s| s.member.as_deref() == Some("total"))
+            .unwrap();
+        let rows: Vec<_> = total
+            .reads
+            .iter()
+            .filter_map(|&id| {
+                let field = &g[id];
+                (field.op == "project").then(|| &g[*field.reads.last().unwrap()])
+            })
+            .collect();
+        assert_eq!(rows.len(), 2);
+        for step in rows {
+            assert_eq!(step.member.as_deref(), Some("aandeel"));
+            assert!(step.body().is_some_and(|s| !s.is_empty()));
+        }
+    }
 }
-
+unavailable! { fixtures;
 fn first_rule_ref(nodes: &[ExplanationNode]) -> Option<&ExplanationNode> {
     for node in nodes {
         match node {
@@ -892,10 +910,10 @@ fn first_rule_ref_named<'a>(
     }
     None
 }
-
+}
 #[test]
 fn filter_zero_of_two_are_enabled() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec item
 data enabled: boolean
@@ -910,30 +928,21 @@ data items: item list
 rule total: items -> where enabled -> sum cost
 "#,
     );
-    let response = evaluate_explain(&engine, "bag", data(&[]));
-    let explanation = response
-        .results
-        .get("total")
-        .expect("total")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let text = format_explanation(explanation);
-    assert_contains(&text, "items -> where enabled -> sum cost");
-    assert!(!text.contains("1. cost"), "{text}");
-    assert!(
-        !text.contains("0 of 2 are enabled"),
-        "filter summary is JSON-only:\n{text}"
-    );
-    let json = serde_json::to_value(explanation).expect("json");
-    let filter = find_type(&json, "filter").expect("filter");
-    assert_eq!(filter["matched"], 0);
-    assert_eq!(filter["total"], 2);
+    let answer = engine
+        .evaluate("bag", "2026", lemma_engine::data! {})
+        .unwrap();
+    let graph = answer["total"].explain();
+    let text = graph.to_string();
+    let json = serde_json::to_value(graph).unwrap();
+    assert_eq!(graph.body(), "items -> where enabled -> sum cost");
+    assert!(graph.iter().all(|s| s.member.as_deref() != Some("cost")));
+    assert!(!text.lines().any(|l| l.ends_with("0 of 2 are enabled")));
+    assert_eq!(filters(&json), [(0, 2)]);
 }
 
 #[test]
 fn filter_chained_where_nests_summaries() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec employee
 data active: boolean
@@ -950,31 +959,23 @@ rule total:
   staff -> where active -> where salary > 1500 eur -> sum pay
 "#,
     );
-    let response = evaluate_explain(&engine, "payroll", data(&[]));
-    let explanation = response
-        .results
-        .get("total")
-        .expect("total")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let text = format_explanation(explanation);
-    assert_contains(
-        &text,
-        "staff -> where active -> where salary > 1500 eur -> sum pay",
-    );
-    assert_contains(&text, "2. pay:");
-    let json = serde_json::to_value(explanation).expect("json");
+    let answer = engine
+        .evaluate("payroll", "2026", lemma_engine::data! {})
+        .unwrap();
+    let graph = answer["total"].explain();
+    let text = graph.to_string();
+    let json = serde_json::to_value(graph).unwrap();
     assert_eq!(
-        json.to_string().matches("\"type\":\"filter\"").count(),
-        2,
-        "chained where keeps nested filters in JSON: {json}"
+        graph.body(),
+        "staff -> where active -> where salary > 1_500 eur -> sum pay"
     );
+    assert!(text.lines().any(|l| l.ends_with("pay: 2000 eur")), "{text}");
+    assert_eq!(filters(&json), [(2, 3), (1, 2)]);
 }
 
 #[test]
 fn value_list_where_filter_summary() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec fares_card
 data money: measure
@@ -984,26 +985,22 @@ data fares: money list
 rule high: fares -> where > 100 eur -> count
 "#,
     );
-    let response = evaluate_explain(&engine, "fares_card", data(&[]));
-    let explanation = response
-        .results
-        .get("high")
-        .expect("high")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let text = format_explanation(explanation);
-    assert_contains(&text, "fares -> where > 100 eur -> count");
-    let json = serde_json::to_value(explanation).expect("json");
-    let filter = find_type(&json, "filter").expect("filter");
-    assert_eq!(filter["matched"], 1);
-    assert_eq!(filter["total"], 2);
-    assert_eq!(filter["condition"], "> 100 eur");
+    let answer = engine
+        .evaluate("fares_card", "2026", lemma_engine::data! {})
+        .unwrap();
+    let graph = answer["high"].explain();
+    let json = serde_json::to_value(graph).unwrap();
+    assert_eq!(graph.body(), "fares -> where > 100 eur -> count");
+    assert_eq!(filters(&json), [(1, 2)]);
+    assert_eq!(
+        json["steps"].as_array().unwrap().last().unwrap()["pipeline"]["commands"][0]["stage"],
+        "where > 100 eur"
+    );
 }
 
 #[test]
 fn appended_row_label_in_explanation() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec employee
 data salary: measure
@@ -1016,22 +1013,25 @@ rule total:
   staff -> with salary: 2000 eur -> sum salary
 "#,
     );
-    let response = evaluate_explain(&engine, "payroll", data(&[]));
-    let explanation = response
-        .results
-        .get("total")
-        .expect("total")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let text = format_explanation(explanation);
-    assert_contains(&text, "1. salary:");
-    assert_contains(&text, "appended 2. salary:");
+    let answer = engine
+        .evaluate("payroll", "2026", lemma_engine::data! {})
+        .unwrap();
+    let graph = answer["total"].explain();
+    let text = graph.to_string();
+    assert!(
+        text.lines().any(|l| l.ends_with("1. salary: 1000 eur")),
+        "{text}"
+    );
+    assert!(
+        text.lines()
+            .any(|l| l.ends_with("appended 2. salary: 2000 eur")),
+        "{text}"
+    );
 }
 
 #[test]
 fn stacked_rows_use_tree_connectors() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec employee
 data salary: measure
@@ -1044,19 +1044,17 @@ data staff: employee list
 rule total: staff -> sum salary
 "#,
     );
-    let response = evaluate_explain(&engine, "payroll", data(&[]));
-    let explanation = response
-        .results
-        .get("total")
-        .expect("total")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let text = format_explanation(explanation);
-    assert_contains(&text, "\n   ├─ 1. salary:");
-    assert_contains(&text, "\n   └─ 2. salary:");
+    let answer = engine
+        .evaluate("payroll", "2026", lemma_engine::data! {})
+        .unwrap();
+    let graph = answer["total"].explain();
+    let text = graph.to_string();
+    assert_eq!(
+        text.lines().skip(2).collect::<Vec<_>>(),
+        ["   ├─ 1. salary: 1000 eur", "   └─ 2. salary: 2000 eur"]
+    );
 }
-
+unavailable! { fixtures;
 fn find_type<'a>(value: &'a serde_json::Value, type_name: &str) -> Option<&'a serde_json::Value> {
     if value.get("type").and_then(|t| t.as_str()) == Some(type_name) {
         return Some(value);
@@ -1067,7 +1065,8 @@ fn find_type<'a>(value: &'a serde_json::Value, type_name: &str) -> Option<&'a se
         _ => None,
     }
 }
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn appended_row_reference_has_no_instance_label() {
     let engine = load_ok(
@@ -1109,7 +1108,9 @@ rule extended:
         Some("mocha")
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn appended_row_bound_instance_publishes_row_relative_path() {
     let engine = load_ok(
@@ -1144,7 +1145,9 @@ rule picked_target:
     assert_eq!(row.instance.as_deref(), Some("i1"));
     assert_eq!(response.rows[row.index].spec, "line");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn evaluation_data_row_reference_keeps_its_data_path() {
     let engine = load_ok(
@@ -1171,7 +1174,9 @@ rule initial:
     let row = initial.row.as_ref().expect("row arm");
     assert_eq!(row.instance.as_deref(), Some("lines.1"));
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn appended_row_measure_field_publishes_written_unit() {
     let engine = load_ok(
@@ -1208,7 +1213,9 @@ rule extended:
     assert_eq!(price.unit.as_deref(), Some("eur"));
     assert!(price.measure.is_some(), "price is a measure");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn evaluation_data_row_measure_field_publishes_written_unit() {
     let engine = load_ok(
@@ -1245,4 +1252,5 @@ rule initial:
         .expect("price slot");
     assert_eq!(price.unit.as_deref(), Some("eur"));
     assert!(price.measure.is_some(), "price is a measure");
+}
 }

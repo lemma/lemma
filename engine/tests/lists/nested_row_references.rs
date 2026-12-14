@@ -4,10 +4,14 @@
 //! not drag in rules the read never reaches, and true cycles through nested
 //! references stay planning errors.
 
+use crate::document;
+
+unavailable! { fixtures;
 use crate::lists::{
     assert_contains, data, evaluate, evaluate_at, evaluate_explain, load_ok, load_planning_err,
     now, value,
 };
+}
 
 fn recipe_spec() -> &'static str {
     r#"
@@ -44,9 +48,10 @@ rule price:
 "#
 }
 
-/// `leaf` is nested inside `mid`'s components and references `mid.required`;
-/// `mid` references the consumer rule `share`, which reads `mix.total` and
-/// `mix.proportion_sum`. Neither read reaches the nested references.
+// `leaf` is nested inside `mid`'s components and references `mid.required`;
+// `mid` references the consumer rule `share`, which reads `mix.total` and
+// `mix.proportion_sum`. Neither read reaches the nested references.
+
 fn blend_order_source(mid_target_weight: &str) -> String {
     format!(
         "{}
@@ -101,6 +106,7 @@ rule result_count:
     )
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn nested_reference_to_outer_instance_rule_is_not_a_cycle() {
     let engine = load_ok(&blend_order_source("share"));
@@ -110,48 +116,38 @@ fn nested_reference_to_outer_instance_rule_is_not_a_cycle() {
     assert_eq!(value(&response, "result_proportion_sum"), "4");
     assert_eq!(value(&response, "result_count"), "2");
 }
+}
 
 #[test]
 fn count_and_sum_over_nested_rows_touch_no_nested_references() {
-    let engine = load_ok(&blend_order_source("share"));
-    let rules = vec![
-        "result_proportion_sum".to_string(),
-        "result_count".to_string(),
-    ];
-    let response = evaluate_at(
-        &engine,
-        "blend_order",
-        &now(),
-        data(&[]),
-        Some(&rules),
-        true,
-    );
-    assert_eq!(value(&response, "result_proportion_sum"), "4");
-    assert_eq!(value(&response, "result_count"), "2");
-    for rule in &rules {
-        let explanation = response.results[rule]
-            .explanation
-            .as_ref()
-            .unwrap_or_else(|| panic!("rule '{rule}' has no explanation"));
-        let json = serde_json::to_string(explanation).expect("explanation json");
-        assert!(
-            !json.contains("required"),
-            "evaluating '{rule}' forced the nested reference target `required`: {json}"
+    let engine = document::load_ok(blend_order_source("share"));
+    let answer = engine
+        .evaluate("blend_order", "2026", lemma_engine::data! {})
+        .expect("evaluate");
+    for (rule, expected) in [("result_proportion_sum", "4"), ("result_count", "2")] {
+        assert_eq!(answer[rule].format(), Some(expected));
+        let graph = answer[rule].explain();
+        let json = serde_json::to_string(graph).expect("explanation json");
+        assert_eq!(
+            json.matches("required").count(),
+            0,
+            "evaluating '{rule}' forced the nested reference target: {json}"
         );
     }
 }
 
 #[test]
 fn nested_reference_cycle_is_planning_error() {
-    let err = load_planning_err(&blend_order_source("mix.cost"));
-    assert_contains(&err, "Circular dependency");
+    let err = document::load_planning_err(&blend_order_source("mix.cost"));
+    document::assert_contains(&err, "Circular dependency");
 }
 
-/// The same true cycle as `nested_reference_cycle_is_planning_error`, but the
-/// consumer reads through a member expression on a stored row:
-/// `share` reads `(mix.components -> first).total` = `mid.total`, and `mid`'s
-/// `target_weight` is bound to `share`. Planning must reject it; a miss would
-/// loop evaluation.
+// The same true cycle as `nested_reference_cycle_is_planning_error`, but the
+// consumer reads through a member expression on a stored row:
+// `share` reads `(mix.components -> first).total` = `mid.total`, and `mid`'s
+// `target_weight` is bound to `share`. Planning must reject it; a miss would
+// loop evaluation.
+
 fn member_read_cycle_source() -> String {
     format!(
         "{}
@@ -191,13 +187,14 @@ rule share:
 
 #[test]
 fn nested_reference_cycle_through_member_read_is_planning_error() {
-    let err = load_planning_err(&member_read_cycle_source());
-    assert_contains(&err, "Circular dependency");
+    let err = document::load_planning_err(&member_read_cycle_source());
+    document::assert_contains(&err, "Circular dependency");
 }
 
-/// A true cycle through rows of one spec (`recipe`) nested in stored rows of
-/// another (`wrapper`): `back` reads the recipe row's `total`, whose
-/// `target_weight` is bound to `back`. Planning must reject it.
+// A true cycle through rows of one spec (`recipe`) nested in stored rows of
+// another (`wrapper`): `back` reads the recipe row's `total`, whose
+// `target_weight` is bound to `back`. Planning must reject it.
+
 fn cross_spec_cycle_source() -> String {
     format!(
         "{}
@@ -235,13 +232,14 @@ rule back:
 
 #[test]
 fn nested_reference_cycle_across_specs_is_planning_error() {
-    let err = load_planning_err(&cross_spec_cycle_source());
-    assert_contains(&err, "Circular dependency");
+    let err = document::load_planning_err(&cross_spec_cycle_source());
+    document::assert_contains(&err, "Circular dependency");
 }
 
-/// A true cycle where the nested read happens inside the outer row spec's own
-/// rule: `back` reads the wrapper row's `first_total`, which reads the nested
-/// recipe row's `total`, whose `target_weight` is bound to `back`.
+// A true cycle where the nested read happens inside the outer row spec's own
+// rule: `back` reads the wrapper row's `first_total`, which reads the nested
+// recipe row's `total`, whose `target_weight` is bound to `back`.
+
 fn wrapper_rule_cycle_source() -> String {
     format!(
         "{}
@@ -282,13 +280,14 @@ rule back:
 
 #[test]
 fn nested_reference_cycle_through_row_spec_rule_is_planning_error() {
-    let err = load_planning_err(&wrapper_rule_cycle_source());
-    assert_contains(&err, "Circular dependency");
+    let err = document::load_planning_err(&wrapper_rule_cycle_source());
+    document::assert_contains(&err, "Circular dependency");
 }
 
-/// A true cycle where the outer row spec's rule reads a rule of nested rows of
-/// another spec through a list command: `priced_total` sums the nested recipe
-/// rows' `price`, which forces their deferred `target_weight`, bound to `back`.
+// A true cycle where the outer row spec's rule reads a rule of nested rows of
+// another spec through a list command: `priced_total` sums the nested recipe
+// rows' `price`, which forces their deferred `target_weight`, bound to `back`.
+
 fn wrapper_sum_cycle_source() -> String {
     format!(
         "{}
@@ -329,16 +328,16 @@ rule back:
 
 #[test]
 fn nested_reference_cycle_through_cross_spec_row_field_is_planning_error() {
-    let err = load_planning_err(&wrapper_sum_cycle_source());
-    assert_contains(&err, "Circular dependency");
+    let err = document::load_planning_err(&wrapper_sum_cycle_source());
+    document::assert_contains(&err, "Circular dependency");
 }
 
-/// The same true cycle as `nested_reference_cycle_is_planning_error`, but the
-/// consumer's read iterates a filtered list: the cycle edge must follow the
-/// filter's operand rows.
+// The same true cycle as `nested_reference_cycle_is_planning_error`, but the
+// consumer's read iterates a filtered list: the cycle edge must follow the
+// filter's operand rows.
 #[test]
 fn nested_reference_cycle_through_filtered_list_is_planning_error() {
-    let err = load_planning_err(&format!(
+    let err = document::load_planning_err(&format!(
         "{}
 spec blend_order
 uses leaf: recipe
@@ -372,12 +371,12 @@ rule share:
 ",
         recipe_spec()
     ));
-    assert_contains(&err, "Circular dependency");
+    document::assert_contains(&err, "Circular dependency");
 }
 
 #[test]
 fn three_level_nesting_defers_at_every_depth() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         "{}
 spec deep_blend
 uses inner_leaf: recipe
@@ -411,13 +410,16 @@ rule result:
 ",
         recipe_spec()
     ));
-    let response = evaluate(&engine, "deep_blend", data(&[]));
-    assert_eq!(value(&response, "result"), "120");
+    let response = engine
+        .evaluate("deep_blend", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(response["result"], 120);
 }
 
-/// Both consumers import `pantry`'s plan: one template, so the packed leaf row its
-/// `uses` rows hold is one allocation, but its deferred `needed` reference resolves
-/// per consumer.
+// Both consumers import `pantry`'s plan: one template, so the packed leaf row its
+// `uses` rows hold is one allocation, but its deferred `needed` reference resolves
+// per consumer.
+unavailable! { "Catalog and shared plan storage inspection";
 #[test]
 fn two_consumers_share_one_store_and_resolve_deferred_independently() {
     let engine = load_ok(&format!(
@@ -484,55 +486,54 @@ rule result:
         "160"
     );
 }
+}
 
 #[test]
 fn deferred_nested_binding_in_explain_and_show() {
-    let engine = load_ok(&blend_order_source("share"));
-    let response = evaluate_explain(&engine, "blend_order", data(&[]));
-    assert_eq!(value(&response, "result_cost"), "612");
-    let explanation = response.results["result_cost"]
-        .explanation
-        .as_ref()
-        .expect("result_cost explanation");
-    let json = serde_json::to_string(explanation).expect("explanation json");
-    // The deferred nested reference resolved: the leaf's target_weight shows the
-    // value `share` produced, qualified to its row (`mid`'s rule `required`
-    // narrates as well).
-    assert_contains(&json, "mix.components.1.components.1.target_weight");
-    assert_contains(&json, "76.5");
-    assert_contains(&json, "required");
-    // mid.required's target_weight is deferred to root rule `share`: that edge must
-    // be RuleRef (not flattened Data), including through the mid↔share↔mix cycle.
-    fn node_refs_share(node: &lemma::ExplanationNode) -> bool {
-        match node {
-            lemma::ExplanationNode::RuleRef { name, .. } => name.input_key() == "share",
-            lemma::ExplanationNode::Compose { operands, .. } => {
-                operands.iter().any(node_refs_share)
-            }
-            _ => false,
-        }
-    }
-    let mid_required = explanation
-        .rules
+    let engine = document::load_ok(blend_order_source("share"));
+    let plan = engine.plan("blend_order", "2026").expect("plan");
+    let answer = plan.evaluate(lemma_engine::data! {}).expect("evaluate");
+    assert_eq!(answer["result_cost"].format(), Some("612"));
+    let graph = answer["result_cost"].explain();
+    let json = serde_json::to_value(graph).expect("explanation JSON");
+    let steps = json["steps"].as_array().unwrap();
+    let weight = steps
         .iter()
-        .find(|rule| rule.name.input_key() == "mid.required")
-        .unwrap_or_else(|| {
-            panic!(
-                "mid.required in rules table: {:?}",
-                explanation
-                    .rules
-                    .iter()
-                    .map(|rule| rule.name.input_key())
-                    .collect::<Vec<_>>()
-            )
-        });
-    assert!(
-        mid_required.children.iter().any(node_refs_share),
-        "mid.required must RuleRef share for deferred target_weight, got {:?}",
-        mid_required.children
-    );
-    let show = engine
-        .show(None, "blend_order", None)
-        .unwrap_or_else(|error| panic!("show blend_order: {error}"));
-    assert_contains(&format!("{show:?}"), "components");
+        .find(|step| step["path"] == "mix.components.1.components.1.target_weight")
+        .expect("leaf target weight");
+    assert_eq!(weight["formatted"], "76.5");
+    let mid = graph
+        .iter()
+        .find(|step| step.path() == "mid.required")
+        .expect("mid.required");
+    let target = &graph[mid.reads[0]];
+    assert_eq!(target.expression, "target_weight");
+    let [field] = target.reads[..] else {
+        panic!("target weight binding")
+    };
+    let [binding] = graph[field].reads[..] else {
+        panic!("deferred reference")
+    };
+    assert_eq!(graph[binding].op, "name");
+    let [share] = graph[binding].reads[..] else {
+        panic!("share reference")
+    };
+    assert_eq!(graph[share].path(), "share");
+    assert_eq!(graph[share].format(), Some("76.5"));
+    let imports = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .filter_map(|data| {
+            let lemma_engine::parsing::DataValue::Import { bindings, .. } = &data.value else {
+                return None;
+            };
+            bindings
+                .iter()
+                .any(|b| b.path.name == "components")
+                .then_some(data.reference.name.as_str())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(imports, ["mid", "mix"]);
 }

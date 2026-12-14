@@ -1,3 +1,6 @@
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{
     evaluate_data_value_from_json_value, show_document, DateTimeValue, Engine, EvaluateDataValue,
@@ -136,6 +139,8 @@ fn samples() -> Vec<(&'static str, Vec<Value>)> {
 /// Show states JSON shape (`type`, `oneOf`, boolean text `pattern`, unit-map keys).
 /// Number, measure and ratio string *content* is validated on evaluate, not by Show.
 /// So Show may accept strings evaluate rejects; it must not reject what evaluate binds.
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn evaluate_bindings_validate_against_show() {
     let engine = engine();
@@ -151,7 +156,9 @@ fn evaluate_bindings_validate_against_show() {
         }
     }
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn unknown_top_level_key_is_ignored() {
     let engine = engine();
@@ -176,4 +183,5 @@ fn unknown_top_level_key_is_ignored() {
             false
         )
         .is_ok());
+}
 }

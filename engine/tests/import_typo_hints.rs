@@ -1,16 +1,8 @@
 //! Misspelled keys under an import alias produce a "did you mean" hint in the imported body.
 
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::Engine;
-
+use lemma_engine::{data, Engine};
 fn load(engine: &mut Engine, code: &str) {
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("t.lemma"))),
-            code.to_string(),
-        )])
-        .expect("load");
+    engine.load(("t.lemma", code)).expect("load");
 }
 
 #[test]
@@ -28,19 +20,11 @@ uses p: inner
 rule total: p.doubled
 "#,
     );
-    let now = DateTimeValue::now();
-    let mut data = IndexMap::new();
-    data.insert("p.amountt".to_string(), "5".into());
     let response = engine
-        .evaluate(None, "outer", Some(&now), data, None, false)
+        .evaluate("outer", "2026", data! {"p.amountt":5})
         .expect("ignored typo key; run completes");
-    let reason = response
-        .results
-        .get("total")
-        .expect("total")
-        .veto_reason
-        .as_deref()
-        .expect("veto reason");
+    let violations = response["total"].violations();
+    let reason = violations[0].message.as_deref().expect("veto reason");
     assert!(
         reason.contains("Required data 'p.amount'") && reason.contains("Did you mean 'p.amountt'"),
         "got: {reason}"

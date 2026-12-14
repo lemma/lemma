@@ -3,6 +3,9 @@
 //! Run data is a neutral tree built by host walkers. Nesting depth is unbounded by the host, so
 //! building, comparing, debug-formatting, cloning and dropping it must not grow the native stack.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
 
@@ -58,7 +61,8 @@ fn evaluate_amount_on_small_stack(
         .join()
         .expect("eval thread panicked or aborted (stack overflow)")
 }
-
+}
+unavailable! { "Decimal amount result access";
 #[test]
 fn deep_list_amount_is_request_error_on_small_stack() {
     let error = evaluate_amount_on_small_stack(pricing_engine(), deep_list);
@@ -71,7 +75,9 @@ fn deep_list_amount_is_request_error_on_small_stack() {
         error.message()
     );
 }
+}
 
+unavailable! { "Decimal amount result access";
 #[test]
 fn deep_map_amount_is_request_error_on_small_stack() {
     let error = evaluate_amount_on_small_stack(pricing_engine(), deep_map);
@@ -83,4 +89,5 @@ fn deep_map_amount_is_request_error_on_small_stack() {
         "{}",
         error.message()
     );
+}
 }

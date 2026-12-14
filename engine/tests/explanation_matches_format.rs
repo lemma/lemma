@@ -1,8 +1,12 @@
 //! Explanation text uses the source formatter's spelling: `items -> sum cost`,
 //! not a second printer's `items -> sum(cost)`.
 
-use indexmap::IndexMap;
-use lemma::{format_explanation, format_source, DateTimeValue, Engine, Explanation, SourceType};
+#[path = "support/document.rs"]
+pub mod document;
+
+use lemma_engine::{
+    data, formatting::format_source, parsing::source::SourceType, Data, InputValue, Outcome,
+};
 
 const LINES: &str = r#"
 spec line
@@ -82,40 +86,23 @@ fn formatted_out(code: &str) -> (String, Vec<String>) {
     (body, conditions)
 }
 
-fn explain_out(code: &str, data: IndexMap<String, lemma::EvaluateDataValue>) -> Explanation {
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, code.to_string())])
-        .unwrap_or_else(|errs| panic!("spec must load: {errs:?}\n{code}"));
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "order",
-            Some(&now),
-            data,
-            Some(&["out".to_string()]),
-            true,
-        )
-        .expect("evaluation must succeed");
-    response
-        .results
+fn evaluate_out(code: &str, data: Data) -> Outcome {
+    document::load_ok(code)
+        .evaluate("order", "2026-03-07T12:00:00Z", data)
+        .expect("evaluation must succeed")
         .get("out")
-        .expect("out in response")
-        .explanation
-        .clone()
-        .expect("out explanation")
+        .expect("out in answer")
 }
 
-fn assert_body_matches_format(code: &str, data: IndexMap<String, lemma::EvaluateDataValue>) {
+fn assert_body_matches_format(code: &str, data: Data) {
     let (body, _) = formatted_out(code);
-    let explanation = explain_out(code, data);
+    let outcome = evaluate_out(code, data);
     assert_eq!(
-        explanation.body, body,
+        outcome.explain().body(),
+        body,
         "explanation body must equal formatted source"
     );
 }
-
 #[test]
 fn reductions_match_format() {
     for body in [
@@ -129,19 +116,16 @@ fn reductions_match_format() {
         "items -> product cost",
         "fares -> sum",
     ] {
-        assert_body_matches_format(&order_spec(body), IndexMap::new());
+        assert_body_matches_format(&order_spec(body), Data::new());
     }
 }
 
 #[test]
 fn reduction_bare_form_is_source_form() {
-    let explanation = explain_out(&order_spec("items -> sum cost"), IndexMap::new());
-    assert_eq!(explanation.body, "items -> sum cost");
-    let formatted = format_explanation(&explanation);
-    assert!(
-        !formatted.contains("sum(cost)"),
-        "explanation tree must not print call form:\n{formatted}"
-    );
+    let outcome = evaluate_out(&order_spec("items -> sum cost"), Data::new());
+    assert_eq!(outcome.explain().body(), "items -> sum cost");
+    let formatted = outcome.explain().to_string();
+    assert_eq!(formatted.lines().nth(1), Some("└─ items -> sum cost"));
 }
 
 #[test]
@@ -153,7 +137,7 @@ fn row_rule_arguments_match_format() {
         "items -> sort subtotal desc -> count",
         "(items -> sum subtotal) * 2",
     ] {
-        assert_body_matches_format(&order_spec(body), IndexMap::new());
+        assert_body_matches_format(&order_spec(body), Data::new());
     }
 }
 
@@ -164,7 +148,7 @@ fn sort_matches_format() {
         "items -> sort(cost * 2) desc -> count",
         "fares -> sort desc -> first",
     ] {
-        assert_body_matches_format(&order_spec(body), IndexMap::new());
+        assert_body_matches_format(&order_spec(body), Data::new());
     }
 }
 
@@ -179,7 +163,7 @@ fn predicates_match_format() {
         "fares -> where >= 100 -> count",
         "fares -> any(>= n + 1)",
     ] {
-        assert_body_matches_format(&order_spec(body), IndexMap::new());
+        assert_body_matches_format(&order_spec(body), Data::new());
     }
 }
 
@@ -191,21 +175,16 @@ fn top_and_find_match_format() {
         "fares -> find 2",
         "fares -> find(n + 1)",
     ] {
-        assert_body_matches_format(&order_spec(body), IndexMap::new());
+        assert_body_matches_format(&order_spec(body), Data::new());
     }
 }
 
 #[test]
 fn find_with_keys_matches_format() {
-    let mut data = IndexMap::new();
-    data.insert(
-        "parcel_weight".to_string(),
-        lemma::EvaluateDataValue::Literal("1 kilogram".to_string()),
-    );
-    data.insert(
-        "parcel_volume".to_string(),
-        lemma::EvaluateDataValue::Literal("1 liter".to_string()),
-    );
+    let data = data! {
+        "parcel_weight": InputValue::Amount(1.into(), "kilogram".into()),
+        "parcel_volume": InputValue::Amount(1.into(), "liter".into()),
+    };
     assert_body_matches_format(
         &freight_spec("(rates -> find parcel_weight, parcel_volume).price"),
         data,
@@ -220,7 +199,7 @@ fn math_prefix_matches_format() {
         "2 * sqrt n",
         "sqrt(n + 1)",
     ] {
-        assert_body_matches_format(&order_spec(body), IndexMap::new());
+        assert_body_matches_format(&order_spec(body), Data::new());
     }
 }
 
@@ -239,7 +218,7 @@ fn binary_operands_use_call_form_on_both_sides() {
         let code = order_spec(body);
         let (formatted, _) = formatted_out(&code);
         assert_eq!(formatted, expected, "format of `{body}`");
-        assert_eq!(explain_out(&code, IndexMap::new()).body, expected);
+        assert_eq!(evaluate_out(&code, Data::new()).explain().body(), expected);
     }
 }
 
@@ -250,17 +229,47 @@ fn unless_condition_matches_format() {
     let [condition] = conditions.as_slice() else {
         panic!("one unless condition expected, got {conditions:?}");
     };
-    let explanation = explain_out(&code, IndexMap::new());
-    assert!(
-        explanation
-            .causes
-            .iter()
-            .any(|cause| &cause.condition == condition),
-        "cause condition must equal formatted `{condition}`, got {:?}",
-        explanation
-            .causes
-            .iter()
-            .map(|cause| &cause.condition)
-            .collect::<Vec<_>>()
+    let outcome = evaluate_out(&code, Data::new());
+    let graph = outcome.explain();
+    assert_eq!(graph.body(), "1");
+    let choice = graph.root().expect("out choice");
+    assert_eq!(choice.member.as_deref(), Some("out"));
+    assert_eq!(choice.op, "choose");
+    let reads = choice
+        .reads
+        .iter()
+        .map(|&id| graph[id].expression.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(reads, [condition.as_str(), "1"]);
+}
+
+#[test]
+fn imported_reduction_qualifies_the_list_and_outer_member_only() {
+    let source = r#"
+spec line
+data qty: number
+data cost: number
+
+spec order
+uses line
+data items: line list
+  -> with qty: 2, cost: 3
+data surcharge: 1
+rule total: items -> sum (qty * items.cost + surcharge)
+
+spec invoice
+uses order
+rule amount: order.total
+"#;
+    let answer = document::evaluate(source, "invoice");
+    assert_eq!(answer["amount"], 7);
+    let total = answer["amount"]
+        .explain()
+        .iter()
+        .find(|step| step.path() == "order.total")
+        .expect("imported total");
+    assert_eq!(
+        total.body(),
+        Some("order.items -> sum(qty * items.cost + order.surcharge)")
     );
 }

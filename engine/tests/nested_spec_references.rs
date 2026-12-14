@@ -1,7 +1,6 @@
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::Engine;
+use lemma_engine::{data, Engine};
 use rust_decimal::Decimal;
+
 /// Rule references work through one level of spec reference.
 #[test]
 fn test_single_level_spec_ref_with_rule_reference() {
@@ -22,51 +21,21 @@ data quantity: 10
 rule line_total: pricing.final_price * quantity
 "#;
 
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "pricing.lemma",
-            ))),
-            base_spec.to_string(),
-        )])
-        .unwrap();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "line_item.lemma",
-            ))),
-            line_item_spec.to_string(),
-        )])
-        .unwrap();
+    engine.load(("pricing.lemma", base_spec)).unwrap();
+    engine.load(("line_item.lemma", line_item_spec)).unwrap();
 
-    let now = DateTimeValue::now();
     let response = engine
-        .evaluate(None, "line_item", Some(&now), IndexMap::new(), None, true)
+        .evaluate("line_item", "2026-01-01", data! {})
         .unwrap();
-    let line_total = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "line_total")
-        .unwrap();
+    let line_total = response.get("line_total").unwrap();
 
     // Should be: (100 * 1.21) * 10 = 1210
-    assert!(!line_total.vetoed);
-    let lit = line_total
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            Decimal::from(1210)
-        ),
-        other => panic!("Expected Number for line_total, got {:?}", other),
-    }
+    assert!(line_total.violations().is_empty());
+    let step = line_total.explain().last().expect("explanation");
+    assert!(
+        step.value().expect("value") == Decimal::from(1210),
+        "unexpected line_total"
+    );
 }
 
 /// Multi-level spec rule references should work correctly.
@@ -94,44 +63,24 @@ uses middle_ref: middle
 rule top_calc: middle_ref.middle_calc
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, middle_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, top_spec.to_string())])
-        .unwrap();
+    engine.load(base_spec).unwrap();
+    engine.load(middle_spec).unwrap();
+    engine.load(top_spec).unwrap();
 
-    let now = DateTimeValue::now();
     let response = engine
-        .evaluate(None, "root_spec", Some(&now), IndexMap::new(), None, true)
+        .evaluate("root_spec", "2026-01-01", data! {})
         .unwrap();
 
     let top_calc = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "top_calc")
+        .get("top_calc")
         .expect("top_calc rule not found in results");
 
-    assert!(!top_calc.vetoed);
-    let lit = top_calc
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            Decimal::from(250)
-        ),
-        other => panic!("Expected Number for top_calc, got {:?}", other),
-    }
+    assert!(top_calc.violations().is_empty());
+    let step = top_calc.explain().last().expect("explanation");
+    assert!(
+        step.value().expect("value") == Decimal::from(250),
+        "unexpected top_calc"
+    );
 }
 
 /// `data X: spec Y` RHS is rejected; spec imports use `uses`.
@@ -144,14 +93,8 @@ spec a
 data x: spec other
 "#;
 
-    let errs = engine
-        .load([(lemma::SourceType::Volatile, specs.to_string())])
-        .unwrap_err();
-    let msg = errs
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
+    let errs = engine.load(specs).unwrap_err();
+    let msg = errs.to_string();
     assert!(
         (msg.contains("uses") && msg.contains("spec"))
             || msg.contains("Dotted paths require `with`"),
@@ -181,44 +124,22 @@ uses settings: middle
 rule final_value: settings.config.value * 2
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, middle_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, top_spec.to_string())])
-        .unwrap();
+    engine.load(base_spec).unwrap();
+    engine.load(middle_spec).unwrap();
+    engine.load(top_spec).unwrap();
 
-    let now = DateTimeValue::now();
     let response = engine
-        .evaluate(None, "root_spec", Some(&now), IndexMap::new(), None, true)
+        .evaluate("root_spec", "2026-01-01", data! {})
         .unwrap();
-    let final_value = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "final_value")
-        .unwrap();
+    let final_value = response.get("final_value").unwrap();
 
     // Should be: 100 * 2 = 200 (using the overridden value from middle)
-    assert!(!final_value.vetoed);
-    let lit = final_value
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            Decimal::from(200)
-        ),
-        other => panic!("Expected Number for final_value, got {:?}", other),
-    }
+    assert!(final_value.violations().is_empty());
+    let step = final_value.explain().last().expect("explanation");
+    assert!(
+        step.value().expect("value") == Decimal::from(200),
+        "unexpected final_value"
+    );
 }
 
 /// Deep nested data bindings through multiple spec layers should work.
@@ -250,46 +171,24 @@ uses line: line_item
 rule order_total: line.line_total
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, pricing_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, line_item_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, order_spec.to_string())])
-        .unwrap();
+    engine.load(pricing_spec).unwrap();
+    engine.load(line_item_spec).unwrap();
+    engine.load(order_spec).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "order", Some(&now), IndexMap::new(), None, true)
-        .unwrap();
+    let response = engine.evaluate("order", "2026-01-01", data! {}).unwrap();
 
     let order_total = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "order_total")
+        .get("order_total")
         .expect("order_total rule not found");
 
     // base_price=100, tax_rate=10% (overridden), quantity=5
     // (100 * 1.10) * 5 = 550
-    assert!(!order_total.vetoed);
-    let lit = order_total
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            Decimal::from(550)
-        ),
-        other => panic!("Expected Number for order_total, got {:?}", other),
-    }
+    assert!(order_total.violations().is_empty());
+    let step = order_total.explain().last().expect("explanation");
+    assert!(
+        step.value().expect("value") == Decimal::from(550),
+        "unexpected order_total"
+    );
 }
 
 /// Different data paths to the same base spec should produce different results
@@ -320,91 +219,39 @@ rule total2: path2.base.total
 rule difference: total2 - total1
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, wrapper_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, comparison_spec.to_string())])
-        .unwrap();
+    engine.load(base_spec).unwrap();
+    engine.load(wrapper_spec).unwrap();
+    engine.load(comparison_spec).unwrap();
 
-    let now = DateTimeValue::now();
     let response = engine
-        .evaluate(None, "comparison", Some(&now), IndexMap::new(), None, true)
+        .evaluate("comparison", "2026-01-01", data! {})
         .unwrap();
 
-    let total1 = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total1")
-        .unwrap();
-    let total2 = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total2")
-        .unwrap();
-    let difference = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "difference")
-        .unwrap();
+    let total1 = response.get("total1").unwrap();
+    let total2 = response.get("total2").unwrap();
+    let difference = response.get("difference").unwrap();
 
     // path1: 100 * 1.21 = 121
-    assert!(!total1.vetoed);
-    let lit = total1
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            Decimal::from(121)
-        ),
-        other => panic!("Expected Number for total1, got {:?}", other),
-    }
+    assert!(total1.violations().is_empty());
+    let step = total1.explain().last().expect("explanation");
+    assert!(
+        step.value().expect("value") == Decimal::from(121),
+        "unexpected total1"
+    );
     // path2: 75 * 1.21 = 90.75
-    assert!(!total2.vetoed);
-    let lit = total2
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            Decimal::new(9075, 2)
-        ),
-        other => panic!("Expected Number for total2, got {:?}", other),
-    }
+    assert!(total2.violations().is_empty());
+    let step = total2.explain().last().expect("explanation");
+    assert!(
+        step.value().expect("value") == Decimal::new(9075, 2),
+        "unexpected total2"
+    );
     // difference: 90.75 - 121 = -30.25
-    assert!(!difference.vetoed);
-    let lit = difference
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            Decimal::new(-3025, 2)
-        ),
-        other => panic!("Expected Number for difference, got {:?}", other),
-    }
+    assert!(difference.violations().is_empty());
+    let step = difference.explain().last().expect("explanation");
+    assert!(
+        step.value().expect("value") == Decimal::new(-3025, 2),
+        "unexpected difference"
+    );
 }
 
 /// Multiple independent spec references in a single spec should all work.
@@ -433,68 +280,29 @@ rule added: c1.doubled + c2.tripled
 rule multiplied: c1.value * c2.value
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, config1_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, config2_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, combined_spec.to_string())])
-        .unwrap();
+    engine.load(config1_spec).unwrap();
+    engine.load(config2_spec).unwrap();
+    engine.load(combined_spec).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "combined", Some(&now), IndexMap::new(), None, true)
-        .unwrap();
+    let response = engine.evaluate("combined", "2026-01-01", data! {}).unwrap();
 
-    let sum = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "added")
-        .unwrap();
-    let product = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "multiplied")
-        .unwrap();
+    let sum = response.get("added").unwrap();
+    let product = response.get("multiplied").unwrap();
 
     // sum: (100 * 2) + (50 * 3) = 200 + 150 = 350
-    assert!(!sum.vetoed);
-    let lit = sum
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            Decimal::from(350)
-        ),
-        other => panic!("Expected Number for sum, got {:?}", other),
-    }
+    assert!(sum.violations().is_empty());
+    let step = sum.explain().last().expect("explanation");
+    assert!(
+        step.value().expect("value") == Decimal::from(350),
+        "unexpected sum"
+    );
     // product: 100 * 50 = 5000
-    assert!(!product.vetoed);
-    let lit = product
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            Decimal::from(5000)
-        ),
-        other => panic!("Expected Number for product, got {:?}", other),
-    }
+    assert!(product.violations().is_empty());
+    let step = product.explain().last().expect("explanation");
+    assert!(
+        step.value().expect("value") == Decimal::from(5000),
+        "unexpected product"
+    );
 }
 
 /// Referencing rules from a spec that itself has spec references.
@@ -522,56 +330,23 @@ uses middle_config: middle
 rule final_result: middle_config.x_squared_plus_ten * 2
 "#;
 
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("base.lemma"))),
-            base_spec.to_string(),
-        )])
-        .unwrap();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "middle.lemma",
-            ))),
-            middle_spec.to_string(),
-        )])
-        .unwrap();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("top.lemma"))),
-            top_spec.to_string(),
-        )])
-        .unwrap();
+    engine.load(("base.lemma", base_spec)).unwrap();
+    engine.load(("middle.lemma", middle_spec)).unwrap();
+    engine.load(top_spec).unwrap();
 
-    let now = DateTimeValue::now();
     let response = engine
-        .evaluate(None, "root_spec", Some(&now), IndexMap::new(), None, true)
+        .evaluate("root_spec", "2026-01-01", data! {})
         .unwrap();
 
-    let final_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "final_result")
-        .unwrap();
+    let final_result = response.get("final_result").unwrap();
 
     // x=20 (overridden), x_squared=400, x_squared_plus_ten=410, final=820
-    assert!(!final_result.vetoed);
-    let lit = final_result
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            Decimal::from(820)
-        ),
-        other => panic!("Expected Number for final_result, got {:?}", other),
-    }
+    assert!(final_result.violations().is_empty());
+    let step = final_result.explain().last().expect("explanation");
+    assert!(
+        step.value().expect("value") == Decimal::from(820),
+        "unexpected final_result"
+    );
 }
 
 /// Overriding the same spec reference in different ways should produce
@@ -602,88 +377,38 @@ rule wholesale_final: wholesale.final_price
 rule price_difference: retail_final - wholesale_final
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, pricing_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, scenario_spec.to_string())])
-        .unwrap();
+    engine.load(pricing_spec).unwrap();
+    engine.load(scenario_spec).unwrap();
 
-    let now = DateTimeValue::now();
     let response = engine
-        .evaluate(None, "scenarios", Some(&now), IndexMap::new(), None, true)
+        .evaluate("scenarios", "2026-01-01", data! {})
         .unwrap();
 
-    let retail_final = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "retail_final")
-        .unwrap();
-    let wholesale_final = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "wholesale_final")
-        .unwrap();
-    let price_difference = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "price_difference")
-        .unwrap();
+    let retail_final = response.get("retail_final").unwrap();
+    let wholesale_final = response.get("wholesale_final").unwrap();
+    let price_difference = response.get("price_difference").unwrap();
 
     // retail: 100 * (1 - 0.05) = 95
-    assert!(!retail_final.vetoed);
-    let lit = retail_final
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            Decimal::from(95)
-        ),
-        other => panic!("Expected Number for retail_final, got {:?}", other),
-    }
+    assert!(retail_final.violations().is_empty());
+    let step = retail_final.explain().last().expect("explanation");
+    assert!(
+        step.value().expect("value") == Decimal::from(95),
+        "unexpected retail_final"
+    );
     // wholesale: 80 * (1 - 0.15) = 68
-    assert!(!wholesale_final.vetoed);
-    let lit = wholesale_final
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            Decimal::from(68)
-        ),
-        other => panic!("Expected Number for wholesale_final, got {:?}", other),
-    }
+    assert!(wholesale_final.violations().is_empty());
+    let step = wholesale_final.explain().last().expect("explanation");
+    assert!(
+        step.value().expect("value") == Decimal::from(68),
+        "unexpected wholesale_final"
+    );
     // difference: 95 - 68 = 27
-    assert!(!price_difference.vetoed);
-    let lit = price_difference
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        lemma::ValueKind::Number(n) => assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            Decimal::from(27)
-        ),
-        other => panic!("Expected Number for price_difference, got {:?}", other),
-    }
+    assert!(price_difference.violations().is_empty());
+    let step = price_difference.explain().last().expect("explanation");
+    assert!(
+        step.value().expect("value") == Decimal::from(27),
+        "unexpected price_difference"
+    );
 }
 
 /// `data …: spec …` RHS is rejected even when the LHS is dotted (use `with`).
@@ -705,14 +430,8 @@ data cc.aa: spec a
 rule yy: cc.y
 "#;
 
-    let errs = engine
-        .load([(lemma::SourceType::Volatile, specs.to_string())])
-        .unwrap_err();
-    let msg = errs
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
+    let errs = engine.load(specs).unwrap_err();
+    let msg = errs.to_string();
     assert!(
         (msg.contains("uses") && msg.contains("spec"))
             || msg.contains("Dotted paths require `with`"),
@@ -740,17 +459,14 @@ uses i: mid
 rule direct: i.j.x
 rule via: i.mx
 "#;
-    engine
-        .load([(lemma::SourceType::Volatile, specs.to_string())])
-        .expect("load");
-    let now = DateTimeValue::now();
+    engine.load(specs).expect("load");
     let response = engine
-        .evaluate(None, "outer", Some(&now), IndexMap::new(), None, false)
+        .evaluate("outer", "2026-01-01", data! {})
         .expect("evaluate");
     for rule in ["direct", "via"] {
         assert_eq!(
-            response.get(rule).expect("rule result").result(),
-            Some("2"),
+            response.get(rule).expect("rule result"),
+            2,
             "{rule} must read outer's deep binding"
         );
     }
@@ -770,14 +486,12 @@ uses s: inner
   -> with x: r
 rule r: s.y
 "#;
-    let errs = engine
-        .load([(lemma::SourceType::Volatile, specs.to_string())])
-        .unwrap_err();
-    let msg = errs
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
+    engine.load(specs).expect("valid declarations");
+    let msg = engine
+        .plan("outer", "2026-01-01")
+        .err()
+        .expect("cycle must be rejected")
+        .to_string();
     assert!(
         msg.contains("Circular dependency (rules: r, s.y)"),
         "expected overlay cycle rejection, got: {msg}"

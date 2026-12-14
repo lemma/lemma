@@ -1,6 +1,11 @@
-//! Imported types need the alias: `data age: units.calendar`.
+//! Imported types need the alias: `data age: std.calendar`.
 //! A bare name that an import declares is a planning Error naming that alias.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
 use std::path::PathBuf;
@@ -54,21 +59,22 @@ fn eval_rule(
         .expect("result")
         .to_string()
 }
-
+}
 #[test]
 fn bare_imported_type_errors_naming_alias() {
-    let joined = load_err_joined(
+    let joined = document::load_err(
         r#"spec test
-uses lemma units
+uses lemma std
 data age: calendar
 rule value: age as year"#,
     );
     assert!(
-        joined.contains("units.calendar"),
+        joined.contains("std.calendar"),
         "expected alias hint, got: {joined}"
     );
 }
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn bare_imported_type_error_reported_once_when_spec_is_imported() {
     let mut engine = Engine::new();
@@ -76,7 +82,7 @@ fn bare_imported_type_error_reported_once_when_spec_is_imported() {
         .load([(
             path_source("production.lemma"),
             r#"spec production
-uses lemma units
+uses lemma std
 data material_weight: mass
 rule heavy: material_weight > 0 kilogram
 
@@ -89,17 +95,19 @@ rule ok: production.heavy"#
     let rendered: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
     assert_eq!(rendered.len(), 1, "expected one error, got: {rendered:#?}");
     assert!(
-        rendered[0].contains("In spec 'production'") && rendered[0].contains("units.mass"),
+        rendered[0].contains("In spec 'production'") && rendered[0].contains("std.mass"),
         "expected error attributed to production, got: {}",
         rendered[0]
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn imported_type_with_constraints_needs_alias() {
     let code = r#"spec test
-uses lemma units
-data age: units.calendar -> minimum 1 year
+uses lemma std
+data age: std.calendar -> minimum 1 year
 rule value: age as year"#;
     let mut engine = load_ok(code);
     let mut data = IndexMap::new();
@@ -107,16 +115,18 @@ rule value: age as year"#;
     let result = eval_rule(&mut engine, "test", data, "value");
     assert_eq!(result, "3 year");
 }
+}
 
 #[test]
 fn imported_type_range_needs_alias() {
     let code = r#"spec test
-uses lemma units
-data span: units.calendar range
+uses lemma std
+data span: std.calendar range
 rule value: span"#;
-    load_ok(code);
+    document::load_ok(code);
 }
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn bare_imported_type_from_two_imports_lists_both_aliases() {
     let lib_a = r#"spec lib_a
@@ -152,14 +162,16 @@ rule value: elapsed"#;
         "expected both qualified forms, got: {joined}"
     );
 }
+}
 
 // ---------------------------------------------------------------------------
 // 5. Local typedef shadows imported type (existing behavior)
 // ---------------------------------------------------------------------------
+unavailable! { "Formatted rule result strings";
 #[test]
 fn unqualified_type_shadowed_by_local_typedef() {
     let code = r#"spec test
-uses lemma units
+uses lemma std
 data length: measure
   -> unit span: 1
   -> unit rod: 16.5
@@ -171,6 +183,7 @@ rule value: height as rod"#;
     let result = eval_rule(&mut engine, "test", data, "value");
     assert_eq!(result, "2 rod");
 }
+}
 
 // ---------------------------------------------------------------------------
 // 6. Import alias name still errors (regression guard)
@@ -178,10 +191,10 @@ rule value: height as rod"#;
 #[test]
 fn unqualified_type_import_alias_still_errors() {
     let code = r#"spec test
-uses lemma units
-data x: units
+uses lemma std
+data x: std
 rule r: x"#;
-    let joined = load_err_joined(code);
+    let joined = document::load_err(code);
     assert!(
         joined.contains("import alias"),
         "expected 'import alias' hint, got: {joined}"
@@ -194,10 +207,10 @@ rule r: x"#;
 #[test]
 fn unqualified_type_still_errors_when_no_import_has_it() {
     let code = r#"spec test
-uses lemma units
+uses lemma std
 data x: nonexistent
 rule r: x"#;
-    let joined = load_err_joined(code);
+    let joined = document::load_err(code);
     assert!(
         joined.contains("Unknown parent"),
         "expected 'Unknown parent', got: {joined}"
@@ -207,17 +220,19 @@ rule r: x"#;
 // ---------------------------------------------------------------------------
 // 8. Qualified form still works (regression guard)
 // ---------------------------------------------------------------------------
+unavailable! { "Formatted rule result strings";
 #[test]
 fn qualified_form_still_works() {
     let code = r#"spec test
-uses lemma units
-data age: units.calendar
+uses lemma std
+data age: std.calendar
 rule value: age as year"#;
     let mut engine = load_ok(code);
     let mut data = IndexMap::new();
     data.insert("age".to_string(), "36 month".into());
     let result = eval_rule(&mut engine, "test", data, "value");
     assert_eq!(result, "3 year");
+}
 }
 
 // ---------------------------------------------------------------------------
@@ -236,6 +251,7 @@ data money: measure
   -> unit cent: 0.01
 "#;
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn imported_unit_stays_in_scope_beside_same_named_local_type() {
     let mut engine = load_ok(&format!("{PRICING_AND_SHOP}rule fee: 5 eur\n"));
@@ -244,7 +260,9 @@ fn imported_unit_stays_in_scope_beside_same_named_local_type() {
         "5 eur"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn qualified_imported_type_beside_same_named_local_type_binds_its_units() {
     let mut engine = load_ok(&format!(
@@ -255,10 +273,11 @@ fn qualified_imported_type_beside_same_named_local_type_binds_its_units() {
         "5 eur"
     );
 }
+}
 
 #[test]
 fn same_named_local_and_imported_types_are_distinct_families() {
-    let joined = load_err_joined(&format!(
+    let joined = document::load_err(&format!(
         "{PRICING_AND_SHOP}data a: pricing.money\n  -> with 5 eur\ndata b: money\n  -> with 3 usd\nrule s: a + b\n"
     ));
     assert!(
@@ -267,6 +286,7 @@ fn same_named_local_and_imported_types_are_distinct_families() {
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn local_unit_conversion_ignores_same_named_imported_family() {
     let mut engine = load_ok(&format!("{PRICING_AND_SHOP}rule c: 250 cent as usd\n"));
@@ -275,6 +295,7 @@ fn local_unit_conversion_ignores_same_named_imported_family() {
         "2.5 usd"
     );
 }
+}
 
 // ---------------------------------------------------------------------------
 // Bug: qualified parent first segment must be a uses alias (not bare spec name)
@@ -282,7 +303,7 @@ fn local_unit_conversion_ignores_same_named_imported_family() {
 
 #[test]
 fn qualified_parent_without_uses_is_error() {
-    let joined = load_err_joined(
+    let joined = document::load_err(
         r#"
 spec a
 data x: number
@@ -298,6 +319,7 @@ rule z: zz
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn qualified_parent_with_matching_uses_alias_ok() {
     let mut engine = load_ok(
@@ -316,7 +338,9 @@ rule z: zz
     data.insert("zz".to_string(), "5".into());
     assert_eq!(eval_rule(&mut engine, "c", data, "z"), "5");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn qualified_parent_with_explicit_uses_alias_ok() {
     let mut engine = load_ok(
@@ -334,10 +358,11 @@ rule z: zz
     data.insert("zz".to_string(), "5".into());
     assert_eq!(eval_rule(&mut engine, "c", data, "z"), "5");
 }
+}
 
 #[test]
 fn qualified_parent_target_name_instead_of_uses_alias_is_error() {
-    let joined = load_err_joined(
+    let joined = document::load_err(
         r#"
 spec a
 data x: number

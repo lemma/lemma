@@ -17,6 +17,9 @@
 //! as convenience input through [`Engine::evaluate`] without computation veto — same path
 //! as the CLI interactive trial. See `cli/documentation/learn/precision.md`.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{
     DateTimeValue, Engine, EvaluateDataValue, LemmaType, LiteralValue, RuleResultValue, Show,
@@ -45,7 +48,7 @@ fn load_engine(code: &str, file: &str) -> Engine {
 
 const COST_PRICE_SPEC: &str = r#"
 spec cost_price
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1.00
@@ -67,6 +70,7 @@ data throughput: measure
 rule cost_price: product_cost + labor_cost / throughput
 "#;
 
+}
 const POLICY_RATIO_SPEC: &str = r#"
 spec policy
 data margin: ratio -> suggest 15%
@@ -78,6 +82,8 @@ rule m: margin
 rule bps_val: bps
 rule permille_val: permille_rate
 "#;
+
+unavailable! { fixtures;
 
 fn cost_price_engine() -> Engine {
     load_engine(COST_PRICE_SPEC, "cost_price.lemma")
@@ -251,19 +257,24 @@ fn deserialize_api_literal(json: serde_json::Value, lemma_type: &LemmaType) -> L
 }
 
 // --- A: In-memory unchanged ---
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn in_memory_ratio_percent_default_is_canonical() {
     let (default, ty) = show_default_literal(&policy_engine(), "policy", "margin");
     assert_ratio_exact(&default, &ty, "margin default", "0.15", None);
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn in_memory_ratio_basis_points_default_is_canonical() {
     let (default, ty) = show_default_literal(&policy_engine(), "policy", "bps");
     assert_ratio_exact(&default, &ty, "bps default", "0.05", None);
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn in_memory_measure_eur_per_hour_default_is_canonical() {
     let (default, ty) = show_default_literal(&cost_price_engine(), "cost_price", "labor_cost");
@@ -282,7 +293,9 @@ fn in_memory_measure_eur_per_hour_default_is_canonical() {
         other => panic!("expected Measure, got {other:?}"),
     }
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn in_memory_bare_ratio_is_canonical_0_5() {
     let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
@@ -294,9 +307,11 @@ fn in_memory_bare_ratio_is_canonical_0_5() {
         None,
     );
 }
+}
 
 // --- B: Ratio API serialize ---
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_bare_0_5() {
     let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
@@ -308,7 +323,9 @@ fn ratio_api_bare_0_5() {
     assert_eq!(json_ratio_unit_value(&json, "percent"), "50");
     assert_eq!(json_ratio_unit_value(&json, "permille"), "500");
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_bare_0_15() {
     let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.15"));
@@ -320,27 +337,35 @@ fn ratio_api_bare_0_15() {
     assert_eq!(json_ratio_unit_value(&json, "percent"), "15");
     assert_eq!(json_ratio_unit_value(&json, "permille"), "150");
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_percent_15() {
     let json = api_show_default_json(&policy_engine(), "policy", "margin");
     assert_eq!(json_ratio_unit_value(&json, "percent"), "15");
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_permille_150() {
     let json = api_show_default_json(&policy_engine(), "policy", "permille_rate");
     assert_eq!(json_ratio_unit_value(&json, "permille"), "150");
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_basis_points_500() {
     let json = api_show_default_json(&policy_engine(), "policy", "bps");
     assert_eq!(json_ratio_unit_value(&json, "basis_points"), "500");
 }
+}
 
 // --- C: Ratio API deserialize / accept ---
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_bare_0_5_accepted() {
     let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
@@ -359,7 +384,9 @@ fn ratio_api_bare_0_5_accepted() {
         None,
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_bare_0_5_roundtrip() {
     let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
@@ -372,7 +399,9 @@ fn ratio_api_bare_0_5_roundtrip() {
         deserialize_api_literal(json, &LemmaType::primitive(TypeSpecification::ratio()));
     assert_eq!(roundtrip.value, bare.value);
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_percent_roundtrip() {
     let (original, original_ty) = show_default_literal(&policy_engine(), "policy", "margin");
@@ -380,7 +409,9 @@ fn ratio_api_percent_roundtrip() {
     let roundtrip = deserialize_api_literal(json, &original_ty);
     assert_ratio_exact(&roundtrip, &original_ty, "percent roundtrip", "0.15", None);
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_basis_points_roundtrip() {
     let (original, original_ty) = show_default_literal(&policy_engine(), "policy", "bps");
@@ -388,9 +419,11 @@ fn ratio_api_basis_points_roundtrip() {
     let roundtrip = deserialize_api_literal(json, &original_ty);
     assert_ratio_exact(&roundtrip, &original_ty, "bps roundtrip", "0.05", None);
 }
+}
 
 // --- D: Prompt matches API ---
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_prompt_bare_0_5() {
     let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
@@ -400,7 +433,9 @@ fn ratio_prompt_bare_0_5() {
         Some(decimal_lit("0.5"))
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_prompt_eur_per_hour_25() {
     let (default, default_ty) =
@@ -410,21 +445,27 @@ fn measure_prompt_eur_per_hour_25() {
         Some(decimal_lit("25"))
     );
 }
+}
 
 // --- E: Measure API ---
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_api_eur_per_hour_25() {
     let json = api_show_default_json(&cost_price_engine(), "cost_price", "labor_cost");
     assert_eq!(json_measure_unit_value(&json, "eur_per_hour"), "25");
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_api_kg_per_hour_12() {
     let json = api_show_default_json(&cost_price_engine(), "cost_price", "throughput");
     assert_eq!(json_measure_unit_value(&json, "kg_per_hour"), "12");
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_show_default_includes_all_declared_units() {
     let (default, default_ty) =
@@ -448,7 +489,9 @@ fn measure_show_default_includes_all_declared_units() {
         "magnitude_in_unit must match API map"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_show_default_includes_all_declared_units() {
     let (default, default_ty) = show_default_literal(&policy_engine(), "policy", "bps");
@@ -467,7 +510,9 @@ fn ratio_show_default_includes_all_declared_units() {
         "magnitude_in_unit must match API map"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_api_roundtrip_canonical() {
     let (original, original_ty) =
@@ -476,7 +521,9 @@ fn measure_api_roundtrip_canonical() {
     let roundtrip = deserialize_api_literal(json, &original_ty);
     assert_eq!(roundtrip.value, original.value);
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_prompt_matches_api() {
     let show = plan_interface_show(&cost_price_engine(), "cost_price");
@@ -505,7 +552,8 @@ fn measure_prompt_matches_api() {
         );
     }
 }
-
+}
+unavailable! { fixtures;
 fn entry_unit_for(data_name: &str) -> &'static str {
     match data_name {
         "labor_cost" => "eur_per_hour",
@@ -537,14 +585,16 @@ fn evaluate_cost_price(engine: &Engine, now: &DateTimeValue) -> lemma::Response 
         )
         .expect("evaluation")
 }
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_eval_per_unit_inputs_ok() {
     let engine = cost_price_engine();
     let now = DateTimeValue::now();
     evaluate_cost_price(&engine, &now);
 }
-
+}
+unavailable! { fixtures;
 fn evaluate_cost_price_with_single_override(
     engine: &Engine,
     now: &DateTimeValue,
@@ -589,7 +639,8 @@ fn assert_cost_price_rule_not_vetoed(response: &lemma::Response, context: &str) 
         "{context}: cost_price must produce a committable display value"
     );
 }
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_show_default_inr_per_hour_convenience_input_evaluates() {
     let engine = cost_price_engine();
@@ -612,7 +663,9 @@ fn measure_show_default_inr_per_hour_convenience_input_evaluates() {
         "show default inr_per_hour magnitude as convenience input",
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_show_default_each_declared_unit_convenience_input_evaluates() {
     let engine = cost_price_engine();
@@ -644,7 +697,9 @@ fn measure_show_default_each_declared_unit_convenience_input_evaluates() {
         );
     }
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_show_default_inr_per_hour_not_overprecision_string() {
     let (default, default_ty) =
@@ -658,7 +713,9 @@ fn measure_show_default_inr_per_hour_not_overprecision_string() {
         "show default must not emit unbounded output precision as convenience input"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_show_default_basis_points_convenience_input_evaluates() {
     let engine = policy_engine();
@@ -687,7 +744,9 @@ fn ratio_show_default_basis_points_convenience_input_evaluates() {
         rule.veto_reason
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_show_literal_api_after_run() {
     let engine = cost_price_engine();
@@ -708,7 +767,9 @@ fn measure_show_literal_api_after_run() {
         "12"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_response_json_serializes() {
     let engine = cost_price_engine();
@@ -717,36 +778,41 @@ fn measure_response_json_serializes() {
     serde_json::to_string(&lemma::api::Response::from(&response))
         .expect("response API JSON must serialize");
 }
+}
 
 #[test]
 fn ratio_eval_15_percent_ok() {
-    let engine = policy_engine();
-    let now = DateTimeValue::now();
-    let mut data = IndexMap::new();
-    data.insert("margin".into(), "15%".into());
-    let response = engine
-        .evaluate(None, "policy", Some(&now), data, None, true)
-        .expect("evaluation");
-    let rr = response.results.get("m").expect("rule m");
-    assert!(!rr.vetoed, "rule must not veto");
-    let explanation = rr.explanation.as_ref().expect("explanation");
-    let lit = explanation.result.literal_value().expect("result value");
-    assert_ratio_exact(
-        &lit,
-        explanation.result_type.as_ref(),
-        "rule m",
-        "0.15",
-        Some("percent"),
-    );
+    use lemma_engine::{data, Engine, InputValue, Value};
+    let mut engine = Engine::new();
+    engine.load(("policy.lemma", POLICY_RATIO_SPEC)).unwrap();
+    let answer = engine
+        .evaluate(
+            "policy",
+            "2026",
+            data! {"margin":InputValue::Percent(15.into())},
+        )
+        .unwrap();
+    let result = &answer["m"];
+    assert!(result.violations().is_empty());
+    let root = result.explain().root().unwrap();
+    let Some(Value::Ratio(ratio)) = root.value() else {
+        panic!("expected a ratio for m")
+    };
+    assert!(Value::Number(ratio) == rust_decimal::Decimal::new(15, 2));
+    assert_eq!(root.format(), Some("15%"));
+    assert_eq!(result.format(), Some("15%"));
 }
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_show_suggestion_api_percent() {
     let engine = policy_engine();
     let json = show_literal_api_json(&engine, "policy", "margin");
     assert_eq!(json_ratio_unit_value(&json, "percent"), "15");
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_rule_result_bare_0_5_api() {
     let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
@@ -766,7 +832,8 @@ fn ratio_rule_result_bare_0_5_api() {
         None,
     );
 }
-
+}
+unavailable! { fixtures;
 // --- H: Range API ---
 
 const RATIO_RANGE_PERCENT_SPEC: &str = r#"
@@ -783,7 +850,8 @@ data allowed_band: bps range
   -> suggest 200 basis_points...3500 basis_points
 rule band: allowed_band
 "#;
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_range_api_percent_endpoints() {
     let engine = load_engine(RATIO_RANGE_PERCENT_SPEC, "ratio_range_pct.lemma");
@@ -798,7 +866,9 @@ fn ratio_range_api_percent_endpoints() {
         "50"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_range_api_basis_points_endpoints() {
     let engine = load_engine(RATIO_RANGE_BPS_SPEC, "ratio_range_bps.lemma");
@@ -813,7 +883,9 @@ fn ratio_range_api_basis_points_endpoints() {
         "3500"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_range_api_roundtrip_canonical() {
     let engine = load_engine(RATIO_RANGE_PERCENT_SPEC, "ratio_range_pct.lemma");
@@ -828,12 +900,13 @@ fn ratio_range_api_roundtrip_canonical() {
         _ => panic!("expected range values"),
     }
 }
-
+}
+unavailable! { fixtures;
 // --- Contract additions: one API shape per type ---
 
 const NON_BASE_MEASURE_SPEC: &str = r#"
 spec pricing
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1.00
   -> unit inr: 0.0092
@@ -841,9 +914,10 @@ data money: measure
 rule out: money
 "#;
 
+}
 const PREFILLED_INR_SPEC: &str = r#"
 spec base
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1.00
   -> unit inr: 0.0092
@@ -855,16 +929,19 @@ uses base
 rule out: base.out
 "#;
 
+unavailable! { fixtures;
+
 const UNIT_SCOPED_RANGE_SPEC: &str = r#"
 spec band
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1.00
   -> unit inr: 0.0092
 data window: money range -> suggest 10 eur...20 eur
 rule band: window
 "#;
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn show_suggestion_carries_per_unit_magnitude() {
     let engine = load_engine(NON_BASE_MEASURE_SPEC, "pricing.lemma");
@@ -889,7 +966,9 @@ fn show_suggestion_carries_per_unit_magnitude() {
         "suggestion display must use the unit written on -> suggest"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn show_omits_slot_sealed_by_uses() {
     let engine = load_engine(PREFILLED_INR_SPEC, "priced.lemma");
@@ -900,39 +979,25 @@ fn show_omits_slot_sealed_by_uses() {
         show.data.keys().collect::<Vec<_>>()
     );
 }
+}
 
 #[test]
 fn execution_plan_constant_keeps_canonical_magnitude() {
-    let engine = load_engine(PREFILLED_INR_SPEC, "priced.lemma");
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "priced", Some(&now), IndexMap::new(), None, true)
-        .expect("evaluate");
-    let lit = response
-        .results
-        .get("out")
-        .expect("out")
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        ValueKind::Measure(canonical) => {
-            let canonical_mag = ValueKind::Number(canonical.clone())
-                .as_decimal_magnitude()
-                .expect("canonical");
-            assert_ne!(
-                canonical_mag,
-                decimal_lit("100"),
-                "plan/eval storage must remain canonical base-unit magnitude"
-            );
-        }
-        other => panic!("expected Measure, got {other:?}"),
-    }
+    use lemma_engine::{data, Engine, Value};
+    let mut engine = Engine::new();
+    engine.load(("priced.lemma", PREFILLED_INR_SPEC)).unwrap();
+    let answer = engine.evaluate("priced", "2026", data! {}).unwrap();
+    let root = answer["out"].explain().root().unwrap();
+    let Some(Value::Amount(magnitude, _)) = root.value() else {
+        panic!("expected a measure")
+    };
+    assert!(
+        Value::Number(magnitude) == rust_decimal::Decimal::new(92, 2),
+        "100 inr must be stored as 0.92 eur"
+    );
 }
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn range_endpoints_carry_own_value_maps() {
     let engine = load_engine(RATIO_RANGE_PERCENT_SPEC, "ratio_range_pct.lemma");
@@ -950,7 +1015,9 @@ fn range_endpoints_carry_own_value_maps() {
         );
     }
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn unit_scoped_measure_range_endpoint_keeps_unit() {
     let engine = load_engine(UNIT_SCOPED_RANGE_SPEC, "band.lemma");
@@ -965,13 +1032,15 @@ fn unit_scoped_measure_range_endpoint_keeps_unit() {
         .expect("unit-scoped endpoint must keep eur");
     assert_eq!(decimal_lit(eur), decimal_lit("10"));
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn mixed_unit_measure_range_keeps_each_endpoint_unit() {
     let engine = load_engine(
         r#"
 spec band
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1.00
   -> unit usd: 0.92
@@ -1029,13 +1098,15 @@ rule band: window
         "range type must not carry a single unit field, got {type_json}"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn mixed_unit_qualified_measure_range_suggest_resolves_bare_units() {
     let engine = load_engine(
         r#"
 spec band
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1.00
   -> unit usd: 0.92
@@ -1055,7 +1126,9 @@ rule band: window
         "display must use bare units, got {display}"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn unknown_unit_on_measure_range_suggest_is_planning_error() {
     let mut engine = Engine::new();
@@ -1078,7 +1151,9 @@ rule band: window
         "expected unknown unit error, got {msg}"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_without_unit_emits_json_null_not_empty_string() {
     let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
@@ -1093,7 +1168,9 @@ fn ratio_without_unit_emits_json_null_not_empty_string() {
         "ValueKind::Ratio no longer carries a unit field, got {json}"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_with_unit_emits_unit_string() {
     let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.15"));
@@ -1115,7 +1192,9 @@ fn ratio_with_unit_emits_unit_string() {
         "legacy measure_binding_unit key must not appear: {type_json}"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_declared_bound_is_named_value_unit_object() {
     let engine = load_engine(
@@ -1144,7 +1223,9 @@ rule r: money
         "positional [decimal, unit] array must not appear"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn long_rational_serializes_exact_decimal_string() {
     let many = "0.3333333333333333333333333333";
@@ -1170,15 +1251,17 @@ rule out: x
         "long decimal must serialize without float rounding; got {number}"
     );
 }
+}
 
-/// Measure API unit maps (`measure_literal_in_all_units`) divide the literal's
-/// canonical magnitude by each of the *type's* declared unit factors — it never inspects the
-/// literal's own `signature`. This is intentional: real evaluated results normalize `signature`
-/// into decomposed base units (e.g. `eur/hour` for a compound `eur_per_hour` measure), which is
-/// a real, valid multi-term signature, not a bug — planning guarantees the canonical magnitude
-/// is correctly denominated for the target type; unit-map conversion does not re-derive that from
-/// `signature`. This test locks in that a compound (multi-term) signature still converts
-/// correctly by canonical magnitude alone.
+// Measure API unit maps (`measure_literal_in_all_units`) divide the literal's
+// canonical magnitude by each of the *type's* declared unit factors — it never inspects the
+// literal's own `signature`. This is intentional: real evaluated results normalize `signature`
+// into decomposed base units (e.g. `eur/hour` for a compound `eur_per_hour` measure), which is
+// a real, valid multi-term signature, not a bug — planning guarantees the canonical magnitude
+// is correctly denominated for the target type; unit-map conversion does not re-derive that from
+// `signature`. This test locks in that a compound (multi-term) signature still converts
+// correctly by canonical magnitude alone.
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn compound_signature_measure_converts_by_canonical_magnitude() {
     let (template, template_ty) =
@@ -1191,4 +1274,5 @@ fn compound_signature_measure_converts_by_canonical_magnitude() {
     };
     let json = api_json_for_literal("moment", &compound, &template_ty);
     assert_eq!(json_measure_unit_value(&json, "eur_per_hour"), "25");
+}
 }

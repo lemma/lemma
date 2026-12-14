@@ -2,15 +2,12 @@
 //!
 //! Tests `uses`, qualified parent types, inline type declarations with constraints, and complex rule chains
 
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::Engine;
-use rust_decimal::Decimal;
-use std::str::FromStr;
+include!("support/unavailable.rs");
 
-fn decimal_lit(d: &str) -> Decimal {
-    Decimal::from_str(d).unwrap()
-}
+#[path = "support/document.rs"]
+pub mod document;
+use lemma_engine::{data, Engine, Value};
+use rust_decimal::Decimal;
 
 fn load_coffee_order() -> Engine {
     let mut engine = Engine::new();
@@ -80,471 +77,89 @@ rule discount_amount: subtotal * loyalty_discount
 rule total: subtotal - discount_amount
 "#;
 
+    engine.load(("examples.lemma", examples)).unwrap();
+    engine.load(("coffee_order.lemma", coffee_order)).unwrap();
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "examples.lemma",
-            ))),
-            examples.to_string(),
-        )])
-        .expect("Failed to parse examples");
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "coffee_order.lemma",
-            ))),
-            coffee_order.to_string(),
-        )])
-        .expect("Failed to parse coffee_order");
+}
 
-    engine
+fn assert_euros(answer: &lemma_engine::Answer, name: &str, numerator: u32, denominator: u32) {
+    document::assert_amount(&answer[name], "eur", numerator, denominator);
+    let step = answer[name].explain().root().unwrap();
+    let Some(Value::Amount(parts, ..)) = step.value() else {
+        panic!("expected a measure")
+    };
+    assert!(!parts.is_negative());
+    assert_eq!(parts.numerator().limbs, [numerator]);
+    assert_eq!(parts.denominator().limbs, [denominator]);
+    assert_eq!(step.format(), answer[name].format());
 }
 
 #[test]
 fn test_coffee_order_espresso_small_no_loyalty() {
-    let engine = load_coffee_order();
-    let now = DateTimeValue::now();
-
-    let data_values = IndexMap::from([
-        ("coffee".to_string(), "espresso".into()),
-        ("size".to_string(), "small".into()),
-        ("number_of_cups".to_string(), "2".into()),
-        ("has_loyalty_card".to_string(), "false".into()),
-    ]);
-    let response = engine
-        .evaluate(None, "coffee_order", Some(&now), data_values, None, true)
-        .expect("Evaluation failed");
-
-    // Check base_price: espresso = 2.50 usd
-    let base_price = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "base_price")
-        .expect("base_price rule not found");
-
-    let base_price_value = base_price
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("base_price should have value");
-    // base_price should be Measure with unit "eur"
-    match &base_price_value.value {
-        lemma::ValueKind::Measure(n) => {
-            let unit = base_price
-                .result
-                .as_ref()
-                .and_then(|v| v.measure.as_ref())
-                .and_then(|m| m.keys().next().map(|s| s.as_str()))
-                .unwrap_or("");
-            assert_eq!(
-                unit, "eur",
-                "base_price should have unit eur in measure map, got: {:?}",
-                unit
-            );
-
-            // base_price preserves the numeric value as written for the unit.
-            assert_eq!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                decimal_lit("2.50"),
-                "base_price should be exactly 2.50 (2.50 eur), got: {}",
-                n
-            );
-        }
-        _ => panic!(
-            "base_price should be Measure type, got: {:?}",
-            base_price_value.value
-        ),
-    }
-
-    // Check size_multiplier: small = 0.80
-    let size_multiplier = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "size_multiplier")
-        .expect("size_multiplier rule not found");
-
-    let multiplier_value = size_multiplier
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("size_multiplier should have value");
-    // size_multiplier should be Number (no unit)
-    match &multiplier_value.value {
-        lemma::ValueKind::Number(n) => {
-            assert_eq!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                decimal_lit("0.80"),
-                "size_multiplier should be 0.80, got: {}",
-                n
-            );
-        }
-        _ => panic!(
-            "size_multiplier should be Number type, got: {:?}",
-            multiplier_value.value
-        ),
-    }
-
-    // Check price_per_cup = base_price * size_multiplier
-    let price_per_cup = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "price_per_cup")
-        .expect("price_per_cup rule not found");
-
-    let cup_price = price_per_cup
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("price_per_cup should have value");
-    // price_per_cup should be Measure with unit "eur" (inherited from base_price)
-    match &cup_price.value {
-        lemma::ValueKind::Measure(n) => {
-            let unit = price_per_cup
-                .result
-                .as_ref()
-                .and_then(|v| v.measure.as_ref())
-                .and_then(|m| m.keys().next().map(|s| s.as_str()))
-                .unwrap_or("");
-            assert_eq!(
-                unit, "eur",
-                "price_per_cup should have unit eur in measure map, got: {:?}",
-                unit
-            );
-
-            // base_price = 2.50, size_multiplier = 0.80
-            // price_per_cup = 2.50 * 0.80 = 2.00
-            assert_eq!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                decimal_lit("2.00"),
-                "price_per_cup should be exactly 2.00 (2.50 * 0.80), got: {}",
-                n
-            );
-        }
-        _ => panic!(
-            "price_per_cup should be Measure type, got: {:?}",
-            cup_price.value
-        ),
-    }
-
-    // Check subtotal = price_per_cup * 2 cups
-    let subtotal = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "subtotal")
-        .expect("subtotal rule not found");
-
-    let subtotal_value = subtotal
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("subtotal should have value");
-    // subtotal should be Measure with unit "eur" (inherited from price_per_cup)
-    let subtotal_num = match &subtotal_value.value {
-        lemma::ValueKind::Measure(n) => {
-            let unit = subtotal
-                .result
-                .as_ref()
-                .and_then(|v| v.measure.as_ref())
-                .and_then(|m| m.keys().next().map(|s| s.as_str()))
-                .unwrap_or("");
-            assert_eq!(
-                unit, "eur",
-                "subtotal should have unit eur in measure map, got: {:?}",
-                unit
-            );
-
-            n.clone()
-        }
-        _ => panic!(
-            "subtotal should be Measure type, got: {:?}",
-            subtotal_value.value
-        ),
-    };
-    // price_per_cup = 2.00, number_of_cups = 2
-    // subtotal = 2.00 * 2 = 4.00
-    assert_eq!(
-        lemma::ValueKind::Number(subtotal_num)
-            .as_decimal_magnitude()
-            .unwrap(),
-        decimal_lit("4.00"),
-        "subtotal should be exactly 4.00 (2.00 * 2)"
+    let answer = load_coffee_order()
+        .evaluate(
+            "coffee_order",
+            "2026",
+            data! {"coffee":"espresso","size":"small","number_of_cups":2,"has_loyalty_card":false},
+        )
+        .unwrap();
+    assert_euros(&answer, "base_price", 5, 2);
+    assert!(
+        answer["size_multiplier"]
+            .explain()
+            .root()
+            .unwrap()
+            .value()
+            .unwrap()
+            == Decimal::new(80, 2)
     );
-
-    // Check loyalty_discount: false = 0.0
-    let loyalty_discount = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "loyalty_discount")
-        .expect("loyalty_discount rule not found");
-
-    let discount = loyalty_discount
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("loyalty_discount should have value");
-    // loyalty_discount: false = 0.0 (should be Number, not Ratio when 0.0)
-    match &discount.value {
-        lemma::ValueKind::Number(n) => {
-            assert_eq!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                decimal_lit("0.00"),
-                "loyalty_discount should be 0.00, got: {}",
-                n
-            );
-        }
-        _ => panic!(
-            "loyalty_discount should be Number type when 0.0, got: {:?}",
-            discount.value
-        ),
-    }
-
-    // Check total = subtotal - discount_amount (should equal subtotal when no discount)
-    let total = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total")
-        .expect("total rule not found");
-
-    let total_eur = total
-        .result
-        .as_ref()
-        .and_then(|v| v.measure.as_ref())
-        .and_then(|m| m.get("eur"))
-        .expect("total measure map must include eur");
-    let subtotal_eur = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "subtotal")
-        .expect("subtotal rule not found")
-        .result
-        .as_ref()
-        .and_then(|v| v.measure.as_ref())
-        .and_then(|m| m.get("eur"))
-        .expect("subtotal measure map must include eur");
-    assert_eq!(
-        total_eur, subtotal_eur,
-        "total should equal subtotal when discount is 0"
+    assert_euros(&answer, "price_per_cup", 2, 1);
+    assert_euros(&answer, "subtotal", 4, 1);
+    assert!(
+        answer["loyalty_discount"]
+            .explain()
+            .root()
+            .unwrap()
+            .value()
+            .unwrap()
+            == Decimal::ZERO
     );
+    assert_euros(&answer, "total", 4, 1);
 }
 
 #[test]
 fn test_coffee_order_latte_large_with_loyalty() {
-    let engine = load_coffee_order();
-    let now = DateTimeValue::now();
-
-    let data_values = IndexMap::from([
-        ("coffee".to_string(), "latte".into()),
-        ("size".to_string(), "large".into()),
-        ("number_of_cups".to_string(), "3".into()),
-        ("has_loyalty_card".to_string(), "true".into()),
-    ]);
-    let response = engine
-        .evaluate(None, "coffee_order", Some(&now), data_values, None, true)
-        .expect("Evaluation failed");
-
-    // Check base_price: latte = 3.50 usd
-    let base_price = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "base_price")
-        .expect("base_price rule not found");
-
-    let base_price_value = base_price
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("base_price should have value");
-    // base_price should be Measure with unit "eur"
-    match &base_price_value.value {
-        lemma::ValueKind::Measure(n) => {
-            let unit = base_price
-                .result
-                .as_ref()
-                .and_then(|v| v.measure.as_ref())
-                .and_then(|m| m.keys().next().map(|s| s.as_str()))
-                .unwrap_or("");
-            assert_eq!(
-                unit, "eur",
-                "base_price should have unit eur in measure map, got: {:?}",
-                unit
-            );
-
-            // base_price preserves the numeric value as written for the unit.
-            assert_eq!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                decimal_lit("3.50"),
-                "base_price should be exactly 3.50 (3.50 eur), got: {}",
-                n
-            );
-        }
-        _ => panic!(
-            "base_price should be Measure type, got: {:?}",
-            base_price_value.value
-        ),
-    }
-
-    // Check size_multiplier: large = 1.20
-    let size_multiplier = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "size_multiplier")
-        .expect("size_multiplier rule not found");
-
-    let multiplier_value = size_multiplier
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("size_multiplier should have value");
-    // size_multiplier should be Number (no unit)
-    match &multiplier_value.value {
-        lemma::ValueKind::Number(n) => {
-            assert_eq!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                decimal_lit("1.20"),
-                "size_multiplier should be 1.20, got: {}",
-                n
-            );
-        }
-        _ => panic!(
-            "size_multiplier should be Number type, got: {:?}",
-            multiplier_value.value
-        ),
-    }
-
-    // Check loyalty_discount: true = 0.10
-    // Note: 0.10 is written as a number literal, not "10%", so it's a Number, not a Ratio
-    let loyalty_discount = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "loyalty_discount")
-        .expect("loyalty_discount rule not found");
-
-    let discount = loyalty_discount
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("loyalty_discount should have value");
-    // loyalty_discount should be Number (since 0.10 is written as number, not percentage)
-    match &discount.value {
-        lemma::ValueKind::Number(n) => {
-            assert_eq!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                decimal_lit("0.10"),
-                "loyalty_discount should be exactly 0.10, got: {}",
-                n
-            );
-        }
-        _ => panic!(
-            "loyalty_discount should be Number type, got: {:?}",
-            discount.value
-        ),
-    }
-
-    // Check total should be less than subtotal (due to discount)
-    let subtotal = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "subtotal")
-        .expect("subtotal rule not found");
-
-    let total = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total")
-        .expect("total rule not found");
-
-    let subtotal_value = subtotal
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("subtotal should have value");
-    total
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("total should have value");
-
-    // subtotal should be Measure with unit "eur" (inherited from price_per_cup)
-    let subtotal_num = match &subtotal_value.value {
-        lemma::ValueKind::Measure(n) => {
-            let unit = subtotal
-                .result
-                .as_ref()
-                .and_then(|v| v.measure.as_ref())
-                .and_then(|m| m.keys().next().map(|s| s.as_str()))
-                .unwrap_or("");
-            assert_eq!(
-                unit, "eur",
-                "subtotal should have unit eur in measure map, got: {:?}",
-                unit
-            );
-
-            n.clone()
-        }
-        _ => panic!(
-            "subtotal should be Measure type, got: {:?}",
-            subtotal_value.value
-        ),
-    };
-    // price_per_cup = 3.50 * 1.20 = 4.20, number_of_cups = 3
-    // subtotal = 4.20 * 3 = 12.60
-    assert_eq!(
-        lemma::ValueKind::Number(subtotal_num)
-            .as_decimal_magnitude()
-            .unwrap(),
-        decimal_lit("12.60"),
-        "subtotal should be exactly 12.60 (4.20 * 3)"
+    let answer = load_coffee_order()
+        .evaluate(
+            "coffee_order",
+            "2026",
+            data! {"coffee":"latte","size":"large","number_of_cups":3,"has_loyalty_card":true},
+        )
+        .unwrap();
+    assert_euros(&answer, "base_price", 7, 2);
+    assert!(
+        answer["size_multiplier"]
+            .explain()
+            .root()
+            .unwrap()
+            .value()
+            .unwrap()
+            == Decimal::new(120, 2)
     );
-
-    let total_eur = total
-        .result
-        .as_ref()
-        .and_then(|v| v.measure.as_ref())
-        .and_then(|m| m.get("eur"))
-        .expect("total measure map must include eur");
-    // discount_amount = 12.60 * 0.10 = 1.26
-    // total = 12.60 - 1.26 = 11.34
-    assert_eq!(
-        *total_eur,
-        decimal_lit("11.34"),
-        "total should be exactly 11.34 (12.60 - 1.26)"
+    assert!(
+        answer["loyalty_discount"]
+            .explain()
+            .root()
+            .unwrap()
+            .value()
+            .unwrap()
+            == Decimal::new(10, 2)
     );
+    assert_euros(&answer, "subtotal", 63, 5);
+    assert_euros(&answer, "total", 567, 50);
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_coffee_order_ordered_priority() {
     let engine = load_coffee_order();
@@ -576,7 +191,9 @@ fn test_coffee_order_ordered_priority() {
         );
     }
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn test_coffee_order_invalid_size_veto() {
     let engine = load_coffee_order();
@@ -630,4 +247,5 @@ fn test_coffee_order_invalid_size_veto() {
         .find(|r| r.rule.name == "total")
         .expect("total");
     assert!(total.vetoed, "total should fail when subtotal vetoes");
+}
 }

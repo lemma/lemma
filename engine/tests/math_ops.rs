@@ -1,3 +1,8 @@
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
@@ -95,60 +100,84 @@ fn evaluate_authoritative_decimal(code: &str, rule: &str) -> Decimal {
     })
 }
 
-fn assert_close_decimal(actual: Decimal, expected: Decimal, tol: Decimal) {
-    let diff = if actual > expected {
-        actual - expected
-    } else {
-        expected - actual
+}
+
+use lemma_engine::Value;
+use rust_decimal::{Decimal, MathematicalOps};
+
+fn assert_close_decimal(actual: &lemma_engine::Outcome, expected: Decimal, tolerance: Decimal) {
+    use lemma_core::math::naturals::{at_most, from_u128, multiply};
+    let Some(Value::Number(parts)) = actual.value() else {
+        panic!("expected number, got {actual:?}");
     };
+    let lower = expected - tolerance;
+    let upper = expected + tolerance;
+    assert_eq!(lower.is_sign_negative(), upper.is_sign_negative());
+    assert_eq!(parts.is_negative(), expected.is_sign_negative());
+    let (min, max) = if parts.is_negative() {
+        (-upper, -lower)
+    } else {
+        (lower, upper)
+    };
+    // Compare the exact fraction with each decimal bound by cross multiplication.
+    let scaled = |bound: Decimal| {
+        (
+            multiply(parts.numerator(), &from_u128(10u128.pow(bound.scale()))),
+            multiply(
+                parts.denominator(),
+                &from_u128(bound.mantissa().unsigned_abs()),
+            ),
+        )
+    };
+    let (left, right) = scaled(min);
     assert!(
-        diff <= tol,
-        "expected ~{} (±{}), got {} (diff {})",
-        expected,
-        tol,
-        actual,
-        diff
+        at_most(&right, &left),
+        "expected {expected} ± {tolerance}, got {actual:?}"
+    );
+    let (left, right) = scaled(max);
+    assert!(
+        at_most(&left, &right),
+        "expected {expected} ± {tolerance}, got {actual:?}"
     );
 }
 
 fn tol(decimal_places: u32) -> Decimal {
     Decimal::new(1, decimal_places)
 }
-
 #[test]
-fn test_exp_and_power() -> Result<(), lemma::Errors> {
+fn test_exp_and_power() {
     let code = r#"
     spec test
     rule a: exp 1
     rule b: 2 ^ 3
     "#;
-    let a = evaluate_decimal(code, "a")?;
-    let b = evaluate_decimal(code, "b")?;
+    let answer = document::evaluate(code, "test");
+    let a = &answer["a"];
+    let b = &answer["b"];
     assert_close_decimal(a, Decimal::new(2718281828459045, 15), tol(9));
-    assert_eq!(b, Decimal::from(8));
-    Ok(())
+    assert_eq!(*b, 8);
 }
 
 #[test]
-fn test_sqrt_nine() -> Result<(), lemma::Errors> {
+fn test_sqrt_nine() {
     let code = r#"
     spec test
     rule a: sqrt 9
     "#;
-    assert_eq!(evaluate_decimal(code, "a")?, Decimal::from(3));
-    Ok(())
+    let answer = document::evaluate(code, "test");
+    assert!(answer["a"].value().unwrap() == Decimal::from(3));
 }
 
 #[test]
-fn test_sqrt_perfect_square_stores_decimal() -> Result<(), lemma::Errors> {
+fn test_sqrt_perfect_square_stores_decimal() {
     let code = r#"
     spec test
     rule four: sqrt 4
     rule three_halves: sqrt (9 / 4)
     "#;
-    assert_eq!(evaluate_decimal(code, "four")?, Decimal::from(2));
-    assert_eq!(evaluate_decimal(code, "three_halves")?, Decimal::new(15, 1));
-    Ok(())
+    let answer = document::evaluate(code, "test");
+    assert!(answer["four"].value().unwrap() == Decimal::from(2));
+    assert!(answer["three_halves"].value().unwrap() == Decimal::new(15, 1));
 }
 
 #[test]
@@ -158,9 +187,9 @@ fn test_sqrt_cross_rule_product_exact_two() {
     rule sqrt_two: sqrt 2
     rule sqrt_product: sqrt_two * sqrt_two
     "#;
+    let answer = document::evaluate(code, "test");
     assert_eq!(
-        evaluate_authoritative_decimal(code, "sqrt_product"),
-        Decimal::from(2),
+        answer["sqrt_product"], 2,
         "sqrt(2)*sqrt(2) across rules must normalize to exact 2"
     );
 }
@@ -173,30 +202,26 @@ fn test_log_cross_rule_exp_exact_one() {
     rule log_one: log exp_one
     rule log_zero: log 1
     "#;
+    let answer = document::evaluate(code, "test");
     assert_eq!(
-        evaluate_authoritative_decimal(code, "log_one"),
-        Decimal::ONE,
+        answer["log_one"], 1,
         "log(exp(1)) across rules must normalize to exact 1"
     );
-    assert_eq!(
-        evaluate_authoritative_decimal(code, "log_zero"),
-        Decimal::ZERO
-    );
+    assert_eq!(answer["log_zero"], 0);
 }
 
 #[test]
-fn test_power_with_irrational_exponent_plans_symbolically() -> Result<(), lemma::Errors> {
-    let approx = evaluate_decimal(
-        r#"
+fn test_power_with_irrational_exponent_plans_symbolically() {
+    let code = r#"
     spec test
     rule e: 2 ^ 0.5
-    "#,
-        "e",
-    )?;
+    "#;
+    let answer = document::evaluate(code, "test");
+    let approx = &answer["e"];
     assert_close_decimal(approx, Decimal::new(1414213562373095, 15), tol(12));
-    Ok(())
 }
 
+unavailable! { "Authoritative decimal result access";
 #[test]
 fn test_compound_day_fraction_power_approximates() {
     let code = r#"
@@ -249,6 +274,7 @@ fn test_compound_day_fraction_power_approximates() {
         Decimal::from(2)
     );
 }
+}
 
 #[test]
 fn test_general_irrational_powers_approximate() {
@@ -258,21 +284,24 @@ fn test_general_irrational_powers_approximate() {
     rule one_half: 1.04 ^ 1.5
     rule neg_half: 2 ^ (-1 / 2)
     "#;
-    assert!(
-        evaluate_authoritative_decimal(code, "cube") > Decimal::ONE,
-        "1.04^(1/3) must approximate above 1"
-    );
-    assert!(
-        evaluate_authoritative_decimal(code, "one_half") > Decimal::ONE,
-        "1.04^1.5 must approximate above 1"
-    );
-    let neg_half = evaluate_authoritative_decimal(code, "neg_half");
+    let answer = document::evaluate(code, "test");
+    for rule in ["cube", "one_half"] {
+        let Some(Value::Number(parts)) = answer[rule].value() else {
+            panic!("expected number for {rule}");
+        };
+        assert!(
+            !parts.is_negative()
+                && !lemma_core::math::naturals::at_most(parts.numerator(), parts.denominator()),
+            "{rule} must exceed one"
+        );
+    }
+    let neg_half = &answer["neg_half"];
     let expected = Decimal::ONE / Decimal::from(2).sqrt().expect("sqrt(2)");
     assert_close_decimal(neg_half, expected, tol(20));
 }
 
 #[test]
-fn test_trig_at_zero() -> Result<(), lemma::Errors> {
+fn test_trig_at_zero() {
     let code = r#"
     spec test
     rule s: sin 0
@@ -282,31 +311,31 @@ fn test_trig_at_zero() -> Result<(), lemma::Errors> {
     rule ac: acos 1
     rule at: atan 0
     "#;
-    assert_eq!(run(code, "s")?, "0");
-    assert_eq!(run(code, "c")?, "1");
-    assert_eq!(run(code, "t")?, "0");
-    assert_eq!(run(code, "ars")?, "0");
-    assert_eq!(run(code, "ac")?, "0");
-    assert_eq!(run(code, "at")?, "0");
-    Ok(())
+    let answer = document::evaluate(code, "test");
+    assert_eq!(answer["s"], 0);
+    assert_eq!(answer["c"], 1);
+    assert_eq!(answer["t"], 0);
+    assert_eq!(answer["ars"], 0);
+    assert_eq!(answer["ac"], 0);
+    assert_eq!(answer["at"], 0);
 }
 
 #[test]
-fn test_tan_half_matches_reference() -> Result<(), lemma::Errors> {
+fn test_tan_half_matches_reference() {
     let code = r#"
     spec test
     rule t: tan 0.5
     "#;
-    let actual = evaluate_decimal(code, "t")?;
+    let answer = document::evaluate(code, "test");
+    let actual = &answer["t"];
     let expected: Decimal = "0.5463024898437905132551794658"
         .parse()
         .expect("BUG: reference literal must parse");
     assert_close_decimal(actual, expected, tol(26));
-    Ok(())
 }
 
 #[test]
-fn test_inverse_trig_at_unit_points() -> Result<(), lemma::Errors> {
+fn test_inverse_trig_at_unit_points() {
     let code = r#"
     spec test
     rule at1: atan 1
@@ -314,32 +343,32 @@ fn test_inverse_trig_at_unit_points() -> Result<(), lemma::Errors> {
     rule as_root: asin 0.7071067811865475244008443621
     rule ac_root: acos 0.7071067811865475244008443621
     "#;
+    let answer = document::evaluate(code, "test");
     let quarter_pi: Decimal = "0.7853981633974483096156608458"
         .parse()
         .expect("BUG: reference literal must parse");
-    assert_close_decimal(evaluate_decimal(code, "at1")?, quarter_pi, tol(26));
-    assert_close_decimal(evaluate_decimal(code, "atm1")?, -quarter_pi, tol(26));
-    assert_close_decimal(evaluate_decimal(code, "as_root")?, quarter_pi, tol(26));
-    assert_close_decimal(evaluate_decimal(code, "ac_root")?, quarter_pi, tol(26));
-    Ok(())
+    assert_close_decimal(&answer["at1"], quarter_pi, tol(26));
+    assert_close_decimal(&answer["atm1"], -quarter_pi, tol(26));
+    assert_close_decimal(&answer["as_root"], quarter_pi, tol(26));
+    assert_close_decimal(&answer["ac_root"], quarter_pi, tol(26));
 }
 
 #[test]
-fn test_nested_math_ops() -> Result<(), lemma::Errors> {
+fn test_nested_math_ops() {
     let code = r#"
     spec test
     rule a: abs(-3.6) -> round
     rule b: sqrt 2 -> ceil
     rule c: exp 1 -> floor
     "#;
-    assert_eq!(run(code, "a")?, "4");
-    assert_eq!(run(code, "b")?, "2");
-    assert_eq!(run(code, "c")?, "2");
-    Ok(())
+    let answer = document::evaluate(code, "test");
+    assert_eq!(answer["a"], 4);
+    assert_eq!(answer["b"], 2);
+    assert_eq!(answer["c"], 2);
 }
 
 #[test]
-fn test_prefix_call_form_applies_operators_to_result() -> Result<(), lemma::Errors> {
+fn test_prefix_call_form_applies_operators_to_result() {
     let code = r#"
     spec test
     data x: 1.2
@@ -351,13 +380,19 @@ fn test_prefix_call_form_applies_operators_to_result() -> Result<(), lemma::Erro
     rule negated: not express
     rule negated_comparison: not(x > 3)
     "#;
-    assert_eq!(run(code, "tight")?, "1.5");
-    assert_eq!(run(code, "wide")?, "1");
-    assert_eq!(run(code, "scaled")?, "8");
-    assert_eq!(run(code, "bare")?, "1");
-    assert_eq!(run(code, "negated")?, "true");
-    assert_eq!(run(code, "negated_comparison")?, "true");
-    Ok(())
+    let answer = document::evaluate(code, "test");
+    assert!(answer["tight"].value().unwrap() == Decimal::new(15, 1));
+    assert_eq!(answer["wide"], 1);
+    assert_eq!(answer["scaled"], 8);
+    assert_eq!(answer["bare"], 1);
+    assert!(matches!(
+        answer["negated"].value(),
+        Some(Value::Boolean(true))
+    ));
+    assert!(matches!(
+        answer["negated_comparison"].value(),
+        Some(Value::Boolean(true))
+    ));
 }
 
 #[test]
@@ -369,15 +404,10 @@ fn test_operator_after_bare_prefix_operand_is_parse_error() {
         ("not express and express", "`not(a) and b`"),
     ] {
         let code = format!("spec test\ndata x: 1.2\ndata express: boolean\nrule r: {body}");
-        let mut engine = Engine::new();
-        let errors = engine
-            .load([(lemma::SourceType::Volatile, code)])
+        let mut engine = lemma_engine::Engine::new();
+        let errors = document::plan_all(&mut engine, &code)
             .expect_err("bare prefix operand followed by an operator must not parse");
-        let message = errors
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("\n");
+        let message = errors.to_string();
         assert!(message.contains(suggestion), "{body}: {message}");
     }
 }

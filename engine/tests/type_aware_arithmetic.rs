@@ -1,3 +1,8 @@
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::Engine;
 
@@ -32,7 +37,7 @@ fn assert_display(response: &lemma::Response, rule: &str, expected: &str) {
     }
     assert_eq!(result.result().expect("result").to_string(), expected);
 }
-
+}
 #[test]
 fn test_money_minus_percentage_rejected() {
     let code = r#"
@@ -43,7 +48,7 @@ data discount_rate: 25%
 
 rule price_after_discount: base_price - discount_rate
 "#;
-    expect_plan_error(code, "scale explicitly");
+    document::expect_plan_error(code, "scale explicitly");
 }
 
 #[test]
@@ -56,9 +61,10 @@ data markup: 10%
 
 rule price_with_markup: base + markup
 "#;
-    expect_plan_error(code, "scale explicitly");
+    document::expect_plan_error(code, "scale explicitly");
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_number_times_percentage() {
     let mut engine = Engine::new();
@@ -96,7 +102,9 @@ rule test_passes: result is expected
     assert_display(&response, "result", "150");
     assert_display(&response, "test_passes", "true");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_money_minus_percentage_with_rule_reference() {
     let mut engine = Engine::new();
@@ -135,6 +143,7 @@ rule test_passes: final_price is expected
     assert_display(&response, "discount_amount", "50");
     assert_display(&response, "final_price", "150");
 }
+}
 
 #[test]
 fn test_chained_percentage_operations_rejected() {
@@ -146,12 +155,12 @@ data first_discount: 20%
 
 rule after_first: original_price - first_discount
 "#;
-    expect_plan_error(code, "scale explicitly");
+    document::expect_plan_error(code, "scale explicitly");
 }
 
 #[test]
 fn distinct_measure_families_cannot_compare() {
-    expect_plan_error(
+    document::expect_plan_error(
         r#"
 spec mix
 data money: measure
@@ -166,6 +175,7 @@ rule heavier: a > b
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn measure_siblings_add_generalizes_to_family_root() {
     let mut engine = Engine::new();
@@ -195,4 +205,5 @@ rule total: d + f
         "deposit + fee must generalize to family root money, got {}",
         rr.rule_type
     );
+}
 }

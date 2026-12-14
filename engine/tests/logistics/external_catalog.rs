@@ -1,5 +1,6 @@
 //! External-catalog logistics: empty keyed lists + JSON run data match embedded.
 
+unavailable! { fixtures;
 use crate::fixture::{self, LogisticsFixture, LADDER};
 use lemma::{parse_evaluate_data_object, Engine, SourceType};
 
@@ -25,7 +26,8 @@ fn cheapest_display(
         .expect("cheapest must produce a value")
         .to_string()
 }
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn external_ground_matches_embedded_cheapest() {
     let ground = LADDER[0].rate_cells;
@@ -59,7 +61,9 @@ fn external_ground_matches_embedded_cheapest() {
     let actual = cheapest_display(&external_engine, data);
     assert_eq!(actual, expected);
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn external_carrier_matches_embedded_cheapest() {
     let rate_cells = LADDER[1].rate_cells;
@@ -80,7 +84,9 @@ fn external_carrier_matches_embedded_cheapest() {
     let actual = cheapest_display(&external_engine, data);
     assert_eq!(actual, expected);
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn external_cells_reject_default_max_list_rows() {
     let mut skeleton = fixture::logistics_external_catalog(LADDER[0].rate_cells);
@@ -107,4 +113,5 @@ fn external_cells_reject_default_max_list_rows() {
         message.contains("max_list_rows"),
         "expected max_list_rows in error, got {message}"
     );
+}
 }

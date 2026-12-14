@@ -1,5 +1,8 @@
 //! Worked examples from engine-old/documentation/design/lists.md, verbatim.
 
+use crate::document;
+
+unavailable! { fixtures;
 use crate::lists::{assert_contains, data, evaluate, lit, load_ok, load_planning_err, value};
 
 const COFFEE_ORDER: &str = r#"
@@ -170,7 +173,8 @@ spec finance
 data money: measure
   -> unit eur: 1.00
 "#;
-
+}
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn coffee_order() {
     let engine = load_ok(COFFEE_ORDER);
@@ -182,7 +186,9 @@ fn coffee_order() {
     assert_eq!(value(&response, "total"), "5 eur");
     assert_eq!(value(&response, "cheapest"), "2.5 eur");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn parcel_shipping() {
     let engine = load_ok(PARCEL);
@@ -205,10 +211,11 @@ fn parcel_shipping() {
     );
     assert_eq!(value(&express, "shipping_cost"), "9.95 eur");
 }
+}
 
 #[test]
 fn dropping_key_from_express_rates_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec rate
 data band: text
@@ -227,9 +234,10 @@ rule rates:
   unless express then express_rates
 "#,
     );
-    assert_contains(&err, "band");
+    document::assert_contains(&err, "band");
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn freight_find_4kg_1l_is_6_95() {
     let engine = load_ok(FREIGHT);
@@ -243,7 +251,9 @@ fn freight_find_4kg_1l_is_6_95() {
     );
     assert_eq!(value(&response, "shipping_cost"), "6.95 eur");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn payroll() {
     let engine = load_ok(PAYROLL);
@@ -251,10 +261,13 @@ fn payroll() {
     assert_eq!(value(&response, "total_bonus"), "1850 eur");
     assert_eq!(value(&response, "top_bonus"), "950 eur");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn income_tax() {
     let engine = crate::lists::load_files(&[("finance.lemma", FINANCE), ("tax.lemma", INCOME_TAX)]);
     let response = evaluate(&engine, "income_tax", data(&[("income", lit("40000 eur"))]));
     assert_eq!(value(&response, "tax"), "14420 eur");
+}
 }

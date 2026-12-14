@@ -1,10 +1,6 @@
-//! List, row, and import-row integration tests. One binary so the shared
-//! `support/lists.rs` helpers are checked against every consumer.
-
-#[path = "../support/explanation.rs"]
-mod explanation_support;
-#[path = "../support/lists.rs"]
-mod lists;
+include!("../support/unavailable.rs");
+#[path = "../support/document.rs"]
+pub mod document;
 
 mod import_list_lookup;
 mod import_row_missing_data;

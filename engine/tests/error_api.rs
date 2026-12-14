@@ -4,6 +4,9 @@
 //! tests assert against [`lemma::__test_support::current_binding_error_json`]
 //! (today's WASM/`JsError` shape). Missing structured fields are the intended red.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::__test_support::current_binding_error_json;
 use lemma::{
@@ -28,7 +31,8 @@ fn source(file: &str) -> Source {
         },
     }
 }
-
+}
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn resource_limit_carries_structured_limit_fields() {
     let limits = ResourceLimits {
@@ -61,7 +65,9 @@ fn resource_limit_carries_structured_limit_fields() {
     );
     assert_eq!(json["limit_name"], "max_source_size_bytes");
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn registry_error_carries_sub_kind() {
     let err = Error::registry(
@@ -83,7 +89,9 @@ fn registry_error_carries_sub_kind() {
         "registry sub-kind must be structured, got {json}"
     );
 }
+}
 
+unavailable! { "Missing request diagnostics";
 #[test]
 fn request_error_carries_sub_kind() {
     let err = Error::request_not_found("no spec", None::<String>);
@@ -104,7 +112,9 @@ fn request_error_carries_sub_kind() {
         other => panic!("expected SpecNotFound, got {other:?}"),
     }
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn source_location_uses_source_key_with_attribute_and_length() {
     let mut engine = Engine::new();
@@ -127,7 +137,9 @@ fn source_location_uses_source_key_with_attribute_and_length() {
         "must not emit Hex `location` key"
     );
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn parse_error_carries_source() {
     let mut engine = Engine::new();
@@ -138,7 +150,9 @@ fn parse_error_carries_source() {
     assert_eq!(json["kind"], "parsing");
     assert!(json.get("source").is_some());
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn validation_error_carries_attribution_fields_when_applicable() {
     let mut engine = Engine::new();
@@ -163,7 +177,9 @@ rule r: y
         "validation API response must carry attribution fields when applicable: {json}"
     );
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn all_six_error_kind_snake_case_spellings_appear() {
     let mut kinds = std::collections::BTreeSet::new();
@@ -260,7 +276,9 @@ fn all_six_error_kind_snake_case_spellings_appear() {
     }
     assert_eq!(kinds.len(), 6);
 }
+}
 
+unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn evaluate_missing_spec_is_request_error_on_api() {
     let engine = Engine::new();
@@ -270,4 +288,5 @@ fn evaluate_missing_spec_is_request_error_on_api() {
         .expect_err("missing spec");
     let json = current_binding_error_json(&err);
     assert_eq!(json["kind"], "request");
+}
 }

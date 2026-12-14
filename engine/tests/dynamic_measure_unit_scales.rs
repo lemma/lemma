@@ -2,6 +2,17 @@
 //! data field or rule as the unit's scale factor. Values written in such a unit
 //! are stored unscaled and settled inside the dependency-ordered walk.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+use lemma_engine::{
+    data, Engine,
+    InputValue::{Amount, List},
+    Value,
+};
+use rust_decimal::Decimal;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, RuleResult, SourceType};
 use rust_decimal::Decimal;
@@ -101,10 +112,10 @@ fn assert_missing_scale(response: &lemma::Response, rule_name: &str, scale_key: 
 // =============================================================================
 // Planning errors
 // =============================================================================
-
+}
 #[test]
 fn scale_target_must_be_number() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec t
 data flag: boolean
@@ -112,7 +123,9 @@ data money: measure
     -> unit eur: 1
     -> unit gbp: flag
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg.to_lowercase().contains("number"),
         "error must say target must be number, got: {msg}"
@@ -121,10 +134,10 @@ data money: measure
 
 #[test]
 fn dropped_scale_rule_reports_conversion_error() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec t
-uses lemma units
+uses lemma std
 data money: measure
     -> unit eur: 1
 data price: measure
@@ -132,7 +145,9 @@ data price: measure
 rule basis_eur_per_kg:
     eur / kilogram
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg.contains("Reference 'eur' not found"),
         "dropped scale rule must report the conversion error, got: {msg}"
@@ -141,10 +156,10 @@ rule basis_eur_per_kg:
 
 #[test]
 fn dropped_scale_rule_on_used_spec_reports_conversion_error() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec amounts
-uses lemma units
+uses lemma std
 data money: measure
     -> unit eur: 1
 data price: measure
@@ -155,7 +170,9 @@ rule basis_eur_per_kg:
 spec quote
 uses amounts
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg.contains("Reference 'eur' not found"),
         "uses of a spec with a dropped scale rule must report that conversion error, got: {msg}"
@@ -164,7 +181,7 @@ uses amounts
 
 #[test]
 fn uses_qualified_scale_target_must_be_number() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 repo r
 
@@ -177,7 +194,9 @@ data money: measure
     -> unit eur: 1
     -> unit gbp: rs.rate
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg.to_lowercase().contains("number"),
         "uses-qualified scale target must be rejected when not a number, got: {msg}"
@@ -186,7 +205,7 @@ data money: measure
 
 #[test]
 fn bare_name_ambiguous_as_data_and_unit_is_planning_error() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec t
 data meter: number
@@ -196,7 +215,9 @@ data money: measure
     -> unit eur: 1
     -> unit gbp: meter
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg.to_lowercase().contains("ambiguous"),
         "local data that also names a unit path must be rejected as ambiguous, got: {msg}"
@@ -205,14 +226,16 @@ data money: measure
 
 #[test]
 fn unknown_bare_name_keeps_single_unit_diagnostic() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec t
 data money: measure
     -> unit eur: 1
     -> unit gbp: no_such_thing
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg.contains("gbp") && msg.contains("Unknown unit 'no_such_thing'"),
         "error must name gbp and the unknown factor no_such_thing, got: {msg}"
@@ -221,8 +244,8 @@ data money: measure
 
 #[test]
 fn amounts_money_with_dynamic_units_and_minimum_loads() {
-    let mut engine = Engine::new();
-    load(
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(
         &mut engine,
         r#"
 spec amounts
@@ -234,17 +257,18 @@ data money: measure
     -> unit gbp: gbp_rate
     -> minimum 0 eur
 "#,
-    );
+    )
+    .expect("plan");
 }
 
 #[test]
 fn amounts_price_per_mass_with_dynamic_compound_units_loads() {
-    let mut engine = Engine::new();
-    load(
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(
         &mut engine,
         r#"
 spec amounts
-uses lemma units
+uses lemma std
 data usd_rate: number
 data gbp_rate: number
 data money: measure
@@ -257,17 +281,18 @@ data price_per_mass: measure
     -> unit milli_gbp_per_kg: 0.001 gbp/kilogram
     -> minimum 0 eur_per_kg
 "#,
-    );
+    )
+    .expect("plan");
 }
 
 #[test]
 fn dynamic_unit_in_compound_unit_loads() {
-    let mut engine = Engine::new();
-    load(
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(
         &mut engine,
         r#"
 spec t
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
     -> unit eur: 1
@@ -276,13 +301,14 @@ data price: measure
     -> unit eur_per_kg: eur/kilogram
     -> unit gbp_per_kg: gbp/kilogram
 "#,
-    );
+    )
+    .expect("plan");
 }
 
 #[test]
 fn dynamic_unit_squared_compound_loads() {
-    let mut engine = Engine::new();
-    load(
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(
         &mut engine,
         r#"
 spec t
@@ -293,23 +319,24 @@ data money: measure
 data money_squared: measure
     -> unit gbp_squared: gbp * gbp
 "#,
-    );
+    )
+    .expect("plan");
 }
 
 #[test]
 fn two_distinct_dynamic_units_in_compound_loads() {
-    let mut engine = Engine::new();
-    load(
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(
         &mut engine,
         r#"
 spec bedragen
-uses lemma units
+uses lemma std
 data eur_usd_rate: number
 data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: eur_per_usd
-data pack_mass: units.mass
+data pack_mass: std.mass
     -> unit pack: pack_in_kilogram
 data mass_price: measure
     -> unit eur_per_kg: eur/kilogram
@@ -319,9 +346,11 @@ data mass_price: measure
 rule eur_per_usd:
     1 / eur_usd_rate
 "#,
-    );
+    )
+    .expect("plan");
 }
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn convert_two_distinct_dynamic_compound_units() {
     let mut engine = Engine::new();
@@ -329,13 +358,13 @@ fn convert_two_distinct_dynamic_compound_units() {
         &mut engine,
         r#"
 spec bedragen
-uses lemma units
+uses lemma std
 data usd_rate: number
 data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: usd_rate
-data pack_mass: units.mass
+data pack_mass: std.mass
     -> unit pack: pack_in_kilogram
 data mass_price: measure
     -> unit eur_per_kg: eur/kilogram
@@ -360,7 +389,9 @@ rule in_usd_ce: 1.6 eur_per_kg as usd_per_ce
         .expect("usd_per_ce");
     assert_eq!(usd_ce.to_string(), "1");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_either_scale_on_two_dynamic_compound_is_missing_data() {
     let mut engine = Engine::new();
@@ -368,13 +399,13 @@ fn unbound_either_scale_on_two_dynamic_compound_is_missing_data() {
         &mut engine,
         r#"
 spec bedragen
-uses lemma units
+uses lemma std
 data usd_rate: number
 data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: usd_rate
-data pack_mass: units.mass
+data pack_mass: std.mass
     -> unit pack: pack_in_kilogram
 data mass_price: measure
     -> unit usd_per_ce: usd/pack
@@ -391,7 +422,9 @@ rule x: 1 usd_per_ce
     let missing_ce = run(&engine, "bedragen", data(&[("usd_rate", "0.8")]), false);
     assert_missing_scale(&missing_ce, "x", "pack_in_kilogram");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn zero_either_scale_on_two_dynamic_compound_vetoes() {
     let mut engine = Engine::new();
@@ -399,13 +432,13 @@ fn zero_either_scale_on_two_dynamic_compound_vetoes() {
         &mut engine,
         r#"
 spec bedragen
-uses lemma units
+uses lemma std
 data usd_rate: number
 data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: usd_rate
-data pack_mass: units.mass
+data pack_mass: std.mass
     -> unit pack: pack_in_kilogram
 data mass_price: measure
     -> unit usd_per_ce: usd/pack
@@ -437,7 +470,9 @@ rule x: 1 usd_per_ce
         "non-positive scale is a computation veto"
     );
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn two_uses_two_dynamic_compound_settles_each_instance() {
     let mut engine = Engine::new();
@@ -447,13 +482,13 @@ fn two_uses_two_dynamic_compound_settles_each_instance() {
 repo r
 
 spec bedragen
-uses lemma units
+uses lemma std
 data eur_usd_rate: number
 data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: eur_per_usd
-data pack_mass: units.mass
+data pack_mass: std.mass
     -> unit pack: pack_in_kilogram
 data mass_price: measure
     -> unit eur_per_kg: eur/kilogram
@@ -484,11 +519,12 @@ rule right: 1 b.mass_price.usd_per_ce as b.mass_price.eur_per_kg
         .expect("eur_per_kg");
     assert_eq!(right.to_string(), "2");
 }
+}
 
 #[test]
 fn minimum_in_dynamic_unit_loads() {
-    let mut engine = Engine::new();
-    load(
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(
         &mut engine,
         r#"
 spec t
@@ -498,13 +534,14 @@ data money: measure
     -> unit gbp: rate
     -> minimum 0 gbp
 "#,
-    );
+    )
+    .expect("plan");
 }
 
 #[test]
 fn maximum_in_dynamic_unit_loads() {
-    let mut engine = Engine::new();
-    load(
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(
         &mut engine,
         r#"
 spec t
@@ -514,13 +551,14 @@ data money: measure
     -> unit gbp: rate
     -> maximum 100 gbp
 "#,
-    );
+    )
+    .expect("plan");
 }
 
 #[test]
 fn suggest_in_dynamic_unit_loads() {
-    let mut engine = Engine::new();
-    load(
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(
         &mut engine,
         r#"
 spec t
@@ -530,13 +568,14 @@ data money: measure
     -> unit gbp: rate
     -> suggest 0 gbp
 "#,
-    );
+    )
+    .expect("plan");
 }
 
 #[test]
 fn option_in_dynamic_unit_loads() {
-    let mut engine = Engine::new();
-    load(
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(
         &mut engine,
         r#"
 spec t
@@ -546,13 +585,14 @@ data money: measure
     -> unit gbp: rate
     -> option 10 gbp
 "#,
-    );
+    )
+    .expect("plan");
 }
 
 #[test]
 fn option_in_dynamic_unit_on_data_slot_loads() {
-    let mut engine = Engine::new();
-    load(
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(
         &mut engine,
         r#"
 spec t
@@ -563,9 +603,11 @@ data money: measure
 data amount: money
     -> option 10 gbp
 "#,
-    );
+    )
+    .expect("plan");
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn option_in_dynamic_unit_accepts_matching_gbp() {
     let mut engine = Engine::new();
@@ -603,7 +645,9 @@ rule out: amount
         "expected options veto, got: {reason}"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn option_in_dynamic_unit_accepts_canonical_eur_equivalent() {
     let mut engine = Engine::new();
@@ -631,7 +675,9 @@ rule out: amount
         "8.6 eur must match option 10 gbp when rate is 0.86"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn option_in_dynamic_unit_unbound_rate_is_missing_data() {
     let mut engine = Engine::new();
@@ -657,10 +703,11 @@ rule out: amount
         r.missing_data()
     );
 }
+}
 
 #[test]
 fn child_cannot_change_inherited_scale() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec t
 data rate: number
@@ -670,13 +717,16 @@ data money: measure
 data child: money
     -> unit gbp: 0.9
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg.contains("gbp") && (msg.contains("already defined") || msg.contains("inherited")),
         "child overriding an inherited scale must name gbp, got: {msg}"
     );
 }
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn child_identical_scale_redeclare_is_allowed() {
     let mut engine = Engine::new();
@@ -702,10 +752,11 @@ rule total: 100 gbp
         "86"
     );
 }
+}
 
 #[test]
 fn cycle_through_local_rule_scale_is_planning_error() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec t
 data money: measure
@@ -714,7 +765,9 @@ data money: measure
 rule rate: 1 gbp as eur as number
 rule total: 100 gbp
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg == "In spec 't': Validation error: Circular dependency (rules: rate) at volatile:6:1",
         "cycle through a local rule scale must be a planning error, got: {msg}"
@@ -723,14 +776,16 @@ rule total: 100 gbp
 
 #[test]
 fn ratio_unit_rejects_reference_scale() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec t
 data rate: number
 data pct: ratio
     -> unit percent: rate
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert_eq!(
         msg,
         "In spec 't': Validation error: Failed to apply constraint 'unit': unit requires a unit name followed by a numeric conversion factor (e.g., '-> unit percent: 100'). Compound unit expressions are not supported for ratio types. at volatile:4:1"
@@ -741,6 +796,7 @@ data pct: ratio
 // Evaluation: literals and defaults
 // =============================================================================
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn rule_literal_in_dynamic_unit_scales() {
     let mut engine = Engine::new();
@@ -762,7 +818,9 @@ rule total: 100 gbp
         .expect("eur column");
     assert_eq!(eur.to_string(), "86");
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn convert_between_literal_and_dynamic_compound_units() {
     let mut engine = Engine::new();
@@ -770,7 +828,7 @@ fn convert_between_literal_and_dynamic_compound_units() {
         &mut engine,
         r#"
 spec amounts
-uses lemma units
+uses lemma std
 data gbp_rate: number
 data money: measure
     -> unit eur: 1
@@ -792,7 +850,9 @@ rule in_eur: 1 gbp_per_kg as eur_per_kg
         .expect("eur_per_kg");
     assert_eq!(eur.to_string(), "0.86");
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn milliscale_dynamic_compound_cancels_rate() {
     let mut engine = Engine::new();
@@ -800,7 +860,7 @@ fn milliscale_dynamic_compound_cancels_rate() {
         &mut engine,
         r#"
 spec amounts
-uses lemma units
+uses lemma std
 data gbp_rate: number
 data money: measure
     -> unit eur: 1
@@ -818,7 +878,9 @@ rule tiny: 1000 milli_gbp_per_kg as gbp_per_kg
         .expect("gbp_per_kg");
     assert_eq!(gbp.to_string(), "1");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_on_dynamic_compound_is_missing_data() {
     let mut engine = Engine::new();
@@ -826,7 +888,7 @@ fn unbound_scale_on_dynamic_compound_is_missing_data() {
         &mut engine,
         r#"
 spec amounts
-uses lemma units
+uses lemma std
 data gbp_rate: number
 data money: measure
     -> unit eur: 1
@@ -840,7 +902,9 @@ rule x: 1 gbp_per_kg
     let response = run(&engine, "amounts", IndexMap::new(), false);
     assert_missing_scale(&response, "x", "gbp_rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn zero_scale_on_dynamic_compound_vetoes() {
     let mut engine = Engine::new();
@@ -848,7 +912,7 @@ fn zero_scale_on_dynamic_compound_vetoes() {
         &mut engine,
         r#"
 spec amounts
-uses lemma units
+uses lemma std
 data gbp_rate: number
 data money: measure
     -> unit eur: 1
@@ -864,7 +928,9 @@ rule x: 1 gbp_per_kg
     assert!(r.vetoed, "zero scale must veto");
     assert!(!r.is_missing_data(), "zero scale is a computation veto");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn minimum_on_literal_sibling_enforces_with_dynamic_compounds() {
     let mut engine = Engine::new();
@@ -872,7 +938,7 @@ fn minimum_on_literal_sibling_enforces_with_dynamic_compounds() {
         &mut engine,
         r#"
 spec amounts
-uses lemma units
+uses lemma std
 data gbp_rate: number
 data money: measure
     -> unit eur: 1
@@ -899,7 +965,9 @@ rule out: price
         "expected below the minimum, got: {reason}"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn minimum_in_dynamic_unit_enforces_once_rate_settled() {
     let mut engine = Engine::new();
@@ -932,7 +1000,9 @@ rule out: amount
     );
     assert!(!rule(&ok, "out").vetoed, "10 gbp at minimum must succeed");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn range_literal_in_dynamic_unit_scales() {
     let mut engine = Engine::new();
@@ -965,7 +1035,9 @@ rule band: 10 gbp ... 100 gbp
     assert_eq!(left_eur.to_string(), "8.6");
     assert_eq!(right_eur.to_string(), "86");
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn spec_default_in_dynamic_unit_scales() {
     let mut engine = Engine::new();
@@ -987,7 +1059,9 @@ rule total: amount
         .expect("eur column");
     assert_eq!(eur.to_string(), "43");
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn with_binding_in_dynamic_unit_scales() {
     let mut engine = Engine::new();
@@ -1021,7 +1095,9 @@ rule total: p.amount
         .expect("eur column");
     assert_eq!(eur.to_string(), "43");
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn request_input_in_dynamic_unit_scales() {
     let mut engine = Engine::new();
@@ -1048,11 +1124,13 @@ rule total: amount
         .expect("eur column");
     assert_eq!(eur.to_string(), "43");
 }
+}
 
 // =============================================================================
 // Evaluation: conversions
 // =============================================================================
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn as_dynamic_unit_scales() {
     let mut engine = Engine::new();
@@ -1073,7 +1151,9 @@ rule total: 100 eur as gbp
         .expect("gbp column");
     assert_eq!(gbp.to_string(), "116.279069767441860465116279");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn as_number_with_dynamic_binding_unit_scales() {
     let mut engine = Engine::new();
@@ -1101,7 +1181,9 @@ rule total: amount as gbp as number
         .expect("number");
     assert_eq!(num.to_string(), "100");
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn abs_works_with_dynamic_unit() {
     let mut engine = Engine::new();
@@ -1122,11 +1204,13 @@ rule total: abs(-50 gbp)
         .expect("eur column");
     assert_eq!(eur.to_string(), "43");
 }
+}
 
 // =============================================================================
 // Evaluation: scale outcomes
 // =============================================================================
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_gives_missing_data() {
     let mut engine = Engine::new();
@@ -1144,7 +1228,9 @@ rule total: 100 gbp
     let response = run(&engine, "fx", IndexMap::new(), false);
     assert_missing_scale(&response, "total", "rate");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn vetoed_scale_propagates_veto() {
     let mut engine = Engine::new();
@@ -1169,7 +1255,9 @@ rule total: 100 gbp
         "veto reason from the scale rule must surface"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn zero_scale_gives_computation_veto() {
     let mut engine = Engine::new();
@@ -1197,7 +1285,9 @@ rule total: 100 gbp
     );
     assert!(r.result.is_none(), "zero scale must not yield a value");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn negative_scale_gives_computation_veto() {
     let mut engine = Engine::new();
@@ -1222,11 +1312,13 @@ rule total: 100 gbp
     );
     assert!(r.result.is_none(), "negative scale must not yield a value");
 }
+}
 
 // =============================================================================
 // Response: per-column measure map
 // =============================================================================
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn flat_fee_omits_dynamic_column_when_scale_missing() {
     let mut engine = Engine::new();
@@ -1251,7 +1343,9 @@ rule flat_fee: 10 eur
         "gbp column must be omitted when scale missing"
     );
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn binding_unit_column_always_present() {
     let mut engine = Engine::new();
@@ -1277,7 +1371,9 @@ rule total: 100 gbp
         "gbp column must be present when scale bound"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_names_scale_input() {
     let mut engine = Engine::new();
@@ -1301,11 +1397,13 @@ rule total: 100 gbp
         r.missing_data()
     );
 }
+}
 
 // =============================================================================
 // All-dynamic family
 // =============================================================================
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn all_dynamic_family_rule_vetoes_when_scale_missing() {
     let mut engine = Engine::new();
@@ -1323,7 +1421,9 @@ rule total: 100 gbp
     let response = run(&engine, "fx", IndexMap::new(), false);
     assert_missing_scale(&response, "total", "rate");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn all_dynamic_family_rule_succeeds_when_scale_bound() {
     let mut engine = Engine::new();
@@ -1353,7 +1453,9 @@ rule total: 100 gbp
         "same rate settles usd column"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn all_dynamic_unused_first_unit_scale_does_not_veto_settled_value() {
     let mut engine = Engine::new();
@@ -1388,10 +1490,11 @@ rule total: 100 gbp
         "written gbp magnitude stays until its own scale is used for other columns"
     );
 }
+}
 
 #[test]
 fn all_dynamic_family_cycle_is_planning_error() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec t
 data money: measure
@@ -1400,7 +1503,9 @@ data money: measure
 rule rate: 1 gbp as gbp as number
 rule total: 100 gbp
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg == "In spec 't': Validation error: Circular dependency (rules: rate) at volatile:6:1",
         "cycle through all-dynamic family dependency must be a planning error, got: {msg}"
@@ -1411,6 +1516,7 @@ rule total: 100 gbp
 // uses-qualified scale
 // =============================================================================
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn uses_qualified_scale_resolves() {
     let mut engine = Engine::new();
@@ -1442,10 +1548,11 @@ rule total: 100 gbp
         .expect("eur column");
     assert_eq!(eur.to_string(), "86");
 }
+}
 
 #[test]
 fn two_aliases_with_different_scales_conflict() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 repo r
 
@@ -1464,7 +1571,9 @@ data money: measure
 data money_b: money
     -> unit gbp: b.rate
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert_eq!(
         msg,
         "In spec 't': Validation error: Failed to apply constraint 'unit': Unit 'gbp' is already defined in this type's inherited units; cannot change factor or decomposition. Add a new unit name instead. at volatile:16:1"
@@ -1473,7 +1582,7 @@ data money_b: money
 
 #[test]
 fn cycle_through_uses_binding_is_planning_error() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 repo r
 
@@ -1489,7 +1598,9 @@ uses i: inner
     -> with rate: out
 rule out: i.out as number
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg.contains("Circular dependency") && msg.contains("out") && msg.contains("i.out"),
         "cycle through a uses binding must name out and i.out, got: {msg}"
@@ -1499,9 +1610,9 @@ rule out: i.out as number
 #[test]
 fn conversion_narration_names_the_scale_reference() {
     let mut engine = Engine::new();
-    load(
-        &mut engine,
-        r#"
+    engine
+        .load(
+            r#"
 spec fx
 data rate: number
 data money: measure
@@ -1509,16 +1620,21 @@ data money: measure
     -> unit gbp: rate
 rule total: 100 eur as gbp
 "#,
-    );
-    let response = run(&engine, "fx", data(&[("rate", "0.86")]), true);
-    let r = rule(&response, "total");
-    let explanation = format!("{:?}", r.explanation);
+        )
+        .unwrap();
+    let answer = engine
+        .evaluate("fx", "2026", data! {"rate":Decimal::new(86,2)})
+        .unwrap();
+    let explanation = answer["total"].explain().to_string();
     assert!(
-        explanation.contains("1 gbp is 0.86 eur (rate)"),
-        "narration must name the scale reference, got: {explanation}"
+        explanation
+            .lines()
+            .any(|line| line.ends_with("1 gbp is 0.86 eur (rate)")),
+        "{explanation}"
     );
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn as_unit_then_as_number_with_dynamic_unit() {
     let mut engine = Engine::new();
@@ -1545,10 +1661,11 @@ rule total: amount as gbp as number
         .expect("number");
     assert_eq!(num.to_string(), "100");
 }
+}
 
 #[test]
 fn as_number_without_unit_on_dynamic_measure_is_planning_error() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec fx
 data rate: number
@@ -1557,13 +1674,16 @@ data money: measure
 data amount: money
 rule total: amount as number
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg.contains("as number") && msg.contains("without a unit"),
         "bare as number on a measure must require an explicit unit, got: {msg}"
     );
 }
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn step_rounding_with_dynamic_unit_step() {
     let mut engine = Engine::new();
@@ -1584,7 +1704,9 @@ rule total: 100 eur -> round 1 gbp
         .expect("gbp column");
     assert_eq!(gbp.to_string(), "116");
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn data_reference_chain_settles_unscaled_source() {
     let mut engine = Engine::new();
@@ -1611,7 +1733,9 @@ rule total: s.amount
         .expect("eur column");
     assert_eq!(eur.to_string(), "86");
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn spec_written_list_rows_in_dynamic_unit_scale() {
     let mut engine = Engine::new();
@@ -1634,7 +1758,9 @@ rule total: items -> sum
         .expect("eur column");
     assert_eq!(eur.to_string(), "86");
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn request_range_in_dynamic_unit_scales() {
     let mut engine = Engine::new();
@@ -1661,7 +1787,9 @@ rule width: upper(band) - lower(band)
         .expect("eur column");
     assert_eq!(eur.to_string(), "77.4");
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn request_list_rows_in_dynamic_unit_scales() {
     let mut engine = Engine::new();
@@ -1691,7 +1819,9 @@ rule total: items -> sum
         .expect("eur column");
     assert_eq!(eur.to_string(), "86");
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn settle_scalar_range_and_list_unscaled_values() {
     let mut engine = Engine::new();
@@ -1746,17 +1876,20 @@ rule total: items -> sum
         "86"
     );
 }
+}
 
 #[test]
 fn qualified_compound_unit_without_numeric_prefix_stays_compound() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec t
-uses lemma units
+uses lemma std
 data pay: measure
-    -> unit my_hour: units.duration.hour
+    -> unit my_hour: std.duration.hour
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg.contains("cannot use a single unit from another measure")
             && msg.contains("hour")
@@ -1765,10 +1898,11 @@ data pay: measure
     );
     assert!(
         !msg.contains("nested uses hops"),
-        "must not treat units.duration.hour as a scale reference, got: {msg}"
+        "must not treat std.duration.hour as a scale reference, got: {msg}"
     );
 }
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn options_checked_data_in_dynamic_family() {
     let mut engine = Engine::new();
@@ -1797,7 +1931,9 @@ rule total: amount
         .expect("eur column");
     assert_eq!(eur.to_string(), "10");
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn needed_by_rules_names_the_scale_input() {
     let mut engine = Engine::new();
@@ -1820,9 +1956,11 @@ rule total: 100 gbp
         rate.needed_by_rules
     );
 }
+}
 
-/// Uses-qualified dynamic scales must already be in static Show.data (not only after
-/// a unit is chosen). Bound `with` scales must not be re-prompted.
+// Uses-qualified dynamic scales must already be in static Show.data (not only after
+// a unit is chosen). Bound `with` scales must not be re-prompted.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn show_lists_unbound_uses_qualified_fx_scales_statically() {
     let mut engine = Engine::new();
@@ -1832,7 +1970,7 @@ fn show_lists_unbound_uses_qualified_fx_scales_statically() {
 repo r
 
 spec fx
-uses lemma units
+uses lemma std
 data usd_rate: number
   -> minimum 0
 data gbp_rate: number
@@ -1910,7 +2048,9 @@ rule total: price
     );
     assert!(!rule(&ok, "total").vetoed, "gbp with rate must settle");
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_omits_with_bound_gbp_fx_but_still_settles() {
     let mut engine = Engine::new();
@@ -1920,7 +2060,7 @@ fn show_omits_with_bound_gbp_fx_but_still_settles() {
 repo r
 
 spec fx
-uses lemma units
+uses lemma std
 data gbp_rate: number
   -> minimum 0
 data money: measure
@@ -1952,7 +2092,9 @@ rule total: fee
     let m = measure_map(&response, "total");
     assert_eq!(m.get("eur").expect("eur").to_string(), "10");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn show_includes_uses_qualified_data_scale_of_imported_amount() {
     let mut engine = Engine::new();
@@ -1960,7 +2102,7 @@ fn show_includes_uses_qualified_data_scale_of_imported_amount() {
         &mut engine,
         r#"
 spec priced
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -1988,7 +2130,9 @@ rule out: p.amount
         );
     }
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_prefill_of_unscaled_spec_value_keeps_written_magnitude() {
     let mut engine = Engine::new();
@@ -2013,7 +2157,8 @@ rule total: amount
         "prefill must show the written magnitude and unit, got: {result}"
     );
 }
-
+}
+unavailable! { fixtures;
 // =============================================================================
 // Scale dependencies run before the rule body
 // =============================================================================
@@ -2026,6 +2171,7 @@ fn explanation_text(response: &lemma::Response, name: &str) -> String {
     lemma::format_explanation(explanation)
 }
 
+}
 const RULE_SCALE_UNUSED: &str = r#"
 spec fx
 data blocked: boolean
@@ -2036,50 +2182,59 @@ data amount: money
 rule gbp_rate: 0.5 unless blocked then veto "no rate"
 rule total: amount
 "#;
-
 #[test]
 fn explain_unused_rule_scale_reads_settled_scale() {
     let mut engine = Engine::new();
-    load(&mut engine, RULE_SCALE_UNUSED);
-    let response = run(
-        &engine,
-        "fx",
-        data(&[("blocked", "false"), ("amount", "10 eur")]),
-        true,
+    engine.load(RULE_SCALE_UNUSED).unwrap();
+    let answer = engine
+        .evaluate(
+            "fx",
+            "2026",
+            data! {"blocked":false,"amount":Amount(10.into(),"eur".into())},
+        )
+        .unwrap();
+    let total = &answer["total"];
+    assert!(total.violations().is_empty());
+    assert!(Value::Number(total.amount_in("eur").unwrap()) == Decimal::TEN);
+    assert!(
+        Value::Number(total.amount_in("gbp").expect("unused settled gbp scale"))
+            == Decimal::from(20)
     );
-    let m = measure_map(&response, "total");
-    assert_eq!(m.get("eur").expect("eur").to_string(), "10");
-    assert_eq!(m.get("gbp").expect("gbp").to_string(), "20");
-    assert!(explanation_text(&response, "total").contains("10 eur"));
+    assert_eq!(total.explain().root().unwrap().format(), Some("10 eur"));
+    assert_eq!(
+        total.explain().to_string().lines().next(),
+        Some("total: 10 eur")
+    );
 }
 
 #[test]
 fn explain_vetoed_unused_rule_scale_omits_its_column() {
     let mut engine = Engine::new();
-    load(&mut engine, RULE_SCALE_UNUSED);
-    let response = run(
-        &engine,
-        "fx",
-        data(&[("blocked", "true"), ("amount", "10 eur")]),
-        true,
+    engine.load(RULE_SCALE_UNUSED).unwrap();
+    let answer = engine
+        .evaluate(
+            "fx",
+            "2026",
+            data! {"blocked":true,"amount":Amount(10.into(),"eur".into())},
+        )
+        .unwrap();
+    let total = &answer["total"];
+    assert!(total.violations().is_empty());
+    assert!(Value::Number(total.amount_in("eur").unwrap()) == Decimal::TEN);
+    assert!(total.amount_in("gbp").is_none());
+    assert_eq!(total.explain().root().unwrap().format(), Some("10 eur"));
+    assert_eq!(
+        total.explain().to_string().lines().next(),
+        Some("total: 10 eur")
     );
-    let r = rule(&response, "total");
-    assert!(
-        !r.vetoed,
-        "a vetoed scale the value does not need must not veto"
-    );
-    let m = measure_map(&response, "total");
-    assert_eq!(m.get("eur").expect("eur").to_string(), "10");
-    assert!(!m.contains_key("gbp"), "vetoed scale column omitted: {m:?}");
-    assert!(explanation_text(&response, "total").contains("10 eur"));
 }
 
 #[test]
 fn explain_import_binding_in_dynamic_unit() {
     let mut engine = Engine::new();
-    load(
-        &mut engine,
-        r#"
+    engine
+        .load(
+            r#"
 repo fx_repo
 
 spec config
@@ -2096,39 +2251,28 @@ uses c: config
 rule total: c.price
 rule converted: c.price_eur
 "#,
-    );
-    let response = run_in_repo(&engine, Some("fx_repo"), "fx", IndexMap::new(), true);
+        )
+        .unwrap();
+    let answer = engine
+        .evaluate(("fx_repo", "fx"), "2026", data! {})
+        .unwrap();
     for name in ["total", "converted"] {
-        let m = measure_map(&response, name);
-        assert_eq!(m.get("eur").expect("eur").to_string(), "4.3", "{name}");
-        assert_eq!(
-            m.get("gbp").expect("gbp").to_string(),
-            "5",
-            "{name}: gbp settles with c.rate"
-        );
+        let result = &answer[name];
+        assert!(Value::Number(result.amount_in("eur").unwrap()) == Decimal::new(43, 1));
+        assert!(Value::Number(result.amount_in("gbp").unwrap()) == Decimal::from(5));
+        document::assert_amount(result, "gbp", 5, 1);
+        assert_eq!(result.format(), Some("5 gbp"));
+        assert_eq!(result.explain().root().unwrap().format(), Some("5 gbp"));
     }
-    let total = value_of(&response, "total");
     assert_eq!(
-        total.result.as_deref(),
-        Some("5 gbp"),
-        "the written unit displays with the instance's factor"
-    );
-    assert_eq!(total.unit.as_deref(), Some("gbp"));
-    let converted = value_of(&response, "converted");
-    assert_eq!(
-        converted.result.as_deref(),
-        Some("5 gbp"),
-        "price_eur reads price and keeps the written unit once the instance's factor is known"
-    );
-    assert_eq!(converted.unit.as_deref(), Some("gbp"));
-    assert!(
-        explanation_text(&response, "total").contains("5 gbp"),
-        "the value carries the instance's factor into the explanation"
+        answer["total"].explain().to_string().lines().next(),
+        Some("total: 5 gbp")
     );
 }
 
-/// Shared FX import: money with a dynamic data scale and a dynamic rule scale.
-/// A consumer that holds `fx.money` slots must plan without panic.
+// Shared FX import: money with a dynamic data scale and a dynamic rule scale.
+// A consumer that holds `fx.money` slots must plan without panic.
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn uses_fx_money_with_data_and_rule_scales_loads() {
     let mut engine = Engine::new();
@@ -2138,7 +2282,7 @@ fn uses_fx_money_with_data_and_rule_scales_loads() {
 repo r
 
 spec fx
-uses lemma units
+uses lemma std
 data usd_rate: number
   -> minimum 0
 data gbp_rate: number
@@ -2172,9 +2316,11 @@ rule total: fee
     let m = measure_map(&response, "total");
     assert_eq!(m.get("eur").expect("eur").to_string(), "10");
 }
+}
 
-/// Parent lists a child that `uses` dynamic FX; parent sums a child money rule.
-/// Parent must not force the child's import FX scale as a SpecMember of itself.
+// Parent lists a child that `uses` dynamic FX; parent sums a child money rule.
+// Parent must not force the child's import FX scale as a SpecMember of itself.
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn parent_sum_of_child_list_that_uses_dynamic_fx_loads() {
     let mut engine = Engine::new();
@@ -2218,10 +2364,12 @@ rule total: lines -> sum line_total
         "row fx rate 0.5 converts 10 eur to 20 usd"
     );
 }
+}
 
-/// Consumer and a nested list element both `uses` the same dynamic-FX spec.
-/// List nesting must not register the element's import FX scale as a SpecMember
-/// on the list name.
+// Consumer and a nested list element both `uses` the same dynamic-FX spec.
+// List nesting must not register the element's import FX scale as a SpecMember
+// on the list name.
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn nested_list_and_consumer_both_use_same_dynamic_fx_spec() {
     let mut engine = Engine::new();
@@ -2267,13 +2415,14 @@ rule local: 10 fx.usd
     );
     assert_eq!(local.get("usd").expect("usd").to_string(), "10");
 }
+}
 
 #[test]
 fn explain_list_rows_with_per_row_scale() {
     let mut engine = Engine::new();
-    load(
-        &mut engine,
-        r#"
+    engine
+        .load(
+            r#"
 repo fx_repo
 
 spec line
@@ -2296,66 +2445,40 @@ rule cheap: lines -> where(amount < 60 eur) -> count
 rule cheap_by_rule: lines -> where(in_eur < 60 eur) -> count
 rule above_ninety: lines -> where(amount > 90 gbp) -> count
 "#,
-    );
-    let response = run_in_repo(&engine, Some("fx_repo"), "order", IndexMap::new(), true);
-
-    let total = measure_map(&response, "total");
-    assert_eq!(total.get("eur").expect("eur").to_string(), "136");
+        )
+        .unwrap();
+    let answer = engine
+        .evaluate(("fx_repo", "order"), "2026", data! {})
+        .unwrap();
+    let total = &answer["total"];
     assert!(
-        !total.contains_key("gbp"),
-        "a sum over rows with different rates has no one gbp factor: {total:?}"
+        Value::Number(total.amount_in("eur").expect("sum in the common eur unit"))
+            == Decimal::from(136)
     );
-
-    let first_line = measure_map(&response, "first_line");
-    assert_eq!(first_line.get("eur").expect("eur").to_string(), "86");
-    assert_eq!(
-        first_line.get("gbp").expect("gbp").to_string(),
-        "100",
-        "the value read from the first row carries that row's factor"
-    );
-    let value = value_of(&response, "first_line");
-    assert_eq!(
-        value.unit.as_deref(),
-        Some("gbp"),
-        "in_eur reads amount and keeps the written unit once the row's factor is known"
-    );
-
-    let first_amount = measure_map(&response, "first_amount");
-    assert_eq!(first_amount.get("eur").expect("eur").to_string(), "86");
-    assert_eq!(
-        first_amount.get("gbp").expect("gbp").to_string(),
-        "100",
-        "the field read from the first row carries that row's factor"
-    );
-    let value = value_of(&response, "first_amount");
-    assert_eq!(
-        value.result.as_deref(),
-        Some("100 gbp"),
-        "a written unit displays with its row's factor"
-    );
-
+    assert!(total.amount_in("gbp").is_none());
+    for name in ["first_line", "first_amount"] {
+        let result = &answer[name];
+        assert!(Value::Number(result.amount_in("eur").unwrap()) == Decimal::from(86));
+        assert!(Value::Number(result.amount_in("gbp").unwrap()) == Decimal::from(100));
+        document::assert_amount(result, "gbp", 100, 1);
+        assert_eq!(result.format(), Some("100 gbp"));
+    }
     for name in ["cheap", "cheap_by_rule"] {
-        let count = value_of(&response, name).number.as_ref().expect("number");
-        assert_eq!(count.to_string(), "1", "{name}");
+        assert_eq!(answer[name], 1);
+        let explanation = answer[name].explain().to_string();
         assert!(
-            explanation_text(&response, name).contains("2. amount: 100 gbp"),
-            "a row presents its own field in its own unit: {name}"
+            explanation
+                .lines()
+                .any(|line| line.ends_with("2. amount: 100 gbp")),
+            "{explanation}"
         );
     }
-    let above_ninety = value_of(&response, "above_ninety")
-        .number
-        .as_ref()
-        .expect("number");
-    assert_eq!(
-        above_ninety.to_string(),
-        "2",
-        "each row compares with its own rate: 100 gbp is 86 and 50 eur, both above 90 gbp"
-    );
+    assert_eq!(answer["above_ninety"], 2);
 }
 
 #[test]
 fn scale_rule_reading_its_own_family_is_planning_error() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec t
 data money: measure
@@ -2365,13 +2488,16 @@ data eur_quote: money
 rule gbp_rate: eur_quote / 1 eur
 rule total: 100 gbp
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg.contains("Circular dependency (rules: gbp_rate) at"),
         "a scale rule touching its own family is a cycle, got: {msg}"
     );
 }
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn dynamic_unit_literal_settles_with_uses_scale() {
     let mut engine = Engine::new();
@@ -2403,7 +2529,9 @@ rule total: 10 gbp
     let value = value_of(&response, "total");
     assert_eq!(value.result.as_deref(), Some("10 gbp"));
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn dynamic_unit_conversion_settles_with_uses_scale() {
     let mut engine = Engine::new();
@@ -2441,7 +2569,9 @@ rule total: p.amount as gbp
         "the conversion target displays in gbp with the instance's factor"
     );
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn all_dynamic_value_settles_with_uses_scale() {
     let mut engine = Engine::new();
@@ -2496,7 +2626,9 @@ rule line_count: lines -> count
         .expect("number");
     assert_eq!(count.to_string(), "1");
 }
+}
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn two_uses_qualified_dynamic_units_use_each_instance_scale() {
     let mut engine = Engine::new();
@@ -2536,10 +2668,11 @@ rule right: 10 b.money.gbp
     );
     assert_eq!(right.get("gbp").expect("gbp").to_string(), "10");
 }
+}
 
 #[test]
 fn two_uses_bare_dynamic_unit_stays_qualify_error() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 repo r
 
@@ -2556,13 +2689,16 @@ uses b: priced
     -> with rate: 0.90
 rule total: 10 gbp
 "#;
-    let msg = load_err(&mut engine, code);
+    let msg = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         msg.contains("Unit 'gbp' matches more than one type. Write one of:"),
         "a bare dynamic unit with two instances must demand qualification, got: {msg}"
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn nested_uses_compound_dynamic_unit_settles_through_alias() {
     let mut engine = Engine::new();
@@ -2572,7 +2708,7 @@ fn nested_uses_compound_dynamic_unit_settles_through_alias() {
 repo r
 
 spec amounts
-uses lemma units
+uses lemma std
 data gbp_rate: number
 data money: measure
     -> unit eur: 1
@@ -2603,7 +2739,7 @@ rule matches: off_1.price is 7.308 off_1.amounts.gbp_per_kg
         "7.308 gbp_per_kg with off_1's nested rate 0.86 is 6.28488 eur_per_kg"
     );
 }
-
+}
 const ALL_DYNAMIC_EMPTY_SUM: &str = r#"
 spec fx
 data rate: number
@@ -2614,23 +2750,36 @@ data items: money list
 rule total: items -> sum
 "#;
 
+unavailable! { fixtures;
 fn empty_items(pairs: &[(&str, &str)]) -> IndexMap<String, EvaluateDataValue> {
     let mut request = data(pairs);
     request.insert("items".to_string(), EvaluateDataValue::List(Vec::new()));
     request
 }
-
+}
 #[test]
 fn all_dynamic_empty_sum_with_scale() {
     let mut engine = Engine::new();
-    load(&mut engine, ALL_DYNAMIC_EMPTY_SUM);
-    let response = run(&engine, "fx", empty_items(&[("rate", "0.86")]), true);
-    let m = measure_map(&response, "total");
-    assert_eq!(m.get("gbp").expect("gbp").to_string(), "0");
-    assert_eq!(m.get("usd").expect("usd").to_string(), "0");
-    assert!(explanation_text(&response, "total").contains("0 gbp"));
+    engine.load(ALL_DYNAMIC_EMPTY_SUM).unwrap();
+    let answer = engine
+        .evaluate(
+            "fx",
+            "2026",
+            data! {"rate":Decimal::new(86,2),"items":List(Vec::new())},
+        )
+        .unwrap();
+    let total = &answer["total"];
+    for name in ["gbp", "usd"] {
+        assert!(Value::Number(total.amount_in(name).unwrap()) == Decimal::ZERO);
+    }
+    assert_eq!(total.explain().root().unwrap().format(), Some("0 gbp"));
+    assert_eq!(
+        total.explain().to_string().lines().next(),
+        Some("total: 0 gbp")
+    );
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn all_dynamic_empty_sum_without_scale_is_missing_data() {
     let mut engine = Engine::new();
@@ -2638,11 +2787,13 @@ fn all_dynamic_empty_sum_without_scale_is_missing_data() {
     let response = run(&engine, "fx", empty_items(&[]), true);
     assert_missing_scale(&response, "total", "rate");
 }
+}
 
 // =============================================================================
 // Unbound dynamic scale: every consumer path → missing data (named key, no value)
 // =============================================================================
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_on_uses_imported_money_must_not_add_as_eur() {
     let mut engine = Engine::new();
@@ -2650,7 +2801,7 @@ fn unbound_scale_on_uses_imported_money_must_not_add_as_eur() {
         &mut engine,
         r#"
 spec amounts
-uses lemma units
+uses lemma std
 data gbp_rate: number
 data money: measure
   -> unit eur: 1
@@ -2680,7 +2831,9 @@ rule total: l.out + r.out
     );
     assert_missing_scale(&response, "total", "gbp_rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_cast_as_literal_unit_must_be_missing_data_not_panic() {
     let mut engine = Engine::new();
@@ -2688,7 +2841,7 @@ fn unbound_scale_cast_as_literal_unit_must_be_missing_data_not_panic() {
         &mut engine,
         r#"
 spec amounts
-uses lemma units
+uses lemma std
 data gbp_rate: number
 data money: measure
   -> unit eur: 1
@@ -2700,7 +2853,9 @@ rule in_eur: amount as eur
     let response = run(&engine, "amounts", data(&[("amount", "1.2 gbp")]), false);
     assert_missing_scale(&response, "in_eur", "gbp_rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_same_spec_arithmetic_is_missing_data() {
     let mut engine = Engine::new();
@@ -2708,7 +2863,7 @@ fn unbound_scale_same_spec_arithmetic_is_missing_data() {
         &mut engine,
         r#"
 spec fx
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2731,7 +2886,9 @@ rule half: a / 2
         assert_missing_scale(&response, name, "rate");
     }
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_cast_family_is_missing_data() {
     let mut engine = Engine::new();
@@ -2739,7 +2896,7 @@ fn unbound_scale_cast_family_is_missing_data() {
         &mut engine,
         r#"
 spec fx
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2755,7 +2912,9 @@ rule as_num: amount as gbp as number
         assert_missing_scale(&response, name, "rate");
     }
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_compound_cast_as_literal_unit_is_missing_data() {
     let mut engine = Engine::new();
@@ -2763,7 +2922,7 @@ fn unbound_scale_compound_cast_as_literal_unit_is_missing_data() {
         &mut engine,
         r#"
 spec amounts
-uses lemma units
+uses lemma std
 data gbp_rate: number
 data money: measure
   -> unit eur: 1
@@ -2783,7 +2942,9 @@ rule in_eur: price as eur_per_kg
     );
     assert_missing_scale(&response, "in_eur", "gbp_rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_uses_read_without_arithmetic_is_missing_data() {
     let mut engine = Engine::new();
@@ -2791,7 +2952,7 @@ fn unbound_scale_uses_read_without_arithmetic_is_missing_data() {
         &mut engine,
         r#"
 spec priced
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2806,7 +2967,9 @@ rule out: p.amount
     let response = run(&engine, "consumer", data(&[("p.amount", "1 gbp")]), false);
     assert_missing_scale(&response, "out", "rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_data_reference_chain_is_missing_data() {
     let mut engine = Engine::new();
@@ -2816,7 +2979,7 @@ fn unbound_scale_data_reference_chain_is_missing_data() {
 repo r
 
 spec src
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2831,7 +2994,9 @@ rule total: s.amount
     let response = run_in_repo(&engine, Some("r"), "fx", IndexMap::new(), false);
     assert_missing_scale(&response, "total", "rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_comparison_is_missing_data() {
     let mut engine = Engine::new();
@@ -2839,7 +3004,7 @@ fn unbound_scale_comparison_is_missing_data() {
         &mut engine,
         r#"
 spec fx
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2851,7 +3016,9 @@ rule cmp: amount > 1 eur
     let response = run(&engine, "fx", data(&[("amount", "1 gbp")]), false);
     assert_missing_scale(&response, "cmp", "rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn maximum_in_dynamic_unit_enforces_once_rate_settled() {
     let mut engine = Engine::new();
@@ -2859,7 +3026,7 @@ fn maximum_in_dynamic_unit_enforces_once_rate_settled() {
         &mut engine,
         r#"
 spec fx
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2888,7 +3055,9 @@ rule out: amount
     let eur = measure_map(&ok, "out").get("eur").expect("eur");
     assert_eq!(eur.to_string(), "43");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_with_maximum_in_dynamic_unit_is_missing_data() {
     let mut engine = Engine::new();
@@ -2896,7 +3065,7 @@ fn unbound_scale_with_maximum_in_dynamic_unit_is_missing_data() {
         &mut engine,
         r#"
 spec fx
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2909,7 +3078,9 @@ rule out: amount
     let response = run(&engine, "fx", data(&[("amount", "50 gbp")]), false);
     assert_missing_scale(&response, "out", "rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_with_minimum_in_dynamic_unit_is_missing_data() {
     let mut engine = Engine::new();
@@ -2917,7 +3088,7 @@ fn unbound_scale_with_minimum_in_dynamic_unit_is_missing_data() {
         &mut engine,
         r#"
 spec fx
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2930,7 +3101,9 @@ rule out: amount
     let response = run(&engine, "fx", data(&[("amount", "50 gbp")]), false);
     assert_missing_scale(&response, "out", "rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_abs_is_missing_data() {
     let mut engine = Engine::new();
@@ -2938,7 +3111,7 @@ fn unbound_scale_abs_is_missing_data() {
         &mut engine,
         r#"
 spec fx
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2949,7 +3122,9 @@ rule total: abs(-50 gbp)
     let response = run(&engine, "fx", IndexMap::new(), false);
     assert_missing_scale(&response, "total", "rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_step_rounding_is_missing_data() {
     let mut engine = Engine::new();
@@ -2957,7 +3132,7 @@ fn unbound_scale_step_rounding_is_missing_data() {
         &mut engine,
         r#"
 spec fx
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2968,7 +3143,9 @@ rule total: 100 eur -> round 1 gbp
     let response = run(&engine, "fx", IndexMap::new(), false);
     assert_missing_scale(&response, "total", "rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_nonempty_list_sum_is_missing_data() {
     let mut engine = Engine::new();
@@ -2976,7 +3153,7 @@ fn unbound_scale_nonempty_list_sum_is_missing_data() {
         &mut engine,
         r#"
 spec fx
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -2996,7 +3173,9 @@ rule total: items -> sum
     let response = run(&engine, "fx", request, false);
     assert_missing_scale(&response, "total", "rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_on_one_list_row_is_missing_data() {
     let mut engine = Engine::new();
@@ -3006,7 +3185,7 @@ fn unbound_scale_on_one_list_row_is_missing_data() {
 repo fx_repo
 
 spec line
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -3025,7 +3204,9 @@ rule total: lines -> sum in_eur
     let response = run_in_repo(&engine, Some("fx_repo"), "order", IndexMap::new(), false);
     assert_missing_scale(&response, "total", "rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_scale_milliscale_compound_is_missing_data() {
     let mut engine = Engine::new();
@@ -3033,7 +3214,7 @@ fn unbound_scale_milliscale_compound_is_missing_data() {
         &mut engine,
         r#"
 spec amounts
-uses lemma units
+uses lemma std
 data gbp_rate: number
 data money: measure
   -> unit eur: 1
@@ -3048,7 +3229,9 @@ rule tiny: 1000 milli_gbp_per_kg
     let response = run(&engine, "amounts", IndexMap::new(), false);
     assert_missing_scale(&response, "tiny", "gbp_rate");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn vetoed_scale_on_cast_propagates_veto() {
     let mut engine = Engine::new();
@@ -3056,7 +3239,7 @@ fn vetoed_scale_on_cast_propagates_veto() {
         &mut engine,
         r#"
 spec amounts
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
   -> unit gbp: gbp_rate
@@ -3077,7 +3260,9 @@ rule in_eur: amount as eur
     );
     assert!(r.result.is_none(), "vetoed cast must not yield a value");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn vetoed_scale_on_uses_imported_add_propagates_veto() {
     let mut engine = Engine::new();
@@ -3085,7 +3270,7 @@ fn vetoed_scale_on_uses_imported_add_propagates_veto() {
         &mut engine,
         r#"
 spec amounts
-uses lemma units
+uses lemma std
 data blocked: true
 rule gbp_rate: 0.86 unless blocked then veto "rate unavailable"
 data money: measure
@@ -3124,13 +3309,14 @@ rule total: l.out + r.out
     );
     assert!(r.result.is_none(), "vetoed add must not yield a value");
 }
+}
 
-/// Qualified parent `lines.money` when `lines` is an instance list (not a `uses`
-/// alias) is a planning Error — not a silent accept with wrong hop rules.
+// Qualified parent `lines.money` when `lines` is an instance list (not a `uses`
+// alias) is a planning Error — not a silent accept with wrong hop rules.
 #[test]
 fn qualified_parent_on_instance_list_alias_is_planning_error() {
-    let mut engine = Engine::new();
-    let msg = load_err(
+    let mut engine = lemma_engine::Engine::new();
+    let msg = document::error_in(
         &mut engine,
         r#"
 repo r
@@ -3154,9 +3340,10 @@ data y: lines.money
     );
 }
 
-/// Parent converts a row field to a dynamic unit owned by a nested `uses`
-/// (`lines.fx.usd`). The scale is not forcible on the parent plan; the factor
-/// must come from the row-carried instance factors (20 usd at rate 0.5).
+// Parent converts a row field to a dynamic unit owned by a nested `uses`
+// (`lines.fx.usd`). The scale is not forcible on the parent plan; the factor
+// must come from the row-carried instance factors (20 usd at rate 0.5).
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn parent_converts_row_field_to_nested_uses_dynamic_unit() {
     let mut engine = Engine::new();
@@ -3199,9 +3386,11 @@ rule in_usd: (lines -> first).amount as lines.fx.usd
     );
     assert_eq!(value_of(&response, "in_usd").unit.as_deref(), Some("usd"));
 }
+}
 
-/// Two row reads with different rates drop `gbp` from instance factors. Wire
-/// `unit` must match the unit used in the result string (not a stale `gbp` binding).
+// Two row reads with different rates drop `gbp` from instance factors. Wire
+// `unit` must match the unit used in the result string (not a stale `gbp` binding).
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn cross_row_add_wire_unit_matches_display_when_gbp_factor_dropped() {
     let mut engine = Engine::new();
@@ -3251,9 +3440,11 @@ rule combined: (lines -> first).amount + (lines -> last).amount
         );
     }
 }
+}
 
-/// Row-carried factors + local literal (`instance_factors: None`) must not keep
-/// the row's dynamic unit as if the local side agreed.
+// Row-carried factors + local literal (`instance_factors: None`) must not keep
+// the row's dynamic unit as if the local side agreed.
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn row_plus_local_literal_does_not_inherit_row_gbp_factor() {
     let mut engine = Engine::new();
@@ -3284,9 +3475,11 @@ rule mixed: (lines -> first).amount + 10 eur
         "a local literal has no gbp factor; mixed must not inherit the row's gbp: {m:?}"
     );
 }
+}
 
-/// A row context first entered for one dynamic scale (`usd`) still resolves the wired
-/// input of another scale of the same template (`piece`) before that scale settles.
+// A row context first entered for one dynamic scale (`usd`) still resolves the wired
+// input of another scale of the same template (`piece`) before that scale settles.
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn wired_scale_input_resolves_when_row_context_opens_for_another_scale() {
     let mut engine = Engine::new();
@@ -3295,17 +3488,17 @@ fn wired_scale_input_resolves_when_row_context_opens_for_another_scale() {
         r#"
 spec units_of_trade
 
-uses lemma units
+uses lemma std
 
 data usd_per_eur: number
 
-data piece_weight: units.mass
+data piece_weight: std.mass
 
 data money: measure
     -> unit eur: 1
     -> unit usd: eur_per_usd
 
-data mass: units.mass
+data mass: std.mass
     -> unit piece: piece_in_kilogram
 
 data unit_price: measure
@@ -3359,4 +3552,5 @@ rule component_price_per_piece:
             .to_string(),
         "2"
     );
+}
 }

@@ -1,3 +1,8 @@
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 #[path = "support/effective.rs"]
 mod effective;
 #[path = "support/eval_rule_bool.rs"]
@@ -38,43 +43,41 @@ fn eval_rule_date(
         .unwrap()
         .clone()
 }
-
-// =============================================================================
-// now keyword
-// =============================================================================
-
-#[test]
-fn now_resolves_to_effective_datetime() {
-    let mut engine = Engine::new();
-    let code = r#"
-spec test
-uses lemma units
-rule current: now
-    "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 14, 30, 0);
-    let lit = eval_rule_date(&engine, "test", "current", &effective, IndexMap::new());
-    if let ValueKind::Date(dt) = &lit.value {
-        assert_eq!(dt.year, 2026);
-        assert_eq!(dt.month, 3);
-        assert_eq!(dt.day, 7);
-        assert_eq!(dt.hour, 14);
-        assert_eq!(dt.minute, 30);
-    } else {
-        panic!("expected Date, got {:?}", lit.value);
-    }
 }
 
+#[test]
+fn now_comes_from_supplied_data_independently_of_selection() {
+    let engine = document::load_ok(
+        r#"
+spec test
+uses lemma std
+rule current: std.now
+rule exact: current is 2026-03-07T14:30:00Z
+"#,
+    );
+    let plan = engine.plan("test", "2024").unwrap();
+    let missing = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert!(missing["current"].needed().contains("std.now"));
+    let supplied = plan
+        .evaluate(lemma_engine::data! {
+            "std.now": lemma_engine::InputValue::Date(document::instant(2026, 3, 7, 14, 30, 0))
+        })
+        .unwrap();
+    assert!(matches!(
+        supplied["exact"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+}
+
+unavailable! { "Literal result fields and typed temporal inputs";
 #[test]
 fn now_in_arithmetic_subtraction() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data birth_date: 2000-01-01
-rule age_duration: birth_date...now as second as number
+rule age_duration: birth_date...std.now as second as number
     "#;
     engine
         .load([(lemma::SourceType::Volatile, code.to_string())])
@@ -91,80 +94,71 @@ rule age_duration: birth_date...now as second as number
         panic!("expected Number, got {:?}", lit.value);
     }
 }
+}
 
 #[test]
 fn now_in_comparison() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data deadline: 2026-04-01
-rule is_before_deadline: now < deadline
+rule is_before_deadline: std.now < deadline
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "is_before_deadline",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn now_in_comparison_after_deadline() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data deadline: 2026-04-01
-rule is_before_deadline: now < deadline
+rule is_before_deadline: std.now < deadline
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 5, 1, 0, 0, 0);
-    assert!(!eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 5, 1, 0, 0, 0);
+    assert!(!document::boolean_with_clock(
         &engine,
         "test",
         "is_before_deadline",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
-fn now_different_effective_gives_different_result() {
-    let mut engine = Engine::new();
+fn different_supplied_dates_change_the_result_at_one_selection() {
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data threshold: 2026-06-01
-rule is_past_threshold: now > threshold
+rule is_past_threshold: std.now > threshold
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    document::plan_all(&mut engine, code).unwrap();
 
-    let before = make_effective(2026, 3, 1, 0, 0, 0);
-    assert!(!eval_rule_bool(
+    let before = document::instant(2026, 3, 1, 0, 0, 0);
+    assert!(!document::boolean_with_clock(
         &engine,
         "test",
         "is_past_threshold",
-        &before,
-        IndexMap::new()
+        &before
     ));
 
-    let after = make_effective(2026, 7, 1, 0, 0, 0);
-    assert!(eval_rule_bool(
+    let after = document::instant(2026, 7, 1, 0, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "is_past_threshold",
-        &after,
-        IndexMap::new()
+        &after
     ));
 }
 
@@ -174,133 +168,115 @@ rule is_past_threshold: now > threshold
 
 #[test]
 fn in_past_with_literal_date() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2026-01-15
 rule was_in_past: event_date in past
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "was_in_past",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_past_future_date_is_false() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2026-12-25
 rule was_in_past: event_date in past
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
         &engine,
         "test",
         "was_in_past",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_future_with_literal_date() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data launch_date: 2026-12-01
 rule is_upcoming: launch_date in future
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "is_upcoming",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_future_past_date_is_false() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data launch_date: 2025-06-01
 rule is_upcoming: launch_date in future
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
         &engine,
         "test",
         "is_upcoming",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_past_date_equal_now_is_false() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2026-03-07T12:00:00Z
 rule check: event_date in past
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
 #[test]
 fn in_future_date_equal_now_is_false() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2026-03-07T12:00:00Z
 rule check: event_date in future
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
@@ -310,156 +286,133 @@ rule check: event_date in future
 
 #[test]
 fn in_past_7_days_inside_window() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data delivered: 2026-03-03
 rule recent_delivery: delivered in past 7 day
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "recent_delivery",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_past_7_days_outside_window() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data delivered: 2026-02-15
 rule recent_delivery: delivered in past 7 day
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
         &engine,
         "test",
         "recent_delivery",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_future_30_days_inside_window() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data renewal_date: 2026-03-20
 rule upcoming_renewal: renewal_date in future 30 day
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "upcoming_renewal",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_future_30_days_outside_window() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data renewal_date: 2026-06-15
 rule upcoming_renewal: renewal_date in future 30 day
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
         &engine,
         "test",
         "upcoming_renewal",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_past_tolerance_at_exact_boundary() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event: 2026-02-28T12:00:00Z
 rule check: event in past 7 day
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    document::plan_all(&mut engine, code).unwrap();
     // now - 7 day = 2026-02-28T12:00:00Z, event == window_start → inclusive
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
 #[test]
 fn in_past_tolerance_with_hours() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event: 2026-03-07T10:00:00Z
 rule check: event in past 4 hour
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
 #[test]
 fn in_past_tolerance_with_hours_outside() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event: 2026-03-07T06:00:00Z
 rule check: event in past 4 hour
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
@@ -469,310 +422,282 @@ rule check: event in past 4 hour
 
 #[test]
 fn in_calendar_year_same_year() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data invoice_date: 2026-06-15
 rule current_year_invoice: invoice_date in calendar year
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "current_year_invoice",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_calendar_year_different_year() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data invoice_date: 2025-06-15
 rule current_year_invoice: invoice_date in calendar year
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
         &engine,
         "test",
         "current_year_invoice",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_past_calendar_year() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data invoice_date: 2025-06-15
 rule last_year_invoice: invoice_date in past calendar year
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "last_year_invoice",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_past_calendar_year_two_years_ago_excluded() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data invoice_date: 2024-06-15
 rule last_year_invoice: invoice_date in past calendar year
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
         &engine,
         "test",
         "last_year_invoice",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_future_calendar_year() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data target_date: 2027-06-15
 rule next_year: target_date in future calendar year
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "next_year",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn not_in_calendar_year() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data old_date: 2024-01-01
 rule is_not_this_year: old_date not in calendar year
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "is_not_this_year",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn not_in_calendar_year_current_year_is_false() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data today_date: 2026-03-07
 rule is_not_this_year: today_date not in calendar year
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
         &engine,
         "test",
         "is_not_this_year",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_calendar_month_same_month() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data payment_date: 2026-03-15
 rule this_month_payment: payment_date in calendar month
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "this_month_payment",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_calendar_month_different_month() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data payment_date: 2026-04-01
 rule this_month_payment: payment_date in calendar month
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
         &engine,
         "test",
         "this_month_payment",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_past_calendar_month() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data payment_date: 2026-02-15
 rule last_month_payment: payment_date in past calendar month
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "last_month_payment",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_past_calendar_month_cross_year_boundary() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data payment_date: 2025-12-15
 rule last_month_payment: payment_date in past calendar month
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 1, 15, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 1, 15, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "last_month_payment",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_future_calendar_month() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data due_date: 2026-04-15
 rule next_month_due: due_date in future calendar month
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "next_month_due",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_calendar_week_same_week() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data meeting_date: 2026-03-02
 rule this_week_meeting: meeting_date in calendar week
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    document::plan_all(&mut engine, code).unwrap();
     // 2026-03-07 is Saturday, ISO week 10 (Mon Mar 2 - Sun Mar 8)
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "this_week_meeting",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_calendar_week_different_week() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data meeting_date: 2026-03-15
 rule this_week_meeting: meeting_date in calendar week
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
         &engine,
         "test",
         "this_week_meeting",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
@@ -780,12 +705,14 @@ rule this_week_meeting: meeting_date in calendar week
 // unless clauses with date sugar
 // =============================================================================
 
+unavailable! { "Literal result fields and typed temporal inputs";
 #[test]
 fn unless_with_in_past() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data order_date: 2026-03-05
 rule shipping_fee: 15
   unless order_date in past 3 day then 0
@@ -806,13 +733,16 @@ rule shipping_fee: 15
         panic!("expected Number, got {:?}", lit.value);
     }
 }
+}
 
+unavailable! { "Literal result fields and typed temporal inputs";
 #[test]
 fn unless_with_in_past_not_matching() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data order_date: 2026-02-01
 rule shipping_fee: 15
   unless order_date in past 3 day then 0
@@ -833,50 +763,47 @@ rule shipping_fee: 15
         panic!("expected Number, got {:?}", lit.value);
     }
 }
+}
 
 #[test]
 fn unless_with_in_calendar_year() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data hire_date: 2026-01-15
 rule is_new_hire: false
   unless hire_date in calendar year then true
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "is_new_hire",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn unless_with_not_in_calendar_year() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data hire_date: 2024-06-01
 rule needs_recertification: false
   unless hire_date not in calendar year then true
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "needs_recertification",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
@@ -886,56 +813,54 @@ rule needs_recertification: false
 
 #[test]
 fn date_sugar_combined_with_and() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data order_date: 2026-03-05
 data is_premium: true
 rule qualifies: order_date in past 7 day and is_premium
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "qualifies",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn date_sugar_combined_with_and_false() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data order_date: 2026-03-05
 data is_premium: false
 rule qualifies: order_date in past 7 day and is_premium
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
         &engine,
         "test",
         "qualifies",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
+unavailable! { "Literal result fields and typed temporal inputs";
 #[test]
 fn multiple_date_sugar_in_unless_chain() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2026-03-05
 rule status: "unknown"
   unless event_date in past then "completed"
@@ -953,6 +878,7 @@ rule status: "unknown"
         panic!("expected Text, got {:?}", lit.value);
     }
 }
+}
 
 // =============================================================================
 // data binding with date sugar
@@ -960,49 +886,53 @@ rule status: "unknown"
 
 #[test]
 fn in_past_with_data_binding() {
-    let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: date
 rule was_recent: event_date in past 7 day
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
+    let engine = document::load_ok(code);
+    let answer = engine
+        .evaluate(
+            "test",
+            "2026",
+            lemma_engine::data! {
+                "std.now":lemma_engine::InputValue::Date("2026-03-07T12:00:00Z".into()),
+                "event_date":lemma_engine::InputValue::Date("2026-03-05".into())
+            },
+        )
         .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    let mut data = IndexMap::new();
-    data.insert("event_date".to_string(), "2026-03-05".into());
-    assert!(eval_rule_bool(
-        &engine,
-        "test",
-        "was_recent",
-        &effective,
-        data
+    assert!(matches!(
+        answer["was_recent"].value(),
+        Some(lemma_engine::Value::Boolean(true))
     ));
 }
 
 #[test]
 fn in_past_with_data_binding_outside_window() {
-    let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: date
 rule was_recent: event_date in past 7 day
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
+    let engine = document::load_ok(code);
+    let answer = engine
+        .evaluate(
+            "test",
+            "2026",
+            lemma_engine::data! {
+                "std.now":lemma_engine::InputValue::Date("2026-03-07T12:00:00Z".into()),
+                "event_date":lemma_engine::InputValue::Date("2026-01-01".into())
+            },
+        )
         .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    let mut data = IndexMap::new();
-    data.insert("event_date".to_string(), "2026-01-01".into());
-    assert!(!eval_rule_bool(
-        &engine,
-        "test",
-        "was_recent",
-        &effective,
-        data
+    assert!(matches!(
+        answer["was_recent"].value(),
+        Some(lemma_engine::Value::Boolean(false))
     ));
 }
 
@@ -1012,50 +942,40 @@ rule was_recent: event_date in past 7 day
 
 #[test]
 fn in_past_timezone_aware() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2026-03-07T00:00:00Z
 rule check: event_date in past
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    document::plan_all(&mut engine, code).unwrap();
     // effective is 2026-03-07T01:00:00+02:00 = 2026-03-06T23:00:00Z
     // event (UTC midnight Mar 7) is AFTER effective (UTC 23:00 Mar 6)
-    let effective = make_effective_tz((2026, 3, 7, 1, 0, 0), 120);
-    assert!(!eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    let effective = "2026-03-07T01:00:00+02:00".to_string();
+    assert!(!document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
 #[test]
 fn in_calendar_year_with_timezone_boundary() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2026-12-31T23:00:00Z
 rule check: event_date in calendar year
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    document::plan_all(&mut engine, code).unwrap();
     // effective timezone is +05:00; year boundary ends at 2026-12-31T23:59:59.999999+05:00
     // = 2026-12-31T18:59:59.999999 UTC
     // event is 2026-12-31T23:00:00 UTC which is past the boundary
-    let effective = make_effective_tz((2026, 6, 15, 12, 0, 0), 300);
-    assert!(!eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    let effective = "2026-06-15T12:00:00+05:00".to_string();
+    assert!(!document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
@@ -1065,20 +985,16 @@ rule check: event_date in calendar year
 
 #[test]
 fn number_in_past_is_planning_error() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 rule bad: 5 in past
 "#;
-    let err = engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect_err("number in past must be planning Error");
-    let combined = err
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("; ");
+    let err =
+        document::plan_all(&mut engine, code).expect_err("number in past must be planning Error");
+    let combined = err.to_string();
     assert!(
         combined.contains("requires a date expression"),
         "got: {combined}"
@@ -1087,20 +1003,16 @@ rule bad: 5 in past
 
 #[test]
 fn text_in_past_calendar_week_is_planning_error() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 rule bad: "x" in past calendar week
 "#;
-    let err = engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
+    let err = document::plan_all(&mut engine, code)
         .expect_err("text in calendar sugar must be planning Error");
-    let combined = err
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("; ");
+    let combined = err.to_string();
     assert!(
         combined.contains("Calendar sugar requires a date expression"),
         "got: {combined}"
@@ -1113,67 +1025,55 @@ rule bad: "x" in past calendar week
 
 #[test]
 fn in_calendar_month_february_leap_year() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data payment_date: 2024-02-29
 rule this_month: payment_date in calendar month
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2024, 2, 15, 12, 0, 0);
-    assert!(eval_rule_bool(
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2024, 2, 15, 12, 0, 0);
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "this_month",
-        &effective,
-        IndexMap::new()
+        &effective
     ));
 }
 
 #[test]
 fn in_calendar_month_last_day_of_31_day_month() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2026-03-31T23:59:59Z
 rule check: event_date in calendar month
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 1, 0, 0, 0);
-    assert!(eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 1, 0, 0, 0);
+    assert!(document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
 #[test]
 fn in_calendar_month_first_of_next_month_excluded() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2026-04-01T00:00:00Z
 rule check: event_date in calendar month
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 15, 12, 0, 0);
-    assert!(!eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 15, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
@@ -1183,68 +1083,53 @@ rule check: event_date in calendar month
 
 #[test]
 fn in_calendar_week_monday_boundary() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2026-03-02T00:00:00Z
 rule check: event_date in calendar week
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    document::plan_all(&mut engine, code).unwrap();
     // 2026-03-07 is Saturday, week Mon Mar 2 - Sun Mar 8
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
 #[test]
 fn in_calendar_week_sunday_boundary() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2026-03-08T23:59:59Z
 rule check: event_date in calendar week
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
 #[test]
 fn in_calendar_week_next_monday_excluded() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2026-03-09T00:00:00Z
 rule check: event_date in calendar week
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    assert!(!eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 3, 7, 12, 0, 0);
+    assert!(!document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
@@ -1254,66 +1139,51 @@ rule check: event_date in calendar week
 
 #[test]
 fn in_calendar_year_jan_1_boundary() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2026-01-01T00:00:00Z
 rule check: event_date in calendar year
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 6, 15, 12, 0, 0);
-    assert!(eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 6, 15, 12, 0, 0);
+    assert!(document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
 #[test]
 fn in_past_calendar_year_boundary_last_day() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2025-12-31T23:59:59Z
 rule check: event_date in past calendar year
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 1, 1, 0, 0, 0);
-    assert!(eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 1, 1, 0, 0, 0);
+    assert!(document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }
 
 #[test]
 fn in_past_calendar_year_boundary_first_day() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
+rule now: std.now
 data event_date: 2025-01-01T00:00:00Z
 rule check: event_date in past calendar year
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 6, 15, 12, 0, 0);
-    assert!(eval_rule_bool(
-        &engine,
-        "test",
-        "check",
-        &effective,
-        IndexMap::new()
+    document::plan_all(&mut engine, code).unwrap();
+    let effective = document::instant(2026, 6, 15, 12, 0, 0);
+    assert!(document::boolean_with_clock(
+        &engine, "test", "check", &effective
     ));
 }

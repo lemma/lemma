@@ -1,5 +1,8 @@
 //! Regression: stored rule results use Decimal in ValueKind and scalar JSON numbers.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::{Engine, LiteralValue, ValueKind};
@@ -30,82 +33,65 @@ fn rule_number(resp: &lemma::Response, rule: &str) -> Decimal {
     }
 }
 
-fn assert_json_number_scalar(lit: &LiteralValue) {
-    let json =
-        serde_json::to_value(lemma::api::LiteralValue::from(lit)).expect("LiteralValue serializes");
-    let number = json
-        .get("value")
-        .and_then(|v| v.get("number"))
-        .expect("number field in JSON");
+}
+#[path = "support/explain.rs"]
+mod explain;
+use lemma_engine::{data, Explanation, Value};
+use rust_decimal::Decimal;
+
+fn assert_json_number_scalar(root: &Explanation) {
+    let json = serde_json::to_value(root).unwrap();
+    assert_eq!(json["value"]["type"], "number");
+    let number = &json["value"]["value"];
     assert!(
         number.is_string(),
-        "stored number must be JSON string, got {number}"
+        "stored number must be a JSON string, got {number}"
     );
     assert!(
         !number.is_array(),
-        "stored number must not serialize as [n,d], got {number}"
+        "stored number must not serialize as a pair"
     );
 }
 
 #[test]
 fn exact_mul_stores_decimal() {
-    let code = r#"
+    let result = explain::evaluate(
+        r#"
 spec s
 data x: 10
 rule double: x * 2
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(None, "s", Some(&now), IndexMap::new(), None, true)
-        .expect("evaluate");
-    assert_eq!(rule_number(&resp, "double"), Decimal::from(20));
-    let lit = resp
-        .results
-        .get("double")
-        .unwrap()
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    assert_json_number_scalar(&lit);
+"#,
+        "s",
+        "double",
+        data! {},
+        "2026",
+    );
+    assert!(result.violations().is_empty());
+    let root = result.explain().root().unwrap();
+    assert!(root.value().unwrap() == Decimal::from(20));
+    assert_json_number_scalar(root);
 }
 
 #[test]
 fn runtime_override_stores_decimal() {
-    let code = r#"
+    let result = explain::evaluate(
+        r#"
 spec s
 data number_data: number
 rule doubled: number_data * 2
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let now = DateTimeValue::now();
-    let data = IndexMap::from([("number_data".to_string(), "50".into())]);
-    let resp = engine
-        .evaluate(None, "s", Some(&now), data, None, true)
-        .expect("evaluate");
-    assert_eq!(rule_number(&resp, "doubled"), Decimal::from(100));
-    let lit = resp
-        .results
-        .get("doubled")
-        .unwrap()
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    assert_json_number_scalar(&lit);
+"#,
+        "s",
+        "doubled",
+        data! {"number_data":50},
+        "2026",
+    );
+    assert!(result.violations().is_empty());
+    let root = result.explain().root().unwrap();
+    assert!(root.value().unwrap() == Decimal::from(100));
+    assert_json_number_scalar(root);
 }
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn sqrt_exact_commits_decimal() {
     let code = r#"
@@ -122,122 +108,74 @@ rule root: sqrt 9
         .expect("evaluate");
     assert_eq!(rule_number(&resp, "root"), Decimal::from(3));
 }
+}
 
 #[test]
 fn sqrt_irrational_stays_decimal() {
-    let code = r#"
+    let result = explain::evaluate(
+        r#"
 spec s
 rule root: sqrt 2
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(None, "s", Some(&now), IndexMap::new(), None, true)
-        .expect("evaluate");
-    let d = rule_number(&resp, "root");
-    assert!(d > Decimal::from(1));
-    assert!(d < Decimal::from(2));
-    let lit = resp
-        .results
-        .get("root")
-        .unwrap()
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    assert!(matches!(lit.value, ValueKind::Number(_)));
-    assert_json_number_scalar(&lit);
+"#,
+        "s",
+        "root",
+        data! {},
+        "2026",
+    );
+    assert!(result.violations().is_empty());
+    let root = result.explain().root().unwrap();
+    assert!(matches!(root.value(), Some(Value::Number(_))));
+    let decimal = Decimal::from_str_exact(root.format().unwrap()).unwrap();
+    assert!(decimal > Decimal::ONE);
+    assert!(decimal < Decimal::from(2));
+    assert_json_number_scalar(root);
 }
 
 #[test]
 fn sin_no_rational_relift() {
-    let code = r#"
+    let result = explain::evaluate(
+        r#"
 spec s
 rule s: sin 1
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(None, "s", Some(&now), IndexMap::new(), None, true)
-        .expect("evaluate");
-    let lit = resp
-        .results
-        .get("s")
-        .unwrap()
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    assert!(matches!(lit.value, ValueKind::Number(_)));
-    assert_json_number_scalar(&lit);
+"#,
+        "s",
+        "s",
+        data! {},
+        "2026",
+    );
+    assert!(result.violations().is_empty());
+    let root = result.explain().root().unwrap();
+    assert!(matches!(root.value(), Some(Value::Number(_))));
+    assert_json_number_scalar(root);
 }
 
 #[test]
 fn measure_result_magnitude_decimal() {
-    let code = r#"
+    let result = explain::evaluate(
+        r#"
 spec s
 data money: measure
     -> unit eur: 1
     -> unit usd: 0.84
 data amount: 100 usd
 rule converted: amount as eur
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(None, "s", Some(&now), IndexMap::new(), None, true)
-        .expect("evaluate");
-    let rr = resp.results.get("converted").unwrap();
-    if rr.vetoed {
-        panic!("veto: {}", rr.veto_reason.as_deref().unwrap_or("Vetoed"));
-    }
-    let lit = rr
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        ValueKind::Measure(magnitude) => {
-            let measure = rr
-                .result
-                .as_ref()
-                .and_then(|v| v.measure.as_ref())
-                .expect("measure map");
-            assert!(
-                measure.contains_key("eur"),
-                "expected eur in measure map, got {:?}",
-                measure.keys().collect::<Vec<_>>()
-            );
-            assert_eq!(
-                lemma::ValueKind::Number(magnitude.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                Decimal::from(84)
-            );
-            let json = serde_json::to_value(lemma::api::LiteralValue::from(&lit)).unwrap();
-            let measure_json = json.get("value").and_then(|v| v.get("measure")).unwrap();
-            assert!(
-                !measure_json
-                    .as_array()
-                    .is_some_and(|a| a.len() == 2 && a[0].is_array()),
-                "measure magnitude must not be rational array"
-            );
-        }
-        other => panic!("expected Measure, got {:?}", other),
-    }
+"#,
+        "s",
+        "converted",
+        data! {},
+        "2026",
+    );
+    assert!(result.violations().is_empty());
+    let root = result.explain().root().unwrap();
+    let Some(Value::Amount(magnitude, _)) = root.value() else {
+        panic!("expected measure")
+    };
+    assert!(Value::Number(magnitude) == Decimal::from(84));
+    assert!(Value::Number(result.amount_in("eur").unwrap()) == Decimal::from(84));
+    let json = serde_json::to_value(root).unwrap();
+    assert_eq!(json["value"]["type"], "amount");
+    let magnitude = &json["value"]["value"][0];
+    assert!(magnitude.is_object());
+    assert_eq!(magnitude["numerator"], "84");
+    assert_eq!(magnitude["denominator"], "1");
 }

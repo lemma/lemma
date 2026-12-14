@@ -1,29 +1,16 @@
 //! A cycle that runs through a row read whose end is a data slot referencing a rule
 //! of the row's template must be a planning error, not an evaluation panic.
 
-use indexmap::IndexMap;
-use lemma::Engine;
-
+use lemma_engine::{data, Engine};
 fn load_errors(code: &str) -> Result<(), String> {
     let mut engine = Engine::new();
-    match engine.load([(lemma::SourceType::Volatile, code.to_string())]) {
-        Ok(()) => {
-            let now = lemma::DateTimeValue::now();
-            let response = engine.evaluate(None, "outer", Some(&now), IndexMap::new(), None, false);
-            Err(format!("load succeeded; evaluate returned: {response:?}"))
-        }
-        Err(errors) => {
-            let joined = errors
-                .iter()
-                .map(|e| e.to_string())
-                .collect::<Vec<_>>()
-                .join("\n");
-            if joined.contains("Circular dependency") {
-                Ok(())
-            } else {
-                Err(format!("load failed without a cycle error: {joined}"))
-            }
-        }
+    match engine
+        .load(code)
+        .and_then(|()| engine.plan("outer", "2026"))
+    {
+        Ok(_) => Err("expected cycle in outer".into()),
+        Err(error) if error.to_string().contains("Circular dependency") => Ok(()),
+        Err(error) => Err(format!("expected a cycle error, got {error}")),
     }
 }
 
@@ -99,13 +86,11 @@ uses i: inner
   -> with y: s
 "#;
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("acyclic spec must load");
-    let now = lemma::DateTimeValue::now();
+    engine.load(code).expect("acyclic spec must load");
+
     let response = engine
-        .evaluate(None, "outer", Some(&now), IndexMap::new(), None, false)
+        .evaluate("outer", "2026", data! {})
         .expect("evaluate");
-    let r = response.results.get("r").expect("rule r");
-    assert_eq!(r.result().expect("value").to_string(), "9");
+    let r = response.get("r").expect("rule r");
+    assert_eq!(r, 9);
 }

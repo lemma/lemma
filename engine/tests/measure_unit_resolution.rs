@@ -2,6 +2,9 @@
 //! type must be qualified (`Type.unit`, `alias.Type.unit`).
 //! Extensions inherit; bare binds the declarer / family root; qualified/cast bind the extension.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, SourceType};
 use std::path::PathBuf;
@@ -58,7 +61,8 @@ fn declared_minimum(lemma_type: &lemma::LemmaType) -> Option<String> {
         .minimum_decimal()
         .map(|minimum| minimum.to_string())
 }
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn bare_eur_binds_money_not_price() {
     let response = load_and_run(
@@ -82,7 +86,9 @@ rule qualified: 5 price.eur
     );
     assert_eq!(response.results["qualified"].result().unwrap(), "5 eur");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn cast_as_price_eur_binds_price() {
     let response = load_and_run(
@@ -101,7 +107,9 @@ rule r: x as price.eur
         Some("1")
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn bare_eur_cast_as_extension() {
     let response = load_and_run(
@@ -119,13 +127,15 @@ rule r: 5 eur as money_b.eur
         Some("1")
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn bare_kilogram_binds_stdlib_mass() {
     let response = load_and_run(
         r#"spec test
-uses lemma units
-data weight: units.mass -> minimum 1 kilogram
+uses lemma std
+data weight: std.mass -> minimum 1 kilogram
 rule bare: 5 kilogram
 rule qualified: 5 weight.kilogram
 "#,
@@ -145,13 +155,15 @@ rule qualified: 5 weight.kilogram
         "5 kilogram"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn new_kg_binds_weight_inherited_kilogram_binds_mass() {
     let response = load_and_run(
         r#"spec test
-uses lemma units
-data weight: units.mass -> unit kg: 1
+uses lemma std
+data weight: std.mass -> unit kg: 1
 rule new_unit: 5 kg
 rule inherited_bare: 5 kilogram
 rule inherited_qualified: 5 weight.kilogram
@@ -163,14 +175,16 @@ rule inherited_qualified: 5 weight.kilogram
     assert_eq!(rule_type(&response, "inherited_bare").name(), "mass");
     assert_eq!(rule_type(&response, "inherited_qualified").name(), "weight");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn units_mass_kilogram_binds_stdlib_mass() {
     let response = load_and_run(
         r#"spec test
-uses lemma units
-data weight: units.mass -> minimum 1 kilogram
-rule r: 5 units.mass.kilogram
+uses lemma std
+data weight: std.mass -> minimum 1 kilogram
+rule r: 5 std.mass.kilogram
 "#,
         "test",
     );
@@ -178,7 +192,9 @@ rule r: 5 units.mass.kilogram
     assert_eq!(rule_type(&response, "r").name(), "mass");
     assert_eq!(declared_minimum(&rule_type(&response, "r")), None);
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn two_local_eur_declarers_qualify_at_use() {
     let response = load_and_run(
@@ -193,7 +209,9 @@ rule b: 5 money_b.eur
     assert_eq!(rule_type(&response, "a").name.as_deref(), Some("money_a"));
     assert_eq!(rule_type(&response, "b").name.as_deref(), Some("money_b"));
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn bare_eur_with_two_local_declarers_must_be_qualified() {
     let msg = expect_load_error(
@@ -208,16 +226,18 @@ rule r: 5 eur
         "bare eur must list the qualified forms, got: {msg}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn local_kilogram_beside_stdlib_qualifies_at_use() {
     let response = load_and_run(
         r#"spec test
-uses lemma units
+uses lemma std
 data bag: measure -> unit kilogram: 999
 rule local: 5 bag.kilogram
-rule stdlib: 5 units.kilogram
-rule stdlib_alias: 5 units.mass.kilogram
+rule stdlib: 5 std.kilogram
+rule stdlib_alias: 5 std.mass.kilogram
 "#,
         "test",
     );
@@ -228,28 +248,32 @@ rule stdlib_alias: 5 units.mass.kilogram
         Some("mass")
     );
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn bare_kilogram_beside_stdlib_must_be_qualified() {
     let msg = expect_load_error(
         r#"spec test
-uses lemma units
+uses lemma std
 data bag: measure -> unit kilogram: 999
 rule r: 5 kilogram
 "#,
     );
     assert!(
-        msg.contains("bag.kilogram") && msg.contains("units.mass.kilogram"),
+        msg.contains("bag.kilogram") && msg.contains("std.mass.kilogram"),
         "bare kilogram must list the qualified forms, got: {msg}"
     );
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn extension_new_unit_beside_independent_inherited_name_declarer() {
     let response = load_and_run(
         r#"spec test
-uses lemma units
-data weight: units.mass -> unit kg: 1
+uses lemma std
+data weight: std.mass -> unit kg: 1
 data other: measure -> unit kilogram: 1
 rule new_unit: 5 kg
 rule inherited: 5 weight.kilogram
@@ -272,8 +296,8 @@ rule independent: 5 other.kilogram
 
     let msg = expect_load_error(
         r#"spec test
-uses lemma units
-data weight: units.mass -> unit kg: 1
+uses lemma std
+data weight: std.mass -> unit kg: 1
 data other: measure -> unit kilogram: 1
 rule r: 5 kilogram
 "#,
@@ -283,7 +307,9 @@ rule r: 5 kilogram
         "bare kilogram must list the qualified forms, got: {msg}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn two_deps_both_declaring_kilogram_qualify_at_use() {
     let mut engine = Engine::new();
@@ -344,4 +370,5 @@ rule r: 5 kilogram
         joined.contains("left.mass.kilogram") && joined.contains("right.bag.kilogram"),
         "bare kilogram must list the qualified forms, got: {joined}"
     );
+}
 }

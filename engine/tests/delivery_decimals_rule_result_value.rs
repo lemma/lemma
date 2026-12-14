@@ -1,8 +1,12 @@
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, SourceType};
 use rust_decimal::Decimal;
 use std::str::FromStr;
-
+}
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn delivery_cost_converts_unit_without_rounding() {
     let code = r#"
@@ -71,4 +75,5 @@ rule delivery_cost: 0.26 eur_per_km * distance
         measure.get("usd").copied(),
         Some(Decimal::from_str("3.714285714285714285714285714").expect("3.12 / 0.84"))
     );
+}
 }

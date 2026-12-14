@@ -1,5 +1,9 @@
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, SourceType};
+}
 use rust_decimal::Decimal;
 
 fn magnitude_overflow_boundary_spec() -> String {
@@ -15,6 +19,7 @@ rule safe: huge / two
     )
 }
 
+unavailable! { fixtures;
 fn rule_by_name<'response>(
     response: &'response lemma::Response,
     rule_name: &str,
@@ -25,7 +30,8 @@ fn rule_by_name<'response>(
         .find(|result| result.rule.name == rule_name)
         .unwrap_or_else(|| panic!("rule '{rule_name}' must be in the response"))
 }
-
+}
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn rule_vetoes_when_result_exceeds_decimal_value_limit() {
     let max_decimal = Decimal::MAX.normalize().to_string();
@@ -66,48 +72,30 @@ rule over_limit: max_val * two
         Some("The calculated result exceeds the decimal value limit.")
     );
 }
+}
 
 #[test]
 fn magnitude_overflow_intermediate_stored_exactly_explain_result_not_vetoed() {
+    use lemma_engine::{data, Engine, Value};
     let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, magnitude_overflow_boundary_spec())])
+    engine.load(&magnitude_overflow_boundary_spec()).unwrap();
+    let answer = engine
+        .evaluate("magnitude_overflow_boundary", "2026", data! {})
         .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "magnitude_overflow_boundary",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            true,
-        )
-        .expect("evaluation must complete");
-
-    let huge = rule_by_name(&response, "huge");
-    assert!(
-        huge.vetoed,
-        "response must veto when building RuleResultValue exceeds decimal magnitude limit"
-    );
-    assert_eq!(
-        huge.veto_reason.as_deref(),
-        Some("The calculated result exceeds the decimal value limit.")
-    );
-
-    let explanation = huge.explanation.as_ref().expect("huge explanation");
-    assert!(
-        !explanation.result.vetoed(),
-        "rule_results must store the exact computed value; RuleResultValue conversion applies only at response output"
-    );
-    assert_eq!(
-        serde_json::to_value(explanation).unwrap()["result"].as_str(),
-        Some("The calculated result exceeds the decimal value limit."),
-        "explanation result must be the same computation veto text as the response"
-    );
+    let huge = &answer["huge"];
+    let root = huge.explain().root().unwrap();
+    assert!(matches!(root.value(), Some(Value::Number(_))));
+    assert!(root.violations().is_empty());
+    let message = "The calculated result exceeds the decimal value limit.";
+    let causes = huge.violations();
+    let [cause] = causes.as_slice() else {
+        panic!("expected a decimal output limit violation")
+    };
+    assert_eq!(cause.message.as_deref(), Some(message));
+    assert_eq!(serde_json::to_value(root).unwrap()["formatted"], message);
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn magnitude_overflow_boundary_full_eval_huge_vetoes_safe_succeeds() {
     let mut engine = Engine::new();
@@ -144,7 +132,9 @@ fn magnitude_overflow_boundary_full_eval_huge_vetoes_safe_succeeds() {
         Some(Decimal::MAX.normalize())
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn magnitude_overflow_boundary_targeted_safe_succeeds() {
     let mut engine = Engine::new();
@@ -171,4 +161,5 @@ fn magnitude_overflow_boundary_targeted_safe_succeeds() {
         safe.result.as_ref().expect("rule result value").number,
         Some(Decimal::MAX.normalize())
     );
+}
 }

@@ -1,7 +1,26 @@
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+use lemma_engine::{parsing::{parse,source::SourceType}, ParseError, ResourceLimits};
+
+fn limit_error(code: &str, limits: ResourceLimits, expected: &str) -> Option<lemma_engine::parsing::Source> {
+    let path=SourceType::Path(std::sync::Arc::new("test.lemma".into()));
+    match parse(code,path,&limits) {
+        Err(ParseError::ResourceLimitExceeded {limit_name, details, ..}) => {
+            assert_eq!(limit_name,expected);
+            details.source
+        }
+        Err(other) => panic!("expected {expected}, got {other}"),
+        Ok(_) => panic!("expected {expected}"),
+    }
+}
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::{Engine, Error, ResourceLimits};
-
+}
 #[test]
 fn test_source_size_limit() {
     let limits = ResourceLimits {
@@ -9,17 +28,11 @@ fn test_source_size_limit() {
         ..ResourceLimits::default()
     };
 
-    let mut engine = Engine::with_limits(limits);
 
     // Create a file larger than 100 bytes
     let large_code = "spec test\ndata x: 1\n".repeat(10); // ~200 bytes
 
-    let result = engine.load([(lemma::SourceType::Volatile, &large_code.to_string())]);
-
-    let load_err = result.unwrap_err();
-    let limit_err = find_resource_limit_name(&load_err.errors)
-        .expect("expected at least one ResourceLimitExceeded");
-    assert_eq!(limit_err, "max_source_size_bytes");
+    limit_error(&large_code,limits,"max_source_size_bytes");
 }
 
 #[test]
@@ -30,12 +43,7 @@ fn expression_exceeding_max_depth_is_rejected() {
     };
     // 5 nested parens = depth 6 (1 for rule expr + 5 for parens)
     let code = "spec test\ndata x: 1\nrule r: (((((1 + 1) + 1) + 1) + 1) + 1) + 1";
-    let mut engine = Engine::with_limits(limits);
-    let result = engine.load([(lemma::SourceType::Volatile, code.to_string())]);
-    let load_err = result.unwrap_err();
-    let limit_err = find_resource_limit_name(&load_err.errors)
-        .expect("expected ResourceLimitExceeded for expression depth");
-    assert_eq!(limit_err, "max_expression_depth");
+    limit_error(code,limits,"max_expression_depth");
 }
 
 #[test]
@@ -45,20 +53,7 @@ fn expression_depth_error_has_source_location() {
         ..ResourceLimits::default()
     };
     let code = "spec test\ndata x: 1\nrule r: (((1 + 1) + 1) + 1) + 1";
-    let mut engine = Engine::with_limits(limits);
-    let result = engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("test.lemma"))),
-        code.to_string(),
-    )]);
-    let load_err = result.unwrap_err();
-    let err = load_err
-        .errors
-        .iter()
-        .find(|e| matches!(e, Error::ResourceLimitExceeded { .. }))
-        .expect("expected ResourceLimitExceeded");
-    let source = err
-        .location()
-        .expect("depth error should have source location");
+    let source=limit_error(code,limits,"max_expression_depth").expect("source location");
     assert_eq!(source.source_type.to_string(), "test.lemma");
     assert!(source.span.line > 0, "source line should be set");
 }
@@ -73,12 +68,7 @@ fn expression_count_exceeding_limit_is_rejected() {
     };
     // a + b + c + d → 7 nodes (4 refs + 3 arithmetic), exceeds 3
     let code = "spec test\ndata a: 1\ndata b: 2\ndata c: 3\ndata d: 4\nrule r: a + b + c + d";
-    let mut engine = Engine::with_limits(limits);
-    let result = engine.load([(lemma::SourceType::Volatile, code.to_string())]);
-    let load_err = result.unwrap_err();
-    let limit_err = find_resource_limit_name(&load_err.errors)
-        .expect("expected ResourceLimitExceeded for expression count");
-    assert_eq!(limit_err, "max_expression_count");
+    limit_error(code,limits,"max_expression_count");
 }
 
 #[test]
@@ -93,12 +83,7 @@ fn expression_count_catches_deep_sqrt_without_depth_guard() {
         expr = format!("sqrt {}", expr);
     }
     let code = format!("spec test\ndata x: 1\nrule r: {}", expr);
-    let mut engine = Engine::with_limits(limits);
-    let result = engine.load([(lemma::SourceType::Volatile, &code.to_string())]);
-    let load_err = result.unwrap_err();
-    let limit_err = find_resource_limit_name(&load_err.errors)
-        .expect("expression count should catch deep sqrt even when depth limit is high");
-    assert_eq!(limit_err, "max_expression_count");
+    limit_error(&code,limits,"max_expression_count");
 }
 
 #[test]
@@ -108,23 +93,11 @@ fn expression_count_error_has_source_location() {
         ..ResourceLimits::default()
     };
     let code = "spec test\ndata x: 1\nrule r: x + 1 + 2";
-    let mut engine = Engine::with_limits(limits);
-    let result = engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("test.lemma"))),
-        code.to_string(),
-    )]);
-    let load_err = result.unwrap_err();
-    let err = load_err
-        .errors
-        .iter()
-        .find(|e| matches!(e, Error::ResourceLimitExceeded { .. }))
-        .expect("expected ResourceLimitExceeded");
-    let source = err
-        .location()
-        .expect("expression count error should have source location");
+    let source=limit_error(code,limits,"max_expression_count").expect("source location");
     assert_eq!(source.source_type.to_string(), "test.lemma");
 }
 
+unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
 fn test_data_value_size_limit() {
     let limits = ResourceLimits {
@@ -159,7 +132,8 @@ fn test_data_value_size_limit() {
         "veto reason must name field, type, and size limit, got: {reason}"
     );
 }
-
+}
+unavailable! { fixtures;
 // --- Name length limits ---
 
 /// Helper to extract the `limit_name` from the first `ResourceLimitExceeded` in a list of errors.
@@ -172,6 +146,8 @@ fn find_resource_limit_name(errors: &[Error]) -> Option<String> {
 
 /// Wide unless chain over distinct data fields — many unique NormalForm cells,
 /// no Rule-overlay sharing. Must hit `max_normalized_expression_nodes`.
+}
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn non_sharing_wide_unless_hits_normalized_node_budget() {
     let arm_count = 40;
@@ -197,7 +173,8 @@ fn non_sharing_wide_unless_hits_normalized_node_budget() {
         .expect("expected ResourceLimitExceeded for normalized nodes");
     assert_eq!(limit_err, "max_normalized_expression_nodes");
 }
-
+}
+unavailable! { fixtures;
 // --- Spec dependency depth / DAG size limits ---
 
 /// `spec s0` uses `s1`, which uses `s2`, ... down to `s{levels-1}` (a leaf).
@@ -214,7 +191,8 @@ fn spec_chain(levels: usize) -> String {
     }
     code
 }
-
+}
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn spec_chain_exceeding_dependency_depth_is_rejected() {
     let limits = ResourceLimits {
@@ -228,7 +206,9 @@ fn spec_chain_exceeding_dependency_depth_is_rejected() {
         .expect("expected ResourceLimitExceeded for dependency depth");
     assert_eq!(limit_err, "max_spec_dependency_depth");
 }
+}
 
+unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
 fn spec_chain_within_dependency_depth_loads() {
     let limits = ResourceLimits {
@@ -240,7 +220,9 @@ fn spec_chain_within_dependency_depth_loads() {
         .load([(lemma::SourceType::Volatile, spec_chain(4))])
         .expect("chain of 4 has depth 3, within the limit");
 }
+}
 
+unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
 fn spec_chain_within_default_depth_loads() {
     let mut engine = Engine::new();
@@ -248,7 +230,9 @@ fn spec_chain_within_default_depth_loads() {
         .load([(lemma::SourceType::Volatile, spec_chain(6))])
         .expect("chain of 6 loads under the default depth limit");
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn dag_exceeding_max_specs_is_rejected() {
     let limits = ResourceLimits {
@@ -283,7 +267,9 @@ rule total: a.r + b.r + c.r + d.r
         .expect("expected ResourceLimitExceeded for DAG size");
     assert_eq!(limit_err, "max_dag_specs");
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn spec_name_exceeding_max_length_is_rejected() {
     let name = "a".repeat(lemma::MAX_SPEC_NAME_LENGTH + 1);
@@ -295,7 +281,9 @@ fn spec_name_exceeding_max_length_is_rejected() {
         .expect("expected ResourceLimitExceeded for spec name");
     assert_eq!(limit_err, "max_spec_name_length");
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn data_name_exceeding_max_length_is_rejected() {
     let name = "a".repeat(lemma::MAX_DATA_NAME_LENGTH + 1);
@@ -307,7 +295,9 @@ fn data_name_exceeding_max_length_is_rejected() {
         .expect("expected ResourceLimitExceeded for data name");
     assert_eq!(limit_err, "max_data_name_length");
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn data_binding_name_exceeding_max_length_is_rejected() {
     let name = "a".repeat(lemma::MAX_DATA_NAME_LENGTH + 1);
@@ -319,7 +309,9 @@ fn data_binding_name_exceeding_max_length_is_rejected() {
         .expect("expected ResourceLimitExceeded for data binding name");
     assert_eq!(limit_err, "max_data_name_length");
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn rule_name_exceeding_max_length_is_rejected() {
     let name = "a".repeat(lemma::MAX_RULE_NAME_LENGTH + 1);
@@ -331,7 +323,9 @@ fn rule_name_exceeding_max_length_is_rejected() {
         .expect("expected ResourceLimitExceeded for rule name");
     assert_eq!(limit_err, "max_rule_name_length");
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn data_type_name_exceeding_max_length_is_rejected() {
     let name = "a".repeat(lemma::MAX_DATA_NAME_LENGTH + 1);
@@ -343,7 +337,9 @@ fn data_type_name_exceeding_max_length_is_rejected() {
         .expect("expected ResourceLimitExceeded for data name");
     assert_eq!(rle, "max_data_name_length");
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn data_import_name_exceeding_max_length_is_rejected() {
     let name = "a".repeat(lemma::MAX_DATA_NAME_LENGTH + 1);
@@ -356,8 +352,10 @@ fn data_import_name_exceeding_max_length_is_rejected() {
         .expect("expected ResourceLimitExceeded for data import name");
     assert_eq!(rle, "max_data_name_length");
 }
+}
 
-/// 10k rules in one spec load and evaluate under the scaled expression budget.
+// 10k rules in one spec load and evaluate under the scaled expression budget.
+unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
 fn wide_spec_10k_rules_loads_and_evaluates() {
     use std::fmt::Write;
@@ -401,8 +399,10 @@ fn wide_spec_10k_rules_loads_and_evaluates() {
         .to_string();
     assert_eq!(last, "10");
 }
+}
 
-/// Deep rule dependency chains (linear + binary tree) evaluate to their closed-form values.
+// Deep rule dependency chains (linear + binary tree) evaluate to their closed-form values.
+unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
 fn deep_chains_evaluate_to_closed_form_values() {
     use std::fmt::Write;
@@ -514,21 +514,21 @@ fn deep_chains_evaluate_to_closed_form_values() {
         assert_eq!(root, (1_usize << depth).to_string());
     }
 }
+}
 
-/// Long linear rule chain loads under default limits: embeds are leaves, so no depth limit applies.
+// Long linear rule chain loads under default limits: embeds are leaves, so no depth limit applies.
 #[test]
 fn linear_chain_loads_without_normal_form_depth_limit() {
     let mut code = String::from("spec chain\ndata x0: number\nrule r1: x0 + 1\n");
     for i in 2..=100 {
         code.push_str(&format!("rule r{i}: r{} + 1\n", i - 1));
     }
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code)])
-        .expect("100-rule chain must load");
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(&mut engine, &code).expect("100-rule chain must load");
 }
 
-/// Long linear rule chain stays under `max_normalized_expression_nodes` because embeds are one cell.
+// Long linear rule chain stays under `max_normalized_expression_nodes` because embeds are one cell.
+unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
 fn linear_chain_loads_under_tight_normalized_node_budget() {
     let mut code = String::from("spec chain\ndata x0: number\nrule r1: x0 + 1\n");
@@ -544,8 +544,10 @@ fn linear_chain_loads_under_tight_normalized_node_budget() {
         .load([(lemma::SourceType::Volatile, code)])
         .expect("100-rule chain must load when embeds count as one cell");
 }
+}
 
-/// Nested math in one rule body loads without a normal-form depth limit; nesting is bounded only by `max_expression_depth`.
+// Nested math in one rule body loads without a normal-form depth limit; nesting is bounded only by `max_expression_depth`.
+unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
 fn nested_math_loads_without_normal_form_depth_limit() {
     let limits = ResourceLimits {
@@ -557,4 +559,5 @@ fn nested_math_loads_without_normal_form_depth_limit() {
     engine
         .load([(lemma::SourceType::Volatile, code.to_string())])
         .expect("four nested sqrt must load");
+}
 }

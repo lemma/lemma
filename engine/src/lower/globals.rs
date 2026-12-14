@@ -1,0 +1,259 @@
+//! Repository inputs have one request key. Every consumer gets a lazy argument.
+use super::{error, DataValue, Error, Form, Graph, Scope, Span};
+use lemma_core::plan::types::clone_elem;
+use std::collections::BTreeMap;
+
+impl Graph {
+    // A unit in a written default can read the receiving instance's own data.
+    // Forward presence separately so Core evaluates that default in its owner.
+    pub(super) fn prepare_repository_defaults(&mut self, scopes: &[Scope]) {
+        for (d, s) in scopes.iter().enumerate().skip(1) {
+            if !s.spec.global || s.open_fields.is_some() {
+                continue;
+            }
+            for (l, data) in s.spec.data.iter().enumerate() {
+                if !matches!(data.value, DataValue::Definition { .. })
+                    || self.bindings.contains_key(&(d, l))
+                {
+                    continue;
+                }
+                let mut pending = self.nodes[self.roots[&(d, l)]].parts.clone();
+                while let Some(i) = pending.pop() {
+                    if matches!(
+                        self.nodes[i].form,
+                        Form::NamedUnit(..)
+                            | Form::Compound(..)
+                            | Form::Name(..)
+                            | Form::Projection(..)
+                    ) {
+                        let at = crate::resolve::span(&data.source_location);
+                        let k = self.change_label(scopes, &[d]);
+                        let root = self.push(&at, Form::Argument((d, k)), vec![]);
+                        self.member(d, k, format!("#provided{k}"), root);
+                        let marker = self.push(&at, Form::Name((d, k)), vec![]);
+                        self.row_supplied.insert((d, l), marker);
+                        self.repository_defaults.insert((d, l), k);
+                        break;
+                    }
+                    pending.extend(&self.nodes[i].parts);
+                }
+            }
+        }
+    }
+
+    fn attach_input(
+        &mut self,
+        apps: &[usize],
+        d: usize,
+        label: usize,
+        arg: usize,
+        at: &Span,
+    ) -> Result<(), Error> {
+        if apps.is_empty() {
+            return Err(error(
+                at,
+                "repository inputs require a configured row application",
+            ));
+        }
+        for &app in apps {
+            let node = &mut self.nodes[app];
+            let Form::Application(_, _, labels) = &mut node.form else {
+                unreachable!("BUG: expected a resolved application")
+            };
+            if labels.contains(&label) {
+                return Err(error(at, "duplicate binding for repository input"));
+            }
+            labels.push(label);
+            node.parts.push(arg);
+        }
+        self.bindings.insert((d, label), arg);
+        Ok(())
+    }
+
+    fn repository_source(
+        &mut self,
+        scopes: &[Scope],
+        (d, l): super::MemberId,
+        at: &Span,
+    ) -> Result<(usize, Option<usize>), Error> {
+        let s = &scopes[d];
+        let repo = &scopes[s.parent.unwrap_or(0)].repo;
+        let marker = self.repository_defaults.get(&(d, l)).copied();
+        let label = self.change_label(scopes, &[0]);
+        let field = &s.spec.data[l].reference.name;
+        let mut name = if repo == &scopes[0].repo {
+            String::new()
+        } else {
+            format!("{}.", repo.as_deref().unwrap_or("local"))
+        };
+        name.push_str(&s.spec.name);
+        if let Some(date) = s.effective {
+            name.push_str(&format!("@{date}"))
+        }
+        name.push('.');
+        name.push_str(field);
+        let mut owners = vec![0];
+        for segment in name.split('.').take(name.matches('.').count()) {
+            let mut next = Vec::new();
+            for owner in owners {
+                let scope = &scopes[owner];
+                if let Some(label) = scope.labels.get(segment) {
+                    next.extend(scope.children.get(label).copied());
+                    next.extend(
+                        scope
+                            .alternatives
+                            .get(label)
+                            .into_iter()
+                            .flatten()
+                            .map(|&(_, i)| i),
+                    );
+                }
+            }
+            owners = next;
+        }
+        if owners.iter().any(|&i| {
+            !std::ptr::eq(scopes[i].spec, s.spec) && scopes[i].labels.contains_key(field.as_str())
+        }) || self
+            .extra
+            .get(&0)
+            .is_some_and(|e| e.values().any(|n| n == &name))
+        {
+            return Err(error(at, format!("ambiguous repository input {name}")));
+        }
+        let original = &self.nodes[self.roots[&(d, l)]];
+        let mut parts = original.parts.clone();
+        let form = match &original.form {
+            Form::Given(_, None) if marker.is_some() => {
+                self.bindings.insert((0, label), parts[0]);
+                Form::Argument((0, label))
+            }
+            Form::Given(_, ty) => Form::Given((0, label), ty.as_ref().map(clone_elem)),
+            Form::Rows(_) => Form::Rows((0, label)),
+            _ => return Err(error(at, "expected an external data declaration")),
+        };
+        if marker.is_some() {
+            if matches!(form, Form::Rows(_)) {
+                let Form::Items(ty) = &self.nodes[parts[0]].form else {
+                    return Err(error(at, "expected a list of input values"));
+                };
+                parts = vec![self.push(at, Form::Items(clone_elem(ty)), vec![])];
+            } else {
+                parts.clear()
+            }
+        }
+        let value = self.push(at, form, parts);
+        if self.times.contains(&(d, l)) {
+            self.times.insert((0, label));
+        }
+        if self.durations.contains(&(d, l)) {
+            self.durations.insert((0, label));
+        }
+        self.member(0, label, name, value);
+        let read = self.push(at, Form::Name((0, label)), vec![]);
+        let present = marker.map(|_| {
+            let supplied = self.supplied_label(scopes, at, (0, label));
+            self.push(at, Form::Name((0, supplied)), vec![])
+        });
+
+        Ok((read, present))
+    }
+
+    pub(super) fn share_inputs(&mut self, scopes: &[Scope]) -> Result<(), Error> {
+        if !scopes.iter().skip(1).any(|s| s.spec.global) {
+            return Ok(());
+        }
+        let mut apps = vec![vec![]; scopes.len()];
+        for (i, node) in self.nodes.iter().enumerate() {
+            if let Form::Application(d, ..) = node.form {
+                apps[d].push(i)
+            }
+        }
+        let mut sources = BTreeMap::new();
+        let mut forwarded = BTreeMap::new();
+        for (d, s) in scopes.iter().enumerate().skip(1) {
+            if !s.spec.global || s.open_fields.is_some() {
+                continue;
+            }
+            let owner = s.parent.unwrap_or(0);
+            let repo = &scopes[owner].repo;
+            for (l, data) in s.spec.data.iter().enumerate() {
+                if !matches!(data.value, DataValue::Definition { .. })
+                    || self.bindings.contains_key(&(d, l))
+                {
+                    continue;
+                }
+                let at = crate::resolve::span(&data.source_location);
+                let mut ancestors = Vec::new();
+                let mut caller = owner;
+                let mut inherited = None;
+                while caller != 0 && scopes[caller].repo == *repo {
+                    ancestors.push(caller);
+                    let parent = scopes[caller].parent.unwrap_or(0);
+                    if scopes[parent].repo != *repo {
+                        for (&(_, target, field), &arg) in self
+                            .repository_bindings
+                            .range((caller, 0, 0)..=(caller, usize::MAX, usize::MAX))
+                        {
+                            let other = &scopes[target];
+                            if other.spec.name == s.spec.name
+                                && other.repo == s.repo
+                                && other.effective == s.effective
+                                && field == l
+                            {
+                                inherited = Some(arg);
+                            }
+                        }
+                        caller = parent;
+                        break;
+                    }
+                    caller = parent;
+                }
+                let marker = self.repository_defaults.get(&(d, l)).copied();
+                let (arg, present) = if let Some(arg) = inherited {
+                    (
+                        arg,
+                        marker.map(|_| self.push(&at, Form::Boolean(true), vec![])),
+                    )
+                } else {
+                    while caller != 0 {
+                        ancestors.push(caller);
+                        caller = scopes[caller].parent.unwrap_or(0);
+                    }
+                    let id = (repo, &s.repo, &s.spec.name, s.effective, l);
+                    if let Some(&read) = sources.get(&id) {
+                        read
+                    } else {
+                        let (read, present) = self.repository_source(scopes, (d, l), &at)?;
+                        sources.insert(id, (read, present));
+                        (read, present)
+                    }
+                };
+                for (field, mut arg) in std::iter::once((l, arg)).chain(marker.zip(present)) {
+                    for &parent in ancestors.iter().rev() {
+                        if let Some(&read) = forwarded.get(&(parent, arg)) {
+                            arg = read;
+                            continue;
+                        }
+                        let port = self.change_label(scopes, &[parent]);
+                        self.attach_input(&apps[parent], parent, port, arg, &at)?;
+                        let root = self.push(&at, Form::Argument((parent, port)), vec![]);
+                        self.member(parent, port, format!("#input{port}"), root);
+                        let read = self.push(&at, Form::Name((parent, port)), vec![]);
+                        forwarded.insert((parent, arg), read);
+                        arg = read;
+                    }
+                    if let Some(&(source, bound)) = self.repository_overrides.get(&(d, l)) {
+                        let value = if field == l {
+                            source
+                        } else {
+                            self.push(&at, Form::Boolean(true), vec![])
+                        };
+                        arg = self.push(&at, Form::Choose, vec![arg, bound, value]);
+                    }
+                    self.attach_input(&apps[d], d, field, arg, &at)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}

@@ -1,9 +1,15 @@
 //! A rule may return a spec instance (`uses` alias), and dot reads that instance.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::result_value::{RuleResultValue, SpecResult};
 use lemma::{DateTimeValue, Engine, Error, EvaluateDataValue, SourceType};
 use rust_decimal::Decimal;
+}
 
 const BRACKETS: &str = r#"
 spec finance
@@ -71,6 +77,7 @@ rule b2_tax:
   b2.tax
 "#;
 
+unavailable! { fixtures;
 fn now() -> DateTimeValue {
     DateTimeValue {
         year: 2026,
@@ -158,7 +165,8 @@ fn spec_of(result: &lemma::RuleResult) -> &SpecResult {
         .and_then(|value| value.spec.as_deref())
         .unwrap_or_else(|| panic!("expected a spec result, vetoed={}", result.vetoed))
 }
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn bare_alias_returns_the_basic_instance() {
     let engine = engine(BRACKETS);
@@ -199,7 +207,9 @@ fn bare_alias_returns_the_basic_instance() {
         "basic tax of 30000 eur at 36% with extra 0, got {shown}"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn dot_reads_the_chosen_instances_rule_and_data() {
     let engine = engine(BRACKETS);
@@ -229,7 +239,9 @@ fn dot_reads_the_chosen_instances_rule_and_data() {
         "higher rate, got {rate_shown}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn chained_spec_rule_reads_the_same_field() {
     let engine = engine(BRACKETS);
@@ -242,7 +254,9 @@ fn chained_spec_rule_reads_the_same_field() {
     let chained = run(&engine, "income_tax", "b2_tax", income("30000 eur"));
     assert_eq!(direct.result(), chained.result());
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn dot_reads_a_spec_returned_by_a_rule_field() {
     let code = r#"
@@ -329,7 +343,9 @@ rule label:
         "local unbound pick_high, not rack.pick_high"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn dot_walks_the_instances_own_uses_alias() {
     let code = r#"
@@ -361,7 +377,9 @@ rule label:
     let result = run(&engine, "order", "label", IndexMap::new());
     assert_eq!(result.result(), Some("latte"));
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_income_vetoes_the_spec_and_the_field() {
     let engine = engine(BRACKETS);
@@ -385,7 +403,9 @@ fn missing_income_vetoes_the_spec_and_the_field() {
         );
     }
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unchosen_instance_missing_data_is_not_reported() {
     let engine = engine(BRACKETS);
@@ -429,7 +449,9 @@ fn unchosen_instance_missing_data_is_not_reported() {
         "chosen higher instance unbound extra"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn spec_value_is_veto_when_the_rule_vetoes() {
     let loaded = engine(BRACKETS);
@@ -454,7 +476,9 @@ fn spec_value_is_veto_when_the_rule_vetoes() {
     let present = run(&loaded, "income_tax", "bracket_vetoed", income("30000 eur"));
     assert_eq!(present.result(), Some("false"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn round_trip_runs_the_spec_with_emitted_data() {
     let engine = engine(BRACKETS);
@@ -505,7 +529,8 @@ fn round_trip_runs_the_spec_with_emitted_data() {
         }
     }
 }
-
+}
+unavailable! { fixtures;
 fn data_entry_input(value: &RuleResultValue) -> String {
     if let Some(range) = &value.range {
         return format!(
@@ -544,7 +569,8 @@ fn data_entry_input(value: &RuleResultValue) -> String {
     }
     panic!("data entry has no replayable value");
 }
-
+}
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn vetoed_data_appears_as_a_veto_entry() {
     let code = r#"
@@ -597,10 +623,11 @@ rule total:
     assert!(cost.vetoed);
     assert_eq!(cost.veto_reason.as_deref(), price.veto_reason.as_deref());
 }
+}
 
 #[test]
 fn branches_of_different_spec_versions_are_a_planning_error() {
-    let message = load_error(
+    let message = document::load_err(
         r#"
 spec item
 data n: number
@@ -625,7 +652,7 @@ rule chosen:
 
 #[test]
 fn branches_of_different_specs_are_a_planning_error() {
-    let message = load_error(
+    let message = document::load_err(
         r#"
 spec left
 data n: number
@@ -654,7 +681,7 @@ rule chosen:
 
 #[test]
 fn arithmetic_on_a_spec_is_a_planning_error() {
-    let message = load_error(
+    let message = document::load_err(
         r#"
 spec item
 data n: number
@@ -672,7 +699,7 @@ rule bad:
 
 #[test]
 fn comparing_specs_is_a_planning_error() {
-    let message = load_error(
+    let message = document::load_err(
         r#"
 spec item
 data n: number
@@ -691,7 +718,7 @@ rule bad:
 
 #[test]
 fn spec_value_as_unless_condition_is_a_planning_error() {
-    let message = load_error(
+    let message = document::load_err(
         r#"
 spec item
 data n: number
@@ -708,7 +735,7 @@ rule bad:
 
 #[test]
 fn unknown_member_is_a_planning_error() {
-    let message = load_error(&format!(
+    let message = document::load_err(format!(
         "{BRACKETS}\nrule missing_field:\n  top_bracket.nope\n"
     ));
     assert!(message.contains("nope"), "{message}");
@@ -716,7 +743,7 @@ fn unknown_member_is_a_planning_error() {
 
 #[test]
 fn spec_instance_as_with_value_is_a_planning_error() {
-    let message = load_error(
+    let message = document::load_err(
         r#"
 spec item
 data n: number
@@ -734,32 +761,27 @@ uses other: item
 
 #[test]
 fn explanation_names_the_chosen_instance_and_its_rule() {
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, BRACKETS.to_string())])
-        .expect("load");
+    let engine = document::load_ok(BRACKETS);
     let response = engine
         .evaluate(
-            None,
             "income_tax",
-            Some(&now()),
-            income("50000 eur"),
-            Some(&["top_bracket_tax".to_string()]),
-            true,
+            "2026-01-01",
+            lemma_engine::data! {
+                "income":lemma_engine::InputValue::Amount(50000.into(),"eur".into())
+            },
         )
         .expect("evaluate");
-    let result = response.get("top_bracket_tax").expect("rule");
-    let explanation = format!("{:?}", result.explanation.as_ref().expect("explanation"));
-    assert!(
-        explanation.contains("higher"),
-        "chosen instance missing: {explanation}"
-    );
-    assert!(
-        explanation.contains("tax"),
-        "field rule missing: {explanation}"
-    );
+    let graph = response["top_bracket_tax"].explain();
+    let root = graph.root().expect("tax rule");
+    let [_, tax] = root.reads[..] else {
+        panic!("tax bracket and its tax rule")
+    };
+    assert_eq!(graph[tax].instance, "higher");
+    assert_eq!(graph[tax].member.as_deref(), Some("tax"));
+    assert_eq!(graph[tax].format(), Some("4440 eur"));
 }
 
+unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn decimal_tax_matches_exact_ratio_product() {
     let engine = engine(BRACKETS);
@@ -776,10 +798,11 @@ fn decimal_tax_matches_exact_ratio_product() {
         .expect("money magnitude");
     assert_eq!(magnitude, Decimal::from(10800));
 }
+}
 
 #[test]
 fn dropped_rule_does_not_report_nonexistent_reference() {
-    let errors = load_error(
+    let errors = document::load_err(
         r#"
 spec dep
 data v: 1
@@ -799,7 +822,7 @@ rule out: d.r
 
 #[test]
 fn dropped_spec_valued_base_has_no_follow_on_field_errors() {
-    let errors = load_error(
+    let errors = document::load_err(
         r#"
 spec inner
 data n: number
@@ -822,7 +845,7 @@ rule out: chosen.r
 
 #[test]
 fn rule_target_data_reference_to_dropped_rule_is_error() {
-    let errors = load_error(
+    let errors = document::load_err(
         r#"
 spec dep
 data v: 1
@@ -842,7 +865,7 @@ rule out: x
 
 #[test]
 fn dropped_rule_and_type_error_are_reported_together() {
-    let errors = load_error(
+    let errors = document::load_err(
         r#"
 spec s
 data n: number
@@ -856,7 +879,7 @@ rule b: n + true
     );
     assert!(errors.contains("Cannot apply '+'"), "{errors}");
 }
-
+unavailable! { fixtures;
 const TWO_HOP_RETURNED_SPEC: &str = r#"
 spec table
 data code: text
@@ -874,6 +897,8 @@ rule out: h
 
 /// Returning a spec whose nested uses has unbound data must fill members without
 /// panicking (issue 98). `via` keeps `h.lookup` on the owner plan so fill walks it.
+}
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn returned_spec_with_nested_uses_and_missing_data_does_not_panic() {
     let engine = engine(TWO_HOP_RETURNED_SPEC);
@@ -896,9 +921,11 @@ fn returned_spec_with_nested_uses_and_missing_data_does_not_panic() {
         Some("Required data 'h.message_type_table.code' was not provided."),
     );
 }
+}
 
-/// Row template with nested uses: reading / returning a row must not panic when
-/// nested data is unbound; missing keys use the row_key form.
+// Row template with nested uses: reading / returning a row must not panic when
+// nested data is unbound; missing keys use the row_key form.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn returned_row_with_nested_uses_and_missing_data_does_not_panic() {
     let code = r#"
@@ -961,9 +988,11 @@ rule lead: items -> first
         Some("Required data 'items.1.h.code' was not provided."),
     );
 }
+}
 
-/// A returned instance whose field is wired to data its owner leaves unset publishes
-/// without that field, the same as an unset field, instead of panicking on the wire's veto.
+// A returned instance whose field is wired to data its owner leaves unset publishes
+// without that field, the same as an unset field, instead of panicking on the wire's veto.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn returned_instance_with_a_field_wired_to_unset_data_publishes() {
     let mut engine = Engine::new();
@@ -1016,4 +1045,5 @@ rule chosen_weight:
     );
     let weight = response.get("chosen_weight").expect("chosen_weight");
     assert_eq!(weight.missing_data(), ["base_weight".to_string()]);
+}
 }

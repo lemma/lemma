@@ -1,5 +1,4 @@
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, SourceType};
+use lemma_engine::{data, Engine};
 use rust_decimal::Decimal;
 
 #[test]
@@ -15,35 +14,24 @@ rule multiplied: max_val * two
     );
 
     let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, &code.to_string())])
-        .unwrap();
+    engine.load(&code).unwrap();
 
-    let now = DateTimeValue::now();
     let response = engine
-        .evaluate(
-            None,
-            "bigint_exact",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
+        .evaluate("bigint_exact", "2026", data! {})
         .expect("evaluation must complete");
 
     let rule = response
-        .results
         .get("multiplied")
         .expect("product rule must be present");
 
-    assert!(rule.vetoed);
+    assert!(!rule.violations().is_empty());
     assert_eq!(
-        rule.veto_reason.as_deref(),
+        rule.violations()[0].message.as_deref(),
         Some("The calculated result exceeds the decimal value limit."),
         "rule_result_value_from_literal must veto magnitude overflow, not fail with numeric overflow"
     );
     assert_ne!(
-        rule.veto_reason.as_deref(),
+        rule.violations()[0].message.as_deref(),
         Some("The numeric result overflowed."),
         "must not spuriously veto during exact rational evaluation before building RuleResultValue"
     );

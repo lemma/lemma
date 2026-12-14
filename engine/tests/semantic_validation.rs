@@ -1,4 +1,4 @@
-use lemma::Engine;
+use lemma_engine::Engine;
 
 #[test]
 fn test_reference_not_found_fails() {
@@ -12,17 +12,15 @@ data base: 100
 rule usage: nonexistent + 1
 "#;
 
-    let result = engine.load([(lemma::SourceType::Volatile, lemma_code.to_string())]);
+    let result = engine
+        .load(lemma_code)
+        .and_then(|()| engine.plan("test_validation", "2026").map(drop));
     assert!(
         result.is_err(),
         "Reference to non-existent name should fail"
     );
     let errs = result.unwrap_err();
-    let err_msg = errs
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
+    let err_msg = errs.to_string();
     assert!(
         err_msg.contains("nonexistent"),
         "Error should mention the reference name: {}",
@@ -43,17 +41,15 @@ rule ambiguous: 20
 rule usage: ambiguous + 1
 "#;
 
-    let result = engine.load([(lemma::SourceType::Volatile, lemma_code.to_string())]);
+    let result = engine
+        .load(lemma_code)
+        .and_then(|()| engine.plan("test_validation", "2026").map(drop));
     assert!(
         result.is_err(),
         "Reference that is both data and rule should fail"
     );
     let errs = result.unwrap_err();
-    let err_msg = errs
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
+    let err_msg = errs.to_string();
     assert!(
         err_msg.contains("'ambiguous' is both a data and a rule"),
         "Error should state the name is both a data and a rule: {}",

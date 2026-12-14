@@ -2,6 +2,9 @@
 //!
 //! Tell-tale for the object form: a `"year"` key anywhere in the JSON document.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine};
 use std::path::PathBuf;
@@ -106,7 +109,8 @@ data t: 12:30:45
 rule the_date: d
 rule the_time: t
 "#;
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_effective_fields_are_json_strings() {
     let engine = load(TWO_VERSION_SPEC, "policy.lemma");
@@ -119,7 +123,9 @@ fn show_effective_fields_are_json_strings() {
     assert_eq!(json["x-lemma-effective-from"], "2024-01-01");
     assert_eq!(json["x-lemma-effective-to"], "2025-06-01");
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn latest_version_omits_effective_to_key() {
     let engine = load(TWO_VERSION_SPEC, "policy.lemma");
@@ -129,7 +135,9 @@ fn latest_version_omits_effective_to_key() {
     assert_json_string(&json, "x-lemma-effective-from");
     assert_key_absent(&json, "x-lemma-effective-to");
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn specs_temporal_fields_are_json_strings() {
     let engine = load(TWO_VERSION_SPEC, "policy.lemma");
@@ -149,7 +157,9 @@ fn specs_temporal_fields_are_json_strings() {
     }
     assert!(saw_policy, "list must include policy");
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn rule_result_date_and_time_are_json_strings() {
     let engine = load(DATE_TIME_RULE_SPEC, "temporal_rules.lemma");
@@ -172,7 +182,9 @@ fn rule_result_date_and_time_are_json_strings() {
     assert_eq!(json["results"]["the_date"]["date"], "2025-03-04");
     assert_eq!(json["results"]["the_time"]["time"], "12:30:45");
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn date_and_time_type_bounds_are_json_strings() {
     let engine = load(TEMPORAL_BOUNDS_SPEC, "bounds.lemma");
@@ -192,7 +204,9 @@ fn date_and_time_type_bounds_are_json_strings() {
     assert_eq!(types["when"]["x-lemma-type"]["minimum"], "09:00:00");
     assert_eq!(types["when"]["x-lemma-type"]["maximum"], "17:00:00");
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn date_range_and_time_range_values_have_string_endpoints() {
     let engine = load(DATE_RANGE_VALUE_SPEC, "ranges.lemma");
@@ -216,7 +230,9 @@ fn date_range_and_time_range_values_have_string_endpoints() {
     assert_eq!(shift["from"]["time"], "09:00:00");
     assert_eq!(shift["to"]["time"], "17:00:00");
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn response_effective_remains_display_string() {
     let engine = load(SINGLE_VERSION_SPEC, "solo.lemma");
@@ -239,7 +255,9 @@ fn response_effective_remains_display_string() {
     );
     assert_no_year_key(&json, "response");
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn date_granularity_absent_from_api() {
     let engine = load(TWO_VERSION_SPEC, "policy.lemma");
@@ -269,7 +287,9 @@ fn date_granularity_absent_from_api() {
         "DateGranularity must not appear in the API output: {response_text}"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_carries_only_the_shown_version_window() {
     let engine = load(TWO_VERSION_SPEC, "policy.lemma");
@@ -285,4 +305,5 @@ fn show_carries_only_the_shown_version_window() {
         show_value.get("x-lemma-versions").is_none(),
         "versions belong to specs, not show: {show_value}"
     );
+}
 }

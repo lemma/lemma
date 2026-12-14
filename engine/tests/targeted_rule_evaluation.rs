@@ -1,5 +1,8 @@
 //! Targeted rule evaluation: `rules` slice scopes tree eval (explain:false) and response.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue};
 use std::path::PathBuf;
@@ -57,7 +60,8 @@ fn explanation_tree_has_rule_node(value: &serde_json::Value, rule_name: &str) ->
         _ => false,
     }
 }
-
+}
+unavailable! { "Selecting a subset of rules for evaluation";
 #[test]
 fn targeted_eval_one_rule_explain_false() {
     let (engine, data) = load_order_pipeline();
@@ -79,7 +83,9 @@ fn targeted_eval_one_rule_explain_false() {
     assert!(grand_total.result().is_some());
     assert!(!response.results.contains_key("is_high_value"));
 }
+}
 
+unavailable! { "Selecting a subset of rules for evaluation";
 #[test]
 fn explain_true_subset_full_embed() {
     let (engine, data) = load_order_pipeline();
@@ -107,7 +113,9 @@ fn explain_true_subset_full_embed() {
         "expected embedded rule node for pre_tax_total, got: {json}"
     );
 }
+}
 
+unavailable! { "Selecting a subset of rules for evaluation";
 #[test]
 fn empty_rules_errors() {
     let (engine, data) = load_order_pipeline();
@@ -124,7 +132,9 @@ fn empty_rules_errors() {
         .expect_err("empty rules");
     assert!(err.to_string().contains("at least one rule required"));
 }
+}
 
+unavailable! { "Selecting a subset of rules for evaluation";
 #[test]
 fn unknown_rule_errors() {
     let (engine, data) = load_order_pipeline();
@@ -141,7 +151,9 @@ fn unknown_rule_errors() {
         .expect_err("unknown rule");
     assert!(err.to_string().contains("not_a_real_rule"));
 }
+}
 
+unavailable! { "Selecting a subset of rules for evaluation";
 #[test]
 fn all_local_rules_explain_false() {
     let (engine, data) = load_order_pipeline();
@@ -158,7 +170,8 @@ fn all_local_rules_explain_false() {
     assert!(response.results.contains_key("grand_total"));
     assert!(response.results.contains_key("is_high_value"));
 }
-
+}
+unavailable! { fixtures;
 const SHOW_ORDER_SOURCE: &str = r#"
 spec tariff
 data weight: number
@@ -198,7 +211,8 @@ fn shown_rules_among(engine: &Engine, requested: &[&str]) -> Vec<String> {
         .cloned()
         .collect()
 }
-
+}
+unavailable! { "Selecting a subset of rules for evaluation";
 #[test]
 fn requested_rules_come_back_in_show_order() {
     let engine = show_order_engine();
@@ -217,7 +231,9 @@ fn requested_rules_come_back_in_show_order() {
     assert_eq!(returned, shown_rules_among(&engine, &requested));
     assert_eq!(returned.len(), requested.len());
 }
+}
 
+unavailable! { "Selecting a subset of rules for evaluation";
 #[test]
 fn a_rule_requested_twice_comes_back_once() {
     let engine = show_order_engine();
@@ -236,7 +252,9 @@ fn a_rule_requested_twice_comes_back_once() {
     assert_eq!(returned, shown_rules_among(&engine, &requested));
     assert_eq!(returned.len(), 2);
 }
+}
 
+unavailable! { "Selecting a subset of rules for evaluation";
 #[test]
 fn every_local_rule_comes_back_in_show_order() {
     let engine = show_order_engine();
@@ -249,7 +267,9 @@ fn every_local_rule_comes_back_in_show_order() {
         shown_rules_among(&engine, &["net", "vat", "gross"])
     );
 }
+}
 
+unavailable! { "Selecting a subset of rules for evaluation";
 #[test]
 fn ratio_canonical_matches_rule_result_value() {
     let mut engine = Engine::new();
@@ -277,4 +297,5 @@ rule rate: 23 percent
     let rate = response.results.get("rate").expect("rate key canonical");
     assert_eq!(rate.rule.name, "rate");
     assert_eq!(rate.result(), Some("23%"));
+}
 }

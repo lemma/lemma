@@ -1522,3 +1522,92 @@ rule amount: 3 band.money.gbp as band.money.eur as number";
         assert_eq!(periods(&p, &mut a), expected);
     }
 }
+
+#[test]
+fn repository_input_is_shared_after_history_reload() {
+    let p = payroll(
+        "global spec policy
+data rate: number
+spec annual_return
+uses policy
+rule amount: policy.rate
+spec annual_return 2026-07-01
+uses policy
+rule amount: 2 * policy.rate",
+        "amount",
+    );
+    let mut input = Input::default();
+    input.supply(
+        p.key(&[
+            Segment::Application("policy".into()),
+            Segment::Member("rate".into()),
+        ])
+        .expect("shared rate"),
+        ReqVal::Num(from_i64(3)),
+    );
+    let mut answer = p.evaluate(input).expect("evaluate history");
+    assert_eq!(
+        periods(&p, &mut answer),
+        vec![
+            (date(2026, 1), date(2026, 7), 3),
+            (date(2026, 7), date(2027, 1), 6)
+        ]
+    );
+}
+
+#[test]
+fn repository_default_tracks_only_demanded_exchange_changes() {
+    let p = payroll(
+        "spec exchange
+rule rate: 3
+spec exchange 2026-07-01
+rule rate: 4
+global spec pricing
+uses exchange
+data money: measure -> unit eur: 1 -> unit gbp: exchange.rate
+data fee: money -> with 1 gbp
+rule euros: fee as eur as number
+spec annual_return
+uses pricing
+rule amount: pricing.euros",
+        "amount",
+    );
+    let mut answer = p.evaluate(Input::default()).expect("default");
+    assert_eq!(
+        periods(&p, &mut answer),
+        vec![
+            (date(2026, 1), date(2026, 7), 3),
+            (date(2026, 7), date(2027, 1), 4)
+        ]
+    );
+    let mut input = Input::default();
+    let owner = p
+        .key(&[
+            Segment::Application(format!("annual_return@{}", date(2026, 1))),
+            Segment::Application("pricing".into()),
+        ])
+        .expect("pricing");
+    let (measure, unit) = p.unit_at(&owner, "eur").expect("currency");
+    input.paths.push(owner);
+    input.supply(
+        p.key(&[
+            Segment::Application("pricing".into()),
+            Segment::Member("fee".into()),
+        ])
+        .expect("fee"),
+        ReqVal::Amount(
+            from_i64(3),
+            vec![lemma_core::eval::request::ReqFactor {
+                path: 0,
+                measure,
+                unit,
+                exponent: 1,
+            }],
+        ),
+    );
+    let mut answer = p.evaluate(input).expect("replacement");
+    assert_eq!(
+        periods(&p, &mut answer),
+        vec![(date(2026, 1), date(2027, 1), 3)]
+    );
+}

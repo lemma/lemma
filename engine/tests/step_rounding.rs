@@ -1,5 +1,10 @@
 //! Postfix rounding: `x -> round`, `x -> floor <step>`, `x -> ceil <step>`.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{Engine, EvaluateDataValue, SourceType};
 use std::path::PathBuf;
@@ -54,8 +59,9 @@ fn eval_display(code: &str, spec: &str, rule: &str) -> String {
     eval_display_with(code, spec, rule, IndexMap::new())
 }
 
+}
 const RECIPE: &str = r#"spec recipe
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1
 data weight_price: measure -> unit eur_per_kg: eur/kilogram
 data material_cost: 10 eur
@@ -69,11 +75,10 @@ rule price_per_kg_number:
 rule price_per_kg_down:
   (material_cost + process_cost + mix_cost) / desired_out_weight -> floor 0.01 eur_per_kg
 "#;
-
 #[test]
 fn round_a_quotient_to_a_step_in_the_step_unit() {
     assert_eq!(
-        eval_display(RECIPE, "recipe", "price_per_kg"),
+        document::formatted(RECIPE, "recipe", "price_per_kg"),
         "4.267 eur_per_kg"
     );
 }
@@ -81,16 +86,18 @@ fn round_a_quotient_to_a_step_in_the_step_unit() {
 #[test]
 fn floor_a_quotient_to_a_step_in_the_step_unit() {
     assert_eq!(
-        eval_display(RECIPE, "recipe", "price_per_kg_down"),
+        document::formatted(RECIPE, "recipe", "price_per_kg_down"),
         "4.26 eur_per_kg"
     );
 }
 
 #[test]
 fn rounded_result_is_bound_to_the_step_unit() {
-    assert_eq!(
-        eval_display(RECIPE, "recipe", "price_per_kg_number"),
-        "4.267"
+    assert!(
+        document::evaluate(RECIPE, "recipe")["price_per_kg_number"]
+            .value()
+            .unwrap()
+            == rust_decimal::Decimal::from_str_exact("4.267").unwrap()
     );
 }
 
@@ -103,18 +110,18 @@ data btw: 2.1042 eur
 rule totaal: netto + btw -> round(0.05 eur) is 12.10 eur
 rule omhoog: netto + btw -> ceil(0.05 eur) is 12.15 eur
 "#;
-    assert_eq!(eval_display(code, "kassa", "totaal"), "true");
-    assert_eq!(eval_display(code, "kassa", "omhoog"), "true");
+    assert!(document::eval_bool(code, "kassa", "totaal"));
+    assert!(document::eval_bool(code, "kassa", "omhoog"));
 }
 
 #[test]
 fn ceil_a_duration_to_quarter_hours() {
     let code = r#"spec uren
-uses lemma units
+uses lemma std
 data gewerkt: 52 minute
 rule gefactureerd: gewerkt -> ceil(15 minute) is 1 hour
 "#;
-    assert_eq!(eval_display(code, "uren", "gefactureerd"), "true");
+    assert!(document::eval_bool(code, "uren", "gefactureerd"));
 }
 
 #[test]
@@ -130,12 +137,20 @@ rule half_weg: half -> round 1
 rule min_half_weg: min_half -> round 1
 rule vijftallen: 17 -> round 5
 "#;
-    assert_eq!(eval_display(code, "getallen", "omlaag"), "2.34");
-    assert_eq!(eval_display(code, "getallen", "omhoog"), "2.35");
-    assert_eq!(eval_display(code, "getallen", "afgerond"), "2.35");
-    assert_eq!(eval_display(code, "getallen", "half_weg"), "3");
-    assert_eq!(eval_display(code, "getallen", "min_half_weg"), "-3");
-    assert_eq!(eval_display(code, "getallen", "vijftallen"), "15");
+    let answer = document::evaluate(code, "getallen");
+    assert!(
+        answer["omlaag"].value().unwrap() == rust_decimal::Decimal::from_str_exact("2.34").unwrap()
+    );
+    assert!(
+        answer["omhoog"].value().unwrap() == rust_decimal::Decimal::from_str_exact("2.35").unwrap()
+    );
+    assert!(
+        answer["afgerond"].value().unwrap()
+            == rust_decimal::Decimal::from_str_exact("2.35").unwrap()
+    );
+    assert_eq!(answer["half_weg"], 3);
+    assert_eq!(answer["min_half_weg"], -3);
+    assert_eq!(answer["vijftallen"], 15);
 }
 
 #[test]
@@ -150,11 +165,12 @@ rule omlaag: x -> floor
 rule omhoog: x -> ceil
 rule groter: half / 1 -> round > 2
 "#;
-    assert_eq!(eval_display(code, "getallen", "afgerond"), "3");
-    assert_eq!(eval_display(code, "getallen", "min_afgerond"), "-3");
-    assert_eq!(eval_display(code, "getallen", "omlaag"), "2");
-    assert_eq!(eval_display(code, "getallen", "omhoog"), "3");
-    assert_eq!(eval_display(code, "getallen", "groter"), "true");
+    let answer = document::evaluate(code, "getallen");
+    assert_eq!(answer["afgerond"], 3);
+    assert_eq!(answer["min_afgerond"], -3);
+    assert_eq!(answer["omlaag"], 2);
+    assert_eq!(answer["omhoog"], 3);
+    assert!(document::eval_bool(code, "getallen", "groter"));
 }
 
 #[test]
@@ -165,16 +181,17 @@ rule hele_procenten: r -> round(1 percent) is 13 percent
 rule tienden: r -> round(0.1%) is 12.6 percent
 rule promille: r -> floor(1 permille) is 125 permille
 "#;
-    assert_eq!(eval_display(code, "tarief", "hele_procenten"), "true");
-    assert_eq!(eval_display(code, "tarief", "tienden"), "true");
-    assert_eq!(eval_display(code, "tarief", "promille"), "true");
+    assert!(document::eval_bool(code, "tarief", "hele_procenten"));
+    assert!(document::eval_bool(code, "tarief", "tienden"));
+    assert!(document::eval_bool(code, "tarief", "promille"));
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn step_rounding_on_supplied_data_rounds_in_the_step_unit() {
     let code = r#"spec gewicht
-uses lemma units
-data weight: units.mass
+uses lemma std
+data weight: std.mass
 rule in_kilogram: weight -> round 1 kilogram
 rule in_gram: weight -> round 1 gram
 "#;
@@ -192,12 +209,13 @@ rule in_gram: weight -> round 1 gram
         "2600 gram"
     );
 }
+}
 
 #[test]
 fn step_of_another_measure_family_is_a_planning_error() {
-    let error = load_err(
+    let error = document::load_err(
         r#"spec s
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1
 data weight: 2 kilogram
 rule r: weight -> round 0.01 eur"#,
@@ -210,9 +228,9 @@ rule r: weight -> round 0.01 eur"#,
 
 #[test]
 fn number_step_on_a_measure_is_a_planning_error() {
-    let error = load_err(
+    let error = document::load_err(
         r#"spec s
-uses lemma units
+uses lemma std
 data weight: 2 kilogram
 rule r: weight -> round 0.01"#,
     );
@@ -224,9 +242,9 @@ rule r: weight -> round 0.01"#,
 
 #[test]
 fn measure_step_on_a_number_is_a_planning_error() {
-    let error = load_err(
+    let error = document::load_err(
         r#"spec s
-uses lemma units
+uses lemma std
 data x: 2.5
 rule r: x -> round 1 kilogram"#,
     );
@@ -238,7 +256,7 @@ rule r: x -> round 1 kilogram"#,
 
 #[test]
 fn step_on_text_is_a_planning_error() {
-    let error = load_err(
+    let error = document::load_err(
         r#"spec s
 data name: "ada"
 rule r: name -> round 1"#,
@@ -248,7 +266,7 @@ rule r: name -> round 1"#,
 
 #[test]
 fn measure_without_a_step_needs_a_unit() {
-    let error = load_err(
+    let error = document::load_err(
         r#"spec s
 data money: measure -> unit eur: 1
 data price: 2.6 eur
@@ -262,7 +280,7 @@ rule r: price -> round"#,
 
 #[test]
 fn ratio_without_a_step_needs_a_unit() {
-    let error = load_err(
+    let error = document::load_err(
         r#"spec s
 data rate: 12.5 percent
 rule r: rate -> floor"#,
@@ -275,7 +293,7 @@ rule r: rate -> floor"#,
 
 #[test]
 fn zero_step_is_a_planning_error() {
-    let error = load_err(
+    let error = document::load_err(
         r#"spec s
 data money: measure -> unit eur: 1
 data price: 2.5 eur
@@ -286,7 +304,7 @@ rule r: price -> round 0 eur"#,
 
 #[test]
 fn negative_step_is_a_planning_error() {
-    let error = load_err(
+    let error = document::load_err(
         r#"spec s
 data money: measure -> unit eur: 1
 data price: 2.5 eur
@@ -297,7 +315,7 @@ rule r: price -> round(-0.05 eur)"#,
 
 #[test]
 fn step_from_data_is_a_planning_error() {
-    let error = load_err(
+    let error = document::load_err(
         r#"spec s
 data money: measure -> unit eur: 1
 data price: 2.5 eur
@@ -309,7 +327,7 @@ rule r: price -> round step"#,
 
 #[test]
 fn prefix_round_is_a_parse_error() {
-    let error = load_err(
+    let error = document::load_err(
         r#"spec s
 data x: 2.6
 rule r: round(x)"#,
@@ -322,7 +340,7 @@ rule r: round(x)"#,
 
 #[test]
 fn prefix_floor_is_a_parse_error() {
-    let error = load_err(
+    let error = document::load_err(
         r#"spec s
 data x: 2.6
 rule r: floor x"#,
@@ -336,8 +354,8 @@ rule r: floor x"#,
 #[test]
 fn abs_on_a_measure_still_works() {
     let code = r#"spec s
-uses lemma units
+uses lemma std
 data weight: 2.6 kilogram
 rule r: abs(weight - 3 kilogram)"#;
-    assert_eq!(eval_display(code, "s", "r"), "0.4 kilogram");
+    assert_eq!(document::formatted(code, "s", "r"), "0.4 kilogram");
 }

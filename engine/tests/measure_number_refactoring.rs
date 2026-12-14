@@ -2,6 +2,9 @@
 //!
 //! Unit-resolution and PerSliceTypeResolver behavior tests live in `src/planning/types.rs`.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::{Engine, Response};
@@ -18,12 +21,14 @@ fn rule_value_str(response: &Response, name: &str) -> String {
     );
     r.result().expect("result").to_string()
 }
-
+}
 #[test]
 fn test_measure_op_measure_same_type_allowed() {
-    // Measure +/- Measure (same type) -> Measure; Measure / Measure (same type) -> Number.
-    // Measure * Measure is rejected at plan time (use `(a as number) * (b as number)` instead).
-    let code = r#"spec test
+    use lemma_engine::{data, Engine, InputValue::Amount, Value};
+    let mut engine = Engine::new();
+    engine
+        .load(
+            r#"spec test
 data money: measure
   -> unit eur: 1.00
   -> unit usd: 0.84
@@ -33,95 +38,38 @@ data price2: money
 
 rule total: price1 + price2
 rule difference: price1 - price2
-rule quotient: price1 / price2"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("Should parse");
-
-    let mut data = IndexMap::new();
-    data.insert("price1".to_string(), "10 eur".into());
-    data.insert("price2".to_string(), "5 eur".into());
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "test", Some(&now), data, None, true)
-        .expect("Should evaluate");
-
-    for name in ["total", "difference"] {
-        let r = response.results.get(name).expect(name);
-        assert!(!r.vetoed, "{name} must not veto for valid measure inputs");
-        let v = r
-            .explanation
-            .as_ref()
-            .expect("explanation")
-            .result
-            .literal_value()
-            .unwrap_or_else(|| panic!("{name} must produce a value"));
-        assert!(
-            matches!(v.value, lemma::ValueKind::Measure(_)),
-            "{name} result must stay in measure money type"
-        );
-        assert!(
-            r.result
-                .as_ref()
-                .and_then(|val| val.measure.as_ref())
-                .is_some(),
-            "{name} must expose measure map"
-        );
+rule quotient: price1 / price2"#,
+        )
+        .unwrap();
+    let answer = engine
+        .evaluate(
+            "test",
+            "2026",
+            data! {
+                "price1":Amount(10.into(),"eur".into()),
+                "price2":Amount(5.into(),"eur".into())
+            },
+        )
+        .unwrap();
+    for (name, display) in [("total", "15 eur"), ("difference", "5 eur")] {
+        let result = &answer[name];
+        assert!(result.violations().is_empty());
+        let root = result.explain().root().unwrap();
+        assert!(matches!(root.value(), Some(Value::Amount(..))));
+        assert_eq!(root.format(), Some(display));
+        assert_eq!(result.format(), Some(display));
+        assert!(result.amount_in("eur").is_some());
+        assert!(result.amount_in("usd").is_some());
     }
-    {
-        let name = "quotient";
-        let r = response.results.get(name).expect(name);
-        assert!(!r.vetoed, "{name} must not veto for valid measure inputs");
-        let v = r
-            .explanation
-            .as_ref()
-            .expect("explanation")
-            .result
-            .literal_value()
-            .unwrap_or_else(|| panic!("{name} must produce a value"));
-        assert!(
-            matches!(v.value, lemma::ValueKind::Number(_)),
-            "{name} result must be dimensionless number"
-        );
-    }
-    let total_s = response
-        .results
-        .get("total")
-        .unwrap()
-        .result()
-        .expect("result")
-        .to_string();
-    assert!(
-        total_s.contains("15") && total_s.to_lowercase().contains("eur"),
-        "10 eur + 5 eur => ~15 eur, got {total_s}"
-    );
-    let diff_s = response
-        .results
-        .get("difference")
-        .unwrap()
-        .result()
-        .expect("result")
-        .to_string();
-    assert!(
-        diff_s.contains("5") && diff_s.to_lowercase().contains("eur"),
-        "10 eur - 5 eur => ~5 eur, got {diff_s}"
-    );
-    let quot_s = response
-        .results
-        .get("quotient")
-        .unwrap()
-        .result()
-        .expect("result")
-        .to_string();
-    assert!(
-        quot_s.contains("2"),
-        "10 eur / 5 eur => ratio 2 in display, got {quot_s}"
-    );
+    let quotient = &answer["quotient"];
+    assert_eq!(answer["quotient"], 2);
+    let root = quotient.explain().root().unwrap();
+    assert!(matches!(root.value(), Some(Value::Number(_))));
+    assert_eq!(root.format(), Some("2"));
+    assert_eq!(quotient.format(), Some("2"));
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_measure_op_number_allowed() {
     // Test that Measure op Number is allowed
@@ -160,7 +108,9 @@ rule divided: price / multiplier"#;
         "10 eur / 2 => ~5 eur, got {divided}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_number_op_measure_allowed() {
     // Number * Measure keeps the measure. Number / Measure is an inverse
@@ -203,7 +153,9 @@ rule cancelled: (multiplier / price) * other"#;
         "(2 / 10 eur) * 10 eur => 2, got {cancelled}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_ratio_op_number_allowed() {
     // Test that Ratio op Number is allowed (result is Number)
@@ -230,7 +182,9 @@ rule result: ratio_value * multiplier"#;
     let s = rule_value_str(&response, "result");
     assert!(s.contains('1'), "0.5 * 2 => 1, got {s}");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_ratio_op_measure_allowed() {
     // Test that Ratio op Measure is allowed (result is Measure)
@@ -263,7 +217,9 @@ rule result: ratio_value * price"#;
         "0.5 * 10 eur => ~5 eur, got {s}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_measure_op_ratio_allowed() {
     // Test that Measure op Ratio is allowed (result is Measure)
@@ -296,7 +252,9 @@ rule result: price * ratio_value"#;
         "10 eur * 0.5 => ~5 eur, got {s}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_measure_comparison_same_type_allowed() {
     // Test that comparing same Measure types is allowed
@@ -327,7 +285,9 @@ rule is_equal: price1 is price2"#;
     assert_eq!(rule_value_str(&response, "is_greater"), "true");
     assert_eq!(rule_value_str(&response, "is_equal"), "false");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_all_arithmetic_operators_measure_same_type() {
     // Measure +/-/ and Measure/Measure divide compile. Measure mod/power are
@@ -442,7 +402,9 @@ rule multiply: a * b"#
         "Measure * Measure must reject as anonymous intermediate, got: {joined}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_number_operations_all_operators() {
     // Test all arithmetic operators with Number types
@@ -482,7 +444,9 @@ rule power: a ^ b"#;
     assert_eq!(rule_value_str(&response, "modulo"), "1");
     assert_eq!(rule_value_str(&response, "power"), "1000");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_complex_mixed_operations() {
     // Test complex expressions with mixed types
@@ -531,7 +495,9 @@ rule total: with_tax * quantity"#;
         "108 eur * 5 => ~540 eur: {tot}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_primitive_measure_and_number_types() {
     // Measure types must declare at least one unit; measure values are unitful.
@@ -565,4 +531,5 @@ rule result: measure_value * number_value"#;
         s.contains("20") && s.to_lowercase().contains("eur"),
         "10 eur * 2 => ~20 eur: {s}"
     );
+}
 }

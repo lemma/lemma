@@ -1054,7 +1054,7 @@ pub fn is_prefix_rounding(kind: &TokenKind) -> bool {
 pub fn is_spec_body_keyword(kind: &TokenKind) -> bool {
     matches!(
         kind,
-        TokenKind::Data | TokenKind::Rule | TokenKind::Meta | TokenKind::Uses
+        TokenKind::Data | TokenKind::Rule | TokenKind::Meta | TokenKind::Uses | TokenKind::Global
     )
 }
 

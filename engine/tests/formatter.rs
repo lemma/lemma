@@ -1,8 +1,11 @@
-use lemma::format_parse_result;
-use lemma::{format_source, parse, ResourceLimits};
+use lemma_engine::{
+    formatting::{format_parse_result, format_source},
+    parsing::{parse, source::SourceType},
+    ResourceLimits,
+};
 
 fn format_and_extract_rule_expr(source: &str) -> String {
-    let formatted = format_source(source, lemma::SourceType::Volatile).unwrap();
+    let formatted = format_source(source, SourceType::Volatile).unwrap();
     let lines: Vec<&str> = formatted.lines().collect();
     for (i, line) in lines.iter().enumerate() {
         let trimmed = line.trim();
@@ -71,7 +74,7 @@ fn not_call_form_around_and() {
 #[test]
 fn not_bare_operand_followed_by_and_is_parse_error() {
     let src = "spec test data a: true data b: true rule x: not a and b";
-    let err = format_source(src, lemma::SourceType::Volatile).unwrap_err();
+    let err = format_source(src, SourceType::Volatile).unwrap_err();
     assert!(err.to_string().contains("not(a) and b"), "{err}");
 }
 
@@ -104,9 +107,9 @@ fn prefix_operator_canonical_form() {
             expected,
             "input: {input}"
         );
-        let formatted = format_source(&src, lemma::SourceType::Volatile)
+        let formatted = format_source(&src, SourceType::Volatile)
             .unwrap_or_else(|e| panic!("format failed for '{input}': {e}"));
-        let again = format_source(&formatted, lemma::SourceType::Volatile)
+        let again = format_source(&formatted, SourceType::Volatile)
             .unwrap_or_else(|e| panic!("reformat failed for '{formatted}': {e}"));
         assert_eq!(again, formatted, "not idempotent: {input}");
     }
@@ -159,7 +162,7 @@ data id: text
 rule x: 0
 unless id is "America/Noronha" then -2
 "#;
-    let formatted = format_source(src, lemma::SourceType::Volatile).unwrap();
+    let formatted = format_source(src, SourceType::Volatile).unwrap();
     assert!(
         formatted.contains("then -2"),
         "expected signed literal in unless result, got:\n{formatted}"
@@ -168,7 +171,7 @@ unless id is "America/Noronha" then -2
         !formatted.contains("0 - 2"),
         "must not desugar unary minus to subtract-from-zero, got:\n{formatted}"
     );
-    let twice = format_source(&formatted, lemma::SourceType::Volatile).unwrap();
+    let twice = format_source(&formatted, SourceType::Volatile).unwrap();
     assert_eq!(formatted, twice);
 }
 
@@ -212,14 +215,14 @@ data own_cost: number
 rule unit_cost:
   own_cost + (components -> sum(components.quantity * components.unit_cost))
 ";
-    let formatted = format_source(source, lemma::SourceType::Volatile).unwrap();
+    let formatted = format_source(source, SourceType::Volatile).unwrap();
     assert!(
         formatted.contains(
             "  own_cost\n  + (components -> sum(components.quantity * components.unit_cost))"
         ),
         "{formatted}"
     );
-    let again = format_source(&formatted, lemma::SourceType::Volatile).unwrap();
+    let again = format_source(&formatted, SourceType::Volatile).unwrap();
     assert_eq!(again, formatted);
 }
 
@@ -227,8 +230,8 @@ rule unit_cost:
 fn same_prec_right_parens_format_idempotent() {
     for expr in ["a - (b + c)", "a - (b - c)", "0 - (a + b)"] {
         let src = format!("spec test data a: 1 data b: 2 data c: 3 rule x: {expr}");
-        let once = format_source(&src, lemma::SourceType::Volatile).unwrap();
-        let twice = format_source(&once, lemma::SourceType::Volatile).unwrap();
+        let once = format_source(&src, SourceType::Volatile).unwrap();
+        let twice = format_source(&once, SourceType::Volatile).unwrap();
         assert_eq!(once, twice, "idempotent for {expr}");
         assert!(
             once.contains(expr),
@@ -257,9 +260,9 @@ fn idempotency_precedence_expressions() {
             "spec test data a: 1 data b: 2 data c: 3 data d: 4 rule x: {}",
             expr
         );
-        let output1 = format_source(&src, lemma::SourceType::Volatile)
+        let output1 = format_source(&src, SourceType::Volatile)
             .unwrap_or_else(|e| panic!("first format failed for '{}': {:?}", expr, e));
-        let output2 = format_source(&output1, lemma::SourceType::Volatile).unwrap_or_else(|e| {
+        let output2 = format_source(&output1, SourceType::Volatile).unwrap_or_else(|e| {
             panic!(
                 "second format failed for '{}': {:?} First output: {}",
                 expr, e, output1
@@ -310,13 +313,13 @@ uses y
 
 rule r: 1
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).unwrap();
+    let formatted = format_source(source, SourceType::Volatile).unwrap();
     let lines = import_with_data_lines(&formatted, "test");
     assert_eq!(
         lines, GROUPED_USES_WITH_LINES,
         "expected with under matching uses, got:\n{formatted}"
     );
-    let reformatted = format_source(&formatted, lemma::SourceType::Volatile).unwrap();
+    let reformatted = format_source(&formatted, SourceType::Volatile).unwrap();
     assert_eq!(
         formatted, reformatted,
         "grouped uses/with layout is not idempotent"
@@ -340,7 +343,7 @@ rule r: 1
         "uses x",
         "  -> with name: \"Ben\"",
     ];
-    let formatted = format_source(source, lemma::SourceType::Volatile).unwrap();
+    let formatted = format_source(source, SourceType::Volatile).unwrap();
     let lines = import_with_data_lines(&formatted, "test");
     assert_eq!(
         lines, expected,
@@ -359,19 +362,19 @@ uses right: node
 uses root: node
   -> with children: left, right, weight: 2
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).unwrap();
+    let formatted = format_source(source, SourceType::Volatile).unwrap();
     assert!(
         formatted.contains("-> with children: left, right"),
         "ordered aliases must stay on one binding:\n{formatted}"
     );
-    let reformatted = format_source(&formatted, lemma::SourceType::Volatile).unwrap();
+    let reformatted = format_source(&formatted, SourceType::Volatile).unwrap();
     assert_eq!(formatted, reformatted);
 }
 
 #[test]
 fn round_trip_multiple_bare_uses_one_per_line() {
     let source = "spec consumer\nuses a\nuses b\nuses c";
-    let formatted = format_source(source, lemma::SourceType::Volatile).unwrap();
+    let formatted = format_source(source, SourceType::Volatile).unwrap();
     assert!(
         formatted.contains("uses a\n")
             && formatted.contains("uses b\n")
@@ -384,7 +387,7 @@ fn round_trip_multiple_bare_uses_one_per_line() {
         "must not comma-join imports, got: {}",
         formatted
     );
-    let reformatted = format_source(&formatted, lemma::SourceType::Volatile).unwrap();
+    let reformatted = format_source(&formatted, SourceType::Volatile).unwrap();
     assert_eq!(
         formatted, reformatted,
         "multiple bare uses one per line is not idempotent"
@@ -394,13 +397,13 @@ fn round_trip_multiple_bare_uses_one_per_line() {
 #[test]
 fn round_trip_qualified_type_import_with_effective_on_uses() {
     let source = "spec consumer uses finance 2026-01-15 data money: finance.money data p: money";
-    let formatted = format_source(source, lemma::SourceType::Volatile).unwrap();
+    let formatted = format_source(source, SourceType::Volatile).unwrap();
     assert!(
         formatted.contains("finance.money") && formatted.contains("uses"),
         "expected uses + qualified parent type in formatted output: {}",
         formatted
     );
-    let reformatted = format_source(&formatted, lemma::SourceType::Volatile).unwrap();
+    let reformatted = format_source(&formatted, SourceType::Volatile).unwrap();
     assert_eq!(
         formatted, reformatted,
         "qualified type import with effective on uses is not idempotent"
@@ -411,13 +414,13 @@ fn round_trip_qualified_type_import_with_effective_on_uses() {
 fn round_trip_qualified_type_import_registry_with_effective_on_uses() {
     let source =
         "spec consumer uses @iso/countries alpha2 2026-01-15 data country: alpha2.code data c: country";
-    let formatted = format_source(source, lemma::SourceType::Volatile).unwrap();
+    let formatted = format_source(source, SourceType::Volatile).unwrap();
     assert!(
         formatted.contains("alpha2.code") && formatted.contains("@iso/countries"),
         "expected registry uses + qualified type in formatted output: {}",
         formatted
     );
-    let reformatted = format_source(&formatted, lemma::SourceType::Volatile).unwrap();
+    let reformatted = format_source(&formatted, SourceType::Volatile).unwrap();
     assert_eq!(
         formatted, reformatted,
         "registry qualified type import with effective is not idempotent"
@@ -434,7 +437,7 @@ spec consumer
 uses finance/units
 data fee: finance/units.money
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).unwrap();
+    let formatted = format_source(source, SourceType::Volatile).unwrap();
     assert!(
         formatted.contains("uses finance/units") && !formatted.contains("uses units:"),
         "implicit alias is the full opaque name, got:\n{formatted}"
@@ -443,7 +446,7 @@ data fee: finance/units.money
         formatted.contains("finance/units.money"),
         "qualified type must keep opaque alias, got:\n{formatted}"
     );
-    let reformatted = format_source(&formatted, lemma::SourceType::Volatile).unwrap();
+    let reformatted = format_source(&formatted, SourceType::Volatile).unwrap();
     assert_eq!(
         formatted, reformatted,
         "slashed opaque uses + qualified type is not idempotent"
@@ -457,7 +460,7 @@ data fee: finance/units.money
 #[test]
 fn format_repo_block_preserves_repository_header_in_output() {
     let src = "repo pack\n\nspec a\ndata x: 1";
-    let parsed = parse(src, lemma::SourceType::Volatile, &ResourceLimits::default()).unwrap();
+    let parsed = parse(src, SourceType::Volatile, &ResourceLimits::default()).unwrap();
     let out = format_parse_result(&parsed);
     assert!(
         out.contains("repo pack"),
@@ -468,7 +471,7 @@ fn format_repo_block_preserves_repository_header_in_output() {
 #[test]
 fn format_two_repo_blocks_emit_two_headers() {
     let src = "repo p1\n\nspec a\ndata x: 1\n\nrepo p2\n\nspec b\ndata y: 2";
-    let parsed = parse(src, lemma::SourceType::Volatile, &ResourceLimits::default()).unwrap();
+    let parsed = parse(src, SourceType::Volatile, &ResourceLimits::default()).unwrap();
     let out = format_parse_result(&parsed);
     assert!(out.contains("repo p1") && out.contains("repo p2"), "{out}");
 }
@@ -476,14 +479,9 @@ fn format_two_repo_blocks_emit_two_headers() {
 #[test]
 fn format_repo_sections_idempotent_under_format_parse_result_roundtrip() {
     let src = "repo q\n\nspec z\ndata n: 7";
-    let parsed = parse(src, lemma::SourceType::Volatile, &ResourceLimits::default()).unwrap();
+    let parsed = parse(src, SourceType::Volatile, &ResourceLimits::default()).unwrap();
     let once = format_parse_result(&parsed);
-    let again = parse(
-        &once,
-        lemma::SourceType::Volatile,
-        &ResourceLimits::default(),
-    )
-    .unwrap();
+    let again = parse(&once, SourceType::Volatile, &ResourceLimits::default()).unwrap();
     let twice = format_parse_result(&again);
     assert_eq!(
         once, twice,
@@ -497,7 +495,7 @@ fn format_compound_unit_metre_per_second_idempotent() {
 data velocity: measure
   -> unit mps: meter/second
 "#;
-    let st = lemma::SourceType::Volatile;
+    let st = SourceType::Volatile;
     let once = format_source(source, st.clone()).expect("format");
     assert!(
         once.contains("meter/second"),
@@ -524,7 +522,7 @@ data menu: menu_item list
   -> key drink
   -> with drink: "espresso", price: 1
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).expect("format");
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
     let key = formatted.find("-> key drink").expect("key");
     let with = formatted.find("-> with").expect("with");
     assert!(key < with, "key before with, got:\n{formatted}");
@@ -543,7 +541,7 @@ data menu: menu_item list
   -> with drink: "espresso", price: 1
   -> key drink
 "#;
-    let err = format_source(source, lemma::SourceType::Volatile).expect_err("with before key");
+    let err = format_source(source, SourceType::Volatile).expect_err("with before key");
     let message = err.to_string();
     assert!(
         message.contains("key") && message.contains("with"),
@@ -601,7 +599,7 @@ data menu: menu_item list
   -> with drink: "a", price: 2.50
   -> with drink: "espresso", price: 3
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).expect("format");
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
     assert_with_columns_align(&formatted, &["drink", "price"]);
     let espresso = formatted.find("espresso").expect("espresso");
     let short = formatted.find("\"a\"").expect("short drink");
@@ -623,7 +621,7 @@ data menu: menu_item list
   -> with drink: "single-origin espresso from the highlands", description: "a very long tasting note that will not fit", origin: "ethiopia", price: 4.50
   -> with drink: "house blend", description: "short", origin: "brazil", price: 3
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).expect("format");
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
     let rows = inline_with_rows(&formatted, &["drink", "description", "origin", "price"]);
     assert_eq!(rows.len(), 2, "aligned rows stay inline, got:\n{formatted}");
     assert_with_columns_align(&formatted, &["drink", "description", "origin", "price"]);
@@ -647,7 +645,7 @@ data menu: menu_item list
   -> with drink: "single-origin espresso from the highlands", description: "a very long tasting note that will not fit", price: 4.50
   -> with price: 12.50, description: "another very long tasting note that forces wrap", drink: "house blend from the valley"
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).expect("format");
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
     assert!(
         formatted.lines().any(|line| {
             let trimmed = line.trim_start();
@@ -675,7 +673,7 @@ data menu: menu_item list
   -> with drink: "a", origin: "ethiopia highlands estate", price: 4.50
   -> with drink: "single-origin espresso", origin: "br", price: 3
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).expect("format");
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
     assert_eq!(
         inline_with_rows(&formatted, &["drink", "origin", "price"]).len(),
         2,
@@ -700,7 +698,7 @@ rule jeugd:
   -> with ingang: 2025-07-01, schaal: "C", jaren: 15...16, bedrag: 6.58
   -> with ingang: 2025-07-01, schaal: "C", jaren: 16...17, bedrag: 8.04
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).expect("format");
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
     assert!(
         formatted.contains("rule jeugd:\n  jeugdrij list\n  -> key ingang, schaal, jaren\n"),
         "catalog spine is multi-line, got:\n{formatted}"
@@ -738,7 +736,7 @@ rule table:
     source.push('\n');
 
     let started = std::time::Instant::now();
-    let formatted = format_source(&source, lemma::SourceType::Volatile).expect("format");
+    let formatted = format_source(&source, SourceType::Volatile).expect("format");
     let elapsed = started.elapsed();
     assert!(
         elapsed.as_secs() < 2,
@@ -769,7 +767,7 @@ spec fares_card
 data fares: number list
   -> with 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).expect("format");
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
     assert!(formatted.contains(","), "{formatted}");
     assert!(
         formatted
@@ -797,7 +795,7 @@ uses height: node
 uses mix: node
   -> with children: left, right, weight, color, size, depth, width, height
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).expect("format");
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
     let with_lines: Vec<&str> = formatted
         .lines()
         .filter(|line| line.trim_start().starts_with("-> with children:"))
@@ -816,7 +814,7 @@ uses mix: node
             .any(|line| line.starts_with("      ") && !line.trim_start().starts_with("->")),
         "continuation indent, got:\n{formatted}"
     );
-    let twice = format_source(&formatted, lemma::SourceType::Volatile).expect("reformat");
+    let twice = format_source(&formatted, SourceType::Volatile).expect("reformat");
     assert_eq!(formatted, twice, "uses multi-ref wrap is not idempotent");
 }
 
@@ -832,7 +830,7 @@ uses right: node
 uses mix: node
   -> with children: left, right
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).expect("format");
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
     assert!(
         formatted.contains("-> with children: left, right\n"),
         "short multi-ref stays inline, got:\n{formatted}"
@@ -864,7 +862,7 @@ rule rates:
   standard_rates
   unless express then express_rates
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).expect("format");
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
     assert!(
         formatted.contains("then") && formatted.contains("unless express"),
         "{formatted}"
@@ -921,8 +919,8 @@ fn command_argument_canonical_form() {
     ] {
         let src = format!("{spec} rule x: {input}");
         assert_eq!(format_and_extract_rule_expr(&src), expected, "{input}");
-        let once = format_source(&src, lemma::SourceType::Volatile).unwrap();
-        let twice = format_source(&once, lemma::SourceType::Volatile).unwrap();
+        let once = format_source(&src, SourceType::Volatile).unwrap();
+        let twice = format_source(&once, SourceType::Volatile).unwrap();
         assert_eq!(once, twice, "{input}");
     }
 }
@@ -939,7 +937,7 @@ data staff: employee list
 rule top_salary:
   staff -> sort salary desc -> first
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).expect("format");
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
     assert!(
         formatted
             .lines()
@@ -949,22 +947,26 @@ rule top_salary:
 }
 
 #[test]
-fn round_trip_uses_global_forms() {
-    let source = r#"spec article
+fn round_trip_global_declarations_and_imports() {
+    let source = r#"global spec scales
+data pack_weight: number
 
-uses global scales
+spec article
 
-uses global kilo: scales 2026-01-01
+uses scales
+
+uses kilo: scales 2026-01-01
   -> with pack_weight: 1 kilogram
 
-uses global rate: @iso/rates eur
+uses rate: @iso/rates eur
 "#;
-    let formatted = format_source(source, lemma::SourceType::Volatile).unwrap();
+    let formatted = format_source(source, SourceType::Volatile).unwrap();
     for line in [
-        "uses global scales",
-        "uses global kilo: scales 2026-01-01",
+        "global spec scales",
+        "uses scales",
+        "uses kilo: scales 2026-01-01",
         "  -> with pack_weight: 1 kilogram",
-        "uses global rate: @iso/rates eur",
+        "uses rate: @iso/rates eur",
     ] {
         assert!(
             formatted
@@ -973,9 +975,9 @@ uses global rate: @iso/rates eur
             "missing `{line}` in:\n{formatted}"
         );
     }
-    let reformatted = format_source(&formatted, lemma::SourceType::Volatile).unwrap();
+    let reformatted = format_source(&formatted, SourceType::Volatile).unwrap();
     assert_eq!(
         formatted, reformatted,
-        "uses global layout is not idempotent"
+        "global spec layout is not idempotent"
     );
 }

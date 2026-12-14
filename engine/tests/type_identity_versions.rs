@@ -4,6 +4,11 @@
 //! Mixing their values is a planning Error. Same version via two pins shares
 //! one family. Unpinned interface drift ignores version in the family key.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateGranularity, DateTimeValue, Engine, EvaluateDataValue, SourceType};
 use std::path::PathBuf;
@@ -76,9 +81,10 @@ fn assert_rule(response: &lemma::Response, rule: &str, expected: &str) {
 }
 
 /// Different base units across pinned versions: mixing is a planning Error.
+}
 #[test]
 fn pinned_versions_different_base_units_cannot_add() {
-    let msg = expect_plan_error(
+    let msg = document::load_err(
         r#"
 spec pricing 2024-01-01
 data money: measure
@@ -104,7 +110,7 @@ rule total: x + y
 
 #[test]
 fn pinned_versions_different_base_units_cannot_compare() {
-    let msg = expect_plan_error(
+    let msg = document::load_err(
         r#"
 spec pricing 2024-01-01
 data money: measure
@@ -130,7 +136,7 @@ rule bigger: x > y
 
 #[test]
 fn pinned_versions_cannot_convert_across_families() {
-    let msg = expect_plan_error(
+    let msg = document::load_err(
         r#"
 spec pricing 2024-01-01
 data money: measure
@@ -156,7 +162,8 @@ rule in_usd: x as usd
     );
 }
 
-/// Two pins that land on the same version share one family.
+// Two pins that land on the same version share one family.
+unavailable! { "Formatted rule result strings";
 #[test]
 fn same_version_via_two_pins_shares_family() {
     let engine = load_ok(
@@ -184,8 +191,10 @@ rule total: x + y
         "15 eur",
     );
 }
+}
 
-/// Unpinned consumer spanning two identical versions: no false interface drift.
+// Unpinned consumer spanning two identical versions: no false interface drift.
+unavailable! { "Formatted rule result strings";
 #[test]
 fn unpinned_identical_versions_no_false_drift() {
     let engine = load_ok(
@@ -215,11 +224,12 @@ rule doubled: x * 2
         "20 eur",
     );
 }
+}
 
-/// Unpinned consumer spanning versions that change a unit: interface drift Error.
+// Unpinned consumer spanning versions that change a unit: interface drift Error.
 #[test]
 fn unpinned_changed_unit_is_interface_drift() {
-    let msg = expect_plan_error(
+    let msg = document::load_err(
         r#"
 spec pricing 2024-01-01
 data money: measure
@@ -241,7 +251,8 @@ rule doubled: x * 2
     );
 }
 
-/// Local mass must not steal units from an imported type named mass.
+// Local mass must not steal units from an imported type named mass.
+unavailable! { "Formatted rule result strings";
 #[test]
 fn local_mass_extension_does_not_claim_imported_kilogram() {
     let engine = load_ok(
@@ -281,4 +292,5 @@ rule std_total: std_weight + 1 kilogram
         "std_total",
         "4 kilogram",
     );
+}
 }

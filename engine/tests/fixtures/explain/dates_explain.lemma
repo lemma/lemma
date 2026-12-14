@@ -1,10 +1,10 @@
 spec date_handling
 """
 Explain fixture from cli/tests/integrations/examples/05_date_handling.lemma.
-Adds membership_active: now in start...(start + length).
+Adds membership_active: std.now in start...(start + length).
 """
 
-uses lemma units
+uses lemma std
 
 data contract_end:        2024-12-31
 data contract_start:      2024-01-15
@@ -16,7 +16,7 @@ data probation_period:    90 day
 data project_deadline:    2024-10-01T17:00:00Z
 data current_date:        date
 data membership_start:    date
-data membership_length:   units.calendar
+data membership_length:   std.calendar
 
 rule contract_duration:
   contract_start...contract_end as day as number
@@ -57,4 +57,4 @@ rule years_employed:
   time_employed as year as number
 
 rule membership_active:
-  now in membership_start...(membership_start + membership_length)
+  std.now in membership_start...(membership_start + membership_length)

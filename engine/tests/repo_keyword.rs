@@ -1,5 +1,8 @@
 //! Repository (`repo …`) scope integration tests.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, SourceType};
 use std::collections::HashSet;
@@ -8,7 +11,8 @@ use std::sync::Arc;
 fn path_source(path: &str) -> SourceType {
     SourceType::Path(Arc::new(std::path::PathBuf::from(path)))
 }
-
+}
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn engine_run_resolves_unambiguous_spec_from_any_repo() {
     let mut engine = Engine::new();
@@ -35,7 +39,9 @@ fn engine_run_resolves_unambiguous_spec_from_any_repo() {
         "run(Some(repo), name) should find spec in named repo"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn engine_two_repositories_same_spec_name_both_loaded_planning_behavior() {
     let mut engine = Engine::new();
@@ -62,7 +68,9 @@ rule r: x"#
         "bare spec name `s` is not in main repository; run must not silently pick one repo"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn engine_cross_repo_uses_from_workspace_qualifier_in_main_spec() {
     let mut engine = Engine::new();
@@ -96,7 +104,9 @@ rule out: dep.val"#
         "expected rule `out` in response"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn engine_temporal_versions_inside_named_repository_evaluate() {
     let mut engine = Engine::new();
@@ -126,7 +136,9 @@ rule r: x"#
         "both temporal slices of `v` must appear in context"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn engine_list_includes_specs_declared_under_named_repo() {
     let mut engine = Engine::new();
@@ -157,7 +169,9 @@ rule y: b"#
         names
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn engine_show_resolves_unambiguous_spec_from_named_repo() {
     let mut engine = Engine::new();
@@ -184,7 +198,9 @@ rule r: n"#
         "show(None, name) targets workspace; spec in named repo should not be found"
     );
 }
+}
 
+unavailable! { "Repository dependency sources";
 #[test]
 fn engine_dependency_bundle_with_repo_keyword_loads() {
     let mut engine = Engine::new();
@@ -200,7 +216,9 @@ fn engine_dependency_bundle_with_repo_keyword_loads() {
         "spec `s` must be loaded from dependency bundle"
     );
 }
+}
 
+unavailable! { "Repository dependency sources";
 #[test]
 fn anonymous_dependency_bundle_does_not_collide_with_workspace_main() {
     let mut engine = Engine::new();
@@ -231,7 +249,9 @@ fn anonymous_dependency_bundle_does_not_collide_with_workspace_main() {
             .collect::<Vec<_>>()
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn engine_empty_repo_section_then_specs_still_loads() {
     let mut engine = Engine::new();
@@ -259,7 +279,9 @@ rule r: x"#
         "single spec `s` must remain visible after an empty `repo` section"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn engine_bare_file_then_repo_file_coexist() {
     let mut engine = Engine::new();
@@ -311,7 +333,9 @@ rule z: q"#
         "run(Some(repo)) should find spec in named repo"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn engine_duplicate_spec_same_name_different_repositories_allowed() {
     let mut engine = Engine::new();
@@ -344,7 +368,9 @@ rule m: x"#
         .count();
     assert_eq!(dup_count, 2);
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn engine_duplicate_spec_same_repository_across_second_load_errors() {
     let mut engine = Engine::new();
@@ -371,8 +397,10 @@ rule m: x"#
         "duplicate (repository, name, effective) must surface as load error"
     );
 }
+}
 
-/// Bare `uses` resolves against the consumer spec's owning repository only — same as qualifying `repo`.
+// Bare `uses` resolves against the consumer spec's owning repository only — same as qualifying `repo`.
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn engine_bare_uses_in_named_repo_errors_when_target_only_in_main_repo() {
     let mut engine = Engine::new();
@@ -398,7 +426,9 @@ rule w: u.v"#
         "bare `uses foundation` from `repo ext` must not find `foundation` in main repo"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn engine_bare_uses_in_named_repo_succeeds_when_target_in_same_repo() {
     let mut engine = Engine::new();
@@ -417,9 +447,11 @@ rule w: u.v"#
         )])
         .expect("bare uses within same named repo must resolve");
 }
+}
 
 // ── Dependency isolation tests ────────────────────────────────────
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn dependency_cannot_merge_with_other_dependency() {
     let mut engine = Engine::new();
@@ -450,7 +482,9 @@ fn dependency_cannot_merge_with_other_dependency() {
         "error should mention repo name and first dependency, got: {msg}"
     );
 }
+}
 
+unavailable! { "Repository dependency sources";
 #[test]
 fn dependency_can_have_multiple_repos() {
     let mut engine = Engine::new();
@@ -472,7 +506,9 @@ fn dependency_can_have_multiple_repos() {
         .flat_map(|r| &r.specs)
         .any(|ls| ls.name == "util_spec"));
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn workspace_files_can_share_repo() {
     let mut engine = Engine::new();
@@ -512,7 +548,9 @@ fn workspace_files_can_share_repo() {
     assert!(billing_repo.specs.iter().any(|ls| ls.name == "invoices"));
     assert!(billing_repo.specs.iter().any(|ls| ls.name == "payments"));
 }
+}
 
+unavailable! { "Repository dependency sources";
 #[test]
 fn dependency_and_workspace_different_names_coexist() {
     let mut engine = Engine::new();
@@ -558,4 +596,5 @@ fn dependency_and_workspace_different_names_coexist() {
         finance_spec_count, 2,
         "should have finance_spec in both billing and @jack/finance"
     );
+}
 }

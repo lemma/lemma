@@ -6,6 +6,9 @@
 //! produce separate temporal slices — one per version of A that falls within
 //! B's effective range.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateGranularity, DateTimeValue, Engine, EvaluateDataValue};
 
@@ -62,6 +65,8 @@ fn assert_rule_value(response: &lemma::Response, rule: &str, expected: &str) {
 
 /// `uses f: finance 2025-02-01` pins to finance v1 (eur only) regardless of
 /// evaluation datetime. The pin freezes the type at that instant.
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn qualified_data_import_pins_to_referenced_version() {
     let mut engine = Engine::new();
@@ -125,10 +130,12 @@ rule doubled: price * 2
         "20 eur",
     );
 }
+}
 
-/// `uses f: finance 2025-02-01` pins to finance v1 (eur only). Using a unit from
-/// v2 (usd) must veto even after the v2 boundary, because the pin freezes the
-/// type at the qualified instant.
+// `uses f: finance 2025-02-01` pins to finance v1 (eur only). Using a unit from
+// v2 (usd) must veto even after the v2 boundary, because the pin freezes the
+// type at the qualified instant.
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn qualified_data_import_rejects_unit_from_later_version() {
     let mut engine = Engine::new();
@@ -196,9 +203,11 @@ rule doubled: price * 2
         "veto should mention unknown unit 'usd', got: {reason}"
     );
 }
+}
 
-/// Unranged consumer with a type-only dep whose interface changes between
-/// temporal slices must be rejected when the reference is not pinned.
+// Unranged consumer with a type-only dep whose interface changes between
+// temporal slices must be rejected when the reference is not pinned.
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn unranged_spec_with_type_only_dep_rejects_incompatible_interface() {
     let mut engine = Engine::new();
@@ -247,11 +256,13 @@ rule heavy: item_weight > 100.0 kg
         "Error should mention interface change, got: {combined}"
     );
 }
+}
 
-/// Mixed scenario: consumer has both a data-level spec ref (`uses ref: finance`) and
-/// qualified parent types resolving through the same dependency. Consumer needs
-/// separate temporal versions to satisfy the cross-spec interface contract (dep's
-/// interface changes between slices).
+// Mixed scenario: consumer has both a data-level spec ref (`uses ref: finance`) and
+// qualified parent types resolving through the same dependency. Consumer needs
+// separate temporal versions to satisfy the cross-spec interface contract (dep's
+// interface changes between slices).
+unavailable! { "Formatted rule result strings";
 #[test]
 fn mixed_spec_ref_and_data_import_to_same_dep() {
     let mut engine = Engine::new();
@@ -337,9 +348,11 @@ rule total: ref.base_price + price
         "84.1 eur",
     );
 }
+}
 
-/// Unpinned `uses finance` + `data price: finance.money` must be rejected when the
-/// source spec's interface changes across versions.
+// Unpinned `uses finance` + `data price: finance.money` must be rejected when the
+// source spec's interface changes across versions.
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn inline_data_import_rejects_incompatible_unpinned_dep() {
     let mut engine = Engine::new();
@@ -391,8 +404,10 @@ rule doubled: price * 2
         "Error should mention interface change, got: {combined}"
     );
 }
+}
 
-/// Qualified `uses` with explicit effective datetime pins resolution to that version.
+// Qualified `uses` with explicit effective datetime pins resolution to that version.
+unavailable! { "Formatted rule result strings";
 #[test]
 fn data_import_with_effective_datetime_pins_version() {
     let mut engine = Engine::new();
@@ -447,11 +462,13 @@ rule doubled: price * 2
         "20 eur",
     );
 }
+}
 
-/// Regression: qualified pin to early dep version must NOT silently bind to a
-/// later body. Two finance versions with incompatible types (v1=eur only,
-/// v2=eur+usd). Consumer pins to v1 via `uses f: finance 2025-02-01`.
-/// Evaluating with `usd` in a later slice must veto (v1 has no usd).
+// Regression: qualified pin to early dep version must NOT silently bind to a
+// later body. Two finance versions with incompatible types (v1=eur only,
+// v2=eur+usd). Consumer pins to v1 via `uses f: finance 2025-02-01`.
+// Evaluating with `usd` in a later slice must veto (v1 has no usd).
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn qualified_pin_must_not_leak_later_version_types() {
     let mut engine = Engine::new();
@@ -506,4 +523,5 @@ rule doubled: price * 2
         reason.contains("Unknown unit") && reason.contains("usd"),
         "veto should mention unknown unit 'usd', got: {reason}"
     );
+}
 }

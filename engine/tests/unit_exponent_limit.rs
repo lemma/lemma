@@ -1,6 +1,11 @@
 //! Unit exponents stay within `MAX_UNIT_EXPONENT` (64): written exponents, compound units of
 //! compound units, and measure products across rules are rejected at load, never overflowed.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
@@ -36,10 +41,10 @@ fn eval_rule(code: &str, rule_name: &str) -> String {
     assert!(!result.vetoed, "rule vetoed: {:?}", result.veto_reason);
     result.result().expect("result").to_string()
 }
-
+}
 #[test]
 fn written_exponent_above_limit_is_rejected() {
-    let joined = load_error(
+    let joined = document::load_err(
         r#"
 spec physics
 data length: measure
@@ -56,7 +61,7 @@ data hyper: measure
 
 #[test]
 fn written_exponent_far_above_i32_product_range_is_rejected() {
-    let joined = load_error(
+    let joined = document::load_err(
         r#"
 spec physics
 data length: measure
@@ -77,7 +82,7 @@ rule r: a * a
 
 #[test]
 fn repeated_factor_summing_above_limit_is_rejected() {
-    let joined = load_error(
+    let joined = document::load_err(
         r#"
 spec physics
 data length: measure
@@ -94,7 +99,7 @@ data hyper: measure
 
 #[test]
 fn compound_of_compound_above_limit_is_rejected() {
-    let joined = load_error(
+    let joined = document::load_err(
         r#"
 spec physics
 data length: measure
@@ -113,7 +118,7 @@ data hyper_cubed: measure
 
 #[test]
 fn rule_products_doubling_exponent_past_limit_are_rejected() {
-    let joined = load_error(
+    let joined = document::load_err(
         r#"
 spec physics
 data length: measure
@@ -147,5 +152,8 @@ data hyper_squared: measure
 data a: 2 hyper_meter
 rule squared: a * a
 "#;
-    assert_eq!(eval_rule(code, "squared"), "4 hyper_meter_squared");
+    assert_eq!(
+        document::formatted(code, "physics", "squared"),
+        "4 hyper_meter_squared"
+    );
 }

@@ -1,22 +1,7 @@
 //! Adversarial: `effective_dates` unions every `effective_from` in the context; a consumer
 //! whose range contains many foreign boundaries must still plan and evaluate consistently.
 
-use indexmap::IndexMap;
-use lemma::{DateGranularity, DateTimeValue, Engine, SourceType};
-
-fn date(y: i32, m: u32, d: u32) -> DateTimeValue {
-    DateTimeValue {
-        year: y,
-        month: m,
-        day: d,
-        hour: 0,
-        minute: 0,
-        second: 0,
-        microsecond: 0,
-        timezone: None,
-        granularity: DateGranularity::Full,
-    }
-}
+use lemma_engine::{data, Engine};
 
 #[test]
 fn many_global_boundaries_inside_consumer_range_plan_at_each_still_consistent() {
@@ -36,19 +21,14 @@ rule out: s.v
 
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("big.lemma"))),
-            &src.to_string(),
-        )])
+        .load(("big.lemma", src.as_str()))
         .expect("many specs with boundaries inside consumer range");
 
     for month in 1..=12 {
-        let d = date(2025, month, 5);
-        let r = engine.evaluate(None, "consumer", Some(&d), IndexMap::new(), None, false);
+        let d = format!("2025-{month:02}-05");
+        let r = engine.evaluate("consumer", &d, data! {});
         assert!(r.is_ok(), "month {month}: {:?}", r.err());
         let resp = r.unwrap();
-        let rule = resp.results.get("out").expect("out");
-        let v = rule.result().expect("result").to_string();
-        assert_eq!(v.to_string(), "1", "month {month}");
+        assert_eq!(resp["out"], 1, "month {month}");
     }
 }

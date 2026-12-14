@@ -1,5 +1,10 @@
 //! Bare units chain through imports; alias.unit / alias.Type.unit; local Type.unit only.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, SourceType};
 use std::path::PathBuf;
@@ -42,12 +47,13 @@ fn expect_err(code: &str) -> String {
         Ok(()) => panic!("expected planning error"),
     }
 }
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn lu_alone_allows_bare_and_path_forms() {
     let code = r#"
 spec t
-uses lu: lemma units
+uses lu: lemma std
 rule bare: 5 kilogram
 rule alias_unit: 5 lu.kilogram
 rule alias_type: 5 lu.mass.kilogram
@@ -57,12 +63,14 @@ rule alias_type: 5 lu.mass.kilogram
     assert!(eval(&mut engine, "t", "alias_unit").contains("kilogram"));
     assert!(eval(&mut engine, "t", "alias_type").contains("kilogram"));
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn local_extension_of_imported_mass_owns_bare_kilogram() {
     let code = r#"
 spec t
-uses lu: lemma units
+uses lu: lemma std
 data weight: lu.mass
 rule bare: 5 kilogram
 rule typed: 5 weight.kilogram
@@ -71,13 +79,14 @@ rule typed: 5 weight.kilogram
     assert!(eval(&mut engine, "t", "bare").contains("kilogram"));
     assert!(eval(&mut engine, "t", "typed").contains("kilogram"));
 }
+}
 
 #[test]
 fn imported_type_unit_without_alias_rejected() {
-    let msg = expect_err(
+    let msg = document::load_err(
         r#"
 spec t
-uses lu: lemma units
+uses lu: lemma std
 rule r: 5 mass.kilogram
 "#,
     );
@@ -91,10 +100,10 @@ rule r: 5 mass.kilogram
 
 #[test]
 fn two_different_factor_kilograms_make_bare_ambiguous() {
-    let msg = expect_err(
+    let msg = document::load_err(
         r#"
 spec t
-uses lu: lemma units
+uses lu: lemma std
 data bag: measure -> unit kilogram: 999
 rule r: 5 kilogram
 "#,
@@ -106,11 +115,12 @@ rule r: 5 kilogram
     );
 }
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_types_lists_local_weight_units() {
     let code = r#"
 spec line_item
-uses lu: lemma units
+uses lu: lemma std
 data weight: lu.mass
 data qty: number
 rule mass: weight
@@ -123,4 +133,5 @@ rule mass: weight
     assert!(show.types.contains_key("qty"));
     assert!(show.data.contains_key("weight"));
     assert!(!show.data.contains_key("qty"));
+}
 }

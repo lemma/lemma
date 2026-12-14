@@ -1,4 +1,4 @@
-use lemma::Engine;
+use lemma_engine::Engine;
 
 #[test]
 fn test_logical_and_requires_boolean_operands() {
@@ -8,10 +8,12 @@ rule result: 5 and true
 "#;
 
     let mut engine = Engine::new();
-    let result = engine.load([(lemma::SourceType::Volatile, code.to_string())]);
+    let result = engine
+        .load(code)
+        .and_then(|()| engine.plan("test", "2026").map(drop));
     assert!(result.is_err(), "Should reject non-boolean in 'and'");
     let errs = result.unwrap_err();
-    assert!(errs.iter().any(|e| e.to_string().contains("boolean")));
+    assert!(errs.to_string().contains("boolean"));
 }
 
 #[test]
@@ -23,15 +25,16 @@ rule result: flag and 5
 "#;
 
     let mut engine = Engine::new();
-    let result = engine.load([(lemma::SourceType::Volatile, code.to_string())]);
+    let result = engine
+        .load(code)
+        .and_then(|()| engine.plan("test", "2026").map(drop));
     assert!(
         result.is_err(),
         "Should reject non-boolean right operand of 'and'"
     );
     let errs = result.unwrap_err();
     assert!(
-        errs.iter()
-            .any(|e| e.to_string().contains("boolean right operand")),
+        errs.to_string().contains("boolean right operand"),
         "expected right-operand error, got: {errs:?}"
     );
 }
@@ -46,17 +49,15 @@ rule value: "default"
 "#;
 
     let mut engine = Engine::new();
-    let result = engine.load([(lemma::SourceType::Volatile, code.to_string())]);
+    let result = engine
+        .load(code)
+        .and_then(|()| engine.plan("test", "2026").map(drop));
     assert!(
         result.is_err(),
         "Should reject mixing text and number types"
     );
     let errs = result.unwrap_err();
-    let err_msg = errs
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
+    let err_msg = errs.to_string();
     assert!(
         err_msg.contains("incompatible") || err_msg.contains("Type mismatch"),
         "Error message should contain type mismatch info: {}",
@@ -74,13 +75,15 @@ rule result: time1 and time2
 "#;
 
     let mut engine = Engine::new();
-    let result = engine.load([(lemma::SourceType::Volatile, code.to_string())]);
+    let result = engine
+        .load(code)
+        .and_then(|()| engine.plan("test", "2026").map(drop));
     assert!(
         result.is_err(),
         "Should reject time values in logical operators"
     );
     let errs = result.unwrap_err();
-    assert!(errs.iter().any(|e| e.to_string().contains("boolean")));
+    assert!(errs.to_string().contains("boolean"));
 }
 
 #[test]
@@ -93,15 +96,16 @@ rule bad: sqrt price
 "#;
 
     let mut engine = Engine::new();
-    let result = engine.load([(lemma::SourceType::Volatile, code.to_string())]);
+    let result = engine
+        .load(code)
+        .and_then(|()| engine.plan("test", "2026").map(drop));
     assert!(
         result.is_err(),
         "sqrt(measure) should be rejected at planning"
     );
     let errs = result.unwrap_err();
     assert!(
-        errs.iter()
-            .any(|e| e.to_string().contains("number") || e.to_string().contains("Mathematical")),
+        errs.to_string().contains("number") || errs.to_string().contains("Mathematical"),
         "Error should mention number operand: {:?}",
         errs
     );

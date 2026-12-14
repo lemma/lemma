@@ -267,6 +267,7 @@ impl fmt::Display for RepositoryQualifier {
 /// Repository identity is supplied by the containing document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LemmaSpec {
+    pub global: bool,
     pub name: String,
     pub effective_from: EffectiveDate,
     pub source_type: Option<crate::parsing::source::SourceType>,
@@ -1368,14 +1369,10 @@ pub enum DataValue {
     /// Import from another spec (surface syntax is `uses`; alias is [`LemmaData::reference`]).
     /// `effective_ref` is `-> effective <ref>` on the uses block; mutually exclusive with
     /// a trailing literal pin on [`SpecRef::effective`].
-    /// `global` is `uses global`: the slot reads the instance of the target that the
-    /// nearest provider around it, else the declaring repository's one instance in an
-    /// evaluation, holds. With `bindings` it is that provider for every spec below.
     Import {
         spec_ref: SpecRef,
         bindings: Vec<UsesBinding>,
         effective_ref: Option<Reference>,
-        global: bool,
     },
     /// `uses` names one spec. A list after that target is a parse error, so planning
     /// never sees this variant. It stays so matches stay exhaustive with the published type.
@@ -1423,7 +1420,6 @@ impl DataValue {
             spec_ref,
             bindings: Vec::new(),
             effective_ref: None,
-            global: false,
         }
     }
 
@@ -1494,6 +1490,7 @@ impl LemmaSpec {
     #[must_use]
     pub fn new(name: String) -> Self {
         Self {
+            global: false,
             name: ascii_lowercase_logical_name(name),
             effective_from: EffectiveDate::Origin,
             source_type: None,
@@ -2109,18 +2106,7 @@ impl<'a> fmt::Display for AsLemmaSource<'a, DataValue> {
                     write!(f, "{}", base_str)
                 }
             }
-            DataValue::Import {
-                spec_ref,
-                bindings: _,
-                effective_ref: _,
-                global,
-            } => {
-                if *global {
-                    write!(f, "uses global {}", spec_ref)
-                } else {
-                    write!(f, "uses {}", spec_ref)
-                }
-            }
+            DataValue::Import { spec_ref, .. } => write!(f, "uses {}", spec_ref),
             DataValue::ImportList { spec_ref, list: _ } => {
                 write!(f, "uses {}", spec_ref)
             }
@@ -2302,7 +2288,6 @@ pub(crate) fn canonicalize_data_value(data_value: &mut DataValue) {
             spec_ref,
             bindings,
             effective_ref,
-            global: _,
         } => {
             canonicalize_spec_ref(spec_ref);
             canonicalize_uses_bindings(bindings);

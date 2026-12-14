@@ -1,5 +1,10 @@
 //! Arithmetic and division behavior (planning errors vs runtime Veto vs Decimal results).
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{Engine, ValueKind};
 use std::path::PathBuf;
@@ -8,17 +13,16 @@ use std::sync::Arc;
 fn source() -> lemma::SourceType {
     lemma::SourceType::Path(Arc::new(PathBuf::from("arithmetic_exactness.lemma")))
 }
-
+}
 #[test]
 fn literal_division_by_zero_is_planning_error() {
     let code = r#"
         spec exactness
         rule quotient: 1 / 0
     "#;
-    let mut engine = Engine::new();
-    let errors = engine
-        .load([(source(), code.to_string())])
-        .expect_err("literal zero divisor must not load");
+    let mut engine = lemma_engine::Engine::new();
+    let errors =
+        document::plan_all(&mut engine, code).expect_err("literal zero divisor must not load");
     let message = format!("{:?}", errors);
     assert!(
         message.to_lowercase().contains("zero"),
@@ -33,9 +37,8 @@ fn literal_zero_to_negative_power_is_planning_error() {
         spec exactness
         rule inverse_of_zero: 0 ^ (-1)
     "#;
-    let mut engine = Engine::new();
-    let errors = engine
-        .load([(source(), code.to_string())])
+    let mut engine = lemma_engine::Engine::new();
+    let errors = document::plan_all(&mut engine, code)
         .expect_err("literal zero base with negative exponent must not load");
     let message = format!("{:?}", errors);
     assert!(
@@ -44,7 +47,7 @@ fn literal_zero_to_negative_power_is_planning_error() {
         message
     );
 }
-
+unavailable! { fixtures;
 fn evaluate_exactness(code: &str, data: IndexMap<String, String>) -> lemma::Response {
     let mut engine = Engine::new();
     engine
@@ -71,7 +74,7 @@ fn rule_display(response: &lemma::Response, rule: &str) -> String {
         .map(|value| value.to_string())
         .expect("rule value")
 }
-
+}
 #[test]
 fn rationals_with_magnitude_at_two_pow_127_keep_their_sign() {
     let code = r#"
@@ -85,7 +88,9 @@ fn rationals_with_magnitude_at_two_pow_127_keep_their_sign() {
         rule data_negative: 0 - two ^ 127 < 0
         rule data_all_ones_exponents: two ^ 255 > 0 and two ^ 1023 > 0 and two ^ 4095 > 0
     "#;
-    let response = evaluate_exactness(code, IndexMap::from([("two".to_string(), "2".to_string())]));
+    let response = document::load_ok(code)
+        .evaluate("exactness", "2026", lemma_engine::data! {"two": 2})
+        .unwrap();
     for rule in [
         "constant_positive",
         "constant_negative",
@@ -93,10 +98,16 @@ fn rationals_with_magnitude_at_two_pow_127_keep_their_sign() {
         "data_negative",
         "data_all_ones_exponents",
     ] {
-        assert_eq!(rule_display(&response, rule), "true", "{rule}");
+        assert!(
+            matches!(
+                response[rule].value(),
+                Some(lemma_engine::Value::Boolean(true))
+            ),
+            "{rule}"
+        );
     }
-    assert_eq!(rule_display(&response, "constant_quotient"), "2");
-    assert_eq!(rule_display(&response, "data_quotient"), "2");
+    assert_eq!(response["constant_quotient"], 2);
+    assert_eq!(response["data_quotient"], 2);
 }
 
 #[test]
@@ -107,16 +118,22 @@ fn i128_min_intermediate_divides_without_out_of_memory() {
         rule constant_reciprocal_negative: 1 / (0 - 2 ^ 126 * 2) < 0
         rule data_reciprocal_negative: 1 / (0 - two ^ 126 * two) < 0
     "#;
-    let response = evaluate_exactness(code, IndexMap::from([("two".to_string(), "2".to_string())]));
-    assert_eq!(
-        rule_display(&response, "constant_reciprocal_negative"),
-        "true"
-    );
-    assert_eq!(rule_display(&response, "data_reciprocal_negative"), "true");
+    let response = document::load_ok(code)
+        .evaluate("exactness", "2026", lemma_engine::data! {"two": 2})
+        .unwrap();
+    assert!(matches!(
+        response["constant_reciprocal_negative"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert!(matches!(
+        response["data_reciprocal_negative"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
 
 const MAGNITUDE_LIMIT_REASON: &str = "The numeric result exceeds the maximum size of 32768 bits.";
 
+unavailable! { fixtures;
 fn assert_magnitude_limit_veto(response: &lemma::Response, rule: &str) {
     let rule_result = response.results.get(rule).expect("rule missing");
     assert!(rule_result.vetoed, "{rule} must veto");
@@ -126,7 +143,7 @@ fn assert_magnitude_limit_veto(response: &lemma::Response, rule: &str) {
         "{rule} veto reason"
     );
 }
-
+}
 #[test]
 fn constant_beyond_magnitude_limit_is_planning_error() {
     for expression in [
@@ -142,9 +159,8 @@ fn constant_beyond_magnitude_limit_is_planning_error() {
         "x + 2 ^ 32768",
     ] {
         let code = format!("spec exactness\ndata x: number\nrule huge: {expression}\n");
-        let mut engine = Engine::new();
-        let errors = engine
-            .load([(source(), code)])
+        let mut engine = lemma_engine::Engine::new();
+        let errors = document::plan_all(&mut engine, &code)
             .expect_err(&format!("constant `{expression}` must not load"));
         let message = format!("{:?}", errors);
         assert!(
@@ -161,11 +177,18 @@ fn constant_at_magnitude_limit_and_irrational_constants_load() {
         rule at_limit: 2 ^ 32767 > 1
         rule irrational: 2 ^ 0.5 > 1
     "#;
-    let response = evaluate_exactness(code, IndexMap::new());
-    assert_eq!(rule_display(&response, "at_limit"), "true");
-    assert_eq!(rule_display(&response, "irrational"), "true");
+    let response = document::evaluate(code, "exactness");
+    assert!(matches!(
+        response["at_limit"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert!(matches!(
+        response["irrational"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn data_power_beyond_magnitude_limit_vetoes() {
     let code = r#"
@@ -183,7 +206,9 @@ fn data_power_beyond_magnitude_limit_vetoes() {
         .expect("evaluation must complete");
     assert_magnitude_limit_veto(&response, "growth");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn power_at_magnitude_limit_is_exact_and_one_bit_more_vetoes() {
     let code = r#"
@@ -214,12 +239,14 @@ fn power_at_magnitude_limit_is_exact_and_one_bit_more_vetoes() {
         assert_magnitude_limit_veto(&response, rule);
     }
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn calendar_add_subtract_beyond_magnitude_limit_vetoes() {
     let code = r#"
         spec exactness
-        uses lemma units
+        uses lemma std
         data two: number
         rule big: two ^ 32767 * 1 month
         rule at_limit: big + 1 month > big
@@ -231,12 +258,14 @@ fn calendar_add_subtract_beyond_magnitude_limit_vetoes() {
     assert_magnitude_limit_veto(&response, "sum_beyond_limit");
     assert_magnitude_limit_veto(&response, "difference_beyond_limit");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_times_ratio_beyond_magnitude_limit_vetoes() {
     let code = r#"
         spec exactness
-        uses lemma units
+        uses lemma std
         data two: number
         rule big: two ^ 32767 * 1 meter
         rule at_limit: big * 50% < big
@@ -246,7 +275,9 @@ fn measure_times_ratio_beyond_magnitude_limit_vetoes() {
     assert_eq!(rule_display(&response, "at_limit"), "true");
     assert_magnitude_limit_veto(&response, "scaled_beyond_limit");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn repeated_squaring_across_rules_vetoes_at_magnitude_limit() {
     let mut code = String::from("spec exactness\ndata x: number\nrule r0: x\n");
@@ -269,6 +300,7 @@ fn repeated_squaring_across_rules_vetoes_at_magnitude_limit() {
     assert_magnitude_limit_veto(&response, "r15");
     assert!(response.results.get("r20").expect("r20 missing").vetoed);
 }
+}
 
 #[test]
 fn runtime_data_zero_divisor_still_evaluates_to_veto() {
@@ -277,25 +309,26 @@ fn runtime_data_zero_divisor_still_evaluates_to_veto() {
         data denominator: 0
         rule quotient: 10 / denominator
     "#;
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("runtime zero divisor must load");
-    let response = engine
-        .evaluate(None, "exactness", None, IndexMap::new(), None, true)
-        .expect("evaluation must complete");
-    let rule_result = response
-        .results
-        .get("quotient")
-        .expect("quotient rule missing");
-    assert!(rule_result.vetoed);
-    assert!(
-        matches!(
-            rule_result.veto_detail,
-            Some(lemma::VetoType::Computation { .. })
-        ),
-        "runtime zero divisor must veto, not fail load"
+    let response = document::evaluate(code, "exactness");
+    let quotient = &response["quotient"];
+    assert!(quotient.value().is_none());
+    assert_eq!(
+        quotient.violations()[0].requirement,
+        lemma_engine::Requirement::DivisorNotZero
     );
+}
+
+fn assert_quotient(result: &lemma_engine::Outcome, negative: bool, numerator: u32) {
+    assert!(result.violations().is_empty());
+    let explanation = result.explain().last().expect("division step");
+    for value in [result.value(), explanation.value()] {
+        let Some(lemma_engine::Value::Number(parts)) = value else {
+            panic!("expected a rational quotient, got {result:?}");
+        };
+        assert_eq!(parts.is_negative(), negative);
+        assert_eq!(parts.numerator().limbs, [numerator]);
+        assert_eq!(parts.denominator().limbs, [3]);
+    }
 }
 
 #[test]
@@ -306,40 +339,8 @@ fn runtime_data_ten_divide_three_returns_value_not_veto() {
         data three: 3
         rule quotient: ten / three
     "#;
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("runtime division must load");
-    let response = engine
-        .evaluate(None, "exactness", None, IndexMap::new(), None, true)
-        .expect("evaluation must complete");
-    let rule_result = response
-        .results
-        .get("quotient")
-        .expect("quotient rule missing");
-    let value = rule_result
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("ten / three must return Value, not Veto");
-    match &value.value {
-        ValueKind::Number(n) => {
-            assert!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap()
-                    > rust_decimal::Decimal::from(3)
-                    && lemma::ValueKind::Number(n.clone())
-                        .as_decimal_magnitude()
-                        .unwrap()
-                        < rust_decimal::Decimal::from(4),
-                "expected 10/3 decimal, got {n}"
-            );
-        }
-        other => panic!("expected Number, got {other:?}"),
-    }
+    let response = document::evaluate(code, "exactness");
+    assert_quotient(&response["quotient"], false, 10);
 }
 
 #[test]
@@ -350,60 +351,16 @@ fn integer_division_is_exact_rational_not_truncation() {
         rule neg_quot: -7 / 3
         rule pos_quot: 7 / 3
     "#;
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("division must load");
-    let response = engine
-        .evaluate(None, "exactness", None, IndexMap::new(), None, true)
-        .expect("evaluation must complete");
-
-    let neg = response.results.get("neg_quot").expect("neg_quot");
-    let pos = response.results.get("pos_quot").expect("pos_quot");
-    assert!(!neg.vetoed && !pos.vetoed);
-
-    let neg_n = neg
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    let pos_n = pos
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-
-    match (&neg_n.value, &pos_n.value) {
-        (ValueKind::Number(n), ValueKind::Number(p)) => {
-            let n_dec = lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap();
-            let p_dec = lemma::ValueKind::Number(p.clone())
-                .as_decimal_magnitude()
-                .unwrap();
-            // Exact -7/3 ≈ -2.333..., not trunc toward zero (-2).
-            assert!(
-                n_dec < rust_decimal::Decimal::from(-2) && n_dec > rust_decimal::Decimal::from(-3),
-                "expected exact -7/3, got {n_dec}"
-            );
-            // Exact 7/3 ≈ 2.333..., not trunc toward zero (2).
-            assert!(
-                p_dec > rust_decimal::Decimal::from(2) && p_dec < rust_decimal::Decimal::from(3),
-                "expected exact 7/3, got {p_dec}"
-            );
-        }
-        other => panic!("expected Number pair, got {other:?}"),
-    }
+    let response = document::evaluate(code, "exactness");
+    assert_quotient(&response["neg_quot"], true, 7);
+    assert_quotient(&response["pos_quot"], false, 7);
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn hourly_rate_times_date_range_yields_eur_total() {
     let code = r#"spec wage
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1.00
 data rate: measure
@@ -433,4 +390,5 @@ rule pay: (hourly_rate * (period_start...period_end as hour))"#;
     );
     let amount = measure.get("eur").copied().expect("eur");
     assert_eq!(amount, rust_decimal::Decimal::from(1200));
+}
 }

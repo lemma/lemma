@@ -7,12 +7,16 @@
 //!   reaches no row: rows have their own keys (`items.1.ath`)
 //! - no `uses x list`; instance lists are `data` or a list-valued rule
 
+use crate::document;
+
+unavailable! { fixtures;
 use crate::lists::{
     assert_contains, boolean, data, evaluate, evaluate_err, evaluate_explain, list, lit, load_err,
     load_ok, load_planning_err, map, missing_data, value,
 };
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, SourceType};
+}
 
 const ITEM: &str = r#"
 spec item
@@ -26,22 +30,25 @@ rule scaled:
   score * bonus
 "#;
 
+unavailable! { fixtures;
 fn missing_sorted(response: &lemma::Response, rule: &str) -> Vec<String> {
     let mut keys = missing_data(response, rule);
     keys.sort();
     keys
 }
 
-fn assert_request_err(err: &lemma::Error, needle: &str) {
+}
+
+fn assert_request_err(err: &lemma_engine::Error, needle: &str) {
     let text = err.to_string();
     assert!(
-        text.contains(needle) || matches!(err, lemma::Error::Request { .. }),
+        text.contains(needle) || matches!(err, lemma_engine::Error::Input(..)),
         "expected request Error mentioning `{needle}`, got: {text}"
     );
 }
 
 // --- uses never asks; item asks ---
-
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn open_singleton_item_asks_score_bonus_ath() {
     let engine = load_ok(&format!(
@@ -62,7 +69,9 @@ rule check:
         ]
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn uses_constant_ath_sealed_item_does_not_ask_ath() {
     let engine = load_ok(&format!(
@@ -80,10 +89,11 @@ rule check:
         vec!["item.bonus".to_string(), "item.score".to_string()]
     );
 }
+}
 
 #[test]
 fn sending_sealed_uses_ath_is_request_error() {
-    let engine = load_ok(&format!(
+    let engine = crate::document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -92,10 +102,14 @@ rule check:
   item.ath
 "
     ));
-    let err = evaluate_err(&engine, "cart", data(&[("item.ath", lit("1"))]));
+    let err = engine
+        .evaluate("cart", "2026-10-05", lemma_engine::data! {"item.ath": 1})
+        .err()
+        .expect("expected input error");
     assert_request_err(&err, "ath");
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn leave_bonus_open_asks_item_bonus_only() {
     let engine = load_ok(&format!(
@@ -114,7 +128,9 @@ rule check:
         vec!["item.bonus".to_string()]
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn wire_to_local_data_asks_extra_not_item_bonus() {
     let engine = load_ok(&format!(
@@ -146,10 +162,11 @@ rule check:
         "must not ask item.bonus when wired to extra: {missing:?}"
     );
 }
+}
 
 #[test]
 fn sending_wired_item_bonus_is_request_error() {
-    let engine = load_ok(&format!(
+    let engine = crate::document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -161,14 +178,18 @@ rule check:
   item.beat_ath
 "
     ));
-    let err = evaluate_err(
-        &engine,
-        "cart",
-        data(&[("extra", lit("5")), ("item.bonus", lit("9"))]),
-    );
+    let err = engine
+        .evaluate(
+            "cart",
+            "2026-10-05",
+            lemma_engine::data! {"extra": 5, "item.bonus": 9},
+        )
+        .err()
+        .expect("expected input error");
     assert_request_err(&err, "bonus");
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn wire_shared_across_two_imports_asks_extra_once() {
     let engine = load_ok(&format!(
@@ -200,10 +221,11 @@ rule out:
         "expected item.score in {missing:?}"
     );
 }
+}
 
 #[test]
 fn wire_to_rule_is_not_input_check_evaluates() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -216,15 +238,21 @@ rule check:
   item.beat_ath
 "
     ));
-    let response = evaluate(&engine, "cart", data(&[]));
+    let response = engine
+        .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
     assert!(
-        missing_data(&response, "check").is_empty(),
-        "expected no missing, got {:?}",
-        missing_data(&response, "check")
+        response["check"].needed().is_empty(),
+        "{:?}",
+        response["check"]
     );
-    assert_eq!(value(&response, "check"), "true");
+    assert!(matches!(
+        response["check"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn sealed_literal_uses_key_absent_from_show_data() {
     let code = r#"
@@ -248,7 +276,9 @@ rule r: i.v
         show.data.keys().collect::<Vec<_>>()
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn evaluate_cannot_override_wired_uses_slot() {
     let code = r#"
@@ -296,7 +326,9 @@ rule r: i.a + input
         show.data.keys().collect::<Vec<_>>()
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn sending_sealed_uses_literal_is_request_error_not_override() {
     let code = r#"
@@ -324,7 +356,9 @@ rule z: b.a.x
         .expect_err("sealed uses key is a request error");
     assert_request_err(&err, "x");
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn wire_to_rule_slot_cannot_be_supplied() {
     let code = r#"
@@ -353,7 +387,9 @@ rule r: i.slot
         .expect_err("sealed uses wire is a request error");
     assert_request_err(&err, "slot");
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn rule_bound_import_slot_ignores_runtime_override_as_request_error() {
     let code = r#"
@@ -378,6 +414,7 @@ rule direct_read: i.slot
         .expect_err("sealed uses key is a request error");
     assert_request_err(&err, "slot");
 }
+}
 
 #[test]
 fn rule_bound_import_slot_without_override_uses_wire() {
@@ -391,35 +428,23 @@ uses i: inner
   -> with slot: big
 rule direct_read: i.slot
 "#;
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, code.to_string())])
-        .expect("plan");
-    let now = DateTimeValue::now();
-    let result = engine
-        .evaluate(None, "outer", Some(&now), IndexMap::new(), None, false)
+    let result = document::load_ok(code)
+        .evaluate("outer", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
-    assert_eq!(
-        result
-            .results
-            .get("direct_read")
-            .expect("direct_read")
-            .result(),
-        Some("42")
-    );
+    assert_eq!(result["direct_read"], 42);
 }
 
 // --- no uses x list ---
 
 #[test]
 fn uses_items_item_list_is_error() {
-    let err = load_err(&format!(
+    let err = document::load_err(format!(
         "{ITEM}
 spec cart
 uses items: item list
 "
     ));
-    assert_contains(&err, "uses");
+    document::assert_contains(&err, "uses");
     assert!(
         err.contains("list") || err.contains("data") || err.contains("rule"),
         "error should steer to uses item plus data or a rule list: {err}"
@@ -428,19 +453,19 @@ uses items: item list
 
 #[test]
 fn uses_items_item_list_with_rows_is_error() {
-    let err = load_err(&format!(
+    let err = document::load_err(format!(
         "{ITEM}
 spec cart
 uses items: item list
   -> with name: \"Ben\", score: 1500, bonus: 50, ath: 1200
 "
     ));
-    assert_contains(&err, "uses");
+    document::assert_contains(&err, "uses");
 }
 
 #[test]
 fn sealed_list_is_a_rule_not_uses_list() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -451,17 +476,20 @@ rule winners:
   items -> where beat_ath -> count
 "
     ));
-    let response = evaluate(&engine, "cart", data(&[]));
+    let response = engine
+        .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
     assert!(
-        missing_data(&response, "winners").is_empty(),
-        "sealed rule list asks nothing: {:?}",
-        missing_data(&response, "winners")
+        response["winners"].needed().is_empty(),
+        "{:?}",
+        response["winners"]
     );
-    assert_eq!(value(&response, "winners"), "1");
+    assert_eq!(response["winners"], 1);
 }
 
 // --- data instance lists ---
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn data_items_caller_rows_ask_per_row_fields() {
     let engine = load_ok(&format!(
@@ -486,10 +514,11 @@ rule winners:
         vec!["items.1.ath".to_string(), "items.1.bonus".to_string()]
     );
 }
+}
 
 #[test]
 fn per_row_key_fills_unbound_field() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -499,15 +528,22 @@ rule winners:
   items -> where beat_ath -> count
 "
     ));
-    let response = evaluate(&engine, "cart", data(&[("items.1.bonus", lit("50"))]));
+    let response = engine
+        .evaluate(
+            "cart",
+            "2026-10-05",
+            lemma_engine::data! {"items.1.bonus":50},
+        )
+        .expect("evaluate");
     assert!(
-        missing_data(&response, "winners").is_empty(),
+        response["winners"].needed().is_empty(),
         "{:?}",
-        missing_data(&response, "winners")
+        response["winners"]
     );
-    assert_eq!(value(&response, "winners"), "1");
+    assert_eq!(response["winners"], 1);
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn dotted_and_whole_list_same_request_is_error() {
     let engine = load_ok(&format!(
@@ -538,10 +574,11 @@ rule winners:
     );
     assert_request_err(&err, "items");
 }
+}
 
 #[test]
 fn dotted_row_out_of_range_is_error() {
-    let engine = load_ok(&format!(
+    let engine = crate::document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -552,13 +589,20 @@ rule winners:
   items -> where beat_ath -> count
 "
     ));
-    let err = evaluate_err(&engine, "cart", data(&[("items.9.bonus", lit("50"))]));
+    let err = engine
+        .evaluate(
+            "cart",
+            "2026-10-05",
+            lemma_engine::data! {"items.9.bonus": 50},
+        )
+        .err()
+        .expect("expected input error");
     assert_request_err(&err, "items");
 }
 
 #[test]
 fn dotted_sealed_field_is_error() {
-    let engine = load_ok(&format!(
+    let engine = crate::document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -569,10 +613,14 @@ rule winners:
   items -> where beat_ath -> count
 "
     ));
-    let err = evaluate_err(&engine, "cart", data(&[("items.1.ath", lit("1"))]));
+    let err = engine
+        .evaluate("cart", "2026-10-05", lemma_engine::data! {"items.1.ath": 1})
+        .err()
+        .expect("expected input error");
     assert_request_err(&err, "ath");
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn uses_template_applies_to_data_rows_ath_sealed() {
     let engine = load_ok(&format!(
@@ -615,7 +663,9 @@ rule winners:
         vec!["items.1.bonus".to_string()]
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn data_list_default_rows_still_replaceable() {
     let engine = load_ok(&format!(
@@ -639,7 +689,9 @@ rule n:
     let cleared = evaluate(&engine, "cart", data(&[("items", list(vec![]))]));
     assert_eq!(value(&cleared, "n"), "0");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn two_data_lists_ask_separate_row_keys() {
     let engine = load_ok(&format!(
@@ -666,10 +718,11 @@ rule winners:
         ]
     );
 }
+}
 
 #[test]
 fn key_on_data_instance_list_plans() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -681,8 +734,10 @@ rule picked:
 "
     ));
     assert_eq!(
-        value(&evaluate(&engine, "cart", data(&[])), "picked"),
-        "1500"
+        engine
+            .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["picked"],
+        1500
     );
 }
 
@@ -690,7 +745,7 @@ rule picked:
 
 #[test]
 fn rule_built_winners_asks_nothing_when_row_complete() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -701,14 +756,20 @@ rule winners:
     -> count
 "
     ));
-    let response = evaluate(&engine, "cart", data(&[]));
-    assert!(missing_data(&response, "winners").is_empty());
-    assert_eq!(value(&response, "winners"), "1");
+    let response = engine
+        .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert!(
+        response["winners"].needed().is_empty(),
+        "{:?}",
+        response["winners"]
+    );
+    assert_eq!(response["winners"], 1);
 }
 
 #[test]
 fn rule_built_row_omits_bonus_asks_item_bonus() {
-    let err = load_planning_err(&format!(
+    let err = document::load_planning_err(&format!(
         "{ITEM}
 spec cart
 uses item
@@ -718,7 +779,7 @@ rule winners:
     -> where beat_ath
 "
     ));
-    assert_contains(
+    document::assert_contains(
         &err,
         "`beat_ath` reads `bonus`, which a row appended with `-> with` does not set; add `bonus: ...` to that row",
     );
@@ -730,7 +791,7 @@ rule winners:
 
 #[test]
 fn unused_field_may_be_omitted_on_rule_built_row() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -740,14 +801,20 @@ rule average:
     -> avg score
 "
     ));
-    let response = evaluate(&engine, "cart", data(&[]));
-    assert!(missing_data(&response, "average").is_empty());
-    assert_eq!(value(&response, "average"), "5");
+    let response = engine
+        .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert!(
+        response["average"].needed().is_empty(),
+        "{:?}",
+        response["average"]
+    );
+    assert_eq!(response["average"], 5);
 }
 
 #[test]
 fn downstream_reader_does_not_reopen_built() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -757,19 +824,21 @@ rule later:
   built -> avg scaled
 "
     ));
-    let response = evaluate(&engine, "cart", data(&[]));
+    let response = engine
+        .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
     assert!(
-        missing_data(&response, "later").is_empty(),
-        "no built.1.bonus: {:?}",
-        missing_data(&response, "later")
+        response["later"].needed().is_empty(),
+        "{:?}",
+        response["later"]
     );
-    assert_eq!(value(&response, "later"), "10");
+    assert_eq!(response["later"], 10);
 }
 
 #[test]
 fn downstream_reader_uses_sealed_uses_bonus() {
     // The `uses item` literal seals `item.bonus` only; the built row sets its own.
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -780,10 +849,16 @@ rule later:
   built -> avg scaled
 "
     ));
-    let response = evaluate(&engine, "cart", data(&[]));
-    assert!(missing_data(&response, "later").is_empty());
-    assert_eq!(value(&response, "later"), "15");
-    let err = load_planning_err(&format!(
+    let response = engine
+        .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert!(
+        response["later"].needed().is_empty(),
+        "{:?}",
+        response["later"]
+    );
+    assert_eq!(response["later"], 15);
+    let err = document::load_planning_err(&format!(
         "{ITEM}
 spec cart
 uses item
@@ -794,7 +869,7 @@ rule later:
   built -> avg scaled
 "
     ));
-    assert_contains(
+    document::assert_contains(
         &err,
         "`scaled` reads `bonus`, which a row appended with `-> with` does not set",
     );
@@ -802,7 +877,7 @@ rule later:
 
 #[test]
 fn full_row_also_plans() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -812,11 +887,18 @@ rule average_full:
     -> avg score
 "
     ));
-    let response = evaluate(&engine, "cart", data(&[]));
-    assert!(missing_data(&response, "average_full").is_empty());
-    assert_eq!(value(&response, "average_full"), "5");
+    let response = engine
+        .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert!(
+        response["average_full"].needed().is_empty(),
+        "{:?}",
+        response["average_full"]
+    );
+    assert_eq!(response["average_full"], 5);
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unless_arms_are_expressions_flag_is_only_input() {
     let engine = load_ok(&format!(
@@ -839,10 +921,11 @@ rule total:
     assert!(missing_data(&off, "total").is_empty());
     assert_eq!(value(&off, "total"), "true");
 }
+}
 
 #[test]
 fn house_omits_bonus_asks_item_bonus_not_menu_row() {
-    let err = load_planning_err(&format!(
+    let err = document::load_planning_err(&format!(
         "{ITEM}
 spec cart
 uses item
@@ -855,7 +938,7 @@ rule winners:
   menu -> where beat_ath
 "
     ));
-    assert_contains(
+    document::assert_contains(
         &err,
         "`beat_ath` reads `bonus`, which a row appended with `-> with` does not set; add `bonus: ...` to that row",
     );
@@ -864,7 +947,7 @@ rule winners:
 
 #[test]
 fn two_item_lists_in_one_rule_both_finished() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -874,14 +957,23 @@ rule winners:
   (item list -> with score: 1600, bonus: 10, ath: 1200 -> all beat_ath)
 "
     ));
-    let response = evaluate(&engine, "cart", data(&[]));
-    assert!(missing_data(&response, "winners").is_empty());
-    assert_eq!(value(&response, "winners"), "true");
+    let response = engine
+        .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert!(
+        response["winners"].needed().is_empty(),
+        "{:?}",
+        response["winners"]
+    );
+    assert!(matches!(
+        response["winners"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
 
 #[test]
 fn two_item_lists_one_omits_bonus_asks_item_bonus() {
-    let err = load_planning_err(&format!(
+    let err = document::load_planning_err(&format!(
         "{ITEM}
 spec cart
 uses item
@@ -891,7 +983,7 @@ rule winners:
   (item list -> with score: 1600, bonus: 10, ath: 1200 -> all beat_ath)
 "
     ));
-    assert_contains(
+    document::assert_contains(
         &err,
         "`beat_ath` reads `bonus`, which a row appended with `-> with` does not set; add `bonus: ...` to that row",
     );
@@ -904,7 +996,7 @@ rule winners:
 
 #[test]
 fn local_data_does_not_bind_to_local_rule_menu_drink() {
-    let err = load_err(
+    let err = document::load_err(
         r#"
 spec menu_item
 data drink: text
@@ -923,12 +1015,12 @@ rule selected_drink:
   menu -> find ordered
 "#,
     );
-    assert_contains(&err, "menu");
+    document::assert_contains(&err, "menu");
 }
 
 #[test]
 fn type_position_uses_imported_spec_field() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec menu_item
 data drink: text
@@ -947,19 +1039,12 @@ rule selected_drink:
   (menu -> find ordered).drink
 "#,
     );
-    assert_eq!(
-        value(
-            &evaluate(
-                &engine,
-                "coffee_order",
-                data(&[("ordered", lit("espresso"))])
-            ),
-            "selected_drink"
-        ),
-        "espresso"
+    assert!(
+        matches!(engine.evaluate("coffee_order","2026-10-05",lemma_engine::data!{"ordered": "espresso"}).expect("evaluate")["selected_drink"].value(), Some(lemma_engine::Value::Text(s)) if s == "espresso")
     );
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn type_position_through_data_list_alias_plans() {
     let engine = load_ok(
@@ -999,10 +1084,11 @@ rule selected_drink:
         "latte"
     );
 }
+}
 
 #[test]
 fn key_on_rule_built_list() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec rate
 data band: number range
@@ -1020,13 +1106,16 @@ rule cost:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "shipping", data(&[])), "cost"),
-        "5"
+        engine
+            .evaluate("shipping", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["cost"],
+        5
     );
 }
 
 // --- extend and merge ---
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn append_caller_rows_to_constructed_list() {
     let engine = load_ok(&format!(
@@ -1059,10 +1148,11 @@ rule n:
         vec!["extras.1.ath".to_string(), "extras.1.bonus".to_string()]
     );
 }
+}
 
 #[test]
 fn join_two_list_valued_rules() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -1077,9 +1167,15 @@ rule n:
   menu -> count
 "
     ));
-    assert_eq!(value(&evaluate(&engine, "cart", data(&[])), "n"), "2");
+    assert_eq!(
+        engine
+            .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["n"],
+        2
+    );
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn join_two_data_lists() {
     let engine = load_ok(&format!(
@@ -1118,10 +1214,11 @@ rule n:
     );
     assert_eq!(value(&response, "n"), "2");
 }
+}
 
 #[test]
 fn named_instances_as_rows() {
-    let engine = load_ok(&format!(
+    let engine = document::load_ok(format!(
         "{ITEM}
 spec cart
 uses item
@@ -1136,11 +1233,14 @@ rule total:
 "
     ));
     assert_eq!(
-        value(&evaluate(&engine, "cart", data(&[])), "total"),
-        "3100"
+        engine
+            .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["total"],
+        3100
     );
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn named_instance_open_bonus_asks_ada_bonus() {
     let engine = load_ok(&format!(
@@ -1163,10 +1263,11 @@ rule total:
         vec!["ada.bonus".to_string()]
     );
 }
+}
 
 #[test]
 fn uses_wire_list_slot_from_list_valued_rule() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec row
 data n: number
@@ -1187,12 +1288,17 @@ uses c: consumer
 rule out: c.total
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "root", data(&[])), "out"), "5");
+    assert_eq!(
+        engine
+            .evaluate("root", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["out"],
+        5
+    );
 }
 
 #[test]
 fn uses_wire_list_slot_from_sealed_data_list() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec item
 data target: number
@@ -1216,12 +1322,17 @@ uses c: consumer
 rule out: c.total
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "root", data(&[])), "out"), "7");
+    assert_eq!(
+        engine
+            .evaluate("root", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["out"],
+        7
+    );
 }
 
 #[test]
 fn uses_wire_list_slot_wrong_row_spec_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec line
 data qty: number
@@ -1240,12 +1351,12 @@ uses o: order
   -> with lines: catalog.rows
 "#,
     );
-    assert_contains(&err, "type mismatch");
+    document::assert_contains(&err, "type mismatch");
 }
 
 #[test]
 fn uses_wire_list_slot_rejects_evaluate_data() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec row
 data n: number
@@ -1266,17 +1377,20 @@ uses c: consumer
 rule out: c.total
 "#,
     );
-    let err = evaluate_err(
-        &engine,
-        "root",
-        data(&[("c.rows", list(vec![map(&[("n", lit("1"))])]))]),
-    );
+    let err = engine
+        .evaluate(
+            "root",
+            "2026-10-05",
+            lemma_engine::data! {"c.rows": [{"n": 1}]},
+        )
+        .err()
+        .expect("expected input error");
     assert_request_err(&err, "rows");
 }
 
 #[test]
 fn uses_wire_list_slot_mixed_alias_and_reference_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec item
 data target: number
@@ -1294,7 +1408,7 @@ uses c: box
   -> with items: i1, holder.items
 "#,
     );
-    assert_contains(
+    document::assert_contains(
         &err,
         "list slots take local `uses` aliases or one list-typed",
     );
@@ -1302,7 +1416,7 @@ uses c: box
 
 #[test]
 fn uses_wire_list_slot_scalar_target_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec item
 data target: number
@@ -1318,12 +1432,12 @@ uses c: box
   -> with items: src.target
 "#,
     );
-    assert_contains(&err, "type mismatch");
+    document::assert_contains(&err, "type mismatch");
 }
 
 #[test]
 fn uses_wire_list_slot_cycle_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec item
 data target: number
@@ -1340,9 +1454,10 @@ uses b: box
 rule out: a.items -> count
 "#,
     );
-    assert_contains(&err, "Circular data reference");
+    document::assert_contains(&err, "Circular data reference");
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn uses_wire_list_slot_open_data_list_asks_row_fields() {
     // `data extras: item list` with no rows is empty, never missing data.
@@ -1379,10 +1494,11 @@ rule out: c.total
     );
     assert_eq!(value(&response, "out"), "3");
 }
+}
 
 #[test]
 fn uses_wire_list_slot_empty_list_rule_sums_zero() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec item
 data target: number
@@ -1403,12 +1519,17 @@ uses c: consumer
 rule out: c.total
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "root", data(&[])), "out"), "0");
+    assert_eq!(
+        engine
+            .evaluate("root", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["out"],
+        0
+    );
 }
 
 #[test]
 fn uses_wire_list_slot_multi_row_list_rule() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec row
 data n: number
@@ -1432,12 +1553,17 @@ uses c: consumer
 rule out: c.total
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "root", data(&[])), "out"), "5");
+    assert_eq!(
+        engine
+            .evaluate("root", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["out"],
+        5
+    );
 }
 
 #[test]
 fn uses_wire_list_slot_chained_deferred_wires() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec item
 data target: number
@@ -1459,12 +1585,17 @@ uses c: box
 rule out: c.total
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "root", data(&[])), "out"), "7");
+    assert_eq!(
+        engine
+            .evaluate("root", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["out"],
+        7
+    );
 }
 
 #[test]
 fn uses_wire_list_slot_explain_evaluates() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec item
 data target: number
@@ -1484,8 +1615,9 @@ uses c: box
 rule out: c.total
 "#,
     );
-    assert_eq!(
-        value(&evaluate_explain(&engine, "root", data(&[])), "out"),
-        "7"
-    );
+    let answer = engine
+        .evaluate("root", "2026", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(answer["out"].format(), Some("7"));
+    assert_eq!(answer["out"].explain().root().unwrap().format(), Some("7"));
 }

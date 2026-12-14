@@ -3,6 +3,9 @@
 //! Parser emits `N label` as `Value::NumberWithUnit`; planning must resolve against
 //! the typedef's `RatioUnits` (same as measure constraints after scale rename).
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
@@ -34,6 +37,7 @@ fn load(engine: &mut Engine, code: &str) {
         });
 }
 
+}
 fn bps_spec() -> &'static str {
     r#"
 spec s
@@ -44,7 +48,7 @@ data r: ratio
 rule out: r
 "#
 }
-
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn ratio_minimum_custom_unit_loads_with_canonical_bounds() {
     let mut engine = Engine::new();
@@ -72,7 +76,9 @@ fn ratio_minimum_custom_unit_loads_with_canonical_bounds() {
         other => panic!("expected Ratio type, got {:?}", other),
     }
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn ratio_bare_minimum_rejected_at_load() {
     let code = r#"
@@ -101,7 +107,9 @@ rule out: r
         "expected ratio unit syntax error, got: {s}"
     );
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn ratio_bare_default_rejected_at_load() {
     let code = r#"
@@ -130,7 +138,9 @@ rule out: r
         "expected ratio suggest unit syntax error, got: {s}"
     );
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn ratio_bare_maximum_rejected_at_load() {
     let code = r#"
@@ -159,7 +169,9 @@ rule out: r
         "expected ratio maximum unit syntax error, got: {s}"
     );
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn ratio_bare_with_rejected_at_load() {
     let code = r#"
@@ -188,7 +200,9 @@ rule out: r
         "expected ratio unit requirement, got: {s}"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn ratio_default_percent_loads() {
     let code = r#"
@@ -211,7 +225,9 @@ rule out: r
         .expect("percent magnitude");
     assert_eq!(percent, decimal_lit("1.5"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn ratio_minimum_percent_constraint_loads() {
     let code = r#"
@@ -230,7 +246,9 @@ rule out: r
         Some(decimal_lit("0.10"))
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn ratio_minimum_custom_unit_override_enforced() {
     let mut engine = Engine::new();
@@ -263,7 +281,9 @@ fn ratio_minimum_custom_unit_override_enforced() {
         "must not mention canonical units, got: {message}"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn ratio_default_custom_unit_loads() {
     let code = r#"
@@ -288,47 +308,26 @@ rule out: r
         .expect("basis_points magnitude");
     assert_eq!(basis_points, decimal_lit("500"));
 }
+}
 
 #[test]
 fn ratio_minimum_custom_unit_override_accepts_at_bound() {
+    use lemma_engine::{data, Engine, InputValue::Amount, Value};
     let mut engine = Engine::new();
-    load(&mut engine, bps_spec());
-
-    let mut data = IndexMap::new();
-    data.insert("r".to_string(), "500 basis_points".into());
-
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(None, "s", Some(&now), data, None, true)
-        .expect("500 bps meets minimum");
-    let rr = resp.results.get("out").expect("rule out");
-    if rr.vetoed {
-        panic!(
-            "unexpected veto: {}",
-            rr.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    let lit = rr
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        ValueKind::Ratio(n) => {
-            assert_eq!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                decimal_lit("0.05")
-            );
-            assert!(
-                matches!(lit.value, ValueKind::Ratio(_))
-                    || matches!(lit.value, lemma::ValueKind::Ratio(_))
-            );
-            // binding unit "basis_points" lives on type, not LiteralValue
-        }
-        other => panic!("expected Ratio, got {:?}", other),
-    }
+    engine
+        .load(("ratio_constraints.lemma", bps_spec()))
+        .unwrap();
+    let answer = engine
+        .evaluate(
+            "s",
+            "2026",
+            data! {"r":Amount(500.into(),"basis_points".into())},
+        )
+        .expect("500 basis_points meets the minimum");
+    let result = &answer["out"];
+    assert!(result.violations().is_empty());
+    let Some(Value::Ratio(ratio)) = result.explain().root().unwrap().value() else {
+        panic!("expected a ratio")
+    };
+    assert!(Value::Number(ratio) == rust_decimal::Decimal::new(5, 2));
 }

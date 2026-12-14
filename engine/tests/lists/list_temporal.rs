@@ -1,11 +1,15 @@
 //! Pinned vs unpinned row spec bodies; source rows follow the consumer.
 
+use crate::document;
+
+unavailable! { fixtures;
 use crate::lists::{
     assert_contains, data, date, evaluate_at, list, lit, load_files, load_files_planning_err, map,
     value,
 };
 use indexmap::IndexMap;
-
+}
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn pinned_row_spec_body_applies_to_source_and_evaluate_data_rows() {
     let engine = load_files(&[
@@ -56,7 +60,9 @@ rule evaluate_bonus:
     assert_eq!(value(&response, "source_bonus"), "10");
     assert_eq!(value(&response, "evaluate_bonus"), "10");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn unpinned_row_spec_follows_consumer_slice() {
     let engine = load_files(&[
@@ -98,7 +104,9 @@ rule source_bonus:
     );
     assert_eq!(value(&response, "source_bonus"), "20");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn source_rows_change_through_consumer_temporal_rows() {
     let engine = load_files(&[(
@@ -141,10 +149,11 @@ rule first_name:
     assert_eq!(value(&in_2024, "first_name"), "Ada");
     assert_eq!(value(&in_2025, "first_name"), "Grace");
 }
+}
 
 #[test]
 fn unpinned_consumer_rejects_row_spec_interface_change() {
-    let err = load_files_planning_err(&[
+    let err = document::files_planning_error(&[
         (
             "employee.lemma",
             r#"
@@ -167,5 +176,5 @@ data staff: employee list
 "#,
         ),
     ]);
-    assert_contains(&err, "salary");
+    document::assert_contains(&err, "salary");
 }

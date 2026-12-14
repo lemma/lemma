@@ -1,25 +1,13 @@
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, SourceType};
+use lemma_engine::{data, Engine, Value};
 
 fn run(code: &str, rule: &str) -> String {
     let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(
-            None,
-            "test",
-            Some(&now),
-            IndexMap::new(),
-            Some(&[rule.to_string()]),
-            false,
-        )
-        .expect("evaluate");
-    let rule_result = resp.get(rule).expect("rule result");
-    assert!(!rule_result.vetoed, "rule {rule} vetoed");
-    rule_result.result().expect("display").to_string()
+    engine.load(code).expect("load");
+    let answer = engine.evaluate("test", "2026", data! {}).expect("evaluate");
+    let Some(Value::Boolean(result)) = answer[rule].value() else {
+        panic!("expected a Boolean for {rule}, got {:?}", answer[rule])
+    };
+    result.to_string()
 }
 
 #[test]

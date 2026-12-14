@@ -1,6 +1,8 @@
 //! Compile finite selection alternatives to a list. A conditional chooses
 //! its continuation using the same guards and priority as the amount.
-use super::{error, evidence, lower, Artifact, Elem, Error, Form, Graph, Limits, Op, Scope, Span};
+use super::{
+    declarations, error, evidence, Artifact, Elem, Error, Form, Graph, Limits, Op, Scope, Span,
+};
 use crate::parsing::{LemmaSpec, ParseResult};
 use crate::ResourceLimits;
 use crate::{resolve, History};
@@ -845,7 +847,7 @@ pub(crate) fn compile(
         scopes.extend(batch);
         selection.instant = next;
     }
-    let mut g = lower(&scopes)?;
+    let mut g = declarations(&scopes)?;
     let mut shared = BTreeMap::new();
     for &name in h.shared {
         let d = roots[0].1;
@@ -860,6 +862,9 @@ pub(crate) fn compile(
             ));
         };
         let m = shared.len();
+        if g.durations.contains(&(d, l)) {
+            g.durations.insert((0, m));
+        }
         if g.times.contains(&(d, l)) {
             g.times.insert((0, m));
         }
@@ -921,6 +926,7 @@ pub(crate) fn compile(
             application,
         });
     }
+    g.share_inputs(&scopes)?;
     let end = g.instant(&program, h.end);
 
     let primary = crate::HistoryOutput {
@@ -1111,5 +1117,6 @@ pub(crate) fn compile(
             }));
         }
     }
-    evidence::build(g, scopes, program, limits, resources).map(lemma_core::Admitted::into_artifact)
+    evidence::build(g, scopes, program, limits, resources, None)
+        .map(lemma_core::Admitted::into_artifact)
 }

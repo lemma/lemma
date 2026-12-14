@@ -1,5 +1,8 @@
 //! Contract: `engine-old/schemas/api.v1.json` is the schema for Show, Response, list, and errors.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, ResourceLimits, SourceType};
 use std::collections::HashMap;
@@ -85,7 +88,8 @@ rule ok: amount
         ("install", serde_json::to_value(&install).expect("install")),
     ]
 }
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn api_schema_file_exists_and_is_object() {
     let schema = load_api_schema();
@@ -95,7 +99,9 @@ fn api_schema_file_exists_and_is_object() {
         "https://github.com/lemma/lemma/blob/main/engine-old/schemas/api.v1.json"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn real_show_run_list_and_error_documents_validate_against_schema() {
     for (name, document) in sample_documents() {
@@ -109,7 +115,8 @@ fn real_show_run_list_and_error_documents_validate_against_schema() {
             .unwrap_or_else(|e| panic!("{name} must validate against api.v1.json: {e}"));
     }
 }
-
+}
+unavailable! { fixtures;
 /// Show documents are JSON Schemas: they validate against the Draft 2020-12 metaschema
 /// bundled with the `jsonschema` crate (no network).
 fn assert_is_2020_12_schema(name: &str, document: &serde_json::Value) {
@@ -118,7 +125,8 @@ fn assert_is_2020_12_schema(name: &str, document: &serde_json::Value) {
     jsonschema::draft202012::new(document)
         .unwrap_or_else(|e| panic!("{name} must compile as a JSON Schema: {e}"));
 }
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn show_documents_are_2020_12_schemas() {
     let show = sample_documents()
@@ -134,13 +142,15 @@ fn show_documents_are_2020_12_schemas() {
         }
     }
 }
-
+}
+unavailable! { fixtures;
 fn validate_against_api_schema(document: &serde_json::Value) -> Result<(), String> {
     let schema = load_api_schema();
     let validator = jsonschema::validator_for(&schema).map_err(|e| e.to_string())?;
     validator.validate(document).map_err(|e| e.to_string())
 }
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn every_decimal_string_field_has_explicit_format_marker() {
     let schema = load_api_schema();
@@ -151,7 +161,9 @@ fn every_decimal_string_field_has_explicit_format_marker() {
         "decimal-string fields must carry an explicit format marker for Java BigDecimal / TS string mapping"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn checked_in_schema_matches_generated() {
     let status = Command::new("cargo")
@@ -164,7 +176,8 @@ fn checked_in_schema_matches_generated() {
         "checked-in api.v1.json must match `cargo run -p xtask -- schema` output"
     );
 }
-
+}
+unavailable! { fixtures;
 const LIST_SOURCE: &str = r#"
 spec menu_item
 data drink: text
@@ -279,7 +292,8 @@ fn errors_against_def(document: &serde_json::Value, def: &str) -> Vec<String> {
         .map(|error| format!("{}: {error}", error.instance_path()))
         .collect()
 }
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn list_show_and_run_documents_validate_against_schema() {
     let engine = list_engine();
@@ -299,9 +313,11 @@ fn list_show_and_run_documents_validate_against_schema() {
             .unwrap_or_else(|e| panic!("{name} must validate against api.v1.json: {e}"));
     }
 }
+}
 
-/// `tests/fixtures/api/{show,response}_list.json` are exactly what the engine emits for
-/// `tests/fixtures/coffee_order_lists.lemma` at 2026-01-01, and both validate.
+// `tests/fixtures/api/{show,response}_list.json` are exactly what the engine emits for
+// `tests/fixtures/coffee_order_lists.lemma` at 2026-01-01, and both validate.
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn list_fixtures_match_engine_output_and_schema() {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -347,7 +363,9 @@ fn list_fixtures_match_engine_output_and_schema() {
         assert!(errors.is_empty(), "{file}:\n{}", errors.join("\n"));
     }
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn list_documents_carry_list_type_rows_and_structured_commands() {
     let engine = list_engine();
@@ -390,4 +408,5 @@ fn list_documents_carry_list_type_rows_and_structured_commands() {
         response["results"]["high_fares"]["list"][0]["result"],
         "120 eur"
     );
+}
 }

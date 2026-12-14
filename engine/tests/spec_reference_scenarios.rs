@@ -2,71 +2,10 @@
 //!
 //! Each `scenario_XX_*` test encodes a fixture and asserts planning/load or eval outcomes.
 
-use indexmap::IndexMap;
-use lemma::{DateGranularity, DateTimeValue, Engine, SourceType};
-use std::sync::Arc;
-
-fn date(year: i32, month: u32, day: u32) -> DateTimeValue {
-    DateTimeValue {
-        year,
-        month,
-        day,
-        hour: 0,
-        minute: 0,
-        second: 0,
-        microsecond: 0,
-        timezone: None,
-        granularity: DateGranularity::Full,
-    }
-}
-
-fn path_source(name: &str) -> SourceType {
-    SourceType::Path(Arc::new(std::path::PathBuf::from(name)))
-}
-
-fn eval(engine: &Engine, spec_name: &str, effective: &DateTimeValue) -> lemma::Response {
-    engine
-        .evaluate(
-            None,
-            spec_name,
-            Some(effective),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap()
-}
-
-fn assert_rule_value(response: &lemma::Response, rule: &str, expected: &str) {
-    let result = response
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule '{}' not in results", rule));
-    if result.vetoed {
-        panic!(
-            "rule '{}' is Veto: {}",
-            rule,
-            result.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    assert_eq!(
-        result.result(),
-        Some(expected),
-        "rule '{}': expected {}, got {:?}",
-        rule,
-        expected,
-        result.result()
-    );
-}
-
-fn load_err_joined(engine_res: Result<(), lemma::Errors>) -> String {
-    let err = engine_res.expect_err("expected load to fail");
-    err.errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
+#[path = "support/temporal.rs"]
+mod temporal;
+use lemma_engine::{data, Engine};
+use temporal::{assert_rule_value, date, eval};
 
 fn assert_temporal_coverage_rejected(joined: &str) {
     assert!(
@@ -106,7 +45,7 @@ rule c: parent.p
 
     let mut engine = Engine::new();
     engine
-        .load([(path_source("scenario_01.lemma"), code.to_string())])
+        .load(("scenario_01.lemma", code))
         .expect("scenario 1: unpinned uses parent across slices must plan");
 
     assert_rule_value(&eval(&engine, "child", &date(2025, 6, 1)), "c", "1");
@@ -130,8 +69,12 @@ rule ok: finance.rate
 "#;
 
     let mut engine = Engine::new();
-    let joined =
-        load_err_joined(engine.load([(path_source("scenario_02.lemma"), code.to_string())]));
+    let joined = engine
+        .load(("scenario_02.lemma", code))
+        .and_then(|()| engine.plan("finance", "2027"))
+        .err()
+        .expect("expected rejection")
+        .to_string();
     assert_self_ref_not_cycle_only(&joined);
 }
 
@@ -153,7 +96,7 @@ rule c: parent.p
 
     let mut engine = Engine::new();
     engine
-        .load([(path_source("scenario_04.lemma"), code.to_string())])
+        .load(("scenario_04.lemma", code))
         .expect("scenario 4: qualified pin must plan");
 
     assert_rule_value(&eval(&engine, "child", &date(2025, 3, 1)), "c", "1");
@@ -174,8 +117,12 @@ rule c: parent.p
 "#;
 
     let mut engine = Engine::new();
-    let joined =
-        load_err_joined(engine.load([(path_source("scenario_13.lemma"), code.to_string())]));
+    let joined = engine
+        .load(("scenario_13.lemma", code))
+        .and_then(|()| engine.plan("child", "2026"))
+        .err()
+        .expect("expected rejection")
+        .to_string();
     assert_temporal_coverage_rejected(&joined);
 }
 
@@ -194,7 +141,7 @@ rule c: parent.p
 
     let mut engine = Engine::new();
     engine
-        .load([(path_source("scenario_14.lemma"), code.to_string())])
+        .load(("scenario_14.lemma", code))
         .expect("scenario 14: qualified pin to parent 2027 must plan");
 
     assert_rule_value(&eval(&engine, "child", &date(2025, 3, 1)), "c", "1");
@@ -220,7 +167,7 @@ rule c: parent.p
 
     let mut engine = Engine::new();
     engine
-        .load([(path_source("scenario_15.lemma"), code.to_string())])
+        .load(("scenario_15.lemma", code))
         .expect("scenario 15: both child rows with pin must plan");
 
     assert_rule_value(&eval(&engine, "child", &date(2025, 3, 1)), "c", "1");
@@ -242,20 +189,12 @@ rule r: i.x
 
     let mut engine = Engine::new();
     engine
-        .load([(path_source("scenario_27b.lemma"), code.to_string())])
+        .load(("scenario_27b.lemma", code))
         .expect("scenario 27b: i.x must plan");
 
-    let now = DateTimeValue::now();
     assert_rule_value(
         &engine
-            .evaluate(
-                None,
-                "outer",
-                Some(&now),
-                IndexMap::from([("i.x".to_string(), "1".into())]),
-                None,
-                false,
-            )
+            .evaluate("outer", "2026", data! {"i.x":1})
             .expect("scenario 27b: eval outer"),
         "r",
         "1",
@@ -276,7 +215,11 @@ rule x: 5
 "#;
 
     let mut engine = Engine::new();
-    let joined =
-        load_err_joined(engine.load([(path_source("scenario_30.lemma"), code.to_string())]));
+    let joined = engine
+        .load(("scenario_30.lemma", code))
+        .and_then(|()| engine.plan("some", "2026"))
+        .err()
+        .expect("expected rejection")
+        .to_string();
     assert_temporal_coverage_rejected(&joined);
 }

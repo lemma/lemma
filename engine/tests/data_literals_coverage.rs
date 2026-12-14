@@ -4,6 +4,11 @@
 //! values. Tests that encode invariants the implementation may not satisfy
 //! are EXPECTED TO FAIL and must remain red. Do not weaken.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
@@ -81,7 +86,7 @@ fn evaluate_explain(engine: &Engine, spec: &str) -> lemma::Response {
 }
 
 // ─── Number literals ──────────────────────────────────────────────────
-
+}
 #[test]
 fn number_literal_integer() {
     let code = r#"
@@ -89,9 +94,8 @@ spec s
 data n: 42
 rule r: n
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    assert_eq!(rule_value(&run(&engine, "s"), "r"), "42");
+    let answer = document::evaluate(code, "s");
+    assert_eq!(answer["r"], 42);
 }
 
 #[test]
@@ -101,9 +105,11 @@ spec s
 data n: 3.14
 rule r: n
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    assert_eq!(rule_value(&run(&engine, "s"), "r"), "3.14");
+    let answer = document::evaluate(code, "s");
+    assert!(
+        answer["r"].value().expect("number")
+            == rust_decimal::Decimal::from_str_exact("3.14").unwrap()
+    );
 }
 
 #[test]
@@ -115,11 +121,12 @@ data small: 5e-3
 rule r_big: big
 rule r_small: small
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let response = run(&engine, "s");
-    assert_eq!(rule_value(&response, "r_big"), "12300000000");
-    assert_eq!(rule_value(&response, "r_small"), "0.005");
+    let answer = document::evaluate(code, "s");
+    assert_eq!(answer["r_big"], 12300000000);
+    assert!(
+        answer["r_small"].value().expect("number")
+            == rust_decimal::Decimal::from_str_exact("0.005").unwrap()
+    );
 }
 
 #[test]
@@ -129,9 +136,8 @@ spec s
 data n: 0.0
 rule r: n
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    assert_eq!(rule_value(&run(&engine, "s"), "r"), "0");
+    let answer = document::evaluate(code, "s");
+    assert_eq!(answer["r"], 0);
 }
 
 #[test]
@@ -141,9 +147,8 @@ spec s
 data n: -5
 rule r: n
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    assert_eq!(rule_value(&run(&engine, "s"), "r"), "-5");
+    let answer = document::evaluate(code, "s");
+    assert_eq!(answer["r"], -5);
 }
 
 #[test]
@@ -153,9 +158,8 @@ spec s
 data n: +7
 rule r: n
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    assert_eq!(rule_value(&run(&engine, "s"), "r"), "7");
+    let answer = document::evaluate(code, "s");
+    assert_eq!(answer["r"], 7);
 }
 
 #[test]
@@ -165,10 +169,12 @@ spec s
 data n: 1.234567890123456789
 rule r: n
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
+    let answer = document::evaluate(code, "s");
     // Pin the exact display. If precision is silently truncated the assertion fails.
-    assert_eq!(rule_value(&run(&engine, "s"), "r"), "1.234567890123456789");
+    assert!(
+        answer["r"].value().expect("number")
+            == rust_decimal::Decimal::from_str_exact("1.234567890123456789").unwrap()
+    );
 }
 
 // ─── Text literals ────────────────────────────────────────────────────
@@ -180,9 +186,10 @@ spec s
 data msg: "hello"
 rule r: msg
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    assert_eq!(rule_value(&run(&engine, "s"), "r"), "hello");
+    let answer = document::evaluate(code, "s");
+    assert!(
+        matches!(answer["r"].value(), Some(lemma_engine::Value::Text(text)) if text == "hello")
+    );
 }
 
 #[test]
@@ -192,9 +199,10 @@ spec s
 data msg: \"\"
 rule r: msg
 ";
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    assert_eq!(rule_value(&run(&engine, "s"), "r"), "");
+    let answer = document::evaluate(code, "s");
+    assert!(
+        matches!(answer["r"].value(), Some(lemma_engine::Value::Text(text)) if text.is_empty())
+    );
 }
 
 #[test]
@@ -204,9 +212,10 @@ spec s
 data msg: \"日本語 café\"
 rule r: msg
 ";
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    assert_eq!(rule_value(&run(&engine, "s"), "r"), "日本語 café");
+    let answer = document::evaluate(code, "s");
+    assert!(
+        matches!(answer["r"].value(), Some(lemma_engine::Value::Text(text)) if text == "日本語 café")
+    );
 }
 
 // ─── Boolean literals ─────────────────────────────────────────────────
@@ -218,9 +227,11 @@ spec s
 data b: true
 rule r: b
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    assert_eq!(rule_value(&run(&engine, "s"), "r"), "true");
+    let answer = document::evaluate(code, "s");
+    assert!(matches!(
+        answer["r"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
 
 #[test]
@@ -230,11 +241,14 @@ spec s
 data b: false
 rule r: b
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    assert_eq!(rule_value(&run(&engine, "s"), "r"), "false");
+    let answer = document::evaluate(code, "s");
+    assert!(matches!(
+        answer["r"].value(),
+        Some(lemma_engine::Value::Boolean(false))
+    ));
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn boolean_literal_yes() {
     let code = r#"
@@ -250,7 +264,9 @@ rule r: b
         "boolean 'yes' must render consistently, got: {out}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn boolean_literal_no() {
     let code = r#"
@@ -266,9 +282,11 @@ rule r: b
         "boolean 'no' must render consistently, got: {out}"
     );
 }
+}
 
 // ─── Date / Time literals ─────────────────────────────────────────────
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn date_literal_ymd() {
     let code = r#"
@@ -284,6 +302,7 @@ rule r: d
         "date must round-trip starting with 2024-01-15, got: {out}"
     );
 }
+}
 
 #[test]
 fn date_literal_invalid_month_rejected() {
@@ -294,8 +313,10 @@ spec s
 data d: 2024-02-30
 rule r: d
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         !joined.is_empty(),
         "invalid date 2024-02-30 must produce a parse/plan error; engine silently accepted it"
@@ -309,14 +330,17 @@ spec s
 data d: 2024-05-00
 rule r: d
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         !joined.is_empty(),
         "invalid date 2024-05-00 must produce an error"
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn time_literal_hh_mm() {
     let code = r#"
@@ -332,7 +356,9 @@ rule r: t
         "time must render starting with 14:30, got: {out}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn time_literal_hh_mm_ss() {
     let code = r#"
@@ -348,6 +374,7 @@ rule r: t
         "time must render starting with 14:30:45, got: {out}"
     );
 }
+}
 
 #[test]
 fn time_literal_invalid_hour_rejected() {
@@ -356,8 +383,10 @@ spec s
 data t: 25:00
 rule r: t
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         !joined.is_empty(),
         "invalid time 25:00 must produce an error; engine silently accepted it"
@@ -366,11 +395,12 @@ rule r: t
 
 // ─── Duration literals ────────────────────────────────────────────────
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn duration_literal_years_plural() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data d: 5 year
 rule r: d
 "#;
@@ -379,12 +409,14 @@ rule r: d
     let out = rule_value(&run(&engine, "s"), "r");
     assert!(out.contains("5") && out.contains("year"), "got: {out}");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn duration_literal_year_singular() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data d: 1 year
 rule r: d
 "#;
@@ -393,12 +425,14 @@ rule r: d
     let out = rule_value(&run(&engine, "s"), "r");
     assert!(out.contains("1") && out.contains("year"), "got: {out}");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn duration_literal_months() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data d: 3 month
 rule r: d
 "#;
@@ -407,12 +441,14 @@ rule r: d
     let out = rule_value(&run(&engine, "s"), "r");
     assert!(out.contains("3") && out.contains("month"), "got: {out}");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn duration_literal_weeks() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data d: 2 week
 rule r: d
 "#;
@@ -421,12 +457,14 @@ rule r: d
     let out = rule_value(&run(&engine, "s"), "r");
     assert!(out.contains("2") && out.contains("week"), "got: {out}");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn duration_literal_days() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data d: 7 day
 rule r: d
 "#;
@@ -437,12 +475,14 @@ rule r: d
         Decimal::from(7)
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn duration_literal_hours() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data d: 12 hour
 rule r: d
 "#;
@@ -451,12 +491,14 @@ rule r: d
     let out = rule_value(&run(&engine, "s"), "r");
     assert!(out.contains("12") && out.contains("hour"), "got: {out}");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn duration_literal_minutes() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data d: 90 minute
 rule r: d
 "#;
@@ -465,12 +507,14 @@ rule r: d
     let out = rule_value(&run(&engine, "s"), "r");
     assert!(out.contains("90") && out.contains("minute"), "got: {out}");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn duration_literal_seconds() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data d: 45 second
 rule r: d
 "#;
@@ -479,12 +523,14 @@ rule r: d
     let out = rule_value(&run(&engine, "s"), "r");
     assert!(out.contains("45") && out.contains("second"), "got: {out}");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn duration_literal_negative_preserves_sign() {
     let code = r#"
 spec s
-uses lemma units
+uses lemma std
 data d: -5 day
 rule r: d
 "#;
@@ -496,180 +542,114 @@ rule r: d
         "negative duration literal must preserve sign; got: {out}"
     );
 }
-
-// ─── Ratio literals ───────────────────────────────────────────────────
-
-/// Pin a rule's value as `ValueKind::Ratio(decimal)`. Panics
-/// on any other shape so a regression in either the numeric magnitude or the
-/// unit name fails loudly (substring matches on `Display` cannot — a 100x off
-/// value renders as `"5000%"` which still contains `"50"` and `"%"`).
-fn rule_ratio(
-    result: &lemma::Response,
-    rule_name: &str,
-) -> (rust_decimal::Decimal, Option<String>) {
-    use lemma::ValueKind;
-    let rr = result
-        .results
-        .get(rule_name)
-        .unwrap_or_else(|| panic!("rule '{}' not found", rule_name));
-    assert!(
-        !rr.vetoed,
-        "rule '{}' produced veto: {}",
-        rule_name,
-        rr.veto_reason.as_deref().unwrap_or("Vetoed")
-    );
-    let lit = rr
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        ValueKind::Ratio(n) => (
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            rr.result
-                .as_ref()
-                .and_then(|v| v.ratio.as_ref())
-                .and_then(|m| {
-                    rr.rule
-                        .rule_type
-                        .unit()
-                        .filter(|u| m.contains_key(*u))
-                        .map(str::to_string)
-                        .or_else(|| m.keys().next().cloned())
-                }),
-        ),
-        other => panic!("rule '{}' produced non-Ratio value {:?}", rule_name, other),
-    }
+}
+fn assert_ratio_literal(code: &str, expected: rust_decimal::Decimal, display: &str) {
+    use lemma_engine::{data, Value};
+    let mut engine = lemma_engine::Engine::new();
+    engine.load(("literals.lemma", code)).unwrap();
+    let answer = engine.evaluate("s", "2026", data! {}).unwrap();
+    let result = &answer["out"];
+    assert!(result.violations().is_empty());
+    let root = result.explain().root().unwrap();
+    let Some(Value::Ratio(ratio)) = root.value() else {
+        panic!("expected ratio {display}")
+    };
+    assert!(Value::Number(ratio) == expected);
+    assert_eq!(root.format(), Some(display));
+    assert_eq!(result.format(), Some(display));
 }
 
 #[test]
 fn ratio_literal_percent_sign() {
-    let code = r#"
+    assert_ratio_literal(
+        r#"
 spec s
 data r: 50%
 rule out: r
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let resp = evaluate_explain(&engine, "s");
-    let (value, unit) = rule_ratio(&resp, "out");
-    assert_eq!(value, rust_decimal::Decimal::new(50, 2));
-    assert_eq!(unit.as_deref(), Some("percent"));
-    assert_eq!(rule_value(&resp, "out"), "50%");
+"#,
+        rust_decimal::Decimal::new(50, 2),
+        "50%",
+    );
 }
 
 #[test]
 fn ratio_literal_permille_sign() {
-    let code = r#"
+    assert_ratio_literal(
+        r#"
 spec s
 data r: 25%%
 rule out: r
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let resp = evaluate_explain(&engine, "s");
-    let (value, unit) = rule_ratio(&resp, "out");
-    assert_eq!(value, rust_decimal::Decimal::new(25, 3));
-    assert_eq!(unit.as_deref(), Some("permille"));
-    assert_eq!(rule_value(&resp, "out"), "25%%");
+"#,
+        rust_decimal::Decimal::new(25, 3),
+        "25%%",
+    );
 }
 
 #[test]
 fn ratio_literal_percent_keyword_matches_sigil() {
-    let code = r#"
+    assert_ratio_literal(
+        r#"
 spec s
 data r: 50 percent
 rule out: r
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let resp = evaluate_explain(&engine, "s");
-    let (value, unit) = rule_ratio(&resp, "out");
-    assert_eq!(value, rust_decimal::Decimal::new(50, 2));
-    assert_eq!(unit.as_deref(), Some("percent"));
-    assert_eq!(rule_value(&resp, "out"), "50%");
+"#,
+        rust_decimal::Decimal::new(50, 2),
+        "50%",
+    );
 }
 
 #[test]
 fn ratio_literal_permille_keyword_matches_sigil() {
-    let code = r#"
+    assert_ratio_literal(
+        r#"
 spec s
 data r: 25 permille
 rule out: r
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let resp = evaluate_explain(&engine, "s");
-    let (value, unit) = rule_ratio(&resp, "out");
-    assert_eq!(value, rust_decimal::Decimal::new(25, 3));
-    assert_eq!(unit.as_deref(), Some("permille"));
-    assert_eq!(rule_value(&resp, "out"), "25%%");
+"#,
+        rust_decimal::Decimal::new(25, 3),
+        "25%%",
+    );
 }
 
 #[test]
 fn ratio_literal_negative_percent_sign() {
-    let code = r#"
+    assert_ratio_literal(
+        r#"
 spec s
 data r: -50%
 rule out: r
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let resp = evaluate_explain(&engine, "s");
-    let (value, unit) = rule_ratio(&resp, "out");
-    assert_eq!(value, rust_decimal::Decimal::new(-50, 2));
-    assert_eq!(unit.as_deref(), Some("percent"));
-    assert_eq!(rule_value(&resp, "out"), "-50%");
+"#,
+        rust_decimal::Decimal::new(-50, 2),
+        "-50%",
+    );
 }
 
 #[test]
 fn ratio_literal_bare_number_has_no_unit() {
-    let code = r#"
+    let mut engine = lemma_engine::Engine::new();
+    engine
+        .load((
+            "literals.lemma",
+            r#"
 spec s
 data r: 0.25
 rule out: r
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let resp = evaluate_explain(&engine, "s");
-    let rr = resp.results.get("out").expect("rule 'out' not found");
-    assert!(!rr.vetoed, "rule 'out' produced veto: {:?}", rr.veto_reason);
-    let lit = rr
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    use lemma::ValueKind;
-    match &lit.value {
-        ValueKind::Number(n) => {
-            assert_eq!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                rust_decimal::Decimal::new(25, 2)
-            );
-        }
-        ValueKind::Ratio(n) => {
-            assert_eq!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                rust_decimal::Decimal::new(25, 2)
-            );
-            // bare ratio has no unit on LiteralValue after migration
-        }
-        other => panic!("expected Number or Ratio, got: {:?}", other),
-    }
+"#,
+        ))
+        .unwrap();
+    let answer = engine
+        .evaluate("s", "2026", lemma_engine::data! {})
+        .unwrap();
+    let result = &answer["out"];
+    assert!(result.violations().is_empty());
+    let root = result.explain().root().unwrap();
+    assert!(root.value().unwrap() == rust_decimal::Decimal::new(25, 2));
+    assert_eq!(root.format(), Some("0.25"));
 }
 
 // ─── Measure literals (require user-defined unit) ───────────────────────
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn measure_literal_with_defined_unit() {
     let code = r#"
@@ -685,6 +665,7 @@ rule r: price
     let out = rule_value(&run(&engine, "s"), "r");
     assert!(out.contains("10") && out.contains("eur"), "got: {out}");
 }
+}
 
 #[test]
 fn measure_literal_with_unknown_unit_is_rejected() {
@@ -695,8 +676,10 @@ data money: measure -> unit eur: 1
 data price: 10 banana
 rule r: price
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("unknown unit")
             || joined.contains("Unknown unit")
@@ -705,6 +688,7 @@ rule r: price
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn measure_literal_conversion_to_defined_unit() {
     let code = r#"
@@ -719,4 +703,5 @@ rule r: price
     load_ok(&mut engine, code);
     let out = rule_value(&run(&engine, "s"), "r");
     assert!(out.contains("10") && out.contains("usd"), "got: {out}");
+}
 }

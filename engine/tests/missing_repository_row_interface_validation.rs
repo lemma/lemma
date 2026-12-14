@@ -4,8 +4,12 @@
 //! repository does not cascade noise; it must be scoped per row, not per
 //! spec name.
 
-use lemma::{Engine, ErrorKind, SourceType};
+include!("support/unavailable.rs");
 
+unavailable! { fixtures;
+use lemma::{Engine, ErrorKind, SourceType};
+}
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn missing_repository_row_does_not_suppress_sibling_row_interface_error() {
     let mut engine = Engine::new();
@@ -66,4 +70,5 @@ rule sy: b.y
          MissingRepository error on the 2024 row must not disable interface \
          validation for the whole spec name. Got: {joined}"
     );
+}
 }

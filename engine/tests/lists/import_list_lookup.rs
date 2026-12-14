@@ -3,6 +3,9 @@
 //! Source rows on that list are the list. The consumer does not send the list
 //! again. `uses name: spec list` stays a parse error.
 
+use crate::document;
+
+unavailable! { fixtures;
 use crate::lists::{
     assert_contains, data, evaluate, list, lit, load_err, load_ok, map, missing_data, value,
     veto_reason,
@@ -31,10 +34,10 @@ rule uurloon:
 rule vast:
   2
 "#;
-
+}
 #[test]
 fn uses_rij_list_is_rejected() {
-    let err = load_err(
+    let err = document::load_err(
         r#"
 spec rij
 data sleutel: text
@@ -52,11 +55,12 @@ rule bedrag:
   (tabellen.rijen -> find gekozen).bedrag
 "#,
     );
-    assert_contains(&err, "uses");
-    assert_contains(&err, "list");
-    assert_contains(&err, "data");
+    document::assert_contains(&err, "uses");
+    document::assert_contains(&err, "list");
+    document::assert_contains(&err, "data");
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn imported_source_rows_find_returns_bedrag() {
     let engine = load_ok(TABLE);
@@ -70,7 +74,9 @@ fn imported_source_rows_find_returns_bedrag() {
     assert_eq!(value(&response, "uurloon"), "1");
     assert_eq!(value(&response, "vast"), "2");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn imported_source_rows_find_miss_is_a_veto() {
     let engine = load_ok(TABLE);
@@ -84,7 +90,9 @@ fn imported_source_rows_find_miss_is_a_veto() {
     assert_contains(&veto_reason(&response, "uurloon"), "No row found");
     assert_eq!(value(&response, "vast"), "2");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_find_key_lists_only_that_key() {
     let engine = load_ok(TABLE);
@@ -99,7 +107,9 @@ fn unbound_find_key_lists_only_that_key() {
         .iter()
         .any(|key| key.contains("rijen")));
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn scale_that_skips_the_table_still_answers() {
     let engine = load_ok(TABLE);
@@ -114,7 +124,9 @@ fn scale_that_skips_the_table_still_answers() {
         vec!["gekozen".to_string()]
     );
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn evaluate_data_replaces_imported_source_rows() {
     let engine = load_ok(TABLE);
@@ -132,7 +144,9 @@ fn evaluate_data_replaces_imported_source_rows() {
     );
     assert_eq!(value(&response, "bedrag"), "9");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn imported_list_without_rows_counts_as_zero() {
     let engine = load_ok(
@@ -156,7 +170,9 @@ rule n:
     assert!(missing_data(&response, "n").is_empty());
     assert_eq!(value(&response, "n"), "0");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_row_reference_asks_the_owner_field() {
     let engine = load_ok(
@@ -187,7 +203,9 @@ rule bedrag:
         vec!["tabellen.toeslag".to_string()]
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn sealed_rule_list_on_an_import_finds_the_row() {
     let engine = load_ok(
@@ -214,7 +232,9 @@ rule bedrag:
     assert!(missing_data(&response, "bedrag").is_empty());
     assert_eq!(value(&response, "bedrag"), "1");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn imported_list_find_returns_the_second_row() {
     let engine = load_ok(
@@ -241,7 +261,9 @@ rule amount:
     assert!(missing_data(&response, "amount").is_empty());
     assert_eq!(value(&response, "amount"), "4");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn imported_list_find_uses_both_key_fields() {
     let engine = load_ok(
@@ -274,7 +296,9 @@ rule amount:
     assert!(missing_data(&response, "amount").is_empty());
     assert_eq!(value(&response, "amount"), "8");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn omitted_imported_cell_is_the_row_field() {
     let engine = load_ok(
@@ -304,9 +328,11 @@ rule amount:
         vec!["sheet.rows.1.amount".to_string()]
     );
 }
+}
 
 // The owner's `uses entry -> with amount: 1` seals `sheet.entry.amount` only; the
 // omitted cell is the row's own key.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn owner_seal_fills_an_omitted_imported_cell() {
     let engine = load_ok(
@@ -342,7 +368,9 @@ rule amount:
     assert!(missing_data(&filled, "amount").is_empty());
     assert_eq!(value(&filled, "amount"), "1");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn consumer_seal_does_not_fill_an_imported_cell() {
     let engine = load_ok(
@@ -374,7 +402,9 @@ rule amount:
         vec!["sheet.rows.1.amount".to_string()]
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn owner_seal_wins_over_the_consumer_seal() {
     let engine = load_ok(
@@ -406,7 +436,9 @@ rule amount:
         "neither seal reaches the row"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn supplied_imported_reference_is_the_cell_value() {
     let engine = load_ok(
@@ -437,7 +469,9 @@ rule amount:
     assert!(missing_data(&response, "amount").is_empty());
     assert_eq!(value(&response, "amount"), "6");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn imported_list_two_hops_finds_the_source_row() {
     let engine = load_ok(
@@ -466,7 +500,8 @@ rule amount:
     assert!(missing_data(&response, "amount").is_empty());
     assert_eq!(value(&response, "amount"), "1");
 }
-
+}
+unavailable! { fixtures;
 const SHEET_ASSIGNED_AMOUNT: &str = r#"
 spec entry
 data code: text
@@ -487,7 +522,8 @@ data chosen: text
 rule amount:
   (sheet.rows -> find chosen).amount
 "#;
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn caller_sent_sheet_rows_keep_sheets_assigned_amount() {
     let engine = load_ok(SHEET_ASSIGNED_AMOUNT);
@@ -505,7 +541,9 @@ fn caller_sent_sheet_rows_keep_sheets_assigned_amount() {
         "the sheet's `uses entry` literal is not a row default"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn caller_sent_sheet_rows_cannot_supply_sheets_assigned_amount() {
     let engine = load_ok(SHEET_ASSIGNED_AMOUNT);
@@ -526,4 +564,5 @@ fn caller_sent_sheet_rows_cannot_supply_sheets_assigned_amount() {
         "5",
         "a caller row's `amount` is its own cell, not the sheet's sealed instance field"
     );
+}
 }

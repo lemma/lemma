@@ -18,7 +18,7 @@ struct Civil {
 }
 
 impl Graph {
-    pub(super) fn calendar_unit(&mut self, d: usize, name: &str, at: &Span) -> Option<usize> {
+    pub(super) fn calendar_scale(name: &str) -> Option<(bool, i64)> {
         let scale = match name {
             "month" | "second" | "microsecond" => 1,
             "year" => 12,
@@ -28,7 +28,12 @@ impl Graph {
             "minute" => 60,
             _ => return None,
         };
-        let base = if matches!(name, "month" | "year") {
+        Some((matches!(name, "month" | "year"), scale))
+    }
+
+    pub(super) fn calendar_unit(&mut self, d: usize, name: &str, at: &Span) -> Option<usize> {
+        let (months, scale) = Self::calendar_scale(name)?;
+        let base = if months {
             self.month_unit(d, at)
         } else {
             self.duration_unit(d, at, usize::from(name == "microsecond"))
@@ -50,14 +55,22 @@ impl Graph {
             .get(&d)
             .into_iter()
             .flatten()
-            .find(|(_, u)| u.measure == measure)
+            .find(|(name, u)| name == "month" && u.measure == measure)
         {
             u
         } else {
-            let size = self.push(at, Form::Number(from_i64(1)), vec![]);
+            let one = from_i64(1);
+            let size = self.push(at, Form::Number(one.clone()), vec![]);
+            self.measures.constants.insert(size, one);
             let u = Unit {
                 measure,
-                label: 0,
+                label: self
+                    .measures
+                    .tables
+                    .values()
+                    .flatten()
+                    .find(|(name, u)| name == "month" && u.measure == measure)
+                    .map_or(0, |(_, u)| u.label),
                 size,
             };
             self.measures
@@ -81,6 +94,18 @@ impl<'a> Calendar<'a> {
         scopes: &mut Vec<Scope<'s>>,
         spec: &'s crate::parsing::LemmaSpec,
     ) -> Result<Self, Error> {
+        let args = g.nodes[i].parts.clone();
+        Self::with_inputs(g, caller, i, scopes, spec, args)
+    }
+
+    pub(super) fn with_inputs<'s>(
+        g: &'a mut Graph,
+        caller: usize,
+        i: usize,
+        scopes: &mut Vec<Scope<'s>>,
+        spec: &'s crate::parsing::LemmaSpec,
+        args: Vec<usize>,
+    ) -> Result<Self, Error> {
         let at = g.nodes[i].at.clone();
         let d = scopes.len();
         scopes.push(Scope::new(
@@ -91,10 +116,6 @@ impl<'a> Calendar<'a> {
             Some(caller),
             scopes[caller].key,
         )?);
-        let mut args = g.nodes[i].parts.clone();
-        if matches!(g.nodes[i].form, Form::Cast(_)) {
-            args.truncate(1);
-        }
         let next = args.len();
         for (label, &arg) in args.iter().enumerate() {
             g.bindings.insert((d, label), arg);
@@ -230,16 +251,7 @@ impl<'a> Calendar<'a> {
     }
     pub(super) fn span(&mut self) -> usize {
         let value = self.input(0);
-        let lower = self.g.push(
-            &self.at,
-            Form::Endpoint(crate::parsing::RangeBound::Lower),
-            vec![value],
-        );
-        let upper = self.g.push(
-            &self.at,
-            Form::Endpoint(crate::parsing::RangeBound::Upper),
-            vec![value],
-        );
+        let [lower, upper] = self.g.range_bounds(&self.at, value);
         let first = self.civil(lower);
         let last = self.civil(upper);
         let n = self.op(Op::Sub, last.month, first.month);

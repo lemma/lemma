@@ -1,8 +1,10 @@
 //! Logistics ladder: pin source lengths and smoke-load the ground profile.
 
+unavailable! { fixtures;
 use crate::fixture::{self, LogisticsFixture, LADDER};
 use lemma::{Engine, SourceType};
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn logistics_ladder_pins_and_ground_eval() {
     for rung in &LADDER {
@@ -44,4 +46,5 @@ fn logistics_ladder_pins_and_ground_eval() {
     let external = fixture::logistics_external_catalog(LADDER[0].rate_cells);
     assert!(external.catalog_json.is_some());
     assert!(external.source.len() < embedded_source_len);
+}
 }

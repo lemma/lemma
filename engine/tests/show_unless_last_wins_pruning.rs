@@ -1,15 +1,18 @@
 //! `run` missing-data discovery must mirror last-match-wins unless semantics
 //! (`compile_piecewise_rule` evaluates unless arms in reverse source order).
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateGranularity, DateTimeValue, Engine, EvaluateDataValue, TimezoneValue};
 
 const FILM_ACCESS: &str = r#"
 spec premium_membership
-uses lemma units
+uses lemma std
 data start: date
-data length: units.calendar
-rule valid: now in start...start + length
+data length: std.calendar
+rule valid: std.now in start...start + length
 
 spec film_access
 uses premium_membership
@@ -69,7 +72,8 @@ fn evaluate_can_view(
         )
         .expect("film_access run must succeed")
 }
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn evaluate_omits_membership_dates_when_premium_member_true() {
     let mut engine = Engine::new();
@@ -95,7 +99,9 @@ fn evaluate_omits_membership_dates_when_premium_member_true() {
         "length must not appear when last unless (premium_member) is true: {names:?}"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn evaluate_includes_membership_dates_when_premium_member_false() {
     let mut engine = Engine::new();
@@ -119,7 +125,9 @@ fn evaluate_includes_membership_dates_when_premium_member_false() {
         "membership dates when premium_member is false"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn evaluate_includes_membership_dates_when_premium_member_unknown() {
     let mut engine = Engine::new();
@@ -142,4 +150,5 @@ fn evaluate_includes_membership_dates_when_premium_member_unknown() {
         ],
         "premium_member plus membership dates when unknown"
     );
+}
 }

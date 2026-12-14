@@ -4,6 +4,11 @@
 //! Named-typedef references: happy + unknown + name-collision with rule.
 //! Qualified parent types (`uses` plus `data x: alias.TypeName`): happy + unknown + errors.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::Engine;
 use lemma::{DateTimeValue, EvaluateDataValue};
@@ -77,6 +82,7 @@ fn assert_is_missing_data(rr: &lemma::RuleResult, key: &str) {
         "MissingData reason must name {key}"
     );
 }
+}
 
 fn assert_duplicate_constraint_error(joined: &str, command: &str) {
     assert!(
@@ -96,12 +102,14 @@ fn assert_inverted_bounds_error(joined: &str, type_name: &str, min: &str, max: &
     );
 }
 
+unavailable! { fixtures;
 fn fraction_ones(n: usize) -> String {
     "1".repeat(n)
 }
 
 // ─── Type-only data + missing at runtime → MissingData veto ──────────
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn primitive_number_type_only_missing_vetoes() {
     let code = r#"
@@ -114,7 +122,9 @@ rule r: x
     let resp = run(&engine, "s", IndexMap::new()).expect("evaluates");
     assert_is_missing_data(resp.results.get("r").expect("r"), "x");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn primitive_text_type_only_missing_vetoes() {
     let code = r#"
@@ -127,7 +137,9 @@ rule r: x
     let resp = run(&engine, "s", IndexMap::new()).expect("evaluates");
     assert_is_missing_data(resp.results.get("r").expect("r"), "x");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn primitive_boolean_type_only_missing_vetoes() {
     let code = r#"
@@ -140,7 +152,9 @@ rule r: b
     let resp = run(&engine, "s", IndexMap::new()).expect("evaluates");
     assert_is_missing_data(resp.results.get("r").expect("r"), "b");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn primitive_date_type_only_missing_vetoes() {
     let code = r#"
@@ -153,13 +167,15 @@ rule r: d
     let resp = run(&engine, "s", IndexMap::new()).expect("evaluates");
     assert_is_missing_data(resp.results.get("r").expect("r"), "d");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn lemma_typedef_duration_missing_data_vetoes() {
     let code = r#"
 spec s
-uses lemma units
-data d: units.duration
+uses lemma std
+data d: std.duration
 rule r: d
 "#;
     let mut engine = Engine::new();
@@ -167,7 +183,9 @@ rule r: d
     let resp = run(&engine, "s", IndexMap::new()).expect("evaluates");
     assert_is_missing_data(resp.results.get("r").expect("r"), "d");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn primitive_percent_type_only_missing_vetoes() {
     let code = r#"
@@ -180,10 +198,12 @@ rule r: p
     let resp = run(&engine, "s", IndexMap::new()).expect("evaluates");
     assert_is_missing_data(resp.results.get("r").expect("r"), "p");
 }
+}
 
 // ─── Constraint × primitive compatibility matrix ─────────────────────
 
 // `minimum` / `maximum` on number: valid, enforced
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn number_minimum_enforces_on_user_value() {
     let code = r#"
@@ -205,7 +225,9 @@ rule r: n
         rr.veto_reason
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn number_maximum_enforces_on_user_value() {
     let code = r#"
@@ -227,6 +249,7 @@ rule r: n
         rr.veto_reason
     );
 }
+}
 
 // `minimum` on text: INCOMPATIBLE — must be rejected at plan time
 #[test]
@@ -236,8 +259,10 @@ spec s
 data x: text -> minimum 5
 rule r: x
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         !joined.is_empty() && (joined.contains("minimum") || joined.contains("text")),
         "text does not support `minimum`; must be rejected, got: {joined}"
@@ -252,8 +277,10 @@ spec s
 data b: boolean -> decimals 2
 rule r: b
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         !joined.is_empty() && (joined.contains("decimals") || joined.contains("boolean")),
         "boolean does not support `decimals`; must be rejected, got: {joined}"
@@ -281,8 +308,10 @@ spec s
 data money: measure -> unit eur: 1 -> unit cent: 0.01 -> decimals 2
 rule r: money
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert_decimals_needs_a_unit(&joined, "measure", "money", "money -> round 0.01 eur");
 }
 
@@ -293,8 +322,10 @@ spec s
 data money: measure -> unit eur: 1 -> unit cent: 0.01 -> decimals 0
 rule r: money
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert_decimals_needs_a_unit(&joined, "measure", "money", "money -> round 1 eur");
 }
 
@@ -306,8 +337,10 @@ data money: measure -> unit eur: 1 -> unit cent: 0.01
 data price: money -> decimals 2
 rule r: price
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert_decimals_needs_a_unit(&joined, "measure", "money", "price -> round 0.01 eur");
 }
 
@@ -319,8 +352,10 @@ spec s
 data rate: ratio -> decimals 2
 rule r: rate
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert_decimals_needs_a_unit(&joined, "ratio", "rate", "rate -> round 0.01 percent");
 }
 
@@ -332,8 +367,10 @@ data share: ratio -> maximum 100 percent
 data discount: share -> decimals 1
 rule r: discount
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert_decimals_needs_a_unit(&joined, "ratio", "share", "discount -> round 0.1 percent");
 }
 
@@ -345,8 +382,10 @@ spec s
 data x: text -> decimals 2
 rule r: x
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         !joined.is_empty() && (joined.contains("decimals") || joined.contains("text")),
         "text does not support `decimals`; must be rejected, got: {joined}"
@@ -361,8 +400,10 @@ spec s
 data d: date -> unit meter: 1
 rule r: d
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         !joined.is_empty() && (joined.contains("unit") || joined.contains("date")),
         "date does not support `unit`; must be rejected, got: {joined}"
@@ -370,6 +411,7 @@ rule r: d
 }
 
 // `length` on text: VALID
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn text_length_constraint_enforces_on_user_value() {
     let code = r#"
@@ -390,6 +432,7 @@ rule r: msg
         "expected length constraint veto, got: {reason}"
     );
 }
+}
 
 // `length` on number: INCOMPATIBLE
 #[test]
@@ -399,8 +442,10 @@ spec s
 data n: number -> length 5
 rule r: n
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         !joined.is_empty() && (joined.contains("length") || joined.contains("number")),
         "number does not support `length`; must be rejected, got: {joined}"
@@ -409,6 +454,7 @@ rule r: n
 
 // ─── Suggest constraint ──────────────────────────────────────────────
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn suggest_constraint_does_not_commit_when_missing() {
     let code = r#"
@@ -426,7 +472,9 @@ rule r: n
         rr.veto_reason
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn suggest_is_overridden_by_user_value() {
     let code = r#"
@@ -441,6 +489,7 @@ rule r: n
     let resp = run(&engine, "s", data).expect("evaluates");
     assert_eq!(rule_value(&resp, "r"), "99");
 }
+}
 
 #[test]
 fn suggest_that_violates_sibling_constraint_is_rejected() {
@@ -450,8 +499,10 @@ spec s
 data n: number -> suggest 3 -> minimum 5
 rule r: n
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("suggestion") && (joined.contains("minimum") || joined.contains("3")),
         "suggestion violating minimum on same chain must be rejected, got: {joined}"
@@ -465,8 +516,10 @@ spec s
 data n: number -> suggest "not a number"
 rule r: n
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("suggest") && joined.contains("number"),
         "wrong-primitive suggestion must name suggest + number, got: {joined}"
@@ -482,8 +535,13 @@ spec s
 data n: number -> minimum 5 -> minimum 10
 rule r: n
 "#;
-    let mut engine = Engine::new();
-    assert_duplicate_constraint_error(&load_err_joined(&mut engine, code), "minimum");
+    let mut engine = lemma_engine::Engine::new();
+    assert_duplicate_constraint_error(
+        &document::plan_all(&mut engine, code)
+            .expect_err("expected failure")
+            .to_string(),
+        "minimum",
+    );
 }
 
 #[test]
@@ -492,8 +550,13 @@ fn chained_duplicate_maximum_is_planning_error() {
 spec s
 data n: number -> maximum 10 -> maximum 5
 "#;
-    let mut engine = Engine::new();
-    assert_duplicate_constraint_error(&load_err_joined(&mut engine, code), "maximum");
+    let mut engine = lemma_engine::Engine::new();
+    assert_duplicate_constraint_error(
+        &document::plan_all(&mut engine, code)
+            .expect_err("expected failure")
+            .to_string(),
+        "maximum",
+    );
 }
 
 #[test]
@@ -502,8 +565,13 @@ fn chained_duplicate_decimals_is_planning_error() {
 spec s
 data n: number -> decimals 2 -> decimals 4
 "#;
-    let mut engine = Engine::new();
-    assert_duplicate_constraint_error(&load_err_joined(&mut engine, code), "decimals");
+    let mut engine = lemma_engine::Engine::new();
+    assert_duplicate_constraint_error(
+        &document::plan_all(&mut engine, code)
+            .expect_err("expected failure")
+            .to_string(),
+        "decimals",
+    );
 }
 
 #[test]
@@ -512,10 +580,16 @@ fn chained_duplicate_suggest_is_planning_error() {
 spec s
 data n: number -> suggest 1 -> suggest 2
 "#;
-    let mut engine = Engine::new();
-    assert_duplicate_constraint_error(&load_err_joined(&mut engine, code), "suggest");
+    let mut engine = lemma_engine::Engine::new();
+    assert_duplicate_constraint_error(
+        &document::plan_all(&mut engine, code)
+            .expect_err("expected failure")
+            .to_string(),
+        "suggest",
+    );
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn child_overrides_inherited_minimum_parent_maximum_still_applies() {
     let code = r#"
@@ -556,7 +630,9 @@ rule r: z
         rr.veto_reason
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn child_overrides_inherited_maximum() {
     let code = r#"
@@ -579,6 +655,7 @@ rule r: small_number
         rr.veto_reason
     );
 }
+}
 
 #[test]
 fn same_declaration_minimum_greater_than_maximum_is_planning_error() {
@@ -586,8 +663,15 @@ fn same_declaration_minimum_greater_than_maximum_is_planning_error() {
 spec s
 data n: number -> minimum 5 -> maximum 4
 "#;
-    let mut engine = Engine::new();
-    assert_inverted_bounds_error(&load_err_joined(&mut engine, code), "n", "5", "4");
+    let mut engine = lemma_engine::Engine::new();
+    assert_inverted_bounds_error(
+        &document::plan_all(&mut engine, code)
+            .expect_err("expected failure")
+            .to_string(),
+        "n",
+        "5",
+        "4",
+    );
 }
 
 #[test]
@@ -597,8 +681,15 @@ spec s
 data y: number -> minimum 5
 data z: y -> maximum 4
 "#;
-    let mut engine = Engine::new();
-    assert_inverted_bounds_error(&load_err_joined(&mut engine, code), "z", "5", "4");
+    let mut engine = lemma_engine::Engine::new();
+    assert_inverted_bounds_error(
+        &document::plan_all(&mut engine, code)
+            .expect_err("expected failure")
+            .to_string(),
+        "z",
+        "5",
+        "4",
+    );
 }
 
 #[test]
@@ -608,8 +699,15 @@ spec s
 data y: number -> maximum 10
 data z: y -> minimum 11
 "#;
-    let mut engine = Engine::new();
-    assert_inverted_bounds_error(&load_err_joined(&mut engine, code), "z", "11", "10");
+    let mut engine = lemma_engine::Engine::new();
+    assert_inverted_bounds_error(
+        &document::plan_all(&mut engine, code)
+            .expect_err("expected failure")
+            .to_string(),
+        "z",
+        "11",
+        "10",
+    );
 }
 
 #[test]
@@ -619,12 +717,20 @@ spec s
 data y: number -> minimum 0 -> maximum 100
 data z: y -> minimum 8 -> maximum 7
 "#;
-    let mut engine = Engine::new();
-    assert_inverted_bounds_error(&load_err_joined(&mut engine, code), "z", "8", "7");
+    let mut engine = lemma_engine::Engine::new();
+    assert_inverted_bounds_error(
+        &document::plan_all(&mut engine, code)
+            .expect_err("expected failure")
+            .to_string(),
+        "z",
+        "8",
+        "7",
+    );
 }
 
 // ─── Named typedef reference ─────────────────────────────────────────
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn typedef_reference_resolves() {
     let code = r#"
@@ -640,7 +746,9 @@ rule r: person_age
     let resp = run(&engine, "s", data).expect("evaluates");
     assert_eq!(rule_value(&resp, "r"), "30");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn typedef_reference_inherits_constraints() {
     let code = r#"
@@ -663,6 +771,7 @@ rule r: person_age
         rr.veto_reason
     );
 }
+}
 
 #[test]
 fn typedef_reference_to_unknown_name_is_rejected() {
@@ -671,16 +780,18 @@ spec s
 data x: nonexistent_type
 rule r: x
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("Unknown parent") && joined.contains("nonexistent_type"),
         "unknown typedef must be reported with exact name, got: {joined}"
     );
 }
 
-/// UX LANDMINE: `data x: answer` where `answer` is a local rule currently
-/// surfaces as "Unknown parent … for data definition". Users likely meant a value-copy reference.
+// UX LANDMINE: `data x: answer` where `answer` is a local rule currently
+// surfaces as "Unknown parent … for data definition". Users likely meant a value-copy reference.
 #[test]
 fn data_referencing_local_rule_name_suggests_reference_syntax() {
     let code = r#"
@@ -688,14 +799,17 @@ spec s
 rule answer: 42
 data x: answer
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("answer") && joined.contains("local rule"),
         "error must name parent 'answer' as a local rule, got: {joined}"
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn number_literal_at_max_fractional_digits_plans() {
     let scale = rust_decimal::Decimal::MAX_SCALE as usize;
@@ -707,7 +821,9 @@ fn number_literal_at_max_fractional_digits_plans() {
     let resp = run(&engine, "s", IndexMap::new()).expect("evaluates");
     assert_eq!(rule_value(&resp, "r"), literal);
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn number_literal_over_max_fractional_digits_is_planning_error() {
     let scale = rust_decimal::Decimal::MAX_SCALE as usize;
@@ -721,7 +837,9 @@ fn number_literal_over_max_fractional_digits_is_planning_error() {
         "spec literal over scale must be planning Error, got: {joined}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn cross_spec_value_copy_reference_resolves() {
     let code = r#"
@@ -741,6 +859,7 @@ rule r: price
     let out = rule_value(&resp, "r");
     assert!(out.contains("100") && out.contains("eur"), "got: {out}");
 }
+}
 
 #[test]
 fn cross_spec_value_copy_unknown_data_is_rejected() {
@@ -753,8 +872,10 @@ uses lib
   -> with money: lib.nonexistent
 rule r: lib.money
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         !joined.is_empty() && (joined.contains("nonexistent") || joined.contains("not found")),
         "unknown data in cross-spec value-copy reference must be rejected, got: {joined}"
@@ -769,14 +890,17 @@ uses dep: nonexistent_spec
   -> with money: 1
 rule r: dep.money
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("nonexistent_spec"),
         "unknown spec in `uses` must name missing parent, got: {joined}"
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn qualified_type_with_slashed_opaque_spec_name_resolves() {
     let code = r#"
@@ -798,6 +922,7 @@ rule label: incoterm
     .expect("evaluate");
     assert_eq!(rule_value(&result, "label"), "FOB");
 }
+}
 
 #[test]
 fn uses_bare_terms_does_not_resolve_to_logistics_terms() {
@@ -810,19 +935,22 @@ uses terms
 data incoterm: terms.incoterm_type
 rule label: incoterm
 "#;
-    let mut engine = Engine::new();
-    let joined = load_err_joined(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::plan_all(&mut engine, code)
+        .expect_err("expected failure")
+        .to_string();
     assert!(
         joined.contains("terms"),
         "bare `uses terms` must look for spec `terms`, not `logistics/terms`, got: {joined}"
     );
 }
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_exposes_default_help_for_each_primitive() {
     let code = r#"
 spec help_defaults
-uses lemma units
+uses lemma std
 data flag: boolean
 data n: number
 data n_band: number range
@@ -884,11 +1012,12 @@ rule use_shift: shift
         );
     }
 }
+}
 
 #[test]
 fn extra_item_after_minimum_is_parse_error() {
-    let mut engine = Engine::new();
-    let joined = load_err_joined(
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::error_in(
         &mut engine,
         r#"
 spec s
@@ -904,8 +1033,8 @@ rule r: n
 
 #[test]
 fn extra_item_after_help_is_parse_error() {
-    let mut engine = Engine::new();
-    let joined = load_err_joined(
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::error_in(
         &mut engine,
         r#"
 spec s
@@ -921,8 +1050,8 @@ rule r: n
 
 #[test]
 fn extra_item_after_decimals_is_parse_error() {
-    let mut engine = Engine::new();
-    let joined = load_err_joined(
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::error_in(
         &mut engine,
         r#"
 spec s

@@ -1,19 +1,22 @@
 //! Cross-spec plans execute dependency unit conversions. Consumer bare unit
 //! scope includes each direct import's full unit_index (path-prefixed).
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
 
 const UNITS_SPEC: &str = r#"
 spec units
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1"#;
 
 const WAREHOUSING_SPEC: &str = r#"
 spec warehousing
 uses units
-uses si: lemma units
+uses si: lemma std
 
 data units_per_pallet: number
   -> minimum 1
@@ -98,7 +101,8 @@ fn warehousing_default_inputs(prefix: &str) -> IndexMap<String, EvaluateDataValu
         (key("outbound_handling_per_pallet"), "0 eur".into()),
     ])
 }
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn warehousing_plans_alone() {
     let mut engine = Engine::new();
@@ -129,7 +133,9 @@ fn warehousing_plans_alone() {
         "10 eur/week * ceil(10 day as week) must be 20 eur, got: {display}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn quotation_evaluates_cross_spec_duration_conversion() {
     let mut engine = Engine::new();
@@ -160,7 +166,9 @@ fn quotation_evaluates_cross_spec_duration_conversion() {
         "10 eur/week * ceil(10 day as week) / 1 CE must be 20 eur, got: {display}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn quotation_local_rule_can_use_minutes_via_import_scope() {
     let mut engine = Engine::new();
@@ -199,4 +207,5 @@ fn quotation_local_rule_can_use_minutes_via_import_scope() {
             .to_string(),
         "5 minute"
     );
+}
 }

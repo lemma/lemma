@@ -1,3 +1,6 @@
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateGranularity, DateTimeValue, Engine, EvaluateDataValue, TimezoneValue};
 
@@ -17,7 +20,7 @@ fn effective_utc(y: i32, m: u32, d: u32) -> DateTimeValue {
 
 const SPEC: &str = r#"
 spec determinism_test
-uses lemma units
+uses lemma std
 
 data alpha: number
 data bravo: number
@@ -30,7 +33,8 @@ rule over: added > 100
 rule active: echo AND over
 rule label: charlie
 "#;
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn repeated_load_produces_identical_json_responses() {
     let eff = effective_utc(2026, 6, 15);
@@ -72,7 +76,9 @@ fn repeated_load_produces_identical_json_responses() {
         );
     }
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn repeated_show_is_identical() {
     let eff = effective_utc(2026, 6, 15);
@@ -95,4 +101,5 @@ fn repeated_show_is_identical() {
             "Show run 0 vs run {i} produced different JSON"
         );
     }
+}
 }

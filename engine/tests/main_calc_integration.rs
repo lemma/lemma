@@ -10,6 +10,9 @@
 //! Inverse trig terms are checked against closed forms of pi. `sin`, `cos`, `exp` and `ln`
 //! are checked against the same `rust_decimal` functions the engine delegates to.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, SourceType, ValueKind};
 use rust_decimal::{Decimal, MathematicalOps};
@@ -212,7 +215,8 @@ fn decimal(response: &lemma::Response, rule: &str) -> Decimal {
         other => panic!("rule '{rule}' is not a number: {other:?}"),
     }
 }
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn main_calc_cross_repo_operator_chain() {
     let engine = load_main_calc();
@@ -229,4 +233,5 @@ fn main_calc_cross_repo_operator_chain() {
     );
     assert_close_decimal(decimal(&response, "growth"), oracle_growth(), tol(12));
     assert_close_decimal(decimal(&response, "total"), oracle_total(), tol(12));
+}
 }

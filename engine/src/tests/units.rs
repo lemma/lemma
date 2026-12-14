@@ -820,3 +820,89 @@ fn selected_shorthand_must_be_unambiguous_in_every_version() {
         .replace("4 gbp as eur", "4 shop.money.gbp as eur");
     load(artifact(&qualified).expect("qualified unit"));
 }
+
+#[test]
+fn compound_factors_keep_the_measure_of_each_unit_label() {
+    let source = "spec annual_return
+data duration: measure
+  -> unit second: 1
+  -> unit microsecond: 0.000001
+  -> unit week: 604800
+  -> trait duration
+data length: measure
+  -> unit meter: 1
+  -> unit kilometer: 1000
+data money: measure -> unit eur: 1
+data rate: measure -> unit eur_per_week: eur/week
+data speed: measure -> unit meters_per_second: meter/second
+rule cost: (10 eur_per_week * 2 week) as eur as number
+rule distance: (3 meters_per_second * 4 second) as meter as number";
+    let plan = load_saved(
+        &artifact(source)
+            .expect("unit dimensions")
+            .into_bytes()
+            .expect("save"),
+    );
+    let answer = plan
+        .evaluate(Input::default())
+        .expect("storage and distance");
+    assert_eq!(integer(&answer, label(&plan, "cost")), 20);
+    assert_eq!(integer(&answer, label(&plan, "distance")), 12);
+}
+
+#[test]
+fn elapsed_time_and_ratio_scaling_use_typed_arithmetic() {
+    let source = "spec annual_return
+uses lemma std
+data closed: 2024-01-02T03:30:00Z
+rule elapsed: (closed - 2024-01-01T23:30:00Z) as minute as number
+rule clock: ((closed as time) - 01:00:00) as minute as number
+rule reduced: elapsed * (50% - 25%)";
+    let plan = load(artifact(source).expect("typed durations"));
+    let answer = plan.evaluate(Input::default()).expect("elapsed time");
+    for (name, minutes) in [("elapsed", 240), ("clock", 150), ("reduced", 60)] {
+        assert_eq!(integer(&answer, label(&plan, name)), minutes);
+    }
+}
+
+#[test]
+fn invalid_arithmetic_points_to_the_authored_operation() {
+    for expression in [
+        "true + false",
+        "4 + 30%",
+        "2 eur mod 3",
+        "2 eur ^ rate",
+        "2 eur ^ 0.5",
+        "2024-01-01T03:30:00Z - 01:00:00",
+        "true + 2024-01-01T03:30:00+02:00",
+        "true + 2%%",
+        "true + 2 permille",
+    ] {
+        let source = format!("spec annual_return\ndata money: measure -> unit eur: 1\ndata rate: 3\nrule result: {expression}");
+        let Err(Error::Source { at, .. }) = artifact(&source) else {
+            panic!("expected a planning error for {expression}");
+        };
+        assert_eq!(&source[at.start..at.end], expression);
+    }
+}
+
+#[test]
+fn unnamed_dimensions_must_cancel_before_the_result() {
+    for expression in [
+        "(2 meter * 3 meter) + (4 meter * 5 meter)",
+        "2 meter * 3 meter",
+    ] {
+        let source = format!(
+            "spec annual_return\ndata distance: measure -> unit meter: 1\nrule surface: {expression}"
+        );
+        let Err(Error::Source { at, message }) = artifact(&source) else {
+            panic!("expected an unnamed result for {expression}");
+        };
+        assert_eq!(&source[at.start..at.end], expression);
+        assert_eq!(
+            message,
+            "anonymous intermediate at rule boundary: declare a measure with matching units"
+        );
+    }
+    artifact("spec annual_return\ndata distance: measure -> unit meter: 1\nrule width: (2 meter * 3 meter) / 3 meter").expect("named length");
+}

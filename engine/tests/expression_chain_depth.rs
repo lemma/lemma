@@ -1,8 +1,4 @@
-#[path = "support/get_rule_value.rs"]
-mod get_rule_value;
-
-use get_rule_value::get_rule_value;
-use lemma::{Engine, SourceType};
+use lemma_engine::{data, Engine, Error, Outcome, Value};
 
 const CHAIN_TERMS: usize = 20_000;
 const SMALL_STACK: usize = 256 * 1024;
@@ -25,9 +21,7 @@ fn load_rule(rule_body: &str) -> Engine {
 
 fn load_source(code: &str) -> Engine {
     let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, code)])
-        .expect("chain spec must load");
+    engine.load(code).expect("chain spec must load");
     engine
 }
 
@@ -40,15 +34,31 @@ fn terms(operator: &str, first: &str, rest: &str, count: usize) -> String {
     out
 }
 
-fn rule_value(engine: &Engine) -> String {
-    get_rule_value(engine, "chain", "r").to_string()
+fn rule_value(engine: &Engine) -> Outcome {
+    engine
+        .evaluate("chain", "2026", data! {})
+        .expect("evaluate")
+        .get("r")
+        .expect("rule r")
+}
+
+fn assert_same_amount(left: &Engine, right: &Engine) {
+    let (Some(Value::Amount(a, ad)), Some(Value::Amount(b, bd))) =
+        (rule_value(left).value(), rule_value(right).value())
+    else {
+        panic!("expected two amounts");
+    };
+    assert_eq!(a.is_negative(), b.is_negative());
+    assert_eq!(a.numerator().limbs, b.numerator().limbs);
+    assert_eq!(a.denominator().limbs, b.denominator().limbs);
+    assert_eq!(ad, bd);
 }
 
 #[test]
 fn plus_chain_of_many_terms_plans_and_evaluates() {
     on_small_stack(|| {
         let engine = load_rule(&terms(" + ", "1", "1", CHAIN_TERMS));
-        assert_eq!(rule_value(&engine), CHAIN_TERMS.to_string());
+        assert_eq!(rule_value(&engine), CHAIN_TERMS as i64);
     });
 }
 
@@ -58,7 +68,7 @@ fn minus_chain_is_left_fold() {
         let body = format!("1 - {}", terms(" - ", "1", "1", CHAIN_TERMS - 1));
         let engine = load_rule(&body);
         let expected = 1 - (CHAIN_TERMS as i64 - 1);
-        assert_eq!(rule_value(&engine), expected.to_string());
+        assert_eq!(rule_value(&engine), expected);
     });
 }
 
@@ -67,7 +77,7 @@ fn divide_chain_is_left_fold() {
     on_small_stack(|| {
         let body = format!("1000000{}", " / 1".repeat(CHAIN_TERMS - 1));
         let engine = load_rule(&body);
-        assert_eq!(rule_value(&engine), "1000000");
+        assert_eq!(rule_value(&engine), 1000000);
     });
 }
 
@@ -75,7 +85,7 @@ fn divide_chain_is_left_fold() {
 fn multiply_chain_of_many_terms_plans_and_evaluates() {
     on_small_stack(|| {
         let engine = load_rule(&terms(" * ", "1", "1", CHAIN_TERMS));
-        assert_eq!(rule_value(&engine), "1");
+        assert_eq!(rule_value(&engine), 1);
     });
 }
 
@@ -87,7 +97,7 @@ fn modulo_chain_is_left_fold() {
             " mod seven".repeat(CHAIN_TERMS - 1)
         );
         let engine = load_source(&code);
-        assert_eq!(rule_value(&engine), "3");
+        assert_eq!(rule_value(&engine), 3);
     });
 }
 
@@ -97,7 +107,7 @@ fn mixed_precedence_chain_plans_and_evaluates() {
         let groups = CHAIN_TERMS / 4;
         let body = format!("1{}", " + 2 * 1 - 1 / 1".repeat(groups));
         let engine = load_rule(&body);
-        assert_eq!(rule_value(&engine), (1 + groups).to_string());
+        assert_eq!(rule_value(&engine), (1 + groups) as i64);
     });
 }
 
@@ -105,7 +115,10 @@ fn mixed_precedence_chain_plans_and_evaluates() {
 fn and_chain_of_many_terms_plans_and_evaluates() {
     on_small_stack(|| {
         let engine = load_rule(&terms(" and ", "true", "true", CHAIN_TERMS));
-        assert_eq!(rule_value(&engine), "true");
+        assert!(matches!(
+            rule_value(&engine).value(),
+            Some(Value::Boolean(true))
+        ));
     });
 }
 
@@ -118,7 +131,7 @@ fn as_chain_of_many_steps_plans_and_evaluates() {
             " as eur".repeat(CHAIN_TERMS)
         ));
         let single = load_source(&format!("{prelude}rule r: 1 eur\n"));
-        assert_eq!(rule_value(&chained), rule_value(&single));
+        assert_same_amount(&chained, &single);
     });
 }
 
@@ -127,7 +140,10 @@ fn range_bound_chain_of_many_terms_plans_and_evaluates() {
     on_small_stack(|| {
         let lower = terms(" + ", "0", "0", CHAIN_TERMS);
         let engine = load_rule(&format!("5 in {lower}...10"));
-        assert_eq!(rule_value(&engine), "true");
+        assert!(matches!(
+            rule_value(&engine).value(),
+            Some(Value::Boolean(true))
+        ));
     });
 }
 
@@ -136,32 +152,30 @@ fn mixed_unit_chain_matches_parenthesized_left_fold() {
     let prelude = "spec chain\ndata money: measure\n  -> unit eur: 1.0\n  -> unit usd: 1.1\n";
     let chain = load_source(&format!("{prelude}rule r: 1 eur + 2 usd + 3 eur\n"));
     let folded = load_source(&format!("{prelude}rule r: ((1 eur + 2 usd) + 3 eur)\n"));
-    assert_eq!(rule_value(&chain), rule_value(&folded));
+    assert_same_amount(&chain, &folded);
 }
 
 #[test]
 fn chain_type_error_location_spans_from_chain_start_to_failing_operand() {
     let code = "spec chain\nrule r: 1 + 1 + 1 + true\n";
     let mut engine = Engine::new();
-    let errors = match engine.load([(SourceType::Volatile, code)]) {
-        Ok(_) => panic!("boolean operand in number chain must fail to load"),
-        Err(errors) => errors,
+    let Err(Error::Source { at: source, .. }) = engine
+        .load(code)
+        .and_then(|()| engine.plan("chain", "2026"))
+    else {
+        panic!("expected a type error with a source location")
     };
-    let source = errors
-        .iter()
-        .find_map(|error| error.source_location())
-        .expect("type error must carry a source location");
     let chain_start = code.find("1 + 1").expect("chain start");
     let operand_end = code.find("true").expect("operand") + "true".len();
-    assert_eq!(source.span.start, chain_start);
-    assert_eq!(source.span.end, operand_end);
+    assert_eq!(source.start, chain_start);
+    assert_eq!(source.end, operand_end);
 }
 
 #[test]
 fn trivial_rule_fits_small_stack() {
     on_small_stack(|| {
         let engine = load_rule("1");
-        assert_eq!(rule_value(&engine), "1");
+        assert_eq!(rule_value(&engine), 1);
     });
 }
 
@@ -170,7 +184,7 @@ fn nesting_at_depth_limit_evaluates_on_small_stack() {
     on_small_stack(|| {
         let body = format!("{}1{}", "(".repeat(6), ")".repeat(6));
         let engine = load_rule(&body);
-        assert_eq!(rule_value(&engine), "1");
+        assert_eq!(rule_value(&engine), 1);
     });
 }
 
@@ -179,7 +193,10 @@ fn not_nesting_at_depth_limit_evaluates_on_small_stack() {
     on_small_stack(|| {
         let body = format!("{}true{}", "not(".repeat(6), ")".repeat(6));
         let engine = load_rule(&body);
-        assert_eq!(rule_value(&engine), "true");
+        assert!(matches!(
+            rule_value(&engine).value(),
+            Some(Value::Boolean(true))
+        ));
     });
 }
 
@@ -194,9 +211,7 @@ fn parenthesis_nesting_beyond_limit_is_error_on_small_stack() {
         );
         let mut engine = Engine::new();
         assert!(
-            engine
-                .load([(SourceType::Volatile, code.as_str())])
-                .is_err(),
+            engine.load(code.as_str()).is_err(),
             "nesting beyond max_expression_depth must return Error, not overflow"
         );
     });
@@ -212,9 +227,7 @@ fn not_nesting_beyond_limit_is_error_on_small_stack() {
         );
         let mut engine = Engine::new();
         assert!(
-            engine
-                .load([(SourceType::Volatile, code.as_str())])
-                .is_err(),
+            engine.load(code.as_str()).is_err(),
             "nesting beyond max_expression_depth must return Error, not overflow"
         );
     });

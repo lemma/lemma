@@ -1,36 +1,33 @@
 //! Unless arms must share value type (measure dims), not only base kind.
 
-use lemma::{Engine, SourceType};
-use std::path::PathBuf;
-use std::sync::Arc;
+use lemma_engine::{Engine, Error};
 
-fn load_ok(code: &str) {
-    Engine::new()
-        .load([(
-            SourceType::Path(Arc::new(PathBuf::from("unless_dims.lemma"))),
-            code.to_string(),
-        )])
-        .expect("must plan");
+fn plan(spec: &str, code: &str) -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(("unless_dims.lemma", code))?;
+    engine.plan(spec, "2026")?;
+    Ok(())
 }
 
-fn load_err(code: &str) -> String {
-    match Engine::new().load([(
-        SourceType::Path(Arc::new(PathBuf::from("unless_dims.lemma"))),
-        code.to_string(),
-    )]) {
-        Err(e) => format!("{e:?}"),
-        Ok(_) => panic!("expected branch value-type error"),
-    }
+fn load_ok(spec: &str, code: &str) {
+    plan(spec, code).expect("must plan");
+}
+
+fn load_err(spec: &str, code: &str) -> String {
+    plan(spec, code)
+        .expect_err("expected branch value-type error")
+        .to_string()
 }
 
 #[test]
 fn unless_both_money_arms_plans() {
     load_ok(
+        "cost_price",
         r#"
 spec cost_price
-uses lemma units
+uses lemma std
 
-data amount: units.mass
+data amount: std.mass
 data money: measure
   -> unit eur: 1.00
 data labor_cost: measure
@@ -54,11 +51,12 @@ rule cost_price_per_quantity: cost_price * amount
 #[test]
 fn unless_money_vs_eur_per_kg_is_rejected() {
     let msg = load_err(
+        "cost_price",
         r#"
 spec cost_price
-uses lemma units
+uses lemma std
 
-data amount: units.mass
+data amount: std.mass
 data money: measure
   -> unit eur: 1.00
   -> unit inr: 0.0092
@@ -84,6 +82,7 @@ rule cost_price_per_quantity: cost_price * amount
 #[test]
 fn unless_number_after_usd_measure_is_rejected_at_planning() {
     let msg = load_err(
+        "s",
         r#"
 spec s
 data money: measure
@@ -102,6 +101,7 @@ rule rate: 10 usd
 #[test]
 fn unless_measure_range_dim_mismatch_is_rejected() {
     let msg = load_err(
+        "s",
         r#"
 spec s
 data money: measure
@@ -121,6 +121,7 @@ rule r: money_band
 #[test]
 fn unless_matching_measure_range_arms_plan() {
     load_ok(
+        "s",
         r#"
 spec s
 data money: measure
@@ -137,6 +138,7 @@ rule r: band_a
 #[test]
 fn measure_range_reference_family_mismatch_is_rejected() {
     let msg = load_err(
+        "sink",
         r#"
 spec lib
 data money: measure

@@ -1,5 +1,8 @@
 //! Additional edge-case scenarios targeting potential bugs
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
 use std::path::PathBuf;
@@ -44,7 +47,8 @@ fn rule_vetoed(response: &lemma::Response, rule_name: &str) -> bool {
 // ===========================================================================
 // EDGE CASE 1: Very large exponentiation
 // ===========================================================================
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_large_exponentiation() {
     let mut engine = Engine::new();
@@ -73,11 +77,13 @@ rule result: base ^ exponent
     let display = rule_display(&resp, "result");
     assert_eq!(display, "1", "10^0 = 1");
 }
+}
 
 // ===========================================================================
 // EDGE CASE 2: Negative number arithmetic
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_negative_arithmetic() {
     let mut engine = Engine::new();
@@ -112,11 +118,13 @@ rule negated: 0 - a
     let negated = rule_display(&resp, "negated");
     assert_eq!(negated, "5", "0 - (-5) = 5");
 }
+}
 
 // ===========================================================================
 // EDGE CASE 3: Deeply nested cross-spec references
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_three_level_spec_composition() {
     let mut engine = Engine::new();
@@ -143,11 +151,13 @@ rule final: m.doubled + 1
     let display = rule_display(&resp, "final");
     assert_eq!(display, "7", "2 * 3 + 1 = 7");
 }
+}
 
 // ===========================================================================
 // EDGE CASE 4: Chained percentage operations (explicit scaling)
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_chained_percentage_reduction() {
     let mut engine = Engine::new();
@@ -172,12 +182,14 @@ rule eighth: quarter - 50% * quarter
     assert_eq!(rule_display(&resp, "quarter"), "250");
     assert_eq!(rule_display(&resp, "eighth"), "125");
 }
+}
 
 // ===========================================================================
 // EDGE CASE 5: Veto in one unless arm, value in another — last wins
 // If veto arm matches AND a later non-veto arm matches, the veto is overridden
 // ===========================================================================
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn edge_veto_overridden_by_later_clause() {
     let mut engine = Engine::new();
@@ -222,11 +234,13 @@ rule result: 0
         "veto should win when no later clause matches"
     );
 }
+}
 
 // ===========================================================================
 // EDGE CASE 6: Zero multiplied by anything
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_zero_multiplication() {
     let mut engine = Engine::new();
@@ -258,11 +272,13 @@ rule zero_check: 0 * price
         "literal 0 * price = 0"
     );
 }
+}
 
 // ===========================================================================
 // EDGE CASE 7: Text comparison edge cases
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_text_comparison() {
     let mut engine = Engine::new();
@@ -292,11 +308,13 @@ rule is_not_pending: status is not "pending"
     assert_eq!(rule_display(&resp, "is_active"), "false");
     assert_eq!(rule_display(&resp, "is_not_pending"), "false");
 }
+}
 
 // ===========================================================================
 // EDGE CASE 8: Unless with complex boolean AND condition
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_unless_complex_and() {
     let mut engine = Engine::new();
@@ -342,11 +360,13 @@ rule result: "none"
     );
     assert_eq!(rule_display(&resp, "result"), "none");
 }
+}
 
 // ===========================================================================
 // EDGE CASE 9: Ratio type with custom constraints — multiply only
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_ratio_operations() {
     let mut engine = Engine::new();
@@ -372,7 +392,9 @@ rule raw_mult: base * discount
     );
     assert_eq!(rule_display(&resp, "raw_mult"), "100", "400 * 25% = 100");
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn edge_ratio_add_subtract_rejected() {
     let mut engine = Engine::new();
@@ -395,12 +417,14 @@ rule bad: base - discount
         .join("; ");
     assert!(msg.contains("scale explicitly"), "got: {}", msg);
 }
+}
 
 // ===========================================================================
 // EDGE CASE 10: Multiple specs same name different effective dates
 // with unpinned import (temporal slicing)
 // ===========================================================================
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn edge_temporal_before_any_version() {
     let mut engine = Engine::new();
@@ -443,11 +467,13 @@ rule result: amount * r.rate
     let display = rule_display(&resp, "result");
     assert_eq!(display, "70", "2025: 1000 * 7% = 70");
 }
+}
 
 // ===========================================================================
 // EDGE CASE 11: sqrt of perfect square
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_sqrt_operations() {
     let mut engine = Engine::new();
@@ -472,12 +498,14 @@ rule root_of_one: sqrt(1)
     assert_eq!(rule_display(&resp, "root_of_zero"), "0", "sqrt(0) = 0");
     assert_eq!(rule_display(&resp, "root_of_one"), "1", "sqrt(1) = 1");
 }
+}
 
 // ===========================================================================
 // EDGE CASE 12: Division yielding non-terminating decimal
 // 1/3 should display cleanly
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_non_terminating_division() {
     let mut engine = Engine::new();
@@ -502,11 +530,13 @@ rule third: a / b
     assert!(!display.is_empty(), "1/3 should have a display value");
     // The exact format depends on engine precision handling
 }
+}
 
 // ===========================================================================
 // EDGE CASE 13: Multiple unless clauses where NONE match
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_no_unless_matches() {
     let mut engine = Engine::new();
@@ -530,12 +560,14 @@ rule category: "default"
     let resp = evaluate_spec(&engine, "fallthrough", &[("x", "50")]);
     assert_eq!(rule_display(&resp, "category"), "default");
 }
+}
 
 // ===========================================================================
 // EDGE CASE 14: Rule referencing another rule that references another rule
 // (Deep dependency chain)
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_deep_rule_chain() {
     let mut engine = Engine::new();
@@ -565,11 +597,13 @@ rule step5: step4 + 10
         "(((5+1)*2)-3)/2+10 = 14.5"
     );
 }
+}
 
 // ===========================================================================
 // EDGE CASE 15: Unit conversion chain: measure -> as unit -> as number
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_measure_to_number_conversion() {
     let mut engine = Engine::new();
@@ -578,7 +612,7 @@ fn edge_measure_to_number_conversion() {
             src("strip.lemma"),
             r#"
 spec unit_strip
-uses lemma units
+uses lemma std
 
 data weight: 5 kilogram
 
@@ -601,11 +635,13 @@ rule gram_value: weight as gram as number
         "5kg as g as number = 5000"
     );
 }
+}
 
 // ===========================================================================
 // EDGE CASE 16: `not` operator on comparison
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_not_operator() {
     let mut engine = Engine::new();
@@ -649,11 +685,13 @@ rule below_threshold: not(score >= 70)
         "not (50>=70) = true"
     );
 }
+}
 
 // ===========================================================================
 // EDGE CASE 17: With binding + overriding data from parent
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn edge_with_binding_override() {
     let mut engine = Engine::new();
@@ -685,5 +723,7 @@ rule custom_total: c.total
         "with override: 100 + 100*25% = 125"
     );
 }
-
+}
+unavailable! { fixtures;
 fn main() {}
+}

@@ -184,6 +184,19 @@ pub struct TimeValue {
     pub timezone: Option<TimezoneValue>,
 }
 
+impl TimeValue {
+    pub(crate) fn utc_micros(&self) -> i64 {
+        let offset = self
+            .timezone
+            .as_ref()
+            .map_or(0, |z| i64::from(z.offset_seconds()));
+        let seconds =
+            i64::from(self.hour) * 3600 + i64::from(self.minute) * 60 + i64::from(self.second)
+                - offset;
+        seconds * 1_000_000 + i64::from(self.microsecond)
+    }
+}
+
 impl Serialize for TimeValue {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&self.to_string())

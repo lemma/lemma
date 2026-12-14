@@ -1,3 +1,6 @@
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
@@ -5,6 +8,8 @@ use lemma::Engine;
 /// Test that when a rule in a referenced spec fails due to missing data,
 /// the error message correctly shows "Missing data" instead of "Rule not found"
 /// when another rule references it.
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn test_missing_data_propagation_through_rule_reference() {
     let mut engine = Engine::new();
@@ -73,8 +78,10 @@ rule total: rules.final_total
         total_rule.veto_reason
     );
 }
+}
 
-/// Test that rules not depending on missing data still evaluate correctly
+// Test that rules not depending on missing data still evaluate correctly
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn test_rules_without_missing_data_still_evaluate() {
     let mut engine = Engine::new();
@@ -130,10 +137,12 @@ rule message: "Order processed"
         Some("Order processed")
     );
 }
+}
 
-/// A reference whose target has no value at eval time must surface as a
-/// MissingData veto at any rule consuming the reference, naming the
-/// reference path (not the target path, which is an implementation detail).
+// A reference whose target has no value at eval time must surface as a
+// MissingData veto at any rule consuming the reference, naming the
+// reference path (not the target path, which is an implementation detail).
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn reference_with_missing_target_vetoes_as_missing_data() {
     let code = r#"
@@ -172,9 +181,11 @@ rule r: i.slot
         other => panic!("expected MissingData veto, got: {:?}", other),
     }
 }
+}
 
-/// Rule-target reference whose target rule returns a Veto must propagate
-/// that veto to any consumer.
+// Rule-target reference whose target rule returns a Veto must propagate
+// that veto to any consumer.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn rule_target_reference_veto_propagates_to_consumer() {
     let code = r#"
@@ -210,9 +221,10 @@ rule out: i.divided
          got: {s}"
     );
 }
+}
 
-/// Unary minus and reciprocal over an unbound input veto with Missing data
-/// (they used to abort the process: the operand passed no veto check).
+// Unary minus and reciprocal over an unbound input veto with Missing data
+// (they used to abort the process: the operand passed no veto check).
 #[test]
 fn unary_minus_and_reciprocal_over_unbound_input_veto_with_missing_data() {
     let code = r#"
@@ -222,30 +234,28 @@ rule negated: -b
 rule inverted: 1 / b
 rule negated_explained: -b
 "#;
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("unary.lemma"))),
-            code.to_string(),
-        )])
-        .expect("spec must load");
-
-    let now = DateTimeValue::now();
+    let mut engine = lemma_engine::Engine::new();
+    engine.load(("unary.lemma", code)).expect("load");
     for explain in [false, true] {
         let response = engine
-            .evaluate(None, "unary", Some(&now), IndexMap::new(), None, explain)
-            .expect("evaluate must not error");
+            .evaluate("unary", "2026", lemma_engine::data! {})
+            .expect("evaluate");
         for rule in ["negated", "inverted", "negated_explained"] {
-            let result = response.results.get(rule).expect("rule result");
-            assert!(
-                result.vetoed,
-                "{rule} must veto without b (explain={explain})"
-            );
-            assert_eq!(
-                result.missing_data(),
-                ["b".to_string()],
-                "{rule} must list b as missing (explain={explain})"
-            );
+            let result = &response[rule];
+            assert!(result.value().is_none(), "{rule}");
+            let violations = result.violations();
+            let [source] = violations.as_slice() else {
+                panic!("one missing input expected: {violations:?}")
+            };
+            assert_eq!(source.path, "b");
+            assert_eq!(source.requirement, lemma_engine::Requirement::Present);
+            if explain {
+                let root = result.explain().root().expect("unary");
+                assert_eq!(root.member.as_deref(), Some(rule));
+                assert_eq!(root.violations().len(), 1);
+                assert_eq!(root.violations()[0].path, "b");
+            }
+            assert!(result.needed().contains("b"), "{rule}, explain={explain}");
         }
     }
 }

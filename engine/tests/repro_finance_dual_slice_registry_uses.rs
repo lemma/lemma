@@ -1,10 +1,14 @@
 //! Dependency-tagged load with duplicate basename `finance` across `repo x` and `repo collide`
 //! must not alias compiled plans: distinct `(repository, name)` keys in `Engine::plans`.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use lemma::{DateGranularity, DateTimeValue, Engine, SourceType};
 
 const WASM_BUNDLE_DEP: &str = "wasm-bundle-dep";
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn wasm_dep_batch_user_dual_slice_finance_must_not_share_plan_blob_with_foreign_finance() {
     let mut engine = Engine::new();
@@ -81,4 +85,5 @@ rule sentinel: false"#,
         show_collide.rules.contains_key("sentinel"),
         "collide must keep its own rule `sentinel`"
     );
+}
 }

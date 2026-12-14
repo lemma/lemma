@@ -2,18 +2,13 @@
 //! another rule reads a member of it. A field bound to that reader is a cycle: planning
 //! must reject it, and a field bound elsewhere must evaluate.
 
-use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
-
-fn load(code: &str) -> Result<Engine, String> {
+use lemma_engine::{data, Engine, Plan};
+fn load(code: &str) -> Result<Plan, String> {
     let mut engine = Engine::new();
-    match engine.load([(SourceType::Volatile, code.to_string())]) {
-        Ok(()) => Ok(engine),
-        Err(errs) => Err(errs
-            .iter()
-            .map(|e| e.to_string())
-            .collect::<Vec<_>>()
-            .join("\n")),
-    }
+    engine
+        .load(code)
+        .and_then(|()| engine.plan("shop", "2026"))
+        .map_err(|e| e.to_string())
 }
 
 #[test]
@@ -62,13 +57,7 @@ rule total: selected.price
 "#,
     )
     .unwrap_or_else(|msg| panic!("planning rejected a valid spec: {msg}"));
-    let data = [("wanted".to_string(), EvaluateDataValue::from("a"))]
-        .into_iter()
-        .collect();
-    let response = engine
-        .evaluate(None, "shop", Some(&DateTimeValue::now()), data, None, false)
-        .expect("evaluate");
-    let total = &response.results["total"];
-    assert!(!total.vetoed, "total vetoed: {:?}", total.veto_reason);
-    assert_eq!(total.result().expect("a value").to_string(), "4");
+    let response = engine.evaluate(data! {"wanted":"a"}).expect("evaluate");
+    assert!(response["total"].violations().is_empty());
+    assert_eq!(response["total"], 4);
 }

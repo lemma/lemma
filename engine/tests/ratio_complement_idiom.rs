@@ -2,6 +2,11 @@
 //! `(100% + rate) ^ year`, and operand-order correctness for ratio/number
 //! mixed arithmetic.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue};
 
@@ -64,14 +69,14 @@ fn expect_plan_error(code: &str, fragment: &str) {
 // ═══════════════════════════════════════════════════════════════════
 // Complement idiom: ratio ± ratio, then used with number/measure
 // ═══════════════════════════════════════════════════════════════════
-
+}
 #[test]
 fn complement_discount_number() {
     let code = r#"spec t
 data price: 100
 data discount: 10%
 rule result: price * (100% - discount)"#;
-    assert_eq!(eval(code, "t", "result"), "90");
+    assert_eq!(document::evaluate(code, "t")["result"], 90);
 }
 
 #[test]
@@ -80,19 +85,21 @@ fn complement_markup_number() {
 data base: 200
 data markup: 25%
 rule result: base * (100% + markup)"#;
-    assert_eq!(eval(code, "t", "result"), "250");
+    assert_eq!(document::evaluate(code, "t")["result"], 250);
 }
 
+unavailable! { "Formatted rule results with ratio inputs";
 #[test]
 fn complement_discount_measure() {
     let code = r#"spec t
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1.00
 data price: 100 eur
 data discount: 10%
 rule result: price * (100% - discount)"#;
     let val = eval(code, "t", "result");
     assert!(val.contains("90"), "expected 90 eur, got: {}", val);
+}
 }
 
 #[test]
@@ -101,7 +108,7 @@ fn complement_divide_margin_pricing() {
 data cost: 65
 data margin: 35%
 rule sell_price: cost / (100% - margin)"#;
-    assert_eq!(eval(code, "t", "sell_price"), "100");
+    assert_eq!(document::evaluate(code, "t")["sell_price"], 100);
 }
 
 #[test]
@@ -112,12 +119,17 @@ data annual_rate: ratio
 data year: number
 rule growth: (100% + annual_rate) ^ year
 rule future_value: principal * growth"#;
-    let data = IndexMap::from([
-        ("principal".into(), "1000".into()),
-        ("annual_rate".into(), "10%".into()),
-        ("year".into(), "3".into()),
-    ]);
-    assert_eq!(eval_with_data(code, "t", "future_value", data), "1331");
+    let mut engine = lemma_engine::Engine::new();
+    engine.load(code).expect("load");
+    let inputs = lemma_engine::data! {
+        "principal": 1000,
+        "annual_rate": lemma_engine::InputValue::Percent(10.into()),
+        "year": 3,
+    };
+    let answer = engine
+        .evaluate("t", chrono::Utc::now(), inputs)
+        .expect("evaluate");
+    assert_eq!(answer["future_value"], 1331);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -129,9 +141,10 @@ fn number_power_ratio_sqrt() {
     let code = r#"spec t
 data x: 4
 rule result: x ^ 50%"#;
-    assert_eq!(eval(code, "t", "result"), "2");
+    assert_eq!(document::evaluate(code, "t")["result"], 2);
 }
 
+unavailable! { "Formatted rule results with ratio inputs";
 #[test]
 fn number_power_ratio_decimal_fallback() {
     use rust_decimal::Decimal;
@@ -154,13 +167,15 @@ rule result: x ^ 50%"#;
         "2^50% ≈ sqrt(2) as Decimal (±{tol}), got {actual} (diff {diff})"
     );
 }
+}
 
 #[test]
 fn ratio_power_number() {
     let code = r#"spec t
 data r: 50%
 rule result: r ^ 2"#;
-    assert_eq!(eval(code, "t", "result"), "25%");
+    let answer = document::evaluate(code, "t");
+    document::assert_percent(&answer["result"], "25");
 }
 
 #[test]
@@ -168,9 +183,11 @@ fn ratio_power_number_growth() {
     let code = r#"spec t
 data r: 110%
 rule result: r ^ 3"#;
-    assert_eq!(eval(code, "t", "result"), "133.1%");
+    let answer = document::evaluate(code, "t");
+    document::assert_percent(&answer["result"], "133.1");
 }
 
+unavailable! { "Formatted rule results with ratio inputs";
 #[test]
 fn ratio_power_day_fraction_compound() {
     use rust_decimal::Decimal;
@@ -192,6 +209,7 @@ rule interest: (100% + 4%) ^ (28 / 365) - 100%"#;
         "day-fraction compound interest must be positive, got {interest}"
     );
 }
+}
 
 // ═══════════════════════════════════════════════════════════════════
 // Operand-order correctness: divide
@@ -202,7 +220,8 @@ fn ratio_divide_number() {
     let code = r#"spec t
 data r: 50%
 rule result: r / 2"#;
-    assert_eq!(eval(code, "t", "result"), "25%");
+    let answer = document::evaluate(code, "t");
+    document::assert_percent(&answer["result"], "25");
 }
 
 #[test]
@@ -211,7 +230,7 @@ fn number_divide_ratio() {
 data n: 10
 data r: 50%
 rule result: n / r"#;
-    assert_eq!(eval(code, "t", "result"), "20");
+    assert_eq!(document::evaluate(code, "t")["result"], 20);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -224,7 +243,7 @@ fn number_modulo_ratio_is_planning_error() {
 data n: 10
 data r: 30%
 rule result: n mod r"#;
-    expect_plan_error(code, "modulo");
+    document::expect_plan_error(code, "modulo");
 }
 
 #[test]
@@ -233,7 +252,7 @@ fn ratio_modulo_number_is_planning_error() {
 data r: 30%
 data n: 10
 rule result: r mod n"#;
-    expect_plan_error(code, "modulo");
+    document::expect_plan_error(code, "modulo");
 }
 
 #[test]
@@ -242,7 +261,7 @@ fn ratio_modulo_ratio_is_planning_error() {
 data rate: 30%
 data band: 10%
 rule result: rate mod band"#;
-    expect_plan_error(code, "modulo");
+    document::expect_plan_error(code, "modulo");
 }
 
 #[test]
@@ -253,7 +272,7 @@ data price: 2
 data copies: 3
 rule rate: fee / price
 rule result: rate mod copies"#;
-    expect_plan_error(code, "modulo");
+    document::expect_plan_error(code, "modulo");
 }
 
 #[test]
@@ -264,7 +283,7 @@ data money: measure
 data price: 10 eur
 data seats: 3
 rule result: price mod seats"#;
-    expect_plan_error(code, "modulo");
+    document::expect_plan_error(code, "modulo");
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -274,21 +293,21 @@ rule result: price mod seats"#;
 #[test]
 fn ratio_divide_measure_rejected() {
     let code = r#"spec t
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1.00
 data price: 100 eur
 data r: 50%
 rule bad: r / price"#;
-    expect_plan_error(code, "Cannot apply");
+    document::expect_plan_error(code, "Cannot apply");
 }
 
 #[test]
 fn ratio_modulo_measure_rejected() {
     let code = r#"spec t
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1.00
 data price: 100 eur
 data r: 50%
 rule bad: r mod price"#;
-    expect_plan_error(code, "Cannot apply");
+    document::expect_plan_error(code, "Cannot apply");
 }

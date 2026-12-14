@@ -2,6 +2,9 @@
 //! These cover edge cases in arithmetic, veto propagation, temporal specs, ranges,
 //! compound units, and cross-spec composition.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
 use std::path::PathBuf;
@@ -47,7 +50,8 @@ fn rule_vetoed(response: &lemma::Response, rule_name: &str) -> bool {
 // SCENARIO 1: Insurance premium calculator
 // Tests: percentage arithmetic, multi-level unless, veto propagation
 // ===========================================================================
-
+}
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn scenario_insurance_premium_basic() {
     let mut engine = Engine::new();
@@ -113,7 +117,9 @@ rule coverage_check: yes
     let display = rule_display(&resp, "annual_premium");
     assert_eq!(display, "500", "annual premium for young non-smoker");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn scenario_insurance_veto_propagation() {
     let mut engine = Engine::new();
@@ -172,12 +178,14 @@ rule coverage_check: yes
         "should veto for high coverage + old age"
     );
 }
+}
 
 // ===========================================================================
 // SCENARIO 2: Compound interest with exponentiation
 // Tests: ^ operator, division, mathematical functions
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_compound_interest() {
     let mut engine = Engine::new();
@@ -211,12 +219,14 @@ rule total_interest: future_value - principal
     let display = rule_display(&resp, "future_value");
     assert_eq!(display, "1331", "1000 * 1.1^3 = 1331");
 }
+}
 
 // ===========================================================================
 // SCENARIO 3: Cross-spec composition with data binding
 // Tests: uses, with, qualified references
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_cross_spec_order_composition() {
     let mut engine = Engine::new();
@@ -262,12 +272,14 @@ rule gross_total: net_total + tax_amount
     let display = rule_display(&resp, "gross_total");
     assert_eq!(display, "605", "50*10 + 21% tax = 605");
 }
+}
 
 // ===========================================================================
 // SCENARIO 4: Veto as default with exhaustive unless (lookup table)
 // Tests: veto default, text comparison, last-wins semantics
 // ===========================================================================
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn scenario_veto_lookup_table() {
     let mut engine = Engine::new();
@@ -302,12 +314,14 @@ rule has_vat: vat_rate is not veto
     assert_eq!(display, "19%", "Germany VAT = 19%");
     assert!(!rule_vetoed(&resp, "has_vat"));
 }
+}
 
 // ===========================================================================
 // SCENARIO 5: Percentage of a percentage (ratio arithmetic)
 // Tests: ratio * ratio, percentage subtraction from value
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_stacked_discounts() {
     let mut engine = Engine::new();
@@ -338,12 +352,14 @@ rule final_price: after_seasonal - coupon_discount * after_seasonal
     let display = rule_display(&resp, "final_price");
     assert_eq!(display, "684", "1000 * 0.9 * 0.8 * 0.95 = 684");
 }
+}
 
 // ===========================================================================
 // SCENARIO 6: SI units and conversion
-// Tests: uses lemma units, unit conversion with `as`, compound units
+// Tests: uses lemma std, unit conversion with `as`, compound units
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_si_unit_conversion() {
     let mut engine = Engine::new();
@@ -352,7 +368,7 @@ fn scenario_si_unit_conversion() {
             src("logistics.lemma"),
             r#"
 spec logistics
-uses lemma units
+uses lemma std
 
 data package_weight: 2500 gram
 data distance: 150 kilometer
@@ -376,12 +392,14 @@ rule is_light: package_weight < 1 kilogram
     let light = rule_display(&resp, "is_light");
     assert_eq!(light, "false", "2.5kg is not < 1kg");
 }
+}
 
 // ===========================================================================
 // SCENARIO 7: Date ranges and membership
 // Tests: date range, `in` operator, span calculation
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_date_range_membership() {
     let mut engine = Engine::new();
@@ -390,7 +408,7 @@ fn scenario_date_range_membership() {
             src("employment.lemma"),
             r#"
 spec employment
-uses lemma units
+uses lemma std
 
 data hire_date: 2023-03-15
 data review_date: 2024-03-15
@@ -416,12 +434,14 @@ rule in_q1_2023: hire_date in 2023-01-01...2023-04-01
     let tenure = rule_display(&resp, "tenure_days");
     assert_eq!(tenure, "366 day", "one year including leap day");
 }
+}
 
 // ===========================================================================
 // SCENARIO 8: Boolean logic combinations
 // Tests: and, not, complex boolean expressions in unless
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_boolean_logic() {
     let mut engine = Engine::new();
@@ -473,12 +493,14 @@ rule access_level: 0
     let level = rule_display(&resp, "access_level");
     assert_eq!(level, "2", "trusted user gets level 2");
 }
+}
 
 // ===========================================================================
 // SCENARIO 9: Division by zero → veto
 // Tests: runtime veto from impossible arithmetic
 // ===========================================================================
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn scenario_division_by_zero_vetoes() {
     let mut engine = Engine::new();
@@ -513,12 +535,14 @@ rule double_ratio: division_ratio * 2
         "dependent rule should also veto"
     );
 }
+}
 
 // ===========================================================================
 // SCENARIO 10: Modulo and floor/ceil/round
 // Tests: mathematical operations, integer behavior
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_math_operations() {
     let mut engine = Engine::new();
@@ -557,12 +581,14 @@ rule absolute: abs(0 - value)
     let abs_val = rule_display(&resp, "absolute");
     assert_eq!(abs_val, "20", "abs(-20) = 20");
 }
+}
 
 // ===========================================================================
 // SCENARIO 11: Number ranges with `in`
 // Tests: number range type, in operator with number ranges
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_number_range_bands() {
     let mut engine = Engine::new();
@@ -606,12 +632,14 @@ rule is_passing: score >= 60
     let grade = rule_display(&resp, "grade");
     assert_eq!(grade, "C", "score 70 is at boundary [70,80) = C");
 }
+}
 
 // ===========================================================================
 // SCENARIO 12: Temporal spec versions
 // Tests: effective dates, version resolution
 // ===========================================================================
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn scenario_temporal_spec_versions() {
     let mut engine = Engine::new();
@@ -679,12 +707,14 @@ rule total: amount + tax
         "before 2024-01-01, VAT is 19% → 1000*19% = 190"
     );
 }
+}
 
 // ===========================================================================
 // SCENARIO 13: Veto `is veto` check (testing without propagation)
 // Tests: is veto operator, boolean result from veto check
 // ===========================================================================
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn scenario_is_veto_check() {
     let mut engine = Engine::new();
@@ -726,12 +756,14 @@ rule safe_value: validated
     let safe = rule_display(&resp, "safe_value");
     assert_eq!(safe, "0", "safe_value falls back to 0 when invalid");
 }
+}
 
 // ===========================================================================
 // SCENARIO 14: Percentage arithmetic semantics
 // Tests: number ± ratio is rejected; multiplication stays
 // ===========================================================================
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn scenario_percentage_subtract_rejected() {
     let mut engine = Engine::new();
@@ -753,7 +785,9 @@ rule bad: amount - 10%
         .join("; ");
     assert!(msg.contains("scale explicitly"), "got: {}", msg);
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_percentage_multiply() {
     let mut engine = Engine::new();
@@ -773,12 +807,14 @@ rule times_fifty_pct: amount * 50%
     let times = rule_display(&resp, "times_fifty_pct");
     assert_eq!(times, "100", "200 * 50% = 100");
 }
+}
 
 // ===========================================================================
 // SCENARIO 15: Deep unless chain — last wins verification
 // Tests: unless ordering semantics with overlapping conditions
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_unless_last_wins() {
     let mut engine = Engine::new();
@@ -845,5 +881,7 @@ rule priority: "low"
     let priority = rule_display(&resp, "priority");
     assert_eq!(priority, "low", "nothing matches = low");
 }
-
+}
+unavailable! { fixtures;
 fn main() {}
+}

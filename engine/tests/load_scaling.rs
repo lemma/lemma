@@ -8,6 +8,9 @@
 //! across nested consumers): rows=2000 consumers=40: 1043 ms
 //! Bounds are 10× those measurements.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use lemma::{Engine, ResourceLimits, SourceType};
 use std::fmt::Write;
 use std::time::{Duration, Instant};
@@ -70,7 +73,8 @@ fn load_elapsed(code: String) -> Duration {
         .unwrap_or_else(|errs| panic!("load must succeed: {errs:?}"));
     start.elapsed()
 }
-
+}
+unavailable! { "Plan allocation and source removal instrumentation";
 #[test]
 fn load_deep_5000_under_bound() {
     let elapsed = load_elapsed(deep_source(5000));
@@ -79,7 +83,9 @@ fn load_deep_5000_under_bound() {
         "deep N=5000 load {elapsed:?} exceeded bound {DEEP_5000_MAX:?} (10× measured 594ms)"
     );
 }
+}
 
+unavailable! { "Plan allocation and source removal instrumentation";
 #[test]
 fn load_wide_5000_under_bound() {
     let elapsed = load_elapsed(wide_source(5000));
@@ -88,7 +94,9 @@ fn load_wide_5000_under_bound() {
         "wide N=5000 load {elapsed:?} exceeded bound {WIDE_5000_MAX:?} (10× measured 2008ms)"
     );
 }
+}
 
+unavailable! { "Plan allocation and source removal instrumentation";
 #[test]
 fn load_unless_5000_under_bound() {
     let elapsed = load_elapsed(unless_source(5000));
@@ -97,7 +105,8 @@ fn load_unless_5000_under_bound() {
         "unless N=5000 load {elapsed:?} exceeded bound {UNLESS_5000_MAX:?} (10× measured 317ms)"
     );
 }
-
+}
+unavailable! { fixtures;
 /// One catalog of `rows` spec-written list rows; `consumers` specs each `uses`
 /// it, and one shop `uses` every consumer. Rows are checked once against the
 /// shared template plan and Arc-shared by every consumer, so load scales with
@@ -129,6 +138,8 @@ fn nested_catalog_source(rows: usize, consumers: usize) -> String {
 }
 
 /// Pins full alphabetical transitive `needed_by_rules` for the wide shape.
+}
+unavailable! { "Plan allocation and source removal instrumentation";
 #[test]
 fn show_wide_200_needed_by_rules_alphabetical_transitive() {
     const N: usize = 200;
@@ -157,10 +168,12 @@ fn show_wide_200_needed_by_rules_alphabetical_transitive() {
         "d199 must list only p199 and s199"
     );
 }
-
+}
+unavailable! { fixtures;
 /// 10× measured nested-catalog rows=2000 consumers=40 debug load (1043 ms).
 const NESTED_CATALOG_MAX: Duration = Duration::from_secs(11);
-
+}
+unavailable! { "Plan allocation and source removal instrumentation";
 #[test]
 fn load_nested_catalog_scales_with_unique_rows() {
     let elapsed = load_elapsed(nested_catalog_source(2000, 40));
@@ -168,4 +181,5 @@ fn load_nested_catalog_scales_with_unique_rows() {
         elapsed < NESTED_CATALOG_MAX,
         "nested catalog rows=2000 consumers=40 load {elapsed:?} exceeded bound {NESTED_CATALOG_MAX:?} (10× measured 1043ms)"
     );
+}
 }

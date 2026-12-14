@@ -6,9 +6,7 @@
 //! 3. Unless clauses can provide alternative values, so the veto doesn't apply
 //! 4. Veto in unless clause conditions or results will apply to the dependent rule
 
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::{Engine, LiteralValue};
+use lemma_engine::{data, Engine, Value};
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
@@ -16,30 +14,21 @@ use std::str::FromStr;
 fn test_veto_blocks_rule_evaluation() {
     let code = r#"
 spec age_check
-uses lemma units
+uses lemma std
 data age: 15
 rule is_adult: age >= 18
     unless age < 18 then veto "Must be at least 18 year old"
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "age_check", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "is_adult")
-        .unwrap();
+    let response = engine.evaluate("age_check", "2026", data! {}).unwrap();
+    let rule_result = response.get("is_adult").unwrap();
 
-    assert!(rule_result.vetoed);
+    assert!(!rule_result.violations().is_empty());
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
+        rule_result.violations()[0].message.as_deref(),
         Some("Must be at least 18 year old")
     );
 }
@@ -54,58 +43,33 @@ rule is_valid: value > 0
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "validation", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "is_valid")
-        .unwrap();
+    let response = engine.evaluate("validation", "2026", data! {}).unwrap();
+    let rule_result = response.get("is_valid").unwrap();
 
-    assert!(rule_result.vetoed);
-    assert_eq!(rule_result.veto_reason, None);
+    assert!(!rule_result.violations().is_empty());
+    assert_eq!(rule_result.violations()[0].message, None);
 }
 
 #[test]
 fn test_veto_does_not_trigger_when_condition_false() {
     let code = r#"
 spec age_check
-uses lemma units
+uses lemma std
 data age: 25
 rule is_adult: age >= 18
     unless age < 18 then veto "Must be at least 18 year old"
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "age_check", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "is_adult")
-        .unwrap();
+    let response = engine.evaluate("age_check", "2026", data! {}).unwrap();
+    let rule_result = response.get("is_adult").unwrap();
 
-    assert!(!rule_result.vetoed);
-    assert_eq!(
-        rule_result
-            .result
-            .as_ref()
-            .expect("rule result value")
-            .boolean,
-        Some(true)
-    );
+    assert!(rule_result.violations().is_empty());
+    assert!(matches!(rule_result.value(), Some(Value::Boolean(true))));
 }
 
 #[test]
@@ -120,23 +84,14 @@ rule eligible: age >= 18 and score >= 80
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "validation", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "eligible")
-        .unwrap();
+    let response = engine.evaluate("validation", "2026", data! {}).unwrap();
+    let rule_result = response.get("eligible").unwrap();
 
-    assert!(rule_result.vetoed);
+    assert!(!rule_result.violations().is_empty());
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
+        rule_result.violations()[0].message.as_deref(),
         Some("Age requirement not met")
     );
 }
@@ -153,23 +108,14 @@ rule eligible: age >= 18 and score >= 80
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "validation", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "eligible")
-        .unwrap();
+    let response = engine.evaluate("validation", "2026", data! {}).unwrap();
+    let rule_result = response.get("eligible").unwrap();
 
-    assert!(rule_result.vetoed);
+    assert!(!rule_result.violations().is_empty());
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
+        rule_result.violations()[0].message.as_deref(),
         Some("Score requirement not met")
     );
 }
@@ -185,30 +131,14 @@ rule valid_compensation: salary >= 40000
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "salary_check",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "valid_compensation")
-        .unwrap();
+    let response = engine.evaluate("salary_check", "2026", data! {}).unwrap();
+    let rule_result = response.get("valid_compensation").unwrap();
 
-    assert!(rule_result.vetoed);
+    assert!(!rule_result.violations().is_empty());
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
+        rule_result.violations()[0].message.as_deref(),
         Some("Insufficient salary for experience level")
     );
 }
@@ -227,36 +157,15 @@ rule can_drive: age >= 16
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
     let response = engine
-        .evaluate(
-            None,
-            "mixed_validation",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
+        .evaluate("mixed_validation", "2026", data! {})
         .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "can_drive")
-        .unwrap();
+    let rule_result = response.get("can_drive").unwrap();
 
-    assert!(!rule_result.vetoed);
-    assert_eq!(
-        rule_result
-            .result
-            .as_ref()
-            .expect("rule result value")
-            .boolean,
-        Some(false)
-    );
+    assert!(rule_result.violations().is_empty());
+    assert!(matches!(rule_result.value(), Some(Value::Boolean(false))));
 }
 
 #[test]
@@ -269,30 +178,14 @@ rule can_ship: package_weight <= 50
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "weight_check",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "can_ship")
-        .unwrap();
+    let response = engine.evaluate("weight_check", "2026", data! {}).unwrap();
+    let rule_result = response.get("can_ship").unwrap();
 
-    assert!(rule_result.vetoed);
+    assert!(!rule_result.violations().is_empty());
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
+        rule_result.violations()[0].message.as_deref(),
         Some("Package exceeds maximum weight limit")
     );
 }
@@ -307,30 +200,14 @@ rule is_affordable: price <= 1000
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "pricing_check",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "is_affordable")
-        .unwrap();
+    let response = engine.evaluate("pricing_check", "2026", data! {}).unwrap();
+    let rule_result = response.get("is_affordable").unwrap();
 
-    assert!(rule_result.vetoed);
+    assert!(!rule_result.violations().is_empty());
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
+        rule_result.violations()[0].message.as_deref(),
         Some("Price exceeds budget limit")
     );
 }
@@ -346,30 +223,16 @@ rule is_valid_date: event_date >= min_date
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
     let response = engine
-        .evaluate(
-            None,
-            "date_validation",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
+        .evaluate("date_validation", "2026", data! {})
         .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "is_valid_date")
-        .unwrap();
+    let rule_result = response.get("is_valid_date").unwrap();
 
-    assert!(rule_result.vetoed);
+    assert!(!rule_result.violations().is_empty());
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
+        rule_result.violations()[0].message.as_deref(),
         Some("Event date is too early in the year")
     );
 }
@@ -384,30 +247,16 @@ rule is_complete: completion >= 95%
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
     let response = engine
-        .evaluate(
-            None,
-            "completion_check",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
+        .evaluate("completion_check", "2026", data! {})
         .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "is_complete")
-        .unwrap();
+    let rule_result = response.get("is_complete").unwrap();
 
-    assert!(rule_result.vetoed);
+    assert!(!rule_result.violations().is_empty());
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
+        rule_result.violations()[0].message.as_deref(),
         Some("Project barely started")
     );
 }
@@ -424,30 +273,14 @@ rule eligible: has_permission
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "eligibility",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap();
-    let eligible_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "eligible")
-        .unwrap();
+    let response = engine.evaluate("eligibility", "2026", data! {}).unwrap();
+    let eligible_result = response.get("eligible").unwrap();
 
-    assert!(eligible_result.vetoed);
+    assert!(!eligible_result.violations().is_empty());
     assert_eq!(
-        eligible_result.veto_reason.as_deref(),
+        eligible_result.violations()[0].message.as_deref(),
         Some("Must be adult or have permission")
     );
 }
@@ -463,30 +296,14 @@ rule within_budget: expenses < income
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "budget_check",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "within_budget")
-        .unwrap();
+    let response = engine.evaluate("budget_check", "2026", data! {}).unwrap();
+    let rule_result = response.get("within_budget").unwrap();
 
-    assert!(rule_result.vetoed);
+    assert!(!rule_result.violations().is_empty());
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
+        rule_result.violations()[0].message.as_deref(),
         Some("Expenses exceed 90% of income")
     );
 }
@@ -501,30 +318,14 @@ rule is_active: status is "active"
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "status_check",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "is_active")
-        .unwrap();
+    let response = engine.evaluate("status_check", "2026", data! {}).unwrap();
+    let rule_result = response.get("is_active").unwrap();
 
-    assert!(rule_result.vetoed);
+    assert!(!rule_result.violations().is_empty());
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
+        rule_result.violations()[0].message.as_deref(),
         Some("Cannot process cancelled items")
     );
 }
@@ -541,50 +342,23 @@ rule double_value: value * 2
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "multi_rule", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
+    let response = engine.evaluate("multi_rule", "2026", data! {}).unwrap();
 
-    let check_positive = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "check_positive")
-        .unwrap();
-    assert!(check_positive.vetoed);
+    let check_positive = response.get("check_positive").unwrap();
+    assert!(!check_positive.violations().is_empty());
     assert_eq!(
-        check_positive.veto_reason.as_deref(),
+        check_positive.violations()[0].message.as_deref(),
         Some("Value must be positive")
     );
 
-    let check_negative = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "check_negative")
-        .unwrap();
-    assert!(!check_negative.vetoed);
-    assert_eq!(
-        check_negative
-            .result
-            .as_ref()
-            .expect("rule result value")
-            .boolean,
-        Some(true)
-    );
+    let check_negative = response.get("check_negative").unwrap();
+    assert!(check_negative.violations().is_empty());
+    assert!(matches!(check_negative.value(), Some(Value::Boolean(true))));
 
-    let double_value = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "double_value")
-        .unwrap();
-    assert_eq!(
-        double_value.result().expect("result").to_string(),
-        LiteralValue::number_from_decimal(Decimal::from_str("-20.0").unwrap()).to_string(),
-    );
+    let double_value = response.get("double_value").unwrap();
+    assert!(double_value.value().expect("result") == Decimal::from_str("-20.0").unwrap());
 }
 
 #[test]
@@ -597,30 +371,14 @@ rule valid: age >= 18
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "special_chars",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "valid")
-        .unwrap();
+    let response = engine.evaluate("special_chars", "2026", data! {}).unwrap();
+    let rule_result = response.get("valid").unwrap();
 
-    assert!(rule_result.vetoed);
+    assert!(!rule_result.violations().is_empty());
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
+        rule_result.violations()[0].message.as_deref(),
         Some("Error: Age < 18! Must be 18+. Contact: admin@example.com (555-1234)")
     );
 }
@@ -640,29 +398,16 @@ rule valid: value > 0
     );
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, &code.to_string())])
-        .unwrap();
+    engine.load(&code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "long_message",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "valid")
-        .unwrap();
+    let response = engine.evaluate("long_message", "2026", data! {}).unwrap();
+    let rule_result = response.get("valid").unwrap();
 
-    assert!(rule_result.vetoed);
-    assert_eq!(rule_result.veto_reason.as_deref(), Some(message));
+    assert!(!rule_result.violations().is_empty());
+    assert_eq!(
+        rule_result.violations()[0].message.as_deref(),
+        Some(message)
+    );
 }
 
 #[test]
@@ -676,29 +421,16 @@ rule check: value > 10
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "priority_test",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "check")
-        .unwrap();
+    let response = engine.evaluate("priority_test", "2026", data! {}).unwrap();
+    let rule_result = response.get("check").unwrap();
 
-    assert!(rule_result.vetoed);
-    assert_eq!(rule_result.veto_reason.as_deref(), Some("Value too small"));
+    assert!(!rule_result.violations().is_empty());
+    assert_eq!(
+        rule_result.violations()[0].message.as_deref(),
+        Some("Value too small")
+    );
 }
 
 #[test]
@@ -713,30 +445,14 @@ rule eligible: age >= 18
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "multi_unless",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "eligible")
-        .unwrap();
+    let response = engine.evaluate("multi_unless", "2026", data! {}).unwrap();
+    let rule_result = response.get("eligible").unwrap();
 
-    assert!(rule_result.vetoed);
+    assert!(!rule_result.violations().is_empty());
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
+        rule_result.violations()[0].message.as_deref(),
         Some("Eligibility criteria not met")
     );
 }
@@ -751,30 +467,14 @@ rule can_proceed: true
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "negation_test",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "can_proceed")
-        .unwrap();
+    let response = engine.evaluate("negation_test", "2026", data! {}).unwrap();
+    let rule_result = response.get("can_proceed").unwrap();
 
-    assert!(rule_result.vetoed);
+    assert!(!rule_result.violations().is_empty());
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
+        rule_result.violations()[0].message.as_deref(),
         Some("Account must be verified")
     );
 }

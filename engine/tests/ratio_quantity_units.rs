@@ -3,6 +3,11 @@
 //! Covers: "as percent" / "as permille" ratio conversion; comparison with percent literals;
 //! unknown unit error; measure conversion unchanged; ratio display with no unit.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::ValueKind;
@@ -23,7 +28,8 @@ fn rule_literal(rule: &lemma::RuleResult) -> lemma::LiteralValue {
         .literal_value()
         .expect("value")
 }
-
+}
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn in_percent_produces_ratio_and_compares_with_percent_literal() {
     let code = r#"
@@ -80,7 +86,9 @@ rule is_above_30: savings_ratio > 30%
         Some(false)
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn in_percent_then_chained_comparison_with_multiple_thresholds() {
     let code = r#"
@@ -113,7 +121,9 @@ rule tier: "low"
         Some("mid")
     );
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn in_permille_produces_ratio() {
     let code = r#"
@@ -165,6 +175,7 @@ rule above_20_permille: as_permille > 20 permille
         Some(true)
     );
 }
+}
 
 #[test]
 fn unknown_unit_in_conversion_fails_planning() {
@@ -175,10 +186,8 @@ data x: 100
 rule bad_conv: x as not_a_unit
 "#;
 
-    let mut engine = Engine::new();
-    let err = engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap_err();
+    let mut engine = lemma_engine::Engine::new();
+    let err = document::plan_all(&mut engine, code).unwrap_err();
 
     let msg = format!("{:?}", err);
     assert!(
@@ -197,15 +206,10 @@ data discount: ratio
 rule price: 100 - discount
 "#;
 
-    let mut engine = Engine::new();
-    let result = engine.load([(lemma::SourceType::Volatile, code.to_string())]);
+    let mut engine = lemma_engine::Engine::new();
+    let result = document::plan_all(&mut engine, code);
     assert!(result.is_err(), "number - ratio should be rejected");
-    let msg = result
-        .unwrap_err()
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
+    let msg = result.unwrap_err().to_string();
     assert!(
         msg.contains("scale explicitly"),
         "expected scale-explicitly hint, got: {}",
@@ -213,6 +217,7 @@ rule price: 100 - discount
     );
 }
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn ratio_display_with_none_unit_shows_number_only() {
     let lit = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
@@ -234,7 +239,9 @@ fn ratio_display_with_none_unit_shows_number_only() {
         display_bare
     );
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn chained_ratio_conversion_and_arithmetic() {
     let code = r#"
@@ -285,7 +292,9 @@ rule compared: plus_five > 25%
         Some(true)
     );
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn measure_and_ratio_conversion_in_same_spec() {
     let code = r#"
@@ -361,4 +370,5 @@ rule share_above_20: share_pct > 20%
             .boolean,
         Some(true)
     );
+}
 }

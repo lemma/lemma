@@ -4,7 +4,7 @@ Explain fixture from cli/tests/integrations/examples/07_shipping_policy.lemma.
 Units, is/is not, multi-veto, percent discounts.
 """
 
-uses lemma units
+uses lemma std
 
 data country: text
   -> option "NL"

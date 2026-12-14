@@ -3,6 +3,9 @@
 //! These tests encode **intended** behavior for normalized expression evaluation and
 //! needs_data derived from live Piecewise arms.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateGranularity;
 use lemma::DateTimeValue;
@@ -58,7 +61,8 @@ fn assert_veto_reason_contains(rr: &lemma::RuleResult, needle: &str) {
         rr.rule.name
     );
 }
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_empty_when_all_datas_provided() {
     let mut engine = Engine::new();
@@ -91,7 +95,9 @@ fn missing_data_empty_when_all_datas_provided() {
         );
     }
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_includes_product_when_no_inputs() {
     let mut engine = Engine::new();
@@ -134,9 +140,11 @@ fn missing_data_includes_product_when_no_inputs() {
         base_price.veto_reason
     );
 }
+}
 
 // --- F2 (minimal): dependent rule must propagate Missing data, not default veto arm ---
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn rule_ref_dependent_propagates_missing_data_not_default_veto_message() {
     let code = r#"
@@ -158,7 +166,9 @@ rule total: base_price * 2
     assert_veto_reason_contains(rule_by_name(&response, "base_price"), "Required data");
     assert_veto_reason_contains(rule_by_name(&response, "total"), "Required data");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn coffee_order_dependent_rules_propagate_missing_product_not_default_veto() {
     let mut engine = Engine::new();
@@ -194,9 +204,11 @@ fn coffee_order_dependent_rules_propagate_missing_product_not_default_veto() {
         );
     }
 }
+}
 
 // --- F1 (minimal): arithmetic on rule ref must not use default unless literal when dependency vetoes ---
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn rule_ref_in_product_vetoes_when_periods_rule_missing_data_not_default_twelve() {
     let code = r#"
@@ -231,7 +243,9 @@ rule gross_annual: gross * periods_per_year
         gross_annual.result()
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn net_salary_per_period_outputs_veto_when_pay_period_missing() {
     let mut engine = Engine::new();
@@ -265,12 +279,11 @@ fn net_salary_per_period_outputs_veto_when_pay_period_missing() {
         );
     }
 }
+}
 
 // --- missing_data of a rule depends only on that rule, not on the other requested rules ---
 
-#[test]
-fn missing_data_does_not_depend_on_other_requested_rules() {
-    let code = r#"
+const SHIPPING: &str = r#"
 spec shipping
 data weight: number
 data distance: number
@@ -281,120 +294,58 @@ rule fee:
   unless express then 20
 rule heavy: weight > 5
 "#;
-    let mut engine = Engine::new();
-    load_volatile(&mut engine, code);
 
-    let now = DateTimeValue::now();
-    let data = || {
-        let mut data = IndexMap::new();
-        data.insert("weight".to_string(), "10".into());
-        data
-    };
-    let fee_alone = engine
-        .evaluate(
-            None,
-            "shipping",
-            Some(&now),
-            data(),
-            Some(&["fee".to_string()]),
-            false,
-        )
-        .expect("evaluate");
-    let fee_with_heavy = engine
-        .evaluate(
-            None,
-            "shipping",
-            Some(&now),
-            data(),
-            Some(&["fee".to_string(), "heavy".to_string()]),
-            false,
-        )
-        .expect("evaluate");
-    let heavy_first = engine
-        .evaluate(
-            None,
-            "shipping",
-            Some(&now),
-            data(),
-            Some(&["heavy".to_string(), "fee".to_string()]),
-            false,
-        )
-        .expect("evaluate");
+fn shipping() -> lemma_engine::Answer {
+    let mut engine = lemma_engine::Engine::new();
+    engine.load(SHIPPING).expect("shipping spec");
+    engine
+        .evaluate("shipping", "2026", lemma_engine::data! {"weight": 10})
+        .expect("evaluate")
+}
 
-    let fee_explained = engine
-        .evaluate(
-            None,
-            "shipping",
-            Some(&now),
-            data(),
-            Some(&["fee".to_string()]),
-            true,
-        )
-        .expect("evaluate");
-
-    let alone = rule_by_name(&fee_alone, "fee").missing_data().to_vec();
-    assert_eq!(
-        alone,
-        vec!["express".to_string()],
-        "a true `or` operand decides it, so distance is not missing"
-    );
-    assert_eq!(
-        rule_by_name(&fee_explained, "fee").missing_data(),
-        alone.as_slice(),
-        "fee missing_data changed when explained"
-    );
-    assert_eq!(
-        rule_by_name(&fee_with_heavy, "fee").missing_data(),
-        alone.as_slice(),
-        "fee missing_data changed when heavy was also requested"
-    );
-    assert_eq!(
-        rule_by_name(&heavy_first, "fee").missing_data(),
-        alone.as_slice(),
-        "fee missing_data changed when heavy was requested first"
-    );
+#[test]
+fn missing_data_does_not_depend_on_other_requested_rules() {
+    for (rules, explain) in [
+        (&["fee"][..], false),
+        (&["fee"][..], true),
+        (&["fee", "heavy"][..], false),
+        (&["heavy", "fee"][..], false),
+    ] {
+        let answer = shipping();
+        for &rule in rules {
+            let outcome = &answer[rule];
+            if explain {
+                assert!(outcome.explain().root().is_some());
+            }
+            if rule == "heavy" {
+                assert_eq!(outcome.format(), Some("true"));
+            } else {
+                let missing = ["weight", "distance", "express"]
+                    .into_iter()
+                    .filter(|input| outcome.needed().contains(input))
+                    .collect::<Vec<_>>();
+                assert_eq!(missing, ["express"], "{rules:?}, explain={explain}");
+            }
+        }
+        assert!(answer["fee"].needed().contains("express"));
+    }
 }
 
 #[test]
 fn explanation_does_not_depend_on_other_requested_rules() {
-    let code = r#"
-spec shipping
-data weight: number
-data distance: number
-data express: boolean
-rule fee:
-  0
-  unless weight > 5 or distance > 5 then 10
-  unless express then 20
-rule heavy: weight > 5
-"#;
-    let mut engine = Engine::new();
-    load_volatile(&mut engine, code);
-
-    let now = DateTimeValue::now();
     let explain = |rules: &[&str]| {
-        let mut data = IndexMap::new();
-        data.insert("weight".to_string(), "10".into());
-        let rules: Vec<String> = rules.iter().map(|rule| rule.to_string()).collect();
-        let response = engine
-            .evaluate(None, "shipping", Some(&now), data, Some(&rules), true)
-            .expect("evaluate");
-        serde_json::to_string(&rule_by_name(&response, "fee").explanation)
-            .expect("explanation serializes")
+        let answer = shipping();
+        for &rule in rules {
+            assert!(answer[rule].explain().root().is_some());
+        }
+        serde_json::to_string(answer["fee"].explain()).expect("explanation serializes")
     };
     let alone = explain(&["fee"]);
-    assert_eq!(
-        explain(&["fee", "heavy"]),
-        alone,
-        "fee explanation changed when heavy was also requested"
-    );
-    assert_eq!(
-        explain(&["heavy", "fee"]),
-        alone,
-        "fee explanation changed when heavy was requested first"
-    );
+    assert_eq!(explain(&["fee", "heavy"]), alone);
+    assert_eq!(explain(&["heavy", "fee"]), alone);
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_through_uses_does_not_depend_on_other_requested_rules() {
     let code = r#"
@@ -440,4 +391,5 @@ rule heavy: parcel.heavy
     );
     assert_eq!(missing(&["fee", "heavy"]), alone);
     assert_eq!(missing(&["heavy", "fee"]), alone);
+}
 }

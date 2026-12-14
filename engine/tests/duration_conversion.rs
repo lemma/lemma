@@ -1,56 +1,25 @@
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::{Engine, ValueKind};
+use lemma_engine::{data, Engine, Value};
+use rust_decimal::Decimal;
 
 #[test]
 fn test_duration_conversion_properties() {
     let mut engine = Engine::new();
-    let code = r#"
+    engine
+        .load((
+            "test",
+            r#"
 spec test
-uses lemma units
+uses lemma std
 data duration: 60 minute
 rule to_hours: duration as hour
-"#;
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("test"))),
-            code.to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "test", Some(&now), IndexMap::new(), None, true)
-        .unwrap();
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "to_hours")
-        .unwrap();
-    let val = rule_result
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value")
-        .clone();
-
-    if let ValueKind::Measure(_) = &val.value {
-        assert_eq!(
-            rule_result
-                .result
-                .as_ref()
-                .and_then(|v| v.measure.as_ref())
-                .and_then(|m| m.get("hour"))
-                .copied(),
-            Some(rust_decimal::Decimal::from(1)),
-            "60 minute as hour"
-        );
-    } else {
-        panic!(
-            "to_hours should be a Measure after conversion, got {:?}",
-            val
-        );
-    }
+    let answer = engine.evaluate("test", "2026", data! {}).unwrap();
+    let result = &answer["to_hours"];
+    let root = result.explain().root().unwrap();
+    assert!(matches!(root.value(), Some(Value::Amount(..))));
+    assert_eq!(root.format(), Some("1 hour"));
+    let hours = result.amount_in("hour").unwrap();
+    assert!(Value::Number(hours) == Decimal::ONE);
 }

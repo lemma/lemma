@@ -1,250 +1,159 @@
-#[path = "support/explanation_json.rs"]
-mod explanation_support;
-
-use indexmap::IndexMap;
-use lemma::{format_explanation, DateTimeValue, Engine, LiteralValue};
+#[path = "support/explain.rs"]
+mod explain;
+use explain::evaluate;
+use lemma_engine::{data, InputValue, Requirement};
 
 #[test]
 fn explanation_generated_during_evaluation() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let outcome = evaluate(
+        r#"
 spec test_explanation
 data base_value: 100
 rule doubled: base_value * 2
-"#
-            .to_string(),
-        )])
-        .unwrap();
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "test_explanation",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            true,
-        )
-        .unwrap();
-
-    let doubled = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "doubled")
-        .expect("doubled rule");
-
-    assert_eq!(
-        doubled.result().expect("result").to_string(),
-        LiteralValue::number_from_decimal(rust_decimal::Decimal::from(200)).to_string(),
+"#,
+        "test_explanation",
+        "doubled",
+        data! {},
+        "2026",
     );
+    let graph = outcome.explain();
+    let root = graph.root().expect("rule");
 
-    let explanation = doubled.explanation.as_ref().expect("explanation built");
-    assert_eq!(explanation.name.rule, "doubled");
-    assert!(format_explanation(explanation).contains("base_value"));
+    assert_eq!(outcome, 200);
+    assert_eq!(root.member.as_deref(), Some("doubled"));
+    assert_eq!(graph.body(), "base_value * 2");
+    assert_eq!(
+        graph.to_string(),
+        "doubled: 200\n└─ base_value * 2\n   └─ base_value: 100"
+    );
 }
 
 #[test]
 fn explanation_with_rule_reference() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let outcome = evaluate(
+        r#"
 spec test_explanation_ref
 data base_value: 50
 rule doubled: base_value * 2
 rule quadruple: doubled * 2
-"#
-            .to_string(),
-        )])
-        .unwrap();
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "test_explanation_ref",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            true,
-        )
-        .unwrap();
+"#,
+        "test_explanation_ref",
+        "quadruple",
+        data! {},
+        "2026",
+    );
+    let graph = outcome.explain();
+    let root = graph.root().expect("rule");
 
-    let quadruple = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "quadruple")
-        .expect("quadruple rule");
-
-    let explanation = quadruple.explanation.as_ref().expect("explanation");
-    let text = format_explanation(explanation);
-    assert!(text.contains("doubled * 2"));
-
-    let json: serde_json::Value = serde_json::to_value(explanation).expect("serialize");
-    // Literal `2` stays in JSON for parsers; ASCII omits the reprint.
-    let children = json["children"].as_array().expect("children");
-    assert_eq!(children.len(), 1);
-    assert_eq!(children[0]["type"], "compose");
-    assert_eq!(children[0]["operator"], "multiply");
-    let operands = children[0]["operands"].as_array().expect("operands");
-    assert_eq!(operands.len(), 2);
-    assert_eq!(operands[0]["type"], "rule_ref");
-    assert_eq!(operands[0]["name"], "doubled");
-    let doubled = explanation_support::json_resolve_ref(&json, &operands[0]);
-    assert_eq!(doubled["body"], "base_value * 2");
-    assert_eq!(operands[1]["type"], "compose");
-    assert_eq!(operands[1]["expression"], "2");
-    assert!(operands[1]["operands"]
-        .as_array()
-        .expect("operands")
-        .is_empty());
-    assert!(!text.lines().any(|line| {
-        let trimmed = line.trim_start();
-        trimmed == "├─ 2" || trimmed == "└─ 2"
-    }));
+    assert_eq!(graph.body(), "doubled * 2");
+    assert_eq!(root.op, "mul");
+    let [name, literal] = root.reads[..] else {
+        panic!("two operands")
+    };
+    let [reference] = graph[name].reads[..] else {
+        panic!("reference to doubled")
+    };
+    assert_eq!(graph[reference].path(), "doubled");
+    assert_eq!(graph[reference].body(), Some("base_value * 2"));
+    assert_eq!(graph[literal].expression, "2");
+    assert!(graph[literal].reads.is_empty());
+    let json = serde_json::to_value(graph).unwrap();
+    assert_eq!(json["steps"][reference]["body"], "base_value * 2");
+    assert_eq!(json["steps"][literal]["reads"], serde_json::json!([]));
+    assert_eq!(graph.to_string(),"quadruple: 200\n└─ doubled * 2\n   └─ doubled: 100\n      └─ base_value * 2\n         └─ base_value: 50");
 }
 
 #[test]
 fn explanation_unless_branch_causes() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let outcome = evaluate(
+        r#"
 spec test_unless
 data flag: false
 rule out: 1 unless flag then 2
-"#
-            .to_string(),
-        )])
-        .unwrap();
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "test_unless", Some(&now), IndexMap::new(), None, true)
-        .unwrap();
+"#,
+        "test_unless",
+        "out",
+        data! {},
+        "2026",
+    );
+    let graph = outcome.explain();
+    let root = graph.root().expect("rule");
 
-    let explanation = response
-        .results
-        .get("out")
-        .expect("out rule")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    assert_eq!(explanation.causes.len(), 1);
-    // The data `flag` is false. The cause line states that value.
-    assert_eq!(explanation.causes[0].condition, "flag: false");
-    assert_eq!(explanation.causes[0].value, "true");
+    let [condition, winner] = root.reads[..] else {
+        panic!("one cause and one result")
+    };
+    assert_eq!(graph[condition].expression, "flag");
+    assert_eq!(graph[condition].format(), Some("false"));
+    assert_eq!(graph[winner].format(), Some("1"));
+    assert_eq!(graph.body(), "1");
 }
 
 #[test]
 fn explanation_user_veto() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let outcome = evaluate(
+        r#"
 spec test_veto
 data price: -5
 rule validated: price unless price < 0 then veto "negative"
-"#
-            .to_string(),
-        )])
-        .unwrap();
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "test_veto", Some(&now), IndexMap::new(), None, true)
-        .unwrap();
+"#,
+        "test_veto",
+        "validated",
+        data! {},
+        "2026",
+    );
+    let graph = outcome.explain();
+    let root = graph.root().expect("rule");
 
-    let result = response.results.get("validated").expect("validated");
-    assert!(result.vetoed);
-    let explanation = result.explanation.as_ref().expect("explanation");
-    assert!(format_explanation(explanation).contains("veto"));
+    assert!(outcome.value().is_none());
+    let [source] = root.violations() else {
+        panic!("one stated violation")
+    };
+    assert_eq!(source.requirement, Requirement::Stated);
+    assert_eq!(source.message.as_deref(), Some("negative"));
+    assert_eq!(
+        graph.to_string().lines().next(),
+        Some("validated: negative")
+    );
 }
 
 #[test]
 fn explanation_cross_spec_rule() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let outcome = evaluate(
+        r#"
 spec helper
 rule helper_value: 10
 
 spec main
 uses helper
 rule use_cross_spec: helper.helper_value + 1
-"#
-            .to_string(),
-        )])
-        .unwrap();
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "main", Some(&now), IndexMap::new(), None, true)
-        .unwrap();
+"#,
+        "main",
+        "use_cross_spec",
+        data! {},
+        "2026",
+    );
+    let graph = outcome.explain();
+    let root = graph.root().expect("rule");
 
-    let explanation = response
-        .results
-        .get("use_cross_spec")
-        .expect("rule")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let ascii = format_explanation(explanation);
-    assert!(
-        ascii.contains("helper.helper_value"),
-        "ASCII must use input_key:\n{ascii}"
+    assert_eq!(graph.body(), "helper.helper_value + 1");
+    let child = &graph[root.reads[0]];
+    assert_eq!(child.op, "project");
+    let target = *child.reads.last().unwrap();
+    assert_eq!(graph[target].path(), "helper.helper_value");
+    assert_eq!(
+        serde_json::to_value(graph).unwrap()["steps"][target]["path"],
+        "helper.helper_value"
     );
-    assert!(
-        !ascii.contains('→'),
-        "ASCII must not print PathSegment hops:\n{ascii}"
-    );
-    let json = serde_json::to_value(explanation).expect("serialize");
-    let child_names: Vec<_> = json["children"]
-        .as_array()
-        .expect("children")
-        .iter()
-        .flat_map(|child| {
-            if child["type"] == "rule_ref" {
-                vec![child["name"].as_str().expect("name").to_string()]
-            } else if child["type"] == "compose" {
-                child["operands"]
-                    .as_array()
-                    .expect("operands")
-                    .iter()
-                    .filter_map(|op| {
-                        (op["type"] == "rule_ref")
-                            .then(|| op["name"].as_str().map(str::to_string))
-                            .flatten()
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            }
-        })
-        .collect();
-    assert!(
-        child_names.iter().any(|n| n == "helper.helper_value"),
-        "JSON rule_ref name must be input_key, got {child_names:?}"
-    );
-    assert!(
-        ascii.contains("helper.helper_value + 1")
-            || explanation.body.contains("helper.helper_value"),
-        "compose body must use input_key, body={:?}, ascii=\n{ascii}",
-        explanation.body
+    assert_eq!(
+        graph.to_string(),
+        "use_cross_spec: 11\n└─ helper.helper_value + 1\n   └─ helper.helper_value: 10"
     );
 }
 
 #[test]
 fn explanation_explicit_alias_data_leaf_is_input_key() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let outcome = evaluate(
+        r#"
 spec item_bag
 data weight: measure
   -> unit kg: 1
@@ -252,40 +161,23 @@ data weight: measure
 spec calc
 uses bag: item_bag
 rule total: bag.weight
-"#
-            .to_string(),
-        )])
-        .unwrap();
-    let mut data = IndexMap::new();
-    data.insert("bag.weight".to_string(), "12 kg".into());
-    let response = engine
-        .evaluate(None, "calc", None, data, None, true)
-        .expect("evaluate");
-    let explanation = response
-        .results
-        .get("total")
-        .expect("total")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let ascii = format_explanation(explanation);
-    assert!(
-        ascii.contains("bag.weight"),
-        "data leaf must be alias key:\n{ascii}"
+"#,
+        "calc",
+        "total",
+        data! {"bag.weight":InputValue::Amount(12.into(),"kg".into())},
+        "2026",
     );
-    assert!(
-        !ascii.contains("item_bag") && !ascii.contains('→'),
-        "must not print resolved spec or hop:\n{ascii}"
-    );
+    let graph = outcome.explain();
+    let root = graph.root().expect("rule");
+
+    assert_eq!(graph[*root.reads.last().unwrap()].path(), "bag.weight");
+    assert_eq!(graph.to_string(), "total: 12 kg\n└─ bag.weight: 12 kg");
 }
 
 #[test]
 fn explanation_two_aliases_of_same_spec_stay_distinct() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let outcome = evaluate(
+        r#"
 spec src
 data x: number
 
@@ -293,36 +185,26 @@ spec main
 uses a: src
 uses b: src
 rule added: a.x + b.x
-"#
-            .to_string(),
-        )])
-        .unwrap();
-    let mut data = IndexMap::new();
-    data.insert("a.x".to_string(), "1".into());
-    data.insert("b.x".to_string(), "2".into());
-    let response = engine
-        .evaluate(None, "main", None, data, None, true)
-        .expect("evaluate");
-    let explanation = response
-        .results
-        .get("added")
-        .expect("added")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let ascii = format_explanation(explanation);
-    assert!(ascii.contains("a.x"), "missing a.x:\n{ascii}");
-    assert!(ascii.contains("b.x"), "missing b.x:\n{ascii}");
-    assert!(!ascii.contains('→'), "no hops:\n{ascii}");
+"#,
+        "main",
+        "added",
+        data! {"a.x":1,"b.x":2},
+        "2026",
+    );
+    let graph = outcome.explain();
+    let root = graph.root().expect("rule");
+
+    assert_eq!(root.format(), Some("3"));
+    assert_eq!(
+        graph.to_string(),
+        "added: 3\n└─ a.x + b.x\n   ├─ a.x: 1\n   └─ b.x: 2"
+    );
 }
 
 #[test]
 fn explanation_missing_nested_data_matches_missing_data_key() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let outcome = evaluate(
+        r#"
 spec item_bag
 data weight: measure
   -> unit kg: 1
@@ -330,41 +212,32 @@ data weight: measure
 spec calc
 uses bag: item_bag
 rule total: bag.weight
-"#
-            .to_string(),
-        )])
-        .unwrap();
-    let response = engine
-        .evaluate(None, "calc", None, IndexMap::new(), None, true)
-        .expect("evaluate");
-    let result = response.results.get("total").expect("total");
-    assert!(result.vetoed);
-    let key = "bag.weight";
-    assert_eq!(result.missing_data(), &[key.to_string()]);
+"#,
+        "calc",
+        "total",
+        data! {},
+        "2026",
+    );
+    let graph = outcome.explain();
+    let root = graph.root().expect("rule");
+
+    assert!(outcome.value().is_none());
+    let [source] = root.violations() else {
+        panic!("one missing input")
+    };
+    assert_eq!(source.requirement, Requirement::Present);
+    assert_eq!(source.path, "bag.weight");
+    assert!(outcome.needed().contains(&source.path));
     assert_eq!(
-        result.veto_reason.as_deref(),
-        Some("Required data 'bag.weight' was not provided."),
-        "veto_reason must match missing_data key"
-    );
-    let explanation = result.explanation.as_ref().expect("explanation");
-    let ascii = format_explanation(explanation);
-    assert!(
-        ascii.contains("Required data 'bag.weight' was not provided."),
-        "explanation must match veto_reason form:\n{ascii}"
-    );
-    assert!(
-        !ascii.contains('→'),
-        "no hops in missing explanation:\n{ascii}"
+        graph.to_string().lines().next(),
+        Some("total: Required data 'bag.weight' was not provided.")
     );
 }
 
 #[test]
 fn explanation_conversion_operand_uses_input_key() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let outcome = evaluate(
+        r#"
 spec item_bag
 data weight: measure
   -> unit kg: 1
@@ -373,87 +246,59 @@ data weight: measure
 spec calc
 uses bag: item_bag
 rule in_grams: bag.weight as gram
-"#
-            .to_string(),
-        )])
-        .unwrap();
-    let mut data = IndexMap::new();
-    data.insert("bag.weight".to_string(), "2 kg".into());
-    let response = engine
-        .evaluate(None, "calc", None, data, None, true)
-        .expect("evaluate");
-    let explanation = response
-        .results
-        .get("in_grams")
-        .expect("in_grams")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let json = serde_json::to_value(explanation).expect("serialize");
-    let conversion = &json["children"][0];
-    assert_eq!(conversion["type"], "conversion");
-    let steps = conversion["steps"].as_array().expect("conversion steps");
-    assert!(
-        steps.iter().all(|s| s["role"] != "source"),
-        "conversion must not emit source steps, got: {steps:?}"
+"#,
+        "calc",
+        "in_grams",
+        data! {"bag.weight":InputValue::Amount(2.into(),"kg".into())},
+        "2026",
     );
-    let operands = conversion["operands"].as_array().expect("operands");
-    let data_operand = operands
-        .iter()
-        .find(|o| o["type"] == "data")
-        .expect("data operand");
+    let graph = outcome.explain();
+    let root = graph.root().expect("rule");
+
+    assert_eq!(root.op, "conversion");
+    let [operand] = root.reads[..] else {
+        panic!("conversion reads only the amount")
+    };
+    let target = *graph[operand].reads.last().unwrap();
+    assert_eq!(graph[target].path(), "bag.weight");
+    assert_eq!(graph[target].format(), Some("2 kg"));
     assert_eq!(
-        data_operand["name"], "bag.weight",
-        "conversion operand must name input_key, got: {data_operand:?}"
+        serde_json::to_value(graph).unwrap()["steps"][target]["path"],
+        "bag.weight"
     );
-    let ascii = format_explanation(explanation);
-    assert!(
-        !ascii.contains('→') && !ascii.contains("item_bag"),
-        "conversion tree must not print hop/spec, got:\n{ascii}"
-    );
+    assert_eq!(root.format(), Some("2000 gram"));
+    assert!(graph
+        .to_string()
+        .lines()
+        .any(|line| line.trim_start_matches([' ', '│', '└', '─', '├']) == "bag.weight: 2 kg"));
 }
 
 #[test]
 fn explanation_unit_conversion_steps() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let outcome = evaluate(
+        r#"
 spec t
 data weight: measure -> unit kg: 1 -> unit gram: 0.001
 data w: 2 kg
 rule in_grams: w as gram
-"#
-            .to_string(),
-        )])
-        .unwrap();
-    let response = engine
-        .evaluate(None, "t", None, IndexMap::new(), None, true)
-        .unwrap();
-    let explanation = response
-        .results
-        .get("in_grams")
-        .expect("rule")
-        .explanation
-        .as_ref()
-        .expect("explanation");
+"#,
+        "t",
+        "in_grams",
+        data! {},
+        "2026",
+    );
+    let graph = outcome.explain();
+    let root = graph.root().expect("rule");
 
-    let json = serde_json::to_value(explanation).unwrap();
-    let steps = &json["children"][0]["steps"];
-    assert!(steps
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|s| s["role"] == "outcome"));
-    assert!(steps
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|s| s["role"] == "rule"));
-    assert!(steps
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|s| s["role"] != "source"));
+    assert_eq!(root.op, "conversion");
+    assert_eq!(root.format(), Some("2000 gram"));
+    let [operand] = root.reads[..] else {
+        panic!("one input")
+    };
+    assert_eq!(graph[operand].format(), Some("2 kg"));
+    let doc = serde_json::to_value(graph).unwrap();
+    let step = doc["steps"].as_array().unwrap().last().unwrap();
+    assert_eq!(step["op"], "conversion");
+    assert_eq!(step["formatted"], "2000 gram");
+    assert_eq!(step["reads"], serde_json::json!([operand]));
 }

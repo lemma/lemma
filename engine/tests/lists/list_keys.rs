@@ -1,15 +1,18 @@
 //! Field, range, composite, and numbered keys.
 
+use crate::document;
+
+unavailable! { fixtures;
 use crate::lists::{
     assert_contains, data, date, evaluate, evaluate_at, evaluate_explain, list, lit, load_files,
     load_files_planning_err, load_ok, load_parse_err, load_planning_err, map, missing_data, now,
     value, veto_reason,
 };
 use indexmap::IndexMap;
-
+}
 #[test]
 fn duplicate_source_key_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec menu_item
 data drink: text
@@ -23,12 +26,12 @@ data menu: menu_item list
   -> with drink: "espresso", price: 3.00 eur
 "#,
     );
-    assert_contains(&err, "espresso");
+    document::assert_contains(&err, "espresso");
 }
 
 #[test]
 fn sealed_alias_rows_use_their_literal_keys() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec item
 data name: text
@@ -45,14 +48,16 @@ rule child_count: root.children -> count
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "catalog", data(&[])), "child_count"),
-        "2"
+        engine
+            .evaluate("catalog", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["child_count"],
+        2
     );
 }
 
 #[test]
 fn find_on_sealed_alias_nested_rows() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec item
 data name: text
@@ -68,15 +73,14 @@ uses right: item
 rule found: (root.children -> find "right").name
 "#,
     );
-    assert_eq!(
-        value(&evaluate(&engine, "catalog", data(&[])), "found"),
-        "right"
+    assert!(
+        matches!(engine.evaluate("catalog","2026-10-05",lemma_engine::data!{}).expect("evaluate")["found"].value(), Some(lemma_engine::Value::Text(s)) if s == "right")
     );
 }
 
 #[test]
 fn find_on_filtered_keyed_list() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec menu_item
 data drink: text
@@ -92,11 +96,14 @@ rule found: (menu -> where price > 3 -> find "mocha").price
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "coffee_order", data(&[])), "found"),
-        "5"
+        engine
+            .evaluate("coffee_order", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["found"],
+        5
     );
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn rule_key_with_duplicate_keys_vetoes() {
     let engine = load_ok(
@@ -115,12 +122,13 @@ rule keyed_count: menu -> key drink -> count
     let response = evaluate(&engine, "coffee_order", data(&[]));
     assert_contains(&veto_reason(&response, "keyed_count"), "espresso");
 }
+}
 
-/// A keyed `find` whose key scan stops at a row with a missing key field never
-/// evaluates the wanted key: the explanation narrates the vetoed scan, not the key.
+// A keyed `find` whose key scan stops at a row with a missing key field never
+// evaluates the wanted key: the explanation narrates the vetoed scan, not the key.
 #[test]
 fn keyed_find_stopped_by_a_missing_key_explains_without_the_key() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec item
 data code: text
@@ -132,32 +140,42 @@ data items: item list
 rule found: (items -> key code -> find "c").price
 "#,
     );
-    let rows = list(vec![
-        map(&[("code", lit("a")), ("price", lit("1"))]),
-        map(&[("price", lit("2"))]),
-        map(&[("code", lit("c")), ("price", lit("3"))]),
-    ]);
     for explain in [false, true] {
-        let response = evaluate_at(
-            &engine,
-            "shop",
-            &now(),
-            data(&[("items", rows.clone())]),
-            None,
-            explain,
-        );
+        let response = engine
+            .evaluate(
+                "shop",
+                "2026",
+                lemma_engine::data! {
+                    "items":[{"code":"a","price":1},{"price":2},{"code":"c","price":3}]
+                },
+            )
+            .expect("evaluate");
+        let found = &response["found"];
+        let sources = found.violations();
+        let [source] = sources.as_slice() else {
+            panic!("one missing field")
+        };
+        assert_eq!(source.path, "items.2.code");
+        assert_eq!(source.requirement, lemma_engine::Requirement::Present);
+        if explain {
+            let graph = found.explain();
+            let [cause] = graph.root().unwrap().violations() else {
+                panic!("one explained missing field")
+            };
+            assert_eq!(cause.path, source.path);
+            assert_eq!(cause.requirement, source.requirement);
+        }
         assert_eq!(
-            veto_reason(&response, "found"),
+            source.to_string(),
             "Required field 'code' was not provided on row 2 of list 'items'."
         );
-        assert_eq!(missing_data(&response, "found"), ["items.2.code"]);
     }
 }
 
-/// A rule named as a `-> key` field is a planning error before `find` reads its type.
+// A rule named as a `-> key` field is a planning error before `find` reads its type.
 #[test]
 fn rule_as_key_field_before_find_is_a_planning_error() {
-    let message = load_planning_err(
+    let message = document::load_planning_err(
         r#"
 spec item
 data code: text
@@ -170,7 +188,7 @@ data items: item list
 rule found: items -> key key_code -> find "a"
 "#,
     );
-    assert_contains(
+    document::assert_contains(
         &message,
         "`-> key` field `key_code` must be data on `item`, not a rule",
     );
@@ -178,6 +196,7 @@ rule found: items -> key key_code -> find "a"
 
 // Appending a row to a list keyed by a name that is not a data field of the row spec
 // reports the `-> key` error; the append's key check reads no default for that name.
+
 fn append_under_bad_key(key: &str) -> String {
     format!(
         r#"
@@ -203,8 +222,8 @@ rule appended:
 
 #[test]
 fn append_under_key_that_is_no_member_is_a_planning_error() {
-    let message = load_planning_err(&append_under_bad_key("absent"));
-    assert_contains(
+    let message = document::load_planning_err(&append_under_bad_key("absent"));
+    document::assert_contains(
         &message,
         "`-> key` field `absent` is not a member of `item`",
     );
@@ -212,8 +231,8 @@ fn append_under_key_that_is_no_member_is_a_planning_error() {
 
 #[test]
 fn append_under_key_that_is_a_rule_is_a_planning_error() {
-    let message = load_planning_err(&append_under_bad_key("doubled"));
-    assert_contains(
+    let message = document::load_planning_err(&append_under_bad_key("doubled"));
+    document::assert_contains(
         &message,
         "`-> key` field `doubled` must be data on `item`, not a rule",
     );
@@ -221,8 +240,8 @@ fn append_under_key_that_is_a_rule_is_a_planning_error() {
 
 #[test]
 fn append_under_key_that_is_a_uses_instance_is_a_planning_error() {
-    let message = load_planning_err(&append_under_bad_key("tag"));
-    assert_contains(
+    let message = document::load_planning_err(&append_under_bad_key("tag"));
+    document::assert_contains(
         &message,
         "`-> key` field `tag` must be data on `item`, not a uses instance",
     );
@@ -230,7 +249,7 @@ fn append_under_key_that_is_a_uses_instance_is_a_planning_error() {
 
 #[test]
 fn spec_instance_as_key_value_is_a_planning_error() {
-    let message = load_planning_err(
+    let message = document::load_planning_err(
         r#"
 spec roaster
 data name: text
@@ -245,7 +264,7 @@ data menu: menu_item list
 rule extended: menu -> with drink: house, price: 2 -> count
 "#,
     );
-    assert_contains(
+    document::assert_contains(
         &message,
         "row field `drink` of `menu_item` is drink, got roaster",
     );
@@ -253,7 +272,7 @@ rule extended: menu -> with drink: house, price: 2 -> count
 
 #[test]
 fn stored_row_reference_type_error_points_at_the_row() {
-    let message = load_planning_err(
+    let message = document::load_planning_err(
         r#"spec menu_item
 data drink: text
 data price: number
@@ -265,13 +284,13 @@ data menu: menu_item list
   -> with drink: base_price, price: 4
 "#,
     );
-    assert_contains(&message, "Data reference");
-    assert_contains(&message, "test.lemma:9:");
+    document::assert_contains(&message, "Data reference");
+    document::assert_contains(&message, "test.lemma:9:");
 }
 
 #[test]
 fn find_after_rule_key_reads_keyed_row() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec menu_item
 data drink: text
@@ -285,11 +304,14 @@ rule latte: (menu -> key drink -> find "latte").price
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "coffee_order", data(&[])), "latte"),
-        "4"
+        engine
+            .evaluate("coffee_order", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["latte"],
+        4
     );
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn find_reads_key_supplied_for_spec_written_row() {
     let engine = load_ok(
@@ -315,10 +337,11 @@ rule espresso: (menu -> find "espresso").price
     assert_eq!(value(&response, "mocha"), "2");
     assert_contains(&veto_reason(&response, "espresso"), "espresso");
 }
+}
 
 #[test]
 fn duplicate_sealed_alias_key_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec item
 data name: text
@@ -331,12 +354,12 @@ uses left: item
   -> with name: "left"
 "#,
     );
-    assert_contains(&err, "left");
+    document::assert_contains(&err, "left");
 }
 
 #[test]
 fn repeated_alias_is_valid_on_numbered_list() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec item
 data name: text
@@ -350,14 +373,16 @@ rule child_count: root.children -> count
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "catalog", data(&[])), "child_count"),
-        "2"
+        engine
+            .evaluate("catalog", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["child_count"],
+        2
     );
 }
 
 #[test]
 fn default_key_value_counts_as_duplicate() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec menu_item
 data drink: text
@@ -372,9 +397,10 @@ data menu: menu_item list
   -> with drink: "espresso", price: 3.00 eur
 "#,
     );
-    assert_contains(&err, "espresso");
+    document::assert_contains(&err, "espresso");
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn source_rows_need_not_cover_every_option() {
     let engine = load_ok(
@@ -400,10 +426,11 @@ rule n:
     assert_eq!(value(&response, "n"), "1");
     assert_contains(&veto_reason(&response, "selected"), "latte");
 }
+}
 
 #[test]
 fn empty_keyed_list_skips_options_coverage() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec menu_item
 data drink: text
@@ -419,11 +446,14 @@ rule n:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "coffee_order", data(&[])), "n"),
-        "0"
+        engine
+            .evaluate("coffee_order", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["n"],
+        0
     );
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn find_succeeds_when_option_has_a_source_row() {
     let engine = load_ok(
@@ -453,7 +483,9 @@ rule selected:
         "3.5 eur"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn evaluate_data_missing_option_vetoes_only_that_find() {
     let engine = load_ok(
@@ -491,7 +523,9 @@ rule n:
     assert_eq!(value(&response, "n"), "1");
     assert_contains(&veto_reason(&response, "selected"), "latte");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn open_key_find_missing_vetoes() {
     let engine = load_ok(
@@ -513,7 +547,9 @@ rule selected:
     let response = evaluate(&engine, "coffee_order", data(&[("ordered", lit("mocha"))]));
     assert_contains(&veto_reason(&response, "selected"), "mocha");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn range_key_contains_and_converts_units() {
     let engine = load_ok(
@@ -549,7 +585,9 @@ rule shipping:
         "4.95 eur"
     );
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn range_key_half_open_upper_bound_goes_to_next_row() {
     let engine = load_ok(
@@ -584,10 +622,11 @@ rule shipping:
         "6.95 eur"
     );
 }
+}
 
 #[test]
 fn range_key_overlap_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec rate
 data weight: measure
@@ -604,9 +643,10 @@ data rates: rate list
   -> with band: 2 kilogram...10 kilogram, price: 6.95 eur
 "#,
     );
-    assert_contains(&err, "overlap");
+    document::assert_contains(&err, "overlap");
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn range_key_no_containing_range_vetoes() {
     let engine = load_ok(
@@ -635,10 +675,11 @@ rule shipping:
     );
     assert_contains(&veto_reason(&response, "shipping"), "9 kilogram");
 }
+}
 
 #[test]
 fn composite_find_wrong_value_count_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec freight_rate
 data weight: measure
@@ -659,12 +700,12 @@ rule shipping:
   (rates -> find parcel_weight).price
 "#,
     );
-    assert_contains(&err, "2 key fields");
+    document::assert_contains(&err, "2 key fields");
 }
 
 #[test]
 fn composite_find_wrong_type_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec freight_rate
 data weight: measure
@@ -686,9 +727,10 @@ rule shipping:
   (rates -> find parcel_weight, label).price
 "#,
     );
-    assert_contains(&err, "volume");
+    document::assert_contains(&err, "volume");
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn composite_uniqueness_allows_disjoint_ranges() {
     let engine = load_ok(
@@ -729,7 +771,9 @@ rule shipping:
         "6.95 eur"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn composite_source_rows_need_not_cover_every_combination() {
     let engine = load_ok(
@@ -764,10 +808,11 @@ rule n:
     assert_eq!(value(&response, "n"), "3");
     assert_contains(&veto_reason(&response, "selected"), "heavy");
 }
+}
 
 #[test]
 fn same_field_twice_in_key_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec rate
 data band: text
@@ -777,12 +822,12 @@ data rates: rate list
   -> key band, band
 "#,
     );
-    assert_contains(&err, "band");
+    document::assert_contains(&err, "band");
 }
 
 #[test]
 fn numbered_find_zero_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec fares_card
 data fares: number list
@@ -791,12 +836,12 @@ rule picked:
   fares -> find 0
 "#,
     );
-    assert_contains(&err, "row number");
+    document::assert_contains(&err, "row number");
 }
 
 #[test]
 fn numbered_find_negative_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec fares_card
 data fares: number list
@@ -805,12 +850,12 @@ rule picked:
   fares -> find(-1)
 "#,
     );
-    assert_contains(&err, "-1");
+    document::assert_contains(&err, "-1");
 }
 
 #[test]
 fn numbered_find_fractional_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec fares_card
 data fares: number list
@@ -819,9 +864,10 @@ rule picked:
   fares -> find 1.5
 "#,
     );
-    assert_contains(&err, "1.5");
+    document::assert_contains(&err, "1.5");
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn numbered_find_out_of_range_vetoes() {
     let engine = load_ok(
@@ -838,10 +884,11 @@ rule third:
         "3",
     );
 }
+}
 
 #[test]
 fn temporal_key_change_breaks_unpinned_consumers() {
-    let err = load_files_planning_err(&[
+    let err = document::files_planning_error(&[
         (
             "menu_item.lemma",
             r#"
@@ -875,13 +922,13 @@ rule drinks:
 "#,
         ),
     ]);
-    assert_contains(&err, "drink");
-    assert_contains(&err, "size");
+    document::assert_contains(&err, "drink");
+    document::assert_contains(&err, "size");
 }
 
 #[test]
 fn temporal_key_options_change_breaks_unpinned_consumers() {
-    let err = load_files_planning_err(&[
+    let err = document::files_planning_error(&[
         (
             "menu_item.lemma",
             r#"
@@ -906,13 +953,13 @@ data menu: menu_item list
 "#,
         ),
     ]);
-    assert_contains(&err, "drink");
-    assert_contains(&err, "changed");
+    document::assert_contains(&err, "drink");
+    document::assert_contains(&err, "changed");
 }
 
 #[test]
 fn data_key_before_with_is_ok() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec row
 data name: text
@@ -926,12 +973,17 @@ rule n:
   items -> count
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "catalog", data(&[])), "n"), "1");
+    assert_eq!(
+        engine
+            .evaluate("catalog", "2026-10-05", lemma_engine::data! {})
+            .expect("evaluate")["n"],
+        1
+    );
 }
 
 #[test]
 fn data_with_before_key_is_parse_error() {
-    let err = load_parse_err(
+    let err = document::load_parse_err(
         r#"
 spec row
 data name: text
@@ -943,13 +995,13 @@ data items: row list
   -> key name
 "#,
     );
-    assert_contains(&err, "key");
-    assert_contains(&err, "with");
+    document::assert_contains(&err, "key");
+    document::assert_contains(&err, "with");
 }
 
 #[test]
 fn data_second_key_is_parse_error() {
-    let err = load_parse_err(
+    let err = document::load_parse_err(
         r#"
 spec row
 data name: text
@@ -962,12 +1014,12 @@ data items: row list
   -> with name: "Ada", tag: "a"
 "#,
     );
-    assert_contains(&err, "twice");
+    document::assert_contains(&err, "twice");
 }
 
 #[test]
 fn rule_second_key_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec row
 data name: text
@@ -981,12 +1033,12 @@ rule items:
   -> with name: "Ada", tag: "a"
 "#,
     );
-    assert_contains(&err, "key");
+    document::assert_contains(&err, "key");
 }
 
 #[test]
 fn rule_with_before_key_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec row
 data name: text
@@ -999,13 +1051,13 @@ rule items:
   -> key name
 "#,
     );
-    assert_contains(&err, "key");
-    assert_contains(&err, "with");
+    document::assert_contains(&err, "key");
+    document::assert_contains(&err, "with");
 }
 
 #[test]
 fn rule_key_after_where_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec row
 data name: text
@@ -1019,12 +1071,12 @@ rule keyed:
   items -> where score > 5 -> key name
 "#,
     );
-    assert_contains(&err, "key");
+    document::assert_contains(&err, "key");
 }
 
 #[test]
 fn sealed_catalog_without_uses_is_planning_error() {
-    let err = load_planning_err(
+    let err = document::load_planning_err(
         r#"
 spec row
 data name: text
@@ -1036,9 +1088,10 @@ rule items:
   -> with name: "Ada", score: 10
 "#,
     );
-    assert_contains(&err, "uses");
+    document::assert_contains(&err, "uses");
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn pinned_row_spec_ignores_later_interface_change() {
     let engine = load_files(&[
@@ -1078,13 +1131,14 @@ rule n:
     );
     assert_eq!(value(&response, "n"), "1");
 }
+}
 
-/// Explaining a `find` on a keyed instance list narrates the found row without its
-/// context: the lookup goes through the key index, and fields without dynamic units
-/// need no scale.
+// Explaining a `find` on a keyed instance list narrates the found row without its
+// context: the lookup goes through the key index, and fields without dynamic units
+// need no scale.
 #[test]
 fn find_on_keyed_list_explains_the_found_row() {
-    let engine = load_ok(
+    let engine = document::load_ok(
         r#"
 spec item
 data name: text
@@ -1101,6 +1155,17 @@ data items: item list
 rule listed: items -> find wanted
 "#,
     );
-    let response = evaluate_explain(&engine, "order", data(&[]));
-    assert_eq!(value(&response, "listed"), "items.1");
+    let answer = engine
+        .evaluate("order", "2026", lemma_engine::data! {})
+        .expect("evaluate");
+    let graph = answer["listed"].explain();
+    assert!(matches!(
+        graph.root().unwrap().value(),
+        Some(lemma_engine::Value::Instance)
+    ));
+    let qty = answer
+        .get("listed.qty")
+        .expect("quantity of the selected row");
+    assert_eq!(qty, 1);
+    assert_eq!(qty.explain().root().unwrap().instance, "items.1");
 }

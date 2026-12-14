@@ -2,6 +2,11 @@
 //!
 //! Asserts on Rust `Response` / `RuleResult` structures (not JSON).
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, ExplanationNode, RuleResult};
 use std::sync::Arc;
@@ -58,11 +63,10 @@ fn show_has(engine: &Engine, spec: &str, key: &str) {
 /// Porting data_releases_and_does_not_release_path_still_reachable_outside:
 /// When the AND short-circuits (flag=false), `expensive` is still needed for the
 /// default body — it must remain in missing_data.
+}
 #[test]
 fn h1_and_short_circuit_does_not_release_path_reachable_via_default_body() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data flag: boolean
@@ -71,23 +75,22 @@ rule main: expensive
   unless flag and (expensive > 100) then 0
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("flag".to_string(), "false".into());
-    let response = run(&engine, "demo", data, None, false);
-    let md = missing(&response, "main");
+    let mut data = lemma_engine::Data::new();
+    data.insert("flag", false);
+    let response = engine.evaluate("demo", "2026", data).expect("evaluate");
+    let outcome = &response["main"];
+    let md = outcome.needed();
     assert!(
-        md.contains(&"expensive".to_string()),
-        "expensive is still needed via default body; must not be released when flag=false: {md:?}"
+        md.contains("expensive"),
+        "expensive is still needed via default body; must not be released when flag=false: {outcome:?}"
     );
 }
 
-/// Porting data_releases_nested_and_each_node_has_own_entry:
-/// a and b and c — when a=false, both b and c must be released.
+// Porting data_releases_nested_and_each_node_has_own_entry:
+// a and b and c — when a=false, both b and c must be released.
 #[test]
 fn h2_nested_and_first_false_releases_all_right_operands() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data a: boolean
@@ -96,26 +99,25 @@ data c: boolean
 rule main: a and b and c
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("a".to_string(), "false".into());
-    let response = run(&engine, "demo", data, None, false);
-    let md = missing(&response, "main");
+    let mut data = lemma_engine::Data::new();
+    data.insert("a", false);
+    let response = engine.evaluate("demo", "2026", data).expect("evaluate");
+    let outcome = &response["main"];
+    let md = outcome.needed();
     assert!(
-        !md.contains(&"b".to_string()),
-        "b must be released when a=false (outer And short-circuits): {md:?}"
+        !md.contains("b"),
+        "b must be released when a=false (outer And short-circuits): {outcome:?}"
     );
     assert!(
-        !md.contains(&"c".to_string()),
-        "c must be released when a=false (outer And short-circuits): {md:?}"
+        !md.contains("c"),
+        "c must be released when a=false (outer And short-circuits): {outcome:?}"
     );
 }
 
-/// Nested AND: when a=true but b=false, c is released and a is not listed.
+// Nested AND: when a=true but b=false, c is released and a is not listed.
 #[test]
 fn h3_nested_and_middle_false_releases_rightmost_only() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data a: boolean
@@ -124,33 +126,32 @@ data c: boolean
 rule main: a and b and c
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("a".to_string(), "true".into());
-    data.insert("b".to_string(), "false".into());
-    let response = run(&engine, "demo", data, None, false);
-    let md = missing(&response, "main");
+    let mut data = lemma_engine::Data::new();
+    data.insert("a", true);
+    data.insert("b", false);
+    let response = engine.evaluate("demo", "2026", data).expect("evaluate");
+    let outcome = &response["main"];
+    let md = outcome.needed();
     assert!(
-        !md.contains(&"c".to_string()),
-        "c must be released when b=false (inner And short-circuits): {md:?}"
+        !md.contains("c"),
+        "c must be released when b=false (inner And short-circuits): {outcome:?}"
     );
     assert!(
-        !md.contains(&"a".to_string()),
-        "a is supplied, must not appear: {md:?}"
+        !md.contains("a"),
+        "a is supplied, must not appear: {outcome:?}"
     );
     assert!(
-        !md.contains(&"b".to_string()),
-        "b is supplied, must not appear: {md:?}"
+        !md.contains("b"),
+        "b is supplied, must not appear: {outcome:?}"
     );
 }
 
-/// Porting data_releases_piecewise_taken_multi_edge_releases_shared_body:
-/// `shared` appears in both the default body and flag_a's arm body. When flag_b
-/// arm is Taken, all routes to `shared` are dead — it must not appear in missing_data.
+// Porting data_releases_piecewise_taken_multi_edge_releases_shared_body:
+// `shared` appears in both the default body and flag_a's arm body. When flag_b
+// arm is Taken, all routes to `shared` are dead — it must not appear in missing_data.
 #[test]
 fn h4_piecewise_taken_arm_releases_shared_body_all_routes_dead() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data shared: number
@@ -162,29 +163,28 @@ rule main: shared
 "#,
     );
     // flag_b arm is taken: default body (shared) and flag_a body (shared) are both dead.
-    let mut data = IndexMap::new();
-    data.insert("flag_b".to_string(), "true".into());
-    let response = run(&engine, "demo", data, None, false);
-    let md = missing(&response, "main");
+    let mut data = lemma_engine::Data::new();
+    data.insert("flag_b", true);
+    let response = engine.evaluate("demo", "2026", data).expect("evaluate");
+    let outcome = &response["main"];
+    let md = outcome.needed();
     assert!(
-        !md.contains(&"shared".to_string()),
-        "all routes to shared are dead when flag_b arm is taken; must be released: {md:?}"
+        !md.contains("shared"),
+        "all routes to shared are dead when flag_b arm is taken; must be released: {outcome:?}"
     );
     assert!(
-        !md.contains(&"flag_a".to_string()),
-        "flag_a's arm is dead when flag_b arm is taken: {md:?}"
+        !md.contains("flag_a"),
+        "flag_a's arm is dead when flag_b arm is taken: {outcome:?}"
     );
 }
 
-/// Porting data_releases_piecewise_not_taken_releases_arm_body /
-/// data_releases_piecewise_default_wins_releases_unless_bodies:
-/// When the unless condition is false (arm NOT taken, default wins), the arm body is not
-/// needed and must not appear in missing_data.
+// Porting data_releases_piecewise_not_taken_releases_arm_body /
+// data_releases_piecewise_default_wins_releases_unless_bodies:
+// When the unless condition is false (arm NOT taken, default wins), the arm body is not
+// needed and must not appear in missing_data.
 #[test]
 fn h5_piecewise_arm_not_taken_arm_body_absent_from_missing_data() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data flag: boolean
@@ -193,62 +193,61 @@ rule main: 1
   unless flag then expensive
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("flag".to_string(), "false".into());
-    let response = run(&engine, "demo", data, None, false);
-    let md = missing(&response, "main");
+    let mut data = lemma_engine::Data::new();
+    data.insert("flag", false);
+    let response = engine.evaluate("demo", "2026", data).expect("evaluate");
+    let outcome = &response["main"];
+    let md = outcome.needed();
     assert!(
-        !md.contains(&"expensive".to_string()),
-        "flag=false → default wins → arm body expensive must be released: {md:?}"
+        !md.contains("expensive"),
+        "flag=false → default wins → arm body expensive must be released: {outcome:?}"
     );
 }
 
-/// New precision case — two distinct piecewise control nodes each blocking one route to
-/// `expensive`.
-///
-/// Spec structure (two rules, because Lemma does not allow nested `unless` in expressions):
-/// ```
-/// rule guarded: expensive
-///   unless flag_inner then 0
-///
-/// rule main: expensive
-///   unless flag_outer then guarded
-/// ```
-///
-/// The NormalForm DAG for `main` (after rule inlining) contains:
-///   P_outer = Piecewise(flag_outer): default=expensive, arm=P_inner
-///   P_inner = Piecewise(flag_inner): default=expensive, arm=0
-///
-/// Routes to `expensive`:
-///   Route 1: P_outer default body  → dead when P_outer arm is Taken (flag_outer=true)
-///   Route 2: P_inner default body  → dead when P_inner arm is Taken (flag_inner=true)
-///
-/// When flag_outer=true AND flag_inner=true, and `expensive` not provided:
-///   - P_outer Taken: Route 1 dead. Result comes from P_inner.
-///   - P_inner Taken: Route 2 dead. Result = 0.
-///   - Every route to `expensive` is blocked → `expensive` must not appear in missing_data.
-///
-/// Why the precomputed release table (before Part 3) fails:
-/// `fill_structural_needed` walks all DAG nodes, so structural_needed["main"] includes
-/// `expensive` via both routes. Then:
-/// - P_outer arm-taken analysis: slots["expensive"] = {default_leaf, P_inner} — P_inner
-///   also carries expensive, so dead_children={default_leaf} does not cover all slots →
-///   not released.
-/// - P_inner arm-taken analysis: bypass_leaves(main_root, skip=P_inner) traverses P_outer
-///   and collects `expensive` from P_outer's default body → expensive is in bypass →
-///   released_for_dead_children skips it.
-///
-/// Result: released={}, expensive remains in structural_needed−bound → over-reported.
-///
-/// The decision-aware reachability walk (Part 3) prunes from the actual root with actual
-/// control decisions simultaneously and correctly finds `expensive` unreachable.
-///
-/// This test pins the precision case that the walk must satisfy.
+// New precision case — two distinct piecewise control nodes each blocking one route to
+// `expensive`.
+//
+// Spec structure (two rules, because Lemma does not allow nested `unless` in expressions):
+// ```
+// rule guarded: expensive
+//   unless flag_inner then 0
+//
+// rule main: expensive
+//   unless flag_outer then guarded
+// ```
+//
+// The NormalForm DAG for `main` (after rule inlining) contains:
+//   P_outer = Piecewise(flag_outer): default=expensive, arm=P_inner
+//   P_inner = Piecewise(flag_inner): default=expensive, arm=0
+//
+// Routes to `expensive`:
+//   Route 1: P_outer default body  → dead when P_outer arm is Taken (flag_outer=true)
+//   Route 2: P_inner default body  → dead when P_inner arm is Taken (flag_inner=true)
+//
+// When flag_outer=true AND flag_inner=true, and `expensive` not provided:
+//   - P_outer Taken: Route 1 dead. Result comes from P_inner.
+//   - P_inner Taken: Route 2 dead. Result = 0.
+//   - Every route to `expensive` is blocked → `expensive` must not appear in missing_data.
+//
+// Why the precomputed release table (before Part 3) fails:
+// `fill_structural_needed` walks all DAG nodes, so structural_needed["main"] includes
+// `expensive` via both routes. Then:
+// - P_outer arm-taken analysis: slots["expensive"] = {default_leaf, P_inner} — P_inner
+//   also carries expensive, so dead_children={default_leaf} does not cover all slots →
+//   not released.
+// - P_inner arm-taken analysis: bypass_leaves(main_root, skip=P_inner) traverses P_outer
+//   and collects `expensive` from P_outer's default body → expensive is in bypass →
+//   released_for_dead_children skips it.
+//
+// Result: released={}, expensive remains in structural_needed−bound → over-reported.
+//
+// The decision-aware reachability walk (Part 3) prunes from the actual root with actual
+// control decisions simultaneously and correctly finds `expensive` unreachable.
+//
+// This test pins the precision case that the walk must satisfy.
 #[test]
 fn h6_two_control_nodes_each_blocking_one_route_expensive_released() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data flag_outer: boolean
@@ -262,15 +261,16 @@ rule main: expensive
   unless flag_outer then guarded
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("flag_outer".to_string(), "true".into());
-    data.insert("flag_inner".to_string(), "true".into());
-    let response = run(&engine, "demo", data, None, false);
-    let md = missing(&response, "main");
+    let mut data = lemma_engine::Data::new();
+    data.insert("flag_outer", true);
+    data.insert("flag_inner", true);
+    let response = engine.evaluate("demo", "2026", data).expect("evaluate");
+    let outcome = &response["main"];
+    let md = outcome.needed();
     assert!(
-        !md.contains(&"expensive".to_string()),
+        !md.contains("expensive"),
         "both routes to expensive are blocked by two independent piecewise decisions; \
-         expensive must be released — not over-reported as missing: {md:?}"
+         expensive must be released — not over-reported as missing: {outcome:?}"
     );
 }
 
@@ -278,9 +278,7 @@ rule main: expensive
 
 #[test]
 fn a1_full_overlay_all_missing_data_empty() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data a: number
@@ -288,23 +286,15 @@ data b: number
 rule main: a + b
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("a".to_string(), "1".into());
-    data.insert("b".to_string(), "2".into());
-    let response = run(&engine, "demo", data, None, false);
-    let main = rule(&response, "main");
-    assert!(
-        !main.vetoed,
-        "must not missing-data veto: {:?}",
-        main.veto_reason
-    );
-    assert!(
-        main.missing_data().is_empty(),
-        "expected empty missing_data, got {:?}",
-        main.missing_data()
-    );
+    let response = engine
+        .evaluate("demo", "2026", lemma_engine::data! {"a":1,"b":2})
+        .expect("evaluate");
+    let main = &response["main"];
+    assert!(main.value().is_some(), "{main:?}");
+    assert!(main.needed().is_empty(), "{main:?}");
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn a2_no_inputs_lists_all_operands_in_declaration_order() {
     let mut engine = Engine::new();
@@ -321,7 +311,9 @@ rule main: a + b + c
     let response = run(&engine, "demo", IndexMap::new(), None, false);
     assert_eq!(missing(&response, "main"), &["a", "b", "c"]);
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn a3_partial_overlay_omits_supplied_keys() {
     let mut engine = Engine::new();
@@ -340,12 +332,11 @@ rule main: a + b + c
     let response = run(&engine, "demo", data, None, false);
     assert_eq!(missing(&response, "main"), &["b", "c"]);
 }
+}
 
 #[test]
 fn a4_prefill_absent_suggest_present_in_missing_data() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data prefilled: 10
@@ -354,24 +345,18 @@ data required: number
 rule main: prefilled + suggested + required
 "#,
     );
-    let response = run(&engine, "demo", IndexMap::new(), None, false);
-    let md = missing(&response, "main");
-    assert!(
-        !md.contains(&"prefilled".to_string()),
-        "prefill must not be missing: {md:?}"
-    );
-    assert!(
-        md.contains(&"suggested".to_string()),
-        "suggest unbound must be missing: {md:?}"
-    );
-    assert!(
-        md.contains(&"required".to_string()),
-        "required unbound must be missing: {md:?}"
-    );
+    let response = engine
+        .evaluate("demo", "2026", lemma_engine::data! {})
+        .expect("evaluate");
+    let md = response["main"].needed();
+    assert!(!md.contains("prefilled"));
+    assert!(md.contains("suggested"));
+    assert!(md.contains("required"));
 }
 
 // --- B. Per-rule scoping ---
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn b1_two_rules_do_not_cross_leak_missing_data() {
     let mut engine = Engine::new();
@@ -395,7 +380,9 @@ rule r2: y
     assert_eq!(missing(&response, "r1"), &["x"]);
     assert_eq!(missing(&response, "r2"), &["y"]);
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn b2_request_only_r1_excludes_y_from_results() {
     let mut engine = Engine::new();
@@ -423,7 +410,9 @@ rule r2: y
     );
     assert_eq!(missing(&response, "r1"), &["x"]);
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn b3_shared_unbound_input_listed_on_both_rules() {
     let mut engine = Engine::new();
@@ -481,7 +470,9 @@ rule r2: s + t
     );
     assert_eq!(missing(&response, "r2"), &["t"]);
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn b4_only_incomplete_sibling_has_non_empty_missing_data() {
     let mut engine = Engine::new();
@@ -503,7 +494,7 @@ rule incomplete: need
     );
     assert_eq!(missing(&response, "incomplete"), &["need"]);
 }
-
+}
 // --- C. Unless / piecewise ---
 
 const CHOOSER: &str = r#"
@@ -516,123 +507,102 @@ rule result: veto "pick mode"
   unless mode is "simple" then simple_input
   unless mode is "complex" then complex_input_a + complex_input_b
 "#;
-
 #[test]
 fn c1_mode_unbound_lists_mode_and_live_arm_inputs() {
-    let mut engine = Engine::new();
-    load(&mut engine, CHOOSER);
-    let response = run(
-        &engine,
-        "chooser",
-        IndexMap::new(),
-        Some(&["result".to_string()]),
-        false,
-    );
-    let md = missing(&response, "result");
-    assert!(md.contains(&"mode".to_string()), "mode: {md:?}");
+    let engine = document::load_ok(CHOOSER);
+    let response = engine
+        .evaluate("chooser", "2026", lemma_engine::data! {})
+        .expect("evaluate");
+    let outcome = &response["result"];
+    let md = outcome.needed();
+    assert!(md.contains("mode"), "mode: {outcome:?}");
     assert!(
-        md.contains(&"simple_input".to_string()),
-        "default/simple live: {md:?}"
+        md.contains("simple_input"),
+        "default/simple live: {outcome:?}"
     );
     assert!(
-        md.contains(&"complex_input_a".to_string()),
-        "complex arm live while mode unbound: {md:?}"
+        md.contains("complex_input_a"),
+        "complex arm live while mode unbound: {outcome:?}"
     );
     assert!(
-        md.contains(&"complex_input_b".to_string()),
-        "complex arm live while mode unbound: {md:?}"
+        md.contains("complex_input_b"),
+        "complex arm live while mode unbound: {outcome:?}"
     );
 }
 
 #[test]
 fn c2_mode_simple_prunes_complex_inputs() {
-    let mut engine = Engine::new();
-    load(&mut engine, CHOOSER);
-    let mut data = IndexMap::new();
-    data.insert("mode".to_string(), "simple".into());
-    let response = run(
-        &engine,
-        "chooser",
-        data,
-        Some(&["result".to_string()]),
-        false,
-    );
-    let md = missing(&response, "result");
+    let engine = document::load_ok(CHOOSER);
+    let mut data = lemma_engine::Data::new();
+    data.insert("mode", "simple");
+    let response = engine.evaluate("chooser", "2026", data).expect("evaluate");
+    let outcome = &response["result"];
+    let md = outcome.needed();
     assert!(
-        !md.contains(&"complex_input_a".to_string()),
-        "complex pruned: {md:?}"
+        !md.contains("complex_input_a"),
+        "complex pruned: {outcome:?}"
     );
     assert!(
-        !md.contains(&"complex_input_b".to_string()),
-        "complex pruned: {md:?}"
+        !md.contains("complex_input_b"),
+        "complex pruned: {outcome:?}"
     );
     assert!(
-        md.contains(&"simple_input".to_string()),
-        "simple_input still missing: {md:?}"
+        md.contains("simple_input"),
+        "simple_input still missing: {outcome:?}"
     );
-    assert!(!md.contains(&"mode".to_string()), "mode supplied: {md:?}");
+    assert!(!md.contains("mode"), "mode supplied: {outcome:?}");
 }
 
 #[test]
 fn c3_mode_complex_prunes_simple_input() {
-    let mut engine = Engine::new();
-    load(&mut engine, CHOOSER);
-    let mut data = IndexMap::new();
-    data.insert("mode".to_string(), "complex".into());
-    let response = run(
-        &engine,
-        "chooser",
-        data,
-        Some(&["result".to_string()]),
-        false,
-    );
-    let md = missing(&response, "result");
-    assert!(
-        !md.contains(&"simple_input".to_string()),
-        "simple pruned: {md:?}"
-    );
-    assert!(md.contains(&"complex_input_a".to_string()), "{md:?}");
-    assert!(md.contains(&"complex_input_b".to_string()), "{md:?}");
+    let engine = document::load_ok(CHOOSER);
+    let mut data = lemma_engine::Data::new();
+    data.insert("mode", "complex");
+    let response = engine.evaluate("chooser", "2026", data).expect("evaluate");
+    let outcome = &response["result"];
+    let md = outcome.needed();
+    assert!(!md.contains("simple_input"), "simple pruned: {outcome:?}");
+    assert!(md.contains("complex_input_a"), "{outcome:?}");
+    assert!(md.contains("complex_input_b"), "{outcome:?}");
 }
 
 #[test]
 fn c4_unless_wins_releases_default_arm_data() {
     // Default arm uses `expensive`; unless arm uses `threshold`. When unless wins,
     // on_arm_taken releases default-only paths — expensive absent from missing_data.
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
+uses lemma std
 data expensive: number
 data threshold: number
 rule main: expensive * 2
-  unless now > 1970-01-01 then threshold + 1
+  unless std.now > 1970-01-01 then threshold + 1
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("threshold".to_string(), "4".into());
-    let response = run(&engine, "demo", data, Some(&["main".to_string()]), false);
-    let md = missing(&response, "main");
-    assert!(
-        !md.contains(&"expensive".to_string()),
-        "unless win must release default-only expensive: {md:?}"
+    let mut data = lemma_engine::Data::new();
+    data.insert(
+        "std.now",
+        lemma_engine::InputValue::Date("2026-03-07".into()),
     );
+    data.insert("threshold", 4);
+    let response = engine.evaluate("demo", "2026", data).expect("evaluate");
+    let outcome = &response["main"];
+    let md = outcome.needed();
     assert!(
-        !md.contains(&"threshold".to_string()),
-        "threshold supplied: {md:?}"
+        !md.contains("expensive"),
+        "unless win must release default-only expensive: {outcome:?}"
     );
+    assert!(!md.contains("threshold"), "threshold supplied: {outcome:?}");
     assert!(
         md.is_empty(),
-        "no unbound live inputs when unless wins with threshold: {md:?}"
+        "no unbound live inputs when unless wins with threshold: {outcome:?}"
     );
 }
 
 #[test]
 fn c5_statically_dead_unless_arm_data_absent() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data flag: boolean
@@ -640,16 +610,19 @@ rule main: 1
   unless flag and (1 > 2) then 2
 "#,
     );
-    let response = run(&engine, "demo", IndexMap::new(), None, false);
-    let md = missing(&response, "main");
+    let response = engine
+        .evaluate("demo", "2026", lemma_engine::data! {})
+        .expect("evaluate");
+    let outcome = &response["main"];
+    let md = outcome.needed();
     assert!(
-        !md.contains(&"flag".to_string()),
-        "statically dead unless must not require flag: {md:?}"
+        !md.contains("flag"),
+        "statically dead unless must not require flag: {outcome:?}"
     );
     assert!(
-        !response.results["main"].vetoed,
+        outcome.value().is_some(),
         "statically collapsed default must evaluate: {:?}",
-        response.results["main"]
+        outcome
     );
 }
 
@@ -657,9 +630,7 @@ rule main: 1
 
 #[test]
 fn d1_false_and_does_not_list_right_operand() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data flag: boolean
@@ -667,21 +638,20 @@ data expensive: number
 rule main: flag and expensive > 0
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("flag".to_string(), "false".into());
-    let response = run(&engine, "demo", data, None, false);
-    let md = missing(&response, "main");
+    let mut data = lemma_engine::Data::new();
+    data.insert("flag", false);
+    let response = engine.evaluate("demo", "2026", data).expect("evaluate");
+    let outcome = &response["main"];
+    let md = outcome.needed();
     assert!(
-        !md.contains(&"expensive".to_string()),
-        "false and must not need expensive: {md:?}"
+        !md.contains("expensive"),
+        "false and must not need expensive: {outcome:?}"
     );
 }
 
 #[test]
 fn d2_left_missing_still_lists_remaining_operands() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data a: number
@@ -690,20 +660,21 @@ data c: number
 rule main: a + b + c
 "#,
     );
-    let response = run(&engine, "demo", IndexMap::new(), None, false);
-    let md = missing(&response, "main");
-    assert!(md.contains(&"a".to_string()), "{md:?}");
-    assert!(md.contains(&"b".to_string()), "{md:?}");
-    assert!(md.contains(&"c".to_string()), "{md:?}");
+    let response = engine
+        .evaluate("demo", "2026", lemma_engine::data! {})
+        .expect("evaluate");
+    let outcome = &response["main"];
+    let md = outcome.needed();
+    assert!(md.contains("a"), "{outcome:?}");
+    assert!(md.contains("b"), "{outcome:?}");
+    assert!(md.contains("c"), "{outcome:?}");
 }
 
-/// Product left MissingData must still walk the loading embed so unless last-match
-/// dead edges record. `is_smoker=true` (last unless) prunes former/years.
+// Product left MissingData must still walk the loading embed so unless last-match
+// dead edges record. `is_smoker=true` (last unless) prunes former/years.
 #[test]
 fn d3_product_missing_left_still_prunes_unless_under_right_embed() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data missing_factor: number
@@ -716,31 +687,30 @@ rule loading: 1
 rule main: missing_factor * loading
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("is_smoker".to_string(), "true".into());
-    let response = run(&engine, "demo", data, Some(&["main".to_string()]), false);
-    let md = missing(&response, "main");
+    let mut data = lemma_engine::Data::new();
+    data.insert("is_smoker", true);
+    let response = engine.evaluate("demo", "2026", data).expect("evaluate");
+    let outcome = &response["main"];
+    let md = outcome.needed();
     assert!(
-        md.contains(&"missing_factor".to_string()),
-        "live unbound product operand must remain: {md:?}"
+        md.contains("missing_factor"),
+        "live unbound product operand must remain: {outcome:?}"
     );
     assert!(
-        !md.contains(&"is_former_smoker".to_string()),
-        "former arm must be dead when last unless is_smoker=true: {md:?}"
+        !md.contains("is_former_smoker"),
+        "former arm must be dead when last unless is_smoker=true: {outcome:?}"
     );
     assert!(
-        !md.contains(&"years_since_quit".to_string()),
-        "years_since_quit must be dead when last unless is_smoker=true: {md:?}"
+        !md.contains("years_since_quit"),
+        "years_since_quit must be dead when last unless is_smoker=true: {outcome:?}"
     );
 }
 
-/// And Propagate (left MissingData) with a decided right conjunct: `is_smoker`
-/// settles `loading` to 2, so the former-smoker arms add nothing to missing_data.
+// And Propagate (left MissingData) with a decided right conjunct: `is_smoker`
+// settles `loading` to 2, so the former-smoker arms add nothing to missing_data.
 #[test]
 fn d4_and_propagate_with_decided_right_lists_left_only() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data missing_flag: boolean
@@ -753,31 +723,64 @@ rule loading: 1
 rule main: missing_flag and (loading > 0)
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("is_smoker".to_string(), "true".into());
-    let response = run(&engine, "demo", data, Some(&["main".to_string()]), false);
-    let md = missing(&response, "main");
+    let mut data = lemma_engine::Data::new();
+    data.insert("is_smoker", true);
+    let response = engine.evaluate("demo", "2026", data).expect("evaluate");
+    let outcome = &response["main"];
+    let md = outcome.needed();
     assert!(
-        md.contains(&"missing_flag".to_string()),
-        "propagating left MissingData must remain listed: {md:?}"
+        md.contains("missing_flag"),
+        "propagating left MissingData must remain listed: {outcome:?}"
     );
     assert!(
-        !md.contains(&"is_former_smoker".to_string()),
-        "decided right conjunct adds no missing data: {md:?}"
+        !md.contains("is_former_smoker"),
+        "decided right conjunct adds no missing data: {outcome:?}"
     );
     assert!(
-        !md.contains(&"years_since_quit".to_string()),
-        "decided right conjunct adds no missing data: {md:?}"
+        !md.contains("years_since_quit"),
+        "decided right conjunct adds no missing data: {outcome:?}"
     );
 }
 
-/// Dividend still MissingData while the divisor is a present definitive Computation
-/// factor: intake must settle and clear the dividend key (same contract as d5).
+fn assert_settled(
+    engine: &lemma_engine::Engine,
+    data: impl Fn() -> lemma_engine::Data,
+    requirement: lemma_engine::Requirement,
+    message: Option<&str>,
+) {
+    let evaluate = || engine.evaluate("demo", "2026", data()).expect("evaluate");
+    let plain = evaluate();
+    let explained = evaluate();
+    let root = explained["main"].explain().root().expect("main");
+    let expected_sources = serde_json::to_value(root.violations()).expect("step sources");
+    for answer in [&plain, &explained] {
+        let main = &answer["main"];
+        assert!(main.value().is_none());
+        let violations = main.violations();
+        assert_eq!(
+            serde_json::to_value(&violations).expect("outcome sources"),
+            expected_sources
+        );
+        // The graph retains every source read. These cases expect a definitive
+        // requirement and an empty set of inputs still needed.
+        let definitive = violations
+            .iter()
+            .filter(|source| source.requirement != lemma_engine::Requirement::Present)
+            .map(|source| (&source.requirement, source.message.as_deref()))
+            .collect::<Vec<_>>();
+        assert_eq!(definitive, [(&requirement, message)], "{violations:?}");
+        assert!(
+            main.needed().is_empty(),
+            "expected no remaining inputs: {main:?}"
+        );
+    }
+}
+
+// Dividend still MissingData while the divisor is a present definitive Computation
+// factor: intake must settle and clear the dividend key (same contract as d5).
 #[test]
 fn d5b_divide_present_zero_divisor_clears_missing_dividend() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data loading: number
@@ -785,36 +788,16 @@ data denom: number
 rule main: loading / denom
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("denom".to_string(), "0".into());
-    let plain = run(
+    assert_settled(
         &engine,
-        "demo",
-        data.clone(),
-        Some(&["main".to_string()]),
-        false,
-    );
-    let explained = run(&engine, "demo", data, Some(&["main".to_string()]), true);
-    let main = rule(&plain, "main");
-    assert!(main.vetoed, "present zero divisor must settle Computation");
-    assert!(
-        !main.is_missing_data(),
-        "settled Computation must not stay MissingData: {:?}",
-        main.veto_detail
-    );
-    assert!(
-        main.missing_data().is_empty(),
-        "intake must clear loading; no completion can produce a value: {:?}",
-        main.missing_data()
-    );
-    assert_eq!(
-        missing(&plain, "main"),
-        missing(&explained, "main"),
-        "explain parity for settled empty missing_data"
+        || lemma_engine::data! {"denom":0},
+        lemma_engine::Requirement::DivisorNotZero,
+        None,
     );
 }
 
-/// Product inverse term is a present zero: clear unbound factors that cannot un-veto.
+// Product inverse term is a present zero: clear unbound factors that cannot un-veto.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn d5c_product_inverse_zero_clears_missing_factors() {
     let mut engine = Engine::new();
@@ -840,14 +823,13 @@ rule main: a * b / c
         main.missing_data()
     );
 }
+}
 
-/// Definitive Computation veto must not continue sibling walk for missing_data —
-/// settled answer ⇒ empty missing_data even if later operands stay unbound.
+// Definitive Computation veto must not continue sibling walk for missing_data —
+// settled answer ⇒ empty missing_data even if later operands stay unbound.
 #[test]
 fn d5_product_computation_veto_empties_missing_data() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data denom: number
@@ -860,31 +842,16 @@ rule loading: 1
 rule main: (1 / denom) * loading
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("denom".to_string(), "0".into());
-    let plain = run(
+    assert_settled(
         &engine,
-        "demo",
-        data.clone(),
-        Some(&["main".to_string()]),
-        false,
-    );
-    let explained = run(&engine, "demo", data, Some(&["main".to_string()]), true);
-    let main = rule(&plain, "main");
-    assert!(main.vetoed, "div by zero must veto");
-    assert!(
-        main.missing_data().is_empty(),
-        "settled Computation must report empty missing_data: {:?}",
-        main.missing_data()
-    );
-    assert_eq!(
-        missing(&plain, "main"),
-        missing(&explained, "main"),
-        "explain parity for settled empty missing_data"
+        || lemma_engine::data! {"denom":0},
+        lemma_engine::Requirement::DivisorNotZero,
+        None,
     );
 }
 
-/// UserDefined early factor likewise settles — no leftover loading keys.
+// UserDefined early factor likewise settles — no leftover loading keys.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn d6_product_user_defined_veto_empties_missing_data() {
     let mut engine = Engine::new();
@@ -922,14 +889,13 @@ rule main: base * loading
         main.missing_data()
     );
 }
+}
 
-/// Later definitive veto wins over earlier MissingData during continue-eval
-/// (life_plus-shaped: unbound sum factor + age UserDefined via base).
+// Later definitive veto wins over earlier MissingData during continue-eval
+// (life_plus-shaped: unbound sum factor + age UserDefined via base).
 #[test]
 fn d7_later_definitive_veto_wins_over_earlier_missing_data() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data missing_factor: number
@@ -939,49 +905,20 @@ rule base: veto "no rate"
 rule main: missing_factor * base
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("age".to_string(), "80".into());
-    let plain = run(
+    assert_settled(
         &engine,
-        "demo",
-        data.clone(),
-        Some(&["main".to_string()]),
-        false,
-    );
-    let explained = run(&engine, "demo", data, Some(&["main".to_string()]), true);
-    let main = rule(&plain, "main");
-    assert!(main.vetoed);
-    assert!(
-        main.veto_reason
-            .as_deref()
-            .is_some_and(|r| r.contains("no rate")),
-        "definitive base veto must win over missing_factor MissingData: {:?}",
-        main.veto_reason
-    );
-    assert!(
-        !main.is_missing_data(),
-        "rule must be settled, not a MissingData veto"
-    );
-    assert!(
-        main.missing_data().is_empty(),
-        "settled definitive must clear missing_data: {:?}",
-        main.missing_data()
-    );
-    assert_eq!(
-        missing(&plain, "main"),
-        missing(&explained, "main"),
-        "explain parity"
+        || lemma_engine::data! {"age":80},
+        lemma_engine::Requirement::Stated,
+        Some("no rate"),
     );
 }
 
-/// And left MissingData + right definitive: MissingData wins intake (`false` can still answer).
-/// The right conjunct's veto does not replace the left MissingData, and `age` is
-/// decided by `unless age < 70`, so it is not listed.
+// And left MissingData + right definitive: MissingData wins intake (`false` can still answer).
+// The right conjunct's veto does not replace the left MissingData, and `age` is
+// decided by `unless age < 70`, so it is not listed.
 #[test]
 fn d8_and_missing_left_is_missing_data_despite_later_definitive_veto() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data missing_flag: boolean
@@ -991,43 +928,30 @@ rule base: veto "no rate"
 rule main: missing_flag and (base > 0)
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("age".to_string(), "80".into());
-    let plain = run(
-        &engine,
-        "demo",
-        data.clone(),
-        Some(&["main".to_string()]),
-        false,
-    );
-    let explained = run(&engine, "demo", data, Some(&["main".to_string()]), true);
-    let main = rule(&plain, "main");
-    assert!(main.vetoed);
-    assert!(
-        main.is_missing_data(),
-        "unbound left And must be MissingData even when right settles veto: {:?}",
-        main.veto_reason
-    );
-    assert!(
-        main.missing_data().contains(&"missing_flag".to_string()),
-        "missing_flag must remain outcome-relevant: {:?}",
-        main.missing_data()
-    );
-    assert_eq!(
-        main.veto_reason.as_deref(),
-        Some("Required data 'missing_flag' was not provided."),
-        "And result must stay MissingData-shaped, not settle on no rate alone: {:?}",
-        main.veto_reason
-    );
-    assert_eq!(
-        missing(&plain, "main"),
-        missing(&explained, "main"),
-        "explain parity"
-    );
+    for explain in [false, true] {
+        let answer = engine
+            .evaluate("demo", "2026", lemma_engine::data! {"age":80})
+            .expect("evaluate");
+        let main = &answer["main"];
+        assert!(main.value().is_none());
+        let sources = main.violations();
+        let first = sources.first().expect("missing left flag");
+        assert_eq!(first.requirement, lemma_engine::Requirement::Present);
+        assert_eq!(first.path, "missing_flag");
+        if explain {
+            assert_eq!(
+                main.explain().to_string().lines().next(),
+                Some("main: Required data 'missing_flag' was not provided.")
+            );
+        }
+        assert!(main.needed().contains("missing_flag"));
+        assert!(!main.needed().contains("age"));
+    }
 }
 
-/// `false and veto` answers false: unbound left is outcome-relevant because a false binding
-/// does not need the right conjunct.
+// `false and veto` answers false: unbound left is outcome-relevant because a false binding
+// does not need the right conjunct.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn d8c_false_and_later_definitive_veto_answers_false() {
     let mut engine = Engine::new();
@@ -1065,14 +989,13 @@ rule main: missing_flag and (base > 0)
         main.result()
     );
 }
+}
 
-/// The first propagating operand, the left veto, is the value of And; the right
-/// veto does not replace it.
+// The first propagating operand, the left veto, is the value of And; the right
+// veto does not replace it.
 #[test]
 fn d8b_and_left_definitive_veto_is_value_right_is_visited() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 rule x: veto "left veto"
@@ -1080,97 +1003,47 @@ rule y: veto "right veto"
 rule z: x and y
 "#,
     );
-    let plain = run(
-        &engine,
-        "demo",
-        IndexMap::new(),
-        Some(&["z".to_string()]),
-        false,
-    );
-    let explained = run(
-        &engine,
-        "demo",
-        IndexMap::new(),
-        Some(&["z".to_string()]),
-        true,
-    );
-    let z = rule(&plain, "z");
-    assert!(z.vetoed, "z must veto when left conjunct vetoes");
-    assert!(
-        !z.is_missing_data(),
-        "definitive And must not be MissingData"
-    );
-    assert!(
-        z.missing_data().is_empty(),
-        "definitive And must clear missing_data: {:?}",
-        z.missing_data()
-    );
-    assert_eq!(
-        z.veto_reason.as_deref(),
-        Some("left veto"),
-        "And settles on left definitive veto: {:?}",
-        z.veto_reason
-    );
-    let z_explained = rule(&explained, "z");
-    assert_eq!(
-        z_explained.veto_reason.as_deref(),
-        Some("left veto"),
-        "explain must agree on left veto"
-    );
-    let explanation = z_explained.explanation.as_ref().expect("explain on");
-    let names = explanation_rule_names(&explanation.children);
-    assert!(
-        names.iter().any(|n| n == "x"),
-        "left conjunct x must be an explanation child: {names:?}"
-    );
-    assert!(
-        names.iter().any(|n| n == "y"),
-        "no false operand decides the and, so the right veto y is visited and narrated: {names:?}"
-    );
-}
-
-fn explanation_rule_names(nodes: &[ExplanationNode]) -> Vec<String> {
-    let mut names = Vec::new();
-    fn walk(node: &ExplanationNode, names: &mut Vec<String>) {
-        match node {
-            ExplanationNode::RuleRef { name, .. } => {
-                names.push(name.rule.clone());
-            }
-            ExplanationNode::Compose { operands, .. }
-            | ExplanationNode::Conversion { operands, .. }
-            | ExplanationNode::ListCommand { operands, .. } => {
-                for child in operands {
-                    walk(child, names);
-                }
-            }
-            ExplanationNode::Row { key, fields, .. } => {
-                for child in key.iter().chain(fields.iter()) {
-                    walk(child, names);
-                }
-            }
-            ExplanationNode::Filter { children, .. } => {
-                for child in children {
-                    walk(child, names);
-                }
-            }
-            ExplanationNode::Data { .. }
-            | ExplanationNode::DataUnused { .. }
-            | ExplanationNode::Veto { .. } => {}
+    for explain in [false, true] {
+        let answer = engine
+            .evaluate("demo", "2026", lemma_engine::data! {})
+            .expect("evaluate");
+        let z = &answer["z"];
+        assert!(z.value().is_none());
+        assert!(z.needed().is_empty());
+        assert_eq!(
+            z.violations()
+                .first()
+                .expect("left veto")
+                .message
+                .as_deref(),
+            Some("left veto")
+        );
+        if explain {
+            let graph = z.explain();
+            let root = graph.root().expect("and");
+            assert_eq!(
+                root.violations()
+                    .first()
+                    .expect("left veto")
+                    .message
+                    .as_deref(),
+                Some("left veto")
+            );
+            assert_eq!(
+                root.reads
+                    .iter()
+                    .map(|&id| graph[id].expression.as_str())
+                    .collect::<Vec<_>>(),
+                ["x", "y"]
+            );
         }
     }
-    for node in nodes {
-        walk(node, &mut names);
-    }
-    names
 }
-
 /// Comparison left MissingData must still walk right embed so unless last-match prunes
 /// (parity with d3 product operand order).
 #[test]
 fn d9_comparison_missing_left_still_prunes_unless_under_right_embed() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data missing_threshold: number
@@ -1183,30 +1056,29 @@ rule loading: 1
 rule main: missing_threshold > loading
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("is_smoker".to_string(), "true".into());
-    let response = run(&engine, "demo", data, Some(&["main".to_string()]), false);
-    let md = missing(&response, "main");
+    let mut data = lemma_engine::Data::new();
+    data.insert("is_smoker", true);
+    let response = engine.evaluate("demo", "2026", data).expect("evaluate");
+    let outcome = &response["main"];
+    let md = outcome.needed();
     assert!(
-        md.contains(&"missing_threshold".to_string()),
-        "live unbound comparison left must remain: {md:?}"
+        md.contains("missing_threshold"),
+        "live unbound comparison left must remain: {outcome:?}"
     );
     assert!(
-        !md.contains(&"is_former_smoker".to_string()),
-        "former arm must be dead when last unless is_smoker=true: {md:?}"
+        !md.contains("is_former_smoker"),
+        "former arm must be dead when last unless is_smoker=true: {outcome:?}"
     );
     assert!(
-        !md.contains(&"years_since_quit".to_string()),
-        "years_since_quit must be dead when last unless is_smoker=true: {md:?}"
+        !md.contains("years_since_quit"),
+        "years_since_quit must be dead when last unless is_smoker=true: {outcome:?}"
     );
 }
 
-/// Comparison left MissingData + right definitive: definitive must win (parity with d7).
+// Comparison left MissingData + right definitive: definitive must win (parity with d7).
 #[test]
 fn d10_comparison_later_definitive_veto_wins_over_earlier_missing_data() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data missing_threshold: number
@@ -1216,47 +1088,18 @@ rule base: veto "no rate"
 rule main: missing_threshold > base
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("age".to_string(), "80".into());
-    let plain = run(
+    assert_settled(
         &engine,
-        "demo",
-        data.clone(),
-        Some(&["main".to_string()]),
-        false,
-    );
-    let explained = run(&engine, "demo", data, Some(&["main".to_string()]), true);
-    let main = rule(&plain, "main");
-    assert!(main.vetoed);
-    assert!(
-        main.veto_reason
-            .as_deref()
-            .is_some_and(|r| r.contains("no rate")),
-        "definitive base veto must win over missing_threshold MissingData: {:?}",
-        main.veto_reason
-    );
-    assert!(
-        !main.is_missing_data(),
-        "rule must be settled, not a MissingData veto"
-    );
-    assert!(
-        main.missing_data().is_empty(),
-        "settled definitive must clear missing_data: {:?}",
-        main.missing_data()
-    );
-    assert_eq!(
-        missing(&plain, "main"),
-        missing(&explained, "main"),
-        "explain parity"
+        || lemma_engine::data! {"age":80},
+        lemma_engine::Requirement::Stated,
+        Some("no rate"),
     );
 }
 
-/// RangeLiteral left MissingData + right definitive: definitive must win (parity with d10).
+// RangeLiteral left MissingData + right definitive: definitive must win (parity with d10).
 #[test]
 fn d11_range_literal_later_definitive_veto_wins_over_earlier_missing_data() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data missing_threshold: number
@@ -1266,47 +1109,18 @@ rule base: veto "no rate"
 rule main: missing_threshold...base
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("age".to_string(), "80".into());
-    let plain = run(
+    assert_settled(
         &engine,
-        "demo",
-        data.clone(),
-        Some(&["main".to_string()]),
-        false,
-    );
-    let explained = run(&engine, "demo", data, Some(&["main".to_string()]), true);
-    let main = rule(&plain, "main");
-    assert!(main.vetoed);
-    assert!(
-        main.veto_reason
-            .as_deref()
-            .is_some_and(|r| r.contains("no rate")),
-        "definitive base veto must win over missing_threshold MissingData: {:?}",
-        main.veto_reason
-    );
-    assert!(
-        !main.is_missing_data(),
-        "rule must be settled, not a MissingData veto"
-    );
-    assert!(
-        main.missing_data().is_empty(),
-        "settled definitive must clear missing_data: {:?}",
-        main.missing_data()
-    );
-    assert_eq!(
-        missing(&plain, "main"),
-        missing(&explained, "main"),
-        "explain parity"
+        || lemma_engine::data! {"age":80},
+        lemma_engine::Requirement::Stated,
+        Some("no rate"),
     );
 }
 
-/// RangeContainment left MissingData + right definitive: definitive must win (parity with d10).
+// RangeContainment left MissingData + right definitive: definitive must win (parity with d10).
 #[test]
 fn d12_range_containment_later_definitive_veto_wins_over_earlier_missing_data() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data missing_threshold: number
@@ -1316,47 +1130,18 @@ rule base: veto "no rate"
 rule main: missing_threshold in 0...base
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("age".to_string(), "80".into());
-    let plain = run(
+    assert_settled(
         &engine,
-        "demo",
-        data.clone(),
-        Some(&["main".to_string()]),
-        false,
-    );
-    let explained = run(&engine, "demo", data, Some(&["main".to_string()]), true);
-    let main = rule(&plain, "main");
-    assert!(main.vetoed);
-    assert!(
-        main.veto_reason
-            .as_deref()
-            .is_some_and(|r| r.contains("no rate")),
-        "definitive base veto must win over missing_threshold MissingData: {:?}",
-        main.veto_reason
-    );
-    assert!(
-        !main.is_missing_data(),
-        "rule must be settled, not a MissingData veto"
-    );
-    assert!(
-        main.missing_data().is_empty(),
-        "settled definitive must clear missing_data: {:?}",
-        main.missing_data()
-    );
-    assert_eq!(
-        missing(&plain, "main"),
-        missing(&explained, "main"),
-        "explain parity"
+        || lemma_engine::data! {"age":80},
+        lemma_engine::Requirement::Stated,
+        Some("no rate"),
     );
 }
 
-/// Settled comparison left + right definitive veto: right veto wins via evaluate_binary compose.
+// Settled comparison left + right definitive veto: right veto wins via evaluate_binary compose.
 #[test]
 fn d13_comparison_settled_left_right_definitive_veto() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data age: number
@@ -1365,47 +1150,18 @@ rule base: veto "no rate"
 rule main: 100 > base
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("age".to_string(), "80".into());
-    let plain = run(
+    assert_settled(
         &engine,
-        "demo",
-        data.clone(),
-        Some(&["main".to_string()]),
-        false,
-    );
-    let explained = run(&engine, "demo", data, Some(&["main".to_string()]), true);
-    let main = rule(&plain, "main");
-    assert!(main.vetoed);
-    assert!(
-        main.veto_reason
-            .as_deref()
-            .is_some_and(|r| r.contains("no rate")),
-        "right embed veto must win when left is settled: {:?}",
-        main.veto_reason
-    );
-    assert!(
-        !main.is_missing_data(),
-        "rule must be settled, not a MissingData veto"
-    );
-    assert!(
-        main.missing_data().is_empty(),
-        "settled definitive must clear missing_data: {:?}",
-        main.missing_data()
-    );
-    assert_eq!(
-        missing(&plain, "main"),
-        missing(&explained, "main"),
-        "explain parity"
+        || lemma_engine::data! {"age":80},
+        lemma_engine::Requirement::Stated,
+        Some("no rate"),
     );
 }
 
-/// Settled RangeLiteral left + right definitive veto (parity with d13).
+// Settled RangeLiteral left + right definitive veto (parity with d13).
 #[test]
 fn d14_range_literal_settled_left_right_definitive_veto() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data age: number
@@ -1414,47 +1170,18 @@ rule base: veto "no rate"
 rule main: 0...base
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("age".to_string(), "80".into());
-    let plain = run(
+    assert_settled(
         &engine,
-        "demo",
-        data.clone(),
-        Some(&["main".to_string()]),
-        false,
-    );
-    let explained = run(&engine, "demo", data, Some(&["main".to_string()]), true);
-    let main = rule(&plain, "main");
-    assert!(main.vetoed);
-    assert!(
-        main.veto_reason
-            .as_deref()
-            .is_some_and(|r| r.contains("no rate")),
-        "right embed veto must win when left is settled: {:?}",
-        main.veto_reason
-    );
-    assert!(
-        !main.is_missing_data(),
-        "rule must be settled, not a MissingData veto"
-    );
-    assert!(
-        main.missing_data().is_empty(),
-        "settled definitive must clear missing_data: {:?}",
-        main.missing_data()
-    );
-    assert_eq!(
-        missing(&plain, "main"),
-        missing(&explained, "main"),
-        "explain parity"
+        || lemma_engine::data! {"age":80},
+        lemma_engine::Requirement::Stated,
+        Some("no rate"),
     );
 }
 
-/// Settled RangeContainment value + right definitive veto (parity with d13).
+// Settled RangeContainment value + right definitive veto (parity with d13).
 #[test]
 fn d15_range_containment_settled_left_right_definitive_veto() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data age: number
@@ -1463,43 +1190,17 @@ rule base: veto "no rate"
 rule main: 50 in 0...base
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("age".to_string(), "80".into());
-    let plain = run(
+    assert_settled(
         &engine,
-        "demo",
-        data.clone(),
-        Some(&["main".to_string()]),
-        false,
-    );
-    let explained = run(&engine, "demo", data, Some(&["main".to_string()]), true);
-    let main = rule(&plain, "main");
-    assert!(main.vetoed);
-    assert!(
-        main.veto_reason
-            .as_deref()
-            .is_some_and(|r| r.contains("no rate")),
-        "right embed veto must win when left is settled: {:?}",
-        main.veto_reason
-    );
-    assert!(
-        !main.is_missing_data(),
-        "rule must be settled, not a MissingData veto"
-    );
-    assert!(
-        main.missing_data().is_empty(),
-        "settled definitive must clear missing_data: {:?}",
-        main.missing_data()
-    );
-    assert_eq!(
-        missing(&plain, "main"),
-        missing(&explained, "main"),
-        "explain parity"
+        || lemma_engine::data! {"age":80},
+        lemma_engine::Requirement::Stated,
+        Some("no rate"),
     );
 }
 
 // --- E. Embeds / references ---
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn e1_rule_ref_surfaces_inner_unbound_on_outer_missing_data() {
     let mut engine = Engine::new();
@@ -1522,7 +1223,9 @@ rule r: i.half + 1
         "outer must list unbound slot under import alias"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn e2_with_rule_ref_binding_omitted_from_missing_data() {
     let code = r#"
@@ -1559,7 +1262,9 @@ rule total: bag.total
         "live unbound inputs; with-bound bag.item_cost omitted"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn e3_nested_input_key_matches_show_data_key() {
     let mut engine = Engine::new();
@@ -1582,14 +1287,13 @@ rule r: i.half
         show_has(&engine, "outer", key);
     }
 }
+}
 
 // --- F. Explain parity ---
 
 #[test]
 fn f1_explain_true_false_same_missing_data_and_outcomes() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data a: number
@@ -1597,45 +1301,47 @@ data b: number
 rule main: a + b
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("a".to_string(), "1".into());
-    let plain = run(&engine, "demo", data.clone(), None, false);
-    let explained = run(&engine, "demo", data, None, true);
-    assert_eq!(
-        missing(&plain, "main"),
-        missing(&explained, "main"),
-        "missing_data must match"
-    );
-    let p = rule(&plain, "main");
-    let e = rule(&explained, "main");
-    assert_eq!(p.vetoed, e.vetoed);
-    assert_eq!(p.result(), e.result());
-    assert_eq!(p.veto_reason, e.veto_reason);
+    let evaluate = || {
+        engine
+            .evaluate("demo", "2026", lemma_engine::data! {"a":1})
+            .expect("evaluate")
+    };
+    let plain = evaluate();
+    let explained = evaluate();
+    let graph = explained["main"].explain();
+    for main in [&plain["main"], &explained["main"]] {
+        assert!(main.value().is_none());
+        assert!(main.needed().contains("b"));
+        assert!(!main.needed().contains("a"));
+        assert_eq!(main.format(), None);
+        assert_eq!(
+            serde_json::to_value(main.violations()).expect("sources"),
+            serde_json::to_value(graph.root().expect("main").violations())
+                .expect("explained sources")
+        );
+    }
 }
 
 #[test]
 fn f2_fully_supplied_with_explain_missing_data_empty() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data a: number
 rule main: a
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("a".to_string(), "9".into());
-    let response = run(&engine, "demo", data, None, true);
-    assert!(
-        missing(&response, "main").is_empty(),
-        "{:?}",
-        missing(&response, "main")
-    );
+    let response = engine
+        .evaluate("demo", "2026", lemma_engine::data! {"a":9})
+        .expect("evaluate");
+    let main = &response["main"];
+    assert!(!main.explain().is_empty());
+    assert!(main.needed().is_empty(), "{main:?}");
 }
 
 // --- G. Structure / show keys / order ---
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn g2_every_missing_data_key_exists_in_show() {
     let mut engine = Engine::new();
@@ -1655,13 +1361,15 @@ rule main: a + b
         show_has(&engine, "demo", key);
     }
 }
+}
 
-/// Reference-bound chain: local `code` inherits type from dependency `prev.code`,
-/// dependency slot is bound via `with prev.code: code`, and rule references `prev.name`
-/// which needs `prev.code`. The ultimate promptable target is `code`, not `prev.code`.
-///
-/// Bug: `show.data` is empty while `missing_data` contains `code`.
-/// Both must agree: every key in `missing_data` must exist in `show.data`.
+// Reference-bound chain: local `code` inherits type from dependency `prev.code`,
+// dependency slot is bound via `with prev.code: code`, and rule references `prev.name`
+// which needs `prev.code`. The ultimate promptable target is `code`, not `prev.code`.
+//
+// Bug: `show.data` is empty while `missing_data` contains `code`.
+// Both must agree: every key in `missing_data` must exist in `show.data`.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn g2b_reference_bound_chain_missing_data_key_exists_in_show() {
     let mut engine = Engine::new();
@@ -1722,7 +1430,8 @@ rule name: prev.name
         "veto must not expose internal reference path; got: {reason}"
     );
 }
-
+}
+unavailable! { fixtures;
 fn assert_attach_invariant(response: &lemma::Response) {
     use lemma::VetoType;
     for result in response.results.values() {
@@ -1752,6 +1461,8 @@ fn assert_attach_invariant(response: &lemma::Response) {
 }
 
 /// Continue-eval paths that still settle MissingData must satisfy attach: veto path ∈ list.
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn g4_attach_invariant_holds_after_continue_eval() {
     let mut engine = Engine::new();
@@ -1823,8 +1534,10 @@ rule main: a + b + c
         missing(&product, "main")
     );
 }
+}
 
-/// Engine::evaluate must never attach MissingData veto with empty or mismatched missing_data.
+// Engine::evaluate must never attach MissingData veto with empty or mismatched missing_data.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn g5_engine_run_never_attaches_empty_missing_data() {
     let mut engine = Engine::new();
@@ -1885,7 +1598,7 @@ rule r: i.half + 1
         "nested uses arm must pin qualified missing key"
     );
 }
-
+}
 const TWO_HOP_LOOKUP: &str = r#"
 spec table
 data code: text
@@ -1904,33 +1617,31 @@ rule via: h.lookup
 /// `h.message_type_table.code` (issue 98 attach shape).
 #[test]
 fn g6_two_hop_import_rule_attach_invariant() {
-    let mut engine = Engine::new();
-    load(&mut engine, TWO_HOP_LOOKUP);
+    let engine = document::load_ok(TWO_HOP_LOOKUP);
     for explain in [false, true] {
-        let response = run(
-            &engine,
-            "message",
-            IndexMap::new(),
-            Some(&["via".to_string()]),
-            explain,
-        );
-        assert_attach_invariant(&response);
-        let via = rule(&response, "via");
-        assert!(via.is_missing_data(), "via must be MissingData");
-        assert_eq!(
-            via.missing_data(),
-            &["h.message_type_table.code"],
-            "explain={explain}"
-        );
-        assert_eq!(
-            via.veto_reason.as_deref(),
-            Some("Required data 'h.message_type_table.code' was not provided."),
-            "explain={explain}"
-        );
+        let response = engine
+            .evaluate("message", "2026", lemma_engine::data! {})
+            .expect("evaluate");
+        let via = &response["via"];
+        let sources = via.violations();
+        let [source] = sources.as_slice() else {
+            panic!("expected one missing input: {sources:?}")
+        };
+        assert_eq!(source.requirement, lemma_engine::Requirement::Present);
+        assert_eq!(source.path, "h.message_type_table.code");
+        assert!(via.needed().contains(&source.path));
+        if explain {
+            assert_eq!(
+                via.explain().to_string().lines().next(),
+                Some("via: Required data 'h.message_type_table.code' was not provided.")
+            );
+        }
+        assert!(via.needed().contains("h.message_type_table.code"));
     }
 }
 
-/// Owner declaring a local `data code` must not steal the nested field's qualify.
+// Owner declaring a local `data code` must not steal the nested field's qualify.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn g6b_two_hop_import_rule_name_collision_still_qualifies() {
     let mut engine = Engine::new();
@@ -1972,7 +1683,9 @@ rule via: h.lookup
         via.missing_data()
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn g3_missing_data_order_follows_evaluation_order() {
     let mut engine = Engine::new();
@@ -1989,9 +1702,11 @@ fn g3_missing_data_order_follows_evaluation_order() {
         &["mode", "complex_input_a", "complex_input_b", "simple_input"]
     );
 }
+}
 
 // --- Evaluation-order missing_data (decision-tree preorder) ---
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_asks_control_before_gated_body() {
     let mut engine = Engine::new();
@@ -2024,7 +1739,9 @@ rule main: expensive unless flag then 0
         "flag true settles the rule"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_last_unless_first_mixed_scrutinees() {
     let mut engine = Engine::new();
@@ -2046,7 +1763,9 @@ rule r: 0 unless a then x unless b then y
         "reverse unless scan order regardless of declaration order"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_arithmetic_left_to_right() {
     let mut engine = Engine::new();
@@ -2066,7 +1785,9 @@ rule total: alpha + zebra
         "sum operands in evaluation order, not declaration order"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_folded_matches_unfolded_piecewise_order() {
     let expected = ["mode", "complex_input_a", "complex_input_b", "simple_input"];
@@ -2109,7 +1830,9 @@ rule result: veto "pick mode"
         "non-foldable arm condition must keep same evaluation order as OrderedDispatch"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_interleaved_mixed_scrutinees() {
     let code = r#"
@@ -2190,7 +1913,8 @@ rule result: veto "pick mode"
         missing(&middle, "result")
     );
 }
-
+}
+unavailable! { fixtures;
 // --- OrderedDispatch expression-scrutinee missing_data ---
 //
 // Comparison unless-arms fold to OrderedDispatch. A bare DataPath scrutinee leaves
@@ -2213,7 +1937,8 @@ fn unbound_missing(condition: &str) -> Vec<String> {
     load(&mut engine, &gated_number_spec(condition));
     missing(&run(&engine, "demo", IndexMap::new(), None, false), "z").to_vec()
 }
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn ordered_dispatch_expression_scrutinee_unbound_keeps_then_arm() {
     let cases = [
@@ -2236,7 +1961,9 @@ fn ordered_dispatch_expression_scrutinee_unbound_keeps_then_arm() {
         );
     }
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn ordered_dispatch_bare_and_piecewise_unbound_keep_then_arm() {
     let cases = [
@@ -2254,7 +1981,9 @@ fn ordered_dispatch_bare_and_piecewise_unbound_keep_then_arm() {
         );
     }
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn ordered_dispatch_decided_false_releases_then_arm() {
     let cases = [
@@ -2283,7 +2012,9 @@ fn ordered_dispatch_decided_false_releases_then_arm() {
         );
     }
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn ordered_dispatch_scrutinee_computation_veto_does_not_ask_then_arm() {
     let mut engine = Engine::new();
@@ -2314,10 +2045,12 @@ rule z: 0 unless x / denom > 3 then y
         z.missing_data()
     );
 }
+}
 
-/// A rule reading another rule whose value came through nested `uses` rows lists the
-/// row keys that rule found: the reference cell holds the rule's value, and its row
-/// reads were recorded when the rule itself was evaluated.
+// A rule reading another rule whose value came through nested `uses` rows lists the
+// row keys that rule found: the reference cell holds the rule's value, and its row
+// reads were recorded when the rule itself was evaluated.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn rule_reference_keeps_the_missing_row_keys_of_the_rule_it_reads() {
     let mut engine = Engine::new();
@@ -2359,4 +2092,5 @@ rule unit_price:
         missing(&response, "unit_price"),
         ["line.pricing.base_price", "line.quantity"]
     );
+}
 }

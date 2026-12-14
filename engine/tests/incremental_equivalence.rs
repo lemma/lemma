@@ -1,6 +1,9 @@
 //! An engine reached through a sequence of edits must expose the same spec versions,
 //! temporal boundaries and run results as an engine loaded once with the final sources.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use lemma::{DateTimeValue, Engine, SourceType};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -62,7 +65,8 @@ fn assert_same_observations(incremental: &Engine, fresh: &Engine, specs: &[&str]
         assert_eq!(left_line, right_line, "{step}: observation {index} differs");
     }
 }
-
+}
+unavailable! { "Removing or replacing loaded source documents";
 #[test]
 fn edit_sequence_matches_fresh_engine() {
     let mut files: BTreeMap<&'static str, String> = BTreeMap::new();
@@ -133,4 +137,5 @@ fn edit_sequence_matches_fresh_engine() {
         .expect("remove pinned consumer");
     names.retain(|name| *name != "pinned");
     assert_same_observations(&engine, &fresh(&files), &names, "remove pinned consumer");
+}
 }

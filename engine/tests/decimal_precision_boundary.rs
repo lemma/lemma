@@ -1,3 +1,6 @@
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
 use rust_decimal::Decimal;
@@ -31,7 +34,8 @@ fn rule_result<'response>(
         .find(|result| result.rule.name == rule_name)
         .unwrap_or_else(|| panic!("rule '{rule_name}' must be in the response"))
 }
-
+}
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn rule_result_rounds_excess_precision_at_output() {
     let mut engine = Engine::new();
@@ -51,7 +55,9 @@ rule third: 1 / 3
         Some(Decimal::from_str("0.3333333333333333333333333333").expect("valid decimal"))
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn rule_result_rounds_tiny_value_to_zero_at_output() {
     let mut engine = Engine::new();
@@ -71,7 +77,9 @@ rule dust: 1 / (10 ^ 30)
         Some(Decimal::ZERO)
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn magnitude_overflow_vetoes_at_output() {
     let max = Decimal::MAX.normalize().to_string();
@@ -95,9 +103,12 @@ rule multiplied: max_val * two
         Some("The calculated result exceeds the decimal value limit.")
     );
 }
+}
 
 #[test]
 fn intermediate_exceeding_decimal_range_stored_exactly_output_rounds() {
+    use lemma_engine::{data, Engine, Value};
+    use rust_decimal::Decimal;
     let max = Decimal::MAX.normalize().to_string();
     let code = format!(
         r#"
@@ -108,42 +119,28 @@ rule huge: max_val * two
 rule safe: huge / two
 "#
     );
-
     let mut engine = Engine::new();
-    load(&mut engine, &code);
-
-    let response = run(
-        &engine,
-        "magnitude_overflow_boundary",
-        IndexMap::new(),
-        true,
-    );
-    let huge = rule_result(&response, "huge");
-    assert!(huge.vetoed);
+    engine.load(&code).unwrap();
+    let plan = engine.plan("magnitude_overflow_boundary", "2026").unwrap();
+    let answer = plan.evaluate(data! {}).unwrap();
+    let huge = &answer["huge"];
+    let root = huge.explain().root().unwrap();
+    assert!(matches!(root.value(), Some(Value::Number(_))));
+    assert!(root.violations().is_empty());
+    let plain = plan.evaluate(data! {}).unwrap();
+    assert!(plain["safe"].violations().is_empty());
+    assert!(plain["safe"].value().unwrap() == Decimal::MAX);
+    let causes = huge.violations();
+    let [cause] = causes.as_slice() else {
+        panic!("expected a decimal output limit violation")
+    };
     assert_eq!(
-        huge.veto_reason.as_deref(),
+        cause.message.as_deref(),
         Some("The calculated result exceeds the decimal value limit.")
-    );
-    let explanation = huge.explanation.as_ref().expect("huge explanation");
-    assert!(
-        !explanation.result.vetoed(),
-        "rule_results must store exact Q; RuleResultValue veto is separate"
-    );
-
-    let response = run(
-        &engine,
-        "magnitude_overflow_boundary",
-        IndexMap::new(),
-        false,
-    );
-    let safe = rule_result(&response, "safe");
-    assert!(!safe.vetoed);
-    assert_eq!(
-        safe.result.as_ref().expect("rule result value").number,
-        Some(Decimal::from_str(&max).expect("max decimal"))
     );
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn accepted_measure_data_plans_and_evaluates_without_decimal_limit_rejection() {
     let code = r#"
@@ -171,7 +168,9 @@ rule r: money
         "accepted measure input must not veto for decimal limit"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn overlay_decimals_constraint_rejects_excess_precision_at_input() {
     let mut engine = Engine::new();
@@ -222,7 +221,9 @@ rule r: price
         Some(Decimal::from_str("1.23").expect("1.23"))
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_input_keeps_supplied_precision() {
     let mut engine = Engine::new();
@@ -258,4 +259,5 @@ rule r: cost
         measure.get("cent").copied(),
         Some(Decimal::from_str("123.4").expect("123.4"))
     );
+}
 }

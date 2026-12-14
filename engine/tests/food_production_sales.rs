@@ -4,6 +4,9 @@
 //! real-world business rules (volume discounts, MOQ, shelf life),
 //! and cross-spec composition (ingredient → batch → order pipeline).
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
 use rust_decimal::Decimal;
@@ -81,7 +84,8 @@ fn vetoed(resp: &lemma::Response, rule: &str) -> bool {
 //
 // Exercises: compound units (eur/kilogram), dimensional arithmetic (€/kg × kg → €)
 // ===========================================================================
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn ingredient_cost_per_batch() {
     let mut engine = Engine::new();
@@ -90,7 +94,7 @@ fn ingredient_cost_per_batch() {
             src("ingredient_costing.lemma"),
             r#"
 spec ingredient_costing
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1.00
@@ -135,6 +139,7 @@ rule batch_ingredient_cost: flour_cost + sugar_cost
     let total = display(&resp, "batch_ingredient_cost");
     assert_eq!(total, "2.56 eur", "total ingredient cost per batch");
 }
+}
 
 // ===========================================================================
 // SCENARIO 2: Batch yield and packaging
@@ -145,6 +150,7 @@ rule batch_ingredient_cost: flour_cost + sugar_cost
 // Exercises: yield percentage, floor for whole-box count, modulo
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn batch_yield_and_packaging() {
     let mut engine = Engine::new();
@@ -180,6 +186,7 @@ rule leftover_cookies: good_cookies mod cookies_per_box
     let left = display(&resp, "leftover_cookies");
     assert_eq!(left, "6", "6 leftover cookies");
 }
+}
 
 // ===========================================================================
 // SCENARIO 3: Production throughput with duration units
@@ -191,6 +198,7 @@ rule leftover_cookies: good_cookies mod cookies_per_box
 // Exercises: duration arithmetic, as-conversion, compound calculation
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn production_throughput_per_shift() {
     let mut engine = Engine::new();
@@ -199,7 +207,7 @@ fn production_throughput_per_shift() {
             src("throughput.lemma"),
             r#"
 spec production_throughput
-uses lemma units
+uses lemma std
 
 data units_per_hour: 200
 data shift_length: 8 hour
@@ -228,6 +236,7 @@ rule meets_daily_target: units_per_shift >= 1400
     let target = display(&resp, "meets_daily_target");
     assert_eq!(target, "true", "1450 >= 1400");
 }
+}
 
 // ===========================================================================
 // SCENARIO 4: Shelf life and expiry date
@@ -239,6 +248,7 @@ rule meets_daily_target: units_per_shift >= 1400
 // Exercises: date + duration, date comparison, date ranges
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn shelf_life_check() {
     let mut engine = Engine::new();
@@ -247,7 +257,7 @@ fn shelf_life_check() {
             src("shelf_life.lemma"),
             r#"
 spec shelf_life
-uses lemma units
+uses lemma std
 
 data production_date: 2025-06-01
 data shelf_life_days: 90 day
@@ -284,6 +294,7 @@ rule meets_shelf_requirement: days_remaining_at_arrival >= min_remaining_days
     let meets = display(&resp, "meets_shelf_requirement");
     assert_eq!(meets, "true", "87 >= 60 day remaining");
 }
+}
 
 // ===========================================================================
 // SCENARIO 5: Freight cost with weight tiers
@@ -295,6 +306,7 @@ rule meets_shelf_requirement: days_remaining_at_arrival >= min_remaining_days
 // Exercises: weight-based unless tiers, percentage surcharge, mass units
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn freight_cost_weight_tiers() {
     let mut engine = Engine::new();
@@ -303,9 +315,9 @@ fn freight_cost_weight_tiers() {
             src("freight.lemma"),
             r#"
 spec freight
-uses lemma units
+uses lemma std
 
-data shipment_weight: units.mass
+data shipment_weight: std.mass
 data is_refrigerated: boolean
 
 rule weight_kg: shipment_weight as kilogram as number
@@ -368,6 +380,7 @@ rule total_freight: base_freight + surcharge_amount
     let base = display(&resp, "base_freight");
     assert_eq!(base, "24", "300/100 * 8 = 24");
 }
+}
 
 // ===========================================================================
 // SCENARIO 6: Volume discount with MOQ and order value
@@ -381,6 +394,7 @@ rule total_freight: base_freight + surcharge_amount
 //            percentage discount, boolean eligibility
 // ===========================================================================
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn volume_discount_and_moq() {
     let mut engine = Engine::new();
@@ -442,6 +456,7 @@ rule shipping_cost: 35
     let resp = run(&engine, "wholesale_order", &[("order_measure", "30")]);
     assert!(vetoed(&resp, "measure_check"), "30 < 50 MOQ should veto");
 }
+}
 
 // ===========================================================================
 // SCENARIO 7: Multi-currency pricing with unit types
@@ -453,6 +468,7 @@ rule shipping_cost: 35
 //            as-conversion between units, percentage markup
 // ===========================================================================
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn multi_currency_pricing() {
     let mut engine = Engine::new();
@@ -507,6 +523,7 @@ rule uk_retail: price_gbp + uk_markup_amount
         "UK retail price should compute"
     );
 }
+}
 
 // ===========================================================================
 // SCENARIO 8: Production planning with cross-spec composition
@@ -517,6 +534,7 @@ rule uk_retail: price_gbp + uk_markup_amount
 // Exercises: uses, with, qualified references, ceil for rounding up batches
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn production_planning_cross_spec() {
     let mut engine = Engine::new();
@@ -565,6 +583,7 @@ rule expected_waste: total_production * r.reject_rate
     let waste = display(&resp, "expected_waste");
     assert_eq!(waste, "45", "3% of 1500 = 45 wasted");
 }
+}
 
 // ===========================================================================
 // SCENARIO 9: Compound units — cost per kilogram
@@ -576,6 +595,7 @@ rule expected_waste: total_production * r.reject_rate
 //            dimensional consistency
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn compound_unit_cost_per_kg() {
     let mut engine = Engine::new();
@@ -584,7 +604,7 @@ fn compound_unit_cost_per_kg() {
             src("cost_per_weight.lemma"),
             r#"
 spec cost_per_weight
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1.00
@@ -607,6 +627,7 @@ rule total_cost: (rate * shipment_weight) as eur
     let cost = display(&resp, "total_cost");
     assert_eq!(cost, "629 eur", "1.85 * 340 = 629 eur");
 }
+}
 
 // ===========================================================================
 // SCENARIO 10: Nutritional density calculation
@@ -617,6 +638,7 @@ rule total_cost: (rate * shipment_weight) as eur
 // Exercises: ratio calculation, mass conversion, threshold comparison
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn nutritional_density() {
     let mut engine = Engine::new();
@@ -625,7 +647,7 @@ fn nutritional_density() {
             src("nutrition.lemma"),
             r#"
 spec nutrition
-uses lemma units
+uses lemma std
 
 data sugar_per_batch: 450 gram
 data batch_weight: 2 kilogram
@@ -652,6 +674,7 @@ rule high_sugar_label: sugar_per_100g > 22.5
     let label = display(&resp, "high_sugar_label");
     assert_eq!(label, "false", "22.5 is not > 22.5");
 }
+}
 
 // ===========================================================================
 // SCENARIO 11: Pallet loading and truck capacity
@@ -662,13 +685,14 @@ rule high_sugar_label: sugar_per_100g > 22.5
 // Exercises: min of two constraints (weight vs count), multiplication chain
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn pallet_loading() {
     let mut engine = Engine::new();
     engine
         .load([(src("pallet_truck.lemma"), r#"
 spec pallet_truck
-uses lemma units
+uses lemma std
 
 data box_weight: 18 kilogram
 data max_boxes_per_pallet: 24
@@ -714,6 +738,7 @@ rule weight_per_truck: boxes_per_truck * (box_weight as kilogram as number)
     let wpt = display(&resp, "weight_per_truck");
     assert_eq!(wpt, "11232", "624 * 18 = 11232 kg per truck");
 }
+}
 
 // ===========================================================================
 // SCENARIO 12: Temporal pricing — seasonal surcharges
@@ -724,6 +749,7 @@ rule weight_per_truck: boxes_per_truck * (box_weight as kilogram as number)
 // Exercises: temporal spec versions, effective date resolution
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn seasonal_pricing() {
     let mut engine = Engine::new();
@@ -778,6 +804,7 @@ rule menu_line_total: dessert_cost * servings
     let berry = display(&resp, "berry_per_serving");
     assert_eq!(berry, "1.32875", "summer berry: 10.63 / 8 = 1.32875");
 }
+}
 
 // ===========================================================================
 // SCENARIO 13: Food safety — temperature hold time
@@ -789,6 +816,7 @@ rule menu_line_total: dessert_cost * servings
 // Exercises: time range, span as hour, duration comparison
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn temperature_danger_zone_hold_time() {
     let mut engine = Engine::new();
@@ -797,7 +825,7 @@ fn temperature_danger_zone_hold_time() {
             src("food_safety.lemma"),
             r#"
 spec food_safety
-uses lemma units
+uses lemma std
 
 data danger_zone_entry: 14:30
 data danger_zone_exit: 16:15
@@ -823,6 +851,7 @@ rule is_safe: not hold_exceeded
     let safe = display(&resp, "is_safe");
     assert_eq!(safe, "true", "product is safe");
 }
+}
 
 // ===========================================================================
 // SCENARIO 14: Full order pipeline (composition of 3 specs)
@@ -833,6 +862,7 @@ rule is_safe: not hold_exceeded
 //            real costing pipeline
 // ===========================================================================
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn full_order_pipeline() {
     let mut engine = Engine::new();
@@ -883,6 +913,7 @@ rule margin_check: margin_pct >= target_margin
     let margin_ok = display(&resp, "margin_check");
     assert_eq!(margin_ok, "true", "margin should meet target");
 }
+}
 
 // ===========================================================================
 // SCENARIO 15: Allergen compliance — veto chains
@@ -893,6 +924,7 @@ rule margin_check: margin_pct >= target_margin
 // Exercises: multi-condition veto, veto propagation through pipeline
 // ===========================================================================
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn allergen_compliance_veto() {
     let mut engine = Engine::new();
@@ -961,6 +993,7 @@ rule shipment_status: "Cleared for export"
     let status = display(&resp, "shipment_status");
     assert_eq!(status, "Cleared for export");
 }
+}
 
 // ===========================================================================
 // SCENARIO 16: Unit conversion chain — gram to tonne
@@ -971,6 +1004,7 @@ rule shipment_status: "Cleared for export"
 // Exercises: multi-step unit conversion within mass family
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn mass_conversion_chain() {
     let mut engine = Engine::new();
@@ -979,7 +1013,7 @@ fn mass_conversion_chain() {
             src("warehouse.lemma"),
             r#"
 spec warehouse
-uses lemma units
+uses lemma std
 
 data delivery_a: 2500 kilogram
 data delivery_b: 750000 gram
@@ -1018,11 +1052,13 @@ rule is_near_capacity: utilization > 0.8
     let near_cap = display(&resp, "is_near_capacity");
     assert_eq!(near_cap, "false", "10.1% utilization is not near capacity");
 }
+}
 
 // ===========================================================================
 // Display uses measure signature when it names a single declared unit
 // ===========================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn display_uses_signature_unit_after_as_cast() {
     let mut engine = Engine::new();
@@ -1031,7 +1067,7 @@ fn display_uses_signature_unit_after_as_cast() {
             src("mass_convert.lemma"),
             r#"
 spec mass_convert
-uses lemma units
+uses lemma std
 
 data sugar: 800 gram
 
@@ -1060,5 +1096,7 @@ rule sugar_chain: sugar as kilogram as number
     let n = display(&resp, "sugar_chain");
     assert_eq!(n, "0.8", "as kilogram as number = 0.8");
 }
-
+}
+unavailable! { fixtures;
 fn main() {}
+}

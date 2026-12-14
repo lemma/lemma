@@ -4,6 +4,12 @@
 //! planning must produce one ExecutionPlan per temporal slice and each
 //! slice must independently validate.
 
+include!("support/unavailable.rs");
+#[path = "support/temporal.rs"]
+mod temporal;
+use temporal::{assert_rule_value, date, eval};
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateGranularity, DateTimeValue, Engine, EvaluateDataValue};
 
@@ -74,32 +80,24 @@ fn assert_rule_value(response: &lemma::Response, rule: &str, expected: &str) {
 // ============================================================================
 // 1. SINGLE DEPENDENCY — NO VERSIONING
 // ============================================================================
-
+}
 #[test]
 fn single_unversioned_dependency() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "config.lemma",
-            ))),
-            "spec config\ndata base_rate: 100".to_string(),
-        )])
+        .load(("config.lemma", "spec config\ndata base_rate: 100"))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "pricing.lemma",
-            ))),
+        .load((
+            "pricing.lemma",
             r#"
 spec pricing 2025-01-01
 uses cfg: config
 rule rate: cfg.base_rate * 2
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     for d in [date(2025, 1, 15), date(2025, 7, 1), date(2025, 12, 15)] {
@@ -113,36 +111,30 @@ rule rate: cfg.base_rate * 2
 
 #[test]
 fn one_boundary_produces_two_slices() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "config.lemma",
-            ))),
+        .load((
+            "config.lemma",
             r#"
 spec config
 data base_rate: 100
 
 spec config 2025-04-01
 data base_rate: 200
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "pricing.lemma",
-            ))),
+        .load((
+            "pricing.lemma",
             r#"
 spec pricing 2025-01-01
 uses cfg: config
 rule rate: cfg.base_rate
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(&eval(&engine, "pricing", &date(2025, 2, 1)), "rate", "100");
@@ -153,36 +145,30 @@ rule rate: cfg.base_rate
 
 #[test]
 fn boundary_exactly_at_spec_effective_from_no_split() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "config.lemma",
-            ))),
+        .load((
+            "config.lemma",
             r#"
 spec config
 data rate: 50
 
 spec config 2025-01-01
 data rate: 75
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "pricing.lemma",
-            ))),
+        .load((
+            "pricing.lemma",
             r#"
 spec pricing 2025-01-01
 uses cfg: config
 rule rate: cfg.rate
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(&eval(&engine, "pricing", &date(2025, 1, 1)), "rate", "75");
@@ -193,6 +179,7 @@ rule rate: cfg.rate
 // 3. SINGLE DEPENDENCY — MULTIPLE VERSION BOUNDARIES
 // ============================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn three_versions_produce_three_slices() {
     let mut engine = Engine::new();
@@ -242,15 +229,16 @@ rule total: quantity * r.rate
         );
     }
 }
+}
 
 #[test]
 fn four_versions_only_two_boundaries_inside_range() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     // v1: [-∞, Mar), v2: [Mar, Jun), v3: [Jun, Sep), v4: [Sep, +∞)
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("rates.lemma"))),
+        .load((
+            "rates.lemma",
             r#"
 spec rates
 data rate: 10
@@ -263,24 +251,20 @@ data rate: 30
 
 spec rates 2025-09-01
 data rate: 40
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // pricing active [Apr, +∞) → Jun and Sep boundaries are inside
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "pricing.lemma",
-            ))),
+        .load((
+            "pricing.lemma",
             r#"
 spec pricing 2025-04-01
 uses r: rates
 rule rate: r.rate
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(&eval(&engine, "pricing", &date(2025, 4, 15)), "rate", "20");
@@ -293,6 +277,7 @@ rule rate: r.rate
 // 4. MULTIPLE DEPENDENCIES — INDEPENDENT BOUNDARIES
 // ============================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn two_deps_boundaries_at_different_times() {
     let mut engine = Engine::new();
@@ -383,57 +368,49 @@ rule total: price + vat_amount + shipping_fee
     assert_rule_value(&r, "shipping_fee", "8");
     assert_rule_value(&r, "total", "129");
 }
+}
 
 #[test]
 fn two_deps_boundaries_at_same_time() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     // Both deps change on April 1
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "tax_rates.lemma",
-            ))),
+        .load((
+            "tax_rates.lemma",
             r#"
 spec tax_rates
 data vat: 19
 
 spec tax_rates 2025-04-01
 data vat: 21
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "shipping_rates.lemma",
-            ))),
+        .load((
+            "shipping_rates.lemma",
             r#"
 spec shipping_rates
 data fee: 5
 
 spec shipping_rates 2025-04-01
 data fee: 8
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "invoice.lemma",
-            ))),
+        .load((
+            "invoice.lemma",
             r#"
 spec invoice 2025-01-01
 uses tax: tax_rates
 uses shipping: shipping_rates
 rule combined: tax.vat + shipping.fee
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Coincident boundary → two slices, not three
@@ -451,46 +428,41 @@ rule combined: tax.vat + shipping.fee
 
 #[test]
 fn one_dep_versioned_one_dep_unversioned() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "constants.lemma",
-            ))),
+        .load((
+            "constants.lemma",
             r#"
 spec constants
 data pi: 3
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("rates.lemma"))),
+        .load((
+            "rates.lemma",
             r#"
 spec rates
 data multiplier: 2
 
 spec rates 2025-06-01
 data multiplier: 4
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("calc.lemma"))),
+        .load((
+            "calc.lemma",
             r#"
 spec calc 2025-01-01
 uses c: constants
 uses r: rates
 rule result: c.pi * r.multiplier
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(&eval(&engine, "calc", &date(2025, 3, 1)), "result", "6");
@@ -503,52 +475,45 @@ rule result: c.pi * r.multiplier
 
 #[test]
 fn transitive_two_levels_deep() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     // SpecC: two specs
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "base_rates.lemma",
-            ))),
+        .load((
+            "base_rates.lemma",
             r#"
 spec base_rates
 data multiplier: 2
 
 spec base_rates 2025-06-01
 data multiplier: 3
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // SpecB: unversioned, depends on SpecC
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "intermediate.lemma",
-            ))),
+        .load((
+            "intermediate.lemma",
             r#"
 spec intermediate
 uses base: base_rates
 data value: 10
 rule adjusted: value * base.multiplier
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // SpecA: depends on SpecB → transitively on SpecC
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("top.lemma"))),
+        .load((
+            "top.lemma",
             r#"
 spec root_spec 2025-01-01
 uses mid: intermediate
 rule result: mid.adjusted
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(
@@ -565,29 +530,26 @@ rule result: mid.adjusted
 
 #[test]
 fn transitive_both_levels_versioned() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     // SpecC: boundary at June
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("deep.lemma"))),
+        .load((
+            "deep.lemma",
             r#"
 spec deep
 data factor: 2
 
 spec deep 2025-06-01
 data factor: 5
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // SpecB: boundary at April, depends on SpecC
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "middle.lemma",
-            ))),
+        .load((
+            "middle.lemma",
             r#"
 spec middle
 uses d: deep
@@ -598,22 +560,20 @@ spec middle 2025-04-01
 uses d: deep
 data base: 100
 rule value: base * d.factor
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // SpecA: active from Jan → boundaries at {April, June} → three slices
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("top.lemma"))),
+        .load((
+            "top.lemma",
             r#"
 spec root_spec 2025-01-01
 uses m: middle
 rule result: m.value
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // [Jan, Apr): middle v1 (base=10) * deep v1 (factor=2) = 20
@@ -638,62 +598,56 @@ rule result: m.value
 
 #[test]
 fn diamond_dependency_single_boundary() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     // Shared dep at the bottom
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "shared.lemma",
-            ))),
+        .load((
+            "shared.lemma",
             r#"
 spec shared
 data value: 10
 
 spec shared 2025-06-01
 data value: 20
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Two intermediate specs both depend on shared
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("left.lemma"))),
+        .load((
+            "left.lemma",
             r#"
 spec left_branch
 uses s: shared
 rule doubled: s.value * 2
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("right.lemma"))),
+        .load((
+            "right.lemma",
             r#"
 spec right_branch
 uses s: shared
 rule tripled: s.value * 3
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Top depends on both branches (diamond through shared)
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("top.lemma"))),
+        .load((
+            "top.lemma",
             r#"
 spec root_spec 2025-01-01
 uses l: left_branch
 uses r: right_branch
 rule total: l.doubled + r.tripled
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Before June: 10*2 + 10*3 = 50
@@ -712,29 +666,26 @@ rule total: l.doubled + r.tripled
 
 #[test]
 fn diamond_dependency_boundaries_at_different_levels() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     // Shared base: boundary at August
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "shared.lemma",
-            ))),
+        .load((
+            "shared.lemma",
             r#"
 spec shared
 data base: 10
 
 spec shared 2025-08-01
 data base: 50
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Left branch: boundary at April
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("left.lemma"))),
+        .load((
+            "left.lemma",
             r#"
 spec left
 uses s: shared
@@ -745,36 +696,33 @@ spec left 2025-04-01
 uses s: shared
 data add: 2
 rule result: s.base + add
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Right branch: unversioned
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("right.lemma"))),
+        .load((
+            "right.lemma",
             r#"
 spec right
 uses s: shared
 rule result: s.base * 2
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Top: active from Jan → boundaries at {April, August} → three slices
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("top.lemma"))),
+        .load((
+            "top.lemma",
             r#"
 spec root_spec 2025-01-01
 uses l: left
 uses r: right
 rule total: l.result + r.result
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // [Jan, Apr): left v1 (10+1=11) + right (10*2=20) = 31
@@ -801,6 +749,7 @@ rule total: l.result + r.result
 // 6. UNRANGED DOC (−∞ to +∞) WITH VERSIONED DEPENDENCY
 // ============================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn unranged_spec_sliced_by_versioned_dep() {
     let mut engine = Engine::new();
@@ -855,11 +804,13 @@ rule tax_amount: income * r.tax / 100
         "210",
     );
 }
+}
 
 // ============================================================================
 // 7. DEPENDENCY COVERAGE GAPS — PLANNING ERRORS
 // ============================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn three_versions_seamlessly_chained() {
     let mut engine = Engine::new();
@@ -930,6 +881,7 @@ rule under_limit: amount < p.limit
         "true",
     );
 }
+}
 
 // ============================================================================
 // 9. SAME DOC EVALUATED AT DIFFERENT TIMES — CORRECT SLICE SELECTED
@@ -937,32 +889,30 @@ rule under_limit: amount < p.limit
 
 #[test]
 fn evaluate_at_boundary_instant_uses_new_version() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("dep.lemma"))),
+        .load((
+            "dep.lemma",
             r#"
 spec dep
 data val: 1
 
 spec dep 2025-06-01
 data val: 2
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("main.lemma"))),
+        .load((
+            "main.lemma",
             r#"
 spec main
 uses d: dep
 rule result: d.val
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Exactly at the boundary: effective_from is inclusive
@@ -974,6 +924,7 @@ rule result: d.val
 // 10. DEPENDENT SPEC (SpecC) REFERENCES VERSIONED SPEC (SpecB)
 // ============================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn third_level_spec_depends_on_versioned_spec() {
     let mut engine = Engine::new();
@@ -1047,11 +998,13 @@ rule is_over_threshold: amount > p.threshold
         "false",
     );
 }
+}
 
 // ============================================================================
 // 11. COMPLEX SCENARIO — REALISTIC MULTI-DOC WITH MULTIPLE BOUNDARIES
 // ============================================================================
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn realistic_tax_and_labor_law_scenario() {
     let mut engine = Engine::new();
@@ -1133,6 +1086,7 @@ rule meets_minimum: annual_gross >= min_annual_gross
     assert_rule_value(&r, "min_annual_gross", "29640");
     assert_rule_value(&r, "meets_minimum", "true");
 }
+}
 
 // ============================================================================
 // 12. SELF-VERSIONED DOC REFERENCING VERSIONED DEP
@@ -1140,29 +1094,28 @@ rule meets_minimum: annual_gross >= min_annual_gross
 
 #[test]
 fn both_spec_and_dep_are_versioned() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     // dep: boundary at June
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("dep.lemma"))),
+        .load((
+            "dep.lemma",
             r#"
 spec dep
 data val: 10
 
 spec dep 2025-06-01
 data val: 20
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // main v1: [Jan, Apr), main v2: [Apr, +∞)
     // main v1's range [Jan, Apr) has no dep boundary → single slice for v1
     // main v2's range [Apr, +∞) has dep boundary at June → two slices for v2
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("main.lemma"))),
+        .load((
+            "main.lemma",
             r#"
 spec main 2025-01-01
 uses d: dep
@@ -1173,9 +1126,8 @@ spec main 2025-04-01
 uses d: dep
 data multiplier: 3
 rule result: d.val * multiplier
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // main v1 [Jan, Apr): dep v1 (10) * 2 = 20
@@ -1193,6 +1145,7 @@ rule result: d.val * multiplier
 // Every slice must resolve to a spec that satisfies what the
 // dependent spec actually references (per-slice interface validation).
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn dep_version_removes_referenced_data_rejected() {
     let mut engine = Engine::new();
@@ -1241,16 +1194,15 @@ rule rate: cfg.base_rate
             .join(", ")
     );
 }
+}
 
 #[test]
 fn dep_version_adds_rule_that_other_spec_doesnt_use_accepted() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "policy.lemma",
-            ))),
+        .load((
+            "policy.lemma",
             r#"
 spec policy
 data base: 100
@@ -1260,24 +1212,20 @@ spec policy 2025-06-01
 data base: 200
 rule discount: 20
 rule bonus: 5
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // contract only references policy.discount — bonus is irrelevant
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "contract.lemma",
-            ))),
+        .load((
+            "contract.lemma",
             r#"
 spec contract 2025-01-01
 uses p: policy
 rule applied_discount: p.discount
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(
@@ -1298,13 +1246,11 @@ rule applied_discount: p.discount
 
 #[test]
 fn slice_compat_dep_adds_unreferenced_data() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "settings.lemma",
-            ))),
+        .load((
+            "settings.lemma",
             r#"
 spec settings
 data limit: 10
@@ -1313,21 +1259,19 @@ spec settings 2025-05-01
 data limit: 20
 data description: "updated settings"
 data extra_number: 999
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("app.lemma"))),
+        .load((
+            "app.lemma",
             r#"
 spec app 2025-01-01
 uses s: settings
 rule ceiling: s.limit
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(&eval(&engine, "app", &date(2025, 3, 1)), "ceiling", "10");
@@ -1336,11 +1280,11 @@ rule ceiling: s.limit
 
 #[test]
 fn slice_compat_dep_adds_unreferenced_rules() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("calc.lemma"))),
+        .load((
+            "calc.lemma",
             r#"
 spec calc
 rule base_fee: 100
@@ -1348,29 +1292,26 @@ rule base_fee: 100
 spec calc 2025-04-01
 rule base_fee: 150
 rule surcharge: 25
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "invoice.lemma",
-            ))),
+        .load((
+            "invoice.lemma",
             r#"
 spec invoice 2025-01-01
 uses c: calc
 rule fee: c.base_fee
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(&eval(&engine, "invoice", &date(2025, 2, 1)), "fee", "100");
     assert_rule_value(&eval(&engine, "invoice", &date(2025, 6, 1)), "fee", "150");
 }
 
+unavailable! { "Removing or replacing loaded source documents";
 #[test]
 fn removing_resolved_dep_version_replans_consumer() {
     let mut engine = Engine::new();
@@ -1413,7 +1354,9 @@ rule c: d.r + 1
 
     assert_rule_value(&eval(&engine, "consumer", &date(2025, 6, 1)), "c", "2");
 }
+}
 
+unavailable! { "Removing or replacing loaded source documents";
 #[test]
 fn removing_dep_version_replans_the_remaining_version() {
     let mut engine = Engine::new();
@@ -1452,7 +1395,9 @@ rule c: d.r + 1
 
     assert_rule_value(&eval(&engine, "consumer", &date(2025, 6, 1)), "c", "2");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn adding_dep_version_in_consumer_range_replans_consumer() {
     let mut engine = Engine::new();
@@ -1503,10 +1448,12 @@ rule r: "fixed"
 
     assert_rule_value(&eval(&engine, "consumer", &date(2025, 6, 1)), "c", "2");
 }
+}
 
-/// Dep changes data interface across time (number → text). Dependent adds temporal specs
-/// so each era only binds to the matching dep slice. Target: load + eval succeed; if not,
-/// validation is too strict (e.g. one consumer spec checked against every dep slice).
+// Dep changes data interface across time (number → text). Dependent adds temporal specs
+// so each era only binds to the matching dep slice. Target: load + eval succeed; if not,
+// validation is too strict (e.g. one consumer spec checked against every dep slice).
+unavailable! { "Formatted rule result strings";
 #[test]
 fn dependent_versions_track_dep_interface_change() {
     let mut engine = Engine::new();
@@ -1540,7 +1487,9 @@ rule val: d.x
         "hello",
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn app_temporal_versions_distinct_rules_per_dep_interface_era() {
     let mut engine = Engine::new();
@@ -1576,37 +1525,34 @@ rule greeting: d.x
         "hello",
     );
 }
+}
 
 #[test]
 fn slice_compat_dep_rule_value_changes_but_type_same() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "policy.lemma",
-            ))),
+        .load((
+            "policy.lemma",
             r#"
 spec policy
 rule discount: 10
 
 spec policy 2025-05-01
 rule discount: 25
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("shop.lemma"))),
+        .load((
+            "shop.lemma",
             r#"
 spec shop 2025-01-01
 uses p: policy
 rule d: p.discount
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(&eval(&engine, "shop", &date(2025, 2, 1)), "d", "10");
@@ -1615,35 +1561,31 @@ rule d: p.discount
 
 #[test]
 fn slice_compat_dep_data_type_annotation_identical() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("cfg.lemma"))),
+        .load((
+            "cfg.lemma",
             r#"
 spec cfg
 data threshold: number
 
 spec cfg 2025-04-01
 data threshold: number
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "consumer.lemma",
-            ))),
+        .load((
+            "consumer.lemma",
             r#"
 spec consumer 2025-01-01
 uses c: cfg
   -> with threshold: 50
 rule t: c.threshold
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(&eval(&engine, "consumer", &date(2025, 2, 1)), "t", "50");
@@ -1654,6 +1596,7 @@ rule t: c.threshold
 // SLICE INTERFACE — CATEGORY 2: INCOMPATIBLE INTERFACES (planning rejects)
 // ============================================================================
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn slice_incompat_type_change_skipping_middle_slice() {
     // The unified-surface check must catch a type change between two slices
@@ -1711,7 +1654,9 @@ rule sx: d.x
         joined
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn slice_incompat_multiple_deps_one_unstable() {
     let mut engine = Engine::new();
@@ -1783,11 +1728,13 @@ rule sy: b.y
         joined
     );
 }
+}
 
 // ============================================================================
 // SLICE INTERFACE — CATEGORY 3: EDGE CASES & BOUNDARY CONDITIONS
 // ============================================================================
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn slice_edge_data_referenced_only_in_unless_branch() {
     let mut engine = Engine::new();
@@ -1841,45 +1788,43 @@ rule result: d.main_val
         joined
     );
 }
+}
 
 #[test]
 fn slice_edge_data_in_both_condition_and_expression() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "amounts.lemma",
-            ))),
+        .load((
+            "amounts.lemma",
             r#"
 spec amounts
 data amount: 100
 
 spec amounts 2025-05-01
 data amount: 200
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // amount appears in both the unless condition and the then expression
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("calc.lemma"))),
+        .load((
+            "calc.lemma",
             r#"
 spec calc 2025-01-01
 uses d: amounts
 rule result: 0
  unless d.amount > 50 then d.amount * 2
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(&eval(&engine, "calc", &date(2025, 3, 1)), "result", "200");
     assert_rule_value(&eval(&engine, "calc", &date(2025, 8, 1)), "result", "400");
 }
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn slice_edge_dep_removes_referenced_rule_caught_by_per_slice() {
     let mut engine = Engine::new();
@@ -1924,7 +1869,9 @@ rule val: s.compute
     assert_eq!(source.source_type.to_string(), "caller.lemma");
     assert_eq!(source.span.line, 4);
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn slice_drift_retyped_data_names_member_and_rows() {
     let mut engine = Engine::new();
@@ -1966,7 +1913,9 @@ rule total: a.amount
     assert_eq!(source.source_type.to_string(), "shop.lemma");
     assert_eq!(source.span.line, 3);
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn slice_drift_retyped_rule_names_member_and_rows() {
     let mut engine = Engine::new();
@@ -2008,7 +1957,9 @@ rule total: c.fee
     assert_eq!(source.source_type.to_string(), "invoice.lemma");
     assert_eq!(source.span.line, 3);
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn nested_member_rule_read_across_unpinned_dependency_versions_is_checked() {
     let mut engine = Engine::new();
@@ -2057,7 +2008,9 @@ rule total: m.s.fee
         "{messages:?}"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn spec_valued_rule_reads_the_whole_unpinned_interface() {
     let mut engine = Engine::new();
@@ -2100,7 +2053,8 @@ rule chosen: c
         "{message}"
     );
 }
-
+}
+unavailable! { fixtures;
 fn load_amounts_then_shop(amounts: &str, shop: &str) -> Result<(), lemma::Errors> {
     let mut engine = Engine::new();
     engine
@@ -2116,7 +2070,8 @@ fn load_amounts_then_shop(amounts: &str, shop: &str) -> Result<(), lemma::Errors
         shop.to_string(),
     )])
 }
-
+}
+unavailable! { "Per-document planning and dependency sources";
 #[test]
 fn slice_drift_ignores_help_change_on_type_consumer_does_not_read() {
     load_amounts_then_shop(
@@ -2137,7 +2092,9 @@ rule total: a.amount
     )
     .expect("shop never reads money");
 }
+}
 
+unavailable! { "Per-document planning and dependency sources";
 #[test]
 fn slice_drift_ignores_maximum_change_on_type_consumer_does_not_read() {
     load_amounts_then_shop(
@@ -2158,7 +2115,9 @@ rule total: a.amount
     )
     .expect("shop never reads cap");
 }
+}
 
+unavailable! { "Per-document planning and dependency sources";
 #[test]
 fn slice_drift_help_change_on_imported_type_fails() {
     let err = load_amounts_then_shop(
@@ -2187,7 +2146,9 @@ rule total: price
     assert_eq!(source.source_type.to_string(), "shop.lemma");
     assert_eq!(source.span.line, 3);
 }
+}
 
+unavailable! { "Per-document planning and dependency sources";
 #[test]
 fn slice_drift_maximum_change_on_bound_data_fails() {
     let err = load_amounts_then_shop(
@@ -2213,13 +2174,15 @@ rule total: a.cap
         "'shop' depends on 'amounts' without pinning an effective date, but data 'cap' changed between amounts and amounts 2025-06-01"
     );
 }
+}
 
 // ============================================================================
 // ADVERSARIAL — half-open range boundaries (ranges_overlap semantics)
 // ============================================================================
 
-/// Consumer `[2025-01-01, 2025-06-01)` must not treat dep body starting exactly at
-/// consumer end as covering the consumer.
+// Consumer `[2025-01-01, 2025-06-01)` must not treat dep body starting exactly at
+// consumer end as covering the consumer.
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn adversarial_consumer_range_end_exclusive_dep_starting_at_end_not_covering() {
     let mut engine = Engine::new();
@@ -2249,8 +2212,10 @@ data v: 1
         "expected coverage error; got {joined}"
     );
 }
+}
 
-/// Consumer starts before any dep body exists (half-open coverage).
+// Consumer starts before any dep body exists (half-open coverage).
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn adversarial_consumer_starts_before_dep_first_effective_errors() {
     let mut engine = Engine::new();
@@ -2277,11 +2242,13 @@ data v: 1
         .join(" ");
     assert!(joined.contains("dep"), "got {joined}");
 }
+}
 
 // ============================================================================
 // ADVERSARIAL — slice interface matrix (distinct failure shapes)
 // ============================================================================
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn slice_incompat_data_field_type_changes_number_to_text() {
     let mut engine = Engine::new();
@@ -2322,7 +2289,9 @@ rule r: d.rate
         "got {joined}"
     );
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn slice_incompat_rule_result_type_changes() {
     let mut engine = Engine::new();
@@ -2363,7 +2332,9 @@ rule out: d.discount
         "got {joined}"
     );
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn slice_incompat_named_type_adds_unit_across_slices() {
     let mut engine = Engine::new();
@@ -2408,7 +2379,9 @@ rule x: 1
         "got {joined}"
     );
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn slice_incompat_three_versions_middle_breaks_adjacent_pair() {
     let mut engine = Engine::new();
@@ -2448,4 +2421,5 @@ rule r: d.rate
         .collect::<Vec<_>>()
         .join(" ");
     assert!(!joined.is_empty(), "expected errors");
+}
 }

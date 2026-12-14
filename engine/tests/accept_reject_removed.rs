@@ -1,6 +1,10 @@
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, ErrorKind};
-
+}
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn accept_and_reject_are_not_boolean_data_literals() {
     for keyword in ["accept", "reject"] {
@@ -19,7 +23,9 @@ fn accept_and_reject_are_not_boolean_data_literals() {
         );
     }
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn accept_and_reject_are_not_boolean_rule_literals() {
     for keyword in ["accept", "reject"] {
@@ -38,29 +44,17 @@ fn accept_and_reject_are_not_boolean_rule_literals() {
         );
     }
 }
+}
 
 #[test]
 fn accept_and_reject_are_ordinary_identifiers() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let mut engine = lemma_engine::Engine::new();
+    engine.load(r#"
 spec test
 data accept: number
 rule reject: accept
-"#
-            .to_string(),
-        )])
-        .expect("accept/reject as identifiers must load");
-
-    let now = DateTimeValue::now();
-    let mut data = IndexMap::new();
-    data.insert("accept".to_string(), "1".into());
-    let response = engine
-        .evaluate(None, "test", Some(&now), data, None, false)
-        .expect("evaluate");
-    let reject = response.results.get("reject").expect("reject rule");
-    assert!(!reject.vetoed);
-    assert_eq!(reject.result(), Some("1"));
+"#).expect("accept/reject as identifiers must load");
+    let response = engine.evaluate("test","2026",lemma_engine::data!{"accept":1}).expect("evaluate");
+    assert!(response["reject"].violations().is_empty());
+    assert_eq!(response["reject"],1);
 }

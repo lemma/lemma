@@ -19,6 +19,7 @@ chrono.workspace = true
 workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 criterion = { version = "0.8", features = ["html_reports"] }
 stats_alloc = "0.1"
 

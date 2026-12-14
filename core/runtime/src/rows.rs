@@ -1,6 +1,6 @@
 //! A supplied list selects request rows for the entire request, independent of
 //! input order. Without a replacement each written row has its own application.
-use super::{Answer, ExecutionPlan, Input, LoadError, RequestError, Segment};
+use super::{ExecutionPlan, Input, LoadError, RequestError, Response, Segment};
 use lemma_ir::{
     eval::{
         context::Ctx,
@@ -52,7 +52,9 @@ impl Rows {
                     }
                     rows.private_inputs.insert((d, m.label), Some(label));
                 } else if matches!(p.exprs.nodes[m.expr], Node::Given(..))
-                    && name.starts_with("#change")
+                    && (name.starts_with("#change")
+                        || name.starts_with("#override")
+                        || name.starts_with("#bound"))
                 {
                     rows.private_inputs.insert((d, m.label), None);
                 }
@@ -175,16 +177,31 @@ impl ExecutionPlan {
         Ok(given)
     }
 
-    /// The presence flag belongs to the exact physical row or application.
-    fn supply_marker(&self, key: &[Seg]) -> Option<Vec<Seg>> {
-        let (Seg::Label(label), prefix) = key.split_last()? else {
-            return None;
-        };
+    /// Definition reached by a concrete instance path.
+    pub fn site_at(&self, prefix: &[Seg]) -> Option<usize> {
         let request = Request::new();
         let ctx = Ctx::new(&self.prepared, &request);
         let mut heap = lemma_ir::eval::heap::Heap::new();
         let id = lemma_ir::eval::cells::path_of_prefix(&mut heap, prefix, prefix.len());
-        let d = ctx.site(&heap, id)?;
+        ctx.site(&heap, id)
+    }
+
+    /// Resolve a unique named unit at a concrete instance path.
+    pub fn unit_at(&self, prefix: &[Seg], name: &str) -> Option<(usize, usize)> {
+        let d = self.site_at(prefix)?;
+        let mut units = self.sources.definitions[d]
+            .sizes
+            .iter()
+            .filter(|(_, declaration)| declaration.name == name);
+        let (&unit, _) = units.next()?;
+        units.next().is_none().then_some(unit)
+    }
+
+    fn supply_marker(&self, key: &[Seg]) -> Option<Vec<Seg>> {
+        let (Seg::Label(label), prefix) = key.split_last()? else {
+            return None;
+        };
+        let d = self.site_at(prefix)?;
         let marker = *self.rows.supplied.get(&(d, *label))?;
         let mut result = prefix.to_vec();
         result.push(Seg::Label(marker));
@@ -246,7 +263,7 @@ impl ExecutionPlan {
     }
 }
 
-impl Answer<'_> {
+impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     /// Key used by the dependency graphs for this request, including written rows.
     pub fn key(&self, path: &[Segment]) -> Option<Vec<Seg>> {
         self.plan.delivery_keys(path, &self.replacements).next()

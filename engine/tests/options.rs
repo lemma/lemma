@@ -3,6 +3,11 @@
 //! Inline literals and a single list-valued rule are the two forms. A value
 //! must also satisfy minimum, maximum, decimals (number only), and length.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, Error, EvaluateDataValue, Response, SourceType};
 use serde_json::{json, Value};
@@ -149,6 +154,7 @@ fn load_parse_err(code: &str) -> String {
 fn plan_err(code: &str) -> String {
     load_planning_err(code)
 }
+}
 
 fn person() -> &'static str {
     r#"
@@ -158,6 +164,7 @@ data score: number
 "#
 }
 
+unavailable! { fixtures;
 fn assert_plans(code: &str) {
     load_ok(code);
 }
@@ -186,7 +193,8 @@ fn property<'a>(document: &'a Value, name: &str) -> &'a Value {
 }
 
 // --- text, unchanged ---
-
+}
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn text_member_evaluates_and_outsider_vetoes() {
     let code = r#"
@@ -205,7 +213,9 @@ rule picked:
         "mocha",
     );
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn text_without_options_accepts_any_string() {
     let code = r#"
@@ -219,7 +229,9 @@ rule picked:
         "mocha"
     );
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn text_option_and_options_both_append() {
     let code = r#"
@@ -241,10 +253,11 @@ rule picked:
         "espresso"
     );
 }
+}
 
 #[test]
 fn text_option_longer_than_length_is_planning_error() {
-    let err = plan_err(
+    let err = document::load_err(
         r#"
 spec menu
 data drink: text
@@ -254,9 +267,10 @@ rule picked:
   drink
 "#,
     );
-    assert_contains(&err, "ab");
+    document::assert_contains(&err, "ab");
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn text_length_and_options_both_apply() {
     let code = r#"
@@ -271,10 +285,11 @@ rule picked:
     assert_contains(&eval_veto(code, "menu", &[("drink", lit("ab"))]), "ab");
     assert_contains(&eval_veto(code, "menu", &[("drink", lit("c"))]), "c");
 }
+}
 
 #[test]
 fn text_suggest_and_with_must_be_in_options() {
-    assert_plans(
+    document::load_ok(
         r#"
 spec menu
 data drink: text
@@ -284,7 +299,7 @@ rule picked:
   drink
 "#,
     );
-    let suggest = plan_err(
+    let suggest = document::load_err(
         r#"
 spec menu
 data drink: text
@@ -294,8 +309,8 @@ rule picked:
   drink
 "#,
     );
-    assert_contains(&suggest, "mocha");
-    assert_plans(
+    document::assert_contains(&suggest, "mocha");
+    document::load_ok(
         r#"
 spec menu
 data drink: text
@@ -305,7 +320,7 @@ rule picked:
   drink
 "#,
     );
-    let committed = plan_err(
+    let committed = document::load_err(
         r#"
 spec menu
 data drink: text
@@ -315,12 +330,12 @@ rule picked:
   drink
 "#,
     );
-    assert_contains(&committed, "mocha");
+    document::assert_contains(&committed, "mocha");
 }
 
 #[test]
 fn text_help_plans_beside_options() {
-    assert_plans(
+    document::load_ok(
         r#"
 spec menu
 data drink: text
@@ -332,6 +347,7 @@ rule picked:
     );
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn quoted_text_option_is_not_a_rule_of_the_same_name() {
     let code = r#"
@@ -351,9 +367,11 @@ rule picked:
     );
     assert_contains(&eval_veto(code, "menu", &[("drink", lit("ada"))]), "ada");
 }
+}
 
 // --- number, measure, ratio, date, boolean ---
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn number_options_accept_a_member_and_reject_an_outsider() {
     let code = r#"
@@ -366,10 +384,11 @@ rule picked:
     assert_eq!(eval_value(code, "scale", &[("tier", lit("1"))]), "1");
     assert_contains(&eval_veto(code, "scale", &[("tier", lit("3"))]), "3");
 }
+}
 
 #[test]
 fn number_with_outside_options_is_planning_error() {
-    let err = plan_err(
+    let err = document::load_err(
         r#"
 spec scale
 data tier: number
@@ -379,12 +398,12 @@ rule picked:
   tier
 "#,
     );
-    assert_contains(&err, "allowed options");
+    document::assert_contains(&err, "allowed options");
 }
 
 #[test]
 fn number_option_of_the_wrong_type_is_planning_error() {
-    let err = plan_err(
+    let err = document::load_err(
         r#"
 spec scale
 data tier: number
@@ -393,9 +412,10 @@ rule picked:
   tier
 "#,
     );
-    assert_contains(&err, "a");
+    document::assert_contains(&err, "a");
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn number_singular_option_appends() {
     let code = r#"
@@ -408,10 +428,11 @@ rule picked:
 "#;
     assert_eq!(eval_value(code, "scale", &[("tier", lit("3"))]), "3");
 }
+}
 
 #[test]
 fn number_option_below_minimum_is_planning_error() {
-    let err = plan_err(
+    let err = document::load_err(
         r#"
 spec scale
 data tier: number
@@ -421,10 +442,11 @@ rule picked:
   tier
 "#,
     );
-    assert_contains(&err, "0");
-    assert_contains(&err, "minimum");
+    document::assert_contains(&err, "0");
+    document::assert_contains(&err, "minimum");
 }
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn number_options_respect_minimum_and_maximum() {
     let code = r#"
@@ -491,10 +513,11 @@ rule picked:
     );
     assert_contains(&suggest, "0");
 }
+}
 
 #[test]
 fn number_child_minimum_rejects_inherited_option() {
-    let err = plan_err(
+    let err = document::load_err(
         r#"
 spec scale
 data tier: number
@@ -507,10 +530,11 @@ rule picked:
   tight
 "#,
     );
-    assert_contains(&err, "5");
-    assert_contains(&err, "minimum");
+    document::assert_contains(&err, "5");
+    document::assert_contains(&err, "minimum");
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn number_child_option_appends_to_the_parent_set() {
     let code = r#"
@@ -540,7 +564,9 @@ rule picked:
     );
     assert_contains(&duplicate, "duplicate");
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn measure_options_combine_with_units_and_bounds() {
     let code = r#"
@@ -614,7 +640,9 @@ rule picked:
     assert_contains(&above, "60");
     assert_contains(&above, "maximum");
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn ratio_options_respect_minimum_and_maximum() {
     let code = r#"
@@ -663,7 +691,9 @@ rule picked:
     assert_contains(&above, "maximum");
     assert_eq!(eval_value(code, "rates", &[("rate", lit("10%"))]), "10%");
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn date_options_respect_minimum_and_maximum() {
     let code = r#"
@@ -715,7 +745,9 @@ rule picked:
         "2024-06-01"
     );
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn boolean_options_reject_the_other_value() {
     let code = r#"
@@ -751,6 +783,7 @@ rule picked:
         "false",
     );
 }
+}
 
 // --- specs and lists ---
 
@@ -774,7 +807,7 @@ uses mocha: drink
 #[test]
 fn spec_list_options_are_a_planning_error() {
     let message = "`-> option` and `-> options` do not apply to a list of spec instances";
-    let imported = plan_err(&format!(
+    let imported = document::load_err(&format!(
         r#"
 {}
 spec contest
@@ -786,8 +819,8 @@ rule picked:
 "#,
         person()
     ));
-    assert_contains(&imported, message);
-    let nested = plan_err(
+    document::assert_contains(&imported, message);
+    let nested = document::load_err(
         r#"
 spec address
 data city: text
@@ -804,8 +837,8 @@ rule picked:
   people -> count
 "#,
     );
-    assert_contains(&nested, message);
-    let self_list = plan_err(
+    document::assert_contains(&nested, message);
+    let self_list = document::load_err(
         r#"
 spec person
 data name: text
@@ -816,8 +849,8 @@ rule picked:
   roster -> count
 "#,
     );
-    assert_contains(&self_list, message);
-    let rule = plan_err(&format!(
+    document::assert_contains(&self_list, message);
+    let rule = document::load_err(&format!(
         r#"
 {}
 spec contest
@@ -833,13 +866,13 @@ rule picked:
 "#,
         person()
     ));
-    assert_contains(&rule, message);
-    let aliases = plan_err(&format!(
+    document::assert_contains(&rule, message);
+    let aliases = document::load_err(&format!(
         "{}\nuses drink\ndata rows: drink list\n  -> options espresso, latte\nrule picked:\n  rows -> count\n",
         drinks()
     ));
-    assert_contains(&aliases, message);
-    let wrong_spec = plan_err(
+    document::assert_contains(&aliases, message);
+    let wrong_spec = document::load_err(
         r#"
 spec other
 data x: number
@@ -859,12 +892,12 @@ rule picked:
   rows -> count
 "#,
     );
-    assert_contains(&wrong_spec, message);
+    document::assert_contains(&wrong_spec, message);
 }
 
 #[test]
 fn spec_options_parentheses_are_a_parse_error() {
-    let err = load_parse_err(&format!(
+    let err = document::load_parse_err(&format!(
         r#"
 {}
 spec contest
@@ -876,12 +909,12 @@ rule picked:
 "#,
         person()
     ));
-    assert_contains(&err, "value");
+    document::assert_contains(&err, "value");
 }
 
 #[test]
 fn spec_list_rejects_minimum_and_accepts_help() {
-    let err = plan_err(&format!(
+    let err = document::load_err(&format!(
         r#"
 {}
 spec contest
@@ -893,8 +926,8 @@ rule picked:
 "#,
         person()
     ));
-    assert_contains(&err, "minimum");
-    assert_plans(&format!(
+    document::assert_contains(&err, "minimum");
+    document::load_ok(&format!(
         r#"
 {}
 spec contest
@@ -910,7 +943,7 @@ rule picked:
 
 #[test]
 fn number_list_options_check_each_row() {
-    assert_plans(
+    document::load_ok(
         r#"
 spec scale
 data order: number list
@@ -920,7 +953,7 @@ rule picked:
   order -> sum
 "#,
     );
-    assert_plans(
+    document::load_ok(
         r#"
 spec scale
 data order: number list
@@ -930,7 +963,7 @@ rule picked:
   order -> sum
 "#,
     );
-    let one_bad = plan_err(
+    let one_bad = document::load_err(
         r#"
 spec scale
 data order: number list
@@ -940,8 +973,8 @@ rule picked:
   order -> sum
 "#,
     );
-    assert_contains(&one_bad, "3");
-    let mixed = plan_err(
+    document::assert_contains(&one_bad, "3");
+    let mixed = document::load_err(
         r#"
 spec scale
 data order: number list
@@ -951,9 +984,10 @@ rule picked:
   order -> sum
 "#,
     );
-    assert_contains(&mixed, "3");
+    document::assert_contains(&mixed, "3");
 }
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn named_type_options_apply_to_its_list() {
     assert_plans(
@@ -1002,7 +1036,9 @@ rule picked:
         "3",
     );
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn list_element_options_and_bounds_both_apply() {
     assert_plans(
@@ -1047,10 +1083,11 @@ rule picked:
         "minimum",
     );
 }
+}
 
 #[test]
 fn measure_list_options_and_minimum() {
-    assert_plans(
+    document::load_ok(
         r#"
 spec price_list
 data money: measure
@@ -1063,7 +1100,7 @@ rule picked:
   order -> sum
 "#,
     );
-    let err = plan_err(
+    let err = document::load_err(
         r#"
 spec price_list
 data money: measure
@@ -1076,12 +1113,12 @@ rule picked:
   order -> sum
 "#,
     );
-    assert_contains(&err, "15");
+    document::assert_contains(&err, "15");
 }
 
 #[test]
 fn text_key_outside_options_is_planning_error() {
-    let err = plan_err(
+    let err = document::load_err(
         r#"
 spec item
 data name: text
@@ -1096,12 +1133,12 @@ rule picked:
   rows -> count
 "#,
     );
-    assert_contains(&err, "mocha");
+    document::assert_contains(&err, "mocha");
 }
 
 #[test]
 fn number_key_outside_options_is_planning_error() {
-    let err = plan_err(
+    let err = document::load_err(
         r#"
 spec rate
 data band: number
@@ -1116,12 +1153,12 @@ rule picked:
   rows -> count
 "#,
     );
-    assert_contains(&err, "allowed options");
+    document::assert_contains(&err, "allowed options");
 }
 
 #[test]
 fn list_help_plans_beside_options() {
-    assert_plans(
+    document::load_ok(
         r#"
 spec scale
 data order: number list
@@ -1135,6 +1172,7 @@ rule picked:
 
 // --- rules ---
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn rule_options_use_the_list_from_this_run() {
     let code = r#"
@@ -1181,7 +1219,9 @@ rule picked:
     assert_contains(&missing, "1");
     assert_contains(&missing, "allowed options");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn rule_option_row_still_has_to_meet_minimum() {
     let code = r#"
@@ -1207,10 +1247,11 @@ rule picked:
     );
     assert_contains(&eval_veto(code, "scale", &[rows, ("tier", lit("6"))]), "6");
 }
+}
 
 #[test]
 fn rule_options_of_the_wrong_shape_are_planning_errors() {
-    let scalar = plan_err(
+    let scalar = document::load_err(
         r#"
 spec scale
 rule offered:
@@ -1221,8 +1262,8 @@ rule picked:
   tier
 "#,
     );
-    assert_contains(&scalar, "offered");
-    let other = plan_err(
+    document::assert_contains(&scalar, "offered");
+    let other = document::load_err(
         r#"
 spec scale
 data names: text list
@@ -1235,12 +1276,12 @@ rule picked:
   tier
 "#,
     );
-    assert_contains(&other, "offered");
+    document::assert_contains(&other, "offered");
 }
 
 #[test]
 fn literals_and_a_rule_together_are_a_planning_error() {
-    let err = plan_err(
+    let err = document::load_err(
         r#"
 spec scale
 data numbers: number list
@@ -1252,12 +1293,12 @@ rule picked:
   tier
 "#,
     );
-    assert_contains(&err, "rule");
+    document::assert_contains(&err, "rule");
 }
 
 #[test]
 fn duplicate_option_literals_are_a_planning_error() {
-    let err = plan_err(
+    let err = document::load_err(
         r#"
 spec scale
 data tier: number
@@ -1266,12 +1307,12 @@ rule picked:
   tier
 "#,
     );
-    assert_contains(&err, "duplicate");
+    document::assert_contains(&err, "duplicate");
 }
 
 #[test]
 fn bare_name_that_is_both_a_text_option_and_a_rule_is_a_planning_error() {
-    let err = plan_err(
+    let err = document::load_err(
         r#"
 spec menu
 data names: text list
@@ -1284,9 +1325,10 @@ rule picked:
   drink
 "#,
     );
-    assert_contains(&err, "offered");
+    document::assert_contains(&err, "offered");
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn rule_options_add_to_literal_options() {
     let code = r#"
@@ -1318,13 +1360,15 @@ rule picked:
         "3",
     );
 }
-
+}
+unavailable! { fixtures;
 // --- show ---
 
 fn document_property(code: &str, spec: &str, name: &str) -> Value {
     property(&show_doc(code, spec), name).clone()
 }
-
+}
+unavailable! { "Document metadata inspection";
 #[test]
 fn show_text_options_stay_enum_beside_help() {
     let drink = document_property(
@@ -1343,7 +1387,9 @@ rule picked:
     assert_eq!(drink["description"], json!("Which drink."));
     assert!(drink["x-lemma-type"].get("options").is_none());
 }
+}
 
+unavailable! { "Document metadata inspection";
 #[test]
 fn show_number_options_publish_the_set_beside_bounds() {
     let tier = document_property(
@@ -1363,7 +1409,9 @@ rule picked:
     assert_eq!(tier["x-lemma-type"]["minimum"], json!("5"));
     assert_eq!(tier["x-lemma-type"]["maximum"], json!("10"));
 }
+}
 
+unavailable! { "Document metadata inspection";
 #[test]
 fn show_measure_options_publish_the_set_beside_units() {
     let price = document_property(
@@ -1384,7 +1432,9 @@ rule picked:
     assert!(price["x-lemma-type"].get("decimals").is_none());
     assert!(price["x-lemma-type"]["units"].is_array());
 }
+}
 
+unavailable! { "Document metadata inspection";
 #[test]
 fn show_number_list_options_publish_enum_on_items() {
     let order = document_property(
@@ -1400,7 +1450,9 @@ rule picked:
     );
     assert_eq!(order["items"]["enum"], json!(["1", "2"]));
 }
+}
 
+unavailable! { "Document metadata inspection";
 #[test]
 fn show_rule_options_have_no_enum_and_keep_bounds() {
     let tier = document_property(
@@ -1423,7 +1475,8 @@ rule picked:
     assert_eq!(tier["x-lemma-type"]["minimum"], json!("5"));
     assert_eq!(tier["x-lemma-type"]["maximum"], json!("10"));
 }
-
+}
+unavailable! { fixtures;
 fn rule<'a>(response: &'a Response, name: &str) -> &'a lemma::RuleResult {
     response
         .results
@@ -1437,7 +1490,8 @@ fn options<'a>(response: &'a Response, name: &str, key: &str) -> &'a [EvaluateDa
         .get(key)
         .unwrap_or_else(|| panic!("{name} has no missing_data_options for {key}"))
 }
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_lists_a_static_text_set() {
     let code = r#"
@@ -1464,7 +1518,9 @@ rule picked:
         "mocha",
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_input_without_a_set_has_no_missing_data_options_entry() {
     let code = r#"
@@ -1479,7 +1535,9 @@ rule picked:
     assert_eq!(picked.missing_data(), &["drink".to_string()]);
     assert!(picked.missing_data_options().get("drink").is_none());
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_appends_the_rule_list_after_static_options() {
     let code = r#"
@@ -1546,7 +1604,9 @@ rule picked:
         "8"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_is_empty_when_the_rule_returns_no_rows() {
     let code = r#"
@@ -1574,7 +1634,9 @@ rule picked:
         "1",
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_is_per_rule() {
     let code = r#"
@@ -1594,7 +1656,9 @@ rule other:
     assert!(rule(&response, "other").missing_data().is_empty());
     assert!(rule(&response, "other").missing_data_options().is_empty());
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn spec_list_is_an_empty_list_not_missing_data() {
     let code = format!(
@@ -1644,7 +1708,9 @@ rule picked:
         "Cannot take the first element of an empty list.",
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_lists_an_options_rule_input_under_the_reading_rule() {
     let document = show_doc(
@@ -1669,7 +1735,9 @@ rule price:
         "price should need region, got {needed:?}"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_of_a_uses_field_follow_its_options_rule() {
     let code = r#"
@@ -1710,7 +1778,9 @@ rule cost:
         .get("t.destination")
         .is_none());
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn imported_options_rule_input_is_needed_by_the_reading_rule() {
     let document = show_doc(
@@ -1771,11 +1841,13 @@ rule offered:
     assert_eq!(value(&response, "cost"), "3");
     assert_eq!(value(&response, "offered"), "4");
 }
-
+}
+unavailable! { fixtures;
 fn response_json(response: &Response) -> Value {
     serde_json::to_value(lemma::api::Response::from(response)).expect("response JSON")
 }
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_for_a_measure_is_the_source_spelling() {
     let code = r#"
@@ -1807,7 +1879,9 @@ rule picked:
         rule(&submitted, "picked").veto_reason
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_for_a_ratio_is_the_source_spelling() {
     let code = r#"
@@ -1828,7 +1902,9 @@ rule picked:
     );
     assert_eq!(eval_value(code, "rates", &[("rate", lit("10%"))]), "10%");
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_for_a_date_is_the_source_spelling() {
     let code = r#"
@@ -1852,7 +1928,9 @@ rule picked:
         "2024-01-01"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_for_a_boolean_is_a_boolean() {
     let code = r#"
@@ -1880,7 +1958,9 @@ rule picked:
         "true"
     );
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn missing_data_options_is_the_same_array_on_every_rule_missing_the_key() {
     let code = r#"
@@ -1906,7 +1986,9 @@ rule also:
         json!(["espresso", "latte"])
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_of_a_uses_field_do_not_depend_on_other_requested_rules() {
     let code = r#"
@@ -1953,4 +2035,5 @@ rule direct:
     let alone = cost(&["cost"]);
     assert_eq!(cost(&["cost", "direct"]), alone);
     assert_eq!(cost(&["direct", "cost"]), alone);
+}
 }

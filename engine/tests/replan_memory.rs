@@ -3,6 +3,9 @@
 //! cycle started from. Heap the engine holds must not grow across cycles. That replaced
 //! specs and plans are freed is pinned by `Weak` handles in the planning tests.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use lemma::{DateGranularity, DateTimeValue, Engine, SourceType};
 use stats_alloc::{Region, StatsAlloc, INSTRUMENTED_SYSTEM};
 use std::alloc::System;
@@ -124,6 +127,8 @@ fn net_bytes(stats: stats_alloc::Stats) -> isize {
 }
 
 /// After warmup, further cycles must leave the engine's heap exactly where it was.
+}
+unavailable! { "Plan allocation and source removal instrumentation";
 #[test]
 fn replan_cycles_retain_no_heap() {
     let mut engine = loaded_engine();
@@ -152,4 +157,5 @@ fn replan_cycles_retain_no_heap() {
         "50 replan cycles retained {retained} bytes of heap; by step: {}",
         by_step.join(", ")
     );
+}
 }

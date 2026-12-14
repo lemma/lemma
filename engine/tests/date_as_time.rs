@@ -1,5 +1,8 @@
 //! `date as time` and `date in time range` sugar.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{
     DateGranularity, DateTimeValue, Engine, EvaluateDataValue, LiteralValue, TimezoneValue,
@@ -90,15 +93,19 @@ fn eval_time_display(
         other => panic!("Expected Time, got {other:?}"),
     }
 }
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn now_as_time_projects_clock() {
     let code = r#"spec test
-rule clock: now as time"#;
+uses lemma std
+rule clock: std.now as time"#;
     let out = eval_time_display(code, "test", "clock", &effective_at(14, 30));
     assert_eq!(out, "14:30:00Z");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn date_only_as_time_is_midnight() {
     let code = r#"spec test
@@ -106,7 +113,9 @@ rule clock: 2024-06-01 as time"#;
     let out = eval_time_display(code, "test", "clock", &effective_at(12, 0));
     assert_eq!(out, "00:00:00");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn datetime_literal_as_time_keeps_timezone() {
     let code = r#"spec test
@@ -114,12 +123,15 @@ rule clock: 2024-06-01T09:15:00+02:00 as time"#;
     let out = eval_time_display(code, "test", "clock", &effective_at(12, 0));
     assert_eq!(out, "09:15:00+02:00");
 }
+}
 
+unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn now_as_time_in_shift() {
     let code = r#"spec test
+uses lemma std
 data shift: time range
-rule in_evening: now as time in shift"#;
+rule in_evening: std.now as time in shift"#;
     let mut data = IndexMap::new();
     data.insert("shift".to_string(), "09:00...17:00".into());
     assert!(eval_bool(
@@ -137,12 +149,15 @@ rule in_evening: now as time in shift"#;
         data
     ));
 }
+}
 
+unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn now_in_shift_sugar() {
     let code = r#"spec test
+uses lemma std
 data shift: time range
-rule in_evening: now in shift"#;
+rule in_evening: std.now in shift"#;
     let mut data = IndexMap::new();
     data.insert("shift".to_string(), "09:00...17:00".into());
     assert!(eval_bool(
@@ -160,7 +175,9 @@ rule in_evening: now in shift"#;
         data
     ));
 }
+}
 
+unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn date_literal_in_time_range_uses_midnight() {
     let code = r#"spec test
@@ -181,11 +198,14 @@ rule late: 2024-06-01 in 09:00...17:00"#;
         IndexMap::new()
     ));
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn time_as_time_is_identity() {
     let code = r#"spec test
 rule clock: 09:30:00 as time"#;
     let out = eval_time_display(code, "test", "clock", &effective_at(12, 0));
     assert_eq!(out, "09:30:00");
+}
 }

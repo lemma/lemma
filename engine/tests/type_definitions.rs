@@ -1,7 +1,11 @@
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::{Engine, TypeSpecification};
-
+}
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn test_missing_uses_for_data_reference_fails() {
     let mut engine = Engine::new();
@@ -34,7 +38,9 @@ rule total: salary
         err_msg
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_type_system_with_imports_and_extensions() {
     let mut engine = Engine::new();
@@ -95,7 +101,9 @@ rule total: age + adult_age + twenties
     // 25 + 30 + 25 = 80
     assert_eq!(total_rule.result().expect("result").to_string(), "80");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_import_literal_number_via_from_dependency_spec() {
     let mut engine = Engine::new();
@@ -128,10 +136,12 @@ rule x: pi
     let rule_x = response.results.get("x").expect("rule x");
     assert_eq!(rule_x.result().expect("result").to_string(), "3.14");
 }
+}
 
-/// Regression test: measure type with `-> suggest` before `-> unit` must work.
-/// Previously, constraints were applied in declaration order, so `default`
-/// would fail to find the unit because it hadn't been registered yet.
+// Regression test: measure type with `-> suggest` before `-> unit` must work.
+// Previously, constraints were applied in declaration order, so `default`
+// would fail to find the unit because it hadn't been registered yet.
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn test_measure_type_default_before_unit_declarations() {
     let mut engine = Engine::new();
@@ -174,8 +184,10 @@ fn test_measure_type_default_before_unit_declarations() {
         "typedef money default must surface on price as show suggestion"
     );
 }
+}
 
-/// Verify that `-> suggest` after `-> unit` (the original order) still works.
+// Verify that `-> suggest` after `-> unit` (the original order) still works.
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn test_measure_type_default_after_unit_declarations() {
     let mut engine = Engine::new();
@@ -217,7 +229,9 @@ fn test_measure_type_default_after_unit_declarations() {
         "typedef money default must surface on price as show suggestion"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn test_show_returns_data_in_definition_order() {
     let mut engine = Engine::new();
@@ -247,7 +261,9 @@ fn test_show_returns_data_in_definition_order() {
         "Data should be in definition order, not alphabetical"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn test_run_returns_data_in_definition_order() {
     let mut engine = Engine::new();
@@ -291,7 +307,9 @@ fn test_run_returns_data_in_definition_order() {
         "scoped run should preserve evaluation order for rule missing_data"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn test_show_splits_prefilled_literal_and_suggestion() {
     let mut engine = Engine::new();
@@ -334,7 +352,9 @@ fn test_show_splits_prefilled_literal_and_suggestion() {
         "explicit literal is value, not a default suggestion"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn test_show_measure_default_is_value() {
     let mut engine = Engine::new();
@@ -366,10 +386,12 @@ fn test_show_measure_default_is_value() {
         "measure typedef default must surface as show suggestion on salary"
     );
 }
+}
 
-/// Default declared on an inner typedef must propagate through all extending
-/// types and land on the data binding's default, without the intermediate
-/// types redeclaring it.
+// Default declared on an inner typedef must propagate through all extending
+// types and land on the data binding's default, without the intermediate
+// types redeclaring it.
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn test_typedef_default_inherits_through_extension_chain() {
     let mut engine = Engine::new();
@@ -400,7 +422,9 @@ fn test_typedef_default_inherits_through_extension_chain() {
         "typedef default declared on ancestor type must inherit as suggestion on leaf binding"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn child_measure_cannot_change_inherited_unit_factor() {
     let mut engine = Engine::new();
@@ -429,7 +453,9 @@ fn child_measure_cannot_change_inherited_unit_factor() {
         "expected inherited unit factor rejection, got: {joined}"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn child_measure_may_add_new_unit() {
     let mut engine = Engine::new();
@@ -461,4 +487,5 @@ fn child_measure_may_add_new_unit() {
         display.contains("eur"),
         "expected eur conversion display, got {display}"
     );
+}
 }

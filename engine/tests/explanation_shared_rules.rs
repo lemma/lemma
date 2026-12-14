@@ -1,36 +1,28 @@
 //! Shared-rule explanation graph: linear size, stack-safe format/serialize.
 
-use indexmap::IndexMap;
-use lemma::{
-    format_explanation, DateTimeValue, Engine, EvaluateDataValue, ExplainedRuleId, SourceType,
-};
+use lemma_engine::{data, Engine, ExplanationGraph, Outcome};
 use std::fmt::Write;
-
-fn now() -> DateTimeValue {
-    DateTimeValue::now()
-}
 
 fn load(code: &str) -> Engine {
     let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, code.to_string())])
-        .unwrap_or_else(|errs| panic!("load failed: {errs:?}"));
+    engine.load(code).expect("load");
     engine
 }
 
-fn evaluate_explain(engine: &Engine, spec: &str, tip: &str) -> lemma::Response {
-    let mut data = IndexMap::new();
-    data.insert("x".to_string(), EvaluateDataValue::Literal("1".into()));
+fn evaluate_explain(engine: &Engine, spec: &str, tip: &str) -> Outcome {
     engine
-        .evaluate(
-            None,
-            spec,
-            Some(&now()),
-            data,
-            Some(&[tip.to_string()]),
-            true,
-        )
-        .unwrap_or_else(|e| panic!("run failed: {e:?}"))
+        .evaluate(spec, "2026", data! {"x": 1})
+        .expect("evaluate")[tip]
+        .clone()
+}
+
+// The chain fixtures have one data member x and rules r1 through rN.
+fn chain_rules(graph: &ExplanationGraph) -> Vec<&str> {
+    graph
+        .iter()
+        .filter_map(|step| step.member.as_deref())
+        .filter(|name| name.starts_with('r'))
+        .collect()
 }
 
 #[test]
@@ -41,28 +33,18 @@ fn diamond_chain_explanation_is_linear() {
     }
     let engine = load(&code);
     let response = evaluate_explain(&engine, "diamond", "r40");
-    let explanation = response
-        .results
-        .get("r40")
-        .expect("r40")
-        .explanation
-        .as_ref()
-        .expect("explanation");
+    let graph = response.explain();
     assert_eq!(
-        explanation.rules.len(),
-        39,
-        "r1..r39 once each in the rules table (r40 is the root)"
+        chain_rules(graph),
+        (1..=40).map(|i| format!("r{i}")).collect::<Vec<_>>()
     );
-    let text = format_explanation(explanation);
+    let text = graph.to_string();
     let lines = text.lines().count();
     assert!(
         lines < 200,
         "ASCII must stay linear in 40 rules, got {lines} lines:\n{text}"
     );
-    assert!(
-        text.contains("(see above)"),
-        "diamond reuse must print see above:\n{text}"
-    );
+    assert_eq!(text.matches("(see above)").count(), 39);
 }
 
 #[test]
@@ -76,103 +58,56 @@ rule b: a + a
 "#,
     );
     let response = evaluate_explain(&engine, "s", "b");
-    let explanation = response
-        .results
-        .get("b")
-        .expect("b")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    assert_eq!(explanation.rules.len(), 1);
-    assert_eq!(explanation.rules[0].id, ExplainedRuleId(0));
-    let text = format_explanation(explanation);
+    let graph = response.explain();
+    let members: Vec<_> = graph
+        .iter()
+        .filter_map(|step| step.member.as_deref())
+        .collect();
+    assert_eq!(members, ["x", "a", "b"]);
+    let text = graph.to_string();
     assert_eq!(
         text.matches("a:").count(),
         2,
         "a appears twice (expand + see above):\n{text}"
     );
-    assert!(
-        text.contains("(see above)"),
-        "second use must say see above:\n{text}"
-    );
+    assert_eq!(text.matches("a: 2 (see above)").count(), 1);
 }
 
 #[test]
 fn self_list_double_read_is_linear_not_exponential() {
     const DEPTH: usize = 12;
-    let engine = load(
-        r#"
+    let mut engine = Engine::with_limits(lemma_engine::Limits {
+        rows: DEPTH,
+        steps: 5000,
+    });
+    engine
+        .load(
+            r#"
 spec part
 data quantity: number
 data components: part list
 rule unit_cost:
   1 + (components -> sum unit_cost) + (components -> max unit_cost)
 "#,
-    );
-    fn nest(depth: usize) -> EvaluateDataValue {
-        if depth == 0 {
-            return EvaluateDataValue::Map(
-                [(
-                    "quantity".to_string(),
-                    EvaluateDataValue::Literal("1".into()),
-                )]
-                .into_iter()
-                .collect(),
-            );
-        }
-        EvaluateDataValue::Map(
-            [
-                (
-                    "quantity".to_string(),
-                    EvaluateDataValue::Literal("1".into()),
-                ),
-                (
-                    "components".to_string(),
-                    EvaluateDataValue::List(vec![nest(depth - 1)]),
-                ),
-            ]
-            .into_iter()
-            .collect(),
         )
+        .expect("load recursive part");
+    let mut data = data! {"quantity": 1};
+    for _ in 0..DEPTH {
+        data = data! {"quantity": 1, "components": vec![data]};
     }
-    let mut data = IndexMap::new();
-    data.insert(
-        "quantity".to_string(),
-        EvaluateDataValue::Literal("1".into()),
-    );
-    data.insert(
-        "components".to_string(),
-        EvaluateDataValue::List(vec![nest(DEPTH - 1)]),
-    );
-    let response = engine
-        .evaluate(
-            None,
-            "part",
-            Some(&now()),
-            data,
-            Some(&["unit_cost".to_string()]),
-            true,
-        )
-        .unwrap_or_else(|e| panic!("run failed: {e:?}"));
-    let explanation = response
-        .results
-        .get("unit_cost")
-        .expect("unit_cost")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    assert_eq!(
-        explanation.rules.len(),
-        DEPTH,
-        "one rules entry per row unit_cost (depth {DEPTH}), got {}",
-        explanation.rules.len()
-    );
-    let text = format_explanation(explanation);
+    let response = engine.evaluate("part", "2026", data).expect("evaluate");
+    let graph = response["unit_cost"].explain();
+    let rows = graph
+        .iter()
+        .filter(|step| step.member.as_deref() == Some("unit_cost") && !step.instance.is_empty())
+        .count();
+    assert_eq!(rows, DEPTH, "one unit_cost per row");
+    let text = graph.to_string();
     assert!(
-        text.contains("(see above)"),
+        text.matches("(see above)").count() >= DEPTH,
         "sum+max of same child must reuse:\n{text}"
     );
-    let json = serde_json::to_string(explanation).expect("serialize");
+    let json = serde_json::to_string(graph).expect("serialize");
     assert!(
         json.len() < 200_000,
         "JSON must stay linear, len={}",
@@ -188,27 +123,25 @@ fn ten_thousand_rule_chain_explains_on_small_stack() {
     for i in 2..=N {
         writeln!(code, "rule r{i}: r{} + 1", i - 1).unwrap();
     }
-    let engine = load(&code);
+    // A chain with N additions and N name reads exceeds the default step budget.
+    let mut engine = Engine::with_limits(lemma_engine::Limits {
+        rows: 0,
+        steps: 4 * N,
+    });
+    engine.load(&code).expect("load deep chain");
     let tip = format!("r{N}");
     let handle = std::thread::Builder::new()
         .stack_size(1024 * 1024)
         .spawn(move || {
             let response = evaluate_explain(&engine, "deep", &tip);
-            let explanation = response
-                .results
-                .get(&tip)
-                .expect("tip")
-                .explanation
-                .as_ref()
-                .expect("explanation")
-                .clone();
-            let text = format_explanation(&explanation);
-            let json = serde_json::to_string(&explanation).expect("json");
-            (text.len(), json.len(), explanation.rules.len())
+            let graph = response.explain();
+            let text = graph.to_string();
+            let json = serde_json::to_string(graph).expect("json");
+            (text.len(), json.len(), chain_rules(graph).len())
         })
         .expect("spawn");
     let (text_len, json_len, rules_len) = handle.join().expect("join");
-    assert_eq!(rules_len, N - 1);
+    assert_eq!(rules_len, N);
     assert!(text_len > 0 && json_len > 0);
 }
 
@@ -225,14 +158,7 @@ rule b: a + a
     let mut first = None;
     for _ in 0..20 {
         let response = evaluate_explain(&engine, "s", "b");
-        let explanation = response
-            .results
-            .get("b")
-            .expect("b")
-            .explanation
-            .as_ref()
-            .expect("explanation");
-        let json = serde_json::to_string(explanation).expect("json");
+        let json = serde_json::to_string(response.explain()).expect("json");
         match &first {
             None => first = Some(json),
             Some(prev) => assert_eq!(&json, prev, "explanation JSON must be byte-identical"),
@@ -251,29 +177,18 @@ rule b: a + 1
 "#,
     );
     let response = evaluate_explain(&engine, "s", "b");
-    let explanation = response
-        .results
-        .get("b")
-        .expect("b")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let json = serde_json::to_value(explanation).expect("json");
-    assert_eq!(json["type"], "rule");
-    assert!(json["rules"].is_array());
-    let children = json["children"].as_array().expect("children");
-    let has_rule_ref = children.iter().any(|child| {
-        child["type"] == "rule_ref"
-            || child
-                .get("operands")
-                .and_then(|o| o.as_array())
-                .is_some_and(|ops| ops.iter().any(|op| op["type"] == "rule_ref"))
-    });
-    assert!(has_rule_ref, "expected rule_ref in children: {json}");
-    let nested = serde_json::to_string(&json["children"]).unwrap()
-        + &serde_json::to_string(&json["rules"]).unwrap();
-    assert!(
-        !nested.contains("\"type\":\"rule\""),
-        "nested type:rule must not appear under children/rules: {json}"
-    );
+    let json = serde_json::to_value(response.explain()).expect("json");
+    let steps = json["steps"].as_array().expect("steps");
+    assert_eq!(steps.last().unwrap()["member"], "b");
+    for (index, step) in steps.iter().enumerate() {
+        for child in step["reads"].as_array().expect("references") {
+            assert!(child.as_u64().expect("numeric reference") < index as u64);
+        }
+    }
+    let reference = steps
+        .iter()
+        .find(|step| step["expression"] == "a" && step["member"].is_null())
+        .expect("a reference");
+    let id = reference["reads"][0].as_u64().expect("a index");
+    assert_eq!(steps[id as usize]["member"], "a");
 }

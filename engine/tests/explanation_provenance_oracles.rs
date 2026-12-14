@@ -1,271 +1,173 @@
-//! Explain value parity and folded cross-rule product embeds.
+//! Exact outcomes and dependency edges must agree before and after explanation.
 
-#[path = "support/explanation_json_walk.rs"]
-mod explanation_support;
+#[path = "support/explain.rs"]
+mod explain;
 
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, EvaluateDataValue};
+use explain::evaluate;
+use lemma_engine::{data, Engine, Explanation, Requirement};
 
-fn load(code: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("spec must load");
-    engine
-}
-
-fn run(
-    engine: &Engine,
-    spec: &str,
-    data: IndexMap<String, EvaluateDataValue>,
-    rules: Option<&[String]>,
-    explain: bool,
-) -> lemma::Response {
-    let now = DateTimeValue::now();
-    engine
-        .evaluate(None, spec, Some(&now), data, rules, explain)
-        .expect("evaluation must succeed")
-}
-
-fn explanation_tree_rule_nodes(value: &serde_json::Value) -> Vec<&serde_json::Value> {
-    explanation_support::json_explained_rules(value)
-}
-
-/// Same spec/data/rules: response-rule values identical for explain true vs false;
-/// explanation absent when false, present when true.
 #[test]
 fn explain_true_false_response_rule_value_parity() {
-    let engine = load(
-        r#"
+    let mut engine = Engine::new();
+    engine
+        .load(
+            r#"
 spec parity_oracle
 data price: 100
 data qty: 3
 rule line: price * qty
 rule total: line
 "#,
-    );
-    let data = IndexMap::from([("price".into(), "100".into()), ("qty".into(), "3".into())]);
-    let rules = ["total".to_string()];
-
-    let without = run(&engine, "parity_oracle", data.clone(), Some(&rules), false);
-    let with = run(&engine, "parity_oracle", data, Some(&rules), true);
-
-    assert_eq!(without.results.len(), with.results.len());
-    for (name, left) in &without.results {
-        let right = with
-            .results
-            .get(name)
-            .unwrap_or_else(|| panic!("rule '{name}' missing from explain:true response"));
-        assert_eq!(left.vetoed, right.vetoed, "vetoed mismatch for {name}");
-        assert_eq!(left.result(), right.result(), "display mismatch for {name}");
-        assert_eq!(left.rule.name, right.rule.name);
-        assert!(
-            left.explanation.is_none(),
-            "explain:false must not attach explanation for {name}"
+        )
+        .unwrap();
+    let plan = engine.plan("parity_oracle", "2026").unwrap();
+    let run = || plan.evaluate(data! {"price":100,"qty":3}).unwrap();
+    let without = run();
+    let with = run();
+    assert_eq!(without.iter().len(), with.iter().len());
+    for ((name, left), (other, right)) in without.iter().zip(with.iter()) {
+        assert_eq!(name, other);
+        let graph = right.explain();
+        assert_eq!(graph.root().unwrap().member.as_deref(), Some(name));
+        assert_eq!(left.format(), right.format());
+        assert_eq!(left.format(), graph.root().unwrap().format());
+        assert_eq!(
+            serde_json::to_value(left.value()).unwrap(),
+            serde_json::to_value(right.value()).unwrap()
         );
-        assert!(
-            right.explanation.is_some(),
-            "explain:true must attach explanation for {name}"
-        );
+        assert!(left.violations().is_empty());
+        assert!(right.violations().is_empty());
     }
+    assert_eq!(with["total"], 300);
 }
 
-/// Folded `sqrt_two * sqrt_two` still explains with two `sqrt_two` rule references.
 #[test]
 fn folded_sqrt_product_explanation_embeds_both_sqrt_two_rules() {
-    let engine = load(
+    let product = evaluate(
         r#"
 spec fold_embed_oracle
 rule sqrt_two: sqrt 2
 rule sqrt_product: sqrt_two * sqrt_two
 "#,
-    );
-    let rules = ["sqrt_product".to_string()];
-
-    let values_only = run(
-        &engine,
         "fold_embed_oracle",
-        IndexMap::new(),
-        Some(&rules),
-        false,
+        "sqrt_product",
+        data! {},
+        "2026",
     );
-    let product_value = values_only
-        .results
-        .get("sqrt_product")
-        .expect("sqrt_product in response");
-    assert!(!product_value.vetoed);
+    let before = product.format();
+    let graph = product.explain();
+    let root = graph.root().unwrap();
+    assert_eq!(root.format(), before);
+    assert_eq!(root.op, "mul");
+    assert_eq!(root.reads.len(), 2);
+    let json = serde_json::to_value(graph).unwrap();
+    let steps = json["steps"].as_array().unwrap();
     assert_eq!(
-        product_value.result(),
-        Some("2"),
-        "folded product value must be 2, got {:?}",
-        product_value.result()
+        steps.iter().filter(|s| s["member"] == "sqrt_two").count(),
+        1
     );
-
-    let response = run(
-        &engine,
-        "fold_embed_oracle",
-        IndexMap::new(),
-        Some(&rules),
-        true,
-    );
-
-    assert_eq!(response.results.len(), 1);
-    let product = response
-        .results
-        .get("sqrt_product")
-        .expect("sqrt_product in response");
-    assert_eq!(product.result(), product_value.result());
-    assert_eq!(product.vetoed, product_value.vetoed);
-
-    let explanation = product
-        .explanation
-        .as_ref()
-        .expect("sqrt_product explanation");
-    let json = serde_json::to_value(explanation).expect("serialize explanation");
-    let sqrt_two_refs: Vec<_> = json["children"]
-        .as_array()
-        .expect("children")
-        .iter()
-        .flat_map(|child| {
-            child["operands"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|op| {
-                    op.get("type").and_then(|t| t.as_str()) == Some("rule_ref")
-                        && op.get("name").and_then(|r| r.as_str()) == Some("sqrt_two")
-                })
-        })
-        .collect();
-    assert_eq!(
-        sqrt_two_refs.len(),
-        2,
-        "expected two sqrt_two rule_ref operands in explanation, got {json}"
-    );
-    assert_eq!(
-        explanation_tree_rule_nodes(&json)
-            .iter()
-            .filter(|node| node.get("name").and_then(|r| r.as_str()) == Some("sqrt_two"))
-            .count(),
-        1,
-        "shared rules table narrates sqrt_two once, got {json}"
-    );
-    for embed in &sqrt_two_refs {
-        let result = embed
-            .get("result")
-            .and_then(|r| r.as_str())
-            .expect("rule reference result string");
-        assert!(
-            !result.is_empty(),
-            "sqrt_two embed must carry a result, got {embed}"
-        );
+    for &read in &root.reads {
+        let reference = &steps[read];
+        assert_eq!(reference["expression"], "sqrt_two");
+        assert!(!reference["formatted"].as_str().unwrap().is_empty());
+        let &[target] = graph[read].reads.as_slice() else {
+            panic!("expected a single rule reference")
+        };
+        assert_eq!(steps[target]["member"], "sqrt_two");
     }
+    assert_eq!(before, Some("2"));
+    assert_eq!(product, 2);
 }
 
-/// Statically true unless wins: explanation body/result match the winner;
-/// winning condition is narrated as a held cause.
+fn assert_choice<'a>(
+    graph: &'a [Explanation],
+    choice: &Explanation,
+    guard: &str,
+    held: &str,
+    winner: &str,
+) -> &'a Explanation {
+    assert_eq!(choice.op, "choose");
+    let &[condition, selected] = choice.reads.as_slice() else {
+        panic!("choice must read one guard and one winner")
+    };
+    assert_eq!(graph[condition].expression, guard);
+    assert_eq!(graph[condition].format(), Some(held));
+    assert_eq!(graph[selected].expression, winner);
+    assert_eq!(graph[selected].format(), choice.format());
+    &graph[selected]
+}
+
 #[test]
 fn static_true_unless_winner_explains_winner_not_default() {
-    let engine = load(
+    let out = evaluate(
         r#"
 spec static_true_unless_oracle
 rule out: 1 unless true then 2
 "#,
-    );
-    let rules = ["out".to_string()];
-    let response = run(
-        &engine,
         "static_true_unless_oracle",
-        IndexMap::new(),
-        Some(&rules),
-        true,
+        "out",
+        data! {},
+        "2026",
     );
-    let out = response.results.get("out").expect("out in response");
-    assert!(!out.vetoed);
-    assert_eq!(out.result(), Some("2"));
-
-    let explanation = out.explanation.as_ref().expect("out explanation");
-    assert_eq!(explanation.body, "2");
-    assert_eq!(explanation.causes.len(), 1);
-    assert_eq!(explanation.causes[0].condition, "true");
-    assert_eq!(explanation.causes[0].value, "true");
+    assert_eq!(out, 2);
+    let graph = out.explain();
+    assert_choice(graph, graph.root().unwrap(), "true", "true", "2");
+    assert_eq!(graph.body(), "2");
 }
 
-/// Statically false unless: default body, falsified arm narrated as a cause.
 #[test]
 fn static_false_unless_explains_default_without_false_winner() {
-    let engine = load(
+    let out = evaluate(
         r#"
 spec static_false_unless_oracle
 rule out: 1 unless false then 2
 "#,
-    );
-    let rules = ["out".to_string()];
-    let response = run(
-        &engine,
         "static_false_unless_oracle",
-        IndexMap::new(),
-        Some(&rules),
-        true,
+        "out",
+        data! {},
+        "2026",
     );
-    let out = response.results.get("out").expect("out in response");
-    assert!(!out.vetoed);
-    assert_eq!(out.result(), Some("1"));
-
-    let explanation = out.explanation.as_ref().expect("out explanation");
-    assert_eq!(explanation.body, "1");
-    assert_eq!(explanation.causes.len(), 1);
-    assert_eq!(explanation.causes[0].condition, "false");
-    assert_eq!(explanation.causes[0].value, "false");
+    assert_eq!(out, 1);
+    let graph = out.explain();
+    assert_choice(graph, graph.root().unwrap(), "false", "false", "1");
+    assert_eq!(graph.body(), "1");
 }
 
-/// A → B → C: outermost explanation embeds B, which embeds A (multi-hop).
 #[test]
 fn multi_hop_rule_ref_embeds_nest() {
-    let engine = load(
+    let c = evaluate(
         r#"
 spec multi_hop_oracle
 rule a: 10
 rule b: a
 rule c: b
 "#,
-    );
-    let rules = ["c".to_string()];
-    let response = run(
-        &engine,
         "multi_hop_oracle",
-        IndexMap::new(),
-        Some(&rules),
-        true,
+        "c",
+        data! {},
+        "2026",
     );
-    let c = response.results.get("c").expect("c in response");
-    assert_eq!(c.result(), Some("10"));
-    let explanation = c.explanation.as_ref().expect("c explanation");
-    let json = serde_json::to_value(explanation).expect("serialize");
-    let rule_nodes = explanation_tree_rule_nodes(&json);
-    let b_embeds: Vec<_> = rule_nodes
-        .iter()
-        .filter(|node| node.get("name").and_then(|r| r.as_str()) == Some("b"))
-        .collect();
-    assert_eq!(b_embeds.len(), 1, "c must embed b once, got {json}");
-    let b_children = b_embeds[0]
-        .get("children")
-        .and_then(|c| c.as_array())
-        .expect("b embed children");
-    let a_in_b = b_children.iter().any(|child| {
-        child.get("type").and_then(|t| t.as_str()) == Some("rule_ref")
-            && child.get("name").and_then(|r| r.as_str()) == Some("a")
-    });
-    assert!(
-        a_in_b,
-        "b embed must nest an a rule_ref child, got {b_embeds:?}"
-    );
+    assert_eq!(c, 10);
+    let graph = c.explain();
+    let json = serde_json::to_value(graph).unwrap();
+    let steps = json["steps"].as_array().unwrap();
+    assert_eq!(steps.iter().filter(|s| s["member"] == "b").count(), 1);
+    let mut node = graph.root().unwrap();
+    for (name, target) in [("c", "b"), ("b", "a")] {
+        assert_eq!(node.member.as_deref(), Some(name));
+        assert_eq!(node.expression, target);
+        let &[read] = node.reads.as_slice() else {
+            panic!("expected one rule link")
+        };
+        node = &graph[read];
+        assert_eq!(node.member.as_deref(), Some(target));
+    }
+    assert_eq!(node.format(), Some("10"));
 }
 
-/// Nested unless via rule reference: outer arm taken; body/result is the inner winner.
 #[test]
 fn nested_piecewise_outer_taken_explains_inner_winner() {
-    let engine = load(
+    let out = evaluate(
         r#"
 spec nested_piecewise_oracle
 data outer: true
@@ -273,89 +175,59 @@ data inner: true
 rule inner_choice: 2 unless inner then 3
 rule out: 1 unless outer then inner_choice
 "#,
+        "nested_piecewise_oracle",
+        "out",
+        data! {"outer":true,"inner":true},
+        "2026",
     );
-    let rules = ["out".to_string()];
-    let data = IndexMap::from([
-        ("outer".into(), "true".into()),
-        ("inner".into(), "true".into()),
-    ]);
-    let response = run(&engine, "nested_piecewise_oracle", data, Some(&rules), true);
-    let out = response.results.get("out").expect("out in response");
-    assert!(!out.vetoed);
-    assert_eq!(out.result(), Some("3"));
-    let explanation = out.explanation.as_ref().expect("out explanation");
-    let json = serde_json::to_value(explanation).expect("serialize");
-    assert_eq!(json["result"].as_str(), Some("3"));
-    let causes = json["causes"].as_array().expect("outer causes");
+    assert_eq!(out, 3);
+    let graph = out.explain();
+    let root = graph.root().unwrap();
+    let reference = assert_choice(graph, root, "outer", "true", "inner_choice");
+    assert_eq!(serde_json::to_value(root).unwrap()["formatted"], "3");
     assert_eq!(
-        causes.len(),
-        1,
-        "outer taken arm is the sole cause, got {json}"
+        graph
+            .iter()
+            .filter(|s| s.member.as_deref() == Some("inner_choice"))
+            .count(),
+        1
     );
-    assert_eq!(causes[0]["value"].as_str(), Some("true"));
-    let rule_nodes = explanation_tree_rule_nodes(&json);
-    let inner_embeds: Vec<_> = rule_nodes
-        .iter()
-        .filter(|node| node.get("name").and_then(|r| r.as_str()) == Some("inner_choice"))
-        .collect();
-    assert_eq!(
-        inner_embeds.len(),
-        1,
-        "outer winner must embed inner_choice, got {json}"
-    );
+    let &[read] = reference.reads.as_slice() else {
+        panic!("expected inner choice")
+    };
+    assert_eq!(graph[read].member.as_deref(), Some("inner_choice"));
+    assert_choice(graph, &graph[read], "inner", "true", "3");
 }
 
-/// Vetoed source into unit conversion: veto text on result; children follow the walk
-/// (data), not a synthetic veto node.
 #[test]
 fn vetoed_unit_conversion_explains_with_veto_result() {
-    let engine = load(
+    let as_kg = evaluate(
         r#"
 spec veto_conversion_oracle
 data mass: measure -> unit kg: 1
 data zero: 0
 rule as_kg: (1 / zero) as kg
 "#,
-    );
-    let rules = ["as_kg".to_string()];
-    let response = run(
-        &engine,
         "veto_conversion_oracle",
-        IndexMap::new(),
-        Some(&rules),
-        true,
+        "as_kg",
+        data! {},
+        "2026",
     );
-    let as_kg = response.results.get("as_kg").expect("as_kg in response");
-    assert!(
-        as_kg.vetoed,
-        "1/0 as kg must veto, got display={:?}",
-        as_kg.result()
-    );
-    let explanation = as_kg.explanation.as_ref().expect("as_kg explanation");
-    let json = serde_json::to_value(explanation).expect("serialize");
+    assert!(as_kg.value().is_none());
+    let graph = as_kg.explain();
+    let root = graph.root().unwrap();
+    let [cause] = root.violations() else {
+        panic!("expected division by zero")
+    };
+    assert_eq!(cause.requirement, Requirement::DivisorNotZero);
+    let json = serde_json::to_value(graph).unwrap();
+    assert!(json["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["member"] == "zero" && s["formatted"] == "0"));
     assert_eq!(
-        json["result"].as_str(),
-        Some("Division by zero is not allowed."),
-        "veto text on display, got {json}"
+        graph.to_string().lines().next(),
+        Some("as_kg: Division by zero is not allowed.")
     );
-    assert!(
-        explanation_tree_has_type(&json, "data"),
-        "walk children preserved (data for zero), got {json}"
-    );
-}
-
-fn explanation_tree_has_type(value: &serde_json::Value, type_name: &str) -> bool {
-    match value {
-        serde_json::Value::Object(obj) => {
-            if obj.get("type").and_then(|t| t.as_str()) == Some(type_name) {
-                return true;
-            }
-            obj.values()
-                .any(|v| explanation_tree_has_type(v, type_name))
-        }
-        serde_json::Value::Array(arr) => {
-            arr.iter().any(|v| explanation_tree_has_type(v, type_name))
-        }
-        _ => false,
-    }
 }

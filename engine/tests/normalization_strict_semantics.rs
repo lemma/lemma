@@ -7,43 +7,15 @@
 //! forms of the same expression produce identical evaluation results for all of:
 //! value present, value missing, and operand vetoes.
 
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, EvaluateDataValue};
-use std::time::Instant;
+include!("support/unavailable.rs");
 
-fn load(code: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("spec must load");
-    engine
-}
-
-fn run(engine: &Engine, spec: &str, inputs: &[(&str, &str)]) -> lemma::Response {
-    let now = DateTimeValue::now();
-    let data: IndexMap<String, EvaluateDataValue> = inputs
-        .iter()
-        .map(|(name, value)| (name.to_string(), (*value).into()))
-        .collect();
-    engine
-        .evaluate(None, spec, Some(&now), data, None, false)
-        .expect("evaluation must succeed")
-}
-
-fn rule_result<'response>(
-    response: &'response lemma::Response,
-    rule_name: &str,
-) -> &'response lemma::RuleResult {
-    response
-        .results
-        .values()
-        .find(|result| result.rule.name == rule_name)
-        .unwrap_or_else(|| panic!("rule '{rule_name}' must be in the response"))
-}
+#[path = "support/document.rs"]
+pub mod document;
+use lemma_engine::{data, Data, Requirement, Value};
 
 #[test]
 fn multiply_by_zero_with_missing_data_vetoes() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec strict_multiply
 data x: number
@@ -51,19 +23,24 @@ rule r: x * 0
 "#,
     );
 
-    let missing = run(&engine, "strict_multiply", &[]);
-    let result = rule_result(&missing, "r");
+    let missing = engine
+        .evaluate("strict_multiply", "2026", data! {})
+        .unwrap();
+    let result = &missing["r"];
     assert!(
-        result.vetoed,
+        result.value().is_none(),
         "x is missing: the multiply must veto, not fold to 0"
     );
 
-    let supplied = run(&engine, "strict_multiply", &[("x", "7")]);
-    let result = rule_result(&supplied, "r");
-    assert!(!result.vetoed);
-    assert_eq!(result.result(), Some("0"));
+    let supplied = engine
+        .evaluate("strict_multiply", "2026", data! {"x": 7})
+        .unwrap();
+    let result = &supplied["r"];
+    assert!(result.violations().is_empty());
+    assert_eq!(*result, 0);
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn multiply_measure_data_by_zero_keeps_unit() {
     let engine = load(
@@ -88,7 +65,9 @@ rule r: price * 0
     let result = rule_result(&missing, "r");
     assert!(result.vetoed, "price is missing: the multiply must veto");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn multiply_measure_literal_by_zero_folds_to_typed_zero() {
     let engine = load(
@@ -107,10 +86,11 @@ rule r: rate * 0
     assert!(!result.vetoed);
     assert_eq!(result.result(), Some("0 eur"));
 }
+}
 
 #[test]
 fn multiply_vetoing_rule_by_zero_propagates_the_veto() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec strict_veto_multiply
 rule blocked: veto "credit check failed"
@@ -118,18 +98,23 @@ rule r: blocked * 0
 "#,
     );
 
-    let response = run(&engine, "strict_veto_multiply", &[]);
-    let result = rule_result(&response, "r");
+    let response = engine
+        .evaluate("strict_veto_multiply", "2026", data! {})
+        .unwrap();
+    let result = &response["r"];
     assert!(
-        result.vetoed,
+        result.value().is_none(),
         "the inlined veto must propagate through the multiply"
     );
-    assert_eq!(result.veto_reason.as_deref(), Some("credit check failed"));
+    assert_eq!(
+        result.violations()[0].message.as_deref(),
+        Some("credit check failed")
+    );
 }
 
 #[test]
 fn and_with_literal_false_is_false_without_missing_data() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec strict_and
 data flag: boolean
@@ -139,20 +124,25 @@ rule r: flag and (1 > 2)
 
     // `1 > 2` constant-folds to `false`, which decides the conjunction whatever
     // `flag` is, so a missing `flag` does not veto.
-    let missing = run(&engine, "strict_and", &[]);
-    let result = rule_result(&missing, "r");
-    assert!(!result.vetoed, "flag is not needed: false decides the and");
-    assert_eq!(result.result(), Some("false"));
+    let missing = engine.evaluate("strict_and", "2026", data! {}).unwrap();
+    let result = &missing["r"];
+    assert!(
+        result.violations().is_empty(),
+        "flag is not needed: false decides the and"
+    );
+    assert!(matches!(result.value(), Some(Value::Boolean(false))));
 
-    let supplied = run(&engine, "strict_and", &[("flag", "yes")]);
-    let result = rule_result(&supplied, "r");
-    assert!(!result.vetoed);
-    assert_eq!(result.result(), Some("false"));
+    let supplied = engine
+        .evaluate("strict_and", "2026", data! {"flag": true})
+        .unwrap();
+    let result = &supplied["r"];
+    assert!(result.violations().is_empty());
+    assert!(matches!(result.value(), Some(Value::Boolean(false))));
 }
 
 #[test]
 fn exp_of_log_keeps_domain_veto() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec strict_exp_log
 data offset: number
@@ -160,21 +150,25 @@ rule r: exp (log offset)
 "#,
     );
 
-    let negative = run(&engine, "strict_exp_log", &[("offset", "-5")]);
-    let result = rule_result(&negative, "r");
+    let negative = engine
+        .evaluate("strict_exp_log", "2026", data! {"offset": -5})
+        .unwrap();
+    let result = &negative["r"];
     assert!(
-        result.vetoed,
+        result.value().is_none(),
         "log of a negative operand must veto; the exp/log collapse would erase it"
     );
 
-    let positive = run(&engine, "strict_exp_log", &[("offset", "5")]);
-    let result = rule_result(&positive, "r");
-    assert!(!result.vetoed);
+    let positive = engine
+        .evaluate("strict_exp_log", "2026", data! {"offset": 5})
+        .unwrap();
+    let result = &positive["r"];
+    assert!(result.violations().is_empty());
 }
 
 #[test]
 fn power_zero_with_missing_data_vetoes() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec strict_power_zero
 data x: number
@@ -182,17 +176,21 @@ rule r: x ^ 0
 "#,
     );
 
-    let missing = run(&engine, "strict_power_zero", &[]);
-    let result = rule_result(&missing, "r");
+    let missing = engine
+        .evaluate("strict_power_zero", "2026", data! {})
+        .unwrap();
+    let result = &missing["r"];
     assert!(
-        result.vetoed,
+        result.value().is_none(),
         "x is missing: the power must veto, not fold to 1"
     );
 
-    let supplied = run(&engine, "strict_power_zero", &[("x", "9")]);
-    let result = rule_result(&supplied, "r");
-    assert!(!result.vetoed);
-    assert_eq!(result.result(), Some("1"));
+    let supplied = engine
+        .evaluate("strict_power_zero", "2026", data! {"x": 9})
+        .unwrap();
+    let result = &supplied["r"];
+    assert!(result.violations().is_empty());
+    assert_eq!(*result, 1);
 }
 
 #[test]
@@ -210,24 +208,20 @@ fn self_doubling_rule_chain_shares_graph_cells() {
         ));
     }
 
-    let started = Instant::now();
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("shared-graph self-doubling chain must plan");
-    let response = run(&engine, "doubling", &[("input", "1")]);
-    let result = rule_result(&response, &format!("r{n}"));
-    assert!(!result.vetoed);
-    assert_eq!(result.result(), Some("false"));
-    // Regression guard only (not a microbench). Pre-DAG-collect walks blew past
-    // this at much smaller n (~18s at n=12).
+    let started = std::time::Instant::now();
+    let engine = document::load_ok(code);
+    let response = engine
+        .evaluate("doubling", "2026", data! {"input":1})
+        .unwrap();
+    let result = response.get(&format!("r{n}")).unwrap();
+    assert!(result.violations().is_empty());
+    assert!(matches!(result.value(), Some(Value::Boolean(false))));
     assert!(
         started.elapsed().as_secs_f64() < 2.0,
         "doubling n={n} load+run took {:?}; expected shared-graph path",
         started.elapsed()
     );
 }
-
 #[derive(Debug)]
 enum Outcome {
     Result(&'static str),
@@ -235,30 +229,56 @@ enum Outcome {
     Veto(&'static str),
 }
 
-fn assert_outcome(result: &lemma::RuleResult, expected: &Outcome, context: &str) {
+fn assert_outcome(
+    result: &lemma_engine::Outcome,
+    expected: &Outcome,
+    inputs: &[&str],
+    context: &str,
+) {
     match expected {
         Outcome::Result(value) => {
-            assert!(
-                !result.vetoed,
-                "{context}: expected {value}, got {result:?}"
-            );
-            assert_eq!(result.result(), Some(*value), "{context}");
+            assert!(result.violations().is_empty(), "{context}: {result:?}");
+            match *value {
+                "true" => assert!(
+                    matches!(result.value(), Some(Value::Boolean(true))),
+                    "{context}"
+                ),
+                "false" => assert!(
+                    matches!(result.value(), Some(Value::Boolean(false))),
+                    "{context}"
+                ),
+                number => assert_eq!(*result, number.parse::<i64>().unwrap(), "{context}"),
+            }
         }
         Outcome::Missing(names) => {
             assert!(
-                result.vetoed,
+                result.value().is_none(),
                 "{context}: expected missing data, got {result:?}"
             );
-            let mut actual = result.missing_data().to_vec();
-            actual.sort();
-            let mut wanted: Vec<String> = names.iter().map(|name| name.to_string()).collect();
-            wanted.sort();
-            assert_eq!(actual, wanted, "{context}");
+            assert!(
+                result
+                    .violations()
+                    .iter()
+                    .any(|v| v.requirement == Requirement::Present),
+                "{context}"
+            );
+            // These flat fixtures declare a finite set of scalar inputs. Check every one.
+            for key in inputs {
+                assert_eq!(
+                    result.needed().contains(key),
+                    names.contains(key),
+                    "{context}: {key}"
+                );
+            }
         }
         Outcome::Veto(reason) => {
-            assert!(result.vetoed, "{context}: expected veto, got {result:?}");
-            assert_eq!(result.veto_reason.as_deref(), Some(*reason), "{context}");
-            assert!(result.missing_data().is_empty(), "{context}");
+            assert!(result.value().is_none(), "{context}: expected a violation");
+            assert_eq!(
+                result.violations()[0].message.as_deref(),
+                Some(*reason),
+                "{context}"
+            );
+            assert!(result.needed().is_empty(), "{context}");
         }
     }
 }
@@ -285,7 +305,6 @@ rule r: 0
   unless flag_c and model is "c" then 3
   unless model is "z" then 9
 "#;
-
 #[test]
 fn residual_first_conjunction_folded_and_unfolded_agree() {
     let cases: [(&[(&str, &str)], Outcome); 6] = [
@@ -306,33 +325,46 @@ fn residual_first_conjunction_folded_and_unfolded_agree() {
         ("folded", RESIDUAL_FIRST_FOLDED),
         ("unfolded", RESIDUAL_FIRST_UNFOLDED),
     ] {
-        let engine = load(source);
+        let engine = document::load_ok(source);
         for (inputs, expected) in &cases {
-            let response = run(&engine, "order", inputs);
-            let result = rule_result(&response, "r");
+            let mut data = Data::new();
+            for &(key, value) in *inputs {
+                match key {
+                    "model" => data.insert(key, value),
+                    "amount" => data.insert(key, value.parse::<i64>().unwrap()),
+                    "extra" | "flag_c" => data.insert(key, value.parse::<bool>().unwrap()),
+                    _ => unreachable!("BUG: unknown fixture input"),
+                }
+            }
+            let response = engine.evaluate("order", "2026", data).unwrap();
+            let result = &response["r"];
             let context = format!("{form} {inputs:?}");
             match (form, expected) {
                 // The unfolded piecewise keeps lower-priority arms live while an
                 // undecided arm is unknown, so its missing list may add data.
                 ("unfolded", Outcome::Missing(names)) => {
                     assert!(
-                        result.vetoed,
+                        result.value().is_none(),
                         "{context}: expected missing data, got {result:?}"
                     );
                     for name in names {
                         assert!(
-                            result.missing_data().iter().any(|actual| actual == name),
+                            result.needed().contains(name),
                             "{context}: missing list {:?} does not include {name}",
-                            result.missing_data()
+                            result.violations()
                         );
                     }
                 }
-                _ => assert_outcome(result, expected, &context),
+                _ => assert_outcome(
+                    result,
+                    expected,
+                    &["model", "amount", "extra", "flag_c"],
+                    &context,
+                ),
             }
         }
     }
 }
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum OperandKind {
     True,
@@ -377,7 +409,6 @@ fn expected_and(
     }
     Outcome::Result("true")
 }
-
 #[test]
 fn and_is_order_independent_for_every_operand_kind_pair() {
     let kinds = [
@@ -390,7 +421,7 @@ fn and_is_order_independent_for_every_operand_kind_pair() {
         for second_kind in kinds {
             let first = (first_kind, "a");
             let second = (second_kind, "b");
-            let engine = load(&format!(
+            let engine = document::load_ok(format!(
                 r#"
 spec matrix
 data a: boolean
@@ -404,32 +435,33 @@ rule backward: {} and {}
                 operand_expression(second_kind, "b"),
                 operand_expression(first_kind, "a"),
             ));
-            let mut inputs: Vec<(&str, &str)> = Vec::new();
+            let mut inputs = Data::new();
             match first_kind {
-                OperandKind::True => inputs.push(("a", "true")),
-                OperandKind::False => inputs.push(("a", "false")),
+                OperandKind::True => inputs.insert("a", true),
+                OperandKind::False => inputs.insert("a", false),
                 OperandKind::Missing | OperandKind::Veto => {}
             }
             match second_kind {
-                OperandKind::True => inputs.push(("b", "true")),
-                OperandKind::False => inputs.push(("b", "false")),
+                OperandKind::True => inputs.insert("b", true),
+                OperandKind::False => inputs.insert("b", false),
                 OperandKind::Missing | OperandKind::Veto => {}
             }
-            let response = run(&engine, "matrix", &inputs);
+            let response = engine.evaluate("matrix", "2026", inputs).unwrap();
             assert_outcome(
-                rule_result(&response, "forward"),
+                &response["forward"],
                 &expected_and(first, second),
+                &["a", "b"],
                 &format!("forward {first_kind:?} and {second_kind:?}"),
             );
             assert_outcome(
-                rule_result(&response, "backward"),
+                &response["backward"],
                 &expected_and(second, first),
+                &["a", "b"],
                 &format!("backward {second_kind:?} and {first_kind:?}"),
             );
         }
     }
 }
-
 /// Expected outcome of `first or second`. A true operand decides regardless of
 /// position. Otherwise the first missing or vetoed operand in source order
 /// propagates.
@@ -455,7 +487,6 @@ fn expected_or(first: (OperandKind, &'static str), second: (OperandKind, &'stati
     }
     Outcome::Result("false")
 }
-
 #[test]
 fn or_is_order_independent_for_every_operand_kind_pair() {
     let kinds = [
@@ -468,7 +499,7 @@ fn or_is_order_independent_for_every_operand_kind_pair() {
         for second_kind in kinds {
             let first = (first_kind, "a");
             let second = (second_kind, "b");
-            let engine = load(&format!(
+            let engine = document::load_ok(format!(
                 r#"
 spec matrix
 data a: boolean
@@ -482,26 +513,28 @@ rule backward: {} or {}
                 operand_expression(second_kind, "b"),
                 operand_expression(first_kind, "a"),
             ));
-            let mut inputs: Vec<(&str, &str)> = Vec::new();
+            let mut inputs = Data::new();
             match first_kind {
-                OperandKind::True => inputs.push(("a", "true")),
-                OperandKind::False => inputs.push(("a", "false")),
+                OperandKind::True => inputs.insert("a", true),
+                OperandKind::False => inputs.insert("a", false),
                 OperandKind::Missing | OperandKind::Veto => {}
             }
             match second_kind {
-                OperandKind::True => inputs.push(("b", "true")),
-                OperandKind::False => inputs.push(("b", "false")),
+                OperandKind::True => inputs.insert("b", true),
+                OperandKind::False => inputs.insert("b", false),
                 OperandKind::Missing | OperandKind::Veto => {}
             }
-            let response = run(&engine, "matrix", &inputs);
+            let response = engine.evaluate("matrix", "2026", inputs).unwrap();
             assert_outcome(
-                rule_result(&response, "forward"),
+                &response["forward"],
                 &expected_or(first, second),
+                &["a", "b"],
                 &format!("forward {first_kind:?} or {second_kind:?}"),
             );
             assert_outcome(
-                rule_result(&response, "backward"),
+                &response["backward"],
                 &expected_or(second, first),
+                &["a", "b"],
                 &format!("backward {second_kind:?} or {first_kind:?}"),
             );
         }

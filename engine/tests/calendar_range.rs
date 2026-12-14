@@ -1,3 +1,9 @@
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+use lemma_engine::InputValue;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateGranularity, DateTimeValue, Engine, EvaluateDataValue, TimezoneValue};
 use std::path::PathBuf;
@@ -113,114 +119,103 @@ fn expect_plan_error(code: &str, expected_fragment: &str) {
         combined
     );
 }
-
+}
 #[test]
 fn containment_inside_band() {
     let code = r#"spec age_band
-uses lemma units
+uses lemma std
 data age: 25 year
 rule ok: age in 18 year...67 year"#;
-    assert!(eval_bool(code, "age_band", "ok"));
+    assert!(document::eval_bool(code, "age_band", "ok"));
 }
 
 #[test]
 fn containment_half_open_upper() {
     let code = r#"spec age_band
-uses lemma units
+uses lemma std
 data age: 67 year
 rule ok: age in 18 year...67 year"#;
-    assert!(!eval_bool(code, "age_band", "ok"));
+    assert!(!document::eval_bool(code, "age_band", "ok"));
 }
 
 #[test]
 fn containment_mixed_calendar_units() {
     let code = r#"spec mixed
-uses lemma units
+uses lemma std
 data age: 18 month
 rule ok: age in 1 year...2 year"#;
-    assert!(eval_bool(code, "mixed", "ok"));
+    assert!(document::eval_bool(code, "mixed", "ok"));
 }
 
 #[test]
 fn data_default_calendar_range() {
     let code = r#"spec band
-uses lemma units
-data band: units.calendar range -> suggest 18 year...67 year
+uses lemma std
+data band: std.calendar range -> suggest 18 year...67 year
 rule span: 30 year in band"#;
-    let mut data = IndexMap::new();
-    data.insert("band".to_string(), "18 year...67 year".into());
-    assert!(eval_bool_with_data(code, "band", "span", data));
+    let answer = document::load_ok(code).evaluate("band","2026-03-07T12:00:00Z",lemma_engine::data!{"band":InputValue::Amount(18.into(),"year".into())..InputValue::Amount(67.into(),"year".into())}).expect("evaluate");
+    assert!(matches!(
+        answer["span"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
 
 #[test]
 fn reject_range_default_on_calendar_measure() {
     let code = r#"spec bad
-uses lemma units
-data band: units.calendar -> suggest 18 year...67 year"#;
-    expect_plan_error(code, "suggest");
+uses lemma std
+data band: std.calendar -> suggest 18 year...67 year"#;
+    document::expect_plan_error_insensitive(code, "suggest");
 }
 
 #[test]
 fn reject_minimum_with_range_default_on_calendar_measure() {
     let code = r#"spec bad
-uses lemma units
-data band: units.calendar
+uses lemma std
+data band: std.calendar
   -> minimum 21 year
   -> suggest 18 year...67 year"#;
-    expect_plan_error(code, "suggest");
+    document::expect_plan_error_insensitive(code, "suggest");
 }
 
 #[test]
 fn range_plus_calendar_shifts_upper() {
     let code = r#"spec shift
-uses lemma units
+uses lemma std
 rule shifted: (18 year...67 year) + 2 year"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("Should parse and plan");
-    let effective = default_effective();
-    let response = engine
-        .evaluate(
-            None,
-            "shift",
-            Some(&effective),
-            IndexMap::new(),
-            Some(&["shifted".to_string()]),
-            true,
-        )
-        .expect("Should evaluate");
-    let rule = response.results.get("shifted").expect("shifted");
-    assert_eq!(rule.result().expect("result"), "18 year...69 year");
+    assert_eq!(
+        document::formatted(code, "shift", "shifted"),
+        "18 year...69 year"
+    );
 }
 
 #[test]
 fn compare_span_against_calendar_scalar() {
     let code = r#"spec compare
-uses lemma units
+uses lemma std
 rule ok: (18 year...67 year) >= 5 year"#;
-    assert!(eval_bool(code, "compare", "ok"));
+    assert!(document::eval_bool(code, "compare", "ok"));
 }
 
 #[test]
 fn bare_number_range_unchanged() {
     let code = r#"spec nums
 rule r: 15 in 12...18"#;
-    assert!(eval_bool(code, "nums", "r"));
+    assert!(document::eval_bool(code, "nums", "r"));
 }
 
 #[test]
 fn reject_mixed_calendar_and_duration_units() {
     let code = r#"spec bad
-uses lemma units
+uses lemma std
 rule bad: 12 year...7 day"#;
-    expect_plan_error(code, "range");
+    document::expect_plan_error_insensitive(code, "range");
 }
 
 #[test]
 fn reject_date_and_calendar_endpoints() {
     let code = r#"spec bad
-uses lemma units
+uses lemma std
 rule bad: 2024-01-01...18 year"#;
-    expect_plan_error(code, "range");
+    document::expect_plan_error_insensitive(code, "range");
 }

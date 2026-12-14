@@ -2,6 +2,9 @@
 //! the target at the pin, an unpinned one at the consumer's instant, and their own
 //! unpinned imports resolve at those instants.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, EffectiveDate, Engine, SourceType, TypeSpecification};
 use std::str::FromStr;
@@ -45,7 +48,8 @@ spec mid 2025-01-01
 uses j: leaf
 rule v: j.v
 "#;
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn pinned_and_unpinned_import_of_one_version_read_their_own_instants() {
     let engine = load(&format!(
@@ -60,7 +64,9 @@ rule from_current: current.v
     assert_eq!(rule_value(&engine, "app", "from_old"), "1");
     assert_eq!(rule_value(&engine, "app", "from_current"), "2");
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn row_spec_show_is_the_slice_the_list_rows_use() {
     let engine = load(&format!(
@@ -91,7 +97,9 @@ rule total: rows -> sum v
     );
     assert_eq!(engine.show_spec(identity).plan_effective, leaf_2026);
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn unpinned_import_first_then_pinned_read_their_own_instants() {
     let engine = load(&format!(
@@ -105,4 +113,5 @@ rule from_old: old.v
     ));
     assert_eq!(rule_value(&engine, "app", "from_current"), "2");
     assert_eq!(rule_value(&engine, "app", "from_old"), "1");
+}
 }

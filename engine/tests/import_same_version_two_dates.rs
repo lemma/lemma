@@ -4,16 +4,12 @@
 //! across the importer's whole range: a version whose unpinned import changes types
 //! inside that range is rejected, so both instants resolve the same types.
 
-use lemma::{Engine, Errors, SourceType};
-
-fn load(code: &str) -> Result<(), Errors> {
+use lemma_engine::{Engine, Error};
+fn load(code: &str) -> Result<(), Error> {
     let mut engine = Engine::new();
-    engine.load([(
-        SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-            "same_version_two_dates.lemma",
-        ))),
-        code.to_string(),
-    )])
+    engine.load(("same_version_two_dates.lemma", code))?;
+    engine.plan("app", "2026-06-01")?;
+    Ok(())
 }
 
 #[test]
@@ -43,12 +39,12 @@ rule r: late.price
 "#
         );
         let err = load(&code).expect_err("`mid` reads `leaf.amount`, which drifts unpinned");
-        let messages: Vec<String> = err.errors.iter().map(|e| e.to_string()).collect();
+        let message = err.to_string();
         assert!(
-            messages.iter().any(|message| message.contains(
+            message.contains(
                 "'mid' depends on 'leaf' without pinning an effective date, but type 'amount' changed"
-            )),
-            "routes {routes:?}: expected the interface drift error, got: {messages:?}"
+            ),
+            "routes {routes:?}: expected the interface drift error, got: {message:?}"
         );
     }
 }

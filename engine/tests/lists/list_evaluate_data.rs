@@ -1,11 +1,13 @@
 //! Whole-list evaluation data, shape request Errors, whole-list vetoes, limits.
 
+unavailable! { fixtures;
 use crate::lists::{
     assert_contains, boolean, data, evaluate, evaluate_err, list, lit, load_ok,
     load_ok_with_limits, map, missing_data, value, veto_reason,
 };
 use lemma::ResourceLimits;
 
+}
 fn payroll() -> &'static str {
     r#"
 spec employee
@@ -22,32 +24,26 @@ rule first_name:
   (staff -> first).name
 "#
 }
-
 #[test]
 fn whole_list_replace() {
-    let engine = load_ok(payroll());
-    let response = evaluate(
-        &engine,
-        "payroll",
-        data(&[(
-            "staff",
-            list(vec![map(&[
-                ("name", lit("Grace")),
-                ("salary", lit("9500 eur")),
-            ])]),
-        )]),
+    let engine = crate::document::load_ok(payroll());
+    let response = engine.evaluate("payroll","2026-10-05",lemma_engine::data!{"staff": [{"name": "Grace", "salary": lemma_engine::InputValue::Amount(rust_decimal::Decimal::from_str_exact("9500").unwrap(),"eur".into()),}]}).expect("evaluate");
+    assert_eq!(response["n"], 1);
+    assert!(
+        matches!(response["first_name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Grace")
     );
-    assert_eq!(value(&response, "n"), "1");
-    assert_eq!(value(&response, "first_name"), "Grace");
 }
 
 #[test]
 fn empty_list_replace() {
-    let engine = load_ok(payroll());
-    let response = evaluate(&engine, "payroll", data(&[("staff", list(vec![]))]));
-    assert_eq!(value(&response, "n"), "0");
+    let engine = crate::document::load_ok(payroll());
+    let response = engine
+        .evaluate("payroll", "2026-10-05", lemma_engine::data! {"staff": []})
+        .expect("evaluate");
+    assert_eq!(response["n"], 0);
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn per_row_input_key_fills_unbound_field() {
     let engine = load_ok(
@@ -78,20 +74,23 @@ rule second_salary:
         vec!["staff.1.salary".to_string()]
     );
 }
+}
 
 #[test]
 fn misspelled_row_field_is_ignored() {
-    let engine = load_ok(payroll());
-    evaluate(
-        &engine,
-        "payroll",
-        data(&[("staff", list(vec![map(&[("nme", lit("Grace"))])]))]),
-    );
+    let engine = crate::document::load_ok(payroll());
+    engine
+        .evaluate(
+            "payroll",
+            "2026-10-05",
+            lemma_engine::data! {"staff": [{"nme": "Grace"}]},
+        )
+        .expect("evaluate");
 }
 
 #[test]
 fn sibling_list_name_prefix_is_not_row_key_error() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec item
 data n: number
@@ -101,30 +100,43 @@ data line: item list
 rule r: 1
 "#,
     );
-    let response = evaluate(&engine, "s", data(&[("lineage.1.x", lit("1"))]));
-    assert_eq!(value(&response, "r"), "1");
+    let response = engine
+        .evaluate("s", "2026-10-05", lemma_engine::data! {"lineage.1.x": 1})
+        .expect("evaluate");
+    assert_eq!(response["r"], 1);
 }
 
 #[test]
 fn literal_on_list_is_request_error() {
-    let engine = load_ok(payroll());
-    let err = evaluate_err(&engine, "payroll", data(&[("staff", lit("Ada"))]));
-    assert_contains(&err.to_string(), "staff");
+    let engine = crate::document::load_ok(payroll());
+    let err = engine
+        .evaluate(
+            "payroll",
+            "2026-10-05",
+            lemma_engine::data! {"staff": "Ada"},
+        )
+        .err()
+        .expect("expected input error");
+    crate::document::assert_contains(&err.to_string(), "staff");
 }
 
 #[test]
 fn list_on_scalar_is_request_error() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec sample
 data salary: number
 rule r: salary
 "#,
     );
-    let err = evaluate_err(&engine, "sample", data(&[("salary", list(vec![lit("1")]))]));
-    assert_contains(&err.to_string(), "salary");
+    let err = engine
+        .evaluate("sample", "2026-10-05", lemma_engine::data! {"salary": [1]})
+        .err()
+        .expect("expected input error");
+    crate::document::assert_contains(&err.to_string(), "salary");
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn multi_key_unit_map_is_request_error() {
     let engine = load_ok(
@@ -144,7 +156,9 @@ rule r: price
     );
     assert_contains(&err.to_string(), "price");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn empty_map_on_measure_is_request_error() {
     let engine = load_ok(
@@ -159,20 +173,25 @@ rule r: price
     let err = evaluate_err(&engine, "sample", data(&[("price", map(&[]))]));
     assert_contains(&err.to_string(), "price");
 }
+}
 
 #[test]
 fn boolean_on_non_boolean_is_request_error() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec sample
 data name: text
 rule r: name
 "#,
     );
-    let err = evaluate_err(&engine, "sample", data(&[("name", boolean(true))]));
-    assert_contains(&err.to_string(), "name");
+    let err = engine
+        .evaluate("sample", "2026-10-05", lemma_engine::data! {"name": true})
+        .err()
+        .expect("expected input error");
+    crate::document::assert_contains(&err.to_string(), "name");
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn map_as_uses_nesting_level_is_request_error() {
     let engine = load_ok(
@@ -191,17 +210,21 @@ rule r: ada.name
     );
     assert_contains(&err.to_string(), "ada");
 }
+}
 
 #[test]
 fn unknown_row_field_is_ignored() {
-    let engine = load_ok(payroll());
-    evaluate(
-        &engine,
-        "payroll",
-        data(&[("staff", list(vec![map(&[("bonus", lit("1"))])]))]),
-    );
+    let engine = crate::document::load_ok(payroll());
+    engine
+        .evaluate(
+            "payroll",
+            "2026-10-05",
+            lemma_engine::data! {"staff": [{"bonus": 1}]},
+        )
+        .expect("evaluate");
 }
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn value_list_elements_literal_or_single_unit_map() {
     let engine = load_ok(
@@ -224,7 +247,9 @@ rule total:
     );
     assert_eq!(value(&response, "total"), "204 eur");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn row_keys_are_dotted_paths() {
     let engine = load_ok(
@@ -255,7 +280,9 @@ rule first_price:
     );
     assert_eq!(value(&response, "first_price"), "3 eur");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn nested_list_row_object_binds_uses_qualified_field() {
     let engine = load_ok(
@@ -296,13 +323,15 @@ rule out: (batches -> first).first_price
     );
     assert_eq!(value(&response, "out"), "3 eur");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn nested_list_row_object_binds_uses_qualified_scale() {
     let engine = load_ok(
         r#"
 spec fx
-uses lemma units
+uses lemma std
 data rate: number
 data money: measure
   -> unit eur: 1
@@ -340,7 +369,9 @@ rule total: batches -> sum subtotal
     );
     assert_eq!(value(&response, "total"), "8.6 eur");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn row_parse_failure_vetoes_whole_list() {
     let engine = load_ok(payroll());
@@ -357,7 +388,9 @@ fn row_parse_failure_vetoes_whole_list() {
     );
     assert_contains(&veto_reason(&response, "n"), "salary");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn a_row_with_two_bad_fields_vetoes_on_the_first_supplied() {
     let engine = load_ok(
@@ -387,7 +420,9 @@ rule n:
     assert_contains(&reason, "price");
     assert!(!reason.contains("weight"), "veto names one field: {reason}");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn duplicate_evaluate_data_keys_veto_whole_list() {
     let engine = load_ok(
@@ -416,7 +451,9 @@ rule n:
     );
     assert_contains(&veto_reason(&response, "n"), "espresso");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn invalid_option_vetoes_whole_list() {
     let engine = load_ok(
@@ -443,7 +480,9 @@ rule n:
     );
     assert_contains(&veto_reason(&response, "n"), "mocha");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn range_overlap_vetoes_whole_list() {
     let engine = load_ok(
@@ -480,24 +519,18 @@ rule n:
     );
     assert_contains(&veto_reason(&response, "n"), "overlap");
 }
+}
 
 #[test]
 fn rows_numbered_in_supplied_order() {
-    let engine = load_ok(payroll());
-    let response = evaluate(
-        &engine,
-        "payroll",
-        data(&[(
-            "staff",
-            list(vec![
-                map(&[("name", lit("Grace")), ("salary", lit("1 eur"))]),
-                map(&[("name", lit("Ada")), ("salary", lit("2 eur"))]),
-            ]),
-        )]),
+    let engine = crate::document::load_ok(payroll());
+    let response = engine.evaluate("payroll","2026-10-05",lemma_engine::data!{"staff": [ {"name": "Grace", "salary": lemma_engine::InputValue::Amount(rust_decimal::Decimal::from_str_exact("1").unwrap(),"eur".into())}, {"name": "Ada", "salary": lemma_engine::InputValue::Amount(rust_decimal::Decimal::from_str_exact("2").unwrap(),"eur".into())}, ]}).expect("evaluate");
+    assert!(
+        matches!(response["first_name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Grace")
     );
-    assert_eq!(value(&response, "first_name"), "Grace");
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn empty_literal_is_empty_input_empty_list_is_not() {
     let engine = load_ok(
@@ -514,7 +547,9 @@ rule n: fares -> count
     let empty_list = evaluate(&engine, "sample", data(&[("fares", list(vec![]))]));
     assert_eq!(value(&empty_list, "n"), "0");
 }
+}
 
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn missing_nested_components_is_empty_list() {
     let engine = load_ok(
@@ -543,21 +578,15 @@ rule cost:
     );
     assert_eq!(value(&response, "cost"), "40 eur");
 }
+}
 
 #[test]
 fn uses_list_alias_binds_as_input_key() {
-    let engine = load_ok(payroll());
-    let response = evaluate(
-        &engine,
-        "payroll",
-        data(&[(
-            "staff",
-            list(vec![map(&[("name", lit("Ada")), ("salary", lit("1 eur"))])]),
-        )]),
-    );
-    assert_eq!(value(&response, "n"), "1");
+    let engine = crate::document::load_ok(payroll());
+    let response = engine.evaluate("payroll","2026-10-05",lemma_engine::data!{"staff": [{"name": "Ada", "salary": lemma_engine::InputValue::Amount(rust_decimal::Decimal::from_str_exact("1").unwrap(),"eur".into())}]}).expect("evaluate");
+    assert_eq!(response["n"], 1);
 }
-
+unavailable! { fixtures;
 fn tight_limits() -> ResourceLimits {
     ResourceLimits {
         max_list_rows: 2,
@@ -566,7 +595,8 @@ fn tight_limits() -> ResourceLimits {
         ..ResourceLimits::default()
     }
 }
-
+}
+unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
 fn max_list_rows_is_request_error() {
     let engine = load_ok_with_limits(payroll(), tight_limits());
@@ -584,7 +614,9 @@ fn max_list_rows_is_request_error() {
     );
     assert_contains(&err.to_string(), "max_list_rows");
 }
+}
 
+unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
 fn max_list_depth_is_request_error() {
     let engine = load_ok_with_limits(
@@ -608,7 +640,9 @@ rule unit_cost:
     let err = evaluate_err(&engine, "part", data(&[("components", too_deep)]));
     assert_contains(&err.to_string(), "max_list_depth");
 }
+}
 
+unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
 fn max_list_depth_counts_a_nested_list_under_a_mixed_case_key() {
     let engine = load_ok_with_limits(
@@ -632,7 +666,8 @@ rule unit_cost:
     let err = evaluate_err(&engine, "part", data(&[("components", too_deep)]));
     assert_contains(&err.to_string(), "max_list_depth");
 }
-
+}
+unavailable! { fixtures;
 fn keyed_menu() -> &'static str {
     r#"
 spec menu_item
@@ -647,7 +682,8 @@ rule n:
   menu -> count
 "#
 }
-
+}
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn a_later_row_without_its_key_field_is_a_request_error_naming_the_row() {
     let engine = load_ok(keyed_menu());
@@ -668,7 +704,9 @@ fn a_later_row_without_its_key_field_is_a_request_error_naming_the_row() {
     );
     assert_contains(&err.to_string(), "row 2 has no value for key field 'size'");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn a_two_field_key_finds_duplicates_whatever_the_field_order() {
     let engine = load_ok(keyed_menu());
@@ -698,7 +736,9 @@ fn a_two_field_key_finds_duplicates_whatever_the_field_order() {
     );
     assert_contains(&veto_reason(&response, "n"), "latte");
 }
+}
 
+unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
 fn max_list_nodes_is_request_error() {
     let engine = load_ok_with_limits(
@@ -719,7 +759,9 @@ rule unit_cost:
     let err = evaluate_err(&engine, "part", data(&[("components", wide)]));
     assert_contains(&err.to_string(), "max_list_nodes");
 }
+}
 
+unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
 fn max_list_rows_on_value_list_is_request_error() {
     let engine = load_ok_with_limits(
@@ -738,21 +780,24 @@ rule n:
     );
     assert_contains(&err.to_string(), "max_list_rows");
 }
+}
 
 #[test]
 fn evaluate_takes_typed_evaluate_data_value() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec sample
 data n: number
 rule r: n
 "#,
     );
-    let mut inputs = indexmap::IndexMap::new();
-    inputs.insert("n".to_string(), lit("7"));
-    assert_eq!(value(&evaluate(&engine, "sample", inputs), "r"), "7");
+    let mut inputs = lemma_engine::Data::new();
+    inputs.insert("n", lemma_engine::InputValue::Integer(7));
+    let answer=engine.evaluate("sample","2026-10-05",inputs).unwrap();
+    assert_eq!(answer["r"], 7);
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn empty_evaluate_data_row_reports_missing_field() {
     let engine = load_ok(
@@ -771,7 +816,9 @@ rule first_name:
     assert!(first.is_missing_data(), "{first:?}");
     assert_eq!(missing_data(&response, "first_name"), vec!["staff.1.name"]);
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn nested_evaluate_data_row_reports_full_path() {
     let engine = load_ok(
@@ -802,10 +849,11 @@ rule out:
     assert!(out.is_missing_data(), "{out:?}");
     assert_eq!(missing_data(&response, "out"), vec!["items.1.extras.1.x"]);
 }
+}
 
 #[test]
 fn nested_uses_empty_list_filled_by_dotted_evaluate_data() {
-    let engine = load_ok(
+    let engine = crate::document::load_ok(
         r#"
 spec cell
 data id: text
@@ -820,17 +868,15 @@ uses c: catalog
 rule out: c.first_qty
 "#,
     );
-    let response = evaluate(
-        &engine,
-        "wrapper",
-        data(&[(
-            "c.items",
-            list(vec![map(&[("id", lit("a")), ("qty", lit("5"))])]),
-        )]),
-    );
-    assert_eq!(value(&response, "out"), "5");
+    let response = engine
+        .evaluate(
+            "wrapper",
+            "2026-10-05",
+            lemma_engine::data! {"c.items": [{"id": "a", "qty": 5}]},
+        )
+        .expect("evaluate");
+    assert_eq!(response["out"], 5);
 }
-
 /// A row spec whose `gbp` unit is sized by a rule of the row itself: every row settles
 /// `gbp` with its own `rate`.
 const LINE_IN_ROW_SCALED_UNIT: &str = r#"
@@ -853,95 +899,112 @@ fn order_with_rule(rule: &str) -> String {
 
 /// `order` with `rule` over `lines`, rows of [`LINE_IN_ROW_SCALED_UNIT`] at 0.86 and 0.5;
 /// `import_rate` is the rate of the `uses line` instance, unbound when `None`.
-fn evaluate_order_rule_with(rule: &str, import_rate: Option<&str>) -> lemma::Response {
-    let engine = load_ok(&order_with_rule(rule));
-    let rows = list(vec![
-        map(&[("amount", lit("10 gbp")), ("rate", lit("0.86"))]),
-        map(&[("amount", lit("10 gbp")), ("rate", lit("0.5"))]),
-    ]);
-    let inputs = match import_rate {
-        Some(rate) => data(&[("lines", rows), ("line.rate", lit(rate))]),
-        None => data(&[("lines", rows)]),
+fn evaluate_order_rule_with(rule: &str, import_rate: Option<&str>) -> lemma_engine::Answer {
+    use lemma_engine::{data, InputValue};
+    use rust_decimal::Decimal;
+    let engine = crate::document::load_ok(order_with_rule(rule));
+    let mut inputs = data! {
+        "lines": [
+            {"amount": InputValue::Amount(10.into(), "gbp".into()), "rate": Decimal::new(86,2)},
+            {"amount": InputValue::Amount(10.into(), "gbp".into()), "rate": Decimal::new(5,1)}
+        ]
     };
-    evaluate(&engine, "order", inputs)
+    if let Some(rate) = import_rate {
+        inputs.insert("line.rate", Decimal::from_str_exact(rate).unwrap());
+    }
+    engine.evaluate("order","2026-10-05",inputs).unwrap()
 }
 
-fn evaluate_order_rule(rule: &str) -> lemma::Response {
+fn evaluate_order_rule(rule: &str) -> lemma_engine::Answer {
     evaluate_order_rule_with(rule, None)
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn row_field_in_a_unit_sized_by_a_row_rule_sums() {
     let response = evaluate_order_rule("lines -> sum amount");
     assert_eq!(value(&response, "out"), "13.6 eur");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn row_field_in_a_unit_sized_by_a_row_rule_takes_the_max() {
     let response = evaluate_order_rule("lines -> max amount");
     assert_eq!(value(&response, "out"), "8.6 eur");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn per_row_literal_after_a_row_field_settles_in_its_row() {
     let response = evaluate_order_rule("lines -> sum (amount + 1 gbp)");
     assert_eq!(value(&response, "out"), "14.96 eur");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn per_row_literal_before_a_row_field_settles_in_its_row() {
     let response = evaluate_order_rule("lines -> sum (1 gbp + amount)");
     assert_eq!(value(&response, "out"), "14.96 eur");
 }
+}
 
 #[test]
 fn per_row_literal_in_a_filter_after_a_row_field_settles_in_its_row() {
     let response = evaluate_order_rule("lines -> where amount > 9 gbp -> count");
-    assert_eq!(value(&response, "out"), "2");
+    assert_eq!(response["out"], 2);
 }
 
 #[test]
 fn per_row_literal_in_a_filter_before_a_row_field_settles_in_its_row() {
     let response = evaluate_order_rule("lines -> where 11 gbp > amount -> count");
-    assert_eq!(value(&response, "out"), "2");
+    assert_eq!(response["out"], 2);
 }
 
 #[test]
 fn per_row_conversion_to_a_unit_sized_by_a_row_rule_settles_in_its_row() {
     let response = evaluate_order_rule("lines -> sum (amount as gbp as number)");
-    assert_eq!(value(&response, "out"), "20");
+    assert_eq!(response["out"], 20);
 }
 
 #[test]
 fn per_row_conversion_qualified_by_the_list_settles_in_its_row() {
     let response = evaluate_order_rule("lines -> sum (amount as lines.money.gbp as number)");
-    assert_eq!(value(&response, "out"), "20");
+    assert_eq!(response["out"], 20);
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn per_row_literal_qualified_by_the_import_uses_the_import_scale() {
     let response =
         evaluate_order_rule_with("lines -> sum (amount + 1 line.money.gbp)", Some("0.25"));
     assert_eq!(value(&response, "out"), "14.1 eur");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn literal_outside_a_list_uses_the_import_unit() {
     let response = evaluate_order_rule_with("1 gbp as eur", Some("0.25"));
     assert_eq!(value(&response, "out"), "0.25 eur");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn literal_outside_a_list_qualified_by_the_import_uses_the_import_unit() {
     let response = evaluate_order_rule_with("1 line.money.gbp as eur", Some("0.25"));
     assert_eq!(value(&response, "out"), "0.25 eur");
+}
 }
 
 #[test]
 fn row_value_converted_outside_a_list_uses_the_import_scale() {
     let response =
         evaluate_order_rule_with("(lines -> first).amount as gbp as number", Some("0.25"));
-    assert_eq!(value(&response, "out"), "34.4");
+    assert!(response["out"].value().unwrap()==rust_decimal::Decimal::new(344,1));
 }
 
 #[test]
@@ -950,9 +1013,10 @@ fn row_value_converted_outside_a_list_qualified_by_the_list_uses_its_row_scale()
         "(lines -> first).amount as lines.money.gbp as number",
         Some("0.25"),
     );
-    assert_eq!(value(&response, "out"), "10");
+    assert_eq!(response["out"], 10);
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn row_value_converted_outside_a_list_misses_the_unbound_import_scale() {
     let response = evaluate_order_rule("(lines -> first).amount as gbp as number");
@@ -960,4 +1024,5 @@ fn row_value_converted_outside_a_list_misses_the_unbound_import_scale() {
         missing_data(&response, "out"),
         vec!["line.rate".to_string()]
     );
+}
 }

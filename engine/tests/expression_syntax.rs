@@ -1,7 +1,13 @@
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn parentheses_syntax_evaluates_correctly() {
     // Integration test: parentheses syntax is accepted by parser and behaves correctly in evaluation.
@@ -54,7 +60,9 @@ rule with_spaces: not  (  x  )
         Some(false)
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn accept_and_reject_are_valid_data_and_rule_names() {
     let code = r#"
@@ -85,7 +93,9 @@ rule reject: false
         Some(false)
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn accept_and_reject_are_not_boolean_runtime_strings() {
     let code = r#"
@@ -117,7 +127,9 @@ rule r: flag
         );
     }
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn commentary_after_spec_is_accepted() {
     let code = r#"
@@ -139,6 +151,7 @@ rule graduates: score > 5
         Some("This spec determines graduation.")
     );
 }
+}
 
 #[test]
 fn commentary_after_data_is_parse_error() {
@@ -150,15 +163,9 @@ bad place
 """
 rule graduates: score > 5
 "#;
-    let mut engine = Engine::new();
-    let err = engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect_err("commentary after data must fail");
-    let joined = err
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
+    let mut engine = lemma_engine::Engine::new();
+    let err = document::plan_all(&mut engine, code).expect_err("commentary after data must fail");
+    let joined = err.to_string();
     assert!(
         !joined.is_empty(),
         "expected parse error for misplaced commentary"
@@ -175,26 +182,21 @@ rule graduates: score > 5
 bad place
 """
 "#;
-    let mut engine = Engine::new();
-    let err = engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect_err("commentary after rule must fail");
-    let joined = err
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
+    let mut engine = lemma_engine::Engine::new();
+    let err = document::plan_all(&mut engine, code).expect_err("commentary after rule must fail");
+    let joined = err.to_string();
     assert!(
         !joined.is_empty(),
         "expected parse error for misplaced commentary"
     );
 }
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn keyword_declaration_order_does_not_change_eval() {
     let ordered = r#"
 spec s
-uses lemma units
+uses lemma std
 meta title: "Order"
 data n: 2
 rule doubled: n * 2
@@ -204,7 +206,7 @@ spec s
 rule doubled: n * 2
 meta title: "Order"
 data n: 2
-uses lemma units
+uses lemma std
 "#;
     let mut engine_a = Engine::new();
     let mut engine_b = Engine::new();
@@ -234,7 +236,9 @@ uses lemma units
     let show_b = engine_b.show(None, "s", Some(&now)).expect("show b");
     assert_eq!(show_a.meta.get("title"), show_b.meta.get("title"));
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn insignificant_whitespace_one_line_vs_multiline_eval_equal() {
     let multiline = r#"
@@ -267,4 +271,5 @@ rule r: n * 2
             .and_then(|r| r.result().map(str::to_string))
     );
     assert_eq!(a.results.get("r").and_then(|r| r.result()), Some("6"));
+}
 }

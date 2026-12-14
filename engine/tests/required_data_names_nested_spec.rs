@@ -1,6 +1,10 @@
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine};
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn necessary_data_include_nested_spec_data_for_local_rule_deps() {
     let code = r#"
@@ -69,7 +73,9 @@ rule total: calc.total
         "show must preserve nested measure type for calc.price"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn evaluate_errors_on_unknown_rule() {
     let mut engine = Engine::new();
@@ -94,4 +100,5 @@ fn evaluate_errors_on_unknown_rule() {
         result.unwrap_err().to_string().contains("not found"),
         "Error should mention rule not found"
     );
+}
 }

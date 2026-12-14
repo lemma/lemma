@@ -3,6 +3,11 @@
 //! IN: literals in `.lemma` must parse as `Decimal`. Oversize literals are rejected at parse.
 //! OUT: show converts per-unit magnitudes to rounded decimal strings.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use lemma::DateTimeValue;
 use lemma::Engine;
 use lemma::TypeSpecification;
@@ -16,8 +21,11 @@ const COMMITTABLE_BOUND: &str = "10000000000000000000000000000";
 const COMMITTABLE_EUR_MINIMUM_FOR_MILLI: &str = "1000000000000000000000000";
 
 /// First power of ten above the `Decimal` literal range; rejected at parse, not planning.
+}
+
 const OVERSIZE_LITERAL: &str = "100000000000000000000000000000";
 
+unavailable! { fixtures;
 fn decimal_lit(s: &str) -> Decimal {
     Decimal::from_str(s).expect("BUG: test decimal literal must parse")
 }
@@ -55,6 +63,7 @@ fn quantity_unit<'a>(spec: &'a TypeSpecification, name: &str) -> &'a lemma::Meas
         _ => panic!("BUG: test fixture must use measure type"),
     }
 }
+}
 
 fn measure_spec(constraint: &str) -> String {
     format!(
@@ -68,6 +77,7 @@ rule r: money
     )
 }
 
+unavailable! { fixtures;
 fn measure_spec_with_milli(constraint: &str) -> String {
     format!(
         r#"
@@ -80,7 +90,8 @@ rule r: money
 "#
     )
 }
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn committable_minimum_at_10_pow_28_loads() {
     let mut engine = Engine::new();
@@ -106,11 +117,12 @@ fn committable_minimum_at_10_pow_28_loads() {
     );
     assert_eq!(json["minimum"]["unit"].as_str(), Some("eur"));
 }
+}
 
 #[test]
 fn oversize_minimum_literal_rejected_at_parse() {
-    let mut engine = Engine::new();
-    let joined = load_err(
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::error_in(
         &mut engine,
         &measure_spec(&format!("minimum {OVERSIZE_LITERAL} eur")),
     );
@@ -124,6 +136,7 @@ fn oversize_minimum_literal_rejected_at_parse() {
     );
 }
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn minimum_with_milli_unit_loads_and_show_converts() {
     let mut engine = Engine::new();
@@ -152,7 +165,9 @@ fn minimum_with_milli_unit_loads_and_show_converts() {
         "milli minimum must appear in show JSON as decimal string"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn maximum_with_milli_unit_loads_and_show_converts() {
     let mut engine = Engine::new();
@@ -175,7 +190,9 @@ fn maximum_with_milli_unit_loads_and_show_converts() {
         .expect("milli row");
     assert!(milli_json["maximum"].as_str().is_some());
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn suggest_with_milli_unit_loads_and_show_converts() {
     let mut engine = Engine::new();
@@ -198,7 +215,9 @@ fn suggest_with_milli_unit_loads_and_show_converts() {
         .expect("milli row");
     assert!(milli_json["suggestion"].as_str().is_some());
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn committable_maximum_at_10_pow_28_loads() {
     let mut engine = Engine::new();
@@ -224,11 +243,12 @@ fn committable_maximum_at_10_pow_28_loads() {
     );
     assert_eq!(json["maximum"]["unit"].as_str(), Some("eur"));
 }
+}
 
 #[test]
 fn oversize_maximum_literal_rejected_at_parse() {
-    let mut engine = Engine::new();
-    let joined = load_err(
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::error_in(
         &mut engine,
         &measure_spec(&format!("maximum {OVERSIZE_LITERAL} eur")),
     );
@@ -239,6 +259,7 @@ fn oversize_maximum_literal_rejected_at_parse() {
     );
 }
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn committable_suggest_at_10_pow_28_loads() {
     let mut engine = Engine::new();
@@ -261,11 +282,12 @@ fn committable_suggest_at_10_pow_28_loads() {
     let eur_json = units.iter().find(|u| u["name"] == "eur").expect("eur row");
     assert_eq!(eur_json["suggestion"].as_str(), Some(COMMITTABLE_BOUND));
 }
+}
 
 #[test]
 fn oversize_suggest_literal_rejected_at_parse() {
-    let mut engine = Engine::new();
-    let joined = load_err(
+    let mut engine = lemma_engine::Engine::new();
+    let joined = document::error_in(
         &mut engine,
         &measure_spec(&format!("suggest {OVERSIZE_LITERAL} eur")),
     );

@@ -1,5 +1,10 @@
 //! Deterministic lowering of a selected calculation. Parsing and lowering
 //! do no file I/O. Only the runtime can admit the resulting artifact.
+mod api;
+pub use api::{
+    Answer, Bound, Data, Document, Effective, Engine, Explanation, ExplanationGraph, InputValue,
+    ListPipeline, ListStage, Needed, Outcome, Plan, Requirement, Spec, SpecName, Value, Violation,
+};
 mod lower;
 mod resolve;
 
@@ -10,18 +15,91 @@ mod literals;
 pub mod parsing;
 
 pub use error::Error as ParseError;
-use lemma_core::plan::reports::Limits;
+pub use lemma_core::plan::reports::Limits;
 use lemma_core::{Artifact, Span};
 pub use limits::ResourceLimits;
 use parsing::source::SourceType;
 
 #[derive(Debug)]
 pub enum Error {
+    Input(lemma_core::RequestError),
+    InvalidPath(String),
+    InvalidValue {
+        path: String,
+        message: String,
+    },
+    DuplicateSpec {
+        first: Span,
+        second: Span,
+    },
     Parse(Box<ParseError>),
     Admission(lemma_core::LoadError),
-    Source { at: Span, message: String },
-    Cycle(Vec<Span>),
+    Source {
+        at: Span,
+        message: String,
+    },
+    DependencyGap {
+        at: Span,
+        message: String,
+        suggestion: String,
+    },
+    Cycle(Cycle),
 }
+
+/// The participating occurrences, with authored rule paths when available.
+#[derive(Debug)]
+pub struct Cycle {
+    pub sites: Vec<Span>,
+    pub rules: Vec<String>,
+}
+
+impl std::ops::Deref for Cycle {
+    type Target = [Span];
+    fn deref(&self) -> &[Span] {
+        &self.sites
+    }
+}
+
+impl Error {
+    fn cycle(sites: Vec<Span>) -> Self {
+        Self::Cycle(Cycle {
+            sites,
+            rules: Vec::new(),
+        })
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Parse(err) => err.fmt(f),
+            Self::Source { at, message } | Self::DependencyGap { at, message, .. } => {
+                write!(f, "{}:{}..{}: {message}", at.file, at.start, at.end)
+            }
+            Self::Input(reason) => write!(f, "invalid request: {reason:?}"),
+            Self::InvalidPath(path) => write!(f, "unknown input path {path}"),
+            Self::InvalidValue { path, message } => write!(f, "invalid input at {path}: {message}"),
+            Self::DuplicateSpec { first, second } => write!(
+                f,
+                "duplicate declaration at {}:{} and {}:{}",
+                first.file, first.start, second.file, second.start
+            ),
+            Self::Admission(reason) => write!(f, "{reason:?}"),
+            Self::Cycle(spans) => {
+                f.write_str("Circular dependency")?;
+                if !spans.rules.is_empty() {
+                    write!(f, " (rules: {})", spans.rules.join(", "))?;
+                }
+                for span in &spans.sites {
+                    write!(f, " at {}:{}..{}", span.file, span.start, span.end)?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {}
 
 fn error(at: &Span, message: impl Into<String>) -> Error {
     Error::Source {
@@ -74,7 +152,7 @@ fn admitted(
     let (program, parsed) = parse(file, text, resources)?;
     let scopes = resolve::resolve(&parsed, text, &program, root, resources)?;
     let graph = lower::lower(&scopes)?;
-    lower::emit(graph, scopes, program, limits, resources)
+    lower::emit(graph, scopes, program, limits, resources, None)
 }
 
 /// Compile a chronological list of numeric contributions over [selection.instant, end).

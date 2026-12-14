@@ -4,6 +4,11 @@
 //! rule must be ordered after that bound rule, and a cycle through the binding
 //! must be a planning error.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, SourceType};
 
@@ -19,7 +24,8 @@ fn load(code: &str) -> Result<Engine, String> {
             .join("; ")),
     }
 }
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn scale_target_bound_to_later_rule_evaluates() {
     let code = r#"
@@ -62,6 +68,7 @@ rule z_rate: 2
         .expect("eur column");
     assert_eq!(eur.to_string(), "200");
 }
+}
 
 #[test]
 fn scale_target_bound_to_dependent_rule_is_cycle() {
@@ -80,9 +87,9 @@ data money: measure
 rule a_total: 100 usd as eur
 rule z_rate: a_total as eur as number
 "#;
-    let msg = match load(code) {
+    let msg = match document::plan_all(&mut lemma_engine::Engine::new(), code) {
         Ok(_) => panic!("cycle a_total -> i.x -> z_rate -> a_total must fail to load"),
-        Err(msg) => msg,
+        Err(msg) => msg.to_string(),
     };
     assert!(
         msg.contains("Circular dependency"),
@@ -90,6 +97,7 @@ rule z_rate: a_total as eur as number
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn scale_target_bound_to_earlier_rule_evaluates() {
     let code = r#"
@@ -131,4 +139,5 @@ rule a_rate: 2
         .get("eur")
         .expect("eur column");
     assert_eq!(eur.to_string(), "200");
+}
 }

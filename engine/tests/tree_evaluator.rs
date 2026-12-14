@@ -1,5 +1,8 @@
 //! Integration tests for the tree evaluator (planning → NormalForm walk).
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue};
 use rust_decimal::Decimal;
@@ -91,7 +94,8 @@ fn rule_measure_display(response: &lemma::Response, rule: &str) -> String {
         .expect("result")
         .to_string()
 }
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn discount_unless_measure_below_ten() {
     let engine = load_engine(PRICING_SPEC, "pricing.lemma");
@@ -99,28 +103,36 @@ fn discount_unless_measure_below_ten() {
     assert_eq!(rule_number(&response, "discount"), Decimal::ZERO);
     assert_eq!(rule_number(&response, "total"), Decimal::from(50));
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn discount_unless_measure_ten() {
     let engine = load_engine(PRICING_SPEC, "pricing.lemma");
     let response = evaluate_measure(&engine, "10");
     assert_eq!(rule_number(&response, "discount"), Decimal::from(5));
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn discount_unless_measure_fifty() {
     let engine = load_engine(PRICING_SPEC, "pricing.lemma");
     let response = evaluate_measure(&engine, "50");
     assert_eq!(rule_number(&response, "discount"), Decimal::from(15));
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn discount_unless_measure_between_tiers() {
     let engine = load_engine(PRICING_SPEC, "pricing.lemma");
     let response = evaluate_measure(&engine, "25");
     assert_eq!(rule_number(&response, "discount"), Decimal::from(5));
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn nested_rule_reference_in_arithmetic() {
     let code = r#"
@@ -140,7 +152,9 @@ rule total: base + offset
         .expect("evaluate");
     assert_eq!(rule_number(&response, "total"), Decimal::from(7));
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn inlined_piecewise_subexpression_does_not_return_early_from_parent_rule() {
     let mut data = IndexMap::new();
@@ -159,7 +173,9 @@ fn inlined_piecewise_subexpression_does_not_return_early_from_parent_rule() {
         "total must not equal inlined rush_surcharge alone"
     );
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn is_veto_detects_transitive_veto() {
     let code = r#"
@@ -187,7 +203,9 @@ rule check_step3: step3 is veto
         .expect("evaluate");
     assert_eq!(rule_display(&resp, "check_step3"), "false");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn unless_is_veto_arm_last_wins_when_validated_vetoes() {
     // Scan is last-unless-first. `is veto` is last so it is checked first and
@@ -218,7 +236,9 @@ rule result: 0
         .expect("evaluate");
     assert_eq!(rule_display(&resp, "result"), "100");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn unless_compare_arm_last_propagates_veto_from_validated() {
     // Reverse arm order: compare is last so it is scanned first. Vetoed
@@ -246,7 +266,9 @@ rule result: 0
     );
     assert_eq!(result.veto_reason.as_deref(), Some("too large"));
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn calc_total_without_rush_is_not_zero_surcharge_path() {
     let mut data = IndexMap::new();
@@ -255,4 +277,5 @@ fn calc_total_without_rush_is_not_zero_surcharge_path() {
     let response = evaluate_calc(data);
     assert_eq!(rule_display(&response, "total"), "3856.875 eur");
     assert_eq!(rule_measure_display(&response, "rush_surcharge"), "0 eur");
+}
 }

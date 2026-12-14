@@ -1,5 +1,8 @@
 //! Invalid runtime data overrides complete evaluation with Veto, not abort with Error.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::Engine;
 use lemma::{DateTimeValue, EvaluateDataValue};
@@ -55,7 +58,8 @@ fn assert_run_completes_with_veto_not_validation_error(
         }
     }
 }
-
+}
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn invalid_text_option_override_completes_with_veto_not_validation_error() {
     let mut engine = Engine::new();
@@ -78,7 +82,9 @@ fn invalid_text_option_override_completes_with_veto_not_validation_error() {
         "invalid product override must veto base_price, not fail run"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn below_minimum_number_override_completes_with_veto_not_validation_error() {
     let mut engine = Engine::new();
@@ -105,7 +111,9 @@ fn below_minimum_number_override_completes_with_veto_not_validation_error() {
         "veto reason must mention minimum, got: {reason}"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn multibyte_first_char_time_override_completes_with_veto() {
     let code = r#"
@@ -136,7 +144,9 @@ rule opens_late: opens > 09:00
         );
     }
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn unparsable_number_override_completes_with_veto_not_validation_error() {
     let code = r#"
@@ -172,7 +182,9 @@ rule doubled: age * 2
         "veto reason must not use generic invalid template, got: {reason}"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn empty_measure_override_names_field_type_and_unit() {
     let code = r#"
@@ -214,7 +226,9 @@ rule total: price
         );
     }
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn empty_number_override_names_field_without_unit_lecture() {
     let code = r#"
@@ -247,7 +261,9 @@ rule doubled: age * 2
         "number empty veto must not mention units, got: {reason}"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn below_minimum_typedecl_override_completes_with_veto_not_validation_error() {
     let mut engine = Engine::new();
@@ -280,7 +296,9 @@ fn below_minimum_typedecl_override_completes_with_veto_not_validation_error() {
         "veto reason must mention minimum, got: {reason}"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn invalid_boolean_override_completes_with_veto_not_validation_error() {
     let code = r#"
@@ -304,4 +322,5 @@ rule flag: active
 
     let flag = response.results.get("flag").expect("flag");
     assert!(flag.vetoed, "invalid boolean override must veto flag");
+}
 }

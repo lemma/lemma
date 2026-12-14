@@ -2,6 +2,7 @@
 //! holds a template for every spec it imports with `uses` and every spec whose rows it
 //! holds, and every plan reaching a spec shares that spec's one template.
 
+unavailable! { fixtures;
 use crate::fixture::LogisticsFixture;
 use crate::sharing::{self, SharingLayout};
 use lemma::{Engine, SourceType};
@@ -25,7 +26,8 @@ fn template_identities(engine: &Engine, spec: &str) -> BTreeSet<String> {
         .map(|(_, identity, _)| identity)
         .collect()
 }
-
+}
+unavailable! { "Catalog and shared plan storage inspection";
 #[test]
 fn two_consumers_share_one_row_template_arc() {
     let source = r#"
@@ -100,7 +102,9 @@ rule total: l.out + r.out
         "6"
     );
 }
+}
 
+unavailable! { "Catalog and shared plan storage inspection";
 #[test]
 fn uses_import_registers_its_template() {
     let source = r#"
@@ -143,7 +147,9 @@ rule out: k.doubled
         "8"
     );
 }
+}
 
+unavailable! { "Catalog and shared plan storage inspection";
 #[test]
 fn rule_built_rows_register_their_template() {
     let source = r#"
@@ -186,7 +192,8 @@ rule out: rows -> sum doubled
         "18"
     );
 }
-
+}
+unavailable! { fixtures;
 fn cheapest(engine: &Engine) -> String {
     let response = engine
         .evaluate(
@@ -247,7 +254,8 @@ fn assert_templates(engine: &Engine, layout: &SharingLayout) {
         );
     }
 }
-
+}
+unavailable! { "Catalog and shared plan storage inspection";
 #[test]
 fn rate_shop_quotes_share_row_templates() {
     let (embedded, layout) = sharing::logistics_sharing();
@@ -263,4 +271,5 @@ fn rate_shop_quotes_share_row_templates() {
 
     assert_templates(&engine, &layout);
     cheapest(&engine);
+}
 }

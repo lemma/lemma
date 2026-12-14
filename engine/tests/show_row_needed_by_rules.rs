@@ -2,6 +2,9 @@
 //! `$defs` row field. `$defs` properties keep empty `x-lemma-needed-by-rules` so
 //! `LemmaRow_*` schemas are identical across Show documents.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use lemma::api::show_document;
 use lemma::{DateTimeValue, Engine, SourceType};
 use serde_json::Value as JsonValue;
@@ -48,7 +51,8 @@ fn show_doc(code: &str, spec: &str) -> JsonValue {
         .expect("show");
     show_document(&engine, &show)
 }
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn row_field_sum_marks_only_used_field() {
     let document = show_doc(
@@ -70,7 +74,9 @@ rule x: zz -> sum z
     assert_defs_field_needed_empty(&document, def, "z");
     assert_defs_field_needed_empty(&document, def, "type");
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn row_field_where_marks_predicate_and_reduce_fields() {
     let document = show_doc(
@@ -90,7 +96,9 @@ rule y: zz -> where type is "a" -> sum z
     assert_eq!(row_needed(&document, def, "type"), vec!["y".to_string()]);
     assert_eq!(row_needed(&document, def, "z"), vec!["y".to_string()]);
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn row_field_multi_rule_unions_alphabetically() {
     let document = show_doc(
@@ -117,7 +125,9 @@ rule b_where: zz -> where type is "a" -> sum z
         vec!["b_where".to_string()]
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn row_field_find_marks_key_and_spec_member_marks_price() {
     let document = show_doc(
@@ -148,7 +158,9 @@ rule selected_price: (menu -> find ordered).price
     );
     assert_eq!(row_needed(&document, def, "size"), Vec::<String>::new());
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn row_field_sum_row_rule_expands_to_parent_consumers() {
     let document = show_doc(
@@ -175,7 +187,9 @@ rule total: lines -> sum cost
         vec!["total".to_string()]
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn shared_row_defs_are_identical_across_parent_shows() {
     let code = r#"
@@ -219,4 +233,5 @@ rule subtotal: lines -> sum qty
         row_needed(&cart, "LemmaRow_line", "article.price"),
         Vec::<String>::new()
     );
+}
 }

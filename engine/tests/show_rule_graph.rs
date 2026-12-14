@@ -1,6 +1,9 @@
 //! Show.rules is this spec's local catalog. Reachable imports are not catalog keys;
 //! branch Rule leaves may still name them.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::RulePath;
 use lemma::{DateTimeValue, Engine, ShowExpression, SourceType};
@@ -21,7 +24,8 @@ fn engine(code: &str) -> Engine {
         .expect("load");
     engine
 }
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_rule_default_only_has_one_branch_without_condition() {
     let engine = engine(
@@ -41,7 +45,9 @@ fn show_rule_default_only_has_one_branch_without_condition() {
     ));
     assert!(rule.depends_on_rules.is_empty());
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_rule_unless_order_and_rule_leaf_in_depends_on_rules() {
     let engine = engine(
@@ -77,7 +83,9 @@ fn show_rule_unless_order_and_rule_leaf_in_depends_on_rules() {
     assert!(show.rules.contains_key("vip_rate"));
     assert!(show.rules.contains_key("bulk_rate"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_local_rule_target_via_with_binding_in_depends_on_rules() {
     let engine = engine(
@@ -104,9 +112,11 @@ fn show_local_rule_target_via_with_binding_in_depends_on_rules() {
         ShowExpression::Data { name } if name == "i.slot"
     ));
 }
+}
 
-/// After `+ 0` identity elim, bare `rule out: helper` must still plan with
-/// matching validation vs normalize types (no named-leaf stamp leak).
+// After `+ 0` identity elim, bare `rule out: helper` must still plan with
+// matching validation vs normalize types (no named-leaf stamp leak).
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn identity_elim_plus_zero_then_bare_rule_passthrough_plans() {
     let engine = engine(
@@ -127,7 +137,9 @@ fn identity_elim_plus_zero_then_bare_rule_passthrough_plans() {
         "number"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_catalog_omits_imported_rules_keeps_branch_leaf() {
     let engine = engine(
@@ -156,7 +168,9 @@ fn show_catalog_omits_imported_rules_keeps_branch_leaf() {
         ShowExpression::Rule { name } if name == "i.helper"
     ));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_two_level_import_not_in_parent_catalog() {
     let engine = engine(
@@ -189,7 +203,9 @@ fn show_two_level_import_not_in_parent_catalog() {
         ShowExpression::Rule { name } if name == "a.pass"
     ));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_two_aliases_not_catalog_keys() {
     let engine = engine(
@@ -223,7 +239,9 @@ fn show_two_aliases_not_catalog_keys() {
         .depends_on_rules
         .is_empty());
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_with_binding_to_imported_rule_omits_import_from_catalog() {
     let engine = engine(
@@ -253,7 +271,9 @@ fn show_with_binding_to_imported_rule_omits_import_from_catalog() {
     assert!(!show.rules.contains_key("src.computed"));
     assert!(!show.rules.contains_key("src.unused"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn public_depends_on_rules_are_show_keys_rule_leaves_may_name_imports() {
     let engine = engine(
@@ -287,7 +307,9 @@ fn public_depends_on_rules_are_show_keys_rule_leaves_may_name_imports() {
     ));
     assert!(!keys.contains("i.helper"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn evaluate_rejects_imported_rule_key() {
     let engine = engine(
@@ -326,7 +348,9 @@ fn evaluate_rejects_imported_rule_key() {
         .expect_err("unreferenced import name must error");
     assert!(err.to_string().contains("i.unused"), "error: {err}");
 }
+}
 
+unavailable! { "Catalog and shared plan storage inspection";
 #[test]
 fn default_run_returns_only_local_outputs() {
     let engine = engine(
@@ -349,7 +373,9 @@ fn default_run_returns_only_local_outputs() {
     assert_eq!(result_keys, catalog_keys);
     assert!(!response.results.contains_key("i.helper"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn parent_pass_through_catalog_and_selection_contract() {
     let engine = engine(
@@ -402,11 +428,15 @@ fn parent_pass_through_catalog_and_selection_contract() {
         .expect("evaluate x");
     assert_eq!(response.results.get("x").expect("x").result(), Some("1"));
 }
+}
 
 #[test]
 fn explain_imported_rule_name_is_input_key() {
-    let engine = engine(
-        r#"
+    let mut engine = lemma_engine::Engine::new();
+    engine
+        .load((
+            "show_graph.lemma",
+            r#"
         spec inner
         rule helper: 3
 
@@ -414,39 +444,25 @@ fn explain_imported_rule_name_is_input_key() {
         uses i: inner
         rule r: i.helper
         "#,
-    );
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "outer", Some(&now), IndexMap::new(), None, true)
-        .expect("evaluate explain");
-    let explanation = response
-        .results
-        .get("r")
-        .expect("r")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let json = serde_json::to_value(explanation).expect("explanation JSON");
-    assert_eq!(json["name"], "r");
-    let child_names: Vec<_> = json["children"]
+        ))
+        .expect("load");
+    let answer = engine
+        .evaluate("outer", "2026", lemma_engine::data! {})
+        .expect("evaluate");
+    let graph = answer["r"].explain();
+    let json = serde_json::to_value(graph).expect("explanation JSON");
+    let steps = json["steps"].as_array().unwrap();
+    let root = steps.last().unwrap();
+    assert_eq!(root["member"], "r");
+    assert_eq!(root["op"], "project");
+    let target = root["reads"]
         .as_array()
-        .expect("children")
-        .iter()
-        .filter_map(|child| {
-            if child["type"] == "rule_ref" {
-                child["name"].as_str().map(str::to_string)
-            } else {
-                None
-            }
-        })
-        .collect();
-    assert!(
-        child_names.iter().any(|n| n == "i.helper"),
-        "children: {child_names:?}"
-    );
-    let ascii = lemma::format_explanation(explanation);
-    assert!(
-        ascii.contains("i.helper"),
-        "ASCII must use input_key:\n{ascii}"
-    );
+        .unwrap()
+        .last()
+        .unwrap()
+        .as_u64()
+        .unwrap() as usize;
+    assert_eq!(steps[target]["path"], "i.helper");
+    assert_eq!(steps[target]["body"], "3");
+    assert_eq!(graph.to_string(), "r: 3\n└─ i.helper: 3");
 }

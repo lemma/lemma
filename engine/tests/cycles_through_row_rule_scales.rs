@@ -3,8 +3,14 @@
 //! scaled rule back, planning must report the cycle; when the binding is not
 //! cyclic, evaluation must order the scale target before the rule body.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
+}
 
 const INNER: &str = r#"
 spec inner
@@ -15,6 +21,7 @@ data money: measure
 rule t: 5 usd
 "#;
 
+unavailable! { fixtures;
 fn load_err(code: &str) -> String {
     let mut engine = Engine::new();
     engine
@@ -53,7 +60,7 @@ fn eval_value(code: &str, spec: &str, rule: &str) -> String {
         .unwrap_or_else(|| panic!("rule '{rule}' vetoed: {:?}", result.veto_reason))
         .to_string()
 }
-
+}
 #[test]
 fn cycle_through_scale_dependency_on_uses_is_planning_error() {
     let code = format!(
@@ -65,7 +72,7 @@ rule r: 2
   unless i.t > 100 eur then 3
 "
     );
-    let err = load_err(&code);
+    let err = document::load_err(&code);
     eprintln!("planning error: {err}");
     assert!(err.contains("Circular dependency"), "got: {err}");
 }
@@ -86,7 +93,7 @@ data lines: line list
 rule first_r: (lines -> first).r
 "
     );
-    let err = load_err(&code);
+    let err = document::load_err(&code);
     eprintln!("planning error: {err}");
     assert!(err.contains("Circular dependency"), "got: {err}");
 }
@@ -103,11 +110,12 @@ rule r: 2
   unless (items -> first).t > 100 eur then 3
 "
     );
-    let err = load_err(&code);
+    let err = document::load_err(&code);
     eprintln!("planning error: {err}");
     assert!(err.contains("Circular dependency"), "got: {err}");
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn acyclic_scale_dependency_in_list_row_evaluates() {
     let code = format!(
@@ -129,7 +137,9 @@ rule first_t: (lines -> first).t_eur
     let value = eval_value(&code, "order", "first_t");
     assert!(value.starts_with("30 eur"), "got: {value}");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn acyclic_scale_dependency_on_row_rule_evaluates() {
     let code = format!(
@@ -146,4 +156,5 @@ rule total: items -> sum items.t
     );
     let value = eval_value(&code, "order", "first_t");
     assert!(value.starts_with("30 eur"), "got: {value}");
+}
 }

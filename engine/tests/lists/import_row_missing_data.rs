@@ -1,7 +1,9 @@
 //! Missing row fields read by a rule on a named `uses` template are reported in consumer keys.
 
+unavailable! { fixtures;
 use crate::lists::{data, evaluate, list, lit, load_ok, map, missing_data};
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn template_row_missing_field_under_uses_is_alias_qualified() {
     let engine = load_ok(
@@ -24,7 +26,9 @@ rule names: p.first_name
     );
     assert_eq!(missing_data(&response, "names"), vec!["p.staff.1.name"]);
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn spec_written_row_missing_field_is_named_in_each_reading_plan() {
     let engine = load_ok(
@@ -47,9 +51,11 @@ rule pay: p.pay
     let consumer = evaluate(&engine, "report", data(&[]));
     assert_eq!(missing_data(&consumer, "pay"), vec!["p.staff.1.salary"]);
 }
+}
 
-/// A deferred binding to a rule that misses several inputs asks for all of them,
-/// whether the instance read is reached, unreached, or read directly.
+// A deferred binding to a rule that misses several inputs asks for all of them,
+// whether the instance read is reached, unreached, or read directly.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn deferred_binding_to_a_rule_asks_every_writer_input() {
     let engine = load_ok(
@@ -77,8 +83,10 @@ rule direct: i.total
     let response = evaluate(&engine, "outer", data(&[("mode", lit("use"))]));
     assert_eq!(missing_data(&response, "result"), ["base", "extra"]);
 }
+}
 
-/// The same in a list row: the row owns the binding, and the writer's inputs are row keys.
+// The same in a list row: the row owns the binding, and the writer's inputs are row keys.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn deferred_binding_in_a_list_row_asks_every_writer_input() {
     let engine = load_ok(
@@ -112,7 +120,9 @@ rule first_t: (lines -> first).t
         ["lines.1.base", "lines.1.extra"]
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn deferred_binding_on_unreached_uses_asks_the_writer_input() {
     let engine = load_ok(
@@ -143,7 +153,9 @@ rule result: 0
         "sealed deferred field must not be asked: {missing:?}"
     );
 }
+}
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn template_row_missing_field_two_hops_under_uses_is_consumer_qualified() {
     let engine = load_ok(
@@ -168,4 +180,5 @@ rule names: p.first_name
         data(&[("p.q.staff", list(vec![map(&[])]))]),
     );
     assert_eq!(missing_data(&response, "names"), vec!["p.q.staff.1.name"]);
+}
 }

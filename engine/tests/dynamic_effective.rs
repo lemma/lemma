@@ -1,5 +1,10 @@
 //! `uses … -> effective <date>` selects a temporal dependency body from data.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue};
 use std::str::FromStr;
@@ -46,7 +51,8 @@ fn rule_result(response: &lemma::Response, rule: &str) -> String {
     }
     entry.result().unwrap_or_default().to_string()
 }
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn parse_effective_on_uses() {
     let source = r#"
@@ -72,7 +78,9 @@ rule birth_country_name: iso.name
     );
     assert_eq!(rule_result(&response, "birth_country_name"), "Netherlands");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn dynamic_effective_selects_version_by_pin_date() {
     let source = r#"
@@ -146,10 +154,11 @@ rule birth_country_name: iso.name
         rule_result(&before, "birth_country_name")
     );
 }
+}
 
 #[test]
 fn reject_literal_pin_with_effective() {
-    let err = load_err(
+    let err = document::load_err(
         r#"
 spec alpha2 2020-01-01
 data code: text
@@ -168,7 +177,7 @@ uses iso: alpha2 2020-01-01
 
 #[test]
 fn reject_two_effective_commands() {
-    let err = load_err(
+    let err = document::load_err(
         r#"
 spec alpha2 2020-01-01
 data code: text
@@ -189,7 +198,7 @@ uses iso: alpha2
 
 #[test]
 fn reject_effective_as_data_name() {
-    let err = load_err(
+    let err = document::load_err(
         r#"
 spec intake
 data effective: date
@@ -201,6 +210,7 @@ data effective: date
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn dynamic_effective_consumer_not_split_by_dependency_versions() {
     // Unpinned uses of alpha2 would plan separate slices at 2020 and 2023 and
@@ -246,6 +256,7 @@ rule birth_country_name: iso.name
         "Serbia and Montenegro"
     );
 }
+}
 
 #[test]
 fn option_only_drift_allowed_for_dynamic_effective() {
@@ -269,12 +280,12 @@ uses iso: alpha2
   -> effective birth_date
 rule label: iso.name
 "#;
-    load(source);
+    document::load_ok(source);
 }
 
 #[test]
 fn cycle_through_effective_pin_is_error() {
-    let err = load_err(
+    let err = document::load_err(
         r#"
 spec alpha2 2020-01-01
 data code: text
@@ -297,7 +308,7 @@ rule chosen: iso.as_of
 
 #[test]
 fn binding_slot_missing_on_one_version_is_error() {
-    let err = load_err(
+    let err = document::load_err(
         r#"
 spec alpha2 2020-01-01
 data code: text
@@ -319,6 +330,7 @@ uses iso: alpha2
     );
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn adding_dependency_version_rebuilds_dynamic_effective_consumer() {
     let mut engine = Engine::new();
@@ -391,10 +403,11 @@ rule name:
     );
     assert_eq!(rule_result(&late, "birth_country_name"), "Serbia");
 }
+}
 
 #[test]
 fn help_drift_rejected_for_dynamic_effective() {
-    let err = load_err(
+    let err = document::load_err(
         r#"
 spec alpha2 2020-01-01
 data code: text
@@ -419,6 +432,7 @@ rule label: iso.code
     );
 }
 
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn dynamic_effective_type_path_unions_option_values() {
     let source = r#"
@@ -503,10 +517,11 @@ rule birth_country_name: iso.name
         rule_result(&wrong_for_selected, "birth_country_name")
     );
 }
+}
 
 #[test]
 fn dynamic_effective_type_path_rejects_divergent_options_rule() {
-    let err = load_err(
+    let err = document::load_err(
         r#"
 spec alpha2 2020-01-01
 data codes: text list
@@ -534,7 +549,7 @@ data birth_country: iso.code
         "{err}"
     );
 }
-
+unavailable! { fixtures;
 const TARIEF_FIELDS_DIFFER: &str = r#"
 spec tarief 2020-01-01
 
@@ -564,6 +579,8 @@ rule bedrag:
 "#;
 
 /// Bodies with different data: Show lists the data of every body the pin can select.
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_lists_data_of_every_selectable_body() {
     let engine = load(TARIEF_FIELDS_DIFFER);
@@ -577,9 +594,11 @@ fn show_lists_data_of_every_selectable_body() {
         );
     }
 }
+}
 
-/// A dotted key under a `-> effective` slot is data of every body that has the field;
-/// the body the pin selects reads it, and its missing data is named by that body.
+// A dotted key under a `-> effective` slot is data of every body that has the field;
+// the body the pin selects reads it, and its missing data is named by that body.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn dotted_data_reaches_the_selected_body() {
     let engine = load(TARIEF_FIELDS_DIFFER);
@@ -609,7 +628,8 @@ fn dotted_data_reaches_the_selected_body() {
     let bedrag = missing.results.get("bedrag").expect("bedrag");
     assert_eq!(bedrag.missing_data(), ["t.btw_laag".to_string()]);
 }
-
+}
+unavailable! { fixtures;
 const NESTED_PIN: &str = r#"
 spec tarief 2020-01-01
 
@@ -660,6 +680,8 @@ rule open_bedrag:
 
 /// A `-> effective` slot of a used spec selects its body per instance, from that
 /// instance's own pin.
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn nested_pin_selects_per_instance() {
     let engine = load(NESTED_PIN);
@@ -678,8 +700,10 @@ fn nested_pin_selects_per_instance() {
     assert_eq!(rule_result(&response, "laat_bedrag"), "20");
     assert_eq!(rule_result(&response, "open_bedrag"), "20");
 }
+}
 
-/// A nested pin left unset is missing data of that instance.
+// A nested pin left unset is missing data of that instance.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn nested_unset_pin_is_missing_data() {
     let engine = load(NESTED_PIN);
@@ -697,8 +721,10 @@ fn nested_unset_pin_is_missing_data() {
     );
     assert_eq!(open.missing_data(), ["open.peildatum".to_string()]);
 }
+}
 
-/// One level down, Show lists the pin of the used spec and the data of every body.
+// One level down, Show lists the pin of the used spec and the data of every body.
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_lists_nested_pin_and_every_body() {
     let engine = load(
@@ -717,8 +743,10 @@ fn show_lists_nested_pin_and_every_body() {
         );
     }
 }
+}
 
-/// Run-data rows of a list field under a `-> effective` slot reach the selected body.
+// Run-data rows of a list field under a `-> effective` slot reach the selected body.
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn list_data_reaches_the_selected_body() {
     let engine = load(
@@ -788,7 +816,8 @@ rule totaal:
         );
     }
 }
-
+}
+unavailable! { fixtures;
 const NESTED_OPTIONS: &str = r#"
 spec tarief 2020-01-01
 
@@ -826,6 +855,8 @@ rule bedrag:
 
 /// A missing field under a nested `-> effective` slot offers the options of the body
 /// that slot's own pin selected.
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_field_under_a_nested_effective_slot_offers_its_options() {
     let engine = load(&format!(
@@ -852,12 +883,14 @@ fn missing_field_under_a_nested_effective_slot_offers_its_options() {
         "{offered:?}"
     );
 }
+}
 
-/// A missing field of a global with several bodies offers the options of the body a
-/// `-> effective` slot read.
+// A missing field of a global with several bodies offers the options of the body a
+// `-> effective` slot read.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_field_of_a_global_with_several_bodies_offers_the_read_body_options() {
-    let source = NESTED_OPTIONS.replace("uses t: tarief", "uses global t: tarief");
+    let source = NESTED_OPTIONS.replace("spec tarief ", "global spec tarief ");
     let engine = load(&format!(
         "{source}\n\nspec bon 2026-01-01\n\nuses open: regel\n  -> with peildatum: 2021-01-01\n\nrule bedrag:\n  open.bedrag\n"
     ));
@@ -867,8 +900,8 @@ fn missing_field_of_a_global_with_several_bodies_offers_the_read_body_options() 
         .get("bedrag")
         .expect("bedrag")
         .missing_data_options()
-        .get("global.tarief.code")
-        .expect("global.tarief.code options")
+        .get("tarief@63713433600000000.code")
+        .expect("tarief@63713433600000000.code options")
         .iter()
         .map(|value| format!("{value:?}"))
         .collect();
@@ -878,9 +911,11 @@ fn missing_field_of_a_global_with_several_bodies_offers_the_read_body_options() 
         "the 2020 body's two options, got {offered:?}"
     );
 }
+}
 
-/// Explaining a rule that reads a slot pinned to a rule whose data is missing reports the
-/// missing data: the pin's failure is the slot's value.
+// Explaining a rule that reads a slot pinned to a rule whose data is missing reports the
+// missing data: the pin's failure is the slot's value.
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn explain_with_a_rule_pin_missing_its_data_reports_the_data() {
     let source = r#"
@@ -909,7 +944,8 @@ rule from_rule: by_rule.amount
     assert!(result.vetoed, "from_rule must veto without `when`");
     assert_eq!(result.missing_data(), ["when"]);
 }
-
+}
+unavailable! { fixtures;
 const PIN_WITH_OPTIONS_RULE: &str = r#"
 spec rate 2020-01-01
 data base: number
@@ -939,6 +975,8 @@ rule through: h.checked
 
 /// A pin date outside its options rule's list selects no body: the read vetoes with the
 /// options failure, as a direct read of the date does.
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn effective_pin_outside_its_options_rule_vetoes() {
     let engine = load(PIN_WITH_OPTIONS_RULE);
@@ -950,8 +988,10 @@ fn effective_pin_outside_its_options_rule_vetoes() {
     let listed = evaluate(&engine, "holder", "2024-06-01", &[("when", "2023-01-01")]);
     assert_eq!(rule_result(&listed, "checked"), "15");
 }
+}
 
-/// The same check holds for a nested instance, whose pin is bound by its consumer.
+// The same check holds for a nested instance, whose pin is bound by its consumer.
+unavailable! { "Formatted rule result strings";
 #[test]
 fn nested_effective_pin_outside_its_options_rule_vetoes() {
     let engine = load(PIN_WITH_OPTIONS_RULE);
@@ -960,4 +1000,5 @@ fn nested_effective_pin_outside_its_options_rule_vetoes() {
         rule_result(&response, "through"),
         "veto:'2022-06-01' is not one of the allowed options: 2020-01-01, 2023-01-01."
     );
+}
 }

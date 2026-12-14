@@ -1,66 +1,18 @@
 //! Cross-temporal same-name `uses`: a later `spec finance …` body may depend on an
 //! earlier body via `uses finance 2026` or `uses fin: finance 2026`.
 
-use indexmap::IndexMap;
-use lemma::{DateGranularity, DateTimeValue, Engine, SourceType};
-use std::sync::Arc;
+#[path = "support/temporal.rs"]
+mod temporal;
+use lemma_engine::{Engine, Error};
+use temporal::{assert_rule_value, date, eval};
 
-fn date(year: i32, month: u32, day: u32) -> DateTimeValue {
-    DateTimeValue {
-        year,
-        month,
-        day,
-        hour: 0,
-        minute: 0,
-        second: 0,
-        microsecond: 0,
-        timezone: None,
-        granularity: DateGranularity::Full,
-    }
-}
-
-fn eval(engine: &Engine, spec_name: &str, effective: &DateTimeValue) -> lemma::Response {
+fn assert_rejected(engine: &mut Engine, code: &str) -> String {
     engine
-        .evaluate(
-            None,
-            spec_name,
-            Some(effective),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap()
-}
-
-fn assert_rule_value(response: &lemma::Response, rule: &str, expected: &str) {
-    let result = response
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule '{}' not in results", rule));
-    if result.vetoed {
-        panic!(
-            "rule '{}' is Veto: {}",
-            rule,
-            result.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    assert_eq!(
-        result.result(),
-        Some(expected),
-        "rule '{}': expected {}, got {:?}",
-        rule,
-        expected,
-        result.result()
-    );
-}
-
-fn load_err_joined(engine_res: Result<(), lemma::Errors>) -> String {
-    let err = engine_res.expect_err("expected load to fail");
-    err.errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("\n")
+        .load(code)
+        .and_then(|()| engine.plan("finance", "2026-05-20"))
+        .err()
+        .expect("expected rejection")
+        .to_string()
 }
 
 fn assert_forward_pin_rejected(joined: &str) {
@@ -77,44 +29,33 @@ fn assert_forward_pin_rejected(joined: &str) {
     );
 }
 
-fn load_finance_origin_and_consumer(
-    engine: &mut Engine,
-    consumer_body: &str,
-) -> Result<(), lemma::Errors> {
-    engine.load([(
-        SourceType::Path(Arc::new(std::path::PathBuf::from("finance_origin.lemma"))),
+fn load_finance_origin_and_consumer(engine: &mut Engine, consumer_body: &str) -> Result<(), Error> {
+    engine.load((
+        "finance_origin.lemma",
         r#"
 spec finance
 data rate: number -> suggest 0
-"#
-        .to_string(),
-    )])?;
-    engine.load([(
-        SourceType::Path(Arc::new(std::path::PathBuf::from("finance_consumer.lemma"))),
-        consumer_body.to_string(),
-    )])
+"#,
+    ))?;
+    engine.load(("finance_consumer.lemma", consumer_body))
 }
 
 fn load_finance_specs(engine: &mut Engine, consumer_body: &str) {
     engine
-        .load([(
-            SourceType::Path(Arc::new(std::path::PathBuf::from("finance_base.lemma"))),
+        .load((
+            "finance_base.lemma",
             r#"
 spec finance 2026-01-01
 data rate: 1
 
 spec finance 2024-01-01
 data rate: 2
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .expect("base finance temporal rows");
 
     engine
-        .load([(
-            SourceType::Path(Arc::new(std::path::PathBuf::from("finance_consumer.lemma"))),
-            consumer_body.to_string(),
-        )])
+        .load(("finance_consumer.lemma", consumer_body))
         .expect("consumer spec");
 }
 
@@ -151,26 +92,16 @@ rule ok: fin.rate
 #[test]
 fn true_self_uses_on_origin_spec_is_rejected() {
     let mut engine = Engine::new();
-    let err = engine
-        .load([(
-            SourceType::Volatile,
-            r#"
+    let joined = assert_rejected(
+        &mut engine,
+        r#"
 spec finance
 data rate: 1
 
 uses finance
 rule ok: finance.rate
-"#
-            .to_string(),
-        )])
-        .unwrap_err();
-
-    let joined = err
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
+"#,
+    );
     assert!(
         joined.contains("cannot reference itself") && joined.contains("finance"),
         "expected true self-reference, got: {joined}"
@@ -180,19 +111,7 @@ rule ok: finance.rate
 #[test]
 fn true_self_uses_implicit_alias_on_origin_is_rejected() {
     let mut engine = Engine::new();
-    let err = engine
-        .load([(
-            SourceType::Volatile,
-            "spec finance\nuses finance\nrule ok: 1".to_string(),
-        )])
-        .unwrap_err();
-
-    let joined = err
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let joined = assert_rejected(&mut engine, "spec finance\nuses finance\nrule ok: 1");
     assert!(
         joined.contains("cannot reference itself"),
         "expected true self-reference, got: {joined}"
@@ -202,18 +121,15 @@ fn true_self_uses_implicit_alias_on_origin_is_rejected() {
 #[test]
 fn true_self_rejects_cannot_reference_itself() {
     let mut engine = Engine::new();
-    let joined = load_err_joined(
-        engine.load([(
-            SourceType::Volatile,
-            r#"
+    let joined = assert_rejected(
+        &mut engine,
+        r#"
 spec finance
 data rate: 1
 
 uses finance
 rule ok: finance.rate
-"#
-            .to_string(),
-        )]),
+"#,
     );
     assert!(
         joined.contains("cannot reference itself") && joined.contains("finance"),
@@ -224,36 +140,43 @@ rule ok: finance.rate
 #[test]
 fn forward_pin_no_matching_slice_explicit_alias() {
     let mut engine = Engine::new();
-    let joined = load_err_joined(load_finance_origin_and_consumer(
+    let joined = load_finance_origin_and_consumer(
         &mut engine,
         r#"
 spec finance 2026-05-20
 uses fin: finance 2027
 "#,
-    ));
+    )
+    .and_then(|()| engine.plan("finance", "2026-05-20"))
+    .err()
+    .expect("expected rejection")
+    .to_string();
     assert_forward_pin_rejected(&joined);
 }
 
 #[test]
 fn forward_pin_no_matching_slice_implicit_alias() {
     let mut engine = Engine::new();
-    let joined = load_err_joined(load_finance_origin_and_consumer(
+    let joined = load_finance_origin_and_consumer(
         &mut engine,
         r#"
 spec finance 2026-05-20
 uses finance 2027
 "#,
-    ));
+    )
+    .and_then(|()| engine.plan("finance", "2026-05-20"))
+    .err()
+    .expect("expected rejection")
+    .to_string();
     assert_forward_pin_rejected(&joined);
 }
 
 #[test]
 fn forward_pin_with_rules_not_cycle_only() {
     let mut engine = Engine::new();
-    let joined = load_err_joined(
-        engine.load([(
-            SourceType::Volatile,
-            r#"
+    let joined = assert_rejected(
+        &mut engine,
+        r#"
 spec finance
 data rate: number -> suggest 0
 
@@ -264,9 +187,7 @@ rule x: 1
 spec finance 2024-01-01
 uses prev: finance 2026-05-20
 rule y: prev.x
-"#
-            .to_string(),
-        )]),
+"#,
     );
     assert!(
         joined.contains("2026") || joined.contains("2027") || joined.contains("not active at"),
@@ -290,27 +211,22 @@ rule y: prev.x
 fn forward_pin_missing_year_body() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Volatile,
+        .load(
             r#"
 spec finance 2026-01-01
 data rate: 1
 
 spec finance 2024-01-01
 data rate: 2
-"#
-            .to_string(),
-        )])
+"#,
+        )
         .expect("base rows");
-    let joined = load_err_joined(
-        engine.load([(
-            SourceType::Volatile,
-            r#"
+    let joined = assert_rejected(
+        &mut engine,
+        r#"
 spec finance 2026-05-20
 uses fin: finance 2028
-"#
-            .to_string(),
-        )]),
+"#,
     );
     assert_forward_pin_rejected(&joined);
 }
@@ -319,8 +235,7 @@ uses fin: finance 2028
 fn temporal_self_uses_three_slice_chain() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Volatile,
+        .load(
             r#"
 spec finance 2024-01-01
 data rate: 2
@@ -331,21 +246,18 @@ data rate: 1
 spec finance 2027-01-01
 uses f26: finance 2026-01-01
 rule from_2026: f26.rate
-"#
-            .to_string(),
-        )])
+"#,
+        )
         .expect("2027 slice");
 
     engine
-        .load([(
-            SourceType::Volatile,
+        .load(
             r#"
 spec finance 2026-05-20
 uses fin: finance 2024-01-01
 rule from_2024: fin.rate
-"#
-            .to_string(),
-        )])
+"#,
+        )
         .expect("2026 consumer");
 
     assert_rule_value(
@@ -363,26 +275,16 @@ rule from_2024: fin.rate
 #[test]
 fn same_instant_pin_is_rejected() {
     let mut engine = Engine::new();
-    let err = engine
-        .load([(
-            SourceType::Volatile,
-            r#"
+    let joined = assert_rejected(
+        &mut engine,
+        r#"
 spec finance 2026-01-01
 data rate: 1
 
 uses finance 2026-01-01
 rule ok: finance.rate
-"#
-            .to_string(),
-        )])
-        .unwrap_err();
-
-    let joined = err
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
+"#,
+    );
     assert!(
         joined.contains("cannot reference itself"),
         "expected same-body pin error, got: {joined}"
@@ -392,10 +294,9 @@ rule ok: finance.rate
 #[test]
 fn temporal_self_uses_cycle_is_rejected() {
     let mut engine = Engine::new();
-    let err = engine
-        .load([(
-            SourceType::Volatile,
-            r#"
+    let joined = assert_rejected(
+        &mut engine,
+        r#"
 spec finance 2026-01-01
 uses f27: finance 2027-01-01
 rule a: 1
@@ -403,17 +304,8 @@ rule a: 1
 spec finance 2027-01-01
 uses f26: finance 2026-01-01
 rule b: 1
-"#
-            .to_string(),
-        )])
-        .unwrap_err();
-
-    let joined = err
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
+"#,
+    );
     assert!(
         joined.contains("cycle") || joined.contains("Cycle"),
         "expected dependency cycle, got: {joined}"

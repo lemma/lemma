@@ -1,22 +1,12 @@
 //! `-> fill` is an unknown data command. Committed values use `-> with`.
 
-use lemma::{Engine, SourceType};
-use std::path::PathBuf;
-use std::sync::Arc;
-
-fn path_source(file: &str) -> SourceType {
-    SourceType::Path(Arc::new(PathBuf::from(file)))
-}
+use lemma_engine::Engine;
 
 fn load_err_joined(code: &str) -> String {
-    let mut engine = Engine::new();
-    let err = engine
-        .load([(path_source("test.lemma"), code.to_string())])
-        .expect_err("expected load to fail");
-    err.iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("\n")
+    Engine::new()
+        .load(("test.lemma", code))
+        .expect_err("expected load to fail")
+        .to_string()
 }
 
 #[test]
@@ -36,7 +26,7 @@ rule r: n"#,
 fn fill_measure_is_unknown_command() {
     let joined = load_err_joined(
         r#"spec test
-uses lemma units
+uses lemma std
 data age: calendar -> fill 25 year
 rule r: age as year"#,
     );

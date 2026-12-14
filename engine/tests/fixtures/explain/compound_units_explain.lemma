@@ -1,6 +1,6 @@
 spec contractor
 
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1.00

@@ -1,16 +1,12 @@
 //! A `-> with` path through a pinned import steps through the pinned spec's own imports
 //! at the pin, the instant its template is planned at, not at the consumer's instant.
 
-use lemma::{Engine, Errors, SourceType};
-
-fn load(code: &str) -> Result<(), Errors> {
+use lemma_engine::{Engine, Error};
+fn load(code: &str) -> Result<(), Error> {
     let mut engine = Engine::new();
-    engine.load([(
-        SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-            "pinned_walk.lemma",
-        ))),
-        code.to_string(),
-    )])
+    engine.load(("pinned_walk.lemma", code))?;
+    engine.plan("app", "2026-06-01")?;
+    Ok(())
 }
 
 #[test]
@@ -74,10 +70,10 @@ rule r: i.j.x
     )
     .expect_err("`i.j` is `leaf` 2025-01-01, which has no `x`");
 
-    let messages: Vec<String> = err.errors.iter().map(|e| e.to_string()).collect();
+    let message = err.to_string();
     assert!(
-        messages.iter().any(|message| message.contains("'x'")),
-        "expected `x` not found on `leaf` 2025-01-01, got: {messages:?}"
+        message.contains("'x'"),
+        "expected `x` not found on `leaf` 2025-01-01, got: {message:?}"
     );
 }
 
@@ -100,11 +96,9 @@ uses i: mid 2025-03-01 -> with j.x: 5
     )
     .expect_err("`j` in `i` is `leaf` 2025-01-01, which has no `x`");
 
-    let messages: Vec<String> = err.errors.iter().map(|e| e.to_string()).collect();
+    let message = err.to_string();
     assert!(
-        messages
-            .iter()
-            .any(|message| message.contains("`leaf` has no data field `x`")),
-        "expected the binding to miss `x` on `leaf` 2025-01-01, got: {messages:?}"
+        message.contains("`leaf` has no data field `x`"),
+        "expected the binding to miss `x` on `leaf` 2025-01-01, got: {message:?}"
     );
 }

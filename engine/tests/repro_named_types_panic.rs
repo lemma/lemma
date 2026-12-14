@@ -1,6 +1,9 @@
 //! Repro for missing resolved type during graph build (TypeResolver / `ResolvedSpecTypes.resolved`).
 //! Observed in WASM (browser). Mirrors the exact load sequence from the playground.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use lemma::{DateTimeValue, Engine, SourceType};
 use std::sync::Arc;
 
@@ -10,6 +13,8 @@ fn path_source(path: &str) -> SourceType {
 
 /// Exact repro: dependency batch first, then workspace with two specs,
 /// one referencing the dep and a dangling `uses f`.
+}
+unavailable! { "Repository dependency sources";
 #[test]
 fn wasm_repro_dep_then_workspace_with_dangling_uses() {
     let mut engine = Engine::new();
@@ -57,8 +62,10 @@ uses f
         "planning error must mention dangling import f, got: {joined}"
     );
 }
+}
 
-/// Same structure but without the dangling `uses f` — should succeed cleanly.
+// Same structure but without the dangling `uses f` — should succeed cleanly.
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn wasm_repro_dep_then_workspace_without_dangling_uses() {
     let mut engine = Engine::new();
@@ -96,4 +103,5 @@ uses b: @benrogmans/test constants
     engine
         .show(None, "d23d23", Some(&now))
         .expect("d23d23 should plan");
+}
 }

@@ -27,6 +27,66 @@ rule result:
 
 Select `annual_return`. Supplying `local_tax.income` as 100 gives `intermediate` of 80 and `result` of 64. The second use binds its own income. Supplying `federal_tax.income` fails intake. With no income, the missing source of `result` is `local_tax.income`.
 
+## Evaluate with lemma-engine
+
+Pass the source above to `load`. Select the spec at an explicit date. A prepared plan keeps that selection for every request.
+
+```rust
+use lemma_engine::{data, Engine};
+
+let mut engine = Engine::new();
+engine.load(source)?;
+let plan = engine.plan("annual_return", "2026-01-01")?;
+
+let answer = plan.evaluate(data! { "local_tax.income": 100 })?;
+assert_eq!(answer["result"], 64);
+assert_eq!(answer["result"].format(), Some("64"));
+let explanation = answer["result"].explain();
+
+let incomplete = plan.evaluate(data! {})?;
+assert!(incomplete["result"].needed().contains("local_tax.income"));
+```
+
+Use `outcome.value()` for the typed value. For a scalar or range, `outcome.format()` produces text on first use and caches it. Finite decimals retain every digit. Repeating fractions round to 28 decimal places for display. Amounts use the requested unit where available. When arithmetic produces a new dimension, the formatter uses the first declared unit of a uniquely identified measure, preferring local declarations. Formatting returns `None` for violations, structured collections, instances and amounts without a usable display unit. Formatting leaves the value and its dependencies unchanged.
+
+Use `outcome.amount()` to read a measurement in its display unit as a unit name and exact rational parts. For instance, 90 minutes expressed in hours returns `hour` with numerator 3 and denominator 2. A missing exchange rate can leave the underlying value available while `amount()` and `format()` return `None`. Use `outcome.amount_in("minute")` to read the exact magnitude in another unit of the same measure and instance. It returns `None` if that unit or its size is unavailable. Use `as` in the rule to select the display unit.
+
+Inspect a plan before supplying data. `plan.primitive("band")` reports a scalar or range kind. `plan.measure_name("fee")` reports the unambiguous measure name for a result with an amount unit. `plan.bounds("band")` lists the static input limits in their declared units. For a range, inherited scalar limits become `lower` and `upper` endpoint checks. The range’s own `minimum` and `maximum` limit its width. An empty slice means there are no static limits. Unknown names, rules and limits that depend on a version selected by input return `None`.
+
+For a single request, use `engine.evaluate("annual_return", "2026-01-01", data! { "local_tax.income": 100 })?`. A named repository uses a pair such as `("regional", "annual_return")`. Use `engine.specs()` to list declarations and `plan.show()` to inspect the selected declaration.
+
+Use `engine.load(("tax.lemma", source))?` to identify a document in diagnostics. Selection accepts a Lemma date literal or a Chrono date and time with microsecond precision. `plan.effective()` returns the selection instant in UTC. `plan.show()` identifies the declaration in force at that instant.
+
+Use `answer.iter()` to visit root outcomes in declaration order. Use `answer.get(path)` for a dynamic name, an imported member such as `local_tax.net`, or a one-based row path such as `staff.2.net`. An unknown name or row returns `None`. A known member has an outcome. Its `value()` returns the typed value when present and `violations()` returns ordered sources. Both `needed()` and `explain()` compute their results on first use.
+
+The engine uses the frontend resource limits and a planning budget of 5,000 steps and five rows. The row limit applies to the request delivered to Core. Set explicit limits with `Engine::with_limits(Limits { steps: 5000, rows: 20 })`.
+
+For typed inputs, supply a fraction as `InputValue::Fraction(1, 3)`, a percentage as `InputValue::Percent(10.into())`, or a date as `InputValue::Date("2026-03-16".into())`. A string alone supplies text. Use `data! { "payments": [100, 50] }` for scalar lists and `data! { "staff": [{"salary": 100}, {}] }` for rows. The second row can ask for its own salary. An empty `[]` supplies zero rows. Use `InputValue::List(Vec::new())` for an empty scalar list.
+
+## Explain an outcome
+
+Call `explain()` on the outcome you want to inspect. The answer builds the graph on first use and retains it. Printing the graph gives a tree with references to shared results.
+
+```rust
+let graph = answer["result"].explain();
+println!("{graph}");
+
+let root = graph.root().expect("result is a rule");
+assert_eq!(root.format(), Some("64"));
+for &index in &root.reads {
+    let step = &graph[index];
+    println!("{} {:?}", step.expression, step.format());
+}
+```
+
+Each step records a result and the reads that produced it. An index in `reads` points to an earlier step. Two uses of the same result can point to the same index. A branch that the evaluator skipped has no read. The text view groups related steps, while `graph.steps()` retains every recorded read, including a failed operand whose value turned out to be unnecessary.
+
+Use `body()` for the selected formula, `value()` for the typed result and `violations()` for ordered causes. A supplied list element can already be a value, in which case there are no steps and `root()` returns `None`. Read the element's value directly from its outcome.
+
+Steps identify the repository, spec, effective date, instance, enclosing positions and source spans. For list formulas, `pipeline` records the written commands in order. `row_keys` maps each keyed row path to the steps that read its key fields.
+
+Serialize the graph with Serde to keep the same indices and step order. Rational values carry a sign flag and decimal strings for the numerator and denominator. For instance, negative one third is represented by `{"negative":true,"numerator":"1","denominator":"3"}`. The separate `formatted` field carries the display text.
+
 ## Calling the libraries
 
 For execution in the same process, call `lemma_engine::compile_plan` with the source, selection and limits described below. It returns an `ExecutionPlan` after one admission and the constant checks. Continue at step 3. Use steps 1 and 2 when you need an editable or portable artifact.
@@ -103,7 +163,42 @@ Lookups share an index for each keyed list. A range key can match a point. Liter
 
 A nested aggregate can read the row enclosing it. In `staff -> sum (payments -> sum (amount * staff.rate))`, each payment uses the rate of its own employee. Qualify names when more than one scope supplies the field. For a lookup, parenthesize the projection as in `staff -> sum ((payments -> find selected).amount)`.
 
+## Repository inputs
+
+Declare `global spec` to let all uses in one consuming repository read the same external input. The public key uses the declaration name even when a use has an alias. Each instance evaluates its own rules and defaults. Rows keep their own ordinary data. A new evaluation starts with a new input set.
+
+```lemma
+repo tax
+spec threshold
+uses lemma std
+rule current: std.now >= 2025-01-01
+
+repo payroll
+spec salary
+uses lemma std
+uses local: tax threshold -> with std.now: std.now
+uses independent: tax threshold
+uses historical: tax threshold 2021 -> with std.now: 2021-06-01
+rule eligible: local.current
+rule foreign: independent.current
+rule previous: historical.current
+```
+
+Supply `std.now` for `eligible` and `tax.std.now` for `foreign`. The binding on `local` supplies the payroll date throughout that branch in `tax`. A nearer binding takes precedence. Entering another repository requires its own binding to carry the date further. The historical branch selects the version in force in 2021 and supplies June 1 for its calculation.
+
 ## Measures and dates
+
+Import [`lemma std`](src/std.lemma) for standard units and the date input `std.now`. A calculation asks for that date only when it reads it. Selecting a spec version supplies no date to the calculation. A duration measures elapsed seconds. A calendar period counts months.
+
+```lemma
+spec trip
+uses lemma std
+data distance: std.length
+data elapsed: std.duration
+rule speed: (distance / elapsed) as kilometer_per_hour as number
+```
+
+For a supplied distance, `std.length.kilometer` names the full unit. Use `std.kilometer` or `kilometer` when unambiguous. Core receives the original magnitude and a reference to the unit in its defining instance.
 
 A unit size can read data in its own instance. For example, two invoices can each define a pound using a different exchange rate. To convert their combined amount, name the rate to use explicitly, as in `(first_bill.amount + second_bill.amount) as first_bill.money.gbp as number`. An ambiguous abbreviation is a compilation error.
 

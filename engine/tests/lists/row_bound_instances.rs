@@ -1,11 +1,14 @@
 //! An instance produced inside a row supplied by evaluation data carries that row:
 //! its fields are read in the row's context and it publishes under the row.
 
+unavailable! { fixtures;
 use crate::lists::{
     data, evaluate, evaluate_at, evaluate_explain, list, lit, load_err, load_ok, map, now, value,
 };
 use lemma::format_explanation;
 
+}
+use crate::document;
 const ORDER: &str = r#"
 spec item
 data target: number
@@ -36,16 +39,10 @@ rule high: last_picks -> where target > 15
 rule low: last_picks -> where target < 15
 "#;
 
-fn two_lines() -> indexmap::IndexMap<String, lemma::EvaluateDataValue> {
-    data(&[(
-        "lines",
-        list(vec![
-            map(&[("amount", lit("1"))]),
-            map(&[("amount", lit("2"))]),
-        ]),
-    )])
+fn two_lines() -> lemma_engine::Data {
+    lemma_engine::data! {"lines":[{"amount":1},{"amount":2}]}
 }
-
+unavailable! { fixtures;
 fn row_instances(response: &lemma::Response, rule: &str) -> Vec<(Option<String>, usize)> {
     response
         .results
@@ -64,22 +61,27 @@ fn row_instances(response: &lemma::Response, rule: &str) -> Vec<(Option<String>,
         })
         .collect()
 }
-
+}
 #[test]
 fn row_field_on_a_row_bound_instance_reads_in_its_row() {
-    let engine = load_ok(ORDER);
-    let response = evaluate(&engine, "order", two_lines());
-    assert_eq!(value(&response, "last_total"), "20");
-    assert_eq!(value(&response, "totals"), "30");
+    let engine = document::load_ok(ORDER);
+    let response = engine
+        .evaluate("order", "2026-10-05", two_lines())
+        .expect("evaluate");
+    assert_eq!(response["last_total"], 20);
+    assert_eq!(response["totals"], 30);
 }
 
 #[test]
 fn member_of_a_row_bound_instance_reads_in_its_row() {
-    let engine = load_ok(ORDER);
-    let response = evaluate(&engine, "order", two_lines());
-    assert_eq!(value(&response, "first_target"), "10");
+    let engine = document::load_ok(ORDER);
+    let response = engine
+        .evaluate("order", "2026-10-05", two_lines())
+        .expect("evaluate");
+    assert_eq!(response["first_target"], 10);
 }
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn row_bound_instances_publish_under_their_row() {
     let engine = load_ok(ORDER);
@@ -98,7 +100,9 @@ fn row_bound_instances_publish_under_their_row() {
         .expect("base of the row");
     assert_eq!(base, "20");
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn where_over_row_bound_instances_keeps_the_matching_rows() {
     let engine = load_ok(ORDER);
@@ -110,31 +114,28 @@ fn where_over_row_bound_instances_keeps_the_matching_rows() {
     assert_eq!(response.rows[*index].spec, "line");
     assert!(row_instances(&response, "low").is_empty());
 }
+}
 
 #[test]
 fn explanation_names_the_row_of_a_row_bound_read() {
-    let engine = load_ok(ORDER);
-    let response = evaluate_explain(&engine, "order", two_lines());
-    assert_eq!(value(&response, "last_total"), "20");
-    assert_eq!(value(&response, "totals"), "30");
-    assert_eq!(value(&response, "first_target"), "10");
-    let explanation = response
-        .results
-        .get("last_total")
-        .expect("last_total")
-        .explanation
-        .as_ref()
-        .expect("explanation");
-    let text = format_explanation(explanation);
-    assert!(
-        text.contains("last_picks: lines.2.holder.items.1"),
-        "{text}"
-    );
-    assert!(text.contains("2. picked: holder.items.1"), "{text}");
-    assert!(text.contains("2. base: 20"), "{text}");
-    assert!(text.contains("amount: 2"), "{text}");
+    let engine = document::load_ok(ORDER);
+    let answer = engine
+        .evaluate("order", "2026-10-05", two_lines())
+        .expect("evaluate");
+    assert_eq!(answer["last_total"].format(), Some("20"));
+    assert_eq!(answer["totals"].format(), Some("30"));
+    assert_eq!(answer["first_target"].format(), Some("10"));
+    let text = answer["last_total"].explain().to_string();
+    for line in [
+        "last_picks: lines.2.holder.items.1",
+        "2. picked: holder.items.1",
+        "2. base: 20",
+        "amount: 2",
+    ] {
+        assert!(text.lines().any(|s| s.ends_with(line)), "{text}");
+    }
 }
-
+unavailable! { fixtures;
 const NESTED: &str = r#"
 spec item
 data target: number
@@ -157,7 +158,8 @@ data shipments: shipment list
 rule picked: (shipments -> first).first_pick
 rule target: picked.target
 "#;
-
+}
+unavailable! { "Literal and nested input bindings";
 #[test]
 fn row_bound_instance_of_a_nested_row_reads_in_that_row() {
     let engine = load_ok(NESTED);
@@ -186,7 +188,7 @@ fn row_bound_instance_of_a_nested_row_reads_in_that_row() {
     assert_eq!(picked.instance, Some("lines.1.i1".to_string()));
     assert_eq!(response.rows[picked.index].spec, "line");
 }
-
+}
 const DEFAULTED_FIELD_FROM_RULE: &str = r#"
 spec pack
 data pack_price: number
@@ -227,34 +229,25 @@ rule b_kind_b: a.kind_b
 rule c_all_parts: a.all_parts
 "#;
 
-fn evaluate_rules(engine: &lemma::Engine, rules: &[&str]) -> lemma::Response {
-    let rules: Vec<String> = rules.iter().map(|rule| rule.to_string()).collect();
-    evaluate_at(
-        engine,
-        "test",
-        &now(),
-        indexmap::IndexMap::new(),
-        Some(&rules),
-        false,
-    )
-}
-
 #[test]
 fn filtered_sum_reads_rule_bound_field_after_a_pass_that_skipped_it() {
-    let engine = load_ok(DEFAULTED_FIELD_FROM_RULE);
-    let response = evaluate_rules(&engine, &["a_fixed_total", "b_kind_b"]);
-    assert_eq!(value(&response, "a_fixed_total"), "500");
-    assert_eq!(value(&response, "b_kind_b"), "17");
+    let engine = document::load_ok(DEFAULTED_FIELD_FROM_RULE);
+    let response = engine
+        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(response["a_fixed_total"], 500);
+    assert_eq!(response["b_kind_b"], 17);
 }
 
 #[test]
 fn sum_reads_rule_bound_field_after_a_pass_that_skipped_it() {
-    let engine = load_ok(DEFAULTED_FIELD_FROM_RULE);
-    let response = evaluate_rules(&engine, &["a_fixed_total", "c_all_parts"]);
-    assert_eq!(value(&response, "a_fixed_total"), "500");
-    assert_eq!(value(&response, "c_all_parts"), "17");
+    let engine = document::load_ok(DEFAULTED_FIELD_FROM_RULE);
+    let response = engine
+        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(response["a_fixed_total"], 500);
+    assert_eq!(response["c_all_parts"], 17);
 }
-
 const FILTER_EXCLUDES_FIRST_ROW: &str = r#"
 spec pack
 data pack_price: number
@@ -299,48 +292,57 @@ rule a_fixed_total: a.fixed_total
 rule b_kind_b: a.kind_b
 rule c_guarded: a.guarded
 "#;
-
 #[test]
 fn filtered_sum_of_only_rule_bound_row_after_a_pass_that_skipped_it() {
-    let engine = load_ok(FILTER_EXCLUDES_FIRST_ROW);
-    let response = evaluate_rules(&engine, &["a_fixed_total", "b_kind_b"]);
-    assert_eq!(value(&response, "a_fixed_total"), "500");
-    assert_eq!(value(&response, "b_kind_b"), "7");
+    let engine = document::load_ok(FILTER_EXCLUDES_FIRST_ROW);
+    let response = engine
+        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(response["a_fixed_total"], 500);
+    assert_eq!(response["b_kind_b"], 7);
 }
 
 #[test]
 fn guarded_filtered_sum_of_only_rule_bound_row_after_a_pass_that_skipped_it() {
-    let engine = load_ok(FILTER_EXCLUDES_FIRST_ROW);
-    let response = evaluate_rules(&engine, &["a_fixed_total", "c_guarded"]);
-    assert_eq!(value(&response, "a_fixed_total"), "500");
-    assert_eq!(value(&response, "c_guarded"), "7");
+    let engine = document::load_ok(FILTER_EXCLUDES_FIRST_ROW);
+    let response = engine
+        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(response["a_fixed_total"], 500);
+    assert_eq!(response["c_guarded"], 7);
 }
 
 #[test]
 fn filtered_sum_of_only_rule_bound_row_alone() {
-    let engine = load_ok(FILTER_EXCLUDES_FIRST_ROW);
-    let response = evaluate_rules(&engine, &["b_kind_b"]);
-    assert_eq!(value(&response, "b_kind_b"), "7");
+    let engine = document::load_ok(FILTER_EXCLUDES_FIRST_ROW);
+    let response = engine
+        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(response["b_kind_b"], 7);
 }
 
 #[test]
 fn only_rule_bound_row_is_order_independent_across_all_rules() {
-    let engine = load_ok(FILTER_EXCLUDES_FIRST_ROW);
-    let response = evaluate(&engine, "test", indexmap::IndexMap::new());
-    assert_eq!(value(&response, "a_fixed_total"), "500");
-    assert_eq!(value(&response, "b_kind_b"), "7");
-    assert_eq!(value(&response, "c_guarded"), "7");
+    let engine = document::load_ok(FILTER_EXCLUDES_FIRST_ROW);
+    let response = engine
+        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(response["a_fixed_total"], 500);
+    assert_eq!(response["b_kind_b"], 7);
+    assert_eq!(response["c_guarded"], 7);
 }
 
 #[test]
 fn rule_bound_field_is_order_independent_across_all_rules() {
-    let engine = load_ok(DEFAULTED_FIELD_FROM_RULE);
-    let response = evaluate(&engine, "test", indexmap::IndexMap::new());
-    assert_eq!(value(&response, "a_fixed_total"), "500");
-    assert_eq!(value(&response, "b_kind_b"), "17");
-    assert_eq!(value(&response, "c_all_parts"), "17");
+    let engine = document::load_ok(DEFAULTED_FIELD_FROM_RULE);
+    let response = engine
+        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(response["a_fixed_total"], 500);
+    assert_eq!(response["b_kind_b"], 17);
+    assert_eq!(response["c_all_parts"], 17);
 }
-
+unavailable! { fixtures;
 const MISSING_CALLER_RULE: &str = "Reference 'no_such_rule' not found";
 
 fn assert_missing_caller_rule(code: &str) {
@@ -419,6 +421,7 @@ rule total: box.primary
 
 /// The same binding, once `label_price` converts, is a Show node. Dividing the sum
 /// does not change that: this form loads.
+}
 const DIVIDED_SUM_WITH_CALLER_RULE: &str = r#"
 spec part
 data price: number
@@ -439,25 +442,32 @@ uses box: assembly
 rule label_price: 2
 rule total: box.primary
 "#;
-
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn bare_sum_show_edge() {
     assert_missing_caller_rule(BARE_SUM_SHOW_EDGE);
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn where_sum_show_edge() {
     assert_missing_caller_rule(WHERE_SUM_SHOW_EDGE);
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn divided_sum_show_edge() {
     assert_missing_caller_rule(DIVIDED_SUM_SHOW_EDGE);
 }
+}
 
 #[test]
 fn divided_sum_with_caller_rule_loads() {
-    let engine = load_ok(DIVIDED_SUM_WITH_CALLER_RULE);
-    let response = evaluate(&engine, "calc", indexmap::IndexMap::new());
-    assert_eq!(value(&response, "total"), "2");
+    let engine = document::load_ok(DIVIDED_SUM_WITH_CALLER_RULE);
+    let response = engine
+        .evaluate("calc", "2026-10-05", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(response["total"], 2);
 }

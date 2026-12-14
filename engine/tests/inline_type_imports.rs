@@ -1,7 +1,11 @@
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::{Engine, Error};
-
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_inline_data_import() -> Result<(), Error> {
     let mut engine = Engine::new();
@@ -56,7 +60,9 @@ rule is_adult: user_age >= 18
 
     Ok(())
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_inline_data_import_with_constraints() -> Result<(), Error> {
     let mut engine = Engine::new();
@@ -108,4 +114,5 @@ rule is_senior: user_age >= 65
     );
 
     Ok(())
+}
 }

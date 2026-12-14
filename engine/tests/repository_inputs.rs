@@ -1,0 +1,437 @@
+use lemma_engine::{data, Engine, Error, InputValue, Value};
+
+#[test]
+fn standard_now_follows_repository_boundaries() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "repo tax
+spec threshold
+uses lemma std
+rule recent: std.now >= 2025-01-01
+spec income_tax
+uses lemma std
+uses threshold
+rule recent: threshold.recent
+repo payroll
+spec salary
+uses lemma std
+uses current: tax income_tax -> with std.now: std.now
+uses independent: tax income_tax
+uses historical: tax income_tax 2021 -> with std.now: 2021-06-01
+rule today: current.recent
+rule separate: independent.recent
+rule past_result: historical.recent
+rule length: 1 kilometer as meter as number",
+    )?;
+    let plan = engine.plan(("payroll", "salary"), "2026")?;
+    let a = plan.evaluate(data! {})?;
+    assert!(a["today"].needed().contains("std.now"));
+    assert!(a["separate"].needed().contains("tax.std.now"));
+    assert!(!a["separate"].needed().contains("std.now"));
+    assert!(matches!(
+        a["past_result"].value(),
+        Some(Value::Boolean(false))
+    ));
+    assert!(a["length"].needed().is_empty());
+    assert_eq!(a["length"], 1000);
+    let b=plan.evaluate(data!{"std.now":InputValue::Date("2025-05-01".into()),"tax.std.now":InputValue::Date("2023-01-01".into())})?;
+    assert!(matches!(b["today"].value(), Some(Value::Boolean(true))));
+    assert!(matches!(b["separate"].value(), Some(Value::Boolean(false))));
+    Ok(())
+}
+
+#[test]
+fn repository_rate_and_independent_salaries() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "global spec policy
+data rate: number
+spec employee
+uses policy
+data salary: number
+rule tax: salary * policy.rate
+spec payroll
+data staff: employee list
+rule total: staff -> sum tax",
+    )?;
+    let plan = engine.plan("payroll", "2026")?;
+    let a = plan.evaluate(data! {"staff":[{"salary":3},{"salary":5}],"policy.rate":2})?;
+    assert_eq!(a["total"], 16);
+    let b = plan.evaluate(data! {"staff":[{"salary":3},{}]})?;
+    assert!(b["total"].needed().contains("policy.rate"));
+    assert!(b["total"].needed().contains("staff.2.salary"));
+    assert!(!b["total"].needed().contains("staff.1.salary"));
+    Ok(())
+}
+
+#[test]
+fn shared_input_defaults_use_the_importing_instances_rate() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "global spec pricing
+data rate: number
+data money: measure -> unit eur: 1 -> unit gbp: rate
+data fee: money -> with 1 gbp
+rule euros: fee as eur as number
+spec bills
+uses first_bank: pricing -> with rate: 2
+uses second_bank: pricing -> with rate: 3
+rule total: first_bank.euros + second_bank.euros",
+    )?;
+    let plan = engine.plan("bills", "2026")?;
+    assert_eq!(plan.evaluate(data! {})?["total"], 5);
+    assert_eq!(
+        plan.evaluate(data! {"pricing.fee":InputValue::Amount(4.into(),"first_bank.eur".into())})?
+            ["total"],
+        8
+    );
+    Ok(())
+}
+
+#[test]
+fn closest_binding_wins_and_a_third_repository_is_independent() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "repo banking
+global spec policy
+data rate: number
+repo savings
+spec account
+uses banking policy
+rule interest: policy.rate
+repo tax
+spec rebate
+uses banking policy -> with rate: 7
+rule amount: policy.rate
+spec income
+uses banking policy
+uses rebate
+uses savings account
+rule amount: policy.rate + rebate.amount + account.interest
+repo payroll
+spec salary
+uses banking policy
+uses tax income -> with policy.rate: policy.rate
+rule amount: income.amount",
+    )?;
+    let plan = engine.plan(("payroll", "salary"), "2026")?;
+    let a = plan.evaluate(data! {"policy.rate":2,"savings.policy.rate":3})?;
+    assert_eq!(a["amount"], 12);
+    Ok(())
+}
+
+#[test]
+fn ten_consumers_need_one_input_on_each_evaluation() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    let mut source=String::from("global spec policy\ndata rate: number\nspec office\nuses levy: policy\nrule charge: levy.rate\nspec accounts\n");
+    let mut charges = vec![];
+    for office in 1..=10 {
+        source.push_str(&format!("uses office_{office}: office\n"));
+        charges.push(format!("office_{office}.charge"));
+    }
+    source.push_str(&format!("rule total: {}", charges.join(" + ")));
+    engine.load(&source)?;
+    let plan = engine.plan("accounts", "2026")?;
+    assert_eq!(plan.evaluate(data! {"policy.rate":3})?["total"], 30);
+    assert!(plan.evaluate(data! {})?["total"]
+        .needed()
+        .contains("policy.rate"));
+    let missing = plan.evaluate(data! {})?;
+    let causes = missing["total"].violations();
+    assert_eq!(causes.len(), 1);
+    assert_eq!(causes[0].path, "policy.rate");
+    assert!(missing["total"]
+        .explain()
+        .iter()
+        .any(|e| e.instance == "office_1.levy"));
+    assert!(missing["total"]
+        .explain()
+        .iter()
+        .any(|e| e.instance == "office_10.levy"));
+    assert!(plan.evaluate(data! {"office_1.levy.rate":3}).is_err());
+    Ok(())
+}
+
+#[test]
+fn selected_version_uses_only_its_own_policy() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "global spec policy
+data rate: number
+spec tariff
+uses policy
+rule fee: policy.rate
+spec tariff 2025
+uses policy -> with rate: 9
+rule fee: policy.rate
+spec invoice
+data filed: date
+uses band: tariff -> effective filed
+rule fee: band.fee",
+    )?;
+    let plan = engine.plan("invoice", "2026")?;
+    assert_eq!(
+        plan.evaluate(data! {"filed":InputValue::Date("2025".into())})?["fee"],
+        9
+    );
+    assert_eq!(
+        plan.evaluate(data! {"filed":InputValue::Date("2024".into()),"policy.rate":4})?["fee"],
+        4
+    );
+    Ok(())
+}
+
+#[test]
+fn row_templates_inherit_the_shared_rate_unless_they_bind_it() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "global spec policy
+data rate: number
+spec employee
+uses policy
+data salary: number
+rule tax: salary * policy.rate
+spec payroll
+uses salaried: employee -> with salary: 3
+uses consultant: employee -> with salary: 5 -> with policy.rate: 7
+data staff: employee list -> with salaried, consultant
+rule total: staff -> sum tax",
+    )?;
+    let plan = engine.plan("payroll", "2026")?;
+    assert_eq!(plan.evaluate(data! {"policy.rate":2})?["total"], 41);
+    assert_eq!(
+        plan.evaluate(data! {"staff":[{"salary":3},{"salary":5}],"policy.rate":2})?["total"],
+        16
+    );
+    Ok(())
+}
+
+#[test]
+fn configured_template_passes_its_override_to_each_row() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "global spec policy
+data rate: number
+spec employee
+uses policy
+data salary: number
+rule tax: salary * policy.rate
+spec payroll
+uses salaried: employee -> with policy.rate: 5
+data staff: salaried list
+rule total: staff -> sum tax",
+    )?;
+    let plan = engine.plan("payroll", "2026")?;
+    assert_eq!(
+        plan.evaluate(data! {"staff":[{"salary":3},{"salary":5}]})?["total"],
+        40
+    );
+    Ok(())
+}
+
+#[test]
+fn repository_versions_have_distinct_keys() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "global spec policy
+data rate: number
+global spec policy 2025
+data rate: number
+spec income
+uses previous: policy 2024
+uses current: policy 2025
+rule total: previous.rate + current.rate",
+    )?;
+    let plan = engine.plan("income", "2026")?;
+    let answer = plan.evaluate(data! {})?;
+    let violations = answer["total"].violations();
+    assert_eq!(violations.len(), 2);
+    let mut data = lemma_engine::Data::new();
+    for cause in violations {
+        assert!(answer["total"].needed().contains(&cause.path));
+        data.insert(cause.path, 3);
+    }
+    assert_eq!(plan.evaluate(data)?["total"], 6);
+    Ok(())
+}
+
+#[test]
+fn repository_input_cannot_shadow_an_ordinary_path() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "global spec policy
+data rate: number
+spec contract
+data rate: number
+spec payroll
+uses policy: contract
+uses shared: policy
+rule total: policy.rate + shared.rate",
+    )?;
+    assert!(
+        matches!(engine.plan("payroll","2026"),Err(Error::Source{message,..}) if message.contains("ambiguous repository input"))
+    );
+    Ok(())
+}
+
+#[test]
+fn global_declaration_survives_formatting_and_inspection() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    let source="global spec settings\ndata rate: number\nspec invoice\nuses settings\nrule amount: settings.rate";
+    let formatted = lemma_engine::formatting::format_source(
+        source,
+        lemma_engine::parsing::source::SourceType::Volatile,
+    )
+    .expect("format");
+    engine.load(&formatted)?;
+    let global = engine
+        .specs()
+        .find(|s| s.declaration.name == "settings")
+        .expect("settings");
+    assert!(global.declaration.global);
+    assert_eq!(
+        engine
+            .plan("invoice", "2026")?
+            .evaluate(data! {"settings.rate":4})?["amount"],
+        4
+    );
+    Ok(())
+}
+
+#[test]
+fn repository_clock_is_explicit_and_lazy() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "spec invoice
+uses calendar: lemma std
+data now: date
+data active: boolean
+rule recent: now >= 2025-01-01
+rule late: false unless active then calendar.now >= 2025-01-01
+spec missing_clock
+uses lemma std
+rule overdue: now >= 2025-01-01",
+    )?;
+    let plan = engine.plan("invoice", "2026")?;
+    let a = plan.evaluate(data! {"active":false,"now":InputValue::Date("2026".into())})?;
+    assert!(matches!(a["late"].value(), Some(Value::Boolean(false))));
+    assert!(a["late"].needed().is_empty());
+    assert!(matches!(a["recent"].value(), Some(Value::Boolean(true))));
+    let b = plan.evaluate(data! {"active":true,"std.now":InputValue::Date("2024".into())})?;
+    assert!(b["recent"].needed().contains("now"));
+    assert!(matches!(b["late"].value(), Some(Value::Boolean(false))));
+    assert!(engine.plan("missing_clock", "2026").is_err());
+    Ok(())
+}
+
+#[test]
+fn a_missing_binding_does_not_fall_through_to_the_repository() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "global spec policy
+data rate: number -> with 1
+spec payroll
+data custom: number
+uses independent: policy
+uses exception: policy -> with rate: custom
+rule original: independent.rate
+rule changed: exception.rate",
+    )?;
+    let plan = engine.plan("payroll", "2026")?;
+    let a = plan.evaluate(data! {"policy.rate":3})?;
+    assert_eq!(a["original"], 3);
+    assert!(a["changed"].needed().contains("custom"));
+    assert!(!a["changed"].needed().contains("policy.rate"));
+    assert!(plan
+        .evaluate(data! {"policy.rate":3,"POLICY.RATE":5})
+        .is_err());
+    Ok(())
+}
+
+#[test]
+fn dynamic_global_version_uses_only_the_selected_source() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "global spec policy
+data rate: number
+global spec policy 2025
+data rate: number
+spec income
+data filed: date
+uses levy: policy -> effective filed
+rule total: levy.rate",
+    )?;
+    let plan = engine.plan("income", "2026")?;
+    let old = plan.evaluate(data! {"filed":InputValue::Date("2024".into())})?;
+    let new = plan.evaluate(data! {"filed":InputValue::Date("2025".into())})?;
+    assert!(old["total"].needed().contains("policy.rate"));
+    assert!(!new["total"].needed().contains("policy.rate"));
+    let missing = new["total"].violations();
+    assert_eq!(missing.len(), 1);
+    let mut data = data! {"filed":InputValue::Date("2025".into())};
+    data.insert(missing[0].path.clone(), 5);
+    assert_eq!(plan.evaluate(data)?["total"], 5);
+    Ok(())
+}
+
+#[test]
+fn ordinary_descendants_of_a_global_spec_remain_local() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "spec exchange
+data spread: number
+global spec policy
+uses exchange
+data rate: number
+rule charge: rate + exchange.spread
+spec bills
+uses first_bank: policy
+uses second_bank: policy
+rule total: first_bank.charge + second_bank.charge",
+    )?;
+    let plan = engine.plan("bills", "2026")?;
+    let a = plan.evaluate(data! {"policy.rate":2,"first_bank.exchange.spread":1})?;
+    assert!(a["total"].needed().contains("second_bank.exchange.spread"));
+    assert_eq!(
+        plan.evaluate(
+            data! {"policy.rate":2,"first_bank.exchange.spread":1,"second_bank.exchange.spread":3}
+        )?["total"],
+        8
+    );
+    Ok(())
+}
+
+#[test]
+fn use_site_cannot_make_an_ordinary_spec_global() {
+    let mut engine = Engine::new();
+    let result=engine.load("spec pricing\ndata rate: number\nspec invoice\nuses global pricing\nrule amount: pricing.rate");
+    assert!(result.is_err() || engine.plan("invoice", "2026").is_err());
+}
+
+#[test]
+fn historical_pin_and_calculation_date_are_independent() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "repo tax
+spec income_tax
+uses lemma std
+data birth_date: date
+rule age: birth_date...std.now as year
+repo payroll
+spec salary
+uses lemma std
+uses current: tax income_tax -> with std.now: std.now
+uses historical: tax income_tax 2021 -> with std.now: 2021-06-01
+rule age_months: current.age as month as number
+rule previous_months: historical.age as month as number",
+    )?;
+    let plan = engine.plan(("payroll", "salary"), "2026")?;
+    let a = plan.evaluate(data! {
+        "std.now":InputValue::Date("2025-08-01".into()),
+        "current.birth_date":InputValue::Date("2000-07-01".into()),
+        "historical.birth_date":InputValue::Date("2000-07-01".into())
+    })?;
+    assert_eq!(a["age_months"], 25 * 12 + 1);
+    assert_eq!(a["previous_months"], 20 * 12 + 11);
+    Ok(())
+}

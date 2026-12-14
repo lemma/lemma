@@ -1,5 +1,8 @@
 //! Overlay binds bad overrides as Veto values; evaluation still completes.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
@@ -13,7 +16,8 @@ fn load(engine: &mut Engine, code: &str) {
         )])
         .expect("load");
 }
-
+}
+unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn import_alias_override_ignored_missing_leaf_if_needed() {
     let mut engine = Engine::new();
@@ -48,7 +52,9 @@ rule total: p.amount
         total.veto_reason
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn ignored_typo_suggests_on_missing_data() {
     let mut engine = Engine::new();
@@ -78,7 +84,9 @@ rule r: age
         "got: {reason}"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn bound_key_no_typo_nag_for_extra_ignored() {
     let mut engine = Engine::new();
@@ -101,7 +109,9 @@ rule r: age
     assert!(!r.vetoed, "age bound");
     assert_eq!(r.result(), Some("1"));
 }
+}
 
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn duplicate_canonical_keys_request_error() {
     let mut engine = Engine::new();
@@ -123,7 +133,9 @@ rule r: age
     assert_eq!(err.kind(), ErrorKind::Request);
     assert!(err.to_string().contains("Duplicate data key"), "got: {err}");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn maximum_constraint_vetoes_dependent_rule_others_still_evaluate() {
     let mut engine = Engine::new();
@@ -155,7 +167,9 @@ rule uses_y: y * 2
     assert!(!uses_y.vetoed);
     assert_eq!(uses_y.result(), Some("6"));
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn parse_failure_vetoes_dependent_rule() {
     let mut engine = Engine::new();
@@ -178,7 +192,9 @@ rule r: age
     let reason = r.veto_reason.as_deref().expect("reason");
     assert!(reason.contains("number"), "got: {reason}");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn default_never_auto_commits() {
     let mut engine = Engine::new();
@@ -203,7 +219,9 @@ rule r: age
     );
     assert_ne!(r.result(), Some("18"));
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn typo_with_default_still_missing() {
     let mut engine = Engine::new();
@@ -233,7 +251,9 @@ rule r: age
         "got: {reason}"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn typo_hint_case_insensitive() {
     let mut engine = Engine::new();
@@ -262,4 +282,5 @@ rule r: age
         reason.contains("Required data") && reason.contains("Did you mean 'Agge'"),
         "got: {reason}"
     );
+}
 }

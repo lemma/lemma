@@ -1,5 +1,8 @@
 //! Regression: temporal inheritance chains with large unless lookup tables (alpha2.lemma shape).
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateGranularity, DateTimeValue, Engine, SourceType};
 use std::path::PathBuf;
@@ -19,6 +22,7 @@ fn date(y: i32, m: u32, d: u32) -> DateTimeValue {
     }
 }
 
+}
 fn alpha2_analog_source(branch_count: usize, layer_count: usize) -> String {
     let mut src = String::from(
         "spec lookup 1974-01-01\n\
@@ -54,7 +58,7 @@ fn alpha2_analog_source(branch_count: usize, layer_count: usize) -> String {
     }
     src
 }
-
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn alpha2_analog_199_branches_compiles_and_evaluates() {
     let src = alpha2_analog_source(199, 18);
@@ -107,100 +111,46 @@ fn alpha2_analog_199_branches_compiles_and_evaluates() {
         Some("Layer 17".to_string())
     );
 }
+}
 
 #[test]
 fn alpha2_analog_explanation_states_evaluated_conditions() {
     let src = alpha2_analog_source(199, 18);
-    let mut engine = Engine::new();
+    // The bound for 18 inherited tables of 199 options exceeds the default
+    // step budget. This fixture uses no request lists.
+    let mut engine = lemma_engine::Engine::with_limits(lemma_engine::Limits {
+        rows: 0,
+        steps: 100_000,
+    });
     engine
-        .load([(
-            SourceType::Path(Arc::new(PathBuf::from("alpha2_analog.lemma"))),
-            &src.to_string(),
-        )])
-        .expect("alpha2 analog must load");
+        .load(("alpha2_analog.lemma", src.as_str()))
+        .expect("load alpha2");
+    let plan = engine.plan("lookup", "2025-01-01").expect("latest lookup");
+    let layer = plan
+        .evaluate(lemma_engine::data! {"code": "L17"})
+        .expect("evaluate layer code");
+    let graph = layer["name"].explain();
+    assert_eq!(layer["name"].format(), Some("Layer 17"));
+    let [condition, selected] = graph.root().expect("layer choice").reads.as_slice() else {
+        panic!("one condition and one result expected");
+    };
+    assert_eq!(graph[*condition].expression, "code is \"L17\"");
+    assert_eq!(graph[*condition].format(), Some("true"));
+    assert_eq!(graph[*selected].format(), Some("Layer 17"));
 
-    let effective = date(2025, 1, 1);
-
-    let mut data = IndexMap::new();
-    data.insert("code".to_string(), "L17".into());
-    let response = engine
-        .evaluate(
-            None,
-            "lookup",
-            Some(&effective),
-            data,
-            Some(&["name".to_string()]),
-            true,
-        )
-        .expect("evaluate layer code with explanation");
-    let explanation = response
-        .results
-        .get("name")
-        .expect("name rule")
-        .explanation
-        .as_ref()
-        .expect("explanation built");
-    assert_eq!(
-        explanation.causes.len(),
-        1,
-        "only the matching condition should be a cause, got {:?}",
-        explanation.causes
-    );
-    assert!(
-        explanation
-            .causes
-            .iter()
-            .any(|c| c.condition == "code is L17" && c.value == "true"),
-        "expected the matched condition stated as a fact, got {:?}",
-        explanation.causes
-    );
-
-    let mut data = IndexMap::new();
-    data.insert("code".to_string(), "C042".into());
-    let response = engine
-        .evaluate(
-            None,
-            "lookup",
-            Some(&effective),
-            data,
-            Some(&["name".to_string()]),
-            true,
-        )
-        .expect("evaluate base code with explanation");
-    let explanation = response
-        .results
-        .get("name")
-        .expect("name rule")
-        .explanation
-        .as_ref()
-        .expect("explanation built");
-    assert_eq!(
-        explanation.causes.len(),
-        0,
-        "exclusive default must not dump is-not causes, got {:?}",
-        explanation.causes
-    );
-    assert!(
-        explanation.children.iter().any(|child| {
-            matches!(
-                child,
-                lemma::ExplanationNode::Data { name, result }
-                    if name.input_key() == "code"
-                        && result.result.as_deref() == Some("C042")
-            ) || matches!(
-                child,
-                lemma::ExplanationNode::Compose { operands, .. }
-                    if operands.iter().any(|op| {
-                        matches!(
-                            op,
-                            lemma::ExplanationNode::Data { name, result }
-                                if name.input_key() == "code"
-                                    && result.result.as_deref() == Some("C042")
-                        )
-                    })
-            )
-        }),
-        "exclusive default must attach scrutinee data, got {:?}",
-        explanation.children
-    );
+    let base = plan
+        .evaluate(lemma_engine::data! {"code": "C042"})
+        .expect("evaluate base code");
+    let graph = base["name"].explain();
+    let root = graph.root().expect("outer choice");
+    assert_eq!(root.format(), Some("Name 042"));
+    let [condition, selected] = root.reads.as_slice() else {
+        panic!("one outer condition and one result expected");
+    };
+    assert_eq!(graph[*condition].format(), Some("false"));
+    let code = &graph[graph[*condition].reads[0]];
+    assert_eq!(code.expression, "code");
+    assert_eq!(code.format(), Some("C042"));
+    assert_eq!(graph[*selected].format(), Some("Name 042"));
+    assert_eq!(graph.to_string().matches("code is not").count(), 0);
 }

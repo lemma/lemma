@@ -1,29 +1,15 @@
 //! A deferred `with` binding whose target is plan data that references a rule of the
 //! same plan: a cycle through that reference is a planning error.
 
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine};
+use lemma_engine::{data, Answer, Engine};
 
-fn load_and_evaluate(code: &str, spec: &str) -> Result<String, String> {
+fn load_and_evaluate(code: &str, spec: &str) -> Result<Answer, String> {
     let mut engine = Engine::new();
-    if let Err(errors) = engine.load([(lemma::SourceType::Volatile, code.to_string())]) {
-        return Err(errors
-            .iter()
-            .map(|e| e.to_string())
-            .collect::<Vec<_>>()
-            .join("\n"));
-    }
-    let response = engine
-        .evaluate(
-            None,
-            spec,
-            Some(&DateTimeValue::now()),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .expect("evaluate");
-    Ok(format!("{:?}", response.results))
+    let plan = engine
+        .load(code)
+        .and_then(|()| engine.plan(spec, "2026"))
+        .map_err(|e| e.to_string())?;
+    Ok(plan.evaluate(data! {}).expect("evaluate"))
 }
 
 #[test]
@@ -52,7 +38,7 @@ uses i: inner
                 "expected circular dependency, got: {joined}"
             )
         }
-        Ok(results) => panic!("cycle r -> i.total -> x -> m.y -> r was planned: {results}"),
+        Ok(_) => panic!("cycle r -> i.total -> x -> m.y -> r was planned"),
     }
 }
 
@@ -87,7 +73,7 @@ rule first_r: (lines -> first).r
                 "expected circular dependency, got: {joined}"
             )
         }
-        Ok(results) => panic!("row cycle r -> i.total -> x -> m.y -> r was planned: {results}"),
+        Ok(_) => panic!("row cycle r -> i.total -> x -> m.y -> r was planned"),
     }
 }
 
@@ -111,7 +97,7 @@ uses i: inner
 rule r: i.total + 1
 "#;
     let results = load_and_evaluate(code, "outer").expect("valid spec loads");
-    assert!(results.contains("5"), "r must be 5, got: {results}");
+    assert_eq!(results["r"], 5);
 }
 
 #[test]
@@ -147,6 +133,6 @@ data lines: line list
                 "expected circular dependency, got: {joined}"
             )
         }
-        Ok(results) => panic!("cycle r -> lines.1.t -> v -> m.y -> r was planned: {results}"),
+        Ok(_) => panic!("cycle r -> lines.1.t -> v -> m.y -> r was planned"),
     }
 }

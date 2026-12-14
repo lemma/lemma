@@ -24,14 +24,19 @@ use std::collections::BTreeMap;
 mod calendar;
 mod checks;
 mod dates;
+pub(crate) mod display;
+use display::Format;
 pub(super) mod evidence;
+mod formulas;
+mod globals;
 pub(super) mod history;
 mod keys;
+mod rounding;
 mod units;
 pub(super) use evidence::build as emit;
 type MemberId = (usize, usize);
 
-fn decimal(mantissa: i128, scale: u32) -> Rational {
+pub(super) fn decimal(mantissa: i128, scale: u32) -> Rational {
     ratio(
         mantissa < 0,
         from_u128(mantissa.unsigned_abs()),
@@ -49,7 +54,9 @@ enum Form {
     Append,
     Range,
     Endpoint(crate::parsing::RangeBound),
-    Contains,
+    Contains(usize),
+    Compare(usize, Op),
+    WidthCheck(usize, Op),
     Junction(crate::parsing::LogicalConnective),
     Number(Rational),
     SelfInstance(usize),
@@ -113,6 +120,18 @@ struct Occurrence {
 #[derive(Default)]
 pub(super) struct Graph {
     measures: units::Measures,
+    bare_rounding: BTreeMap<usize, rounding::Bare>,
+    cast_sources: BTreeMap<
+        usize,
+        (
+            std::sync::Arc<crate::parsing::Expression>,
+            crate::parsing::arena::ExprId,
+        ),
+    >,
+    pub(super) bounds: BTreeMap<usize, Option<Vec<crate::Bound>>>,
+    formats: BTreeMap<usize, std::sync::Arc<Format>>,
+    durations: std::collections::BTreeSet<MemberId>,
+    duration_items: std::collections::BTreeSet<usize>,
     times: std::collections::BTreeSet<MemberId>,
     time_items: std::collections::BTreeSet<usize>,
     messages: BTreeMap<String, usize>,
@@ -131,11 +150,17 @@ pub(super) struct Graph {
     roots: BTreeMap<MemberId, usize>,
     copied_lists: BTreeMap<MemberId, usize>,
     literal_keys: Vec<keys::LiteralKeys>,
+    range_checks: Vec<checks::RangeChecks>,
     key_options: BTreeMap<MemberId, Vec<Vec<usize>>>,
     sealed_rows: Vec<(usize, String)>,
     row_names: BTreeMap<usize, BTreeMap<usize, String>>,
+    row_references: std::collections::BTreeSet<(usize, usize, usize)>,
     bindings: BTreeMap<MemberId, usize>,
     forwards: BTreeMap<MemberId, Vec<(usize, usize)>>,
+    repository_assignments: BTreeMap<(usize, usize, usize), (usize, usize)>,
+    repository_overrides: BTreeMap<MemberId, (usize, usize)>,
+    repository_defaults: BTreeMap<MemberId, usize>,
+    repository_bindings: BTreeMap<(usize, usize, usize), usize>,
     ports: BTreeMap<usize, usize>,
 }
 
@@ -308,21 +333,17 @@ impl Graph {
     ) -> Result<usize, Error> {
         let n = match v {
             ParsedValue::Time(t) => {
-                let offset = t
-                    .timezone
-                    .as_ref()
-                    .map_or(0, |z| i64::from(z.offset_seconds()));
-                let seconds =
-                    i64::from(t.hour) * 3600 + i64::from(t.minute) * 60 + i64::from(t.second)
-                        - offset;
-                let micros = seconds * 1_000_000 + i64::from(t.microsecond);
+                let micros = t.utc_micros();
                 let value = self.push(
                     at,
                     Form::Number(lemma_core::math::rationals::from_i64(micros)),
                     vec![],
                 );
                 let unit = self.duration_unit(d, at, 1);
-                return Ok(self.push(at, Form::Time, vec![value, unit]));
+                let id = self.push(at, Form::Time, vec![value, unit]);
+                self.formats
+                    .insert(id, Format::Time(t.timezone.clone()).into());
+                return Ok(id);
             }
             ParsedValue::Range(lo, hi) => {
                 let lo = self.literal_in(scopes, d, imported, lo, at)?;
@@ -335,7 +356,10 @@ impl Graph {
             }
             ParsedValue::Date(t) => {
                 let date = crate::resolve::instant(t, at)?;
-                return Ok(self.date(d, at, date));
+                let id = self.date(d, at, date);
+                self.formats
+                    .insert(id, Format::Date(t.granularity, t.timezone.clone()).into());
+                return Ok(id);
             }
             ParsedValue::Number(n) => n,
             ParsedValue::NumberWithUnit(n, name) => {
@@ -348,21 +372,22 @@ impl Graph {
                         unreachable!("BUG: a quotient of two decimal literals fits the exact limit")
                     };
                     let value = self.push(at, Form::Number(q), vec![]);
-                    return Ok(self.push(at, Form::Primitive(Op::ToRatio), vec![value]));
+                    let id = self.push(at, Form::Primitive(Op::ToRatio), vec![value]);
+                    self.formats
+                        .insert(id, Format::Ratio(name.clone(), factor).into());
+                    return Ok(id);
                 }
                 let amount = self.literal(scopes, d, &ParsedValue::Number(*n), at)?;
-                let unit = if let Some(unit) = self.calendar_unit(d, name, at) {
-                    unit
-                } else {
-                    self.literal_unit(
-                        scopes,
-                        owner,
-                        imported.map(|(_, receiver)| receiver),
-                        name,
-                        at,
-                    )?
-                };
-                return Ok(self.push(at, Form::Primitive(Op::Mul), vec![amount, unit]));
+                let unit = self.literal_unit(
+                    scopes,
+                    owner,
+                    imported.map(|(_, receiver)| receiver),
+                    name,
+                    at,
+                )?;
+                let id = self.push(at, Form::Primitive(Op::Mul), vec![amount, unit]);
+                self.amount_format(scopes, d, id, name, unit);
+                return Ok(id);
             }
         };
         let q = decimal(n.mantissa(), n.scale());
@@ -540,7 +565,8 @@ impl Graph {
         mut arg: usize,
         at: &Span,
     ) -> Result<(), Error> {
-        let mut site = application;
+        let entry = child;
+        let mut route = Vec::new();
         for segment in &path.segments {
             let scope = &scopes[child];
             let Some(&next) = scope
@@ -553,8 +579,7 @@ impl Graph {
                     format!("expected an imported instance at {segment}"),
                 ));
             };
-            arg = self.port(scope, child, site, arg, at);
-            site = (child, next);
+            route.push((child, next));
             child = scope.children[&next];
         }
         let target = &scopes[child];
@@ -568,6 +593,26 @@ impl Graph {
             Some(DataValue::Definition { .. })
         ) {
             return Err(error(at, format!("{name} is not a scalar input")));
+        }
+        if target.spec.global
+            && entry != child
+            && scopes[entry].repo != scopes[application.0].repo
+            && route
+                .iter()
+                .all(|&(i, _)| scopes[i].repo == scopes[entry].repo)
+        {
+            if self.repository_bindings.keys().any(|&(root, d, l)| {
+                root == entry && l == label && std::ptr::eq(scopes[d].spec, target.spec)
+            }) {
+                return Err(error(at, format!("duplicate binding for {name}")));
+            }
+            self.repository_bindings.insert((entry, child, label), arg);
+            return Ok(());
+        }
+        let mut site = application;
+        for (owner, next) in route {
+            arg = self.port(&scopes[owner], owner, site, arg, at);
+            site = (owner, next);
         }
         if self.bindings.insert((child, label), arg).is_some() {
             return Err(error(at, format!("duplicate binding for {name}")));
@@ -602,18 +647,54 @@ impl Graph {
         let mut args = Vec::new();
         for binding in bindings {
             let path = &binding.path;
-            let Some(&label) = scopes[row]
-                .labels
-                .get(path.name.as_str())
-                .filter(|_| path.segments.is_empty())
-            else {
-                return Err(error(at, "expected a direct row binding"));
+            let label = if let [import] = path.segments.as_slice() {
+                let Some(&field) = scopes[row].labels.get(import.as_str()) else {
+                    return Err(error(at, "unknown row import"));
+                };
+                let Some(&child) = scopes[row]
+                    .children
+                    .get(&field)
+                    .filter(|&&c| scopes[c].spec.global)
+                else {
+                    return Err(error(at, "expected a repository input on the row"));
+                };
+                let Some(&member) = scopes[child].labels.get(path.name.as_str()) else {
+                    return Err(error(at, "unknown repository input"));
+                };
+                let key = (row, field, member);
+                let (value, flag) = if let Some(&slots) = self.repository_assignments.get(&key) {
+                    slots
+                } else {
+                    let value = self.change_label(scopes, &[row]);
+                    let root = self.push(at, Form::Argument((row, value)), vec![]);
+                    self.member(row, value, format!("#override{value}"), root);
+                    let flag = self.change_label(scopes, &[row]);
+                    let no = self.push(at, Form::Boolean(false), vec![]);
+                    let root =
+                        self.push(at, Form::Given((row, flag), Some(Elem::Boolean)), vec![no]);
+                    self.member(row, flag, format!("#bound{flag}"), root);
+                    self.repository_assignments.insert(key, (value, flag));
+                    (value, flag)
+                };
+                let yes = self.push(at, Form::Boolean(true), vec![]);
+                labels.push(flag);
+                args.push(yes);
+                self.arguments.push(((row, flag), yes));
+                value
+            } else {
+                *scopes[row]
+                    .labels
+                    .get(path.name.as_str())
+                    .filter(|_| path.segments.is_empty())
+                    .ok_or_else(|| error(at, "expected a direct row binding"))?
             };
             let source = self.reference(
                 scopes,
                 parent,
                 &Reference {
-                    segments: vec![parent_scope.spec.data[alias].reference.name.clone()],
+                    segments: std::iter::once(parent_scope.spec.data[alias].reference.name.clone())
+                        .chain(path.segments.iter().cloned())
+                        .collect(),
                     name: path.name.clone(),
                 },
                 at,
@@ -622,6 +703,9 @@ impl Graph {
                 Some((child, site)) => self.port(&scopes[child], child, site, source, at),
                 None => source,
             };
+            if !path.segments.is_empty() {
+                self.bindings.entry((row, label)).or_insert(arg);
+            }
             self.arguments.push(((row, label), arg));
             labels.push(label);
             args.push(arg);
@@ -687,6 +771,10 @@ impl Graph {
         let data = &scopes[source].spec.data[field];
         let at = span(&data.source_location);
         if scope.storage.is_some()
+            && !scope
+                .children
+                .get(&l)
+                .is_some_and(|&child| scopes[child].spec.global)
             && !scope.nested_selection(scopes, l)
             && !self.local_bindings.contains(&(d, l))
             && !self.nested_copies.contains_key(&(d, l))
@@ -782,7 +870,10 @@ impl Graph {
                 value: None,
                 list,
             } => {
-                let elem = self.field_type(scopes, source, Some(field), inner, &at)?;
+                let elem = self.field_type(scopes, source, Some(field), inner, &at)?.0;
+                if self.durations.contains(&(source, field)) {
+                    self.durations.insert((d, l));
+                }
                 if self.times.contains(&(source, field)) {
                     self.times.insert((d, l));
                 }
@@ -841,6 +932,9 @@ impl Graph {
                     }
                 }
                 let fallback = self.push(&at, Form::Items(elem), values);
+                if self.durations.contains(&(d, l)) {
+                    self.duration_items.insert(fallback);
+                }
                 if self.times.contains(&(d, l)) {
                     self.time_items.insert(fallback);
                 }
@@ -853,7 +947,7 @@ impl Graph {
                 ..
             } => {
                 let ty = match base {
-                    Some(base) => Some(self.field_type(scopes, source, Some(field), base, &at)?),
+                    Some(base) => Some(self.field_type(scopes, source, Some(field), base, &at)?.0),
                     None if value.is_some() => None,
                     _ => return Err(error(&at, "unsupported input type")),
                 };
@@ -864,6 +958,9 @@ impl Graph {
                         .map(|(v, site)| self.literal(scopes, d, v, &site))
                         .transpose()?
                 };
+                if self.durations.contains(&(source, field)) {
+                    self.durations.insert((d, l));
+                }
                 if self.times.contains(&(source, field))
                     || (ty.is_none()
                         && fallback.is_some_and(|id| matches!(self.nodes[id].form, Form::Time)))
@@ -1201,18 +1298,30 @@ impl Graph {
 
     // A configured list is a map over open storage. Read the bound field
     // through the original use. Each open field comes from the current row.
-    fn configured(&mut self, scopes: &[Scope], d: usize, l: usize, alias: usize) {
+    fn configured(&mut self, scopes: &[Scope], d: usize, l: usize, alias: Option<usize>) {
         let scope = &scopes[d];
         let at = span(&scope.spec.data[l].source_location);
         let row = scope.rows[&l];
         let operand = self.push(&at, Form::Name((d, l)), vec![]);
         let derived = scope.labels.len() + l;
         let item = self.push(&at, Form::Binder(operand), vec![]);
-        let original = self.push(&at, Form::Name((d, alias)), vec![]);
+        let (template, source) = if let Some(alias) = alias {
+            (
+                scope.children[&alias],
+                self.push(&at, Form::Name((d, alias)), vec![]),
+            )
+        } else {
+            (
+                scopes[row]
+                    .storage
+                    .expect("BUG: repository row has storage"),
+                item,
+            )
+        };
         let copy = RowCopy {
-            template: scope.children[&alias],
+            template,
             instance: item,
-            source: original,
+            source,
         };
         self.copy_fields(scopes, (d, l), row, copy, &at);
         let (labels, args) = self.forwards.remove(&(d, l)).into_iter().flatten().unzip();
@@ -1238,7 +1347,47 @@ impl Graph {
             .open_fields
             .as_ref()
             .expect("BUG: storage fields");
+        let assignments = self
+            .repository_assignments
+            .range((raw, 0, 0)..=(raw, usize::MAX, usize::MAX))
+            .map(|(&(_, field, member), &ports)| ((scope.children[&field], member), ports))
+            .collect::<Vec<_>>();
+        for (destination, (value, flag)) in assignments {
+            let [source, present] = [value, flag].map(|port| {
+                let read = self.push(at, Form::Projection((raw, port)), vec![copy.instance]);
+                self.port(scope, target, site, read, at)
+            });
+            self.repository_overrides
+                .insert(destination, (source, present));
+        }
         for field in 0..scope.spec.data.len() {
+            if let Some(&child) = scope
+                .children
+                .get(&field)
+                .filter(|&&c| scopes[c].spec.global)
+            {
+                if copy.template != raw {
+                    let original = scopes[copy.template].children[&field];
+                    for l in 0..scopes[original].spec.data.len() {
+                        if self.bindings.contains_key(&(original, l)) {
+                            let instance = self.push(
+                                at,
+                                Form::Projection((copy.template, field)),
+                                vec![copy.source],
+                            );
+                            let value =
+                                self.push(at, Form::Projection((original, l)), vec![instance]);
+                            let arg = self.port(scope, target, site, value, at);
+                            self.bindings.insert((child, l), arg);
+                            self.forwards
+                                .entry((target, field))
+                                .or_default()
+                                .push((l, arg));
+                        }
+                    }
+                }
+                continue;
+            }
             if self.bindings.contains_key(&(target, field)) {
                 continue;
             }
@@ -1361,14 +1510,38 @@ impl Graph {
     ) -> Result<usize, Error> {
         use crate::parsing::{ListCommand as List, ListPredicate::Instance};
         let catalog = scopes[d].catalogs.get(&scopes[d].labels[rule]).copied();
+        // Cast and rounding diagnostics share a table and render only on failure.
+        let mut diagnostic_source = None;
+        let mut source = || {
+            diagnostic_source
+                .get_or_insert_with(|| std::sync::Arc::new(e.clone()))
+                .clone()
+        };
         let mut written_keys = BTreeMap::<_, keys::LiteralKeys>::new();
         let mut views = std::collections::BTreeSet::new();
         let mut written = 0;
         let mut row_lists = BTreeMap::new();
+        let mut last_row = BTreeMap::new();
+        let mut shared_rows = std::collections::BTreeSet::new();
         for i in e.table.ids() {
-            if let ExpressionKind::ListCommand { list, .. } = e.table.kind(i) {
+            if let ExpressionKind::ListCommand { list, command } = e.table.kind(i) {
                 let origin = row_lists.get(list).copied().unwrap_or(*list);
                 row_lists.insert(i, origin);
+                match command {
+                    List::With {
+                        rows: crate::parsing::ListWithRows::FieldPairs(_),
+                    } => {
+                        last_row.insert(origin, i);
+                    }
+                    // Average reads the same rows for the total and the count.
+                    // Positional find also reads them for the bounds check.
+                    List::Avg { .. } | List::Find { .. } => {
+                        if let Some(row) = last_row.remove(&origin) {
+                            shared_rows.insert(row);
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
         let mut binders = Vec::new();
@@ -1459,29 +1632,34 @@ impl Graph {
                     let ParentType::List { inner } = element else {
                         unreachable!("BUG: a list type has an element")
                     };
-                    let ty = match catalog {
+                    let (ty, duration) = match catalog {
                         Some(row) if matches!(inner.as_ref(), ParentType::Custom { .. }) => {
-                            Elem::Inst(vec![row])
+                            (Elem::Inst(vec![row]), false)
                         }
                         _ => self.field_type(scopes, d, None, inner, at)?,
                     };
-                    self.push(at, Form::Items(ty), vec![])
+                    let items = self.push(at, Form::Items(ty), vec![]);
+                    if duration {
+                        self.duration_items.insert(items);
+                    }
+                    items
                 }
                 ExpressionKind::UnitConversion(arg, target) => {
                     let value = ids[arg.index()];
                     match target {
-                        crate::parsing::ConversionTarget::Unit { unit_name }
-                            if self.ratio_factor(scopes, d, unit_name, at)?.is_some() =>
-                        {
-                            self.push(at, Form::Primitive(Op::ToRatio), vec![value])
-                        }
                         crate::parsing::ConversionTarget::Unit { unit_name } => {
-                            let unit = if let Some(unit) = self.calendar_unit(d, unit_name, at) {
-                                unit
+                            if let Some(factor) = self.ratio_factor(scopes, d, unit_name, at)? {
+                                let id = self.push(at, Form::Primitive(Op::ToRatio), vec![value]);
+                                self.formats
+                                    .insert(id, Format::Ratio(unit_name.clone(), factor).into());
+                                id
                             } else {
-                                self.conversion_unit(scopes, d, value, unit_name, at)?
-                            };
-                            self.push(at, Form::Cast(d), vec![value, unit])
+                                let unit = self.conversion_unit(scopes, d, value, unit_name, at)?;
+                                let id = self.push(at, Form::Cast(d), vec![value, unit]);
+                                self.cast_sources.insert(id, (source(), i));
+                                self.amount_format(scopes, d, id, unit_name, unit);
+                                id
+                            }
                         }
                         crate::parsing::ConversionTarget::Type(
                             crate::parsing::ConversionTypeKind::Time,
@@ -1520,6 +1698,7 @@ impl Graph {
                 ExpressionKind::Reference(r) => {
                     if let Some(field) = row_field(scopes, d, &binders, contexts[i.index()], r, at)?
                     {
+                        self.row_references.insert((d, at.start, at.end));
                         let operand = ids[field.operand];
                         let form = if field.depth == 0 {
                             Form::Binder(operand)
@@ -1725,7 +1904,11 @@ impl Graph {
                             let items =
                                 self.push(at, Form::Items(Elem::Inst(vec![row])), vec![app]);
                             let joined = self.push(at, Form::Append, vec![operand, items]);
-                            let source = if !fields.is_empty() && contexts[i.index()].is_none() {
+                            // Give each written row one Core application site even
+                            // when several operands consume the same list.
+                            let source = if (!fields.is_empty() || shared_rows.contains(&i))
+                                && contexts[i.index()].is_none()
+                            {
                                 let label = 2 * scopes[d].labels.len()
                                     + self.ports.get(&d).copied().unwrap_or_default()
                                     + self.nodes.len();
@@ -1910,7 +2093,7 @@ impl Graph {
                             vec![lower, upper],
                         )
                     } else {
-                        self.push(at, Form::Contains, vec![ids[x.index()], ids[r.index()]])
+                        self.push(at, Form::Contains(d), vec![ids[x.index()], ids[r.index()]])
                     }
                 }
                 ExpressionKind::Comparison(a, cmp, b) => {
@@ -1924,7 +2107,7 @@ impl Graph {
                     };
                     let test = self.push(
                         at,
-                        Form::Primitive(op),
+                        Form::Compare(d, op),
                         vec![ids[a.index()], ids[b.index()]],
                     );
                     if matches!(cmp, IsNot) {
@@ -1974,7 +2157,19 @@ impl Graph {
                         crate::parsing::RoundingMode::Floor => Op::Floor,
                         crate::parsing::RoundingMode::Ceil => Op::Ceil,
                     };
-                    self.push(at, Form::Primitive(op), args)
+                    let id = self.push(at, Form::Primitive(op), args);
+                    if step.is_none() {
+                        self.bare_rounding.insert(
+                            id,
+                            rounding::Bare {
+                                owner: d,
+                                source: source(),
+                                operand: *operand,
+                                mode: *mode,
+                            },
+                        );
+                    }
+                    id
                 }
                 ExpressionKind::LogicalNegation(arg, _) => {
                     self.push(at, Form::Primitive(Op::Not), vec![ids[arg.index()]])
@@ -2028,6 +2223,12 @@ impl Graph {
 }
 
 pub(super) fn lower(scopes: &[Scope]) -> Result<Graph, Error> {
+    let mut graph = declarations(scopes)?;
+    graph.share_inputs(scopes)?;
+    Ok(graph)
+}
+
+fn declarations(scopes: &[Scope]) -> Result<Graph, Error> {
     let mut graph = Graph::default();
     graph.declare_measures(scopes)?;
     for (d, s) in scopes.iter().enumerate() {
@@ -2062,6 +2263,9 @@ pub(super) fn lower(scopes: &[Scope]) -> Result<Graph, Error> {
         for (&list, &raw) in &s.mapped_children {
             graph.mapped_child_list(scopes, d, list, raw)?;
         }
+        for &list in &s.repository_rows {
+            graph.configured(scopes, d, list, None);
+        }
         for (&list, &alias) in &s.templates {
             if s.mapped_children.contains_key(&list) {
                 continue;
@@ -2069,7 +2273,7 @@ pub(super) fn lower(scopes: &[Scope]) -> Result<Graph, Error> {
             if s.alternatives.contains_key(&alias) {
                 graph.selectable_rows(scopes, d, list, alias)?;
             } else {
-                graph.configured(scopes, d, list, alias);
+                graph.configured(scopes, d, list, Some(alias));
             }
         }
         // Each mapped list needs the original selection before we attach the
@@ -2130,6 +2334,7 @@ pub(super) fn lower(scopes: &[Scope]) -> Result<Graph, Error> {
         rules(&mut graph, scopes, d, s.spec)?;
     }
     graph.check_sealed(scopes)?;
+    graph.prepare_repository_defaults(scopes);
     graph.check_inputs(scopes)?;
     graph.selected_unit_sizes(scopes)?;
     for keys in &graph.literal_keys {

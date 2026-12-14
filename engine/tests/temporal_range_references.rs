@@ -2,66 +2,13 @@
 //!
 //! Normative source: [Composing specs](../../cli/documentation/learn/composing_specs.md).
 
-use indexmap::IndexMap;
-use lemma::{DateGranularity, DateTimeValue, Engine, SourceType};
-
-fn date(year: i32, month: u32, day: u32) -> DateTimeValue {
-    DateTimeValue {
-        year,
-        month,
-        day,
-        hour: 0,
-        minute: 0,
-        second: 0,
-        microsecond: 0,
-        timezone: None,
-        granularity: DateGranularity::Full,
-    }
-}
-
-fn eval(engine: &Engine, spec_name: &str, effective: &DateTimeValue) -> lemma::Response {
-    engine
-        .evaluate(
-            None,
-            spec_name,
-            Some(effective),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap()
-}
-
-fn assert_rule_value(response: &lemma::Response, rule: &str, expected: &str) {
-    let result = response
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule '{}' not in results", rule));
-    if result.vetoed {
-        panic!(
-            "rule '{}' is Veto: {}",
-            rule,
-            result.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    assert_eq!(
-        result.result(),
-        Some(expected),
-        "rule '{}': expected {}, got {:?}",
-        rule,
-        expected,
-        result.result()
-    );
-}
-
-// --- Case D (control): unqualified ref requires full consumer temporal range coverage ---
-
+use lemma_engine::Engine;
 #[test]
 fn unqualified_dep_must_cover_consumer_temporal_range_gap_errors() {
     let mut engine = Engine::new();
-    let err = engine
-        .load([(
-            SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("t.lemma"))),
+    engine
+        .load((
+            "t.lemma",
             r#"
 spec consumer 2025-01-01
 uses d: dep
@@ -69,33 +16,31 @@ rule out: d.v
 
 spec dep 2025-08-01
 rule v: 42
-"#
-            .to_string(),
-        )])
-        .expect_err("unqualified dep with coverage gap must fail planning");
-
-    let joined = err
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(
-        joined.contains("consumer") && joined.contains("dep"),
-        "expected coverage error naming specs; got: {joined}"
+"#,
+        ))
+        .expect("load");
+    let Err(lemma_engine::Error::DependencyGap {
+        at,
+        message,
+        suggestion,
+    }) = engine.plan("consumer", "2025-01-01")
+    else {
+        panic!("expected an uncovered dependency");
+    };
+    assert_eq!(at.file, "t.lemma");
+    assert_eq!(
+        message,
+        "'consumer' starts at 2025-01-01, but no version of 'dep' is active until 2025-08-01"
     );
-    assert!(
-        joined.contains("no version") || joined.contains("active"),
-        "expected temporal coverage wording; got: {joined}"
-    );
+    assert_eq!(suggestion,"Give 'consumer' an effective_from on or after 2025-08-01, or add a 'dep' without effective_from.");
 }
 
 #[test]
 fn undated_consumer_of_dated_dep_names_the_first_dep_version() {
     let mut engine = Engine::new();
-    let err = engine
-        .load([(
-            SourceType::Volatile,
+    engine
+        .load((
+            "t.lemma",
             r#"
 spec consumer
 uses d: dep
@@ -103,27 +48,20 @@ rule out: d.v
 
 spec dep 2025-08-01
 rule v: 42
-"#
-            .to_string(),
-        )])
-        .expect_err("an undated consumer of a dated dep has a coverage gap");
-    let joined = err
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(
-        joined.contains(
-            "'consumer' depends on 'dep', but 'consumer' has no effective date and the first 'dep' starts at 2025-08-01"
-        ),
-        "got: {joined}"
-    );
-    let suggestion = err.errors[0].suggestion().expect("suggestion");
-    assert_eq!(
+"#,
+        ))
+        .expect("load");
+    let Err(lemma_engine::Error::DependencyGap {
+        at,
+        message,
         suggestion,
-        "Give 'consumer' an effective_from on or after 2025-08-01, or add a 'dep' without effective_from."
-    );
+    }) = engine.plan("consumer", "0001-01-01")
+    else {
+        panic!("expected an uncovered dependency");
+    };
+    assert_eq!(at.file, "t.lemma");
+    assert_eq!(message,"'consumer' depends on 'dep', but 'consumer' has no effective date and the first 'dep' starts at 2025-08-01");
+    assert_eq!(suggestion,"Give 'consumer' an effective_from on or after 2025-08-01, or add a 'dep' without effective_from.");
 }
 
 // --- Case C: qualified ref must not require full-range coverage of dep ---
@@ -132,8 +70,8 @@ rule v: 42
 fn qualified_dep_allows_consumer_starting_before_dep_exists() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("t.lemma"))),
+        .load((
+            "t.lemma",
             r#"
 spec consumer 2025-01-01
 uses d: dep 2025-08-01
@@ -141,12 +79,17 @@ rule out: d.v
 
 spec dep 2025-08-01
 rule v: 42
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .expect("qualified dep at T should not require dep to cover entire consumer range");
 
-    assert_rule_value(&eval(&engine, "consumer", &date(2025, 3, 1)), "out", "42");
+    assert_eq!(
+        engine
+            .evaluate("consumer", "2025-03-01", lemma_engine::data! {})
+            .expect("evaluate")["out"]
+            .format(),
+        Some("42")
+    );
 }
 
 // --- Case A: qualified ref — nested unqualified subtree at T, not slice.from ---
@@ -155,8 +98,8 @@ rule v: 42
 fn qualified_dep_nested_unqualified_child_resolves_at_qualifier_instant() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("t.lemma"))),
+        .load((
+            "t.lemma",
             r#"
 spec consumer 2025-01-01
 uses d: dep 2025-10-01
@@ -175,21 +118,26 @@ rule x: 1
 
 spec child 2025-06-01
 rule x: 2
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Consumer slice start is 2025-01-01; nested `child` must use T=2025-10-01 → x=2.
-    assert_rule_value(&eval(&engine, "consumer", &date(2025, 3, 1)), "out", "2");
+    assert_eq!(
+        engine
+            .evaluate("consumer", "2025-03-01", lemma_engine::data! {})
+            .expect("evaluate")["out"]
+            .format(),
+        Some("2")
+    );
 }
 
 #[test]
 fn qualified_dep_nested_resolution_independent_of_run_effective() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("t.lemma"))),
+        .load((
+            "t.lemma",
             r#"
 spec consumer 2025-01-01
 uses d: dep 2025-10-01
@@ -208,12 +156,17 @@ rule x: 1
 
 spec child 2025-06-01
 rule x: 2
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
-    assert_rule_value(&eval(&engine, "consumer", &date(2025, 11, 1)), "out", "2");
+    assert_eq!(
+        engine
+            .evaluate("consumer", "2025-11-01", lemma_engine::data! {})
+            .expect("evaluate")["out"]
+            .format(),
+        Some("2")
+    );
 }
 
 // --- Case B: qualified-only dep edge must not split consumer on dep version boundaries ---
@@ -222,8 +175,8 @@ rule x: 2
 fn qualified_only_dep_reference_does_not_split_consumer_temporal_slices() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("t.lemma"))),
+        .load((
+            "t.lemma",
             r#"
 spec consumer 2025-01-01
 uses d: dep 2025-06-15
@@ -234,12 +187,17 @@ rule v: 10
 
 spec dep 2025-09-01
 rule v: 20
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
-    assert_rule_value(&eval(&engine, "consumer", &date(2025, 2, 1)), "out", "10");
+    assert_eq!(
+        engine
+            .evaluate("consumer", "2025-02-01", lemma_engine::data! {})
+            .expect("evaluate")["out"]
+            .format(),
+        Some("10")
+    );
 }
 
 // --- Case E: mixed unqualified + qualified deps — only unqualified drives slice boundaries ---
@@ -248,8 +206,8 @@ rule v: 20
 fn mixed_unqualified_and_qualified_deps_slice_count_from_unqualified_only() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("t.lemma"))),
+        .load((
+            "t.lemma",
             r#"
 spec consumer 2025-01-01
 uses a: dep_a
@@ -268,20 +226,23 @@ rule v: 10
 
 spec dep_b 2025-08-01
 rule v: 20
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Slice 1: [2025-01-01, 2025-06-01) — dep_a Jan, dep_b pinned at T=2025-04-01 → Jan
-    let r1 = eval(&engine, "consumer", &date(2025, 3, 1));
-    assert_rule_value(&r1, "out_a", "1");
-    assert_rule_value(&r1, "out_b", "10");
+    let r1 = engine
+        .evaluate("consumer", "2025-03-01", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(r1["out_a"].format(), Some("1"));
+    assert_eq!(r1["out_b"].format(), Some("10"));
 
     // Slice 2: [2025-06-01, +inf) — dep_a June, dep_b still pinned at T=2025-04-01 → Jan
-    let r2 = eval(&engine, "consumer", &date(2025, 9, 1));
-    assert_rule_value(&r2, "out_a", "2");
-    assert_rule_value(&r2, "out_b", "10");
+    let r2 = engine
+        .evaluate("consumer", "2025-09-01", lemma_engine::data! {})
+        .expect("evaluate");
+    assert_eq!(r2["out_a"].format(), Some("2"));
+    assert_eq!(r2["out_b"].format(), Some("10"));
 }
 
 // --- Qualified parents: same subtree instant as data-level qualified ref (section 2.1) ---
@@ -290,7 +251,7 @@ rule v: 20
 fn qualified_dep_data_import_from_child_uses_qualifier_not_slice_start() {
     let mut engine = Engine::new();
     engine
-        .load([(SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("t.lemma"))), r#"
+        .load(("t.lemma", r#"
 spec consumer 2025-01-01
 uses d: dep 2025-10-01
 rule out: d.doubled
@@ -308,12 +269,14 @@ data money: measure
 spec child 2025-06-01
 data money: measure
  -> unit eur: 1.00
- -> unit usd: 0.91"#.to_string())])
+ -> unit usd: 0.91"#))
         .expect("qualified parent `c.money` under `uses c: child …` must resolve child at qualifier instant so `usd` exists");
 
-    assert_rule_value(
-        &eval(&engine, "consumer", &date(2025, 3, 1)),
-        "out",
-        "10 usd",
+    assert_eq!(
+        engine
+            .evaluate("consumer", "2025-03-01", lemma_engine::data! {})
+            .expect("evaluate")["out"]
+            .format(),
+        Some("10 usd")
     );
 }

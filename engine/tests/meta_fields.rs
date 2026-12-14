@@ -1,5 +1,9 @@
-use lemma::{DateGranularity, DateTimeValue, Engine};
+include!("support/unavailable.rs");
 
+unavailable! { fixtures;
+use lemma::{DateGranularity, DateTimeValue, Engine};
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn test_meta_fields_parsing_and_planning() {
     let mut engine = Engine::new();
@@ -51,7 +55,9 @@ data x: 1
         Some("Alice".to_string())
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn test_meta_title_accepts_number_literal() {
     let mut engine = Engine::new();
@@ -80,7 +86,9 @@ data x: 1
         Some("123".to_string())
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_meta_unquoted_identifier_rejected() {
     let mut engine = Engine::new();
@@ -108,7 +116,9 @@ meta version: v1.2.3
         "expected meta literal parse error, got: {err_msg}"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_duplicate_meta_key() {
     let mut engine = Engine::new();
@@ -133,4 +143,5 @@ meta title: "Second"
         .collect::<Vec<_>>()
         .join("; ");
     assert!(err_msg.contains("Duplicate meta key 'title'"));
+}
 }

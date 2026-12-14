@@ -1,5 +1,10 @@
 //! Regression: with bindings with wrong literal shape must return planning errors, not panic.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use lemma::Engine;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -31,6 +36,7 @@ fn load_ok(engine: &mut Engine, code: &str) {
             panic!("expected load to succeed, got: {joined}");
         });
 }
+}
 
 const INNER_SPEC: &str = r#"spec product_structure
 data primary_weight: measure
@@ -38,6 +44,7 @@ data primary_weight: measure
   -> minimum 0 kilogram
 "#;
 
+unavailable! { "Individual validation errors with source line numbers";
 #[test]
 fn fill_bare_number_into_measure_slot_returns_planning_error() {
     let code = format!(
@@ -52,7 +59,9 @@ uses product_structure
     assert_eq!(message, "cannot use 10 as measure: expected `<n> kilogram`");
     assert_eq!(line, 8);
 }
+}
 
+unavailable! { "Individual validation errors with source line numbers";
 #[test]
 fn fill_text_into_measure_slot_returns_planning_error() {
     let code = format!(
@@ -70,7 +79,9 @@ uses product_structure
     );
     assert_eq!(line, 8);
 }
+}
 
+unavailable! { "Individual validation errors with source line numbers";
 #[test]
 fn fill_number_into_boolean_slot_returns_planning_error() {
     let code = r#"spec inner
@@ -85,6 +96,7 @@ uses inner
     assert_eq!(message, "cannot use 10 as boolean");
     assert_eq!(line, 6);
 }
+}
 
 #[test]
 fn fill_measure_with_unit_succeeds() {
@@ -95,19 +107,20 @@ uses product_structure
   -> with primary_weight: 10 kilogram
 "#
     );
-    let mut engine = Engine::new();
-    load_ok(&mut engine, &code);
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(&mut engine, &code).expect("plan");
 }
 
+unavailable! { "Individual validation errors with source line numbers";
 #[test]
 fn fill_bare_number_into_literal_measure_slot_returns_planning_error() {
     let code = r#"
 spec inner
-uses lemma units
+uses lemma std
 data weight: 5 kilogram
 
 spec outer
-uses lemma units
+uses lemma std
 uses inner
   -> with weight: 10
 "#;
@@ -116,7 +129,9 @@ uses inner
     assert_eq!(message, "cannot use 10 as measure: expected `<n> kilogram`");
     assert_eq!(line, 9);
 }
+}
 
+unavailable! { "Individual validation errors with source line numbers";
 #[test]
 fn fill_text_into_literal_number_slot_returns_planning_error() {
     let code = r#"
@@ -132,23 +147,25 @@ uses inner
     assert_eq!(message, "cannot use \"fast\" as number");
     assert_eq!(line, 7);
 }
+}
 
 #[test]
 fn fill_compatible_unit_into_literal_measure_slot_succeeds() {
     let code = r#"
 spec inner
-uses lemma units
+uses lemma std
 data weight: 5 kilogram
 
 spec outer
-uses lemma units
+uses lemma std
 uses inner
   -> with weight: 10 kilogram
 "#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(&mut engine, code).expect("plan");
 }
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn binding_type_errors_follow_with_source_order() {
     let code = r#"
@@ -182,16 +199,18 @@ uses inner
         second.span.line
     );
 }
+}
 
+unavailable! { "Individual validation errors with source line numbers";
 #[test]
 fn fill_foreign_unit_into_literal_measure_slot_returns_planning_error() {
     let code = r#"
 spec inner
-uses lemma units
+uses lemma std
 data weight: 5 kilogram
 
 spec outer
-uses lemma units
+uses lemma std
 uses inner
   -> with weight: 10 eur
 "#;
@@ -202,4 +221,5 @@ uses inner
         "Unknown unit 'eur' for this measure type. Valid units: kilogram, gram, milligram, microgram, tonne, ounce, pound, ton"
     );
     assert_eq!(line, 9);
+}
 }

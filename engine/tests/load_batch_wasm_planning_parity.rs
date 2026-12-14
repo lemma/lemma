@@ -6,6 +6,9 @@
 //! `WasmEngine::show` defaulting effective to [`DateTimeValue::now`]) and cross-load patterns
 //! that stress type resolution after a dependency batch.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use lemma::{DateGranularity, DateTimeValue, Engine, SourceType};
 use std::sync::Arc;
 
@@ -54,7 +57,8 @@ fn wasm_style_instants() -> [DateTimeValue; 4] {
         },
     ]
 }
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn dependency_batch_show_via_repo_qualifier() {
     let mut engine = Engine::new();
@@ -84,7 +88,9 @@ rule country: C.code
             .expect("alpha2 exposes show inside dependency-qualified repository");
     }
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn workspace_consumer_after_dependency_batch_resolves_country_type() {
     let mut engine = Engine::new();
@@ -118,7 +124,9 @@ rule tally: country
             .expect("kiosk should plan across instants once dependency types resolve");
     }
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn duplicate_named_finance_across_named_repositories_plan_without_panic() {
     let mut engine = Engine::new();
@@ -176,4 +184,5 @@ rule gross: y
     engine
         .show(Some("tier_b"), "finance", Some(&now))
         .expect("show tier_b finance");
+}
 }

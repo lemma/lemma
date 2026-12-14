@@ -6,7 +6,7 @@ Demonstrates calculations and scaling.
 Measure a recipe up or down based on servings needed.
 """
 
-uses lemma units
+uses lemma std
 
 data temperature: measure
   -> unit celsius: 1.0

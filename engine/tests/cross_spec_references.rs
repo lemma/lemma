@@ -1,7 +1,4 @@
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::Engine;
-
+use lemma_engine::{data, Engine, InputValue, Value};
 /// Test cross-spec data references (should work)
 #[test]
 fn test_cross_spec_data_reference() {
@@ -19,24 +16,13 @@ uses base_data: base
 rule total: base_data.price * base_data.quantity
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, derived_spec.to_string())])
-        .unwrap();
+    engine.load(base_spec).unwrap();
+    engine.load(derived_spec).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "derived", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let total = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total")
-        .unwrap();
+    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let total = response.get("total").unwrap();
 
-    assert_eq!(total.result().expect("result").to_string(), "500");
+    assert_eq!(total, 500);
 }
 
 /// Test cross-spec rule reference
@@ -56,24 +42,13 @@ uses base_data: base
 rule derived_value: base_data.doubled + 10
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, derived_spec.to_string())])
-        .unwrap();
+    engine.load(base_spec).unwrap();
+    engine.load(derived_spec).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "derived", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let derived_value = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "derived_value")
-        .unwrap();
+    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let derived_value = response.get("derived_value").unwrap();
 
-    assert_eq!(derived_value.result().expect("result").to_string(), "110");
+    assert_eq!(derived_value, 110);
 }
 
 /// Test cross-spec rule reference with dependencies
@@ -94,24 +69,13 @@ uses employee: base_employee
 rule manager_bonus: employee.annual_salary * 0.15
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, derived_spec.to_string())])
-        .unwrap();
+    engine.load(base_spec).unwrap();
+    engine.load(derived_spec).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "manager", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let bonus = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "manager_bonus")
-        .unwrap();
+    let response = engine.evaluate("manager", "2026", data! {}).unwrap();
+    let bonus = response.get("manager_bonus").unwrap();
 
-    assert_eq!(bonus.result().expect("result").to_string(), "9000");
+    assert_eq!(bonus, 9000);
 }
 
 /// Test data binding with cross-spec rule reference
@@ -134,24 +98,13 @@ uses config: base
 rule derived_total: config.total
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, derived_spec.to_string())])
-        .unwrap();
+    engine.load(base_spec).unwrap();
+    engine.load(derived_spec).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "derived", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let total = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "derived_total")
-        .unwrap();
+    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let total = response.get("derived_total").unwrap();
 
-    assert_eq!(total.result().expect("result").to_string(), "600");
+    assert_eq!(total, 600);
 }
 
 /// Test nested cross-spec rule references
@@ -179,27 +132,14 @@ uses order_info: order
 rule total_days: settings.standard_processing_days + order_info.processing_days
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, config_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, order_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, derived_spec.to_string())])
-        .unwrap();
+    engine.load(config_spec).unwrap();
+    engine.load(order_spec).unwrap();
+    engine.load(derived_spec).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "derived", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let total = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total_days")
-        .unwrap();
+    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let total = response.get("total_days").unwrap();
 
-    assert_eq!(total.result().expect("result").to_string(), "8");
+    assert_eq!(total, 8);
 }
 
 /// Test cross-spec rule reference in unless clause
@@ -221,24 +161,13 @@ rule status: "invalid"
   unless base_data.is_valid then "valid"
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, derived_spec.to_string())])
-        .unwrap();
+    engine.load(base_spec).unwrap();
+    engine.load(derived_spec).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "derived", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let status = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "status")
-        .unwrap();
+    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let status = response.get("status").unwrap();
 
-    assert_eq!(status.result().expect("result").to_string(), "valid");
+    assert!(matches!(status.value(), Some(Value::Text(text)) if text=="valid"));
 }
 
 /// Test that we can mix cross-spec data and rule references
@@ -258,24 +187,13 @@ uses base_data: base
 rule combined: base_data.input + base_data.calculated
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, derived_spec.to_string())])
-        .unwrap();
+    engine.load(base_spec).unwrap();
+    engine.load(derived_spec).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "derived", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let combined = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "combined")
-        .unwrap();
+    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let combined = response.get("combined").unwrap();
 
-    assert_eq!(combined.result().expect("result").to_string(), "150");
+    assert_eq!(combined, 150);
 }
 
 /// Test cross-spec data binding with multiple levels (should work)
@@ -298,26 +216,15 @@ uses b: base
 rule added: b.x + b.y + b.z
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, derived_spec.to_string())])
-        .unwrap();
+    engine.load(base_spec).unwrap();
+    engine.load(derived_spec).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "derived", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let sum = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "added")
-        .unwrap();
+    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let sum = response.get("added").unwrap();
 
     // x=100 (overridden), y=200 (overridden), z=30 (original)
     // 100 + 200 + 30 = 330
-    assert_eq!(sum.result().expect("result").to_string(), "330");
+    assert_eq!(sum, 330);
 }
 
 /// Test simple data binding without rule references (should work)
@@ -339,25 +246,14 @@ uses config: base
 rule total: config.price * config.quantity
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, derived_spec.to_string())])
-        .unwrap();
+    engine.load(base_spec).unwrap();
+    engine.load(derived_spec).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "derived", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let total = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total")
-        .unwrap();
+    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let total = response.get("total").unwrap();
 
     // Should be 200 * 3 = 600 (using overridden data values)
-    assert_eq!(total.result().expect("result").to_string(), "600");
+    assert_eq!(total, 600);
 }
 
 /// Test that different data paths to the same rule produce different results
@@ -387,38 +283,25 @@ uses base2: example2
 rule total2: base2.base.total
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, example1_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, example2_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, example3_spec.to_string())])
-        .unwrap();
+    engine.load(example1_spec).unwrap();
+    engine.load(example2_spec).unwrap();
+    engine.load(example3_spec).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "example3", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
+    let response = engine.evaluate("example3", "2026", data! {}).unwrap();
 
-    let total1 = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total1")
-        .unwrap();
+    let total1 = response.get("total1").unwrap();
 
-    let total2 = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total2")
-        .unwrap();
+    let total2 = response.get("total2").unwrap();
 
     // total1 uses original price: 99 * 1.21 = 119.79
-    assert_eq!(total1.result().expect("result").to_string(), "119.79");
+    assert!(
+        total1.value().expect("number") == rust_decimal::Decimal::from_str_exact("119.79").unwrap()
+    );
 
     // total2 uses overridden price: 79 * 1.21 = 95.59
-    assert_eq!(total2.result().expect("result").to_string(), "95.59");
+    assert!(
+        total2.value().expect("number") == rust_decimal::Decimal::from_str_exact("95.59").unwrap()
+    );
 }
 
 #[test]
@@ -434,23 +317,13 @@ uses p: pricing
 rule total: p.base_price
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "order", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let total = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total")
-        .unwrap();
+    let response = engine.evaluate("order", "2026", data! {}).unwrap();
+    let total = response.get("total").unwrap();
 
     assert_eq!(
-        total.result().expect("result").to_string(),
-        "200",
+        total, 200,
         "Spec ref should evaluate against the referenced pricing spec"
     );
 }
@@ -461,7 +334,7 @@ fn cross_spec_dependency_rules_excluded_from_results() {
 
     let base_spec = r#"
 spec base_employee
-uses lemma units
+uses lemma std
 data monthly_salary: 5000
 data employment_duration: 3 year
 rule annual_salary: monthly_salary * 12
@@ -477,26 +350,14 @@ rule salary_with_bonus: employee.annual_salary
 rule employee_summary: employee.monthly_salary
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, derived_spec.to_string())])
-        .unwrap();
+    engine.load(base_spec).unwrap();
+    engine.load(derived_spec).unwrap();
 
-    let now = DateTimeValue::now();
     let response = engine
-        .evaluate(
-            None,
-            "specific_employee",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
+        .evaluate("specific_employee", "2026", data! {})
         .unwrap();
 
-    let mut result_names: Vec<&str> = response.results.keys().map(|k| k.as_str()).collect();
+    let mut result_names: Vec<&str> = response.iter().map(|(name, _)| name).collect();
     result_names.sort();
     assert_eq!(
         result_names,
@@ -505,10 +366,7 @@ rule employee_summary: employee.monthly_salary
          (annual_salary, is_eligible_for_bonus) must be excluded"
     );
 
-    assert_eq!(
-        response.results.get("salary_with_bonus").unwrap().result(),
-        Some("66000")
-    );
+    assert_eq!(response["salary_with_bonus"], 66000);
 }
 
 #[test]
@@ -524,23 +382,13 @@ uses p: pricing
 rule total: p.base_price
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+    engine.load(code).unwrap();
 
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "order", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-    let total = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total")
-        .unwrap();
+    let response = engine.evaluate("order", "2026", data! {}).unwrap();
+    let total = response.get("total").unwrap();
 
     assert_eq!(
-        total.result().expect("result").to_string(),
-        "150",
+        total, 150,
         "Spec ref should evaluate against the referenced pricing spec"
     );
 }
@@ -549,72 +397,42 @@ rule total: p.base_price
 fn cross_spec_lemma_duration_unless_short_is_yes_when_one_hour() {
     let code = r#"
 spec t
-uses lemma units
+uses lemma std
 rule short: yes
-  unless units.duration >= 2 hour then no
+  unless std.duration >= 2 hour then no
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("spec must load");
-    let now = DateTimeValue::now();
-    let mut data = IndexMap::new();
-    data.insert("units.duration".to_string(), "1 hour".into());
+    engine.load(code).expect("spec must load");
     let resp = engine
-        .evaluate(None, "t", Some(&now), data, None, false)
+        .evaluate(
+            "t",
+            "2026",
+            data! {"std.duration":InputValue::Amount(1.into(),"hour".into())},
+        )
         .expect("evaluation must run");
 
-    let short = resp
-        .results
-        .get("short")
-        .expect("rule 'short' must be present");
-    if short.vetoed {
-        panic!(
-            "expected short = yes when units.duration is 1 hour, got veto: {}",
-            short.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    let out = short.result().expect("result").to_string();
-    assert!(
-        out == "yes" || out == "true",
-        "expected short = yes when units.duration is 1 hour, got: {out}"
-    );
+    assert!(matches!(resp["short"].value(), Some(Value::Boolean(true))));
 }
 
 #[test]
 fn cross_spec_lemma_duration_unless_short_is_no_when_three_hours() {
     let code = r#"
 spec t
-uses lemma units
+uses lemma std
 rule short: yes
-  unless units.duration >= 2 hour then no
+  unless std.duration >= 2 hour then no
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("spec must load");
-    let now = DateTimeValue::now();
-    let mut data = IndexMap::new();
-    data.insert("units.duration".to_string(), "3 hour".into());
+    engine.load(code).expect("spec must load");
     let resp = engine
-        .evaluate(None, "t", Some(&now), data, None, false)
+        .evaluate(
+            "t",
+            "2026",
+            data! {"std.duration":InputValue::Amount(3.into(),"hour".into())},
+        )
         .expect("evaluation must run");
 
-    let short = resp
-        .results
-        .get("short")
-        .expect("rule 'short' must be present");
-    if short.vetoed {
-        panic!(
-            "expected short = no when units.duration is 3 hour, got veto: {}",
-            short.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    let out = short.result().expect("result").to_string();
-    assert!(
-        out == "no" || out == "false",
-        "expected short = no when units.duration is 3 hour, got: {out}"
-    );
+    assert!(matches!(resp["short"].value(), Some(Value::Boolean(false))));
 }

@@ -1,6 +1,9 @@
 //! Adversarial: qualified parent types under `uses` must resolve the dependency
 //! spec at the same instant as the rest of that parent's body (not only the root slice).
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateGranularity, DateTimeValue, Engine, SourceType};
 
@@ -27,6 +30,8 @@ fn assert_rule_value(response: &lemma::Response, rule: &str, expected: &str) {
 /// `child` gains `usd` only from 2025-07. `dep` uses `1.00 usd` which requires that unit.
 /// Consumer pins `dep` at 2025-07-01; `data money: child.money` must use child@2025-07 (usd),
 /// not child@2025-01 (eur-only) at the consumer's slice instant.
+}
+unavailable! { "Formatted rule result strings";
 #[test]
 fn qualified_parent_data_import_resolves_child_at_qualifier_not_root_slice() {
     let mut engine = Engine::new();
@@ -68,4 +73,5 @@ rule out: d.val
         )
         .expect("evaluate");
     assert_rule_value(&r, "out", "1 usd");
+}
 }

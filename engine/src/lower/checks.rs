@@ -20,6 +20,7 @@ pub(super) struct SelectionCase {
 
 #[derive(Clone, Copy)]
 pub(super) struct ParentCheck {
+    pub endpoint: bool,
     pub field: super::MemberId,
     pub selection: Option<SelectionCase>,
 }
@@ -96,6 +97,13 @@ impl SelectionCase {
     }
 }
 
+pub(super) struct RangeChecks {
+    pub field: super::MemberId,
+    pub checked: usize,
+    pub checks: Vec<(Command, usize, usize)>,
+    pub samples: Vec<(usize, &'static str)>,
+}
+
 impl Graph {
     fn option_equal(&mut self, at: &super::Span, range: bool, x: usize, y: usize) -> usize {
         if !range {
@@ -123,25 +131,27 @@ impl Graph {
     pub(super) fn check_inputs(&mut self, scopes: &[Scope]) -> Result<(), Error> {
         let mut checked = BTreeMap::new();
         for (&(d, l), &i) in &self.roots {
-            if scopes[d].selection_storage {
+            if scopes[d].selection_storage || l >= scopes[d].spec.data.len() {
                 continue;
             }
-            let date = match &self.nodes[i].form {
-                Form::Given(_, Some(e)) => calendar_input(e),
-                Form::Given(_, None) => {
-                    matches!(
-                        self.nodes[self.nodes[i].parts[0]].form,
-                        Form::Date | Form::Time
-                    )
-                }
-                Form::Rows(_) => {
-                    matches!(&self.nodes[self.nodes[i].parts[0]].form, Form::Items(e) if calendar_input(e))
-                }
-                _ => continue,
-            };
+            let date = !self.durations.contains(&(d, l))
+                && match &self.nodes[i].form {
+                    Form::Given(_, Some(e)) => calendar_input(e),
+                    Form::Given(_, None) => {
+                        matches!(
+                            self.nodes[self.nodes[i].parts[0]].form,
+                            Form::Date | Form::Time
+                        )
+                    }
+                    Form::Rows(_) => {
+                        matches!(&self.nodes[self.nodes[i].parts[0]].form, Form::Items(e) if calendar_input(e))
+                    }
+                    _ => continue,
+                };
             let mut groups = Vec::new();
             for &ParentCheck {
                 field: (owner, field),
+                endpoint,
                 selection,
             } in self
                 .parents
@@ -151,6 +161,7 @@ impl Graph {
                 .rev()
                 .chain(std::iter::once(&ParentCheck {
                     field: (d, l),
+                    endpoint: false,
                     selection: None,
                 }))
             {
@@ -161,12 +172,19 @@ impl Graph {
                 };
                 let commands = constraints.as_deref().unwrap_or_default();
                 if commands.iter().any(|c| {
+                    if endpoint {
+                        return matches!(c.command, Command::Minimum | Command::Maximum);
+                    }
                     !matches!(
                         c.command,
-                        Command::Unit | Command::Help | Command::Suggest | Command::With
+                        Command::Unit
+                            | Command::Trait
+                            | Command::Help
+                            | Command::Suggest
+                            | Command::With
                     )
                 }) {
-                    groups.push((owner, commands, selection));
+                    groups.push((owner, commands, selection, endpoint));
                 }
             }
             if date || !groups.is_empty() || self.row_supplied.contains_key(&(d, l)) {
@@ -226,7 +244,13 @@ impl Graph {
                     }
                 }
             }
-            for (owner, commands, selection) in groups {
+            let mut bounds = RangeChecks {
+                checked: label,
+                field: (d, l),
+                checks: vec![],
+                samples: vec![],
+            };
+            for (owner, commands, selection, endpoint) in groups {
                 let start = tests.len();
                 let source = selection.map_or(d, |case| case.version(scopes));
                 let receiver = self.import_receiver(scopes, source, owner, None, at)?;
@@ -235,15 +259,27 @@ impl Graph {
                 let mut literals = std::collections::HashSet::new();
                 let mut position = None;
                 for c in commands {
+                    // On a named element type the scalar limits constrain
+                    // the endpoints. Only range declarations constrain width.
+                    let command = match (endpoint, c.command) {
+                        (true, Command::Minimum) => Command::Lower,
+                        (true, Command::Maximum) => Command::Upper,
+                        (true, _) => continue,
+                        (false, command) => command,
+                    };
                     let site = span(&c.source_location);
                     if matches!(
-                        c.command,
-                        Command::Unit | Command::Help | Command::Suggest | Command::With
+                        command,
+                        Command::Unit
+                            | Command::Trait
+                            | Command::Help
+                            | Command::Suggest
+                            | Command::With
                     ) {
                         continue;
                     }
                     if let (Command::Options, [CommandArg::Label(name)]) =
-                        (c.command, c.args.as_slice())
+                        (command, c.args.as_slice())
                     {
                         let scope = &scopes[owner];
                         let &rule = scope
@@ -288,7 +324,7 @@ impl Graph {
                         let CommandArg::Literal(v) = arg else {
                             return Err(error(&site, "expected a literal constraint argument"));
                         };
-                        if matches!(c.command, Command::Option | Command::Options)
+                        if matches!(command, Command::Option | Command::Options)
                             && !literals.insert(v)
                         {
                             return Err(error(&site, "duplicate option literal"));
@@ -307,9 +343,9 @@ impl Graph {
                             _ => arg,
                         });
                     }
-                    match (c.command, args.as_slice()) {
+                    match (command, args.as_slice()) {
                         (Command::Lower | Command::Upper, [bound]) if range => {
-                            let (endpoint, op, goal) = if c.command == Command::Lower {
+                            let (endpoint, op, goal) = if command == Command::Lower {
                                 (
                                     crate::parsing::RangeBound::Lower,
                                     Op::Lt,
@@ -325,34 +361,32 @@ impl Graph {
                             let point = self.push(&site, Form::Endpoint(endpoint), vec![item]);
                             let invalid =
                                 self.push(&site, Form::Primitive(op), vec![point, *bound]);
+                            if selection.is_none() {
+                                bounds.checks.push((command, *bound, invalid));
+                            }
                             tests.push((
                                 invalid,
                                 self.push(&site, Form::Violation(goal, raw), args),
                             ));
                         }
+                        (Command::Lower | Command::Upper, _) if !range => {
+                            return Err(error(&site, "lower and upper require a range input"));
+                        }
                         (Command::Minimum | Command::Maximum, [bound]) => {
-                            let value = if range {
-                                let lo = self.push(
-                                    &site,
-                                    Form::Endpoint(crate::parsing::RangeBound::Lower),
-                                    vec![item],
-                                );
-                                let hi = self.push(
-                                    &site,
-                                    Form::Endpoint(crate::parsing::RangeBound::Upper),
-                                    vec![item],
-                                );
-                                self.push(&site, Form::Primitive(Op::Sub), vec![hi, lo])
-                            } else {
-                                item
-                            };
-                            let (op, goal) = if c.command == Command::Minimum {
+                            let (op, goal) = if command == Command::Minimum {
                                 (Op::Lt, lemma_core::goal::MINIMUM)
                             } else {
                                 (Op::Gt, lemma_core::goal::MAXIMUM)
                             };
-                            let condition =
-                                self.push(&site, Form::Primitive(op), vec![value, *bound]);
+                            let comparison = if range {
+                                Form::WidthCheck(d, op)
+                            } else {
+                                Form::Primitive(op)
+                            };
+                            let condition = self.push(&site, comparison, vec![item, *bound]);
+                            if range && selection.is_none() {
+                                bounds.checks.push((command, *bound, condition));
+                            }
                             tests.push((
                                 condition,
                                 self.push(&site, Form::Violation(goal, raw), args),
@@ -367,7 +401,7 @@ impl Graph {
                                 .ok_or_else(|| {
                                     error(&site, "expected a whole nonnegative number")
                                 })?;
-                            let (value, target, goal) = if c.command == Command::Length {
+                            let (value, target, goal) = if command == Command::Length {
                                 (
                                     self.push(&site, Form::Primitive(Op::TextLength), vec![item]),
                                     *bound,
@@ -407,6 +441,25 @@ impl Graph {
                         }
                         _ => return Err(error(&site, "unsupported constraint or argument count")),
                     }
+                    if d == 0
+                        && matches!(
+                            command,
+                            Command::Lower | Command::Upper | Command::Minimum | Command::Maximum
+                        )
+                    {
+                        let bounds = self.bounds.entry(l).or_insert_with(|| Some(Vec::new()));
+                        if selection.is_some() {
+                            *bounds = None;
+                        } else if let Some(rows) = bounds {
+                            let [CommandArg::Literal(value)] = c.args.as_slice() else {
+                                unreachable!("BUG: validated bound requires one literal")
+                            };
+                            rows.push(crate::Bound {
+                                command,
+                                value: value.clone(),
+                            });
+                        }
+                    }
                 }
                 if let Some(i) = position {
                     if selection.is_none() && !options.is_empty() && options.len() == matches.len()
@@ -433,6 +486,32 @@ impl Graph {
                         *invalid = self.push(at, Form::Choose, vec![no, active, *invalid]);
                     }
                 }
+            }
+            if !bounds.checks.is_empty() {
+                if !list && !self.row_supplied.contains_key(&(d, l)) {
+                    let root = self.roots[&(d, l)];
+                    if let Some(&fallback) = self.nodes[root].parts.first() {
+                        if matches!(self.nodes[fallback].form, Form::Range) {
+                            bounds.samples.push((fallback, "fallback"));
+                        }
+                    }
+                    if let DataValue::Definition {
+                        constraints: Some(commands),
+                        ..
+                    } = &scopes[d].spec.data[l].value
+                    {
+                        for command in commands.iter().filter(|c| c.command == Command::Suggest) {
+                            if let [CommandArg::Literal(v @ crate::parsing::ParsedValue::Range(..))] =
+                                command.args.as_slice()
+                            {
+                                let id =
+                                    self.literal(scopes, d, v, &span(&command.source_location))?;
+                                bounds.samples.push((id, "suggestion"));
+                            }
+                        }
+                    }
+                }
+                self.range_checks.push(bounds);
             }
             // Core chooses the last true branch. The first failing declaration wins.
             let mut parts = vec![raw];

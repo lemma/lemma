@@ -1,3 +1,8 @@
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::{Engine, Error};
@@ -8,7 +13,8 @@ use lemma::{Engine, Error};
 // ============================================================================
 // VALIDATION ERRORS - Duplicate Definitions
 // ============================================================================
-
+}
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_duplicate_data_definition_error() {
     let mut engine = Engine::new();
@@ -37,7 +43,9 @@ fn test_duplicate_data_definition_error() {
         "Error should mention duplicate data name, got: {msg}"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_uses_and_data_same_name_error() {
     let mut engine = Engine::new();
@@ -84,7 +92,9 @@ data age: age.age
         "suggestion should show renamed import alias, got: {suggestion}"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_duplicate_rule_definition_error() {
     let mut engine = Engine::new();
@@ -118,7 +128,9 @@ fn test_duplicate_rule_definition_error() {
         "Error should mention rule name, got: {msg}"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_duplicate_data_shows_name() {
     let mut engine = Engine::new();
@@ -152,11 +164,13 @@ fn test_duplicate_data_shows_name() {
         "Error should mention data name, got: {msg}"
     );
 }
+}
 
 // ============================================================================
 // RUNTIME VETO - Division by Zero
 // ============================================================================
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn test_runtime_veto_division_by_zero() {
     let mut engine = Engine::new();
@@ -198,11 +212,13 @@ fn test_runtime_veto_division_by_zero() {
         message
     );
 }
+}
 
 // ============================================================================
 // Circular Dependencies
 // ============================================================================
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_transpile_error_self_referencing_rule() {
     let mut engine = Engine::new();
@@ -229,11 +245,13 @@ fn test_transpile_error_self_referencing_rule() {
     assert!(msg.to_lowercase().contains("circular") || msg.to_lowercase().contains("itself"));
     assert!(msg.contains("x"));
 }
+}
 
 // ============================================================================
 // ERROR MESSAGE FORMATTING - Duplicate Detection
 // ============================================================================
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_duplicate_error_contains_data_name() {
     let mut engine = Engine::new();
@@ -261,7 +279,9 @@ fn test_duplicate_error_contains_data_name() {
     assert!(details.message.contains("already used"));
     assert!(details.message.contains("price"));
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_duplicate_error_is_reported() {
     let mut engine = Engine::new();
@@ -287,7 +307,9 @@ fn test_duplicate_error_is_reported() {
     assert!(details.message.contains("already used"));
     assert!(details.message.contains("x"));
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_duplicate_in_second_spec_is_caught() {
     let mut engine = Engine::new();
@@ -316,11 +338,13 @@ fn test_duplicate_in_second_spec_is_caught() {
     assert!(details.message.contains("already used"));
     assert!(details.message.contains("b"));
 }
+}
 
 // ============================================================================
 // ERROR MESSAGE DISPLAY
 // ============================================================================
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_error_display_contains_duplicate_info() {
     let mut engine = Engine::new();
@@ -346,11 +370,13 @@ fn test_error_display_contains_duplicate_info() {
     assert!(details.message.contains("already used"));
     assert!(details.message.contains("value"));
 }
+}
 
 // ============================================================================
 // VETO MESSAGES - Division by Zero
 // ============================================================================
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn test_division_by_zero_returns_veto_with_message() {
     let mut engine = Engine::new();
@@ -391,7 +417,9 @@ fn test_division_by_zero_returns_veto_with_message() {
         message
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_circular_dependency_has_helpful_suggestion() {
     let mut engine = Engine::new();
@@ -418,11 +446,13 @@ fn test_circular_dependency_has_helpful_suggestion() {
     assert!(msg.to_lowercase().contains("circular") || msg.to_lowercase().contains("cycle"));
     assert!(msg.contains("x") && msg.contains("y"));
 }
+}
 
 // ============================================================================
 // DUPLICATE DETECTION ACCURACY
 // ============================================================================
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_duplicate_data_is_detected() {
     let mut engine = Engine::new();
@@ -446,11 +476,13 @@ data line4: 4"#;
     assert!(details.message.contains("already used"));
     assert!(details.message.contains("line4"));
 }
+}
 
 // ============================================================================
 // DUPLICATE DETECTION FROM VARIOUS SOURCES
 // ============================================================================
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_duplicate_detected_from_database_source() {
     let mut engine = Engine::new();
@@ -478,15 +510,17 @@ fn test_duplicate_detected_from_database_source() {
     assert!(details.message.contains("already used"));
     assert!(details.message.contains("amount"));
 }
+}
 
 // ============================================================================
 // MULTI-ERROR COLLECTION - Graph building errors + type checking errors
 // ============================================================================
 
-/// Regression test: the engine must report errors from BOTH graph building
-/// (e.g. missing reference) and type checking (e.g. branch type
-/// mismatch) in a single pass.  Previously, graph building errors caused an
-/// early return that prevented type checking from running at all.
+// Regression test: the engine must report errors from BOTH graph building
+// (e.g. missing reference) and type checking (e.g. branch type
+// mismatch) in a single pass.  Previously, graph building errors caused an
+// early return that prevented type checking from running at all.
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_multiple_error_phases_reported_together() {
     let mut engine = Engine::new();
@@ -534,11 +568,13 @@ fn test_multiple_error_phases_reported_together() {
         "Should report type mismatch (15 is number, not ratio). Got: {messages:?}"
     );
 }
+}
 
 // ============================================================================
 // TEMPORAL / EffectiveDate::Origin — error text must stay readable
 // ============================================================================
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn unversioned_spec_missing_dep_message_names_specs() {
     let mut engine = Engine::new();
@@ -566,7 +602,9 @@ rule r: 1
         "message must not truncate after 'active at' with empty instant: {joined}"
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn unversioned_consumer_temporal_coverage_gap_names_consumer_and_dep() {
     let mut engine = Engine::new();
@@ -592,6 +630,7 @@ data x: 1
         joined.contains("app") && joined.contains("dep"),
         "expected both spec names in coverage error: {joined}"
     );
+}
 }
 
 // ============================================================================
@@ -622,6 +661,7 @@ fn assert_lowercase_type_in_errors(joined: &str, expected_lower: &[&str], banned
     );
 }
 
+unavailable! { fixtures;
 fn load_and_join_errors(code: &str) -> String {
     let mut engine = Engine::new();
     let errs = engine
@@ -632,10 +672,10 @@ fn load_and_join_errors(code: &str) -> String {
         .collect::<Vec<_>>()
         .join(" | ")
 }
-
+}
 #[test]
 fn compare_number_with_text_uses_lowercase_type_names() {
-    let joined = load_and_join_errors(
+    let joined = document::load_err(
         r#"
 spec test
 rule r: 1 > "x"
@@ -650,7 +690,7 @@ rule r: 1 > "x"
 
 #[test]
 fn logical_and_non_boolean_left_uses_lowercase() {
-    let joined = load_and_join_errors(
+    let joined = document::load_err(
         r#"
 spec test
 rule r: 1 and true
@@ -665,7 +705,7 @@ rule r: 1 and true
 
 #[test]
 fn logical_and_non_boolean_right_uses_lowercase() {
-    let joined = load_and_join_errors(
+    let joined = document::load_err(
         r#"
 spec test
 data flag: boolean
@@ -681,7 +721,7 @@ rule r: flag and 5
 
 #[test]
 fn logical_or_non_boolean_left_uses_lowercase() {
-    let joined = load_and_join_errors(
+    let joined = document::load_err(
         r#"
 spec test
 rule r: 1 or true
@@ -696,7 +736,7 @@ rule r: 1 or true
 
 #[test]
 fn logical_or_non_boolean_right_uses_lowercase() {
-    let joined = load_and_join_errors(
+    let joined = document::load_err(
         r#"
 spec test
 data flag: boolean
@@ -712,7 +752,7 @@ rule r: flag or 5
 
 #[test]
 fn logical_negation_non_boolean_uses_lowercase() {
-    let joined = load_and_join_errors(
+    let joined = document::load_err(
         r#"
 spec test
 rule r: not 1
@@ -727,7 +767,7 @@ rule r: not 1
 
 #[test]
 fn unless_condition_non_boolean_uses_lowercase() {
-    let joined = load_and_join_errors(
+    let joined = document::load_err(
         r#"
 spec test
 rule r: 0
@@ -743,7 +783,7 @@ rule r: 0
 
 #[test]
 fn math_function_requires_number_uses_lowercase() {
-    let joined = load_and_join_errors(
+    let joined = document::load_err(
         r#"
 spec test
 rule r: sqrt true

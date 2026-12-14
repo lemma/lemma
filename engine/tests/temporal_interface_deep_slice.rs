@@ -1,14 +1,14 @@
 //! Adversarial: transitive unqualified deps — interface change in `leaf` must surface when
 //! `middle` and `app` only reference names in the chain.
 
-use lemma::{Engine, SourceType};
+use lemma_engine::Engine;
 
 #[test]
 fn transitive_leaf_interface_change_rejected_for_unqualified_chain() {
     let mut engine = Engine::new();
     let err = engine
-        .load([(
-            SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("chain.lemma"))),
+        .load((
+            "chain.lemma",
             r#"
 spec leaf 2025-01-01
 data rate: number
@@ -23,17 +23,12 @@ rule m: L.rate
 spec app 2025-01-01
 uses M: middle
 rule out: M.m
-"#
-            .to_string(),
-        )])
+"#,
+        ))
+        .and_then(|()| engine.plan("app", "2025-01-01").map(drop))
         .expect_err("leaf rate type changes across slices");
 
-    let msg = err
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let msg = err.to_string();
     assert!(
         msg.contains("middle") || msg.contains("leaf") || msg.contains("interface"),
         "unexpected: {msg}"

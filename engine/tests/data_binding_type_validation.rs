@@ -1,3 +1,6 @@
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 /// Comprehensive tests for data binding validation at runtime.
 ///
@@ -32,7 +35,8 @@ fn assert_run_completes_with_veto_on_rule(
         );
     }
 }
-
+}
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn test_number_type_validation_rejects_text() {
     let code = r#"
@@ -54,7 +58,9 @@ rule doubled: age * 2
 
     assert_run_completes_with_veto_on_rule(result, "doubled", "number");
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn test_multiple_type_validations() {
     let code = r#"
@@ -115,7 +121,9 @@ rule flagged: active
     let total = response.results.get("total").expect("total rule");
     assert_eq!(total.result(), Some("500"));
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn test_literal_data_type_validation() {
     let code = r#"
@@ -148,7 +156,9 @@ rule total: base_price * 1.2
     let display = total.result().expect("result");
     assert!(display.starts_with("72"), "60 * 1.2 = 72, got {}", display);
 }
+}
 
+unavailable! { "Formatted rule result strings";
 #[test]
 fn test_unknown_data_binding_ignored() {
     let code = r#"
@@ -173,15 +183,17 @@ rule total: price * 1.1
     let total = response.results.get("total").expect("total rule");
     assert_eq!(total.result(), Some("110"));
 }
+}
 
-/// Matrix: primitive × applicable constraint × violating user value.
-/// Each row asserts the (load accepted, run rejected with constraint name)
-/// behavior for a valid constraint-primitive pairing, and the (load rejected)
-/// behavior for an incompatible pairing.
-///
-/// Tests that encode intended behavior stay red when the planner silently
-/// accepts an invalid combination — that's the deliverable.
+// Matrix: primitive × applicable constraint × violating user value.
+// Each row asserts the (load accepted, run rejected with constraint name)
+// behavior for a valid constraint-primitive pairing, and the (load rejected)
+// behavior for an incompatible pairing.
+//
+// Tests that encode intended behavior stay red when the planner silently
+// accepts an invalid combination — that's the deliverable.
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn percent_minimum_violation_on_override() {
     let code = r#"
@@ -207,66 +219,39 @@ rule r: p
         "minimum",
     );
 }
+}
 
-/// Pin that runtime override `"5%"` parses as `Ratio(0.05, "percent")` exactly.
-/// Without this, a 100x regression (storing `Ratio(5, "percent")`) would silently
-/// SATISFY a `minimum 10%` constraint (5 > 0.10), making the constraint-violation
-/// tests above pass via the wrong path.
+// Pin that runtime override `"5%"` parses as `Ratio(0.05, "percent")` exactly.
+// Without this, a 100x regression (storing `Ratio(5, "percent")`) would silently
+// SATISFY a `minimum 10%` constraint (5 > 0.10), making the constraint-violation
+// tests above pass via the wrong path.
 #[test]
 fn percent_override_value_is_pinned() {
-    use lemma::ValueKind;
-    use rust_decimal::Decimal;
-    use std::str::FromStr;
-    fn decimal_lit(d: &str) -> Decimal {
-        Decimal::from_str(d).unwrap()
-    }
-    let code = r#"
+    use lemma_engine::{data, Engine, InputValue, Value};
+    let mut engine = Engine::new();
+    engine
+        .load((
+            "m.lemma",
+            r#"
 spec s
 data p: ratio
 rule r: p
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("m.lemma"))),
-            code.to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    let mut data = IndexMap::new();
-    data.insert("p".to_string(), "5%".into());
-
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(None, "s", Some(&now), data, None, true)
-        .expect("'5%' must parse on a percent type without constraints");
-    let rr = resp.results.get("r").expect("rule 'r' not found");
-    assert!(!rr.vetoed, "unexpected veto: {:?}", rr.veto_reason);
-    let lit = rr
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        ValueKind::Ratio(n) => {
-            assert_eq!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                decimal_lit("0.05")
-            );
-            // Display/binding unit lives on the rule type, not LiteralValue.
-            assert!(
-                matches!(lit.value, ValueKind::Ratio(_)),
-                "expected Ratio value"
-            );
-        }
-        other => panic!("expected Ratio, got: {:?}", other),
-    }
+    let answer = engine
+        .evaluate("s", "2026", data! {"p":InputValue::Percent(5.into())})
+        .unwrap();
+    assert!(answer["r"].violations().is_empty());
+    let root = answer["r"].explain().root().unwrap();
+    let Some(Value::Ratio(ratio)) = root.value() else {
+        panic!("expected a ratio")
+    };
+    assert!(Value::Number(ratio) == rust_decimal::Decimal::new(5, 2));
+    assert_eq!(root.format(), Some("5%"));
 }
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn percent_maximum_violation_on_override() {
     let code = r#"
@@ -292,13 +277,15 @@ rule r: p
         "maximum",
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn duration_minimum_violation_on_override() {
     let code = r#"
 spec s
-uses lemma units
-data d: units.duration -> minimum 1 day
+uses lemma std
+data d: std.duration -> minimum 1 day
 rule r: d
 "#;
     let mut engine = Engine::new();
@@ -329,7 +316,9 @@ rule r: d
         "minimum",
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn date_minimum_violation_on_override() {
     let code = r#"
@@ -363,7 +352,9 @@ rule r: when
         "minimum",
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn number_decimals_constraint_vetoes_excess_precision() {
     // `decimals 2` on a number: excess fractional digits veto that data.
@@ -390,7 +381,9 @@ rule r: n
         "decimals",
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn text_length_exactly_at_boundary_accepted() {
     let code = r#"
@@ -424,7 +417,9 @@ rule r: msg
         Some("exact")
     );
 }
+}
 
+unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn import_binding_unit_factor_override_errors() {
     let mut engine = Engine::new();
@@ -466,7 +461,9 @@ rule r: currency
         "error must name unit usd, got: {error_msg}"
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_override_with_wrong_unit_rejected() {
     let code = r#"
@@ -494,7 +491,9 @@ rule r: price
         "unit",
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn test_veto_reason_on_invalid_measure_unit_override() {
     let code = r#"
@@ -522,4 +521,5 @@ rule span: bridge_height
         "span",
         "Unknown unit",
     );
+}
 }

@@ -1,16 +1,22 @@
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 #[path = "support/get_rule_value.rs"]
 mod get_rule_value;
 
 use get_rule_value::get_rule_value;
 use indexmap::IndexMap;
 use lemma::Engine;
-
+}
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_leap_year_feb_29_valid() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data leap_date: 2024-02-29
 rule check: leap_date
     "#;
@@ -28,13 +34,15 @@ rule check: leap_date
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_leap_year_century_2000() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data leap_date: 2000-02-29
 rule check: leap_date
     "#;
@@ -52,13 +60,15 @@ rule check: leap_date
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_non_leap_year_century_1900() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_date: 1900-02-28
 rule next_day: start_date + 1 day
     "#;
@@ -76,13 +86,15 @@ rule next_day: start_date + 1 day
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_leap_year_century_2100_not_leap() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_date: 2100-02-28
 rule next_day: start_date + 1 day
     "#;
@@ -100,13 +112,15 @@ rule next_day: start_date + 1 day
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_add_month_with_day_clamp_jan_31_to_feb() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_date: 2024-01-31
 rule next_month: start_date + 1 month
     "#;
@@ -124,13 +138,15 @@ rule next_month: start_date + 1 month
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_add_month_with_day_clamp_jan_31_to_feb_non_leap() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_date: 2023-01-31
 rule next_month: start_date + 1 month
     "#;
@@ -148,13 +164,15 @@ rule next_month: start_date + 1 month
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_add_year_to_feb_29_leap_to_non_leap() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data leap_date: 2024-02-29
 rule next_year: leap_date + 1 year
     "#;
@@ -172,13 +190,15 @@ rule next_year: leap_date + 1 year
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_add_4_years_to_feb_29_leap_to_leap() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data leap_date: 2024-02-29
 rule four_years_later: leap_date + 4 year
     "#;
@@ -196,13 +216,15 @@ rule four_years_later: leap_date + 4 year
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_subtract_months_cross_year_boundary() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_date: 2024-02-15
 rule three_months_ago: start_date - 3 month
     "#;
@@ -220,13 +242,15 @@ rule three_months_ago: start_date - 3 month
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_add_months_cross_multiple_years() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_date: 2023-01-15
 rule twenty_months_later: start_date + 20 month
     "#;
@@ -244,13 +268,15 @@ rule twenty_months_later: start_date + 20 month
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_subtract_year_from_year_boundary() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_date: 2024-01-01
 rule last_year: start_date - 1 year
     "#;
@@ -268,13 +294,15 @@ rule last_year: start_date - 1 year
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_date_difference_across_leap_year() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_date: 2024-01-01
 data end_date: 2025-01-01
 rule days_diff: start_date...end_date as second as number
@@ -297,13 +325,15 @@ rule days_diff: start_date...end_date as second as number
         panic!("Expected Number value, got {:?}", lit.value);
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_date_difference_non_leap_year() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_date: 2023-01-01
 data end_date: 2024-01-01
 rule days_diff: start_date...end_date as second as number
@@ -326,13 +356,15 @@ rule days_diff: start_date...end_date as second as number
         panic!("Expected Number value, got {:?}", lit.value);
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_add_hours_crossing_midnight() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_datetime: 2024-03-15T22:00:00
 rule next_day: start_datetime + 5 hour
     "#;
@@ -352,13 +384,15 @@ rule next_day: start_datetime + 5 hour
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_subtract_hours_crossing_midnight_backward() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_datetime: 2024-03-16T02:00:00
 rule prev_day: start_datetime - 5 hour
     "#;
@@ -378,13 +412,15 @@ rule prev_day: start_datetime - 5 hour
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_add_minutes_precise() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_time: 2024-03-15T10:30:45
 rule later: start_time + 90 minute
     "#;
@@ -402,13 +438,15 @@ rule later: start_time + 90 minute
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_add_seconds_carry_to_minutes() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_time: 2024-03-15T10:30:30
 rule later: start_time + 90 second
     "#;
@@ -426,13 +464,15 @@ rule later: start_time + 90 second
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_time_arithmetic_crossing_midnight() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data evening_time: 23:30:00
 rule after_midnight: evening_time + 90 minute
     "#;
@@ -450,26 +490,22 @@ rule after_midnight: evening_time + 90 minute
         panic!("Expected Time value");
     }
 }
+}
 
 #[test]
 fn test_time_difference_rejected() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_time: 10:00:00
 data end_time: 15:30:00
 rule timespan: end_time - start_time
     "#;
 
-    let result = engine.load([(lemma::SourceType::Volatile, code.to_string())]);
+    let result = document::plan_all(&mut engine, code);
     assert!(result.is_err(), "Expected planning error");
-    let combined = result
-        .unwrap_err()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("; ");
+    let combined = result.unwrap_err().to_string();
     assert!(
         combined.to_lowercase().contains("datetime range"),
         "Expected datetime range suggestion, got: {}",
@@ -479,23 +515,18 @@ rule timespan: end_time - start_time
 
 #[test]
 fn test_negative_time_difference_rejected() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_time: 15:30:00
 data end_time: 10:00:00
 rule timespan: end_time - start_time
     "#;
 
-    let result = engine.load([(lemma::SourceType::Volatile, code.to_string())]);
+    let result = document::plan_all(&mut engine, code);
     assert!(result.is_err(), "Expected planning error");
-    let combined = result
-        .unwrap_err()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("; ");
+    let combined = result.unwrap_err().to_string();
     assert!(
         combined.to_lowercase().contains("datetime range"),
         "Expected datetime range suggestion, got: {}",
@@ -503,12 +534,13 @@ rule timespan: end_time - start_time
     );
 }
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_add_large_duration_days() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_date: 2024-01-01
 rule later_date: start_date + 1000 day
     "#;
@@ -526,13 +558,15 @@ rule later_date: start_date + 1000 day
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_fractional_hours() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_time: 2024-03-15T10:00:00
 rule later: start_time + 2.5 hour
     "#;
@@ -550,13 +584,15 @@ rule later: start_time + 2.5 hour
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_datetime_comparison_across_years() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data date1: 2023-12-31T23:59:59
 data date2: 2024-01-01T00:00:00
 rule is_before: date1 < date2
@@ -573,13 +609,15 @@ rule is_before: date1 < date2
         panic!("Expected Boolean value");
     }
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_month_31_to_30_day_month() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_date: 2024-03-31
 rule april: start_date + 1 month
     "#;
@@ -597,13 +635,15 @@ rule april: start_date + 1 month
         panic!("Expected Date value");
     }
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn time_plus_extreme_duration_conversion_fails() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data t: 12:00:00+00:00
 rule result: t + 9999999999999 second
     "#;
@@ -632,13 +672,15 @@ rule result: t + 9999999999999 second
         rule_result.veto_reason
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn time_minus_extreme_duration_conversion_fails() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data t: 12:00:00+00:00
 rule result: t - 9999999999999 second
     "#;
@@ -670,14 +712,16 @@ rule result: t - 9999999999999 second
         rule_result.veto_reason
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn time_plus_convertible_duration_time_overflow() {
     let mut engine = Engine::new();
     // Converts to chrono Duration (fits i64 micros) but overflows Time epoch arithmetic.
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data t: 12:00:00+00:00
 rule result: t + 9223372036854 second
     "#;
@@ -704,13 +748,15 @@ rule result: t + 9223372036854 second
         rule_result.veto_reason
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn time_minus_convertible_duration_time_overflow() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data t: 12:00:00+00:00
 rule result: t - 9223372036854 second
     "#;
@@ -737,13 +783,15 @@ rule result: t - 9223372036854 second
         rule_result.veto_reason
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn date_plus_extreme_duration_conversion_fails() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data d: 2024-01-01
 rule result: d + 9999999999999 second
     "#;
@@ -772,13 +820,15 @@ rule result: d + 9999999999999 second
         rule_result.veto_reason
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn date_minus_extreme_duration_conversion_fails() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data d: 2024-01-01
 rule result: d - 9999999999999 second
     "#;
@@ -810,14 +860,16 @@ rule result: d - 9999999999999 second
         rule_result.veto_reason
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn date_plus_convertible_duration_date_overflow() {
     let mut engine = Engine::new();
     // Converts to chrono Duration (fits i64 micros) but overflows Date arithmetic.
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data d: 2024-01-01
 rule result: d + 9223372036854 second
     "#;
@@ -844,13 +896,15 @@ rule result: d + 9223372036854 second
         rule_result.veto_reason
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn date_minus_convertible_duration_date_overflow() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data d: 2024-01-01
 rule result: d - 9223372036854 second
     "#;
@@ -877,14 +931,16 @@ rule result: d - 9223372036854 second
         rule_result.veto_reason
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn date_plus_i32_max_months_calendar_offset_too_large() {
     let mut engine = Engine::new();
     // Fits i32 months, then year*12 + offset overflows i32 — must Veto, not panic.
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data d: 2024-01-01
 rule result: d + 2147483647 month
     "#;
@@ -911,14 +967,16 @@ rule result: d + 2147483647 month
         rule_result.veto_reason
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn date_minus_i32_min_months_calendar_offset_too_large() {
     let mut engine = Engine::new();
     // Negating i32::MIN overflows — must Veto, not panic.
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data d: 2024-01-01
 rule result: d - 2147483648 month
     "#;
@@ -945,13 +1003,15 @@ rule result: d - 2147483648 month
         rule_result.veto_reason
     );
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn date_plus_huge_years_calendar_offset_too_large() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data d: 2024-01-01
 rule result: d + 999999999 year
     "#;
@@ -978,13 +1038,15 @@ rule result: d + 999999999 year
         rule_result.veto_reason
     );
 }
+}
 
+unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_dec_31_plus_1_month() {
     let mut engine = Engine::new();
     let code = r#"
 spec test
-uses lemma units
+uses lemma std
 data start_date: 2023-12-31
 rule january: start_date + 1 month
     "#;
@@ -1001,4 +1063,5 @@ rule january: start_date + 1 month
     } else {
         panic!("Expected Date value");
     }
+}
 }

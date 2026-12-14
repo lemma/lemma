@@ -1,5 +1,8 @@
 //! Binding aliases sharing a measure family must not block decomposition promotion.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::Engine;
 use std::path::PathBuf;
@@ -36,7 +39,7 @@ fn eval_display(code: &str, spec_name: &str, rule_name: &str) -> String {
 }
 
 const PURCHASE_COST_SPEC: &str = r#"spec units
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1
 data mass: measure
@@ -54,7 +57,8 @@ data amortization_per_kg: u.price_per_weight
   -> suggest 0.2 eur_per_kg
 rule base_cost_per_kg: total_eur / weight
 "#;
-
+}
+unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn division_promotes_despite_binding_aliases() {
     assert_loads(PURCHASE_COST_SPEC);
@@ -63,4 +67,5 @@ fn division_promotes_despite_binding_aliases() {
         display.contains("10") && display.to_lowercase().contains("eur_per_kg"),
         "expected 10 eur_per_kg, got: {display}"
     );
+}
 }

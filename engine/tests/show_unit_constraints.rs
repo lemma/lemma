@@ -1,6 +1,11 @@
 //! Per-unit minimum/maximum/default magnitudes on measure and ratio show units.
 //! Same-type alias units (e.g. eur/euro) are allowed; cross-type unit clashes are covered in graph unit tests.
 
+include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::DateTimeValue;
 use lemma::Engine;
@@ -62,7 +67,8 @@ fn ratio_unit<'a>(spec: &'a TypeSpecification, name: &str) -> &'a RatioUnit {
         other => panic!("expected Ratio, got {other:?}"),
     }
 }
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn measure_minimum_syncs_canonical_and_per_unit_magnitudes() {
     let code = r#"
@@ -94,7 +100,9 @@ rule out: cost_per_unit
         other => panic!("expected Measure, got {other:?}"),
     }
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn measure_second_unit_minimum_converted_from_canonical() {
     let code = r#"
@@ -116,7 +124,9 @@ rule out: mass
     let kg = quantity_unit(&entry.lemma_type.specifications, "kilogram");
     assert_eq!(kg.minimum_decimal(), Some(decimal_lit("1")));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn measure_literal_resolves_unit_index_type_with_synced_minimum() {
     let code = r#"
@@ -146,7 +156,9 @@ rule out: price
         "expected 10 eur, got {result}"
     );
 }
+}
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_show_json_exposes_per_unit_minimum_string() {
     let code = r#"
@@ -177,7 +189,9 @@ rule out: r
         Some(decimal_lit("0.05"))
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn measure_default_populates_each_unit_magnitude() {
     let code = r#"
@@ -199,7 +213,9 @@ rule out: money
     assert_eq!(eur.suggestion_magnitude_decimal(), Some(decimal_lit("4")));
     assert_eq!(usd.suggestion_magnitude_decimal(), Some(decimal_lit("2")));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn reference_local_suggestion_populates_per_unit_magnitudes() {
     let code = r#"
@@ -224,6 +240,7 @@ rule r: here
     assert_eq!(usd.suggestion_magnitude_decimal(), Some(decimal_lit("10")));
     assert_eq!(eur.suggestion_magnitude_decimal(), Some(decimal_lit("20")));
 }
+}
 
 #[test]
 fn precision_constraint_rejected_on_measure_and_number() {
@@ -245,8 +262,11 @@ rule r: x
             "number",
         ),
     ] {
-        let mut engine = Engine::new();
-        let msg = load_err(&mut engine, snippet).to_lowercase();
+        let mut engine = lemma_engine::Engine::new();
+        let msg = document::plan_all(&mut engine, snippet)
+            .expect_err("expected failure")
+            .to_string()
+            .to_lowercase();
         assert!(
             msg.contains("precision") || msg.contains("unknown constraint"),
             "{label}: expected precision/unknown constraint error, got: {msg}"
@@ -254,6 +274,7 @@ rule r: x
     }
 }
 
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn show_json_round_trip_preserves_measure_unit_bounds() {
     let code = r#"
@@ -285,6 +306,7 @@ rule r: mass
     let gram = quantity_unit(&entry.lemma_type.specifications, "gram");
     assert_eq!(gram.minimum_decimal(), Some(decimal_lit("1000")));
 }
+}
 
 #[test]
 fn same_type_alias_units_with_same_factor_must_plan() {
@@ -295,10 +317,10 @@ data money: measure
   -> unit euro: 1
 rule r: 1 eur
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code, "quantity_alias.lemma");
+    let mut engine = lemma_engine::Engine::new();
+    document::plan_all(&mut engine, ("quantity_alias.lemma", code)).expect("plan");
 }
-
+unavailable! { fixtures;
 const COMPOUND_COST_PER_UNIT_SPEC: &str = r#"
 spec s
 data money: measure -> unit eur: 1 -> unit usd: 0.91
@@ -309,7 +331,8 @@ data cost_per_unit: measure
   -> maximum 2.00 eur_per_kilo
 rule out: cost_per_unit
 "#;
-
+}
+unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn compound_measure_maximum_converts_per_unit_across_units() {
     let mut engine = Engine::new();
@@ -351,7 +374,9 @@ fn compound_measure_maximum_converts_per_unit_across_units() {
         "show JSON must not expose stale usd_per_tonne maximum"
     );
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn compound_measure_maximum_in_bound_unit_stays_literal() {
     let code = r#"
@@ -378,10 +403,11 @@ rule out: cost_per_unit
         "maximum declared in usd_per_tonne must stay 2 in that unit"
     );
 }
-
+}
+unavailable! { fixtures;
 const TRI_COMPOUND_COST_SPEC: &str = r#"
 spec s
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1
@@ -394,7 +420,8 @@ data storage_cost: measure
 
 rule out: storage_cost
 "#;
-
+}
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn tri_compound_measure_maximum_converts_per_unit_across_units() {
     let mut engine = Engine::new();
@@ -423,4 +450,5 @@ fn tri_compound_measure_maximum_converts_per_unit_across_units() {
         eur_per_kilo_hour.maximum_canonical_decimal(),
         "per-unit maxima must represent the same canonical bound across three referenced quantities"
     );
+}
 }

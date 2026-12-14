@@ -475,7 +475,7 @@ rule is_adult: age >= 21"#;
     #[test]
     fn parse_rejects_token_after_unit_conversion() {
         let result = parse(
-            "spec test\nuses lemma units\nrule ok: (2024-06-01...2024-06-15) as day foo",
+            "spec test\nuses lemma std\nrule ok: (2024-06-01...2024-06-15) as day foo",
             crate::parsing::source::SourceType::Volatile,
             &ResourceLimits::default(),
         );
@@ -534,7 +534,7 @@ rule b: 1"#,
         let result = parse(
             r#"spec s
 rule rate: 10 usd as eur
-uses lemma units
+uses lemma std
 rule hour: 1 hour"#,
             crate::parsing::source::SourceType::Volatile,
             &ResourceLimits::default(),
@@ -651,21 +651,21 @@ rule z: 5 as usd + c as usd"#,
             (
                 "duration + literal",
                 r#"spec test
-uses lemma units
+uses lemma std
 rule z: duration as hour + 1"#,
             ),
             (
                 "duration + comparison",
                 r#"spec test
-uses lemma units
-data duration: units.duration
+uses lemma std
+data duration: std.duration
   -> suggest 1 hour
 rule z: duration as hour + 1 > 0"#,
             ),
             (
                 "date range + ref",
                 r#"spec test
-uses lemma units
+uses lemma std
 data age: date range
 data c: measure
   -> unit eur: 1
@@ -754,7 +754,7 @@ data money: measure
     fn parse_unit_colon_compound_only_payload() {
         let spec = parse_single_spec(
             r#"spec rates
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1.00
@@ -790,7 +790,7 @@ data rate: measure
     fn parse_unit_colon_numeric_prefix_and_compound_payload() {
         let spec = parse_single_spec(
             r#"spec speed
-uses lemma units
+uses lemma std
 
 data velocity: measure
   -> unit kmh: 3.6 meter/second
@@ -891,7 +891,7 @@ data money: measure
         // first factor of a compound expression.
         let spec = parse_single_spec(
             r#"spec rates
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur_per_hour: eur/hour
@@ -941,7 +941,7 @@ data money: measure
     fn parse_unit_deprecated_space_compound_only_payload() {
         let spec = parse_single_spec(
             r#"spec rates
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur 1.00
@@ -977,7 +977,7 @@ data rate: measure
     fn parse_unit_deprecated_space_numeric_prefix_and_compound_payload() {
         let spec = parse_single_spec(
             r#"spec speed
-uses lemma units
+uses lemma std
 
 data velocity: measure
   -> unit kmh 3.6 meter/second
@@ -1010,7 +1010,7 @@ data velocity: measure
     fn parse_unit_deprecated_space_matches_colon_payload() {
         let canonical = parse_single_spec(
             r#"spec rates
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1.00
@@ -1021,7 +1021,7 @@ data rate: measure
         );
         let deprecated = parse_single_spec(
             r#"spec rates
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur 1.00
@@ -1105,7 +1105,7 @@ data money: measure
     #[test]
     fn parse_range_binds_tighter_than_multiply() {
         let base = r#"spec test
-uses lemma units
+uses lemma std
 data rate: measure -> unit eur: 1
 data period_start: 2026-01-01
 data period_end: 2026-01-02
@@ -1126,10 +1126,10 @@ data period_end: 2026-01-02
     fn parse_range_additive_right_endpoint_binds_inside_literal() {
         let expression = rule_expression(
             r#"spec test
-uses lemma units
+uses lemma std
 data start: date
-data length: units.duration
-rule valid: now in start...start + length"#,
+data length: std.duration
+rule valid: std.now in start...start + length"#,
             "valid",
         );
         let root = expression.root();
@@ -1138,8 +1138,8 @@ rule valid: now in start...start + length"#,
         };
         let value = root.child(*value);
         assert!(
-            matches!(value.kind(), ExpressionKind::Reference(reference) if *reference == Reference::local("now".into())),
-            "expected now as containment value, got {:?}",
+            matches!(value.kind(), ExpressionKind::Reference(reference) if *reference == Reference::from_path(vec!["std".into(),"now".into()])),
+            "expected std.now as containment value, got {:?}",
             value.kind()
         );
         let range = root.child(*range);
@@ -1179,7 +1179,7 @@ rule valid: now in start...start + length"#,
     fn parse_range_multiply_with_conversion_without_inner_parens() {
         let expression = rule_expression(
             r#"spec test
-uses lemma units
+uses lemma std
 data money: measure -> unit eur: 1
 data rate: measure -> unit eur_per_hour: eur/hour
 data hourly_rate: 50 eur_per_hour
@@ -2546,7 +2546,7 @@ data period: date range
             ("not x > 1", ">"),
         ] {
             let message = prefix_parse_error(&format!(
-                "spec test\nuses lemma units\ndata x: 1\ndata p: number range\ndata ok: boolean\nrule out: {body}"
+                "spec test\nuses lemma std\ndata x: 1\ndata p: number range\ndata ok: boolean\nrule out: {body}"
             ));
             assert!(
                 message.contains(&format!("found '{operator}' after it")),

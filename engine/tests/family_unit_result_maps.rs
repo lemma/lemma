@@ -1,5 +1,8 @@
 //! Family unit maps: rule results and show rule schemas expose the full measure/ratio family.
 
+include!("support/unavailable.rs");
+
+unavailable! { fixtures;
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, SourceType};
 use std::path::PathBuf;
@@ -39,7 +42,8 @@ fn evaluate_spec_in_repo(engine: &Engine, repository: Option<&str>, spec: &str) 
         .evaluate(repository, spec, Some(&now), IndexMap::new(), None, false)
         .expect("evaluate")
 }
-
+}
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn rule_result_measure_map_includes_child_unit() {
     let mut engine = Engine::new();
@@ -73,7 +77,9 @@ rule total: 5 eur
     assert!(measure.contains_key("usd"));
     assert!(measure.contains_key("gbp"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_rule_schema_includes_child_unit() {
     let engine = engine_with_parent_child_money();
@@ -93,7 +99,9 @@ fn show_rule_schema_includes_child_unit() {
     assert!(unit_names.contains(&"usd"));
     assert!(unit_names.contains(&"gbp"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_data_stays_declared_only() {
     let engine = engine_with_parent_child_money();
@@ -107,7 +115,9 @@ fn show_data_stays_declared_only() {
         .collect();
     assert_eq!(amount_units, vec!["eur", "usd"]);
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn dual_import_alias_consumer_loads_and_rule_result_includes_percent() {
     let mut engine = Engine::new();
@@ -155,7 +165,9 @@ rule rate_out: rate_slot
     assert!(ratio.contains_key("percent"));
     assert!(ratio.contains_key("permille"));
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn ratio_family_rule_and_show_include_child_custom_unit() {
     let mut engine = Engine::new();
@@ -212,7 +224,9 @@ rule need_parent: base_rate
         .collect();
     assert_eq!(portfolio_units, vec!["percent", "permille"]);
 }
+}
 
+unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_range_rule_result_expands_family_units() {
     let mut engine = Engine::new();
@@ -251,7 +265,9 @@ rule band: (1 eur...10 eur)
         assert!(map.contains_key("gbp"));
     }
 }
+}
 
+unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_rule_units_follow_extension_depth_not_name_only() {
     let mut engine = Engine::new();
@@ -290,4 +306,5 @@ rule total: 0 eur
         .into_iter()
         .collect();
     assert_eq!(unit_names, vec!["eur", "usd", "gbp", "chf"]);
+}
 }

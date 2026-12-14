@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenAt
 public import Proofs.Heap.Copy
 
-/-! Package S2: `copy_ty` copies (`core/src/eval/copies.rs`), from `HeapSpec.copy_ty_ok`. -/
+/-! Package S2: `copy_ty` copies (`core/ir/src/eval/copies.rs`), from `HeapSpec.copy_ty_ok`. -/
 
 @[expose] public section
 

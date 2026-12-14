@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.MeasuresLookupSize
 public import Proofs.Plan.MeasuresShape
 
-/-! Package PM-A: the lookups and the shape decision of `core/src/plan/measures.rs` as the other
+/-! Package PM-A: the lookups and the shape decision of `core/ir/src/plan/measures.rs` as the other
 packages use them (proved in `Proofs/Plan/MeasuresLookup*.lean` and `Proofs/Plan/MeasuresShape*.lean`):
 `has_const_size`, `same_const_size`, `shape_ok`, and `program_root_ok` of `plan/premises.rs`. -/
 

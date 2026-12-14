@@ -1,4 +1,4 @@
-//! Zed extension (`engine/lsp/editors/zed`): precommit gate, grammar `rev` pinning, and
+//! Zed extension (`engine-old/lsp/editors/zed`): precommit gate, grammar `rev` pinning, and
 //! release-version mirrors.
 //!
 //! Zed's registry loads the tree-sitter grammar from `[grammars.lemma]` in
@@ -14,12 +14,12 @@ use toml_edit::{value, DocumentMut};
 
 use crate::versions_diff::git_output;
 
-pub const ZED_EXTENSION_REL: &str = "engine/lsp/editors/zed";
-pub const EXTENSION_TOML_REL: &str = "engine/lsp/editors/zed/extension.toml";
-pub const EXTENSION_CARGO_REL: &str = "engine/lsp/editors/zed/Cargo.toml";
-pub const GRAMMAR_REL: &str = "engine/lsp/editors/zed/grammars/tree-sitter-lemma";
+pub const ZED_EXTENSION_REL: &str = "engine-old/lsp/editors/zed";
+pub const EXTENSION_TOML_REL: &str = "engine-old/lsp/editors/zed/extension.toml";
+pub const EXTENSION_CARGO_REL: &str = "engine-old/lsp/editors/zed/Cargo.toml";
+pub const GRAMMAR_REL: &str = "engine-old/lsp/editors/zed/grammars/tree-sitter-lemma";
 pub const TREE_SITTER_JSON_REL: &str =
-    "engine/lsp/editors/zed/grammars/tree-sitter-lemma/tree-sitter.json";
+    "engine-old/lsp/editors/zed/grammars/tree-sitter-lemma/tree-sitter.json";
 
 /// Exact tree-sitter CLI version. The committed `src/parser.c` is byte-compared against a
 /// fresh `tree-sitter generate`, so every environment must run the same generator.

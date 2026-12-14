@@ -4,7 +4,7 @@ public import Proofs.Machine.Roots
 public import Proofs.Steps.HeapReads
 
 /-! Package M (the machine): what a value of the heap is made of, for the sweep
-(`core/src/eval/machine.rs`, `absorb`), and `element`, the kind of a thunk. -/
+(`core/ir/src/eval/machine.rs`, `absorb`), and `element`, the kind of a thunk. -/
 
 @[expose] public section
 

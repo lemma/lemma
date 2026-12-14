@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.MeasuresShapeScan
 
 /-! The loops of `distinct_labels`, `distinct_tables` and `table_ok` of
-`core/src/plan/measures.rs` (package PM-A): no label, no measure, no unit name twice. -/
+`core/ir/src/plan/measures.rs` (package PM-A): no label, no measure, no unit name twice. -/
 
 @[expose] public section
 

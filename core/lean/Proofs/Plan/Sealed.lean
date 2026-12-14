@@ -3,7 +3,7 @@ public import Proofs.Plan.AcyclicMain
 public import Proofs.Plan.ScopeOk2
 public import Proofs.Plan.BoundRep
 
-/-! `sealed` and `closed_below` of `core/src/plan/scope.rs`: `sealed` decides `Program.Sealed` of
+/-! `sealed` and `closed_below` of `core/ir/src/plan/scope.rs`: `sealed` decides `Program.Sealed` of
 every definition of the program (`SealedRep`), and `closed_below` with it decides
 `Program.ClosedBelow`. -/
 

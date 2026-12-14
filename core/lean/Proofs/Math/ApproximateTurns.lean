@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.ApproximateAngles
 
-/-! Sines and cosines (`core/src/math/enclosures.rs`): the reduction by quarter turns. -/
+/-! Sines and cosines (`core/ir/src/math/enclosures.rs`): the reduction by quarter turns. -/
 
 @[expose] public section
 

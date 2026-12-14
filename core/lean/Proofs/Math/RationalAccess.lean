@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.LinkExact
 
-/-! Reading the stored fraction through the public functions of `core/src/math/rationals.rs`. -/
+/-! Reading the stored fraction through the public functions of `core/ir/src/math/rationals.rs`. -/
 
 @[expose] public section
 

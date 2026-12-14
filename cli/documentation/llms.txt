@@ -391,7 +391,7 @@ On range types, `lower` / `upper` bound endpoints; `minimum` / `maximum` bound *
 - `-> suggest` = UI hint; does not fill or commit.
 - Prefer `-> option` for closed text sets.
 - Bounded domain on constraints (`-> minimum 0`), not veto (see **Veto**).
-- Examples: type catalog [01_coffee_order.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine/documentation/examples/01_coffee_order.lemma); fee policy [02_library_fees.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine/documentation/examples/02_library_fees.lemma).
+- Examples: type catalog [01_coffee_order.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/01_coffee_order.lemma); fee policy [02_library_fees.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/02_library_fees.lemma).
 - Edge cases (compound units, qualifying units, calendar ranges): **Units** and [Reference](https://lemma.run/reference#data-commands).
 
 **Lists**
@@ -664,7 +664,7 @@ rule base_price:
   unless drink is "mocha"      then 4 eur
 ```
 
-If `base_price` vetoes, dependents that need its value veto too (propagates). Full example: [01_coffee_order.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine/documentation/examples/01_coffee_order.lemma).
+If `base_price` vetoes, dependents that need its value veto too (propagates). Full example: [01_coffee_order.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/01_coffee_order.lemma).
 
 **Veto vs boolean vs constraint**
 
@@ -783,12 +783,12 @@ RIGHT: `rule can_ship: in_stock and address_complete`. When one `unless … then
 - [Learn guide](https://lemma.run/learn)
 - [Reference](https://lemma.run/reference)
 - [LemmaBase search](https://lemmabase.com/search?q=)
-- [Examples](https://github.com/lemma/lemma/tree/main/engine/documentation/examples)
-  - [01_coffee_order.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine/documentation/examples/01_coffee_order.lemma)
-  - [02_library_fees.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine/documentation/examples/02_library_fees.lemma)
-  - [03_recipe_scaling.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine/documentation/examples/03_recipe_scaling.lemma)
-  - [04_membership_benefits.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine/documentation/examples/04_membership_benefits.lemma)
-  - [05_weather_clothing.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine/documentation/examples/05_weather_clothing.lemma)
-  - [nl/tax/net_salary.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine/documentation/examples/nl/tax/net_salary.lemma)
+- [Examples](https://github.com/lemma/lemma/tree/main/engine-old/documentation/examples)
+  - [01_coffee_order.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/01_coffee_order.lemma)
+  - [02_library_fees.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/02_library_fees.lemma)
+  - [03_recipe_scaling.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/03_recipe_scaling.lemma)
+  - [04_membership_benefits.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/04_membership_benefits.lemma)
+  - [05_weather_clothing.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/05_weather_clothing.lemma)
+  - [nl/tax/net_salary.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/nl/tax/net_salary.lemma)
 
 Decimals at JSON boundaries: pass as strings (`pass as string: "84"`). JS `number` and Elixir floats are rejected; `bigint` and Elixir integers are exact. Detail: [Numeric precision](https://lemma.run/learn/precision).

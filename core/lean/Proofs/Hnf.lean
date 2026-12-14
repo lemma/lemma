@@ -7,7 +7,7 @@ public import Specification.Ir.Query
 public import Specification.Ir.Hnf
 
 /-! The Hermite normal form of integer vectors and the membership of a vector in their integer
-span (`core/src/eval/query/hnf.rs`, `hnf`, `member`): what the model of `Specification/Ir/Hnf.lean`
+span (`core/ir/src/eval/query/hnf.rs`, `hnf`, `member`): what the model of `Specification/Ir/Hnf.lean`
 decides: the rows of the form span what the vectors span
 (`hnf_span`), they are in echelon form with positive pivots (`hnf_echelon`), `member` decides the
 integer span (`member_iff`), and with it whether an amount of a dimension may be supplied that names

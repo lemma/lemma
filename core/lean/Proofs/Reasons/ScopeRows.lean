@@ -5,7 +5,7 @@ public import Proofs.Plan.PremisesBasic
 public import Proofs.Reasons.SizeBound
 
 /-! The rows of the tables of a spot of a size: `sizes_fit` and `size_reasons_of` of
-`core/src/plan/scope_reasons.rs`. -/
+`core/ir/src/plan/scope_reasons.rs`. -/
 
 @[expose] public section
 

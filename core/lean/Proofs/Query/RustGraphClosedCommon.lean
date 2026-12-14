@@ -3,7 +3,7 @@ public import Proofs.Query.RustClose
 public import Proofs.Query.RustGraphFinish
 
 /-! Parts C6a and C6b of goal 5, what `needed_graph`, `reach_graph` and `known_graph` of
-`core/src/eval/query/graph.rs` share (proof plan 2.8): the runs that a closure gives a builder (a
+`core/ir/src/eval/query/graph.rs` share (proof plan 2.8): the runs that a closure gives a builder (a
 run for each edge of the closure between the nodes of its contexts, `edgeRuns`, and a run for each
 selected `given` from the node of its context to one end node, `givenRuns`), the keys they spell
 (`built_spells`: those that `closedGraph` of B4 spells), `own_parts` (the parts of the key of a

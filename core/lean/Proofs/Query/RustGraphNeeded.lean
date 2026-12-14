@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustGraphClosedCommon
 
-/-! Part C6a of goal 5 (proof plan 2.8): `needed_graph` of `core/src/eval/query/graph.rs` refines
+/-! Part C6a of goal 5 (proof plan 2.8): `needed_graph` of `core/ir/src/eval/query/graph.rs` refines
 `closedGraph a neededSel` of B4. From the closure `Pending` (`ClosedRep`), `contexts` gives a node per
 context and the chain of each edge (`contexts_spec`); the loop over the `given`s adds, for each with
 no fallback and no supplied value, the end node and the chain of the parts of its key below the root

@@ -4,9 +4,9 @@ public import Mathlib.Tactic.IrreducibleDef
 public import Specification.Ir.Plan
 
 /-! The Hermite normal form of integer vectors and the membership of a vector in their integer
-span (`core/src/eval/query/hnf.rs`, `hnf`, `member`), as a computable model of the same loops and
+span (`core/ir/src/eval/query/hnf.rs`, `hnf`, `member`), as a computable model of the same loops and
 the same operations; the rows that it meets and their room (`MemberRoom`: entries of at most
-`roomLimbs` limbs); and the vectors that `nameable_units` (`core/src/eval/query/graph.rs`) gives
+`roomLimbs` limbs); and the vectors that `nameable_units` (`core/ir/src/eval/query/graph.rs`) gives
 `member` for a member that holds amounts (`unitVectors`, `unitTarget`), in the order of the Rust.
 Planning bounds the room of these vectors (`Program.HnfRoom`, `Room.lean`). What `member` decides is
 proven in `Proofs/Hnf.lean`.

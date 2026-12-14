@@ -5,7 +5,7 @@ public import Proofs.Plan.ScopeBase
 public import Proofs.Plan.RankingBasics
 public import Proofs.Plan.OccAnn
 
-/-! `ranked` of `core/src/plan/ranking.rs`: the reads of the evidence (`below`, the ranks of the
+/-! `ranked` of `core/ir/src/plan/ranking.rs`: the reads of the evidence (`below`, the ranks of the
 members and of the units), and the copies of scopes and operand ranks. -/
 
 @[expose] public section

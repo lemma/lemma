@@ -13,7 +13,7 @@ Use these principles to review every language feature, lowering rule and optimis
 ### Identity and composition
 
 - **A spec has an immutable identity** consisting of its repository, name and effective-from date. A pin selects the declaration in force at the pin date, which can fall anywhere within its period.
-- **One root selection date.** The caller supplies `effective` to select the root and its unpinned dependencies. A pin changes selection for its subtree. Rules cannot read the selection date.
+- **One explicit root selection date.** The caller must supply `effective` whenever it selects a spec, even if only one version exists. Never infer it from the clock or the latest declaration. Unpinned dependencies inherit the selection date. A pin changes selection for its subtree. Rules cannot read the selection date. A prepared plan retains its selection and accepts data alone.
 - **No global calculation data.** A spec that needs the current time declares `data now: date`. It belongs to that instance. A caller can supply it directly or connect it with `-> with`. Pinning a spec leaves its inputs alone. Binding `now` leaves selection alone unless an author explicitly uses that datum in a dynamic pin.
 - **Each spec owns its data requirements.** A parent can use a child without knowing, declaring or forwarding the child's inputs. Lemma discovers them on demand at the child's path, however deeply nested.
 - **Composition has value semantics.** Every use and every row placement creates an isolated local instance, including its descendants. Repeated reads of one instance agree. Copying a configured instance preserves its explicit `-> with` bindings. All open inputs remain independent.
@@ -41,15 +41,27 @@ Work from the top down. Reorder rows when priorities change. RFC numbers are per
 | Priority | Work | Status | Completion criterion |
 |---|---|---|---|
 | 1 | Core IR correctness | In progress | Finish the current fixes and pass the [verified gate](VERIFIED.md). |
-| 2 | [RFC-003. Compiled artifacts and execution plans](RFC-003-compiled-artifacts.md) | [Runtime implemented](../runtime/README.md) | Agree on the artifact contract and demonstrate loading, planning once and evaluating independent requests. |
-| 3 | Rust compiler and surface language lowering | [Initial lowering implemented](../compiler/README.md#supported-scope) | Compile ordinary data, rules and composed instances into checked programs. Pass the composition tests below. Reconcile [RFC-001. Violations](RFC-001-violations.md) with the final Core contract and test caller-visible outcomes. |
-| 4 | [Temporal selection and history](RFC-002-selection-domains.md) | [Initial histories implemented](../compiler/README.md#histories) | Validate interfaces across reachable versions. Implement [demand-driven history lists](SUGAR.md#demand-driven-temporal-history) and pass both the selection and history tests below. |
-| 5 | Language conformance and integration | [In progress](../compiler/src/tests.rs) | Extend tests alongside each compiler feature. Exercise compiled artifacts in the products that consume them. |
-| 6 | Compiler verification | Deferred | Revisit proofs of individual translations once the language and lowering stabilise. |
+| 2 | [RFC-003. Compiled artifacts and execution plans](RFC-003-compiled-artifacts.md) | [Runtime implemented](runtime/README.md) | Agree on the artifact contract and demonstrate loading, planning once and evaluating independent requests. |
+| 3 | Rust compiler and surface language lowering | [Initial lowering implemented](../engine/README.md#supported-scope) | Compile ordinary data, rules and composed instances into checked programs. Pass the composition tests below. Reconcile [RFC-001. Violations](RFC-001-violations.md) with the final Core contract and test caller-visible outcomes. |
+| 4 | [Temporal selection and history](RFC-002-selection-domains.md) | [Initial histories implemented](../engine/README.md#histories) | Validate interfaces across reachable versions. Implement [demand-driven history lists](SUGAR.md#demand-driven-temporal-history) and pass both the selection and history tests below. |
+| 5 | Language conformance and integration | [In progress](../engine/src/tests.rs) | Extend tests alongside each compiler feature. Exercise compiled artifacts in the products that consume them. |
+| 6 | [Runtime verification](#runtime-verification) | Planned | Prove that the public runtime preserves the IR contract from artifact admission through result retrieval. |
+| 7 | Compiler verification | Deferred | Revisit proofs of individual translations once the language and lowering stabilise. |
 
 The first production milestone relies on Core checking every compiled program and accepting each request. Conformance tests cover the translation from authored source to observable results. Formal verification of the compiler is deferred.
 
 [VERIFIED.md](VERIFIED.md) describes the proved contract. [SUGAR.md](SUGAR.md) describes surface language lowering, including deferred proposals. A proposed RFC changes neither document.
+
+## Runtime verification
+
+Extend the [verified IR contract](VERIFIED.md) to the [public runtime](runtime/README.md). Prove the following for the Rust implementation behind `lemma-core`.
+
+1. Loading a decoded artifact checks the host limits and preserves the admitted program, annotations and source mappings. Reject invalid references before evaluation.
+2. Resolving inputs and targets preserves instance paths, row positions, overrides and selection. Reusing an execution plan keeps requests independent.
+3. Each accepted call to the IR satisfies the hypotheses of its existing correctness theorem. Retrieving an outcome or replaying a calculation for an explanation preserves values, violations and source order.
+4. Public dependency graphs, mandatory keys and explanation paths correspond to the IR results for the same request and target.
+
+State the assumptions for JSON decoding, calendar conversion and host resources explicitly. Source translation belongs to the separate compiler verification milestone.
 
 ## Frontend composition milestone
 
@@ -60,7 +72,7 @@ The first production milestone relies on Core checking every compiled program an
 3. Leave salary missing in the first row and a nested address postcode missing in the second. Demand both fields in both rows. Expect only `staff.1.salary` and `staff.2.address.postcode` as missing inputs. Supply either and check the other remains missing.
 4. Replace the fallback with request rows. Check that row paths resolve to the replacement data and that the original instance is unaffected.
 
-For dynamically sized lists with shared bindings and open descendants, the [compiler](../compiler/src/lower.rs) keeps the open fields on the request row and maps each row to a closed application with the shared bindings. The [runtime](../runtime/src/rows.rs) translates caller paths for written and supplied rows. The [composition tests](../compiler/src/tests/composition.rs) exercise this split under the IR’s `ClosedBelow` restriction. They check caller paths on configured rows, nested bindings and aggregates over multiple enclosing rows. The [history tests](../compiler/src/tests/history.rs) cover cases where filtering, replacement or early termination changes which version boundaries are relevant.
+For dynamically sized lists with shared bindings and open descendants, the [compiler](../engine/src/lower.rs) keeps the open fields on the request row and maps each row to a closed application with the shared bindings. The [runtime](runtime/src/rows.rs) translates caller paths for written and supplied rows. The [composition tests](../engine/src/tests/composition.rs) exercise this split under the IR’s `ClosedBelow` restriction. They check caller paths on configured rows, nested bindings and aggregates over multiple enclosing rows. The [history tests](../engine/src/tests/history.rs) cover cases where filtering, replacement or early termination changes which version boundaries are relevant.
 
 ## Temporal conformance tests
 

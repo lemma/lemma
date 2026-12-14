@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.WideDivide
 
-/-! The greatest common divisor of numbers below `2^256` (`core/src/math/wide.rs`: `odd_part`,
+/-! The greatest common divisor of numbers below `2^256` (`core/ir/src/math/wide.rs`: `odd_part`,
 `times_two_to`, `gcd_odd`, `gcd`), a binary gcd. -/
 
 @[expose] public section

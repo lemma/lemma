@@ -1,7 +1,7 @@
 module
 public import Proofs.Reasons.TypingNoTypeLoop
 
-/-! `push_no_type` of `core/src/plan/typing_reasons.rs`: one report of the reason `noType` for each
+/-! `push_no_type` of `core/ir/src/plan/typing_reasons.rs`: one report of the reason `noType` for each
 path that `no_type_paths` finds. -/
 
 @[expose] public section

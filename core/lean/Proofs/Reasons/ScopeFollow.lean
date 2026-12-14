@@ -1,7 +1,7 @@
 module
 public import Proofs.Reasons.ScopeLeaf
 
-/-! `step_scope` and `scope_at` of `core/src/plan/scope_reasons.rs`: the scope that the walk of the
+/-! `step_scope` and `scope_at` of `core/ir/src/plan/scope_reasons.rs`: the scope that the walk of the
 names (`Program.NameStep`) has at the end of a path. -/
 
 @[expose] public section

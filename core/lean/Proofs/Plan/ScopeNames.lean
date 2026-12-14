@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.ScopeLoops
 public import Proofs.Plan.TypesElems
 
-/-! `name_ok` of `core/src/plan/scope.rs`: the names of one expression resolve in the scope
+/-! `name_ok` of `core/ir/src/plan/scope.rs`: the names of one expression resolve in the scope
 (`Program.NameOk`). The factors of a unit use the least type of their instance expression, which
 is `Decide.leastType`. -/
 

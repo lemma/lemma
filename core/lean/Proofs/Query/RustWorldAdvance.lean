@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldEnsure
 
-/-! Part C9a of goal 5, continued: `World::advance` of `core/src/eval/query/world.rs` (`APost`).
+/-! Part C9a of goal 5, continued: `World::advance` of `core/ir/src/eval/query/world.rs` (`APost`).
 
 A finished place is done. An undecided place is canonicalized (`canonicalize_spec`), which stops with
 a place on the walk to a root, or decides it. A decided place whose canonical place `c` is another

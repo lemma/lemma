@@ -3,7 +3,7 @@ public import Proofs.Math.Link
 public import Specification.Ir.Primitives
 public import Specification.Ir.Representable
 
-/-! How the data of `core/src/primitives.rs` decode to the values of
+/-! How the data of `core/ir/src/primitives.rs` decode to the values of
 `Specification.Ir.Primitives`.
 
 A dimension is a `Vec<(usize, i64)>`: `DimShape` says it is sorted by measure, strictly, with no

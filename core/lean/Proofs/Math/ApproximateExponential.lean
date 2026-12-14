@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.ApproximateAngles
 
-/-! Exponentials and logarithms (`core/src/math/enclosures.rs`). -/
+/-! Exponentials and logarithms (`core/ir/src/math/enclosures.rs`). -/
 
 @[expose] public section
 

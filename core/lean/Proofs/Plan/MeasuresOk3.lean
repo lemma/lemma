@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresOk2
 
-/-! Package PM-D: `shares` (`core/src/plan/measures.rs`). -/
+/-! Package PM-D: `shares` (`core/ir/src/plan/measures.rs`). -/
 
 @[expose] public section
 

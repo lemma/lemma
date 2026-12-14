@@ -2,7 +2,7 @@ module
 public import Proofs.Reasons.TypingSpecs
 public import Proofs.Plan.MeasuresShape
 
-/-! The loops that `definition_reasons` (`core/src/plan/typing_reasons.rs`) uses: the unit names of
+/-! The loops that `definition_reasons` (`core/ir/src/plan/typing_reasons.rs`) uses: the unit names of
 a table are distinct, the key has no label twice, every label of the key is a member. -/
 
 @[expose] public section

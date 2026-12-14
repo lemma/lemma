@@ -2,7 +2,7 @@ module
 public import Specification.Link.Functions
 public import Proofs.Math.Basic
 
-/-! Copies of lists of ids and of code points (`core/src/eval/copies.rs`): what the loops give. -/
+/-! Copies of lists of ids and of code points (`core/ir/src/eval/copies.rs`): what the loops give. -/
 
 @[expose] public section
 

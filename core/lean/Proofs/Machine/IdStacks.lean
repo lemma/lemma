@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.Has
 
-/-! Package M (the machine): the stack of numbers (`core/src/eval/stacks.rs`), as the stack of
+/-! Package M (the machine): the stack of numbers (`core/ir/src/eval/stacks.rs`), as the stack of
 places in `Stacks.lean`. -/
 
 @[expose] public section

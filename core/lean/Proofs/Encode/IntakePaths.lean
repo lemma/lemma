@@ -2,7 +2,7 @@ module
 public import Proofs.Encode.IntakeCtx
 public import Proofs.Heap.Parts
 
-/-! `path_segments` and `path_of_prefix` (`core/src/eval/cells.rs`) against `PathRep`. -/
+/-! `path_segments` and `path_of_prefix` (`core/ir/src/eval/cells.rs`) against `PathRep`. -/
 
 @[expose] public section
 

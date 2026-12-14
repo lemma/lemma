@@ -3,7 +3,7 @@ public import Proofs.Reasons.TypingNoTypeStep
 public import Proofs.Plan.ScopeNames
 public import Proofs.Plan.ScopeLoops
 
-/-! `name_used` of `core/src/plan/typing_reasons.rs` against `Program.NameUsed`. -/
+/-! `name_used` of `core/ir/src/plan/typing_reasons.rs` against `Program.NameUsed`. -/
 
 @[expose] public section
 

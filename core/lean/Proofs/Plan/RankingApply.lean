@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.RankingPush
 
-/-! `apply_ranks_ok` of `core/src/plan/ranking.rs`: the arguments of an application are below it
+/-! `apply_ranks_ok` of `core/ir/src/plan/ranking.rs`: the arguments of an application are below it
 and have a rank below the member they bind, and are pushed. -/
 
 @[expose] public section

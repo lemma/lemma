@@ -6,8 +6,8 @@ public import Proofs.Steps.KeyedSweep
 public import Proofs.Steps.StepKeyedItems
 
 /-! Package M (the machine): the vectors of the loops of `unique` and `index` (the kind K3 of the
-classification in the notes: `core/src/eval/keyed.rs` and `item_outcomes` of
-`core/src/eval/steps_lists.rs`), each from the invariant of its loop, with the bounds that the run
+classification in the notes: `core/ir/src/eval/keyed.rs` and `item_outcomes` of
+`core/ir/src/eval/steps_lists.rs`), each from the invariant of its loop, with the bounds that the run
 gives at the call:
 
 - the operand is a list of at most `2 ^ 30` elements (`ListRoom.asList_len`, from `CellsSmall`);

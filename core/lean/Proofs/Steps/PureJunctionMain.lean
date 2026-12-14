@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.PureJunctionLoop
 public import Proofs.Steps.PureOrders
 
-/-! Package S1: `junction` of `core/src/eval/outcomes.rs` against `Ir.junction`. -/
+/-! Package S1: `junction` of `core/ir/src/eval/outcomes.rs` against `Ir.junction`. -/
 
 @[expose] public section
 

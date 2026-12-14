@@ -1,7 +1,7 @@
 module
 public import Proofs.Reasons.RankingChildren
 
-/-! The queue of the walk of `rank_paths` (`core/src/plan/ranking_reasons.rs`): it starts with the root,
+/-! The queue of the walk of `rank_paths` (`core/ir/src/plan/ranking_reasons.rs`): it starts with the root,
 a step appends the children of the position at `next`, and it is no longer than the tree of the shape
 of the root. -/
 

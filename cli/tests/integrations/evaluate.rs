@@ -8,7 +8,7 @@ use tempfile::TempDir;
 fn explain_fixtures_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
-        .join("engine")
+        .join("engine-old")
         .join("tests")
         .join("fixtures")
         .join("explain")
@@ -1456,7 +1456,7 @@ fn test_cli_explain_stress_rush_and_cap_ok_ascii() {
     );
     assert_cli_explain_ascii(
         &stdout,
-        include_str!("../../../engine/tests/fixtures/explain/stress_rush_and_cap_ok.ascii.txt"),
+        include_str!("../../../engine-old/tests/fixtures/explain/stress_rush_and_cap_ok.ascii.txt"),
     );
 }
 
@@ -1490,7 +1490,7 @@ fn test_cli_explain_stress_payment_express_noncredit_ascii() {
     assert_cli_explain_ascii(
         &stdout,
         include_str!(
-            "../../../engine/tests/fixtures/explain/stress_payment_express_noncredit.ascii.txt"
+            "../../../engine-old/tests/fixtures/explain/stress_payment_express_noncredit.ascii.txt"
         ),
     );
 }
@@ -1522,7 +1522,7 @@ fn test_cli_explain_shipping_hazardous_is_not_nl_ascii() {
     );
     assert_cli_explain_ascii(
         &stdout,
-        include_str!("../../../engine/tests/fixtures/explain/shipping_is_not_nl.ascii.txt"),
+        include_str!("../../../engine-old/tests/fixtures/explain/shipping_is_not_nl.ascii.txt"),
     );
 }
 
@@ -1550,7 +1550,7 @@ fn test_cli_explain_dates_membership_active_ascii() {
     );
     assert_cli_explain_ascii(
         &stdout,
-        include_str!("../../../engine/tests/fixtures/explain/dates_membership_active.ascii.txt"),
+        include_str!("../../../engine-old/tests/fixtures/explain/dates_membership_active.ascii.txt"),
     );
 }
 
@@ -1574,7 +1574,7 @@ fn test_cli_explain_lists_total_ascii() {
     );
     assert_cli_explain_ascii(
         &stdout,
-        include_str!("../../../engine/tests/fixtures/explain/lists_total.ascii.txt"),
+        include_str!("../../../engine-old/tests/fixtures/explain/lists_total.ascii.txt"),
     );
 }
 
@@ -1599,7 +1599,7 @@ fn test_cli_explain_ranges_grade_b_ascii() {
     );
     assert_cli_explain_ascii(
         &stdout,
-        include_str!("../../../engine/tests/fixtures/explain/ranges_grade_b.ascii.txt"),
+        include_str!("../../../engine-old/tests/fixtures/explain/ranges_grade_b.ascii.txt"),
     );
 }
 
@@ -1624,7 +1624,7 @@ fn test_cli_explain_compound_total_payment_ascii() {
     );
     assert_cli_explain_ascii(
         &stdout,
-        include_str!("../../../engine/tests/fixtures/explain/compound_total_payment.ascii.txt"),
+        include_str!("../../../engine-old/tests/fixtures/explain/compound_total_payment.ascii.txt"),
     );
 }
 

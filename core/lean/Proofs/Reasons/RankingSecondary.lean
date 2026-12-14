@@ -3,7 +3,7 @@ public import Proofs.Reasons.RankingNames
 public import Proofs.Reasons.RankingUnsupported
 public import Proofs.Plan.LengthsBase
 
-/-! `secondary` of `core/src/plan/ranking_reasons.rs` against `rkSec`. -/
+/-! `secondary` of `core/ir/src/plan/ranking_reasons.rs` against `rkSec`. -/
 
 @[expose] public section
 

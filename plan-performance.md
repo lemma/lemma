@@ -6,15 +6,15 @@ The plan below records the design of 2026-12-04. Its timings describe the earlie
 
 | Step | Evidence in the checkout |
 |---|---|
-| 1. Arithmetic | [Rational](core/src/math/rationals.rs) uses small and large forms. Small operands can still produce a large result. |
-| 2. Heap | [Heap](core/src/eval/heap.rs) interns cells through an index and keeps variable-length data in shared storage. |
-| 3. Resumption | [The machine](core/src/eval/machine.rs) saves the cursor when it pushes a missing dependency. |
-| 4. Memo | [Memo](core/src/eval/outcome.rs) indexes place and outcome pairs. [Explanation](core/src/eval/mod.rs) reconstructs reads on demand. |
-| 5. Reuse | [Prepared](core/src/eval/context.rs) holds program tables across requests. [Request](core/src/eval/request.rs) indexes keys. |
-| 6. Conflicts | [Key checks](core/src/eval/keyed.rs) report conflicting keys in row order. [Requirement](core/lean/Specification/Ir/Values.lean) holds one key per conflict source. |
-| 7. Other hot paths | [Lists](core/src/eval/lists.rs) use stable merge sort. Table lookup, [source deduplication](core/src/eval/outcomes.rs) and [expression interning](core/src/ir/program.rs) use indexes. |
+| 1. Arithmetic | [Rational](core/ir/src/math/rationals.rs) uses small and large forms. Small operands can still produce a large result. |
+| 2. Heap | [Heap](core/ir/src/eval/heap.rs) interns cells through an index and keeps variable-length data in shared storage. |
+| 3. Resumption | [The machine](core/ir/src/eval/machine.rs) saves the cursor when it pushes a missing dependency. |
+| 4. Memo | [Memo](core/ir/src/eval/outcome.rs) indexes place and outcome pairs. [Explanation](core/ir/src/eval/mod.rs) reconstructs reads on demand. |
+| 5. Reuse | [Prepared](core/ir/src/eval/context.rs) holds program tables across requests. [Request](core/ir/src/eval/request.rs) indexes keys. |
+| 6. Conflicts | [Key checks](core/ir/src/eval/keyed.rs) report conflicting keys in row order. [Requirement](core/lean/Specification/Ir/Values.lean) holds one key per conflict source. |
+| 7. Other hot paths | [Lists](core/ir/src/eval/lists.rs) use stable merge sort. Table lookup, [source deduplication](core/ir/src/eval/outcomes.rs) and [expression interning](core/ir/src/ir/program.rs) use indexes. |
 
-The plan is retired as an implementation sequence. Keep the following as measurement targets when evaluating changes. Check million-row workloads against current admission limits, measure allocations on the small-number path and check temporary buffers on long scans. The proof of semantic correctness alone establishes none of these performance targets. In particular, [operand conversion](core/src/eval/cells.rs) still materializes owned values and [heap reads](core/src/eval/heap.rs) copy large rational limbs. The original zero-copy and single-scratch-buffer goals should not be assumed.
+The plan is retired as an implementation sequence. Keep the following as measurement targets when evaluating changes. Check million-row workloads against current admission limits, measure allocations on the small-number path and check temporary buffers on long scans. The proof of semantic correctness alone establishes none of these performance targets. In particular, [operand conversion](core/ir/src/eval/cells.rs) still materializes owned values and [heap reads](core/ir/src/eval/heap.rs) copy large rational limbs. The original zero-copy and single-scratch-buffer goals should not be assumed.
 
 ## Original proposal
 
@@ -24,7 +24,7 @@ The plan is retired as an implementation sequence. Keep the following as measure
 - Explanations are opt-in (decision of 2026-11-24). Today every evaluation pays for them.
 - No guarantee becomes weaker. The level 2 specification (`Specification/Ir`) and its theorems are not changed, but for the sources of `index` (step 6, decided by the user).
 - Memory is not a problem: the plan is about time.
-- All of `core/src` still translates with Charon and Aeneas, with nothing opaque. So:
+- All of `core/ir/src` still translates with Charon and Aeneas, with nothing opaque. So:
   - no `std::collections::HashMap` (Aeneas does not translate it): indexes are our own tables on `Vec` buckets with a fixed hash;
   - no custom allocator: Aeneas models the global allocator only (`Aeneas/Std/Alloc/Alloc.lean:1`, `Vec α` has no allocator parameter), so the arena is one built on indexes inside plain `Vec`s;
   - no recursion, no depth limits.
@@ -92,7 +92,7 @@ The measure of every choice below is the best design, not the least work.
 
 Rust:
 - `Rational` holds two `i128`s when numerator and denominator fit, and digit vectors otherwise. A binary gcd on `u128` for the small form. Every result in lowest terms, as now.
-- It needs only `core/src/math` and `Proofs/Math`, and nothing of the later steps. The cell of a number follows in step 2.
+- It needs only `core/ir/src/math` and `Proofs/Math`, and nothing of the later steps. The cell of a number follows in step 2.
 
 Link (to the user first): the representation of numbers (`Rational.Valid`, `same_number`).
 
@@ -232,5 +232,5 @@ Memory is not a problem (the user, 2026-12-04): nothing is freed during an evalu
 
 ## To settle at the start
 
-- Settled 2026-12-04: Aeneas translates a function that returns a slice borrowed from the shared `Vec` (`&heap.slab[start..start + len]`, also inside `Option`); a shared borrow becomes a `Slice` value, with no backward function. Reads in place are used, not copies. Checked with Charon and Aeneas of the flake (`2e3d448`) on a crate of that shape: everything translated, nothing opaque, and `lake env lean` in `core/lean` accepts it. `core/src` already does it (`outcomes.rs` `sources_of`, `premises.rs` `labels_of`).
+- Settled 2026-12-04: Aeneas translates a function that returns a slice borrowed from the shared `Vec` (`&heap.slab[start..start + len]`, also inside `Option`); a shared borrow becomes a `Slice` value, with no backward function. Reads in place are used, not copies. Checked with Charon and Aeneas of the flake (`2e3d448`) on a crate of that shape: everything translated, nothing opaque, and `lake env lean` in `core/lean` accepts it. `core/ir/src` already does it (`outcomes.rs` `sources_of`, `premises.rs` `labels_of`).
 - How many of the proof files listed for `intern` and `index_of` unfold the function instead of using its specification lemma.

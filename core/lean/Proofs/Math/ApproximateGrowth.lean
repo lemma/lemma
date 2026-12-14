@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.ApproximateElementary
 
-/-! The exponential function of `approximate` (`core/src/math/approximate.rs`), and what powers share
+/-! The exponential function of `approximate` (`core/ir/src/math/approximate.rs`), and what powers share
 with it. -/
 
 @[expose] public section

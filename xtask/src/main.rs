@@ -89,9 +89,9 @@ fn run_versions_verify() {
     );
 }
 
-const HEX_PACKAGE_DIR: &str = "engine/packages/hex";
-const NPM_WASM_DIR: &str = "engine/packages/npm";
-const FUZZ_PACKAGE_DIR: &str = "engine/fuzz";
+const HEX_PACKAGE_DIR: &str = "engine-old/packages/hex";
+const NPM_WASM_DIR: &str = "engine-old/packages/npm";
+const FUZZ_PACKAGE_DIR: &str = "engine-old/fuzz";
 const FUZZ_TARGETS: &[&str] = &[
     "fuzz_parser",
     "fuzz_expressions",
@@ -116,12 +116,12 @@ const FUZZ_MAX_LEN: &str = "-max_len=65536";
 /// hanging input would spend it without a report.
 const FUZZ_TIMEOUT: &str = "-timeout=10";
 /// Skip catalogs that would dominate a campaign. `iso_countries.lemma` is about 775KiB.
-/// Directory list matches `FIXTURE_ROOTS` in `engine/fuzz/build.rs`.
+/// Directory list matches `FIXTURE_ROOTS` in `engine-old/fuzz/build.rs`.
 const FIXTURE_MAX_BYTES: u64 = 32 * 1024;
 const FIXTURE_ROOTS: &[&str] = &[
-    "engine/tests/fixtures",
-    "engine/documentation/examples",
-    "engine/benches/specs",
+    "engine-old/tests/fixtures",
+    "engine-old/documentation/examples",
+    "engine-old/benches/specs",
     "cli/tests/integrations/examples",
 ];
 
@@ -638,7 +638,7 @@ fn precommit(flags: PrecommitFlags) {
 
 fn usage() {
     eprintln!(
-        "usage:\n  cargo precommit [--coverage] [--fuzz] | cargo run -p xtask -- [precommit] [--coverage] [--fuzz]\n  cargo fuzzing [--seconds <n>] | cargo run -p xtask -- fuzzing [--seconds <n>]\n  cargo verify   | cargo run -p xtask -- versions-verify\n  cargo bump <version> | cargo run -p xtask -- versions-bump <version>\n  cargo changelog | cargo run -p xtask -- versions-diff [semver]\n  cargo lsp | cargo run -p xtask -- lsp [vsix|prepare|package|publish-marketplace|publish-openvsx|--help]\n  cargo run -p xtask -- zed <check|grammar-rev|verify-grammar-rev>\n  cargo run -p xtask -- hex-standalone\n  cargo benchmarks <engine|logistics|cli|all> | cargo run -p xtask -- benchmarks <engine|logistics|cli|all>\n  cargo coverage <engine|cli|all> [--check] | cargo run -p xtask -- coverage <engine|cli|all> [--check]\n  cargo run -p xtask -- schema [--check]\n  cargo run -p xtask -- llms\n  cargo run -p xtask -- recursion-check\n  cargo run -p xtask -- todo-check\n  cargo run -p xtask -- verified\n  cargo run -p xtask -- translate\n\n  --coverage  after the gate, run coverage all --check (CI uses this)\n  --fuzz      after the gate, run engine/fuzz for 5 minutes total (split across targets; CI push uses this)\n  cargo fuzzing  run engine/fuzz only (default 1 hour total; fuzz_parser gets half, the other targets share the rest; optional --seconds <n>)"
+        "usage:\n  cargo precommit [--coverage] [--fuzz] | cargo run -p xtask -- [precommit] [--coverage] [--fuzz]\n  cargo fuzzing [--seconds <n>] | cargo run -p xtask -- fuzzing [--seconds <n>]\n  cargo verify   | cargo run -p xtask -- versions-verify\n  cargo bump <version> | cargo run -p xtask -- versions-bump <version>\n  cargo changelog | cargo run -p xtask -- versions-diff [semver]\n  cargo lsp | cargo run -p xtask -- lsp [vsix|prepare|package|publish-marketplace|publish-openvsx|--help]\n  cargo run -p xtask -- zed <check|grammar-rev|verify-grammar-rev>\n  cargo run -p xtask -- hex-standalone\n  cargo benchmarks <engine|logistics|cli|all> | cargo run -p xtask -- benchmarks <engine|logistics|cli|all>\n  cargo coverage <engine|cli|all> [--check] | cargo run -p xtask -- coverage <engine|cli|all> [--check]\n  cargo run -p xtask -- schema [--check]\n  cargo run -p xtask -- llms\n  cargo run -p xtask -- recursion-check\n  cargo run -p xtask -- todo-check\n  cargo run -p xtask -- verified\n  cargo run -p xtask -- translate\n\n  --coverage  after the gate, run coverage all --check (CI uses this)\n  --fuzz      after the gate, run engine-old/fuzz for 5 minutes total (split across targets; CI push uses this)\n  cargo fuzzing  run engine-old/fuzz only (default 1 hour total; fuzz_parser gets half, the other targets share the rest; optional --seconds <n>)"
     );
 }
 

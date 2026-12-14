@@ -6,7 +6,7 @@ public import Proofs.Plan.ScopeOk2
 public import Proofs.Plan.ScopeLoops
 public import Proofs.Plan.Sealed
 
-/-! The checks of one node of `core/src/plan/scope_reasons.rs`: `unknown_application`,
+/-! The checks of one node of `core/ir/src/plan/scope_reasons.rs`: `unknown_application`,
 `open_application`, `duplicate_arguments`, `ungiven_arguments` and `unresolved_name`, as the clauses of
 `Program.ScopeFails`. -/
 

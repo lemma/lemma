@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.KeyedSweep
 
-/-! `group_marks` of `core/src/eval/keyed.rs`: the members of a group whose keys conflict with the
+/-! `group_marks` of `core/ir/src/eval/keyed.rs`: the members of a group whose keys conflict with the
 key of another member are marked. With no range place every two members conflict, and all are
 marked when there are two or more (`kd_mark_all_spec`); with one range place `p` the members are
 swept kind by kind (`kd_group_kinds_spec`). -/

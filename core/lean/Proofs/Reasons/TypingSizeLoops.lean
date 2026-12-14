@@ -1,7 +1,7 @@
 module
 public import Proofs.Reasons.TypingSpecs
 
-/-! Loops of the size spot over the rows (`core/src/plan/typing_reasons.rs`): the flag that some row
+/-! Loops of the size spot over the rows (`core/ir/src/plan/typing_reasons.rs`): the flag that some row
 (or every row) has a property, as a loop of a body that decides one row. -/
 
 @[expose] public section

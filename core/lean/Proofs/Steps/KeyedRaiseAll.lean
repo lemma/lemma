@@ -3,7 +3,7 @@ public import Proofs.Steps.KeyedRaise
 public import Proofs.Steps.ListsIntern
 public import Proofs.PassedList
 
-/-! Package K1: `raise_all` of `core/src/eval/outcomes.rs` against `Ctx.raiseAll`, and `raise`
+/-! Package K1: `raise_all` of `core/ir/src/eval/outcomes.rs` against `Ctx.raiseAll`, and `raise`
 against `Ctx.raise`, each with the cells that it adds: the subject once, and one source for each
 requirement. -/
 

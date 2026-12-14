@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.StepKeyedKeyRead
 
-/-! Package K2: `key_read` and `element_read` of `core/src/eval/steps_lists.rs` against `keyScanI`
+/-! Package K2: `key_read` and `element_read` of `core/ir/src/eval/steps_lists.rs` against `keyScanI`
 and `elemScan`. -/
 
 @[expose] public section

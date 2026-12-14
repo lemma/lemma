@@ -5,7 +5,7 @@ import all Aeneas.Data.Coinductive.ITreeWP.DWLP
 
 /-! The indexes of the tables with keys (`heap.lookups`) that the rule of a place adds.
 
-Only `intern_table` (core/src/eval/keyed.rs) pushes to `lookups`, and only for a new table cell
+Only `intern_table` (core/ir/src/eval/keyed.rs) pushes to `lookups`, and only for a new table cell
 (`Heap::intern` adds a cell only when `find` has none equal). Every other function of the heap that
 the rule of a place calls leaves `lookups` as it is and never shortens the cells (`Kp`). So a rule
 changes `lookups` only when it is done with a table that is a cell made in it (`step_lookups`).

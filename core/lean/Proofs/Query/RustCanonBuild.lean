@@ -8,7 +8,7 @@ public import Proofs.Bytes.KeyedSize
 public import Proofs.Heap.Frame
 import all Aeneas.Data.Coinductive.ITreeWP.DWLP
 
-/-! Part C4 of goal 5, `Renamer::build` of `core/src/eval/query/canon.rs`: the cell from the swaps
+/-! Part C4 of goal 5, `Renamer::build` of `core/ir/src/eval/query/canon.rs`: the cell from the swaps
 of the cells it holds.
 
 A draft `d'` is a draft `d` renamed by `fk` when every cell that `d` holds is renamed to the cell

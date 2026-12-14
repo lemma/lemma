@@ -36,7 +36,7 @@ fn wait_for_port(port: u16, timeout: Duration) -> bool {
 
 fn start_server() -> ServerGuard {
     let examples_dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/documentation/examples");
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine-old/documentation/examples");
 
     let child = Command::new(env!("CARGO_BIN_EXE_lemma"))
         .arg("server")

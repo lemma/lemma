@@ -2,7 +2,7 @@
 //!
 //! The fold is invisible by design: these cases pin the observable behaviour it must
 //! not change — selected result, veto propagation, released data and narration.
-//! Plan-shape assertions live in `engine/src/tests/transitive_normalization_plan_shape.rs`.
+//! Plan-shape assertions live in `engine-old/src/tests/transitive_normalization_plan_shape.rs`.
 
 use indexmap::IndexMap;
 use lemma::{format_explanation, DateTimeValue, Engine, EvaluateDataValue, Response, RuleResult};

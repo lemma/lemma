@@ -5,7 +5,7 @@ public import Proofs.Encode.New
 public import Proofs.Bytes.InsLoop
 
 /-! Package M (the machine): the vectors of the loops of `Prepared::new` (the kind K2 of the
-classification in the notes, `core/src/eval/context.rs`). `Prepared::new` runs only on a planned
+classification in the notes, `core/ir/src/eval/context.rs`). `Prepared::new` runs only on a planned
 program, so the bounds take the caps of the planner (`¬ TooLarge`, a field of `Planned`) beside
 `Representable`: at most `largest` definitions and at most `largest` members in each. Under
 `Representable` alone the applications are not bounded in bytes (the notes, run 8: `2 ^ 32 - 1`

@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.WideGcd
 
-/-! Rational numbers (`core/src/math/rationals.rs`) in their two forms: the sign, the numerator and
+/-! Rational numbers (`core/ir/src/math/rationals.rs`) in their two forms: the sign, the numerator and
 the denominator of a representation, whichever its form, what is true of them when it is well
 formed, and that a number has one well formed representation. -/
 

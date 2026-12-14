@@ -1,5 +1,5 @@
 //! Integration smoke for transitive normalization (authoritative eval path).
-//! Plan-shape assertions live in `engine/src/tests/transitive_normalization_plan_shape.rs`.
+//! Plan-shape assertions live in `engine-old/src/tests/transitive_normalization_plan_shape.rs`.
 
 use indexmap::IndexMap;
 use lemma::DateTimeValue;

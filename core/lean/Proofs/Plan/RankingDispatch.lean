@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.RankingBody
 
-/-! `check` of `core/src/plan/ranking.rs`: the rule that applies to the form of the expression. -/
+/-! `check` of `core/ir/src/plan/ranking.rs`: the rule that applies to the form of the expression. -/
 
 @[expose] public section
 

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldModel
 public import Proofs.Query.RoomLedgerIdPrefix
 
-/-! Part C9a of goal 5, continued: the swaps of records of `core/src/eval/query/world.rs`
+/-! Part C9a of goal 5, continued: the swaps of records of `core/ir/src/eval/query/world.rs`
 (`swap_ids`, `swap_places`, `swap_parts`, `swap_rep`, `ids_of`, `materialize`, `recall`) against
 the model of `Proofs/QueryRecordRename.lean` (`renParts`, `renRep`, `renRec`).
 

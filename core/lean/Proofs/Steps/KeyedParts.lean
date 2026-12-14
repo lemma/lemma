@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.KeyedOrders
 
-/-! `parts_conflict`, `conflict` and `empty_part` of `core/src/eval/orders.rs` against the Lean
+/-! `parts_conflict`, `conflict` and `empty_part` of `core/ir/src/eval/orders.rs` against the Lean
 `Conflict` and `EmptyPart` (`Pure.conflict`, `Pure.emptyPart`). -/
 
 @[expose] public section

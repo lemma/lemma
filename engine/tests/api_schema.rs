@@ -1,4 +1,4 @@
-//! Contract: `engine/schemas/api.v1.json` is the schema for Show, Response, list, and errors.
+//! Contract: `engine-old/schemas/api.v1.json` is the schema for Show, Response, list, and errors.
 
 use indexmap::IndexMap;
 use lemma::{DateTimeValue, Engine, EvaluateDataValue, ResourceLimits, SourceType};
@@ -19,7 +19,7 @@ fn load_api_schema() -> serde_json::Value {
     let path = api_schema_path();
     assert!(
         path.is_file(),
-        "engine/schemas/api.v1.json must exist (emit via `cargo run -p xtask -- schema`)"
+        "engine-old/schemas/api.v1.json must exist (emit via `cargo run -p xtask -- schema`)"
     );
     let text = std::fs::read_to_string(&path).expect("read api.v1.json");
     serde_json::from_str(&text).expect("api.v1.json must be JSON")
@@ -92,7 +92,7 @@ fn api_schema_file_exists_and_is_object() {
     assert!(schema.is_object(), "api.v1.json root must be an object");
     assert_eq!(
         schema["$id"],
-        "https://github.com/lemma/lemma/blob/main/engine/schemas/api.v1.json"
+        "https://github.com/lemma/lemma/blob/main/engine-old/schemas/api.v1.json"
     );
 }
 

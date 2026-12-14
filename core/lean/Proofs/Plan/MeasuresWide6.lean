@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresWide5
 
-/-! Package PM-B: the invariant of the merge loop of `wide_dim_axpy` (`core/src/plan/measures.rs`)
+/-! Package PM-B: the invariant of the merge loop of `wide_dim_axpy` (`core/ir/src/plan/measures.rs`)
 and its preservation. -/
 
 @[expose] public section

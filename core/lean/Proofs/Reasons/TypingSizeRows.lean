@@ -3,7 +3,7 @@ public import Proofs.Reasons.TypingSizeLoops
 public import Proofs.Plan.PremisesSizeOk
 
 /-! The rows of the tables of a definition that have a measure and a name, as `matching_rows` of
-`core/src/plan/typing_reasons.rs` lists them: the index of the table and of the row. -/
+`core/ir/src/plan/typing_reasons.rs` lists them: the index of the table and of the row. -/
 
 @[expose] public section
 

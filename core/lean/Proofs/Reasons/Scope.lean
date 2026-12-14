@@ -6,7 +6,7 @@ public import Proofs.Plan.TypesOp8
 public import Proofs.Plan.TypingNarrowPrincipal
 public import Specification.Link.ReasonsScope
 
-/-! `Decide.reasonsScope`: `scope_reasons` of `core/src/plan/reasons.rs` gives exactly the reports of the
+/-! `Decide.reasonsScope`: `scope_reasons` of `core/ir/src/plan/reasons.rs` gives exactly the reports of the
 kind scope that `Reports` holds at the spot. -/
 
 @[expose] public section

@@ -3,7 +3,7 @@ public import Specification.Link.Steps
 public import Proofs.Steps.GivenCells
 public import Proofs.Table.Access
 
-/-! The lookups of `core/src/eval/context.rs` that the rule of `given` uses, against the Lean
+/-! The lookups of `core/ir/src/eval/context.rs` that the rule of `given` uses, against the Lean
 `Definition.member` (package S2). -/
 
 @[expose] public section

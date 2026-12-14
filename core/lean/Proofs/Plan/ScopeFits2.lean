@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.ScopeFits
 
-/-! `fits` of `core/src/plan/scope.rs`: the queue of expressions and evidence. -/
+/-! `fits` of `core/ir/src/plan/scope.rs`: the queue of expressions and evidence. -/
 
 @[expose] public section
 

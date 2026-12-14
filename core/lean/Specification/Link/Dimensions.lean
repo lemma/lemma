@@ -1,7 +1,7 @@
 module
 public import Specification.Link.Steps
 
-/-! The dimensions that the rules of units compute (`core/src/eval/context.rs`) as the dimensions of
+/-! The dimensions that the rules of units compute (`core/ir/src/eval/context.rs`) as the dimensions of
 the specification (package F1).
 
 `Ctx::dimension_of_measure` and `Ctx::factors_dimension` give a dimension in `i128`: a sum of up to

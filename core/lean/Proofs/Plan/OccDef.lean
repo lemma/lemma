@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.OccWalk
 public import Proofs.Plan.Pl2Roots
 
-/-! `definition_occurrences` and `applications` of `core/src/plan/occurrences.rs`: the occurrences
+/-! `definition_occurrences` and `applications` of `core/ir/src/plan/occurrences.rs`: the occurrences
 of the roots of a definition, one root after the other, and the applications among the occurrences
 of the definitions. -/
 

@@ -342,7 +342,7 @@ theorem orderFits {keys : Slice Usize} (hk : keys.val.length ≤ 2 ^ 56) : Order
     omega
 
 /-- The size in bytes of an item of an explanation (`Explained`: a place, an outcome and a `Vec` of
-places), pinned by the size test of the heap (`core/src/eval/heap.rs`). -/
+places), pinned by the size test of the heap (`core/ir/src/eval/heap.rs`). -/
 def explainedBytes : Nat := 56
 
 /-- The invariant of the loop that builds the explanation (`explain_place_loop1`), as its spec

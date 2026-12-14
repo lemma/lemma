@@ -1,4 +1,4 @@
-//! Rewrite `engine/packages/hex/native/lemma_hex/Cargo.toml` into a self-contained
+//! Rewrite `engine-old/packages/hex/native/lemma_hex/Cargo.toml` into a self-contained
 //! manifest suitable for the published Hex tarball.
 //!
 //! End users of the `lemma_engine` Hex package on platforms without a precompiled
@@ -26,7 +26,7 @@ use std::path::Path;
 
 use toml_edit::{DocumentMut, Item, Value};
 
-const HEX_CARGO_REL: &str = "engine/packages/hex/native/lemma_hex/Cargo.toml";
+const HEX_CARGO_REL: &str = "engine-old/packages/hex/native/lemma_hex/Cargo.toml";
 const ROOT_CARGO_REL: &str = "Cargo.toml";
 
 pub fn run(root: &Path) -> Result<(), String> {
@@ -263,7 +263,7 @@ mod tests {
     fn workspace_fixture() -> &'static str {
         r#"
 [workspace]
-members = ["engine"]
+members = ["engine-old"]
 
 [workspace.package]
 version = "0.8.12"

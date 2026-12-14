@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresLookupBase
 
-/-! Loops of `core/src/plan/measures.rs` that check every index or every pair of indexes, as far
+/-! Loops of `core/ir/src/plan/measures.rs` that check every index or every pair of indexes, as far
 as `MeasuresBase` does not give them (package PM-A): a loop that ends with more than the flag, and
 a loop over pairs that starts with any flag. -/
 

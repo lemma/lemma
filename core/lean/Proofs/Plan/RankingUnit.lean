@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.RankingRules
 
-/-! `unit_ranks_ok` of `core/src/plan/ranking.rs`: the rule `unit`. -/
+/-! `unit_ranks_ok` of `core/ir/src/plan/ranking.rs`: the rule `unit`. -/
 
 @[expose] public section
 

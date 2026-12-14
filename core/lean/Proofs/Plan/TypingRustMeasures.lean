@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.TypingRustBasic
 public import Proofs.Plan.PremisesBasic
 
-/-! The lookups of `core/src/plan/measures.rs` that the typer uses: `find_member`,
+/-! The lookups of `core/ir/src/plan/measures.rs` that the typer uses: `find_member`,
 `member_ty_copy`, `find_size`, `key_parts`, against `Definition.member`, `Program.memberTy`,
 `Definition.size` and `Definition.keyParts`. -/
 

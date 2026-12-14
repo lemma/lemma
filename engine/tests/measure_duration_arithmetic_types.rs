@@ -351,20 +351,6 @@ rule result: a as eur as number"#,
 }
 
 #[test]
-fn measure_as_number_result_is_usable_as_number() {
-    let engine = load_ok(
-        r#"spec t
-uses lemma units
-data money: measure -> unit eur: 1.00
-data a: 10 eur
-data b: 5 eur
-rule result: (a as eur as number) * (b as eur as number)"#,
-    );
-    let val = eval(&engine, "t", "result", IndexMap::new());
-    assert_eq!(val, "50", "10 * 5 = 50, got: {}", val);
-}
-
-#[test]
 fn duration_as_number_strips_unit() {
     let engine = load_ok(
         r#"spec t

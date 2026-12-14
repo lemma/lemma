@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresWide3
 
-/-! Package PM-B: the arithmetic of one step of `wide_dim_axpy` (`core/src/plan/measures.rs`): the
+/-! Package PM-B: the arithmetic of one step of `wide_dim_axpy` (`core/ir/src/plan/measures.rs`): the
 sum of the entries of one measure. -/
 
 @[expose] public section

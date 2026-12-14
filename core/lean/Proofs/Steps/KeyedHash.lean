@@ -3,8 +3,8 @@ public import Proofs.Steps.KeyedShape
 public import Proofs.Heap.Same
 public import Proofs.Math.LinkExact
 
-/-! The hash of the scalars of a key (`mix_scalar` of `core/src/eval/orders.rs`, `hash_points` of
-`core/src/eval/keyed.rs`): values with one scalar mix alike, so keys with equal scalars at the places
+/-! The hash of the scalars of a key (`mix_scalar` of `core/ir/src/eval/orders.rs`, `hash_points` of
+`core/ir/src/eval/keyed.rs`): values with one scalar mix alike, so keys with equal scalars at the places
 that are no range have one hash. -/
 
 @[expose] public section

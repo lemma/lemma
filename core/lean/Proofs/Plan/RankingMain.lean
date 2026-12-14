@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.RankingDispatch
 
-/-! `ranked` of `core/src/plan/ranking.rs`: the queue of items. -/
+/-! `ranked` of `core/ir/src/plan/ranking.rs`: the queue of items. -/
 
 @[expose] public section
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.Encode.Numbers
 
-/-! `same_*` of `core/src/ir` decide equality: each returns `true` exactly when its arguments are
+/-! `same_*` of `core/ir/src/ir` decide equality: each returns `true` exactly when its arguments are
 equal (the comparison loops of slices, types and nodes). -/
 
 @[expose] public section

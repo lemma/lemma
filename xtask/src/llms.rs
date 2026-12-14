@@ -1,4 +1,4 @@
-//! Emits `cli/documentation/llms.txt` from `engine/documentation/guide/*.md`.
+//! Emits `cli/documentation/llms.txt` from `engine-old/documentation/guide/*.md`.
 //!
 //! `cargo run -p xtask -- llms` regenerates the file; regeneration must be a no-op
 //! against the checked-in copy (enforced by `cli/tests/integrations/llms_txt.rs`).
@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const GUIDE_REL_DIR: &str = "engine/documentation/guide";
+const GUIDE_REL_DIR: &str = "engine-old/documentation/guide";
 const LLMS_REL_PATH: &str = "cli/documentation/llms.txt";
 
 pub fn concat_guide_fragments(guide_dir: &Path) -> Result<String, String> {

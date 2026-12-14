@@ -3,7 +3,7 @@ public import Proofs.Query.RustCanonCell
 public import Proofs.QueryRenameOwn
 import all Aeneas.Data.List.List
 
-/-! Part C4 of goal 5, `all_below` of `core/src/eval/query/canon.rs`: whether every instance that a
+/-! Part C4 of goal 5, `all_below` of `core/ir/src/eval/query/canon.rs`: whether every instance that a
 cell holds, at any depth, is at a key below the root.
 
 `all_below_spec` proves it exactly against a statement of the heap (`AllBelow`): every `Instance`

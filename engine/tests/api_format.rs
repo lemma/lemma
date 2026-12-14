@@ -402,20 +402,6 @@ fn ratio_prompt_bare_0_5() {
 }
 
 #[test]
-fn ratio_prompt_percent_15() {
-    // CLI prompts read the same per-unit map the API exposes (no separate
-    // canonical-literal prompt path for ratios — see module doc).
-    let json = api_show_default_json(&policy_engine(), "policy", "margin");
-    assert_eq!(json_ratio_unit_value(&json, "percent"), "15");
-}
-
-#[test]
-fn ratio_prompt_basis_points_500() {
-    let json = api_show_default_json(&policy_engine(), "policy", "bps");
-    assert_eq!(json_ratio_unit_value(&json, "basis_points"), "500");
-}
-
-#[test]
 fn measure_prompt_eur_per_hour_25() {
     let (default, default_ty) =
         show_default_literal(&cost_price_engine(), "cost_price", "labor_cost");

@@ -1,0 +1,267 @@
+//! A supplied list selects request rows for the entire request, independent of
+//! input order. Without a replacement each written row has its own application.
+use super::{Answer, ExecutionPlan, Input, LoadError, RequestError, Segment};
+use lemma_ir::{
+    eval::{
+        context::Ctx,
+        heap::Seg,
+        request::{ReqVal, Request},
+    },
+    ir::program::{Node, Program},
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) type Replacements = BTreeSet<Vec<Segment>>;
+
+#[derive(Default)]
+pub(super) struct Rows {
+    pub children: BTreeMap<(usize, usize), usize>,
+    supplied: BTreeMap<(usize, usize), usize>,
+    pub private_inputs: BTreeMap<(usize, usize), Option<usize>>,
+    pub alternatives: BTreeMap<(usize, usize), Vec<usize>>,
+    pub mapped: BTreeMap<(usize, usize), (usize, usize)>,
+    pub alias: BTreeMap<(usize, usize), usize>,
+    pub fixed: BTreeMap<(usize, usize, usize), usize>,
+    forward: BTreeMap<(usize, usize, usize), usize>,
+    pub reverse: BTreeMap<(usize, usize), (usize, usize)>,
+}
+
+impl Rows {
+    pub fn new(p: &Program, sources: &super::Sources) -> Result<Self, LoadError> {
+        let mut rows = Self::default();
+        for (d, def) in p.definitions.iter().enumerate() {
+            for m in &def.members {
+                if matches!(p.exprs.nodes[m.expr], Node::Given(..)) {
+                    if let Some(child) = Ctx::row_definition(&m.ty) {
+                        rows.children.insert((d, m.label), child);
+                    }
+                }
+                let name = &sources.definitions[d].members[&m.label].name;
+                if let Some(target) = name.strip_prefix("#supplied") {
+                    let invalid = || LoadError::Representation("invalid history supply marker");
+                    let label = target.parse::<usize>().map_err(|_| invalid())?;
+                    if !matches!(p.exprs.nodes[m.expr], Node::Given(_, Some(v)) if matches!(p.exprs.nodes[v], Node::Boolean(false)))
+                        || !def.members.iter().any(|source| {
+                            source.label == label
+                                && matches!(p.exprs.nodes[source.expr], Node::Given(..))
+                        })
+                        || sources.definitions[d].members[&label].name.starts_with('#')
+                        || rows.supplied.insert((d, label), m.label).is_some()
+                    {
+                        return Err(invalid());
+                    }
+                    rows.private_inputs.insert((d, m.label), Some(label));
+                } else if matches!(p.exprs.nodes[m.expr], Node::Given(..))
+                    && name.starts_with("#change")
+                {
+                    rows.private_inputs.insert((d, m.label), None);
+                }
+                let applications = |expr: usize| {
+                    let mut apps = Vec::new();
+                    let mut add = |id: usize| {
+                        if let Node::Apply(target, app, _) = p.exprs.nodes[id] {
+                            apps.push((app, target));
+                        }
+                    };
+                    if let Node::Choose(base, branches, _) = &p.exprs.nodes[expr] {
+                        add(*base);
+                        for b in branches {
+                            add(b.value)
+                        }
+                    } else {
+                        add(expr)
+                    }
+                    apps
+                };
+                if let Node::Map(list, body) = p.exprs.nodes[m.expr] {
+                    if let Node::Name(label) = p.exprs.nodes[list] {
+                        for (app, target) in applications(body) {
+                            rows.mapped.insert((d, app), (label, target));
+                        }
+                    }
+                }
+                if matches!(p.exprs.nodes[m.expr], Node::Choose(..)) {
+                    let apps: Vec<_> = applications(m.expr)
+                        .into_iter()
+                        .map(|(app, _)| app)
+                        .collect();
+                    if !apps.is_empty() {
+                        for &app in &apps {
+                            rows.alias.insert((d, app), m.label);
+                        }
+                        rows.alternatives.insert((d, m.label), apps);
+                    }
+                }
+                if let Node::List(items, _) = &p.exprs.nodes[m.expr] {
+                    for (i, &item) in items.iter().enumerate() {
+                        if let Node::Apply(_, app, _) = p.exprs.nodes[item] {
+                            rows.fixed.insert((d, m.label, i + 1), app);
+                            rows.reverse.insert((d, app), (m.label, i + 1));
+                        }
+                    }
+                }
+                let Node::Given(_, Some(fallback)) = p.exprs.nodes[m.expr] else {
+                    continue;
+                };
+                let Node::List(items, _) = &p.exprs.nodes[fallback] else {
+                    continue;
+                };
+                for (i, &item) in items.iter().enumerate() {
+                    if let Node::Apply(_, app, _) = p.exprs.nodes[item] {
+                        rows.forward.insert((d, m.label, i + 1), app);
+                        rows.reverse.insert((d, app), (m.label, i + 1));
+                    }
+                }
+            }
+        }
+        Ok(rows)
+    }
+}
+
+impl ExecutionPlan {
+    pub(super) fn deliver(&self, input: &mut Input) -> Result<Replacements, RequestError> {
+        let mut given = Replacements::new();
+        if self.rows.private_inputs.is_empty()
+            && self.rows.forward.is_empty()
+            && self.rows.alternatives.is_empty()
+        {
+            return Ok(given);
+        }
+        // Expansion must never make an invalid reference in caller data valid.
+        for (i, value) in input.values.iter().enumerate() {
+            if matches!(value, ReqVal::Amount(_, fs) if fs.iter().any(|f| f.path >= input.paths.len()))
+            {
+                return Err(RequestError::InvalidValue(i));
+            }
+        }
+        for &(i, value) in &input.entries {
+            if value >= input.values.len() {
+                return Err(RequestError::InvalidValue(value));
+            }
+            let path = input.paths.get(i).ok_or(RequestError::InvalidPath(i))?;
+            let key = self.input_path(path).ok_or(RequestError::InvalidPath(i))?;
+            given.insert(key);
+        }
+        let n = input.paths.len();
+        let mut more = BTreeMap::new();
+        for i in 0..n {
+            let path = &mut input.paths[i];
+            let key = self.input_path(path).ok_or(RequestError::InvalidPath(i))?;
+            let mut keys = self.delivery_keys(&key, &given);
+            *path = keys.next().ok_or(RequestError::InvalidPath(i))?;
+            let first = input.paths.len();
+            input.paths.extend(keys);
+            if input.paths.len() > first {
+                more.insert(i, first..input.paths.len());
+            }
+        }
+        if !more.is_empty() {
+            let entries = std::mem::take(&mut input.entries);
+            for (p, v) in entries {
+                input.entries.push((p, v));
+                if let Some(extra) = more.get(&p) {
+                    input.entries.extend(extra.clone().map(|i| (i, v)));
+                }
+            }
+        }
+        if !self.rows.supplied.is_empty() {
+            for i in 0..input.entries.len() {
+                let path = &input.paths[input.entries[i].0];
+                if let Some(marker) = self.supply_marker(path) {
+                    input.supply(marker, ReqVal::Bool(true));
+                }
+            }
+        }
+        Ok(given)
+    }
+
+    /// The presence flag belongs to the exact physical row or application.
+    fn supply_marker(&self, key: &[Seg]) -> Option<Vec<Seg>> {
+        let (Seg::Label(label), prefix) = key.split_last()? else {
+            return None;
+        };
+        let request = Request::new();
+        let ctx = Ctx::new(&self.prepared, &request);
+        let mut heap = lemma_ir::eval::heap::Heap::new();
+        let id = lemma_ir::eval::cells::path_of_prefix(&mut heap, prefix, prefix.len());
+        let d = ctx.site(&heap, id)?;
+        let marker = *self.rows.supplied.get(&(d, *label))?;
+        let mut result = prefix.to_vec();
+        result.push(Seg::Label(marker));
+        Some(result)
+    }
+
+    fn delivery_keys<'a>(
+        &'a self,
+        path: &'a [Segment],
+        given: &'a Replacements,
+    ) -> impl Iterator<Item = Vec<Seg>> + 'a {
+        self.resolve_keys(path)
+            .filter_map(move |key| self.replace_rows(key, path, given))
+    }
+
+    fn replace_rows(
+        &self,
+        mut key: Vec<Seg>,
+        path: &[Segment],
+        given: &Replacements,
+    ) -> Option<Vec<Seg>> {
+        if self.rows.forward.is_empty() {
+            return Some(key);
+        }
+        let request = Request::new();
+        let ctx = Ctx::new(&self.prepared, &request);
+        let mut d = ctx.program.root;
+        let mut written = 0;
+        let mut fixed_rows = 0;
+        for i in 0..key.len() {
+            let s = key[i];
+            match s {
+                Seg::Application(id) => {
+                    // A fixed row application consumes a list name and position in the caller path.
+                    if self.rows.reverse.contains_key(&(d, id)) {
+                        fixed_rows += 1;
+                    }
+                    d = ctx.applied_definition(d, id)?;
+                }
+                Seg::Position(pos) => {
+                    let Seg::Label(list) = key[written - 1] else {
+                        unreachable!("BUG: a row follows a list")
+                    };
+                    if !given.contains(&path[..i + fixed_rows]) {
+                        let &app = self.rows.forward.get(&(d, list, pos))?;
+                        d = ctx.applied_definition(d, app)?;
+                        key[written - 1] = Seg::Application(app);
+                        continue;
+                    }
+                    d = *self.rows.children.get(&(d, list))?;
+                }
+                Seg::Label(_) => {}
+            }
+            key[written] = s;
+            written += 1;
+        }
+        key.truncate(written);
+        Some(key)
+    }
+}
+
+impl Answer<'_> {
+    /// Key used by the dependency graphs for this request, including written rows.
+    pub fn key(&self, path: &[Segment]) -> Option<Vec<Seg>> {
+        self.plan.delivery_keys(path, &self.replacements).next()
+    }
+
+    /// Physical graph keys of one path across selectable versions.
+    pub fn keys(&self, path: &[Segment]) -> Vec<Vec<Seg>> {
+        let mut keys: Vec<_> = self.plan.delivery_keys(path, &self.replacements).collect();
+        if !self.plan.rows.supplied.is_empty() {
+            for i in 0..keys.len() {
+                if let Some(marker) = self.plan.supply_marker(&keys[i]) {
+                    keys.push(marker);
+                }
+            }
+        }
+        keys
+    }
+}

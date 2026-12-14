@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.RationalsForms
 
-/-! Rational numbers (`core/src/math/rationals.rs`): the functions that make a number in its one
+/-! Rational numbers (`core/ir/src/math/rationals.rs`): the functions that make a number in its one
 representation (`small_of`, `lowest`, `lowest_wide`, `ratio`, `ratio_wide`, `whole`, `zero`, `one`,
 `from_i64`), its parts (`parts`), and the functions of one number (`fits`, `within`, `is_zero`,
 `is_negative`, `is_integer`, `negate`, `absolute`). -/

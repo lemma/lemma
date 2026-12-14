@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.RankingMain
 public import Proofs.Plan.TypingMachineMain
 
-/-! `Decide.ranked`: `ranked` of `core/src/plan/ranking.rs` decides `Ranked`. It rests on the
+/-! `Decide.ranked`: `ranked` of `core/ir/src/plan/ranking.rs` decides `Ranked`. It rests on the
 decisions of the typer (`Decide.leastType`, `Decide.typedAs`), which `TMNeeds` gives. -/
 
 @[expose] public section

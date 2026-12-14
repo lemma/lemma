@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.RankingCore
 
-/-! `check_given` of `core/src/plan/ranking.rs`: the rule `given`. -/
+/-! `check_given` of `core/ir/src/plan/ranking.rs`: the rule `given`. -/
 
 @[expose] public section
 

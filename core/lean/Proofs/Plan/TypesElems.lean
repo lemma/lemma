@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesUnion2
 
-/-! Package PT-T: the small functions on element types of `core/src/plan/types.rs`: `inst_defs`,
+/-! Package PT-T: the small functions on element types of `core/ir/src/plan/types.rs`: `inst_defs`,
 `callee`, `key_part_of`, `key_part_elem`, `range_elem`, `is_argument`, `is_ordered`. -/
 
 @[expose] public section

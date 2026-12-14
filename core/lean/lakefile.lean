@@ -1,7 +1,7 @@
 import Lake
 open Lake DSL
 
-/-! What is proven of `core`. `Generated` is the Lean that Charon and Aeneas make from the Rust
+/-! What is proven of `core/ir`. `Generated` is the Lean that Charon and Aeneas make from the Rust
 (rebuilt by `cargo run -p xtask -- verified`), `Specification` is what must hold of it, and
 `Proofs` proves that it does. -/
 
@@ -10,7 +10,7 @@ require aeneas from git "https://github.com/AeneasVerif/aeneas" @
 
 package LemmaCore
 
-/-- The Aeneas translation of `core`: tool output, never edited. -/
+/-- The Aeneas translation of `core/ir`: tool output, never edited. -/
 @[default_target] lean_lib Generated where
   globs := #[.submodules `Generated]
 

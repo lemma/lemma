@@ -672,7 +672,7 @@ fn percent(covered: u64, count: u64) -> f64 {
 mod tests {
     use super::*;
 
-    const SAMPLE_JSON: &str = r#"{"data":[{"files":[{"filename":"/repo/engine/src/planning/graph.rs","summary":{"lines":{"count":100,"covered":80,"percent":80.0},"functions":{"count":10,"covered":8,"percent":80.0},"regions":{"count":120,"covered":96,"percent":80.0}}},{"filename":"/repo/engine/src/evaluation/operations.rs","summary":{"lines":{"count":50,"covered":25,"percent":50.0},"functions":{"count":5,"covered":2,"percent":40.0},"regions":{"count":60,"covered":30,"percent":50.0}}}],"totals":{"lines":{"count":150,"covered":105,"percent":70.0},"functions":{"count":15,"covered":10,"percent":66.67},"regions":{"count":180,"covered":126,"percent":70.0}}}],"type":"llvm.coverage.json.export","version":"3.0.1"}"#;
+    const SAMPLE_JSON: &str = r#"{"data":[{"files":[{"filename":"/repo/engine-old/src/planning/graph.rs","summary":{"lines":{"count":100,"covered":80,"percent":80.0},"functions":{"count":10,"covered":8,"percent":80.0},"regions":{"count":120,"covered":96,"percent":80.0}}},{"filename":"/repo/engine-old/src/evaluation/operations.rs","summary":{"lines":{"count":50,"covered":25,"percent":50.0},"functions":{"count":5,"covered":2,"percent":40.0},"regions":{"count":60,"covered":30,"percent":50.0}}}],"totals":{"lines":{"count":150,"covered":105,"percent":70.0},"functions":{"count":15,"covered":10,"percent":66.67},"regions":{"count":180,"covered":126,"percent":70.0}}}],"type":"llvm.coverage.json.export","version":"3.0.1"}"#;
 
     #[test]
     fn parse_nextest_summary_reads_counts() {
@@ -694,7 +694,7 @@ mod tests {
     #[test]
     fn filter_modules_keeps_src_prefix_only() {
         let report = parse_llvm_cov_json(SAMPLE_JSON).expect("parse");
-        let filtered = filter_modules(&report, "engine/src");
+        let filtered = filter_modules(&report, "engine-old/src");
         assert_eq!(filtered.modules.len(), 2);
         assert_eq!(filtered.modules[0].module, "planning/graph.rs");
     }
@@ -720,11 +720,11 @@ mod tests {
             nav_order: 55,
             title: "Engine test coverage",
             results_relative: "cli/documentation/reference/coverage/engine.md",
-            src_prefix: "engine/src",
+            src_prefix: "engine-old/src",
             input_paths: engine::INPUT_PATHS,
             methodology: "- Tooling\n",
             out_of_scope: "- wasm32\n",
-            related_docs: "- [engine/tests/README.md](engine/tests/README.md)\n",
+            related_docs: "- [engine-old/tests/README.md](engine-old/tests/README.md)\n",
         };
         let markdown = compose_report(&config, &env, &report, &test_run).expect("compose");
         assert!(markdown.contains("cargo coverage engine"));

@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.ScopeNames
 
-/-! `fits` of `core/src/plan/scope.rs` is `Ann.Fits`. The walk is a queue: it takes the parts of
+/-! `fits` of `core/ir/src/plan/scope.rs` is `Ann.Fits`. The walk is a queue: it takes the parts of
 every expression after it. The queue grows by one item for every node of the tree that the
 expression is, and a `Vec` of the Rust holds at most `Usize.max` items, so the statement is for an
 expression whose tree has fewer nodes (`scopeA_Cnt`). -/

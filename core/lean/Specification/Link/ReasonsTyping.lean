@@ -1,7 +1,7 @@
 module
 public import Specification.Link.Plan
 
-/-! The reasons of the kind typing (`core/src/plan/typing_reasons.rs`, `plan::reasons::typing_reasons`):
+/-! The reasons of the kind typing (`core/ir/src/plan/typing_reasons.rs`, `plan::reasons::typing_reasons`):
 at one spot, every reason that `Spot.Fails` gives of the kind `typing`, filtered and flagged as
 `Reports` says. -/
 

@@ -2,7 +2,7 @@ module
 public import Proofs.Math.ApproximateObserved
 public import Proofs.Math.ApproximateReals
 
-/-! Roots of natural numbers (`core/src/math/roots.rs`). -/
+/-! Roots of natural numbers (`core/ir/src/math/roots.rs`). -/
 
 @[expose] public section
 

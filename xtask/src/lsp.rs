@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub const VSCODE_EXTENSION_REL: &str = "engine/lsp/editors/vscode";
+pub const VSCODE_EXTENSION_REL: &str = "engine-old/lsp/editors/vscode";
 
 const VSCE_BIN: &str = "vsce";
 const OVSX_BIN: &str = "ovsx";

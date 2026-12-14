@@ -387,11 +387,11 @@ jobs:
           key: ${{ runner.os }}-publish-npm-cargo-home-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Build WASM
-        working-directory: engine/packages/npm
+        working-directory: engine-old/packages/npm
         run: node build.js
 
       - name: Publish to npm
-        working-directory: engine/packages/npm/dist
+        working-directory: engine-old/packages/npm/dist
         run: npm publish --provenance --access public
 
   publish-npm-cli:
@@ -556,20 +556,20 @@ jobs:
         run: cargo run -p xtask -- hex-standalone
 
       - name: Show rewritten NIF Cargo.toml
-        run: cat engine/packages/hex/native/lemma_hex/Cargo.toml
+        run: cat engine-old/packages/hex/native/lemma_hex/Cargo.toml
 
       - name: Install mix deps
-        working-directory: engine/packages/hex
+        working-directory: engine-old/packages/hex
         run: mix deps.get
 
       - name: Generate NIF checksums
-        working-directory: engine/packages/hex
+        working-directory: engine-old/packages/hex
         run: mix rustler_precompiled.download Lemma.Native --all --print
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish to Hex
-        working-directory: engine/packages/hex
+        working-directory: engine-old/packages/hex
         run: mix hex.publish --yes
         env:
           HEX_API_KEY: ${{ secrets.HEX_API_KEY }}

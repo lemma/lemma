@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.PureIntern
 public import Proofs.Steps.GivenAccess
 
-/-! Package S1: `raise` of `core/src/eval/outcomes.rs`: the violation that a rule raises in a
+/-! Package S1: `raise` of `core/ir/src/eval/outcomes.rs`: the violation that a rule raises in a
 frame (`Ctx.raise`): its subject and its source are interned. -/
 
 @[expose] public section

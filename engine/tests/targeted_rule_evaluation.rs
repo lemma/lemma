@@ -29,7 +29,7 @@ fn load_order_pipeline() -> (Engine, IndexMap<String, EvaluateDataValue>) {
     engine
         .load([(
             lemma::SourceType::Path(Arc::new(PathBuf::from(
-                "engine/benches/specs/order_pipeline.lemma",
+                "engine-old/benches/specs/order_pipeline.lemma",
             ))),
             include_str!("../benches/specs/order_pipeline.lemma"),
         )])

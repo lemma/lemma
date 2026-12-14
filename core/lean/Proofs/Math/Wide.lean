@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.NaturalsMachine
 
-/-! Natural numbers below `2^256` in two halves of 128 bits (`core/src/math/wide.rs`): the
+/-! Natural numbers below `2^256` in two halves of 128 bits (`core/ir/src/math/wide.rs`): the
 number, and what the functions without loops give. -/
 
 @[expose] public section

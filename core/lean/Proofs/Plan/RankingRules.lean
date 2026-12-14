@@ -3,7 +3,7 @@ public import Proofs.Plan.RankingApply
 public import Proofs.Plan.TypesElems
 public import Proofs.Plan.TypesClone
 
-/-! The loops of `core/src/plan/ranking.rs` for the rules `unit`, `keyed` and `project`. -/
+/-! The loops of `core/ir/src/plan/ranking.rs` for the rules `unit`, `keyed` and `project`. -/
 
 @[expose] public section
 

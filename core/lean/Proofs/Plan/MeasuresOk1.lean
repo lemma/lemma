@@ -3,7 +3,7 @@ public import Proofs.Plan.MeasuresDimSpec
 public import Proofs.Plan.MeasuresLookupSpec
 
 /-! Package PM-D: the tables of the definitions that hold a measure (`holders`), and the constant
-units (`has_constant_unit`, `defines_constant_unit`) of `core/src/plan/measures.rs`. -/
+units (`has_constant_unit`, `defines_constant_unit`) of `core/ir/src/plan/measures.rs`. -/
 
 @[expose] public section
 

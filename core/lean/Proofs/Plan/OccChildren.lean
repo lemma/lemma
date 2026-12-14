@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.OccLean
 public import Proofs.Plan.Pl2Base
 
-/-! `children` of `core/src/plan/occurrences.rs` is `Expr.children`: the parts of an occurrence with
+/-! `children` of `core/ir/src/plan/occurrences.rs` is `Expr.children`: the parts of an occurrence with
 their evidence, the frames and whether they are in the body of a list operator. -/
 
 @[expose] public section

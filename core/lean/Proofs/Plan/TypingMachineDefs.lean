@@ -6,7 +6,7 @@ public import Proofs.Plan.TypingFormsParts
 public import Proofs.Plan.TypingNarrowSub
 public import Proofs.Plan.TypingMachineFun
 
-/-! The invariants of the machine of `Typer::least` (`core/src/plan/typing.rs`): what a frame, the
+/-! The invariants of the machine of `Typer::least` (`core/ir/src/plan/typing.rs`): what a frame, the
 stack of frames and the tables of the typer stand for, and the measure that goes down. -/
 
 @[expose] public section

@@ -1,11 +1,5 @@
 //! The one printer for Lemma expression syntax.
 //!
-//! Source formatting ([`crate::parsing::ast::Expression`]) and explanations
-//! (normal-form cells) both print through [`Syntax`], so an expression reads the
-//! same in `lemma format` output and in an explanation tree. Each tree type maps
-//! its nodes onto [`SyntaxView`]; precedence, parentheses and bare-vs-call form
-//! are decided here only.
-//!
 //! Printing never recurses into children: a node expands to a list of pieces, where
 //! child nodes are pieces too, and [`render`] drives them with an explicit stack.
 
@@ -62,10 +56,6 @@ pub(crate) enum SyntaxView<'a, N: SyntaxNode<'a>> {
         path: N::Atom,
         parenthesize_base: bool,
     },
-    Negate(N),
-    Reciprocal(N),
-    /// Default result first, then each `unless` arm.
-    Piecewise(Vec<(N, N)>),
 }
 
 /// Postfix `->` command.
@@ -174,7 +164,7 @@ fn expression_precedence<'a, N: SyntaxNode<'a>>(node: N) -> u8 {
 fn view_precedence<'a, N: SyntaxNode<'a>>(view: &SyntaxView<'a, N>) -> u8 {
     match view {
         SyntaxView::Logical { connective, .. } => connective_precedence(*connective),
-        SyntaxView::Not(_) | SyntaxView::IsNotVeto(_) | SyntaxView::Negate(_) => 3,
+        SyntaxView::Not(_) | SyntaxView::IsNotVeto(_) => 3,
         SyntaxView::Comparison(..)
         | SyntaxView::IsVeto(_)
         | SyntaxView::RangeContainment(..)
@@ -182,14 +172,12 @@ fn view_precedence<'a, N: SyntaxNode<'a>>(view: &SyntaxView<'a, N>) -> u8 {
         | SyntaxView::DateCalendar(..) => 4,
         SyntaxView::ListCommand { .. } => PIPE_PRECEDENCE,
         SyntaxView::Chain { level, .. } => arithmetic_precedence(level),
-        SyntaxView::Reciprocal(_) => arithmetic_precedence(&ArithmeticComputation::Multiply),
         SyntaxView::UnitConversion(..) => 9,
         SyntaxView::Prefix(..) => 10,
         SyntaxView::RangeLiteral(..)
         | SyntaxView::PastFutureRange(..)
         | SyntaxView::Atom { .. }
-        | SyntaxView::Member { .. }
-        | SyntaxView::Piecewise(_) => OPERAND_PRECEDENCE,
+        | SyntaxView::Member { .. } => OPERAND_PRECEDENCE,
         SyntaxView::ImplicitRowValue => {
             panic!("BUG: implicit row value rendered outside a predicate comparison")
         }
@@ -323,12 +311,6 @@ fn ends_with_bare_argument<'a, N: SyntaxNode<'a>>(mut node: N) -> bool {
             | SyntaxView::RangeContainment(_, right)
             | SyntaxView::RangeLiteral(_, right)
             | SyntaxView::PastFutureRange(_, right) => right_spine(right, my_prec, None),
-            SyntaxView::Negate(right) => right_spine(
-                right,
-                arithmetic_precedence(&ArithmeticComputation::Multiply),
-                Some(Associativity::Left),
-            ),
-            SyntaxView::Reciprocal(right) => right_spine(right, my_prec, Some(Associativity::Left)),
             SyntaxView::Prefix(_, operand) | SyntaxView::Not(operand) => {
                 TailStep::Decided(is_prefix_bare_operand(operand))
             }
@@ -339,8 +321,7 @@ fn ends_with_bare_argument<'a, N: SyntaxNode<'a>>(mut node: N) -> bool {
             | SyntaxView::IsNotVeto(_)
             | SyntaxView::DateRelative(..)
             | SyntaxView::DateCalendar(..)
-            | SyntaxView::Member { .. }
-            | SyntaxView::Piecewise(_) => TailStep::Decided(false),
+            | SyntaxView::Member { .. } => TailStep::Decided(false),
         };
         match step {
             TailStep::Decided(answer) => return answer,
@@ -496,22 +477,6 @@ fn comparison_pieces<'a, N: SyntaxNode<'a>>(
     out.push(Piece::Text(" "));
     binary_operand(&mut out, right, comparison_prec, OperandSide::Right, None);
     out
-}
-
-/// `left op right` printed with the shared operand rules.
-pub(crate) fn display_comparison<'a, N: SyntaxNode<'a>>(
-    left: N,
-    op: &ComparisonComputation,
-    right: N,
-) -> String {
-    let mut text = String::new();
-    render(
-        &mut text,
-        comparison_pieces(left, Piece::Owned(op.to_string()), right),
-        None,
-    )
-    .expect("BUG: writing to a String cannot fail");
-    text
 }
 
 /// `+` and `*` join a nested chain of the same operator. `-`, `/`, `mod`, and `^` do not.
@@ -924,46 +889,6 @@ fn node_pieces<'a, N: SyntaxNode<'a>>(
             }
             out.push(Piece::Atom(path));
         }
-        SyntaxView::Negate(operand) => {
-            out.push(Piece::Text("-"));
-            unary_operand(
-                &mut out,
-                operand,
-                arithmetic_precedence(&ArithmeticComputation::Multiply),
-                Some(Associativity::Left),
-                alternate,
-            );
-        }
-        SyntaxView::Reciprocal(operand) => {
-            out.push(Piece::Text("1/"));
-            unary_operand(
-                &mut out,
-                operand,
-                my_prec,
-                Some(Associativity::Left),
-                alternate,
-            );
-        }
-        SyntaxView::Piecewise(arms) => {
-            let mut arms = arms.into_iter();
-            let (_, default) = arms.next().expect("BUG: piecewise must have a default arm");
-            out.push(Piece::Node {
-                node: default,
-                alternate: false,
-            });
-            for (condition, result) in arms {
-                out.push(Piece::Text(" unless "));
-                out.push(Piece::Node {
-                    node: condition,
-                    alternate: false,
-                });
-                out.push(Piece::Text(": "));
-                out.push(Piece::Node {
-                    node: result,
-                    alternate: false,
-                });
-            }
-        }
     }
     out
 }
@@ -1114,8 +1039,6 @@ mod tests {
     enum Tree {
         Name(&'static str),
         Nary(ArithmeticComputation, Vec<Tree>),
-        Negate(Box<Tree>),
-        Reciprocal(Box<Tree>),
         Abs(Box<Tree>),
         And(Vec<Tree>),
     }
@@ -1134,8 +1057,6 @@ mod tests {
                     operands: operands.iter().collect(),
                     ops: (1..operands.len()).map(|_| op).collect(),
                 },
-                Tree::Negate(operand) => SyntaxView::Negate(operand),
-                Tree::Reciprocal(operand) => SyntaxView::Reciprocal(operand),
                 Tree::Abs(operand) => SyntaxView::Prefix(&"abs", operand),
                 Tree::And(operands) => SyntaxView::Logical {
                     connective: LogicalConnective::And,
@@ -1221,46 +1142,6 @@ mod tests {
         assert_eq!(print(&right), "a ^ b ^ c");
         let left = power(power(name("a"), name("b")), name("c"));
         assert_eq!(print(&left), "(a ^ b) ^ c");
-    }
-
-    #[test]
-    fn negate_prints_atom_bare_and_wraps_arithmetic() {
-        assert_eq!(print(&Tree::Negate(Box::new(name("a")))), "-a");
-        let tree = Tree::Negate(Box::new(sum(vec![name("a"), name("b")])));
-        assert_eq!(print(&tree), "-(a + b)");
-    }
-
-    #[test]
-    fn negate_wraps_product_and_keeps_power_bare() {
-        let product_operand = Tree::Negate(Box::new(product(vec![name("a"), name("b")])));
-        assert_eq!(print(&product_operand), "-(a * b)");
-        let power_operand = Tree::Negate(Box::new(power(name("a"), name("b"))));
-        assert_eq!(print(&power_operand), "-a ^ b");
-    }
-
-    #[test]
-    fn negate_operand_of_arithmetic_is_wrapped() {
-        let tree = product(vec![name("a"), Tree::Negate(Box::new(name("b")))]);
-        assert_eq!(print(&tree), "a * (-b)");
-    }
-
-    #[test]
-    fn reciprocal_wraps_same_precedence_operand() {
-        assert_eq!(print(&Tree::Reciprocal(Box::new(name("a")))), "1/a");
-        let tree = Tree::Reciprocal(Box::new(product(vec![name("a"), name("b")])));
-        assert_eq!(print(&tree), "1/(a * b)");
-    }
-
-    #[test]
-    fn reciprocal_keeps_power_operand_bare() {
-        let tree = Tree::Reciprocal(Box::new(power(name("a"), name("b"))));
-        assert_eq!(print(&tree), "1/a ^ b");
-    }
-
-    #[test]
-    fn reciprocal_in_product_prints_bare_as_left_operand() {
-        let tree = product(vec![Tree::Reciprocal(Box::new(name("a"))), name("b")]);
-        assert_eq!(print(&tree), "1/a * b");
     }
 
     #[test]

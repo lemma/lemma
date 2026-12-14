@@ -1,4 +1,4 @@
-//! Emits `engine/schemas/api.v1.json`: the JSON Schema for Show, Response,
+//! Emits `engine-old/schemas/api.v1.json`: the JSON Schema for Show, Response,
 //! `specs`, and error documents (engine `Engine::show`/`evaluate`/`specs`, thrown `EngineError`
 //! arrays). Hand-authored, not derived by macro, because the wire shapes involve
 //! hand-written `Serialize` impls (decimal strings, externally/internally tagged enums)
@@ -6,12 +6,12 @@
 //!
 //! `cargo run -p xtask -- schema` regenerates the file. `schema --check` compares the
 //! generated schema against the checked-in copy without writing it (run by
-//! `engine/tests/api_schema.rs`, whose sibling tests read the file concurrently).
+//! `engine-old/tests/api_schema.rs`, whose sibling tests read the file concurrently).
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-const SCHEMA_REL_PATH: &str = "engine/schemas/api.v1.json";
+const SCHEMA_REL_PATH: &str = "engine-old/schemas/api.v1.json";
 
 fn decimal_string() -> Value {
     json!({"$ref": "#/$defs/DecimalString"})
@@ -1610,7 +1610,7 @@ pub fn api_v1_schema() -> Value {
 
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "https://github.com/lemma/lemma/blob/main/engine/schemas/api.v1.json",
+        "$id": "https://github.com/lemma/lemma/blob/main/engine-old/schemas/api.v1.json",
         "title": "Lemma engine API",
         "description": "Schema for the JSON document shapes the engine produces at its consumer boundary: Show (Engine::show), Response (Engine::evaluate), specs (Engine::specs, array of Repository), errors (array of EngineError), and RepositoryInstallResult (SDK install). Explanation trees live under RuleResult.explanation (RuleNode / ExplanationNode).",
         "$defs": with_defs(defs, show_type_defs),
@@ -1671,7 +1671,7 @@ mod tests {
         assert!(schema.get("anyOf").is_some());
         assert_eq!(
             schema["$id"],
-            "https://github.com/lemma/lemma/blob/main/engine/schemas/api.v1.json"
+            "https://github.com/lemma/lemma/blob/main/engine-old/schemas/api.v1.json"
         );
     }
 }

@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.AcyclicBfs
 
-/-! `Decide.acyclic`: `acyclic` of `core/src/plan/scope.rs` decides `Program.Acyclic`. -/
+/-! `Decide.acyclic`: `acyclic` of `core/ir/src/plan/scope.rs` decides `Program.Acyclic`. -/
 
 @[expose] public section
 

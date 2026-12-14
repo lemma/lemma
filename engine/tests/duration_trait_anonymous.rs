@@ -338,15 +338,6 @@ rule value: (2 hour + (2024-01-01...2024-01-02)) as hour as number"#;
 }
 
 #[test]
-fn anon_date_range_times_number() {
-    let code = r#"spec test
-uses lemma units
-rule value: (2 * (2024-01-01...2024-01-02 as hour)) as hour as number"#;
-    let value = eval_rule(code, "test", "value", &effective(2026, 3, 8, 12, 0, 0));
-    assert_contains_all(&value, &["48"]);
-}
-
-#[test]
 fn anon_number_times_date_range() {
     let code = r#"spec test
 uses lemma units

@@ -156,7 +156,7 @@ fn show_minimal_fixture_validates_as_show() {
 /// Same Rust field must not have two TypeScript declarations.
 #[test]
 fn lemma_d_ts_effective_from_types_agree_on_show_and_spec_version() {
-    let path = workspace_root().join("engine/packages/npm/lemma.d.ts");
+    let path = workspace_root().join("engine-old/packages/npm/lemma.d.ts");
     let text = std::fs::read_to_string(&path).expect("read lemma.d.ts");
 
     let show_type = interface_field_type(&text, "Show", "\"x-lemma-effective-from\"")

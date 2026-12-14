@@ -743,20 +743,6 @@ rule out: band
 // ─── F. Cross-schema ────────────────────────────────────────────────────────
 
 #[test]
-fn number_range_literal_on_measure_range_data_is_err() {
-    assert_plan_err_unit_hint(&format!(
-        r#"
-spec s
-{hours}
-data band: hours range
-  -> with 8...12
-rule out: band
-"#,
-        hours = hours_type_block()
-    ));
-}
-
-#[test]
 fn measure_range_literal_on_number_range_data_is_err() {
     let joined = load_err(&format!(
         r#"

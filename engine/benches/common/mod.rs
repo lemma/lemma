@@ -1,6 +1,13 @@
-use indexmap::IndexMap;
-use lemma::{DateGranularity, DateTimeValue, EvaluateDataValue};
-use std::path::PathBuf;
+use lemma_core::{
+    eval::{heap::Seg, outcome::Outcome, request::ReqVal},
+    math::{
+        naturals::from_u128,
+        rationals::{from_i64, ratio},
+    },
+    plan::reports::Limits,
+};
+use lemma_core::{ExecutionPlan, Input, Segment};
+use lemma_engine::{compile, compile_plan, Selection};
 
 pub struct Fixture {
     pub spec_name: &'static str,
@@ -8,68 +15,122 @@ pub struct Fixture {
     pub source: &'static str,
 }
 
-pub fn effective() -> DateTimeValue {
-    DateTimeValue {
-        year: 2026,
-        month: 1,
-        day: 1,
-        hour: 0,
-        minute: 0,
-        second: 0,
-        microsecond: 0,
-        timezone: None,
-        granularity: DateGranularity::Full,
-    }
-}
-
-fn shipping_inputs() -> IndexMap<String, EvaluateDataValue> {
-    IndexMap::from([
-        ("weight".into(), "3".into()),
-        ("destination".into(), "domestic".into()),
-        ("is_member".into(), "false".into()),
-    ])
-}
-
-fn pricing_inputs() -> IndexMap<String, EvaluateDataValue> {
-    IndexMap::from([
-        ("product_type".into(), "premium".into()),
-        ("quantity".into(), "25".into()),
-        ("unit_price".into(), "100".into()),
-        ("coupon_percent".into(), "5".into()),
-        ("loyalty_years".into(), "2".into()),
-        ("is_member".into(), "true".into()),
-        ("is_loyalty".into(), "true".into()),
-        ("is_tax_exempt".into(), "false".into()),
-    ])
-}
-
-fn order_pipeline_inputs() -> IndexMap<String, EvaluateDataValue> {
-    IndexMap::from([
-        ("customer_tier".into(), "gold".into()),
-        ("payment_method".into(), "credit".into()),
-        ("shipping_zone".into(), "national".into()),
-        ("quantity".into(), "12".into()),
-        ("unit_price".into(), "85".into()),
-        ("package_weight".into(), "3.5".into()),
-        ("delivery_distance".into(), "180".into()),
-        ("loyalty_points".into(), "6500".into()),
-        ("coupon_percent".into(), "10".into()),
-        ("is_fragile".into(), "true".into()),
-        ("is_express".into(), "true".into()),
-        ("is_hazardous".into(), "false".into()),
-        ("is_gift".into(), "false".into()),
-        ("is_first_time".into(), "false".into()),
-    ])
-}
-
 impl Fixture {
-    pub fn inputs(&self) -> IndexMap<String, EvaluateDataValue> {
-        match self.spec_name {
-            "bench_shipping" => shipping_inputs(),
-            "bench_pricing" => pricing_inputs(),
-            "bench_order_pipeline" => order_pipeline_inputs(),
-            other => panic!("BUG: no inputs for bench spec '{other}'"),
+    pub fn plan(&self, direct: bool) -> ExecutionPlan {
+        let limits = Limits {
+            steps: 5000,
+            rows: 5,
+        };
+        let selection = Selection {
+            repository: None,
+            name: self.spec_name,
+            instant: 63_902_822_400_000_000,
+        };
+        if direct {
+            return compile_plan(
+                self.lemma_path,
+                self.source,
+                selection,
+                limits,
+                &lemma_engine::ResourceLimits::default(),
+            )
+            .expect("benchmark must compile into a plan");
         }
+        compile(
+            self.lemma_path,
+            self.source,
+            selection,
+            limits,
+            &lemma_engine::ResourceLimits::default(),
+        )
+        .expect("benchmark must compile")
+        .load(limits)
+        .expect("benchmark must load")
+    }
+
+    pub fn terminal(&self, plan: &ExecutionPlan) -> usize {
+        let name = match self.spec_name {
+            "bench_shipping" | "bench_pricing" => "total",
+            "bench_order_pipeline" => "grand_total",
+            other => panic!("BUG: no terminal for {other}"),
+        };
+        let key = plan
+            .key(&[Segment::Member(name.into())])
+            .expect("benchmark rule");
+        let [Seg::Label(label)] = key.as_slice() else {
+            panic!("BUG: expected root member")
+        };
+        *label
+    }
+
+    pub fn evaluate<'a>(&self, plan: &'a ExecutionPlan, terminal: usize) -> lemma_core::Answer<'a> {
+        let mut input = Input::default();
+        let mut supply = |name: &str, value| {
+            input.supply(
+                plan.key(&[Segment::Member(name.into())])
+                    .expect("benchmark data"),
+                value,
+            )
+        };
+        match self.spec_name {
+            "bench_shipping" => {
+                supply("weight", ReqVal::Num(from_i64(3)));
+                supply(
+                    "destination",
+                    ReqVal::Text("domestic".chars().map(u32::from).collect()),
+                );
+                supply("is_member", ReqVal::Bool(false));
+            }
+            "bench_pricing" => {
+                supply(
+                    "product_type",
+                    ReqVal::Text("premium".chars().map(u32::from).collect()),
+                );
+                supply("quantity", ReqVal::Num(from_i64(25)));
+                supply("unit_price", ReqVal::Num(from_i64(100)));
+                supply("coupon_percent", ReqVal::Num(from_i64(5)));
+                supply("loyalty_years", ReqVal::Num(from_i64(2)));
+                supply("is_member", ReqVal::Bool(true));
+                supply("is_loyalty", ReqVal::Bool(true));
+                supply("is_tax_exempt", ReqVal::Bool(false));
+            }
+            "bench_order_pipeline" => {
+                supply(
+                    "customer_tier",
+                    ReqVal::Text("gold".chars().map(u32::from).collect()),
+                );
+                supply(
+                    "payment_method",
+                    ReqVal::Text("credit".chars().map(u32::from).collect()),
+                );
+                supply(
+                    "shipping_zone",
+                    ReqVal::Text("national".chars().map(u32::from).collect()),
+                );
+                supply("quantity", ReqVal::Num(from_i64(12)));
+                supply("unit_price", ReqVal::Num(from_i64(85)));
+                supply(
+                    "package_weight",
+                    ReqVal::Num(ratio(false, from_u128(7), from_u128(2))),
+                );
+                supply("delivery_distance", ReqVal::Num(from_i64(180)));
+                supply("loyalty_points", ReqVal::Num(from_i64(6500)));
+                supply("coupon_percent", ReqVal::Num(from_i64(10)));
+                supply("is_fragile", ReqVal::Bool(true));
+                supply("is_express", ReqVal::Bool(true));
+                supply("is_hazardous", ReqVal::Bool(false));
+                supply("is_gift", ReqVal::Bool(false));
+                supply("is_first_time", ReqVal::Bool(false));
+            }
+            other => panic!("BUG: no inputs for {other}"),
+        }
+        let answer = plan.evaluate(input).expect("benchmark request");
+        assert!(
+            matches!(answer.outcome(terminal), Some(Outcome::Val(_))),
+            "{} must produce a value",
+            self.spec_name
+        );
+        std::hint::black_box(answer)
     }
 }
 
@@ -91,8 +152,4 @@ pub fn fixtures() -> Vec<Fixture> {
             source: include_str!("../specs/order_pipeline.lemma"),
         },
     ]
-}
-
-pub fn source_path(label: &str) -> PathBuf {
-    PathBuf::from(label)
 }

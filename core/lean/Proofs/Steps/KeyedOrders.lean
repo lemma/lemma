@@ -5,7 +5,7 @@ public import Proofs.Steps.KeyedBasics
 public import Proofs.Steps.KeyedOverlap
 public import Proofs.Steps.HeapReads
 
-/-! The orders of the scalars of values (`core/src/eval/orders.rs`): `sc_of`, `sc_cmp`,
+/-! The orders of the scalars of values (`core/ir/src/eval/orders.rs`): `sc_of`, `sc_cmp`,
 `compare_texts`. -/
 
 @[expose] public section

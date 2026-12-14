@@ -3,7 +3,7 @@ public import Proofs.Reasons.TypingNoTypeName
 public import Proofs.Reasons.TypingWalk
 public import Proofs.Reasons.TypingSizeBools
 
-/-! `no_type_paths` of `core/src/plan/typing_reasons.rs` against the walk of `Typed.NoTypeAt`
+/-! `no_type_paths` of `core/ir/src/plan/typing_reasons.rs` against the walk of `Typed.NoTypeAt`
 (`NoTypeSpec`). -/
 
 @[expose] public section

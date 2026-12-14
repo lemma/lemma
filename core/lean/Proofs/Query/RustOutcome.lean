@@ -3,7 +3,7 @@ public import Proofs.Query.RustRecord
 public import Proofs.Steps.PureOutcomes
 import all Aeneas.Data.List.List
 
-/-! Part C1 of goal 5, the closed set of one outcome in `core/src/eval/query/table.rs`: `is_rigid`
+/-! Part C1 of goal 5, the closed set of one outcome in `core/ir/src/eval/query/table.rs`: `is_rigid`
 decides `Value.Rigid` of the value of a cell (`is_rigid_spec`), `has_present` decides
 `Outcome.HasPresent` of a violation (`has_present_spec`), `Rep::of_outcome` is `ARep.ofOutcome`
 (`rep_of_outcome_spec`) and `Rep::add` the join with it (`rep_add_spec`). All return `ok` on a

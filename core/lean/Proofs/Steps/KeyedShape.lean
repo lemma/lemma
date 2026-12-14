@@ -2,9 +2,9 @@ module
 public import Proofs.Steps.KeyedParts
 public import Proofs.Steps.ListsBMerge
 
-/-! What a part of a key is for its conflicts (`shape_of` of `core/src/eval/keyed.rs`): a value with
+/-! What a part of a key is for its conflicts (`shape_of` of `core/ir/src/eval/keyed.rs`): a value with
 a scalar, a range that contains scalars, or a part that matches no scalar; the kinds of scalars
-(`sc_kind` of `core/src/eval/orders.rs`); and a key with a range only at its last place
+(`sc_kind` of `core/ir/src/eval/orders.rs`); and a key with a range only at its last place
 (`check_range_last`). -/
 
 @[expose] public section

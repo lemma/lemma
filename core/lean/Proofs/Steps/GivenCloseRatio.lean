@@ -3,7 +3,7 @@ public import Proofs.Steps.GivenSpecs
 public import Proofs.Math.Rationals
 public import Proofs.Steps.PureHas
 
-/-! Package R6: `ratio_unit_size` (`core/src/eval/request.rs`) gives the size of the unit of a
+/-! Package R6: `ratio_unit_size` (`core/ir/src/eval/request.rs`) gives the size of the unit of a
 ratio, from the one and the hundred or the thousand that are small natural numbers. -/
 
 @[expose] public section

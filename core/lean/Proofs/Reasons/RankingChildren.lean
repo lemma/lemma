@@ -2,7 +2,7 @@ module
 public import Proofs.Reasons.RankingKidInv
 public import Proofs.Reasons.RankingLeast
 
-/-! `children` of `core/src/plan/ranking_reasons.rs`: the nodes of the walk below a node are the
+/-! `children` of `core/ir/src/plan/ranking_reasons.rs`: the nodes of the walk below a node are the
 children of its position (`rkKids`). -/
 
 @[expose] public section

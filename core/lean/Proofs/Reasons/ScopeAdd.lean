@@ -2,7 +2,7 @@ module
 public import Proofs.Reasons.ScopeLeaf
 public import Proofs.Plan.OccParts
 
-/-! `same_path`, `same_reason`, `present` and `add` of `core/src/plan/scope_reasons.rs`: a reason is
+/-! `same_path`, `same_reason`, `present` and `add` of `core/ir/src/plan/scope_reasons.rs`: a reason is
 reported once, unless the reports of the spot that were made before have it. -/
 
 @[expose] public section

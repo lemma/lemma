@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomLedgerOrdinary
 
 /-! Route B, layer 6 (rd-run-20): **the branch of the global reads of `Machine::visit` in the
-ledger** (`visit_global_specL`). `World::global_reads` (core/src/eval/query/machine.rs, `visit`) is
+ledger** (`visit_global_specL`). `World::global_reads` (core/ir/src/eval/query/machine.rs, `visit`) is
 taken in the ledger by the named premise `GlobLedger`: from a world of the run, a step of the world
 of the run with the `Globals` that `global_reads_spec` gives, the keys that `globals` interns from
 them objects of the universe (`RootsCover`, `EdgesCover`). Then `globals_specL`. -/

@@ -3,7 +3,7 @@ public import Proofs.Steps.KeyedOut
 public import Proofs.Steps.GivenSpecs
 public import Proofs.Steps.KeyedIndex
 
-/-! `lookup_out` of `core/src/eval/keyed.rs` against `lookupOut`: the row is found through the
+/-! `lookup_out` of `core/ir/src/eval/keyed.rs` against `lookupOut`: the row is found through the
 index of the table (`KdIdx`), which the heap keeps for every table cell (`LookupsAgree`). -/
 
 @[expose] public section

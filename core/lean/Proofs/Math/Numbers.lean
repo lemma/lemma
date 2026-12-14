@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.Rationals
 
-/-! The checks of a representation (`core/src/math/rationals.rs`, `naturals.rs`): `is_exact` holds
+/-! The checks of a representation (`core/ir/src/math/rationals.rs`, `naturals.rs`): `is_exact` holds
 exactly of an operand, a number in lowest terms, with limbs without a zero at the end, within the
 limit of exact arithmetic. -/
 

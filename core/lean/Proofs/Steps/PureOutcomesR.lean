@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.PureOutcomes
 public import Proofs.Steps.KeyedRaiseAllR
 
-/-! Package K2: `strict` of `core/src/eval/outcomes.rs` for a heap that is not known to have the
+/-! Package K2: `strict` of `core/ir/src/eval/outcomes.rs` for a heap that is not known to have the
 room of `HeapRoom` (`PureEnvR`): it needs room for the cell of the violation that it may intern, and
 adds at most that one. -/
 

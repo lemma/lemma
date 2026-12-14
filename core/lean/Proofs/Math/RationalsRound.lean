@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.RationalsArith
 
-/-! Rational numbers (`core/src/math/rationals.rs`): rounding to a multiple of a step (`round`,
+/-! Rational numbers (`core/ir/src/math/rationals.rs`): rounding to a multiple of a step (`round`,
 `floor`, `ceiling`) and the floor (`floor_integer`), of numbers in the small form on machine numbers
 below `2^256`, and otherwise on parts. -/
 

@@ -2,7 +2,7 @@ module
 public import Proofs.Reasons.RankingFrom
 public import Proofs.Reasons.RankingKids
 
-/-! The items of the walk of `rank_paths` (`core/src/plan/ranking_reasons.rs`): the copy of a path, and
+/-! The items of the walk of `rank_paths` (`core/ir/src/plan/ranking_reasons.rs`): the copy of a path, and
 the node of the walk that stands for a position `RPos`. -/
 
 @[expose] public section

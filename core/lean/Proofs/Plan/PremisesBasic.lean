@@ -1,7 +1,7 @@
 module
 public import Specification.Link.Plan
 
-/-! The helpers that the premises (`core/src/plan/premises.rs`) call: `contains`, `find_member`,
+/-! The helpers that the premises (`core/ir/src/plan/premises.rs`) call: `contains`, `find_member`,
 `member_ann` and `size_ann`, and how a program and its annotations are read through `ProgramRep`
 and `AnnRep`. -/
 

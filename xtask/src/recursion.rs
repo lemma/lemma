@@ -11,12 +11,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const SCAN_ROOTS: &[&str] = &[
-    "engine/src",
-    "engine/lsp/src",
+    "engine-old/src",
+    "engine-old/lsp/src",
     "cli/src",
-    "engine/packages/hex/native/lemma_hex/src",
+    "engine-old/packages/hex/native/lemma_hex/src",
     "openapi/src",
-    "core/src",
+    "core/ir/src",
+    "core/runtime/src",
 ];
 
 pub fn run(workspace: &Path) -> Result<(), String> {
@@ -136,7 +137,11 @@ fn scan_file(path: &Path, source: &str, defs: &mut Vec<FnDef>, hidden_dispatch: 
     let blocks = owner_blocks(&lines, &skipped);
 
     for (i, line) in lines.iter().enumerate() {
-        if !skipped[i] && (line.contains("dyn Fn") || line.contains("fn(")) {
+        let function_pointer = line.match_indices("fn").any(|(start, keyword)| {
+            !line[..start].ends_with(is_ident_char)
+                && line[start + keyword.len()..].trim_start().starts_with('(')
+        });
+        if !skipped[i] && (line.contains("dyn Fn") || function_pointer) {
             hidden_dispatch.push(format!("{}:{}", path.display(), i + 1));
         }
     }
@@ -834,7 +839,15 @@ mod tests {
     }
 
     #[test]
+    fn iterator_constructor_is_not_a_function_pointer() {
+        gate("fn rows() -> impl Iterator<Item = u32> { std::iter::from_fn(move || Some(1)) }")
+            .expect("from_fn is an identifier");
+    }
+
+    #[test]
     fn dyn_fn_and_fn_pointers_are_rejected() {
+        gate("fn apply(f: fn (u32) -> u32) -> u32 { f(1) }")
+            .expect_err("whitespace after fn must still detect a pointer");
         let err = gate("fn apply(f: &dyn Fn(u32) -> u32) -> u32 { f(1) }\n")
             .expect_err("dyn Fn must fail");
         assert!(err.contains("dyn Fn are not allowed"), "{err}");

@@ -3,8 +3,8 @@ public import Proofs.Plan.MeasuresWideSpec
 public import Specification.Link.Static
 public import Specification.Ir.Representable
 
-/-! Package PM-C: the small functions that `dim_wide` calls (`core/src/plan/measures.rs`,
-`core/src/plan/types.rs`): the factors of a measure, `position`, `contains`, `single`. -/
+/-! Package PM-C: the small functions that `dim_wide` calls (`core/ir/src/plan/measures.rs`,
+`core/ir/src/plan/types.rs`): the factors of a measure, `position`, `contains`, `single`. -/
 
 @[expose] public section
 

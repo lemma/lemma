@@ -5,7 +5,7 @@ public import Proofs.Bytes.TableSlots
 
 /-! The slots of the key tables that `Prepared::new` builds by a loop that inserts a key of each
 item (`insBody` of `Proofs.Table.Loops`): `member_table`, `member_ann_table`, `unit_rank_table`
-(`core/src/eval/context.rs`). Every state of such a loop keeps the slots of the table at most
+(`core/ir/src/eval/context.rs`). Every state of such a loop keeps the slots of the table at most
 `max 16 (4 * entries)` (`Inserted.slots_le` of each insert), and the entries at most those before
 and one per item read; so the slots fit in bytes when the entries do. -/
 

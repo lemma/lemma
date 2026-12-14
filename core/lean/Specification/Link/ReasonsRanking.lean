@@ -1,7 +1,7 @@
 module
 public import Specification.Link.Plan
 
-/-! The reasons of the kind ranking (`core/src/plan/ranking_reasons.rs`, `plan::reasons::ranking_reasons`):
+/-! The reasons of the kind ranking (`core/ir/src/plan/ranking_reasons.rs`, `plan::reasons::ranking_reasons`):
 at a spot, the reports of `Reports P A L` of the kind `ranking` (`Spot.Fails`, `Spot.Secondary`,
 `Ranked.FailsAt`, `Ranked.SecondaryAt`), appended to the reports found so far. -/
 

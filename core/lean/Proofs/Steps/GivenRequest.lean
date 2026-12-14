@@ -1,7 +1,7 @@
 module
 public import Specification.Link.Steps
 
-/-! The lookup of a key in the request (`core/src/eval/request.rs`) against `RequestRep` (package
+/-! The lookup of a key in the request (`core/ir/src/eval/request.rs`) against `RequestRep` (package
 S2). -/
 
 @[expose] public section

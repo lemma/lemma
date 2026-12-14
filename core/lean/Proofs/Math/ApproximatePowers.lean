@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.ApproximateSeries
 
-/-! The series of odd powers of `core/src/math/enclosures.rs`: arctangents and logarithms. -/
+/-! The series of odd powers of `core/ir/src/math/enclosures.rs`: arctangents and logarithms. -/
 
 @[expose] public section
 

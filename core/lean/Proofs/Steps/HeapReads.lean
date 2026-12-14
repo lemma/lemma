@@ -1,7 +1,7 @@
 module
 public import Specification.Link.Steps
 
-/-! The readers of the arrays of the heap (`core/src/eval/heap.rs`): `range_of` gives the elements
+/-! The readers of the arrays of the heap (`core/ir/src/eval/heap.rs`): `range_of` gives the elements
 of a range (`spanOf`), and `Heap::rational` gives the representation of a number of a cell
 (`NumberRep`). -/
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.StepKeyedElement
 
-/-! Package K2: `item_outcomes` of `core/src/eval/steps_lists.rs`: the outcomes that `unique` and
+/-! Package K2: `item_outcomes` of `core/ir/src/eval/steps_lists.rs`: the outcomes that `unique` and
 `index` read, from the items of the elements. The value of the instance of a row of a table is made
 there: a cell for each distinct instance of a row that the heap does not have. -/
 

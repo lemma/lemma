@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.ScopeLookup
 
-/-! The loops of `core/src/plan/scope.rs` that check the labels of an application, the members it
+/-! The loops of `core/ir/src/plan/scope.rs` that check the labels of an application, the members it
 binds, the definitions of a projection and the sizes of the units of a factor. -/
 
 @[expose] public section

@@ -3,7 +3,7 @@ public import Proofs.Reasons.TypingMemberSpot
 public import Proofs.Steps.SimpleSame
 public import Proofs.Reasons.ScopeCount
 
-/-! `add_path` of `core/src/plan/typing_reasons.rs`: a report `SizeNoType` of a path, once, with the
+/-! `add_path` of `core/ir/src/plan/typing_reasons.rs`: a report `SizeNoType` of a path, once, with the
 or of the flags. -/
 
 @[expose] public section

@@ -1,12 +1,12 @@
 module
 public import Aeneas
-public import Generated.LemmaCore
+public import Generated.LemmaIr
 public import Mathlib.Data.Nat.Size
 public import Mathlib.Data.Rat.Lemmas
 public import Specification.Ir.Primitives
 public import Specification.Ir.Representable
 
-/-! The numbers of the Rust (`core/src/math`) as the numbers of the specification.
+/-! The numbers of the Rust (`core/ir/src/math`) as the numbers of the specification.
 
 A `Natural` is limbs, least first, in base `2^32`. A `Rational` is in the small form, a numerator
 and a denominator of type `i128`, when its numerator and its denominator in lowest terms are below
@@ -18,9 +18,9 @@ their end, in the small form exactly when it fits it, and within the limit of ex
 representation of a number is then the only one (`Proofs.Math.LinkExact`).
 
 `δRust` is the working precision that the Rust decides: the approximate functions of
-`core/src/math/approximate.rs` do not return `NotDecided`.
+`core/ir/src/math/approximate.rs` do not return `NotDecided`.
 
-These definitions are kept in the namespace `Lemma.Proofs`, where the proofs of `core/src/math`
+These definitions are kept in the namespace `Lemma.Proofs`, where the proofs of `core/ir/src/math`
 (`Proofs/Math`) had them, so that those proofs keep their names. -/
 
 @[expose] public section

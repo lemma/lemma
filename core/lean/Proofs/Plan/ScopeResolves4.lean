@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.ScopeFit
 public import Proofs.Plan.RankingKeyed
 
-/-! `resolves` of `core/src/plan/scope.rs`: the queue of expressions with their scopes. -/
+/-! `resolves` of `core/ir/src/plan/scope.rs`: the queue of expressions with their scopes. -/
 
 @[expose] public section
 

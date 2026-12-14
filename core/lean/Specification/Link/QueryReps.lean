@@ -3,7 +3,7 @@ public import Specification.Link.Heap
 public import Specification.Ir.QueryAbs
 public import Specification.Link.Query
 
-/-! The data of the query of the Rust (`core/src/eval/query/table.rs`, `machine.rs`) as the Lean
+/-! The data of the query of the Rust (`core/ir/src/eval/query/table.rs`, `machine.rs`) as the Lean
 models of `QueryAbs.lean` (design q5, proof plan 1.3). The nodes are those of the table of the
 program of the context, `ctx.program.exprs.nodes.val`. -/
 

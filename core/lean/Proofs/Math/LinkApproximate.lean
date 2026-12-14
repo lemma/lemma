@@ -2,7 +2,7 @@ module
 public import Proofs.Math.LinkExact
 public import Proofs.Math.ApproximatePower
 
-/-! The link of the approximate functions of `core/src/math/approximate.rs` to `approximate` of
+/-! The link of the approximate functions of `core/ir/src/math/approximate.rs` to `approximate` of
 `Specification.Ir.Primitives`.
 
 The Rust decides, of each function and operands, whether the working precision tells the nearest

@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.SimpleSyntax
 public import Proofs.Plan.SameRational
 
-/-! Package S1: equality of the cells of the heap (`core/src/eval/heap.rs`). -/
+/-! Package S1: equality of the cells of the heap (`core/ir/src/eval/heap.rs`). -/
 
 @[expose] public section
 

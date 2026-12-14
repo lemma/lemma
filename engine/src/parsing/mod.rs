@@ -7,8 +7,10 @@ pub mod lexer;
 pub mod parser;
 pub mod source;
 
+pub use crate::literals::Value as ParsedValue;
 pub use ast::*;
 pub use parser::{parse_repository_qualifier_str, ParseResult};
+pub use source::Source;
 
 pub fn parse(
     content: &str,
@@ -29,9 +31,9 @@ mod tests {
         ExpressionKind, LemmaSpec, MathematicalComputation, RangeBound, Reference, RoundingMode,
         TypeConstraintCommand, UnitArg, UnitFactor,
     };
+    use crate::error::Error;
     use crate::formatting::format_parse_result;
     use crate::parsing::arena::ExprRef;
-    use crate::Error;
     use crate::ResourceLimits;
 
     /// `first op operand` for a one-step arithmetic chain.
@@ -1136,7 +1138,7 @@ rule valid: now in start...start + length"#,
         };
         let value = root.child(*value);
         assert!(
-            matches!(value.kind(), ExpressionKind::Now),
+            matches!(value.kind(), ExpressionKind::Reference(reference) if *reference == Reference::local("now".into())),
             "expected now as containment value, got {:?}",
             value.kind()
         );

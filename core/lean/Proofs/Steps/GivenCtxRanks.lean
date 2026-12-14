@@ -3,7 +3,7 @@ public import Specification.Link.Steps
 public import Proofs.Steps.GivenSpecs
 public import Proofs.Steps.GivenContext
 
-/-! The tables and the ranks of `core/src/eval/context.rs` (`size_row`, `unit_rank`,
+/-! The tables and the ranks of `core/ir/src/eval/context.rs` (`size_row`, `unit_rank`,
 `member_rank`) against `Definition.size` and the annotations of the evidence (package F2-A). -/
 
 @[expose] public section

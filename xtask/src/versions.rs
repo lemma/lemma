@@ -12,13 +12,13 @@ mod tracked {
         "cli/Cargo.toml",
         "xtask/Cargo.toml",
         "openapi/Cargo.toml",
-        "engine/lsp/Cargo.toml",
-        "engine/packages/hex/native/lemma_hex/Cargo.toml",
+        "engine-old/lsp/Cargo.toml",
+        "engine-old/packages/hex/native/lemma_hex/Cargo.toml",
     ];
 
-    pub const HEX_MIX: &str = "engine/packages/hex/mix.exs";
-    pub const ENGINE_README: &str = "engine/README.md";
-    pub const VSCODE_PACKAGE_JSON: &str = "engine/lsp/editors/vscode/package.json";
+    pub const HEX_MIX: &str = "engine-old/packages/hex/mix.exs";
+    pub const ENGINE_README: &str = "engine-old/README.md";
+    pub const VSCODE_PACKAGE_JSON: &str = "engine-old/lsp/editors/vscode/package.json";
 }
 
 /// Exact wasm-pack version required by precommit. Keep `flake.nix` (nixpkgs `wasm-pack`) in sync.

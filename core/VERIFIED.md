@@ -1,12 +1,14 @@
 # What is proven of the core
 
-The Lemma IR is implemented once, in Rust (`core/src`, crate `lemma-core`). `core/lean` has three libraries:
+The Lemma IR is implemented once, in Rust (`core/ir/src`, crate `lemma-ir`). The [public runtime](runtime/README.md) calls this implementation. Artifact decoding, input mapping and result presentation in `core/runtime` are outside the current translation. The [roadmap](ROADMAP.md#runtime-verification) defines their verification scope.
+
+`core/lean` has three libraries:
 
 - `Generated`: the Lean that Charon and Aeneas make from that Rust. The verified gate regenerates it from source. It stays out of version control.
 - `Specification`: the IR as definitions (`Specification/Ir`), and what must hold of the Rust functions (`Specification/Link`). It includes the proof that the refinements imply the public contract and imports nothing from `Proofs`.
 - `Proofs`: theorems.
 
-`cargo run -p xtask -- verified` translates and builds all three. It fails on a `sorry`, on a warning outside `Generated`, on anything of the translation that is an axiom or opaque, and on any axiom other than Lean's own `propext`, `Classical.choice` and `Quot.sound` of a theorem that `Proofs/Axioms.lean` prints: the final theorem and every theorem that `Proofs/Theorems.lean` lists. Nothing of `core/src` is excluded from the translation.
+`cargo run -p xtask -- verified` translates and builds all three. It fails on a `sorry`, on a warning outside `Generated`, on anything of the translation that is an axiom or opaque, and on any axiom other than Lean's own `propext`, `Classical.choice` and `Quot.sound` of a theorem that `Proofs/Axioms.lean` prints: the final theorem and every theorem that `Proofs/Theorems.lean` lists. Nothing of `core/ir/src` is excluded from the translation.
 
 For optional kernel replay with Lean 4.36.0, run each leaf module in its own process from `core/lean` inside the development shell, for instance `lake env leanchecker -v Proofs.QueryGraphsPlan`. Avoid module prefixes that select several files. In a combined replay the checker can retain a cached module name after freeing its imported memory and crash during the next lookup. This is separate from the verified gate.
 
@@ -37,16 +39,16 @@ The assembly in [Link/Answering.lean](lean/Specification/Link/Answering.lean) us
 | `SweepInTotal` | every swept place occurs in the total answer | `Proofs/SweepInTotal.lean` |
 | `StepRefines` | the rule `step` of every place refines `Step`, for the 22 families of expressions | `Proofs/Steps`, `Proofs/Apply`, `Proofs/F1`, assembled in `Proofs/Theorems.lean` |
 | `EncodeExists` | every representable program and request has a Rust encoding | `Proofs/Encode` |
-| `Faithful δRust` | the exact and approximate arithmetic of `core/src/math` is `Primitives.lean` at the precision of the Rust | `Proofs/Math` |
+| `Faithful δRust` | the exact and approximate arithmetic of `core/ir/src/math` is `Primitives.lean` at the precision of the Rust | `Proofs/Math` |
 | `Determinism` | two answers agree on every place they share | `Proofs/Determinism.lean` |
 
 `Specification/Link` states the refinement: a Rust datum stands for a Lean datum (`Rep` relations, `Static.lean`, `Heap.lean`); a function returns `ok` (it ends and does not panic) and what it returns stands for what the law says. `Steps.lean` states, for each family, that the rule is sound and complete against the place it reads, and how many cells of the heap it adds; the machine sums those over an answer and shows that the heap stays below `usize`.
 
 ## Reading a stored number
 
-Call [`rationals::parts(&value)`](src/math/rationals.rs) to obtain the reduced fraction. `is_negative()` gives the sign. `numerator()` and `denominator()` borrow the unsigned magnitudes. Each magnitude stores base-2³² limbs with the least significant limb first. Zero has an empty numerator, a positive denominator of one and no negative sign.
+Call [`rationals::parts(&value)`](ir/src/math/rationals.rs) to obtain the reduced fraction. `is_negative()` gives the sign. `numerator()` and `denominator()` borrow the unsigned magnitudes. Each magnitude stores base-2³² limbs with the least significant limb first. Zero has an empty numerator, a positive denominator of one and no negative sign.
 
-The [accessor proofs](lean/Proofs/Math/RationalAccess.lean) show that the signed quotient equals the stored value and that rebuilding a valid operand returns the same Rust representation. For an exact third, the caller gets 1 and 3. For an approximation, the caller gets the fraction chosen by the operation, without further rounding. The [external Rust tests](tests/rational_access.rs) cover both representations.
+The [accessor proofs](lean/Proofs/Math/RationalAccess.lean) show that the signed quotient equals the stored value and that rebuilding a valid operand returns the same Rust representation. For an exact third, the caller gets 1 and 3. For an approximation, the caller gets the fraction chosen by the operation, without further rounding. The [external Rust tests](ir/tests/rational_access.rs) cover both representations.
 
 ## Dependency guarantees
 
@@ -152,7 +154,7 @@ What a rule reads is in `Step`: an answer is a sequence of places each with the 
 
 | Directory | Proves |
 |---|---|
-| `Proofs/Math` | the link of `core/src/math`: exact rationals and the approximate functions equal `Primitives.lean` |
+| `Proofs/Math` | the link of `core/ir/src/math`: exact rationals and the approximate functions equal `Primitives.lean` |
 | `Proofs/Primitives` | `primitives::apply` is `Op.apply` |
 | `Proofs/Heap`, `Proofs/Encode` | the heap and the tables are well formed and hash-consed; `Ctx::new`, `intake` and the encoding of programs and requests |
 | `Proofs/Plan` | `plan`: scope, typing (principal types), measures, ranking, lengths, bound, sizes and the reports |

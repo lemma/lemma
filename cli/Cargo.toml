@@ -1,4 +1,5 @@
 [package]
+workspace = "../engine-old"
 name = "lemma"
 version.workspace = true
 edition.workspace = true
@@ -16,8 +17,8 @@ name = "lemma"
 path = "src/main.rs"
 
 [dependencies]
-lemma = { package = "lemma-engine", version = "=0.11.4", path = "../engine" }
-lemma-lsp = { version = "=0.11.4", path = "../engine/lsp" }
+lemma = { package = "engine-old", version = "=0.11.4", path = "../engine-old" }
+lemma-lsp = { version = "=0.11.4", path = "../engine-old/lsp" }
 lemma-openapi = { version = "=0.11.4", path = "../openapi" }
 indexmap = { version = "2.0", features = ["serde"] }
 clap = { version = "4.0", features = ["derive"] }

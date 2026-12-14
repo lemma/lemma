@@ -101,25 +101,25 @@ pub use crate::literals::{BooleanValue, DateTimeValue, TimeValue, TimezoneValue,
 #[serde(rename_all = "snake_case")]
 pub enum EffectiveDate {
     Origin,
-    DateTimeValue(crate::DateTimeValue),
+    DateTimeValue(DateTimeValue),
 }
 
 impl EffectiveDate {
-    pub fn as_ref(&self) -> Option<&crate::DateTimeValue> {
+    pub fn as_ref(&self) -> Option<&DateTimeValue> {
         match self {
             EffectiveDate::Origin => None,
             EffectiveDate::DateTimeValue(dt) => Some(dt),
         }
     }
 
-    pub fn from_option(opt: Option<crate::DateTimeValue>) -> Self {
+    pub fn from_option(opt: Option<DateTimeValue>) -> Self {
         match opt {
             None => EffectiveDate::Origin,
             Some(dt) => EffectiveDate::DateTimeValue(dt),
         }
     }
 
-    pub fn to_option(&self) -> Option<crate::DateTimeValue> {
+    pub fn to_option(&self) -> Option<DateTimeValue> {
         match self {
             EffectiveDate::Origin => None,
             EffectiveDate::DateTimeValue(dt) => Some(dt.clone()),
@@ -165,7 +165,7 @@ impl fmt::Display for EffectiveDate {
 /// share the same `dependency` value — the engine rejects mismatches at load time.
 ///
 /// The parser fills [`LemmaRepository`] for each `repo` section before grouping specs in
-/// [`ParseResult`]; loaders set `dependency` when inserting dependency bundles.
+/// [`crate::parsing::ParseResult`].
 #[derive(Debug, Clone)]
 pub struct LemmaRepository {
     /// Repository name, including `@` when present. `None` for the default unnamed repository.
@@ -264,10 +264,7 @@ impl fmt::Display for RepositoryQualifier {
 
 /// A Lemma spec containing data and rules.
 ///
-/// Owning repository is carried by [`crate::engine::Context`], not fields here.
-/// Context identity is `(repository, name, EffectiveDate)` or `std::ptr::eq` on a
-/// Context-owned row — not [`PartialEq`]. [`PartialEq`] is full AST equality
-/// (including statement [`Source`] spans) for [`crate::Engine::update`] skip only.
+/// Repository identity is supplied by the containing document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LemmaSpec {
     pub name: String,
@@ -449,8 +446,6 @@ pub enum ExpressionKind {
     ImplicitRowValue,
     /// Unresolved reference (identifier or dot path). Resolved during planning to DataPath or RulePath.
     Reference(Reference),
-    /// The `now` keyword — resolves to the evaluation datetime (= effective).
-    Now,
     /// Date-relative sugar: `<date_expr> in past` / `<date_expr> in future`
     /// Fields: (kind, date_expression)
     DateRelative(DateRelativeKind, ExprId),
@@ -511,7 +506,6 @@ impl ExprKind for ExpressionKind {
             ExpressionKind::Literal(_)
             | ExpressionKind::ImplicitRowValue
             | ExpressionKind::Reference(_)
-            | ExpressionKind::Now
             | ExpressionKind::Veto(_)
             | ExpressionKind::ListType { .. } => {}
             ExpressionKind::DateRelative(_, inner)
@@ -555,7 +549,6 @@ impl ExprKind for ExpressionKind {
             ExpressionKind::Literal(_)
             | ExpressionKind::ImplicitRowValue
             | ExpressionKind::Reference(_)
-            | ExpressionKind::Now
             | ExpressionKind::Veto(_)
             | ExpressionKind::ListType { .. } => Vec::new(),
             ExpressionKind::DateRelative(_, inner)
@@ -1136,7 +1129,7 @@ impl fmt::Display for UnitArg {
 /// a `Ratio` literal is never a bare `Number`, etc.).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandArg {
-    /// A typed literal value parsed by [`crate::parsing::parser::Parser::parse_literal_value`].
+    /// A typed literal supplied to the command.
     Literal(crate::literals::Value),
     /// An identifier used as a name (unit name, option keyword, etc.).
     Label(String),
@@ -1572,7 +1565,6 @@ fn value_starts_with_sign(value: &crate::literals::Value) -> bool {
 pub(crate) enum AstAtom<'a> {
     Literal(&'a crate::literals::Value),
     Reference(&'a Reference),
-    Now,
     Veto(&'a VetoExpression),
     ListType(&'a ParentType),
 }
@@ -1582,7 +1574,6 @@ impl fmt::Display for AstAtom<'_> {
         match self {
             AstAtom::Literal(value) => write!(f, "{}", AsLemmaSource(*value)),
             AstAtom::Reference(reference) => write!(f, "{reference}"),
-            AstAtom::Now => write!(f, "now"),
             AstAtom::Veto(veto) => write!(f, "{veto}"),
             AstAtom::ListType(element) => write!(f, "{element}"),
         }
@@ -1613,7 +1604,6 @@ impl<'a> SyntaxNode<'a> for ExprRef<'a, ExpressionKind> {
             },
             ExpressionKind::ImplicitRowValue => SyntaxView::ImplicitRowValue,
             ExpressionKind::Reference(reference) => atom(AstAtom::Reference(reference)),
-            ExpressionKind::Now => atom(AstAtom::Now),
             ExpressionKind::Veto(veto) => atom(AstAtom::Veto(veto)),
             ExpressionKind::ListType { element } => atom(AstAtom::ListType(element)),
             ExpressionKind::DateRelative(kind, date) => {
@@ -2229,8 +2219,7 @@ fn canonicalize_expression_kind(kind: &mut ExpressionKind) {
         ExpressionKind::ListType { element } => canonicalize_parent_type(element),
         ExpressionKind::Member { path, .. } => canonicalize_reference(path),
         ExpressionKind::ListCommand { command, .. } => canonicalize_list_command(command),
-        ExpressionKind::Now
-        | ExpressionKind::ImplicitRowValue
+        ExpressionKind::ImplicitRowValue
         | ExpressionKind::DateRelative(..)
         | ExpressionKind::DateCalendar(..)
         | ExpressionKind::RangeLiteral(..)

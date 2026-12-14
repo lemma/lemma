@@ -11,7 +11,7 @@ use crate::parsing::ast::{
     LemmaRule, LemmaSpec, ListCommand, ListWithRows, TypeConstraintCommand,
 };
 use crate::parsing::{parse, ParseResult};
-use crate::{Error, ResourceLimits};
+use crate::{error::Error, ResourceLimits};
 use expression::{display_broken, display_filled, Syntax};
 
 /// Soft line length limit for prose (`unless`, expression soft-breaks, comma-value lists).
@@ -944,6 +944,21 @@ mod tests {
             timezone: None,
         });
         assert_eq!(fmt_value(&v), "14:30:45");
+    }
+
+    #[test]
+    fn selector_offsets_survive_formatting() {
+        for selector in [
+            "2027+02:00",
+            "2027-03-02:00",
+            "2027-03-01+02:00",
+            "2026-W34+02:00",
+        ] {
+            let input = format!("spec tariff {selector}\n");
+            let formatted =
+                format_source(&input, crate::parsing::source::SourceType::Volatile).unwrap();
+            assert_eq!(formatted.trim_end(), input.trim_end());
+        }
     }
 
     #[test]

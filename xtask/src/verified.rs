@@ -1,6 +1,6 @@
 //! **`verified`:** the gate of the verified core.
 //!
-//! Charon extracts `core` (crate `lemma-core`) to LLBC under `target/verified`, Aeneas
+//! Charon extracts `core/ir` (crate `lemma-ir`) to LLBC under `target/verified`, Aeneas
 //! translates the LLBC to Lean in `core/lean/Generated`, and Lake builds the
 //! specification and the proofs in `core/lean`. The gate fails when Charon or Aeneas reports an
 //! error or an unsupported item, when the translation contains `sorry` or an axiom, when
@@ -16,12 +16,12 @@ use std::process::Command;
 
 const LEAN_REL: &str = "core/lean";
 const GENERATED_DIR: &str = "Generated";
-/// The file Aeneas writes for crate `lemma_core`; any other file means unsupported items
+const CORE_REL: &str = "core/ir";
+const CORE_LLBC_REL: &str = "target/verified/lemma_ir.llbc";
+const CORE_DEST_REL: &str = "target/verified/ir";
+/// The file Aeneas writes for crate `lemma_ir`; any other file means unsupported items
 /// (Aeneas writes templates for external definitions it cannot translate).
-const CORE_REL: &str = "core";
-const CORE_LLBC_REL: &str = "target/verified/lemma_core.llbc";
-const CORE_DEST_REL: &str = "target/verified/core";
-const CORE_FILE: &str = "LemmaCore.lean";
+const CORE_FILE: &str = "LemmaIr.lean";
 const CORE_NAMESPACE: &str = "Lemma";
 const STANDARD_AXIOMS: &[&str] = &["propext", "Classical.choice", "Quot.sound"];
 
@@ -53,7 +53,7 @@ pub fn run(workspace: &Path) -> Result<(), String> {
     check_lean_output(&output)
 }
 
-/// Translates the whole crate `core` to Lean and fails on anything it cannot translate.
+/// Translates the whole crate `core/ir` to Lean and fails on anything it cannot translate.
 pub fn run_translate(workspace: &Path) -> Result<(), String> {
     let llbc = extract(workspace, CORE_REL, CORE_LLBC_REL)?;
     translate_llbc(
@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn generated_warnings_pass_and_others_fail() {
-        let generated = format!("warning: Generated/LemmaCore.lean:5:0: unused\n{AXIOMS_OK}");
+        let generated = format!("warning: Generated/LemmaIr.lean:5:0: unused\n{AXIOMS_OK}");
         assert_eq!(check_lean_output(&generated), Ok(()));
         let ours = format!("warning: Proofs/Analysis.lean:5:0: unused\n{AXIOMS_OK}");
         assert!(check_lean_output(&ours)

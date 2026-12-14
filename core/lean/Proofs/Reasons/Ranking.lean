@@ -4,7 +4,7 @@ public import Proofs.Reasons.Scope
 public import Specification.Link.ReasonsRanking
 public import Proofs.Plan.ReportsAnnAll
 
-/-! `Decide.reasonsRanking`: `ranking_reasons` of `core/src/plan/reasons.rs` gives exactly the reports of
+/-! `Decide.reasonsRanking`: `ranking_reasons` of `core/ir/src/plan/reasons.rs` gives exactly the reports of
 the kind ranking that `Reports` holds at the spot. -/
 
 @[expose] public section

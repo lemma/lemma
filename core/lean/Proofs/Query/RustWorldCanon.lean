@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldDemand
 
-/-! Part C9a of goal 5, continued: `World::canonicalize` of `core/src/eval/query/world.rs` against
+/-! Part C9a of goal 5, continued: `World::canonicalize` of `core/ir/src/eval/query/world.rs` against
 the loop of the model (`Loop`, `Done` of `Proofs/QueryDemandRunLoop.lean`).
 
 The loop of the Rust is at a state `(start, cur, swaps)` of the loop of the model from the place

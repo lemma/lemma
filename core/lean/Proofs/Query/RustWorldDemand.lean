@@ -10,7 +10,7 @@ public import Proofs.Machine.Roots
 public import Proofs.Query.RustWorldGlobalMemo
 public import Proofs.Query.RustCanonWalkSmall
 
-/-! Part C9a of goal 5, the demand of `core/src/eval/query/world.rs` (proof plan 2.6): the world of
+/-! Part C9a of goal 5, the demand of `core/ir/src/eval/query/world.rs` (proof plan 2.6): the world of
 the Rust as the state of the Lean model of the run (`Proofs/QueryDemandRunLoop.lean`).
 
 `WorldRep` relates a `World` of the Rust to a Lean world `w`, the places of its table `ps` (by id)

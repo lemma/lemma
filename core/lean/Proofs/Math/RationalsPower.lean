@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.RationalsRound
 
-/-! Rational numbers (`core/src/math/rationals.rs`): the remainder (`modulo`) and the power with an
+/-! Rational numbers (`core/ir/src/math/rationals.rs`): the remainder (`modulo`) and the power with an
 integer exponent (`power`), of numbers in the small form on machine numbers, and otherwise on
 parts. -/
 

@@ -5,7 +5,7 @@ public import Proofs.Steps.PureOutcomes
 public import Proofs.Steps.GivenCopy
 public import Proofs.Steps.KeyedParts
 
-/-! Package K1: `source`, `raise_all` and `raise` of `core/src/eval/outcomes.rs`. The subject of a
+/-! Package K1: `source`, `raise_all` and `raise` of `core/ir/src/eval/outcomes.rs`. The subject of a
 violation is the same cell for every requirement raised in a frame, so `raise_all` of `n`
 requirements adds the subject once and one source for each requirement. -/
 

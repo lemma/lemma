@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.MeasuresBase
 
 /-! Package PM: what a `Wide` and a list of them (`WideDim`) stand for
-(`core/src/plan/measures.rs`). A `Wide` is a sign and a natural number of any size; a `WideDim` is a
+(`core/ir/src/plan/measures.rs`). A `Wide` is a sign and a natural number of any size; a `WideDim` is a
 list of a measure and its exponent, sorted by measure, with no exponent zero. -/
 
 @[expose] public section

@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.Basic
 
-/-! The stack of places of the machine (`core/src/eval/stacks.rs`): a vector of items, each a place
+/-! The stack of places of the machine (`core/ir/src/eval/stacks.rs`): a vector of items, each a place
 and its cursor, and the number of items in use. -/
 
 @[expose] public section

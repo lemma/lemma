@@ -2,7 +2,7 @@ module
 public import Proofs.Reasons.TypingDecisions
 public import Proofs.Reasons.ScopeSpot
 
-/-! The base of the proof of `Decide.reasonsTyping` (`core/src/plan/typing_reasons.rs`): the shape of
+/-! The base of the proof of `Decide.reasonsTyping` (`core/ir/src/plan/typing_reasons.rs`): the shape of
 the specification of each function (`TyAre`: reports that stand for the reasons that a predicate holds
 of, each flagged by a predicate, each once), the room of the vector, the shared data, and the two
 interfaces between the packages of the proof (`Piece` and `NoTypeSpec`). -/

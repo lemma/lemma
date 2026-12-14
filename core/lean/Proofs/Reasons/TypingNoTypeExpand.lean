@@ -3,7 +3,7 @@ public import Proofs.Reasons.TypingNoTypeKids
 public import Proofs.Reasons.TypingBase
 public import Proofs.Reasons.TypingDecisions
 
-/-! `expand` of `core/src/plan/typing_reasons.rs` against `TItem.kids`. -/
+/-! `expand` of `core/ir/src/plan/typing_reasons.rs` against `TItem.kids`. -/
 
 @[expose] public section
 

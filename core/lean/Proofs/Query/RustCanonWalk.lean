@@ -3,7 +3,7 @@ public import Proofs.Query.RustCanonBuild
 import all Aeneas.Data.List.List
 
 /-! Part RN of goal 5, the walks of `Renamer::cell` and `all_below` of
-`core/src/eval/query/canon.rs`: the cells a cell holds, one at a time (`kid_count`, `kid_at`), and
+`core/ir/src/eval/query/canon.rs`: the cells a cell holds, one at a time (`kid_count`, `kid_at`), and
 the path of a walk in depth.
 
 A cell holds only cells older than itself (`WfHeap`, its second part: `kidsAt_lt`), so the path of a

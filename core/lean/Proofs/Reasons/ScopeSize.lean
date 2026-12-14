@@ -1,7 +1,7 @@
 module
 public import Proofs.Reasons.ScopeRows
 
-/-! `size_reasons_of` of `core/src/plan/scope_reasons.rs`: the reasons of the rows of the tables of the
+/-! `size_reasons_of` of `core/ir/src/plan/scope_reasons.rs`: the reasons of the rows of the tables of the
 spot of a size, each once. -/
 
 @[expose] public section

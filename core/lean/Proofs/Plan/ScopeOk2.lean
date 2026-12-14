@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.ScopeOk
 
-/-! `closed`, `closed_below` and `scope_ok` of `core/src/plan/scope.rs`. -/
+/-! `closed`, `closed_below` and `scope_ok` of `core/ir/src/plan/scope.rs`. -/
 
 @[expose] public section
 

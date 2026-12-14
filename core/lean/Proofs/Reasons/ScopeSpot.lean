@@ -2,7 +2,7 @@ module
 public import Proofs.Reasons.ScopeSize
 public import Proofs.Plan.BoundSum
 
-/-! `scope_failures` of `core/src/plan/scope_reasons.rs`: the reasons of the scope at a spot. -/
+/-! `scope_failures` of `core/ir/src/plan/scope_reasons.rs`: the reasons of the scope at a spot. -/
 
 @[expose] public section
 

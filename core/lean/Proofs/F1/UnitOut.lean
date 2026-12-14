@@ -2,7 +2,7 @@ module
 public import Proofs.F1.Units
 public import Proofs.Steps.ListsCells
 
-/-! Package F1: `unit_product`, `sizes_of` and `unit_out` of `core/src/eval/units.rs`
+/-! Package F1: `unit_product`, `sizes_of` and `unit_out` of `core/ir/src/eval/units.rs`
 (`Ir.unitProduct`, `Ir.unitOut`). -/
 
 @[expose] public section

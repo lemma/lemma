@@ -1,9 +1,9 @@
 module
 public import Specification.Link.Plan
-public import Generated.LemmaCore
+public import Generated.LemmaIr
 
 /-! What the proofs of `Typer.combine`, `Typer.list_base` and `Typer.check` need of the other
-helpers of `plan::types` (`core/src/plan/types.rs`) and of the numbers, as named propositions. They
+helpers of `plan::types` (`core/ir/src/plan/types.rs`) and of the numbers, as named propositions. They
 are the hypotheses of the theorems of `TypingRust*.lean`: the clones and equalities of types
 (`same_*`, `clone_*`), the sets of definitions (`inst_defs`, `union_sets`, `single`), the small
 tests and projections of types, the literal of a number. `Decide.tySub`, `Decide.tyWf`,

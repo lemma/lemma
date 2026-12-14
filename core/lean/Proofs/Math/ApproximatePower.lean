@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.ApproximateGrowth
 
-/-! Powers of `approximate` (`core/src/math/approximate.rs`). -/
+/-! Powers of `approximate` (`core/ir/src/math/approximate.rs`). -/
 
 @[expose] public section
 

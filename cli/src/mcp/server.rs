@@ -1698,7 +1698,7 @@ mod imp {
             let fixture = fs::read_to_string(
                 PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                     .join("..")
-                    .join("engine")
+                    .join("engine-old")
                     .join("tests")
                     .join("registry_fixtures")
                     .join("@iso")

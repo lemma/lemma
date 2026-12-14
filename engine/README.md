@@ -1,277 +1,134 @@
-# Lemma Engine
+# Compiling a calculation
 
-> **A pure, declarative language for business rules.**
+[lemma-engine](src/lib.rs) turns one source document into an unprepared [runtime artifact](../core/runtime/src/lib.rs). The caller chooses the repository, root name and selection instant. Each unpinned import inherits that instant. A literal pin sets it for the imported subtree. The instant is measured in UTC microseconds from 0001-01-01. It is private to selection.
 
-Lemma Engine is the Rust crate behind the Lemma language. It lets you parse, validate, and evaluate Lemma docs from your own applications while keeping the same natural, auditable semantics that the CLI exposes.
+```lemma
+spec tax
 
-## Status
+data income: number
 
-Lemma is pre-1.0. The language and APIs are stable for most use cases, but breaking changes may occur between minor versions. Pin your dependency version and review the [changelog](https://github.com/lemma/lemma/blob/main/CHANGELOG.md) before upgrading.
+rule net:
+  income * 80%
 
-## Why Lemma?
 
-- **Readable by business stakeholders**: rules look like the policies people already write
-- **Deterministic and auditable**: opt in to a full explanation tree with `explain: true`
-- **Type-aware**: dates, percentages, units, and automatic conversions are first-class
-- **Composable**: specs extend and reference each other without boilerplate
-- **Multi-platform**: use the engine from Rust, power the CLI/HTTP server, or embed via npm (JavaScript/TypeScript) or Hex (Elixir)
+spec annual_return
 
-## Quick start
+uses local_tax: tax
 
-Add the crate:
+uses federal_tax: tax
+  -> with income: local_tax.net
 
-```toml
-[dependencies]
-lemma-engine = "0.11.4"
+rule intermediate:
+  local_tax.net
+
+rule result:
+  federal_tax.net
 ```
 
-### Minimal example
+Select `annual_return`. Supplying `local_tax.income` as 100 gives `intermediate` of 80 and `result` of 64. The second use binds its own income. Supplying `federal_tax.income` fails intake. With no income, the missing source of `result` is `local_tax.income`.
 
-```rust
-use lemma::{DateTimeValue, Engine, IndexMap, SourceType};
-use std::sync::Arc;
+## Calling the libraries
 
-let mut engine = Engine::new();
+For execution in the same process, call `lemma_engine::compile_plan` with the source, selection and limits described below. It returns an `ExecutionPlan` after one admission and the constant checks. Continue at step 3. Use steps 1 and 2 when you need an editable or portable artifact.
 
-engine.load([(
-    SourceType::Path(Arc::new(std::path::PathBuf::from("example.lemma"))),
-    r#"
-    spec compensation
-    data base_salary: 60000
-    data bonus_rate: 10%
-    rule bonus: base_salary * bonus_rate
-    rule total: base_salary + bonus
-"#
-    .to_string(),
-)])?;
+1. Call `lemma_engine::compile` with a file label, source text, selection, Core limits and `lemma_engine::ResourceLimits` for parsing and lowering. Compilation checks Core admission before evaluating constant expressions. Errors include parser diagnostics, offending source ranges, dependency cycles and Core reports. An exported artifact must pass admission again on the receiving host.
+2. Call `Artifact::load` with the host's limits. To transfer the calculation, use `Artifact::into_bytes` and load with `ExecutionPlan::from_bytes` in the receiving process. The JSON reader requires format 1, an exact workspace version match and an explicit byte ceiling. Both routes run Core admission. A rejected plan retains each Core report and its source range.
+3. Reuse the resulting plan. Build a fresh `Input` for each request. Use `ExecutionPlan::key` with typed segments for applications, members and one-based row positions. Call `Input::supply` and then `ExecutionPlan::evaluate`. If the caller provides a selection instant with the request, use `evaluate_at` to check that it matches the artifact.
+4. Read the root member's `outcome`, `explain`, `trace`, `query` or `must` on the answer. Use `Answer::violations` for the ordered caller paths, list positions and requirements. Keep IDs with their answer's heap. Use `Answer::keys` to test the physical keys of a caller path against a graph and `ExecutionPlan::caller_path` to translate a path back to the caller. A supplied row count replaces written rows, including when the count is zero.
 
-let now = DateTimeValue::now();
-let response = engine.evaluate(
-    None,
-    "compensation",
-    Some(&now),
-    IndexMap::new(),
-    None,
-    false,
-)?;
+The [conformance tests](src/tests.rs) include fresh-process loading, exact request keys, scoped version pins, dependency cycles and configured employee rows. Run them with `nix develop -c cargo nextest run -p lemma-engine -p lemma-core`.
 
-for (rule_name, rule_result) in &response.results {
-    if !rule_result.vetoed {
-        println!("{rule_name}: {}", rule_result.result().unwrap_or(""));
-    }
-}
+## Inputs and selection
+
+A definition is identified by its repository, name and effective start. A use creates its own instance. A nested spec asks for its own open inputs. Each written row and each supplied row has its own descendants. A binding such as `-> with employer_rate: rate` deliberately shares the caller’s rate across copies. Supplying a different salary for the template leaves every row’s salary independent.
+
+An unpinned use follows the selection instant. A dated use pins its whole subtree. A use with `-> effective filed` selects from the date read at `filed`. The chosen version and its unpinned descendants apply at that exact instant. A date preceding every version gives a `NO_VERSION_IN_FORCE` requirement. For a selectable instance the same public path can correspond to several internal keys. Supply it once with `ExecutionPlan::key`. Use `Answer::keys` to find which keys a dependency graph spells.
+
+Declare `data now: date` when a rule needs the time. Each unbound copy asks separately. Use `Input::supply_instant` for UTC microseconds since 0001-01-01. Dates written without an offset use UTC. `Answer::date` returns the instant at a fixed offset of +00:00 and preserves microseconds. An invalid date returns a violation. Reading a duration as a date returns `ExpectedDate`.
+
+A datum with minimum, maximum, decimal, text length or option constraints keeps its own request key. Rules and responses read the checked value. A closed numeric expression such as `1 / (2 - 2)` fails compilation. So does `data age: number -> minimum 18 -> with 17`. Supplying 17 to an open age input produces a violation when read. The first failing check supplies the stated requirement and its arguments. The labels are available in `lemma_core::goal`. Options can come from literals or a rule in the declaring instance. A suggestion does not provide missing data. A rule can use `veto` or `veto "Amount exceeds the authorised limit"` in a branch. It needs a value branch to establish the result type. Only the chosen branch is evaluated. Read the authored text from `ViolationSource::message`.
+
+## Histories
+
+Use `compile_history` to calculate the history of one numeric rule over a finite interval. The selection instant is the inclusive start and `end` is exclusive. Declare shared input names explicitly in `History::shared`. An unshared input belongs to a particular period. Its application segment is the selected name followed by `@` and the period start in UTC microseconds. A July payment keeps the same key if March becomes relevant.
+
+The compiled root exposes `periods` and `total`. Each row contains `start` and `end` in microseconds, the date range `period`, the selected instance `version` and the number, ratio or measured contribution `amount`. Use `Answer::row_field` for one-based access. The total is the sum of the contributions. A rules-only consumer selected with `History::consumer` can apply its own calculation, for instance `periods -> sum (amount * ((upper(period) - lower(period)) / 1 day))`.
+
+Use `compile_histories` with additional `HistoryOutput` declarations to read several rules of the same calculation in one plan. Give each list and total a unique name. A consumer can combine the totals while each list keeps its own boundaries. For instance, an annual fee can have one period while tax has three. Inside a period calculation, `version.annual_rate` reads the selected rate when the list requests `annual_rate`. Request a separate history for a rule with different dependencies.
+
+A change contributes a boundary only while the requested calculation reads the changing spec. Two consecutive values can be equal and still have a boundary. A missing eligibility decision can leave the history unresolved. The compiled calculation discovers periods during evaluation. It follows the active version’s bindings and Boolean conditions. A change inside a list body contributes a boundary only for rows that the calculation visits. Filtering can skip a row. Any and all can stop at the deciding row. Replacing written rows also replaces their individual bindings.
+
+## Lowering contracts
+
+1. [Parsing and selection](src/resolve.rs) take an explicit document and root selection. Each declaration has a unique repository, name and effective start. Duplicate identities, absent fixed versions and recursive imports are located errors.
+2. [Composition](src/lower.rs) builds a distinct scope per use. It resolves every reference in its owning scope and keeps binding expressions in the caller. Generated input checks retain the declared subject. Unsupported shapes and conflicting bindings are located errors.
+3. [History](src/lower/history.rs) takes a nonempty interval. It uses only later candidate starts for continuations. Each requested rule has its own demand conditions. Unresolved conditions propagate their requirements through the calculation.
+4. [Evidence generation](src/lower/evidence.rs) orders dependencies before consumers and emits source locations per occurrence. Cycles, incompatible operands and excessive expansion fail compilation. Core admission validates the completed IR before evaluation.
+
+See the [runtime guide](../core/runtime/README.md) for the execution and trust boundaries.
+
+## Lists and keys
+
+A scalar list accepts literal defaults or supplied values. A spec list accepts written rows or a replacement row count. The following calculation returns 52 from its written rows.
+
+```lemma
+spec tariff
+
+data code:  number
+data price: number
+
+
+spec annual_return
+
+uses tariff
+
+data rates: tariff list
+  -> key code
+  -> with code: 10, price: 37
+  -> with code: 20, price: 52
+
+rule result:
+  (rates -> find 20).price
 ```
 
-### Providing values at runtime
+On a numbered list, `rates -> find 2` selects the second row. An absent position produces `NO_ROW` with the requested number. A fractional position requires a whole number. A rule can give a numbered list a keyed view with `rule tariffs: rates -> key code`. Other rules still see the numbered `rates`.
 
-```rust
-use lemma::{DateTimeValue, Engine, IndexMap, SourceType};
-use std::sync::Arc;
+A list declared as a rule is a catalog. Each written row has to bind every input, including those of nested uses. The same applies to a row appended by a rule. The compiler points to the row and missing field when a binding is incomplete.
 
-let mut engine = Engine::new();
+A binding such as `uses report: ledger -> with lines: payments` passes the existing list. The open fields still belong to `payments`. In `uses report: ledger -> with lines: local, overseas`, each named use creates a new row with its explicit bindings. The first row asks for its own amount under `report.lines.1.amount`. Supplying the amount on `local` does not supply that row.
 
-engine.load([(
-    SourceType::Path(Arc::new(std::path::PathBuf::from("shipping.lemma"))),
-    r#"
-    spec shipping
+A spec can contain a list of its own type. For example, `data parts: component list` in `spec component` gives each component its own children. The default is an empty list. A recursive rule needs enough information to infer the result type. A circular sequence of bindings that requires infinitely many copies is a compile error.
 
-    uses lemma units
+Lookups share an index for each keyed list. A range key can match a point. Literal key checks compare fixed-offset times at the same instant and order range endpoints before checking half-open intervals. Duplicate keys, empty or overlapping key ranges and keys outside a literal option set are compilation errors. A duplicate introduced by request data produces a violation. Row positions in request paths are one-based, independent of the key fields. List calculations support filtering, sorting, top, first, last, count, sum, product, any and all. Scalar lists also support minimum, maximum and average.
 
-    data weight: 5 kilogram
-    data destination: "domestic"
+A nested aggregate can read the row enclosing it. In `staff -> sum (payments -> sum (amount * staff.rate))`, each payment uses the rate of its own employee. Qualify names when more than one scope supplies the field. For a lookup, parenthesize the projection as in `staff -> sum ((payments -> find selected).amount)`.
 
-    rule rate: 10
-      unless weight > 10 kilogram           then 15
-      unless destination is "international" then 25
+## Measures and dates
 
-    rule valid: weight <= 30 kilogram
-      unless weight > 30 kilogram then veto "Package too heavy for shipping"
-"#
-    .to_string(),
-)])?;
+A unit size can read data in its own instance. For example, two invoices can each define a pound using a different exchange rate. To convert their combined amount, name the rate to use explicitly, as in `(first_bill.amount + second_bill.amount) as first_bill.money.gbp as number`. An ambiguous abbreviation is a compilation error.
 
-let now = DateTimeValue::now();
-let response = engine.evaluate(
-    None,
-    "shipping",
-    Some(&now),
-    IndexMap::from([
-        ("weight".to_string(), "12 kilogram".into()),
-        ("destination".to_string(), "international".into()),
-    ]),
-    None,
-    false,
-)?;
-```
+[Unit resolution](src/lower/units.rs) checks compound factors and their defining instances before emitting the size expression. Constant abbreviations such as `kilonewton: 1000 newton` share the factors of the referenced unit. A cycle points to the participating declarations. For different factor lists within a measure, the compiler expands local constant units and checks the written and expanded products with Core’s exact arithmetic. For instance, a joule can be written as a newton times a meter or as a kilogram times a square meter divided by a square second. An alias can read a rate from its defining instance. Products can read different rates from several instances of one measure. The compiler reads the sizes before applying powers and multiplication in source order. When a table needs an exact size-one unit to express a product, the compiler can generate a private one. The runtime excludes private units from the caller interface and rejects attempts to supply them.
 
-### Discovering required data
+A field can inherit constraints from a selected spec. The active declaration supplies the bounds, option rules and unit table. A child can add units to a fixed imported measure. The compiler links renamed measures through direct typed projections, bindings and inherited types. It does not infer general equivalence between renamed compound factors. Extending a dynamically selected unit table, changing a ratio factor between selectable versions and resolving an inherited type through two independent dynamic selectors are outside the supported scope.
 
-`Engine::show` describes a spec without evaluating it. `Show.types` lists the data declarations of the spec itself. `Show.data` lists the inputs that rules read, keyed by input name (`quantity`, or `alias.field` for an import), each with its type, the `value` the spec sets, a `suggestion` from `-> suggest`, the `needed_by_rules` that read it, and `path` (the `uses` hops to the spec that declares it). `Show.rules` is this spec's own rules: each `ShowRule` has its result type, `path`, the default and `unless` branches, and `depends_on_rules` (other local catalog keys). Branch Rule leaves may name imports outside this map. The temporal window of the shown version is included.
+Dates without an offset use UTC. A fixed offset applies to the whole literal, including a year such as `2027+02:00`. Times retain their displacement from midnight. For instance, `23:00-02:00` stands 25 hours after UTC midnight. A time can cross a day boundary without wrapping.
 
-`lemma::api::show_document(&engine, &show)` turns this into the JSON document that the CLI, HTTP server, MCP and SDKs return: a Draft 2020-12 JSON Schema for the evaluation data (`properties`, `required`, `$defs` for list rows) with the Lemma specifics under `x-lemma-*` keys. A evaluation-data payload can be validated against it as is.
+Date arithmetic uses UTC. Adding a month or year keeps the time of day and clamps the day to the last day of the target month. Calendar shifts require whole months. A day is 24 elapsed hours. Calendar shifts inside a row use that row’s arguments. Calendar weeks begin on Monday. Relative periods read the local `now` datum.
 
-By default `evaluate` evaluates the rules written in the spec itself. Pass `rules` with a `Show.rules` key to limit which local rules to evaluate. Imported names are a request error. To learn what a particular evaluation still needs, call `evaluate` and read each rule's `missing_data`:
+## Supported scope
 
-```rust
-let response = engine.evaluate(
-    None,
-    "shipping",
-    Some(&now),
-    IndexMap::new(),
-    Some(&["rate".to_string()]),
-    false,
-)?;
+The compiler takes one source document. It handles scalar numbers, ratios, text, booleans, dates, times, measures, numeric, ratio, time and date ranges, arithmetic, explicit rounding, mathematical functions, comparisons, conditions, local and qualified imports, nested bindings and projections. Inherited input checks run before local checks. Range checks can constrain the endpoints and the span separately.
 
-for (name, result) in &response.results {
-    for key in &result.missing_data {
-        println!("rule {name} still needs: {key}");
-    }
-}
-```
+A configured row can bind a nested member and still request its siblings independently. A row can select a nested spec from a local date. A selectable spec can declare a request list. A configured child can compute its binding from a shared parent value and an open row value. Lists using the same selectable template can have different keys. Key fields must stay open. A selectable row can add or drop inputs and nested imports. Each version applies its own defaults and constraints. A referenced member must resolve in every reachable version. Common nested imports must agree on which paths are bound. Nested imports inside the selectable input tree must have fixed or inherited selection. Nested lists can use scalar defaults, keyed child rows, and configured children that read their own parent’s fields. Written child rows must agree on positions and bindings across versions. A request can replace one parent’s children independently. Recursive configured row layouts and dynamic pins on child templates inside a selectable row are unsupported.
 
-Inputs that already have a value (passed in the evaluation data or set by the spec) do not appear in `missing_data`. A `-> suggest` hint is only a hint: it binds nothing until the caller passes it in the evaluation data.
+History accepts explicitly shared scalar inputs. Each requested contribution must be summable. Row conditions are evaluated in the selected row. If missing data prevents the calculation from determining which version it consulted, period discovery can remain unresolved. When the request replaces a scalar or list default, changes read only by the default do not split the period, even if the supplied and default values agree. A list prefix depends only on the items that the calculation actually reads. A history starting before the first version returns `VERSIONS_DO_NOT_COVER` with the requested start. Written spec rows can bind changing values independently. History is available through the compiler functions above.
 
-### Loading repositories from LemmaBase
+The [frontend plan](../core/FRONTEND.md) describes the language work. The [Core proof](../core/VERIFIED.md) applies to admitted IR. The source translation and artifact codec are tested separately.
 
-The engine owns registry policy (`Registries`, `LemmaBase` bound to `https://lemmabase.com`) but performs no HTTP. Drive `Install` / `Resolve` with an `HttpTransport`, or use a host SDK `install`, then `load`:
+## Measuring performance
 
-```rust
-use lemma::{Engine, Install, Registries, SourceType};
-use std::fs;
-use std::sync::Arc;
+Run `cargo bench -p lemma-engine --bench evaluate --bench memory --bench scaling` inside the Nix shell. The evaluation cases reuse a plan and include building and checking each request. The memory cases count allocations and bytes allocated per call.
 
-let registries = Registries::default();
-let result = Install::run(&registries, "@org/pkg", &transport)?;
-
-let mut engine = Engine::new();
-engine.load([(
-    SourceType::Dependency(result.id),
-    result.source,
-)])?;
-
-let workspace_text = fs::read_to_string("workspace.lemma")?;
-engine.load([(
-    SourceType::Path(Arc::new(std::path::PathBuf::from("workspace.lemma"))),
-    workspace_text,
-)])?;
-```
-
-See [registry docs](../cli/documentation/reference/registry.md).
-
-## Embedded units stdlib
-
-`Engine::new()` loads the embedded `repo lemma` / `spec units` standard library internally via `SourceType::Dependency("lemma")`. It always appears in `Engine::specs`. Formatted source: `engine.source(Some("lemma"), None, None)?`.
-
-Public `load` rejects `SourceType::Dependency("lemma")`: that id is reserved for the embedded stdlib.
-
-## Public Engine API
-
-| Method | Purpose |
-|--------|---------|
-| `new()` / `with_limits()` | Construct engine (stdlib pre-loaded) |
-| `load(sources)` | Load `(SourceType, text)` pairs; provenance from `SourceType` alone |
-| `specs()` | All loaded repositories (`Repository[]`, each with `SpecVersion` rows: name, effective_from, effective_to) |
-| `show(repository, spec, effective)` | Interface + temporal window (`Show`; no Lemma text) |
-| `source(repository, spec?, effective)` | Formatted Lemma source (repo-wide when `spec` omitted) |
-| `evaluate(repository, spec, effective, data, rules, explain)` | Evaluate; each `RuleResult` may include `missing_data`; `explanation` when `explain` is true ([schema](schemas/api.v1.json)) |
-| `update(repository, code, source_type)` | Replace identities present in `code` in one planning pass |
-| `remove(repository, spec, effective)` | Remove a temporal spec slice |
-| `limits()` | Resource limits |
-
-Free function: `lemma::resolve_effective`.
-
-## Consumer API tiers
-
-**Tier 1: always available** (all targets): consumer verbs (`Engine`, `load`, `specs`, `show`, `source`, `evaluate`, `remove`), API types (`Show`, `Response`, `DataPath`, `SpecVersion`, `Repository`, `DateTimeValue`, `TimezoneValue`, `Explanation`, `Cause`, `ExplanationNode`, `OperationResult`; explanation JSON uses `"type"` + `"name"`; see [`api.v1.json`](schemas/api.v1.json)), language surface for tooling (`parse`, `ParseResult`, `Lexer`, `TokenKind`, `DataValue`, `SpecRef`, `Span`, `Source`, `format_source`, `format_specs`, `format_parse_result`, `type_detail_lines`), limit constants (`MAX_*_NAME_LENGTH`). Language-surface exports are intentional for CLI/LSP/tests, not a minimal “verbs only” crate.
-
-**Tier 2: registries (all targets):** `Registry`, `LemmaBase`, `Registries`, `RepositoryQualifier`, `Header`, `Fetch`, `HttpResponse`, `TransportFailure`, `HttpTransport`, `Install`, `InstallStep`, `Resolve`, `ResolveStep`, `RegistryBundle`, `RegistryError`, `RepositoryInstallResult`, `Context`, `LemmaRepository`, `LemmaSpec`, `LemmaSpecSet`.
-
-**Tier 3: native only (`not(wasm32)`):** `lemma::deps` for filesystem dependency cache paths.
-
-`EffectiveDate` is planning-internal and not exported. Language-surface `Span` and `Source` are exported (parse/AST). LSP and CLI use `DateTimeValue` and `SpecRef::resolved_instant` at temporal boundaries.
-
-## Features
-
-- **Rich type system**: percentages, mass, length, duration, temperature, pressure, power, energy, frequency, data sizes, ranges and lists
-- **Automatic unit conversions**: convert between units inside expressions without extra code
-- **Spec composition**: extend specs, bind data, and reuse rules across modules
-- **Lists**: rows of values or spec instances, read with `sum`, `where`, `sort`, `find` and friends
-- **Audit trail**: with `explain: true`, each rule result carries a structured explanation (see [`engine/schemas/api.v1.json`](schemas/api.v1.json))
-- **JavaScript / TypeScript**: `npm install @lemmabase/lemma-engine` for browser, Node, and edge runtimes
-- **Elixir**: Hex package `lemma_engine` (precompiled NIFs)
-
-Constraint-style **inversion** (what inputs would yield a given outcome?) is planned; it is not documented as a supported API yet.
-
-## Installation options
-
-### As a library
-
-```bash
-cargo add lemma-engine
-```
-
-### CLI tool
-
-```bash
-cargo install lemma
-lemma evaluate pricing quantity=10
-```
-
-### HTTP server
-
-```bash
-cargo install lemma
-lemma server --port 8012
-```
-
-### JavaScript / TypeScript
-
-```bash
-npm install @lemmabase/lemma-engine
-```
-
-```javascript
-import { Lemma } from '@lemmabase/lemma-engine';
-const engine = await Lemma();
-```
-
-Build: `node build.js` (from `engine/packages/npm/`). See [packages/npm/README.md](packages/npm/README.md).
-
-### Elixir
-
-```elixir
-# mix.exs
-{:lemma_engine, "~> 0.10"}
-```
-
-```elixir
-{:ok, engine} = Lemma.new()
-:ok = Lemma.load(engine, source)
-{:ok, response} = Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"quantity" => "25"}})
-```
-
-See [packages/hex/README.md](packages/hex/README.md).
-
-## Documentation
-
-- Learn guide: <https://github.com/lemma/lemma/blob/main/cli/documentation/learn/readme.md>
-- API documentation: <https://docs.rs/lemma-engine>
-- Examples: <https://github.com/lemma/lemma/tree/main/engine/documentation/examples>
-- CLI usage: <https://github.com/lemma/lemma/blob/main/cli/documentation/reference/cli.md>
-
-## Use cases
-
-- Compensation plans and employment contracts
-- Pricing, shipping, and discount policies
-- Tax and finance calculations
-- Insurance eligibility and premium rules
-- Compliance and validation logic
-- SLA and service-level calculations
-
-## Contributing
-
-Contributions are very welcome!
-
-## License
-
-Apache 2.0
+- `plan` measures compiling and loading an editable artifact. `direct_plan` measures compiling directly to an execution plan.
+- `evaluate` reads a root outcome. `evaluate_explain` also requests an explanation for that outcome.
+- The scaling cases vary the number of independent rules, chained rules, doubled references to a shared result and consecutive false guards. Compare successive doublings within each case.

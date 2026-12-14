@@ -6,8 +6,6 @@ use std::fmt::Write;
 static GLOBAL: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
 
 mod common;
-#[path = "common/eval.rs"]
-mod eval;
 
 const EVAL_WARMUP_ITERATIONS: usize = 100;
 const EVAL_MEASURED_ITERATIONS: usize = 1_000;
@@ -71,29 +69,33 @@ fn push_row(table: &mut String, spec_name: &str, measured: usize, totals: &Itera
 fn main() {
     let fixtures = common::fixtures();
 
-    let mut eval_table = String::new();
-    push_header(&mut eval_table, "eval");
-    for fixture in &fixtures {
-        let engine = eval::load_engine(fixture);
-        let rules = [eval::terminal_rule(fixture.spec_name).to_string()];
-        let totals = measure(EVAL_WARMUP_ITERATIONS, EVAL_MEASURED_ITERATIONS, || {
-            let data = fixture.inputs();
-            let response = eval::evaluate_loaded(&engine, fixture.spec_name, data, &rules, false);
-            std::hint::black_box(response);
-        });
-        push_row(
-            &mut eval_table,
-            fixture.spec_name,
-            EVAL_MEASURED_ITERATIONS,
-            &totals,
-        );
+    for (name, explain) in [("eval", false), ("evaluate_explain", true)] {
+        let mut table = String::new();
+        push_header(&mut table, name);
+        for fixture in &fixtures {
+            let engine = fixture.plan(false);
+            let terminal = fixture.terminal(&engine);
+            let totals = measure(EVAL_WARMUP_ITERATIONS, EVAL_MEASURED_ITERATIONS, || {
+                let mut answer = fixture.evaluate(&engine, terminal);
+                if explain {
+                    std::hint::black_box(answer.explain(terminal).expect("benchmark explanation"));
+                }
+            });
+            push_row(
+                &mut table,
+                fixture.spec_name,
+                EVAL_MEASURED_ITERATIONS,
+                &totals,
+            );
+        }
+        println!("{table}");
     }
 
     let mut plan_table = String::new();
     push_header(&mut plan_table, "plan");
     for fixture in &fixtures {
         let totals = measure(PLAN_WARMUP_ITERATIONS, PLAN_MEASURED_ITERATIONS, || {
-            std::hint::black_box(eval::load_engine(fixture));
+            std::hint::black_box(fixture.plan(false));
         });
         push_row(
             &mut plan_table,
@@ -103,5 +105,5 @@ fn main() {
         );
     }
 
-    print!("{eval_table}\n{plan_table}");
+    print!("{plan_table}");
 }

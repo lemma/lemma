@@ -4,7 +4,7 @@ public import Proofs.Query.RustCanonWalk
 public import Proofs.Query.RoomLedger
 import all Aeneas.Data.List.List
 
-/-! Part C4 of goal 5, `Renamer::cell` and `Renamer::place` of `core/src/eval/query/canon.rs`: the
+/-! Part C4 of goal 5, `Renamer::cell` and `Renamer::place` of `core/ir/src/eval/query/canon.rs`: the
 swap of a cell, by a walk in depth over the cells not yet swapped, memoised.
 
 The walk keeps only its path: the cells from the cell to the one on top, each with the index of its

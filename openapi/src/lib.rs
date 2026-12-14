@@ -376,7 +376,7 @@ const EVALUATE_DEF_SEEDS: &[&str] = &[
 
 fn build_hoisted_show_component_schemas() -> Map<String, Value> {
     let document: Value = serde_json::from_str(lemma::API_V1_SCHEMA_JSON)
-        .expect("BUG: engine/schemas/api.v1.json must be JSON");
+        .expect("BUG: engine-old/schemas/api.v1.json must be JSON");
     let defs = document["$defs"]
         .as_object()
         .expect("BUG: api.v1.json must have $defs");

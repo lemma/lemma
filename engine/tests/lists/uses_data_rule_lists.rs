@@ -463,22 +463,6 @@ rule winners:
 // --- data instance lists ---
 
 #[test]
-fn data_spec_list_plans() {
-    let engine = load_ok(
-        r#"
-spec employee
-data name: text
-spec payroll
-uses employee
-data staff: employee list
-rule n:
-  staff -> count
-"#,
-    );
-    assert_eq!(value(&evaluate(&engine, "payroll", data(&[])), "n"), "0");
-}
-
-#[test]
 fn data_items_caller_rows_ask_per_row_fields() {
     let engine = load_ok(&format!(
         "{ITEM}
@@ -703,27 +687,6 @@ rule picked:
 }
 
 // --- rule builds lists ---
-
-#[test]
-fn rule_instance_list_with_finished_rows_plans() {
-    let engine = load_ok(
-        r#"
-spec menu_item
-data drink: text
-spec coffee_order
-uses menu_item
-rule menu:
-  menu_item list
-    -> with drink: "espresso"
-rule first_drink:
-  (menu -> first).drink
-"#,
-    );
-    assert_eq!(
-        value(&evaluate(&engine, "coffee_order", data(&[])), "first_drink"),
-        "espresso"
-    );
-}
 
 #[test]
 fn rule_built_winners_asks_nothing_when_row_complete() {

@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.KeyedConflict
 
-/-! `conflict_rows` of `core/src/eval/keyed.rs`: the indexes of the rows whose key conflicts with
+/-! `conflict_rows` of `core/ir/src/eval/keyed.rs`: the indexes of the rows whose key conflicts with
 the key of another row, in order (`kd_conflict_rows_spec`); their keys are `conflictKeys`
 (`kd_conflictKeys_eq`). The members of each group that conflict are marked by `group_marks`
 (`kd_marks_loop_spec`), and the marked rows are then listed. -/

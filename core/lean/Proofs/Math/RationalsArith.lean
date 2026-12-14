@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.RationalsMake
 
-/-! Rational numbers (`core/src/math/rationals.rs`): order, sum, difference, product and quotient,
+/-! Rational numbers (`core/ir/src/math/rationals.rs`): order, sum, difference, product and quotient,
 of two numbers in the small form on machine numbers below `2^256`, and otherwise on parts. -/
 
 @[expose] public section

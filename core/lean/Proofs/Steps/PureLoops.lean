@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.PureHas
 public import Proofs.Steps.SimpleBase
 
-/-! Package S1: the loops over the sources and the outcomes of `core/src/eval/outcomes.rs`. -/
+/-! Package S1: the loops over the sources and the outcomes of `core/ir/src/eval/outcomes.rs`. -/
 
 @[expose] public section
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresBase
 
-/-! Lists and lookups of `core/src/plan/measures.rs`: the first index of a list that has a
+/-! Lists and lookups of `core/ir/src/plan/measures.rs`: the first index of a list that has a
 property, the loops that find it, and `find_member`, `find_size` (package PM-A). -/
 
 @[expose] public section

@@ -1,7 +1,7 @@
 module
 public import Proofs.Primitives.DimensionsMerge
 
-/-! The helpers of `core/src/primitives.rs` on dimensions and texts: `copied`, `same_dimension`,
+/-! The helpers of `core/ir/src/primitives.rs` on dimensions and texts: `copied`, `same_dimension`,
 `same_text`, the sum, the difference and the multiple of dimensions, and `small_integer`. -/
 
 @[expose] public section

@@ -3,7 +3,7 @@ public import Proofs.Query.RustRep
 public import Proofs.Steps.KeyedOrders
 public import Proofs.QueryAbsStepKeys
 
-/-! Part C3 of goal 5, the decisions of `core/src/eval/query/decide.rs` (proof plan 2.3): every
+/-! Part C3 of goal 5, the decisions of `core/ir/src/eval/query/decide.rs` (proof plan 2.3): every
 public function returns `ok` and is the Lean function of the same name in
 `Specification/Ir/QueryAbs.lean`, exactly, on Rust reps that stand for the Lean reps (`RepRep`) and
 heap ids of values (`ValueRep`). `may_not`, `may_bool`, `may_violation` are `ARep.mayNot`,

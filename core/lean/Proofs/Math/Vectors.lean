@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.Basic
 
-/-! The vector with one more element (`core/src/math/vectors.rs`). -/
+/-! The vector with one more element (`core/ir/src/math/vectors.rs`). -/
 
 @[expose] public section
 

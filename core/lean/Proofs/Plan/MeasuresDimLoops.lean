@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresDimBase
 
-/-! Package PM-C: `position`, `contains`, `single` (`core/src/plan`). -/
+/-! Package PM-C: `position`, `contains`, `single` (`core/ir/src/plan`). -/
 
 @[expose] public section
 

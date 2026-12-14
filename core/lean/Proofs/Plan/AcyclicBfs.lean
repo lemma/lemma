@@ -3,7 +3,7 @@ public import Proofs.Machine.History
 public import Proofs.Plan.AcyclicBuild
 public import Proofs.Plan.ScopeBase
 
-/-! `reached` of `core/src/plan/scope.rs`: the search from one definition. The stack holds a
+/-! `reached` of `core/ir/src/plan/scope.rs`: the search from one definition. The stack holds a
 definition once, as it is marked when it is pushed; what is marked is what the search reached. -/
 
 @[expose] public section

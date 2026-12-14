@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.TypesStatements
 
 /-! Package PT-T: equality of representatives of sets, dimensions and types, and the `same_*`
-functions of `core/src/ir/syntax.rs` (`TypesSameDimension`, `TypesSameKeyParts`, `TypesSameElem`,
+functions of `core/ir/src/ir/syntax.rs` (`TypesSameDimension`, `TypesSameKeyParts`, `TypesSameElem`,
 `TypesSameTy`). -/
 
 @[expose] public section

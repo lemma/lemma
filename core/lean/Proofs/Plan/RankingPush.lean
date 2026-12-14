@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.RankingBase
 public import Proofs.Plan.Pl2Base
 
-/-! `ranked` of `core/src/plan/ranking.rs`: the copies of an item, and `push_parts_below`. -/
+/-! `ranked` of `core/ir/src/plan/ranking.rs`: the copies of an item, and `push_parts_below`. -/
 
 @[expose] public section
 

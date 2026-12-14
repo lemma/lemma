@@ -2,7 +2,7 @@ module
 public import Proofs.Reasons.ScopeFollow
 public import Proofs.Reasons.ScopeAdd
 
-/-! `position_reasons` of `core/src/plan/scope_reasons.rs`: the reasons of one position of the walk
+/-! `position_reasons` of `core/ir/src/plan/scope_reasons.rs`: the reasons of one position of the walk
 of the evidence. -/
 
 @[expose] public section

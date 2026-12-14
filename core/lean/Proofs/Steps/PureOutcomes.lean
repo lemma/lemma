@@ -4,7 +4,7 @@ public import Proofs.Steps.ListsIntern
 public import Proofs.Steps.HeapReads
 
 /-! Package S1: `sources_of`, `all_sources`, `violation_of`, `combined`, `strict` of
-`core/src/eval/outcomes.rs`. A violation is a cell of the heap (`SourcesRep`), so `violation_of`,
+`core/ir/src/eval/outcomes.rs`. A violation is a cell of the heap (`SourcesRep`), so `violation_of`,
 and the functions that use it, intern a cell (`intern_violation_spec`). -/
 
 @[expose] public section

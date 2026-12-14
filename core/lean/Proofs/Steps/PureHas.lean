@@ -5,7 +5,7 @@ public import Proofs.Steps.ListsWf
 public import Proofs.Table.Insert
 public import Proofs.Bytes.TableSlots
 
-/-! Package S1: the loops of `core/src/eval/outcomes.rs` that read lists of ids: `dedup` and the
+/-! Package S1: the loops of `core/ir/src/eval/outcomes.rs` that read lists of ids: `dedup` and the
 table of the ids it has kept (`S1Seen`), also of `all_sources`. -/
 
 @[expose] public section

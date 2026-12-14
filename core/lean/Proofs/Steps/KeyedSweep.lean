@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.KeyedHash
 public import Proofs.Steps.KeyedLoops
 
-/-! The sweep of `sweep_group` (`core/src/eval/keyed.rs`): parts of one kind, in the order of their
+/-! The sweep of `sweep_group` (`core/ir/src/eval/keyed.rs`): parts of one kind, in the order of their
 starts; a part conflicts with an earlier one exactly when the earlier one does not end before its
 start (`kd_sweep_conflict`), and one that ends before a start ends before every later start
 (`kd_endsBefore_mono`). Of two parts, the one that ends later ends before only the starts that the

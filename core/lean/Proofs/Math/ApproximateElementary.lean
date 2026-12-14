@@ -3,7 +3,7 @@ public import Proofs.Math.ApproximateTrigonometry
 public import Proofs.Math.ApproximateExponential
 public import Proofs.Math.ApproximateLogarithm
 
-/-! Square roots, exponentials and logarithms of `approximate` (`core/src/math/approximate.rs`). -/
+/-! Square roots, exponentials and logarithms of `approximate` (`core/ir/src/math/approximate.rs`). -/
 
 @[expose] public section
 

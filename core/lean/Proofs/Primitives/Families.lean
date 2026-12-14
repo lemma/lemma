@@ -1,8 +1,8 @@
 module
 public import Proofs.Primitives.Dimensions
 
-/-! The functions of `core/src/primitives.rs` that make a result from the exact and the
-approximate functions of `core/src/math`: each gives what `Specification.Ir.Primitives` says. -/
+/-! The functions of `core/ir/src/primitives.rs` that make a result from the exact and the
+approximate functions of `core/ir/src/math`: each gives what `Specification.Ir.Primitives` says. -/
 
 @[expose] public section
 

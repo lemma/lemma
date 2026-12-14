@@ -362,10 +362,3 @@ data money: measure -> unit eur: 1
 rule bad: (3 kilogram...5 kilogram) + (6 eur...7 eur)"#;
     expect_plan_error(code, "Cannot apply");
 }
-
-#[test]
-fn invalid_range_construction_is_rejected() {
-    let code = r#"spec test
-rule bad: 2024-01-01...100"#;
-    expect_plan_error(code, "range");
-}

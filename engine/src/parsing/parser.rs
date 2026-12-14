@@ -65,25 +65,6 @@ pub fn parse(
     source_type: crate::parsing::source::SourceType,
     limits: &ResourceLimits,
 ) -> Result<ParseResult, Error> {
-    parse_document(content, source_type, limits, false)
-}
-
-/// Parse a Core source document with local name resolution for `now` and
-/// fixed offsets on date selectors.
-pub fn parse_for_lowering(
-    content: &str,
-    source_type: crate::parsing::source::SourceType,
-    limits: &ResourceLimits,
-) -> Result<ParseResult, Error> {
-    parse_document(content, source_type, limits, true)
-}
-
-fn parse_document(
-    content: &str,
-    source_type: crate::parsing::source::SourceType,
-    limits: &ResourceLimits,
-    core_syntax: bool,
-) -> Result<ParseResult, Error> {
     if content.len() > limits.max_source_size_bytes {
         return Err(Error::resource_limit_exceeded(
             "max_source_size_bytes",
@@ -99,13 +80,10 @@ fn parse_document(
             ),
             "Reduce source size or split into multiple specs",
             None,
-            None,
-            None,
         ));
     }
 
     let mut parser = Parser::new(content, source_type, limits);
-    parser.lexer.core_syntax = core_syntax;
     let repositories = parser.parse_file()?;
     let mut result = ParseResult {
         repositories,
@@ -573,10 +551,6 @@ impl Parser {
     }
 
     fn try_parse_effective_from(&mut self) -> Result<Option<DateTimeValue>, Error> {
-        // effective_from is a date/time token right after the spec name.
-        // It's tricky because it looks like a number (e.g. 2026-03-04).
-        // In the old grammar it was a special atomic rule.
-        // We'll check if the next token is a NumberLit that looks like a year.
         if !self.at(&TokenKind::NumberLit)? {
             return Ok(None);
         }
@@ -592,85 +566,39 @@ impl Parser {
             let num_tok = self.next()?; // consume the year number
             dt_str.push_str(num_tok.text.of(&self.source));
 
-            if self.lexer.core_syntax {
-                let mut zone = String::new();
+            let mut zone = String::new();
+            self.try_consume_timezone(&mut zone)?;
+            if zone.is_empty() && self.at(&TokenKind::Minus)? {
+                let checkpoint = self.checkpoint();
+                self.next()?;
+                let period = if self.at(&TokenKind::Identifier)?
+                    && self.peek()?.text.of(&self.source).starts_with('W')
+                {
+                    self.next()?
+                } else {
+                    self.expect(&TokenKind::NumberLit)?
+                };
                 self.try_consume_timezone(&mut zone)?;
                 if zone.is_empty() && self.at(&TokenKind::Minus)? {
-                    let checkpoint = self.checkpoint();
-                    self.next()?;
-                    let month = self.expect(&TokenKind::NumberLit)?;
-                    self.try_consume_timezone(&mut zone)?;
-                    if zone.is_empty() && self.at(&TokenKind::Minus)? {
-                        self.restore(checkpoint);
-                        let Value::Date(date) = self.parse_date_literal(&dt_str, peeked_span)?
-                        else {
-                            unreachable!("BUG: parsed a date literal")
-                        };
-                        return Ok(Some(date));
-                    }
-                    dt_str.push('-');
-                    dt_str.push_str(month.text.of(&self.source));
+                    self.restore(checkpoint);
+                    let Value::Date(date) = self.parse_date_literal(&dt_str, peeked_span)? else {
+                        unreachable!("BUG: parsed a date literal")
+                    };
+                    return Ok(Some(date));
                 }
-                let mut date = dt_str
-                    .parse::<DateTimeValue>()
-                    .map_err(|e| self.error_at_token(&peeked, e))?;
-                if !zone.is_empty() {
-                    date.timezone = Some(
-                        zone.parse()
-                            .map_err(|e: String| self.error_at_token(&peeked, e))?,
-                    );
-                }
-                return Ok(Some(date));
-            }
-
-            // Try to consume -MM-DD and optional T... parts
-            while self.at(&TokenKind::Minus)? {
-                self.next()?; // consume -
                 dt_str.push('-');
-                let part = self.next()?;
-                dt_str.push_str(part.text.of(&self.source));
+                dt_str.push_str(period.text.of(&self.source));
             }
-
-            // Check for T (time part)
-            if self.at(&TokenKind::Identifier)? {
-                let peeked = *self.peek()?;
-                let time_marker = peeked.text.of(&self.source).starts_with(['T', 't']);
-                if time_marker {
-                    let time_part = self.next()?;
-                    dt_str.push_str(time_part.text.of(&self.source));
-                    // Consume any : separated parts
-                    while self.at(&TokenKind::Colon)? {
-                        self.next()?;
-                        dt_str.push(':');
-                        let part = self.next()?;
-                        dt_str.push_str(part.text.of(&self.source));
-                    }
-                    // Check for timezone (+ or Z)
-                    if self.at(&TokenKind::Plus)? {
-                        self.next()?;
-                        dt_str.push('+');
-                        let tz_part = self.next()?;
-                        dt_str.push_str(tz_part.text.of(&self.source));
-                        if self.at(&TokenKind::Colon)? {
-                            self.next()?;
-                            dt_str.push(':');
-                            let tz_min = self.next()?;
-                            dt_str.push_str(tz_min.text.of(&self.source));
-                        }
-                    }
-                }
+            let mut date = dt_str
+                .parse::<DateTimeValue>()
+                .map_err(|e| self.error_at_token(&peeked, e))?;
+            if !zone.is_empty() {
+                date.timezone = Some(
+                    zone.parse()
+                        .map_err(|e: String| self.error_at_token(&peeked, e))?,
+                );
             }
-
-            // Try to parse as datetime
-            if let Ok(dtv) = dt_str.parse::<DateTimeValue>() {
-                return Ok(Some(dtv));
-            }
-
-            return Err(Error::parsing(
-                format!("Invalid date/time in spec declaration: '{}'", dt_str),
-                self.make_source(peeked_span),
-                None::<String>,
-            ));
+            return Ok(Some(date));
         }
 
         Ok(None)
@@ -835,15 +763,12 @@ impl Parser {
                     list,
                 });
             }
-            let constraints = self.parse_trailing_constraints(
-                self.lexer.core_syntax
-                    && matches!(
-                        base,
-                        ParentType::Primitive {
-                            primitive: super::ast::PrimitiveKind::Date
-                        }
-                    ),
-            )?;
+            let constraints = self.parse_trailing_constraints(matches!(
+                base,
+                ParentType::Primitive {
+                    primitive: super::ast::PrimitiveKind::Date
+                }
+            ))?;
             return Ok(DataValue::Definition {
                 base: Some(base),
                 constraints,
@@ -2443,18 +2368,13 @@ impl Parser {
                     }
                 }
 
-                if self.lexer.core_syntax && dt_str.matches(':').count() == 1 {
+                if dt_str.matches(':').count() == 1 {
                     dt_str.push_str(":00");
                 }
             }
         }
         let mut zone = String::new();
-        if self.lexer.core_syntax {
-            self.try_consume_timezone(&mut zone)?;
-        } else if dt_str.contains(['T', 't']) {
-            self.try_consume_timezone(&mut dt_str)?;
-        }
-
+        self.try_consume_timezone(&mut zone)?;
         self.check_microseconds(&dt_str, start_span)?;
         if let Ok(mut dtv) = dt_str.parse::<crate::literals::DateTimeValue>() {
             if !zone.is_empty() {
@@ -2473,10 +2393,9 @@ impl Parser {
     }
 
     fn check_microseconds(&self, text: &str, start_span: Span) -> Result<(), Error> {
-        if self.lexer.core_syntax
-            && text
-                .split_once('.')
-                .is_some_and(|(_, digits)| digits.bytes().skip(6).any(|b| b != b'0'))
+        if text
+            .split_once('.')
+            .is_some_and(|(_, digits)| digits.bytes().skip(6).any(|b| b != b'0'))
         {
             return Err(Error::parsing(
                 "the seconds are not a whole number of microseconds",
@@ -2606,8 +2525,6 @@ impl Parser {
                 self.expression_count.to_string(),
                 "Split logic into multiple rules to reduce expression count",
                 Some(source),
-                None,
-                None,
             ));
         }
         Ok(self.table.push(kind, Some(source)))
@@ -2623,8 +2540,6 @@ impl Parser {
                 actual.to_string(),
                 "Simplify nested expressions or break into separate rules",
                 Some(self.make_source(span)),
-                None,
-                None,
             ));
         }
         Ok(())
@@ -2821,7 +2736,6 @@ impl Parser {
             kind,
             TokenKind::NumberLit
                 | TokenKind::StringLit
-                | TokenKind::Now
                 | TokenKind::Past
                 | TokenKind::Future
                 | TokenKind::Lower
@@ -4489,10 +4403,6 @@ impl Parser {
                 frames.push(ExprCont::ParenEnd { start_span });
                 frames.push(ExprCont::Restore(saved));
                 Ok(ExprStep::Enter(ExprTask::Expression))
-            }
-            TokenKind::Now => {
-                let tok = self.next()?;
-                expr_step(self.new_expression(ExpressionKind::Now, self.make_source(tok.span)))
             }
             TokenKind::Past | TokenKind::Future => {
                 let tok = self.next()?;

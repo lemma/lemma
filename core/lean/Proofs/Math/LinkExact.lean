@@ -2,7 +2,7 @@ module
 public import Proofs.Math.Numbers
 public import Specification.Ir.Primitives
 
-/-! The link of the exact arithmetic of `core/src/math/rationals.rs` to the exact numbers of
+/-! The link of the exact arithmetic of `core/ir/src/math/rationals.rs` to the exact numbers of
 `Specification.Ir.Primitives`.
 
 A representation is `Rational.Valid` when it is a number in lowest terms, with a denominator that

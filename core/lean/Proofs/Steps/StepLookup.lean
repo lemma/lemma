@@ -5,7 +5,7 @@ public import Proofs.Steps.StepLookupDistinct
 public import Proofs.Steps.StepRaise
 public import Proofs.Steps.PureOutcomes
 
-/-! The rule of `lookup` (`step_lookup` of `core/src/eval/steps_lists.rs`): `StepRefines.lookup`. The
+/-! The rule of `lookup` (`step_lookup` of `core/ir/src/eval/steps_lists.rs`): `StepRefines.lookup`. The
 table that it looks in is an outcome of an answer, which `index` made (`AnswerKeyedDistinct`). -/
 
 @[expose] public section

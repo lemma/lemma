@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.ScopeFits2
 
-/-! `names_distinct` and `scope_ok` of `core/src/plan/scope.rs`. -/
+/-! `names_distinct` and `scope_ok` of `core/ir/src/plan/scope.rs`. -/
 
 @[expose] public section
 

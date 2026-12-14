@@ -4,7 +4,7 @@ public import Proofs.Bytes.MemoHigh
 import all Aeneas.Data.List.List
 
 /-! The choices of the search (part C7a): `Choices::open` and `Choices::advance` of
-`core/src/eval/query/astep.rs` as an odometer over frames.
+`core/ir/src/eval/query/astep.rs` as an odometer over frames.
 
 A frame is a place read, its witnesses, and the index of the witness taken. The choices hold the
 frames in the order they were opened; the memo holds the fixed entries and then, for each frame, the

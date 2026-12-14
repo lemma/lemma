@@ -3,7 +3,7 @@ public import Proofs.Steps.StepKeyedModel
 public import Proofs.Steps.ListsCFind
 public import Proofs.Steps.ListsStepMap
 
-/-! Package K2: `key_read` of `core/src/eval/steps_lists.rs`, the members of the key of an instance
+/-! Package K2: `key_read` of `core/ir/src/eval/steps_lists.rs`, the members of the key of an instance
 read one at a time, against `keyScan`. -/
 
 @[expose] public section

@@ -3,7 +3,7 @@ public import Proofs.Reasons.TypingNoTypeExpand
 public import Proofs.Plan.TypingRustFinal
 public import Proofs.Plan.OccRep
 
-/-! `expand` of `core/src/plan/typing_reasons.rs` against `TItem.kidItems`. -/
+/-! `expand` of `core/ir/src/plan/typing_reasons.rs` against `TItem.kidItems`. -/
 
 @[expose] public section
 

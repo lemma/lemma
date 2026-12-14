@@ -1,7 +1,7 @@
 module
 public import Proofs.Encode.IntakeParts
 
-/-! The stack of ids (`core/src/eval/stacks.rs`): its contents are the first `top` items of its
+/-! The stack of ids (`core/ir/src/eval/stacks.rs`): its contents are the first `top` items of its
 vector. -/
 
 @[expose] public section

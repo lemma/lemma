@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.RankingUnit
 
-/-! The items of the walk of `ranked` (`core/src/plan/ranking.rs`): an expression with its scope, its
+/-! The items of the walk of `ranked` (`core/ir/src/plan/ranking.rs`): an expression with its scope, its
 operand ranks and its evidence, and what one step of the walk is. -/
 
 @[expose] public section

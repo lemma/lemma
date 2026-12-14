@@ -3,7 +3,7 @@ public import Proofs.Steps.KeyedRows
 public import Proofs.Steps.ListsFrame
 public import Proofs.Steps.ListsMemo
 
-/-! `key_places` of `core/src/eval/keyed.rs`: the places of the members of the key of an instance,
+/-! `key_places` of `core/ir/src/eval/keyed.rs`: the places of the members of the key of an instance,
 for a heap with room for one frame per member (`Pure.keyPlaces` with the growth of the heap). -/
 
 @[expose] public section

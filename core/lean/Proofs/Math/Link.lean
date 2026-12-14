@@ -3,7 +3,7 @@ public import Proofs.Math.LinkExact
 public import Proofs.Math.LinkApproximate
 public import Proofs.Math.Vectors
 
-/-! The link of `core/src/math` to the exact numbers of `Specification.Ir.Primitives`,
+/-! The link of `core/ir/src/math` to the exact numbers of `Specification.Ir.Primitives`,
 in two files.
 
 `Proofs/Math/LinkExact.lean`: `Rational.toQ`, `Rational.Valid`, and for valid operands every

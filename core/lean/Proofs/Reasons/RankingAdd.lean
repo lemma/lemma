@@ -2,7 +2,7 @@ module
 public import Proofs.Reasons.RankingFound
 
 /-! The failures of the rows of a unit, joined by path with the flags or-ed (`add_one`, `add_found` of
-`core/src/plan/ranking_reasons.rs`). -/
+`core/ir/src/plan/ranking_reasons.rs`). -/
 
 @[expose] public section
 

@@ -3,7 +3,7 @@ public import Proofs.Reasons.ScopeWalk
 public import Proofs.Plan.OccWalk
 public import Proofs.Plan.BoundWithin
 
-/-! `ann_positions` of `core/src/plan/scope_reasons.rs`: the queue holds the nodes that the paths of the
+/-! `ann_positions` of `core/ir/src/plan/scope_reasons.rs`: the queue holds the nodes that the paths of the
 root lead to by the walk of the evidence (`Expr.AnnStep`), each once with its path. -/
 
 @[expose] public section

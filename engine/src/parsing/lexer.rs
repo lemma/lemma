@@ -24,7 +24,6 @@ pub enum TokenKind {
     Global,
     Meta,
     Veto,
-    Now,
     Past,
     Future,
 
@@ -148,7 +147,6 @@ impl std::fmt::Display for TokenKind {
             TokenKind::Global => write!(f, "'global'"),
             TokenKind::Meta => write!(f, "'meta'"),
             TokenKind::Veto => write!(f, "'veto'"),
-            TokenKind::Now => write!(f, "'now'"),
             TokenKind::Past => write!(f, "'past'"),
             TokenKind::Future => write!(f, "'future'"),
             TokenKind::True => write!(f, "'true'"),
@@ -285,7 +283,6 @@ pub struct LexerCheckpoint {
 }
 
 pub struct Lexer {
-    pub(super) core_syntax: bool,
     line: usize,
     col: usize,
     byte_offset: usize,
@@ -301,7 +298,6 @@ impl Lexer {
         source_type: &crate::parsing::source::SourceType,
     ) -> Self {
         Lexer {
-            core_syntax: false,
             line: 1,
             col: 1,
             byte_offset: 0,
@@ -805,10 +801,7 @@ impl Lexer {
         }
 
         let span = self.make_span(start_byte, start_line, start_col);
-        let kind = match keyword_from_identifier(&self.source_text[start_byte..self.byte_offset]) {
-            TokenKind::Now if self.core_syntax => TokenKind::Identifier,
-            kind => kind,
-        };
+        let kind = keyword_from_identifier(&self.source_text[start_byte..self.byte_offset]);
         Token {
             kind,
             text: TokenText {
@@ -822,7 +815,7 @@ impl Lexer {
 
 macro_rules! lemma_keywords {
     ($(($spell:literal, $kind:ident)),+ $(,)?) => {
-        /// Spellings shared by [`keyword_from_identifier`] and LSP completion.
+        /// Keyword spellings recognised by the lexer.
         pub const COMPLETION_KEYWORD_LABELS: &[&str] = &[$($spell),+];
 
         fn keyword_from_identifier(text: &str) -> TokenKind {
@@ -853,7 +846,6 @@ lemma_keywords! {
     ("global", Global),
     ("meta", Meta),
     ("veto", Veto),
-    ("now", Now),
     ("past", Past),
     ("future", Future),
     ("true", True),
@@ -929,7 +921,6 @@ pub fn is_keyword(kind: &TokenKind) -> bool {
             | TokenKind::Global
             | TokenKind::Meta
             | TokenKind::Veto
-            | TokenKind::Now
             | TokenKind::Is
             | TokenKind::Past
             | TokenKind::Future
@@ -1294,7 +1285,7 @@ mod tests {
                 TokenKind::Uses,
                 TokenKind::Meta,
                 TokenKind::Veto,
-                TokenKind::Now,
+                TokenKind::Identifier,
             ]
         );
     }

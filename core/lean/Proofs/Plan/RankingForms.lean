@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.RankingGiven
 
-/-! `check_other` of `core/src/plan/ranking.rs` for the forms without parts to push: a name and a
+/-! `check_other` of `core/ir/src/plan/ranking.rs` for the forms without parts to push: a name and a
 binder. -/
 
 @[expose] public section

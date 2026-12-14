@@ -3,7 +3,7 @@ public import Proofs.Query.RustIdSet
 public import Proofs.Steps.ListsHeapFun
 public import Specification.Link.Plan
 
-/-! Part C1 of goal 5, the parts, reps and records of `core/src/eval/query/table.rs`: every function
+/-! Part C1 of goal 5, the parts, reps and records of `core/ir/src/eval/query/table.rs`: every function
 of `Parts`, `Rep` and `Record` returns `ok` and refines `PartsRep`, `RepRep` and `RecordRep`
 (proof plan 2.1). A set of ids holds each id once, so a join of the Rust stands for the join of the
 Lean up to the members of its lists (`AParts.Same`, `ARep.Same`, `ARec.Same`): the Lean lists of

@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.PureOrders
 
-/-! Package S3 part B: the stable sort of `core/src/eval/orders.rs` (`sorted_positions`, a bottom-up
+/-! Package S3 part B: the stable sort of `core/ir/src/eval/orders.rs` (`sorted_positions`, a bottom-up
 merge sort of positions) and `merge_sort_thunks`, against Lean `sortThunks`. Keys of one kind
 (`OneKind`) are a total preorder on their positions (`oneKind_totalOn`); a list of positions sorted
 by `SB` (not after, and in the order of the positions when equal) is unique (`sb_unique`), and both

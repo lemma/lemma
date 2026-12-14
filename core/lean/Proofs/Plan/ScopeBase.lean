@@ -3,7 +3,7 @@ public import Proofs.Plan.ScopeHyp
 public import Proofs.Plan.TypesStatements
 
 /-! Loops that check or look for an index, and the lookups of members and sizes
-(`core/src/plan/measures.rs`), for the scope premises (`core/src/plan/scope.rs`). -/
+(`core/ir/src/plan/measures.rs`), for the scope premises (`core/ir/src/plan/scope.rs`). -/
 
 @[expose] public section
 

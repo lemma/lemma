@@ -2,7 +2,7 @@ module
 public import Specification.Link.Steps
 public import Proofs.Math.Link
 
-/-! Package S1: the `same_*` functions of `core/src/eval/heap.rs` and `core/src/ir/syntax.rs`
+/-! Package S1: the `same_*` functions of `core/ir/src/eval/heap.rs` and `core/ir/src/ir/syntax.rs`
 decide equality. -/
 
 @[expose] public section

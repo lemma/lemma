@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.ScopeFits2
 public import Proofs.Plan.OccWalk
 
-/-! `fits` of `core/src/plan/scope.rs` is `Ann.Fits`, for an expression of the program. The queue
+/-! `fits` of `core/ir/src/plan/scope.rs` is `Ann.Fits`, for an expression of the program. The queue
 holds a pair for every node of the evidence that was reached, and the evidence has fewer than `2^32`
 nodes (`WfAnnotations`), whatever the tree of the expression is. -/
 

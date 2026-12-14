@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.Pl2Base
 public import Proofs.Plan.OccAnn
 
-/-! `successors` and `reached` of `core/src/plan/scope.rs`: the lists of successors, and the marks
+/-! `successors` and `reached` of `core/ir/src/plan/scope.rs`: the lists of successors, and the marks
 that the search starts from. -/
 
 @[expose] public section

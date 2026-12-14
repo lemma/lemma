@@ -4,7 +4,7 @@ public import Proofs.Reasons.ScopeSpot
 public import Proofs.Reasons.ScopeRows
 public import Proofs.Reasons.TypingSizeSpot
 
-/-! `member_reasons` and `size_reasons_of` of `core/src/plan/ranking_reasons.rs` against the
+/-! `member_reasons` and `size_reasons_of` of `core/ir/src/plan/ranking_reasons.rs` against the
 failures of the ranking at the spot. -/
 
 @[expose] public section

@@ -2,7 +2,7 @@ module
 public import Proofs.Math.ApproximatePowers
 public import Proofs.Math.ApproximateRoots
 
-/-! The trigonometric enclosures of `core/src/math/enclosures.rs`: pi, arctangents, arccosines, and
+/-! The trigonometric enclosures of `core/ir/src/math/enclosures.rs`: pi, arctangents, arccosines, and
 the reduction of angles. -/
 
 @[expose] public section

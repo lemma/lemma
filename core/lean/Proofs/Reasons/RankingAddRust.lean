@@ -3,7 +3,7 @@ public import Proofs.Reasons.RankingAdd
 public import Proofs.Reasons.RankingPaths
 
 /-! `same_path`, `has_path`, `add_one`, `add_found` and `push_found` of
-`core/src/plan/ranking_reasons.rs`. -/
+`core/ir/src/plan/ranking_reasons.rs`. -/
 
 @[expose] public section
 

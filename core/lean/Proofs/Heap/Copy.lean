@@ -1,7 +1,7 @@
 module
 public import Proofs.Heap.Index
 
-/-! The copies of `core/src/eval/copies.rs` are the identity: `copy_ty t = ok t`, which `put_req`
+/-! The copies of `core/ir/src/eval/copies.rs` are the identity: `copy_ty t = ok t`, which `put_req`
 uses for the type of a `Shape` requirement. -/
 
 @[expose] public section

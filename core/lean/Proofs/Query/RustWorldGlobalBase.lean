@@ -5,7 +5,7 @@ public import Proofs.Query.RustKids
 public import Proofs.Encode.IntakeSite
 public import Proofs.EvidenceOfPlan
 
-/-! Part C9d of goal 5, the walks of `core/src/eval/query/world.rs` (proof plan 2.6): what the
+/-! Part C9d of goal 5, the walks of `core/ir/src/eval/query/world.rs` (proof plan 2.6): what the
 proofs of the walk share.
 
 - The premise `SiteSpec` of the world holds for a context that agrees with the plan of the world

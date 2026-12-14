@@ -2,7 +2,7 @@ module
 public import Specification.Link.QueryReps
 public import Proofs.Table.Insert
 
-/-! Part C1 of goal 5, the sets of ids of `core/src/eval/query/table.rs`: every function of `IdSet`
+/-! Part C1 of goal 5, the sets of ids of `core/ir/src/eval/query/table.rs`: every function of `IdSet`
 returns `ok` and refines `IdSetRep` (proof plan 2.1). A set stands for the list of its ids in the
 order they were first added; `insert` appends a new id (`idSetRep_insert`), `insert_all`, `copy`
 and `union` give `idUnion` (the ids of the first list, then those of the second that it lacks),

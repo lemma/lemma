@@ -3,7 +3,7 @@ public import Proofs.Plan.MeasuresLookupBase
 public import Proofs.Math.LinkExact
 public import Proofs.Plan.SameRational
 
-/-! `has_const_size` and `same_const_size` of `core/src/plan/measures.rs` (package PM-A): the
+/-! `has_const_size` and `same_const_size` of `core/ir/src/plan/measures.rs` (package PM-A): the
 lookups of the Rust definitions as the lookups of the Lean ones, through `ProgramRep`. -/
 
 @[expose] public section

@@ -1,10 +1,10 @@
 # RFC-003. Compiled artifacts and execution plans
 
-**Implemented in the [runtime](../runtime/README.md).** The compiler produces a portable artifact. A runtime can load it without the compiler or source files, check it once, then evaluate independent requests. The runtime keeps the Core IR unchanged. See the [roadmap](ROADMAP.md) for priorities.
+**Implemented in the [runtime](runtime/README.md).** The compiler produces a portable artifact. A runtime can load it without the compiler or source files, check it once, then evaluate independent requests. The runtime keeps the Core IR unchanged. See the [roadmap](ROADMAP.md) for priorities.
 
 ## 1. Core contract
 
-[plan](src/plan/mod.rs) checks a program, annotations and limits. It returns success or reports. [Prepared](src/eval/context.rs) adds internal expressions for unit sizes and builds reusable lookup tables. Its constructor accepts a program and annotations directly. It does not check admission or retain the limits.
+[plan](ir/src/plan/mod.rs) checks a program, annotations and limits. It returns success or reports. [Prepared](ir/src/eval/context.rs) adds internal expressions for unit sizes and builds reusable lookup tables. Its constructor accepts a program and annotations directly. It does not check admission or retain the limits.
 
 The execution plan owns a prepared program and the exact limits under which it passed planning. Only successful loading can construct a plan. The runtime keeps its contents immutable.
 
@@ -29,7 +29,7 @@ For [demand-driven history](RFC-002-selection-domains.md#demand-driven-history),
 1. Check the host byte limit before decoding. Check compatibility and the step and row limits before planning. Validate the structure, references and mapping tables. Establish the [representation requirements](lean/Specification/Ir/Representable.lean) for the program, annotations and limits before calling Core.
 2. Run `plan` on those inputs. Reject a failed plan with its reports. An artifact cannot assert its own admission.
 3. Build `Prepared` once and retain the accepted limits. A change to the program, annotations or limits requires a new plan.
-4. For each request, check that the resolved root matches the caller's selection date. Keep the selection key private. Map any declared `now` by its ordinary instance path. Create fresh request storage and a heap, translate the caller's data and check request representability. Construct the context from the shared plan and run [intake](src/eval/mod.rs) with the plan's row limit. Reject invalid requests before evaluation.
+4. For each request, check that the resolved root matches the caller's selection date. Keep the selection key private. Map any declared `now` by its ordinary instance path. Create fresh request storage and a heap, translate the caller's data and check request representability. Construct the context from the shared plan and run [intake](ir/src/eval/mod.rs) with the plan's row limit. Reject invalid requests before evaluation.
 5. Evaluate accepted requests and map values or violations back to caller names. Keep violation sources in order. For explanations and dependency queries, use the places and answers required by the [Core contract](lean/Specification/Ir/Answering.lean).
 
 A process restart repeats loading and planning. Repeated requests against the same loaded plan require no recompilation or replanning.
@@ -52,6 +52,6 @@ The current representation assumes a 64-bit platform. Assess other targets, incl
 
 ## 6. Artifact format
 
-The [codec](../runtime/src/codec.rs) uses JSON format 1 and requires an exact match for the workspace Core version. A caller selecting among several roots stores one artifact per resolved root. A history artifact can expose several calculations under that root.
+The [codec](runtime/src/codec.rs) uses JSON format 1 and requires an exact match for the workspace Core version. A caller selecting among several roots stores one artifact per resolved root. A history artifact can expose several calculations under that root.
 
-The [source map](../runtime/src/source.rs) retains identities, application names, member and unit names, temporal types, requirement messages and occurrence spans. An explanation can report every matching occurrence of an interned expression within its owner without reopening the document. The artifact does not contain the source text.
+The [source map](runtime/src/source.rs) retains identities, application names, member and unit names, temporal types, requirement messages and occurrence spans. An explanation can report every matching occurrence of an interned expression within its owner without reopening the document. The artifact does not contain the source text.

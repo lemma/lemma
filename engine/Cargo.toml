@@ -5,37 +5,15 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description.workspace = true
-homepage = "https://lemma.run"
-documentation = "https://docs.rs/lemma-engine"
-readme = "README.md"
-keywords = ["logic", "rules", "declarative", "dsl", "rust"]
-categories = ["parser-implementations", "development-tools"]
-include = ["/src/**", "/documentation/**", "/tests/**", "/benches/**", "/schemas/**", "/README.md", "/LICENSE"]
-
-[lib]
-name = "lemma"
-crate-type = ["cdylib", "rlib"]
+description = "Lowering from Lemma source to checked Core artifacts"
+publish = false
 
 [dependencies]
-chrono.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+lemma-core = { path = "../core/runtime" }
+indexmap = "2"
 rust_decimal.workspace = true
-indexmap = { version = "2.0", features = ["serde"] }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "=0.2.126"
-wasm-bindgen-futures = "0.4"
-js-sys = "0.3"
-console_error_panic_hook = "0.1"
-serde-wasm-bindgen = "0.6"
-web-sys = { version = "0.3", features = ["Request", "RequestInit", "Response", "Headers", "AbortController", "AbortSignal"] }
-
-[features]
-# Checks every nested evaluation start against the planning call graph.
-# Test-only instrumentation: it allocates per evaluation.
-call-graph-check = []
+serde.workspace = true
+chrono.workspace = true
 
 [lints]
 workspace = true
@@ -43,11 +21,6 @@ workspace = true
 [dev-dependencies]
 criterion = { version = "0.8", features = ["html_reports"] }
 stats_alloc = "0.1"
-jsonschema = { version = "0.49.2", default-features = false }
-
-[[bench]]
-name = "apply"
-harness = false
 
 [[bench]]
 name = "evaluate"
@@ -58,13 +31,5 @@ name = "memory"
 harness = false
 
 [[bench]]
-name = "outputs"
-harness = false
-
-[[bench]]
-name = "replan"
-harness = false
-
-[[bench]]
-name = "logistics"
+name = "scaling"
 harness = false

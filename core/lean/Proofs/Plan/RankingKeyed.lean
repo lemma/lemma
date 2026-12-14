@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.RankingApplyCheck
 
-/-! `check_keyed` of `core/src/plan/ranking.rs`: the rule `keyed`. -/
+/-! `check_keyed` of `core/ir/src/plan/ranking.rs`: the rule `keyed`. -/
 
 @[expose] public section
 

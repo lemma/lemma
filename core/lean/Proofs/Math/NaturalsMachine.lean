@@ -2,7 +2,7 @@ module
 public import Proofs.Math.Naturals
 
 /-! Natural numbers of at most four limbs as machine numbers of 128 bits
-(`core/src/math/naturals.rs`: `from_u128`, `below_top`, `to_u128`), and powers of the base
+(`core/ir/src/math/naturals.rs`: `from_u128`, `below_top`, `to_u128`), and powers of the base
 (`unit`). -/
 
 @[expose] public section

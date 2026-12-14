@@ -2,7 +2,7 @@ module
 public import Proofs.Math.ApproximateDecision
 public import Proofs.Math.ApproximateTurns
 
-/-! The trigonometric functions of `approximate` (`core/src/math/approximate.rs`). -/
+/-! The trigonometric functions of `approximate` (`core/ir/src/math/approximate.rs`). -/
 
 @[expose] public section
 

@@ -3,7 +3,7 @@ public import Proofs.Query.RustGraphRuns
 public import Proofs.Query.RustIdSet
 public import Proofs.KeyGraphChain
 
-/-! Part C5 of goal 5, the stable core of `core/src/eval/query/graph.rs` (proof plan 2.8): the parts
+/-! Part C5 of goal 5, the stable core of `core/ir/src/eval/query/graph.rs` (proof plan 2.8): the parts
 of a key graph (`seg_spells`, `of_segment`), `KeyGraph::size`, `KeyGraph::chain` (the Lean
 `KeyGraph.chain`) and `KeyGraph::spells`, which decides `KeyGraph.Spells` (G8, `spells_spec`), and
 every operation of `GraphBuilder` but `finish` (`Proofs/Query/RustGraphFinish.lean`): each returns

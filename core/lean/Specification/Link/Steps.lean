@@ -1102,7 +1102,7 @@ def Pure.junction : Prop :=
 
 `Pure.primOut` says what `prim_out` gives for every well formed heap. For values whose dimensions
 are not within 2^40 it is false: the Rust holds an exponent in an `i64`, and where the sum of two
-exponents of 2^62 leaves it (`Applied::Undefined`, `core/src/primitives.rs`), the Lean has the
+exponents of 2^62 leaves it (`Applied::Undefined`, `core/ir/src/primitives.rs`), the Lean has the
 value `exact .num (d + e) (a * b)`, so that `prim_out` gives `none` where `Ir.primOut` gives a
 value. The values of a typed answer have the exponents of their types, within 1,024 (`Ty.WF`):
 `Pure.primOutBounded` is `Pure.primOut` for operands that are, and a result that is. -/

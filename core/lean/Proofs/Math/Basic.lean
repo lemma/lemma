@@ -1,6 +1,6 @@
 module
 public import Aeneas
-public import Generated.LemmaCore
+public import Generated.LemmaIr
 public import Specification.Link.Numbers
 public import Mathlib.Data.Nat.Size
 public import Mathlib.Data.Rat.Lemmas
@@ -17,7 +17,7 @@ public import Mathlib.Tactic.NormNum
 public import Mathlib.Tactic.Positivity
 public import Mathlib.Tactic.Ring
 
-/-! Facts about the Aeneas library used by the proofs of `core/src/math`. -/
+/-! Facts about the Aeneas library used by the proofs of `core/ir/src/math`. -/
 
 @[expose] public section
 

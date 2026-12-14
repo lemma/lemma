@@ -3,7 +3,7 @@ public import Proofs.Steps.ListsStepEnd
 public import Proofs.Primitives.Dimensions
 public import Proofs.Steps.PureProofs
 
-/-! Package S3 (part A): `top_out` (`core/src/eval/lists.rs`) and the rule of `top` (`step_top`): the
+/-! Package S3 (part A): `top_out` (`core/ir/src/eval/lists.rs`) and the rule of `top` (`step_top`): the
 first elements of a list, so many as a whole number of at least zero says. The count is read first
 (`count_of`), and only the thunks that are kept are taken from the list. -/
 

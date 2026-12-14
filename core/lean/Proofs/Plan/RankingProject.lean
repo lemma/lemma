@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.RankingForms
 
-/-! `check_other` of `core/src/plan/ranking.rs` for a projection: the rule `project`. -/
+/-! `check_other` of `core/ir/src/plan/ranking.rs` for a projection: the rule `project`. -/
 
 @[expose] public section
 

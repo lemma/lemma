@@ -2,7 +2,7 @@ module
 public import Proofs.Reasons.RankingFound
 public import Proofs.Reasons.RankingSecondary
 
-/-! The loops of `rank_paths` of `core/src/plan/ranking_reasons.rs` against the queue of positions. -/
+/-! The loops of `rank_paths` of `core/ir/src/plan/ranking_reasons.rs` against the queue of positions. -/
 
 @[expose] public section
 

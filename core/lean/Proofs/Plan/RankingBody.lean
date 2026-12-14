@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.RankingCons
 
-/-! `check_body` of `core/src/plan/ranking.rs`: the rule `body`. -/
+/-! `check_body` of `core/ir/src/plan/ranking.rs`: the rule `body`. -/
 
 @[expose] public section
 

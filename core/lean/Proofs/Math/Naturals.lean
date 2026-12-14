@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.Basic
 
-/-! Natural numbers (`core/src/math/naturals.rs`), the exact arithmetic of `exact` and `Fits`. -/
+/-! Natural numbers (`core/ir/src/math/naturals.rs`), the exact arithmetic of `exact` and `Fits`. -/
 
 @[expose] public section
 

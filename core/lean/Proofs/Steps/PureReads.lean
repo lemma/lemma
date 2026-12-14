@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.PureSources
 
-/-! Package S1: reading the memo (`core/src/eval/reads.rs`, `core/src/eval/outcome.rs`): `get`,
+/-! Package S1: reading the memo (`core/ir/src/eval/reads.rs`, `core/ir/src/eval/outcome.rs`): `get`,
 `gather` and `force` against `Memo.ofEntries`, `Gets` and `Forces`. -/
 
 @[expose] public section

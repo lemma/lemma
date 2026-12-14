@@ -2,7 +2,7 @@ module
 public import Proofs.Math.Basic
 public import Specification.Link.Static
 
-/-! Loops that look for or check something at every index (`core/src/plan/measures.rs`). -/
+/-! Loops that look for or check something at every index (`core/ir/src/plan/measures.rs`). -/
 
 @[expose] public section
 

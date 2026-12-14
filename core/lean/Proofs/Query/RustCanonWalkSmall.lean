@@ -4,7 +4,7 @@ public import Proofs.Query.RustCanonPath
 public import Proofs.Steps.GivenOps
 
 /-! Part RN of goal 5: `canonicalize` keeps the heap small (`CellsSmall`). The functions of
-`core/src/eval/query/canon.rs` and `cells.rs` that add cells in `canonicalize` each keep it:
+`core/ir/src/eval/query/canon.rs` and `cells.rs` that add cells in `canonicalize` each keep it:
 `path_of` and `zero_to_one` add cells of keys only (`cellsSmall_of_paths`), `make_instance` with no
 arguments adds an instance with no arguments (`gv_make_instance_small`), and `Renamer::cell` and
 `Renamer::place` intern renamed drafts, whose lists, tables, texts, dimensions and arguments are as

@@ -93,9 +93,9 @@ Run from the repository root with the same working tree.
 
 ```sh
 nix develop
-taskset -c 2 cargo bench -p lemma-compiler --bench evaluate -- --noplot --sample-size 50 --measurement-time 5 --warm-up-time 1 --nresamples 10000
-taskset -c 2 cargo bench -p lemma-compiler --bench memory
-taskset -c 2 python3 -B engine/benches/python/benchmark.py
+taskset -c 2 cargo bench -p lemma-engine --bench evaluate -- --noplot --sample-size 50 --measurement-time 5 --warm-up-time 1 --nresamples 10000
+taskset -c 2 cargo bench -p lemma-engine --bench memory
+taskset -c 2 python3 -B engine-old/benches/python/benchmark.py
 ```
 
 ## Inputs

@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.OccDef
 
-/-! `applications` of `core/src/plan/occurrences.rs` is `Program.applications`. -/
+/-! `applications` of `core/ir/src/plan/occurrences.rs` is `Program.applications`. -/
 
 @[expose] public section
 

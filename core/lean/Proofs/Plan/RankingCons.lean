@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.RankingKeyed
 
-/-! `cons_op` of `core/src/plan/ranking.rs`: the rank and layer of an operand, then those of the
+/-! `cons_op` of `core/ir/src/plan/ranking.rs`: the rank and layer of an operand, then those of the
 operands around it. -/
 
 @[expose] public section

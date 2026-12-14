@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.RankingUnitCheck
 
-/-! `check_other` of `core/src/plan/ranking.rs` for an application: the rule `apply`. -/
+/-! `check_other` of `core/ir/src/plan/ranking.rs` for an application: the rule `apply`. -/
 
 @[expose] public section
 

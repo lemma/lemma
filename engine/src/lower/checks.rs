@@ -1,0 +1,475 @@
+//! Input checks keep the external key and violation subject on the raw member.
+use super::{error, span, Error, Form, Graph, Op, Scope};
+use crate::parsing::{CommandArg, DataValue, LogicalConnective, TypeConstraintCommand as Command};
+use std::collections::BTreeMap;
+
+pub(super) fn calendar_input(elem: &super::Elem) -> bool {
+    match elem {
+        super::Elem::Range(kind) => {
+            super::units::date_type(&lemma_core::plan::types::range_elem(kind))
+        }
+        _ => super::units::date_type(elem),
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct SelectionCase {
+    pub selector: super::MemberId,
+    pub index: usize,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ParentCheck {
+    pub field: super::MemberId,
+    pub selection: Option<SelectionCase>,
+}
+
+impl SelectionCase {
+    fn version(self, scopes: &[Scope]) -> usize {
+        scopes[self.selector.0].alternatives[&self.selector.1][self.index].1
+    }
+
+    fn in_force(
+        self,
+        g: &mut Graph,
+        scopes: &[Scope],
+        d: usize,
+        at: &super::Span,
+    ) -> Result<usize, Error> {
+        let (owner, label) = self.selector;
+        let versions = &scopes[owner].alternatives[&label];
+        let selection = &g.nodes[g.roots[&self.selector]];
+        let branch = 2 * (self.index + usize::from(versions[0].0.is_some()));
+        let start = branch.checked_sub(1).map(|pos| selection.parts[pos]);
+        let end = selection.parts.get(branch + 1).copied();
+        let lower = start.unwrap_or_else(|| g.push(at, Form::Boolean(true), vec![]));
+        let active = if let Some(date) = end {
+            let before = g.push(at, Form::Primitive(Op::Not), vec![date]);
+            g.push(
+                at,
+                Form::Junction(LogicalConnective::And),
+                vec![lower, before],
+            )
+        } else {
+            lower
+        };
+        if let Some(receiver) = g.import_receiver(scopes, d, owner, None, at)? {
+            let export = g.change_label(scopes, &[owner]);
+            g.member(owner, export, format!("#in_force{export}"), active);
+            Ok(g.push(at, Form::Projection((owner, export)), vec![receiver]))
+        } else {
+            Ok(active)
+        }
+    }
+
+    // Only the active version defines this bound. Other branches are
+    // unreachable under its in-force guard, and need no matching rule or unit.
+    fn project(
+        self,
+        g: &mut Graph,
+        scopes: &[Scope],
+        d: usize,
+        value: usize,
+        at: &super::Span,
+    ) -> Result<usize, Error> {
+        let (owner, label) = self.selector;
+        let versions = &scopes[owner].alternatives[&label];
+        let defs = versions.iter().map(|&(_, v)| v).collect::<Vec<_>>();
+        let export = g.change_label(scopes, &defs);
+        for (index, &v) in defs.iter().enumerate() {
+            let result = if index == self.index {
+                value
+            } else {
+                g.push(
+                    at,
+                    Form::Violation(lemma_core::goal::NO_VERSION_IN_FORCE, value),
+                    vec![],
+                )
+            };
+            g.member(v, export, format!("#bound{export}"), result);
+        }
+        let receiver = match g.import_receiver(scopes, d, owner, None, at)? {
+            Some(receiver) => g.push(at, Form::Projection(self.selector), vec![receiver]),
+            None => g.push(at, Form::Name(self.selector), vec![]),
+        };
+        Ok(g.push(at, Form::Across(defs, export), vec![receiver]))
+    }
+}
+
+impl Graph {
+    fn option_equal(&mut self, at: &super::Span, range: bool, x: usize, y: usize) -> usize {
+        if !range {
+            return self.push(at, Form::Primitive(Op::Is), vec![x, y]);
+        }
+        let matches = [
+            crate::parsing::RangeBound::Lower,
+            crate::parsing::RangeBound::Upper,
+        ]
+        .map(|bound| {
+            let left = self.push(at, Form::Endpoint(bound), vec![x]);
+            let right = self.push(at, Form::Endpoint(bound), vec![y]);
+            self.push(at, Form::Primitive(Op::Is), vec![left, right])
+        });
+        self.push(at, Form::Junction(LogicalConnective::And), matches.to_vec())
+    }
+
+    pub(super) fn checked_field(&self, d: usize, l: usize) -> usize {
+        self.about
+            .iter()
+            .find_map(|(&(owner, label), &raw)| (owner == d && raw == l).then_some(label))
+            .unwrap_or(l)
+    }
+
+    pub(super) fn check_inputs(&mut self, scopes: &[Scope]) -> Result<(), Error> {
+        let mut checked = BTreeMap::new();
+        for (&(d, l), &i) in &self.roots {
+            if scopes[d].selection_storage {
+                continue;
+            }
+            let date = match &self.nodes[i].form {
+                Form::Given(_, Some(e)) => calendar_input(e),
+                Form::Given(_, None) => {
+                    matches!(
+                        self.nodes[self.nodes[i].parts[0]].form,
+                        Form::Date | Form::Time
+                    )
+                }
+                Form::Rows(_) => {
+                    matches!(&self.nodes[self.nodes[i].parts[0]].form, Form::Items(e) if calendar_input(e))
+                }
+                _ => continue,
+            };
+            let mut groups = Vec::new();
+            for &ParentCheck {
+                field: (owner, field),
+                selection,
+            } in self
+                .parents
+                .get(&(d, l))
+                .into_iter()
+                .flatten()
+                .rev()
+                .chain(std::iter::once(&ParentCheck {
+                    field: (d, l),
+                    selection: None,
+                }))
+            {
+                let DataValue::Definition { constraints, .. } =
+                    &scopes[owner].spec.data[field].value
+                else {
+                    unreachable!("BUG: a given has a declaration")
+                };
+                let commands = constraints.as_deref().unwrap_or_default();
+                if commands.iter().any(|c| {
+                    !matches!(
+                        c.command,
+                        Command::Unit | Command::Help | Command::Suggest | Command::With
+                    )
+                }) {
+                    groups.push((owner, commands, selection));
+                }
+            }
+            if date || !groups.is_empty() || self.row_supplied.contains_key(&(d, l)) {
+                checked.insert((d, l), (scopes[d].labels.len() + l, date, groups));
+            }
+        }
+        for o in &mut self.nodes {
+            if let Form::Name(m) | Form::Projection(m) = &mut o.form {
+                if let Some(&(label, ..)) = checked.get(m) {
+                    m.1 = label;
+                }
+            }
+        }
+        for ((d, l), (label, date, groups)) in checked {
+            let at = &self.nodes[self.roots[&(d, l)]].at.clone();
+            let raw = self.push(at, Form::Name((d, l)), vec![]);
+            // A row's raw argument holds only caller data. Resolve an omitted
+            // field using this version's fallback in its own instance, so unit
+            // rates, dependencies and the checks below see the selected value.
+            let raw = if let Some(&present) = self.row_supplied.get(&(d, l)) {
+                let fallback = self.nodes[self.roots[&(d, l)]].parts[0];
+                self.push(at, Form::Choose, vec![fallback, present, raw])
+            } else {
+                raw
+            };
+            let mut tests = Vec::new();
+            let form = &self.nodes[self.roots[&(d, l)]].form;
+            let list = matches!(form, Form::Rows(_));
+            let range = matches!(form, Form::Given(_, Some(super::Elem::Range(_))))
+                || (list
+                    && matches!(
+                        self.nodes[self.nodes[self.roots[&(d, l)]].parts[0]].form,
+                        Form::Items(super::Elem::Range(_))
+                    ));
+            let item = if list {
+                self.push(at, Form::Binder(raw), vec![])
+            } else {
+                raw
+            };
+            if date {
+                let dates = if range {
+                    [
+                        crate::parsing::RangeBound::Lower,
+                        crate::parsing::RangeBound::Upper,
+                    ]
+                    .map(|bound| self.push(at, Form::Endpoint(bound), vec![item]))
+                    .to_vec()
+                } else {
+                    vec![item]
+                };
+                for point in dates {
+                    for (condition, goal) in
+                        self.date_checks(d, at, point, self.times.contains(&(d, l)))
+                    {
+                        let args = if list { vec![] } else { vec![point] };
+                        tests.push((condition, self.push(at, Form::Violation(goal, raw), args)));
+                    }
+                }
+            }
+            for (owner, commands, selection) in groups {
+                let start = tests.len();
+                let source = selection.map_or(d, |case| case.version(scopes));
+                let receiver = self.import_receiver(scopes, source, owner, None, at)?;
+                let mut options = vec![];
+                let mut matches = Vec::new();
+                let mut literals = std::collections::HashSet::new();
+                let mut position = None;
+                for c in commands {
+                    let site = span(&c.source_location);
+                    if matches!(
+                        c.command,
+                        Command::Unit | Command::Help | Command::Suggest | Command::With
+                    ) {
+                        continue;
+                    }
+                    if let (Command::Options, [CommandArg::Label(name)]) =
+                        (c.command, c.args.as_slice())
+                    {
+                        let scope = &scopes[owner];
+                        let &rule = scope
+                            .labels
+                            .get(name.as_str())
+                            .filter(|&&id| id >= scope.spec.data.len())
+                            .ok_or_else(|| {
+                                error(&site, format!("options requires a list rule named {name}"))
+                            })?;
+                        let offered = match receiver {
+                            Some(receiver) => {
+                                self.push(&site, Form::Projection((owner, rule)), vec![receiver])
+                            }
+                            None => self.push(&site, Form::Name((owner, rule)), vec![]),
+                        };
+                        let offered = match selection {
+                            Some(case) => case.project(self, scopes, d, offered, &site)?,
+                            None => offered,
+                        };
+                        let value = self.push(&site, Form::Binder(offered), vec![]);
+                        let target = if list {
+                            self.push(&site, Form::OuterBinder(raw, 1), vec![])
+                        } else {
+                            item
+                        };
+                        let equal = self.option_equal(&site, range, target, value);
+                        let any = self.push(&site, Form::Any, vec![offered, equal]);
+                        // An empty offer has no predicate invocation. Demand
+                        // the datum even then, so missing input stays present.
+                        let available = self.option_equal(&site, range, item, item);
+                        let missing = self.push(&site, Form::Primitive(Op::Not), vec![available]);
+                        matches.push(self.push(
+                            &site,
+                            Form::Junction(LogicalConnective::Or),
+                            vec![missing, any],
+                        ));
+                        position.get_or_insert(tests.len());
+                        continue;
+                    }
+                    let mut args = Vec::new();
+                    for arg in &c.args {
+                        let CommandArg::Literal(v) = arg else {
+                            return Err(error(&site, "expected a literal constraint argument"));
+                        };
+                        if matches!(c.command, Command::Option | Command::Options)
+                            && !literals.insert(v)
+                        {
+                            return Err(error(&site, "duplicate option literal"));
+                        }
+                        let imported = receiver.map(|id| (owner, id));
+                        let arg = self.literal_in(scopes, source, imported, v, &site)?;
+                        args.push(match selection {
+                            Some(case)
+                                if !matches!(
+                                    self.nodes[arg].form,
+                                    Form::Number(_) | Form::Boolean(_) | Form::Text(_)
+                                ) =>
+                            {
+                                case.project(self, scopes, d, arg, &site)?
+                            }
+                            _ => arg,
+                        });
+                    }
+                    match (c.command, args.as_slice()) {
+                        (Command::Lower | Command::Upper, [bound]) if range => {
+                            let (endpoint, op, goal) = if c.command == Command::Lower {
+                                (
+                                    crate::parsing::RangeBound::Lower,
+                                    Op::Lt,
+                                    lemma_core::goal::LOWER,
+                                )
+                            } else {
+                                (
+                                    crate::parsing::RangeBound::Upper,
+                                    Op::Gt,
+                                    lemma_core::goal::UPPER,
+                                )
+                            };
+                            let point = self.push(&site, Form::Endpoint(endpoint), vec![item]);
+                            let invalid =
+                                self.push(&site, Form::Primitive(op), vec![point, *bound]);
+                            tests.push((
+                                invalid,
+                                self.push(&site, Form::Violation(goal, raw), args),
+                            ));
+                        }
+                        (Command::Minimum | Command::Maximum, [bound]) => {
+                            let value = if range {
+                                let lo = self.push(
+                                    &site,
+                                    Form::Endpoint(crate::parsing::RangeBound::Lower),
+                                    vec![item],
+                                );
+                                let hi = self.push(
+                                    &site,
+                                    Form::Endpoint(crate::parsing::RangeBound::Upper),
+                                    vec![item],
+                                );
+                                self.push(&site, Form::Primitive(Op::Sub), vec![hi, lo])
+                            } else {
+                                item
+                            };
+                            let (op, goal) = if c.command == Command::Minimum {
+                                (Op::Lt, lemma_core::goal::MINIMUM)
+                            } else {
+                                (Op::Gt, lemma_core::goal::MAXIMUM)
+                            };
+                            let condition =
+                                self.push(&site, Form::Primitive(op), vec![value, *bound]);
+                            tests.push((
+                                condition,
+                                self.push(&site, Form::Violation(goal, raw), args),
+                            ));
+                        }
+                        (Command::Length | Command::Decimals, [bound]) => {
+                            let Form::Number(ref q) = self.nodes[*bound].form else {
+                                return Err(error(&site, "expected a whole nonnegative number"));
+                            };
+                            let n = lemma_core::math::rationals::small_integer(q)
+                                .and_then(|n| u32::try_from(n).ok())
+                                .ok_or_else(|| {
+                                    error(&site, "expected a whole nonnegative number")
+                                })?;
+                            let (value, target, goal) = if c.command == Command::Length {
+                                (
+                                    self.push(&site, Form::Primitive(Op::TextLength), vec![item]),
+                                    *bound,
+                                    lemma_core::goal::LENGTH,
+                                )
+                            } else {
+                                use lemma_core::math::rationals::{from_i64, power, Exact};
+                                let Exact::Value(step) =
+                                    power(&from_i64(10), &from_i64(-i64::from(n)))
+                                else {
+                                    return Err(error(
+                                        &site,
+                                        "decimal step exceeds the exact limit",
+                                    ));
+                                };
+                                let step = self.push(&site, Form::Number(step), vec![]);
+                                (
+                                    self.push(&site, Form::Primitive(Op::Round), vec![item, step]),
+                                    item,
+                                    lemma_core::goal::DECIMALS,
+                                )
+                            };
+                            let equal =
+                                self.push(&site, Form::Primitive(Op::Is), vec![value, target]);
+                            let invalid = self.push(&site, Form::Primitive(Op::Not), vec![equal]);
+                            tests.push((
+                                invalid,
+                                self.push(&site, Form::Violation(goal, raw), args),
+                            ));
+                        }
+                        (Command::Option | Command::Options, [_, ..]) => {
+                            position.get_or_insert(tests.len());
+                            for &option in &args {
+                                matches.push(self.option_equal(&site, range, item, option));
+                            }
+                            options.extend(args);
+                        }
+                        _ => return Err(error(&site, "unsupported constraint or argument count")),
+                    }
+                }
+                if let Some(i) = position {
+                    if selection.is_none() && !options.is_empty() && options.len() == matches.len()
+                    {
+                        self.key_options
+                            .entry((d, l))
+                            .or_default()
+                            .push(options.clone());
+                    }
+                    let any = self.push(at, Form::Junction(LogicalConnective::Or), matches);
+                    let invalid = self.push(at, Form::Primitive(Op::Not), vec![any]);
+                    tests.insert(
+                        i,
+                        (
+                            invalid,
+                            self.push(at, Form::Violation(lemma_core::goal::OPTIONS, raw), options),
+                        ),
+                    );
+                }
+                if let Some(case) = selection {
+                    let active = case.in_force(self, scopes, d, at)?;
+                    let no = self.push(at, Form::Boolean(false), vec![]);
+                    for (invalid, _) in &mut tests[start..] {
+                        *invalid = self.push(at, Form::Choose, vec![no, active, *invalid]);
+                    }
+                }
+            }
+            // Core chooses the last true branch. The first failing declaration wins.
+            let mut parts = vec![raw];
+            for (condition, failure) in tests.into_iter().rev() {
+                let invalid = if list {
+                    self.push(at, Form::Any, vec![raw, condition])
+                } else {
+                    condition
+                };
+                parts.extend([invalid, failure]);
+            }
+            let valid = if parts.len() == 1 {
+                raw
+            } else {
+                self.push(at, Form::Choose, parts)
+            };
+            self.about.insert((d, label), l);
+            self.member(
+                d,
+                label,
+                format!("{}#checked", scopes[d].spec.data[l].reference.name),
+                valid,
+            );
+        }
+        for o in &mut self.nodes {
+            if let Form::Index(d, items) | Form::Unique(d, items) = &mut o.form {
+                for l in items {
+                    if let Some((&(_, label), _)) = self
+                        .about
+                        .iter()
+                        .find(|&(&(owner, _), &raw)| owner == *d && raw == *l)
+                    {
+                        *l = label;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}

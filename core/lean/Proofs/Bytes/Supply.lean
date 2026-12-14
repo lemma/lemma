@@ -1,7 +1,7 @@
 module
 public import Proofs.Bytes.Grow
 
-/-! `Request::supply` (`core/src/eval/request.rs`), the loop that grows `first` (request.rs:78): it
+/-! `Request::supply` (`core/ir/src/eval/request.rs`), the loop that grows `first` (request.rs:78): it
 has no caller outside the tests of the Rust, so no premise bounds its `key`. Every state of the
 loop has `first` of at most `max len0 (key + 1)` items, `len0` the items before; so it fits in
 bytes when that does. -/

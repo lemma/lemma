@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.KeyedGroups
 
-/-! The first two loops of `conflict_rows` of `core/src/eval/keyed.rs`: the rows whose parts all
+/-! The first two loops of `conflict_rows` of `core/ir/src/eval/keyed.rs`: the rows whose parts all
 match some scalar are kept, and the places that are a range in some kept key of a length are marked
 (`kd_keep_spec`); the kept rows are grouped by their values at the places that are no range places
 (`kd_groups_spec`). -/

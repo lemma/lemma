@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.KeyedRows
 public import Proofs.Steps.PureHas
 
-/-! The loops of `keyed_rows` (`core/src/eval/keyed.rs`): the empty parts of the keys and the rows
+/-! The loops of `keyed_rows` (`core/ir/src/eval/keyed.rs`): the empty parts of the keys and the rows
 whose key conflicts with the key of another row, as `emptyParts` and `conflictKeys`. -/
 
 @[expose] public section

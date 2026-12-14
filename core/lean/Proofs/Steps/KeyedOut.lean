@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.KeyedReqs
 public import Proofs.Steps.KeyedRaiseAll
 
-/-! `keyed_rows` and `keyed_out` of `core/src/eval/keyed.rs` against `keyedOut`. The raising of
+/-! `keyed_rows` and `keyed_out` of `core/ir/src/eval/keyed.rs` against `keyedOut`. The raising of
 violations (`raise_all`) is `kdRaiseAll_proof` (`KeyedRaiseAll`). -/
 
 @[expose] public section

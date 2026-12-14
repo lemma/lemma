@@ -3,7 +3,7 @@ public import Proofs.Machine.History
 public import Proofs.Plan.OccChildren
 public import Proofs.Plan.Pl2Base
 
-/-! `occurrences` of `core/src/plan/occurrences.rs` is `Expr.occ`: a walk with a stack whose items
+/-! `occurrences` of `core/ir/src/plan/occurrences.rs` is `Expr.occ`: a walk with a stack whose items
 above `top` are stale, and that overwrites them. -/
 
 @[expose] public section

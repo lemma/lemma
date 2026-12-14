@@ -3,7 +3,7 @@ public import Proofs.Plan.RankingFinal
 public import Proofs.Reports.ScopeOf
 public import Proofs.Plan.ScopeBase
 
-/-! `ranked_from` of `core/src/plan/ranking_reasons.rs`: `ranked` of `ranking.rs` from any item, with
+/-! `ranked_from` of `core/ir/src/plan/ranking_reasons.rs`: `ranked` of `ranking.rs` from any item, with
 any scope and any operands around it (`Ranked P A Γ ops e a`), and the flag of the loop. -/
 
 @[expose] public section

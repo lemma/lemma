@@ -3,7 +3,7 @@ public import Proofs.Steps.ListsFrame
 public import Proofs.Steps.SimpleBase
 public import Proofs.Steps.HeapReads
 
-/-! Package S3: the small functions of `core/src/eval/cells.rs` and `copies.rs` that the list rules
+/-! Package S3: the small functions of `core/ir/src/eval/cells.rs` and `copies.rs` that the list rules
 use: `copy_ids`, `copy_dimension`, `zero_of`. -/
 
 @[expose] public section

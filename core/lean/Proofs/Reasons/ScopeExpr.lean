@@ -1,7 +1,7 @@
 module
 public import Proofs.Reasons.ScopePos
 
-/-! `expression_reasons` of `core/src/plan/scope_reasons.rs`: the reasons of one expression of a spot,
+/-! `expression_reasons` of `core/ir/src/plan/scope_reasons.rs`: the reasons of one expression of a spot,
 at every position of the walk of its evidence. -/
 
 @[expose] public section

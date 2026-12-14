@@ -427,7 +427,7 @@ import { Lemma } from '@lemmabase/lemma-engine';
 const engine = await Lemma();
 ```
 
-See [engine/packages/npm/README.md](engine/packages/npm/README.md).
+See [engine-old/packages/npm/README.md](engine-old/packages/npm/README.md).
 
 ### Elixir
 
@@ -436,7 +436,7 @@ See [engine/packages/npm/README.md](engine/packages/npm/README.md).
 {:lemma_engine, "~> 0.10"}
 ```
 
-See [engine/packages/hex/README.md](engine/packages/hex/README.md) and [cli/documentation/tools/elixir.md](cli/documentation/tools/elixir.md).
+See [engine-old/packages/hex/README.md](engine-old/packages/hex/README.md) and [cli/documentation/tools/elixir.md](cli/documentation/tools/elixir.md).
 
 ### Docker
 
@@ -464,7 +464,7 @@ Supports `linux/amd64` and `linux/arm64`.
 - **[Veto](cli/documentation/learn/types_and_units.md#veto)** -- when rules produce no value
 - **[CLI Reference](cli/documentation/reference/cli.md)** -- all commands and flags
 - **[Registry](cli/documentation/reference/registry.md)** -- shared specs and `@` references
-- **[Examples](engine/documentation/examples/)** -- example `.lemma` files
+- **[Examples](engine-old/documentation/examples/)** -- example `.lemma` files
 
 
 
@@ -490,7 +490,7 @@ Profiling: build with debug info via `cargo build --profile profiling -p lemma`,
 
 Optional local pre-push gate (opt-in, per clone): `git config core.hooksPath .githooks` runs `nix develop -c cargo precommit` on every push. No skip switch.
 
-Pull requests to `main` run `cargo precommit --coverage --fuzz`. Push to `main` runs `cargo precommit --coverage`. Bare `cargo precommit` is the local shortcut: the same gate without the coverage-report check and without fuzz. The gate covers `versions-verify`, Hex `mix precommit`, VS Code `npm precommit`, `fmt --check`, Clippy (`--all-features`), Nextest (`--all-features`), WASM npm `build.js` + `test.js`, and cargo-deny. `--coverage` checks the committed coverage reports (`cargo coverage all --check`). `--fuzz` runs 5 minutes of fuzz total across [engine/fuzz](engine/fuzz) targets. Regenerate coverage with `cargo coverage all` when engine or CLI sources change. `cargo nextest` alone is Rust tests only. When bumping the workspace release version, use `cargo bump <version>` and `cargo verify` (see [xtask/README.md](xtask/README.md)).
+Pull requests to `main` run `cargo precommit --coverage --fuzz`. Push to `main` runs `cargo precommit --coverage`. Bare `cargo precommit` is the local shortcut: the same gate without the coverage-report check and without fuzz. The gate covers `versions-verify`, Hex `mix precommit`, VS Code `npm precommit`, `fmt --check`, Clippy (`--all-features`), Nextest (`--all-features`), WASM npm `build.js` + `test.js`, and cargo-deny. `--coverage` checks the committed coverage reports (`cargo coverage all --check`). `--fuzz` runs 5 minutes of fuzz total across [engine-old/fuzz](engine-old/fuzz) targets. Regenerate coverage with `cargo coverage all` when engine or CLI sources change. `cargo nextest` alone is Rust tests only. When bumping the workspace release version, use `cargo bump <version>` and `cargo verify` (see [xtask/README.md](xtask/README.md)).
 
 ## License
 

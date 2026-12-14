@@ -4,7 +4,7 @@ public import Proofs.Plan.RankingWitness
 public import Specification.Link.Plan
 
 /-! The walk of `Program.RankStep` as a function of the position: the children of a position of the
-walk of `rank_paths` (`core/src/plan/ranking_reasons.rs`), with the scope of the least element type
+walk of `rank_paths` (`core/ir/src/plan/ranking_reasons.rs`), with the scope of the least element type
 of the operand of a body, the ranks of the operands, the path and the bit of the names. -/
 
 @[expose] public section

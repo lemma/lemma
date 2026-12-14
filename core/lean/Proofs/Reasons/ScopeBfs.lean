@@ -1,7 +1,7 @@
 module
 public import Specification.Link.Plan
 
-/-! A walk by a queue (`ann_positions` of `core/src/plan/scope_reasons.rs`) over any nodes with a
+/-! A walk by a queue (`ann_positions` of `core/ir/src/plan/scope_reasons.rs`) over any nodes with a
 function of their parts: the queue holds the nodes that the paths of the root lead to, each once with
 its path. The invariant is that of `Proofs/Reasons/SizeQueue.lean`, for a function of the parts and a
 weight that falls from a node to its parts. -/

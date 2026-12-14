@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.KeyedMarks
 public import Proofs.Bytes.TableSlots
 
-/-! `keyed_index` of `core/src/eval/keyed.rs`: the index of the rows of a table for `lookup`. Every
+/-! `keyed_index` of `core/ir/src/eval/keyed.rs`: the index of the rows of a table for `lookup`. Every
 row whose parts all match some scalar is in one group (`group_of`), of the key of the hash of its
 values at the places that are no range, the place after its range and the kind of the range
 (`KdRowKey`); the groups of one key are a chain (`KdChainOk`); the rows of a group have the same

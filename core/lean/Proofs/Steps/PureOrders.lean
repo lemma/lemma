@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.KeyedOrders
 public import Proofs.Steps.PureSources
 
-/-! Package S1: `sc_of` and `op_cmp` of `core/src/eval/orders.rs` against `scOf` and `opCmp` (the
+/-! Package S1: `sc_of` and `op_cmp` of `core/ir/src/eval/orders.rs` against `scOf` and `opCmp` (the
 specifications of the scalars and their order are those of package S4, `Proofs.Steps.KeyedOrders`). -/
 
 @[expose] public section

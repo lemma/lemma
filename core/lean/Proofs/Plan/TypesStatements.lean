@@ -1,8 +1,8 @@
 module
 public import Specification.Link.Plan
 
-/-! Package PT-T: the statements of the helpers of `core/src/ir/syntax.rs` (`same_*`) and
-`core/src/plan/types.rs` that the typer (`plan/typing/forms.rs`) uses. Each is a `Prop`; the proofs
+/-! Package PT-T: the statements of the helpers of `core/ir/src/ir/syntax.rs` (`same_*`) and
+`core/ir/src/plan/types.rs` that the typer (`plan/typing/forms.rs`) uses. Each is a `Prop`; the proofs
 are in `Proofs/Plan/Types*.lean` as `<name>_proof`.
 
 A set of definitions is a `Vec` that stands for a `Finset` (`SetRep`), a dimension one that stands

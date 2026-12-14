@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.ScopeResolves
 
 /-! `copy_scope`, `push_scope` and the pushes of the parts of an expression, of
-`core/src/plan/scope.rs`. The clones of types are the types (`TypesCloneTy`). -/
+`core/ir/src/plan/scope.rs`. The clones of types are the types (`TypesCloneTy`). -/
 
 @[expose] public section
 

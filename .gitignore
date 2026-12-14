@@ -1,4 +1,5 @@
 /target
+/engine-old/target
 result
 result-*
 
@@ -6,17 +7,17 @@ result-*
 node_modules/
 
 # npm build output
-engine/packages/npm/dist/
+engine-old/packages/npm/dist/
 cli/packages/npm/dist/
 
 # Fuzz testing artifacts
-engine/fuzz/artifacts/
-engine/fuzz/corpus/
-engine/fuzz/target/
+engine-old/fuzz/artifacts/
+engine-old/fuzz/corpus/
+engine-old/fuzz/target/
 # Curated seeds are *.txt; libfuzzer hash dumps must not be committed
-engine/fuzz/seeds/**
-!engine/fuzz/seeds/**/
-!engine/fuzz/seeds/**/*.txt
+engine-old/fuzz/seeds/**
+!engine-old/fuzz/seeds/**/
+!engine-old/fuzz/seeds/**/*.txt
 
 # Coverage artifacts (repo-root llvm-cov output only; not cli/documentation/reference/coverage/)
 /coverage/
@@ -24,7 +25,7 @@ coverage.info
 lcov.info
 *.profraw
 
-# Python bytecode (benchmark harness in engine/benches/python/)
+# Python bytecode (benchmark harness in engine-old/benches/python/)
 __pycache__/
 *.pyc
 

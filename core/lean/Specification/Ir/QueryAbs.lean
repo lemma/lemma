@@ -4,7 +4,7 @@ public import Specification.Ir.QueryWorld
 /-! The records of the query (design q5, revision 3, A.1, L.3, C.2) as Lean models, the relation
 that says a record is exact for a place of a world, and the decisions of L.5 as Lean functions.
 
-The models mirror the Rust of `core/src/eval/query/table.rs` one to one: a set of ids is a list,
+The models mirror the Rust of `core/ir/src/eval/query/table.rs` one to one: a set of ids is a list,
 an id of the heap is the Lean value it stands for, and an id of the table of places is the place.
 
 A place without a `present` source has at most one outcome, and no rule of the world looks into

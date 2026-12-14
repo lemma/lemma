@@ -2,7 +2,7 @@ module
 public import Proofs.Math.ApproximateObserved
 public import Proofs.Math.ApproximateReals
 
-/-! The series of `core/src/math/enclosures.rs`: how far their sums are from the real values. -/
+/-! The series of `core/ir/src/math/enclosures.rs`: how far their sums are from the real values. -/
 
 @[expose] public section
 

@@ -3,7 +3,7 @@ public import Proofs.Steps.ListsAPure
 public import Proofs.Steps.ListsOperand
 public import Proofs.Steps.ListsElement
 
-/-! Package S3 (part A): `append_out` (`core/src/eval/lists.rs`), the concatenation of two lists. It
+/-! Package S3 (part A): `append_out` (`core/ir/src/eval/lists.rs`), the concatenation of two lists. It
 reads both operands in place, the thunk of each element with `element` (two cells for each row of a
 table), and makes one list cell. -/
 

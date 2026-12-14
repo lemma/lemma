@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.MeasuresWide1
 
 /-! Package PM-B: `wide_same`, `wide_to_i64`, `wide_dim_same` and `narrow_dim`
-(`core/src/plan/measures.rs`). -/
+(`core/ir/src/plan/measures.rs`). -/
 
 @[expose] public section
 

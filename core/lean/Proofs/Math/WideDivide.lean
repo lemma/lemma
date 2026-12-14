@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.Wide
 
-/-! The division of numbers below `2^256` (`core/src/math/wide.rs`: `divide_bits`, `divide`), one
+/-! The division of numbers below `2^256` (`core/ir/src/math/wide.rs`: `divide_bits`, `divide`), one
 bit of the dividend at a time, the highest first. -/
 
 @[expose] public section

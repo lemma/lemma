@@ -4,7 +4,7 @@ public import Proofs.Plan.MeasuresOk8
 public import Proofs.Plan.MeasuresDimSpec
 public import Proofs.Plan.MeasuresLookupSpec
 
-/-! Package PM: the decisions of `core/src/plan/measures.rs` (`Decide.dim`, `Decide.measureOk`,
+/-! Package PM: the decisions of `core/ir/src/plan/measures.rs` (`Decide.dim`, `Decide.measureOk`,
 `Decide.shapeOk`, `Decide.programRootOk`, `Decide.combDim`) as `Decide.<name>_proof`. -/
 
 @[expose] public section

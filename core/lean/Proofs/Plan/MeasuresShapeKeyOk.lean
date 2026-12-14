@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.MeasuresShapeParts
 public import Proofs.Plan.MeasuresShapeLoops
 
-/-! `key_ok` of `core/src/plan/measures.rs` decides `Program.KeyOk` (package PM-A). -/
+/-! `key_ok` of `core/ir/src/plan/measures.rs` decides `Program.KeyOk` (package PM-A). -/
 
 @[expose] public section
 

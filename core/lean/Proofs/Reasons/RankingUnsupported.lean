@@ -1,7 +1,7 @@
 module
 public import Proofs.Reasons.RankingChildren
 
-/-! `unsupported` and `keyed_unsupported` of `core/src/plan/ranking_reasons.rs` against
+/-! `unsupported` and `keyed_unsupported` of `core/ir/src/plan/ranking_reasons.rs` against
 `Ranked.Unsupported`: the typer decides a typing that a rule of the ranking asks. -/
 
 @[expose] public section

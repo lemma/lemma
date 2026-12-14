@@ -380,38 +380,30 @@ def ExplainStatesFit (ctx : eval.context.Ctx) (c : Ctx) (memo : eval.outcome.Mem
       q.2.val ≤ (alloc.vec.Vec.deref rs).val.length ∧ q.1.val = (alloc.vec.Vec.deref rs).val.take q.2.val →
       VecFits q.1.val.length placeBytes
 
-/-- `explain` run on a place of the answer of `total`: every state of its loops fits in bytes
-(`ExplainStatesFit`). -/
-theorem explain_states_bytes (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
-    (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
-    (L : Limits) (memo : eval.outcome.Memo) (es : List Entry) (π : Place)
-    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap heap)
-    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann L)
-    (hsw : eval.total ctx heap = .ok (memo, heap1))
-    (hmem : MemoRep c ctx.program.exprs.nodes.val heap1 memo es) :
+/-- The replay loops use the reference answer and the available heap space. -/
+theorem explain_states_of_answer {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap}
+    {c : Ctx} {L : Limits} {memo : eval.outcome.Memo} {es E : List Entry} {π : Place}
+    (hdet : ∀ c, Determinism c) (hrepr : c.Representable) (hset : Setup c c.ann L)
+    (hEl : IsAnswer c E) (hplaced : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
+    (hE : E.length ≤ longest) (hCost : CostOk c E) (henv : AnswerEnv ctx heap1 c L memo es)
+    (hsub : ∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place)
+    (hgrow : heap1.cells.val.length ≤ 2 ^ 40 + 2 ^ 32 + 1 +
+      (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * es.length + supSum c es +
+      3 * E.length + 2 * (E.length * E.length)) :
     ExplainStatesFit ctx c memo es heap1 π := by
-  obtain ⟨E, m2, h2, es2, ⟨hEl, -, -, -, hCost, -, -⟩, hev, -, hgrow, henv,
-    hsub, -, -⟩ := total_run_cells hS hC hdet hrep hwf hinit hrepr hδ hset
-  rw [hev] at hsw
-  obtain ⟨hm1, hh1⟩ : m2 = memo ∧ h2 = heap1 := by simpa using hsw
-  subst hm1 hh1
-  have hes : es = es2 := memoRep_fun hmem henv.2.2.2.2.2.1
-  subst hes
   have hA : IsAnswer c es := henv.2.2.2.2.2.2.1
-  have hesl := entries_le hEl.1 hA hsub
-  have hE : E.length ≤ longest := le_trans hEl.2.2.1 hset.planned.hlimit
-  have hSh := shapeCostOk_answer hset hEl.1 hEl.placedIn
-  have hSupE := supSum_le hset hrepr hEl.1 hEl.placedIn
-  have hR := Lemma.Bytes.readsLen_of_plan hrepr hset hEl.1 hEl.placedIn
+  have hesl := entries_le hEl hA hsub
+  have hSh := shapeCostOk_answer hset hEl hplaced
+  have hSupE := supSum_le hset hrepr hEl hplaced
+  have hR := Lemma.Bytes.readsLen_of_plan hrepr hset hEl hplaced
   have hn : es.length ≤ 2 ^ 56 := by unfold longest at hE; omega
   have hrd : ∀ e ∈ es, e.reads.length ≤ Lemma.Bytes.readsCap := by
     intro e hem
     obtain ⟨e', he', hp⟩ := hsub e hem
-    rw [(hdet c es E hA hEl.1 e hem e' he' hp.symm).2]
+    rw [(hdet c es E hA hEl e hem e' he' hp.symm).2]
     exact hR e' he'
   refine ⟨fun q h => ?_, fun D S0 q h => readsInv_walk_bytes hn h, fun q4 h4 => ?_⟩
-  · have hq := walkInv_bytes (hdet c) hEl.1 hR hE hCost hSh hSupE hA hsub henv.2.1.2.2.1
-      (by omega) h
+  · have hq := walkInv_bytes (hdet c) hEl hR hE hCost hSh hSupE hA hsub henv.2.1.2.2.1 hgrow h
     exact ⟨hq, fun L' memo' es' hE' => stepStatesBytes ctx q.1 c L' memo' es' hE' hq.1⟩
   obtain ⟨D, hDnd, hDl, -, -, -, hind, -, hro, -⟩ := h4
   have hD : D.length ≤ es.length := nodup_length_le hDnd hDl
@@ -442,6 +434,26 @@ theorem explain_states_bytes (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c,
       simp [alloc.vec.Vec.deref]
     rw [hrep.length_eq] at hl
     exact VecFits.mono (Lemma.Bytes.readsCap_fits (hrd e (List.mem_of_getElem? he))) hl le_rfl
+
+/-- `explain` run on a place of the answer of `total`: every state of its loops fits in bytes
+(`ExplainStatesFit`). -/
+theorem explain_states_bytes (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+    (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
+    (L : Limits) (memo : eval.outcome.Memo) (es : List Entry) (π : Place)
+    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap heap)
+    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann L)
+    (hsw : eval.total ctx heap = .ok (memo, heap1))
+    (hmem : MemoRep c ctx.program.exprs.nodes.val heap1 memo es) :
+    ExplainStatesFit ctx c memo es heap1 π := by
+  obtain ⟨E, m2, h2, es2, ⟨hEl, -, -, -, hCost, -, -⟩, hev, -, hgrow, henv,
+    hsub, -, -⟩ := total_run_cells hS hC hdet hrep hwf hinit hrepr hδ hset
+  rw [hev] at hsw
+  obtain ⟨hm1, hh1⟩ : m2 = memo ∧ h2 = heap1 := by simpa using hsw
+  subst hm1 hh1
+  have hes : es = es2 := memoRep_fun hmem henv.2.2.2.2.2.1
+  subst hes
+  exact explain_states_of_answer hdet hrepr hset hEl.1 hEl.placedIn
+    (le_trans hEl.2.2.1 hset.planned.hlimit) hCost henv hsub hgrow
 
 /-- Every state of every loop of `explain` that its specs bound fits in bytes, run on the answer of
 `total` of every accepted request of a plan (`ExplainStatesFit`). -/

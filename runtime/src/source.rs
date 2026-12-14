@@ -117,6 +117,16 @@ impl DefinitionSource {
 
 pub(super) type Bases = BTreeMap<(usize, usize), (usize, Declaration)>;
 
+/// Walk in the order of the declaration spans, retaining repeated operands.
+fn source_order(program: &Program, root: usize) -> impl Iterator<Item = usize> + '_ {
+    let mut stack = vec![root];
+    std::iter::from_fn(move || {
+        let expr = stack.pop()?;
+        stack.extend(node_parts(&program.exprs.nodes[expr]).into_iter().rev());
+        Some(expr)
+    })
+}
+
 impl Sources {
     pub(super) fn take_bases(&mut self) -> Bases {
         let mut bases = Bases::new();
@@ -266,13 +276,10 @@ impl Sources {
                 {
                     return Err(invalid);
                 }
-                let mut stack = vec![expr];
-                while let Some(i) = stack.pop() {
-                    let node = &p.exprs.nodes[i];
-                    if let Node::Apply(_, label, _) = node {
+                for i in source_order(p, expr) {
+                    if let Node::Apply(_, label, _) = &p.exprs.nodes[i] {
                         applications.insert(*label);
                     }
-                    stack.extend(node_parts(node));
                 }
             }
             if !applications.iter().eq(src.applications.keys())
@@ -435,6 +442,9 @@ impl ExecutionPlan {
 
     fn resolve_path(&self, path: &[Seg], public: bool) -> Option<Vec<Segment>> {
         let mut result = Vec::new();
+        if path.is_empty() {
+            return Some(result);
+        }
         self.translate(path.iter(), public, |d, s| {
             let src = &self.sources.definitions[d];
             if let Seg::Application(id) = s {
@@ -609,7 +619,6 @@ impl<'a> crate::Answer<'a> {
             frame_instance, frame_owner, frame_positions, instance_definition, instance_path,
             path_segments,
         };
-        use lemma_core::plan::{member_ann, occurrences::occurrences, size_ann};
         let steps = self.explain(label)?;
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
         // The literal one is interned with ordinary unit sizes. Attribute
@@ -635,10 +644,9 @@ impl<'a> crate::Answer<'a> {
             let basis_frame = (owner.is_none() && !used_bases.is_empty()).then_some(frame);
             let index = indexes.entry((d, owner, basis_frame)).or_insert_with(|| {
                 let mut index = BTreeMap::<usize, Vec<Origin>>::new();
-                let mut add = |expr, ann, decl: &'a Declaration| {
-                    let sites = occurrences(ctx.program, ctx.annotations, 0, expr, ann);
-                    for (site, span) in sites.into_iter().zip(&decl.occurrences) {
-                        index.entry(site.expr).or_default().push(Origin {
+                let mut add = |expr, decl: &'a Declaration| {
+                    for (site, span) in source_order(ctx.program, expr).zip(&decl.occurrences) {
+                        index.entry(site).or_default().push(Origin {
                             declaration: &decl.name,
                             span,
                         });
@@ -646,7 +654,7 @@ impl<'a> crate::Answer<'a> {
                 };
                 if let Some(l) = owner {
                     let expr = ctx.member_expr(d, l).expect("BUG: frame owner is a member");
-                    add(expr, member_ann(ctx.annotations, d, l), &src.members[&l]);
+                    add(expr, &src.members[&l]);
                 } else {
                     let bases = self.plan.bases.iter().filter_map(|(key, (owner, decl))| {
                         (*owner == d && used_bases.contains(&(frame, *key))).then_some((key, decl))
@@ -655,7 +663,7 @@ impl<'a> crate::Answer<'a> {
                         let expr = ctx
                             .size_row(d, m, u)
                             .expect("BUG: admitted unit has a size");
-                        add(expr, size_ann(ctx.annotations, d, m, u), decl);
+                        add(expr, decl);
                     }
                 }
                 index

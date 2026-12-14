@@ -651,16 +651,41 @@ fn inspecting_roots_extends_the_same_answer_once() {
             Outcome::Violation(id) => (false, id),
         };
         let before = root_id(&answer);
+        let roots = answer.memo.entries.as_ptr();
         let trace = answer.explain(SECOND_NET).expect("net trace");
-        assert!(answer.total);
+        assert!(!answer.total);
+        assert_eq!(roots, answer.memo.entries.as_ptr());
         assert_eq!(before, root_id(&answer));
         let full = detailed.explain(SECOND_NET).expect("detailed trace");
         assert_eq!(trace.len(), full.len());
-        let memo = answer.memo.entries.as_ptr();
         let (needed, known) = answer.query(SECOND_NET).expect("net dependencies");
+        assert!(answer.total);
+        let memo = answer.memo.entries.as_ptr();
+        let repeated = answer.explain(SECOND_NET).expect("net trace after query");
+        assert_eq!(trace.len(), repeated.len());
+        for (a, b) in trace.iter().zip(&repeated) {
+            use lemma_core::eval::outcome::same_place;
+            assert!(same_place(a.place, b.place));
+            assert_eq!(a.reads.len(), b.reads.len());
+            assert!(a
+                .reads
+                .iter()
+                .zip(&b.reads)
+                .all(|(&x, &y)| same_place(x, y)));
+        }
         assert_eq!(needed.spells(&key(FIRST)), income.is_none());
         assert_eq!(known.spells(&key(FIRST)), income.is_some());
         assert_eq!(memo, answer.memo.entries.as_ptr());
         assert_eq!(before, root_id(&answer));
     }
+}
+
+#[test]
+fn root_replay_respects_the_initial_heap_ceiling() {
+    let charge = 16 + 4 * lemma_core::plan::bound::LONGEST + (1 << 29);
+    let at_limit = INITIAL_CELLS - 3 * charge;
+    assert!(root_replay_fits(at_limit, 3));
+    assert!(!root_replay_fits(at_limit + 1, 3));
+    assert!(!root_replay_fits(INITIAL_CELLS + 1, 0));
+    assert!(!root_replay_fits(1, usize::MAX));
 }

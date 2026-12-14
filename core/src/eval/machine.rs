@@ -485,11 +485,22 @@ fn rule_places(ctx: Ctx, memo: &Memo, kept: &[Vec<Place>], p: Place) -> PlaceSet
     places
 }
 
+/// Only these values can contain pending elements or instances.
+fn has_value_places(heap: &Heap, value: usize) -> bool {
+    matches!(
+        &heap.cells[value],
+        Cell::List(_) | Cell::Inst(_) | Cell::Keyed(_, _)
+    )
+}
+
 /// The places that the value of a place gives, added to the places found so far: the places it
 /// gives as a swept value (`swept_by_value`), and the size of each unit of the tables of each
 /// instance inside it.
 fn add_value_places(ctx: Ctx, heap: &mut Heap, memo: &Memo, places: &mut PlaceSet, p: Place) {
     if let Some(v) = value_of_place(memo, p) {
+        if !has_value_places(heap, v) {
+            return;
+        }
         let swept = swept_by_value(ctx, heap, v);
         let mut k = 0;
         while k < swept.len() {

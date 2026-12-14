@@ -22,7 +22,7 @@ theorem answering : Answering rustFunctions
 
 - `plan` decides admission and returns each rejection report once. `intake` decides whether a request is accepted.
 - `eval` answers the roots. `sweep` includes the swept places. `total` covers every place of this request, including places evaluation did not reach. Answers agree on shared places.
-- `explain` gives the read trace of any entry of `total`. This includes the entries of `sweep`.
+- `explain` gives the read trace of any entry of `total`. This includes the entries of `sweep`. The [rootExplain theorem](lean/Proofs/Machine/RootExplain.lean) also proves `ExplainLaw` for an entry already computed by `eval` when the heap has room for replay. It bounds the intermediate buffers and proves the resulting heap meets the initial size conditions for a later run. The runtime checks this space condition and uses `total` if it fails.
 - `query` returns the two key graphs for a place in `total`. `must` returns a finite key list or all keys. See [Dependency guarantees](#dependency-guarantees).
 
 The assembly in [Link/Answering.lean](lean/Specification/Link/Answering.lean) uses these results.

@@ -69,20 +69,30 @@ fn push_row(table: &mut String, spec_name: &str, measured: usize, totals: &Itera
 fn main() {
     let fixtures = common::fixtures();
 
-    let mut eval_table = String::new();
-    push_header(&mut eval_table, "eval");
-    for fixture in &fixtures {
-        let engine = fixture.plan(false);
-        let terminal = fixture.terminal(&engine);
-        let totals = measure(EVAL_WARMUP_ITERATIONS, EVAL_MEASURED_ITERATIONS, || {
-            fixture.evaluate(&engine, terminal, false);
-        });
-        push_row(
-            &mut eval_table,
-            fixture.spec_name,
-            EVAL_MEASURED_ITERATIONS,
-            &totals,
-        );
+    for (name, detailed, explain) in [
+        ("eval", false, false),
+        ("evaluate_explain", true, true),
+        ("evaluate_then_explain", false, true),
+    ] {
+        let mut table = String::new();
+        push_header(&mut table, name);
+        for fixture in &fixtures {
+            let engine = fixture.plan(false);
+            let terminal = fixture.terminal(&engine);
+            let totals = measure(EVAL_WARMUP_ITERATIONS, EVAL_MEASURED_ITERATIONS, || {
+                let mut answer = fixture.evaluate(&engine, terminal, detailed);
+                if explain {
+                    std::hint::black_box(answer.explain(terminal).expect("benchmark explanation"));
+                }
+            });
+            push_row(
+                &mut table,
+                fixture.spec_name,
+                EVAL_MEASURED_ITERATIONS,
+                &totals,
+            );
+        }
+        println!("{table}");
     }
 
     let mut plan_table = String::new();
@@ -99,5 +109,5 @@ fn main() {
         );
     }
 
-    print!("{eval_table}\n{plan_table}");
+    print!("{plan_table}");
 }

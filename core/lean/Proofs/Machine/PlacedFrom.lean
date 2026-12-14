@@ -365,6 +365,34 @@ theorem sizedBy_iff {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
     obtain ⟨r, hr', rfl⟩ := List.mem_map.mp hm
     exact ⟨J', D, t, r, hins, hD, ht, hr', rfl⟩
 
+/-- The only value forms that can contribute a pending element or an instance. -/
+def mayHoldPlaces : Value → Bool
+  | .list _ | .inst _ | .keyed _ => true
+  | _ => false
+
+theorem inside_mayHoldPlaces {v w : Value} (h : Inside v w) :
+    mayHoldPlaces w = true → mayHoldPlaces v = true := by
+  induction h with
+  | refl => exact id
+  | ready _ _ _ ih => exact fun _ => ih rfl
+  | row _ _ ih => exact fun _ => ih rfl
+
+theorem value_places_possible {v : Value} {c : Ctx} {π : Place}
+    (h : FoundBy c v π ∨ SizedBy c v π) : mayHoldPlaces v = true := by
+  rcases h with (⟨ts, t, e, Φ, rfl, -⟩ | ⟨j, D, m, hi, -⟩) | ⟨j, D, t, r, hi, -⟩
+  · rfl
+  · exact inside_mayHoldPlaces hi rfl
+  · exact inside_mayHoldPlaces hi rfl
+
+theorem has_value_places_eq {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {x : Usize} {v : Value} (h : ValueRep nodes heap x.val v) :
+    eval.machine.has_value_places heap x = ok (mayHoldPlaces v) := by
+  unfold eval.machine.has_value_places
+  cases h with
+  | bool hc | num hc | amt hc | text hc | range hc | list hc | inst hc | keyed hc =>
+    rw [scan_vec_index_ok _ _ _ hc, bind_ok]
+    rfl
+
 theorem add_value_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {E es : List Entry} {memo : eval.outcome.Memo} {places : eval.machine.PlaceSet}
     {p : eval.outcome.Place} {π0 : Place} {ps0 : List Place}
@@ -402,6 +430,18 @@ theorem add_value_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
   | some x =>
     obtain ⟨w, hw1, hxw⟩ := hov.1 x rfl
     simp only
+    rw [has_value_places_eq hxw, bind_ok]
+    cases hmay : mayHoldPlaces w
+    · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
+      refine ⟨HeapSpec.heapExtends_refl _, by omega, hw, hcs, ps0, hps, hnd, fun π => ?_⟩
+      constructor
+      · exact Or.inl
+      · rintro (h | ⟨v, hv, h⟩)
+        · exact h
+        · rw [hw1] at hv
+          cases hv
+          exact absurd (value_places_possible h) (by simp [hmay])
+    simp only [↓reduceIte]
     have hfound : ∀ π, FoundBy c w π → ∃ e ∈ E, e.place = π :=
       fun π h => hin w π hw1 (Or.inl h)
     step with swept_by_value_spec hwf hrep hcs hxw (hid w hw1) hfound (by omega) as

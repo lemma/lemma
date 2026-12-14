@@ -7,7 +7,7 @@ public import Proofs.Encode.IntakeTop
 public import Proofs.Encode.New
 public import Proofs.F1.StepPrim
 public import Proofs.Machine.Bytes
-public import Proofs.Machine.BytesExplain
+public import Proofs.Machine.RootExplain
 public import Proofs.Machine.BytesCalls
 public import Proofs.Machine.BytesStep
 public import Proofs.Machine.BytesPrepared
@@ -302,6 +302,10 @@ theorem Answering.must_exact {F : Functions} (h : Answering F) {c : Ctx} {A : An
     | .all => ∀ k, Must c A L π k
     | .keys ks => ∀ k, Must c A L π k ↔ k ∈ ks :=
   h.2.2.2.2.2.2.2.2.2.2.2 c A L π hδ hc hL hS hπ
+
+/-- A root answer can explain its reads directly when replay leaves room for a later total run. -/
+theorem rootExplain : Lemma.Machine.RootExplain :=
+  Lemma.Machine.root_explain stepRefines stepCursor_proof determinism
 
 /-- The Rust functions answer every representable request as the laws specify.
 The query and must refinements derive their ledgers from the admitted plan

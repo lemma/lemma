@@ -4159,3 +4159,46 @@ fn direct_plan_checks_admission_and_preserves_explanations() {
         Err(Error::Source { .. })
     ));
 }
+
+#[test]
+fn root_explanations_keep_the_same_ordered_reads_after_dependency_queries() {
+    use lemma_core::eval::outcome::same_place;
+
+    for (source, rule) in [
+        (RETURN, "result"),
+        (TARIFFS, "result"),
+        (NESTED, "total"),
+        (DYNAMIC, "days"),
+    ] {
+        let plan = load(artifact(source).expect("calculation"));
+        let target = label(&plan, rule);
+        let mut answer = plan.evaluate(Input::default()).expect("root outcomes");
+        let before = answer.trace(target).expect("root trace");
+        answer.query(target).expect("dependencies");
+        let after = answer.trace(target).expect("trace after dependency query");
+        assert_eq!(before.len(), after.len());
+        for (a, b) in before.iter().zip(&after) {
+            assert!(same_place(a.step.place, b.step.place));
+            assert_eq!(a.instance, b.instance);
+            assert_eq!(a.positions, b.positions);
+            assert!(std::ptr::eq(a.identity, b.identity));
+            assert!(a
+                .origins
+                .iter()
+                .map(|o| (o.declaration, o.span))
+                .eq(b.origins.iter().map(|o| (o.declaration, o.span))));
+            assert_eq!(a.step.reads.len(), b.step.reads.len());
+            assert!(a
+                .step
+                .reads
+                .iter()
+                .zip(&b.step.reads)
+                .all(|(&x, &y)| same_place(x, y)));
+            match (a.step.outcome, b.step.outcome) {
+                (Outcome::Val(x), Outcome::Val(y))
+                | (Outcome::Violation(x), Outcome::Violation(y)) => assert_eq!(x, y),
+                _ => panic!("outcome changed after dependency query"),
+            }
+        }
+    }
+}

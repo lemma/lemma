@@ -3,7 +3,7 @@ use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use lemma::ResourceLimits;
 use lemma_compiler::{compile, Selection};
 use lemma_core::plan::reports::Limits;
-use lemma_runtime::Input;
+use lemma_runtime::{Input, Segment};
 use std::fmt::Write;
 
 fn scaling(c: &mut Criterion) {
@@ -45,6 +45,18 @@ fn scaling(c: &mut Criterion) {
                 .expect("plan")
             };
             let plan = build();
+            if shape == "chain" {
+                let key = plan
+                    .key(&[Segment::Member(base.clone())])
+                    .expect("last balance");
+                let [lemma_core::eval::heap::Seg::Label(last)] = key.as_slice() else {
+                    panic!("BUG: balance is a root member");
+                };
+                let mut answer = plan.evaluate(Input::default()).expect("balances");
+                group.bench_function(BenchmarkId::new("trace", n), |b| {
+                    b.iter(|| answer.trace(*last).expect("balance trace"))
+                });
+            }
             group.bench_function(BenchmarkId::new("plan", n), |b| b.iter(build));
             group.bench_function(BenchmarkId::new("evaluate", n), |b| {
                 b.iter(|| plan.evaluate(Input::default()).expect("balances"))

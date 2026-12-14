@@ -18,9 +18,17 @@ theorem hasEntry_idx {E : List Entry} {π : Place} (h : HasEntry E π) :
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
   exact ⟨i, e, hi, hp⟩
 
-theorem eval_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
-    EvalRefines := by
-  intro ctx heap c L hrep hwf hinit hrepr hδ hset
+/-- The root run retains its reference answer and the environment for replaying reads. -/
+theorem eval_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap heap)
+    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann L) :
+    ∃ (E : List Entry) (m : eval.outcome.Memo) (h : eval.heap.Heap) (es : List Entry),
+      (SweepLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
+        (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
+        PlacesInProgram c E ∧ PlaceCostOk c E) ∧
+      eval.eval ctx heap = ok (m, h) ∧ AnswerEnv ctx h c L m es ∧
+      (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ EvalLaw c (c.prog.bound c.ann L.rows) es := by
   obtain ⟨E, hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩ := reference (hdet c) hrepr hset
   have hSh := shapeCostOk_answer hset hEl.1 hEl.placedIn
   have hSupE := supSum_le hset hrepr hEl.1 hEl.placedIn
@@ -37,16 +45,17 @@ theorem eval_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determini
     unfold eval.eval
     rw [hrp]
     simp [hm0, hr]
-  rw [hev]
-  have hwfr : WfHeap ctx.program.exprs.nodes.val h2 := henv.2.1.2.2.1
-  refine ⟨m2, h2, rfl, hwfr, ⟨es, henv.2.2.2.2.2.1⟩, ?_⟩
-  intro es' hes'
-  have := memoRep_fun henv.2.2.2.2.2.1 hes'
-  subst this
-  refine ⟨henv.2.2.2.2.2.2.1, fun π hπ => hhas π ((hiff π).mp hπ), ?_, hcl⟩
-  have h1 := entries_le hEl.1 henv.2.2.2.2.2.2.1 hsub
-  have h2 := hEl.2.2.1
-  omega
+  refine ⟨E, m2, h2, es, ⟨hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩, hev, henv, hsub,
+    henv.2.2.2.2.2.2.1, fun π hπ => hhas π ((hiff π).mp hπ), ?_, hcl⟩
+  exact le_trans (entries_le hEl.1 henv.2.2.2.2.2.2.1 hsub) hEl.2.2.1
+
+theorem eval_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
+    EvalRefines := by
+  intro ctx heap c L hrep hwf hinit hrepr hδ hset
+  obtain ⟨E, memo, h, es, -, hev, henv, -, hlaw⟩ := eval_run hS hC hdet hrep hwf hinit hrepr hδ hset
+  have hm := henv.2.2.2.2.2.1
+  refine ⟨memo, h, hev, henv.2.1.2.2.1, ⟨es, hm⟩, fun es' hm' => ?_⟩
+  rwa [← memoRep_fun hm hm']
 
 /-- The run of `sweep`: the answer of reference, and what the run ends with. An entry adds at most
 `2^29 + 2^27 + 2^22 + 28` cells (`RunInv`: `16 + 4 * longest`, its shape and its place on the stack)

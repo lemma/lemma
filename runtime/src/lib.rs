@@ -31,6 +31,14 @@ use lemma_core::eval::{
 use lemma_core::ir::{annotations::Annotations, program::Program};
 use lemma_core::plan::{plan, reports::Limits};
 
+const INITIAL_CELLS: usize = 1 << 40;
+
+/// The RootExplain bound is checked by division to avoid overflowing the product.
+fn root_replay_fits(cells: usize, entries: usize) -> bool {
+    const REPLAY_CELLS: usize = 16 + 4 * lemma_core::plan::bound::LONGEST + (1 << 29);
+    cells <= INITIAL_CELLS && entries <= (INITIAL_CELLS - cells) / REPLAY_CELLS
+}
+
 pub struct Artifact {
     pub program: Program,
     pub sources: Sources,
@@ -151,12 +159,12 @@ impl ExecutionPlan {
         self.evaluate(input)
     }
 
-    /// Evaluate the root members. Deeper inspection builds the total memo on first use.
+    /// Evaluate the root members. Row and dependency queries build the total memo on first use.
     pub fn evaluate(&self, input: Input) -> Result<Answer<'_>, RequestError> {
         self.run(input, false)
     }
 
-    /// Build the total memo immediately when the caller needs rows, traces or dependencies.
+    /// Build the total memo immediately when the caller needs rows or dependencies.
     pub fn evaluate_detailed(&self, input: Input) -> Result<Answer<'_>, RequestError> {
         self.run(input, true)
     }
@@ -184,7 +192,7 @@ impl ExecutionPlan {
             // A second machine call requires InitialHeap. If the root run
             // crossed its cell ceiling, restart from the request paths before
             // publishing any IDs. Intake only reads already interned prefixes.
-            if heap.cells.len() > 1 << 40 {
+            if heap.cells.len() > INITIAL_CELLS {
                 let mut initial = Heap::new();
                 for cell in &heap.cells[1..paths] {
                     let eval::heap::Cell::PathPush(before, part) = cell else {
@@ -290,9 +298,19 @@ impl Answer<'_> {
 
     pub fn explain(&mut self, label: usize) -> Option<Vec<Explained>> {
         let root = self.root(label)?;
-        self.ensure_total();
+        // RootExplain reserves the step, supplied value and shape costs per
+        // entry so that the heap can still start a total run after replay.
+        let cells = self.heap.cells.len();
+        if !self.total && !root_replay_fits(cells, self.memo.entries.len()) {
+            self.ensure_total();
+        }
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        Some(eval::explain(ctx, &mut self.heap, &self.memo, root))
+        let reads = eval::explain(ctx, &mut self.heap, &self.memo, root);
+        // Keep the original root memo only while its heap is unchanged.
+        if !self.total && self.heap.cells.len() != cells {
+            self.ensure_total();
+        }
+        Some(reads)
     }
 
     /// Returns the Needed and Known graphs, in that order.

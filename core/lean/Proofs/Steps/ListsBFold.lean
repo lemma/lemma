@@ -56,7 +56,7 @@ theorem lb_primOut_ofElem {c : Ctx} {Φ : Frame} {op : Op} {T : Elem} {a x v : V
     simp [Ctx.raise] at h
 
 theorem lb_two_ids (a b : Usize) : eval.copies.two_ids a b ⦃ r => r.val = [a, b] ⦄ := by
-  unfold eval.copies.two_ids
+  unfold eval.copies.two_ids alloc.vec.Vec.with_capacity
   step*
 
 theorem lb_foldOut_ok {c : Ctx} {Φ : Frame} {op : Op} {a x v : Value} {rest : List Value}

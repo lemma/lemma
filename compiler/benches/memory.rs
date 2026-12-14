@@ -69,18 +69,14 @@ fn push_row(table: &mut String, spec_name: &str, measured: usize, totals: &Itera
 fn main() {
     let fixtures = common::fixtures();
 
-    for (name, detailed, explain) in [
-        ("eval", false, false),
-        ("evaluate_explain", true, true),
-        ("evaluate_then_explain", false, true),
-    ] {
+    for (name, explain) in [("eval", false), ("evaluate_explain", true)] {
         let mut table = String::new();
         push_header(&mut table, name);
         for fixture in &fixtures {
             let engine = fixture.plan(false);
             let terminal = fixture.terminal(&engine);
             let totals = measure(EVAL_WARMUP_ITERATIONS, EVAL_MEASURED_ITERATIONS, || {
-                let mut answer = fixture.evaluate(&engine, terminal, detailed);
+                let mut answer = fixture.evaluate(&engine, terminal);
                 if explain {
                     std::hint::black_box(answer.explain(terminal).expect("benchmark explanation"));
                 }

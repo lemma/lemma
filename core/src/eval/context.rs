@@ -404,10 +404,10 @@ impl<'a> Ctx<'a> {
     pub fn root_places(self, heap: &mut Heap) -> Vec<Place> {
         let root = self.program.root;
         let instance = crate::eval::cells::make_instance(heap, root, 0, Vec::new());
-        let mut places = Vec::new();
         match self.definition(root) {
             None => panic!("BUG: the root of a program is one of its definitions"),
             Some(definition) => {
+                let mut places = Vec::with_capacity(definition.members.len());
                 let mut i = 0;
                 while i < definition.members.len() {
                     places.push(crate::eval::cells::member_place(
@@ -418,9 +418,9 @@ impl<'a> Ctx<'a> {
                     ));
                     i += 1;
                 }
+                places
             }
         }
-        places
     }
 }
 

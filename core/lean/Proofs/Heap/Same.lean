@@ -464,6 +464,11 @@ theorem mix_ids_spec (h : Usize) (a : Slice Usize) : eval.heap.mix_ids h a ⦃ _
   unfold eval.heap.mix_ids; step*
 
 @[step]
+theorem hash_component_spec (x : I128) : eval.heap.hash_component x ⦃ _ => True ⦄ := by
+  unfold eval.heap.hash_component
+  step*
+
+@[step]
 theorem mix_number_spec (h : Usize) (x : eval.heap.NumberDraft) :
     eval.heap.mix_number h x ⦃ _ => True ⦄ := by
   unfold eval.heap.mix_number

@@ -21,9 +21,8 @@ use crate::eval::steps_lists::step_list_operator;
 use crate::eval::units::{is_size_frame, size_out, size_places, unit_out};
 use crate::ir::program::Node;
 
-/// The rule of a place: Lean `Step`. A rule that reads the elements of a list starts at the
-/// element `cursor`: the elements before it have outcomes in the memo that did not stop the rule
-/// (`Stepped::Need` gave the cursor). Every other rule is given the cursor 0.
+/// The rule of a place (Lean `Step`). The cursor from `Stepped::Need` skips
+/// list elements or logical operands whose outcomes did not stop the rule.
 pub fn step(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place, cursor: usize) -> Stepped {
     match &ctx.program.exprs.nodes[place.expr] {
         Node::Boolean(b) => Stepped::Done(Vec::new(), Outcome::Val(value_bool(heap, *b))),
@@ -47,8 +46,8 @@ pub fn step(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place, cursor: usize)
         Node::Lower(e) => step_strict(heap, memo, place, StrictKind::Lower, &one_id(*e)),
         Node::Upper(e) => step_strict(heap, memo, place, StrictKind::Upper, &one_id(*e)),
         Node::Member(x, r) => step_strict(heap, memo, place, StrictKind::Member, &two_ids(*x, *r)),
-        Node::And(es) => step_junction(heap, memo, place, false, es),
-        Node::Or(es) => step_junction(heap, memo, place, true, es),
+        Node::And(es) => junction_at(heap, memo, place, false, es, cursor),
+        Node::Or(es) => junction_at(heap, memo, place, true, es, cursor),
         Node::Choose(d, bs, _) => step_choose(heap, memo, place, *d, bs),
         Node::Violate(g, es, _) => step_violate(ctx, heap, memo, place, *g, es),
         Node::List(es, _) => step_list(heap, place, es),
@@ -240,6 +239,33 @@ fn step_size_of(
     }
 }
 
+enum PrimInputs {
+    Pair(Outcome, Outcome),
+    Outcomes(Vec<Outcome>),
+}
+
+/// Binary primitives often suspend once per operand. Keep the first outcome
+/// on the stack until both reads are available.
+fn prim_inputs(memo: &Memo, frame: usize, es: &[usize]) -> Result<(Vec<Place>, PrimInputs), Place> {
+    if es.len() == 2 {
+        let first = Place { frame, expr: es[0] };
+        let a = match get(memo, first) {
+            None => return Err(first),
+            Some(o) => o,
+        };
+        let second = Place { frame, expr: es[1] };
+        return match get(memo, second) {
+            None => Err(second),
+            Some(b) => Ok((two_places(first, second), PrimInputs::Pair(a, b))),
+        };
+    }
+    let reads = places_of(frame, es);
+    match gather(memo, &reads) {
+        Gathered::Need(p) => Err(p),
+        Gathered::Got(os) => Ok((reads, PrimInputs::Outcomes(os))),
+    }
+}
+
 /// `prim`: a strict operator (Lean `Step.prim`).
 fn step_prim(
     ctx: Ctx,
@@ -249,16 +275,32 @@ fn step_prim(
     op: crate::ir::syntax::Op,
     es: &[usize],
 ) -> Stepped {
-    let reads = places_of(place.frame, es);
-    match gather(memo, &reads) {
-        Gathered::Need(p) => Stepped::Need(p, 0),
-        Gathered::Got(os) => match strict(heap, &os) {
-            Strict::Violation(o) => Stepped::Done(reads, o),
-            Strict::Values(vs) => {
-                let out = prim_out(ctx, heap, place.frame, op, &vs);
-                done_or_bug!(reads, out, "a primitive has a meaning for its operands")
-            }
-        },
+    match prim_inputs(memo, place.frame, es) {
+        Err(p) => Stepped::Need(p, 0),
+        Ok((reads, inputs)) => {
+            let frame = place.frame;
+            let out = match inputs {
+                PrimInputs::Pair(Outcome::Val(a), Outcome::Val(b)) => {
+                    prim_out(ctx, heap, frame, op, &[a, b])
+                }
+                PrimInputs::Pair(a, b) => strict_prim(ctx, heap, frame, op, &[a, b]),
+                PrimInputs::Outcomes(os) => strict_prim(ctx, heap, frame, op, &os),
+            };
+            done_or_bug!(reads, out, "a primitive has a meaning for its operands")
+        }
+    }
+}
+
+fn strict_prim(
+    ctx: Ctx,
+    heap: &mut Heap,
+    frame: usize,
+    op: crate::ir::syntax::Op,
+    os: &[Outcome],
+) -> Option<Outcome> {
+    match strict(heap, os) {
+        Strict::Violation(o) => Some(o),
+        Strict::Values(vs) => prim_out(ctx, heap, frame, op, &vs),
     }
 }
 
@@ -302,6 +344,46 @@ fn step_strict(
                 }
             },
         },
+    }
+}
+
+/// Scan the undecided suffix without allocating a read list on each suspension.
+fn junction_missing(
+    heap: &Heap,
+    memo: &Memo,
+    frame: usize,
+    absorbing: bool,
+    es: &[usize],
+    cursor: usize,
+) -> Option<(Place, usize)> {
+    let mut i = cursor;
+    while i < es.len() {
+        let p = Place { frame, expr: es[i] };
+        match get(memo, p) {
+            None => return Some((p, i)),
+            Some(o) => {
+                if is_bool(heap, absorbing, o) {
+                    return None;
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Assemble the full ordered reads once, including the prefix skipped on retry.
+fn junction_at(
+    heap: &mut Heap,
+    memo: &Memo,
+    place: Place,
+    absorbing: bool,
+    es: &[usize],
+    cursor: usize,
+) -> Stepped {
+    match junction_missing(heap, memo, place.frame, absorbing, es, cursor) {
+        Some((p, i)) => Stepped::Need(p, i),
+        None => step_junction(heap, memo, place, absorbing, es),
     }
 }
 

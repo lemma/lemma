@@ -1,10 +1,9 @@
 //! The acceptance of a request (Lean `Ctx.Intake`): its keys are keys of members,
 //! every key below rows is of a row the request has, and the weights add up to at most `N`.
 
-use crate::eval::cells::{path_of_prefix, path_segments};
 use crate::eval::context::Ctx;
 use crate::eval::given::no_instance;
-use crate::eval::heap::{Heap, Seg};
+use crate::eval::heap::{Cell, Heap, Seg};
 use crate::eval::request::ReqVal;
 use crate::ir::syntax::{Elem, Ty};
 
@@ -26,48 +25,48 @@ fn suppliable(ty: &Ty) -> bool {
 
 /// A key is of a member: Lean `Evidence.KeyOf`.
 pub(crate) fn key_of_member(ctx: Ctx, heap: &mut Heap, key: usize) -> bool {
-    let segs = path_segments(heap, key);
-    if segs.is_empty() {
-        return false;
-    }
-    let last = segs.len() - 1;
-    match segs[last] {
-        Seg::Label(l) => {
-            let before = path_of_prefix(heap, &segs, last);
-            match ctx.site(heap, before) {
-                None => false,
-                Some(d) => match ctx.member(d, l) {
-                    None => false,
-                    Some(m) => ctx.is_given(m) && suppliable(&m.ty) && !ctx.sealed(heap, before, l),
-                },
-            }
-        }
-        _ => false,
+    let (before, l) = match heap.cells[key] {
+        Cell::PathPush(before, Seg::Label(l)) => (before, l),
+        Cell::PathPush(_, _) | Cell::PathEnd => return false,
+        _ => panic!("BUG: a member key must be a path"),
+    };
+    match ctx.site(heap, before) {
+        None => false,
+        Some(d) => match ctx.member(d, l) {
+            None => false,
+            Some(m) => ctx.is_given(m) && suppliable(&m.ty) && !ctx.sealed(heap, before, l),
+        },
     }
 }
 
 /// Every row that a key passes through is of a list for which the request gives at least that
 /// many rows (the second clause of Lean `Ctx.Intake`).
 fn rows_made(ctx: Ctx, heap: &mut Heap, key: usize) -> bool {
-    let segs = path_segments(heap, key);
-    let mut ok = true;
-    let mut i = 0;
-    while ok && i + 1 < segs.len() {
-        if let Seg::Label(_) = segs[i] {
-            if let Seg::Position(j) = segs[i + 1] {
-                let list_key = path_of_prefix(heap, &segs, i + 1);
-                ok = match ctx.request.lookup(list_key) {
-                    Some(id) => match &ctx.request.values[id] {
-                        ReqVal::Rows(n) => 1 <= j && j <= *n,
-                        _ => false,
-                    },
-                    None => false,
-                };
+    // Each parent is already the interned key of the preceding prefix.
+    let mut current = key;
+    loop {
+        match heap.cells[current] {
+            Cell::PathEnd => return true,
+            Cell::PathPush(before, part) => {
+                if let Seg::Position(j) = part {
+                    if let Cell::PathPush(_, Seg::Label(_)) = heap.cells[before] {
+                        let n = match ctx.request.lookup(before) {
+                            Some(id) => match ctx.request.values[id] {
+                                ReqVal::Rows(n) => n,
+                                _ => return false,
+                            },
+                            None => return false,
+                        };
+                        if j == 0 || j > n {
+                            return false;
+                        }
+                    }
+                }
+                current = before;
             }
+            _ => panic!("BUG: a request key must be a path"),
         }
-        i += 1;
     }
-    ok
 }
 
 /// What a request value adds to the size of a request: Lean `ReqVal.weight`.

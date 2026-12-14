@@ -22,18 +22,16 @@ fn bench_fixture(criterion: &mut Criterion, fixture: &common::Fixture) {
 
     group.bench_function("evaluate", |bencher| {
         bencher.iter(|| {
-            fixture.evaluate(&engine, terminal, false);
+            fixture.evaluate(&engine, terminal);
         });
     });
 
-    for (name, detailed) in [("evaluate_explain", true), ("evaluate_then_explain", false)] {
-        group.bench_function(name, |bencher| {
-            bencher.iter(|| {
-                let mut answer = fixture.evaluate(&engine, terminal, detailed);
-                std::hint::black_box(answer.explain(terminal).expect("benchmark explanation"));
-            });
+    group.bench_function("evaluate_explain", |bencher| {
+        bencher.iter(|| {
+            let mut answer = fixture.evaluate(&engine, terminal);
+            std::hint::black_box(answer.explain(terminal).expect("benchmark explanation"));
         });
-    }
+    });
 
     group.finish();
 }

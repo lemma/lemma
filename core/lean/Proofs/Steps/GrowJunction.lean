@@ -107,7 +107,7 @@ theorem junction_rule_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
       v.val xs)
     {π : Place} (hπ : π.frame = Φ)
     (hnode : eval.steps.step ctx heap memo place 0#usize =
-      eval.steps.step_junction heap memo place b (alloc.vec.Vec.deref v))
+      eval.steps.junction_at heap memo place b (alloc.vec.Vec.deref v) 0#usize)
     (hrule : ∀ M rs os o, GetJunction M b (xs.map fun e => (⟨Φ, e⟩ : Place)) rs os →
       junction b os = some o → Step c M π rs o) :
     ∀ s heap', eval.steps.step ctx heap memo place 0#usize = .ok (s, heap') →
@@ -122,8 +122,11 @@ theorem junction_rule_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
   set ps' := xs.map fun e => (⟨Φ, e⟩ : Place) with hps'
   obtain ⟨r, hr, hrel⟩ := s1_spec_exists (s1_junction_loop_reads hwf hwe hm
     (alloc.vec.Vec.deref places) (by simpa [s1_deref_val] using hps) b)
+  have scan := junction_scan hwf hwe hm place.frame b v.deref (ps := ps')
+    (by rw [s1_deref_val]; exact s1_places_rep hfr hexp) 0#usize (by simp)
+  change JunctionScan _ _ _ _ _ _ _ (JS (Memo.ofEntries es) b ps').2.2 at scan
   have hexec : ∀ r0, eval.steps.junction_reads heap memo (alloc.vec.Vec.deref places) b = ok r0 →
-      eval.steps.step ctx heap memo place 0#usize = (do
+      eval.steps.step_junction heap memo place b v.deref = (do
         match r0 with
         | .Ok p =>
           let (reads, os) := p
@@ -131,7 +134,6 @@ theorem junction_rule_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
           ok (.Done reads o, heap1)
         | .Err p => ok (.Need p 0#usize, heap)) := by
     intro r0 h0
-    rw [hnode]
     unfold eval.steps.step_junction
     rw [hplaces]
     simp only [bind_ok]
@@ -152,8 +154,10 @@ theorem junction_rule_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
     obtain ⟨o, heap1, hj, -⟩ := pure_junction_room ctx heap c b
       (alloc.vec.Vec.deref os) os' penv penv.2.2.2.2.1 (by rw [s1_deref_val]; exact hr2)
     have hex : eval.steps.step ctx heap memo place 0#usize = ok (.Done reads o, heap1) := by
-      rw [hexec _ hr]
-      simp [hj]
+      rw [s1_jfl_ok hJ0] at scan
+      change eval.steps.junction_missing heap memo place.frame b v.deref 0#usize = ok none at scan
+      rw [hnode]
+      simp only [eval.steps.junction_at, scan, bind_ok, hexec _ hr, hj, uncurry_apply_pair]
     rw [hex] at hstep
     have e := congrArg Prod.snd (s1_ok_inj hstep)
     simp only at e
@@ -167,8 +171,13 @@ theorem junction_rule_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
       rw [stepObjs_of_step (hrule _ _ os' o' hgj hjo), hπ]
       exact hx
   | Err p =>
-    have hex : eval.steps.step ctx heap memo place 0#usize = ok (.Need p 0#usize, heap) := by
-      rw [hexec _ hr]
+    obtain ⟨π, hJ0⟩ : ∃ π, JFl (Memo.ofEntries es) b ps' [] [] false 0 = .err π := by
+      cases hh : JFl (Memo.ofEntries es) b ps' [] [] false 0 <;> simp_all [JRel]
+    obtain ⟨rs0, os0, hjs⟩ := s1_jfl_err hJ0
+    rw [hjs] at scan
+    obtain ⟨pending, k, hscan, hpending, _⟩ := scan
+    have hex : eval.steps.step ctx heap memo place 0#usize = ok (.Need pending k, heap) := by
+      simp only [hnode, eval.steps.junction_at, hscan, bind_ok, uncurry_apply_pair]
     rw [hex] at hstep
     exact grow_of_same (congrArg Prod.snd (s1_ok_inj hstep)).symm
 

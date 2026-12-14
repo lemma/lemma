@@ -44,16 +44,21 @@ use crate::plan::bound_of;
 
 /// `eval`: the answer for the root places (Lean `Functions.eval`).
 pub fn eval(ctx: Ctx, heap: &mut Heap) -> Memo {
+    eval_with_roots(ctx, heap).0
+}
+
+/// Return the root places alongside their memo for subsequent lookups.
+pub fn eval_with_roots(ctx: Ctx, heap: &mut Heap) -> (Memo, Vec<Place>) {
     let roots = ctx.root_places(heap);
-    let mut memo = Memo::new();
+    let mut memo = Memo::with_capacity(roots.len());
     machine::run(ctx, heap, &mut memo, &roots, false);
-    memo
+    (memo, roots)
 }
 
 /// `sweep`: the answer for the swept places (Lean `Functions.sweep`).
 pub fn sweep(ctx: Ctx, heap: &mut Heap) -> Memo {
     let roots = ctx.root_places(heap);
-    let mut memo = Memo::new();
+    let mut memo = Memo::with_capacity(roots.len());
     machine::run(ctx, heap, &mut memo, &roots, true);
     memo
 }
@@ -61,7 +66,7 @@ pub fn sweep(ctx: Ctx, heap: &mut Heap) -> Memo {
 /// `total`: the answer for every place of the request (Lean `Functions.total`).
 pub fn total(ctx: Ctx, heap: &mut Heap) -> Memo {
     let roots = ctx.root_places(heap);
-    let mut memo = Memo::new();
+    let mut memo = Memo::with_capacity(roots.len());
     machine::run_total(ctx, heap, &mut memo, &roots);
     memo
 }

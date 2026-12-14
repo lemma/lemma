@@ -979,7 +979,7 @@ theorem kp_steps_step_unit {h0 : eval.heap.Heap} {ctx : eval.context.Ctx} {heap 
 theorem kp_steps_step_prim {h0 : eval.heap.Heap} {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {memo : eval.outcome.Memo} {place : eval.outcome.Place} {op : ir.syntax.Op} {es : Slice Std.Usize} (hk : Kp h0 heap) :
     OkP (fun z => Kp h0 z.2)
       (eval.steps.step_prim ctx heap memo place op es) := by
-  unfold eval.steps.step_prim
+  unfold eval.steps.step_prim eval.steps.strict_prim
   kp_run
 
 
@@ -996,6 +996,14 @@ theorem kp_steps_step_junction {h0 : eval.heap.Heap} {heap : eval.heap.Heap} {me
   unfold eval.steps.step_junction
   kp_run
 
+
+theorem kp_steps_junction_at {h0 heap : eval.heap.Heap} {memo : eval.outcome.Memo}
+    {place : eval.outcome.Place} {absorbing : Bool} {es : Slice Std.Usize} {cursor : Std.Usize}
+    (hk : Kp h0 heap) :
+    OkP (fun z => Kp h0 z.2)
+      (eval.steps.junction_at heap memo place absorbing es cursor) := by
+  unfold eval.steps.junction_at
+  kp_run
 
 theorem kp_steps_step_violate {h0 : eval.heap.Heap} {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {memo : eval.outcome.Memo} {place : eval.outcome.Place} {goal : Std.Usize} {es : Slice Std.Usize} (hk : Kp h0 heap) :
     OkP (fun z => Kp h0 z.2)

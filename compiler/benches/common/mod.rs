@@ -67,7 +67,6 @@ impl Fixture {
         &self,
         plan: &'a ExecutionPlan,
         terminal: usize,
-        detailed: bool,
     ) -> lemma_runtime::Answer<'a> {
         let mut input = Input::default();
         let mut supply = |name: &str, value| {
@@ -129,12 +128,7 @@ impl Fixture {
             }
             other => panic!("BUG: no inputs for {other}"),
         }
-        let answer = if detailed {
-            plan.evaluate_detailed(input)
-        } else {
-            plan.evaluate(input)
-        }
-        .expect("benchmark request");
+        let answer = plan.evaluate(input).expect("benchmark request");
         assert!(
             matches!(answer.outcome(terminal), Some(Outcome::Val(_))),
             "{} must produce a value",

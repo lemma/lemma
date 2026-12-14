@@ -37,6 +37,7 @@ impl KeyTable {
     }
 
     /// The index of the entry of a key.
+    #[inline]
     fn position(&self, key: (usize, usize, usize)) -> Option<usize> {
         let n = self.slots.len();
         let mut k = hash_key(key) % n;
@@ -54,6 +55,7 @@ impl KeyTable {
     }
 
     /// The value of a key.
+    #[inline]
     pub fn get(&self, key: (usize, usize, usize)) -> Option<usize> {
         match self.position(key) {
             Some(i) => {

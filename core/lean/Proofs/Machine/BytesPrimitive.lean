@@ -1,4 +1,5 @@
 module
+public import Proofs.F1.OperandPair
 public import Proofs.Machine.BytesPrimitiveApply
 
 /-! The operand builder, including a rejected operand after a nonempty prefix.
@@ -207,7 +208,7 @@ theorem primitivePath {ctx h f op vs o hv nodes} (word : Usize.max = 2^64-1)
   unfold apply_primitive at apply
   obtain ⟨a,run,apply⟩ := (bind_eq_ok ..).mp apply
   have applied := run
-  unfold applied_to at run
+  rw [Lemma.Link.applied_to_eq] at run
   obtain ⟨opt,build,run⟩ := (bind_eq_ok ..).mp run
   cases opt with
   | none =>

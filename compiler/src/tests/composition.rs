@@ -873,8 +873,41 @@ rule total: agreements -> sum (deliveries -> sum (purchases -> sum (price * quan
             .into_bytes()
             .expect("save"),
     );
-    let a = p.evaluate(Input::default()).expect("agreements");
+    let mut a = p.evaluate(Input::default()).expect("agreements");
     assert_eq!(integer(&a, label(&p, "total")), 490);
+    use Segment::{Member, Position};
+    let mut path = vec![
+        Member("agreements".into()),
+        Position(2),
+        Member("deliveries".into()),
+        Position(1),
+        Member("purchases".into()),
+        Position(2),
+        Member("price".into()),
+    ];
+    let Some(Outcome::Val(id)) = a.outcome_at(&path) else {
+        panic!("purchase price")
+    };
+    assert_eq!(
+        small_integer(&num_of(a.heap(), id).expect("price")),
+        Some(6)
+    );
+    for position in [0, 3, usize::MAX] {
+        path[5] = Position(position);
+        assert!(a.outcome_at(&path).is_none());
+    }
+    assert!(a.outcome_at(&[]).is_none());
+    assert!(a.outcome_at(&[Position(1)]).is_none());
+    assert!(a
+        .outcome_at(&[Member("total".into()), Position(1)])
+        .is_none());
+    assert!(a
+        .outcome_at(&[
+            Member("agreements".into()),
+            Position(1),
+            Member("missing".into())
+        ])
+        .is_none());
 }
 
 #[test]

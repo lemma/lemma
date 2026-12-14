@@ -67,6 +67,44 @@ fn income(alias: &str) -> [Segment; 2] {
 }
 
 #[test]
+fn result_paths_follow_each_tax_instance_and_propagate_missing_income() {
+    let plan = load(artifact(RETURN).expect("tax rules"));
+    let mut input = Input::default();
+    input.supply(
+        plan.key(&income("local_tax")).expect("income"),
+        ReqVal::Num(from_i64(100)),
+    );
+    let mut answer = plan.evaluate(input).expect("tax calculation");
+    for (path, want) in [
+        (vec![Segment::Member("result".into())], 64),
+        (income("local_tax").to_vec(), 100),
+        (income("federal_tax").to_vec(), 80),
+        (
+            vec![
+                Segment::Member("federal_tax".into()),
+                Segment::Member("net".into()),
+            ],
+            64,
+        ),
+    ] {
+        let Some(Outcome::Val(id)) = answer.outcome_at(&path) else {
+            panic!("expected tax value at {path:?}")
+        };
+        assert_eq!(
+            small_integer(&num_of(answer.heap(), id).expect("number")),
+            Some(want)
+        );
+    }
+    let mut open = plan.evaluate(Input::default()).expect("missing income");
+    let Some(Outcome::Violation(missing)) = open.outcome_at(&income("local_tax")) else {
+        panic!("missing local income")
+    };
+    assert!(
+        matches!(open.outcome_at(&income("federal_tax")), Some(Outcome::Violation(id)) if id == missing)
+    );
+}
+
+#[test]
 fn successive_tax_uses() {
     check_return(load(artifact(RETURN).expect("compile tax rules")));
 }
@@ -436,6 +474,21 @@ rule result: staff -> sum contribution";
             );
         }
         let mut answer = p.evaluate(input).expect("row input");
+        for (i, address, expected) in [
+            (1, true, Some(1011)),
+            (2, true, postcode.then_some(3011)),
+            (1, false, salary.then_some(100)),
+            (2, false, Some(200)),
+        ] {
+            match (answer.outcome_at(&field(i, address)), expected) {
+                (Some(Outcome::Val(id)), Some(n)) => assert_eq!(
+                    small_integer(&num_of(answer.heap(), id).expect("number")),
+                    Some(n)
+                ),
+                (Some(Outcome::Violation(_)), None) => {}
+                _ => panic!("unexpected field for row {i}"),
+            }
+        }
         if salary && postcode {
             assert_eq!(integer(&answer, result), 4322);
             continue;
@@ -897,6 +950,14 @@ fn history_follows_the_consumer_inside_core() {
     }
 }
 
+fn period_path(position: usize, name: &str) -> [Segment; 3] {
+    [
+        Segment::Member("periods".into()),
+        Segment::Position(position),
+        Segment::Member(name.into()),
+    ]
+}
+
 fn periods(plan: &ExecutionPlan, answer: &mut lemma_runtime::Answer) -> Vec<(u64, u64, i128)> {
     let l = label(plan, "periods");
     let Some(Outcome::Val(id)) = answer.outcome(l) else {
@@ -904,7 +965,7 @@ fn periods(plan: &ExecutionPlan, answer: &mut lemma_runtime::Answer) -> Vec<(u64
     };
     let n = lemma_core::eval::cells::list_len(answer.heap(), id).expect("list");
     let mut read = |pos, name| {
-        let Some(Outcome::Val(id)) = answer.row_field(l, pos, name) else {
+        let Some(Outcome::Val(id)) = answer.outcome_at(&period_path(pos, name)) else {
             panic!("missing {name} in period {pos}")
         };
         small_integer(&num_of(answer.heap(), id).expect("number")).expect("integer")
@@ -1060,11 +1121,11 @@ fn an_authored_consumer_sums_clipped_periods() {
         28 * 40 + 122 * 50 + 31 * 60
     );
     assert!(matches!(
-        answer.row_field(label(&p, "periods"), 1, "version"),
+        answer.outcome_at(&period_path(1, "version")),
         Some(Outcome::Val(_))
     ));
     assert!(matches!(
-        answer.row_field(label(&p, "periods"), 1, "period"),
+        answer.outcome_at(&period_path(1, "period")),
         Some(Outcome::Val(_))
     ));
 }

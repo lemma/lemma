@@ -371,7 +371,7 @@ impl ExecutionPlan {
         self.resolve_keys(path).next()
     }
 
-    fn public_member(&self, d: usize, name: &str) -> Option<usize> {
+    pub(super) fn public_member(&self, d: usize, name: &str) -> Option<usize> {
         let &l = self.names[d].members.get(name)?;
         (!self.rows.private_inputs.contains_key(&(d, l))).then_some(l)
     }

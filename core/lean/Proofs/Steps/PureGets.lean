@@ -175,7 +175,7 @@ theorem helper_gather : Helper.gather := by
     exact hpost.1
 
 theorem s1_one_place (p : eval.outcome.Place) : eval.copies.one_place p ⦃ r => r.val = [p] ⦄ := by
-  unfold eval.copies.one_place
+  unfold eval.copies.one_place alloc.vec.Vec.with_capacity
   step*
 
 /-- The rule of a thunk (`force`) against `Forces`. -/

@@ -7,6 +7,7 @@ use crate::eval::heap::{Cell, Heap};
 use crate::eval::outcome::{Memo, Outcome, Place, Stepped};
 
 /// The outcome of a place, if the memo has one.
+#[inline]
 pub fn get(memo: &Memo, place: Place) -> Option<Outcome> {
     memo.index_of(place).map(|i| memo.entries[i].outcome)
 }
@@ -58,6 +59,7 @@ pub fn force(heap: &Heap, memo: &Memo, thunk: usize) -> Forced {
 }
 
 /// A rule that reads one place and gives its outcome.
+#[inline]
 pub fn pass(memo: &Memo, place: Place) -> Stepped {
     match get(memo, place) {
         None => Stepped::Need(place, 0),

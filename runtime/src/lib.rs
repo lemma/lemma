@@ -159,17 +159,8 @@ impl ExecutionPlan {
         self.evaluate(input)
     }
 
-    /// Evaluate the root members. Row and dependency queries build the total memo on first use.
-    pub fn evaluate(&self, input: Input) -> Result<Answer<'_>, RequestError> {
-        self.run(input, false)
-    }
-
-    /// Build the total memo immediately when the caller needs rows or dependencies.
-    pub fn evaluate_detailed(&self, input: Input) -> Result<Answer<'_>, RequestError> {
-        self.run(input, true)
-    }
-
-    fn run(&self, mut input: Input, mut total: bool) -> Result<Answer<'_>, RequestError> {
+    /// Evaluate root members. The answer computes nested results and dependencies on demand.
+    pub fn evaluate(&self, mut input: Input) -> Result<Answer<'_>, RequestError> {
         if !self.bases.is_empty() {
             for (i, value) in input.values.iter().enumerate() {
                 if matches!(value, eval::request::ReqVal::Amount(_, fs) if fs.iter().any(|f|self.bases.contains_key(&(f.measure,f.unit))))
@@ -184,30 +175,28 @@ impl ExecutionPlan {
         if !eval::intake(ctx, &mut heap, self.limits.rows) {
             return Err(RequestError::Intake);
         }
-        let memo = if total {
-            eval::total(ctx, &mut heap)
-        } else {
-            let paths = heap.cells.len();
-            let roots = eval::eval(ctx, &mut heap);
-            // A second machine call requires InitialHeap. If the root run
-            // crossed its cell ceiling, restart from the request paths before
-            // publishing any IDs. Intake only reads already interned prefixes.
-            if heap.cells.len() > INITIAL_CELLS {
-                let mut initial = Heap::new();
-                for cell in &heap.cells[1..paths] {
-                    let eval::heap::Cell::PathPush(before, part) = cell else {
-                        unreachable!("BUG: request heap holds only paths")
-                    };
-                    eval::cells::path_push(&mut initial, *before, *part);
-                }
-                heap = initial;
-                total = true;
-                eval::total(ctx, &mut heap)
-            } else {
-                roots
+        // Every root run interns the root instance and one frame per member.
+        let root = &ctx.program.definitions[ctx.program.root];
+        heap.cells.reserve_exact(1 + root.members.len());
+        let paths = heap.cells.len();
+        let result = eval::eval_with_roots(ctx, &mut heap);
+        // A second machine call requires InitialHeap. If the root run
+        // crossed its cell ceiling, restart from the request paths before
+        // publishing any IDs. Intake only reads already interned prefixes.
+        let total = heap.cells.len() > INITIAL_CELLS;
+        let (memo, roots) = if total {
+            let mut initial = Heap::new();
+            for cell in &heap.cells[1..paths] {
+                let eval::heap::Cell::PathPush(before, part) = cell else {
+                    unreachable!("BUG: request heap holds only paths")
+                };
+                eval::cells::path_push(&mut initial, *before, *part);
             }
+            heap = initial;
+            (eval::total(ctx, &mut heap), ctx.root_places(&mut heap))
+        } else {
+            result
         };
-        let roots = ctx.root_places(&mut heap);
         Ok(Answer {
             plan: self,
             replacements,
@@ -265,35 +254,50 @@ impl Answer<'_> {
         Some(self.memo.entries[index].outcome)
     }
 
-    /// Read a named field of a one-based row in a root list. A violation
-    /// on the list, item or member propagates. Unknown paths return None.
-    pub fn row_field(&mut self, label: usize, position: usize, name: &str) -> Option<Outcome> {
+    /// Follow a result path through members, applied specs and one-based list positions.
+    /// A violation stops traversal. Empty, unknown and out-of-range paths return None.
+    pub fn outcome_at(&mut self, path: &[Segment]) -> Option<Outcome> {
         use lemma_core::eval::{cells, reads};
-        let index = position.checked_sub(1)?;
-        let result = self.outcome(label)?;
-        let Outcome::Val(list) = result else {
-            return Some(result);
-        };
-        if index >= cells::list_len(&self.heap, list)? {
+        let (first, rest) = path.split_first()?;
+        let (Segment::Member(name) | Segment::Application(name)) = first else {
             return None;
+        };
+        let root = self.plan.prepared.program.root;
+        let mut result = self.outcome(self.plan.public_member(root, name)?)?;
+        for segment in rest {
+            let Outcome::Val(value) = result else {
+                return Some(result);
+            };
+            result = match segment {
+                Segment::Position(position) => {
+                    let index = position.checked_sub(1)?;
+                    if index >= cells::list_len(&self.heap, value)? {
+                        return None;
+                    }
+                    self.ensure_total();
+                    let thunk = cells::element(&mut self.heap, value, index);
+                    let reads::Forced::Got(_, item) = reads::force(&self.heap, &self.memo, thunk)
+                    else {
+                        unreachable!("BUG: total contains each list item")
+                    };
+                    item
+                }
+                Segment::Member(name) | Segment::Application(name) => {
+                    let instance = cells::instance_of_value(&self.heap, value)?;
+                    let d = cells::instance_definition(&self.heap, instance);
+                    let field = self.response_label(d, self.plan.public_member(d, name)?)?;
+                    self.ensure_total();
+                    let ctx = Ctx::new(&self.plan.prepared, &self.request);
+                    let expr = ctx
+                        .member_expr(d, field)
+                        .expect("BUG: checked member mapping");
+                    let place = cells::member_place(&mut self.heap, instance, field, expr);
+                    reads::get(&self.memo, place)
+                        .expect("BUG: total contains every instance member")
+                }
+            };
         }
-        self.ensure_total();
-        let thunk = cells::element(&mut self.heap, list, index);
-        let reads::Forced::Got(_, row) = reads::force(&self.heap, &self.memo, thunk) else {
-            unreachable!("BUG: total contains each list item")
-        };
-        let Outcome::Val(value) = row else {
-            return Some(row);
-        };
-        let instance = cells::instance_of_value(&self.heap, value)?;
-        let d = cells::instance_definition(&self.heap, instance);
-        let field = self.response_label(d, *self.plan.names[d].members.get(name)?)?;
-        let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        let expr = ctx
-            .member_expr(d, field)
-            .expect("BUG: checked member mapping");
-        let place = cells::member_place(&mut self.heap, instance, field, expr);
-        Some(reads::get(&self.memo, place).expect("BUG: total contains every row member"))
+        Some(result)
     }
 
     pub fn explain(&mut self, label: usize) -> Option<Vec<Explained>> {

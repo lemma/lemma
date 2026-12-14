@@ -9,7 +9,7 @@ public import Proofs.Bytes.StepLookups
 an entry of the memo, stepped on the memo with the cursor 0, is done and gives the reads of the entry
 again (`explain_step`), since every place that it reads has an earlier entry; the cells it adds are
 at most the cost of the entry (`explCost`), and the costs of distinct entries sum to at most those of
-all entries (`cost_sub_le`). `copy_places` copies a list of places (`copy_places_spec`). -/
+all entries (`cost_sub_le`). -/
 
 @[expose] public section
 
@@ -127,37 +127,5 @@ theorem cost_sub_le (es : List Entry) (f : Entry → Nat) {D : List Nat} (hnd : 
   obtain ⟨l, hp, hs⟩ := hsp
   rw [← (hp.map _).sum_eq]
   exact (hs.map _).sum_le_sum (fun _ _ => Nat.zero_le _)
-
-/-- `copy_places` gives the places it is given. -/
-theorem copy_places_spec (places : Slice eval.outcome.Place) :
-    eval.reads.copy_places places ⦃ r => r.val = places.val ⦄ := by
-  unfold eval.reads.copy_places eval.reads.copy_places_loop
-  apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec eval.outcome.Place × Usize => places.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ places.val.length ∧ q.1.val = places.val.take q.2.val)
-  · rintro ⟨cp, i⟩ ⟨hi, hcp⟩
-    dsimp only at hi hcp ⊢
-    unfold eval.reads.copy_places_loop.body
-    have hlen : (Slice.len places).val = places.val.length := Slice.len_val places
-    by_cases hlt : i < Slice.len places
-    · have hlt' : i.val < places.val.length := by rw [← hlen]; exact hlt
-      simp only [hlt, ↓reduceIte]
-      rw [HeapSpec.slice_index_ok (List.getElem?_eq_getElem hlt'), bind_ok]
-      obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec cp
-        places.val[i.val] (by rw [hcp]; simp; scalar_tac))
-      rw [hv, bind_ok]
-      obtain ⟨i1, hi1, hi1v⟩ := HeapSpec.usize_add_ok (x := i) (y := 1#usize) (by simp; scalar_tac)
-      rw [hi1, bind_ok, spec_ok]
-      dsimp only
-      have hi1' : i1.val = i.val + 1 := by simpa using hi1v
-      refine ⟨⟨by omega, ?_⟩, by omega⟩
-      rw [hvv, hcp, hi1', List.take_add_one, List.getElem?_eq_getElem hlt']
-      rfl
-    · have hge : i.val = places.val.length := by
-        have : ¬ i.val < (Slice.len places).val := hlt
-        omega
-      simp only [hlt, ↓reduceIte, spec_ok]
-      rw [hcp, hge, List.take_length]
-  · exact ⟨by simp, by simp⟩
 
 end Lemma.Machine

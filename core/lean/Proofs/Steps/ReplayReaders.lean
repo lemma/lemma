@@ -1,4 +1,5 @@
 module
+public import Proofs.F1.OperandPair
 public import Proofs.Steps.ReplayRun
 
 /-! The readers of the heap and of the memo that `reads_elem` calls, as `Reads`. -/
@@ -401,7 +402,7 @@ theorem reads_operands_of (vs : Slice Usize) (P : Option (alloc.vec.Vec primitiv
 theorem reads_applied_to (op : ir.syntax.Op) (vs : Slice Usize) (P : primitives.Applied → Prop) :
     Reads nodes (fun h => eval.outcomes.applied_to h op vs)
       (fun h => eval.outcomes.applied_to h op vs) P (fun _ => True) := by
-  unfold eval.outcomes.applied_to
+  simp only [Lemma.Link.applied_to_eq]
   refine reads_bind (reads_operands_of vs (fun _ => True)) (fun o _ => ?_)
     (fun _ _ _ _ _ _ => trivial)
   cases o <;> dsimp only

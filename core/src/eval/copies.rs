@@ -112,7 +112,7 @@ pub fn copy_words(a: &[u32]) -> Vec<u32> {
 
 /// A list of one number.
 pub fn one_id(a: usize) -> Vec<usize> {
-    let mut v = Vec::new();
+    let mut v = Vec::with_capacity(1);
     let first = a;
     v.push(first);
     v
@@ -120,7 +120,7 @@ pub fn one_id(a: usize) -> Vec<usize> {
 
 /// A list of two numbers.
 pub fn two_ids(a: usize, b: usize) -> Vec<usize> {
-    let mut v = Vec::new();
+    let mut v = Vec::with_capacity(2);
     let first = a;
     v.push(first);
     v.push(b);
@@ -128,16 +128,18 @@ pub fn two_ids(a: usize, b: usize) -> Vec<usize> {
 }
 
 /// A list of one place.
+#[inline]
 pub fn one_place(p: Place) -> Vec<Place> {
-    let mut v = Vec::new();
+    let mut v = Vec::with_capacity(1);
     let first = p;
     v.push(first);
     v
 }
 
 /// A list of two places.
+#[inline]
 pub fn two_places(p: Place, q: Place) -> Vec<Place> {
-    let mut v = Vec::new();
+    let mut v = Vec::with_capacity(2);
     let first = p;
     v.push(first);
     v.push(q);

@@ -675,7 +675,7 @@ rule payroll: 0 unless staff -> any positive then 1";
         panic!("periods must depend only on eligibility")
     };
     assert_eq!(lemma_core::eval::cells::list_len(a.heap(), id), Some(2));
-    let Some(Outcome::Val(start)) = a.row_field(l, 2, "start") else {
+    let Some(Outcome::Val(start)) = a.outcome_at(&period_path(2, "start")) else {
         panic!("July")
     };
     assert_eq!(
@@ -789,7 +789,7 @@ rule tax: 30"
             panic!("March is unconditional")
         };
         assert_eq!(lemma_core::eval::cells::list_len(a.heap(), id), Some(2));
-        let Some(Outcome::Val(second)) = a.row_field(list, 2, "amount") else {
+        let Some(Outcome::Val(second)) = a.outcome_at(&period_path(2, "amount")) else {
             panic!("known second period")
         };
         assert_eq!(
@@ -1152,8 +1152,7 @@ rule payable: periods -> sum version.tax";
             children
         );
         for (pos, (start, _, _)) in expected.into_iter().enumerate() {
-            let Some(Outcome::Val(v)) = a.row_field(label(&p, "periods"), pos + 1, "version")
-            else {
+            let Some(Outcome::Val(v)) = a.outcome_at(&period_path(pos + 1, "version")) else {
                 panic!("selected version")
             };
             let h = a.heap();

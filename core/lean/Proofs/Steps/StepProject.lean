@@ -14,7 +14,7 @@ open Lemma.Ir
 
 theorem s1_two_places (p q : eval.outcome.Place) :
     eval.copies.two_places p q ⦃ r => r.val = [p, q] ⦄ := by
-  unfold eval.copies.two_places
+  unfold eval.copies.two_places alloc.vec.Vec.with_capacity
   step*
 
 theorem s1_project_node (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval.outcome.Memo)

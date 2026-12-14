@@ -140,6 +140,9 @@ pub fn ratio(negative: bool, numerator: Natural, denominator: Natural) -> Ration
 
 /// The quotient of two numbers below 2^256 with a sign, the second not zero and below 2^255.
 fn ratio_wide(negative: bool, numerator: Wide, denominator: Wide) -> Rational {
+    if wide::is_one(denominator) {
+        return lowest_wide(negative, numerator, denominator);
+    }
     let divisor = wide::gcd(numerator, denominator);
     if wide::is_one(divisor) {
         lowest_wide(negative, numerator, denominator)

@@ -14,7 +14,7 @@ namespace Lemma.Link
 open Lemma.Ir
 
 theorem s1_one_id (a : Usize) : eval.copies.one_id a ⦃ r => r.val = [a] ⦄ := by
-  unfold eval.copies.one_id
+  unfold eval.copies.one_id alloc.vec.Vec.with_capacity
   step*
 
 theorem s1_frame_owner {nodes : List ir.program.Node} (heap : eval.heap.Heap) {f : Usize}

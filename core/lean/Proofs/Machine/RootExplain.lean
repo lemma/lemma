@@ -31,7 +31,7 @@ def RootExplain : Prop :=
 theorem root_explain (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
     RootExplain := by
   intro ctx heap h c L memo es place π hrep hwf hinit hrepr hδ hset hev hm hp he hb
-  obtain ⟨E, m2, h2, es2, ⟨hl, h30, hd, hn, hc, hh, hpc⟩, hr, env, sub, law⟩ :=
+  obtain ⟨E, m2, h2, es2, ⟨hl, h30, hd, hn, hc, hh, hpc⟩, hr, -, env, sub, law⟩ :=
     eval_run hS hC hdet hrep hwf hinit hrepr hδ hset
   rw [hr] at hev
   obtain ⟨rfl, rfl⟩ : m2 = memo ∧ h2 = h := by simpa using hev

@@ -1,4 +1,5 @@
 module
+public import Proofs.F1.StepPrim
 public import Proofs.Machine.BytesOrderInputs
 public import Proofs.Machine.BytesStrictWrites
 public import Proofs.Machine.BytesRawGiven
@@ -93,6 +94,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
   subst nodes
   refine ⟨call,orderReads wf small,?_⟩
   have store : DoneStorage s hv := fun _ _ _ => bytes
+  have run := call
   unfold eval.steps.step at call
   obtain ⟨n,index,call⟩ := (bind_eq_ok ..).mp call
   have slot := QueryCanon.vec_index_eq_ok index
@@ -124,7 +126,25 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
       | cons b tail ih => simp only [List.flatMap_cons,List.length_append,List.length_cons,List.length_nil]; omega
     simp only [nodeParts,List.length_cons] at size
     exact chooseRaw (by simpa using (show bs.val.length ≤ 2^28 by omega)) choose
-  | Prim op es | Violate op es _ =>
+  | Prim op es =>
+    obtain ⟨ps,make,-⟩ := spec_imp_exists (f1_places_of p.frame es.deref)
+    rw [f1_prim_exec ctx h m p op es slot ps make] at run
+    unfold F1Phase at run
+    obtain ⟨g,get,call⟩ := (bind_eq_ok ..).mp run
+    simp only [nodeParts,ids,List.length_map] at size
+    have cap : es.deref.val.length ≤ 2^30 := by simpa using (show es.val.length ≤ 2^30 by omega)
+    refine ⟨rawOperands word wf small limit cap make get ?_,valueFinish cap make get ?_⟩
+    · rintro os rfl
+      obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
+      exact ⟨t,test⟩
+    rintro os vs rfl test count
+    simp only [test,bind_ok,Std.uncurry_apply_pair] at call
+    obtain ⟨⟨out,hv'⟩,put,call⟩ := (bind_eq_ok ..).mp call
+    obtain _ | o := out
+    · exact (fail_not_ok call).elim
+    cases Result.ok_injective call
+    exact ⟨o,primitivePath word wf small (by simpa using count) valid bytes bound put,rfl⟩
+  | Violate op es _ =>
     obtain ⟨ps,make,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨g,get,call⟩ := (bind_eq_ok ..).mp call
     simp only [nodeParts,ids,List.length_map] at size
@@ -136,14 +156,8 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     rintro os vs rfl test count
     simp only [test,bind_ok,Std.uncurry_apply_pair] at call
     obtain ⟨⟨out,hv'⟩,put,call⟩ := (bind_eq_ok ..).mp call
-    first
-    | cases Result.ok_injective call
-      exact ⟨out,raisePath wf (by omega) bytes (Replay.wf_room valid) (by intro t eq; cases eq) put,rfl⟩
-    | cases out with
-      | none => simp at call
-      | some o =>
-        cases Result.ok_injective call
-        exact ⟨o,primitivePath word wf small (by simpa using count) valid bytes bound put,rfl⟩
+    cases Result.ok_injective call
+    exact ⟨out,raisePath wf (by omega) bytes (Replay.wf_room valid) (by intro t eq; cases eq) put,rfl⟩
   | Lower a | Upper a =>
     obtain ⟨v,make,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨u,put,one⟩ := spec_imp_exists (s1_one_id a)

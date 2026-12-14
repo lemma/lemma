@@ -35,10 +35,23 @@ fn run_place_keeping(
     keep: bool,
     root: Place,
 ) {
+    let mut stack = PlaceStack::new();
+    run_on_stack(ctx, heap, memo, kept, keep, root, &mut stack);
+}
+
+/// The stack is empty on entry and return. Its storage can serve the next root.
+fn run_on_stack(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &mut Memo,
+    kept: &mut Vec<Vec<Place>>,
+    keep: bool,
+    root: Place,
+    stack: &mut PlaceStack,
+) {
     if memo.index_of(root).is_some() {
         return;
     }
-    let mut stack = PlaceStack::new();
     stack.push(Pending {
         place: root,
         cursor: 0,
@@ -46,9 +59,8 @@ fn run_place_keeping(
     while !stack.is_empty() {
         let top = stack.pop();
         let p = top.place;
-        if memo.index_of(p).is_some() {
-            panic!("BUG: a place on the stack has an entry");
-        }
+        // Roots and dependencies are checked before push. A suspended parent
+        // stays unfinished until its step returns Done, when Memo::push checks it.
         match step(ctx, heap, memo, p, top.cursor) {
             Stepped::Done(reads, outcome) => {
                 memo.push(Entry { place: p, outcome });
@@ -348,14 +360,15 @@ fn sweep_place(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, p: Place) -> Vec<Plac
 /// Run the machine from the roots; when `sweep`, also from every swept place (Lean `Swept`),
 /// taken from a queue. A table on the places says which are processed.
 pub fn run(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, roots: &[Place], sweep: bool) {
-    let mut queue: Vec<Place> = Vec::new();
+    let mut stack = PlaceStack::new();
+    let mut kept = Vec::new();
     let mut i = 0;
     while i < roots.len() {
-        run_place(ctx, heap, memo, roots[i]);
-        queue.push(roots[i]);
+        run_on_stack(ctx, heap, memo, &mut kept, false, roots[i], &mut stack);
         i += 1;
     }
     if sweep {
+        let mut queue = copy_places(roots);
         let mut processed = KeyTable::new();
         let mut head = 0;
         while head < queue.len() {

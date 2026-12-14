@@ -27,7 +27,11 @@ theorem eval_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism
       (SweepLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
         (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
         PlacesInProgram c E ∧ PlaceCostOk c E) ∧
-      eval.eval ctx heap = ok (m, h) ∧ AnswerEnv ctx h c L m es ∧
+      eval.eval ctx heap = ok (m, h) ∧
+      (∃ roots ps, eval.eval_with_roots ctx heap = ok ((m, roots), h) ∧
+        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val h) roots.val ps ∧
+        ∀ π, c.RootPlace π ↔ π ∈ ps) ∧
+      AnswerEnv ctx h c L m es ∧
       (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ EvalLaw c (c.prog.bound c.ann L.rows) es := by
   obtain ⟨E, hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩ := reference (hdet c) hrepr hset
   have hSh := shapeCostOk_answer hset hEl.1 hEl.placedIn
@@ -41,18 +45,20 @@ theorem eval_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism
     (roots := alloc.vec.Vec.deref roots) (psR := psR) (by simpa [alloc.vec.Vec.deref] using hF) (fun π h => (hiff π).mpr h)
     (fun π h => hasEntry_idx (hEl.2.1 π (Swept.root ((hiff π).mpr h))))
   obtain ⟨⟨h2, m2⟩, hr, es, hext2, hgrow, henv, hsub, hhas, hcl⟩ := spec_imp_exists hrun
-  have hev : eval.eval ctx heap = ok (m2, h2) := by
-    unfold eval.eval
+  have hroots : eval.eval_with_roots ctx heap = ok ((m2, roots), h2) := by
+    unfold eval.eval_with_roots
     rw [hrp]
-    simp [hm0, hr]
-  refine ⟨E, m2, h2, es, ⟨hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩, hev, henv, hsub,
+    simp [MemoSpec.memo_capacity_eq, hm0, hr]
+  have hev : eval.eval ctx heap = ok (m2, h2) := by simp [eval.eval, hroots]
+  refine ⟨E, m2, h2, es, ⟨hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩, hev,
+    ⟨roots, psR, hroots, placesMono hext2 hF, hiff⟩, henv, hsub,
     henv.2.2.2.2.2.2.1, fun π hπ => hhas π ((hiff π).mp hπ), ?_, hcl⟩
   exact le_trans (entries_le hEl.1 henv.2.2.2.2.2.2.1 hsub) hEl.2.2.1
 
 theorem eval_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
     EvalRefines := by
   intro ctx heap c L hrep hwf hinit hrepr hδ hset
-  obtain ⟨E, memo, h, es, -, hev, henv, -, hlaw⟩ := eval_run hS hC hdet hrep hwf hinit hrepr hδ hset
+  obtain ⟨E, memo, h, es, -, hev, -, henv, -, hlaw⟩ := eval_run hS hC hdet hrep hwf hinit hrepr hδ hset
   have hm := henv.2.2.2.2.2.1
   refine ⟨memo, h, hev, henv.2.1.2.2.1, ⟨es, hm⟩, fun es' hm' => ?_⟩
   rwa [← memoRep_fun hm hm']
@@ -95,7 +101,7 @@ theorem sweep_run_cells (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Dete
   have hev : eval.sweep ctx heap = ok (m2, h2) := by
     unfold eval.sweep
     rw [hrp]
-    simp [hm0, hr]
+    simp [MemoSpec.memo_capacity_eq, hm0, hr]
   exact ⟨E, m2, h2, es, ⟨hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩, hev, HeapSpec.heapExtends_trans hext hext2,
     (by
       have : h2.cells.val.length ≤ heap1.cells.val.length +
@@ -174,7 +180,7 @@ theorem total_run_cells (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Dete
   have hev : eval.total ctx heap = ok (m2, h2) := by
     unfold eval.total
     rw [hrp]
-    simp [hm0, hr]
+    simp [MemoSpec.memo_capacity_eq, hm0, hr]
   exact ⟨E, m2, h2, es, ⟨hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩, hev,
     HeapSpec.heapExtends_trans hext hext2,
     (by

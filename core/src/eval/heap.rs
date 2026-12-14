@@ -443,9 +443,21 @@ pub fn mix_words(h: usize, a: &[u32]) -> usize {
     r
 }
 
+// Spread the high bits of integral multiples into the low bits used by the slot index.
+fn hash_component(x: i128) -> usize {
+    let bits = x as u128;
+    let folded = (bits as u64) ^ ((bits >> 64) as u64).wrapping_mul(0x9e3779b97f4a7c15);
+    // Use one salt per block so consecutive low bytes stay distinct.
+    let product = (folded >> 8) as u128 * 0x9e3779b97f4a7c15;
+    (product >> 64) as usize ^ folded as usize
+}
+
 pub fn mix_number(h: usize, x: NumberDraft) -> usize {
     match x {
-        NumberDraft::Small(s) => mix(mix(mix(h, 1), s.numerator as usize), s.denominator as usize),
+        NumberDraft::Small(s) => mix(
+            mix(mix(h, 1), hash_component(s.numerator)),
+            hash_component(s.denominator),
+        ),
         NumberDraft::Large(neg, n, d) => mix_words(mix_words(mix(mix(h, 2), neg as usize), n), d),
     }
 }
@@ -486,6 +498,7 @@ fn mix_req(h: usize, r: ReqDraft) -> usize {
 
 /// The hash of a draft: a function of its fields that equal drafts share. It does not depend on
 /// addresses, so an evaluation is deterministic.
+#[inline]
 pub fn hash_draft(d: Draft) -> usize {
     let h = 2166136261;
     match d {
@@ -665,6 +678,7 @@ pub struct Index {
 }
 
 /// The slot where a run of slots from the slot of a hash has its first empty slot.
+#[inline]
 pub fn empty_slot(slots: &[usize], h: usize) -> usize {
     let n = slots.len();
     let mut k = h % n;
@@ -941,6 +955,39 @@ mod tests {
     use crate::ir::syntax::Ty;
     use crate::math::rationals::Rational;
     use std::mem::size_of;
+
+    #[test]
+    fn consecutive_integers_use_distinct_heap_slots() {
+        use super::{hash_draft, Draft, NumberDraft};
+        use crate::math::rationals::Small;
+        let mut used = [false; 1024];
+        for numerator in 0..512 {
+            let number = Small {
+                numerator,
+                denominator: 1,
+            };
+            let slot = hash_draft(Draft::Num(NumberDraft::Small(number))) % used.len();
+            assert!(!used[slot]);
+            used[slot] = true;
+        }
+    }
+
+    #[test]
+    fn powers_of_two_spread_across_heap_slots() {
+        use super::{hash_draft, Draft, NumberDraft};
+        use crate::math::rationals::Small;
+        for sign in [-1, 1] {
+            let mut used = [false; 256];
+            for shift in 0..127 {
+                let number = Small {
+                    numerator: sign * (1i128 << shift),
+                    denominator: 1,
+                };
+                used[hash_draft(Draft::Num(NumberDraft::Small(number))) % used.len()] = true;
+            }
+            assert!(used.iter().filter(|&&occupied| occupied).count() >= 80);
+        }
+    }
 
     /// The sizes in bytes of the items of the vectors that the room of the heap counts (Lean
     /// `cellBytes`, `chunkBytes`, `tyBytes`, `keyedIndexBytes`, `keyEntryBytes`, `entryBytes`,

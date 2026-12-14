@@ -363,6 +363,50 @@ fn literals_and_prim() {
 }
 
 #[test]
+fn binary_primitives_suspend_in_order_and_replay_both_reads() {
+    use crate::eval::{eval_with_roots, machine::run_place, outcome::Stepped, steps::step};
+
+    for rhs in [7, 11] {
+        let mut b = Builder::new();
+        let left = b.num(7);
+        let right = b.num(rhs);
+        let sum = b.prim(Op::Add, left, right);
+        let members = vec![number_member(0, sum)];
+        let prepared = prepare(program(b, vec![definition(members)]), empty_annotations());
+        let request = Request::new();
+        let ctx = Ctx::new(&prepared, &request);
+        let mut heap = Heap::new();
+        let root = ctx.root_places(&mut heap)[0];
+        let mut memo = Memo::new();
+        for expr in [left, right] {
+            let input = Place {
+                frame: root.frame,
+                expr,
+            };
+            if memo.index_of(input).is_none() {
+                assert!(matches!(step(ctx, &mut heap, &memo, root, 0),
+                    Stepped::Need(p, 0) if same_place(p, input)));
+                run_place(ctx, &mut heap, &mut memo, input);
+            }
+        }
+        let Stepped::Done(reads, outcome) = step(ctx, &mut heap, &memo, root, 0) else {
+            panic!("BUG: both operands have outcomes");
+        };
+        assert_eq!(
+            reads.iter().map(|p| p.expr).collect::<Vec<_>>(),
+            [left, right]
+        );
+        assert!(is_number(&heap, &outcome, 7 + rhs));
+
+        let mut fresh = Heap::new();
+        let (answer, roots) = eval_with_roots(ctx, &mut fresh);
+        assert!(same_place(roots[0], root));
+        let i = answer.index_of(roots[0]).expect("root outcome");
+        assert!(is_number(&fresh, &answer.entries[i].outcome, 7 + rhs));
+    }
+}
+
+#[test]
 fn choose_takes_the_last_true_branch() {
     let mut b = Builder::new();
     let default = b.num(1);
@@ -604,6 +648,69 @@ fn a_violation_is_passed_on() {
     match outcome_of(ctx, &mut heap, &memo, 1) {
         Outcome::Violation(s) => assert_eq!(s, &first_sources),
         Outcome::Val(_) => panic!("a violation"),
+    }
+}
+
+#[test]
+fn junction_retries_skip_only_the_completed_prefix_and_replay_all_reads() {
+    use crate::eval::{machine::run_place, outcome::Stepped, steps::step};
+    for absorbing in [false, true] {
+        let mut b = Builder::new();
+        let zero = b.num(0);
+        let mut operands = Vec::new();
+        for n in 1..=64 {
+            let number = b.num(n);
+            operands.push(b.prim(if absorbing { Op::Lt } else { Op::Gt }, number, zero));
+        }
+        let stop = b.exprs.intern(Node::Boolean(absorbing));
+        let skipped = b.exprs.intern(Node::Boolean(!absorbing));
+        operands.extend([stop, skipped]);
+        let expr = b.exprs.intern(if absorbing {
+            Node::Or(operands.clone())
+        } else {
+            Node::And(operands.clone())
+        });
+        let member = Member {
+            label: 0,
+            ty: Ty::Elem(Elem::Boolean),
+            about: 0,
+            expr,
+        };
+        let prepared = prepare(
+            program(b, vec![definition(vec![member])]),
+            empty_annotations(),
+        );
+        let request = Request::new();
+        let ctx = Ctx::new(&prepared, &request);
+        let mut heap = Heap::new();
+        let root = ctx.root_places(&mut heap)[0];
+        let mut memo = Memo::new();
+        let mut cursor = 0;
+        for (i, &expr) in operands[..65].iter().enumerate() {
+            let Stepped::Need(p, next) = step(ctx, &mut heap, &memo, root, cursor) else {
+                panic!("BUG: a junction operand is still missing");
+            };
+            assert_eq!((p.frame, p.expr, next), (root.frame, expr, i));
+            run_place(ctx, &mut heap, &mut memo, p);
+            cursor = next;
+        }
+        for start in [cursor, 0] {
+            let Stepped::Done(reads, Outcome::Val(id)) = step(ctx, &mut heap, &memo, root, start)
+            else {
+                panic!("BUG: the absorbing operand decides the junction");
+            };
+            assert_eq!(id, value_bool(&mut heap, absorbing));
+            assert_eq!(
+                reads.iter().map(|p| p.expr).collect::<Vec<_>>(),
+                operands[..65]
+            );
+        }
+        assert!(memo
+            .index_of(Place {
+                frame: root.frame,
+                expr: skipped
+            })
+            .is_none());
     }
 }
 

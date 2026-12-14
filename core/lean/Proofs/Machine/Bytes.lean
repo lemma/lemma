@@ -277,9 +277,9 @@ theorem eval_bytes (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determini
   have hg : h2.cells.val.length ≤ heap1.cells.val.length +
       (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * es.length + supSum c es := hgrow
   have hev : eval.eval ctx heap = ok (m2, h2) := by
-    unfold eval.eval
+    unfold eval.eval eval.eval_with_roots
     rw [hrp]
-    simp [hm0, hr]
+    simp [MemoSpec.memo_capacity_eq, hm0, hr]
   have hwfr : WfHeap ctx.program.exprs.nodes.val h2 := henv.2.1.2.2.1
   have hes := entries_le hEl.1 henv.2.2.2.2.2.2.1 hsub
   have hE : E.length ≤ longest := le_trans hEl.2.2.1 hset.planned.hlimit

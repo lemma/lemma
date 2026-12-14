@@ -355,7 +355,7 @@ theorem s1_hfin_of_gives {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     | some o => exact ⟨o, heap1, hr, hp5⟩
 
 theorem s1_two_ids (a b : Usize) : eval.copies.two_ids a b ⦃ r => r.val = [a, b] ⦄ := by
-  unfold eval.copies.two_ids
+  unfold eval.copies.two_ids alloc.vec.Vec.with_capacity
   step*
 
 theorem s1_penv {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}

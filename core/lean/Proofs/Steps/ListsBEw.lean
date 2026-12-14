@@ -71,7 +71,7 @@ theorem lb_gets_of_ext {M M' : Memo} (hext : ∀ x v, M x = some v → M' x = so
 
 theorem lb_one_read (p : eval.outcome.Place) :
     eval.steps_lists.one_read p ⦃ r => r.val = [p] ⦄ := by
-  unfold eval.steps_lists.one_read eval.copies.one_place
+  unfold eval.steps_lists.one_read eval.copies.one_place alloc.vec.Vec.with_capacity
   step*
 
 theorem lb_mapM_value_length : ∀ {os : List Outcome} {xs : List Value},

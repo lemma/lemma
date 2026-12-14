@@ -88,15 +88,16 @@ impl Input {
             }
         }
         let mut request = Request::new();
-        let mut costs = Vec::with_capacity(self.values.len());
-        for (i, mut value) in self.values.into_iter().enumerate() {
-            let cost = value_cost(&mut value, &costs, &self.paths, &paths)
+        request.values = self.values;
+        request.entries.reserve_exact(self.entries.len());
+        let mut costs = Vec::with_capacity(request.values.len());
+        for (i, value) in request.values.iter_mut().enumerate() {
+            let cost = value_cost(value, &costs, &self.paths, &paths)
                 .ok_or(RequestError::InvalidValue(i))?;
             if cost > 1 << 29 {
                 return Err(RequestError::TooLarge);
             }
             costs.push(cost);
-            request.add(value);
         }
         let mut total = 0u64;
         for (path, value) in self.entries {

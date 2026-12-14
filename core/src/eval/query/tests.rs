@@ -4333,3 +4333,42 @@ fn history_follows_the_consumers_reads_even_when_the_values_agree() {
         }
     }
 }
+
+#[test]
+fn intake_checks_every_enclosing_row_without_adding_paths() {
+    let mut exprs = Exprs::new();
+    let staff = exprs.intern(Node::Given(1, None));
+    let payments = exprs.intern(Node::Given(2, None));
+    let amount = exprs.intern(Node::Given(3, None));
+    let payroll = program(
+        exprs,
+        vec![
+            def(vec![member(1, insts_ty(1), staff)]),
+            def(vec![member(2, insts_ty(2), payments)]),
+            def(vec![member(3, num_ty(), amount)]),
+        ],
+        Vec::new(),
+    );
+    let prepared = planned(payroll, 4, &[]);
+    for (employee, payment, accepted) in [
+        (1, 1, true),
+        (2, 2, true),
+        (0, 1, false),
+        (3, 1, false),
+        (1, 0, false),
+        (1, 3, false),
+    ] {
+        let mut heap = Heap::new();
+        let data = request(
+            &mut heap,
+            &[
+                (vec![l(1), p(employee), l(2), p(payment), l(3)], V::Num(80)),
+                (vec![l(1), p(employee), l(2)], V::Rows(2)),
+                (vec![l(1)], V::Rows(2)),
+            ],
+        );
+        let paths = heap.cells.len();
+        assert_eq!(intake(Ctx::new(&prepared, &data), &mut heap, 4), accepted);
+        assert_eq!(heap.cells.len(), paths);
+    }
+}

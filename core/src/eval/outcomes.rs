@@ -228,6 +228,22 @@ pub enum Primitive {
 
 /// A primitive applied to values: Lean `Op.apply`, none when a value is no operand.
 pub fn applied_to(heap: &Heap, op: Op, vs: &[usize]) -> Applied {
+    if vs.len() == 1 {
+        return match operand_of(heap, vs[0]) {
+            Some(a) => apply(op, &[a]),
+            None => Applied::Undefined,
+        };
+    }
+    if vs.len() == 2 {
+        let a = match operand_of(heap, vs[0]) {
+            Some(x) => x,
+            None => return Applied::Undefined,
+        };
+        return match operand_of(heap, vs[1]) {
+            Some(b) => apply(op, &[a, b]),
+            None => Applied::Undefined,
+        };
+    }
     match operands_of(heap, vs) {
         None => Applied::Undefined,
         Some(operands) => apply(op, &operands),

@@ -1,4 +1,5 @@
 module
+public import Proofs.F1.OperandPair
 public import Proofs.Machine.BytesPrimitive
 public import Proofs.Steps.ListsBFold
 
@@ -82,7 +83,7 @@ theorem foldCopies {ctx h f op acc vs o hv nodes} (wf : WfHeap nodes h) (small :
       obtain ⟨v,read,call⟩ := (bind_eq_ok ..).mp call
       obtain ⟨pair,make,call⟩ := (bind_eq_ok ..).mp call
       have applied := call
-      unfold eval.outcomes.applied_to at call
+      simp only [Lemma.Link.applied_to_eq] at call
       obtain ⟨out,build,run⟩ := (bind_eq_ok ..).mp call
       obtain _ | operands := out
       · cases Result.ok_injective run; exact (defined rfl).elim

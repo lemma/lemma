@@ -83,6 +83,16 @@ def WideReduction (s : Bool) (a b : math.wide.Wide) (q : math.rationals.Rational
 theorem wideReduction {s a b q} (call : ratio_wide s a b = ok q) : WideReduction s a b q := by
   refine ⟨call,?_⟩
   unfold ratio_wide at call
+  obtain ⟨one,checkDen,call⟩ := (bind_eq_ok ..).mp call
+  split at call
+  · rename_i h
+    have den := (spec_at (wide_is_one_spec b) checkDen).mp h
+    obtain ⟨g,run,hg⟩ := spec_imp_exists (wide_gcd_spec a b)
+    obtain ⟨test,check,ht⟩ := spec_imp_exists (wide_is_one_spec g)
+    have ht' : test = true := ht.mpr (by simp [hg, den])
+    refine ⟨g,test,run,check,?_⟩
+    rw [ite_eq_left ht']
+    exact wideLowest call
   obtain ⟨g,run,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨test,check,call⟩ := (bind_eq_ok ..).mp call
   refine ⟨g,test,run,check,?_⟩

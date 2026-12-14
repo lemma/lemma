@@ -1,4 +1,5 @@
 module
+public import Proofs.F1.OperandPair
 public import Proofs.F1.PrimApply
 public import Proofs.Steps.StepRaise
 public import Proofs.Steps.ListsCells
@@ -268,7 +269,7 @@ theorem applied_to_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hvs : ValuesRep nodes heap vs xs) (hsm : CellsSmall heap) (hxb : ∀ x ∈ xs, x.DimBounded)
     (hrb : ∀ v, Op.apply δRust op.toIr xs = some (.ok v) → v.DimBounded) :
     eval.outcomes.applied_to heap op vs ⦃ a => AppliedOk a (Op.apply δRust op.toIr xs) ⦄ := by
-  unfold eval.outcomes.applied_to
+  simp only [Lemma.Link.applied_to_eq]
   step with operands_of_spec hvs hsm as ⟨o, ho⟩
   rcases ho with ⟨rfl, hnone⟩ | ⟨ops, rfl, hops⟩
   · simp only [spec_ok]

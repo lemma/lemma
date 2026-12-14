@@ -87,7 +87,7 @@ theorem gv_vec_ext {α : Type} {a b : alloc.vec.Vec α} (h : a.val = b.val) : a 
 
 theorem gv_one_place (p : eval.outcome.Place) :
     eval.copies.one_place p ⦃ r => r.val = [p] ⦄ := by
-  unfold eval.copies.one_place
+  unfold eval.copies.one_place alloc.vec.Vec.with_capacity
   step*
 
 /-- What `force` of the thunk `T` gives: the places read and the outcome that `Forces` says, or the

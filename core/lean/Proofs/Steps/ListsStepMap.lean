@@ -90,7 +90,7 @@ theorem step_map_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.Hea
 
 theorem one_place_spec (p : eval.outcome.Place) :
     eval.copies.one_place p ⦃ r => r.val = [p] ⦄ := by
-  unfold eval.copies.one_place
+  unfold eval.copies.one_place alloc.vec.Vec.with_capacity
   step*
 
 theorem one_read_spec (p : eval.outcome.Place) :

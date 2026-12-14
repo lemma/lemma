@@ -20,7 +20,7 @@ open Lemma.Link Lemma.Link.HeapSpec Lemma.Link.MemoSpec
 theorem memo_new_slots_spec :
     eval.outcome.Memo.new ⦃ m => m.entries.val = [] ∧ MemoIndexAgrees m ∧
       m.slots.val.length = 16 ⦄ := by
-  unfold eval.outcome.Memo.new
+  unfold eval.outcome.Memo.new eval.outcome.Memo.with_capacity alloc.vec.Vec.with_capacity
   obtain ⟨sl, hsl, hslv, -⟩ := spec_imp_exists
     (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize 16#usize (by rfl))
   rw [hsl, bind_ok, spec_ok]

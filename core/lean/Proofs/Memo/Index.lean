@@ -130,9 +130,12 @@ theorem slotsOf_replicate (es : List eval.outcome.Entry) (n : Nat) :
 
 /-! ## A new memo -/
 
+theorem memo_capacity_eq (n : Usize) :
+    eval.outcome.Memo.with_capacity n = eval.outcome.Memo.new := rfl
+
 /-- `Memo::new` is a memo with no entries whose index agrees. -/
 theorem new_spec : eval.outcome.Memo.new ⦃ m => m.entries.val = [] ∧ MemoIndexAgrees m ⦄ := by
-  unfold eval.outcome.Memo.new
+  unfold eval.outcome.Memo.new eval.outcome.Memo.with_capacity alloc.vec.Vec.with_capacity
   obtain ⟨sl, hsl, hslv, -⟩ := spec_imp_exists
     (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize 16#usize (by rfl))
   rw [hsl, bind_ok, spec_ok]
@@ -184,93 +187,77 @@ theorem index_of_loop_spec (m : eval.outcome.Memo) (p : eval.outcome.Place)
     (steps : Usize) (hs : steps.val ≤ m.slots.val.length)
     (hk : k.val = (H.val + steps.val) % m.slots.val.length)
     (hp : Probed m p H.val steps.val) :
-    eval.outcome.Memo.index_of_loop m.entries m.slots p (alloc.vec.Vec.len m.slots) k none
+    eval.outcome.Memo.index_of_loop m.entries m.slots p (alloc.vec.Vec.len m.slots) k
       steps ⦃ o => IndexFinds m p o ⦄ := by
   have hn : 0 < m.slots.val.length := by have := hx.1; omega
   unfold eval.outcome.Memo.index_of_loop
   apply loop.spec_decr_nat
-    (measure := fun q : Usize × Option Usize × Usize => m.slots.val.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ m.slots.val.length ∧
-      q.1.val = (H.val + q.2.2.val) % m.slots.val.length ∧
-      match q.2.1 with
-      | none => Probed m p H.val q.2.2.val
-      | some i => IndexFinds m p (some i))
-  · rintro ⟨k, found, steps⟩ ⟨hs, hk, hf⟩
+    (measure := fun q : Usize × Usize => m.slots.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ m.slots.val.length ∧
+      q.1.val = (H.val + q.2.val) % m.slots.val.length ∧ Probed m p H.val q.2.val)
+  · rintro ⟨k, steps⟩ ⟨hs, hk, hf⟩
     unfold eval.outcome.Memo.index_of_loop.body
-    cases found with
-    | some i =>
-      simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
-        spec_ok]
-      exact hf
-    | none =>
-      simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte]
-      have hlen : (alloc.vec.Vec.len m.slots).val = m.slots.val.length :=
-        alloc.vec.Vec.len_val _
-      by_cases hlt : steps < alloc.vec.Vec.len m.slots
-      · simp only [hlt, ↓reduceIte]
-        have hlt' : steps.val < m.slots.val.length := by scalar_tac
-        have hkl : k.val < m.slots.val.length := by rw [hk]; exact Nat.mod_lt _ hn
-        obtain ⟨x, hxk⟩ : ∃ x, m.slots.val[k.val]? = some x :=
-          ⟨_, List.getElem?_eq_getElem hkl⟩
-        rw [vec_index_ok hxk, bind_ok]
-        by_cases hx0 : x = 0#usize
-        · subst hx0
-          simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, spec_ok]
-          exact indexFinds_none hx hH hf (Or.inr (by rw [← hk]; exact hxk))
-        · have hx0' : x.val ≠ 0 := fun h => hx0 (usize_ext (by simp [h]))
-          simp only [bne_iff_ne, ne_eq, hx0, not_false_eq_true, ↓reduceIte]
-          have hxle := hx.2.1 _ _ hxk
-          obtain ⟨i1, hi1, hi1v⟩ := usize_sub_ok (x := x) (y := 1#usize) (by simp; omega)
-          rw [hi1, bind_ok]
-          have hi1v' : i1.val = x.val - 1 := by simpa using hi1v
-          obtain ⟨e, he⟩ : ∃ e, m.entries.val[i1.val]? = some e :=
-            ⟨_, List.getElem?_eq_getElem (by omega)⟩
-          rw [vec_index_ok he, bind_ok, same_place_eq, bind_ok]
-          obtain ⟨i2, hi2, hi2v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
-          have hi2v' : i2.val = k.val + 1 := by simpa using hi2v
-          have ek : (if i2 = alloc.vec.Vec.len m.slots then (0#usize : Usize) else i2).val =
-              (H.val + (steps.val + 1)) % m.slots.val.length := by
-            rw [← Nat.add_assoc, ← mod_step hn, ← hk]
-            by_cases e : i2 = alloc.vec.Vec.len m.slots
-            · have : k.val + 1 = m.slots.val.length := by
-                have := congrArg UScalar.val e; rw [hlen] at this; omega
-              simp [e, this]
-            · have : k.val + 1 ≠ m.slots.val.length := by
-                intro h'; apply e; apply usize_ext; rw [hlen]; omega
-              simp [e, this, hi2v']
-          obtain ⟨s1, hs1, hs1v⟩ := usize_add_ok (x := steps) (y := 1#usize) (by simp; scalar_tac)
-          have hs1v' : s1.val = steps.val + 1 := by simpa using hs1v
-          by_cases hb : e.place.frame = p.frame ∧ e.place.expr = p.expr
-          · have hb' : e.place = p := (place_eq_iff _ _).mpr hb
-            simp only [hb, and_self, decide_true, ↓reduceIte, bind_ok, hi2, hs1]
-            split
-            · rename_i h; simp only [bind_ok, spec_ok]
-              refine ⟨⟨by omega, ?_, ⟨e, he, hb'⟩⟩, by omega⟩
-              have := ek; rw [ite_eq_left h] at this; rw [this, hs1v']
-            · rename_i h; simp only [bind_ok, spec_ok]
-              refine ⟨⟨by omega, ?_, ⟨e, he, hb'⟩⟩, by omega⟩
-              have := ek; rw [ite_eq_right h] at this; rw [this, hs1v']
-          · simp only [hb, decide_false, Bool.false_eq_true, ↓reduceIte, bind_ok, hi2, hs1]
-            have hp' : Probed m p H.val (steps.val + 1) := by
-              intro t ht
-              rcases Nat.lt_succ_iff_lt_or_eq.mp ht with ht | rfl
-              · exact hf t ht
-              · refine ⟨x, by rw [← hk]; exact hxk, hx0', fun e' he' => ?_⟩
-                rw [← hi1v', he] at he'
-                cases he'
-                exact fun h => hb ((place_eq_iff _ _).mp h)
-            split
-            · rename_i h; simp only [bind_ok, spec_ok]
-              refine ⟨⟨by omega, ?_, ?_⟩, by omega⟩
-              · have := ek; rw [ite_eq_left h] at this; rw [this, hs1v']
-              · simp only [hs1v']; exact hp'
-            · rename_i h; simp only [bind_ok, spec_ok]
-              refine ⟨⟨by omega, ?_, ?_⟩, by omega⟩
-              · have := ek; rw [ite_eq_right h] at this; rw [this, hs1v']
-              · simp only [hs1v']; exact hp'
-      · simp only [hlt, ↓reduceIte, spec_ok]
-        have hge : steps.val = m.slots.val.length := by scalar_tac
-        exact indexFinds_none hx hH hf (Or.inl hge)
+    have hlen : (alloc.vec.Vec.len m.slots).val = m.slots.val.length :=
+      alloc.vec.Vec.len_val _
+    by_cases hlt : steps < alloc.vec.Vec.len m.slots
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : steps.val < m.slots.val.length := by scalar_tac
+      have hkl : k.val < m.slots.val.length := by rw [hk]; exact Nat.mod_lt _ hn
+      obtain ⟨x, hxk⟩ : ∃ x, m.slots.val[k.val]? = some x :=
+        ⟨_, List.getElem?_eq_getElem hkl⟩
+      rw [vec_index_ok hxk, bind_ok]
+      by_cases hx0 : x = 0#usize
+      · subst hx0
+        simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, spec_ok]
+        exact indexFinds_none hx hH hf (Or.inr (by rw [← hk]; exact hxk))
+      · have hx0' : x.val ≠ 0 := fun h => hx0 (usize_ext (by simp [h]))
+        simp only [bne_iff_ne, ne_eq, hx0, not_false_eq_true, ↓reduceIte]
+        have hxle := hx.2.1 _ _ hxk
+        obtain ⟨i1, hi1, hi1v⟩ := usize_sub_ok (x := x) (y := 1#usize) (by simp; omega)
+        rw [hi1, bind_ok]
+        have hi1v' : i1.val = x.val - 1 := by simpa using hi1v
+        obtain ⟨e, he⟩ : ∃ e, m.entries.val[i1.val]? = some e :=
+          ⟨_, List.getElem?_eq_getElem (by omega)⟩
+        rw [vec_index_ok he, bind_ok, same_place_eq, bind_ok]
+        obtain ⟨i2, hi2, hi2v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
+        have hi2v' : i2.val = k.val + 1 := by simpa using hi2v
+        have ek : (if i2 = alloc.vec.Vec.len m.slots then (0#usize : Usize) else i2).val =
+            (H.val + (steps.val + 1)) % m.slots.val.length := by
+          rw [← Nat.add_assoc, ← mod_step hn, ← hk]
+          by_cases e : i2 = alloc.vec.Vec.len m.slots
+          · have : k.val + 1 = m.slots.val.length := by
+              have := congrArg UScalar.val e; rw [hlen] at this; omega
+            simp [e, this]
+          · have : k.val + 1 ≠ m.slots.val.length := by
+              intro h'; apply e; apply usize_ext; rw [hlen]; omega
+            simp [e, this, hi2v']
+        obtain ⟨s1, hs1, hs1v⟩ := usize_add_ok (x := steps) (y := 1#usize) (by simp; scalar_tac)
+        have hs1v' : s1.val = steps.val + 1 := by simpa using hs1v
+        by_cases hb : e.place.frame = p.frame ∧ e.place.expr = p.expr
+        · have hb' : e.place = p := (place_eq_iff _ _).mpr hb
+          simp only [hb, and_self, decide_true, ↓reduceIte, spec_ok]
+          exact ⟨e, he, hb'⟩
+        · simp only [hb, decide_false, Bool.false_eq_true, ↓reduceIte, bind_ok, hi2, hs1]
+          have hp' : Probed m p H.val (steps.val + 1) := by
+            intro t ht
+            rcases Nat.lt_succ_iff_lt_or_eq.mp ht with ht | rfl
+            · exact hf t ht
+            · refine ⟨x, by rw [← hk]; exact hxk, hx0', fun e' he' => ?_⟩
+              rw [← hi1v', he] at he'
+              cases he'
+              exact fun h => hb ((place_eq_iff _ _).mp h)
+          split
+          · rename_i h; simp only [bind_ok, spec_ok]
+            refine ⟨⟨by omega, ?_, ?_⟩, by omega⟩
+            · have := ek; rw [ite_eq_left h] at this; rw [this, hs1v']
+            · simp only [hs1v']; exact hp'
+          · rename_i h; simp only [bind_ok, spec_ok]
+            refine ⟨⟨by omega, ?_, ?_⟩, by omega⟩
+            · have := ek; rw [ite_eq_right h] at this; rw [this, hs1v']
+            · simp only [hs1v']; exact hp'
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      have hge : steps.val = m.slots.val.length := by scalar_tac
+      exact indexFinds_none hx hH hf (Or.inl hge)
   · exact ⟨hs, hk, hp⟩
 
 /-- `Memo::index_of` gives the index of an entry of the place, or none when no entry has it. -/

@@ -14,7 +14,7 @@ namespace Lemma.Link
 open Lemma.Ir Lemma.Machine
 
 theorem gvr_two_ids (a b : Usize) : eval.copies.two_ids a b ⦃ r => r.val = [a, b] ⦄ := by
-  unfold eval.copies.two_ids
+  unfold eval.copies.two_ids alloc.vec.Vec.with_capacity
   step*
 
 open Classical in

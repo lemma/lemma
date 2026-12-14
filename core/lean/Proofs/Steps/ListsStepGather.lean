@@ -24,7 +24,7 @@ theorem Grew.toExt {nodes : List ir.program.Node} {h h' : eval.heap.Heap} {k : N
     (g : Grew nodes h h' k) : ExtWf nodes h h' := ⟨g.1, g.2.1⟩
 
 theorem two_ids_spec (a b : Usize) : eval.copies.two_ids a b ⦃ r => r.val = [a, b] ⦄ := by
-  unfold eval.copies.two_ids
+  unfold eval.copies.two_ids alloc.vec.Vec.with_capacity
   step*
 
 theorem mapM_value_all {os : List Outcome} {xs : List Value} (h : os.mapM Outcome.value? = some xs) :

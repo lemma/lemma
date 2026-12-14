@@ -643,9 +643,12 @@ fn inspecting_roots_extends_the_same_answer_once() {
     for income in [None, Some(100)] {
         let input = || income.map_or_else(Input::default, earned);
         let mut answer = plan.evaluate(input()).expect("root evaluation");
-        let mut detailed = plan.evaluate_detailed(input()).expect("total evaluation");
+        let mut queried = plan.evaluate(input()).expect("second evaluation");
+        queried
+            .query(SECOND_NET)
+            .expect("dependencies before explanation");
         assert!(!answer.total);
-        assert!(detailed.total);
+        assert!(queried.total);
         let root_id = |answer: &Answer<'_>| match answer.outcome(SECOND_NET).expect("net") {
             Outcome::Val(id) => (true, id),
             Outcome::Violation(id) => (false, id),
@@ -656,7 +659,7 @@ fn inspecting_roots_extends_the_same_answer_once() {
         assert!(!answer.total);
         assert_eq!(roots, answer.memo.entries.as_ptr());
         assert_eq!(before, root_id(&answer));
-        let full = detailed.explain(SECOND_NET).expect("detailed trace");
+        let full = queried.explain(SECOND_NET).expect("trace after query");
         assert_eq!(trace.len(), full.len());
         let (needed, known) = answer.query(SECOND_NET).expect("net dependencies");
         assert!(answer.total);

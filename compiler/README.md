@@ -130,5 +130,5 @@ The [frontend plan](../core/FRONTEND.md) describes the language work. The [Core 
 Run `cargo bench -p lemma-compiler --bench evaluate --bench memory --bench scaling` inside the Nix shell. The evaluation cases reuse a plan and include building and checking each request. The memory cases count allocations and bytes allocated per call.
 
 - `plan` measures compiling and loading an editable artifact. `direct_plan` measures compiling directly to an execution plan.
-- `evaluate` reads a root outcome. `evaluate_explain` prepares the full memo immediately and requests an explanation. `evaluate_then_explain` starts with ordinary evaluation and requests the same explanation afterward.
+- `evaluate` reads a root outcome. `evaluate_explain` also requests an explanation for that outcome.
 - The scaling cases vary the number of independent rules, chained rules, doubled references to a shared result and consecutive false guards. Compare successive doublings within each case.

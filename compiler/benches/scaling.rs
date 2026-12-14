@@ -65,6 +65,27 @@ fn scaling(c: &mut Criterion) {
         group.finish();
     }
 }
+fn discounts(source: &str) -> lemma_runtime::ExecutionPlan {
+    let limits = Limits {
+        steps: 5000,
+        rows: 5,
+    };
+    compile(
+        "discounts.lemma",
+        source,
+        Selection {
+            repository: None,
+            name: "discounts",
+            instant: 0,
+        },
+        limits,
+        &ResourceLimits::default(),
+    )
+    .expect("discount program")
+    .load(limits)
+    .expect("plan")
+}
+
 fn conditions(c: &mut Criterion) {
     let mut group = c.benchmark_group("conditions");
     for n in [16, 32, 64, 128, 256, 512] {
@@ -73,29 +94,39 @@ fn conditions(c: &mut Criterion) {
         for i in 1..=n {
             writeln!(source, "  unless level is {i} then {i}").expect("BUG: write to string");
         }
-        let limits = Limits {
-            steps: 5000,
-            rows: 5,
-        };
-        let plan = compile(
-            "discounts.lemma",
-            &source,
-            Selection {
-                repository: None,
-                name: "discounts",
-                instant: 0,
-            },
-            limits,
-            &ResourceLimits::default(),
-        )
-        .expect("discount program")
-        .load(limits)
-        .expect("plan");
+        let plan = discounts(&source);
         group.bench_function(BenchmarkId::new("evaluate", n), |b| {
             b.iter(|| plan.evaluate(Input::default()).expect("discount"))
         });
     }
     group.finish();
 }
-criterion_group!(group, scaling, conditions);
+
+fn junction(c: &mut Criterion) {
+    let mut group = c.benchmark_group("junction");
+    for n in [16, 32, 64, 128, 256, 512] {
+        let mut source =
+            String::from("spec discounts\ndata level: number -> with 0\nrule eligible: level is 0");
+        for i in 1..n {
+            write!(source, " and level < {i}").expect("BUG: write to string");
+        }
+        let plan = discounts(&source);
+        let key = plan
+            .key(&[Segment::Member("eligible".into())])
+            .expect("eligible");
+        let [lemma_core::eval::heap::Seg::Label(label)] = key.as_slice() else {
+            panic!("BUG: eligible is a root member");
+        };
+        let answer = plan.evaluate(Input::default()).expect("discount");
+        assert!(
+            matches!(answer.outcome(*label), Some(lemma_core::eval::outcome::Outcome::Val(id))
+            if matches!(answer.heap().cells[id], lemma_core::eval::heap::Cell::Bool(true)))
+        );
+        group.bench_function(BenchmarkId::new("evaluate", n), |b| {
+            b.iter(|| plan.evaluate(Input::default()).expect("discount"))
+        });
+    }
+    group.finish();
+}
+criterion_group!(group, scaling, conditions, junction);
 criterion_main!(group);

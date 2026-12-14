@@ -74,7 +74,7 @@ theorem root_places_loop_spec {nodes : List ir.program.Node} (hI : GvInternAt no
     (hwf : WfHeap nodes heap) (hi : InstanceRep nodes heap inst.val I)
     (hcs' : CellsSmall heap) (hpl : List.Forall₂ (PlaceRep nodes heap) places.val
       (memberPlaces I (D.members.take j.val))) :
-    eval.context.Ctx.root_places_loop heap inst places definition j ⦃ r =>
+    eval.context.Ctx.root_places_loop heap inst definition.members places j ⦃ r =>
       HeapExtends hs r.2 ∧ r.2.cells.val.length ≤ hs.cells.val.length + D.members.length ∧
         WfHeap nodes r.2 ∧ CellsSmall r.2 ∧
         List.Forall₂ (PlaceRep nodes r.2) r.1.val (memberPlaces I D.members) ⦄ := by
@@ -141,7 +141,7 @@ theorem root_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   have hwf : WfHeap ctx.program.exprs.nodes.val heap := hw.2.2.1
   have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hw.1.1
   have hroom' := hroom D hD
-  unfold eval.context.Ctx.root_places
+  unfold eval.context.Ctx.root_places alloc.vec.Vec.with_capacity
   have hp0 : PathRep heap (0#usize).val [] := PathRep.nil hwf.1
   obtain ⟨inst, heap1, hmk, hext1, hlen1, hwf1, hinst, hcs1⟩ :=
     make_instance_small hI hwf (by omega) hcs hrt hp0 (d := ctx.program.root)

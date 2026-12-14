@@ -219,6 +219,9 @@ theorem ratio_wide_spec (s : Bool) (n d : math.wide.Wide) (h0 : 0 < Wide.value d
     math.rationals.ratio_wide s n d ⦃ r => Rational.Wf r ∧
       Rational.value r = signed s ((Wide.value n : ℚ) / Wide.value d) ⦄ := by
   unfold math.rationals.ratio_wide
+  step as ⟨one, hone⟩
+  split_ifs with h
+  · exact lowest_wide_spec s n d h0 (by rw [hone.mp h]; exact Nat.coprime_one_right _)
   step as ⟨g, hgv⟩
   step as ⟨b, hb⟩
   split_ifs with h

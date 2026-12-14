@@ -998,7 +998,7 @@ theorem kd_groupsInv_after {nodes : List ir.program.Node} {heap : eval.heap.Heap
         simp [kdSucc, List.idxOf_cons, hne1]
 
 theorem kd_one_id_spec (a : Usize) : eval.copies.one_id a ⦃ v => v.val = [a] ⦄ := by
-  unfold eval.copies.one_id
+  unfold eval.copies.one_id alloc.vec.Vec.with_capacity
   step as ⟨v, hv⟩
   simpa [alloc.vec.Vec.new] using hv
 

@@ -30,11 +30,45 @@ theorem run_eval_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.C
         AnswerEnv ctx r.1 c L r.2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧
         (∀ π ∈ psR, HasEntry es π) ∧ Claimed c.RootPlace es ⦄ := by
   unfold eval.machine.run
+  step with stack_new as ⟨stack, hs1, hs2, hs3⟩
   have h0 := run_loop0_spec hS hC hdet hE hEall hDB hNum hCost hHas hPC hSh hSupE hB henv0 (by omega) hroots hrootsP hrootsE
-  step with h0 as ⟨heap1, memo1, queue, hr⟩
-  obtain ⟨es, hext, hgrow, henv, hsub, hhas, hcl, -⟩ := hr
+    stack (by refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]) hs2
+  step with h0 as ⟨heap1, memo1, hr⟩
+  obtain ⟨es, hext, hgrow, henv, hsub, hhas, hcl⟩ := hr
   simp only [Bool.false_eq_true, ite_false, spec_ok]
   exact ⟨es, hext, hgrow, henv, hsub, hhas, hcl⟩
+
+/-- `copy_places` gives the places it is given. -/
+theorem copy_places_spec (places : Slice eval.outcome.Place) :
+    eval.reads.copy_places places ⦃ r => r.val = places.val ⦄ := by
+  unfold eval.reads.copy_places eval.reads.copy_places_loop
+  apply loop.spec_decr_nat
+    (measure := fun q : alloc.vec.Vec eval.outcome.Place × Usize => places.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ places.val.length ∧ q.1.val = places.val.take q.2.val)
+  · rintro ⟨cp, i⟩ ⟨hi, hcp⟩
+    dsimp only at hi hcp ⊢
+    unfold eval.reads.copy_places_loop.body
+    have hlen : (Slice.len places).val = places.val.length := Slice.len_val places
+    by_cases hlt : i < Slice.len places
+    · have hlt' : i.val < places.val.length := by rw [← hlen]; exact hlt
+      simp only [hlt, ↓reduceIte]
+      rw [HeapSpec.slice_index_ok (List.getElem?_eq_getElem hlt'), bind_ok]
+      obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec cp
+        places.val[i.val] (by rw [hcp]; simp; scalar_tac))
+      rw [hv, bind_ok]
+      obtain ⟨i1, hi1, hi1v⟩ := HeapSpec.usize_add_ok (x := i) (y := 1#usize) (by simp; scalar_tac)
+      rw [hi1, bind_ok, spec_ok]
+      dsimp only
+      have hi1' : i1.val = i.val + 1 := by simpa using hi1v
+      refine ⟨⟨by omega, ?_⟩, by omega⟩
+      rw [hvv, hcp, hi1', List.take_add_one, List.getElem?_eq_getElem hlt']
+      rfl
+    · have hge : i.val = places.val.length := by
+        have : ¬ i.val < (Slice.len places).val := hlt
+        omega
+      simp only [hlt, ↓reduceIte, spec_ok]
+      rw [hcp, hge, List.take_length]
+  · exact ⟨by simp, by simp⟩
 
 theorem run_sweep_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
     {E : List Entry} (hdet : Determinism c) (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
@@ -54,10 +88,16 @@ theorem run_sweep_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
       E.length + E.length * E.length + 2 ^ 45 ≤ Usize.max) :
     eval.machine.run ctx heap0 memo0 roots true ⦃ r => Loop1Post ctx c L E heap0 r ⦄ := by
   unfold eval.machine.run
+  step with stack_new as ⟨stack, hs1, hs2, hs3⟩
   have h0 := run_loop0_spec hS hC hdet hE hEall hDB hNum hCost hHas hPC hSh hSupE hB henv0 (by omega) hroots hrootsP hrootsE
-  step with h0 as ⟨heap1, memo1, queue, hr⟩
-  obtain ⟨es, hext, hgrow, henv, hsub, hhas, hcl, hq⟩ := hr
+    stack (by refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]) hs2
+  step with h0 as ⟨heap1, memo1, hr⟩
+  obtain ⟨es, hext, hgrow, henv, hsub, hhas, hcl⟩ := hr
   simp only [ite_true]
+  step with copy_places_spec roots as ⟨queue, hqueue⟩
+  have hq : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1) queue.val psR := by
+    rw [hqueue]
+    exact placesMono hext hroots
   have hcs : ClaimedSwept c es := by
     intro i e he
     rcases hcl i e he with h | h

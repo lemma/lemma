@@ -44,15 +44,16 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
     (kept : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)) (stack : eval.stacks.PlaceStack)
     (hinv : RunInv ctx c L E heap0 es0 π0 keep kept0 (heap, memo, kept, stack)) :
-    eval.machine.run_place_keeping_loop.body ctx.program ctx.annotations ctx.tables ctx.request
+    eval.machine.run_on_stack_loop.body ctx.program ctx.annotations ctx.tables ctx.request
       keep heap memo kept stack ⦃ r =>
       match r with
-      | .done y => RunPostK ctx c L E heap0 es0 π0 keep kept0 y
+      | .done y => RunPostK ctx c L E heap0 es0 π0 keep kept0 (y.1, y.2.1, y.2.2.1) ∧
+          StackOk y.2.2.2 E.length ∧ y.2.2.2.top.val = 0
       | .cont x' => RunInv ctx c L E heap0 es0 π0 keep kept0 x' ∧
           RunMeasure E x' < RunMeasure E (heap, memo, kept, stack) ⦄ := by
   obtain ⟨es, ps, is, hext0, hgrow, henv, hA, hsi, hkept⟩ := hinv
   simp only at hext0 hgrow henv hsi hkept
-  unfold eval.machine.run_place_keeping_loop.body
+  unfold eval.machine.run_on_stack_loop.body
   have hok := hsi.1
   step with stack_is_empty stack as ⟨b, hb⟩
   by_cases hbt : b = true
@@ -64,6 +65,7 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
       exact List.length_eq_zero_iff.mp hl.symm
     subst hps
     simp only [ite_true, spec_ok]
+    refine ⟨?_, hok, hb'⟩
     refine ⟨es, hext0, by simp at hgrow ⊢; omega, henv, ⟨hA.ans, hA.ext, hA.sub, ?_⟩, hkept⟩
     rcases hA.root with ⟨hne, -⟩ | ⟨-, hent⟩
     · exact absurd rfl hne
@@ -99,10 +101,6 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
     have hw : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
     have hm : MemoRep c ctx.program.exprs.nodes.val heap memo es := henv.2.2.2.2.2.1
     have hnone : Memo.ofEntries es p' = none := hA.nostack p' List.mem_cons_self
-    step with index_of_none hn hw hm hprep hA.ans.1 hnone as ⟨o, ho⟩
-    subst ho
-    simp only [Option.isSome_none, Bool.false_eq_true,
-      not_false_eq_true, massert_True, bind_ok]
     have hprep' : PlaceRep ctx.program.exprs.nodes.val heap p.place p' := hprep
     have hcur' : CursorFrom ctx c L p.place heap memo p.cursor := hcur
     have hsi1' : StackInv ctx c L heap memo stack1 ps' E.length := hsi1

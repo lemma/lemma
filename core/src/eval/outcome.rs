@@ -44,27 +44,31 @@ pub struct Memo {
 
 impl Memo {
     pub fn new() -> Memo {
+        Self::with_capacity(0)
+    }
+
+    pub(super) fn with_capacity(entries: usize) -> Memo {
         Memo {
-            entries: Vec::new(),
+            entries: Vec::with_capacity(entries),
             slots: vec![0; 16],
         }
     }
 
     /// The index of the entry of a place.
+    #[inline]
     pub fn index_of(&self, place: Place) -> Option<usize> {
         let n = self.slots.len();
         let mut k = hash_place(place) % n;
-        let mut found = None;
         let mut steps = 0;
-        while found.is_none() && steps < n && self.slots[k] != 0 {
+        while steps < n && self.slots[k] != 0 {
             let i = self.slots[k] - 1;
             if same_place(self.entries[i].place, place) {
-                found = Some(i);
+                return Some(i);
             }
             k = if k + 1 == n { 0 } else { k + 1 };
             steps += 1;
         }
-        found
+        None
     }
 
     /// The index with twice the slots (or all that a `usize` counts), every entry in it again.
@@ -138,9 +142,9 @@ pub struct Explained {
 }
 
 /// What a rule gives for a place (`Step`): the places it reads and the outcome from them,
-/// or the first place it reads that has no outcome in the memo yet and the cursor: the number of
-/// elements of a list that the rule has read without stopping (0 for a rule that reads no
-/// elements). Stepped again with that cursor, the rule starts at that element.
+/// or the first place it reads that has no outcome in the memo yet and a cursor. The cursor
+/// counts the list elements or logical operands that can be skipped on retry. A completed
+/// step returns its full ordered reads, including those skipped on retry.
 pub enum Stepped {
     Done(Vec<Place>, Outcome),
     Need(Place, usize),

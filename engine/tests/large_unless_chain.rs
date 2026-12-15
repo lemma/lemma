@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Regression: temporal inheritance chains with large unless lookup tables (alpha2.lemma shape).
 
 fn alpha2_analog_source(branch_count: usize, layer_count: usize) -> String {

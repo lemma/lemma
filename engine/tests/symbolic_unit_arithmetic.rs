@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Integration tests for unit-agnostic plan-time arithmetic and calendar units.
 
 #[path = "support/document.rs"]

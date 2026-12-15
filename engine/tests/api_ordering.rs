@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Declarations and serialized results retain source order.
 use lemma_engine::{data, Engine, Error, Requirement};
 fn load(code: &str, file: &str) -> Engine {

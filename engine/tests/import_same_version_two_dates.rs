@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Each route into mid resolves its own applicable leaf units, independently of declaration order.
 
 use lemma_engine::{data, Engine, InputValue, Value};

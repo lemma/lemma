@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Case-insensitive logical identifiers: parse canonicalization and API boundaries.
 
 #[path = "support/document.rs"]

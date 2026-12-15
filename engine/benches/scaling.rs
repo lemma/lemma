@@ -1,7 +1,7 @@
 //! Compare independent outputs with the same number of dependent outputs.
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
-use lemma_core::plan::reports::Limits;
-use lemma_core::{Input, Segment};
+use lemma_engine::runtime::plan::reports::Limits;
+use lemma_engine::runtime::{Input, Segment};
 use lemma_engine::ResourceLimits;
 use lemma_engine::{compile, Selection};
 use std::fmt::Write;
@@ -49,7 +49,7 @@ fn scaling(c: &mut Criterion) {
                 let key = plan
                     .key(&[Segment::Member(base.clone())])
                     .expect("last balance");
-                let [lemma_core::eval::heap::Seg::Label(last)] = key.as_slice() else {
+                let [lemma_engine::runtime::eval::heap::Seg::Label(last)] = key.as_slice() else {
                     panic!("BUG: balance is a root member");
                 };
                 let mut answer = plan.evaluate(Input::default()).expect("balances");
@@ -65,7 +65,7 @@ fn scaling(c: &mut Criterion) {
         group.finish();
     }
 }
-fn discounts(source: &str) -> lemma_core::ExecutionPlan {
+fn discounts(source: &str) -> lemma_engine::runtime::ExecutionPlan {
     let limits = Limits {
         steps: 5000,
         rows: 5,
@@ -114,13 +114,13 @@ fn junction(c: &mut Criterion) {
         let key = plan
             .key(&[Segment::Member("eligible".into())])
             .expect("eligible");
-        let [lemma_core::eval::heap::Seg::Label(label)] = key.as_slice() else {
+        let [lemma_engine::runtime::eval::heap::Seg::Label(label)] = key.as_slice() else {
             panic!("BUG: eligible is a root member");
         };
         let answer = plan.evaluate(Input::default()).expect("discount");
         assert!(
-            matches!(answer.outcome(*label), Some(lemma_core::eval::outcome::Outcome::Val(id))
-            if matches!(answer.heap().cells[id], lemma_core::eval::heap::Cell::Bool(true)))
+            matches!(answer.outcome(*label), Some(lemma_engine::runtime::eval::outcome::Outcome::Val(id))
+            if matches!(answer.heap().cells[id], lemma_engine::runtime::eval::heap::Cell::Bool(true)))
         );
         group.bench_function(BenchmarkId::new("evaluate", n), |b| {
             b.iter(|| plan.evaluate(Input::default()).expect("discount"))

@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Exact ASCII explanation trees for dates_explain (from 05_date_handling).
 
 #[path = "support/explain.rs"]
@@ -66,5 +68,24 @@ fn probation_complete_ascii() {
     assert_eq!(
         explanation.explain().to_string(),
         include_str!("fixtures/explain/dates_probation_complete.ascii.txt")
+    );
+}
+
+#[test]
+fn supplied_date_span_explains_the_two_projected_endpoints_once() {
+    let source =
+        "spec membership\nuses lemma std\ndata period: date range\nrule days: period as day";
+    let data = data! {
+        "period": InputValue::Date("2024-06-01".into())..InputValue::Date("2024-06-15".into()),
+    };
+    let days = fixture::evaluate(source, "membership", "days", data, "2024-06-01");
+    assert_eq!(
+        days.explain().to_string(),
+        concat!(
+            "days: 14 day\n",
+            "└─ period as day\n",
+            "   ├─ period: 2024-06-01T00:00:00Z...2024-06-15T00:00:00Z\n",
+            "   └─ 2024-06-15T00:00:00Z − 2024-06-01T00:00:00Z = 1209600 second"
+        )
     );
 }

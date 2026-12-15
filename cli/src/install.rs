@@ -4,8 +4,10 @@
 
 use crate::deps::{lemma_deps_dir, relative_dependency_cache_path};
 use crate::workspace::{self, WorkspaceDiskError};
-use lemma::Engine;
-use lemma::{Fetch, Header, HttpResponse, HttpTransport, Install, Registries, TransportFailure};
+use lemma_engine::{
+    parsing::{self, source::SourceType},
+    Engine, ResourceLimits,
+};
 use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Write};
@@ -49,49 +51,87 @@ impl Default for ReqwestTransport {
     }
 }
 
+pub trait HttpTransport {
+    fn get(&self, repository: &str) -> Result<String, String>;
+}
+
 impl HttpTransport for ReqwestTransport {
-    fn get(&self, fetch: &Fetch) -> Result<HttpResponse, TransportFailure> {
+    fn get(&self, repository: &str) -> Result<String, String> {
         block_on_registry(async {
-            let mut request = self.http.get(&fetch.url);
-            for header in &fetch.headers {
-                request = request.header(&header.name, &header.value);
-            }
-            let response = request.send().await.map_err(|e| TransportFailure {
-                message: e.to_string(),
+            let url = format!("{}/{}.lemma", crate::deps::REGISTRY_URL, repository);
+            let response = self.http.get(url).send().await.map_err(|error| {
+                format!("Failed to reach LemmaBase for '{repository}': {error}")
             })?;
             let status = response.status().as_u16();
-            let mut headers = Vec::new();
-            for (name, value) in response.headers() {
-                match value.to_str() {
-                    Ok(value) => headers.push(Header {
-                        name: name.as_str().to_string(),
-                        value: value.to_string(),
-                    }),
-                    Err(_) => {
-                        return Err(TransportFailure {
-                            message: format!(
-                                "response header '{}' is not valid UTF-8",
-                                name.as_str()
-                            ),
-                        });
-                    }
-                }
+            if !(200..300).contains(&status) {
+                return Err(format!(
+                    "LemmaBase returned HTTP {status} for '{repository}'"
+                ));
             }
-            let body = response.text().await.map_err(|e| TransportFailure {
-                message: e.to_string(),
-            })?;
-            Ok(HttpResponse {
-                status,
-                headers,
-                body,
-            })
+            response.text().await.map_err(|error| error.to_string())
         })
     }
 }
 
-// ---------------------------------------------------------------------------
-// InstallOutcome / InstallError
-// ---------------------------------------------------------------------------
+fn download(id: &str, transport: &impl HttpTransport) -> Result<String, InstallError> {
+    let repo = parsing::parse_repository_qualifier_str(id)
+        .map_err(|error| InstallError::Registry(error.to_string()))?;
+    if !repo.is_registry() {
+        return Err(InstallError::Registry(format!(
+            "Registry identifier must start with '@' (got '{id}')"
+        )));
+    }
+    let source = transport.get(&repo.name).map_err(InstallError::Registry)?;
+    let parsed = parsing::parse(
+        &source,
+        SourceType::Dependency(repo.name.clone()),
+        &ResourceLimits::representation(),
+    )
+    .map_err(InstallError::UnparseableRegistry)?;
+    for (section, _) in parsed.repositories {
+        if let Some(name) = section.name.as_deref() {
+            if name != repo.name {
+                return Err(InstallError::Registry(format!(
+                    "Registry bundle declares repo '{name}' but '{id}' was requested"
+                )));
+            }
+        }
+    }
+    Ok(source)
+}
+
+pub fn resolve(
+    engine: &mut Engine,
+    transport: &impl HttpTransport,
+) -> Result<Vec<(String, String)>, InstallError> {
+    let mut bundles = Vec::new();
+    let mut requested = HashSet::new();
+    loop {
+        let missing: Vec<_> = engine
+            .specs()
+            .flat_map(|spec| &spec.declaration.data)
+            .filter_map(|data| data.value.uses_spec_ref()?.repository.as_ref())
+            .filter(|repo| {
+                repo.is_registry()
+                    && engine.specs_in(&repo.name).next().is_none()
+                    && requested.insert(repo.name.clone())
+            })
+            .map(|repo| repo.name.clone())
+            .collect();
+        if missing.is_empty() {
+            break;
+        }
+        for id in missing {
+            let source = download(&id, transport)?;
+            engine
+                .load_in(&id, (id.as_str(), source.as_str()))
+                .map_err(|error| InstallError::Plan(vec![error]))?;
+            bundles.push((id, source));
+        }
+    }
+    engine.validate().map_err(InstallError::Plan)?;
+    Ok(bundles)
+}
 
 /// Result of a successful single-id registry install.
 #[derive(Debug)]
@@ -108,15 +148,15 @@ pub enum InstallOutcome {
 
 /// Failure installing a LemmaBase repository.
 pub enum InstallError {
-    Registry(lemma::Error),
-    UnparseableRegistry(lemma::Error),
+    Registry(String),
+    UnparseableRegistry(lemma_engine::ParseError),
     Conflict {
         spec_names: Vec<String>,
         path: PathBuf,
     },
     Io(io::Error),
     Workspace(WorkspaceDiskError),
-    Plan(lemma::Errors),
+    Plan(Vec<lemma_engine::Error>),
 }
 
 impl std::fmt::Debug for InstallError {
@@ -141,14 +181,18 @@ impl std::fmt::Display for InstallError {
             ),
             Self::Io(error) => write!(f, "{error}"),
             Self::Workspace(error) => write!(f, "{error}"),
-            Self::Plan(errors) => write!(
-                f,
-                "Planning installed repository failed ({} error(s))",
-                errors.errors.len()
-            ),
+            Self::Plan(errors) => {
+                write!(f, "Planning failed ({} error(s))", errors.len())?;
+                for error in errors {
+                    write!(f, "\n{error}")?;
+                }
+                Ok(())
+            }
         }
     }
 }
+
+impl std::error::Error for InstallError {}
 
 impl From<io::Error> for InstallError {
     fn from(error: io::Error) -> Self {
@@ -158,10 +202,7 @@ impl From<io::Error> for InstallError {
 
 impl From<WorkspaceDiskError> for InstallError {
     fn from(error: WorkspaceDiskError) -> Self {
-        match error {
-            WorkspaceDiskError::EngineLoad(errors) => Self::Plan(errors),
-            other => Self::Workspace(other),
-        }
+        Self::Workspace(error)
     }
 }
 
@@ -170,25 +211,17 @@ pub fn install_registry_dependency<T: HttpTransport>(
     workdir: &Path,
     id: &str,
     force: bool,
-    registries: &Registries,
     transport: &T,
 ) -> Result<InstallOutcome, InstallError> {
-    let result = Install::run(registries, id, transport, lemma::ResourceLimits::default())
-        .map_err(|error| {
-            if error.kind() == lemma::ErrorKind::Parsing {
-                InstallError::UnparseableRegistry(error)
-            } else {
-                InstallError::Registry(error)
-            }
-        })?;
-    persist_registry_dependency(workdir, &result.id, &result.source, force)
+    let source = download(id, transport)?;
+    persist_registry_dependency(workdir, id, &source, force)
 }
 
 fn spec_names_from_source(repository: &str, source: &str) -> Result<HashSet<String>, InstallError> {
-    let limits = lemma::ResourceLimits::default();
-    let specs = lemma::parse(
+    let limits = ResourceLimits::representation();
+    let specs = parsing::parse(
         source,
-        lemma::SourceType::Dependency(repository.to_string()),
+        SourceType::Dependency(repository.to_string()),
         &limits,
     )
     .map_err(InstallError::UnparseableRegistry)?
@@ -196,99 +229,103 @@ fn spec_names_from_source(repository: &str, source: &str) -> Result<HashSet<Stri
     Ok(specs.into_iter().map(|spec| spec.name).collect())
 }
 
-/// Conflict-scan, plan-probe, and persist one LemmaBase repository source.
-///
-/// Used by single-id install after download, and by `install --all` after
-/// `Resolve::run` (no second download).
-///
-/// Order: write tmp → plan probe → on fail remove tmp; on ok remove
-/// `conflict_paths` (when force) then rename tmp → `destination_absolute`.
-pub fn persist_registry_dependency(
+fn persist_registry_dependency(
     workdir: &Path,
     id: &str,
     source: &str,
     force: bool,
 ) -> Result<InstallOutcome, InstallError> {
-    let spec_names = spec_names_from_source(id, source)?;
-    let scan = scan_lemma_deps(workdir, id, &spec_names)?;
+    let mut outcomes = persist_dependencies(workdir, &[(id.to_owned(), source.to_owned())], force)?;
+    Ok(outcomes
+        .pop()
+        .expect("BUG: single dependency has one outcome"))
+}
 
-    if scan.destination_absolute.is_file() {
-        let existing = fs::read_to_string(&scan.destination_absolute)?;
-        if existing == source {
-            return Ok(InstallOutcome::AlreadyUpToDate {
-                relative_path: scan.destination_relative,
-                source: source.to_string(),
+/// Validate the complete candidate workspace before writing any dependency.
+pub fn persist_dependencies(
+    workdir: &Path,
+    sources: &[(String, String)],
+    force: bool,
+) -> Result<Vec<InstallOutcome>, InstallError> {
+    let mut staged = Vec::new();
+    for (id, source) in sources {
+        let spec_names = spec_names_from_source(id, source)?;
+        let scan = scan_lemma_deps(workdir, id, &spec_names)?;
+        let unchanged = scan.destination_absolute.is_file()
+            && fs::read_to_string(&scan.destination_absolute)? == *source;
+        if !unchanged && !scan.conflict_paths.is_empty() && !force {
+            let path = scan.conflict_paths[0].clone();
+            let existing_content = fs::read_to_string(&path)?;
+            let limits = ResourceLimits::representation();
+            let existing_specs = parsing::parse(
+                &existing_content,
+                SourceType::Path(Arc::new(path.clone())),
+                &limits,
+            )
+            .map_err(|error| {
+                InstallError::Io(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("unparseable lemma_deps file {}: {error}", path.display()),
+                ))
+            })?
+            .into_flattened_specs();
+            let conflict: Vec<String> = existing_specs
+                .iter()
+                .filter(|spec| spec_names.contains(&spec.name))
+                .map(|spec| spec.name.clone())
+                .collect();
+            return Err(InstallError::Conflict {
+                spec_names: conflict,
+                path,
+            });
+        }
+
+        staged.push((id, source, scan, unchanged));
+    }
+    let mut exclude = Vec::new();
+    for (_, _, scan, unchanged) in &staged {
+        exclude.push(scan.destination_absolute.as_path());
+        if force && !unchanged {
+            exclude.extend(scan.conflict_paths.iter().map(PathBuf::as_path));
+        }
+    }
+    let mut probe = Engine::new();
+    workspace::load_documents(&mut probe, workspace::read_sources(workdir, &exclude)?)
+        .map_err(InstallError::Plan)?;
+    for (id, source) in sources {
+        probe
+            .load_in(id, (id.as_str(), source.as_str()))
+            .map_err(|error| InstallError::Plan(vec![error]))?;
+    }
+    probe.validate().map_err(InstallError::Plan)?;
+    let mut results = Vec::new();
+    let mut conflicts = std::collections::BTreeSet::<&PathBuf>::new();
+    for (_, source, scan, unchanged) in &staged {
+        let relative_path = scan.destination_relative.clone();
+        let source = (*source).clone();
+        if *unchanged {
+            results.push(InstallOutcome::AlreadyUpToDate {
+                relative_path,
+                source,
+            });
+        } else {
+            atomic_write(&scan.destination_absolute, &source)?;
+            conflicts.extend(&scan.conflict_paths);
+            results.push(InstallOutcome::Written {
+                relative_path,
+                source,
             });
         }
     }
-
-    if !scan.conflict_paths.is_empty() && !force {
-        let path = scan.conflict_paths[0].clone();
-        let existing_content = fs::read_to_string(&path)?;
-        let limits = lemma::ResourceLimits::default();
-        let existing_specs = lemma::parse(
-            &existing_content,
-            lemma::SourceType::Path(Arc::new(path.clone())),
-            &limits,
-        )
-        .map_err(|error| {
-            InstallError::Io(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("unparseable lemma_deps file {}: {error}", path.display()),
-            ))
-        })?
-        .into_flattened_specs();
-        let conflict: Vec<String> = existing_specs
+    for path in conflicts {
+        if !staged
             .iter()
-            .filter(|spec| spec_names.contains(&spec.name))
-            .map(|spec| spec.name.clone())
-            .collect();
-        return Err(InstallError::Conflict {
-            spec_names: conflict,
-            path,
-        });
-    }
-
-    let tmp = write_tmp(&scan.destination_absolute, source)?;
-
-    let mut exclude: Vec<&Path> = vec![scan.destination_absolute.as_path()];
-    if force {
-        for path in &scan.conflict_paths {
-            exclude.push(path.as_path());
+            .any(|(_, _, scan, _)| &scan.destination_absolute == path)
+        {
+            fs::remove_file(path)?;
         }
     }
-
-    let probe_result = (|| -> Result<(), InstallError> {
-        let mut probe = Engine::new();
-        workspace::load_workspace_excluding(&mut probe, workdir, &exclude)?;
-        probe
-            .load([(
-                lemma::SourceType::Dependency(id.to_string()),
-                source.to_string(),
-            )])
-            .map_err(InstallError::Plan)?;
-        Ok(())
-    })();
-
-    if let Err(error) = probe_result {
-        remove_tmp_after_failure(&tmp);
-        return Err(error);
-    }
-
-    if force {
-        for path in &scan.conflict_paths {
-            if path != &scan.destination_absolute {
-                fs::remove_file(path)?;
-            }
-        }
-    }
-
-    rename_tmp(&tmp, &scan.destination_absolute)?;
-
-    Ok(InstallOutcome::Written {
-        relative_path: scan.destination_relative,
-        source: source.to_string(),
-    })
+    Ok(results)
 }
 
 /// Result of walking `lemma_deps/` against a candidate repository source.
@@ -309,7 +346,7 @@ pub fn scan_lemma_deps(
     let deps_dir = lemma_deps_dir(workdir);
     let destination_relative = relative_dependency_cache_path(repository);
     let destination_absolute = deps_dir.join(&destination_relative);
-    let limits = lemma::ResourceLimits::default();
+    let limits = ResourceLimits::representation();
 
     let mut conflict_paths = Vec::new();
 
@@ -321,9 +358,9 @@ pub fn scan_lemma_deps(
             }
             let path = entry.path();
             let existing_content = fs::read_to_string(path)?;
-            let existing_specs = lemma::parse(
+            let existing_specs = parsing::parse(
                 &existing_content,
-                lemma::SourceType::Path(Arc::new(path.to_path_buf())),
+                SourceType::Path(Arc::new(path.to_path_buf())),
                 &limits,
             )
             .map_err(|error| {
@@ -412,11 +449,37 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
-    fn test_transport() -> (Registries, lemma::__test_support::FixtureTransport) {
-        (
-            Registries::default(),
-            lemma::__test_support::FixtureTransport::bundled(),
-        )
+    use super::fixture_transport::FixtureTransport;
+
+    #[test]
+    fn install_validates_transitive_repositories_together() {
+        struct Rates;
+        impl HttpTransport for Rates {
+            fn get(&self, repository: &str) -> Result<String, String> {
+                match repository {
+                    "@finance/prices" => Ok(
+                        "spec price\nuses @finance/rates rate\nrule total: rate.multiplier * 4\n"
+                            .into(),
+                    ),
+                    "@finance/rates" => Ok("spec rate\nrule multiplier: 3\n".into()),
+                    _ => panic!("unexpected dependency {repository}"),
+                }
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let app = "spec invoice\nuses @finance/prices price\nrule due: price.total\n";
+        fs::write(dir.path().join("invoice.lemma"), app).unwrap();
+        let mut engine = Engine::new();
+        engine.load(app).unwrap();
+        let sources = resolve(&mut engine, &Rates).unwrap();
+        assert_eq!(sources.len(), 2);
+        let installed = persist_dependencies(dir.path(), &sources, false).unwrap();
+        assert_eq!(installed.len(), 2);
+        let loaded = workspace::compile_workspace(dir.path()).unwrap();
+        let answer = loaded
+            .evaluate("invoice", "2026", lemma_engine::Data::new())
+            .unwrap();
+        assert!(answer["due"] == 12);
     }
 
     #[test]
@@ -463,15 +526,9 @@ mod tests {
     #[test]
     fn install_writes_fixture_dependency() {
         let dir = tempfile::tempdir().unwrap();
-        let (registries, transport) = test_transport();
-        let outcome = install_registry_dependency(
-            dir.path(),
-            "@iso/countries",
-            false,
-            &registries,
-            &transport,
-        )
-        .unwrap();
+        let transport = FixtureTransport;
+        let outcome =
+            install_registry_dependency(dir.path(), "@iso/countries", false, &transport).unwrap();
         match outcome {
             InstallOutcome::Written { relative_path, .. } => {
                 assert_eq!(relative_path, PathBuf::from("@iso").join("countries.lemma"));
@@ -497,17 +554,10 @@ mod tests {
     #[test]
     fn install_destination_match_is_up_to_date() {
         let dir = tempfile::tempdir().unwrap();
-        let (registries, transport) = test_transport();
-        install_registry_dependency(dir.path(), "@iso/countries", false, &registries, &transport)
-            .unwrap();
-        let second = install_registry_dependency(
-            dir.path(),
-            "@iso/countries",
-            false,
-            &registries,
-            &transport,
-        )
-        .unwrap();
+        let transport = FixtureTransport;
+        install_registry_dependency(dir.path(), "@iso/countries", false, &transport).unwrap();
+        let second =
+            install_registry_dependency(dir.path(), "@iso/countries", false, &transport).unwrap();
         assert!(
             matches!(second, InstallOutcome::AlreadyUpToDate { .. }),
             "canonical destination match must be up to date"
@@ -517,9 +567,8 @@ mod tests {
     #[test]
     fn install_identical_content_elsewhere_conflicts_without_force() {
         let dir = tempfile::tempdir().unwrap();
-        let (registries, transport) = test_transport();
-        install_registry_dependency(dir.path(), "@iso/countries", false, &registries, &transport)
-            .unwrap();
+        let transport = FixtureTransport;
+        install_registry_dependency(dir.path(), "@iso/countries", false, &transport).unwrap();
         let other = dir
             .path()
             .join("lemma_deps")
@@ -533,14 +582,8 @@ mod tests {
             .join("countries.lemma");
         fs::rename(&dest, &other).unwrap();
 
-        let err = install_registry_dependency(
-            dir.path(),
-            "@iso/countries",
-            false,
-            &registries,
-            &transport,
-        )
-        .expect_err("foreign copy with overlapping specs must conflict");
+        let err = install_registry_dependency(dir.path(), "@iso/countries", false, &transport)
+            .expect_err("foreign copy with overlapping specs must conflict");
         assert!(
             matches!(err, InstallError::Conflict { .. }),
             "expected Conflict, got: {err}"
@@ -552,15 +595,9 @@ mod tests {
     #[test]
     fn install_identical_content_elsewhere_force_writes_canonical() {
         let dir = tempfile::tempdir().unwrap();
-        let (registries, transport) = test_transport();
-        let first = install_registry_dependency(
-            dir.path(),
-            "@iso/countries",
-            false,
-            &registries,
-            &transport,
-        )
-        .unwrap();
+        let transport = FixtureTransport;
+        let first =
+            install_registry_dependency(dir.path(), "@iso/countries", false, &transport).unwrap();
         let source = match first {
             InstallOutcome::Written { source, .. } => source,
             InstallOutcome::AlreadyUpToDate { source, .. } => source,
@@ -578,14 +615,8 @@ mod tests {
             .join("countries.lemma");
         fs::rename(&dest, &other).unwrap();
 
-        let second = install_registry_dependency(
-            dir.path(),
-            "@iso/countries",
-            true,
-            &registries,
-            &transport,
-        )
-        .unwrap();
+        let second =
+            install_registry_dependency(dir.path(), "@iso/countries", true, &transport).unwrap();
         match second {
             InstallOutcome::Written { relative_path, .. } => {
                 assert_eq!(relative_path, PathBuf::from("@iso").join("countries.lemma"));
@@ -618,15 +649,9 @@ mod tests {
             "repo @iso/countries\nspec alpha2\ndata code: text\n",
         )
         .unwrap();
-        let (registries, transport) = test_transport();
-        let err = install_registry_dependency(
-            dir.path(),
-            "@iso/countries",
-            false,
-            &registries,
-            &transport,
-        )
-        .expect_err("workspace name collision must fail plan probe");
+        let transport = FixtureTransport;
+        let err = install_registry_dependency(dir.path(), "@iso/countries", false, &transport)
+            .expect_err("workspace name collision must fail plan probe");
         assert!(
             matches!(err, InstallError::Plan(_)),
             "expected Plan, got: {err}"
@@ -652,15 +677,9 @@ mod tests {
     #[test]
     fn install_force_plan_failure_leaves_conflict_paths_and_destination() {
         let dir = tempfile::tempdir().unwrap();
-        let (registries, transport) = test_transport();
-        let first = install_registry_dependency(
-            dir.path(),
-            "@iso/countries",
-            false,
-            &registries,
-            &transport,
-        )
-        .unwrap();
+        let transport = FixtureTransport;
+        let first =
+            install_registry_dependency(dir.path(), "@iso/countries", false, &transport).unwrap();
         let source = match first {
             InstallOutcome::Written { source, .. } => source,
             InstallOutcome::AlreadyUpToDate { source, .. } => source,
@@ -684,14 +703,8 @@ mod tests {
         )
         .unwrap();
 
-        let err = install_registry_dependency(
-            dir.path(),
-            "@iso/countries",
-            true,
-            &registries,
-            &transport,
-        )
-        .expect_err("workspace collision must fail even with force");
+        let err = install_registry_dependency(dir.path(), "@iso/countries", true, &transport)
+            .expect_err("workspace collision must fail even with force");
         assert!(
             matches!(err, InstallError::Plan(_)),
             "expected Plan, got: {err}"
@@ -715,18 +728,16 @@ mod tests {
     #[test]
     fn install_non_at_id_reaches_registry() {
         let dir = tempfile::tempdir().unwrap();
-        let (registries, transport) = test_transport();
-        let err = install_registry_dependency(
-            dir.path(),
-            "not-a-registry-id",
-            false,
-            &registries,
-            &transport,
-        )
-        .expect_err("non-@ id must fail via registry");
+        let transport = FixtureTransport;
+        let err = install_registry_dependency(dir.path(), "not-a-registry-id", false, &transport)
+            .expect_err("non-@ id must fail via registry");
         assert!(
             matches!(err, InstallError::Registry(_)),
             "error must be Registry, got: {err}"
         );
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/support/fixture_transport.rs"]
+mod fixture_transport;

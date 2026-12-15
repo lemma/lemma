@@ -7,18 +7,18 @@ use std::process::{Command, Stdio};
 /// Paths and expectations shared by [`versions_bump`] and [`versions_verify`].
 mod tracked {
     pub const WORKSPACE_CARGO: &str = "Cargo.toml";
+    pub const BINDINGS_CARGO: &str = "engine/packages/bindings/Cargo.toml";
 
     pub const PATH_DEP_MANIFESTS: &[&str] = &[
         "cli/Cargo.toml",
-        "xtask/Cargo.toml",
-        "openapi/Cargo.toml",
-        "engine-old/lsp/Cargo.toml",
-        "engine-old/packages/hex/native/lemma_hex/Cargo.toml",
+        "engine/packages/bindings/openapi/Cargo.toml",
+        "engine/packages/bindings/lsp/Cargo.toml",
+        "engine/packages/elixir/native/lemma_hex/Cargo.toml",
     ];
 
-    pub const HEX_MIX: &str = "engine-old/packages/hex/mix.exs";
-    pub const ENGINE_README: &str = "engine-old/README.md";
-    pub const VSCODE_PACKAGE_JSON: &str = "engine-old/lsp/editors/vscode/package.json";
+    pub const HEX_MIX: &str = "engine/packages/elixir/mix.exs";
+    pub const ENGINE_README: &str = "engine/README.md";
+    pub const VSCODE_PACKAGE_JSON: &str = "cli/packages/vscode/package.json";
 }
 
 /// Exact wasm-pack version required by precommit. Keep `flake.nix` (nixpkgs `wasm-pack`) in sync.
@@ -151,12 +151,13 @@ pub fn versions_bump(root: &Path, new: &str) -> Result<(), String> {
         return Err(format!("already at version {new}"));
     }
 
-    let root_cargo = root.join(tracked::WORKSPACE_CARGO);
-    let raw =
-        fs::read_to_string(&root_cargo).map_err(|e| format!("{}: {e}", root_cargo.display()))?;
-    let updated = replace_workspace_package_version(&raw, &old, new)?;
-    fs::write(&root_cargo, updated).map_err(|e| format!("{}: {e}", root_cargo.display()))?;
-
+    for manifest in [tracked::WORKSPACE_CARGO, tracked::BINDINGS_CARGO] {
+        let root_cargo = root.join(manifest);
+        let raw = fs::read_to_string(&root_cargo)
+            .map_err(|e| format!("{}: {e}", root_cargo.display()))?;
+        let updated = replace_workspace_package_version(&raw, &old, new)?;
+        fs::write(&root_cargo, updated).map_err(|e| format!("{}: {e}", root_cargo.display()))?;
+    }
     for rel in tracked::PATH_DEP_MANIFESTS {
         let p = root.join(rel);
         let c = fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -201,8 +202,10 @@ pub fn versions_bump(root: &Path, new: &str) -> Result<(), String> {
     crate::zed::bump_versions(root, &old, new)?;
     let tree_sitter_json = root.join(crate::zed::TREE_SITTER_JSON_REL);
     bump_package_json_version(&tree_sitter_json, &old, new)?;
+    crate::zed::regenerate_parser(root)?;
 
     run_cargo_update_workspace(root)?;
+    run_cargo_update_workspace(&root.join("engine/packages/bindings"))?;
     run_cargo_update_workspace(&root.join(crate::zed::ZED_EXTENSION_REL))?;
     run_mix_deps_get(root)?;
     run_npm_package_lock_only(root)?;
@@ -276,19 +279,20 @@ pub fn versions_verify(root: &Path) -> Result<(), String> {
     let v = read_workspace_version(root)?;
     let mut errs: Vec<String> = Vec::new();
 
-    let root_cargo = root.join(tracked::WORKSPACE_CARGO);
-    match fs::read_to_string(&root_cargo) {
-        Ok(s) => {
-            if parse_workspace_version(&s).as_ref() != Ok(&v) {
-                errs.push(format!(
-                    "{}: [workspace.package] version does not match canonical {v}",
-                    root_cargo.display()
-                ));
+    for manifest in [tracked::WORKSPACE_CARGO, tracked::BINDINGS_CARGO] {
+        let root_cargo = root.join(manifest);
+        match fs::read_to_string(&root_cargo) {
+            Ok(s) => {
+                if parse_workspace_version(&s).as_ref() != Ok(&v) {
+                    errs.push(format!(
+                        "{}: [workspace.package] version does not match canonical {v}",
+                        root_cargo.display()
+                    ));
+                }
             }
+            Err(e) => errs.push(format!("{}: {e}", root_cargo.display())),
         }
-        Err(e) => errs.push(format!("{}: {e}", root_cargo.display())),
     }
-
     for rel in tracked::PATH_DEP_MANIFESTS {
         let p = root.join(rel);
         match fs::read_to_string(&p) {

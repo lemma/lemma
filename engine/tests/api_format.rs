@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Exact value serialization, presentation and declared suggestions.
 #[path = "support/document.rs"]
 pub mod document;

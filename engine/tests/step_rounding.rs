@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Postfix rounding: `x -> round`, `x -> floor <step>`, `x -> ceil <step>`.
 
 #[path = "support/document.rs"]

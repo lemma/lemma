@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Engine, Error, Value};
 #[test]
 fn test_inline_data_import() -> Result<(), Error> {

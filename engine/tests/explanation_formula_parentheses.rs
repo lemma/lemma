@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Flat formulas retain the precedence and association of the parsed tree.
 
 #[path = "support/document.rs"]

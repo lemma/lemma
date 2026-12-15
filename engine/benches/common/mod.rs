@@ -1,4 +1,4 @@
-use lemma_core::{
+use lemma_engine::runtime::{
     eval::{heap::Seg, outcome::Outcome, request::ReqVal},
     math::{
         naturals::from_u128,
@@ -6,7 +6,7 @@ use lemma_core::{
     },
     plan::reports::Limits,
 };
-use lemma_core::{ExecutionPlan, Input, Segment};
+use lemma_engine::runtime::{ExecutionPlan, Input, Segment};
 use lemma_engine::{compile, compile_plan, Selection};
 
 pub struct Fixture {
@@ -63,7 +63,11 @@ impl Fixture {
         *label
     }
 
-    pub fn evaluate<'a>(&self, plan: &'a ExecutionPlan, terminal: usize) -> lemma_core::Answer<'a> {
+    pub fn evaluate<'a>(
+        &self,
+        plan: &'a ExecutionPlan,
+        terminal: usize,
+    ) -> lemma_engine::runtime::Answer<'a> {
         let mut input = Input::default();
         let mut supply = |name: &str, value| {
             input.supply(

@@ -1,8 +1,8 @@
 mod imp {
+    use crate::mcp::{catalog, error::ToolError, tools};
     use anyhow::Result;
-    use lemma::mcp::ToolError;
-    use lemma::DateTimeValue;
-    use lemma::Engine;
+    use lemma_engine::parsing::source::SourceType;
+    use lemma_engine::Engine;
     use serde::{Deserialize, Serialize};
     use std::fs;
     use std::io::{self, BufRead, Write};
@@ -197,12 +197,12 @@ mod imp {
         }
     }
 
-    struct McpServer<T: lemma::HttpTransport> {
+    struct McpServer<T: lemma_cli::install::HttpTransport> {
         engine: Engine,
         config: McpConfig,
         /// Workspace directory for write persist (add / update / remove / clear / install).
         workdir: PathBuf,
-        registries: lemma::Registries,
+
         transport: T,
         /// Set after a successful legacy `initialize`. Process-scoped (stdio lifetime).
         legacy_session: bool,
@@ -282,28 +282,22 @@ mod imp {
         lemma_cli::install::atomic_write(path, contents)
     }
 
-    impl<T: lemma::HttpTransport> McpServer<T> {
-        fn new(
-            engine: Engine,
-            config: McpConfig,
-            workdir: PathBuf,
-            registries: lemma::Registries,
-            transport: T,
-        ) -> Self {
+    impl<T: lemma_cli::install::HttpTransport> McpServer<T> {
+        fn new(engine: Engine, config: McpConfig, workdir: PathBuf, transport: T) -> Self {
             Self {
                 engine,
                 config,
                 workdir,
-                registries,
+
                 transport,
                 legacy_session: false,
             }
         }
 
         /// Disk path for this source. Always a concrete path — never optional skip.
-        fn disk_path(&self, source_type: &lemma::SourceType) -> Result<PathBuf, McpError> {
+        fn disk_path(&self, source_type: &SourceType) -> Result<PathBuf, McpError> {
             match source_type {
-                lemma::SourceType::Path(source_path) => {
+                SourceType::Path(source_path) => {
                     let path = source_path.as_ref();
                     if path.is_absolute() {
                         absolute_path_under_workdir(&self.workdir, path)
@@ -325,47 +319,24 @@ mod imp {
                         validated_write_path(&self.workdir, path)
                     }
                 }
-                lemma::SourceType::Dependency(id) if id == lemma::EMBEDDED_STDLIB_REPOSITORY => {
+                SourceType::Dependency(id) if id == lemma_engine::STANDARD_REPO => {
                     Err(McpError::invalid_params(
                         "cannot mutate the embedded standard library".to_string(),
                     ))
                 }
-                lemma::SourceType::Dependency(id) => {
-                    Ok(lemma::deps::dependency_cache_file(&self.workdir, id))
+                SourceType::Dependency(id) => {
+                    Ok(lemma_cli::deps::dependency_cache_file(&self.workdir, id))
                 }
-                lemma::SourceType::Volatile => Err(McpError::invalid_params(
+                SourceType::Volatile => Err(McpError::invalid_params(
                     "volatile sources cannot be persisted".to_string(),
                 )),
             }
         }
 
-        fn formatted_persist_source(code: &str, source_type: &lemma::SourceType) -> String {
-            lemma::format_source(code, source_type.clone()).expect(
+        fn formatted_persist_source(code: &str, source_type: &SourceType) -> String {
+            lemma_engine::formatting::format_source(code, source_type.clone()).expect(
                 "BUG: format_source must succeed after engine load/update accepted the source",
             )
-        }
-
-        /// Remove every spec that `code` defined (reverse parse order) so dependents
-        /// of an add can be torn down after a failed disk write.
-        fn rollback_added_source(&mut self, code: &str, source_type: &lemma::SourceType) {
-            let parsed = lemma::parse(code, source_type.clone(), &lemma::ResourceLimits::default())
-                .expect("BUG: source already loaded successfully must parse for rollback");
-            let mut removals: Vec<(Option<String>, String, Option<DateTimeValue>)> = Vec::new();
-            for (repo, specs) in parsed.repositories {
-                let repo_name = repo.name.clone();
-                for spec in specs {
-                    removals.push((
-                        repo_name.clone(),
-                        spec.name.clone(),
-                        spec.effective_from().cloned(),
-                    ));
-                }
-            }
-            for (repo, name, eff) in removals.into_iter().rev() {
-                self.engine
-                    .remove(repo.as_deref(), &name, eff.as_ref())
-                    .expect("BUG: rollback remove after failed persist must succeed");
-            }
         }
 
         /// JSON-RPC 2.0: requests with no `id` are notifications and MUST NOT
@@ -504,11 +475,11 @@ mod imp {
         fn list_tools(&self) -> Result<serde_json::Value, McpError> {
             debug!("Listing tools");
 
-            let mut catalog = serde_json::to_value(lemma::mcp::list_tools())
+            let mut catalog = serde_json::to_value(catalog::list_tools())
                 .unwrap_or_else(|error| panic!("BUG: MCP tool catalog must serialize: {error}"));
             let tools = catalog
                 .as_array_mut()
-                .expect("BUG: lemma::mcp::list_tools serializes as an array");
+                .expect("BUG: catalog::list_tools serializes as an array");
 
             if self.config.write {
                 tools.push(serde_json::json!({
@@ -606,7 +577,7 @@ mod imp {
         }
 
         fn list_resources(&self) -> Result<serde_json::Value, McpError> {
-            Ok(serde_json::json!({ "resources": lemma::mcp::list_resources() }))
+            Ok(serde_json::json!({ "resources": catalog::list_resources() }))
         }
 
         fn read_resource(
@@ -618,7 +589,7 @@ mod imp {
             let uri = params["uri"]
                 .as_str()
                 .ok_or_else(|| McpError::invalid_params("Missing 'uri' field".to_string()))?;
-            let text = lemma::mcp::read_resource(uri)
+            let text = catalog::read_resource(uri)
                 .map_err(|error| McpError::invalid_params(error.to_string()))?;
             Ok(serde_json::json!({
                 "contents": [{
@@ -660,167 +631,105 @@ mod imp {
                 "remove_spec" => self.tool_remove_spec(arguments),
                 "clear" => self.tool_clear(),
                 "install" => self.tool_install(arguments),
-                "run" | "evaluate" => {
-                    map_tool_result(lemma::mcp::evaluate(&self.engine, arguments))
-                }
-                "specs" => map_tool_result(lemma::mcp::specs(&self.engine, arguments)),
-                "show" => map_tool_result(lemma::mcp::show(&self.engine, arguments)),
-                "source" => map_tool_result(lemma::mcp::source(&self.engine, arguments)),
-                "check" => map_tool_result(lemma::mcp::check(arguments)),
-                "guide" => map_tool_result(lemma::mcp::guide(arguments)),
+                "run" | "evaluate" => map_tool_result(tools::evaluate(&self.engine, arguments)),
+                "specs" => map_tool_result(tools::specs(&self.engine, arguments)),
+                "show" => map_tool_result(tools::show(&self.engine, arguments)),
+                "source" => map_tool_result(tools::source(&self.engine, arguments)),
+                "check" => map_tool_result(tools::check(arguments)),
+                "guide" => map_tool_result(tools::guide(arguments)),
                 other => Err(McpError::invalid_params(format!("unknown tool '{other}'"))),
             }
-        }
-
-        fn load_diagnostics_tool_result(load_err: lemma::Errors) -> serde_json::Value {
-            for e in load_err.iter() {
-                error!(
-                    "{}",
-                    crate::error_formatter::format_error(e, &load_err.sources)
-                );
-            }
-            let diagnostics: Vec<lemma::EngineError> = load_err
-                .errors
-                .iter()
-                .map(lemma::EngineError::from)
-                .collect();
-            let text = serde_json::to_string_pretty(&diagnostics)
-                .expect("BUG: EngineError diagnostics must serialize");
-            serde_json::json!({
-                "content": [{
-                    "type": "text",
-                    "text": text
-                }],
-                "isError": true
-            })
         }
 
         fn tool_add_spec(
             &mut self,
             args: &serde_json::Value,
         ) -> Result<serde_json::Value, McpError> {
-            let (code, source_type) = Self::parse_code_and_source(args)?;
-            let path = self.disk_path(&source_type)?;
-
-            if let Err(load_err) = self.engine.load([(source_type.clone(), code.to_string())]) {
-                return Ok(Self::load_diagnostics_tool_result(load_err));
-            }
-
-            let formatted = Self::formatted_persist_source(code, &source_type);
-            if let Err(e) = atomic_write(&path, &formatted) {
-                self.rollback_added_source(code, &source_type);
-                return Err(McpError::internal_error(format!(
-                    "Failed to persist source to {}: {e}",
-                    path.display()
-                )));
-            }
-
-            info!("Spec added from source '{source_type}'");
-
-            Ok(serde_json::json!({
-                "content": [{
-                    "type": "text",
-                    "text": "Spec added successfully."
-                }]
-            }))
+            self.write_source(args, false)
         }
 
         fn tool_update_spec(
             &mut self,
             args: &serde_json::Value,
         ) -> Result<serde_json::Value, McpError> {
-            let (code, source_type) = Self::parse_code_and_source(args)?;
-            let path = self.disk_path(&source_type)?;
+            self.write_source(args, true)
+        }
 
-            let repository = args["repository"]
+        fn write_source(
+            &mut self,
+            args: &serde_json::Value,
+            update: bool,
+        ) -> Result<serde_json::Value, McpError> {
+            let (code, origin) = Self::parse_code_and_source(args)?;
+            let path = self.disk_path(&origin)?;
+            let label = origin.to_string();
+            let exists = self.engine.specs().any(|spec| spec.location.file == label);
+            if !update && (exists || path.is_file()) {
+                return map_tool_result(Err(ToolError::diagnostics(
+                    lemma_engine::Error::Source {
+                        at: lemma_engine::Span {
+                            file: label,
+                            start: 0,
+                            end: 0,
+                        },
+                        message: "Source already exists".into(),
+                    },
+                    &[],
+                )));
+            }
+            let mut candidate = self.engine.clone();
+            let doc = (label.as_str(), code);
+            let result = if exists {
+                candidate.replace(&label, code)
+            } else {
+                match &origin {
+                    SourceType::Dependency(id) => candidate.load_in(id, doc),
+                    _ => candidate.load(doc),
+                }
+                .and_then(|()| candidate.validate().map_err(lemma_engine::Error::Multiple))
+            };
+            if let Err(error) = result {
+                return map_tool_result(Err(ToolError::diagnostics(error, &[doc])));
+            }
+            if let Some(repo) = args["repository"]
                 .as_str()
                 .map(str::trim)
-                .filter(|s| !s.is_empty());
-
-            // Ensure an existing file is readable before mutating the engine.
-            match fs::read_to_string(&path) {
-                Ok(_) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => {
-                    return Err(McpError::internal_error(format!(
-                        "Failed to read existing source {}: {e}",
-                        path.display()
+                .filter(|s| !s.is_empty())
+            {
+                if candidate
+                    .specs()
+                    .filter(|s| s.location.file == label)
+                    .any(|s| s.repository.as_deref() != Some(repo))
+                {
+                    return Err(McpError::invalid_params(format!(
+                        "Source does not declare repository '{repo}'"
                     )));
                 }
             }
-
-            // Snapshot engine rows for this source before upsert so a failed disk
-            // write can restore engine state even when disk has diverged (including
-            // when the file is absent on disk but the engine already has rows).
-            let engine_snapshot = {
-                let mut pieces: Vec<String> = Vec::new();
-                for repo_group in self.engine.specs() {
-                    let repo = repo_group.repository.clone();
-                    for version in repo_group.specs {
-                        let show = self
-                            .engine
-                            .show(
-                                repo.as_deref(),
-                                &version.name,
-                                version.effective_from.as_ref(),
-                            )
-                            .expect("BUG: loaded spec version must show for update snapshot");
-                        if show.source_type.as_ref() == Some(&source_type) {
-                            let piece = self
-                                .engine
-                                .source(
-                                    repo.as_deref(),
-                                    Some(&version.name),
-                                    version.effective_from.as_ref(),
-                                )
-                                .expect("BUG: loaded source_type row must have source text");
-                            pieces.push(piece);
-                        }
-                    }
+            let formatted = Self::formatted_persist_source(code, &origin);
+            if formatted != code {
+                if let Err(error) = candidate.replace(&label, &formatted) {
+                    return map_tool_result(Err(ToolError::diagnostics(
+                        error,
+                        &[(&label, &formatted)],
+                    )));
                 }
-                if pieces.is_empty() {
-                    None
-                } else {
-                    Some(pieces.join("\n\n"))
-                }
-            };
-
-            if let Err(load_err) =
-                self.engine
-                    .update(repository, code.to_string(), source_type.clone())
-            {
-                return Ok(Self::load_diagnostics_tool_result(load_err));
             }
-
-            let formatted = Self::formatted_persist_source(code, &source_type);
-            if let Err(e) = atomic_write(&path, &formatted) {
-                match engine_snapshot {
-                    None => self.rollback_added_source(code, &source_type),
-                    Some(old_code) => {
-                        if let Err(restore_err) =
-                            self.engine.update(None, old_code, source_type.clone())
-                        {
-                            return Err(McpError::internal_error(format!(
-                                "Failed to persist source to {} ({e}); restore also failed: {restore_err:?}",
-                                path.display()
-                            )));
-                        }
-                    }
-                }
-                return Err(McpError::internal_error(format!(
-                    "Failed to persist source to {}: {e}",
+            atomic_write(&path, &formatted).map_err(|error| {
+                McpError::internal_error(format!(
+                    "Failed to persist source to {}: {error}",
                     path.display()
-                )));
-            }
-
-            info!("Source '{source_type}' updated");
-
-            Ok(serde_json::json!({
-                "content": [{
-                    "type": "text",
-                    "text": "Spec updated successfully."
-                }]
-            }))
+                ))
+            })?;
+            self.engine = candidate;
+            Ok(text_content(
+                if update {
+                    "Spec updated successfully."
+                } else {
+                    "Spec added successfully."
+                }
+                .into(),
+            ))
         }
 
         fn tool_remove_spec(
@@ -838,112 +747,58 @@ mod imp {
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
 
-            let effective = match args.get("effective").and_then(|v| v.as_str()) {
-                None => None,
-                Some(raw) => Some(
-                    lemma::resolve_effective(Some(raw))
-                        .map_err(|e| McpError::invalid_params(e.to_string()))?,
-                ),
+            let effective = tools::resolve_effective(args)
+                .map_err(|e| McpError::invalid_params(e.to_string()))?;
+            let target: lemma_engine::SpecName = match repository {
+                Some(repo) => (repo, spec).into(),
+                None => spec.into(),
             };
-
-            let show = match self.engine.show(repository, spec, effective.as_ref()) {
-                Ok(show) => show,
-                Err(err) => {
-                    error!("{}", err);
-                    let diagnostics = vec![lemma::EngineError::from(&err)];
-                    let text = serde_json::to_string_pretty(&diagnostics)
-                        .expect("BUG: EngineError diagnostics must serialize");
-                    return Ok(serde_json::json!({
-                        "content": [{
-                            "type": "text",
-                            "text": text
-                        }],
-                        "isError": true
-                    }));
-                }
+            let selected = match self.engine.declaration(target, &effective) {
+                Ok(selected) => selected,
+                Err(error) => return map_tool_result(Err(ToolError::diagnostics(error, &[]))),
             };
-
-            let source_type = show
+            let label = &selected.location.file;
+            let source_type = selected
+                .declaration
                 .source_type
-                .expect("BUG: loaded spec must carry source_type for remove");
-            let path = self.disk_path(&source_type)?;
-            let file_snapshot = fs::read_to_string(&path).map_err(|e| {
+                .as_ref()
+                .expect("BUG: parsed declaration has a source");
+            let path = self.disk_path(source_type)?;
+            let mut candidate = self.engine.clone();
+            let mut parsed = lemma_engine::parsing::parse(
+                &selected.source,
+                source_type.clone(),
+                &lemma_engine::ResourceLimits::representation(),
+            )
+            .expect("BUG: active source must parse");
+            parsed.repositories.retain(|_, specs| {
+                specs.retain(|declaration| {
+                    declaration.start_line != selected.declaration.start_line
+                });
+                !specs.is_empty()
+            });
+            let siblings = !parsed.repositories.is_empty();
+            let remaining = lemma_engine::formatting::format_parse_result(&parsed);
+            let result = if siblings {
+                candidate.replace(label, &remaining)
+            } else {
+                candidate.remove(label)
+            };
+            if let Err(error) = result {
+                return map_tool_result(Err(ToolError::diagnostics(error, &[(label, &remaining)])));
+            }
+            if siblings {
+                atomic_write(&path, &remaining)
+            } else {
+                fs::remove_file(&path)
+            }
+            .map_err(|e| {
                 McpError::internal_error(format!(
-                    "Failed to snapshot {} before remove: {e}",
+                    "Failed to persist remove to {}: {e}",
                     path.display()
                 ))
             })?;
-
-            // Sibling temporal rows that share this Path (exclude the row about to be removed).
-            let mut siblings: Vec<(Option<String>, String, Option<DateTimeValue>)> = Vec::new();
-            for repo_group in self.engine.specs() {
-                let repo = repo_group.repository.clone();
-                for version in repo_group.specs {
-                    let same_identity = repo.as_deref() == repository
-                        && version.name == spec
-                        && version.effective_from == effective;
-                    if same_identity {
-                        continue;
-                    }
-                    let sibling_show = self
-                        .engine
-                        .show(
-                            repo.as_deref(),
-                            &version.name,
-                            version.effective_from.as_ref(),
-                        )
-                        .expect("BUG: loaded sibling must show");
-                    if sibling_show.source_type.as_ref() == Some(&source_type) {
-                        siblings.push((repo.clone(), version.name, version.effective_from));
-                    }
-                }
-            }
-
-            if let Err(err) = self.engine.remove(repository, spec, effective.as_ref()) {
-                error!("{}", err);
-                let diagnostics = vec![lemma::EngineError::from(&err)];
-                let text = serde_json::to_string_pretty(&diagnostics)
-                    .expect("BUG: EngineError diagnostics must serialize");
-                return Ok(serde_json::json!({
-                    "content": [{
-                        "type": "text",
-                        "text": text
-                    }],
-                    "isError": true
-                }));
-            }
-
-            let disk_result = if siblings.is_empty() {
-                match fs::remove_file(&path) {
-                    Ok(()) => Ok(()),
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-                    Err(e) => Err(e),
-                }
-            } else {
-                let mut pieces: Vec<String> = Vec::with_capacity(siblings.len());
-                for (repo, name, eff) in &siblings {
-                    let piece = self
-                        .engine
-                        .source(repo.as_deref(), Some(name), eff.as_ref())
-                        .expect("BUG: sibling remaining after remove must have source");
-                    pieces.push(piece);
-                }
-                atomic_write(&path, &pieces.join("\n\n"))
-            };
-
-            if let Err(e) = disk_result {
-                if let Err(restore_err) = self.engine.update(None, file_snapshot, source_type) {
-                    return Err(McpError::internal_error(format!(
-                        "Failed to persist remove to {} ({e}); restore also failed: {restore_err:?}",
-                        path.display()
-                    )));
-                }
-                return Err(McpError::internal_error(format!(
-                    "Failed to persist remove to {}: {e}",
-                    path.display()
-                )));
-            }
-
+            self.engine = candidate;
             info!("Spec '{spec}' removed");
 
             Ok(serde_json::json!({
@@ -1001,33 +856,6 @@ mod imp {
             Ok(paths)
         }
 
-        fn repository_in_engine(engine: &Engine, repository: &str) -> bool {
-            engine
-                .specs()
-                .iter()
-                .any(|repo| repo.repository.as_deref() == Some(repository))
-        }
-
-        /// Remove every temporal row currently loaded under `repository`.
-        fn unload_repository(engine: &mut Engine, repository: &str) {
-            let rows: Vec<(String, Option<DateTimeValue>)> = engine
-                .specs()
-                .into_iter()
-                .find(|repo| repo.repository.as_deref() == Some(repository))
-                .map(|repo| {
-                    repo.specs
-                        .into_iter()
-                        .map(|spec| (spec.name, spec.effective_from))
-                        .collect()
-                })
-                .expect("BUG: caller checked repository is loaded before unload");
-            for (name, effective) in rows {
-                engine
-                    .remove(Some(repository), &name, effective.as_ref())
-                    .expect("BUG: unload of previously loaded repository row must succeed");
-            }
-        }
-
         fn tool_install(
             &mut self,
             args: &serde_json::Value,
@@ -1047,26 +875,25 @@ mod imp {
                 })?,
             };
 
-            let source_type = lemma::SourceType::Dependency(repository.to_string());
             let outcome = lemma_cli::install::install_registry_dependency(
                 &self.workdir,
                 repository,
                 force,
-                &self.registries,
                 &self.transport,
             );
 
-            let (relative_path, source, freshly_written) = match outcome {
+            let (relative_path, freshly_written) = match outcome {
                 Ok(lemma_cli::install::InstallOutcome::AlreadyUpToDate {
-                    relative_path,
-                    source,
-                }) => (relative_path, source, false),
-                Ok(lemma_cli::install::InstallOutcome::Written {
-                    relative_path,
-                    source,
-                }) => (relative_path, source, true),
+                    relative_path, ..
+                }) => (relative_path, false),
+                Ok(lemma_cli::install::InstallOutcome::Written { relative_path, .. }) => {
+                    (relative_path, true)
+                }
                 Err(lemma_cli::install::InstallError::Plan(load_err)) => {
-                    return Ok(Self::load_diagnostics_tool_result(load_err));
+                    return map_tool_result(Err(ToolError::diagnostics(
+                        lemma_engine::Error::Multiple(load_err),
+                        &[],
+                    )));
                 }
                 Err(lemma_cli::install::InstallError::Registry(error)) => {
                     return Err(McpError::internal_error(format!(
@@ -1087,37 +914,8 @@ mod imp {
                 }
             };
 
-            let already_loaded = Self::repository_in_engine(&self.engine, repository);
-            let rollback_source = if already_loaded {
-                Some(
-                    self.engine
-                        .source(Some(repository), None, None)
-                        .map_err(|e| {
-                            McpError::internal_error(format!(
-                                "Failed to snapshot existing repository '{repository}' for rollback: {e}"
-                            ))
-                        })?,
-                )
-            } else {
-                None
-            };
-
-            if already_loaded {
-                Self::unload_repository(&mut self.engine, repository);
-            }
-
-            if let Err(load_err) = self.engine.load([(source_type, source)]) {
-                if let Some(old) = rollback_source.as_ref() {
-                    self.engine
-                        .load([(
-                            lemma::SourceType::Dependency(repository.to_string()),
-                            old.clone(),
-                        )])
-                        .expect("BUG: restore previous repository after failed load must succeed");
-                }
-                return Ok(Self::load_diagnostics_tool_result(load_err));
-            }
-
+            self.engine = lemma_cli::workspace::compile_workspace(&self.workdir)
+                .map_err(|error| McpError::internal_error(error.to_string()))?;
             let message = if freshly_written {
                 format!("Installed {} -> {}", repository, relative_path.display())
             } else {
@@ -1133,9 +931,7 @@ mod imp {
             }))
         }
 
-        fn parse_code_and_source(
-            args: &serde_json::Value,
-        ) -> Result<(&str, lemma::SourceType), McpError> {
+        fn parse_code_and_source(args: &serde_json::Value) -> Result<(&str, SourceType), McpError> {
             let code = args["code"]
                 .as_str()
                 .ok_or_else(|| McpError::invalid_params("Missing 'code' field".to_string()))?;
@@ -1152,8 +948,8 @@ mod imp {
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| McpError::invalid_params("Missing 'attribute' field".to_string()))?;
 
-            let source_type = lemma::SourceType::from_binding_label(attribute)
-                .map_err(McpError::invalid_params)?;
+            let source_type =
+                SourceType::from_binding_label(attribute).map_err(McpError::invalid_params)?;
 
             Ok((code, source_type))
         }
@@ -1238,11 +1034,11 @@ mod imp {
     impl McpDispatcher {
         pub(crate) fn spawn(engine: Engine, config: McpConfig, workdir: PathBuf) -> Self {
             let request_timeout = config.request_timeout;
-            let registries = lemma::Registries::default();
+
             let transport = lemma_cli::install::ReqwestTransport::new();
             let (work_tx, work_rx) = std::sync::mpsc::channel::<McpWork>();
             std::thread::spawn(move || {
-                let mut server = McpServer::new(engine, config, workdir, registries, transport);
+                let mut server = McpServer::new(engine, config, workdir, transport);
                 for work in work_rx {
                     let response = server.handle_request(work.request);
                     if let Err(late) = work.reply.send(response) {
@@ -1387,17 +1183,17 @@ mod imp {
     mod tests {
         use super::*;
 
-        fn server() -> McpServer<lemma::__test_support::FixtureTransport> {
+        use crate::fixture_transport::FixtureTransport;
+        fn server() -> McpServer<FixtureTransport> {
             McpServer::new(
                 Engine::new(),
                 McpConfig::default(),
                 std::env::temp_dir(),
-                lemma::Registries::default(),
-                lemma::__test_support::FixtureTransport::bundled(),
+                FixtureTransport,
             )
         }
 
-        fn write_server(workdir: PathBuf) -> McpServer<lemma::__test_support::FixtureTransport> {
+        fn write_server(workdir: PathBuf) -> McpServer<FixtureTransport> {
             McpServer::new(
                 Engine::new(),
                 McpConfig {
@@ -1405,8 +1201,7 @@ mod imp {
                     ..McpConfig::default()
                 },
                 workdir,
-                lemma::Registries::default(),
-                lemma::__test_support::FixtureTransport::bundled(),
+                FixtureTransport,
             )
         }
 
@@ -1698,7 +1493,7 @@ mod imp {
             let fixture = fs::read_to_string(
                 PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                     .join("..")
-                    .join("engine-old")
+                    .join("engine")
                     .join("tests")
                     .join("registry_fixtures")
                     .join("@iso")

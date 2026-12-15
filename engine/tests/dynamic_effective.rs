@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! `uses … -> effective <date>` selects a temporal dependency body from data.
 
 #[path = "support/document.rs"]

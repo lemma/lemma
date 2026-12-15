@@ -13,11 +13,11 @@ Lemma can be written in `.lemma` files however you like. The CLI ignores file na
 
 ### `repo`
 
-A `repo <name>` declaration groups the specs that follow, until the next `repo` line. You can leave out a `repo` statement and the specs in your file join the default repository with everything else that has no name. The name `lemma` is reserved for the embedded units stdlib (`uses lemma units`). See [Composing specs: Repositories](../learn/composing_specs.md#repositories).
+A `repo <name>` declaration groups the specs that follow, until the next `repo` line. You can leave out a `repo` statement and the specs in your file join the default repository with everything else that has no name. The name `lemma` is reserved for the embedded units stdlib (`uses lemma std`). See [Composing specs: Repositories](../learn/composing_specs.md#repositories).
 
 ### `spec`
 
-`spec <name>` starts a namespace for data and rules. An optional effective datetime on the same line (`spec pricing 2026-01-01`) places that body on a temporal timeline. A name is one opaque token of `[A-Za-z0-9_/-]` characters (`spec employee/contract`, `spec nl/tax/brackets`); registry qualifiers add a leading `@` (`@iso/countries`). A spec or repository name has no `.`: `.` separates path segments (`alias.Type`, `global.x.field`). Versioning is temporal only: there is no version tag in the name. A file may contain several specs.
+`spec <name>` starts a namespace for data and rules. An optional effective datetime on the same line (`spec pricing 2026-01-01`) places that body on a temporal timeline. A name is one opaque token of `[A-Za-z0-9_/-]` characters (`spec employee/contract`, `spec nl/tax/brackets`); registry qualifiers add a leading `@` (`@iso/countries`). A spec or repository name has no `.`: `.` separates path segments (`alias.Type`, `rates.usd_per_eur`). Versioning is temporal only: there is no version tag in the name. A file may contain several specs.
 
 ### Commentary
 
@@ -118,8 +118,6 @@ The example’s layout makes the `unless` chain read as a flat decision table. L
 | `<=`          | Less or equal        | `weight <= 50`                |
 | `is`          | Equal                | `status is "approved"`        |
 | `is not`      | Not equal            | `status is not "cancelled"`   |
-| `is veto`     | Operand has no value | `validated_price is veto`     |
-| `is not veto` | Operand has a value  | `validated_price is not veto` |
 
 
 Equality is `is` **/** `is not` **only**. There is no `=`, `==`, or `!=`.
@@ -174,7 +172,7 @@ Chained casts nest from left to right: `expr as unit as unit … as number`.
 | `as number` | Strip to raw magnitude (requires explicit unit on prior step for quantities/ranges) | `10 eur as number`, `span as day as number` |
 | `as time`   | Time-of-day from a `date` (or identity on `time`); date-only yields midnight        | `now as time`, `2024-06-01 as time`          |
 
-`<unit>` may be bare (`eur`) or qualified (`money.eur`, `units.mass.kilogram`). Optionally qualify; must qualify when the bare name is ambiguous in scope: see [Qualifying units](#qualifying-units).
+`<unit>` may be bare (`eur`) or qualified (`money.eur`, `std.mass.kilogram`). Optionally qualify; must qualify when the bare name is ambiguous in scope: see [Qualifying units](#qualifying-units).
 
 Same-family conversion applies factors (`2 kilogram as gram` → `2000 gram`). A conversion across dimensions (`5 eur as kilogram`) is a planning Error: there is no relabel. Write the step out instead: `(amount as eur as number) * 1 kilogram`.
 
@@ -182,7 +180,7 @@ Same-family conversion applies factors (`2 kilogram as gram` → `2000 gram`). A
 
 Literal quantities and ratios carry an explicit unit, so `10 eur as number` and `25% as number` plan without an extra unit step. Named data references need the full chain: `amount as eur as number`, not `amount as number`.
 
-Date, measure, and **time** ranges cannot use bare `as number` (unit is ambiguous). Project span width with `as <unit> as number`, e.g. `start...end as day as number`, `(09:00...17:00) as hour as number`, `(30 kilogram...35 kilogram) as stone as number`. Calendar span units are singular `year` and `month`. Duration span units (`day`, `hour`, `second`, …) require `uses lemma units` when not declared locally.
+Date, measure, and **time** ranges cannot use bare `as number` (unit is ambiguous). Project span width with `as <unit> as number`, e.g. `start...end as day as number`, `(09:00...17:00) as hour as number`, `(30 kilogram...35 kilogram) as stone as number`. Calendar span units are singular `year` and `month`. Duration span units (`day`, `hour`, `second`, …) require `uses lemma std` when not declared locally.
 
 Number ranges allow bare `as number` (span width with no unit).
 
@@ -196,7 +194,7 @@ Lower binds looser. Use parentheses when an operand would otherwise bind too tig
 | Lowest | `or` |
 | | `and` |
 | | `not` (see [Mathematical](#mathematical) for its argument) |
-| | Comparisons (`>`, `<`, `>=`, `<=`, `is`, `is not`), `in`, date predicates, `is veto` |
+| | Comparisons (`>`, `<`, `>=`, `<=`, `is`, `is not`), `in`, date predicates |
 | | `->` commands (see [Lists](#lists) and **Rounding**) |
 | | `+`, `-` |
 | | `*`, `/`, `mod` |
@@ -405,21 +403,15 @@ rule employee_summary:
   employee.name
 ```
 
-### Global instances (`uses global`)
+### Repository inputs (`global spec`)
 
-`uses global x` (also `uses global alias: x`, with a repository qualifier or a date pin) reads the **global instance** of `x`: one instance per evaluation and version of `x`, shared by every `uses global x` that specs of one repository write, at any depth and in every list row, unless a provider around it supplies another. The declaring repository owns it, so a library's `uses global x` and a consumer's `uses global x` are separate instances.
+Declare `global spec rates` and import it with `uses rates`. Each import creates an isolated instance. The external field `rates.usd_per_eur` has one input key across all uses in the consuming repository, including aliases and list rows. Rules and ordinary descendants remain local to each instance.
 
-- The global instance takes only evaluation data, under `global.x.<field>` for a global of the evaluated spec's repository and `<repo> global.x.<field>` for one of another repository (`@lib/pricing global.rates.usd_per_eur`). Show lists those inputs once, and `missing_data` names them by that key. A key through a slot path (`purchase.rates.usd_per_eur`) is a request error that names the global key.
-- `-> with` through a global slot of an imported spec (`uses purchase -> with rates.usd_per_eur: 2`) is a planning Error.
-- `uses global x -> with f: v` in spec S is a **provider**: S and every spec below it (at any depth and in every list row of S) read this instance for `uses global x`. The bound fields are its own and sealed; every other data field reads the global outside S (an outer provider, else the global instance). A nested provider wins for its own subtree; specs outside S are not affected. A spec that provides `x` writes no other `uses global x`. A provider supplies an instance of every version of `x`, so every version must have the fields it binds, at the types it gives them, else planning names the versions. It cannot use `-> effective`, and a `uses global x -> effective` below it is a planning Error. `-> with` into a provided global from outside (`uses s -> with x.f: 2`) is a planning Error, and an evaluation-data key through a slot under a provider is a sealed request error. The key `global.x.f` of a field a provider binds is a sealed request error when no rule reads `f` outside a provider (Show does not list it).
-- Because every spec can be the evaluated one, a test is a spec that provides the globals it pins: `uses global rates -> with usd_per_eur: 1.25` next to `uses order`.
-- An unpinned `uses global x` reads the global instance of the version of `x` in force at its effective instant, as an unpinned `uses` selects a version, and every version it can select must provide what it uses (see [Interface compatibility](../learn/composing_specs.md#interface-compatibility-contract-changes)). A date pin reads the global instance of the version in force at that date; with `-> effective`, each slot reads the global instance of the version its own pin selects. Every version takes data under the same keys. Show lists the data of every version a pin can select.
-- A unit whose size comes from the global (`usd`, sized by `rates.eur_per_usd`) resolves without qualification when every route reaches the same instance (the global, or the provider around the routes). A plain `uses x` is another instance, so the bare unit is then a planning Error that lists the qualified names.
-- `global` is a reserved keyword.
+A different repository has its own inputs. Use `-> with` to supply a field to a branch. A nearer explicit binding takes precedence over an inherited binding, which takes precedence over the repository input. If the chosen expression has missing data or a violation, that is the result.
 
 ### A rule can return a spec instance
 
-A rule body may be a `uses` alias. The result is that instance. Dot on the rule reads the chosen instance's data or rules, the same way dot reads a `uses` alias. A name read through the rule (`top_bracket.rate`) must exist in every spec version the branches can select, with types that meet there (see [Interface compatibility](../learn/composing_specs.md#interface-compatibility-contract-changes)), else planning fails. A spec instance is not a number or text: arithmetic, comparison, and `with` reject it. `is veto` is allowed.
+A rule body may be a `uses` alias. The result is that instance. Dot on the rule reads the chosen instance's data or rules, the same way dot reads a `uses` alias. A name read through the rule (`top_bracket.rate`) must exist in every spec version the branches can select, with types that meet there (see [Interface compatibility](../learn/composing_specs.md#interface-compatibility-contract-changes)), else planning fails. A spec instance is not a number or text: arithmetic, comparison, and `with` reject it.
 
 ```lemma
 spec tax_bracket
@@ -531,7 +523,7 @@ Lemma provides these primitive types:
 - `boolean` - true/false values
 - `number` - dimensionless numeric values (no units)
 - `number range` - half-open numeric intervals
-- `measure` - numeric values with units (mass, money, time periods via `units.duration`, etc.)
+- `measure` - numeric values with units (mass, money, time periods via `std.duration`, etc.)
 - `measure range` - half-open intervals with measure endpoints in one unit family
 - `text` - string values
 - `date` - ISO 8601 dates
@@ -555,7 +547,7 @@ Ranges express **half-open** intervals: **lower inclusive, upper exclusive**. Co
 ```lemma
 spec membership_bands
 
-uses lemma units
+uses lemma std
 
 data age:   25 year
 data score: 50
@@ -585,9 +577,9 @@ At the upper bound, `in` is false (`67 year` is not inside `18 year...67 year`).
 | `ratio range`   | Ratios (`0%...50%`)                                         | Allowed discount bands                    |
 
 
-Any **rangeable named measure type** can also be declared with a `range` suffix, e.g. `data estimated: money range` or `data band: units.calendar range -> suggest 18 year...67 year`.
+Any **rangeable named measure type** can also be declared with a `range` suffix, e.g. `data estimated: money range` or `data band: std.calendar range -> suggest 18 year...67 year`.
 
-**Calendar intervals** use month/year units from `uses lemma units` (`units.calendar`). Inline literals (`18 year...67 year`) and `in` work like other ranges. Endpoints must be calendar units (`year`, `month`). Do not mix calendar and duration units in one literal (`12 year...7 day` is a planning error). Do not mix dates and calendar endpoints (`2024-01-01...18 year` is rejected).
+**Calendar intervals** use month/year units from `uses lemma std` (`std.calendar`). Inline literals (`18 year...67 year`) and `in` work like other ranges. Endpoints must be calendar units (`year`, `month`). Do not mix calendar and duration units in one literal (`12 year...7 day` is a planning error). Do not mix dates and calendar endpoints (`2024-01-01...18 year` is rejected).
 
 **Time ranges** are half-open like all ranges. Endpoints must share the same timezone (including both absent). Literal order does not imply midnight wraparound: `22:00...02:00` is ordered `[02:00, 22:00)` with an 20-hour span, not an overnight window. A `date` may be tested with `in` a time range: the date's clock is projected the same way as `date as time` (so `now in shift` equals `now as time in shift`).
 
@@ -596,9 +588,9 @@ Declare range slots on `data`:
 ```lemma
 spec range_slots
 
-uses lemma units
+uses lemma std
 
-data band: units.calendar range
+data band: std.calendar range
   -> suggest 18 year...67 year
 
 data window: time range
@@ -620,7 +612,7 @@ Parentheses around a range literal or expression, then `as`, yield the **width**
 ```lemma
 spec range_spans
 
-uses lemma units
+uses lemma std
 
 rule days_between:
   2024-06-01...2024-06-15 as day
@@ -640,7 +632,7 @@ rule span_years:
 | **number range**                                                   | `number`, duration units                                       |                                                                       |
 | **measure range**                                                  | Same-family measure units (mass, money, duration, calendar, …) | Cross-family span (e.g. mass range `as day`) is rejected at planning |
 | **ratio range**                                                    | Units of the element ratio type (`percent`, …)                 |                                                                       |
-| **calendar interval** (inline literal or `units.calendar` suggestion) | Same-family calendar units                                     | Span uses month/year arithmetic                                       |
+| **calendar interval** (inline literal or `std.calendar` suggestion) | Same-family calendar units                                     | Span uses month/year arithmetic                                       |
 
 
 
@@ -654,10 +646,10 @@ Ranges support comparison and arithmetic consistent with their kind.
 ```lemma
 spec range_arithmetic
 
-uses lemma units
+uses lemma std
 
 data start:  date
-data length: units.calendar
+data length: std.calendar
 
 rule long_enough:
   2024-06-01...2024-06-15 >= 7 day
@@ -669,7 +661,7 @@ rule extended:
   2024-01-01...(2024-06-15 + 1 month)
 
 rule membership:
-  now in start...(start + length)
+  std.now in start...(start + length)
 
 rule span_days:
   2024-02-15...2024-03-15 as day + 3 day
@@ -701,7 +693,7 @@ rule ends:
 
 Date endpoints can be built from separate `date` values: `hire_date...today`.
 
-For duration quantities, import SI types with `uses lemma units` so literals like `8 hour` and `7 day` resolve. Declare duration slots with `data elapsed: duration` (or qualified `units.duration`). Calendar periods (`25 year`, `18 year...67 year`) use `calendar` (or `units.calendar`).
+For duration quantities, import SI types with `uses lemma std` so literals like `8 hour` and `7 day` resolve. Declare duration slots with `data elapsed: duration` (or qualified `std.duration`). Calendar periods (`25 year`, `18 year...67 year`) use `calendar` (or `std.calendar`).
 
 ## Lists
 
@@ -794,7 +786,7 @@ A literal **fills** the slot and Lemma infers the type. Callers may override at 
 ```lemma
 spec employment
 
-uses lemma units
+uses lemma std
 
 data name:       "Alice"
 data age:        35
@@ -980,10 +972,10 @@ Qualify a unit when its bare name is ambiguous in scope; otherwise qualification
 |------|---------|
 | `kilogram` | Bare: the one type in scope that declares the unit |
 | `my_weight.kilogram` | Extension (or owning) type |
-| `units.mass.kilogram` | Import alias + type |
+| `std.mass.kilogram` | Import alias + type |
 | `lines.money.gbp` | Instance-list name + type: the unit of the list's rows |
 
-Several independent types may declare the same unit name, locally or through imports (`data bag: measure -> unit kilogram: 999` beside `uses lemma units`). Bare literals and `as` targets bind the only declarer in scope; when two or more types declare the name, a bare use is a planning error that lists the qualified forms to write instead. Qualified paths are `Type.unit` or `alias.Type.unit` (not `alias.unit`). Extensions inherit units: bare still binds the declarer; use `Type.unit` or cast to bind the extension. The same rule applies to each factor in a compound unit expression. A type and its extensions are one family, and so are the measure types that meet through the same data or rule of the same spec in different versions (through one import that spans several versions, or two imports at different versions), whatever each version calls the type. Types from unrelated places are not one family, even with identical units. Types of one family must give a shared unit name the same value, and a unit with a fixed value in one cannot be sized by data or a rule in another. Types that meet across versions must share a unit with a fixed value. Where versions meet, a measure type offers the units its versions share.
+Several independent types may declare the same unit name, locally or through imports (`data bag: measure -> unit kilogram: 999` beside `uses lemma std`). Bare literals and `as` targets bind the only declarer in scope; when two or more types declare the name, a bare use is a planning error that lists the qualified forms to write instead. Qualified paths are `Type.unit` or `alias.Type.unit` (not `alias.unit`). Extensions inherit units: bare still binds the declarer; use `Type.unit` or cast to bind the extension. The same rule applies to each factor in a compound unit expression. A type and its extensions are one family, and so are the measure types that meet through the same data or rule of the same spec in different versions (through one import that spans several versions, or two imports at different versions), whatever each version calls the type. Types from unrelated places are not one family, even with identical units. Types of one family must give a shared unit name the same value, and a unit with a fixed value in one cannot be sized by data or a rule in another. Types that meet across versions must share a unit with a fixed value. Where versions meet, a measure type offers the units its versions share.
 
 Units reach a spec only through `uses` imports and its own types. A list of a spec (`data lines: line list`) imports no units: outside the list's arguments a bare `gbp` binds the `uses line` instance's unit, and the rows' unit is written `lines.money.gbp`. Inside a list argument the row is in scope: a bare unit binds the row's own unit first (sized by that row's data and rules), and `line.money.gbp` names the import's. Literals and `as` targets resolve alike. A value read from a row keeps that row's scales also outside the list: `(lines -> first).amount as gbp` takes that row's scale of `gbp`.
 
@@ -993,12 +985,12 @@ In `evaluate` and `show` results, measure unit maps use bare declared names (`eu
 
 ### Compound units
 
-On `measure`, `-> unit` may define a **named** unit from other units with `/`, `*`, and `^`. Declare base units on earlier measure types in the same spec (or import them) so dimensions resolve. Import `uses lemma units` when the expression needs stdlib time bases (`second`, `hour`, …). Factor labels in the compound expression follow [Qualifying units](#qualifying-units).
+On `measure`, `-> unit` may define a **named** unit from other units with `/`, `*`, and `^`. Declare base units on earlier measure types in the same spec (or import them) so dimensions resolve. Import `uses lemma std` when the expression needs stdlib time bases (`second`, `hour`, …). Factor labels in the compound expression follow [Qualifying units](#qualifying-units).
 
 ```lemma
 spec rates
 
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1.00
@@ -1021,7 +1013,7 @@ A range over a named compound measure is written `<type> range`. The range takes
 ```lemma
 spec rates
 
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1.00
@@ -1040,44 +1032,44 @@ rule wage_in_band:
 
 Layer compounds: a later unit may reference an earlier named compound (`eur_per_hour/employee`). Planning checks dimensional consistency.
 
-### Built-in Lemma units (`uses lemma units`)
+### Built-in Lemma units (`uses lemma std`)
 
-`Engine::new()` embeds `repo lemma` / `spec units`. Import with `uses lemma units` (or `uses si: lemma units`).
+`Engine::new()` embeds `repo lemma` / `spec units`. Import with `uses lemma std` (or `uses si: lemma std`).
 
 Unit names are **singular only** (`8 hour`, not `8 hours`). Length uses American spelling (`meter`, not `metre`). Thermodynamic temperature is `kelvin` only (no Celsius/Fahrenheit: affine scales need a local single-unit type).
 
 | Type | Role | Notes |
 | ---- | ---- | ----- |
-| `units.duration` | Time periods | Canonical `second`; includes `nanosecond`…`week` |
-| `units.length` | Length | Canonical `meter`; SI scales + imperial (`inch`, `foot`, `yard`, `mile`) |
-| `units.mass` | Mass | Canonical `kilogram`; SI scales + imperial (`ounce`, `pound`, `ton`) |
-| `units.current` | Electric current | Canonical `ampere` |
-| `units.temperature` | Thermodynamic temperature | Canonical `kelvin` |
-| `units.substance` | Amount of substance | Canonical `mole` |
-| `units.luminous_intensity` | Luminous intensity | Canonical `candela` |
-| `units.calendar` | Calendar periods | Canonical `month`; `year` = 12 × `month` |
-| `units.area` | Area | `square_meter`, `acre` |
-| `units.volume` | Volume | `cubic_meter`, `liter`, `milliliter`, `gallon` |
-| `units.force` | Force | `newton`, `kilonewton` (compounds of mass×length/time²) |
-| `units.pressure` | Pressure | `pascal`, `kilopascal`, `bar` |
-| `units.energy` | Energy | `joule`, `kilojoule`, `watt_hour` |
-| `units.power` | Power | `watt`, `kilowatt` |
-| `units.frequency` | Frequency | `hertz`, `kilohertz` |
-| `units.charge` | Electric charge | `coulomb` |
-| `units.voltage` | Electric potential | `volt`, `millivolt`, `kilovolt` |
-| `units.resistance` | Electric resistance | `ohm`, `kilohm` |
-| `units.capacitance` | Capacitance | `farad`, `microfarad` |
-| `units.information` | Digital information | `bit`, `byte`; SI `kilobyte`…`petabyte` (1000ⁿ); IEC `kibibyte`…`pebibyte` (1024ⁿ) |
+| `std.duration` | Time periods | Canonical `second`; includes `nanosecond`…`week` |
+| `std.length` | Length | Canonical `meter`; SI scales + imperial (`inch`, `foot`, `yard`, `mile`) |
+| `std.mass` | Mass | Canonical `kilogram`; SI scales + imperial (`ounce`, `pound`, `ton`) |
+| `std.current` | Electric current | Canonical `ampere` |
+| `std.temperature` | Thermodynamic temperature | Canonical `kelvin` |
+| `std.substance` | Amount of substance | Canonical `mole` |
+| `std.luminous_intensity` | Luminous intensity | Canonical `candela` |
+| `std.calendar` | Calendar periods | Canonical `month`; `year` = 12 × `month` |
+| `std.area` | Area | `square_meter`, `acre` |
+| `std.volume` | Volume | `cubic_meter`, `liter`, `milliliter`, `gallon` |
+| `std.force` | Force | `newton`, `kilonewton` (compounds of mass×length/time²) |
+| `std.pressure` | Pressure | `pascal`, `kilopascal`, `bar` |
+| `std.energy` | Energy | `joule`, `kilojoule`, `watt_hour` |
+| `std.power` | Power | `watt`, `kilowatt` |
+| `std.frequency` | Frequency | `hertz`, `kilohertz` |
+| `std.charge` | Electric charge | `coulomb` |
+| `std.voltage` | Electric potential | `volt`, `millivolt`, `kilovolt` |
+| `std.resistance` | Electric resistance | `ohm`, `kilohm` |
+| `std.capacitance` | Capacitance | `farad`, `microfarad` |
+| `std.information` | Digital information | `bit`, `byte`; SI `kilobyte`…`petabyte` (1000ⁿ); IEC `kibibyte`…`pebibyte` (1024ⁿ) |
 
-After `uses lemma units`, declare slots against those types directly:
+After `uses lemma std`, declare slots against those types directly:
 
 ```lemma
 spec shipment
 
-uses lemma units
+uses lemma std
 
-data package_weight: units.mass
-data transit_time:   units.duration
+data package_weight: std.mass
+data transit_time:   std.duration
 ```
 
 Or use unit literals once the types are in scope (`12 kilogram`, `8 hour`, `1 inch`). Prefer the stdlib types over redefining kilogram or hour in every spec.
@@ -1104,13 +1096,13 @@ data can_decline: false
 
 
 
-### `now`
+### `std.now`
 
-`now` is the evaluation instant (the run's effective datetime). It equals the CLI `--effective` / HTTP Accept-Datetime value when set; otherwise the current clock. Use `now as time` for the time-of-day of that instant, or `now in <time range>` as sugar for membership in a shift window.
+Import `uses lemma std` and supply `std.now` as a date when a calculation needs it. The CLI `--effective` and HTTP `Accept-Datetime` select a spec version independently. Use `std.now as time` for the time of day.
 
 ### Date predicates and windows
 
-Require duration/calendar units from `uses lemma units` (or local equivalents) where noted.
+Require duration/calendar units from `uses lemma std` (or local equivalents) where noted.
 
 
 | Form                                                   | Meaning                                                                                        |
@@ -1126,10 +1118,13 @@ Require duration/calendar units from `uses lemma units` (or local equivalents) w
 ```lemma
 spec recency
 
-uses lemma units
+uses lemma std
 
 data event_date: date
 data delivered:  date
+
+rule now:
+  std.now
 
 rule was_before_now:
   event_date in past
@@ -1168,7 +1163,7 @@ rule result:
     then veto "Constraint violated"
 ```
 
-A veto is not a boolean: it prevents the rule from producing any result at all. If another rule needs a vetoed value, the veto propagates. An `unless` arm that does not evaluate the vetoed dependency can still produce a value (the fallback wins). Probe with `is veto` / `is not veto` without requiring the value. Missing open inputs and failed runtime constraints also surface as veto. See [Veto](../learn/types_and_units.md#veto).
+A veto is not a boolean: it prevents the rule from producing any result at all. If another rule needs a vetoed value, the veto propagates. An `unless` arm that does not evaluate the vetoed dependency can still produce a value (the fallback wins). Missing open inputs and failed runtime constraints also surface as veto. See [Veto](../learn/types_and_units.md#veto).
 
 ## Date and time formats
 
@@ -1201,12 +1196,12 @@ See also [date predicates](#date-predicates-and-windows).
 
 ### Date arithmetic
 
-Dates compare directly. Add or subtract a duration or calendar quantity to shift a date (requires `uses lemma units` or local equivalents):
+Dates compare directly. Add or subtract a duration or calendar quantity to shift a date (requires `uses lemma std` or local equivalents):
 
 ```lemma
 spec deadlines
 
-uses lemma units
+uses lemma std
 
 data today:    2024-09-30
 data deadline: 2024-12-31
@@ -1280,7 +1275,7 @@ rule discount_as_percent:
 
 ## Evaluate JSON / explanations
 
-Evaluate responses (`lemma evaluate --json`, HTTP POST, SDK `evaluate`) carry per-rule values, optional `missing_data`, and, when explanations are opted in, a per-rule `explanation` tree. Shape: [`api.v1.json`](../../../engine-old/schemas/api.v1.json) (root `"type":"rule"` with a `"rules"` table; nested uses `"type":"rule_ref"` by `id`; bound data `"type":"data"`; unused cause paths `"type":"data_unused"`; list reads `"type":"row"` / `"type":"filter"`). See [CLI: Explanations](cli.md#api-defaults).
+Evaluate responses (`lemma evaluate --json`, HTTP POST, SDK `evaluate`) carry per-rule values, optional `missing_data`, and, when explanations are opted in, a per-rule `explanation` tree. Shape: [`api.v1.json`](../../../engine/schemas/api.v1.json) (root `"type":"rule"` with a `"rules"` table; nested uses `"type":"rule_ref"` by `id`; bound data `"type":"data"`; unused cause paths `"type":"data_unused"`; list reads `"type":"row"` / `"type":"filter"`). See [CLI: Explanations](cli.md#api-defaults).
 
 ## Test coverage
 

@@ -1,0 +1,443 @@
+//! Request binding and response presentation shared by command-line clients.
+use anyhow::{anyhow, bail, ensure, Result};
+use lemma_engine::{parsing::PrimitiveKind, Data, InputKind, InputValue, Plan};
+use rust_decimal::Decimal;
+use serde_json::Value;
+
+pub fn merge_arguments(payload: &mut Value, arguments: &[String]) -> Result<()> {
+    let Value::Object(fields) = payload else {
+        bail!("stdin must contain a JSON object");
+    };
+    fields.retain(|_, value| !value.is_null());
+    for pair in arguments {
+        let (key, value) = pair
+            .split_once('=')
+            .ok_or_else(|| anyhow!("expected name=value"))?;
+        ensure!(
+            fields
+                .insert(key.into(), Value::String(value.into()))
+                .is_none(),
+            "Duplicate data key '{}'",
+            key.to_ascii_lowercase()
+        );
+    }
+    Ok(())
+}
+
+pub fn bind(plan: &Plan, mut payload: Value, arguments: &[String]) -> Result<Data> {
+    merge_arguments(&mut payload, arguments)?;
+    let Value::Object(fields) = payload else {
+        unreachable!("BUG: merge_arguments requires an object")
+    };
+    if fields.is_empty() {
+        return Ok(Data::new());
+    }
+    let mut pending = vec![(fields, String::new(), 0usize)];
+    let mut objects = vec![Data::new()];
+    let mut groups = Vec::new();
+    while let Some((fields, prefix, parent)) = pending.pop() {
+        let mut names = std::collections::BTreeSet::new();
+        let mut children = Vec::new();
+        for (field, value) in fields {
+            if value.is_null() {
+                continue;
+            }
+            let name = field.to_ascii_lowercase();
+            ensure!(names.insert(name.clone()), "Duplicate data key '{name}'");
+            let path = format!("{prefix}{name}");
+            match plan.input_kind(&path)? {
+                InputKind::Rows => {
+                    let Value::Array(rows) = value else {
+                        bail!("{path}: expected an array of rows");
+                    };
+                    let start = objects.len();
+                    objects.resize_with(start + rows.len(), Data::new);
+                    groups.push((parent, name, start..objects.len()));
+                    for (i, row) in rows.into_iter().enumerate() {
+                        let Value::Object(row) = row else {
+                            bail!("{path}: expected an object at row {}", i + 1);
+                        };
+                        children.push((row, format!("{path}.{}.", i + 1), start + i));
+                    }
+                }
+                InputKind::List(kind) => {
+                    let Value::Array(values) = value else {
+                        bail!("Request error: data '{path}': literal overlay is not valid for list data ({kind} list) (suggestion: fix the overlay for '{path}')");
+                    };
+                    let items = values
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, value)| {
+                            ensure!(!value.is_null(), "{path}: list item {} is null", index + 1);
+                            literal(kind, value, false)
+                                .map_err(|e| anyhow!("{path}: list item {}: {e}", index + 1))
+                        })
+                        .collect::<Result<_>>()?;
+                    objects[parent].insert(name, InputValue::List(items));
+                }
+                InputKind::Scalar(kind) => {
+                    let item = literal(kind, value, true).map_err(|e| anyhow!("{path}: {e}"))?;
+                    objects[parent].insert(name, item);
+                }
+            }
+        }
+        pending.extend(children.into_iter().rev());
+    }
+    for (parent, name, range) in groups.into_iter().rev() {
+        let rows = range
+            .map(|index| std::mem::take(&mut objects[index]))
+            .collect();
+        objects[parent].insert(name, InputValue::Rows(rows));
+    }
+    Ok(objects.swap_remove(0))
+}
+
+fn literal(kind: PrimitiveKind, value: Value, direct: bool) -> Result<InputValue> {
+    let text = match value {
+        Value::Bool(v) if kind == PrimitiveKind::Boolean => return Ok(v.into()),
+        Value::String(s) => s,
+        Value::Number(n) => bail!("pass as string: \"{n}\""),
+        Value::Array(_) => bail!("array overlay requires a list"),
+        Value::Object(map) if matches!(kind, PrimitiveKind::Measure | PrimitiveKind::Ratio) => {
+            ensure!(map.len() == 1, "expected a single-unit map");
+            let (unit, magnitude) = map.into_iter().next().expect("BUG: single unit");
+            match magnitude {
+                Value::Number(n) => bail!("pass as string: \"{n}\""),
+                Value::String(n) => format!("{n} {unit}"),
+                _ => bail!("expected a string magnitude"),
+            }
+        }
+        _ => bail!("expected {kind}"),
+    };
+    let endpoint = match kind {
+        PrimitiveKind::NumberRange => Some(PrimitiveKind::Number),
+        PrimitiveKind::RatioRange => Some(PrimitiveKind::Ratio),
+        PrimitiveKind::MeasureRange => Some(PrimitiveKind::Measure),
+        PrimitiveKind::DateRange => Some(PrimitiveKind::Date),
+        PrimitiveKind::TimeRange => Some(PrimitiveKind::Time),
+        _ => None,
+    };
+    if let Some(element) = endpoint {
+        let (lo, hi) = text
+            .split_once("...")
+            .ok_or_else(|| anyhow!("expected a range"))?;
+        return Ok((scalar(element, lo.trim())?..scalar(element, hi.trim())?).into());
+    }
+    if direct && matches!(kind, PrimitiveKind::Measure | PrimitiveKind::Ratio) {
+        return Ok(text.into());
+    }
+    scalar(kind, &text)
+}
+
+fn scalar(kind: PrimitiveKind, text: &str) -> Result<InputValue> {
+    let raw = text.trim();
+    Ok(match kind {
+        PrimitiveKind::Text => text.into(),
+        PrimitiveKind::Number => Decimal::from_str_exact(raw)?.into(),
+        PrimitiveKind::Boolean => raw.parse::<bool>()?.into(),
+        PrimitiveKind::Time => InputValue::Time(raw.into()),
+        PrimitiveKind::Date => InputValue::Date(raw.into()),
+        PrimitiveKind::Measure => {
+            let (magnitude, unit) = raw
+                .split_once(char::is_whitespace)
+                .ok_or_else(|| anyhow!("expected a measure unit"))?;
+            InputValue::Amount(Decimal::from_str_exact(magnitude)?, unit.trim().into())
+        }
+        PrimitiveKind::Ratio => {
+            if let Some(value) = raw.strip_suffix("%%") {
+                InputValue::Permille(Decimal::from_str_exact(value)?)
+            } else if let Some(value) = raw.strip_suffix('%') {
+                InputValue::Percent(Decimal::from_str_exact(value)?)
+            } else {
+                bail!("expected a ratio");
+            }
+        }
+        _ => bail!("expected {kind}"),
+    })
+}
+
+use lemma_engine::{Answer, Requirement};
+use serde_json::json;
+use super_table::{presets, Table};
+
+pub struct Evaluation<'a> {
+    plan: &'a Plan,
+    answer: Answer,
+    rules: Vec<&'a str>,
+}
+
+impl<'a> Evaluation<'a> {
+    pub fn run(plan: &'a Plan, data: Data, selected: &[String]) -> Result<Self> {
+        let declared = &plan.show().declaration.rules;
+        let rules = if selected.is_empty() {
+            declared.iter().map(|rule| rule.name.as_str()).collect()
+        } else {
+            let mut rules = Vec::new();
+            for name in selected {
+                let rule = declared
+                    .iter()
+                    .find(|rule| rule.name.eq_ignore_ascii_case(name))
+                    .ok_or_else(|| anyhow!("Rule '{name}' not found"))?;
+                if !rules.contains(&rule.name.as_str()) {
+                    rules.push(rule.name.as_str());
+                }
+            }
+            rules
+        };
+        Ok(Self {
+            plan,
+            answer: plan.evaluate(data)?,
+            rules,
+        })
+    }
+
+    fn value_json(
+        &self,
+        name: &str,
+        outcome: &lemma_engine::Outcome,
+        rows: &mut indexmap::IndexSet<String>,
+    ) -> Value {
+        use lemma_engine::Value as Evaluated;
+        let mut result = json!({"result":outcome.format()});
+        let Some(value) = outcome.value() else {
+            result["violations"] = json!(outcome.violations());
+            return result;
+        };
+        result["value"] = json!(&value);
+        match value {
+            Evaluated::Boolean(b) => result["boolean"] = json!(b),
+            Evaluated::Text(text) => result["text"] = json!(text),
+            Evaluated::Number(_) => {
+                let field = match self.plan.primitive(name) {
+                    Some(PrimitiveKind::Date) => "date",
+                    Some(PrimitiveKind::Time) => "time",
+                    _ => "number",
+                };
+                result[field] = json!(outcome.format());
+            }
+            Evaluated::Instance => {
+                let (spec, instance) = outcome
+                    .instance()
+                    .expect("BUG: an instance has a definition");
+                if instance
+                    .split('.')
+                    .next_back()
+                    .is_some_and(|s| s.parse::<usize>().is_ok())
+                {
+                    let (index, _) = rows.insert_full(instance.clone());
+                    result["row"] = json!({"instance":instance,"spec":spec,"index":index});
+                } else {
+                    result["spec"] = json!({"instance":instance,"spec":spec});
+                }
+            }
+            Evaluated::List { .. }
+            | Evaluated::Keyed { .. }
+            | Evaluated::Range(_)
+            | Evaluated::Amount(..)
+            | Evaluated::Ratio(_) => {}
+        }
+        result
+    }
+
+    fn result_json(
+        &self,
+        name: &str,
+        outcome: &lemma_engine::Outcome,
+        rows: &mut indexmap::IndexSet<String>,
+    ) -> Value {
+        let mut result = self.value_json(name, outcome, rows);
+        if let Some(lemma_engine::Value::List { len } | lemma_engine::Value::Keyed { len }) =
+            outcome.value()
+        {
+            let mut list = Vec::with_capacity(len);
+            for index in 1..=len {
+                let key = format!("{name}.{index}");
+                let item = self
+                    .answer
+                    .get(&key)
+                    .expect("BUG: result list has this index");
+                list.push(self.value_json(&key, &item, rows));
+            }
+            result["list"] = Value::Array(list);
+        }
+        result
+    }
+
+    fn row_table(&self, mut paths: indexmap::IndexSet<String>) -> Vec<Value> {
+        let mut table = Vec::new();
+        while table.len() < paths.len() {
+            let path = paths[table.len()].clone();
+            let spec = self
+                .plan
+                .instance_spec(&path)
+                .expect("BUG: row belongs to the selected plan");
+            let mut row = json!({"spec":spec.declaration.name,"effective":self.plan.effective(),"data":{},"rules":{}});
+            if let Some(repository) = &spec.repository {
+                row["repository"] = json!(repository);
+            }
+            for (section, member) in spec
+                .declaration
+                .data
+                .iter()
+                .map(|d| ("data", &d.reference.name))
+                .chain(spec.declaration.rules.iter().map(|r| ("rules", &r.name)))
+            {
+                let key = format!("{path}.{member}");
+                if let Some(value) = self.answer.get(&key) {
+                    row[section][member] =
+                        json!({"result":self.result_json(&key,&value,&mut paths)});
+                }
+            }
+            table.push(row);
+        }
+        table
+    }
+
+    pub fn json(&self, explain: bool) -> Value {
+        let mut results = serde_json::Map::new();
+        let mut rows = indexmap::IndexSet::new();
+        for &name in &self.rules {
+            let outcome = &self.answer[name];
+            let violations = outcome.violations();
+            let missing: indexmap::IndexSet<_> = violations
+                .iter()
+                .filter(|v| v.requirement == Requirement::Present)
+                .map(|v| &v.path)
+                .collect();
+            let mut row = self.result_json(name, outcome, &mut rows);
+            row["violations"] = json!(violations);
+            row["missing_data"] = json!(missing);
+            row["vetoed"] = json!(!violations.is_empty());
+            if let Some(primitive) = self.plan.primitive(name) {
+                row["rule_type"] = json!(primitive.to_string());
+            } else if let Some(kind) = row["value"]["type"].as_str() {
+                row["rule_type"] = json!(kind);
+            }
+            let choices = missing
+                .iter()
+                .filter_map(|path| {
+                    outcome
+                        .options(path)
+                        .map(|values| ((*path).clone(), json!(values)))
+                })
+                .collect::<serde_json::Map<_, _>>();
+            if !choices.is_empty() {
+                row["missing_data_options"] = choices.into();
+            }
+            if let Some(units) = self.plan.units(name) {
+                let amounts = units
+                    .into_iter()
+                    .filter_map(|unit| {
+                        outcome.amount_in(unit).map(|amount| {
+                            (
+                                unit.to_string(),
+                                json!(lemma_engine::Value::Number(amount))["value"].take(),
+                            )
+                        })
+                    })
+                    .collect::<serde_json::Map<_, _>>();
+                if !amounts.is_empty() {
+                    row["measure"] = amounts.into();
+                }
+            }
+            if explain {
+                let graph = outcome.explain();
+                let causes = graph
+                    .conditions()
+                    .into_iter()
+                    .map(|(condition,truth)| json!({"condition":condition,"value":truth.to_string()}))
+                    .collect::<Vec<_>>();
+                let mut graph = json!(graph);
+                for step in graph["steps"]
+                    .as_array_mut()
+                    .expect("BUG: explanation steps")
+                {
+                    if let Some(micros) = step["effective_from"].as_i64() {
+                        step["effective_from"] = json!(lemma_engine::runtime::date_at(micros)
+                            .expect("BUG: admitted selection"));
+                    }
+                }
+                row["explanation"] = json!({"type":"rule","name":name,"result":outcome.format(),"graph":graph,"causes":causes});
+            }
+            results.insert(name.to_owned(), row);
+        }
+        let spec = &self.plan.show().declaration;
+        let mut response =
+            json!({"spec":spec.name,"effective":self.plan.effective(),"results":results});
+        if let Some(start) = spec.effective_from() {
+            response["spec_effective_from"] = json!(start);
+        }
+        if let Some(end) = self.plan.effective_to() {
+            response["spec_effective_to"] = json!(end);
+        }
+        if !rows.is_empty() {
+            response["rows"] = Value::Array(self.row_table(rows));
+        }
+        response
+    }
+
+    pub fn missing(&self) -> indexmap::IndexSet<String> {
+        let mut missing = indexmap::IndexSet::new();
+        for &name in &self.rules {
+            let violations = self.answer[name].violations();
+            if violations
+                .iter()
+                .all(|v| v.requirement == Requirement::Present)
+            {
+                missing.extend(violations.into_iter().map(|v| v.path));
+            }
+        }
+        missing
+    }
+
+    pub fn choices(&self, path: &str) -> Option<Vec<lemma_engine::Choice>> {
+        self.rules
+            .iter()
+            .find_map(|&rule| self.answer[rule].options(path))
+            .or_else(|| self.plan.options(path))
+    }
+
+    pub fn explanations(&self) -> String {
+        let missing = self.missing();
+        let trees = self
+            .rules
+            .iter()
+            .map(|&name| self.answer[name].explain().to_string())
+            .collect::<Vec<_>>();
+        let mut output = String::new();
+        if !missing.is_empty() {
+            output.push_str("Missing data\n");
+            for path in missing {
+                output.push_str(&format!("  {path}\n"));
+            }
+            output.push('\n');
+        }
+        output.push_str(&trees.join("\n\n"));
+        output
+    }
+
+    pub fn text(&self, explain: bool) -> String {
+        let mut table = Table::new();
+        table.load_preset(presets::UTF8_FULL);
+        for &name in &self.rules {
+            let outcome = &self.answer[name];
+            if explain {
+                table.add_row(vec![outcome.explain().to_string()]);
+            } else {
+                let formatted = outcome.format().map(str::to_owned).unwrap_or_else(|| {
+                    outcome
+                        .violations()
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                });
+                if self.rules.len() == 1 {
+                    return formatted;
+                }
+                table.add_row(vec![name, formatted.as_str()]);
+            }
+        }
+        table.to_string()
+    }
+}

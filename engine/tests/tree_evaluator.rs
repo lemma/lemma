@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Branch selection, nested calculations and propagated violations.
 #[path = "support/document.rs"]
 pub mod document;

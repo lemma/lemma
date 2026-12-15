@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Count the cost of reading one result from a prepared shipping calculation.
 use lemma_engine::{data, Engine, Plan};
 use stats_alloc::{Region, StatsAlloc, INSTRUMENTED_SYSTEM};

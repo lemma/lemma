@@ -1,33 +1,13 @@
-//! Rewrite `engine-old/packages/hex/native/lemma_hex/Cargo.toml` into a self-contained
-//! manifest suitable for the published Hex tarball.
-//!
-//! End users of the `lemma_engine` Hex package on platforms without a precompiled
-//! NIF binary fall back to compiling the bundled Rust source. The bundle does not
-//! contain the workspace root or sibling crates, so any workspace inheritance or
-//! path dependency in `lemma_hex/Cargo.toml` would prevent compilation. The same
-//! manifest is also what `mix hex.publish` compiles for verification, so a
-//! mismatch between path and registry deps there causes the dep graph to carry
-//! two distinct copies of `lemma-engine` and explodes at type-check time.
-//!
-//! This rewrite:
-//!
-//! 1. Inlines every `[package].X.workspace = true` from `[workspace.package].X`.
-//! 2. Inlines every `[dependencies].X.workspace = true` from `[workspace.dependencies].X`.
-//! 3. Converts every `[dependencies].X = { path = ... }` into a registry version
-//!    pin `X = "=VERSION"` (or, if the dep table carries other keys like
-//!    `features`, drops the `path` and inserts `version = "=VERSION"`).
-//! 4. Copies the workspace `[profile.release]` (e.g. `overflow-checks = true`), which a
-//!    standalone build would otherwise not see.
-//!
-//! Post-conditions: no `.workspace = true` and no `path = ...` survives.
+//! Pin native dependencies to the release checkout for Elixir source builds.
+//! The NIF and its OpenAPI adapter must use the same Rust types.
 
 use std::fs;
 use std::path::Path;
 
 use toml_edit::{DocumentMut, Item, Value};
 
-const HEX_CARGO_REL: &str = "engine-old/packages/hex/native/lemma_hex/Cargo.toml";
-const ROOT_CARGO_REL: &str = "Cargo.toml";
+const HEX_CARGO_REL: &str = "engine/packages/elixir/native/lemma_hex/Cargo.toml";
+const ROOT_CARGO_REL: &str = "engine/packages/bindings/Cargo.toml";
 
 pub fn run(root: &Path) -> Result<(), String> {
     let hex_path = root.join(HEX_CARGO_REL);
@@ -38,14 +18,16 @@ pub fn run(root: &Path) -> Result<(), String> {
     let root_raw =
         fs::read_to_string(&root_path).map_err(|e| format!("{}: {e}", root_path.display()))?;
 
-    let updated = rewrite(&hex_raw, &root_raw)?;
+    let revision =
+        crate::benchmarks::common::capture_stdout("git", &["rev-parse", "HEAD"], Some(root))?;
+    let updated = rewrite(&hex_raw, &root_raw, revision.trim())?;
 
     fs::write(&hex_path, updated).map_err(|e| format!("{}: {e}", hex_path.display()))?;
     eprintln!("hex-standalone: rewrote {}", hex_path.display());
     Ok(())
 }
 
-fn rewrite(hex_raw: &str, root_raw: &str) -> Result<String, String> {
+fn rewrite(hex_raw: &str, root_raw: &str, revision: &str) -> Result<String, String> {
     let root_doc: DocumentMut = root_raw
         .parse()
         .map_err(|e| format!("workspace Cargo.toml: parse error: {e}"))?;
@@ -56,8 +38,23 @@ fn rewrite(hex_raw: &str, root_raw: &str) -> Result<String, String> {
     let workspace_version = workspace_version(&root_doc)?;
 
     inline_package_inheritance(&mut hex_doc, &root_doc)?;
+    hex_doc["package"]
+        .as_table_mut()
+        .expect("BUG: checked package")
+        .remove("workspace");
     inline_dep_inheritance(&mut hex_doc, &root_doc)?;
-    pin_path_deps_to_workspace_version(&mut hex_doc, &workspace_version);
+    if hex_doc
+        .get("lints")
+        .is_some_and(value_is_workspace_inheritance)
+    {
+        hex_doc["lints"] = root_doc["workspace"]["lints"].clone();
+    }
+    hex_doc.entry("workspace").or_insert(toml_edit::table());
+    let repository = root_doc["workspace"]["package"]
+        .get("repository")
+        .and_then(Item::as_str)
+        .ok_or("missing workspace repository")?;
+    pin_path_deps(&mut hex_doc, &workspace_version, repository, revision);
     copy_release_profile(&mut hex_doc, &root_doc)?;
 
     assert_no_workspace_inheritance(&hex_doc)?;
@@ -139,11 +136,15 @@ fn inline_dep_inheritance(hex: &mut DocumentMut, root: &DocumentMut) -> Result<(
 }
 
 fn copy_release_profile(hex: &mut DocumentMut, root: &DocumentMut) -> Result<(), String> {
-    let release = root
+    let mut release = root
         .get("profile")
         .and_then(|p| p.get("release"))
         .cloned()
         .ok_or_else(|| "workspace Cargo.toml: missing [profile.release]".to_string())?;
+    release
+        .as_table_mut()
+        .ok_or("release profile must be a table")?
+        .set_position(None);
     let profile = hex
         .entry("profile")
         .or_insert(toml_edit::table())
@@ -153,7 +154,7 @@ fn copy_release_profile(hex: &mut DocumentMut, root: &DocumentMut) -> Result<(),
     Ok(())
 }
 
-fn pin_path_deps_to_workspace_version(hex: &mut DocumentMut, version: &str) {
+fn pin_path_deps(hex: &mut DocumentMut, version: &str, repository: &str, revision: &str) {
     let Some(deps) = hex
         .get_mut("dependencies")
         .and_then(Item::as_table_like_mut)
@@ -162,15 +163,6 @@ fn pin_path_deps_to_workspace_version(hex: &mut DocumentMut, version: &str) {
     };
 
     let pin = format!("={version}");
-
-    let path_only: Vec<String> = deps
-        .iter()
-        .filter(|(_, v)| value_is_path_only_dep(v))
-        .map(|(k, _)| k.to_string())
-        .collect();
-    for key in path_only {
-        deps.insert(&key, Item::Value(Value::from(pin.as_str())));
-    }
 
     let path_with_extras: Vec<String> = deps
         .iter()
@@ -183,6 +175,8 @@ fn pin_path_deps_to_workspace_version(hex: &mut DocumentMut, version: &str) {
             .and_then(Item::as_table_like_mut)
             .expect("BUG: filter matched key whose value is no longer a table");
         table.remove("path");
+        table.insert("git", Item::Value(Value::from(repository)));
+        table.insert("rev", Item::Value(Value::from(revision)));
         table.insert("version", Item::Value(Value::from(pin.as_str())));
     }
 }
@@ -242,13 +236,6 @@ fn value_is_workspace_inheritance(item: &Item) -> bool {
         == Some(true)
 }
 
-fn value_is_path_only_dep(item: &Item) -> bool {
-    let Some(t) = item.as_table_like() else {
-        return false;
-    };
-    t.len() == 1 && t.contains_key("path")
-}
-
 fn value_has_path_key(item: &Item) -> bool {
     let Some(t) = item.as_table_like() else {
         return false;
@@ -259,6 +246,9 @@ fn value_has_path_key(item: &Item) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn rewrite(hex: &str, workspace: &str) -> Result<String, String> {
+        super::rewrite(hex, workspace, "2b781dcc")
+    }
 
     fn workspace_fixture() -> &'static str {
         r#"
@@ -297,12 +287,40 @@ path = "src/lib.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
-lemma-engine = { path = "../../../../" }
-lemma-openapi = { path = "../../../../../openapi" }
+engine-old = { path = "../../../bindings" }
+lemma-openapi = { path = "../../../bindings/openapi" }
 rustler = "0.37"
 rust_decimal = "1"
 serde_json.workspace = true
 "#
+    }
+
+    #[test]
+    fn native_manifest_resolves_without_workspace_or_unpublished_registry_packages() {
+        let root = crate::versions::workspace_root();
+        let workspace = fs::read_to_string(root.join(ROOT_CARGO_REL)).unwrap();
+        let source = fs::read_to_string(root.join(HEX_CARGO_REL)).unwrap();
+        let out = rewrite(&source, &workspace).unwrap();
+        let manifest: DocumentMut = out.parse().unwrap();
+        assert_eq!(
+            manifest["lints"]["rust"]["dead_code"].as_str(),
+            Some("deny")
+        );
+        assert!(manifest["workspace"].is_table());
+        assert!(manifest["package"].get("workspace").is_none());
+        assert_eq!(
+            manifest["profile"]["release"]["overflow-checks"].as_bool(),
+            Some(true)
+        );
+        for dependency in ["engine-old", "lemma-openapi"] {
+            let item = &manifest["dependencies"][dependency];
+            assert_eq!(
+                item["git"].as_str(),
+                manifest["package"]["repository"].as_str()
+            );
+            assert_eq!(item["rev"].as_str(), Some("2b781dcc"));
+        }
+        assert_eq!(rewrite(&out, &workspace).unwrap(), out);
     }
 
     #[test]
@@ -339,14 +357,13 @@ serde_json.workspace = true
     #[test]
     fn pins_path_deps_to_workspace_version() {
         let out = rewrite(hex_fixture(), workspace_fixture()).unwrap();
-        assert!(
-            out.contains(r#"lemma-engine = "=0.8.12""#),
-            "lemma-engine pinned:\n{out}"
-        );
-        assert!(
-            out.contains(r#"lemma-openapi = "=0.8.12""#),
-            "lemma-openapi pinned:\n{out}"
-        );
+        let parsed: DocumentMut = out.parse().unwrap();
+        for name in ["engine-old", "lemma-openapi"] {
+            let dep = &parsed["dependencies"][name];
+            assert_eq!(dep["git"].as_str(), Some("https://github.com/lemma/lemma"));
+            assert_eq!(dep["rev"].as_str(), Some("2b781dcc"));
+            assert_eq!(dep["version"].as_str(), Some("=0.8.12"));
+        }
     }
 
     #[test]
@@ -432,7 +449,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-lemma-engine = { path = "../../../../", features = ["wasm"] }
+engine-old = { path = "../../../bindings", features = ["wasm"] }
 "#;
         let out = rewrite(hex, workspace).unwrap();
         assert!(!out.contains("path"), "path key dropped:\n{out}");

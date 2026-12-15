@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Exact ASCII explanation trees for shipping_explain (from 07_shipping_policy).
 
 #[path = "support/explain.rs"]

@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Binding aliases sharing a measure family must not block decomposition promotion.
 
 #[path = "support/document.rs"]

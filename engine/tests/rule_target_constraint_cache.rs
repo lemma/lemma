@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Rule references bound to input slots must respect the declared type.
 #[path = "support/document.rs"]
 pub mod document;

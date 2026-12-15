@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! A rule may return a spec instance (`uses` alias), and dot reads that instance.
 
 #[path = "support/document.rs"]
@@ -280,7 +282,7 @@ fn round_trip_runs_the_spec_with_emitted_data() {
             match name {
                 "band" => {
                     let (lo, hi) = item.amount_range_in("eur").unwrap();
-                    let endpoint = |q: lemma_core::math::rationals::Parts| {
+                    let endpoint = |q: lemma_engine::runtime::math::rationals::Parts| {
                         assert!(!q.is_negative());
                         assert_eq!(q.denominator().limbs, [1]);
                         let n = match q.numerator().limbs.as_slice() {

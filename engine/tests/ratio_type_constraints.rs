@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 #[path = "support/document.rs"]
 pub mod document;
 fn bps_spec() -> &'static str {

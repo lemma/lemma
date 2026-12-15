@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! `-> options` is a constraint on any type, not a text-only list of strings.
 //!
 //! Inline literals and a single list-valued rule are the two forms. A value

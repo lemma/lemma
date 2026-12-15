@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Engine, Error, InputValue, Requirement};
 
 #[test]

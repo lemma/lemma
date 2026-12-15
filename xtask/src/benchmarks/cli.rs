@@ -47,7 +47,7 @@ pub const PROFILE_BENCH_CASES: &[BenchCase] = &[
     BenchCase {
         group: "dutch_salary",
         function: "engine_evaluate",
-        label: "Full `Engine::evaluate`",
+        label: "All rule values on a prepared plan",
     },
     BenchCase {
         group: "dutch_salary",
@@ -108,7 +108,7 @@ fn compose_report(
     out.push_str("## Methodology\n\n");
     out.push_str("### HTTP evaluate (`http_evaluate`)\n\n");
     out.push_str(
-        "- Spawns `lemma server --path engine-old/documentation/examples` on `127.0.0.1:19877` once per Criterion group.\n",
+        "- Spawns `lemma server --path cli/documentation/mcp/examples` on `127.0.0.1:19877` once per Criterion group.\n",
     );
     out.push_str(
         "- Each iteration: blocking `reqwest` POST with `application/x-www-form-urlencoded` body \
@@ -116,7 +116,7 @@ fn compose_report(
     );
     out.push_str(&format!(
         "- Examples loaded from {}.\n",
-        github_source_link(&env.git_sha, "engine-old/documentation/examples", true),
+        github_source_link(&env.git_sha, "cli/documentation/mcp/examples", true),
     ));
     out.push_str(
         "- Latency: Criterion (3s warmup, 10s measurement for evaluate group, 5s for show). Median and standard deviation reported.\n\n",
@@ -124,15 +124,15 @@ fn compose_report(
 
     out.push_str("### Engine profile (`engine_profile`)\n\n");
     out.push_str(
-        "- In-process: loads all `.lemma` files from `engine-old/documentation/examples` into one `Engine`.\n",
+        "- In-process: loads all `.lemma` files from `cli/documentation/mcp/examples` into one `Engine`.\n",
     );
     out.push_str(
         "- Fixture: Dutch net salary (`net_salary`) with `gross_salary=5000 eur`, \
          `pay_period=month`, `income_source=employment`, `pension_contribution=150 eur`, \
-         `payroll_tax_credit=true`; effective is `DateTimeValue::now()` per iteration setup.\n",
+         `payroll_tax_credit=true`; the plan selects the version active at `2026`.\n",
     );
     out.push_str(
-        "- Breakdown benches isolate evaluate, overlay resolve, single-rule run, \
+        "- Breakdown benches isolate all rules, a single rule, \
          and JSON serialization paths.\n",
     );
     out.push_str(
@@ -195,7 +195,7 @@ mod tests {
         assert!(report.contains("Envelope JSON serialize"));
         assert!(report.contains("| 1.000 ms |"));
         assert!(report.contains(
-            "[`engine-old/documentation/examples`](https://github.com/lemma/lemma/tree/abc123/engine-old/documentation/examples)"
+            "[`cli/documentation/mcp/examples`](https://github.com/lemma/lemma/tree/abc123/cli/documentation/mcp/examples)"
         ));
         assert!(!report.contains("](../../"));
     }

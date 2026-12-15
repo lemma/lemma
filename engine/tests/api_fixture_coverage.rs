@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Every declared tag must occur in a schema-valid fixture under its own field.
 use serde_json::{json, Value};
 use std::collections::BTreeSet;

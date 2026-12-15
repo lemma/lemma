@@ -4,17 +4,12 @@
 //! workspace source (so multi-spec examples may stay in separate visual blocks).
 //! Format checks each visual fence on its own via `lemma format` / `format_lemma_fences_in_text`.
 
-use indexmap::IndexMap;
-use lemma::{
-    parse, Context, DateTimeValue, Engine, Registries, Resolve, ResourceLimits, SourceType,
-    EMBEDDED_STDLIB_REPOSITORY,
-};
 use lemma_cli::doc_fences::{
     extract_lemma_fences, format_lemma_fences_in_text, group_whitespace_adjacent_fences, LemmaFence,
 };
-use std::collections::{HashMap, HashSet};
+use lemma_engine::{Data, Engine, SpecName};
+
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -54,152 +49,43 @@ fn fence_label(path: &Path, line: usize) -> String {
     format!("{}:{line}", path.display())
 }
 
-fn specs_declared_in_fence(content: &str, source: &SourceType) -> Vec<(Option<String>, String)> {
-    let limits = ResourceLimits::default();
-    let parsed = parse(content, source.clone(), &limits).unwrap_or_else(|e| {
-        panic!("parse fence source failed: {e}");
-    });
-    parsed
-        .repositories
-        .into_iter()
-        .flat_map(|(repo, specs)| {
-            let qualifier = repo.name.clone();
-            specs
-                .into_iter()
-                .map(move |spec| (qualifier.clone(), spec.name))
-        })
-        .collect()
-}
-
-fn fence_needs_registry(content: &str) -> bool {
-    content.contains('@')
-}
-
-fn load_fence_engine(
-    path: &Path,
-    fence: &LemmaFence,
-    registries: &Registries,
-    transport: &lemma::__test_support::FixtureTransport,
-) -> Engine {
+fn evaluate_fence(path: &Path, fence: &LemmaFence) -> anyhow::Result<()> {
     let label = fence_label(path, fence.line);
-    let workspace_source = SourceType::Path(Arc::new(PathBuf::from(&label)));
-    let limits = ResourceLimits::default();
-
-    let parsed = parse(&fence.content, workspace_source.clone(), &limits).unwrap_or_else(|e| {
-        panic!("parse ```lemma fence at {label} failed: {e}");
-    });
-
-    let mut ctx = Context::new();
-    for (parsed_repo, specs) in &parsed.repositories {
-        for spec in specs {
-            ctx.insert_spec(Arc::clone(parsed_repo), spec.clone())
-                .unwrap_or_else(|errors| {
-                    panic!(
-                        "insert spec for fence at {label} failed: {}",
-                        errors
-                            .iter()
-                            .map(|e| e.to_string())
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    )
-                });
-        }
-    }
-
-    let mut sources = HashMap::from([(workspace_source.clone(), fence.content.clone())]);
-
-    if fence_needs_registry(&fence.content) {
-        Resolve::run(registries, &mut ctx, &mut sources, &limits, transport).unwrap_or_else(
-            |errs| {
-                panic!(
-                    "resolve registry for ```lemma fence at {label} failed: {}",
-                    errs.iter()
-                        .map(ToString::to_string)
-                        .collect::<Vec<_>>()
-                        .join("; ")
-                );
-            },
-        );
-    }
-
     let mut engine = Engine::new();
-    let local: HashSet<_> = HashSet::from([workspace_source.clone()]);
-
-    for (source_id, code) in &sources {
-        if local.contains(source_id) {
-            continue;
-        }
-        engine
-            .load([(source_id.clone(), code.clone())])
-            .unwrap_or_else(|errs| {
-                panic!(
-                    "load registry dep for ```lemma fence at {label} failed: {}",
-                    errs.iter()
-                        .map(ToString::to_string)
-                        .collect::<Vec<_>>()
-                        .join("; ")
-                );
-            });
+    engine.load((label.as_str(), fence.content.as_str()))?;
+    lemma_cli::install::resolve(&mut engine, &FixtureTransport)?;
+    for spec in engine.specs().filter(|spec| spec.dependency.is_none()) {
+        let name = spec.declaration.name.as_str();
+        let target: SpecName = match spec.repository.as_deref() {
+            Some(repo) => (repo, name).into(),
+            None => name.into(),
+        };
+        let date = spec
+            .declaration
+            .effective_from()
+            .cloned()
+            .unwrap_or_else(lemma_cli::openapi::now);
+        let plan = engine.plan(target, &date.to_string())?;
+        plan.evaluate(Data::new())?;
     }
-
-    engine
-        .load([(workspace_source, fence.content.clone())])
-        .unwrap_or_else(|errs| {
-            panic!(
-                "load ```lemma fence at {label} failed: {}",
-                errs.iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            );
-        });
-
-    engine
-}
-
-fn evaluate_fence(
-    path: &Path,
-    fence: &LemmaFence,
-    registries: &Registries,
-    transport: &lemma::__test_support::FixtureTransport,
-) {
-    let label = fence_label(path, fence.line);
-    let workspace_source = SourceType::Path(Arc::new(PathBuf::from(&label)));
-    let target_specs = specs_declared_in_fence(&fence.content, &workspace_source);
-    let engine = load_fence_engine(path, fence, registries, transport);
-    let now = DateTimeValue::now();
-    for (repo, spec_name) in target_specs {
-        if repo.as_deref() == Some(EMBEDDED_STDLIB_REPOSITORY) {
-            continue;
-        }
-        engine
-            .evaluate(
-                repo.as_deref(),
-                &spec_name,
-                Some(&now),
-                IndexMap::new(),
-                None,
-                false,
-            )
-            .unwrap_or_else(|e| {
-                panic!("run ```lemma fence at {label} spec {spec_name} failed: {e}")
-            });
-    }
+    Ok(())
 }
 
 #[test]
 fn all_lemma_fences_load_and_run() {
-    let registries = Registries::default();
-    let transport = lemma::__test_support::FixtureTransport::bundled();
     let root = workspace_root();
     let files = collect_markdown_and_text_files(&root);
+    let mut failures = Vec::new();
     for path in files {
         let content = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
         for fence in load_fences(&content) {
-            evaluate_fence(&path, &fence, &registries, &transport);
+            if let Err(error) = evaluate_fence(&path, &fence) {
+                failures.push(format!("{}:{}: {error}", path.display(), fence.line));
+            }
         }
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
@@ -256,3 +142,7 @@ data y: 2
     assert!(groups[1].content.contains("spec c"));
     assert!(!groups[1].content.contains("spec a"));
 }
+
+#[path = "../support/fixture_transport.rs"]
+mod fixture_transport;
+use fixture_transport::FixtureTransport;

@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Structural explanation trees for the contractor invoice spec.
 
 #[path = "support/explain.rs"]

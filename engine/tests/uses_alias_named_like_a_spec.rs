@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! A row can name its spec directly or by a local import. A uses target names the spec.
 
 use lemma_engine::{data, Engine, Error, Plan};

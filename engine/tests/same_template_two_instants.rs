@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! One spec version imported at two instants is two templates: a pinned `uses` plans
 //! the target at the pin, an unpinned one at the consumer's instant, and their own
 //! unpinned imports resolve at those instants.

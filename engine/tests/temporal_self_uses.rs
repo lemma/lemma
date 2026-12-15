@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Cross-temporal same-name `uses`: a later `spec finance …` body may depend on an
 //! earlier body via `uses finance 2026` or `uses fin: finance 2026`.
 

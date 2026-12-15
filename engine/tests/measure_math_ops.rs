@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Math on measure operands: `abs` keeps the measure, `-> round/floor/ceil step` rounds it,
 //! and `-> round` without a step on a measure or ratio points to a unit step.
 

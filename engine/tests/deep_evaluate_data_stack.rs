@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Reject deep invalid request data without overflowing the native stack.
 use lemma_engine::{data, Data, Engine, Error, InputValue};
 const ONE_MIB: usize = 1024 * 1024;

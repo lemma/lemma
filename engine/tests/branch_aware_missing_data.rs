@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Answer, Engine, Requirement};
 fn evaluate(code: &str, spec: &str, inputs: lemma_engine::Data) -> Answer {
     let mut engine = Engine::new();

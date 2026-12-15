@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Linear rule-chain stack safety: tip-only eval and deep load must not abort.
 //!
 //! Rule references are evaluation boundaries and count as leaves. These tests pin success

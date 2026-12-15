@@ -47,10 +47,10 @@ lemma specs --json
 lemma specs --all
 
 # Start the HTTP server
-lemma server --path ./engine-old/documentation/examples --port 8012
+lemma server --path ./cli/documentation/mcp/examples --port 8012
 
 # Start the MCP server (AI assistant integration)
-lemma mcp --path ./engine-old/documentation/examples
+lemma mcp --path ./cli/documentation/mcp/examples
 ```
 
 Each command supports `--help` for full usage details.
@@ -87,7 +87,7 @@ lemma evaluate shipping --json > output.json
 - CLI reference: <https://github.com/lemma/lemma/blob/main/cli/documentation/reference/cli.md>
 - Learn guide: <https://github.com/lemma/lemma/blob/main/cli/documentation/learn/readme.md>
 - API docs (engine): <https://docs.rs/lemma-engine>
-- Examples: <https://github.com/lemma/lemma/tree/main/engine-old/documentation/examples>
+- Examples: <https://github.com/lemma/lemma/tree/main/cli/documentation/mcp/examples>
 
 ## Contributing
 

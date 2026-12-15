@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Engine};
 #[test]
 fn ingredient_cost_per_batch() {

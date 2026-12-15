@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Adversarial: dependency cycles must surface as errors, never panic during
 //! `validate_dependency_interfaces`.
 

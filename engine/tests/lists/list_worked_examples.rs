@@ -1,4 +1,4 @@
-//! Worked examples from engine-old/documentation/design/lists.md, verbatim.
+//! Worked examples from cli/documentation/mcp/design/lists.md, verbatim.
 
 use crate::document;
 

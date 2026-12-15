@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Sealed template inputs reject outer assignments. An open input reads its row value regardless of read order.
 #[path = "support/document.rs"]
 pub mod document;

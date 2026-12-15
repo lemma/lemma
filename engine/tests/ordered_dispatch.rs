@@ -1,8 +1,10 @@
+#![cfg(feature = "compiler")]
+
 //! Behaviour of unless chains that planning folds into an ordered dispatch table.
 //!
 //! The fold is invisible by design: these cases pin the observable behaviour it must
 //! not change — selected result, veto propagation, released data and narration.
-//! Plan-shape assertions live in `engine-old/src/tests/transitive_normalization_plan_shape.rs`.
+//! Plan-shape assertions live in `engine/packages/bindings/src/tests/transitive_normalization_plan_shape.rs`.
 
 #[path = "support/document.rs"]
 pub mod document;

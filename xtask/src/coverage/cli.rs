@@ -20,7 +20,7 @@ const OUT_OF_SCOPE: &str = "\
 
 - `lemma-engine` source (see [Engine test coverage](engine.md); CLI integration tests \
   exercise engine code but engine line coverage is authoritative there)
-- WASM npm package, Hex NIF, LSP, and OpenAPI crates";
+- WASM and Elixir packages and editor extensions";
 
 const RELATED: &str = "\
 - [CLI integration test catalog](../../../cli/tests/README.md)

@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Observable order of reads, violations, explanations and cycle diagnostics.
 #[path = "support/document.rs"]
 pub mod document;

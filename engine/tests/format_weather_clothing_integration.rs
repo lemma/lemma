@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Minified `weather_clothing` source reformats to the canonical layout below.
 
 use lemma_engine::formatting::format_source;

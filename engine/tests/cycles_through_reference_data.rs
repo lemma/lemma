@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! A deferred `with` binding whose target is plan data that references a rule of the
 //! same plan: a cycle through that reference is a planning error.
 

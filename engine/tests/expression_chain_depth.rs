@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Engine, Error, Outcome, Value};
 
 const CHAIN_TERMS: usize = 20_000;

@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! `date as time` and `date in time range` sugar.
 
 #[path = "support/document.rs"]

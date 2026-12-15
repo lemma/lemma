@@ -309,7 +309,7 @@ fn test_mcp_text_argument_returns_cli_views() {
 }
 
 #[test]
-fn test_mcp_run_with_repository_lemma_units() {
+fn test_mcp_run_with_repository_lemma_std() {
     let temp_dir = tempfile::tempdir().unwrap();
 
     let responses = mcp_session(
@@ -324,7 +324,7 @@ fn test_mcp_run_with_repository_lemma_units() {
                     "name": "show",
                     "arguments": {
                         "repository": "lemma",
-                        "spec": "units"
+                        "spec": "std"
                     }
                 }),
             ),
@@ -336,7 +336,7 @@ fn test_mcp_run_with_repository_lemma_units() {
         .as_str()
         .expect("show text");
     let show: serde_json::Value = serde_json::from_str(text).expect("Show JSON");
-    assert_eq!(show["title"], "units");
+    assert_eq!(show["title"], "lemma std");
 }
 
 #[test]
@@ -846,7 +846,7 @@ fn test_mcp_source_embedded_lemma_repository() {
         .expect("source should return text");
     assert!(
         text.contains("repo lemma")
-            && text.contains("spec units")
+            && text.contains("global spec std")
             && text.contains("trait duration"),
         "Should return formatted embedded stdlib, got: {text}"
     );
@@ -1280,7 +1280,7 @@ fn test_mcp_specs_empty_workspace() {
             .as_array()
             .and_then(|specs| specs.first())
             .and_then(|row| row["name"].as_str())
-            == Some("units"),
+            == Some("std"),
         "embedded stdlib must appear in specs, got: {text}"
     );
 }
@@ -2664,11 +2664,11 @@ fn test_add_spec_persists_to_disk() {
 
     let path = temp_dir.path().join("dynamic.lemma");
     let on_disk = std::fs::read_to_string(&path).expect("dynamic.lemma must exist after add_spec");
-    let expected = lemma::format_source(
+    let expected = lemma_engine::formatting::format_source(
         code,
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-            "dynamic.lemma",
-        ))),
+        lemma_engine::parsing::source::SourceType::Path(std::sync::Arc::new(
+            std::path::PathBuf::from("dynamic.lemma"),
+        )),
     )
     .expect("fixture must format");
     assert_eq!(on_disk, expected);
@@ -2711,9 +2711,11 @@ fn test_update_spec_persists_to_disk() {
 
     let on_disk =
         std::fs::read_to_string(temp_dir.path().join("dep.lemma")).expect("dep.lemma must exist");
-    let expected = lemma::format_source(
+    let expected = lemma_engine::formatting::format_source(
         new_code,
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("dep.lemma"))),
+        lemma_engine::parsing::source::SourceType::Path(std::sync::Arc::new(
+            std::path::PathBuf::from("dep.lemma"),
+        )),
     )
     .expect("fixture must format");
     assert_eq!(on_disk, expected);
@@ -3321,7 +3323,7 @@ fn test_mcp_check_resolves_workspace_and_units() {
                     "arguments": {
                         "sources": [
                             ["base", "spec base\ndata flag: boolean\nrule ok: flag\n"],
-                            ["ship", "spec ship\nuses lemma units\nuses base\ndata package_weight: units.mass\nrule heavy: package_weight > 0 units.mass.kilogram\n"]
+                            ["ship", "spec ship\nuses lemma std\nuses base\ndata package_weight: std.mass\nrule heavy: package_weight > 0 std.mass.kilogram\n"]
                         ]
                     }
                 }),
@@ -3333,7 +3335,7 @@ fn test_mcp_check_resolves_workspace_and_units() {
     let result = &responses[1]["result"];
     assert!(
         result.get("isError").is_none() || result["isError"] != true,
-        "check with uses lemma units + cross-spec uses must succeed, got: {result}"
+        "check with uses lemma std + cross-spec uses must succeed, got: {result}"
     );
     let text = result["content"][0]["text"].as_str().expect("text");
     let check_json: serde_json::Value =
@@ -3657,7 +3659,7 @@ fn test_mcp_guide_topics() {
             .unwrap_or("");
         assert!(!text.is_empty(), "guide topic {topic} must not be empty");
         let guide_topic =
-            lemma::documentation::GuideTopic::parse(topic).expect("known guide topic");
+            lemma_cli::documentation::GuideTopic::parse(topic).expect("known guide topic");
         assert_eq!(text, guide_topic.section_text(), "guide topic {topic}");
     }
 }
@@ -3685,7 +3687,7 @@ fn test_mcp_guide_default_is_evaluate() {
     let text = responses[1]["result"]["content"][0]["text"]
         .as_str()
         .expect("default guide text");
-    assert_eq!(text, lemma::documentation::EVALUATE_GUIDE);
+    assert_eq!(text, lemma_cli::documentation::EVALUATE_GUIDE);
 }
 
 #[test]
@@ -3711,7 +3713,10 @@ fn test_mcp_guide_full_topic_is_authoring() {
     let text = responses[1]["result"]["content"][0]["text"]
         .as_str()
         .expect("full guide text");
-    assert_eq!(text, lemma::documentation::GuideTopic::Full.section_text());
+    assert_eq!(
+        text,
+        lemma_cli::documentation::GuideTopic::Full.section_text()
+    );
 }
 
 #[test]

@@ -54,6 +54,12 @@ jobs:
           path: target
           key: ${{ runner.os }}-cargo-build-target-${{ hashFiles('**/Cargo.lock', 'flake.lock', 'rust-toolchain.toml') }}
 
+      - name: Build both packaged crates
+        run: cargo package --locked -p lemma-engine -p lemma
+
+      - name: Check packaged engine layers
+        run: bash xtask/check-engine-layers.sh
+
       - name: cargo precommit --coverage --fuzz
         if: github.event_name == 'pull_request'
         run: cargo precommit --coverage --fuzz

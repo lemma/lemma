@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Runtime input shapes and units must agree with the inspected declaration.
 use lemma_engine::parsing::{DataValue, ParentType, PrimitiveKind};
 use lemma_engine::{data, Data, Engine, Error, InputValue, Requirement, Value};

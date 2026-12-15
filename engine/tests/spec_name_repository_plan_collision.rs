@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Spec names can be reused across repositories.
 use lemma_engine::{data, Engine};
 use rust_decimal::Decimal;

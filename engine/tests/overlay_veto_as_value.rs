@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Unknown and duplicate paths fail intake. Failed checks affect dependent rules.
 #[path = "support/document.rs"]
 pub mod document;
@@ -20,7 +22,10 @@ rule total: p.amount
         .err()
         .expect("invalid request");
     assert!(
-        matches!(err, Error::Input(lemma_core::RequestError::Intake)),
+        matches!(
+            err,
+            Error::Input(lemma_engine::runtime::RequestError::Intake)
+        ),
         "{err:?}"
     );
     let answer = engine.evaluate("outer", "2026", data! {}).unwrap();
@@ -85,7 +90,10 @@ rule r: age
         .err()
         .expect("invalid request");
     assert!(
-        matches!(err, Error::Input(lemma_core::RequestError::DuplicateKey(1))),
+        matches!(
+            err,
+            Error::Input(lemma_engine::runtime::RequestError::DuplicateKey(1))
+        ),
         "{err:?}"
     );
 }

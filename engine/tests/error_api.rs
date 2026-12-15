@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Structured errors from parsing, selection and validation.
 use lemma_engine::{
     data,

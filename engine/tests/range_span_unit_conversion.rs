@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Range span projection: `(lo...hi) as <unit> as number` = **width** of the interval.
 //! All ranges require an explicit unit before `as number`; bare `as number` on
 //! date/measure ranges is rejected.

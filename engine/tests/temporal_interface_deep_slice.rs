@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Transitive unpinned imports inherit the selected instant.
 use lemma_engine::Engine;
 #[test]

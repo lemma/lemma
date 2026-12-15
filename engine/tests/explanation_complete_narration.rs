@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Explanations retain evaluated guard outcomes, operands and rule references.
 
 #[path = "support/document.rs"]

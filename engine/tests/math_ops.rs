@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 #[path = "support/document.rs"]
 pub mod document;
 use lemma_engine::Value;
@@ -99,7 +101,9 @@ fn test_compound_day_fraction_power_approximates() {
         panic!("expected positive interest")
     };
     assert!(!interest.is_negative());
-    assert!(!lemma_core::math::naturals::is_zero(interest.numerator()));
+    assert!(!lemma_engine::runtime::math::naturals::is_zero(
+        interest.numerator()
+    ));
     let display = a["interest"].format().unwrap();
     let (whole, digits) = display.split_once('.').expect("decimal interest");
     assert_eq!(whole, "0");
@@ -124,7 +128,10 @@ fn test_general_irrational_powers_approximate() {
         };
         assert!(
             !parts.is_negative()
-                && !lemma_core::math::naturals::at_most(parts.numerator(), parts.denominator()),
+                && !lemma_engine::runtime::math::naturals::at_most(
+                    parts.numerator(),
+                    parts.denominator()
+                ),
             "{rule} must exceed one"
         );
     }

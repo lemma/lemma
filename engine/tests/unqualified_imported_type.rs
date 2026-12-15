@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Imported types need the alias: `data age: std.calendar`.
 //! A bare name that an import declares is a planning Error naming that alias.
 

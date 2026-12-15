@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Exact outcomes and dependency edges must agree before and after explanation.
 
 #[path = "support/explain.rs"]

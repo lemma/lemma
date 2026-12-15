@@ -1,4 +1,4 @@
-//! Zed extension (`engine-old/lsp/editors/zed`): precommit gate, grammar `rev` pinning, and
+//! Zed extension (`cli/packages/zed`): precommit gate, grammar `rev` pinning, and
 //! release-version mirrors.
 //!
 //! Zed's registry loads the tree-sitter grammar from `[grammars.lemma]` in
@@ -14,12 +14,12 @@ use toml_edit::{value, DocumentMut};
 
 use crate::versions_diff::git_output;
 
-pub const ZED_EXTENSION_REL: &str = "engine-old/lsp/editors/zed";
-pub const EXTENSION_TOML_REL: &str = "engine-old/lsp/editors/zed/extension.toml";
-pub const EXTENSION_CARGO_REL: &str = "engine-old/lsp/editors/zed/Cargo.toml";
-pub const GRAMMAR_REL: &str = "engine-old/lsp/editors/zed/grammars/tree-sitter-lemma";
+pub const ZED_EXTENSION_REL: &str = "cli/packages/zed";
+pub const EXTENSION_TOML_REL: &str = "cli/packages/zed/extension.toml";
+pub const EXTENSION_CARGO_REL: &str = "cli/packages/zed/Cargo.toml";
+pub const GRAMMAR_REL: &str = "cli/packages/zed/grammars/tree-sitter-lemma";
 pub const TREE_SITTER_JSON_REL: &str =
-    "engine-old/lsp/editors/zed/grammars/tree-sitter-lemma/tree-sitter.json";
+    "cli/packages/zed/grammars/tree-sitter-lemma/tree-sitter.json";
 
 /// Exact tree-sitter CLI version. The committed `src/parser.c` is byte-compared against a
 /// fresh `tree-sitter generate`, so every environment must run the same generator.
@@ -81,6 +81,22 @@ fn require_tree_sitter() -> Result<(), String> {
     Ok(())
 }
 
+fn generate_parser(grammar_dir: &Path, output: &Path) -> Result<(), String> {
+    run_checked(
+        Command::new("tree-sitter")
+            .args(["generate", "--output"])
+            .arg(output)
+            .current_dir(grammar_dir),
+        "tree-sitter generate",
+    )
+}
+
+pub fn regenerate_parser(root: &Path) -> Result<(), String> {
+    require_tree_sitter()?;
+    let grammar = root.join(GRAMMAR_REL);
+    generate_parser(&grammar, &grammar.join("src"))
+}
+
 /// Regenerate the parser into a scratch directory and require the committed `src/` to match.
 fn check_generated_parser(grammar_dir: &Path) -> Result<(), String> {
     let scratch = std::env::temp_dir().join(format!("lemma-zed-generate-{}", std::process::id()));
@@ -88,15 +104,7 @@ fn check_generated_parser(grammar_dir: &Path) -> Result<(), String> {
         fs::remove_dir_all(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
     }
     fs::create_dir_all(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
-    let scratch_arg = scratch
-        .to_str()
-        .expect("BUG: temp_dir path must be valid UTF-8");
-    let generated = run_checked(
-        Command::new("tree-sitter")
-            .args(["generate", "--output", scratch_arg])
-            .current_dir(grammar_dir),
-        "tree-sitter generate",
-    );
+    let generated = generate_parser(grammar_dir, &scratch);
     let compared = generated.and_then(|()| {
         let mut stale = Vec::new();
         for rel in GENERATED_FILES {

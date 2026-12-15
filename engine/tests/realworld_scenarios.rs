@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Engine};
 #[test]
 fn scenario_insurance_premium_basic() {

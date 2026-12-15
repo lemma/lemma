@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Decomposition promotion with cross-repo `units` basename collision (bugs.md §1–§3).
 
 #[path = "support/document.rs"]

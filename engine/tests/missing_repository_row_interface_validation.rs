@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Engine};
 #[test]
 fn missing_repository_is_reported_and_sibling_rows_select_their_own_interfaces() {

@@ -9,7 +9,7 @@ license.workspace = true
 [dependencies]
 semver = "1"
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
 rust_decimal.workspace = true
 toml_edit = "0.25"
 

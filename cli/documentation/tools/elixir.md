@@ -22,7 +22,7 @@ end
 Or from git:
 
 ```elixir
-{:lemma_engine, git: "https://github.com/lemma/lemma", sparse: "engine-old/packages/hex"}
+{:lemma_engine, git: "https://github.com/lemma/lemma", sparse: "engine/packages/elixir"}
 ```
 
 ## Usage
@@ -81,7 +81,7 @@ Install a repository from LemmaBase (download only; then `load`). Default transp
 | `Lemma.specs/1` | Loaded Specs grouped by repository (includes embedded `lemma` / `spec units`) |
 | `Lemma.source/4` | Formatted Lemma source (`repository`, `spec`, `effective`; omit `spec` for repo-wide) |
 | `Lemma.show/4` | Evaluation-data JSON Schema (Draft 2020-12) + this spec's own rules + temporal window (`repository`, `spec`, `effective`); Lemma metadata under `x-lemma-*`. `Lemma.Show.from_map/1` reads it: `types` is `x-lemma-types` (local declarations), `data` values are `Lemma.ShowData` (inputs rules need; full `type`, raw `schema`), `rows` are `Lemma.ShowRow`, `row_field_needed_by_rules` per row schema the row fields parent rules need through a list (`x-lemma-row-field-needed-by-rules`), `schema` is the document. `Show.data` / `Show.rules` carry `path` (`[]` = this spec). Branch Rule leaves may name imports outside `Show.rules`. |
-| `Lemma.evaluate/3` | Evaluate: `target` map (`repo`, `spec`, `effective`), `options` map (`data`, `rules`, `explain`). Each rule result may include `missing_data` (unbound input keys). Non-veto results carry flattened `result` + typed keys (`Lemma.RuleResult`). With `explain: true`, `explanation` matches [api.v1.json](../../../engine-old/schemas/api.v1.json) (`RuleResult.explanation` / `ExplanationNode`). Types and suggestions are on `Lemma.show/4` only. |
+| `Lemma.evaluate/3` | Evaluate: `target` map (`repo`, `spec`, `effective`), `options` map (`data`, `rules`, `explain`). Each rule result may include `missing_data` (unbound input keys). Non-veto results carry flattened `result` + typed keys (`Lemma.RuleResult`). With `explain: true`, `explanation` matches [api.v1.json](../../../engine/packages/bindings/schemas/api.v1.json) (`RuleResult.explanation` / `ExplanationNode`). Types and suggestions are on `Lemma.show/4` only. |
 | `Lemma.remove/4` | Remove temporal slice: `repository`, `spec`, `effective` |
 | `Lemma.update/3-4` | Upsert identities from code; optional source `attribute` |
 | `Lemma.quality/1` | Structural quality recommendations across loaded specs (advisory only) |

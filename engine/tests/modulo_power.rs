@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Engine, Outcome, Value};
 
 fn assert_rule_number(rule: Outcome, expected: rust_decimal::Decimal) {

@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Exact ASCII explanation trees for stress_explain (from 09_stress_test).
 
 #[path = "support/explain.rs"]

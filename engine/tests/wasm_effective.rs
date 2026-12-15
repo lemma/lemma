@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Effective dates are explicit and resolved without consulting the system clock.
 use lemma_engine::{Engine, Error};
 fn engine() -> Engine {

@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Nested bindings are legal only for open inputs. Each use retains the original RHS scope.
 #[path = "support/document.rs"]
 pub mod document;
@@ -243,7 +245,7 @@ rule r: i.x
     assert!(
         matches!(
             err,
-            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+            lemma_engine::Error::Input(lemma_engine::runtime::RequestError::Intake)
         ),
         "{err:?}"
     );
@@ -277,7 +279,7 @@ rule r: m.l.v
     assert!(
         matches!(
             err,
-            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+            lemma_engine::Error::Input(lemma_engine::runtime::RequestError::Intake)
         ),
         "{err:?}"
     );

@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{
     formatting::{format_parse_result, format_source},
     parsing::{parse, source::SourceType},

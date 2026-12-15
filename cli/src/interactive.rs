@@ -1,31 +1,101 @@
 use anyhow::{Context, Result};
 use chrono::NaiveDate;
-use indexmap::IndexMap;
-use inquire::validator::Validation;
-use inquire::{Confirm, DateSelect, MultiSelect, Select, Text};
-use lemma::{
-    numbered_row_origin, row_field_input_key, DateTimeValue, Engine, EvaluateDataValue, LemmaType,
-    LiteralValue, Show, ShowData, SpecIdentity, SpecVersion, TimezoneValue, TypeSpecification,
-    ValueKind,
+use inquire::{validator::Validation, Confirm, DateSelect, MultiSelect, Select, Text};
+use lemma_cli::evaluation::{bind, Evaluation};
+use lemma_engine::{
+    parsing::{
+        DataValue, ParentType, ParsedValue, PrimitiveKind, TimezoneValue, TypeConstraintCommand,
+    },
+    Choice, Engine, InputKind, Plan, Spec, SpecName,
 };
 use rust_decimal::Decimal;
-use std::collections::{HashSet, VecDeque};
+use serde_json::{json, Value};
 use std::str::FromStr;
 
-pub(crate) fn repository_loaded(engine: &Engine, name: &str) -> bool {
-    engine
-        .specs()
-        .iter()
-        .any(|r| r.repository.as_deref() == Some(name))
+fn spec_picker_label(spec: &Spec) -> String {
+    let name = &spec.declaration.name;
+    let title = match &spec.repository {
+        Some(repo) => format!("{repo} {name}"),
+        None => name.clone(),
+    };
+    format!(
+        "{title} ({} data, {} rules)",
+        spec.declaration.data.len(),
+        spec.declaration.rules.len()
+    )
 }
 
-/// Repository qualifier, spec name, selected rules, prompted data (stdin/`name=value` already bound).
-pub type InteractiveResult = (
-    Option<String>,
-    String,
-    Option<Vec<String>>,
-    IndexMap<String, EvaluateDataValue>,
-);
+pub fn select_plan(engine: &Engine, args: &[String], effective: Option<&String>) -> Result<Plan> {
+    let date = match effective {
+        Some(raw) => lemma_engine::parsing::parser::selection_date(raw)?,
+        None => lemma_cli::openapi::now(),
+    };
+    let (repo, name) = match args {
+        [] => (None, None),
+        [arg] => {
+            let repo = engine.specs_in(arg).next().is_some();
+            let local = engine
+                .specs()
+                .any(|s| s.repository.is_none() && s.declaration.name.eq_ignore_ascii_case(arg));
+            if repo && local {
+                anyhow::bail!("'{arg}' resolves to both a repository and a specification. Please specify both [repo] [spec] to disambiguate.");
+            }
+            if repo {
+                (Some(arg.as_str()), None)
+            } else {
+                (None, Some(arg.as_str()))
+            }
+        }
+        [repo, spec] => (Some(repo.as_str()), Some(spec.as_str())),
+        _ => unreachable!("BUG: expected at most two positionals"),
+    };
+    let (repository, name) = if let Some(spec) = name {
+        (repo, spec)
+    } else {
+        let mut specs: Vec<_> = engine
+            .active_specs(&date)?
+            .filter(|s| repo.is_none() || s.repository.as_deref() == repo)
+            .collect();
+        if repo == Some(lemma_engine::STANDARD_REPO) {
+            specs.extend(engine.specs_in(lemma_engine::STANDARD_REPO));
+        }
+        let selected = match specs.as_slice() {
+            [] => anyhow::bail!("No specs found. Add .lemma files to get started."),
+            [only] => only,
+            _ => {
+                let labels = specs.iter().map(|s| spec_picker_label(s)).collect();
+                let index = Select::new("Select a spec:", labels).raw_prompt()?.index;
+                &specs[index]
+            }
+        };
+        (
+            selected.repository.as_deref(),
+            selected.declaration.name.as_str(),
+        )
+    };
+    let target: SpecName = match repository {
+        Some(repo) => (repo, name).into(),
+        None => name.into(),
+    };
+    Ok(engine.plan(target, &date.to_string())?)
+}
+
+pub fn select_rules(plan: &Plan) -> Result<Vec<String>> {
+    let names: Vec<_> = plan
+        .show()
+        .declaration
+        .rules
+        .iter()
+        .map(|rule| rule.name.clone())
+        .collect();
+    if names.is_empty() {
+        return Ok(names);
+    }
+    let indices = (0..names.len()).collect::<Vec<_>>();
+    Ok(MultiSelect::new("Select rules to evaluate:", names)
+        .with_default(&indices)
+        .prompt()?)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Step {
@@ -33,20 +103,455 @@ enum Step {
     Row(usize),
 }
 
-#[derive(Clone, Debug)]
-enum Slot {
-    Prompt {
-        lemma_type: Box<LemmaType>,
-        suggestion: Option<LiteralValue>,
-        location: Vec<Step>,
-    },
-    DeclaredRow {
-        name: String,
-        location: Vec<Step>,
-        identity: SpecIdentity,
-    },
+fn steps(key: &str) -> Vec<Step> {
+    let mut result = Vec::new();
+    let mut fields = Vec::new();
+    for piece in key.split('.') {
+        if let Ok(index) = piece.parse::<usize>() {
+            result.push(Step::Field(fields.join(".")));
+            fields.clear();
+            result.push(Step::Row(
+                index.checked_sub(1).expect("BUG: rows are one-based"),
+            ));
+        } else {
+            fields.push(piece);
+        }
+    }
+    if !fields.is_empty() {
+        result.push(Step::Field(fields.join(".")));
+    }
+    result
 }
 
+fn write_at(input: &mut Value, key: &str, value: Value) {
+    *slot(input, key) = value;
+}
+fn slot<'a>(input: &'a mut Value, key: &str) -> &'a mut Value {
+    let mut target = input;
+    for step in steps(key) {
+        target = match step {
+            Step::Field(name) => &mut target[name],
+            Step::Row(index) => target
+                .get_mut(index)
+                .expect("BUG: prompt row must already exist"),
+        };
+    }
+    target
+}
+
+fn supplied<'a>(input: &'a Value, path: &str) -> Option<&'a Value> {
+    let mut value = input;
+    for step in steps(path) {
+        value = match step {
+            Step::Field(name) => {
+                value
+                    .as_object()?
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(&name))?
+                    .1
+            }
+            Step::Row(index) => value.get(index)?,
+        };
+    }
+    Some(value)
+}
+
+fn row_schema<'a>(schema: &'a Value, property: &'a Value) -> Option<&'a Value> {
+    let target = property["items"]["$ref"].as_str()?.strip_prefix('#')?;
+    Some(
+        schema
+            .pointer(target)
+            .expect("BUG: unresolved planned row schema"),
+    )
+}
+
+fn list_prompts(
+    plan: &Plan,
+    schema: &Value,
+    object: &Value,
+    rules: &[String],
+    input: &Value,
+    prefix: &str,
+) -> Vec<String> {
+    object["properties"]
+        .as_object()
+        .expect("BUG: planned object")
+        .iter()
+        .filter_map(|(name, property)| {
+            row_schema(schema, property)?;
+            let key = format!("{prefix}{name}");
+            if supplied(input, &key).is_some() {
+                return None;
+            }
+            if prefix.is_empty()
+                && !plan.needed_by(name)?.into_iter().any(|rule| {
+                    rules.is_empty()
+                        || rules
+                            .iter()
+                            .any(|selected| selected.eq_ignore_ascii_case(rule))
+                })
+            {
+                return None;
+            }
+            Some(key)
+        })
+        .collect()
+}
+
+fn field_schema<'a>(schema: &'a Value, key: &str) -> Option<&'a Value> {
+    let mut value = schema;
+    for step in steps(key) {
+        value = match step {
+            Step::Field(name) => value["properties"].get(name)?,
+            Step::Row(_) => row_schema(schema, value)?,
+        }
+    }
+    Some(value)
+}
+
+fn declared_row_count(property: &Value) -> Option<usize> {
+    Some(property["default"].as_array()?.len()).filter(|&n| n > 0)
+}
+
+fn inherited_list(input: &Value, key: &str) -> Option<String> {
+    let mut name = String::new();
+    for step in steps(key) {
+        match step {
+            Step::Field(field) => {
+                if !name.is_empty() {
+                    name.push('.');
+                }
+                name.push_str(&field)
+            }
+            Step::Row(index) => {
+                if supplied(input, &name).is_none() {
+                    return Some(name);
+                }
+                name.push('.');
+                name.push_str(&(index + 1).to_string());
+            }
+        }
+    }
+    None
+}
+
+fn next_prompt(evaluation: &Evaluation<'_>, input: &Value) -> Option<String> {
+    let missing = evaluation.missing();
+    let name = missing.iter().find(|key| supplied(input, key).is_none());
+    assert!(
+        missing.is_empty() || name.is_some(),
+        "BUG: MissingData veto but no unbound key left to prompt"
+    );
+    name.cloned()
+}
+
+enum Task {
+    Fill,
+    Offer(String),
+    Add(String),
+    Again(String),
+}
+
+pub fn prompt_data(plan: &Plan, rules: &[String], input: &mut Value) -> Result<()> {
+    let schema = plan.input_schema();
+    let mut tasks = list_prompts(plan, &schema, &schema, rules, input, "")
+        .into_iter()
+        .rev()
+        .map(Task::Offer)
+        .collect::<Vec<_>>();
+    tasks.push(Task::Fill);
+    while let Some(task) = tasks.pop() {
+        match task {
+            Task::Fill => {
+                let evaluation = Evaluation::run(plan, bind(plan, input.clone(), &[])?, rules)?;
+                let Some(key) = next_prompt(&evaluation, input) else {
+                    continue;
+                };
+                if let Some(list) = inherited_list(input, &key) {
+                    if !Confirm::new(&format!(
+                        "The default items of {list} need {key}. Enter your own items instead?"
+                    ))
+                    .with_default(true)
+                    .prompt()?
+                    {
+                        anyhow::bail!("data '{key}' is a field of a default item of {list}");
+                    }
+                    write_at(input, &list, json!([]));
+                    tasks.push(Task::Add(list));
+                    continue;
+                }
+                let choices = evaluation.choices(&key);
+                loop {
+                    let value = prompt_value(plan, &schema, &key, choices.as_deref())?;
+                    let mut candidate = input.clone();
+                    write_at(&mut candidate, &key, value);
+                    match bind(plan, candidate.clone(), &[])
+                        .and_then(|data| Evaluation::run(plan, data, rules))
+                    {
+                        Ok(_) => {
+                            *input = candidate;
+                            break;
+                        }
+                        Err(error) => eprintln!("{error}"),
+                    }
+                }
+                tasks.push(Task::Fill);
+            }
+            Task::Offer(key) => {
+                if supplied(input, &key).is_some() {
+                    continue;
+                }
+                let label = step_label(&steps(&key));
+                let property = field_schema(&schema, &key).expect("BUG: missing list schema");
+                let choice = if let Some(n) = declared_row_count(property) {
+                    list_choice_from_index(
+                        Select::new(
+                            &format!("What should {label} contain?"),
+                            list_choice_labels(n).to_vec(),
+                        )
+                        .raw_prompt()?
+                        .index,
+                    )
+                } else if Confirm::new(&format!("Add an item to {label}?"))
+                    .with_default(steps(&key).len() == 1)
+                    .prompt()?
+                {
+                    ListChoice::Enter
+                } else {
+                    ListChoice::Keep
+                };
+                if choice != ListChoice::Keep {
+                    write_at(input, &key, json!([]));
+                    tasks.push(if choice == ListChoice::Enter {
+                        Task::Add(key)
+                    } else {
+                        Task::Fill
+                    });
+                }
+            }
+            Task::Add(key) => {
+                let rows = slot(input, &key).as_array_mut().expect("BUG: started list");
+                rows.push(json!({}));
+                let prefix = format!("{key}.{}.", rows.len());
+
+                let row = row_schema(
+                    &schema,
+                    field_schema(&schema, &key).expect("BUG: list schema"),
+                )
+                .expect("BUG: row schema");
+                tasks.push(Task::Again(key));
+                tasks.extend(
+                    list_prompts(plan, &schema, row, rules, input, &prefix)
+                        .into_iter()
+                        .rev()
+                        .map(Task::Offer),
+                );
+                tasks.push(Task::Fill);
+            }
+            Task::Again(key) => {
+                if Confirm::new(&format!(
+                    "Add another item to {}?",
+                    step_label(&steps(&key))
+                ))
+                .with_default(false)
+                .prompt()?
+                {
+                    tasks.push(Task::Add(key));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+fn constraints(plan: &Plan, key: &str, unit: Option<&str>) -> Result<NumericConstraints> {
+    let mut limits = NumericConstraints {
+        minimum: None,
+        maximum: None,
+        decimals: None,
+        help: plan.help(key).unwrap_or_default().into(),
+    };
+    for bound in plan.bounds(key).into_iter().flatten() {
+        let value = match &bound.value {
+            ParsedValue::Number(n) => Some(*n),
+            ParsedValue::NumberWithUnit(..) => plan
+                .constraint_magnitude(key, &bound.value, unit)
+                .map(|s| Decimal::from_str_exact(&s))
+                .transpose()?,
+            _ => None,
+        };
+        match bound.command {
+            TypeConstraintCommand::Minimum => limits.minimum = value,
+            TypeConstraintCommand::Maximum => limits.maximum = value,
+            TypeConstraintCommand::Decimals => {
+                limits.decimals = value.map(u8::try_from).transpose()?
+            }
+            _ => {}
+        }
+    }
+    Ok(limits)
+}
+
+fn input_label(plan: &Plan, key: &str, kind: PrimitiveKind) -> String {
+    let base = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .find(|field| field.reference.name == key)
+        .and_then(|field| match &field.value {
+            DataValue::Definition {
+                base: Some(ParentType::Custom { name }),
+                ..
+            } => Some(name.as_str()),
+            _ => None,
+        });
+    let label = step_label(&steps(key));
+    match base {
+        Some(name) => format!("{label} [{name}]"),
+        None => format!("{label} [{kind}]"),
+    }
+}
+
+fn prompt_value(
+    plan: &Plan,
+    schema: &Value,
+    key: &str,
+    choices: Option<&[Choice]>,
+) -> Result<Value> {
+    let InputKind::Scalar(kind) = plan.input_kind(key)? else {
+        anyhow::bail!("Expected a scalar input at {key}")
+    };
+    let label = input_label(plan, key, kind);
+    if let Some(options) = choices.filter(|choices| !choices.is_empty()) {
+        let names = options
+            .iter()
+            .map(|choice| match choice {
+                Choice::Boolean(b) => b.to_string(),
+                Choice::Literal(s) => s.clone(),
+            })
+            .collect();
+        let index = Select::new(&label, names).raw_prompt()?.index;
+        return Ok(serde_json::to_value(&options[index])?);
+    }
+    let suggested = plan.suggestion(key);
+    let default = suggested.map(ToString::to_string);
+    let help = plan.help(key).unwrap_or_default();
+    let text = match kind {
+        PrimitiveKind::Boolean => prompt_boolean_data(&label, key, suggested)?,
+        PrimitiveKind::Date => prompt_date_data(&label, key, suggested)?,
+        PrimitiveKind::Number => prompt_decimal_input(
+            &label,
+            default.as_deref(),
+            &constraints(plan, key, None)?,
+            "10",
+        )?,
+        PrimitiveKind::Text => {
+            let length = plan
+                .bounds(key)
+                .into_iter()
+                .flatten()
+                .find(|b| b.command == TypeConstraintCommand::Length)
+                .map(|b| b.value.to_string().parse::<usize>())
+                .transpose()?;
+            prompt_text_data_with_constraints(
+                &label,
+                suggested,
+                &TextConstraints {
+                    length,
+                    help: help.into(),
+                },
+            )?
+        }
+        PrimitiveKind::Time => prompt_simple_text(&label, default.as_deref(), help, "12:34:56")?,
+        PrimitiveKind::Measure | PrimitiveKind::Ratio => {
+            let units: Vec<String> = if let Some(names) = plan.units(key) {
+                names.into_iter().map(str::to_owned).collect()
+            } else if kind == PrimitiveKind::Ratio {
+                vec!["percent".into(), "permille".into()]
+            } else {
+                field_schema(schema, key)
+                    .and_then(|field| field["x-lemma-type"]["units"].as_array())
+                    .into_iter()
+                    .flatten()
+                    .map(|unit| {
+                        unit["name"]
+                            .as_str()
+                            .expect("BUG: planned unit name")
+                            .to_owned()
+                    })
+                    .collect()
+            };
+            if units.is_empty() {
+                return Ok(Value::String(prompt_simple_text(
+                    &label,
+                    default.as_deref(),
+                    help,
+                    "30 kilogram",
+                )?));
+            }
+            let default_unit_index = match suggested {
+                Some(ParsedValue::NumberWithUnit(_, unit)) => {
+                    units.iter().position(|u| u == unit).unwrap_or(0)
+                }
+                _ => 0,
+            };
+            let default_magnitude = suggested
+                .and_then(|v| plan.constraint_magnitude(key, v, Some(&units[default_unit_index])));
+            let per_unit_constraints = units
+                .iter()
+                .map(|unit| {
+                    let limits = constraints(plan, key, Some(unit))?;
+                    Ok(crate::unit_value_prompt::MagnitudeConstraints {
+                        minimum: limits.minimum,
+                        maximum: limits.maximum,
+                        decimals: limits.decimals,
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let answer = crate::unit_value_prompt::prompt_unit_value(
+                crate::unit_value_prompt::UnitValuePrompt {
+                    message: &label,
+                    help,
+                    units: &units,
+                    default_unit_index,
+                    default_magnitude: default_magnitude.as_deref(),
+                    per_unit_constraints: &per_unit_constraints,
+                },
+            )?;
+            match units[answer.unit_index].as_str() {
+                "percent" => format!("{}%", answer.magnitude),
+                "permille" => format!("{}%%", answer.magnitude),
+                unit => format!("{} {unit}", answer.magnitude),
+            }
+        }
+        PrimitiveKind::DateRange
+        | PrimitiveKind::NumberRange
+        | PrimitiveKind::TimeRange
+        | PrimitiveKind::MeasureRange
+        | PrimitiveKind::RatioRange => {
+            let sample = match kind {
+                PrimitiveKind::DateRange => "2024-01-01",
+                PrimitiveKind::TimeRange => "09:00",
+                PrimitiveKind::NumberRange => "0",
+                PrimitiveKind::MeasureRange => "30 kilogram",
+                PrimitiveKind::RatioRange => "10%",
+                _ => unreachable!("BUG: expected range"),
+            };
+            let (left, right) = match suggested {
+                Some(ParsedValue::Range(left, right)) => {
+                    (Some(left.to_string()), Some(right.to_string()))
+                }
+                _ => (None, None),
+            };
+            let start =
+                prompt_simple_text(&format!("{label} › start"), left.as_deref(), help, sample)?;
+            let end =
+                prompt_simple_text(&format!("{label} › end"), right.as_deref(), help, sample)?;
+            format!("{}...{}", start.trim(), end.trim())
+        }
+    };
+    Ok(Value::String(text))
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ListChoice {
     Keep,
@@ -90,380 +595,6 @@ fn list_choice_from_index(index: usize) -> ListChoice {
     }
 }
 
-fn declared_row_count(declared: &Option<lemma::RuleResultValue>) -> Option<usize> {
-    let rows = declared.as_ref()?.list.as_ref()?;
-    if rows.is_empty() {
-        panic!("BUG: Show declared list value with empty list");
-    }
-    Some(rows.len())
-}
-
-struct PromptSession<'a> {
-    engine: &'a Engine,
-    repo: Option<&'a str>,
-    spec_name: &'a str,
-    rules_for_request: Option<&'a [String]>,
-    provided_data: &'a IndexMap<String, EvaluateDataValue>,
-    now: &'a DateTimeValue,
-    collected: &'a mut IndexMap<String, EvaluateDataValue>,
-    slots: &'a mut IndexMap<String, Slot>,
-    header_printed: &'a mut bool,
-    decided: &'a mut HashSet<String>,
-}
-
-#[derive(Clone, Debug)]
-struct ListPrompt {
-    name: String,
-    location: Vec<Step>,
-    identity: SpecIdentity,
-    declared: Option<lemma::RuleResultValue>,
-}
-
-fn instance_list_identity(lemma_type: &LemmaType) -> Option<&SpecIdentity> {
-    match &lemma_type.specifications {
-        TypeSpecification::List { element, .. } => match &element.specifications {
-            TypeSpecification::Spec { spec } => Some(spec),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-fn needed_by_selected(needed: &[String], selected: &Option<Vec<String>>) -> bool {
-    if needed.is_empty() {
-        return false;
-    }
-    match selected {
-        None => true,
-        Some(rules) if rules.is_empty() => true,
-        Some(rules) => needed.iter().any(|name| rules.iter().any(|r| r == name)),
-    }
-}
-
-fn list_prompts_from_show(
-    show: &Show,
-    selected_rules: &Option<Vec<String>>,
-    provided_data: &IndexMap<String, EvaluateDataValue>,
-    location_prefix: Vec<Step>,
-    name_prefix: Option<&str>,
-) -> Vec<ListPrompt> {
-    let mut lists = Vec::new();
-    for (name, entry) in &show.data {
-        let Some(identity) = instance_list_identity(&entry.lemma_type) else {
-            continue;
-        };
-        if provided_data.contains_key(name) && name_prefix.is_none() {
-            continue;
-        }
-        if !needed_by_selected(&entry.needed_by_rules, selected_rules) {
-            continue;
-        }
-        let list_name = match name_prefix {
-            None => name.clone(),
-            Some(prefix) => format!("{prefix}.{name}"),
-        };
-        let mut location = location_prefix.clone();
-        location.push(Step::Field(name.clone()));
-        lists.push(ListPrompt {
-            name: list_name,
-            location,
-            identity: identity.clone(),
-            declared: entry.value.clone(),
-        });
-    }
-    lists
-}
-
-fn slot_from_show_data(entry: &ShowData, location: Vec<Step>) -> Slot {
-    let suggestion = entry
-        .suggestion
-        .as_ref()
-        .map(|v| v.to_literal(&entry.lemma_type));
-    Slot::Prompt {
-        lemma_type: Box::new(entry.lemma_type.clone()),
-        suggestion,
-        location,
-    }
-}
-
-fn register_show_slots(
-    slots: &mut IndexMap<String, Slot>,
-    show: &Show,
-    location_prefix: Vec<Step>,
-    key_prefix: Option<&str>,
-) {
-    // Row template specs often have no rules: fields live in Types, not Data.
-    for (name, lemma_type) in &show.types {
-        if instance_list_identity(lemma_type).is_some() {
-            continue;
-        }
-        let key = match key_prefix {
-            None => name.clone(),
-            Some(prefix) => format!("{prefix}.{name}"),
-        };
-        let mut location = location_prefix.clone();
-        location.push(Step::Field(name.clone()));
-        slots.insert(
-            key,
-            Slot::Prompt {
-                lemma_type: Box::new(lemma_type.clone()),
-                suggestion: None,
-                location,
-            },
-        );
-    }
-    for (name, entry) in &show.data {
-        if instance_list_identity(&entry.lemma_type).is_some() {
-            continue;
-        }
-        let key = match key_prefix {
-            None => name.clone(),
-            Some(prefix) => format!("{prefix}.{name}"),
-        };
-        let mut location = location_prefix.clone();
-        location.push(Step::Field(name.clone()));
-        slots.insert(key, slot_from_show_data(entry, location));
-    }
-}
-
-enum DeclaredRowWork<'a> {
-    Slot {
-        key: String,
-        slot: Slot,
-    },
-    Nested {
-        list_key: String,
-        list_location: Vec<Step>,
-        identity: SpecIdentity,
-        rows: &'a [lemma::RuleResultValue],
-    },
-}
-
-fn declared_row_work<'a>(
-    engine: &Engine,
-    list_key: &str,
-    list_location: &[Step],
-    identity: &SpecIdentity,
-    rows: &'a [lemma::RuleResultValue],
-) -> Vec<DeclaredRowWork<'a>> {
-    let row_show = engine.show_spec(identity);
-    let mut work = Vec::new();
-    for (index, row) in rows.iter().enumerate() {
-        let number = index + 1;
-        // Row template specs often have no rules: fields live in Types, not Data.
-        for (field, lemma_type) in &row_show.types {
-            let field_key = row_field_input_key(list_key, number, field);
-            if let Some(nested_id) = instance_list_identity(lemma_type) {
-                if let Some(nested_rows) = row
-                    .fields
-                    .as_ref()
-                    .and_then(|fields| fields.get(field))
-                    .and_then(|value| value.list.as_deref())
-                {
-                    let mut nested_location = list_location.to_vec();
-                    nested_location.push(Step::Row(index));
-                    nested_location.push(Step::Field(field.clone()));
-                    work.push(DeclaredRowWork::Nested {
-                        list_key: field_key,
-                        list_location: nested_location,
-                        identity: nested_id.clone(),
-                        rows: nested_rows,
-                    });
-                }
-                continue;
-            }
-            work.push(DeclaredRowWork::Slot {
-                key: field_key,
-                slot: Slot::DeclaredRow {
-                    name: list_key.to_string(),
-                    location: list_location.to_vec(),
-                    identity: identity.clone(),
-                },
-            });
-        }
-    }
-    work
-}
-
-fn register_declared_row_slots(
-    slots: &mut IndexMap<String, Slot>,
-    engine: &Engine,
-    list_key: &str,
-    list_location: &[Step],
-    identity: &SpecIdentity,
-    rows: &[lemma::RuleResultValue],
-) {
-    let mut pending = vec![DeclaredRowWork::Nested {
-        list_key: list_key.to_string(),
-        list_location: list_location.to_vec(),
-        identity: identity.clone(),
-        rows,
-    }];
-    while let Some(work) = pending.pop() {
-        match work {
-            DeclaredRowWork::Slot { key, slot } => {
-                slots.insert(key, slot);
-            }
-            DeclaredRowWork::Nested {
-                list_key,
-                list_location,
-                identity,
-                rows,
-            } => {
-                let mut items =
-                    declared_row_work(engine, &list_key, &list_location, &identity, rows);
-                items.reverse();
-                pending.extend(items);
-            }
-        }
-    }
-}
-
-fn write_into(node: &mut EvaluateDataValue, location: &[Step], value: EvaluateDataValue) {
-    let mut current = node;
-    let mut rest = location;
-    loop {
-        match rest {
-            [] => panic!("BUG: write_into with empty location"),
-            [Step::Field(name)] => {
-                let EvaluateDataValue::Map(map) = current else {
-                    panic!("BUG: expected object for field '{name}'");
-                };
-                map.insert(name.clone(), value);
-                return;
-            }
-            [Step::Row(index)] => {
-                let EvaluateDataValue::List(rows) = current else {
-                    panic!("BUG: expected list for row {index}");
-                };
-                if *index >= rows.len() {
-                    panic!("BUG: row {index} missing from list of {}", rows.len());
-                }
-                rows[*index] = value;
-                return;
-            }
-            [Step::Field(name), tail @ ..] => {
-                let EvaluateDataValue::Map(map) = current else {
-                    panic!("BUG: expected object for field '{name}'");
-                };
-                current = map
-                    .entry(name.clone())
-                    .or_insert_with(|| match tail.first() {
-                        Some(Step::Row(_)) => EvaluateDataValue::List(Vec::new()),
-                        Some(Step::Field(_)) => EvaluateDataValue::Map(IndexMap::new()),
-                        None => unreachable!("BUG: rest after Field is non-empty"),
-                    });
-                rest = tail;
-            }
-            [Step::Row(index), tail @ ..] => {
-                let EvaluateDataValue::List(rows) = current else {
-                    panic!("BUG: expected list for row {index}");
-                };
-                while rows.len() <= *index {
-                    rows.push(EvaluateDataValue::Map(IndexMap::new()));
-                }
-                current = &mut rows[*index];
-                rest = tail;
-            }
-        }
-    }
-}
-
-fn write_at(
-    root: &mut IndexMap<String, EvaluateDataValue>,
-    location: &[Step],
-    value: EvaluateDataValue,
-) {
-    match location {
-        [Step::Field(name)] => {
-            root.insert(name.clone(), value);
-        }
-        [Step::Field(name), rest @ ..] => {
-            let entry = root
-                .entry(name.clone())
-                .or_insert_with(|| match rest.first() {
-                    Some(Step::Row(_)) => EvaluateDataValue::List(Vec::new()),
-                    Some(Step::Field(_)) => EvaluateDataValue::Map(IndexMap::new()),
-                    None => unreachable!("BUG: rest after Field is non-empty"),
-                });
-            write_into(entry, rest, value);
-        }
-        _ => panic!("BUG: run-data tree root must start at a field"),
-    }
-}
-
-fn list_at<'a>(
-    root: &'a mut IndexMap<String, EvaluateDataValue>,
-    location: &[Step],
-) -> &'a mut Vec<EvaluateDataValue> {
-    fn walk<'a>(
-        node: &'a mut EvaluateDataValue,
-        location: &[Step],
-    ) -> &'a mut Vec<EvaluateDataValue> {
-        let mut current = node;
-        let mut rest = location;
-        loop {
-            match rest {
-                [] => match current {
-                    EvaluateDataValue::List(rows) => return rows,
-                    _ => panic!("BUG: expected list at location end"),
-                },
-                [Step::Field(name), tail @ ..] => {
-                    let EvaluateDataValue::Map(map) = current else {
-                        panic!("BUG: expected object for field '{name}'");
-                    };
-                    let entry = map
-                        .entry(name.clone())
-                        .or_insert_with(|| EvaluateDataValue::Map(IndexMap::new()));
-                    if tail.is_empty() && !matches!(entry, EvaluateDataValue::List(_)) {
-                        *entry = EvaluateDataValue::List(Vec::new());
-                    }
-                    current = entry;
-                    rest = tail;
-                }
-                [Step::Row(index), tail @ ..] => {
-                    let EvaluateDataValue::List(rows) = current else {
-                        panic!("BUG: expected list for row {index}");
-                    };
-                    while rows.len() <= *index {
-                        rows.push(EvaluateDataValue::Map(IndexMap::new()));
-                    }
-                    current = &mut rows[*index];
-                    rest = tail;
-                }
-            }
-        }
-    }
-    match location {
-        [Step::Field(name)] => {
-            let entry = root
-                .entry(name.clone())
-                .or_insert_with(|| EvaluateDataValue::List(Vec::new()));
-            match entry {
-                EvaluateDataValue::List(rows) => rows,
-                _ => panic!("BUG: expected list for '{name}'"),
-            }
-        }
-        [Step::Field(name), rest @ ..] => {
-            let entry = root.entry(name.clone()).or_insert_with(|| {
-                if matches!(rest.first(), Some(Step::Row(_))) {
-                    EvaluateDataValue::List(Vec::new())
-                } else {
-                    EvaluateDataValue::Map(IndexMap::new())
-                }
-            });
-            walk(entry, rest)
-        }
-        _ => panic!("BUG: list location must start at a field"),
-    }
-}
-
-fn append_empty_row(root: &mut IndexMap<String, EvaluateDataValue>, location: &[Step]) -> usize {
-    let rows = list_at(root, location);
-    rows.push(EvaluateDataValue::Map(IndexMap::new()));
-    rows.len()
-}
-
 #[derive(Clone, Debug)]
 struct TextConstraints {
     length: Option<usize>,
@@ -478,748 +609,10 @@ struct NumericConstraints {
     help: String,
 }
 
-fn load_static_show(
-    engine: &Engine,
-    repo: Option<&str>,
-    name: &str,
-    now: &DateTimeValue,
-) -> Result<lemma::Show> {
-    engine
-        .show(repo, name, Some(now))
-        .map_err(|e| anyhow::anyhow!("{}", e))
-}
-
-pub fn evaluate_interactive(
-    engine: &Engine,
-    spec_name: Option<String>,
-    rule_names: Option<Vec<String>>,
-    provided_data: &IndexMap<String, EvaluateDataValue>,
-    now: &DateTimeValue,
-    cli_repository_qualifier: Option<&str>,
-) -> Result<InteractiveResult> {
-    let (repository_qualifier, specification_name) = match spec_name {
-        Some(name) => {
-            load_static_show(engine, cli_repository_qualifier, &name, now)?;
-            (cli_repository_qualifier.map(String::from), name)
-        }
-        None => select_spec(engine, now, cli_repository_qualifier)?,
-    };
-
-    let rules = match rule_names {
-        Some(names) => Some(names),
-        None => select_rules(
-            engine,
-            repository_qualifier.as_deref(),
-            &specification_name,
-            now,
-        )?,
-    };
-
-    let data = prompt_data(
-        engine,
-        repository_qualifier.as_deref(),
-        &specification_name,
-        &rules,
-        provided_data,
-        now,
-    )?;
-
-    Ok((repository_qualifier, specification_name, rules, data))
-}
-
-fn is_active_at(version: &SpecVersion, now: &DateTimeValue) -> bool {
-    let after_start = match &version.effective_from {
-        None => true,
-        Some(from) => now >= from,
-    };
-    let before_end = match &version.effective_to {
-        None => true,
-        Some(to) => now < to,
-    };
-    after_start && before_end
-}
-
-fn select_spec(
-    engine: &Engine,
-    now: &DateTimeValue,
-    cli_repository_qualifier: Option<&str>,
-) -> Result<(Option<String>, String)> {
-    let mut items: Vec<(Option<String>, SpecVersion)> = engine
-        .specs()
-        .into_iter()
-        .flat_map(|repo| {
-            let repo_name = repo.repository.clone();
-            repo.specs
-                .into_iter()
-                .filter(|version| is_active_at(version, now))
-                .map(move |version| (repo_name.clone(), version))
-        })
-        .collect();
-
-    if let Some(q) = cli_repository_qualifier {
-        if !repository_loaded(engine, q) {
-            anyhow::bail!("Repository '{q}' not loaded");
-        }
-        items.retain(|(repo_name, _)| repo_name.as_deref() == Some(q));
-    }
-
-    if items.is_empty() {
-        anyhow::bail!("No specs found. Add .lemma files to get started.");
-    }
-
-    let display_options: Vec<String> = items
-        .iter()
-        .map(|(repo_name, version)| {
-            spec_picker_label(engine, repo_name.as_deref(), &version.name, now)
-        })
-        .collect::<Result<Vec<_>>>()?;
-
-    let selected = Select::new("Select a spec:", display_options.clone())
-        .with_help_message("Use arrow keys to navigate, Enter to select")
-        .prompt()
-        .context("Failed to get spec selection")?;
-
-    let spec_index = display_options
-        .iter()
-        .position(|d| d == &selected)
-        .context("Failed to find selected spec index")?;
-
-    let (repo_name, version) = items
-        .into_iter()
-        .nth(spec_index)
-        .context("Failed to match selected spec")?;
-
-    Ok((repo_name, version.name))
-}
-
-fn spec_picker_label(
-    engine: &Engine,
-    repository: Option<&str>,
-    spec_name: &str,
-    now: &DateTimeValue,
-) -> Result<String> {
-    let show = load_static_show(engine, repository, spec_name, now)?;
-    let target = match repository {
-        None => spec_name.to_string(),
-        Some(repo) => format!("{repo} {spec_name}"),
-    };
-    Ok(format!(
-        "{} — {} data, {} rules",
-        target,
-        show.types.len(),
-        show.rules.len()
-    ))
-}
-
-fn select_rules(
-    engine: &Engine,
-    repo: Option<&str>,
-    spec_name: &str,
-    now: &DateTimeValue,
-) -> Result<Option<Vec<String>>> {
-    let show = load_static_show(engine, repo, spec_name, now)?;
-    let rule_names: Vec<String> = show.rules.keys().cloned().collect();
-
-    if rule_names.is_empty() {
-        return Ok(None);
-    }
-
-    let selected = MultiSelect::new("Select rules to evaluate:", rule_names.clone())
-        .with_default(&(0..rule_names.len()).collect::<Vec<_>>())
-        .prompt()
-        .context("Failed to get rule selection")?;
-
-    if selected.is_empty() || selected.len() == rule_names.len() {
-        Ok(None)
-    } else {
-        Ok(Some(selected))
-    }
-}
-
-fn trial_evaluate_data(
-    provided_data: &IndexMap<String, EvaluateDataValue>,
-    collected: &IndexMap<String, EvaluateDataValue>,
-) -> IndexMap<String, EvaluateDataValue> {
-    let mut trial = provided_data.clone();
-    trial.extend(collected.clone());
-    trial
-}
-
-fn prompt_data(
-    engine: &Engine,
-    repo: Option<&str>,
-    spec_name: &str,
-    rule_names: &Option<Vec<String>>,
-    provided_data: &IndexMap<String, EvaluateDataValue>,
-    now: &DateTimeValue,
-) -> Result<IndexMap<String, EvaluateDataValue>> {
-    let mut collected: IndexMap<String, EvaluateDataValue> = IndexMap::new();
-    let mut slots: IndexMap<String, Slot> = IndexMap::new();
-    let mut header_printed = false;
-    let rules_for_request = rule_names.as_deref().filter(|rules| !rules.is_empty());
-    let show = load_static_show(engine, repo, spec_name, now)?;
-    register_show_slots(&mut slots, &show, Vec::new(), None);
-    let lists = list_prompts_from_show(&show, rule_names, provided_data, Vec::new(), None);
-    let mut decided: HashSet<String> = HashSet::new();
-    for list in &lists {
-        if let Some(rows) = list
-            .declared
-            .as_ref()
-            .and_then(|value| value.list.as_deref())
-        {
-            register_declared_row_slots(
-                &mut slots,
-                engine,
-                &list.name,
-                &list.location,
-                &list.identity,
-                rows,
-            );
-        }
-    }
-
-    let mut session = PromptSession {
-        engine,
-        repo,
-        spec_name,
-        rules_for_request,
-        provided_data,
-        now,
-        collected: &mut collected,
-        slots: &mut slots,
-        header_printed: &mut header_printed,
-        decided: &mut decided,
-    };
-    run_prompt_tasks(
-        &mut session,
-        vec![Task::TopLevelLists(lists.into_iter()), Task::FillMissing],
-    )?;
-
-    Ok(collected)
-}
-
-enum Task {
-    FillMissing,
-    PromptList(Box<ListPrompt>),
-    TopLevelLists(std::vec::IntoIter<ListPrompt>),
-    EnterItems(Box<EnterItems>),
-}
-
-enum EnterPhase {
-    NewRow,
-    NextNested,
-    AskAnother,
-}
-
-struct EnterItems {
-    list: ListPrompt,
-    label: String,
-    row_show: Show,
-    pending_nested: VecDeque<ListPrompt>,
-    phase: EnterPhase,
-}
-
-fn run_prompt_tasks(session: &mut PromptSession<'_>, mut tasks: Vec<Task>) -> Result<()> {
-    while let Some(task) = tasks.pop() {
-        match task {
-            Task::FillMissing => fill_missing_step(session, &mut tasks)?,
-            Task::PromptList(list) => prompt_list_step(session, *list, &mut tasks)?,
-            Task::TopLevelLists(lists) => top_level_lists_step(session, lists, &mut tasks),
-            Task::EnterItems(state) => enter_items_step(session, *state, &mut tasks)?,
-        }
-    }
-    Ok(())
-}
-
-fn show_option(value: &EvaluateDataValue) -> String {
-    match value {
-        EvaluateDataValue::Literal(text) => text.clone(),
-        EvaluateDataValue::Boolean(bit) => bit.to_string(),
-        EvaluateDataValue::Map(fields) => fields
-            .iter()
-            .map(|(name, field)| format!("{name}: {}", show_option_leaf(field)))
-            .collect::<Vec<_>>()
-            .join(", "),
-        EvaluateDataValue::List(items) => items
-            .iter()
-            .map(show_option_leaf)
-            .collect::<Vec<_>>()
-            .join(", "),
-    }
-}
-
-fn show_option_leaf(value: &EvaluateDataValue) -> String {
-    match value {
-        EvaluateDataValue::Literal(text) => text.clone(),
-        EvaluateDataValue::Boolean(bit) => bit.to_string(),
-        EvaluateDataValue::Map(_) | EvaluateDataValue::List(_) => String::new(),
-    }
-}
-
-fn fill_missing_step(session: &mut PromptSession<'_>, tasks: &mut Vec<Task>) -> Result<()> {
-    let response = session
-        .engine
-        .evaluate(
-            session.repo,
-            session.spec_name,
-            Some(session.now),
-            trial_evaluate_data(session.provided_data, session.collected),
-            session.rules_for_request,
-            false,
-        )
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
-
-    let next_name = next_prompt_name_from_results(
-        response.results.values(),
-        session.provided_data,
-        session.collected,
-    );
-
-    let name = match next_name {
-        Some(name) => name,
-        None => return Ok(()),
-    };
-    let options = response
-        .results
-        .values()
-        .find(|result| result.missing_data().iter().any(|key| key == &name))
-        .and_then(|result| result.missing_data_options().get(&name))
-        .cloned();
-
-    let options = options.or_else(|| match session.slots.get(&name)? {
-        Slot::Prompt { lemma_type, .. } => {
-            let static_opts = lemma_type.static_options();
-            if static_opts.is_empty() {
-                None
-            } else {
-                Some(
-                    static_opts
-                        .into_iter()
-                        .map(EvaluateDataValue::Literal)
-                        .collect(),
-                )
-            }
-        }
-        Slot::DeclaredRow { .. } => None,
-    });
-
-    tasks.push(Task::FillMissing);
-
-    if let Some(options) = options {
-        if options.is_empty() {
-            anyhow::bail!("data '{name}' has no valid option");
-        }
-        let (lemma_type, location) = match session.slots.get(&name) {
-            Some(Slot::Prompt {
-                lemma_type,
-                location,
-                ..
-            }) => (lemma_type.clone(), location.clone()),
-            _ => panic!("BUG: MissingData key '{name}' has no interactive slot"),
-        };
-        let chosen = if options.len() == 1 {
-            options.into_iter().next().expect("BUG: one option")
-        } else {
-            let shown: Vec<String> = options.iter().map(show_option).collect();
-            let display = lemma_type.label_for_data_input(&step_label(&location));
-            let selected = Select::new(&display, shown)
-                .raw_prompt()
-                .context(format!("Failed to get option for {name}"))?;
-            options
-                .into_iter()
-                .nth(selected.index)
-                .expect("BUG: selected option index is one of the options")
-        };
-        write_at(session.collected, &location, chosen);
-        if let Err(error) = session.engine.evaluate(
-            session.repo,
-            session.spec_name,
-            Some(session.now),
-            trial_evaluate_data(session.provided_data, session.collected),
-            session.rules_for_request,
-            false,
-        ) {
-            anyhow::bail!("{error}");
-        }
-        return Ok(());
-    }
-
-    match session.slots.get(&name).cloned() {
-        Some(Slot::Prompt {
-            lemma_type,
-            suggestion,
-            location,
-        }) => {
-            if !*session.header_printed {
-                println!("\nEnter values for data (press Enter to accept suggestion):");
-                *session.header_printed = true;
-            }
-            let display = step_label(&location);
-            loop {
-                let input_value =
-                    prompt_value_for_type(&display, lemma_type.as_ref(), suggestion.as_ref())?;
-                write_at(
-                    session.collected,
-                    &location,
-                    EvaluateDataValue::Literal(input_value.clone()),
-                );
-                match session.engine.evaluate(
-                    session.repo,
-                    session.spec_name,
-                    Some(session.now),
-                    trial_evaluate_data(session.provided_data, session.collected),
-                    session.rules_for_request,
-                    false,
-                ) {
-                    Ok(_) => break,
-                    Err(e) => {
-                        eprintln!("  {}\n", e);
-                    }
-                }
-            }
-        }
-        Some(Slot::DeclaredRow {
-            name: list_name,
-            location,
-            identity,
-        }) => {
-            let label = step_label(&location);
-            let field = name
-                .rsplit('.')
-                .next()
-                .expect("BUG: str::rsplit yields at least one item");
-            let replace = Confirm::new(&format!(
-                "The default items of {label} have no {field}. Enter your own items instead?"
-            ))
-            .with_default(true)
-            .prompt()
-            .context("Failed to confirm entering items")?;
-            if !replace {
-                anyhow::bail!("data '{name}' is a field of a default item of {}", label);
-            }
-            let list = ListPrompt {
-                name: list_name,
-                location,
-                identity,
-                declared: None,
-            };
-            tasks.push(Task::EnterItems(Box::new(begin_enter_items(session, list))));
-        }
-        None => {
-            panic!("BUG: MissingData key '{name}' has no interactive slot");
-        }
-    }
-    Ok(())
-}
-
-fn top_level_lists_step(
-    session: &mut PromptSession<'_>,
-    mut lists: std::vec::IntoIter<ListPrompt>,
-    tasks: &mut Vec<Task>,
-) {
-    let next = lists
-        .by_ref()
-        .find(|list| !session.decided.contains(&list.name));
-    if let Some(list) = next {
-        tasks.push(Task::TopLevelLists(lists));
-        tasks.push(Task::FillMissing);
-        tasks.push(Task::PromptList(Box::new(list)));
-    }
-}
-
-fn prompt_list_step(
-    session: &mut PromptSession<'_>,
-    list: ListPrompt,
-    tasks: &mut Vec<Task>,
-) -> Result<()> {
-    session.decided.insert(list.name.clone());
-    let label = step_label(&list.location);
-    if let Some(count) = declared_row_count(&list.declared) {
-        let labels = list_choice_labels(count);
-        let options = labels.to_vec();
-        let selected = Select::new(&format!("What should {label} contain?"), options.clone())
-            .prompt()
-            .context("Failed to get list choice")?;
-        let index = options
-            .iter()
-            .position(|option| option == &selected)
-            .expect("BUG: selected list choice missing from options");
-        match list_choice_from_index(index) {
-            ListChoice::Keep => {
-                let rows = list
-                    .declared
-                    .as_ref()
-                    .and_then(|value| value.list.as_deref())
-                    .expect("BUG: declared_row_count saw rows");
-                register_declared_row_slots(
-                    session.slots,
-                    session.engine,
-                    &list.name,
-                    &list.location,
-                    &list.identity,
-                    rows,
-                );
-            }
-            ListChoice::Clear => {
-                write_at(
-                    session.collected,
-                    &list.location,
-                    EvaluateDataValue::List(Vec::new()),
-                );
-            }
-            ListChoice::Enter => {
-                tasks.push(Task::EnterItems(Box::new(begin_enter_items(session, list))))
-            }
-        }
-        return Ok(());
-    }
-
-    let add = Confirm::new(&format!("Add an item to {label}?"))
-        .with_default(list.location.len() == 1)
-        .prompt()
-        .context("Failed to confirm adding an item")?;
-    if add {
-        tasks.push(Task::EnterItems(Box::new(begin_enter_items(session, list))));
-    }
-    Ok(())
-}
-
-fn clear_declared_row_slots(slots: &mut IndexMap<String, Slot>, list_name: &str) {
-    let nested_prefix = format!("{list_name}.");
-    slots.retain(|_, slot| match slot {
-        Slot::DeclaredRow { name, .. } => name != list_name && !name.starts_with(&nested_prefix),
-        Slot::Prompt { .. } => true,
-    });
-}
-
-fn begin_enter_items(session: &mut PromptSession<'_>, list: ListPrompt) -> EnterItems {
-    clear_declared_row_slots(session.slots, &list.name);
-    write_at(
-        session.collected,
-        &list.location,
-        EvaluateDataValue::List(Vec::new()),
-    );
-    let row_show = session.engine.show_spec(&list.identity);
-    let label = step_label(&list.location);
-    EnterItems {
-        list,
-        label,
-        row_show,
-        pending_nested: VecDeque::new(),
-        phase: EnterPhase::NewRow,
-    }
-}
-
-fn enter_items_step(
-    session: &mut PromptSession<'_>,
-    mut state: EnterItems,
-    tasks: &mut Vec<Task>,
-) -> Result<()> {
-    match state.phase {
-        EnterPhase::NewRow => {
-            let next_number = match collected_list_len(session.collected, &state.list.location) {
-                Some(len) => len + 1,
-                None => 1,
-            };
-            println!("\nItem {next_number} of {}:", state.label);
-            let number = append_empty_row(session.collected, &state.list.location);
-            let mut row_location = state.list.location.clone();
-            row_location.push(Step::Row(number - 1));
-            let row_origin = numbered_row_origin(&state.list.name, number);
-            register_show_slots(
-                session.slots,
-                &state.row_show,
-                row_location.clone(),
-                Some(&row_origin),
-            );
-            state.pending_nested = list_prompts_from_show(
-                &state.row_show,
-                &None,
-                &IndexMap::new(),
-                row_location,
-                Some(&row_origin),
-            )
-            .into();
-            state.phase = EnterPhase::NextNested;
-            tasks.push(Task::EnterItems(Box::new(state)));
-            tasks.push(Task::FillMissing);
-        }
-        EnterPhase::NextNested => match state.pending_nested.pop_front() {
-            Some(nested_list) => {
-                tasks.push(Task::EnterItems(Box::new(state)));
-                tasks.push(Task::FillMissing);
-                tasks.push(Task::PromptList(Box::new(nested_list)));
-            }
-            None => {
-                state.phase = EnterPhase::AskAnother;
-                tasks.push(Task::EnterItems(Box::new(state)));
-            }
-        },
-        EnterPhase::AskAnother => {
-            let add = Confirm::new(&format!("Add another item to {}?", state.label))
-                .with_default(false)
-                .prompt()
-                .context("Failed to confirm adding another item")?;
-            if add {
-                state.phase = EnterPhase::NewRow;
-                tasks.push(Task::EnterItems(Box::new(state)));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn collected_list_len(
-    collected: &IndexMap<String, EvaluateDataValue>,
-    location: &[Step],
-) -> Option<usize> {
-    fn walk(node: &EvaluateDataValue, location: &[Step]) -> Option<usize> {
-        let mut current = node;
-        for step in location {
-            current = match (step, current) {
-                (Step::Field(name), EvaluateDataValue::Map(map)) => map.get(name)?,
-                (Step::Row(index), EvaluateDataValue::List(rows)) => rows.get(*index)?,
-                _ => return None,
-            };
-        }
-        match current {
-            EvaluateDataValue::List(rows) => Some(rows.len()),
-            _ => None,
-        }
-    }
-    match location {
-        [Step::Field(name)] => match collected.get(name) {
-            Some(EvaluateDataValue::List(rows)) => Some(rows.len()),
-            _ => None,
-        },
-        [Step::Field(name), rest @ ..] => walk(collected.get(name)?, rest),
-        _ => None,
-    }
-}
-
-fn next_prompt_name_from_results<'a>(
-    results: impl IntoIterator<Item = &'a lemma::RuleResult>,
-    provided_data: &IndexMap<String, EvaluateDataValue>,
-    collected: &IndexMap<String, EvaluateDataValue>,
-) -> Option<String> {
-    let mut next = None;
-    let mut any_missing_data = false;
-    for result in results {
-        if !result.is_missing_data() {
-            continue;
-        }
-        any_missing_data = true;
-        if let Some(name) = result
-            .missing_data()
-            .iter()
-            .find(|name| !provided_data.contains_key(*name) && !collected.contains_key(*name))
-        {
-            if next.is_none() {
-                next = Some(name.clone());
-            }
-        }
-    }
-    if any_missing_data && next.is_none() {
-        panic!("BUG: MissingData veto but no unbound key left to prompt");
-    }
-    next
-}
-
-fn prompt_value_for_type(
-    data_name: &str,
-    lemma_type: &LemmaType,
-    suggestion: Option<&LiteralValue>,
-) -> Result<String> {
-    let input_label = lemma_type.label_for_data_input(data_name);
-
-    match &lemma_type.specifications {
-        TypeSpecification::Boolean { .. } => {
-            prompt_boolean_data(&input_label, data_name, suggestion)
-        }
-        TypeSpecification::Text { length, help } => {
-            let constraints = TextConstraints {
-                length: *length,
-                help: help.clone(),
-            };
-            prompt_text_data_with_constraints(
-                &input_label,
-                lemma_type,
-                suggestion,
-                &constraints,
-            )
-        }
-        TypeSpecification::Measure { units, help, .. } => {
-            let constraints = NumericConstraints {
-                minimum: None,
-                maximum: None,
-                decimals: None,
-                help: help.clone(),
-            };
-            prompt_measure_data(data_name, suggestion, lemma_type, units, &constraints)
-        }
-        TypeSpecification::Number {
-            minimum,
-            maximum,
-            decimals,
-            help,
-            ..
-        } => {
-            let number_spec = TypeSpecification::Number {
-                minimum: minimum.clone(),
-                maximum: maximum.clone(),
-                decimals: *decimals,
-                help: help.clone(),
-            };
-            let constraints = NumericConstraints {
-                minimum: number_spec.minimum_decimal(),
-                maximum: number_spec.maximum_decimal(),
-                decimals: *decimals,
-                help: help.clone(),
-            };
-            prompt_number_data(&input_label, suggestion, &constraints)
-        }
-        TypeSpecification::Ratio { units, help, .. } => {
-            let constraints = NumericConstraints {
-                minimum: None,
-                maximum: None,
-                decimals: None,
-                help: help.clone(),
-            };
-            prompt_ratio_data(data_name, suggestion, lemma_type, units, &constraints)
-        }
-        TypeSpecification::Date { .. } => prompt_date_data(&input_label, data_name, suggestion),
-        TypeSpecification::Time { help, .. } => {
-            let def = suggestion
-                .filter(|l| matches!(l.value, ValueKind::Time(_)))
-                .map(|l| l.to_string());
-            prompt_simple_text(&input_label, def.as_deref(), help.as_str(), "12:34:56")
-        }
-        TypeSpecification::NumberRange { help, .. }
-        | TypeSpecification::DateRange { help, .. }
-        | TypeSpecification::TimeRange { help, .. }
-        | TypeSpecification::MeasureRange { help, .. }
-        | TypeSpecification::RatioRange { help, .. } => {
-            prompt_range_data(data_name, lemma_type, suggestion, help.as_str())
-        }
-        TypeSpecification::Veto { .. } => {
-            anyhow::bail!("Data '{}' has veto type which is not promptable", data_name)
-        }
-        TypeSpecification::Undetermined => unreachable!(
-            "BUG: prompt_value_for_type called with Error sentinel type; this type must never reach interactive mode"
-        ),
-        TypeSpecification::Spec { .. } => unreachable!(
-            "BUG: prompt_value_for_type called with a spec type; spec instances are not prompted data"
-        ),
-        TypeSpecification::List { .. } => {
-            unreachable!("BUG: list data is never missing; an absent list has no rows")
-        }
-    }
-}
-
 fn prompt_date_data(
     prompt_title: &str,
     data_name: &str,
-    suggestion: Option<&LiteralValue>,
+    suggestion: Option<&ParsedValue>,
 ) -> Result<String> {
     let help_message = if suggestion.is_some() {
         "Use arrow keys to navigate, Enter to select (or accept suggestion)"
@@ -1227,8 +620,8 @@ fn prompt_date_data(
         "Use arrow keys to navigate, Enter to select"
     };
 
-    let suggested = suggestion.map(|lit| match &lit.value {
-        ValueKind::Date(d) => d,
+    let suggested = suggestion.map(|lit| match lit {
+        ParsedValue::Date(d) => d,
         other => panic!("BUG: suggestion for date data '{data_name}' is not a date: {other:?}"),
     });
 
@@ -1289,12 +682,12 @@ fn date_literal(date: NaiveDate, timezone: &TimezoneValue) -> String {
 fn prompt_boolean_data(
     prompt_title: &str,
     data_name: &str,
-    suggestion: Option<&LiteralValue>,
+    suggestion: Option<&ParsedValue>,
 ) -> Result<String> {
     let options = vec!["true", "false"];
 
-    let default_index = match suggestion.and_then(|lit| match &lit.value {
-        ValueKind::Boolean(b) => Some(*b),
+    let default_index = match suggestion.and_then(|lit| match lit {
+        ParsedValue::Boolean(b) => Some(bool::from(*b)),
         _ => None,
     }) {
         Some(true) => 0,
@@ -1322,12 +715,10 @@ fn prompt_boolean_data(
 
 fn prompt_text_data_with_constraints(
     prompt_title: &str,
-    lemma_type: &LemmaType,
-    suggestion: Option<&LiteralValue>,
+    suggestion: Option<&ParsedValue>,
     constraints: &TextConstraints,
 ) -> Result<String> {
     let default_str = suggestion.map(|l| l.to_string());
-    let example = lemma_type.example_value();
 
     let TextConstraints { length, help } = constraints.clone();
 
@@ -1348,7 +739,7 @@ fn prompt_text_data_with_constraints(
 
     let mut prompt = Text::new(prompt_title).with_validator(validator);
     let help_message = if help.is_empty() {
-        format!("Example: {}", example)
+        "Enter text".to_owned()
     } else {
         help.clone()
     };
@@ -1389,172 +780,6 @@ fn prompt_simple_text(
     prompt
         .prompt()
         .context(format!("Failed to get value for {}", prompt_title))
-}
-
-fn prompt_range_data(
-    data_name: &str,
-    lemma_type: &LemmaType,
-    suggestion: Option<&LiteralValue>,
-    help: &str,
-) -> Result<String> {
-    let (left_default, right_default) = match suggestion {
-        Some(LiteralValue {
-            value: ValueKind::Range(left, right),
-            ..
-        }) => (Some(left.display_value()), Some(right.display_value())),
-        _ => (None, None),
-    };
-
-    let endpoint_example = match &lemma_type.specifications {
-        TypeSpecification::DateRange { .. } => "2024-01-01",
-        TypeSpecification::TimeRange { .. } => "09:00",
-        TypeSpecification::NumberRange { .. } => "0",
-        TypeSpecification::MeasureRange { .. } => "30 kilogram",
-        TypeSpecification::RatioRange { .. } => "10%",
-        _ => unreachable!("BUG: prompt_range_data called with non-range type"),
-    };
-
-    let start_title = lemma_type.label_for_data_input(&format!("{data_name} › start"));
-    let end_title = lemma_type.label_for_data_input(&format!("{data_name} › end"));
-
-    let left_value = prompt_simple_text(
-        &start_title,
-        left_default.as_deref(),
-        help,
-        endpoint_example,
-    )?;
-    let right_value =
-        prompt_simple_text(&end_title, right_default.as_deref(), help, endpoint_example)?;
-
-    Ok(format!("{}...{}", left_value.trim(), right_value.trim()))
-}
-
-fn prompt_number_data(
-    prompt_title: &str,
-    suggestion: Option<&LiteralValue>,
-    constraints: &NumericConstraints,
-) -> Result<String> {
-    let default_str = suggestion.map(|l| l.to_string());
-    prompt_decimal_input(prompt_title, default_str.as_deref(), constraints, "10")
-}
-
-fn prompt_measure_data(
-    data_name: &str,
-    suggestion: Option<&LiteralValue>,
-    lemma_type: &LemmaType,
-    units: &lemma::MeasureUnits,
-    constraints: &NumericConstraints,
-) -> Result<String> {
-    if units.is_empty() {
-        unreachable!("BUG: Measure type has no units");
-    }
-
-    let unit_names: Vec<String> = units.iter().map(|u| u.name.clone()).collect();
-    let default_unit = suggestion.and_then(|lit| match &lit.value {
-        ValueKind::Measure(_) => lemma_type
-            .measure_runtime_signature()
-            .first()
-            .map(|(name, _)| name.clone()),
-        _ => None,
-    });
-    let default_unit_index = default_unit
-        .as_deref()
-        .and_then(|name| unit_names.iter().position(|u| u == name))
-        .unwrap_or(0);
-    let default_unit_name = &unit_names[default_unit_index];
-    let numeric_default = suggestion
-        .and_then(|lit| lit.magnitude_in_unit(lemma_type, default_unit_name))
-        .map(|decimal| decimal.to_string());
-    let per_unit_constraints: Vec<crate::unit_value_prompt::MagnitudeConstraints> = unit_names
-        .iter()
-        .map(|name| {
-            let unit = units
-                .get(name)
-                .expect("BUG: measure unit must exist on planned type");
-            crate::unit_value_prompt::MagnitudeConstraints {
-                minimum: unit.minimum_decimal(),
-                maximum: unit.maximum_decimal(),
-                decimals: None,
-            }
-        })
-        .collect();
-    let help = if constraints.help.is_empty() {
-        String::new()
-    } else {
-        constraints.help.clone()
-    };
-    let answer =
-        crate::unit_value_prompt::prompt_unit_value(crate::unit_value_prompt::UnitValuePrompt {
-            message: data_name,
-            help: &help,
-            units: &unit_names,
-            default_unit_index,
-            default_magnitude: numeric_default.as_deref(),
-            per_unit_constraints: &per_unit_constraints,
-        })
-        .with_context(|| format!("Failed to get measure value for {data_name}"))?;
-    let unit = &unit_names[answer.unit_index];
-    Ok(format!("{} {}", answer.magnitude, unit))
-}
-
-fn prompt_ratio_data(
-    data_name: &str,
-    suggestion: Option<&LiteralValue>,
-    lemma_type: &LemmaType,
-    units: &lemma::RatioUnits,
-    constraints: &NumericConstraints,
-) -> Result<String> {
-    if units.is_empty() {
-        unreachable!("BUG: Ratio type has no units");
-    }
-
-    let unit_names: Vec<String> = units.iter().map(|u| u.name.clone()).collect();
-    let default_unit = suggestion.and_then(|lit| match &lit.value {
-        ValueKind::Ratio(_) => lemma_type.ratio_primary_unit().map(|name| name.to_string()),
-        _ => None,
-    });
-    let default_unit_index = default_unit
-        .as_deref()
-        .and_then(|name| unit_names.iter().position(|u| u == name))
-        .unwrap_or(0);
-    let default_unit_name = &unit_names[default_unit_index];
-    let numeric_default = suggestion
-        .and_then(|lit| lit.magnitude_in_unit(lemma_type, default_unit_name))
-        .map(|decimal| decimal.to_string());
-    let per_unit_constraints: Vec<crate::unit_value_prompt::MagnitudeConstraints> = unit_names
-        .iter()
-        .map(|name| {
-            let unit = units
-                .get(name)
-                .expect("BUG: ratio unit must exist on planned type");
-            crate::unit_value_prompt::MagnitudeConstraints {
-                minimum: unit.minimum_decimal(),
-                maximum: unit.maximum_decimal(),
-                decimals: None,
-            }
-        })
-        .collect();
-    let help = if constraints.help.is_empty() {
-        String::new()
-    } else {
-        constraints.help.clone()
-    };
-    let answer =
-        crate::unit_value_prompt::prompt_unit_value(crate::unit_value_prompt::UnitValuePrompt {
-            message: data_name,
-            help: &help,
-            units: &unit_names,
-            default_unit_index,
-            default_magnitude: numeric_default.as_deref(),
-            per_unit_constraints: &per_unit_constraints,
-        })
-        .with_context(|| format!("Failed to get ratio value for {data_name}"))?;
-    let selected_unit = &unit_names[answer.unit_index];
-    match selected_unit.as_str() {
-        "percent" => Ok(format!("{}%", answer.magnitude)),
-        "permille" => Ok(format!("{}%%", answer.magnitude)),
-        other => Ok(format!("{} {}", answer.magnitude, other)),
-    }
 }
 
 fn validate_decimal_input(input: &str, constraints: &NumericConstraints) -> Validation {
@@ -1622,17 +847,49 @@ fn prompt_decimal_input(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        date_literal, load_static_show, next_prompt_name_from_results, prompt_data, select_rules,
-        spec_picker_label, validate_decimal_input, validate_timezone_input, NumericConstraints,
-    };
-    use indexmap::IndexMap;
-    use inquire::validator::Validation;
-    use lemma::{DateTimeValue, Engine, SourceType, TypeSpecification, VetoType};
-    use rust_decimal::Decimal;
-    use std::str::FromStr;
-    use std::sync::Arc;
+    use super::*;
+    use lemma_engine::{parsing::DateTimeValue, Requirement};
 
+    fn plan(source: &str, name: &str) -> Plan {
+        let mut engine = Engine::new();
+        engine.load(source).unwrap();
+        engine.plan(name, "2026").unwrap()
+    }
+    fn eval<'a>(plan: &'a Plan, input: Value, selected: &[&str]) -> Evaluation<'a> {
+        Evaluation::run(
+            plan,
+            bind(plan, input, &[]).unwrap(),
+            &selected
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>(),
+        )
+        .unwrap()
+    }
+    fn colliding_alpha2_engine() -> Engine {
+        let mut engine = Engine::new();
+        engine
+            .load_in(
+                "@iso/countries",
+                (
+                    "@iso/countries",
+                    "repo @iso/countries
+spec alpha2
+data code: text
+",
+                ),
+            )
+            .unwrap();
+        engine
+            .load(
+                "spec alpha2
+data local: number
+rule out: local
+",
+            )
+            .unwrap();
+        engine
+    }
     fn decimal_lit(s: &str) -> Decimal {
         Decimal::from_str(s).expect("test decimal")
     }
@@ -1647,249 +904,156 @@ mod tests {
 
     #[test]
     fn ratio_prompt_constraints_use_percent_unit_bounds() {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Path(Arc::new(std::path::PathBuf::from("ratio_bounds.lemma"))),
-                "spec s\ndata p: ratio -> minimum 0% -> maximum 100% -> suggest 100%\nrule out: p\n"
-                    .to_string(),
-            )])
-            .expect("load");
-        let now = DateTimeValue::now();
-        let show = engine.show(None, "s", Some(&now)).expect("show");
-        let entry = show.data.get("p").expect("data p");
-        assert_eq!(
-            entry.lemma_type.specifications.maximum_decimal(),
-            Some(decimal_lit("1")),
-            "type-level max is canonical"
+        let p = plan(
+            "spec s
+data p: ratio -> minimum 0% -> maximum 100% -> suggest 100%
+rule out: p
+",
+            "s",
         );
-        let TypeSpecification::Ratio { units, .. } = &entry.lemma_type.specifications else {
-            panic!("expected ratio");
-        };
-        let percent = units.get("percent").expect("percent unit");
-        assert_eq!(percent.minimum_decimal(), Some(decimal_lit("0")));
-        assert_eq!(percent.maximum_decimal(), Some(decimal_lit("100")));
-        let constraints = NumericConstraints {
-            minimum: percent.minimum_decimal(),
-            maximum: percent.maximum_decimal(),
-            decimals: None,
-            help: String::new(),
-        };
+        assert_eq!(
+            constraints(&p, "p", None).unwrap().maximum,
+            Some(decimal_lit("1"))
+        );
+        let limits = constraints(&p, "p", Some("percent")).unwrap();
+        assert_eq!(limits.minimum, Some(decimal_lit("0")));
+        assert_eq!(limits.maximum, Some(decimal_lit("100")));
         assert!(matches!(
-            validate_decimal_input("100", &constraints),
+            validate_decimal_input("100", &limits),
             Validation::Valid
         ));
-        let over = validation_message(validate_decimal_input("101", &constraints));
-        assert!(
-            over.contains("Must be <="),
-            "expected max message, got {over}"
+        assert_eq!(
+            validation_message(validate_decimal_input("101", &limits)),
+            format!("Must be <= {}", limits.maximum.unwrap())
         );
     }
 
     #[test]
     fn measure_prompt_constraints_use_selected_unit_bounds() {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Path(Arc::new(std::path::PathBuf::from("measure_bounds.lemma"))),
-                r#"
+        let p = plan(
+            r#"
 spec s
 data mass: measure
   -> unit kilogram: 1
   -> unit gram: 0.001
   -> maximum 10 kilogram
 rule out: mass
-"#
-                .to_string(),
-            )])
-            .expect("load");
-        let now = DateTimeValue::now();
-        let show = engine.show(None, "s", Some(&now)).expect("show");
-        let entry = show.data.get("mass").expect("data mass");
-        assert_eq!(
-            entry.lemma_type.specifications.maximum_decimal(),
-            Some(decimal_lit("10")),
-            "type-level max is declaring-unit magnitude"
+"#,
+            "s",
         );
-        let TypeSpecification::Measure { units, .. } = &entry.lemma_type.specifications else {
-            panic!("expected measure");
-        };
-        let gram = units.get("gram").expect("gram unit");
-        assert_eq!(gram.maximum_decimal(), Some(decimal_lit("10000")));
-        let constraints = NumericConstraints {
-            minimum: gram.minimum_decimal(),
-            maximum: gram.maximum_decimal(),
-            decimals: None,
-            help: String::new(),
-        };
+        assert_eq!(
+            constraints(&p, "mass", None).unwrap().maximum,
+            Some(decimal_lit("10"))
+        );
+        let limits = constraints(&p, "mass", Some("gram")).unwrap();
+
+        assert_eq!(limits.maximum, Some(decimal_lit("10000")));
         assert!(matches!(
-            validate_decimal_input("10000", &constraints),
+            validate_decimal_input("10000", &limits),
             Validation::Valid
         ));
-        let over = validation_message(validate_decimal_input("10001", &constraints));
-        assert!(
-            over.contains("Must be <="),
-            "expected max message, got {over}"
+        assert_eq!(
+            validation_message(validate_decimal_input("10001", &limits)),
+            format!("Must be <= {}", limits.maximum.unwrap())
         );
-    }
-
-    fn colliding_alpha2_engine() -> Engine {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Dependency("@iso/countries".to_string()),
-                "repo @iso/countries\nspec alpha2\ndata code: text\n".to_string(),
-            )])
-            .expect("dep");
-        engine
-            .load([(
-                SourceType::Path(Arc::new(std::path::PathBuf::from("alpha2.lemma"))),
-                "spec alpha2\ndata local: number\nrule out: local\n".to_string(),
-            )])
-            .expect("default repository");
-        engine
     }
 
     #[test]
     fn picker_label_omits_repo_for_default_when_dep_shares_spec_name() {
-        let engine = colliding_alpha2_engine();
-        let now = DateTimeValue::now();
-        let label = spec_picker_label(&engine, None, "alpha2", &now).expect("default show");
-        assert_eq!(label, "alpha2 — 1 data, 1 rules");
+        let e = colliding_alpha2_engine();
+        let p = select_plan(&e, &["alpha2".into()], Some(&"2026".into())).unwrap();
+        assert_eq!(spec_picker_label(p.show()), "alpha2 (1 data, 1 rules)");
     }
 
     #[test]
     fn picker_label_uses_named_repo_when_spec_name_is_unique() {
-        let engine = Engine::new();
-        let now = DateTimeValue::now();
-        let show = load_static_show(&engine, Some("lemma"), "units", &now).expect("stdlib show");
-        assert!(show.rules.is_empty(), "units has no rules");
-        assert!(show.data.is_empty(), "units has no rule inputs");
-        assert!(!show.types.is_empty(), "units exposes typedef slots");
-        let label = spec_picker_label(&engine, Some("lemma"), "units", &now).expect("label");
+        let e = Engine::new();
+        let std = e
+            .specs_in("lemma")
+            .find(|s| s.declaration.name == "std")
+            .unwrap();
+        assert!(std.declaration.rules.is_empty());
+        assert!(std
+            .declaration
+            .data
+            .iter()
+            .any(|d| d.reference.name == "now"));
+        assert!(std.declaration.data.len() > 1);
         assert_eq!(
-            label,
-            format!("lemma units — {} data, 0 rules", show.types.len())
+            spec_picker_label(std),
+            format!("lemma std ({} data, 0 rules)", std.declaration.data.len())
         );
-        spec_picker_label(&engine, None, "units", &now)
-            .expect_err("unique named-repo spec must not look up in the default repository");
     }
 
     #[test]
     fn empty_spec_is_selectable_and_runnable() {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Path(Arc::new(std::path::PathBuf::from("empty.lemma"))),
-                "spec empty_lib\n".to_string(),
-            )])
-            .expect("load");
-        let now = DateTimeValue::now();
-        let label = spec_picker_label(&engine, None, "empty_lib", &now).expect("show");
-        assert_eq!(label, "empty_lib — 0 data, 0 rules");
-        assert!(select_rules(&engine, None, "empty_lib", &now)
-            .expect("select")
-            .is_none());
-        prompt_data(&engine, None, "empty_lib", &None, &IndexMap::new(), &now).expect("no prompts");
-        engine
-            .evaluate(None, "empty_lib", Some(&now), IndexMap::new(), None, false)
-            .expect("evaluate empty spec");
+        let p = plan("spec empty_lib", "empty_lib");
+        assert_eq!(spec_picker_label(p.show()), "empty_lib (0 data, 0 rules)");
+        assert!(select_rules(&p).unwrap().is_empty());
+        let mut input = json!({});
+        prompt_data(&p, &[], &mut input).unwrap();
+        assert_eq!(input, json!({}));
+        assert!(eval(&p, input, &[]).missing().is_empty());
     }
 
     #[test]
     fn prompt_data_skips_keys_already_bound() {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Path(Arc::new(std::path::PathBuf::from("bound.lemma"))),
-                r#"
+        let p = plan(
+            r#"
 spec bound
 data a: number
 data b: number
 rule r: a + b
-"#
-                .to_string(),
-            )])
-            .expect("load");
-        let mut provided = IndexMap::new();
-        provided.insert(
-            "a".to_string(),
-            lemma::EvaluateDataValue::Literal("1".into()),
-        );
-        provided.insert(
-            "b".to_string(),
-            lemma::EvaluateDataValue::Literal("2".into()),
-        );
-        let collected = prompt_data(
-            &engine,
-            None,
+"#,
             "bound",
-            &None,
-            &provided,
-            &DateTimeValue::now(),
-        )
-        .expect("no prompts when stdin bound every slot");
-        assert!(collected.is_empty(), "{collected:?}");
+        );
+        let mut input = json!({"a":"1","b":"2"});
+        prompt_data(&p, &[], &mut input).unwrap();
+        assert_eq!(input, json!({"a":"1","b":"2"}));
     }
 
     #[test]
     fn library_spec_with_data_and_no_rules_skips_rule_prompt() {
-        let engine = colliding_alpha2_engine();
-        let now = DateTimeValue::now();
-        let label =
-            spec_picker_label(&engine, Some("@iso/countries"), "alpha2", &now).expect("dep show");
-        assert_eq!(label, "@iso/countries alpha2 — 1 data, 0 rules");
-        assert!(
-            select_rules(&engine, Some("@iso/countries"), "alpha2", &now)
-                .expect("select")
-                .is_none()
+        let e = colliding_alpha2_engine();
+        let p = e.plan(("@iso/countries", "alpha2"), "2026").unwrap();
+        assert_eq!(
+            spec_picker_label(p.show()),
+            "@iso/countries alpha2 (1 data, 0 rules)"
         );
-        prompt_data(
-            &engine,
-            Some("@iso/countries"),
-            "alpha2",
-            &None,
-            &IndexMap::new(),
-            &now,
-        )
-        .expect("no prompts for zero-rule spec");
+        assert!(select_rules(&p).unwrap().is_empty());
+        let mut input = json!({});
+        prompt_data(&p, &[], &mut input).unwrap();
+        assert_eq!(input, json!({}));
+        assert!(eval(&p, input, &[]).missing().is_empty());
     }
 
     #[test]
     fn label_for_data_input_matches_show_types() {
-        let code = r#"
+        let p = plan(
+            r#"
 spec s
 data age: number
 data gender_code: text
 data gender: gender_code
 rule use_age: age
 rule use_gender: gender
-"#;
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Path(Arc::new(std::path::PathBuf::from("t.lemma"))),
-                code.to_string(),
-            )])
-            .expect("plan");
-        let now = DateTimeValue::now();
-        let show = engine.show(None, "s", Some(&now)).expect("show");
-        let age = show.data.get("age").expect("age");
-        assert_eq!(age.lemma_type.label_for_data_input("age"), "age [number]");
-        let gender = show.data.get("gender").expect("gender");
+"#,
+            "s",
+        );
         assert_eq!(
-            gender.lemma_type.label_for_data_input("gender"),
+            input_label(&p, "age", PrimitiveKind::Number),
+            "age [number]"
+        );
+        assert_eq!(
+            input_label(&p, "gender", PrimitiveKind::Text),
             "gender [gender_code]"
         );
     }
 
     #[test]
     fn list_prompts_skip_provided_and_unneeded() {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Volatile,
-                r#"
+        let p = plan(
+            r#"
 spec line
 data qty: number
 spec order
@@ -1898,65 +1062,29 @@ data lines: line list
 data extra: number
 rule total: lines -> sum qty
 rule other: extra
-"#
-                .to_string(),
-            )])
-            .expect("load");
-        let now = DateTimeValue::now();
-        let show = engine.show(None, "order", Some(&now)).expect("show");
-        let all = super::list_prompts_from_show(&show, &None, &IndexMap::new(), Vec::new(), None);
-        assert_eq!(all.len(), 1);
-        assert_eq!(all[0].name, "lines");
-
-        let other_only = super::list_prompts_from_show(
-            &show,
-            &Some(vec!["other".to_string()]),
-            &IndexMap::new(),
-            Vec::new(),
-            None,
+"#,
+            "order",
         );
-        assert!(other_only.is_empty(), "{other_only:?}");
-
-        let mut provided = IndexMap::new();
-        provided.insert(
-            "lines".to_string(),
-            lemma::EvaluateDataValue::List(Vec::new()),
+        let schema = p.input_schema();
+        assert_eq!(
+            list_prompts(&p, &schema, &schema, &[], &json!({}), ""),
+            ["lines"]
         );
-        let skipped = super::list_prompts_from_show(&show, &None, &provided, Vec::new(), None);
-        assert!(skipped.is_empty(), "{skipped:?}");
+        assert!(list_prompts(&p, &schema, &schema, &["other".into()], &json!({}), "").is_empty());
+        assert!(list_prompts(&p, &schema, &schema, &[], &json!({"lines":[]}), "").is_empty());
     }
 
     #[test]
     fn write_at_builds_row_tree() {
-        let mut root = IndexMap::new();
-        super::write_at(
-            &mut root,
-            &[
-                super::Step::Field("items".into()),
-                super::Step::Row(0),
-                super::Step::Field("weight".into()),
-            ],
-            lemma::EvaluateDataValue::Literal("20 kilogram".into()),
-        );
-        let lemma::EvaluateDataValue::List(rows) = root.get("items").expect("items") else {
-            panic!("items must be a list");
-        };
-        let lemma::EvaluateDataValue::Map(fields) = &rows[0] else {
-            panic!("row must be an object");
-        };
-        assert_eq!(
-            fields.get("weight"),
-            Some(&lemma::EvaluateDataValue::Literal("20 kilogram".into()))
-        );
+        let mut input = json!({"items":[{}]});
+        write_at(&mut input, "items.1.weight", json!("20 kilogram"));
+        assert_eq!(input, json!({"items":[{"weight":"20 kilogram"}]}));
     }
 
     #[test]
     fn declared_row_missing_key_resolves_to_declared_slot() {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Volatile,
-                r#"
+        let p = plan(
+            r#"
 spec line
 data price: number
 data qty: number
@@ -1965,49 +1093,24 @@ uses line
 data lines: line list
   -> with price: 2
 rule total: lines -> sum qty
-"#
-                .to_string(),
-            )])
-            .expect("load");
-        let now = DateTimeValue::now();
-        let show = engine.show(None, "order", Some(&now)).expect("show");
-        let lists = super::list_prompts_from_show(&show, &None, &IndexMap::new(), Vec::new(), None);
-        let mut slots = IndexMap::new();
-        let list = &lists[0];
-        let rows = list
-            .declared
-            .as_ref()
-            .and_then(|value| value.list.as_deref())
-            .expect("declared rows");
-        super::register_declared_row_slots(
-            &mut slots,
-            &engine,
-            &list.name,
-            &list.location,
-            &list.identity,
-            rows,
+"#,
+            "order",
         );
-        match slots.get("lines.1.qty") {
-            Some(super::Slot::DeclaredRow {
-                name,
-                location,
-                identity,
-            }) => {
-                assert_eq!(name, "lines");
-                assert_eq!(location, &list.location);
-                assert_eq!(identity, &list.identity);
-            }
-            other => panic!("expected DeclaredRow, got {other:?}"),
-        }
+        let schema = p.input_schema();
+        assert_eq!(
+            declared_row_count(field_schema(&schema, "lines").unwrap()),
+            Some(1)
+        );
+        let key = next_prompt(&eval(&p, json!({}), &[]), &json!({})).unwrap();
+        assert_eq!(key, "lines.1.qty");
+        assert_eq!(inherited_list(&json!({}), &key).as_deref(), Some("lines"));
+        assert_eq!(steps("lines"), [Step::Field("lines".into())]);
     }
 
     #[test]
     fn enter_own_items_replaces_declared_slots_with_prompt() {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Volatile,
-                r#"
+        let p = plan(
+            r#"
 spec item
 data score: number
 spec cart
@@ -2016,57 +1119,22 @@ data items: item list
   -> with score: 10
   -> with score: 11
 rule average: items -> avg score
-"#
-                .to_string(),
-            )])
-            .expect("load");
-        let now = DateTimeValue::now();
-        let show = engine.show(None, "cart", Some(&now)).expect("show");
-        let lists = super::list_prompts_from_show(&show, &None, &IndexMap::new(), Vec::new(), None);
-        let list = &lists[0];
-        let rows = list
-            .declared
-            .as_ref()
-            .and_then(|value| value.list.as_deref())
-            .expect("declared rows");
-        let mut slots = IndexMap::new();
-        super::register_declared_row_slots(
-            &mut slots,
-            &engine,
-            &list.name,
-            &list.location,
-            &list.identity,
-            rows,
+"#,
+            "cart",
         );
-        assert!(
-            matches!(
-                slots.get("items.1.score"),
-                Some(super::Slot::DeclaredRow { .. })
-            ),
-            "precondition: default rows register DeclaredRow"
+        let schema = p.input_schema();
+        assert_eq!(
+            declared_row_count(field_schema(&schema, "items").unwrap()),
+            Some(2)
         );
-
-        super::clear_declared_row_slots(&mut slots, &list.name);
-        let row_show = engine.show_spec(&list.identity);
-        let row_origin = lemma::numbered_row_origin(&list.name, 1);
-        let mut row_location = list.location.clone();
-        row_location.push(super::Step::Row(0));
-        super::register_show_slots(&mut slots, &row_show, row_location, Some(&row_origin));
-
-        match slots.get("items.1.score") {
-            Some(super::Slot::Prompt { .. }) => {}
-            other => panic!("enter-own must prompt items.1.score, got {other:?}"),
-        }
-        assert!(
-            !slots.values().any(|slot| matches!(
-                slot,
-                super::Slot::DeclaredRow { name, .. } if name == &list.name
-                    || name.starts_with(&format!("{}.", list.name))
-            )),
-            "declared default slots must be cleared for this list"
-        );
+        assert!(field_schema(&schema, "items.1.score").is_some());
+        let mut input = json!({"items":[{}]});
+        let key = next_prompt(&eval(&p, input.clone(), &[]), &input).unwrap();
+        assert_eq!(key, "items.1.score");
+        assert_eq!(inherited_list(&input, &key), None);
+        write_at(&mut input, &key, json!(7));
+        assert_eq!(input, json!({"items":[{"score":7}]}));
     }
-
     #[test]
     fn step_label_builds_breadcrumb() {
         assert_eq!(
@@ -2116,37 +1184,13 @@ rule average: items -> avg score
 
     #[test]
     fn declared_row_count_none_when_no_rows() {
-        assert_eq!(super::declared_row_count(&None), None);
-    }
-
-    fn run(
-        engine: &Engine,
-        spec: &str,
-        data: IndexMap<String, String>,
-        rules: Option<&[String]>,
-    ) -> lemma::Response {
-        let now = DateTimeValue::now();
-        engine
-            .evaluate(
-                None,
-                spec,
-                Some(&now),
-                data.into_iter()
-                    .map(|(k, v)| (k, lemma::EvaluateDataValue::Literal(v)))
-                    .collect(),
-                rules,
-                false,
-            )
-            .expect("evaluation must succeed")
+        assert_eq!(super::declared_row_count(&Value::Null), None);
     }
 
     #[test]
     fn is_missing_data_only_for_missing_data_veto() {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Volatile,
-                r#"
+        let p = plan(
+            r#"
 spec demo
 data a: number
 data age: number
@@ -2155,77 +1199,49 @@ rule need: a
 rule base: veto "no rate"
   unless age < 70 then 10
 rule premium: base * extra
-"#
-                .to_string(),
-            )])
-            .expect("load");
-
-        let missing = run(
-            &engine,
+"#,
             "demo",
-            IndexMap::<String, String>::new(),
-            Some(&["need".to_string()]),
         );
-        assert!(
-            missing.results.get("need").expect("need").is_missing_data(),
-            "MissingData veto must stay open for prompts"
+        assert_eq!(
+            eval(&p, json!({}), &["need"])
+                .missing()
+                .into_iter()
+                .collect::<Vec<_>>(),
+            ["a"]
         );
-
-        let mut age_high = IndexMap::<String, String>::new();
-        age_high.insert("age".to_string(), "80".into());
-        let user = run(&engine, "demo", age_high, Some(&["base".to_string()]));
-        let base = user.results.get("base").expect("base");
-        assert!(
-            matches!(
-                base.veto_detail.as_ref(),
-                Some(VetoType::UserDefined { .. })
-            ),
-            "default veto arm must be UserDefined: {:?}",
-            base.veto_detail
+        let high = json!({"age":"80"});
+        assert_eq!(
+            p.evaluate(bind(&p, high.clone(), &[]).unwrap()).unwrap()["base"].violations()[0]
+                .requirement,
+            Requirement::Stated
         );
-        assert!(
-            !base.is_missing_data(),
-            "UserDefined veto must be settled for prompts"
-        );
-
-        let mut engine2 = Engine::new();
-        engine2
-            .load([(
-                SourceType::Volatile,
-                r#"
+        assert!(eval(&p, high, &["base"]).missing().is_empty());
+        let second = plan(
+            r#"
 spec demo2
 data denom: number
 data extra: number
 rule premium: (1 / denom) * extra
-"#
-                .to_string(),
-            )])
-            .expect("load");
-        let mut data = IndexMap::<String, String>::new();
-        data.insert("denom".to_string(), "0".into());
-        let settled = run(&engine2, "demo2", data, Some(&["premium".to_string()]));
-        let premium = settled.results.get("premium").expect("premium");
-        assert!(
-            matches!(
-                premium.veto_detail.as_ref(),
-                Some(VetoType::Computation { .. })
-            ),
-            "div by zero must computation-veto: {:?}",
-            premium.veto_detail
+"#,
+            "demo2",
         );
-        assert!(
-            !premium.is_missing_data(),
-            "Computation veto must be settled for prompts"
+        assert!(eval(&second, json!({"denom":"0"}), &["premium"])
+            .missing()
+            .is_empty());
+        assert_eq!(
+            second
+                .evaluate(bind(&second, json!({"denom":"0"}), &[]).unwrap())
+                .unwrap()["premium"]
+                .violations()[0]
+                .requirement,
+            Requirement::DivisorNotZero
         );
     }
 
     #[test]
     fn next_prompt_skips_settled_computation_leftover_missing_data() {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Volatile,
-                r#"
+        let p = plan(
+            r#"
 spec demo
 data denom: number
 data is_smoker: boolean
@@ -2235,47 +1251,24 @@ rule loading: 1
   unless is_former_smoker then years_since_quit + 1
   unless is_smoker then 2
 rule premium: (1 / denom) * loading
-"#
-                .to_string(),
-            )])
-            .expect("load");
-
-        let mut data = IndexMap::<String, String>::new();
-        data.insert("denom".to_string(), "0".into());
-        let response = run(&engine, "demo", data, Some(&["premium".to_string()]));
-        let premium = response.results.get("premium").expect("premium");
-        assert!(
-            matches!(
-                premium.veto_detail.as_ref(),
-                Some(VetoType::Computation { .. })
-            ),
-            "{:?}",
-            premium.veto_detail
+"#,
+            "demo",
         );
-        assert!(
-            premium.missing_data().is_empty(),
-            "settled Computation must clear missing_data: {:?}",
-            premium.missing_data()
-        );
-
-        assert_eq!(
-            next_prompt_name_from_results(
-                response.results.values(),
-                &IndexMap::new(),
-                &IndexMap::new(),
-            ),
-            None,
-            "settled Computation must not drive prompts"
-        );
+        let input = json!({"denom":"0"});
+        let result = p.evaluate(bind(&p, input.clone(), &[]).unwrap()).unwrap();
+        assert!(result["premium"]
+            .violations()
+            .iter()
+            .any(|v| v.requirement == Requirement::DivisorNotZero));
+        let ev = eval(&p, input.clone(), &["premium"]);
+        assert!(ev.missing().is_empty());
+        assert_eq!(next_prompt(&ev, &input), None);
     }
 
     #[test]
     fn next_prompt_uses_only_unsettled_rule_missing_data() {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Path(Arc::new(std::path::PathBuf::from("prompt_settle.lemma"))),
-                r#"
+        let p = plan(
+            r#"
 spec demo
 data denom: number
 data need: number
@@ -2287,193 +1280,93 @@ rule loading: 1
   unless is_smoker then 2
 rule premium: (1 / denom) * loading
 rule other: need
-"#
-                .to_string(),
-            )])
-            .expect("load");
-
-        let mut data = IndexMap::<String, String>::new();
-        data.insert("denom".to_string(), "0".into());
-        let response = run(
-            &engine,
+"#,
             "demo",
-            data,
-            Some(&["premium".to_string(), "other".to_string()]),
         );
-
-        let premium = response.results.get("premium").expect("premium");
-        assert!(!premium.is_missing_data());
-        assert!(
-            premium.missing_data().is_empty(),
-            "settled premium must clear missing_data: {:?}",
-            premium.missing_data()
-        );
-
-        let other = response.results.get("other").expect("other");
-        assert!(other.is_missing_data());
-        assert_eq!(other.missing_data(), vec!["need".to_string()]);
-
+        let input = json!({"denom":"0"});
+        let result = p.evaluate(bind(&p, input.clone(), &[]).unwrap()).unwrap();
+        assert!(result["premium"]
+            .violations()
+            .iter()
+            .any(|v| v.requirement == Requirement::DivisorNotZero));
+        let ev = eval(&p, input.clone(), &["premium", "other"]);
+        assert_eq!(ev.missing().into_iter().collect::<Vec<_>>(), ["need"]);
+        assert_eq!(next_prompt(&ev, &input).as_deref(), Some("need"));
+        let supplied = json!({"denom":"0","need":"12"});
+        let after = p
+            .evaluate(bind(&p, supplied.clone(), &[]).unwrap())
+            .unwrap();
+        assert!(after["premium"]
+            .violations()
+            .iter()
+            .any(|v| v.requirement == Requirement::DivisorNotZero));
+        assert!(after["other"].violations().is_empty());
         assert_eq!(
-            next_prompt_name_from_results(
-                response.results.values(),
-                &IndexMap::new(),
-                &IndexMap::new(),
+            next_prompt(
+                &eval(&p, supplied.clone(), &["premium", "other"]),
+                &supplied
             ),
-            Some("need".to_string()),
-            "only unsettled other.need must be next"
-        );
-
-        let mut with_need = IndexMap::<String, String>::new();
-        with_need.insert("denom".to_string(), "0".into());
-        with_need.insert("need".to_string(), "3".into());
-        let after_need = run(
-            &engine,
-            "demo",
-            with_need,
-            Some(&["premium".to_string(), "other".to_string()]),
-        );
-        assert!(
-            matches!(
-                after_need
-                    .results
-                    .get("premium")
-                    .expect("premium")
-                    .veto_detail
-                    .as_ref(),
-                Some(VetoType::Computation { .. })
-            ),
-            "premium stays Computation after binding need"
-        );
-        assert!(
-            !after_need
-                .results
-                .get("other")
-                .expect("other")
-                .is_missing_data(),
-            "other settles once need is bound"
-        );
-        assert_eq!(
-            next_prompt_name_from_results(
-                after_need.results.values(),
-                &IndexMap::new(),
-                &IndexMap::new(),
-            ),
-            None,
-            "settled Computation on premium must not block finishing after need"
+            None
         );
     }
 
     #[test]
-    fn next_prompt_skips_dividend_when_divisor_already_settles() {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Volatile,
-                r#"
+    fn next_prompt_asks_for_dividend_then_stops_on_zero_divisor() {
+        let p = plan(
+            r#"
 spec demo
 data loading: number
 data denom: number
 rule premium: loading / denom
-"#
-                .to_string(),
-            )])
-            .expect("load");
-
-        let mut data = IndexMap::<String, String>::new();
-        data.insert("denom".to_string(), "0".into());
-        let response = run(&engine, "demo", data, Some(&["premium".to_string()]));
-        let premium = response.results.get("premium").expect("premium");
-        assert!(
-            matches!(
-                premium.veto_detail.as_ref(),
-                Some(VetoType::Computation { .. })
-            ),
-            "{:?}",
-            premium.veto_detail
+"#,
+            "demo",
         );
-        assert!(
-            !premium.is_missing_data(),
-            "present zero divisor must settle premium"
-        );
-        assert!(
-            premium.missing_data().is_empty(),
-            "intake must clear loading: {:?}",
-            premium.missing_data()
-        );
-        assert_eq!(
-            next_prompt_name_from_results(
-                response.results.values(),
-                &IndexMap::new(),
-                &IndexMap::new(),
-            ),
-            None,
-            "must not ask for loading after divisor settled Computation"
-        );
+        let input = json!({"denom":"0"});
+        let ev = eval(&p, input.clone(), &["premium"]);
+        assert_eq!(next_prompt(&ev, &input).as_deref(), Some("loading"));
+        let input = json!({"denom":"0","loading":"1"});
+        let result = p.evaluate(bind(&p, input.clone(), &[]).unwrap()).unwrap();
+        assert!(result["premium"]
+            .violations()
+            .iter()
+            .any(|v| v.requirement == Requirement::DivisorNotZero));
+        let ev = eval(&p, input.clone(), &["premium"]);
+        assert!(ev.missing().is_empty());
+        assert_eq!(next_prompt(&ev, &input), None);
     }
 
     #[test]
     #[should_panic(expected = "BUG: MissingData veto but no unbound key left to prompt")]
     fn next_prompt_panics_when_missing_data_but_all_keys_already_provided() {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Volatile,
-                r#"
+        let p = plan(
+            r#"
 spec demo
 data need: number
 rule other: need
-"#
-                .to_string(),
-            )])
-            .expect("load");
-
-        let response = run(
-            &engine,
+"#,
             "demo",
-            IndexMap::<String, String>::new(),
-            Some(&["other".to_string()]),
         );
-        let other = response.results.get("other").expect("other");
-        assert!(other.is_missing_data());
-        assert_eq!(other.missing_data(), vec!["need".to_string()]);
-
-        let mut provided = IndexMap::new();
-        provided.insert(
-            "need".to_string(),
-            lemma::EvaluateDataValue::Literal("42".into()),
-        );
-        let collected = IndexMap::new();
-        next_prompt_name_from_results(std::slice::from_ref(other), &provided, &collected);
+        let ev = eval(&p, json!({}), &[]);
+        assert_eq!(ev.missing().into_iter().collect::<Vec<_>>(), ["need"]);
+        next_prompt(&ev, &json!({"need":8}));
     }
 
     #[test]
     fn next_prompt_asks_control_before_gated_body() {
-        let mut engine = Engine::new();
-        engine
-            .load([(
-                SourceType::Volatile,
-                r#"
+        let p = plan(
+            r#"
 spec demo
 data expensive: number
 data flag: boolean
 rule main: expensive unless flag then 0
-"#
-                .to_string(),
-            )])
-            .expect("load");
-
-        let response = run(&engine, "demo", IndexMap::<String, String>::new(), None);
+"#,
+            "demo",
+        );
         assert_eq!(
-            next_prompt_name_from_results(
-                response.results.values(),
-                &IndexMap::new(),
-                &IndexMap::new(),
-            ),
-            Some("flag".to_string()),
-            "interactive must ask flag before gated expensive"
+            next_prompt(&eval(&p, json!({}), &[]), &json!({})).as_deref(),
+            Some("flag")
         );
     }
-
     #[test]
     fn timezone_input_accepts_utc_and_offsets() {
         for input in ["Z", "+01:00", "-05:30"] {
@@ -2499,7 +1392,7 @@ rule main: expensive unless flag then 0
     fn date_literal_is_midnight_in_the_entered_offset() {
         let date = chrono::NaiveDate::from_ymd_opt(2026, 11, 18).expect("test date");
         for (offset, minutes) in [("Z", 0), ("+02:00", 120), ("-05:30", -330)] {
-            let timezone = lemma::TimezoneValue::from_str(offset).expect("test offset");
+            let timezone = TimezoneValue::from_str(offset).expect("test offset");
             let literal = date_literal(date, &timezone);
             let parsed = DateTimeValue::from_str(&literal).expect("date literal parses");
             assert_eq!(

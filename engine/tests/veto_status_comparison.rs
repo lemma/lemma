@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Guard reads at their source. A violation cannot be caught in an expression.
 #[path = "support/document.rs"]
 pub mod document;

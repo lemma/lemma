@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::Engine;
 
 #[test]
@@ -24,7 +26,7 @@ fn source_lemma_repo_contains_std_duration() {
         .expect("embedded standard library");
     assert_eq!(
         plan.show().source.as_ref(),
-        include_str!("../src/std.lemma")
+        include_str!("../src/compiler/std.lemma")
     );
 }
 

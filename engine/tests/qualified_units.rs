@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Qualify units: bare when unique in scope; local Type.unit; alias.unit /
 //! alias.Type.unit (and nested import paths). Imported Type.unit alone is rejected.
 //! A unit name may have several independent declarers; a bare use of it must be qualified.

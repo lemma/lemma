@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 #[path = "support/document.rs"]
 pub mod document;
 
@@ -179,6 +181,8 @@ rule z: b.a.x
     assert_eq!(a["z"], 6);
     assert!(matches!(
         plan.evaluate(lemma_engine::data! {"b.a.x":8}),
-        Err(lemma_engine::Error::Input(lemma_core::RequestError::Intake))
+        Err(lemma_engine::Error::Input(
+            lemma_engine::runtime::RequestError::Intake
+        ))
     ));
 }

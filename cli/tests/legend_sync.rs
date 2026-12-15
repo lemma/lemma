@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use lemma_lsp::semantic_tokens::TOKEN_TYPES;
+use lemma_cli::lsp::semantic_tokens::TOKEN_TYPES;
 
 const EXPECTED_TOKEN_COUNT: usize = 13;
 
@@ -13,7 +13,7 @@ fn repo_root() -> PathBuf {
 
 #[test]
 fn monaco_js_token_types_sync() {
-    let monaco_path = repo_root().join("engine-old/packages/npm/monaco.js");
+    let monaco_path = repo_root().join("engine/packages/npm/monaco.js");
 
     let monaco_content = std::fs::read_to_string(&monaco_path)
         .unwrap_or_else(|e| panic!("Failed to read monaco.js at {:?}: {}", monaco_path, e));
@@ -93,7 +93,7 @@ fn monaco_js_token_types_sync() {
 
 #[test]
 fn vscode_package_json_sync() {
-    let package_json_path = repo_root().join("engine-old/lsp/editors/vscode/package.json");
+    let package_json_path = repo_root().join("cli/packages/vscode/package.json");
 
     let package_json_content = std::fs::read_to_string(&package_json_path).unwrap_or_else(|e| {
         panic!(

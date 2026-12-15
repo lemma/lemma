@@ -1212,12 +1212,13 @@ data lines: line list
   -> key item
 "#;
     let err = document::plan_all(&mut Engine::new(), code).expect_err("invalid key");
-    let lemma_engine::Error::Admission(lemma_core::LoadError::Rejected(reports)) = err else {
+    let lemma_engine::Error::Admission(lemma_engine::runtime::LoadError::Rejected(reports)) = err
+    else {
         panic!("{err}")
     };
     assert!(reports.iter().any(|d| matches!(
         d.report.reason,
-        lemma_core::plan::reports::Reason::KeyNotPart
+        lemma_engine::runtime::plan::reports::Reason::KeyNotPart
     )));
 }
 

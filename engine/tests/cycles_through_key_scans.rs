@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! A row key field bound to a rule that itself scans the same list's keys is a cycle.
 //! Planning must reject it; a valid acyclic spec must evaluate to the defined value.
 

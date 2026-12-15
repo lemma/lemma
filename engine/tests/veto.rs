@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Veto functionality tests
 //!
 //! Key behaviors:

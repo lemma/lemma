@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Integration tests for temporal range and spec references.
 //!
 //! Normative source: [Composing specs](../../cli/documentation/learn/composing_specs.md).

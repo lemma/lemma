@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Report the current missing inputs and distinguish possible future reads.
 #[path = "support/document.rs"]
 pub mod document;

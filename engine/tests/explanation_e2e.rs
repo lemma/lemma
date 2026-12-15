@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 #[path = "support/explain.rs"]
 mod explain;
 use explain::evaluate;

@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! An engine reached through a sequence of edits must expose the same spec versions,
 //! temporal boundaries and run results as an engine loaded once with the final sources.
 

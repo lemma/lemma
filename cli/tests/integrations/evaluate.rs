@@ -8,7 +8,7 @@ use tempfile::TempDir;
 fn explain_fixtures_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
-        .join("engine-old")
+        .join("engine")
         .join("tests")
         .join("fixtures")
         .join("explain")
@@ -747,7 +747,7 @@ fn test_cli_explain_date_range_conversion_format() {
         temp_dir.path().join("test.lemma"),
         r#"
 spec test_cli_date_conversion_explain
-uses lemma units
+uses lemma std
 data age: date range -> suggest 2024-06-01...2024-06-15
 rule result: age as day
 "#,
@@ -1087,10 +1087,10 @@ rule r: x
         2,
         "dual-version pricing must appear as two SpecVersion rows: {workspace}"
     );
-    assert!(
-        pricing.iter().any(|s| s.get("effective_from").is_some()),
-        "SpecVersion rows must carry effective_from: {pricing:?}"
-    );
+    assert_eq!(pricing[0]["effective_from"], "2025-01-01");
+    assert_eq!(pricing[0]["effective_to"], "2026-01-01");
+    assert_eq!(pricing[1]["effective_from"], "2026-01-01");
+    assert!(pricing[1].get("effective_to").is_none());
     assert!(
         !json
             .as_array()
@@ -1112,7 +1112,7 @@ data x: 1
 
 spec outer
 uses inner
-uses u: lemma units
+uses u: lemma std
 rule r: inner.x
 "#,
     )
@@ -1126,7 +1126,7 @@ rule r: inner.x
         default_out.status.success(),
         "lemma specs should succeed: {default_text}"
     );
-    assert_eq!(default_text, "inner\nouter\n  inner\n  lemma units\n");
+    assert_eq!(default_text, "inner\nouter\n  inner\n  lemma std\n");
 
     let mut all_cmd = cargo_bin_cmd!("lemma");
     all_cmd
@@ -1141,11 +1141,11 @@ rule r: inner.x
         "lemma specs --all should succeed: {all_text}"
     );
     assert!(
-        all_text.starts_with("inner\nouter\n\nlemma\n  units\n"),
+        all_text.starts_with("inner\nouter\n\nlemma\n  std\n"),
         "{all_text}"
     );
     assert!(
-        !all_text.contains("  lemma units\n"),
+        !all_text.contains("  lemma std\n"),
         "--all must not nest uses: {all_text}"
     );
 
@@ -1178,7 +1178,7 @@ rule r: inner.x
         outer["dependencies"],
         serde_json::json!([
             { "name": "inner" },
-            { "repository": "lemma", "name": "units" }
+            { "repository": "lemma", "name": "std" }
         ])
     );
 }
@@ -1456,7 +1456,7 @@ fn test_cli_explain_stress_rush_and_cap_ok_ascii() {
     );
     assert_cli_explain_ascii(
         &stdout,
-        include_str!("../../../engine-old/tests/fixtures/explain/stress_rush_and_cap_ok.ascii.txt"),
+        include_str!("../../../engine/tests/fixtures/explain/stress_rush_and_cap_ok.ascii.txt"),
     );
 }
 
@@ -1490,7 +1490,7 @@ fn test_cli_explain_stress_payment_express_noncredit_ascii() {
     assert_cli_explain_ascii(
         &stdout,
         include_str!(
-            "../../../engine-old/tests/fixtures/explain/stress_payment_express_noncredit.ascii.txt"
+            "../../../engine/tests/fixtures/explain/stress_payment_express_noncredit.ascii.txt"
         ),
     );
 }
@@ -1522,7 +1522,7 @@ fn test_cli_explain_shipping_hazardous_is_not_nl_ascii() {
     );
     assert_cli_explain_ascii(
         &stdout,
-        include_str!("../../../engine-old/tests/fixtures/explain/shipping_is_not_nl.ascii.txt"),
+        include_str!("../../../engine/tests/fixtures/explain/shipping_is_not_nl.ascii.txt"),
     );
 }
 
@@ -1538,6 +1538,7 @@ fn test_cli_explain_dates_membership_active_ascii() {
         .arg("--explain")
         .arg("--effective=2024-06-15")
         .arg("current_date=2024-06-15")
+        .arg("std.now=2024-06-15")
         .arg("membership_start=2024-01-01")
         .arg("membership_length=1 year")
         .output()
@@ -1550,7 +1551,7 @@ fn test_cli_explain_dates_membership_active_ascii() {
     );
     assert_cli_explain_ascii(
         &stdout,
-        include_str!("../../../engine-old/tests/fixtures/explain/dates_membership_active.ascii.txt"),
+        include_str!("../../../engine/tests/fixtures/explain/dates_membership_active.ascii.txt"),
     );
 }
 
@@ -1574,7 +1575,7 @@ fn test_cli_explain_lists_total_ascii() {
     );
     assert_cli_explain_ascii(
         &stdout,
-        include_str!("../../../engine-old/tests/fixtures/explain/lists_total.ascii.txt"),
+        include_str!("../../../engine/tests/fixtures/explain/lists_total.ascii.txt"),
     );
 }
 
@@ -1599,7 +1600,7 @@ fn test_cli_explain_ranges_grade_b_ascii() {
     );
     assert_cli_explain_ascii(
         &stdout,
-        include_str!("../../../engine-old/tests/fixtures/explain/ranges_grade_b.ascii.txt"),
+        include_str!("../../../engine/tests/fixtures/explain/ranges_grade_b.ascii.txt"),
     );
 }
 
@@ -1624,7 +1625,7 @@ fn test_cli_explain_compound_total_payment_ascii() {
     );
     assert_cli_explain_ascii(
         &stdout,
-        include_str!("../../../engine-old/tests/fixtures/explain/compound_total_payment.ascii.txt"),
+        include_str!("../../../engine/tests/fixtures/explain/compound_total_payment.ascii.txt"),
     );
 }
 
@@ -1769,5 +1770,31 @@ fn test_cli_explain_nested_stored_row_references() {
         stdout.contains("target_weight") && stdout.contains("76.5"),
         "explanation must narrate the resolved nested reference with its value, got:\n{}",
         stdout
+    );
+}
+
+#[test]
+fn calendar_rule_and_independent_number_input_share_a_plan() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("membership.lemma"), "spec membership\nuses lemma std\ndata fee: number\nrule total: fee * 2\nrule term: 1 year\n").unwrap();
+    cargo_bin_cmd!("lemma")
+        .arg("evaluate")
+        .arg("--path")
+        .arg(dir.path())
+        .args(["membership", "--rules=total", "fee=8"])
+        .assert()
+        .success()
+        .stdout("16\n");
+    let output = cargo_bin_cmd!("lemma")
+        .arg("show")
+        .arg("--path")
+        .arg(dir.path())
+        .args(["membership", "--json"])
+        .assert()
+        .success();
+    let document: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+    assert_eq!(
+        document["x-lemma-rules"]["term"]["type"]["decomposition"],
+        serde_json::json!({"lemma std.calendar":1})
     );
 }

@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Integration tests for temporal slicing of execution plans.
 //!
 //! When a spec's active range spans dependency spec boundaries,

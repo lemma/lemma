@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Mirrors fuzz target API usage so that compile-breaking changes
 //! to the public API are caught by `cargo nextest run` before the
 //! nightly-only fuzz job ever runs.

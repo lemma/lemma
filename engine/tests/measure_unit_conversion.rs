@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 #[path = "support/document.rs"]
 pub mod document;
 #[path = "support/explain.rs"]

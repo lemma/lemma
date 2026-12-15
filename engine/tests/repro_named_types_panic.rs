@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Named dependency types resolve during planning with or without a subsequent dangling import.
 use chrono::SubsecRound;
 use lemma_engine::Engine;

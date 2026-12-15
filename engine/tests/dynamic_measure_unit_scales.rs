@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Dynamic measure unit scales: `-> unit <name>: <ref>` references a `number`
 //! data field or rule as the unit's scale factor. Values written in such a unit
 //! are stored unscaled and settled inside the dependency-ordered walk.

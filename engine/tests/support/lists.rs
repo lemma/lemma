@@ -62,14 +62,15 @@ pub fn load_with_dependency(repository: &str, dependency: &str, files: &[(&str, 
 
 pub fn assert_list_type_error(code: &str, expression: &str) {
     let err = crate::document::plan_all(&mut Engine::new(), code).expect_err("list type error");
-    let lemma_engine::Error::Admission(lemma_core::LoadError::Rejected(reports)) = err else {
+    let lemma_engine::Error::Admission(lemma_engine::runtime::LoadError::Rejected(reports)) = err
+    else {
         panic!("{err}")
     };
     assert_eq!(reports.len(), 1);
     let diagnostic = &reports[0];
     assert!(matches!(
         diagnostic.report.rejection,
-        lemma_core::plan::reports::Rejection::Typing
+        lemma_engine::runtime::plan::reports::Rejection::Typing
     ));
     assert_eq!(
         &code[diagnostic.span.start..diagnostic.span.end],

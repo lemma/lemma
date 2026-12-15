@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! A `-> with` path through a pinned import steps through the pinned spec's own imports
 //! at the pin, the instant its template is planned at, not at the consumer's instant.
 

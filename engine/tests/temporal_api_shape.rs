@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Declarations preserve authored date precision. Selected plans expose an instant,
 //! and evaluated values keep exact numbers alongside a formatted explanation.
 use lemma_engine::{

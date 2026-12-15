@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Exact ASCII for range / ratio+veto / compound-unit / net_salary explain fixtures.
 
 #[path = "support/explain.rs"]

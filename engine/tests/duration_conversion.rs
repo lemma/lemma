@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Engine, Value};
 use rust_decimal::Decimal;
 

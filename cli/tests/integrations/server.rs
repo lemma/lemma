@@ -485,7 +485,7 @@ fn evaluation_timeout_returns_503() {
 
 /// Parse the `YYYY-MM-DD` prefix of an ISO-8601 date string API field.
 /// Temporal fields in the public API are always ISO strings, never objects
-/// (see `engine-old/tests/temporal_api_shape.rs`).
+/// (see `engine/packages/bindings/tests/temporal_api_shape.rs`).
 fn json_date_ymd(v: &serde_json::Value) -> Option<(i64, u64, u64)> {
     let s = v.as_str()?;
     let (year, rest) = s.split_once('-')?;

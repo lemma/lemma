@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Integration test for coffee_order example
 //!
 //! Tests `uses`, qualified parent types, inline type declarations with constraints, and complex rule chains

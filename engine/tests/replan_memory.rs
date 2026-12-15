@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! A complete edit and rollback cycle must release all temporary plans.
 use lemma_engine::Engine;
 use stats_alloc::{Region, StatsAlloc, INSTRUMENTED_SYSTEM};

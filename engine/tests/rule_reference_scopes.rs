@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! A rule reference reads the rule of the plan whose cell it is: a template's
 //! reference reads the template's rule, even where the consumer has a rule of
 //! the same name at another position.

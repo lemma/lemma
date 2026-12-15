@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! The written exponent limit applies to one unit expression.
 //! Composing valid units can produce dimensions with larger exponents.
 

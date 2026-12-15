@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! QA coverage for `DataValue::Definition` with inline literal RHS (`value: Some(Value)`).
 //!
 //! One test per primitive literal kind + edge cases. Assertions pin exact

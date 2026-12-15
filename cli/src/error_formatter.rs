@@ -1,41 +1,43 @@
 use ariadne::{Color, Label, Report, ReportKind, Source};
-use lemma::Error;
-use lemma::ErrorDetails;
-use std::collections::HashMap;
-
-fn format_details(
-    error_type: &str,
-    details: &ErrorDetails,
-    label_message: &str,
-    sources: &HashMap<lemma::SourceType, String>,
+pub fn format_parse_error(
+    error: &lemma_engine::ParseError,
+    file: &std::path::Path,
+    text: &str,
 ) -> String {
-    let Some(ref src) = details.source else {
-        return format!("{}: {}", error_type, details.message);
+    let Some(source) = error.location() else {
+        return error.to_string();
     };
-
-    let source_type_str = src.source_type.to_string();
-
-    let Some(full_content) = sources.get(&src.source_type) else {
-        return format!(
-            "{}: {} ({}:{})",
-            error_type, details.message, source_type_str, src.span.line
-        );
+    let details = match error {
+        lemma_engine::ParseError::Parsing(details)
+        | lemma_engine::ParseError::ResourceLimitExceeded { details, .. } => details,
     };
+    let name = file.display().to_string();
+    let header = format!(
+        "Parse error: {} ({}:{})",
+        error.message(),
+        name,
+        source.span.line
+    );
+    render(
+        &name,
+        source.span.start..source.span.end,
+        &header,
+        "",
+        details.suggestion.as_deref(),
+        text,
+    )
+}
 
+fn render(
+    name: &str,
+    range: std::ops::Range<usize>,
+    header: &str,
+    label_message: &str,
+    suggestion: Option<&str>,
+    content: &str,
+) -> String {
     let mut output = Vec::new();
-
-    let header = match details.spec_context_name.as_ref() {
-        Some(name) => format!(
-            "{}: {} (in spec '{}', file {}:{})",
-            error_type, details.message, name, source_type_str, src.span.line
-        ),
-        None => format!(
-            "{}: {} ({}:{})",
-            error_type, details.message, source_type_str, src.span.line
-        ),
-    };
-
-    let span = (source_type_str.as_str(), src.span.start..src.span.end);
+    let span = (name, range);
     let mut report = Report::build(ReportKind::Error, span.clone())
         .with_message(header)
         .with_label(
@@ -44,54 +46,13 @@ fn format_details(
                 .with_color(Color::Red),
         );
 
-    if let Some(suggestion) = &details.suggestion {
+    if let Some(suggestion) = suggestion {
         report = report.with_help(suggestion);
     }
 
-    let content: &str = full_content.as_str();
-    if report
+    report
         .finish()
-        .write(
-            (source_type_str.as_str(), Source::from(content)),
-            &mut output,
-        )
-        .is_err()
-    {
-        return format!(
-            "{}: {} ({}:{})",
-            error_type, details.message, source_type_str, src.span.line
-        );
-    }
+        .write((name, Source::from(content)), &mut output)
+        .expect("BUG: writing a diagnostic to memory failed");
     String::from_utf8_lossy(&output).to_string()
-}
-
-#[must_use]
-pub fn format_error(error: &Error, sources: &HashMap<lemma::SourceType, String>) -> String {
-    let fmt = |typ: &str, details: &ErrorDetails, label: &str| {
-        format_details(typ, details, label, sources)
-    };
-    match error {
-        Error::Parsing(details) => fmt("Parse error", details, ""),
-        Error::Validation(details) => fmt("Validation error", details, ""),
-        Error::Registry {
-            details,
-            identifier,
-            kind,
-        } => fmt(&format!("Registry error ({})", kind), details, identifier),
-        Error::MissingRepository {
-            details,
-            repository,
-        } => fmt("Missing repository", details, repository),
-        Error::ResourceLimitExceeded {
-            details,
-            limit_name,
-            limit_value,
-            actual_value,
-        } => fmt(
-            &format!("Resource limit exceeded: {limit_name} (limit: {limit_value}, actual: {actual_value})"),
-            details,
-            "",
-        ),
-        Error::Request { details, .. } => fmt("Request error", details, ""),
-    }
 }

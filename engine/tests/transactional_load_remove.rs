@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{Data, Engine};
 
 fn loaded() -> Engine {

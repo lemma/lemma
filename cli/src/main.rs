@@ -1,6 +1,8 @@
 mod data_json;
 mod error_formatter;
-mod formatter;
+#[cfg(test)]
+#[path = "../tests/support/fixture_transport.rs"]
+mod fixture_transport;
 mod interactive;
 mod mcp;
 pub(crate) mod server;
@@ -8,13 +10,8 @@ mod unit_value_prompt;
 
 use anyhow::Result;
 use clap::{Args, CommandFactory, Parser, Subcommand};
-use formatter::Formatter;
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::Engine;
-use lemma::EvaluateDataValue;
 use lemma_cli::install;
-use std::collections::HashMap;
+
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -252,43 +249,6 @@ fn workspace_dir(path: Option<&PathBuf>) -> &Path {
     path.map(|p| p.as_path()).unwrap_or_else(|| Path::new("."))
 }
 
-/// Resolve spec name: explicit name wins; single-spec workspaces auto-resolve;
-/// interactive mode yields empty placeholder for multi-spec; otherwise error.
-fn resolve_spec(engine: &Engine, spec: Option<&str>, interactive: bool) -> Result<String> {
-    if let Some(name) = spec {
-        return Ok(name.to_string());
-    }
-    let workspace = engine
-        .specs()
-        .into_iter()
-        .find(|repository_group| repository_group.repository.is_none())
-        .expect("BUG: default repository must exist after Engine::new")
-        .specs;
-    let unique_names: std::collections::BTreeSet<&str> =
-        workspace.iter().map(|ls| ls.name.as_str()).collect();
-    match unique_names.len() {
-        0 => anyhow::bail!("No specs found in source"),
-        1 => Ok(unique_names
-            .into_iter()
-            .next()
-            .expect("BUG: len was 1")
-            .to_string()),
-        _ if interactive => Ok(String::new()),
-        _ => {
-            let names: Vec<&str> = unique_names.into_iter().collect();
-            anyhow::bail!(
-                "Workspace contains multiple specs: {}\n\nUsage: lemma evaluate [repo] <spec> [--path PATH] [name=value ...]",
-                names.join(", ")
-            );
-        }
-    }
-}
-
-fn resolve_effective(cli_effective: Option<&String>) -> Result<DateTimeValue> {
-    lemma::resolve_effective(cli_effective.map(String::as_str))
-        .map_err(|e| anyhow::anyhow!("{}", e.message()))
-}
-
 fn main() {
     std::panic::set_hook(Box::new(|info| {
         eprintln!("lemma aborted: {info}");
@@ -400,217 +360,102 @@ struct EvaluateOptions<'a> {
     json: bool,
 }
 
-fn evaluate_command(options: EvaluateOptions<'_>) -> Result<()> {
-    let now = resolve_effective(options.effective)?;
-    let mut engine = Engine::new();
-    load_workspace(&mut engine, options.source)?;
-
-    let (repository_qualifier_optional, spec_name_optional) = match options.positionals {
-        [] => (None, None),
-        [one] => {
-            let is_repo = interactive::repository_loaded(&engine, one);
-            let is_spec = engine
-                .specs()
-                .into_iter()
-                .find(|repository_group| repository_group.repository.is_none())
-                .expect("BUG: default repository must exist after Engine::new")
-                .specs
-                .iter()
-                .any(|ls| ls.name == *one);
-
-            if is_repo && !is_spec {
-                (Some(one.to_string()), None)
-            } else if is_spec && !is_repo {
-                (None, Some(one.to_string()))
-            } else if is_repo && is_spec {
-                if options.interactive {
-                    anyhow::bail!(
-                        "'{}' resolves to both a repository and a specification. Please specify both [repo] [spec] to disambiguate.",
-                        one
-                    );
-                } else {
-                    (None, Some(one.to_string()))
-                }
-            } else {
-                (None, Some(one.to_string()))
-            }
+fn select_plan(
+    source_path: &Path,
+    repository_qualifier: Option<&str>,
+    specification_name: Option<&str>,
+    effective: Option<&String>,
+) -> Result<lemma_engine::Plan> {
+    let engine = lemma_cli::workspace::compile_workspace(source_path)?;
+    let names = lemma_cli::catalog::workspace_names(&engine);
+    let target: lemma_engine::SpecName = match (repository_qualifier, specification_name) {
+        (Some(repo), Some(name)) => (repo, name).into(),
+        (Some(name), None) if !names.contains(name) && engine.specs_in(name).next().is_some() => {
+            anyhow::bail!("Repository positional requires a specification name (second argument)")
         }
-        [repo, spec] => (Some(repo.to_string()), Some(spec.to_string())),
-        _ => unreachable!("Parser ensures <= 2 positionals"),
+        (Some(name), None) | (None, Some(name)) => name.into(),
+        (None, None) => match names.len() {
+            0 => anyhow::bail!("No specs found in source"),
+            1 => (*names.first().expect("BUG: single spec")).into(),
+            _ => anyhow::bail!(
+                "Workspace contains multiple specs: {}",
+                names.into_iter().collect::<Vec<_>>().join(", ")
+            ),
+        },
     };
+    let plan = match effective {
+        Some(instant) => engine.plan(target, instant),
+        None => engine.plan(
+            target,
+            chrono::SubsecRound::trunc_subsecs(chrono::Utc::now(), 6),
+        ),
+    };
+    plan.map_err(|error| match error {
+        lemma_engine::Error::SpecNotFound { name, .. } => {
+            anyhow::anyhow!("Specification '{name}' not found")
+        }
+        other => other.into(),
+    })
+}
 
-    if repository_qualifier_optional.is_some()
-        && spec_name_optional.is_none()
-        && !options.interactive
-    {
-        anyhow::bail!(
-            "Repository positional requires a specification name (second argument), or use --interactive"
-        );
-    }
-
-    let resolved_spec_name =
-        resolve_spec(&engine, spec_name_optional.as_deref(), options.interactive)?;
-
-    let provided_inputs = evaluate_data_inputs(options.data, options.stdin_data)?;
-    let (repository_qualifier_for_run, spec_set_identifier, rule_names, evaluation_inputs) =
-        if options.interactive {
-            let (interactive_spec_preset, interactive_rules_preset) =
-                if resolved_spec_name.is_empty() {
-                    (None, None)
-                } else {
-                    let preset_identifier = lemma::parse_spec_set_id(&resolved_spec_name)
-                        .map_err(|e| anyhow::anyhow!("{}", e))?;
-                    (
-                        Some(preset_identifier),
-                        options
-                            .rules
-                            .map(|rules_fragment| parse_rule_names(rules_fragment.as_str())),
-                    )
-                };
-
-            let interactive_outcome = interactive::evaluate_interactive(
-                &engine,
-                interactive_spec_preset,
-                interactive_rules_preset,
-                &provided_inputs,
-                &now,
-                repository_qualifier_optional.as_deref(),
-            )?;
-
-            let (
-                chosen_repository_qualifier,
-                chosen_specification_name,
-                interactive_rules_selection,
-                prompted_data,
-            ) = interactive_outcome;
-
-            println!();
-
-            let mut evaluation_inputs = provided_inputs;
-            evaluation_inputs.extend(prompted_data);
-            let interactive_spec_id = lemma::parse_spec_set_id(&chosen_specification_name)
-                .map_err(|e| anyhow::anyhow!("{}", e))?;
-            (
-                chosen_repository_qualifier,
-                interactive_spec_id,
-                interactive_rules_selection.unwrap_or_default(),
-                evaluation_inputs,
-            )
-        } else {
-            let non_interactive_spec_id = lemma::parse_spec_set_id(&resolved_spec_name)
-                .map_err(|e| anyhow::anyhow!("{}", e))?;
-            let rule_names: Vec<String> = options
-                .rules
-                .map(|rules_fragment| parse_rule_names(rules_fragment.as_str()))
-                .unwrap_or_default();
-            (
-                repository_qualifier_optional,
-                non_interactive_spec_id,
-                rule_names,
-                provided_inputs,
-            )
-        };
-
-    let rules = if rule_names.is_empty() {
-        None
+fn evaluate_command(options: EvaluateOptions<'_>) -> Result<()> {
+    let mut payload = if options.stdin_data {
+        read_stdin_data()?
     } else {
-        Some(rule_names.as_slice())
+        serde_json::json!({})
     };
-    let response = engine
-        .evaluate(
-            repository_qualifier_for_run.as_deref(),
-            &spec_set_identifier,
-            Some(&now),
-            evaluation_inputs,
-            rules,
-            options.explain,
-        )
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
-    let formatter = Formatter;
-
+    lemma_cli::evaluation::merge_arguments(&mut payload, options.data)?;
+    let mut rules = options
+        .rules
+        .map(|names| parse_rule_names(names))
+        .unwrap_or_default();
+    let plan = if options.interactive {
+        let engine = lemma_cli::workspace::compile_workspace(options.source)?;
+        let plan = interactive::select_plan(&engine, options.positionals, options.effective)?;
+        if options.rules.is_none() {
+            rules = interactive::select_rules(&plan)?;
+        }
+        interactive::prompt_data(&plan, &rules, &mut payload)?;
+        plan
+    } else {
+        let (repo, name) = match options.positionals {
+            [] => (None, None),
+            [spec] => (Some(spec.as_str()), None),
+            [repo, spec] => (Some(repo.as_str()), Some(spec.as_str())),
+            _ => unreachable!("BUG: positional count checked by parser"),
+        };
+        select_plan(options.source, repo, name, options.effective)?
+    };
+    let data = lemma_cli::evaluation::bind(&plan, payload, &[])?;
+    let evaluation = lemma_cli::evaluation::Evaluation::run(&plan, data, &rules)?;
     if options.json {
-        let json_document = if options.explain {
-            serde_json::to_string_pretty(&lemma::api::Response::from(&response))
-                .expect("BUG: failed to serialize response JSON")
-        } else {
-            formatter.serialize_response_json(&response, false)
-        };
-        println!("{}", json_document);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&evaluation.json(options.explain))?
+        );
     } else {
-        print!("{}", formatter.format_response(&response, options.explain));
+        println!("{}", evaluation.text(options.explain));
     }
-
     Ok(())
 }
 
+fn read_stdin_data() -> Result<serde_json::Value> {
+    let mut text = String::new();
+    std::io::stdin()
+        .read_to_string(&mut text)
+        .map_err(|e| anyhow::anyhow!("failed to read stdin: {e}"))?;
+    if text.trim().is_empty() {
+        anyhow::bail!("stdin is empty");
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| anyhow::anyhow!("invalid JSON on stdin: {e}"))?;
+    if !value.is_object() {
+        anyhow::bail!("stdin must contain a JSON object");
+    }
+    Ok(value)
+}
+
 /// Stdin JSON object (when `-` is given) plus `name=value` literals. A key given twice (case-insensitive): Error.
-fn evaluate_data_inputs(
-    pairs: &[String],
-    stdin_data: bool,
-) -> Result<IndexMap<String, EvaluateDataValue>> {
-    let mut entries: Vec<(String, EvaluateDataValue)> = Vec::new();
-    if stdin_data {
-        let mut text = String::new();
-        std::io::stdin()
-            .read_to_string(&mut text)
-            .map_err(|e| anyhow::anyhow!("failed to read stdin: {e}"))?;
-        if text.trim().is_empty() {
-            anyhow::bail!("stdin is empty");
-        }
-        let value: serde_json::Value = serde_json::from_str(&text)
-            .map_err(|e| anyhow::anyhow!("invalid JSON on stdin: {e}"))?;
-        if !value.is_object() {
-            anyhow::bail!("stdin must contain a JSON object");
-        }
-        let parsed =
-            lemma::parse_evaluate_data_object(Some(value)).map_err(|e| anyhow::anyhow!("{e}"))?;
-        entries.extend(parsed);
-    }
-    entries.extend(pairs.iter().map(|pair| {
-        let (key, value) = pair
-            .split_once('=')
-            .expect("BUG: parse_evaluate_args routes only name=value arguments to data");
-        (
-            key.to_string(),
-            EvaluateDataValue::Literal(value.to_string()),
-        )
-    }));
-    lemma::evaluate_data_from_entries(entries).map_err(|e| anyhow::anyhow!("{e}"))
-}
-
-fn resolve_show_target(
-    engine: &Engine,
-    repository_qualifier: Option<&str>,
-    specification_name: Option<&str>,
-) -> Result<(Option<String>, String)> {
-    match (repository_qualifier, specification_name) {
-        (None, Some(spec)) => Ok((None, spec.to_string())),
-        (Some(repo), Some(spec)) => Ok((Some(repo.to_string()), spec.to_string())),
-        (Some(one), None) => {
-            let is_repository = interactive::repository_loaded(engine, one);
-            let is_spec = engine
-                .specs()
-                .into_iter()
-                .find(|repository_group| repository_group.repository.is_none())
-                .expect("BUG: default repository must exist after Engine::new")
-                .specs
-                .iter()
-                .any(|ls| ls.name == *one);
-
-            if is_repository && !is_spec {
-                anyhow::bail!(
-                    "Repository positional requires a specification name (second argument)"
-                );
-            }
-            Ok((None, one.to_string()))
-        }
-        (None, None) => {
-            let chosen = resolve_spec(engine, None, false)?;
-            Ok((None, chosen))
-        }
-    }
-}
-
 fn show_command(
     source_path: &Path,
     repository_qualifier: Option<&str>,
@@ -618,38 +463,45 @@ fn show_command(
     effective: Option<&String>,
     json: bool,
 ) -> Result<()> {
-    let now = resolve_effective(effective)?;
-    let mut engine = Engine::new();
-    load_workspace(&mut engine, source_path)?;
-
-    let (repository_for_show, chosen_specification) =
-        resolve_show_target(&engine, repository_qualifier, specification_name)?;
-    let show = engine
-        .show(
-            repository_for_show.as_deref(),
-            &chosen_specification,
-            Some(&now),
-        )
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
-
+    let plan = select_plan(
+        source_path,
+        repository_qualifier,
+        specification_name,
+        effective,
+    )?;
     if json {
-        let json_document =
-            serde_json::to_string_pretty(&lemma::api::show_document(&engine, &show))
-                .expect("BUG: failed to serialize show JSON");
-        println!("{}", json_document);
+        println!("{}", serde_json::to_string_pretty(&plan.input_schema())?);
     } else {
-        println!("{show}");
+        print!("{}", show_text(&plan));
     }
     Ok(())
 }
 
-fn specs_command(source_path: &Path, json: bool, all: bool) -> Result<()> {
-    let mut engine = Engine::new();
-    load_workspace(&mut engine, source_path)?;
-    let mut payload = engine.specs();
-    if !all {
-        payload.retain(|repository| !repository.from_dependency);
+fn show_text(plan: &lemma_engine::Plan) -> String {
+    use std::fmt::Write;
+    let mut output = String::new();
+    let selected = plan.show();
+    let spec = &selected.declaration;
+    writeln!(output, "{}", spec.name).unwrap();
+    if let Some(commentary) = &spec.commentary {
+        writeln!(output, "{commentary}").unwrap();
     }
+    writeln!(output, "\nData").unwrap();
+    for field in &spec.data {
+        let span = field.source_location.span;
+        writeln!(output, "{}", &selected.source[span.start..span.end]).unwrap();
+    }
+    writeln!(output, "\nRules").unwrap();
+    for rule in &spec.rules {
+        let span = rule.source_location.span;
+        writeln!(output, "{}", &selected.source[span.start..span.end]).unwrap();
+    }
+    output
+}
+
+fn specs_command(source_path: &Path, json: bool, all: bool) -> Result<()> {
+    let engine = lemma_cli::workspace::compile_workspace(source_path)?;
+    let payload = lemma_cli::catalog::repositories(&engine, all);
 
     if json {
         let json_document =
@@ -658,7 +510,7 @@ fn specs_command(source_path: &Path, json: bool, all: bool) -> Result<()> {
         return Ok(());
     }
 
-    print!("{}", lemma::format_repositories(&payload, all));
+    print!("{}", lemma_cli::catalog::listing(&payload, all));
     Ok(())
 }
 
@@ -667,17 +519,8 @@ fn server_command(args: &ServerArgs) -> Result<()> {
     let source = workspace_dir(args.path.as_ref());
     let rt = Runtime::new()?;
     rt.block_on(async {
-        let mut engine = Engine::new();
-        load_workspace(&mut engine, source)?;
-
-        let workspace = engine
-            .specs()
-            .into_iter()
-            .find(|repository_group| repository_group.repository.is_none())
-            .expect("BUG: default repository must exist after Engine::new")
-            .specs;
-        let unique_specs: std::collections::BTreeSet<&str> =
-            workspace.iter().map(|ls| ls.name.as_str()).collect();
+        let engine = lemma_cli::workspace::compile_workspace(source)?;
+        let unique_specs = lemma_cli::catalog::workspace_names(&engine);
         println!(
             "Starting HTTP server with {} spec(s) loaded...",
             unique_specs.len()
@@ -688,9 +531,9 @@ fn server_command(args: &ServerArgs) -> Result<()> {
 }
 
 fn lsp_command() -> Result<()> {
-    let workspace_files: Arc<dyn lemma_lsp::workspace_files::WorkspaceFiles> =
+    let workspace_files: Arc<dyn lemma_cli::lsp::workspace_files::WorkspaceFiles> =
         Arc::new(lemma_cli::workspace::CliWorkspaceFiles);
-    lemma_lsp::stdio::run_stdio(Some(workspace_files)).map_err(anyhow::Error::from)
+    lemma_cli::lsp::stdio::run_stdio(Some(workspace_files)).map_err(anyhow::Error::from)
 }
 
 fn mcp_command(
@@ -702,23 +545,13 @@ fn mcp_command(
     port: u16,
     cors: bool,
 ) -> Result<()> {
-    let mut engine = Engine::new();
-    load_workspace(&mut engine, workdir)?;
-
+    let engine = lemma_cli::workspace::compile_workspace(workdir)?;
     let config = mcp::McpConfig {
         write,
         request_timeout: std::time::Duration::from_secs(request_timeout_secs),
     };
 
-    let workspace_specs = engine
-        .specs()
-        .into_iter()
-        .find(|repository_group| repository_group.repository.is_none())
-        .expect("BUG: default repository must exist after Engine::new")
-        .specs;
-    let unique_specs: std::collections::BTreeSet<&str> =
-        workspace_specs.iter().map(|ls| ls.name.as_str()).collect();
-
+    let unique_specs = lemma_cli::catalog::workspace_names(&engine);
     if http {
         eprintln!(
             "Starting MCP HTTP server with {} spec(s) loaded",
@@ -747,23 +580,22 @@ fn mcp_command(
 }
 
 fn install_command(source: &Path, spec_name: Option<&str>, force: bool) -> Result<()> {
-    let registries = lemma::Registries::default();
     let transport = install::ReqwestTransport::new();
 
     match spec_name {
-        Some(id) => install_repo(source, id, &registries, &transport, force),
-        None => install_workspace_deps(source, &registries, &transport, force),
+        Some(id) => install_repo(source, id, &transport, force),
+        None => install_workspace_deps(source, &transport, force),
     }
 }
 
 fn install_repo(
     workdir: &Path,
     raw_id: &str,
-    registries: &lemma::Registries,
+
     transport: &install::ReqwestTransport,
     force: bool,
 ) -> Result<()> {
-    match install::install_registry_dependency(workdir, raw_id, force, registries, transport) {
+    match install::install_registry_dependency(workdir, raw_id, force, transport) {
         Ok(install::InstallOutcome::AlreadyUpToDate { .. }) => {
             eprintln!("Already up to date: {}.", raw_id);
             Ok(())
@@ -774,7 +606,7 @@ fn install_repo(
         }
         Err(ref e @ install::InstallError::Plan(ref load_err)) => {
             for err in load_err.iter() {
-                eprintln!("{}", error_formatter::format_error(err, &load_err.sources));
+                eprintln!("{err}");
             }
             Err(anyhow::anyhow!("{e}"))
         }
@@ -784,89 +616,29 @@ fn install_repo(
 
 fn install_workspace_deps(
     workdir: &Path,
-    registries: &lemma::Registries,
+
     transport: &install::ReqwestTransport,
     force: bool,
 ) -> Result<()> {
-    let mut ctx = lemma::Context::new();
-    let mut sources: HashMap<lemma::SourceType, String> = HashMap::new();
-    let limits = lemma::ResourceLimits::default();
-
-    let discovered = lemma_cli::workspace::discover_lemma_paths(workdir)
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-
+    let mut engine = lemma_engine::Engine::new();
+    let discovered = lemma_cli::workspace::discover_lemma_paths(workdir)?;
     for path in &discovered.workspace_paths {
         let code = fs::read_to_string(path)?;
-        let source_type =
-            lemma::SourceType::Path(lemma_cli::workspace::workspace_path_label(workdir, path));
-        match lemma::parse(&code, source_type.clone(), &limits) {
-            Ok(result) => {
-                for (parsed_repo, specs) in &result.repositories {
-                    let repository_arc = std::sync::Arc::clone(parsed_repo);
-                    for spec in specs {
-                        ctx.insert_spec(std::sync::Arc::clone(&repository_arc), spec.clone())
-                            .map_err(|errors| {
-                                anyhow::anyhow!(
-                                    "{}",
-                                    errors
-                                        .iter()
-                                        .map(|error| error.to_string())
-                                        .collect::<Vec<_>>()
-                                        .join("\n")
-                                )
-                            })?;
-                    }
-                }
-                sources.insert(source_type, code);
-            }
-            Err(e) => {
-                sources.insert(source_type.clone(), code.clone());
-                eprintln!("{}", error_formatter::format_error(&e, &sources));
-                anyhow::bail!("Parse error in {}", path.display());
-            }
-        }
+        let label = lemma_cli::workspace::workspace_path_label(workdir, path);
+        engine.load((label.to_string_lossy().as_ref(), code.as_str()))?;
     }
-
-    let local_workspace_sources: std::collections::HashSet<lemma::SourceType> =
-        sources.keys().cloned().collect();
-
-    if let Err(errs) = lemma::Resolve::run(registries, &mut ctx, &mut sources, &limits, transport) {
-        for e in &errs {
-            eprintln!("{}", error_formatter::format_error(e, &sources));
-        }
-        anyhow::bail!("Registry resolution failed ({} error(s))", errs.len());
-    }
-
+    let sources =
+        install::resolve(&mut engine, transport).map_err(|error| anyhow::anyhow!("{error}"))?;
     let mut installed_count = 0u32;
     let mut skipped_count = 0u32;
-
-    for (attribute, source_text) in &sources {
-        if local_workspace_sources.contains(attribute) {
-            continue;
-        }
-
-        let id = match attribute {
-            lemma::SourceType::Dependency(id) => id.as_str(),
-            other => {
-                panic!("BUG: Resolve inserted non-Dependency source: {other}")
-            }
-        };
-
-        match install::persist_registry_dependency(workdir, id, source_text, force) {
-            Ok(install::InstallOutcome::AlreadyUpToDate { .. }) => {
-                skipped_count += 1;
-            }
-            Ok(install::InstallOutcome::Written { relative_path, .. }) => {
+    let installed = install::persist_dependencies(workdir, &sources, force)?;
+    for ((id, _), outcome) in sources.iter().zip(installed) {
+        match outcome {
+            install::InstallOutcome::AlreadyUpToDate { .. } => skipped_count += 1,
+            install::InstallOutcome::Written { relative_path, .. } => {
                 installed_count += 1;
                 eprintln!("  installed: {} -> {}", id, relative_path.display());
             }
-            Err(ref e @ install::InstallError::Plan(ref load_err)) => {
-                for err in load_err.iter() {
-                    eprintln!("{}", error_formatter::format_error(err, &load_err.sources));
-                }
-                return Err(anyhow::anyhow!("{e}"));
-            }
-            Err(error) => return Err(anyhow::anyhow!("{error}")),
         }
     }
 
@@ -897,32 +669,6 @@ fn install_workspace_deps(
 /// `lemma_deps/` (e.g. `lemma_deps/@org/repo.lemma` -> `"@org/repo"`).
 ///
 /// Returns the loaded source batch (empty when the workspace has no `.lemma` files).
-fn load_workspace(engine: &mut Engine, workdir: &std::path::Path) -> Result<()> {
-    match lemma_cli::workspace::load_workspace(engine, workdir) {
-        Ok(()) => Ok(()),
-        Err(lemma_cli::workspace::WorkspaceDiskError::EngineLoad(load_failures)) => {
-            bail_workspace_load_errors(&load_failures)
-        }
-        Err(error) => Err(anyhow::Error::msg(error.to_string())),
-    }
-}
-
-/// Always fails after printing diagnostics.
-fn bail_workspace_load_errors(load_errors: &lemma::Errors) -> anyhow::Result<()> {
-    let mut emitted_message_keys = std::collections::HashSet::new();
-    let unique_errors: Vec<_> = load_errors
-        .iter()
-        .filter(|report| emitted_message_keys.insert(report.message().to_string()))
-        .collect();
-    for report in &unique_errors {
-        eprintln!(
-            "{}",
-            error_formatter::format_error(report, &load_errors.sources)
-        );
-    }
-    anyhow::bail!("Workspace load failed ({} error(s))", unique_errors.len());
-}
-
 fn parse_rule_names(comma_separated_rules: &str) -> Vec<String> {
     comma_separated_rules
         .split(',')
@@ -1032,18 +778,16 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<()> {
                 continue;
             }
         };
-        let formatted = match lemma::format_source(
+        let formatted = match lemma_engine::formatting::format_source(
             &source,
-            lemma::SourceType::Path(std::sync::Arc::new(file_path.clone())),
+            lemma_engine::parsing::source::SourceType::Path(std::sync::Arc::new(file_path.clone())),
         ) {
             Ok(s) => s,
             Err(e) => {
-                let mut m = std::collections::HashMap::new();
-                m.insert(
-                    lemma::SourceType::Path(std::sync::Arc::new(file_path.clone())),
-                    source.clone(),
+                eprintln!(
+                    "{}",
+                    error_formatter::format_parse_error(&e, file_path, &source)
                 );
-                eprintln!("{}", error_formatter::format_error(&e, &m));
                 parse_errors += 1;
                 continue;
             }
@@ -1071,15 +815,19 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<()> {
         let formatted = match lemma_cli::doc_fences::format_lemma_fences_in_text(&source) {
             Ok(s) => s,
             Err(failure) => {
-                let mut m = std::collections::HashMap::new();
-                let fence_source = lemma::SourceType::Path(std::sync::Arc::new(file_path.clone()));
-                m.insert(fence_source, failure.fence_source.clone());
                 eprintln!(
                     "{}:{}: ```lemma fence format failed",
                     file_path.display(),
                     failure.fence_line
                 );
-                eprintln!("{}", error_formatter::format_error(&failure.error, &m));
+                eprintln!(
+                    "{}",
+                    error_formatter::format_parse_error(
+                        &failure.error,
+                        file_path,
+                        &failure.fence_source
+                    )
+                );
                 parse_errors += 1;
                 continue;
             }

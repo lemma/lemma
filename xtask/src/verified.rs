@@ -1,8 +1,8 @@
 //! **`verified`:** the gate of the verified core.
 //!
-//! Charon extracts `core/ir` (crate `lemma-ir`) to LLBC under `target/verified`, Aeneas
-//! translates the LLBC to Lean in `core/lean/Generated`, and Lake builds the
-//! specification and the proofs in `core/lean`. The gate fails when Charon or Aeneas reports an
+//! Charon extracts `engine/src/core` through the `engine/verification/extraction` harness to LLBC under `target/verified`, Aeneas
+//! translates the LLBC to Lean in `engine/verification/lean/Generated`, and Lake builds the
+//! specification and the proofs in `engine/verification/lean`. The gate fails when Charon or Aeneas reports an
 //! error or an unsupported item, when the translation contains `sorry` or an axiom, when
 //! a Lean file outside `Generated` warns, and when a proven theorem depends on an axiom
 //! beyond `propext`, `Classical.choice` and `Quot.sound`.
@@ -14,9 +14,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const LEAN_REL: &str = "core/lean";
+const LEAN_REL: &str = "engine/verification/lean";
 const GENERATED_DIR: &str = "Generated";
-const CORE_REL: &str = "core/ir";
+const CORE_REL: &str = "engine/verification/extraction";
 const CORE_LLBC_REL: &str = "target/verified/lemma_ir.llbc";
 const CORE_DEST_REL: &str = "target/verified/ir";
 /// The file Aeneas writes for crate `lemma_ir`; any other file means unsupported items
@@ -53,7 +53,7 @@ pub fn run(workspace: &Path) -> Result<(), String> {
     check_lean_output(&output)
 }
 
-/// Translates the whole crate `core/ir` to Lean and fails on anything it cannot translate.
+/// Translates the entire IR through its extraction harness to Lean and fails on anything it cannot translate.
 pub fn run_translate(workspace: &Path) -> Result<(), String> {
     let llbc = extract(workspace, CORE_REL, CORE_LLBC_REL)?;
     translate_llbc(
@@ -69,8 +69,39 @@ pub fn run_translate(workspace: &Path) -> Result<(), String> {
     )
 }
 
+/// Keep the extractor on the exact module included by the published engine.
+fn check_ir_source(workspace: &Path) -> Result<(), String> {
+    let harness = workspace.join(CORE_REL);
+    let manifest = fs::read_to_string(harness.join("Cargo.toml"))
+        .map_err(|e| format!("read the IR extraction manifest: {e}"))?
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|e| format!("parse the IR extraction manifest: {e}"))?;
+    let path = manifest
+        .get("lib")
+        .and_then(|lib| lib.get("path"))
+        .and_then(toml_edit::Item::as_str)
+        .ok_or("the IR harness must specify the engine source as its library path")?;
+    let actual = harness
+        .join(path)
+        .canonicalize()
+        .map_err(|e| format!("IR library: {e}"))?;
+    let expected = workspace
+        .join("engine/src/core/lib.rs")
+        .canonicalize()
+        .map_err(|e| format!("engine IR: {e}"))?;
+    if actual != expected {
+        return Err(format!(
+            "IR extraction uses {} instead of {}",
+            actual.display(),
+            expected.display()
+        ));
+    }
+    Ok(())
+}
+
 /// Charon on the crate at `crate_rel`; returns the path of the LLBC it wrote.
 fn extract(workspace: &Path, crate_rel: &str, llbc_rel: &str) -> Result<PathBuf, String> {
+    check_ir_source(workspace)?;
     let llbc = workspace.join(llbc_rel);
     let llbc_dir = llbc
         .parent()
@@ -233,6 +264,11 @@ fn check_lean_output(output: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translation_uses_engine_ir() {
+        check_ir_source(&crate::versions::workspace_root()).unwrap();
+    }
 
     const AXIOMS_OK: &str =
         "info: Proofs/Axioms.lean:3:0: 'x' depends on axioms: [propext, Quot.sound]\n";

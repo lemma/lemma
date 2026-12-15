@@ -1,25 +1,31 @@
 [package]
+exclude = ["/packages", "/verification"]
 name = "lemma-engine"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Lowering from Lemma source to checked Core artifacts"
-publish = false
+description = "Verified Lemma Core, execution runtime and source compiler"
+
+[features]
+default = ["compiler"]
+core = []
+runtime = ["core", "dep:chrono", "dep:serde", "dep:serde_json"]
+compiler = ["runtime", "dep:indexmap", "dep:rust_decimal", "serde_json/preserve_order", "chrono/serde"]
 
 [dependencies]
-lemma-core = { path = "../core/runtime" }
-indexmap = "2"
-rust_decimal.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-chrono.workspace = true
+indexmap = { version = "2", optional = true }
+rust_decimal = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+chrono = { workspace = true, optional = true }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+chrono = { workspace = true, features = ["clock"] }
 jsonschema = { version = "0.49.2", default-features = false }
 criterion = { version = "0.8", features = ["html_reports"] }
 stats_alloc = "0.1"
@@ -27,11 +33,26 @@ stats_alloc = "0.1"
 [[bench]]
 name = "evaluate"
 harness = false
+required-features = ["compiler"]
 
 [[bench]]
 name = "memory"
 harness = false
+required-features = ["compiler"]
 
 [[bench]]
 name = "scaling"
 harness = false
+required-features = ["compiler"]
+
+[[example]]
+name = "compile_tax"
+required-features = ["compiler"]
+
+[[example]]
+name = "run_tax"
+required-features = ["runtime"]
+
+[[example]]
+name = "core_tax"
+required-features = ["core"]

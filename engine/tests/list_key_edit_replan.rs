@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Same-engine edits of instance-list keys, row fields, and element data must
 //! replan or reject through planning, never abort at planning or evaluation.
 

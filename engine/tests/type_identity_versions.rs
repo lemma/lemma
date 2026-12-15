@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Type identity must include the declaring spec version.
 //!
 //! Two pins to different versions of a measure type are different families.
@@ -12,7 +14,8 @@ use lemma_engine::{data, InputValue};
 fn assert_unit_type_error(code: &str) {
     let error = document::plan_all(&mut lemma_engine::Engine::new(), code)
         .expect_err("incompatible pinned units");
-    let lemma_engine::Error::Admission(lemma_core::LoadError::Rejected(reports)) = error else {
+    let lemma_engine::Error::Admission(lemma_engine::runtime::LoadError::Rejected(reports)) = error
+    else {
         panic!("expected a unit type error, got {error}")
     };
     let [report] = reports.as_slice() else {
@@ -20,7 +23,7 @@ fn assert_unit_type_error(code: &str) {
     };
     assert!(matches!(
         report.report.rejection,
-        lemma_core::plan::reports::Rejection::Typing
+        lemma_engine::runtime::plan::reports::Rejection::Typing
     ));
     assert_eq!(report.span.file, "source-1.lemma");
     assert_eq!(

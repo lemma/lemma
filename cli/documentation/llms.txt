@@ -243,7 +243,7 @@ rule has_discount:
 
 - `uses alias: target_spec`: imports that spec from the repository, whichever file declared it.
 - Reference members: `alias.field` or `alias.rule_name`.
-- Imported types need the alias: `data country: iso.code`, not bare `code`. A bare name that an import declares is a planning error naming the qualified form(s). Prefer `units.mass` / `units.duration` after `uses lemma units` (see **Units**).
+- Imported types need the alias: `data country: iso.code`, not bare `code`. A bare name that an import declares is a planning error naming the qualified form(s). Prefer `std.mass` / `std.duration` after `uses lemma std` (see **Units**).
 - Under `uses`, `  -> with path: value` sets imported data (path relative to imported spec). Several pairs on one line are comma-separated (`-> with qty: 3, sku: "latte"`). Do not use `data alias.field`. Standalone `with alias.field: …` is a parse error; nest under `uses`. Local slots use `data`.
 - A rule may return a `uses` alias (`rule chosen: basic unless flag then higher`). Dot on that rule reads the chosen instance (`chosen.rate`). All `unless` branches must be the same spec and resolved version. Do not add, compare, or `with` a spec instance; `is veto` is allowed. The result JSON includes `spec` (name, effective, instance path, `data` evaluation-data texts, `rules`). Feeding `data` back into that spec at the same effective instant reproduces the rules. A bare alias reads the whole imported spec for unpinned drift checks.
 
@@ -254,7 +254,7 @@ Repositories on [LemmaBase.com](https://lemmabase.com) imported with `@` repo qu
 ```lemma
 spec invoicing
 
-uses lemma units
+uses lemma std
 
 uses iso: @iso/countries alpha2 2026-01-01
 
@@ -301,7 +301,7 @@ RIGHT (facts of the situation; duration keeps its unit):
 ```lemma
 spec library_return
 
-uses lemma units
+uses lemma std
 
 data due_date: date
   -> help "When was the book due?"
@@ -356,7 +356,7 @@ data invoice_total: money
 
 `-> unit` rows define which units the type accepts; literals and comparisons use those units (`50 eur`, not a bare `50`). Name the concept (`invoice_total`, `package_weight`), not the unit in the field name (`price_eur`, `weight_kg`).
 
-For physical quantities and time, import the standard library (`uses lemma units`) and prefer `units.mass`, `units.duration`, `units.length` over redefining SI units. Duration literals (`8 hour`, `25 year`), conversion (`as <unit>`), compound units (`eur/hour`), measure ranges, and calendar intervals are all covered in **Units**.
+For physical quantities and time, import the standard library (`uses lemma std`) and prefer `std.mass`, `std.duration`, `std.length` over redefining SI units. Duration literals (`8 hour`, `25 year`), conversion (`as <unit>`), compound units (`eur/hour`), measure ranges, and calendar intervals are all covered in **Units**.
 
 **Boolean naming**
 
@@ -391,7 +391,7 @@ On range types, `lower` / `upper` bound endpoints; `minimum` / `maximum` bound *
 - `-> suggest` = UI hint; does not fill or commit.
 - Prefer `-> option` for closed text sets.
 - Bounded domain on constraints (`-> minimum 0`), not veto (see **Veto**).
-- Examples: type catalog [01_coffee_order.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/01_coffee_order.lemma); fee policy [02_library_fees.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/02_library_fees.lemma).
+- Examples: type catalog [01_coffee_order.lemma](https://raw.githubusercontent.com/lemma/lemma/main/cli/documentation/mcp/examples/01_coffee_order.lemma); fee policy [02_library_fees.lemma](https://raw.githubusercontent.com/lemma/lemma/main/cli/documentation/mcp/examples/02_library_fees.lemma).
 - Edge cases (compound units, qualifying units, calendar ranges): **Units** and [Reference](https://lemma.run/reference#data-commands).
 
 **Lists**
@@ -438,9 +438,9 @@ rule total:
 
 ---
 
-**Standard library: `uses lemma units`**
+**Standard library: `uses lemma std`**
 
-Lemma embeds SI bases, derived compounds (force, pressure, energy, power, frequency, electrical), imperial, area/volume, and information (`bit`/`byte`) in `repo lemma` / `spec units`. Import: `uses lemma units`. Reference types: `units.mass`, `units.duration`, `units.length`, `units.force`. Unit names: **singular only** (`8 hour`). Length uses American `meter`. After `uses lemma units`, duration literals (`hour`, `day`, `week`) work; `units.duration` is the type name when you declare a duration slot. No Celsius/Fahrenheit (kelvin only).
+Lemma embeds SI bases, derived compounds (force, pressure, energy, power, frequency, electrical), imperial, area/volume, and information (`bit`/`byte`) in `repo lemma` / `spec units`. Import: `uses lemma std`. Reference types: `std.mass`, `std.duration`, `std.length`, `std.force`. Unit names: **singular only** (`8 hour`). Length uses American `meter`. After `uses lemma std`, duration literals (`hour`, `day`, `week`) work; `std.duration` is the type name when you declare a duration slot. No Celsius/Fahrenheit (kelvin only).
 
 ```lemma
 spec logistics
@@ -448,7 +448,7 @@ spec logistics
 Physical shipment constraints using SI units from the standard library.
 """
 
-uses lemma units
+uses lemma std
 
 data package_weight: 12 kilogram
 data shift_length:   8 hour
@@ -461,15 +461,15 @@ rule is_long_shift:
   shift_length >= 8 hour
 ```
 
-Prefer `units.mass`, `units.duration`, `units.length` over redefining units. Convert in family: `as <unit>`. Strip unit: `amount as eur as number`. Cross-family relabel: `5 eur as kg` -> `5 kg`. Name the concept, not the unit (see **Anti-patterns**).
+Prefer `std.mass`, `std.duration`, `std.length` over redefining units. Convert in family: `as <unit>`. Strip unit: `amount as eur as number`. Cross-family relabel: `5 eur as kg` -> `5 kg`. Name the concept, not the unit (see **Anti-patterns**).
 
 **Qualifying units**
 
-Bare unit when exactly one declarer is in scope (`5 kilogram`, `5 eur`). When two or more types declare the same name (local type beside `uses lemma units`, or two imports), bare use is a planning error: write `Type.unit` or `alias.Type.unit` (not `alias.unit`), e.g. `units.mass.kilogram`, `crate_weight.kilogram`. Same rule for each factor in a compound unit. Builtin `percent` / `permille` (`%` / `%%`) are always bare primitives; `as percent` / `as permille` always works.
+Bare unit when exactly one declarer is in scope (`5 kilogram`, `5 eur`). When two or more types declare the same name (local type beside `uses lemma std`, or two imports), bare use is a planning error: write `Type.unit` or `alias.Type.unit` (not `alias.unit`), e.g. `std.mass.kilogram`, `crate_weight.kilogram`. Same rule for each factor in a compound unit. Builtin `percent` / `permille` (`%` / `%%`) are always bare primitives; `as percent` / `as permille` always works.
 
 **Ranges: half-open intervals**
 
-Ranges: lower bound inclusive, upper bound exclusive (`lo...hi`). Test with `in`. Width: `lo...hi as <unit>` (duration/measure). Add `as number` only when a bare number is required. Bare `as number` on date/measure ranges fails. Read an endpoint with `lower` / `upper` (`lower 5...10`, `upper period`). `lower` is included; `upper` is excluded. `...` binds tighter than those operators. `-> lower` / `-> upper` still constrain a range slot; they are not the operators. `lower` and `upper` are reserved names. Typedefs: `number range`, `date range`, `measure range`, `ratio range`. Month/year intervals: `uses lemma units` and inline literals (`18 year...67 year`) or `units.calendar range`. Prefix operators (`abs`, `sqrt`, `lower`, …) and `not` take `abs(x)` or one bare operand: `abs(x) + 1` adds to the result, `abs (x + 1)` takes the absolute value of the sum, `abs x + 1` is a parse error. Rounding is postfix: `x -> round` or `price -> round 0.05 eur`.
+Ranges: lower bound inclusive, upper bound exclusive (`lo...hi`). Test with `in`. Width: `lo...hi as <unit>` (duration/measure). Add `as number` only when a bare number is required. Bare `as number` on date/measure ranges fails. Read an endpoint with `lower` / `upper` (`lower 5...10`, `upper period`). `lower` is included; `upper` is excluded. `...` binds tighter than those operators. `-> lower` / `-> upper` still constrain a range slot; they are not the operators. `lower` and `upper` are reserved names. Typedefs: `number range`, `date range`, `measure range`, `ratio range`. Month/year intervals: `uses lemma std` and inline literals (`18 year...67 year`) or `std.calendar range`. Prefix operators (`abs`, `sqrt`, `lower`, …) and `not` take `abs(x)` or one bare operand: `abs(x) + 1` adds to the result, `abs (x + 1)` takes the absolute value of the sum, `abs x + 1` is a parse error. Rounding is postfix: `x -> round` or `price -> round 0.05 eur`.
 
 The snippet below is a syntax sample, not one policy.
 
@@ -477,10 +477,10 @@ Working age (calendar range):
 ```lemma
 spec working_age
 
-uses lemma units
+uses lemma std
 
 data employee_age: 42 year
-data eligible_band: units.calendar range
+data eligible_band: std.calendar range
   -> suggest 18 year...67 year
 
 rule is_working_age:
@@ -493,12 +493,12 @@ Custom measure types can declare their own range (`data band: <type> range`) wit
 
 **Derived measures: compound units**
 
-Build compound units with `/`, `*`, `^`. Name derived unit, then give compound expression. Prior measure types must declare referenced base units. Import `uses lemma units` if using time (`eur/hour`).
+Build compound units with `/`, `*`, `^`. Name derived unit, then give compound expression. Prior measure types must declare referenced base units. Import `uses lemma std` if using time (`eur/hour`).
 
 ```lemma
 spec contractor
 
-uses lemma units
+uses lemma std
 
 data money: measure
   -> unit eur: 1.00
@@ -536,7 +536,7 @@ Scales are evaluated before every rule that holds a value of that measure. A val
 
 **Date predicates relative to `now`**
 
-`now` is evaluation/effective instant. Import `uses lemma units` for duration windows.
+`std.now` is a date supplied as data. The effective date selects a spec version independently. Import `uses lemma std` for duration windows.
 
 | Form | Meaning |
 |------|---------|
@@ -550,10 +550,13 @@ Scales are evaluated before every rule that holds a value of that measure. A val
 ```lemma
 spec recency
 
-uses lemma units
+uses lemma std
 
 data event_date: date
   -> help "When did the event happen?"
+
+rule now:
+  std.now
 
 rule recent:
   event_date in past 7 day
@@ -630,11 +633,10 @@ Veto is like Rust's `Err`: rule has **no value** and propagates to dependents. U
 | Closed option list | `-> option` on `data` |
 | Normal business "no" | `false` or `no` |
 | Lookup / no mapped result | default `veto` + `unless` arm per known case |
-| Test veto without propagating | `x is veto` (returns boolean) |
 
 **Litmus test:** Can the question be answered? If yes, even when the answer is negative, use `true`/`false`. If the question itself is unanswerable for this input, use veto. "Is the customer eligible?" is always answerable. "What is the price of this product?" when it is not on the list is unanswerable (veto). Out-of-range age is `-> maximum 120`, not veto.
 
-A vetoed rule is not `false`. `x is false` does not match a vetoed `x`. To test whether a rule vetoed, use `x is veto`.
+A vetoed rule is not `false`. `x is false` does not match a vetoed `x`. Guard the read with the condition that makes the value unnecessary.
 
 **Lookup default vs unless veto**
 
@@ -664,7 +666,7 @@ rule base_price:
   unless drink is "mocha"      then 4 eur
 ```
 
-If `base_price` vetoes, dependents that need its value veto too (propagates). Full example: [01_coffee_order.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/01_coffee_order.lemma).
+If `base_price` vetoes, dependents that need its value veto too (propagates). Full example: [01_coffee_order.lemma](https://raw.githubusercontent.com/lemma/lemma/main/cli/documentation/mcp/examples/01_coffee_order.lemma).
 
 **Veto vs boolean vs constraint**
 
@@ -783,12 +785,12 @@ RIGHT: `rule can_ship: in_stock and address_complete`. When one `unless … then
 - [Learn guide](https://lemma.run/learn)
 - [Reference](https://lemma.run/reference)
 - [LemmaBase search](https://lemmabase.com/search?q=)
-- [Examples](https://github.com/lemma/lemma/tree/main/engine-old/documentation/examples)
-  - [01_coffee_order.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/01_coffee_order.lemma)
-  - [02_library_fees.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/02_library_fees.lemma)
-  - [03_recipe_scaling.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/03_recipe_scaling.lemma)
-  - [04_membership_benefits.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/04_membership_benefits.lemma)
-  - [05_weather_clothing.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/05_weather_clothing.lemma)
-  - [nl/tax/net_salary.lemma](https://raw.githubusercontent.com/lemma/lemma/main/engine-old/documentation/examples/nl/tax/net_salary.lemma)
+- [Examples](https://github.com/lemma/lemma/tree/main/cli/documentation/mcp/examples)
+  - [01_coffee_order.lemma](https://raw.githubusercontent.com/lemma/lemma/main/cli/documentation/mcp/examples/01_coffee_order.lemma)
+  - [02_library_fees.lemma](https://raw.githubusercontent.com/lemma/lemma/main/cli/documentation/mcp/examples/02_library_fees.lemma)
+  - [03_recipe_scaling.lemma](https://raw.githubusercontent.com/lemma/lemma/main/cli/documentation/mcp/examples/03_recipe_scaling.lemma)
+  - [04_membership_benefits.lemma](https://raw.githubusercontent.com/lemma/lemma/main/cli/documentation/mcp/examples/04_membership_benefits.lemma)
+  - [05_weather_clothing.lemma](https://raw.githubusercontent.com/lemma/lemma/main/cli/documentation/mcp/examples/05_weather_clothing.lemma)
+  - [nl/tax/net_salary.lemma](https://raw.githubusercontent.com/lemma/lemma/main/cli/documentation/mcp/examples/nl/tax/net_salary.lemma)
 
 Decimals at JSON boundaries: pass as strings (`pass as string: "84"`). JS `number` and Elixir floats are rejected; `bigint` and Elixir integers are exact. Detail: [Numeric precision](https://lemma.run/learn/precision).

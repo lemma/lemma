@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Display/FromStr round-trips for temporal API types.
 //!
 //! `PartialEq` / `Ord` / `Hash` for [`DateTimeValue`] ignore `granularity`, so every

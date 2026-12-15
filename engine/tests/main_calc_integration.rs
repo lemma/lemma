@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Main calculation chain across two repositories and four specs.
 //!
 //! `invoice` (repo `commerce`) imports `packing` (repo `geometry`) and `rates`

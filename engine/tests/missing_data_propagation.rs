@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Engine, Outcome, Requirement};
 fn assert_source(outcome: &Outcome, requirement: Requirement, path: &str) {
     assert!(outcome.value().is_none());

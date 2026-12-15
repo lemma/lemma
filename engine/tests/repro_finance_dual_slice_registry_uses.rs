@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 #[test]
 fn wasm_dep_batch_user_dual_slice_finance_must_not_share_plan_blob_with_foreign_finance() {
     let mut engine = lemma_engine::Engine::new();

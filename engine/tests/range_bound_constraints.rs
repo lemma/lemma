@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Range endpoint (`lower`/`upper`) and width (`minimum`/`maximum`) constraints.
 
 #[path = "support/document.rs"]

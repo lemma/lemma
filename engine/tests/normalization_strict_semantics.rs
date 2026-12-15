@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! End-to-end tests for strict veto semantics under normalization.
 //!
 //! Normalization may only delete a subexpression whose removal cannot change the

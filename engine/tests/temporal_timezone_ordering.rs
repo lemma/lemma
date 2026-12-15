@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Select offset-qualified versions at the requested UTC instant.
 use lemma_engine::{data, Engine};
 

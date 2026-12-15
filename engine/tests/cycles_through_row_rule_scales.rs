@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! A rule whose result unit is a dynamic unit scaled by data has a scale
 //! dependency on that data. When the data is bound to a rule that reads the
 //! scaled rule back, planning must report the cycle; when the binding is not

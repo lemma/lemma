@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 #[path = "support/document.rs"]
 pub mod document;
 
@@ -215,7 +217,7 @@ rule direct_read: i.slot
     assert!(
         matches!(
             err,
-            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+            lemma_engine::Error::Input(lemma_engine::runtime::RequestError::Intake)
         ),
         "{err:?}"
     );

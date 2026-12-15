@@ -5,7 +5,7 @@ nav_order: 30
 
 # LemmaBase
 
-`@org/repo` is part of the Lemma language. The engine parses it, plans against it, and reports `Error::Registry` for it. That means the engine must know which registry a qualifier names. Registries live in the engine (`engine-old/src/registry.rs`). Hosts never invent URLs, status mappings, or error text.
+`@org/repo` is part of the Lemma language. The engine parses it, plans against it, and reports `Error::Registry` for it. That means the engine must know which registry a qualifier names. Registries live in the engine (`engine/packages/bindings/src/registry.rs`). Hosts never invent URLs, status mappings, or error text.
 
 Today every `@org/repo` names **LemmaBase**, bound to `https://lemmabase.com`. That binding is not configurable: no argument, no environment variable, no debug/release split. A future registry is a new identifier form in the language plus a new engine-side `Registry` implementation; never a retargeted LemmaBase.
 

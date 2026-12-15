@@ -20,14 +20,16 @@ More SDKs are on the way. Precompiled binaries make each new one straightforward
 
 ## Command line & servers
 
-- [Lemma CLI](../reference/cli.md): `lemma evaluate`, `show`, `list`, `format`, `install`, plus `server`, `lsp`, and `mcp`
+- [Lemma CLI](../reference/cli.md): `lemma evaluate`, `show`, `specs`, `format`, `install`, plus `server`, `lsp`, and `mcp`
 - [Lemma MCP](mcp.md): connect Claude, Gemini CLI, or Cursor to your specs over the Model Context Protocol
 - [LemmaBase](../reference/registry.md): install shared repositories via `@owner/name` imports on `uses`
 
-## Notes that apply to every SDK
+## Planning and evaluation
 
-- Same engine underneath, so results are identical across languages.
-- `load` validates: invalid specs are rejected there, never at run time.
-- The engine never hits the network. Resolve `@...` [registry](../reference/registry.md) references before loading (hosts own the HTTP socket).
-- Explanations are opt-in (`explain: true` / `--explain`). Wire shape: [`api.v1.json`](../../engine-old/schemas/api.v1.json) (`RuleResult.explanation` → `RuleNode`; nested tree under `ExplanationNode`).
-- Editor support (any language): the [VS Code / Cursor extension](../installation.md) drives `lemma lsp`.
+Resolve repository imports before planning. The CLI can install registry
+dependencies. Embedded applications provide the source documents to the engine.
+A prepared plan can evaluate multiple independent requests.
+
+The [Rust API](rust.md) exposes explanations on demand. The CLI renders
+explanations with `--explain`. The [VS Code extension](../installation.md)
+starts `lemma lsp` for editor support.

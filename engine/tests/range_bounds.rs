@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! `lower` / `upper` read the ordered endpoints of a range.
 
 #[path = "support/document.rs"]

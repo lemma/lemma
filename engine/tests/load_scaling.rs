@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Planning time and transitive input dependencies on wide and deep specifications.
 
 use lemma_engine::Engine;

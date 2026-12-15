@@ -4,7 +4,7 @@
 //! includes `<workdir>/lemma_deps/**/*.lemma` even when that directory is gitignored.
 
 use crate::deps::{dependency_identifier_from_dependency_path, lemma_deps_dir};
-use lemma::Engine;
+use lemma_engine::parsing::source::SourceType;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::BTreeMap;
 use std::fs;
@@ -39,7 +39,6 @@ pub enum WorkspaceDiskError {
     Io(std::io::Error),
     Ignore(ignore::Error),
     Walkdir(walkdir::Error),
-    EngineLoad(lemma::Errors),
 }
 
 impl std::fmt::Display for WorkspaceDiskError {
@@ -48,13 +47,6 @@ impl std::fmt::Display for WorkspaceDiskError {
             Self::Io(error) => write!(formatter, "{error}"),
             Self::Ignore(error) => write!(formatter, "{error}"),
             Self::Walkdir(error) => write!(formatter, "{error}"),
-            Self::EngineLoad(errors) => {
-                write!(
-                    formatter,
-                    "Workspace load failed ({} error(s))",
-                    errors.errors.len()
-                )
-            }
         }
     }
 }
@@ -65,7 +57,6 @@ impl std::error::Error for WorkspaceDiskError {
             Self::Io(error) => Some(error),
             Self::Ignore(error) => Some(error),
             Self::Walkdir(error) => Some(error),
-            Self::EngineLoad(_) => None,
         }
     }
 }
@@ -171,94 +162,6 @@ pub fn workspace_path_label(workdir: &Path, absolute_path: &Path) -> std::sync::
         )
     });
     std::sync::Arc::new(relative.to_path_buf())
-}
-
-/// Load discovered sources into `engine` (same provenance rules as the CLI always used).
-pub fn load_workspace(engine: &mut Engine, workdir: &Path) -> Result<(), WorkspaceDiskError> {
-    load_workspace_excluding(engine, workdir, &[])
-}
-
-/// Like [`load_workspace`], but skips paths in `exclude` (compared as [`Path`]).
-///
-/// Used by install plan probe so `destination_absolute` and pending force
-/// `conflict_paths` are not loaded; the candidate is loaded separately.
-pub fn load_workspace_excluding(
-    engine: &mut Engine,
-    workdir: &Path,
-    exclude: &[&Path],
-) -> Result<(), WorkspaceDiskError> {
-    let discovered = discover_lemma_paths(workdir)?;
-    let mut sources = Vec::with_capacity(
-        discovered
-            .dependency_paths
-            .len()
-            .saturating_add(discovered.workspace_paths.len()),
-    );
-
-    for dep_path in &discovered.dependency_paths {
-        if exclude.contains(&dep_path.as_path()) {
-            continue;
-        }
-        let dependency_id = dependency_identifier_from_dependency_path(workdir, dep_path);
-        let content = fs::read_to_string(dep_path)?;
-        sources.push((
-            lemma::SourceType::Dependency(dependency_id.to_string()),
-            content,
-        ));
-    }
-    for path in &discovered.workspace_paths {
-        if exclude.contains(&path.as_path()) {
-            continue;
-        }
-        let content = fs::read_to_string(path)?;
-        sources.push((
-            lemma::SourceType::Path(workspace_path_label(workdir, path)),
-            content,
-        ));
-    }
-
-    if sources.is_empty() {
-        return Ok(());
-    }
-
-    match engine.load(sources) {
-        Ok(()) => Ok(()),
-        Err(errors) => Err(WorkspaceDiskError::EngineLoad(errors)),
-    }
-}
-
-/// Refresh an existing engine from disk.
-///
-/// Discovers current `.lemma` paths and batch-[`Engine::load`]s them into a
-/// scratch engine (order-independent), then swaps into `engine` only on success.
-/// Failure leaves `engine` untouched. Callers that previously relied on
-/// per-file `update` for scoped replanning still get a correct workspace; the
-/// HTTP `--watch` path prioritizes last-good over incremental mutation.
-pub fn refresh_workspace_via_update(
-    engine: &mut Engine,
-    workdir: &Path,
-) -> Result<(), WorkspaceDiskError> {
-    let discovered = discover_lemma_paths(workdir)?;
-    let mut sources: Vec<(lemma::SourceType, String)> = Vec::new();
-
-    for dep_path in &discovered.dependency_paths {
-        let dependency_id = dependency_identifier_from_dependency_path(workdir, dep_path);
-        let source_type = lemma::SourceType::Dependency(dependency_id.to_string());
-        let content = fs::read_to_string(dep_path)?;
-        sources.push((source_type, content));
-    }
-    for path in &discovered.workspace_paths {
-        let source_type = lemma::SourceType::Path(workspace_path_label(workdir, path));
-        let content = fs::read_to_string(path)?;
-        sources.push((source_type, content));
-    }
-
-    let mut scratch = Engine::new();
-    scratch
-        .load(sources)
-        .map_err(WorkspaceDiskError::EngineLoad)?;
-    *engine = scratch;
-    Ok(())
 }
 
 /// Discover-set fingerprint: path → content hash.
@@ -525,7 +428,7 @@ pub fn watch_lemma_workspace(
 /// Read all discovered `.lemma` files for LSP / tooling injection.
 pub fn read_disk_lemma_files(
     workdir: &Path,
-) -> Result<Vec<lemma_lsp::workspace_files::DiskLemmaFile>, WorkspaceDiskError> {
+) -> Result<Vec<crate::lsp::workspace_files::DiskLemmaFile>, WorkspaceDiskError> {
     let discovered = discover_lemma_paths(workdir)?;
     let mut files = Vec::with_capacity(
         discovered
@@ -536,14 +439,14 @@ pub fn read_disk_lemma_files(
 
     for path in &discovered.dependency_paths {
         let text = fs::read_to_string(path)?;
-        files.push(lemma_lsp::workspace_files::DiskLemmaFile {
+        files.push(crate::lsp::workspace_files::DiskLemmaFile {
             path: path.clone(),
             text,
         });
     }
     for path in &discovered.workspace_paths {
         let text = fs::read_to_string(path)?;
-        files.push(lemma_lsp::workspace_files::DiskLemmaFile {
+        files.push(crate::lsp::workspace_files::DiskLemmaFile {
             path: path.clone(),
             text,
         });
@@ -551,19 +454,19 @@ pub fn read_disk_lemma_files(
     Ok(files)
 }
 
-/// CLI implementation of [`lemma_lsp::workspace_files::WorkspaceFiles`].
+/// CLI implementation of [`crate::lsp::workspace_files::WorkspaceFiles`].
 pub struct CliWorkspaceFiles;
 
-impl lemma_lsp::workspace_files::WorkspaceFiles for CliWorkspaceFiles {
+impl crate::lsp::workspace_files::WorkspaceFiles for CliWorkspaceFiles {
     fn load(
         &self,
         root: &Path,
     ) -> Result<
-        Vec<lemma_lsp::workspace_files::DiskLemmaFile>,
-        lemma_lsp::workspace_files::WorkspaceFilesError,
+        Vec<crate::lsp::workspace_files::DiskLemmaFile>,
+        crate::lsp::workspace_files::WorkspaceFilesError,
     > {
         read_disk_lemma_files(root).map_err(|error| {
-            lemma_lsp::workspace_files::WorkspaceFilesError::new(error.to_string())
+            crate::lsp::workspace_files::WorkspaceFilesError::new(error.to_string())
         })
     }
 
@@ -572,25 +475,25 @@ impl lemma_lsp::workspace_files::WorkspaceFiles for CliWorkspaceFiles {
         root: PathBuf,
         on_change: Sender<
             Result<
-                Vec<lemma_lsp::workspace_files::DiskLemmaFile>,
-                lemma_lsp::workspace_files::WorkspaceFilesError,
+                Vec<crate::lsp::workspace_files::DiskLemmaFile>,
+                crate::lsp::workspace_files::WorkspaceFilesError,
             >,
         >,
     ) -> Result<
-        lemma_lsp::workspace_files::WatchGuard,
-        lemma_lsp::workspace_files::WorkspaceFilesError,
+        crate::lsp::workspace_files::WatchGuard,
+        crate::lsp::workspace_files::WorkspaceFilesError,
     > {
         let (watch_events, changes) = std::sync::mpsc::channel();
         let guard = watch_lemma_workspace(root.clone(), watch_events).map_err(|error| {
-            lemma_lsp::workspace_files::WorkspaceFilesError::new(error.to_string())
+            crate::lsp::workspace_files::WorkspaceFilesError::new(error.to_string())
         })?;
         std::thread::spawn(move || {
             for watch_result in changes {
                 let event = match watch_result {
                     Ok(()) => read_disk_lemma_files(&root).map_err(|error| {
-                        lemma_lsp::workspace_files::WorkspaceFilesError::new(error.to_string())
+                        crate::lsp::workspace_files::WorkspaceFilesError::new(error.to_string())
                     }),
-                    Err(error) => Err(lemma_lsp::workspace_files::WorkspaceFilesError::new(
+                    Err(error) => Err(crate::lsp::workspace_files::WorkspaceFilesError::new(
                         error.to_string(),
                     )),
                 };
@@ -598,10 +501,86 @@ impl lemma_lsp::workspace_files::WorkspaceFiles for CliWorkspaceFiles {
             }
         });
 
-        Ok(lemma_lsp::workspace_files::WatchGuard::from_keep_alive(
+        Ok(crate::lsp::workspace_files::WatchGuard::from_keep_alive(
             Box::new(guard),
         ))
     }
+}
+
+/// Compile the whole workspace before selecting any root. A failed document
+/// or dependency leaves the caller without a partially loaded engine.
+pub fn compile_workspace(workdir: &Path) -> anyhow::Result<lemma_engine::Engine> {
+    let mut engine = lemma_engine::Engine::new();
+    load_documents(&mut engine, read_sources(workdir, &[])?).map_err(|errors| {
+        anyhow::anyhow!(
+            "{}",
+            errors
+                .iter()
+                .map(|error| format!("Error: {error}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    })?;
+    engine.validate().map_err(lemma_engine::Error::Multiple)?;
+    Ok(engine)
+}
+
+pub(crate) fn load_documents(
+    engine: &mut lemma_engine::Engine,
+    sources: Vec<(SourceType, String)>,
+) -> Result<(), Vec<lemma_engine::Error>> {
+    let mut errors = Vec::new();
+    for (origin, text) in sources {
+        let label = origin.to_string();
+        let document = (label.as_str(), text.as_str());
+        let result = match origin {
+            SourceType::Dependency(id) => engine.load_in(&id, document),
+            SourceType::Path(_) => engine.load(document),
+            SourceType::Volatile => unreachable!("BUG: a disk source must have a path"),
+        };
+        if let Err(error) = result {
+            errors.push(error);
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+pub(crate) fn read_sources(
+    workdir: &Path,
+    exclude: &[&Path],
+) -> Result<Vec<(SourceType, String)>, WorkspaceDiskError> {
+    let discovered = discover_lemma_paths(workdir)?;
+    let mut sources = Vec::with_capacity(
+        discovered
+            .dependency_paths
+            .len()
+            .saturating_add(discovered.workspace_paths.len()),
+    );
+
+    for dep_path in &discovered.dependency_paths {
+        if exclude.contains(&dep_path.as_path()) {
+            continue;
+        }
+        let dependency_id = dependency_identifier_from_dependency_path(workdir, dep_path);
+        let content = fs::read_to_string(dep_path)?;
+        sources.push((SourceType::Dependency(dependency_id.to_string()), content));
+    }
+    for path in &discovered.workspace_paths {
+        if exclude.contains(&path.as_path()) {
+            continue;
+        }
+        let content = fs::read_to_string(path)?;
+        sources.push((
+            SourceType::Path(workspace_path_label(workdir, path)),
+            content,
+        ));
+    }
+
+    Ok(sources)
 }
 
 #[cfg(test)]
@@ -672,14 +651,12 @@ mod tests {
             "spec app\ndata x: 1\nrule r: x\n",
         );
 
-        let mut engine = Engine::new();
-        load_workspace(&mut engine, root.path()).expect("load");
-        let shown = engine
-            .show(None, "app", None)
-            .expect("app must show after load");
+        let engine = compile_workspace(root.path()).expect("load");
+        let plan = engine.plan("app", "2026").unwrap();
+        let shown = &plan.show().declaration;
         assert_eq!(
             shown.source_type,
-            Some(lemma::SourceType::Path(std::sync::Arc::new(PathBuf::from(
+            Some(SourceType::Path(std::sync::Arc::new(PathBuf::from(
                 "src/app.lemma"
             )))),
             "Engine Path identity must be workdir-relative, not absolute"
@@ -698,10 +675,9 @@ mod tests {
             "spec company\nuses employee: person\n  -> with name: \"Bob\"\n",
         );
 
-        let mut engine = Engine::new();
-        refresh_workspace_via_update(&mut engine, root.path()).expect("two-pass refresh");
-        assert!(engine.show(None, "person", None).is_ok());
-        assert!(engine.show(None, "company", None).is_ok());
+        let engine = compile_workspace(root.path()).unwrap();
+        assert!(engine.plan("person", "2026").is_ok());
+        assert!(engine.plan("company", "2026").is_ok());
     }
 
     #[test]

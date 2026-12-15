@@ -30,8 +30,8 @@ Qualify a unit when its bare name is ambiguous in scope; otherwise qualification
 |------|---------|
 | `kilogram` | Bare: the one type in scope that declares the unit |
 | `my_weight.kilogram` | Extension (or owning) type |
-| `units.mass.kilogram` | Import alias + type |
-| `units.kilogram` | Short form when the import identifies a single matching unit |
+| `std.mass.kilogram` | Import alias + type |
+| `std.kilogram` | Short form when the import identifies a single matching unit |
 
 Bare `5 kilogram` binds the declarer. Use `Type.unit` locally and `alias.Type.unit` for an import. You can shorten the imported form to `alias.unit` when it is unambiguous. When two independent types in scope declare the same unit name, bare use is a planning error that lists the qualified forms; write one of them. Extensions inherit: bare stays on the declarer; use qualification or cast for the extension.
 
@@ -72,7 +72,7 @@ Scales are evaluated before every rule that holds a value of that measure. A val
 ```lemma
 spec packing
 
-uses lemma units
+uses lemma std
 
 data crate_weight: measure
   -> unit kilogram: 25
@@ -81,7 +81,7 @@ rule crates:
   4 crate_weight.kilogram
 
 rule net:
-  80 units.mass.kilogram
+  80 std.mass.kilogram
 ```
 ## Arithmetic
 
@@ -125,7 +125,7 @@ rule is_eligible:
   age >= 18 and income > 30_000
 ```
 
-Operators: `>`, `<`, `>=`, `<=`, `is`, `is not`, `is veto`, `is not veto`
+Operators: `>`, `<`, `>=`, `<=`, `is`, `is not`
 
 ## Logical
 
@@ -203,16 +203,16 @@ With 100 minute at 85.30 eur and 20.6% VAT, `billed_time` is 105 minute, `net` i
 - The step must be a positive literal of the same kind: a number for a number (`x -> round 0.01`), a ratio for a ratio, and a unit of the same measure for a measure.
 - A step followed by a comparison takes the call form: `total -> round(1 eur) > 100 eur`.
 
-## Standard library: `uses lemma units`
+## Standard library: `uses lemma std`
 
-Lemma embeds SI bases, derived compounds, imperial, and information units in the standard library (Repo `lemma`, Spec `units`). Import with `uses lemma units`, then use units directly in literals or reference types as `units.mass`, `units.duration`, `units.length`, `units.calendar`, `units.force`, and others. When a local type reuses a stdlib unit name, qualify (`units.mass.kilogram`): see [Qualifying units](#qualifying-units).
+Lemma embeds SI bases, derived compounds, imperial, and information units in the standard library (Repo `lemma`, Spec `units`). Import with `uses lemma std`, then use units directly in literals or reference types as `std.mass`, `std.duration`, `std.length`, `std.calendar`, `std.force`, and others. When a local type reuses a stdlib unit name, qualify (`std.mass.kilogram`): see [Qualifying units](#qualifying-units).
 
 Names are singular only (`8 hour`, not `8 hours`). Length uses American `meter` (not `metre`).
 
 ```lemma
 spec logistics
 
-uses lemma units
+uses lemma std
 
 data package_weight: 12 kilogram
 data shift_length:   8 hour
@@ -228,7 +228,7 @@ rule is_long_shift:
   shift_length >= 8 hour
 ```
 
-Duration units (`hour`, `day`, `week`, ...) come from `units.duration`; calendar periods (`year`, `month`) from `units.calendar`. Prefer the stdlib types over redefining kilogram or hour in every Spec.
+Duration units (`hour`, `day`, `week`, ...) come from `std.duration`; calendar periods (`year`, `month`) from `std.calendar`. Prefer the stdlib types over redefining kilogram or hour in every Spec.
 
 ## Unit conversions
 
@@ -255,7 +255,7 @@ Durations convert the same way:
 ```lemma
 spec schedule
 
-uses lemma units
+uses lemma std
 
 data workweek: 40 hour
 
@@ -272,7 +272,7 @@ Intervals use `lo...hi` (lower inclusive, upper exclusive). Test membership with
 ```lemma
 spec eligibility
 
-uses lemma units
+uses lemma std
 
 data age:   25 year
 data score: 50
@@ -304,7 +304,7 @@ Dates compare directly; spans between dates are ranges projected to a unit; dura
 ```lemma
 spec deadlines
 
-uses lemma units
+uses lemma std
 
 data today:    2024-09-30
 data deadline: 2024-12-31
@@ -327,14 +327,17 @@ Calendar units (`year`, `month`) use calendar-aware arithmetic; duration units (
 
 ### Relative to `now`
 
-`now` is the evaluation instant. Compare dates to it, or to a sliding window / calendar period (duration units from `uses lemma units`):
+Supply `std.now` as data. Compare dates to it, or to a sliding window / calendar period (duration units from `uses lemma std`):
 
 ```lemma
 spec recency
 
-uses lemma units
+uses lemma std
 
 data event_date: date
+
+rule now:
+  std.now
 
 rule was_before_now:
   event_date in past
@@ -357,7 +360,7 @@ Use Veto when a Rule cannot produce a meaningful value: the domain says "no answ
 
 **Litmus test:** Can the question be answered? If yes, even when the answer is negative, use `true`/`false`. If the question itself is unanswerable for this input, use veto. "Is the customer eligible?" is always answerable (`true` or `false`). "What is the price of this coffee?" when the product is not on the menu is unanswerable (veto).
 
-A vetoed Rule is not `false`. `x is false` does not match a vetoed `x`. To test whether a Rule vetoed, use `x is veto`.
+A vetoed Rule is not `false`. `x is false` does not match a vetoed `x`. Guard the read with the condition that makes the value unnecessary.
 
 | Situation | Use |
 |-----------|-----|
@@ -365,7 +368,6 @@ A vetoed Rule is not `false`. `x is false` does not match a vetoed `x`. To test 
 | Closed option list | `-> option` on `data` |
 | Normal business "no" | `false` or `no` |
 | Lookup / no mapped result | default `veto` + `unless` arm per known case |
-| Test veto without propagating | `x is veto` (returns boolean) |
 
 Out-of-range values and failed constraints on `data` bind as a veto on that slot at runtime; express bounds on the `data` declaration instead of vetoing in a Rule.
 
@@ -413,9 +415,9 @@ rule is_adult:
 ```lemma
 spec shipping_estimate
 
-uses lemma units
+uses lemma std
 
-data weight: units.mass
+data weight: std.mass
   -> minimum 0 kilogram
 
 data use_estimated: boolean
@@ -431,11 +433,7 @@ If `weight` is missing or vetoed on constraints but `use_estimated` is true, `sh
 
 When a Data field has no value (not provided), Rules that depend on it Veto with a "Missing data" reason. See the lookup example above when `drink` is absent.
 
-After a `MissingData` on one operand of an arithmetic or comparison operator, evaluation still walks the other operand: a definitive veto there settles the result, and nested control can record for explain and prune. `and` and `or` are order-independent for their absorbing operand. A `false` operand decides the `and`, and a `true` operand decides the `or`, whatever the other operands are, so a missing or vetoed sibling never appears on `missing_data`. Without an absorbing operand, the first missing or vetoed operand in source order decides the result, and every operand not yet known to be the identity (`true` for `and`, `false` for `or`) stays on `missing_data`. Intake keeps unbound keys on `missing_data` only when some completion can still produce a **value**. Unbound `unless 5 * x > 3 then y` therefore lists both `x` and `y` until the condition decides; a definitive Computation veto in the condition settles without asking for the then-arm. Product and other operators that need both values settle on a definitive factor and clear keys that cannot un-veto. `is veto` stays a boolean probe and does not change this intake rule.
-
-### `is veto` (boolean test)
-
-Test whether an expression produced no value and branch on a boolean, without propagating the operand's Veto through the test:
+An expression that needs a missing value reports its source. A condition can make that read unnecessary. For example, an order with zero items costs zero even if no price has been supplied.
 
 ```lemma
 spec fallback_total
@@ -447,16 +445,10 @@ data quantity: number
 
 rule line_total:
   price * quantity
-  unless price is veto then 0
+  unless quantity is 0 then 0
 ```
 
-When `price` vetoes (for example a failed constraint override), `price is veto` is true and `line_total` can take the fallback `0`. The test never returns Veto; only the Rule's final arm can.
-
-Equivalent forms: `veto is price`, `price is not veto`, `not veto is price`.
-
-When the operand is a Rule reference (`validated_price is veto`), the test reads that Rule's already-computed result. When the operand is a compound expression (`price * quantity is veto`), that expression is evaluated and the test is true when the result is a Veto. To test a single failing operand inside a sum or product, apply `is veto` to that operand (`b is veto`) rather than to the whole expression (`a + b is veto`).
-
-You can Veto again based on a test: `unless x is veto then veto "outer"`. The Rule's result message is then `"outer"`; explanations may still show the inner Veto beneath the `is veto` operand.
+With a positive quantity the calculation requires a price. A supplied price that violates its minimum remains a violation whenever the rule reads it.
 
 `veto` and `veto "message"` are only valid as a Rule or Unless result. See [Special expressions in the language reference](../reference/readme.md#special-expressions).
 

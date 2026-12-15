@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Adversarial: qualified parent types under `uses` must resolve the dependency
 //! spec at the same instant as the rest of that parent's body (not only the root slice).
 

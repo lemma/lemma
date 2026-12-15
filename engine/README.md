@@ -1,6 +1,46 @@
-# Compiling a calculation
+# Lemma Engine
 
-[lemma-engine](src/lib.rs) turns one source document into an unprepared [runtime artifact](../core/runtime/src/lib.rs). The caller chooses the repository, root name and selection instant. Each unpinned import inherits that instant. A literal pin sets it for the imported subtree. The instant is measured in UTC microseconds from 0001-01-01. It is private to selection.
+Use one Cargo dependency for the layers you need. Each layer includes the layers below it.
+
+| Cargo feature | Rust interface | Use |
+| --- | --- | --- |
+| `compiler` (default) | `lemma_engine::Engine` | Load source, select a specification and evaluate it |
+| `runtime` | `lemma_engine::runtime` | Admit compiled artifacts and reuse plans across requests |
+| `core` | `lemma_engine::core` | Build and evaluate IR directly, without external dependencies |
+
+```toml
+[dependencies]
+lemma-engine = "0.12.0"
+```
+
+For the shorter import `use lemma::Engine;`, install with `cargo add lemma-engine --rename lemma`.
+
+## Deploy a compiled calculation
+
+Compile the source during development or CI using [compile_tax](examples/compile_tax.rs).
+Deploy the artifact and a runtime-only application such as [run_tax](examples/run_tax.rs).
+The receiving application sets its own admission limits. It can supply named inputs, inspect
+exact values and violations, and request explanations or dependencies without a parser.
+
+```toml
+[dependencies]
+lemma-engine = { version = "0.12", default-features = false, features = ["runtime"] }
+```
+
+Keep compilation and deployment in separate builds. Cargo combines features requested
+by dependencies in one build. The runtime excludes source lowering when no dependency
+enables `compiler`.
+
+For direct access to planning and evaluation, see [core_tax](examples/core_tax.rs).
+
+```toml
+[dependencies]
+lemma-engine = { version = "0.12", default-features = false, features = ["core"] }
+```
+
+## Compiling a calculation
+
+[lemma-engine](src/lib.rs) turns one source document into an unprepared [runtime artifact](src/runtime/mod.rs). The caller chooses the repository, root name and selection instant. Each unpinned import inherits that instant. A literal pin sets it for the imported subtree. The instant is measured in UTC microseconds from 0001-01-01. It is private to selection.
 
 ```lemma
 spec tax
@@ -108,7 +148,7 @@ For execution in the same process, call `lemma_engine::compile_plan` with the so
 3. Reuse the resulting plan. Build a fresh `Input` for each request. Use `ExecutionPlan::key` with typed segments for applications, members and one-based row positions. Call `Input::supply` and then `ExecutionPlan::evaluate`. If the caller provides a selection instant with the request, use `evaluate_at` to check that it matches the artifact.
 4. Read the root member's `outcome`, `explain`, `trace`, `query` or `must` on the answer. Use `Answer::violations` for the ordered caller paths, list positions and requirements. Keep IDs with their answer's heap. Use `Answer::keys` to test the physical keys of a caller path against a graph and `ExecutionPlan::caller_path` to translate a path back to the caller. A supplied row count replaces written rows, including when the count is zero.
 
-The [conformance tests](src/tests.rs) include fresh-process loading, exact request keys, scoped version pins, dependency cycles and configured employee rows. Run them with `nix develop -c cargo nextest run -p lemma-engine -p lemma-core`.
+The [conformance tests](src/compiler/tests.rs) include fresh-process loading, exact request keys, scoped version pins, dependency cycles and configured employee rows. Run them with `nix develop -c cargo nextest run -p lemma-engine`.
 
 ## Inputs and selection
 
@@ -118,7 +158,7 @@ An unpinned use follows the selection instant. A dated use pins its whole subtre
 
 Declare `data now: date` when a rule needs the time. Each unbound copy asks separately. Use `Input::supply_instant` for UTC microseconds since 0001-01-01. Dates written without an offset use UTC. `Answer::date` returns the instant at a fixed offset of +00:00 and preserves microseconds. An invalid date returns a violation. Reading a duration as a date returns `ExpectedDate`.
 
-A datum with minimum, maximum, decimal, text length or option constraints keeps its own request key. Rules and responses read the checked value. A closed numeric expression such as `1 / (2 - 2)` fails compilation. So does `data age: number -> minimum 18 -> with 17`. Supplying 17 to an open age input produces a violation when read. The first failing check supplies the stated requirement and its arguments. The labels are available in `lemma_core::goal`. Options can come from literals or a rule in the declaring instance. A suggestion does not provide missing data. A rule can use `veto` or `veto "Amount exceeds the authorised limit"` in a branch. It needs a value branch to establish the result type. Only the chosen branch is evaluated. Read the authored text from `ViolationSource::message`.
+A datum with minimum, maximum, decimal, text length or option constraints keeps its own request key. Rules and responses read the checked value. A closed numeric expression such as `1 / (2 - 2)` fails compilation. So does `data age: number -> minimum 18 -> with 17`. Supplying 17 to an open age input produces a violation when read. The first failing check supplies the stated requirement and its arguments. The labels are available in `lemma_engine::runtime::goal`. Options can come from literals or a rule in the declaring instance. A suggestion does not provide missing data. A rule can use `veto` or `veto "Amount exceeds the authorised limit"` in a branch. It needs a value branch to establish the result type. Only the chosen branch is evaluated. Read the authored text from `ViolationSource::message`.
 
 ## Histories
 
@@ -132,12 +172,12 @@ A change contributes a boundary only while the requested calculation reads the c
 
 ## Lowering contracts
 
-1. [Parsing and selection](src/resolve.rs) take an explicit document and root selection. Each declaration has a unique repository, name and effective start. Duplicate identities, absent fixed versions and recursive imports are located errors.
-2. [Composition](src/lower.rs) builds a distinct scope per use. It resolves every reference in its owning scope and keeps binding expressions in the caller. Generated input checks retain the declared subject. Unsupported shapes and conflicting bindings are located errors.
-3. [History](src/lower/history.rs) takes a nonempty interval. It uses only later candidate starts for continuations. Each requested rule has its own demand conditions. Unresolved conditions propagate their requirements through the calculation.
-4. [Evidence generation](src/lower/evidence.rs) orders dependencies before consumers and emits source locations per occurrence. Cycles, incompatible operands and excessive expansion fail compilation. Core admission validates the completed IR before evaluation.
+1. [Parsing and selection](src/compiler/resolve.rs) take an explicit document and root selection. Each declaration has a unique repository, name and effective start. Duplicate identities, absent fixed versions and recursive imports are located errors.
+2. [Composition](src/compiler/lower.rs) builds a distinct scope per use. It resolves every reference in its owning scope and keeps binding expressions in the caller. Generated input checks retain the declared subject. Unsupported shapes and conflicting bindings are located errors.
+3. [History](src/compiler/lower/history.rs) takes a nonempty interval. It uses only later candidate starts for continuations. Each requested rule has its own demand conditions. Unresolved conditions propagate their requirements through the calculation.
+4. [Evidence generation](src/compiler/lower/evidence.rs) orders dependencies before consumers and emits source locations per occurrence. Cycles, incompatible operands and excessive expansion fail compilation. Core admission validates the completed IR before evaluation.
 
-See the [runtime guide](../core/runtime/README.md) for the execution and trust boundaries.
+See the [runtime guide](documentation/runtime.md) for the execution and trust boundaries.
 
 ## Lists and keys
 
@@ -181,40 +221,62 @@ Declare `global spec` to let all uses in one consuming repository read the same 
 
 ```lemma
 repo tax
+
 spec threshold
+
 uses lemma std
-rule current: std.now >= 2025-01-01
+
+rule current:
+  std.now >= 2025-01-01
+
 
 repo payroll
+
 spec salary
+
 uses lemma std
-uses local: tax threshold -> with std.now: std.now
+
+uses local: tax threshold
+  -> with std.now: std.now
+
 uses independent: tax threshold
-uses historical: tax threshold 2021 -> with std.now: 2021-06-01
-rule eligible: local.current
-rule foreign: independent.current
-rule previous: historical.current
+
+uses historical: tax threshold 2021
+  -> with std.now: 2021-06-01
+
+rule eligible:
+  local.current
+
+rule foreign:
+  independent.current
+
+rule previous:
+  historical.current
 ```
 
 Supply `std.now` for `eligible` and `tax.std.now` for `foreign`. The binding on `local` supplies the payroll date throughout that branch in `tax`. A nearer binding takes precedence. Entering another repository requires its own binding to carry the date further. The historical branch selects the version in force in 2021 and supplies June 1 for its calculation.
 
 ## Measures and dates
 
-Import [`lemma std`](src/std.lemma) for standard units and the date input `std.now`. A calculation asks for that date only when it reads it. Selecting a spec version supplies no date to the calculation. A duration measures elapsed seconds. A calendar period counts months.
+Import [`lemma std`](src/compiler/std.lemma) for standard units and the date input `std.now`. A calculation asks for that date only when it reads it. Selecting a spec version supplies no date to the calculation. A duration measures elapsed seconds. A calendar period counts months.
 
 ```lemma
 spec trip
+
 uses lemma std
+
 data distance: std.length
-data elapsed: std.duration
-rule speed: (distance / elapsed) as kilometer_per_hour as number
+data elapsed:  std.duration
+
+rule speed:
+  (distance / elapsed) as kilometer_per_hour as number
 ```
 
 For a supplied distance, `std.length.kilometer` names the full unit. Use `std.kilometer` or `kilometer` when unambiguous. Core receives the original magnitude and a reference to the unit in its defining instance.
 
 A unit size can read data in its own instance. For example, two invoices can each define a pound using a different exchange rate. To convert their combined amount, name the rate to use explicitly, as in `(first_bill.amount + second_bill.amount) as first_bill.money.gbp as number`. An ambiguous abbreviation is a compilation error.
 
-[Unit resolution](src/lower/units.rs) checks compound factors and their defining instances before emitting the size expression. Constant abbreviations such as `kilonewton: 1000 newton` share the factors of the referenced unit. A cycle points to the participating declarations. For different factor lists within a measure, the compiler expands local constant units and checks the written and expanded products with Core’s exact arithmetic. For instance, a joule can be written as a newton times a meter or as a kilogram times a square meter divided by a square second. An alias can read a rate from its defining instance. Products can read different rates from several instances of one measure. The compiler reads the sizes before applying powers and multiplication in source order. When a table needs an exact size-one unit to express a product, the compiler can generate a private one. The runtime excludes private units from the caller interface and rejects attempts to supply them.
+[Unit resolution](src/compiler/lower/units.rs) checks compound factors and their defining instances before emitting the size expression. Constant abbreviations such as `kilonewton: 1000 newton` share the factors of the referenced unit. A cycle points to the participating declarations. For different factor lists within a measure, the compiler expands local constant units and checks the written and expanded products with Core’s exact arithmetic. For instance, a joule can be written as a newton times a meter or as a kilogram times a square meter divided by a square second. An alias can read a rate from its defining instance. Products can read different rates from several instances of one measure. The compiler reads the sizes before applying powers and multiplication in source order. When a table needs an exact size-one unit to express a product, the compiler can generate a private one. The runtime excludes private units from the caller interface and rejects attempts to supply them.
 
 A field can inherit constraints from a selected spec. The active declaration supplies the bounds, option rules and unit table. A child can add units to a fixed imported measure. The compiler links renamed measures through direct typed projections, bindings and inherited types. It does not infer general equivalence between renamed compound factors. Extending a dynamically selected unit table, changing a ratio factor between selectable versions and resolving an inherited type through two independent dynamic selectors are outside the supported scope.
 
@@ -230,7 +292,7 @@ A configured row can bind a nested member and still request its siblings indepen
 
 History accepts explicitly shared scalar inputs. Each requested contribution must be summable. Row conditions are evaluated in the selected row. If missing data prevents the calculation from determining which version it consulted, period discovery can remain unresolved. When the request replaces a scalar or list default, changes read only by the default do not split the period, even if the supplied and default values agree. A list prefix depends only on the items that the calculation actually reads. A history starting before the first version returns `VERSIONS_DO_NOT_COVER` with the requested start. Written spec rows can bind changing values independently. History is available through the compiler functions above.
 
-The [frontend plan](../core/FRONTEND.md) describes the language work. The [Core proof](../core/VERIFIED.md) applies to admitted IR. The source translation and artifact codec are tested separately.
+The [frontend plan](documentation/FRONTEND.md) describes the language work. The [Core proof](verification/VERIFIED.md) applies to admitted IR. The source translation and artifact codec are tested separately.
 
 ## Measuring performance
 

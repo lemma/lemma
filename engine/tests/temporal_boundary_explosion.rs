@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Adversarial: `effective_dates` unions every `effective_from` in the context; a consumer
 //! whose range contains many foreign boundaries must still plan and evaluate consistently.
 

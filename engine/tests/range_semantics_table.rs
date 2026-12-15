@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;

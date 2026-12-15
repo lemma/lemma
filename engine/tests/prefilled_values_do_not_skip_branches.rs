@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, parsing::DataValue, Engine, Plan};
 
 fn plan(code: &str, spec: &str) -> Plan {

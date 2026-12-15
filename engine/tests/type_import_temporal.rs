@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Type-only imports inherit the selected instant unless the import pins a version.
 #[path = "support/document.rs"]
 pub mod document;

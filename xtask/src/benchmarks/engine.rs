@@ -1,7 +1,7 @@
 //! Engine evaluation benchmark report.
 //!
 //! Run via `cargo benchmarks engine`. Keep [`FIXTURES`] in sync with
-//! `engine-old/benches/common/mod.rs`.
+//! `engine/packages/bindings/benches/common/mod.rs`.
 
 use super::common::{
     capture_environment, capture_stdout, format_latency_ns, format_ratio, github_source_link,
@@ -20,7 +20,7 @@ use std::str::FromStr;
 pub const FIXTURES: &[Fixture] = &[
     Fixture {
         spec_name: "bench_shipping",
-        lemma_path: "engine-old/benches/specs/shipping.lemma",
+        lemma_path: "engine/packages/bindings/benches/specs/shipping.lemma",
         python_module: "business_rules.shipping",
         inputs: &[
             ("weight", "3"),
@@ -30,7 +30,7 @@ pub const FIXTURES: &[Fixture] = &[
     },
     Fixture {
         spec_name: "bench_pricing",
-        lemma_path: "engine-old/benches/specs/pricing.lemma",
+        lemma_path: "engine/packages/bindings/benches/specs/pricing.lemma",
         python_module: "business_rules.pricing",
         inputs: &[
             ("product_type", "premium"),
@@ -45,7 +45,7 @@ pub const FIXTURES: &[Fixture] = &[
     },
     Fixture {
         spec_name: "bench_order_pipeline",
-        lemma_path: "engine-old/benches/specs/order_pipeline.lemma",
+        lemma_path: "engine/packages/bindings/benches/specs/order_pipeline.lemma",
         python_module: "business_rules.order_pipeline",
         inputs: &[
             ("customer_tier", "gold"),
@@ -75,7 +75,7 @@ pub struct Fixture {
 
 const BENCH_EFFECTIVE_ISO: &str = "2026-01-01T00:00:00Z";
 pub const RESULTS_RELATIVE: &str = "cli/documentation/reference/benchmarks/engine.md";
-const PYTHON_BENCH_RELATIVE: &str = "engine-old/benches/python/benchmark.py";
+const PYTHON_BENCH_RELATIVE: &str = "engine/packages/bindings/benches/python/benchmark.py";
 
 #[derive(Debug, Deserialize)]
 struct PythonReport {
@@ -690,8 +690,16 @@ fn compose_report(ctx: ComposeReportContext<'_>) -> Result<String, String> {
          Standard library only (`fractions`, `dataclasses`, `importlib`, `time`, \
          `gc`, `pathlib`, `statistics`). \
          The Python benchmark harness is {}.\n\n",
-        github_source_link(&env.git_sha, "engine-old/benches/python/business_rules", true,),
-        github_source_link(&env.git_sha, "engine-old/benches/python/benchmark.py", false),
+        github_source_link(
+            &env.git_sha,
+            "engine/packages/bindings/benches/python/business_rules",
+            true,
+        ),
+        github_source_link(
+            &env.git_sha,
+            "engine/packages/bindings/benches/python/benchmark.py",
+            false
+        ),
     ));
 
     out.push_str("## Inputs\n\n");
@@ -827,12 +835,12 @@ mod tests {
         assert!(report.contains("Compile (Lemma, parse + plan)"));
         assert!(!report.contains("logistics ladder"));
         assert!(report.contains(
-            "[`engine-old/benches/specs/shipping.lemma`](https://github.com/lemma/lemma/blob/abc123/engine-old/benches/specs/shipping.lemma)"
+            "[`engine/packages/bindings/benches/specs/shipping.lemma`](https://github.com/lemma/lemma/blob/abc123/engine/packages/bindings/benches/specs/shipping.lemma)"
         ));
         assert!(report.contains(
-            "[`engine-old/benches/python/business_rules`](https://github.com/lemma/lemma/tree/abc123/engine-old/benches/python/business_rules)"
+            "[`engine/packages/bindings/benches/python/business_rules`](https://github.com/lemma/lemma/tree/abc123/engine/packages/bindings/benches/python/business_rules)"
         ));
-        assert!(!report.contains("../../engine-old/benches/"));
+        assert!(!report.contains("../../engine/packages/bindings/benches/"));
     }
 
     #[test]

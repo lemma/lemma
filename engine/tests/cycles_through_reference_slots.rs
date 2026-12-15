@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! A cycle that runs through a row read whose end is a data slot referencing a rule
 //! of the row's template must be a planning error, not an evaluation panic.
 

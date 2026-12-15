@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Unit rows are not allowed on `measure range` or `ratio range`. Units belong to the
 //! element type (`measure` or `ratio`); a range over it is written `<type> range`.
 

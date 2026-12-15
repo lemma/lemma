@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Tests for all integration test examples
 //!
 //! Ensures all example files in cli/tests/integrations/examples/ are valid and can be evaluated

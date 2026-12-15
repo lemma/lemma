@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Repository inputs are shared by declaration and version. Bindings belong to a branch.
 
 use lemma_engine::{data, InputValue};

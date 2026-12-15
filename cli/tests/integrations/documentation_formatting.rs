@@ -1,27 +1,31 @@
 //! Round-trip format tests against shipped documentation examples.
 
-use lemma::{format_source, parse, ResourceLimits};
+use lemma_engine::{
+    formatting::format_source,
+    parsing::{parse, source::SourceType},
+    ResourceLimits,
+};
 
 const EXAMPLE_FILES: &[(&str, &str)] = &[
     (
         "01_coffee_order.lemma",
-        include_str!("../../../engine-old/documentation/examples/01_coffee_order.lemma"),
+        include_str!("../../documentation/mcp/examples/01_coffee_order.lemma"),
     ),
     (
         "02_library_fees.lemma",
-        include_str!("../../../engine-old/documentation/examples/02_library_fees.lemma"),
+        include_str!("../../documentation/mcp/examples/02_library_fees.lemma"),
     ),
     (
         "03_recipe_scaling.lemma",
-        include_str!("../../../engine-old/documentation/examples/03_recipe_scaling.lemma"),
+        include_str!("../../documentation/mcp/examples/03_recipe_scaling.lemma"),
     ),
     (
         "04_membership_benefits.lemma",
-        include_str!("../../../engine-old/documentation/examples/04_membership_benefits.lemma"),
+        include_str!("../../documentation/mcp/examples/04_membership_benefits.lemma"),
     ),
     (
         "05_weather_clothing.lemma",
-        include_str!("../../../engine-old/documentation/examples/05_weather_clothing.lemma"),
+        include_str!("../../documentation/mcp/examples/05_weather_clothing.lemma"),
     ),
 ];
 
@@ -29,11 +33,11 @@ const EXAMPLE_FILES: &[(&str, &str)] = &[
 /// parse(source) and parse(format(source)) must have the same specs,
 /// with the same names, data references, rule names, and unless-clause counts.
 fn round_trip_example(filename: &str, source: &str) {
-    let st = lemma::SourceType::Volatile;
+    let st = SourceType::Volatile;
     let formatted = format_source(source, st.clone())
         .unwrap_or_else(|e| panic!("[{}] format_source failed: {:?}", filename, e));
 
-    let limits = ResourceLimits::default();
+    let limits = ResourceLimits::representation();
     let original_specs = parse(source, st.clone(), &limits)
         .unwrap_or_else(|e| panic!("[{}] initial parse failed: {:?}", filename, e))
         .into_flattened_specs();

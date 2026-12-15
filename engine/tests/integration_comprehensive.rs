@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Engine, Value};
 #[test]
 fn test_employee_contract_comprehensive() {

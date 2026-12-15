@@ -1,6 +1,6 @@
 //! Extract and format `` ```lemma `` fences inside markdown / text documents.
 
-use lemma::{format_source, Error, SourceType};
+use lemma_engine::{formatting::format_source, parsing::source::SourceType, ParseError as Error};
 
 /// One visual `` ```lemma `` fence (not adjacent-grouped).
 #[derive(Debug, Clone, PartialEq, Eq)]

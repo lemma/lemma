@@ -1,16 +1,15 @@
-use indexmap::IndexMap;
-use lemma::EvaluateDataValue;
+use serde_json::Value;
 
-/// Parse `application/x-www-form-urlencoded` fields into data inputs (all [`EvaluateDataValue::Literal`] values).
-pub fn form_urlencoded_to_data_values(
-    body: &[u8],
-) -> Result<IndexMap<String, EvaluateDataValue>, String> {
-    let fields: IndexMap<String, String> =
+pub fn form_urlencoded_to_data_values(body: &[u8]) -> Result<Value, String> {
+    let fields: Vec<(String, String)> =
         serde_urlencoded::from_bytes(body).map_err(|e| format!("invalid form body: {e}"))?;
-    Ok(fields
-        .into_iter()
-        .map(|(k, v)| (k, EvaluateDataValue::string(v)))
-        .collect())
+    let mut object = serde_json::Map::new();
+    for (name, value) in fields {
+        if object.insert(name.clone(), value.into()).is_some() {
+            return Err(format!("Duplicate data key '{name}'"));
+        }
+    }
+    Ok(Value::Object(object))
 }
 
 #[cfg(test)]
@@ -20,14 +19,8 @@ mod tests {
     #[test]
     fn form_urlencoded_parsed_as_string_input() {
         let map = form_urlencoded_to_data_values(b"code=AD&quantity=3").unwrap();
-        assert_eq!(
-            map.get("code"),
-            Some(&EvaluateDataValue::Literal("AD".to_string()))
-        );
-        assert_eq!(
-            map.get("quantity"),
-            Some(&EvaluateDataValue::Literal("3".to_string()))
-        );
+        assert_eq!(map.get("code"), Some(&Value::String("AD".to_string())));
+        assert_eq!(map.get("quantity"), Some(&Value::String("3".to_string())));
     }
 
     #[test]
@@ -35,11 +28,11 @@ mod tests {
         let map = form_urlencoded_to_data_values(b"name=hello+world&city=S%C3%A3o+Paulo").unwrap();
         assert_eq!(
             map.get("name"),
-            Some(&EvaluateDataValue::Literal("hello world".to_string()))
+            Some(&Value::String("hello world".to_string()))
         );
         assert_eq!(
             map.get("city"),
-            Some(&EvaluateDataValue::Literal("São Paulo".to_string()))
+            Some(&Value::String("São Paulo".to_string()))
         );
     }
 }

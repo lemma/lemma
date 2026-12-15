@@ -1,0 +1,15 @@
+[package]
+name = "lemma-ir"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The Lemma IR of engine/verification/lean/Specification/Ir, in Rust that Aeneas translates to Lean, proven against its laws."
+publish = false
+
+[lib]
+path = "../../src/core/lib.rs"
+
+[lints]
+workspace = true

@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Time range: containment, span as duration, planning rejections.
 
 include!("support/unavailable.rs");

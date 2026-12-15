@@ -1,0 +1,796 @@
+use super::*;
+use crate::verified::eval::{
+    cells::{frame_instance, instance_path, num_of, path_segments},
+    heap::{Cell, Req, Seg},
+    request::ReqVal,
+};
+use crate::verified::ir::{
+    annotations::{AnnNode, MemberAnn},
+    program::{Argument, Definition, Exprs, Member, Node},
+    syntax::{Elem, Op, Ty},
+};
+use crate::verified::math::{
+    naturals::small,
+    rationals::{from_i64, ratio, same, small_integer},
+};
+use crate::verified::plan::reports::{Rejection, Spot};
+
+const HOST: Limits = Limits {
+    steps: 10000,
+    rows: 5,
+};
+const INCOME: usize = 10;
+const NET: usize = 11;
+const FIRST: usize = 20;
+const SECOND: usize = 21;
+const FIRST_NET: usize = 30;
+const SECOND_NET: usize = 31;
+
+fn money(label: usize, expr: usize) -> Member {
+    Member {
+        label,
+        about: label,
+        ty: Ty::Elem(Elem::Number),
+        expr,
+    }
+}
+fn definition(members: Vec<Member>) -> Definition {
+    Definition {
+        members,
+        key: vec![],
+        tables: vec![],
+    }
+}
+fn annotation(rank: usize, parts: &[usize]) -> AnnNode {
+    AnnNode {
+        rank,
+        parts: parts.to_vec(),
+        length: 0,
+        total: 0,
+        layer: 0,
+    }
+}
+
+// Both applications share interned expressions. The higher rank of the
+// second income lets its argument read the first application's result.
+fn taxes() -> Artifact {
+    let mut exprs = Exprs::new();
+    let given = exprs.intern(Node::Given(INCOME, None));
+    let income = exprs.intern(Node::Name(INCOME));
+    let rate = exprs.intern(Node::Number(ratio(false, small(4), small(5))));
+    let net = exprs.intern(Node::Prim(Op::Mul, vec![income, rate]));
+    let first = exprs.intern(Node::Apply(1, FIRST, vec![]));
+    let first_net = exprs.intern(Node::Project(first, NET, vec![1], Ty::Elem(Elem::Number)));
+    let source = exprs.intern(Node::Name(FIRST_NET));
+    let second = exprs.intern(Node::Apply(
+        2,
+        SECOND,
+        vec![Argument {
+            label: INCOME,
+            expr: source,
+        }],
+    ));
+    let second_net = exprs.intern(Node::Project(second, NET, vec![2], Ty::Elem(Elem::Number)));
+    let tax = || definition(vec![money(INCOME, given), money(NET, net)]);
+    let root = definition(vec![
+        money(FIRST_NET, first_net),
+        money(SECOND_NET, second_net),
+    ]);
+    let program = Program {
+        root: 0,
+        definitions: vec![root, tax(), tax()],
+        exprs,
+        measures: vec![],
+    };
+    let nodes = vec![
+        annotation(0, &[]),
+        annotation(1, &[]),
+        annotation(0, &[]),
+        annotation(2, &[1, 2]),
+        annotation(0, &[]),
+        annotation(3, &[4]),
+        annotation(4, &[]),
+        annotation(5, &[6]),
+        annotation(5, &[]),
+        annotation(6, &[]),
+        annotation(0, &[]),
+        annotation(7, &[9, 10]),
+        annotation(8, &[7]),
+    ];
+    let members = [
+        (1, INCOME, 0),
+        (1, NET, 3),
+        (0, FIRST_NET, 5),
+        (2, INCOME, 8),
+        (2, NET, 11),
+        (0, SECOND_NET, 12),
+    ]
+    .into_iter()
+    .map(|(definition, label, root)| MemberAnn {
+        definition,
+        label,
+        root,
+    })
+    .collect();
+    Artifact {
+        program,
+        sources: tax_sources(),
+        annotations: Annotations {
+            nodes,
+            members,
+            sizes: vec![],
+            unit_ranks: vec![],
+        },
+        limits: Limits {
+            steps: 5000,
+            rows: 1,
+        },
+    }
+}
+
+fn key(application: usize) -> Vec<Seg> {
+    vec![Seg::Application(application), Seg::Label(INCOME)]
+}
+fn earned(amount: i64) -> Input {
+    let mut input = Input::default();
+    input.supply(key(FIRST), ReqVal::Num(from_i64(amount)));
+    input
+}
+fn amount(answer: &Answer, label: usize) -> crate::verified::math::rationals::Rational {
+    let Some(Outcome::Val(id)) = answer.outcome(label) else {
+        panic!("expected a value for {label}")
+    };
+    num_of(answer.heap(), id).expect("numeric result")
+}
+
+#[test]
+fn one_plan_reuses_only_program_data() {
+    let plan = taxes().load(HOST).expect("admitted tax program");
+    for income in [100, 50, 100] {
+        let mut answer = plan.evaluate(earned(income)).expect("accepted income");
+        assert_eq!(
+            small_integer(&amount(&answer, FIRST_NET)),
+            Some(i128::from(income * 4 / 5))
+        );
+        assert_eq!(
+            small_integer(&amount(&answer, SECOND_NET)),
+            Some(i128::from(income * 16 / 25))
+        );
+        let steps = answer.explain(SECOND_NET).expect("second rule");
+        for application in ["first", "second"] {
+            assert!(steps.iter().any(|e| {
+                let h = answer.heap();
+                let path = instance_path(h, frame_instance(h, e.place.frame));
+                plan.caller_path(&path_segments(h, path))
+                    == Some(vec![Segment::Application(application.into())])
+            }));
+        }
+        let (needed, known) = answer.query(SECOND_NET).expect("second rule");
+        assert!(known.spells(&key(FIRST)));
+        assert!(!needed.spells(&key(FIRST)));
+    }
+    let fractional = plan.evaluate(earned(1)).expect("accepted income");
+    assert!(same(
+        &amount(&fractional, SECOND_NET),
+        &ratio(false, small(16), small(25))
+    ));
+}
+
+#[test]
+fn opening_and_filling_a_requirement_are_independent_requests() {
+    let plan = taxes().load(HOST).expect("admitted tax program");
+    let mut open = plan.evaluate(Input::default()).expect("empty request");
+    let Some(Outcome::Violation(id)) = open.outcome(SECOND_NET) else {
+        panic!("missing income")
+    };
+    let h = open.heap();
+    let &[source] = h.sources_of(id) else {
+        panic!("one missing input")
+    };
+    let Cell::Source(subject, Req::Present) = h.cells[source] else {
+        panic!("expected present")
+    };
+    let Cell::Subject(path, Some(INCOME), _) = h.cells[subject] else {
+        panic!("expected income")
+    };
+    assert!(matches!(
+        path_segments(h, path).as_slice(),
+        [Seg::Application(FIRST)]
+    ));
+    let (needed, known) = open.query(SECOND_NET).expect("second rule");
+    assert!(needed.spells(&key(FIRST)));
+    assert!(!known.spells(&key(FIRST)));
+    let Some(MustKeys::Keys(keys)) = open.must(SECOND_NET) else {
+        panic!("expected finite mandatory inputs")
+    };
+    assert_eq!(keys.len(), 1);
+    assert_eq!(
+        plan.caller_path(&path_segments(open.heap(), keys[0])),
+        Some(vec![
+            Segment::Application("first".into()),
+            Segment::Member("income".into())
+        ])
+    );
+    let filled = plan.evaluate(earned(100)).expect("income");
+    assert_eq!(small_integer(&amount(&filled, SECOND_NET)), Some(64));
+    assert!(matches!(
+        open.outcome(SECOND_NET),
+        Some(Outcome::Violation(_))
+    ));
+    assert!(open.outcome(999).is_none());
+}
+
+#[test]
+fn rejects_broken_tables_before_planning() {
+    let mut a = taxes();
+    a.program.exprs.nodes[1] = Node::Append(1, 2);
+    assert!(matches!(a.load(HOST), Err(LoadError::Expression(1))));
+    let mut a = taxes();
+    a.program.definitions[1].members[0].expr = usize::MAX;
+    assert!(matches!(
+        a.load(HOST),
+        Err(LoadError::Expression(usize::MAX))
+    ));
+    let mut a = taxes();
+    a.annotations.nodes[3].parts[0] = 3;
+    assert!(matches!(a.load(HOST), Err(LoadError::Annotation(3))));
+    let mut a = taxes();
+    a.annotations.members[0].definition = 77;
+    assert!(matches!(a.load(HOST), Err(LoadError::Representation(_))));
+}
+
+#[test]
+fn annotation_targets_are_scoped_sparse_and_unique() {
+    use crate::verified::ir::annotations::{SizeAnn, UnitRank};
+    let mut sparse = taxes();
+    sparse.annotations.members.remove(0);
+    sparse.annotations.members.reverse();
+    sparse
+        .load(HOST)
+        .expect("an unannotated leaf has the default tree");
+
+    let mut missing = taxes();
+    missing.annotations.members.remove(1);
+    assert!(matches!(missing.load(HOST), Err(LoadError::Rejected(_))));
+
+    let mut duplicate = taxes();
+    duplicate.annotations.members[0].definition = 2;
+    assert!(matches!(
+        duplicate.load(HOST),
+        Err(LoadError::Representation("duplicate annotation target"))
+    ));
+
+    let mut invalid = taxes();
+    invalid.annotations.members[0].root = invalid.annotations.nodes.len();
+    assert!(matches!(
+        invalid.load(HOST),
+        Err(LoadError::Representation("invalid annotation target"))
+    ));
+
+    let mut size = taxes();
+    size.annotations.sizes.push(SizeAnn {
+        definition: 1,
+        measure: 0,
+        unit: 0,
+        root: 0,
+    });
+    assert!(matches!(
+        size.load(HOST),
+        Err(LoadError::Representation("invalid annotation target"))
+    ));
+
+    let mut rank = taxes();
+    rank.annotations.unit_ranks.push(UnitRank {
+        definition: 1,
+        measure: 0,
+        unit: 0,
+        rank: 1,
+    });
+    assert!(matches!(
+        rank.load(HOST),
+        Err(LoadError::Representation("invalid annotation target"))
+    ));
+}
+
+#[test]
+fn host_policy_and_core_admission_are_both_required() {
+    for host in [
+        Limits {
+            steps: 4999,
+            ..HOST
+        },
+        Limits { rows: 0, ..HOST },
+    ] {
+        assert!(matches!(taxes().load(host), Err(LoadError::HostLimits)));
+    }
+    let mut a = taxes();
+    a.annotations.nodes[12].rank = 0;
+    let Err(LoadError::Rejected(reports)) = a.load(HOST) else {
+        panic!("expected a ranking report")
+    };
+    assert!(reports.iter().any(|r| matches!(
+        (r.report.rejection, r.report.spot),
+        (Rejection::Ranking, Spot::Member(0, SECOND_NET))
+    )));
+}
+
+#[test]
+fn rejects_duplicate_sealed_and_unknown_inputs() {
+    let plan = taxes().load(HOST).expect("tax plan");
+    let mut input = earned(100);
+    input.supply(key(FIRST), ReqVal::Num(from_i64(200)));
+    assert!(matches!(
+        plan.evaluate(input),
+        Err(RequestError::DuplicateKey(1))
+    ));
+    for application in [SECOND, 999] {
+        let mut input = Input::default();
+        input.supply(key(application), ReqVal::Num(from_i64(200)));
+        assert!(matches!(plan.evaluate(input), Err(RequestError::Intake)));
+    }
+}
+
+#[test]
+fn request_references_and_expanded_size_are_checked() {
+    let plan = taxes().load(HOST).expect("tax plan");
+    let mut input = Input::default();
+    input.supply(key(FIRST), ReqVal::Range(0, 0));
+    assert!(matches!(
+        plan.evaluate(input),
+        Err(RequestError::InvalidValue(0))
+    ));
+    let mut input = earned(1);
+    for i in 0..28 {
+        input.values.push(ReqVal::Range(i, i));
+    }
+    input.entries[0].1 = 28;
+    assert!(matches!(plan.evaluate(input), Err(RequestError::TooLarge)));
+}
+
+#[test]
+fn intake_uses_admitted_limit_and_keeps_shape_violations() {
+    let plan = taxes().load(HOST).expect("tax plan");
+    let mut input = Input::default();
+    input.values.push(ReqVal::Num(from_i64(100)));
+    input.supply(key(FIRST), ReqVal::List(vec![0, 0]));
+    assert!(matches!(plan.evaluate(input), Err(RequestError::Intake)));
+    let mut input = Input::default();
+    input.supply(key(FIRST), ReqVal::Bool(true));
+    let answer = plan.evaluate(input).expect("a shape mismatch is a result");
+    let Some(Outcome::Violation(id)) = answer.outcome(SECOND_NET) else {
+        panic!("expected shape violation")
+    };
+    let heap = answer.heap();
+    assert!(matches!(
+        heap.cells[heap.sources_of(id)[0]],
+        Cell::Source(_, Req::Shape(_))
+    ));
+}
+
+const TAX: &str = "spec tax\ndata income: number\nrule net: income * 80%";
+const RETURN: &str = "spec annual_return\nrule first_net: first.net\nrule second_net: second.net\nuses first: tax\nuses second: tax -> with income: first_net";
+
+fn location(file: &str, text: &str, part: &str) -> Span {
+    let start = text.rfind(part).expect("fixture contains this source");
+    Span {
+        file: file.to_owned(),
+        start,
+        end: start + part.len(),
+    }
+}
+
+fn tax_sources() -> Sources {
+    let tax = |text| location("tax.lemma", TAX, text);
+    let annual = |text| location("annual_return.lemma", RETURN, text);
+    let identity = |name: &str| Identity {
+        repository: None,
+        name: name.into(),
+        effective_from: None,
+    };
+    let decl = |name: &str, occurrences| Declaration {
+        response: None,
+        temporal: crate::runtime::Temporal::Plain,
+        name: name.into(),
+        occurrences,
+    };
+    let applied = || DefinitionSource {
+        identity: identity("tax"),
+        span: tax(TAX),
+        members: [
+            (INCOME, decl("income", vec![tax("data income: number")])),
+            (
+                NET,
+                decl("net", vec![tax("income * 80%"), tax("income"), tax("80%")]),
+            ),
+        ]
+        .into(),
+        applications: Default::default(),
+        sizes: Default::default(),
+    };
+    let root = DefinitionSource {
+        identity: identity("annual_return"),
+        span: annual(RETURN),
+        members: [
+            (
+                FIRST_NET,
+                decl(
+                    "first_net",
+                    vec![annual("first.net"), annual("uses first: tax")],
+                ),
+            ),
+            (
+                SECOND_NET,
+                decl(
+                    "second_net",
+                    vec![
+                        annual("second.net"),
+                        annual("uses second: tax -> with income: first_net"),
+                        annual("first_net"),
+                    ],
+                ),
+            ),
+        ]
+        .into(),
+        applications: [(FIRST, "first".into()), (SECOND, "second".into())].into(),
+        sizes: Default::default(),
+    };
+    Sources {
+        program: annual(RETURN),
+        messages: vec![],
+        selection: 0,
+        definitions: vec![root, applied(), applied()],
+        measures: vec![],
+    }
+}
+
+#[test]
+fn shared_tax_definitions_keep_distinct_caller_paths() {
+    let plan = taxes().load(HOST).expect("tax plan");
+    for (name, label) in [("first", FIRST), ("second", SECOND)] {
+        let path = [
+            Segment::Application(name.into()),
+            Segment::Member("income".into()),
+        ];
+        let raw = plan.key(&path).expect("income key");
+        assert!(matches!(raw.as_slice(),[Seg::Application(n),Seg::Label(INCOME)] if *n==label));
+        assert_eq!(plan.caller_path(&raw).expect("named income"), path);
+    }
+    assert!(plan.key(&[Segment::Member("income".into())]).is_none());
+    assert!(plan
+        .caller_path(&[Seg::Label(FIRST_NET), Seg::Position(1)])
+        .is_none());
+    let mut broken = taxes();
+    broken.sources.definitions[0]
+        .applications
+        .insert(FIRST, "second".into());
+    assert!(matches!(
+        broken.load(HOST),
+        Err(LoadError::Representation(_))
+    ));
+    let mut broken = taxes();
+    broken.sources.definitions[2]
+        .members
+        .get_mut(&NET)
+        .expect("net")
+        .occurrences
+        .pop();
+    assert!(matches!(
+        broken.load(HOST),
+        Err(LoadError::Representation(_))
+    ));
+}
+
+#[test]
+fn ranking_diagnostic_identifies_the_argument_occurrence() {
+    let mut a = taxes();
+    a.annotations.nodes[6].rank = 0;
+    let Err(LoadError::Rejected(reports)) = a.load(HOST) else {
+        panic!("expected a ranking report")
+    };
+    let argument = location("annual_return.lemma", RETURN, "first_net");
+    assert!(
+        reports
+            .iter()
+            .any(|r| matches!(r.report.rejection, Rejection::Ranking) && r.span == argument),
+        "{:?}",
+        reports.iter().map(|r| &r.span).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_shared_definition_keeps_each_rows_income_separate() {
+    const STAFF: usize = 40;
+    let mut artifact = taxes();
+    let mut exprs = Exprs::new();
+    let staff = exprs.intern(Node::Given(STAFF, None));
+    let income = exprs.intern(Node::Given(INCOME, None));
+    artifact.program.exprs = exprs;
+    artifact.program.definitions = vec![
+        definition(vec![Member {
+            label: STAFF,
+            about: STAFF,
+            ty: Ty::List(Elem::Inst(vec![1])),
+            expr: staff,
+        }]),
+        definition(vec![money(INCOME, income)]),
+    ];
+    artifact.annotations.members = vec![
+        MemberAnn {
+            definition: 0,
+            label: STAFF,
+            root: 0,
+        },
+        MemberAnn {
+            definition: 1,
+            label: INCOME,
+            root: 1,
+        },
+    ];
+    artifact.annotations.nodes = vec![
+        AnnNode {
+            length: 2,
+            total: 2,
+            ..annotation(0, &[])
+        },
+        annotation(0, &[]),
+    ];
+    artifact.limits.rows = 2;
+    let text = "spec payroll\ndata staff: list of tax";
+    let span = location("payroll.lemma", text, text);
+    artifact.sources.program = span.clone();
+    artifact.sources.definitions.truncate(2);
+    let root = &mut artifact.sources.definitions[0];
+    root.identity.name = "payroll".into();
+    root.span = span;
+    root.applications.clear();
+    root.members = [(
+        STAFF,
+        Declaration {
+            response: None,
+            temporal: crate::runtime::Temporal::Plain,
+            name: "staff".into(),
+            occurrences: vec![location("payroll.lemma", text, "data staff: list of tax")],
+        },
+    )]
+    .into();
+    artifact.sources.definitions[1].members.remove(&NET);
+    let plan = artifact.load(HOST).expect("two staff rows");
+    let mut input = Input::default();
+    input.supply(vec![Seg::Label(STAFF)], ReqVal::Rows(2));
+    for position in [1, 2] {
+        let path = [
+            Segment::Member("staff".into()),
+            Segment::Position(position),
+            Segment::Member("income".into()),
+        ];
+        let raw = plan.key(&path).expect("staff income");
+        assert!(
+            matches!(raw.as_slice(),[Seg::Label(STAFF),Seg::Position(i),Seg::Label(INCOME)] if *i==position)
+        );
+        assert_eq!(plan.caller_path(&raw).expect("income name"), path);
+        input.supply(
+            raw,
+            ReqVal::Num(from_i64(if position == 1 { 100 } else { 50 })),
+        );
+    }
+    assert!(plan
+        .caller_path(&[Seg::Label(STAFF), Seg::Position(0)])
+        .is_none());
+    plan.evaluate(input).expect("two independent incomes");
+}
+
+#[test]
+fn portable_artifacts_require_compatibility_and_fresh_admission() {
+    use serde_json::{json, Value};
+    let bytes = taxes().into_bytes().expect("encode");
+    let decode = |b: &[u8]| ExecutionPlan::from_bytes(b, bytes.len() * 2, HOST);
+    assert!(matches!(
+        ExecutionPlan::from_bytes(&bytes, bytes.len() - 1, HOST),
+        Err(CodecError::TooLarge)
+    ));
+    assert!(matches!(
+        decode(&bytes[..bytes.len() - 1]),
+        Err(CodecError::Encoding(_))
+    ));
+    let change = |pointer: &str, new_value: Value| {
+        let mut doc: Value = serde_json::from_slice(&bytes).expect("encoded program");
+        *doc.pointer_mut(pointer).expect("encoded field") = new_value;
+        decode(&serde_json::to_vec(&doc).expect("altered artifact"))
+    };
+    assert!(matches!(
+        change("/format", json!(2)),
+        Err(CodecError::Compatibility)
+    ));
+    assert!(matches!(
+        change("/core", json!("0.0.1")),
+        Err(CodecError::Compatibility)
+    ));
+    assert!(matches!(
+        change("/rows", json!(6)),
+        Err(CodecError::Admission(LoadError::HostLimits))
+    ));
+    assert!(matches!(
+        change("/expressions/2/Number/2", json!([])),
+        Err(CodecError::InvalidRational)
+    ));
+    assert!(matches!(
+        change("/expressions/3/Prim/1/0", json!(3)),
+        Err(CodecError::Admission(LoadError::Expression(3)))
+    ));
+    assert!(matches!(
+        change("/annotations/3/parts/0", json!(3)),
+        Err(CodecError::Admission(LoadError::Annotation(3)))
+    ));
+    for (field, value) in [("/root", json!(99)), ("/selection", json!(END_OF_DATES))] {
+        assert!(matches!(
+            change(field, value),
+            Err(CodecError::Admission(LoadError::Representation(
+                "invalid source map"
+            )))
+        ));
+    }
+    for (field, value) in [
+        ("response", json!(999)),
+        ("temporal", json!("Date")),
+        ("temporal", json!("Time")),
+    ] {
+        assert!(matches!(
+            change(&format!("/definitions/0/declarations/0/1/{field}"), value),
+            Err(CodecError::Admission(LoadError::Representation(
+                "invalid source map"
+            )))
+        ));
+    }
+    let Err(CodecError::Admission(LoadError::Rejected(reports))) =
+        change("/annotations/6/rank", json!(0))
+    else {
+        panic!("expected a ranking diagnostic")
+    };
+    assert!(reports
+        .iter()
+        .any(|r| r.span == location("annual_return.lemma", RETURN, "first_net")));
+}
+
+#[test]
+fn generated_change_inputs_are_private_even_with_physical_labels() {
+    let mut art = taxes();
+    art.sources.definitions[1]
+        .members
+        .get_mut(&INCOME)
+        .unwrap()
+        .name = "#change10".into();
+    let plan = art.load(HOST).expect("checked program");
+    let path = vec![Seg::Application(FIRST), Seg::Label(INCOME)];
+    let named = plan.caller_path(&path).expect("internal path");
+    assert!(plan.key(&named).is_none());
+    let mut input = Input::default();
+    input.supply(path, ReqVal::Num(from_i64(100)));
+    assert!(matches!(
+        plan.evaluate(input),
+        Err(RequestError::InvalidPath(0))
+    ));
+}
+
+#[test]
+fn a_history_marker_requires_a_boolean_default_and_a_replaceable_input() {
+    for name in ["#supplied10", "#supplied11", "#supplied"] {
+        let mut art = taxes();
+        art.sources.definitions[1]
+            .members
+            .get_mut(&INCOME)
+            .expect("income")
+            .name = name.into();
+        let bytes = art.into_bytes().expect("save");
+        assert!(matches!(
+            ExecutionPlan::from_bytes(&bytes, bytes.len(), HOST),
+            Err(CodecError::Admission(LoadError::Representation(
+                "invalid history supply marker"
+            )))
+        ));
+    }
+}
+
+#[test]
+fn written_row_selection_requires_a_matching_list_and_supply_marker() {
+    for name in ["#complete10", "#complete"] {
+        let mut art = taxes();
+        art.sources.definitions[1]
+            .members
+            .get_mut(&INCOME)
+            .expect("income")
+            .name = name.into();
+        let bytes = art.into_bytes().expect("save");
+        assert!(matches!(
+            ExecutionPlan::from_bytes(&bytes, bytes.len(), HOST),
+            Err(CodecError::Admission(LoadError::Representation(
+                "invalid written row selection"
+            )))
+        ));
+    }
+}
+
+#[test]
+fn inspecting_roots_extends_the_same_answer_once() {
+    let plan = taxes().load(HOST).expect("taxes");
+    for income in [None, Some(100)] {
+        let input = || income.map_or_else(Input::default, earned);
+        let mut answer = plan.evaluate(input()).expect("root evaluation");
+        let mut queried = plan.evaluate(input()).expect("second evaluation");
+        queried
+            .query(SECOND_NET)
+            .expect("dependencies before explanation");
+        assert!(!answer.total);
+        assert!(queried.total);
+        let root_id = |answer: &Answer<'_>| match answer.outcome(SECOND_NET).expect("net") {
+            Outcome::Val(id) => (true, id),
+            Outcome::Violation(id) => (false, id),
+        };
+        let before = root_id(&answer);
+        let roots = answer.memo.entries.as_ptr();
+        let trace = answer.explain(SECOND_NET).expect("net trace");
+        assert!(!answer.total);
+        assert_eq!(roots, answer.memo.entries.as_ptr());
+        assert_eq!(before, root_id(&answer));
+        let full = queried.explain(SECOND_NET).expect("trace after query");
+        assert_eq!(trace.len(), full.len());
+        let (needed, known) = answer.query(SECOND_NET).expect("net dependencies");
+        assert!(answer.total);
+        let memo = answer.memo.entries.as_ptr();
+        let repeated = answer.explain(SECOND_NET).expect("net trace after query");
+        assert_eq!(trace.len(), repeated.len());
+        for (a, b) in trace.iter().zip(&repeated) {
+            use crate::verified::eval::outcome::same_place;
+            assert!(same_place(a.place, b.place));
+            assert_eq!(a.reads.len(), b.reads.len());
+            assert!(a
+                .reads
+                .iter()
+                .zip(&b.reads)
+                .all(|(&x, &y)| same_place(x, y)));
+        }
+        assert_eq!(needed.spells(&key(FIRST)), income.is_none());
+        assert_eq!(known.spells(&key(FIRST)), income.is_some());
+        assert_eq!(memo, answer.memo.entries.as_ptr());
+        assert_eq!(before, root_id(&answer));
+    }
+}
+
+#[test]
+fn root_replay_respects_the_initial_heap_ceiling() {
+    let charge = 16 + 4 * crate::verified::plan::bound::LONGEST + (1 << 29);
+    let at_limit = INITIAL_CELLS - 3 * charge;
+    assert!(root_replay_fits(at_limit, 3));
+    assert!(!root_replay_fits(at_limit + 1, 3));
+    assert!(!root_replay_fits(INITIAL_CELLS + 1, 0));
+    assert!(!root_replay_fits(1, usize::MAX));
+}
+
+#[test]
+fn deployed_plan_maps_names_to_exact_results_and_missing_sources() {
+    let bytes = taxes().into_bytes().unwrap();
+    let plan = ExecutionPlan::from_bytes(&bytes, bytes.len(), HOST).unwrap();
+    assert_eq!(plan.label("second_net"), Some(SECOND_NET));
+    let mut input = Input::default();
+    assert_eq!(
+        input.set(&plan, "first.unknown", ReqVal::Num(from_i64(1))),
+        Err(RequestError::InvalidPath(0))
+    );
+    input
+        .set(&plan, "first.income", ReqVal::Num(from_i64(1)))
+        .unwrap();
+    let mut answer = plan.evaluate(input).unwrap();
+    assert!(answer.get("unknown").is_none());
+    let Some(ResultValue::Value(Value::Number(net))) = answer.get("second_net") else {
+        panic!("expected the second tax result")
+    };
+    assert!(!net.is_negative());
+    assert_eq!(net.numerator().limbs, [16]);
+    assert_eq!(net.denominator().limbs, [25]);
+    let mut missing = plan.evaluate(Input::default()).unwrap();
+    let Some(ResultValue::Violation(sources)) = missing.get("second_net") else {
+        panic!("expected missing income")
+    };
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[0].path, "first.income");
+    assert!(matches!(sources[0].requirement, Requirement::Present));
+}

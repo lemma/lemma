@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 #[path = "support/document.rs"]
 pub mod document;
 
@@ -38,7 +40,9 @@ rule r: i.x
     );
     assert!(matches!(
         engine.evaluate("outer", "2026", lemma_engine::data! {"i":42}),
-        Err(lemma_engine::Error::Input(lemma_core::RequestError::Intake))
+        Err(lemma_engine::Error::Input(
+            lemma_engine::runtime::RequestError::Intake
+        ))
     ));
     let a = engine
         .evaluate("outer", "2026", lemma_engine::data! {})
@@ -112,7 +116,7 @@ rule r: i.slot
     assert!(
         matches!(
             err,
-            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+            lemma_engine::Error::Input(lemma_engine::runtime::RequestError::Intake)
         ),
         "{err:?}"
     );
@@ -308,7 +312,7 @@ rule r: i.v
     assert!(
         matches!(
             err,
-            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+            lemma_engine::Error::Input(lemma_engine::runtime::RequestError::Intake)
         ),
         "{err:?}"
     );
@@ -338,7 +342,7 @@ rule r: i.n
     assert!(
         matches!(
             err,
-            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+            lemma_engine::Error::Input(lemma_engine::runtime::RequestError::Intake)
         ),
         "{err:?}"
     );
@@ -368,7 +372,7 @@ rule r: i.n
     assert!(
         matches!(
             err,
-            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+            lemma_engine::Error::Input(lemma_engine::runtime::RequestError::Intake)
         ),
         "{err:?}"
     );
@@ -390,7 +394,9 @@ rule r: i.n
     );
     assert!(matches!(
         engine.evaluate("outer", "2026", lemma_engine::data! {"i.v":3,"i.n":10}),
-        Err(lemma_engine::Error::Input(lemma_core::RequestError::Intake))
+        Err(lemma_engine::Error::Input(
+            lemma_engine::runtime::RequestError::Intake
+        ))
     ));
 }
 
@@ -445,7 +451,7 @@ rule r: i.slot
     assert!(
         matches!(
             err,
-            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+            lemma_engine::Error::Input(lemma_engine::runtime::RequestError::Intake)
         ),
         "{err:?}"
     );
@@ -477,6 +483,8 @@ rule all_totals: lines -> sum total
             "2026",
             lemma_engine::data! {"lines":[{"price":4,"r.amount":9}]}
         ),
-        Err(lemma_engine::Error::Input(lemma_core::RequestError::Intake))
+        Err(lemma_engine::Error::Input(
+            lemma_engine::runtime::RequestError::Intake
+        ))
     ));
 }

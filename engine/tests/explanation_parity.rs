@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! An explanation reflects the same outcome, including failed conditions.
 //! Short-circuited operands remain in the formula without invented reads.
 

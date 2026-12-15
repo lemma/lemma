@@ -40,10 +40,13 @@ Engineering Department Compensation Rules
 Inherits base policy with engineering-specific bindings
 """
 
+data bonus_pool_percentage: 15%
+data stock_grant_percentage: 5%
+
 uses policy: base_policy
-  -> with bonus_pool_percentage: 15%
+  -> with bonus_pool_percentage: bonus_pool_percentage
   -> with cost_of_living_adjustment: 3%
-  -> with stock_grant_percentage: 5%
+  -> with stock_grant_percentage: stock_grant_percentage
 
 data department: "Engineering"
 data level_multiplier: number
@@ -186,8 +189,8 @@ Tests deep inheritance and complex calculations
 uses eng_policy: engineering_dept
   -> with level_multiplier: 4.5
   -> with performance_rating: 4.8
-  -> with policy.bonus_pool_percentage: 20%
-  -> with policy.stock_grant_percentage: 8%
+  -> with bonus_pool_percentage: 20%
+  -> with stock_grant_percentage: 8%
   -> with years_of_service: 12
 
 data employee_name:      "Jordan Schmidt"

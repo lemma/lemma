@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Declared measure bounds: input parse enforces `Decimal::MAX_SCALE`; planning accepts valid ℚ bounds.
 //!
 //! IN: literals in `.lemma` must parse as `Decimal`. Oversize literals are rejected at parse.

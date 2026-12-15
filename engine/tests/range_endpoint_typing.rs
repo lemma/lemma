@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Range endpoint typing: every range kind × endpoint shape × with/suggest/eval/row.
 //! Also instance-list row field references must planning-Err on kind/family mismatch.
 

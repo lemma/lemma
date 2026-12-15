@@ -47,9 +47,8 @@ fn run(args: &[&str]) {
 }
 
 fn run_publishable_package_gate() {
-    // --list checks the package file set without resolving path+version pins against
-    // crates.io. Full package/verify needs the registry; release bottom-up publish owns that.
-    for crate_name in ["lemma-engine", "lemma-lsp", "lemma-openapi", "lemma"] {
+    // CI also compiles both archives together against Cargo's local package registry.
+    for crate_name in ["lemma-engine", "lemma"] {
         let args = ["package", "-p", crate_name, "--list", "--allow-dirty"];
         let output = Command::new(cargo_bin())
             .args(args)
@@ -71,7 +70,36 @@ fn run_publishable_package_gate() {
             eprintln!("{error}");
             std::process::exit(1);
         }
-        let file_count = output.stdout.iter().filter(|&&b| b == b'\n').count();
+        let manifest =
+            String::from_utf8(output.stdout).expect("BUG: Cargo package paths must be UTF-8");
+        let files = manifest.lines().collect::<std::collections::BTreeSet<_>>();
+        let required = match crate_name {
+            "lemma-engine" => &[
+                "src/core/lib.rs",
+                "src/runtime/mod.rs",
+                "src/compiler/mod.rs",
+            ][..],
+            "lemma" => &[
+                "src/lsp/mod.rs",
+                "src/openapi.rs",
+                "src/mcp/mod.rs",
+                "src/server/http.rs",
+            ][..],
+            _ => unreachable!("BUG: unrecognized release crate"),
+        };
+        for file in required {
+            assert!(
+                files.contains(file),
+                "{crate_name} archive is missing {file}"
+            );
+        }
+        for file in &files {
+            assert!(
+                !file.starts_with("packages/") && !file.starts_with("verification/"),
+                "{crate_name} archive contains a development or distribution file: {file}"
+            );
+        }
+        let file_count = files.len();
         eprintln!("package --list {crate_name}: ok ({file_count} files)");
     }
 }
@@ -89,9 +117,9 @@ fn run_versions_verify() {
     );
 }
 
-const HEX_PACKAGE_DIR: &str = "engine-old/packages/hex";
-const NPM_WASM_DIR: &str = "engine-old/packages/npm";
-const FUZZ_PACKAGE_DIR: &str = "engine-old/fuzz";
+const HEX_PACKAGE_DIR: &str = "engine/packages/elixir";
+const NPM_WASM_DIR: &str = "engine/packages/npm";
+const FUZZ_PACKAGE_DIR: &str = "engine/packages/bindings/fuzz";
 const FUZZ_TARGETS: &[&str] = &[
     "fuzz_parser",
     "fuzz_expressions",
@@ -116,12 +144,12 @@ const FUZZ_MAX_LEN: &str = "-max_len=65536";
 /// hanging input would spend it without a report.
 const FUZZ_TIMEOUT: &str = "-timeout=10";
 /// Skip catalogs that would dominate a campaign. `iso_countries.lemma` is about 775KiB.
-/// Directory list matches `FIXTURE_ROOTS` in `engine-old/fuzz/build.rs`.
+/// Directory list matches `FIXTURE_ROOTS` in `engine/packages/bindings/fuzz/build.rs`.
 const FIXTURE_MAX_BYTES: u64 = 32 * 1024;
 const FIXTURE_ROOTS: &[&str] = &[
-    "engine-old/tests/fixtures",
-    "engine-old/documentation/examples",
-    "engine-old/benches/specs",
+    "engine/packages/bindings/tests/fixtures",
+    "cli/documentation/mcp/examples",
+    "engine/packages/bindings/benches/specs",
     "cli/tests/integrations/examples",
 ];
 
@@ -554,6 +582,21 @@ fn precommit(flags: PrecommitFlags) {
         "-D",
         "warnings",
     ]);
+    for feature in ["core", "runtime"] {
+        eprintln!("xtask: isolated engine tests ({feature})");
+        run(&[
+            "nextest",
+            "run",
+            "-p",
+            "lemma-engine",
+            "--no-default-features",
+            "--features",
+            feature,
+            "--lib",
+            "--test",
+            "rational_access",
+        ]);
+    }
     eprintln!("xtask: clippy wasm32");
     let sysroot = Command::new("rustc")
         .args(["--print", "sysroot"])
@@ -574,8 +617,20 @@ fn precommit(flags: PrecommitFlags) {
         "clippy",
         "--target",
         "wasm32-unknown-unknown",
+        "--manifest-path",
+        "engine/packages/bindings/Cargo.toml",
         "-p",
         "lemma-lsp",
+        "-p",
+        "engine-old",
+        "--",
+        "-D",
+        "warnings",
+    ]);
+    run(&[
+        "clippy",
+        "--target",
+        "wasm32-unknown-unknown",
         "-p",
         "lemma-engine",
         "--",
@@ -607,7 +662,7 @@ fn precommit(flags: PrecommitFlags) {
         "--run-ignored",
         "all",
     ]);
-    eprintln!("xtask: nextest allocation count (without call-graph-check)");
+    eprintln!("xtask: nextest allocation count");
     run(&[
         "nextest",
         "run",
@@ -638,7 +693,7 @@ fn precommit(flags: PrecommitFlags) {
 
 fn usage() {
     eprintln!(
-        "usage:\n  cargo precommit [--coverage] [--fuzz] | cargo run -p xtask -- [precommit] [--coverage] [--fuzz]\n  cargo fuzzing [--seconds <n>] | cargo run -p xtask -- fuzzing [--seconds <n>]\n  cargo verify   | cargo run -p xtask -- versions-verify\n  cargo bump <version> | cargo run -p xtask -- versions-bump <version>\n  cargo changelog | cargo run -p xtask -- versions-diff [semver]\n  cargo lsp | cargo run -p xtask -- lsp [vsix|prepare|package|publish-marketplace|publish-openvsx|--help]\n  cargo run -p xtask -- zed <check|grammar-rev|verify-grammar-rev>\n  cargo run -p xtask -- hex-standalone\n  cargo benchmarks <engine|logistics|cli|all> | cargo run -p xtask -- benchmarks <engine|logistics|cli|all>\n  cargo coverage <engine|cli|all> [--check] | cargo run -p xtask -- coverage <engine|cli|all> [--check]\n  cargo run -p xtask -- schema [--check]\n  cargo run -p xtask -- llms\n  cargo run -p xtask -- recursion-check\n  cargo run -p xtask -- todo-check\n  cargo run -p xtask -- verified\n  cargo run -p xtask -- translate\n\n  --coverage  after the gate, run coverage all --check (CI uses this)\n  --fuzz      after the gate, run engine-old/fuzz for 5 minutes total (split across targets; CI push uses this)\n  cargo fuzzing  run engine-old/fuzz only (default 1 hour total; fuzz_parser gets half, the other targets share the rest; optional --seconds <n>)"
+        "usage:\n  cargo precommit [--coverage] [--fuzz] | cargo run -p xtask -- [precommit] [--coverage] [--fuzz]\n  cargo fuzzing [--seconds <n>] | cargo run -p xtask -- fuzzing [--seconds <n>]\n  cargo verify   | cargo run -p xtask -- versions-verify\n  cargo bump <version> | cargo run -p xtask -- versions-bump <version>\n  cargo changelog | cargo run -p xtask -- versions-diff [semver]\n  cargo lsp | cargo run -p xtask -- lsp [vsix|prepare|package|publish-marketplace|publish-openvsx|--help]\n  cargo run -p xtask -- zed <check|grammar-rev|verify-grammar-rev>\n  cargo run -p xtask -- hex-standalone\n  cargo benchmarks <engine|logistics|cli|all> | cargo run -p xtask -- benchmarks <engine|logistics|cli|all>\n  cargo coverage <engine|cli|all> [--check] | cargo run -p xtask -- coverage <engine|cli|all> [--check]\n  cargo run -p xtask -- schema [--check]\n  cargo run -p xtask -- llms\n  cargo run -p xtask -- recursion-check\n  cargo run -p xtask -- todo-check\n  cargo run -p xtask -- verified\n  cargo run -p xtask -- translate\n\n  --coverage  after the gate, run coverage all --check (CI uses this)\n  --fuzz      after the gate, run engine/packages/bindings/fuzz for 5 minutes total (split across targets; CI push uses this)\n  cargo fuzzing  run engine/packages/bindings/fuzz only (default 1 hour total; fuzz_parser gets half, the other targets share the rest; optional --seconds <n>)"
     );
 }
 

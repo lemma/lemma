@@ -31,7 +31,7 @@ Named values with inferred types, which consumers can override:
 ```lemma
 spec employment
 
-uses lemma units
+uses lemma std
 
 data name:       "Alice"
 data age:        35
@@ -80,7 +80,7 @@ Rules compute values based on Data and other Rules:
 ```lemma
 spec loan_application
 
-uses lemma units
+uses lemma std
 
 data birth_date: date
 data rating: number
@@ -97,7 +97,7 @@ rule max_amount:
 
 rule loan_approved:
   rating > 50 and amount < max_amount
-  unless birth_date...now < 18 year then no
+  unless birth_date...std.now < 18 year then no
 ```
 
 ## Rule references

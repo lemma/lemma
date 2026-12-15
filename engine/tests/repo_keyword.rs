@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Repository scope and dependency isolation.
 use lemma_engine::{data, Engine, Error};
 #[test]

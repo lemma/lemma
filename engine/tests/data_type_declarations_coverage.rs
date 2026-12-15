@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! QA coverage for parse-time `DataValue::Definition` (constraints / literals).
 //!
 //! Matrix: every primitive keyword x applicable-vs-incompatible constraint.

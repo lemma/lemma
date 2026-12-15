@@ -11,18 +11,21 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const SCAN_ROOTS: &[&str] = &[
-    "engine-old/src",
-    "engine-old/lsp/src",
-    "cli/src",
-    "engine-old/packages/hex/native/lemma_hex/src",
-    "openapi/src",
-    "core/ir/src",
-    "core/runtime/src",
+    "engine/packages/bindings/src",
+    "engine/packages/bindings/lsp/src",
+    "engine/packages/bindings/openapi/src",
+    "engine/packages/elixir/native/lemma_hex/src",
 ];
 
 pub fn run(workspace: &Path) -> Result<(), String> {
+    // Resolve identically named types within their own workspace.
+    check_roots(workspace, SCAN_ROOTS)?;
+    check_roots(workspace, &["engine/src", "cli/src"])
+}
+
+fn check_roots(workspace: &Path, roots: &[&str]) -> Result<(), String> {
     let mut sources = Vec::new();
-    for root in SCAN_ROOTS {
+    for root in roots {
         for file in source_files(&workspace.join(root))? {
             let text =
                 fs::read_to_string(&file).map_err(|e| format!("read {}: {e}", file.display()))?;

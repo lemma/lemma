@@ -25,7 +25,7 @@ cargo nextest run -p lemma --test integration integrations::lsp
 | [integrations/lsp.rs](integrations/lsp.rs) | `lemma lsp` over stdio (initialize, diagnostics, formatting, semantic tokens) | Content-Length framed JSON-RPC via [lsp_session.rs](integrations/lsp_session.rs) |
 | [integrations/server.rs](integrations/server.rs) | HTTP evaluate/list endpoints; SIGTERM exits 0 | `reqwest` against local server |
 | [integrations/examples.rs](integrations/examples.rs) | Fixture `.lemma` under `integrations/examples/` | Same as evaluate; golden paths |
-| [integrations/documentation_examples.rs](integrations/documentation_examples.rs) | Shipped `engine-old/documentation/examples/` specs | In-process `Engine` |
+| [integrations/documentation_examples.rs](integrations/documentation_examples.rs) | Shipped `cli/documentation/mcp/examples/` specs | In-process `Engine` |
 | [integrations/documentation_fences.rs](integrations/documentation_fences.rs) | Every `` ```lemma `` fence in repo `*.md` / `*.txt` | Parse + load + evaluate; fence bodies must match `format_source` |
 | [integrations/documentation_formatting.rs](integrations/documentation_formatting.rs) | Format round-trip of documentation examples | `format_source` + `parse` |
 
@@ -35,12 +35,12 @@ Unit tests in `cli/src/formatter.rs` and `cli/src/mcp/server.rs` cover private f
 
 | CLI | Engine |
 |-----|--------|
-| `integrations/examples/*.lemma` | [engine-old/tests/integration_examples.rs](../../engine-old/tests/integration_examples.rs) loads the same files via `Engine` |
-| MCP `list` / `evaluate` | [engine-old/tests/](../../engine-old/tests/) exercise the same engine APIs in-process |
+| `integrations/examples/*.lemma` | [engine/packages/bindings/tests/integration_examples.rs](../../engine/packages/bindings/tests/integration_examples.rs) loads the same files via `Engine` |
+| MCP `list` / `evaluate` | [engine/packages/bindings/tests/](../../engine/packages/bindings/tests) exercise the same engine APIs in-process |
 
 CLI tests assert process boundaries (binary exit codes, JSON shapes, HTTP). Engine tests assert semantics. Change engine behavior in both places when user-visible output changes.
 
-Install and registry reference tests inject `FixtureTransport` over `engine-old/tests/registry_fixtures` (no network).
+Install and registry reference tests inject `FixtureTransport` over `engine/packages/bindings/tests/registry_fixtures` (no network).
 
 ## Ignored / bench
 

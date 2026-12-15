@@ -88,7 +88,7 @@ function parseArgs(argv) {
 
 /**
  * Reads version, license, author, repository from the workspace Cargo.toml.
- * Mirrors the parser in engine-old/packages/npm/build.js so the two scripts stay
+ * Mirrors the parser in engine/packages/npm/build.js so the two scripts stay
  * in sync on metadata extraction.
  */
 function parseWorkspaceMeta() {

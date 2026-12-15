@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Exact arithmetic and arithmetic domain violations.
 
 #[path = "support/document.rs"]
@@ -256,7 +258,10 @@ fn repeated_squaring_across_rules_violates_at_magnitude_limit() {
         panic!("3^16384 is within the exact limit")
     };
     assert!(!n.is_negative());
-    assert_eq!(lemma_core::math::naturals::bit_length(n.numerator()), 25969);
+    assert_eq!(
+        lemma_engine::runtime::math::naturals::bit_length(n.numerator()),
+        25969
+    );
     assert_eq!(n.denominator().limbs, [1]);
     assert_magnitude_limit(&a, "r15");
     assert_magnitude_limit(&a, "r20");

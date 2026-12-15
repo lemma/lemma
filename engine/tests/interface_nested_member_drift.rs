@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! A fixed selection resolves one nested type. A runtime selection must have one common type.
 
 use lemma_engine::{data, Engine};

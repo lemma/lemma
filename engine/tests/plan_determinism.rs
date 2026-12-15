@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Engine};
 const EFFECTIVE: &str = "2026-06-15T12:00:00Z";
 const SPEC: &str = r#"

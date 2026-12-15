@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{Data, Engine, Error};
 #[path = "support/document.rs"]
 pub mod document;
@@ -123,7 +125,7 @@ fn compile_with_resources(
     code: &str,
     name: &str,
     limits: &ResourceLimits,
-) -> Result<lemma_core::ExecutionPlan, Error> {
+) -> Result<lemma_engine::runtime::ExecutionPlan, Error> {
     lemma_engine::compile_plan(
         "source-1.lemma",
         code,
@@ -133,7 +135,7 @@ fn compile_with_resources(
             instant: 0,
         },
         lemma_engine::Limits {
-            steps: lemma_core::plan::bound::LONGEST,
+            steps: lemma_engine::runtime::plan::bound::LONGEST,
             rows: 0,
         },
         limits,

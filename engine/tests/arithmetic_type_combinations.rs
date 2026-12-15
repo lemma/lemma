@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Comprehensive tests for arithmetic type combinations.
 //!
 //! Tests every allowed and disallowed combination of types across all

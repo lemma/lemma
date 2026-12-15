@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Strict runtime-input grammar for ratio data.
 #[path = "support/document.rs"]
 pub mod document;

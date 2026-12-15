@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Explanation text uses the source formatter's spelling: `items -> sum cost`,
 //! not a second printer's `items -> sum(cost)`.
 

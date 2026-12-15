@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Dependency bundles and workspace declarations at the selection instants used by browser clients.
 use chrono::SubsecRound;
 use chrono::{DateTime, Utc};

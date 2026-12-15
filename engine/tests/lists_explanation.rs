@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Exact ASCII explanation trees for lists_explain (from coffee_order_lists).
 
 #[path = "support/explain.rs"]

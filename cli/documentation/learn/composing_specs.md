@@ -95,12 +95,12 @@ A slot bound under `uses` is sealed. A value (`-> with x: 42`) fixes `i.x`; a da
 
 See [Setting data on an imported spec](../reference/readme.md#setting-data-on-an-imported-spec-uses-block).
 
-### Global instances
+### Repository inputs
 
-Every `uses` line makes its own instance. When several specs each import the same spec for evaluation-wide data, such as exchange rates, write `uses global` instead: every `uses global` of that spec in one repository reads one instance per evaluation and version.
+Mark the declaration with `global spec` when several specs in the same repository need the same external input. Each use still creates an isolated instance. In this order, purchase and shipping read the same exchange rate.
 
 ```lemma
-spec rates
+global spec rates
 
 data usd_per_eur: number
   -> minimum 0
@@ -111,7 +111,7 @@ rule eur_per_usd:
 
 spec purchase
 
-uses global rates
+uses rates
 
 data price_usd: number
 
@@ -121,7 +121,7 @@ rule price_eur:
 
 spec shipping
 
-uses global rates
+uses rates
 
 data freight_usd: number
 
@@ -139,32 +139,11 @@ uses shipping
 
 rule cost_eur:
   purchase.price_eur + shipping.freight_eur
-
-
-spec order_test
-
-uses global rates
-  -> with usd_per_eur: 1.25
-
-uses order
-
-rule cost_is_right:
-  order.cost_eur is 1_080
 ```
 
-Evaluate `order` with `global.rates.usd_per_eur=1.25`: both imported specs read that one rate, and `cost_eur` is 1080. The global instance takes only evaluation data, under `global.<spec>.<field>`. A `-> with` into `purchase.rates` is a planning error, and `purchase.rates.usd_per_eur` is a request error that names the global key.
+Evaluate `order` with `rates.usd_per_eur=1.25`. Both calculations use that rate and `cost_eur` is 1080. The input belongs to the consuming repository. A library in a different repository asks for its own rate unless the caller binds it explicitly.
 
-#### Providing a global
-
-`uses global rates -> with usd_per_eur: 1.25` in a spec is a provider: that spec and every spec below it read this instance for `uses global rates`. Fields the provider leaves unbound read the global outside the spec. Every spec can be the evaluated one, so a test spec pins the globals of everything it uses this way: `order_test` above provides the rate, and evaluating it needs no evaluation data (`cost_is_right` is true).
-
-- A provider inside another provider's subtree wins for its own subtree. Specs outside the providing spec still read the global.
-- A provider is per instance of the providing spec, so a provider in a list row's spec is per row and can bind row data (`-> with weight: weight`).
-- A spec that provides `rates` writes no other `uses global rates`. A provider supplies an instance of every version of `rates`, so every version must have the fields it binds, at the types it gives them. No `-> effective` on it or on a `uses global rates` below it.
-- The provided data is sealed: a `-> with order_test.rates.usd_per_eur` from a consumer is a planning error, and evaluation data through a slot under the provider is a request error. The global key of a field a provider binds is a request error too when no rule reads that field outside a provider (`global.rates.usd_per_eur` for `order_test`, or for a spec that uses `order_test`).
-- The global belongs to the repository whose specs write `uses global`. A library that writes `uses global rates` keeps its own instance, with data under `@owner/library global.rates.<field>`.
-- A `uses global rates` reads the global instance of the version of `rates` in force at its effective instant, as an unpinned `uses` selects a version (see [Interface compatibility](#interface-compatibility-contract-changes)). With `-> effective`, each slot reads the global instance of the version its own pin selects.
-- A unit sized by the global's data resolves without qualification when every route reaches the same instance.
+A binding such as `-> with rates.usd_per_eur: 1.25` on `uses purchase` supplies the purchase branch only. Shipping still asks for the rate. A nearer explicit binding wins within its branch.
 
 ## Temporal versions
 

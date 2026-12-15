@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Multidimensional unit arithmetic and planning diagnostics.
 
 #[path = "support/document.rs"]

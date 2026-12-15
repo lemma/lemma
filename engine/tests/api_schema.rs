@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! The wire contract must accept documents produced by the public API.
 use lemma_engine::{data, Engine, InputValue};
 use serde_json::{json, to_value, Value};

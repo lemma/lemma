@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Missing inputs and reads are local to the requested result.
 #[path = "support/document.rs"]
 pub mod document;

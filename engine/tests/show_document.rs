@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! The Show document is a Draft 2020-12 JSON Schema for the spec's run-data inputs.
 
 #[path = "support/input_json.rs"]
@@ -513,4 +515,39 @@ fn malformed_inputs_are_rejected_even_when_all_other_fields_are_present() {
         input[field] = invalid;
         assert_eq!(schema_errors(&doc, &input).len(), 1, "{field}: {input}");
     }
+}
+
+#[test]
+fn calendar_trait_has_one_family_in_inputs_and_rule_results() {
+    for source in [
+        "spec membership\nuses lemma std\ndata length: std.calendar\nrule term: length",
+        "spec membership\ndata length: measure\n  -> unit month: 1\n  -> trait calendar\nrule term: length",
+    ] {
+        let mut engine = Engine::new();
+        engine.load(source).unwrap();
+        let schema = document(&engine, "membership");
+        let family = json!({"lemma std.calendar": 1});
+        assert_eq!(schema["properties"]["length"]["x-lemma-type"]["decomposition"], family);
+        assert_eq!(schema["x-lemma-rules"]["term"]["type"]["decomposition"], family);
+    }
+}
+
+#[test]
+fn input_kinds_follow_writable_members_through_rows_and_applications() {
+    use lemma_engine::{parsing::PrimitiveKind::*, InputKind::*};
+    let plan = engine().plan("order", "2026").unwrap();
+    assert_eq!(plan.input_kind("discounts").unwrap(), List(Number));
+    assert_eq!(plan.input_kind("lines").unwrap(), Rows);
+    assert_eq!(
+        plan.input_kind("lines.1.article.price").unwrap(),
+        Scalar(Number)
+    );
+    assert_eq!(
+        plan.input_kind("parts.1.components.2.own_cost").unwrap(),
+        Scalar(Number)
+    );
+    assert_eq!(plan.input_kind("shipping").unwrap(), Scalar(Measure));
+    assert!(plan.input_kind("lines.0.qty").is_err());
+    assert!(plan.input_kind("total").is_err());
+    assert!(plan.input_kind("unknown").is_err());
 }

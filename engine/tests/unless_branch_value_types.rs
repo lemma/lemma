@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Unless arms must share value type (measure dims), not only base kind.
 
 use lemma_engine::{Engine, Error};

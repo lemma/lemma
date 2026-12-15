@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Missing inputs and violation sources per outcome.
 #[path = "support/document.rs"]
 pub mod document;

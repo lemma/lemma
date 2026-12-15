@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Tests for Measure/Measure and Duration/Duration arithmetic result types,
 //! Measure*Measure / Duration*Duration rejection, and `as number` conversion.
 

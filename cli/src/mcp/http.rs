@@ -15,7 +15,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use lemma::Engine;
+use lemma_engine::Engine;
 use std::net::SocketAddr;
 use std::path::Path;
 use tower_http::cors::CorsLayer;

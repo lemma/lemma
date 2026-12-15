@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Engine, InputValue, Value};
 /// Test cross-spec data references (should work)
 #[test]

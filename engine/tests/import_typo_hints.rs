@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Request errors suggest only an unambiguous open field on the receiving instance.
 
 use lemma_engine::{data, Engine, Error};

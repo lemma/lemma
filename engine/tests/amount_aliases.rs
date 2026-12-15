@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use lemma_engine::{data, Engine, Error};
 
 #[test]
@@ -287,7 +289,10 @@ rule low: broker.price as broker.money.eur",
         .err()
         .expect("a bound price cannot be supplied");
     assert!(
-        matches!(err, Error::Input(lemma_core::RequestError::Intake)),
+        matches!(
+            err,
+            Error::Input(lemma_engine::runtime::RequestError::Intake)
+        ),
         "{err:?}"
     );
     Ok(())

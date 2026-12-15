@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! On-demand rule lookup, declared order and explanation dependencies.
 use lemma_engine::{data, Answer, Engine};
 

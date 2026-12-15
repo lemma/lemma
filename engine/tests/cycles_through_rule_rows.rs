@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! A rule that yields stored rows (`items -> find wanted`) reads those rows' fields when
 //! another rule reads a member of it. A field bound to that reader is a cycle: planning
 //! must reject it, and a field bound elsewhere must evaluate.

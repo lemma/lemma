@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! A rule that holds a value in a dynamic unit whose scale is a uses-qualified
 //! member (`-> unit usd: i.x`) forces that member when it settles the unit.
 //! When the member is bound to a rule of this plan (`-> with x: z_rate`), the

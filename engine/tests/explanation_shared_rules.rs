@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Shared-rule explanation graph: linear size, stack-safe format/serialize.
 
 use lemma_engine::{data, Engine, ExplanationGraph, Outcome};

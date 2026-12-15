@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 //! Structured rule inspection preserves authored expressions and planned bindings.
 use lemma_engine::Engine;
 use serde_json::{json, Value};

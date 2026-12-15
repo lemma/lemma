@@ -2,9 +2,9 @@
  * Lexical tree-sitter grammar for Lemma.
  *
  * Scope: token-level highlighting plus declaration headers (spec, repo, data,
- * rule, meta) for outline. The engine parser (engine-old/src/parsing/parser.rs) is
+ * rule, meta) for outline. The engine parser (engine/src/compiler/parsing/parser.rs) is
  * authoritative for structure and validity; full coloring comes from the Lemma
- * LSP semantic tokens. Token shapes mirror engine-old/src/parsing/lexer.rs.
+ * LSP semantic tokens. Token shapes mirror engine/src/compiler/parsing/lexer.rs.
  *
  * Keywords are case-insensitive in Lemma (`keyword_from_identifier` uses
  * eq_ignore_ascii_case), so non-declaration keywords lex as `identifier` and

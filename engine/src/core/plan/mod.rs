@@ -478,17 +478,19 @@ fn spots(program: &Program) -> Vec<Spot> {
 }
 
 /// `Reports`: every reason of every kind that holds at every spot of the program, each with its
-/// secondary flag. Each kind lists its own reasons (`reasons.rs`); they are unfinished.
+/// secondary flag. Each kind lists its own reasons (`reasons.rs`).
 pub fn reports(program: &Program, annotations: &Annotations, limits: &Limits) -> Vec<Report> {
     let shared = Shared::new(program, annotations, limits);
     let all = spots(program);
+    let (expressions, scopes) = bound::counts(program, &shared.occs);
+    let crowded = lengths_reasons::is_crowded(expressions, scopes);
     let mut out = Vec::new();
     let mut i = 0;
     while i < all.len() {
         out = scope_reasons(program, annotations, limits, &shared, all[i], out);
         out = typing_reasons(program, annotations, &shared, all[i], out);
-        out = ranking_reasons(program, annotations, &shared, all[i], out);
-        out = lengths_reasons(program, annotations, limits, &shared, all[i], out);
+        out = ranking_reasons(program, annotations, crowded, all[i], out);
+        out = lengths_reasons(program, annotations, limits, &shared, crowded, all[i], out);
         out = size_reasons(program, annotations, &shared, all[i], out);
         out = steps_reasons(program, annotations, limits, &shared, all[i], out);
         i += 1;

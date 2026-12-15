@@ -13,7 +13,7 @@
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Node, Program};
 use crate::ir::syntax::{Elem, Ty};
-use crate::plan::bound::{counts, sat_add, sat_mul, LARGEST};
+use crate::plan::bound::{sat_add, sat_mul, LARGEST};
 use crate::plan::lengths::{binders_of_part, Lengths};
 use crate::plan::measures::{find_member, member_ty};
 use crate::plan::occurrences::{body_op, node_parts};
@@ -320,7 +320,7 @@ fn size_failures(
 }
 
 /// The program has more expressions or more scopes than `LARGEST`.
-fn is_crowded(expressions: u128, scopes: u128) -> bool {
+pub(super) fn is_crowded(expressions: u128, scopes: u128) -> bool {
     let mut crowded = false;
     if expressions > LARGEST as u128 {
         crowded = true;
@@ -340,6 +340,7 @@ pub(super) fn lengths_reports(
     annotations: &Annotations,
     limits: &Limits,
     shared: &Shared,
+    crowded: bool,
     spot: Spot,
     out: Vec<Report>,
 ) -> Vec<Report> {
@@ -350,8 +351,6 @@ pub(super) fn lengths_reports(
         apps: &shared.facts.applications,
         rows: limits.rows,
     };
-    let (expressions, scopes) = counts(program, &shared.occs);
-    let crowded = is_crowded(expressions, scopes);
     let mut found: Vec<Found> = Vec::new();
     let mut total_fails = false;
     match spot {

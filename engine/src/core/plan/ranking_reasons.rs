@@ -13,9 +13,8 @@
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Node, Program};
 use crate::ir::syntax::Ty;
-use crate::plan::bound::{counts, LARGEST};
 use crate::plan::measures::{find_member, member_ty};
-use crate::plan::occurrences::{body_op, node_parts, Occurrence};
+use crate::plan::occurrences::{body_op, node_parts};
 use crate::plan::ranking::{check, cons_op, copy_item, copy_ops, instance_set, list_element, Item};
 use crate::plan::reports::{Reason, Rejection, Report, Spot};
 use crate::plan::scope::{copy_scope, fits, push_scope};
@@ -303,14 +302,6 @@ fn add_found(found: Vec<Found>, more: &[Found]) -> Vec<Found> {
     found
 }
 
-/// `Program.TooManyOccurrences`: more than `LARGEST` occurrences of expressions and scopes in the
-/// whole program, or of list operators with a body (`occs[d]` are those of the definition `d` with
-/// no frames).
-fn too_many_occurrences(program: &Program, occs: &[Vec<Occurrence>]) -> bool {
-    let (expressions, scopes) = counts(program, occs);
-    expressions > LARGEST as u128 || scopes > LARGEST as u128
-}
-
 /// The reports of the failures at paths, appended to `out`.
 fn push_found(spot: Spot, found: &[Found], mut out: Vec<Report>) -> Vec<Report> {
     let mut i = 0;
@@ -330,7 +321,7 @@ fn push_found(spot: Spot, found: &[Found], mut out: Vec<Report>) -> Vec<Report> 
 pub(super) fn member_reasons(
     program: &Program,
     annotations: &Annotations,
-    occs: &[Vec<Occurrence>],
+    crowded: bool,
     d: usize,
     label: usize,
     out: Vec<Report>,
@@ -339,7 +330,7 @@ pub(super) fn member_reasons(
         Some(i) => i,
         None => return out,
     };
-    if too_many_occurrences(program, occs) {
+    if crowded {
         return out;
     }
     let a = member_ann(annotations, d, label);
@@ -357,15 +348,14 @@ pub(super) fn member_reasons(
 pub(super) fn size_reasons_of(
     program: &Program,
     annotations: &Annotations,
-    occs: &[Vec<Occurrence>],
+    crowded: bool,
     spot: (usize, usize, usize),
     mut out: Vec<Report>,
 ) -> Vec<Report> {
     let (d, m, u) = spot;
     let a = size_ann(annotations, d, m, u);
     let rows = matching_rows(program, d, m, u);
-    let paths =
-        !too_many_occurrences(program, occs) && rows_fit(program, annotations, d, m, u, &rows);
+    let paths = !crowded && rows_fit(program, annotations, d, m, u, &rows);
     let mut found: Vec<Found> = Vec::new();
     let mut any = false;
     let mut t = 0;

@@ -64,9 +64,10 @@ def Decide.reasonsLengths : Prop :=
   ∀ (d : PlanData) (P : Program) (A : Annotations) (L : Limits), PlanRep d P A L →
     P.Representable → Annotations.Representable P A → L.Representable →
     ∀ (sh : plan.Shared), LengthsShared d.program d.annotations P A L sh →
+    ∀ (crowded : Bool), (crowded = true ↔ P.TooManyOccurrences A) →
     ∀ (s : plan.reports.Spot) (x : Spot), SpotRep s x →
     ∀ out : alloc.vec.Vec plan.reports.Report, out.val.length ≤ 2 ^ 62 →
-      ∃ out', plan.reasons.lengths_reasons d.program d.annotations d.limits sh s out = .ok out' ∧
+      ∃ out', plan.reasons.lengths_reasons d.program d.annotations d.limits sh crowded s out = .ok out' ∧
         ∃ new : List plan.reports.Report, out'.val = out.val ++ new ∧
           (∀ r ∈ new, ∃ y ∈ Reports P A L, y.kind = .lengths ∧ y.spot = x ∧ ReportRep r y) ∧
           (∀ y ∈ Reports P A L, y.kind = .lengths → y.spot = x → ∃ r ∈ new, ReportRep r y) ∧

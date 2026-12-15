@@ -2,6 +2,7 @@ module
 public import Specification.Link.Plan
 public import Proofs.Plan.BoundRep
 public import Proofs.Plan.Pl2Base
+public import Proofs.Room.Q2Tab
 
 /-! The frames of every definition (`plan::lengths::frames_of_all`): one iteration of the fuel is
 a vector of the base counts, to which every occurrence that applies a definition adds the frames of
@@ -358,17 +359,41 @@ theorem fa_fuel_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Defini
     · simp only [hfn, ↓reduceIte]
       have hfn' : fuel.val < n.val + 1 := by scalar_tac
       step with fa_base_spec i request_rows rows n RB hrr as ⟨nb, hnb1, hnb2⟩
-      step with fa_mid_spec e v v1 i ra occs n fr nb Lq (FQ fuel.val)
-        (fcBase RB rows.val i.val) hocc (by
-          intro q hq
-          obtain ⟨x, hx, hxv⟩ := hinv q hq
-          exact ⟨x, hx, hxv⟩) hnb1 hnb2 as ⟨nm, hnm1, hnm2⟩
-      step as ⟨f1, hf1⟩
-      refine ⟨by omega, hnm1, ?_, by omega⟩
-      intro d hd
-      obtain ⟨x, hx, hxv⟩ := hnm2 d hd
-      refine ⟨x, hx, ?_⟩
-      rw [hxv, hf1, hstep]
+      obtain ⟨nm, hcall, hnm1, hnm2⟩ := Lemma.Proofs.spec_imp_exists
+        (fa_mid_spec e v v1 i ra occs n fr nb Lq (FQ fuel.val)
+          (fcBase RB rows.val i.val) hocc hinv hnb1 hnb2)
+      rw [hcall]
+      simp only [bind_ok]
+      step with RoomQ.same_sites fr nm as ⟨same, heq⟩
+      by_cases hs : same = true
+      · simp only [hs, ↓reduceIte, spec_ok]
+        have hfix := heq hs
+        subst nm
+        refine ⟨hl, ?_⟩
+        -- Reapply the same deterministic round to the unchanged saturated vector.
+        -- The unsaturated mathematical counts may still grow above the cap.
+        have stable : ∀ k, fuel.val ≤ k → ∀ d, d < n.val → ∃ x,
+            fr.val[d]? = some x ∧ x.val = min (FQ k d) planCap := by
+          intro k hk
+          induction k, hk using Nat.le_induction with
+          | base => exact hinv
+          | succ k _ ih =>
+            obtain ⟨next, hnext, -, hvals⟩ := Lemma.Proofs.spec_imp_exists
+              (fa_mid_spec e v v1 i ra occs n fr nb Lq (FQ k)
+                (fcBase RB rows.val i.val) hocc ih hnb1 hnb2)
+            rw [hcall] at hnext
+            cases Result.ok_injective hnext
+            intro d hd
+            rw [hstep]
+            exact hvals d hd
+        exact stable _ hf
+      · rw [ite_eq_right hs]
+        step as ⟨f1, hf1⟩
+        refine ⟨by omega, hnm1, ?_, by omega⟩
+        intro d hd
+        obtain ⟨x, hx, hxv⟩ := hnm2 d hd
+        refine ⟨x, hx, ?_⟩
+        rw [hxv, hf1, hstep]
     · simp only [hfn, ↓reduceIte, spec_ok]
       have : fuel.val = n.val + 1 := by
         have : ¬ fuel.val < n1.val := hfn

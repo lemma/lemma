@@ -43,23 +43,18 @@ pub(super) fn typing_reasons(
 pub(super) fn ranking_reasons(
     program: &Program,
     annotations: &Annotations,
-    shared: &Shared,
+    crowded: bool,
     spot: Spot,
     out: Vec<Report>,
 ) -> Vec<Report> {
     match spot {
-        Spot::Member(d, l) => crate::plan::ranking_reasons::member_reasons(
-            program,
-            annotations,
-            &shared.occs,
-            d,
-            l,
-            out,
-        ),
+        Spot::Member(d, l) => {
+            crate::plan::ranking_reasons::member_reasons(program, annotations, crowded, d, l, out)
+        }
         Spot::Size(d, m, u) => crate::plan::ranking_reasons::size_reasons_of(
             program,
             annotations,
-            &shared.occs,
+            crowded,
             (d, m, u),
             out,
         ),
@@ -73,10 +68,11 @@ pub(super) fn lengths_reasons(
     annotations: &Annotations,
     limits: &Limits,
     shared: &Shared,
+    crowded: bool,
     spot: Spot,
     out: Vec<Report>,
 ) -> Vec<Report> {
-    lengths_reports(program, annotations, limits, shared, spot, out)
+    lengths_reports(program, annotations, limits, shared, crowded, spot, out)
 }
 
 /// Every cause of the kind `Size` that holds at the spot, with its secondary flag, appended to `out`.

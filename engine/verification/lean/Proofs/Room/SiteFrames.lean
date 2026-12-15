@@ -12,12 +12,6 @@ namespace Lemma.Link.RoomQ
 
 open Room
 
-theorem same_sites (a b : alloc.vec.Vec U128) :
-    plan.room.same_counts (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b)
-      ⦃ r => r = true → a = b ⦄ := by
-  refine spec_mono (same_counts_spec _ _) fun r hr h => ?_
-  exact alloc.vec.Vec.ext a b (by simpa [alloc.vec.Vec.deref, Slice.from_val] using hr.mp h)
-
 /-- The target multiplicity of each edge in the extracted graph. -/
 def SiteEdges (edges : Slice (alloc.vec.Vec Usize)) (n : Nat) (E : Nat → Nat → Nat) : Prop :=
   edges.val.length = n ∧ ∀ p (hp : p < edges.val.length) g,

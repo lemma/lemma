@@ -99,20 +99,6 @@ theorem lr_find_member_idx {nodes : List ir.program.Node} {rd : ir.program.Defin
     obtain ⟨mr, hmr, hrep⟩ := PremMember_of_rep hdr hget
     exact ⟨mr, _, hmr, hget, hmem, hrep⟩
 
-theorem crowded_bind {α : Type} (rp : ir.program.Program)
-    (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence)) (k : Bool → Result α) (e sc : U128)
-    (c : Bool) (hcnt : plan.bound.counts rp occs = ok (e, sc))
-    (hcrowd : plan.lengths_reasons.is_crowded e sc = ok c) :
-    (do
-      let (expressions, scopes) ← plan.bound.counts rp occs
-      let crowded ← plan.lengths_reasons.is_crowded expressions scopes
-      k crowded : Result α) = k c := by
-  rw [hcnt]
-  simp only [bind_ok]
-  change (do let crowded ← plan.lengths_reasons.is_crowded e sc; k crowded : Result α) = k c
-  rw [hcrowd]
-  simp only [bind_ok]
-
 theorem lengths_hQ_member (P : Program) (A : Annotations) (L : Limits) (e k : Nat) (D : Definition)
     (m : MemberDecl) (hD : P.definitions[e]? = some D) (hm : D.member k = some m) :
     ∀ y : Report, (y ∈ Reports P A L ∧ y.kind = .lengths ∧ y.spot = .member e k) ↔
@@ -161,9 +147,10 @@ theorem lengths_reports_spec (hFlag : FlagLengths) (d : PlanData) (P : Program) 
     (L : Limits) (hrep : PlanRep d P A L) (hRep : P.Representable)
     (hAnnRep : Annotations.Representable P A)
     (sh : plan.Shared) (hsh : LengthsShared d.program d.annotations P A L sh)
+    (crowded : Bool) (hcr : crowded = true ↔ P.TooManyOccurrences A)
     (s : plan.reports.Spot) (x : Spot) (hsx : SpotRep s x)
     (out : alloc.vec.Vec plan.reports.Report) (hout : out.val.length ≤ 2 ^ 62) :
-    plan.lengths_reasons.lengths_reports d.program d.annotations d.limits sh s out ⦃ r =>
+    plan.lengths_reasons.lengths_reports d.program d.annotations d.limits sh crowded s out ⦃ r =>
       ∃ new : List plan.reports.Report, r.val = out.val ++ new ∧ LenConcl P A L x new ⦄ := by
   obtain ⟨hP, hWf, hAnn, hw, hAt, hLim⟩ := hrep
   have hAll : AnnRepAll d.annotations A := annRepAll_of hAnn hAt hAnnRep.2.2
@@ -173,8 +160,6 @@ theorem lengths_reports_spec (hFlag : FlagLengths) (d : PlanData) (P : Program) 
     ⟨rfl, rfl, by simpa using hsh.2.1, hLim.2⟩
   have hmax : 2 ^ 62 + 2 ^ 33 < Usize.max := by rw [pl2_usize_max_64 hRep.1]; norm_num
   unfold plan.lengths_reasons.lengths_reports
-  obtain ⟨crowded, e0, sc0, hcnt, hcrowd, hcr⟩ := crowded_spec d.program d.annotations P A hP sh hsh.1
-  rw [crowded_bind _ _ _ e0 sc0 crowded hcnt hcrowd]
   rcases s with _ | m | dd | ⟨dd, ll⟩ | ⟨dd, mm, uu⟩
   · cases x with
     | program =>

@@ -480,4 +480,10 @@ theorem key_parts_spec (r : U128) (R : Nat) (hr : r.val = cl R) (dn : U128) (D :
   step with sat_add_cl a c (2 * R) ((R + 1) * D) ha hc as ⟨x, hx⟩
   exact hx
 
+theorem same_sites (a b : alloc.vec.Vec U128) :
+    plan.room.same_counts (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b)
+      ⦃ r => r = true → a = b ⦄ := by
+  refine spec_mono (same_counts_spec _ _) fun r hr h => ?_
+  exact alloc.vec.Vec.ext a b (by simpa [alloc.vec.Vec.deref, Slice.from_val] using hr.mp h)
+
 end Lemma.Link.RoomQ

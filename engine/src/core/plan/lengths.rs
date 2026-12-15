@@ -84,6 +84,11 @@ pub fn frames_of_all(
             }
             p += 1;
         }
+        // Every round applies the same function to the saturated frame counts.
+        // Once it fixes the vector, every remaining round has the same result.
+        if crate::plan::room::same_counts(&frames, &next) {
+            return frames;
+        }
         frames = next;
         fuel += 1;
     }

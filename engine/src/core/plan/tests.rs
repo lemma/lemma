@@ -409,6 +409,18 @@ fn applying() -> (Program, Annotations) {
 }
 
 #[test]
+fn frame_counts_keep_the_fuel_limit_for_unsettled_applications() {
+    // Admission also counts invalid programs. With two self-applications the
+    // root advances from zero to one to three before the fuel runs out.
+    let (program, annotations) = applying();
+    let sites = definition_occurrences(&program, &annotations, 0, 0);
+    assert_eq!(frames_of_all(&program, &[sites], &[false], 0), [3]);
+
+    let saturated = definition_occurrences(&program, &annotations, 0, CAP);
+    assert_eq!(frames_of_all(&program, &[saturated], &[false], 0), [CAP]);
+}
+
+#[test]
 fn a_definition_that_applies_itself_and_a_repeated_name_are_scope_rejections() {
     let (program, annotations) = applying();
     let found = reports(&program, &annotations, &limits());

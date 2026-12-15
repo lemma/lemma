@@ -2695,7 +2695,7 @@ fn complete_list_totals(
 ) -> Result<(), Error> {
     use crate::runtime::plan::{
         lengths::{frames_of_all, Lengths},
-        occurrences::{definition_occurrences, roots_of},
+        occurrences::{definition_occurrences, roots_of, Occurrence},
         premises::Facts,
         AnnRef,
     };
@@ -2705,13 +2705,36 @@ fn complete_list_totals(
         .clone()
         .map(|d| facts.request_rows(program, d))
         .collect::<Vec<_>>();
+    // Only applications inside a list body depend on a changing operand total.
+    // Otherwise the application sites already collected by Core suffice for
+    // every round, with zero enclosing body frames.
+    let fixed_frames = (!facts.applications.iter().any(|app| app.in_body)).then(|| {
+        let mut sites = vec![Vec::new(); defs.len()];
+        for app in &facts.applications {
+            sites[app.definition].push(Occurrence {
+                expr: app.expr,
+                frames: 0,
+                in_body: false,
+                ann: app.ann,
+            });
+        }
+        frames_of_all(program, &sites, &requests, rows)
+    });
+    let roots = defs
+        .clone()
+        .map(|d| roots_of(program, annotations, d))
+        .collect::<Vec<_>>();
     let limit = || error(at, "nested list expansion exceeds the platform limit");
     for _ in 0..=annotations.nodes.len() {
-        let occs = defs
-            .clone()
-            .map(|d| definition_occurrences(program, annotations, d, 0))
-            .collect::<Vec<_>>();
-        let frames = frames_of_all(program, &occs, &requests, rows);
+        let sites = |d| definition_occurrences(program, annotations, d, 0);
+        let computed;
+        let (frames, mut occurrences) = if let Some(frames) = &fixed_frames {
+            (frames, None)
+        } else {
+            let all = defs.clone().map(sites).collect::<Vec<_>>();
+            computed = frames_of_all(program, &all, &requests, rows);
+            (&computed, Some(all))
+        };
         let lengths = Lengths {
             program,
             annotations,
@@ -2719,14 +2742,18 @@ fn complete_list_totals(
             rows,
         };
         let mut updates = BTreeMap::new();
-        for (d, sites) in occs.iter().enumerate() {
-            if roots_of(program, annotations, d)
+        for d in defs.clone() {
+            if roots[d]
                 .iter()
                 .all(|root| lengths.long(d, frames[d], root.expr, root.ann))
                 && (0..program.definitions[d].members.len()).all(|i| lengths.total_ok(d, i))
             {
                 continue;
             }
+            let sites = match &mut occurrences {
+                Some(all) => std::mem::take(&mut all[d]),
+                None => sites(d),
+            };
             for site in sites {
                 let AnnRef::Node(id) = site.ann else {
                     unreachable!("BUG: each occurrence has an annotation")

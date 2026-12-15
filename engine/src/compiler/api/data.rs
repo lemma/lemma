@@ -11,7 +11,7 @@ use crate::runtime::{
 };
 use crate::runtime::{eval::request::ReqVal, math::rationals::from_i64, Input, Segment};
 use rust_decimal::Decimal;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 
 pub(super) struct SuppliedStyle {
     pub owner: Vec<Segment>,
@@ -22,7 +22,7 @@ pub(super) type InputStyles = BTreeMap<Vec<Segment>, SuppliedStyle>;
 /// Input entries stay ordered until intake, including duplicate keys.
 #[derive(Default)]
 pub struct Data {
-    entries: Vec<(String, InputValue)>,
+    entries: Vec<(Cow<'static, str>, InputValue)>,
     pub(super) items: usize,
 }
 
@@ -61,7 +61,7 @@ impl super::Plan {
         &self,
         parts: &[Segment],
         supplied: &Input,
-        pending: &[(String, InputValue)],
+        pending: &[(Cow<'static, str>, InputValue)],
     ) -> Option<String> {
         let (Segment::Member(name), owner) = parts.split_last()? else {
             return None;
@@ -411,20 +411,33 @@ impl Drop for Data {
     }
 }
 
+// Literal keys in data! live for the entire program. Keep them borrowed
+// until a nested row needs an expanded path.
+impl Extend<(&'static str, InputValue)> for Data {
+    fn extend<T: IntoIterator<Item = (&'static str, InputValue)>>(&mut self, entries: T) {
+        for (path, value) in entries {
+            self.push(Cow::Borrowed(path), value);
+        }
+    }
+}
+
 impl Data {
     pub fn new() -> Self {
         Self::default()
     }
 
     pub fn insert(&mut self, path: impl Into<String>, value: impl Into<InputValue>) {
-        let value = value.into();
+        self.push(Cow::Owned(path.into()), value.into());
+    }
+
+    fn push(&mut self, path: Cow<'static, str>, value: InputValue) {
         // The owned tree contains each supplied element exactly once.
         self.items += match &value {
             InputValue::Rows(rows) => rows.len() + rows.iter().map(|row| row.items).sum::<usize>(),
             InputValue::List(items) => items.len(),
             _ => 0,
         };
-        self.entries.push((path.into(), value));
+        self.entries.push((path, value));
     }
 
     pub(super) fn into_input(
@@ -440,17 +453,17 @@ impl Data {
         while let Some(((name, value), pending)) = self.entries.split_last_mut() {
             // The root declaration already indexes its public labels. Only
             // qualified paths and spelling changes need path translation.
-            let (path, parts) = if let Some(&label) = plan.labels.get(name.as_str()) {
+            let (path, parts) = if let Some(&label) = plan.labels.get(name.as_ref()) {
                 (vec![crate::runtime::eval::heap::Seg::Label(label)], None)
             } else {
-                let parts = segments(name).ok_or_else(|| Error::InvalidPath(name.clone()))?;
+                let parts = segments(name).ok_or_else(|| Error::InvalidPath(name.to_string()))?;
                 let key = plan.execution.key(&parts).ok_or_else(|| {
                     match plan.input_suggestion(&parts, &input, pending) {
                         Some(suggestion) => Error::UnknownMember {
-                            path: name.clone(),
+                            path: name.to_string(),
                             suggestion,
                         },
-                        None => Error::InvalidPath(name.clone()),
+                        None => Error::InvalidPath(name.to_string()),
                     }
                 })?;
                 (key, Some(parts))
@@ -490,7 +503,8 @@ impl Data {
                     .ok_or(Error::Input(crate::runtime::RequestError::TooLarge))?;
             }
             if let Some(style) = style {
-                let key = parts.unwrap_or_else(|| vec![Segment::Member(std::mem::take(name))]);
+                let key = parts
+                    .unwrap_or_else(|| vec![Segment::Member(std::mem::take(name).into_owned())]);
                 styles.insert(key, style);
             }
             input.supply(path, value);
@@ -498,7 +512,7 @@ impl Data {
                 for (index, mut row) in rows.into_iter().enumerate().rev() {
                     for (field, item) in row.entries.drain(..).rev() {
                         self.entries
-                            .push((format!("{name}.{}.{field}", index + 1), item));
+                            .push((format!("{name}.{}.{field}", index + 1).into(), item));
                     }
                 }
             }
@@ -511,11 +525,11 @@ impl Data {
 macro_rules! data {
     () => { $crate::Data::new() };
     (@entry $data:ident, $path:literal : [$({$($fields:tt)*}),* $(,)?] $(, $($rest:tt)*)?) => {
-        $data.insert($path, vec![$($crate::data!{$($fields)*}),*]);
+        $data.extend([($path, vec![$($crate::data!{$($fields)*}),*].into())]);
         $crate::data!(@entry $data, $($($rest)*)?);
     };
     (@entry $data:ident, $path:literal : $value:expr $(, $($rest:tt)*)?) => {
-        $data.insert($path, $value);
+        $data.extend([($path, ($value).into())]);
         $crate::data!(@entry $data, $($($rest)*)?);
     };
     (@entry $data:ident,) => {};

@@ -30,14 +30,10 @@ expressions. The caller bounds the reports found so far (`2^40`, so that no `pus
 def Decide.reasonsRanking : Prop :=
   ∀ (d : PlanData) (P : Program) (A : Annotations) (L : Limits), PlanRep d P A L →
     P.Representable → Annotations.Representable P A → L.Representable →
-    ∀ (sh : plan.Shared) (spot : plan.reports.Spot) (s : Spot)
-      (out : alloc.vec.Vec plan.reports.Report),
-      List.Forall₂
-        (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
-          List.Forall₂ (OccurrenceRep d.program d.annotations) v.val (p.1.occs A p.2 0))
-        sh.occs.val P.definitions.zipIdx →
+    ∀ (crowded : Bool), (crowded = true ↔ P.TooManyOccurrences A) →
+    ∀ (spot : plan.reports.Spot) (s : Spot) (out : alloc.vec.Vec plan.reports.Report),
       SpotRep spot s → Spot.InProgram P s → out.val.length < 2 ^ 40 →
-      ∃ out', plan.reasons.ranking_reasons d.program d.annotations sh spot out = .ok out' ∧
+      ∃ out', plan.reasons.ranking_reasons d.program d.annotations crowded spot out = .ok out' ∧
         ∃ new : List plan.reports.Report, out'.val = out.val ++ new ∧
           (∀ r ∈ new, ∃ x ∈ Reports P A L, x.spot = s ∧ x.kind = .ranking ∧ ReportRep r x) ∧
           (∀ x ∈ Reports P A L, x.spot = s → x.kind = .ranking → ∃ r ∈ new, ReportRep r x) ∧

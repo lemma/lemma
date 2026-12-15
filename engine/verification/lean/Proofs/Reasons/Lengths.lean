@@ -13,9 +13,9 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Ir
 namespace Lemma.Link
 
 theorem reasonsLengths_of_flag (hFlag : FlagLengths) : Decide.reasonsLengths := by
-  intro d P A L hrep hRep hAnnRep _ sh hsh s x hsx out hout
+  intro d P A L hrep hRep hAnnRep _ sh hsh crowded hcr s x hsx out hout
   obtain ⟨out', hout', new, hnew, hc⟩ := Lemma.Proofs.spec_imp_exists
-    (lengths_reports_spec hFlag d P A L hrep hRep hAnnRep sh hsh s x hsx out hout)
+    (lengths_reports_spec hFlag d P A L hrep hRep hAnnRep sh hsh crowded hcr s x hsx out hout)
   refine ⟨out', ?_, new, hnew, hc⟩
   unfold plan.reasons.lengths_reasons
   exact hout'

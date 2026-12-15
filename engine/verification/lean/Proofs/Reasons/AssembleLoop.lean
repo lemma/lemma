@@ -2,6 +2,7 @@ module
 public import Specification.Link.Plan
 public import Specification.Link.ReasonsRanking
 public import Proofs.Reasons.AssembleKinds
+public import Proofs.Reasons.LengthsCrowded
 public import Proofs.Reports.FailsComplete
 public import Proofs.Plan.ReportsBounds
 public import Proofs.Plan.ReportsSpotsTop
@@ -20,10 +21,11 @@ namespace Lemma.Link
 /-- The ranking step at a spot of the program, given the shared data and the capacity. -/
 def Decide.rankingStep : Prop :=
   ∀ (d : PlanData) (P : Program) (A : Annotations) (L : Limits) (sh : plan.Shared),
-    AsmEnv d P A L sh → ∀ (s : plan.reports.Spot) (S : Spot), SpotRep s S → InProg P S →
+    AsmEnv d P A L sh → ∀ (crowded : Bool), (crowded = true ↔ P.TooManyOccurrences A) →
+    ∀ (s : plan.reports.Spot) (S : Spot), SpotRep s S → InProg P S →
     ∀ out : alloc.vec.Vec plan.reports.Report, out.val.length < 2 ^ 40 →
       KindStep P A L S .ranking out
-        (plan.reasons.ranking_reasons d.program d.annotations sh s out)
+        (plan.reasons.ranking_reasons d.program d.annotations crowded s out)
 
 theorem inProgram_of_inProg {P : Program} {S : Spot} (h : InProg P S) : Lemma.Link.Spot.InProgram P S := by
   cases S with
@@ -39,9 +41,9 @@ theorem inProgram_of_inProg {P : Program} {S : Spot} (h : InProg P S) : Lemma.Li
 
 /-- `Decide.reasonsRanking` is the ranking step of the loop. -/
 theorem rankingStep_of (hR : Decide.reasonsRanking) : Decide.rankingStep := by
-  intro d P A L sh X s S hs hin out hout
-  obtain ⟨out', hout', new, hnew, h1, h2, h3⟩ := hR d P A L X.rep X.prog X.ann X.lim sh s S out
-    X.occs hs (inProgram_of_inProg hin) hout
+  intro d P A L sh X crowded hcr s S hs hin out hout
+  obtain ⟨out', hout', new, hnew, h1, h2, h3⟩ := hR d P A L X.rep X.prog X.ann X.lim crowded hcr s S out
+    hs (inProgram_of_inProg hin) hout
   exact ⟨out', new, hout', hnew, h1, fun x hx hxs hxk => h2 x hx hxs hxk, h3⟩
 
 /-- The reports at the spots before the place `i`, and at the spot `S` of the kinds `ks`. -/
@@ -136,7 +138,9 @@ theorem reports_of_steps (hy : Hyps)
   obtain ⟨all, hall, hallr⟩ := Lemma.Proofs.spec_imp_exists
     (spots_spec d.program P hprog hb hnm hnd)
   have hlen : all.val.length = (spotsL P).length := hallr.length_eq
-  have hloop : plan.reports_loop d.program d.annotations d.limits sh all
+  obtain ⟨crowded, e, sc, hcnt, hcrowd, hcr⟩ :=
+    crowded_spec d.program d.annotations P A hprog sh X.occs
+  have hloop : plan.reports_loop d.program d.annotations d.limits sh.occs sh.facts sh.frames all crowded
       (alloc.vec.Vec.new plan.reports.Report) 0#usize ⦃ r =>
         Found P A L (fun x => x.spot ∈ (spotsL P).take (spotsL P).length) r ⦄ := by
     unfold plan.reports_loop plan.reports_loop.body
@@ -177,7 +181,7 @@ theorem reports_of_steps (hy : Hyps)
         have h2' := found_congr (fun x => doneAt_cons (spotsL P) i.val S [.scope] .typing x) h2
         have hl2 := found_length h2' X.cap
         -- ranking
-        obtain ⟨out3, ho3, h3⟩ := found_step h2' (hRank d P A L sh X s S hsr hSin out2 hl2)
+        obtain ⟨out3, ho3, h3⟩ := found_step h2' (hRank d P A L sh X crowded hcr s S hsr hSin out2 hl2)
           (doneAt_new (spotsL P) i.val S [.typing, .scope] .ranking hSnot (by simp))
         rw [ho3]
         simp only [bind_ok]
@@ -185,7 +189,7 @@ theorem reports_of_steps (hy : Hyps)
           (fun x => doneAt_cons (spotsL P) i.val S [.typing, .scope] .ranking x) h3
         have hl3 := found_length h3' X.cap
         -- lengths
-        obtain ⟨out4, ho4, h4⟩ := found_step h3' (lengthsStep hLengths X s S hsr out3 hl3)
+        obtain ⟨out4, ho4, h4⟩ := found_step h3' (lengthsStep hLengths X crowded hcr s S hsr out3 hl3)
           (doneAt_new (spotsL P) i.val S [.ranking, .typing, .scope] .lengths hSnot (by simp))
         rw [ho4]
         simp only [bind_ok]
@@ -229,6 +233,12 @@ theorem reports_of_steps (hy : Hyps)
     simp only [bind_ok]
     rw [hall]
     simp only [bind_ok]
+    rw [hcnt]
+    simp only [bind_ok]
+    change (Aeneas.Std.bind (plan.lengths_reasons.is_crowded e sc) fun c =>
+      plan.reports_loop d.program d.annotations d.limits sh.occs sh.facts sh.frames all c
+        (alloc.vec.Vec.new plan.reports.Report) 0#usize) = ok v
+    rw [hcrowd, bind_ok]
     exact hv
   obtain ⟨xs, hxs, hnd', hmem⟩ := hvF
   have hall' : ∀ x ∈ Reports P A L, x ∈ xs := by

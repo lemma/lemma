@@ -264,7 +264,7 @@ fn same_table(a: &[Vec<(usize, Cnt)>], b: &[Vec<(usize, Cnt)>]) -> bool {
 }
 
 /// Two lists of counts are equal.
-fn same_counts(a: &[u128], b: &[u128]) -> bool {
+pub(super) fn same_counts(a: &[u128], b: &[u128]) -> bool {
     let mut same = a.len() == b.len();
     let mut i = 0;
     while same && i < a.len() {

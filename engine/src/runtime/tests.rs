@@ -331,6 +331,34 @@ fn rejects_duplicate_sealed_and_unknown_inputs() {
 }
 
 #[test]
+fn request_scratch_only_exposes_existing_paths_and_previous_values() {
+    for count in [0, 1, 31, 32, 33] {
+        let input = || {
+            let mut input = Input::default();
+            for label in 0..count {
+                input.supply(vec![Seg::Label(label)], ReqVal::Bool(true));
+            }
+            input
+        };
+        let (_, request) = input().finish().expect("distinct keys");
+        assert_eq!(request.entries.len(), count);
+        let mut invalid = input();
+        invalid.entries.push((count, 0));
+        assert!(matches!(invalid.finish(), Err(RequestError::InvalidPath(i)) if i == count));
+        let mut invalid = input();
+        invalid.entries.clear();
+        invalid.entries.push((0, count));
+        if count == 0 {
+            invalid.paths.push(key(FIRST));
+        }
+        assert!(matches!(invalid.finish(), Err(RequestError::InvalidValue(i)) if i == count));
+        let mut cyclic = input();
+        cyclic.values.push(ReqVal::List(vec![count]));
+        assert!(matches!(cyclic.finish(), Err(RequestError::InvalidValue(i)) if i == count));
+    }
+}
+
+#[test]
 fn request_references_and_expanded_size_are_checked() {
     let plan = taxes().load(HOST).expect("tax plan");
     let mut input = Input::default();

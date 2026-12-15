@@ -39,32 +39,15 @@ def RkOut (sp : plan.reports.Spot) (new : List plan.reports.Report) (U : Bool)
 def RkFit (A : Annotations) (D : Definition) (dl ml ul : Nat) : Prop :=
   ∀ tb ∈ D.tables, tb.measure = ml → ∀ rw ∈ tb.rows, rw.name = ul → Ann.Fits (A.size dl ml ul) rw.size
 
-/-- `too_many_occurrences` of the ranking is `Program.TooManyOccurrences`. -/
-theorem rr_too_many (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
-    (A : Annotations) (hprog : ProgramRep rp P) (sh : plan.Shared)
-    (hocc : List.Forall₂
-      (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
-        List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) sh.occs.val
-      P.definitions.zipIdx) :
-    plan.ranking_reasons.too_many_occurrences rp (alloc.vec.Vec.deref sh.occs) ⦃ r =>
-      r = true ↔ P.TooManyOccurrences A ⦄ := by
-  have h := SC.too_many_spec rp ra P A hprog sh hocc
-  unfold plan.scope_reasons.too_many_occurrences at h
-  unfold plan.ranking_reasons.too_many_occurrences
-  exact h
-
 /-- `member_reasons`. -/
 theorem rr_member_reasons (hL : Decide.leastType) (hTy : Decide.typedAs)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) (sh : plan.Shared)
-    (hocc : List.Forall₂
-      (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
-        List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) sh.occs.val
-      P.definitions.zipIdx)
+    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A)
+    (b : Bool) (hb : b = true ↔ P.TooManyOccurrences A)
     (d l : Usize) (dl ll : Nat) (hd : NatRep d dl) (hl : NatRep l ll) (D : Definition)
     (hDl : P.definitions[dl]? = some D)
     (out : alloc.vec.Vec plan.reports.Report) (hout : out.val.length < 2 ^ 40) :
-    plan.ranking_reasons.member_reasons rp ra (alloc.vec.Vec.deref sh.occs) d l out ⦃ out' =>
+    plan.ranking_reasons.member_reasons rp ra b d l out ⦃ out' =>
       ∃ new, out'.val = out.val ++ new ∧ ∃ fs, RkOut (plan.reports.Spot.Member d l) new false fs ∧
         ((∃ m, D.member ll = some m ∧ ¬ P.TooManyOccurrences A ∧ Ann.Fits (A.member dl ll) m.expr ∧
           RankOut P A dl m.expr (A.member dl ll) fs) ∨
@@ -87,7 +70,6 @@ theorem rr_member_reasons (hL : Decide.leastType) (hTy : Decide.typedAs)
     simp only []
     obtain ⟨m, hm', hmem⟩ := ho
     rw [hl.1] at hmem
-    step with rr_too_many rp ra P A hin.1 sh hocc as ⟨b, hb⟩
     by_cases hbT : b = true
     · simp only [hbT, ↓reduceIte, spec_ok]
       exact ⟨[], by simp, [], ⟨[], rfl, by simp, by simp⟩, Or.inr ⟨rfl, Or.inr (Or.inl (hb.mp hbT))⟩⟩
@@ -809,16 +791,13 @@ theorem rr_found_idx {fs : List (List Nat × Bool)} {F S : List Nat → Prop} {g
 /-- `size_reasons_of`. -/
 theorem rr_size_reasons_of (hL : Decide.leastType) (hTy : Decide.typedAs)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) (sh : plan.Shared)
-    (hocc : List.Forall₂
-      (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
-        List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) sh.occs.val
-      P.definitions.zipIdx)
+    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A)
+    (b : Bool) (hb : b = true ↔ P.TooManyOccurrences A)
     (d m u : Usize) (dl ml ul : Nat) (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul)
     (D : Definition) (hDl : P.definitions[dl]? = some D)
     (hRD : (D.tables.map fun tb => tb.rows.length).sum < nameLimit)
     (out : alloc.vec.Vec plan.reports.Report) (hout : out.val.length < 2 ^ 40) :
-    plan.ranking_reasons.size_reasons_of rp ra (alloc.vec.Vec.deref sh.occs) (d, m, u) out ⦃ out' =>
+    plan.ranking_reasons.size_reasons_of rp ra b (d, m, u) out ⦃ out' =>
       ∃ new, out'.val = out.val ++ new ∧ ∃ (U : Bool) (fs : List (List Nat × Bool)),
         RkOut (plan.reports.Spot.Size d m u) new U fs ∧
         (U = true ↔ (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) ∧
@@ -846,7 +825,6 @@ theorem rr_size_reasons_of (hL : Decide.leastType) (hTy : Decide.typedAs)
   rw [hm.1, hu.1] at hrows
   have hdrow : (alloc.vec.Vec.deref rows).val.map (fun p => (p.1.val, p.2.val)) =
       rowPairsIn D ml ul := by rw [deref_val]; exact hrows
-  step with rr_too_many rp ra P A hin.1 sh hocc as ⟨b, hb⟩
   have hann0 : (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) →
       AnnRefRep ra ann (A.size dl ml ul) := fun ⟨tb, htb, hmt, rw, hrw, hn⟩ => hann tb htb hmt rw hrw hn
   obtain ⟨pb, hpbE, hpaths⟩ : ∃ pb : Bool, (if b = true then ok false else

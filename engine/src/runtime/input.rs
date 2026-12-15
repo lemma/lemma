@@ -87,8 +87,23 @@ impl Input {
         if !named(self.entries.len()) || !named(self.values.len()) {
             return Err(RequestError::TooLarge);
         }
+        // Keep short-lived path IDs and expansion costs on the stack for small
+        // requests. Larger requests use the same checks with exact-size slices.
+        if self.paths.len() <= 32 && self.values.len() <= 32 {
+            return self.finish_with(&mut [0; 32], &mut [0; 32]);
+        }
+        let mut paths = vec![0; self.paths.len()];
+        let mut costs = vec![0; self.values.len()];
+        self.finish_with(&mut paths, &mut costs)
+    }
+
+    fn finish_with(
+        self,
+        paths: &mut [usize],
+        costs: &mut [u64],
+    ) -> Result<(Heap, Request), RequestError> {
+        let paths = &mut paths[..self.paths.len()];
         let mut heap = Heap::new();
-        let mut paths = Vec::with_capacity(self.paths.len());
         for (i, key) in self.paths.iter().enumerate() {
             if !named(key.len())
                 || key.iter().any(|s| match s {
@@ -97,7 +112,7 @@ impl Input {
             {
                 return Err(RequestError::InvalidPath(i));
             }
-            paths.push(path_of_prefix(&mut heap, key, key.len()));
+            paths[i] = path_of_prefix(&mut heap, key, key.len());
             if !named(heap.cells.len()) {
                 return Err(RequestError::TooLarge);
             }
@@ -105,14 +120,14 @@ impl Input {
         let mut request = Request::new();
         request.values = self.values;
         request.entries.reserve_exact(self.entries.len());
-        let mut costs = Vec::with_capacity(request.values.len());
+        let costs = &mut costs[..request.values.len()];
         for (i, value) in request.values.iter_mut().enumerate() {
-            let cost = value_cost(value, &costs, &self.paths, &paths)
+            let cost = value_cost(value, &costs[..i], &self.paths, paths)
                 .ok_or(RequestError::InvalidValue(i))?;
             if cost > 1 << 29 {
                 return Err(RequestError::TooLarge);
             }
-            costs.push(cost);
+            costs[i] = cost;
         }
         let mut total = 0u64;
         for (path, value) in self.entries {

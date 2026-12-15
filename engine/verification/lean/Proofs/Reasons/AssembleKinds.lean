@@ -86,13 +86,14 @@ theorem typingStep (hT : Decide.reasonsTyping) {d : PlanData} {P : Program} {A :
   exact ⟨x, hx, hsp, hk, hrx⟩
 
 theorem lengthsStep (hL : Decide.reasonsLengths) {d : PlanData} {P : Program} {A : Annotations}
-    {L : Limits} {sh : plan.Shared} (X : AsmEnv d P A L sh) (s : plan.reports.Spot) (S : Spot)
+    {L : Limits} {sh : plan.Shared} (X : AsmEnv d P A L sh)
+    (crowded : Bool) (hcr : crowded = true ↔ P.TooManyOccurrences A) (s : plan.reports.Spot) (S : Spot)
     (hs : SpotRep s S) (out : alloc.vec.Vec plan.reports.Report)
     (hout : out.val.length < 2 ^ 40) :
     KindStep P A L S .lengths out
-      (plan.reasons.lengths_reasons d.program d.annotations d.limits sh s out) := by
+      (plan.reasons.lengths_reasons d.program d.annotations d.limits sh crowded s out) := by
   obtain ⟨out', hout', new, hnew, h1, h2, h3⟩ := hL d P A L X.rep X.prog X.ann X.lim sh
-    ⟨X.occs, X.env.hsh.apps, X.frames⟩ s S hs out (by omega)
+    ⟨X.occs, X.env.hsh.apps, X.frames⟩ crowded hcr s S hs out (by omega)
   refine ⟨out', new, hout', hnew, fun r hr => ?_, fun x hx hxs hxk => h2 x hx hxk hxs, h3⟩
   obtain ⟨x, hx, hk, hsp, hrx⟩ := h1 r hr
   exact ⟨x, hx, hsp, hk, hrx⟩

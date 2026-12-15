@@ -93,7 +93,7 @@ fn intern_sizes(program: &mut Program) {
 }
 
 /// The first member of each label of each definition.
-fn member_table(program: &Program) -> KeyTable {
+pub(crate) fn member_table(program: &Program) -> KeyTable {
     let mut table = KeyTable::new();
     let mut d = 0;
     while d < program.definitions.len() {

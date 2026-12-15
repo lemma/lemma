@@ -404,11 +404,13 @@ fn holds(
 
 /// Whether the member at an index of a definition is the first with its label: the one that a spot
 /// is of.
-pub(crate) fn is_first_member(program: &Program, d: usize, m: usize) -> bool {
-    match find_member(
-        &program.definitions[d],
-        program.definitions[d].members[m].label,
-    ) {
+fn is_first_member(
+    members: &crate::eval::table::KeyTable,
+    d: usize,
+    label: usize,
+    m: usize,
+) -> bool {
+    match members.get((d, label, 0)) {
         Some(first) => first == m,
         None => false,
     }
@@ -427,11 +429,17 @@ fn seen_size(seen: &[(usize, usize)], measure: usize, name: usize) -> bool {
 }
 
 /// The spots of the members of a definition, by label.
-fn member_spots(program: &Program, d: usize, out: &mut Vec<Spot>) {
+fn member_spots(
+    program: &Program,
+    members: &crate::eval::table::KeyTable,
+    d: usize,
+    out: &mut Vec<Spot>,
+) {
     let mut m = 0;
     while m < program.definitions[d].members.len() {
-        if is_first_member(program, d, m) {
-            out.push(Spot::Member(d, program.definitions[d].members[m].label));
+        let label = program.definitions[d].members[m].label;
+        if is_first_member(members, d, label, m) {
+            out.push(Spot::Member(d, label));
         }
         m += 1;
     }
@@ -467,10 +475,11 @@ fn spots(program: &Program) -> Vec<Spot> {
         out.push(Spot::Measure(i));
         i += 1;
     }
+    let members = crate::eval::context::member_table(program);
     let mut d = 0;
     while d < program.definitions.len() {
         out.push(Spot::Definition(d));
-        member_spots(program, d, &mut out);
+        member_spots(program, &members, d, &mut out);
         size_spots(program, d, &mut out);
         d += 1;
     }

@@ -3,6 +3,8 @@ public import Specification.Link.Plan
 public import Proofs.Plan.Pl2Base
 public import Proofs.Plan.PremisesBasic
 public import Proofs.Plan.MeasuresLookupBase
+public import Proofs.Table.Access
+public import Proofs.Encode.New
 public import Proofs.Plan.ReportsSpotsLean
 
 /-! `plan::spots`: the members by first label and the sizes by measure and name. -/
@@ -20,29 +22,20 @@ theorem findIdx?_rel {α β : Type} {R : α → β → Prop} {l : List α} {m : 
   | nil => rfl
   | cons hr _ ih => rw [List.findIdx?_cons, List.findIdx?_cons, hpq _ _ hr, ih]
 
-/-- `is_first_member`: the member at `m` is the first with its label. -/
-theorem is_first_member_spec (rp : ir.program.Program) (d m : Usize)
-    (rd : ir.program.Definition) (D : Definition) (mm : MemberDecl) (rm : ir.program.Member)
+/-- The indexed test selects exactly the first declaration in source order. -/
+theorem is_first_member_spec {rp : ir.program.Program} {members : eval.table.KeyTable}
+    (ht : KeyTableRep members (onTwo (memberAt rp))) (d m label : Usize)
+    {rd : ir.program.Definition} {D : Definition} (l : Nat)
     (hrd : rp.definitions.val[d.val]? = some rd) (hdr : DefRep rp.exprs.nodes.val rd D)
-    (hrm : rd.members.val[m.val]? = some rm)
-    (hrep : MemberRep rp.exprs.nodes.val rm mm) :
-    plan.is_first_member rp d m ⦃ r =>
-      r = true ↔ D.members.findIdx? (fun y => decide (y.label = mm.label)) = some m.val ⦄ := by
+    (hl : label.val = l) :
+    plan.is_first_member members d label m ⦃ r =>
+      r = true ↔ D.members.findIdx? (fun y => decide (y.label = l)) = some m.val ⦄ := by
   unfold plan.is_first_member
-  simp only [alloc.vec.Vec.index_slice_index]
-  rw [vec_idx d hrd]
-  simp only [bind_ok]
-  rw [vec_idx m hrm]
-  simp only [bind_ok]
-  step with Meas.find_member_spec rd rm.label as ⟨o, ho⟩
-  have hrel := findIdx?_rel hdr.1 (p := fun x => decide (x.label = rm.label))
-    (q := fun y => decide (y.label = mm.label)) (fun a b hab => by
-      have h1 := hab.1.1
-      have h2 := hrep.1.1
-      simp only [decide_eq_decide]
-      constructor
-      · intro h; rw [← h1, h]; exact h2
-      · intro h; exact UScalar.eq_of_val_eq (by rw [h1, h, h2]))
+  step with TableSpec.get_rep ht d label 0#usize as ⟨o, ho⟩
+  simp only [onTwo, ↓reduceIte, memberAt, hrd, Option.bind_some] at ho
+  have hrel := findIdx?_rel hdr.1 (p := fun x => x.label.val == label.val)
+    (q := fun y => decide (y.label = l)) (fun a b hab => by
+      rw [hab.1.1, hl, Bool.eq_iff_iff]; simp)
   rw [hrel] at ho
   cases o with
   | none => simp only [spec_ok]; rw [← ho]; simp
@@ -53,13 +46,14 @@ theorem is_first_member_spec (rp : ir.program.Program) (d m : Usize)
     exact ⟨fun h => by rw [h], fun h => UScalar.eq_of_val_eq (Option.some.inj h)⟩
 
 /-- The loop over the members of a definition. -/
-theorem member_spots_spec (rp : ir.program.Program) (d : Usize) (dl : Nat)
+theorem member_spots_spec (rp : ir.program.Program) (members : eval.table.KeyTable)
+    (ht : KeyTableRep members (onTwo (memberAt rp))) (d : Usize) (dl : Nat)
     (rd : ir.program.Definition) (D : Definition) (hd : NatRep d dl)
     (hrd : rp.definitions.val[d.val]? = some rd) (hdr : DefRep rp.exprs.nodes.val rd D)
     (out : alloc.vec.Vec plan.reports.Spot) (L0 : List Spot)
     (hout : List.Forall₂ SpotRep out.val L0)
     (hb : L0.length + D.members.length ≤ Usize.max) :
-    plan.member_spots_loop rp d out 0#usize ⦃ r =>
+    plan.member_spots_loop rp members d out 0#usize ⦃ r =>
       List.Forall₂ SpotRep r.val (L0 ++ memberSpotsL dl D D.members.length) ⦄ := by
   unfold plan.member_spots_loop plan.member_spots_loop.body
   have hmlen : rd.members.val.length = D.members.length := hdr.1.length_eq
@@ -78,7 +72,9 @@ theorem member_spots_spec (rp : ir.program.Program) (d : Usize) (dl : Nat)
         have := (vec_len_lt rd.members m).mp hlt; omega
       obtain ⟨mm, hmm⟩ : ∃ mm, D.members[m.val]? = some mm := ⟨D.members[m.val], by simp [hm']⟩
       obtain ⟨rm, hrm, hrep⟩ := PremMember_of_rep hdr hmm
-      step with is_first_member_spec rp d m rd D mm rm hrd hdr hrm hrep as ⟨b, hbb⟩
+      rw [vec_idx m hrm]
+      simp only [bind_ok]
+      step with is_first_member_spec ht d m rm.label mm.label hrd hdr hrep.1.1 as ⟨b, hbb⟩
       have hlen : cur.val.length ≤ L0.length + m.val := by
         rw [hcur.length_eq]
         have : (memberSpotsL dl D m.val).length ≤ m.val := by
@@ -87,8 +83,6 @@ theorem member_spots_spec (rp : ir.program.Program) (d : Usize) (dl : Nat)
         simp; omega
       by_cases hbt : b = true
       · simp only [hbt, ↓reduceIte]
-        rw [vec_idx m hrm]
-        simp only [bind_ok]
         have hpush : cur.val.length < Usize.max := by omega
         step with alloc.vec.Vec.push_spec cur
           (plan.reports.Spot.Member d rm.label) hpush as ⟨cur1, hcur1⟩

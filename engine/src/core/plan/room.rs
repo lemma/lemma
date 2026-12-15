@@ -30,7 +30,7 @@
 //! applications and of the producers of elements of a region are computed from these weights
 //! (`Shape`), as `clamp(F * w) = clamp(F * clamp(w))`.
 
-use crate::eval::context::{tables_of, Ctx};
+use crate::eval::context::{member_ann_table, member_table, tables_of, Ctx};
 use crate::eval::query::graph::{amount_dimension, unit_vectors};
 use crate::eval::query::hnf::{member_room, ROOM_LIMBS};
 use crate::eval::request::Request;
@@ -39,7 +39,9 @@ use crate::ir::program::{Node, Program};
 use crate::ir::syntax::{Elem, Ty};
 use crate::plan::bound::{program_bound, row_count, sat_add, sat_mul};
 use crate::plan::measures::member_ty;
-use crate::plan::occurrences::{body_op, children, node_parts, roots_of, Occurrence};
+use crate::plan::occurrences::{
+    body_op, children, node_parts, root_annotation, roots_of, Occurrence,
+};
 use crate::plan::{
     ann_layer, ann_length, ann_part, ann_parts_len, ann_rank, ann_total, is_first_member,
     member_ann, AnnRef,
@@ -1427,6 +1429,7 @@ fn walk_all(
     out: &mut Folds,
 ) {
     let program = w.program;
+    let members = member_table(program);
     let mut p = 0;
     while p < program.definitions.len() {
         let mut row: Vec<(usize, u128)> = Vec::new();
@@ -1442,9 +1445,7 @@ fn walk_all(
                 };
                 walk_root(w, p, root, out);
                 if let Some(l) = roots[r].label {
-                    if is_first_member(program, p, r)
-                        && program.definitions[p].members[r].label == l
-                    {
+                    if is_first_member(&members, p, l, r) {
                         row.push((l, out.root));
                     }
                 }
@@ -1469,14 +1470,16 @@ struct Key {
 
 /// The first member of each label of each definition with its key, by definition and index.
 fn member_keys(program: &Program, annotations: &Annotations) -> Vec<Key> {
+    let members = member_table(program);
+    let evidence = member_ann_table(annotations);
     let mut out = Vec::new();
     let mut d = 0;
     while d < program.definitions.len() {
         let mut i = 0;
         while i < program.definitions[d].members.len() {
-            if is_first_member(program, d, i) {
-                let label = program.definitions[d].members[i].label;
-                let a = member_ann(annotations, d, label);
+            let label = program.definitions[d].members[i].label;
+            if is_first_member(&members, d, label, i) {
+                let a = root_annotation(annotations, &evidence, d, label);
                 out.push(Key {
                     rank: ann_rank(annotations, a),
                     layer: ann_layer(annotations, a),

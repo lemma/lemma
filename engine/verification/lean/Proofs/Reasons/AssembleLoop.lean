@@ -136,7 +136,7 @@ theorem reports_of_steps (hy : Hyps)
     ⟨hrep', hP, hA, hL, hsh, E, hcap P A L hP hA⟩
   obtain ⟨hb, hnm, hnd⟩ := spots_bounds P A hP hA
   obtain ⟨all, hall, hallr⟩ := Lemma.Proofs.spec_imp_exists
-    (spots_spec d.program P hprog hb hnm hnd)
+    (spots_spec d.program P hprog hP hb hnm hnd)
   have hlen : all.val.length = (spotsL P).length := hallr.length_eq
   obtain ⟨crowded, e, sc, hcnt, hcrowd, hcr⟩ :=
     crowded_spec d.program d.annotations P A hprog sh X.occs

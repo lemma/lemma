@@ -19,12 +19,11 @@ theorem walk_roots_loops_eq (program : ir.program.Program) (a : ir.annotations.A
     (i : U128) (s s1 s2 : Slice (alloc.vec.Vec (Usize × plan.room.Cnt))) (b : Bool) (i1 i2 : U128)
     (s3 : Slice (alloc.vec.Vec (Usize × U128))) (i3 : U128) (s4 : Slice (alloc.vec.Vec (Usize × U128)))
     (frames : Slice U128)
-    (out : plan.room.Folds) (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Definition)
-    (v1 : alloc.vec.Vec ir.program.MeasureDecl) (i4 p : Usize)
+    (out : plan.room.Folds) (members : eval.table.KeyTable) (p : Usize)
     (row : alloc.vec.Vec (Usize × U128)) (roots : alloc.vec.Vec plan.occurrences.Root) (r : Usize) :
-    plan.room.walk_all_loop0_loop1 program a i s s1 s2 b i1 i2 s3 i3 s4 frames out e v v1 i4 p row
+    plan.room.walk_all_loop0_loop1 program a i s s1 s2 b i1 i2 s3 i3 s4 frames out members p row
       roots r =
-    plan.room.walk_all_loop0_loop0 program a i s s1 s2 b i1 i2 s3 i3 s4 frames out e v v1 i4 p row
+    plan.room.walk_all_loop0_loop0 program a i s s1 s2 b i1 i2 s3 i3 s4 frames out members p row
       roots r := by
   unfold plan.room.walk_all_loop0_loop1 plan.room.walk_all_loop0_loop0
   rfl
@@ -77,14 +76,14 @@ theorem walk_roots_spec {ra : ir.annotations.Annotations} {reg : Bool} (w : plan
     (harg : ∀ d < P.definitions.length, ∀ l, CntRep (tget w.arg.val d l) (G d l))
     (hrows : w.rows.val = cl N)
     (hproj : ∀ d dd l, ProjOk P (envG L R G d) dd l)
+    (members : eval.table.KeyTable) (ht : KeyTableRep members (onTwo (memberAt w.program)))
     (frames : Slice U128) (p : Usize) (D : Definition) (hD : P.definitions[p.val]? = some D)
     (f : U128) (hf : frames.val[p.val]? = some f) (F : Nat) (hF : f.val = cl F)
     (roots : alloc.vec.Vec plan.occurrences.Root)
     (hroots : List.Forall₂ (RootLRep w.program ra) roots.val (D.rootsOf A p.val))
     (out : plan.room.Folds) (X : FoldsN) (hX : FoldsRep out n X) :
     plan.room.walk_all_loop0_loop0 w.program w.annotations w.rows w.low w.row w.arg w.reg w.keys
-      w.e1 w.mem w.mem_max w.sup frames out w.program.exprs w.program.definitions w.program.measures
-      w.program.root p (alloc.vec.Vec.new (Usize × U128)) roots 0#usize ⦃ r =>
+      w.e1 w.mem w.mem_max w.sup frames out members p (alloc.vec.Vec.new (Usize × U128)) roots 0#usize ⦃ r =>
       FoldsRep r.1 n (stepL P A N reg n M e1 mm X
         ((D.roots A p.val).flatMap fun x => occO P A N reg (rootO (envG L R G p.val) p.val F x))) ∧
       RowOK P A N (envG L R G) p.val F D r.2.val (D.rootsOf A p.val).length ∧ RowIn D r.2.val ⦄ := by
@@ -149,8 +148,7 @@ theorem walk_roots_spec {ra : ir.annotations.Annotations} {reg : Bool} (w : plan
         obtain ⟨lu, hlu, hluv⟩ := Option.map_eq_some_iff.mp hlab
         rw [hlu]
         simp only
-        obtain ⟨rm, hrm, hmrep⟩ := PremMember_of_rep hdr (List.getElem?_eq_getElem hmem)
-        step with is_first_member_spec w.program p r rd D D.members[r.val] rm hrd hdr hrm hmrep
+        step with is_first_member_spec ht p r lu D.members[r.val].label hrd hdr hluv
           as ⟨b1, hb1⟩
         have hval : o2.root.val = cl (memV P A N E p.val F D.members[r.val]) := by
           rw [hroot]
@@ -162,12 +160,7 @@ theorem walk_roots_spec {ra : ir.annotations.Annotations} {reg : Bool} (w : plan
           rw [hr2]
           exact rowOK_skip P A N E p.val F D row.val r.val hrowok hmem
             (fun h => by have := hb1.mpr h; cases this)
-        · rw [vec_idx p hrd]
-          simp only [bind_ok]
-          rw [vec_idx r hrm]
-          simp only [bind_ok]
-          have heq : rm.label = lu := UScalar.eq_of_val_eq (by rw [hmrep.1.1, hluv])
-          simp only [heq, ↓reduceIte]
+        · simp only [↓reduceIte]
           have hpush : row.val.length < Usize.max := by have := roots.property; scalar_tac
           step with alloc.vec.Vec.push_spec row (lu, o2.root) hpush as ⟨row2, hrow2⟩
           step as ⟨r2, hr2⟩

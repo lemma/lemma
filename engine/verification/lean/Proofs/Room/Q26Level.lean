@@ -3,6 +3,7 @@ public import Proofs.Room.Q26Mc
 public import Proofs.Room.Q26Ranks
 public import Proofs.Room.SpanLoop
 public import Proofs.Plan.ReportsSpots
+public import Proofs.Plan.Pl2Roots
 
 /-! `plan::room` (`query_room`), the parts of `member_counts` that hold the counts by key: the keys
 (`member_keys`, the first member of each label with the rank and the layer of its evidence), a count
@@ -572,10 +573,14 @@ theorem key_member_mem {D : Definition} {l : Nat} {m : MemberDecl}
 
 /-- The loop over the members of `d` in `member_keys`. -/
 theorem member_keys_inner_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (hin : PlanInputs rp ra P A) (d : Usize) (D : Definition) (hD : P.definitions[d.val]? = some D)
+    (hin : PlanInputs rp ra P A)
+    (members evidence : eval.table.KeyTable)
+    (ht : KeyTableRep members (onTwo (memberAt rp)))
+    (he : KeyTableRep evidence (onTwo (memberAnnAt ra)))
+    (d : Usize) (D : Definition) (hD : P.definitions[d.val]? = some D)
     (out : alloc.vec.Vec plan.room.Key) (hout : ∀ k ∈ out.val, KeyOk P A k)
     (hlen : out.val.length ≤ d.val * 4294967296) :
-    plan.room.member_keys_loop0_loop0 rp.exprs rp.definitions rp.measures rp.root ra out d 0#usize
+    plan.room.member_keys_loop0_loop0 rp.definitions ra members evidence out d 0#usize
       ⦃ r => (∀ k ∈ r.val, KeyOk P A k) ∧ r.val.length ≤ d.val * 4294967296 + D.members.length ∧
         (∀ k ∈ out.val, k ∈ r.val) ∧
         ∀ l, (D.member l).isSome → ∃ k ∈ r.val, k.d.val = d.val ∧ k.label.val = l ⦄ := by
@@ -588,7 +593,6 @@ theorem member_keys_inner_spec (rp : ir.program.Program) (ra : ir.annotations.An
     (hrep.2.2.1.2.2.2.1 D (List.mem_of_getElem? hD)).1
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hin.1 ⟨rfl, hplt⟩ hD
   have hml : rd.members.val.length = D.members.length := hdr.1.length_eq
-  have hrp : ir.program.Program.mk rp.exprs rp.definitions rp.measures rp.root = rp := rfl
   unfold plan.room.member_keys_loop0_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec plan.room.Key × Usize) => D.members.length - q.2.val)
@@ -606,9 +610,12 @@ theorem member_keys_inner_spec (rp : ir.program.Program) (ra : ir.annotations.An
     by_cases hlt : i < alloc.vec.Vec.len rd.members
     · have hlt' : i.val < D.members.length := by
         have := (vec_len_lt _ i).mp hlt; omega
-      simp only [hlt, ↓reduceIte, hrp]
+      simp only [hlt, ↓reduceIte]
       obtain ⟨rm, hrm, hmrep⟩ := PremMember_of_rep hdr (List.getElem?_eq_getElem hlt')
-      step with is_first_member_spec rp d i rd D D.members[i.val] rm hrd hdr hrm hmrep as ⟨b, hb⟩
+      rw [vec_idx i hrm]
+      simp only [bind_ok]
+      step with is_first_member_spec ht d i rm.label D.members[i.val].label hrd hdr hmrep.1.1
+        as ⟨b, hb⟩
       have hi1 : i.val + 1 ≤ Usize.max := by have := rd.members.property; scalar_tac
       cases b
       · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
@@ -620,8 +627,7 @@ theorem member_keys_inner_spec (rp : ir.program.Program) (ra : ir.annotations.An
           cases this
         · exact hall j (by omega) hjm hf
       · simp only [↓reduceIte]
-        rw [vec_idx i hrm]
-        simp only [bind_ok]
+        rw [root_annotation_eq he]
         have hmem : D.members[i.val] ∈ D.members := List.getElem_mem hlt'
         step with PremMemberAnn_rep hin.2.2.1 d rm.label d.val D D.members[i.val] ⟨rfl, hplt⟩ hD
           hmem hmrep.1 as ⟨a, ha⟩
@@ -685,7 +691,11 @@ theorem member_keys_spec (rp : ir.program.Program) (ra : ir.annotations.Annotati
   have hrep : P.Representable := hin.2.2.2.2.1
   have hnd : P.definitions.length < nameLimit := hrep.2.2.1.1
   have hdl : rp.definitions.val.length = P.definitions.length := hin.1.1.length_eq
-  unfold plan.room.member_keys plan.room.member_keys_loop0
+  unfold plan.room.member_keys
+  step with TableSpec.member_table_spec rp (Encode.members_room hin.1 hrep) as ⟨members, ht⟩
+  step with TableSpec.member_ann_table_spec ra (Encode.ann_members_room hin.2.2.2.1 hrep.1)
+    as ⟨evidence, he⟩
+  unfold plan.room.member_keys_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec plan.room.Key × Usize) => P.definitions.length - q.2.val)
     (inv := fun q => q.2.val ≤ P.definitions.length ∧ (∀ k ∈ q.1.val, KeyOk P A k) ∧
@@ -703,7 +713,7 @@ theorem member_keys_spec (rp : ir.program.Program) (ra : ir.annotations.Annotati
         ⟨P.definitions[d.val], List.getElem?_eq_getElem hlt'⟩
       have hDm : D.members.length < nameLimit :=
         (hrep.2.2.1.2.2.2.1 D (List.mem_of_getElem? hD)).1
-      apply spec_bind (member_keys_inner_spec P A rp ra hin d D hD o hok hl)
+      apply spec_bind (member_keys_inner_spec P A rp ra hin members evidence ht he d D hD o hok hl)
       rintro o1 ⟨hok1, hl1, hsub1, hnew1⟩
       have hd1 : d.val + 1 ≤ Usize.max := by have := rp.definitions.property; scalar_tac
       step as ⟨d1, hd1'⟩

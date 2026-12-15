@@ -245,7 +245,12 @@ fn table_roots(
 
 /// The same first annotation and default as `member_ann`, for a walk over
 /// all members. The table stores positions, even for sparse labels.
-fn root_annotation(annotations: &Annotations, index: &KeyTable, d: usize, label: usize) -> AnnRef {
+pub(super) fn root_annotation(
+    annotations: &Annotations,
+    index: &KeyTable,
+    d: usize,
+    label: usize,
+) -> AnnRef {
     match index.get((d, label, 0)) {
         Some(i) => AnnRef::Node(annotations.members[i].root),
         None => AnnRef::Default,

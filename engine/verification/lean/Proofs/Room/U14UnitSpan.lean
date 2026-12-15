@@ -355,24 +355,6 @@ theorem vEnv_of {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P :
   exact ⟨hprog, hP, hann, hwa, hT, appAgree_of (RoomSpan.spanCtx rp ra t req) hprog hwp.1 hT,
     by show t.application_of.entries.val.length + _ + 1 < Usize.max; omega⟩
 
-/-- The lookup table and declaration scan agree on the first member with a given label. -/
-theorem indexed_first_member_eq {ctx : eval.context.Ctx}
-    (hT : TablesRep ctx.program ctx.annotations ctx.tables)
-    (d i : Usize) {rd : ir.program.Definition} {rm : ir.program.Member}
-    (hrd : ctx.program.definitions.val[d.val]? = some rd)
-    (hrm : rd.members.val[i.val]? = some rm) :
-    eval.context.Ctx.is_first_member ctx d rm.label i = plan.is_first_member ctx.program d i := by
-  unfold eval.context.Ctx.is_first_member plan.is_first_member
-  obtain ⟨o, ho, hov⟩ := spec_imp_exists (member_index_find hT d rm.label)
-  rw [hrd] at hov
-  dsimp only at hov
-  obtain ⟨f, hf, hfv⟩ := spec_imp_exists (Meas.find_member_spec rd rm.label)
-  have he : o = f := by
-    have hm := hov.trans hfv.symm
-    cases o <;> cases f <;> simp at hm ⊢
-    exact UScalar.eq_of_val_eq hm
-  simp only [vec_index_ok hrd, vec_index_ok hrm, bind_ok, ho, hf, he]
-
 /-- **`unit_span_fails`** decides `SpanFails`: the member at the index `i` of `d` is the first of
 its label, holds amounts of a dimension, and its unit vectors fail the room of `member`. -/
 theorem unit_span_fails_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
@@ -393,8 +375,10 @@ theorem unit_span_fails_spec (rp : ir.program.Program) (ra : ir.annotations.Anno
   have hpd : (RoomSpan.spanCtx rp ra t req).program = rp := rfl
   rw [hpd, vec_index_ok hrd, bind_ok, vec_index_ok hrm, bind_ok]
   obtain ⟨b, hb, hbv⟩ := spec_imp_exists
-    (is_first_member_spec rp d i rd D mm rm hrd hrep hrm hmrep)
-  rw [indexed_first_member_eq (ctx := RoomSpan.spanCtx rp ra t req) hT d i hrd hrm, hpd, hb, bind_ok]
+    (is_first_member_spec hT.1 d i rm.label mm.label hrd hrep hmrep.1.1)
+  have hfirst : eval.context.Ctx.is_first_member (RoomSpan.spanCtx rp ra t req) d rm.label i =
+      ok b := hb
+  rw [hfirst, bind_ok]
   have hnot : ¬ RoomSpan.SpanFails P A d.val i.val ↔
       ¬ (D.members.findIdx? (fun y => decide (y.label = mm.label)) = some i.val ∧
         ∃ dim, amountDim mm.ty = some dim ∧

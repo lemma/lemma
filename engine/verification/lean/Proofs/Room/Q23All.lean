@@ -94,7 +94,9 @@ theorem walk_all_spec {ra : ir.annotations.Annotations} {reg : Bool} (w : plan.r
   have hdl : w.program.definitions.val.length = P.definitions.length := hin.1.1.length_eq
   let E := envG L R G
   let g : Nat → List Occ := fun d => if skip && Fr d == 0 then [] else occDG P A N reg E d (Fr d)
-  unfold plan.room.walk_all plan.room.walk_all_loop0
+  unfold plan.room.walk_all
+  step with TableSpec.member_table_spec w.program (Encode.members_room hin.1 hrep) as ⟨members, ht⟩
+  unfold plan.room.walk_all_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec (Usize × U128)) × plan.room.Folds × Usize) =>
       P.definitions.length - q.2.2.val)
@@ -122,8 +124,7 @@ theorem walk_all_spec {ra : ir.annotations.Annotations} {reg : Bool} (w : plan.r
           (do
             let roots ← plan.occurrences.roots_of w.program w.annotations p
             let (out1, row) ← plan.room.walk_all_loop0_loop0 w.program w.annotations w.rows w.low
-              w.row w.arg w.reg w.keys w.e1 w.mem w.mem_max w.sup frames o1 w.program.exprs
-              w.program.definitions w.program.measures w.program.root p
+              w.row w.arg w.reg w.keys w.e1 w.mem w.mem_max w.sup frames o1 members p
               (alloc.vec.Vec.new (Usize × U128)) roots 0#usize
             let mem1 ← alloc.vec.Vec.push mem row
             let p1 ← p + 1#usize
@@ -147,7 +148,7 @@ theorem walk_all_spec {ra : ir.annotations.Annotations} {reg : Bool} (w : plan.r
         step with lroots_of_spec w.program w.annotations P A hin' p p.val D ⟨rfl, by omega⟩ hD
           as ⟨roots, hroots⟩
         apply spec_bind (walk_roots_spec P A N n M e1 mm w hin hw L R G hlow hrow harg hrows hproj
-          frames p D hD f hf (Fr p.val) hfv roots (by rw [← hw.ann]; exact hroots) o1 _ hXo)
+          members ht frames p D hD f hf (Fr p.val) hfv roots (by rw [← hw.ann]; exact hroots) o1 _ hXo)
         rintro ⟨out1, row⟩ ⟨hX1, hrow1⟩
         step with alloc.vec.Vec.push_spec mem row hpush as ⟨mem1, hmem1⟩
         step as ⟨p1, hp1'⟩

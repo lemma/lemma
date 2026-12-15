@@ -61,11 +61,12 @@ theorem spots_measures_spec (rp : ir.program.Program) (out : alloc.vec.Vec plan.
 
 /-- The loop over the definitions. -/
 theorem spots_defs_spec (rp : ir.program.Program) (P : Program) (hprog : ProgramRep rp P)
+    (members : eval.table.KeyTable) (ht : KeyTableRep members (onTwo (memberAt rp)))
     (out : alloc.vec.Vec plan.reports.Spot) (L1 : List Spot)
     (hout : List.Forall₂ SpotRep out.val L1)
     (hb : L1.length + ((List.range P.definitions.length).map (spotCountAt P)).sum ≤ Usize.max)
     (hnd : P.definitions.length ≤ nameLimit) :
-    plan.spots_loop1 rp.exprs rp.definitions rp.measures rp.root out 0#usize ⦃ r =>
+    plan.spots_loop1 rp.exprs rp.definitions rp.measures rp.root out members 0#usize ⦃ r =>
       List.Forall₂ SpotRep r.val (L1 ++ defsSpotsL P P.definitions.length) ⦄ := by
   unfold plan.spots_loop1 plan.spots_loop1.body
   have hpl : rp.definitions.val.length = P.definitions.length := hprog.1.length_eq
@@ -94,7 +95,7 @@ theorem spots_defs_spec (rp : ir.program.Program) (P : Program) (hprog : Program
       step with alloc.vec.Vec.push_spec cur (plan.reports.Spot.Definition d) hp1 as ⟨c1, hc1⟩
       have hL0 : List.Forall₂ SpotRep c1.val ((L1 ++ defsSpotsL P d.val) ++ [Spot.definition d.val]) := by
         rw [hc1]; exact List.rel_append hcur (List.Forall₂.cons hdn List.Forall₂.nil)
-      step with member_spots_spec rp d d.val rd D hdn hrd hdr c1 _ hL0 (by
+      step with member_spots_spec rp members ht d d.val rd D hdn hrd hdr c1 _ hL0 (by
         simp only [List.length_append, List.length_singleton]; omega) as ⟨c2, hc2⟩
       have hml : (memberSpotsL d.val D D.members.length).length ≤ D.members.length :=
         memberSpotsL_length_le _ _ _
@@ -127,6 +128,7 @@ theorem spots_defs_spec (rp : ir.program.Program) (P : Program) (hprog : Program
 
 /-- `spots`: every spot of the program, each once. -/
 theorem spots_spec (rp : ir.program.Program) (P : Program) (hprog : ProgramRep rp P)
+    (hP : P.Representable)
     (hb : 1 + P.measures.length + ((List.range P.definitions.length).map (spotCountAt P)).sum ≤
       Usize.max)
     (hnm : P.measures.length ≤ nameLimit) (hnd : P.definitions.length ≤ nameLimit) :
@@ -146,7 +148,8 @@ theorem spots_spec (rp : ir.program.Program) (P : Program) (hprog : ProgramRep r
   simp only at h1 h2 h3 h4 h5 ⊢
   subst h1 h2 h3 h4
   rw [hml] at h5
-  step with spots_defs_spec rp P hprog o1 ([Spot.program] ++
+  step with TableSpec.member_table_spec rp (Encode.members_room hprog hP) as ⟨members, ht⟩
+  step with spots_defs_spec rp P hprog members ht o1 ([Spot.program] ++
     (List.range P.measures.length).map Spot.measure) h5 (by simp; omega) hnd as ⟨o2, ho2⟩
   unfold spotsL
   exact ho2

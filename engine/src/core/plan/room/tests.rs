@@ -385,3 +385,40 @@ fn the_room_rejects_by_the_renamer_cells() {
     let more = room_of(ROWS, ROW_MEMBERS, 1, UNREACHED + 1);
     assert_eq!(more - room, 96 * (6 * 2764800 + 10 * 1200));
 }
+
+#[test]
+fn member_indexes_preserve_first_declarations_and_annotation_order() {
+    use crate::plan::reports::Spot;
+    let (mut program, mut annotations) = base();
+    let members = &mut program.definitions[0].members;
+    members.swap(0, 1);
+    members[0].label = 91;
+    members.push(Member {
+        label: 91,
+        ty: Ty::Elem(Elem::Number),
+        about: 0,
+        expr: 2,
+    });
+    annotations.members[1].label = 91;
+    annotations.members.push(MemberAnn {
+        definition: 0,
+        label: 91,
+        root: 0,
+    });
+    assert!(matches!(
+        crate::plan::spots(&program).as_slice(),
+        [
+            Spot::Program,
+            Spot::Definition(0),
+            Spot::Member(0, 91),
+            Spot::Member(0, 0)
+        ]
+    ));
+    let keys = super::member_keys(&program, &annotations);
+    assert_eq!(
+        keys.iter()
+            .map(|k| (k.member, k.label, k.rank))
+            .collect::<Vec<_>>(),
+        [(0, 91, 2), (1, 0, 0)]
+    );
+}

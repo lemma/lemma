@@ -5,7 +5,7 @@ public import Proofs.Query.RustWorldDemand
 public import Proofs.Steps.GivenAccess
 
 /-! The data of `close` of `machine.rs` as the Lean closure `AClosed`
-of B4 (`ClosedRep`), the state of the machine with its indexes (`MachRep`), and the functions of
+(`ClosedRep`), the state of the machine with its indexes (`MachRep`), and the functions of
 the machine that only build the closure: `meet` and the parts of a place (`place_segments`) here,
 `class_node`, the edge index and `class_edge` in RustCloseNode.lean, `node_of` in
 RustCloseNodeOf.lean. Each keeps `MachRep` and changes the closure by one Lean step (`cMeet`,

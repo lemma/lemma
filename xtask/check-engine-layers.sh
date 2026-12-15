@@ -12,6 +12,7 @@ cargo package --locked --allow-dirty -p lemma-engine
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 tar -xzf "target/package/lemma-engine-$version.crate" -C "$scratch"
+consumers="$PWD/xtask/engine-layers"
 cd "$scratch"
 export CARGO_TARGET_DIR="$scratch/target"
 for layer in compiler runtime core; do
@@ -20,16 +21,14 @@ for layer in compiler runtime core; do
         runtime) sample=run_tax; options=', default-features = false, features = ["runtime"]' ;;
         core) sample=core_tax; options=', default-features = false, features = ["core"]' ;;
     esac
-    mkdir "$layer"
+    mkdir -p "$layer/src"
+    cp "$consumers/$sample.rs" "$layer/src/main.rs"
     cat > "$layer/Cargo.toml" <<MANIFEST
 [workspace]
 [package]
 name = "$sample"
 version = "0.1.0"
 edition = "2021"
-[[bin]]
-name = "$sample"
-path = "../lemma-engine-$version/examples/$sample.rs"
 [dependencies]
 lemma-engine = { path = "../lemma-engine-$version"$options }
 [profile.release]

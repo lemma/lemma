@@ -1,8 +1,7 @@
 module
 public import Proofs.QuerySimStepStrict1
 
-/-! The strict rules of a place that read places of their own frame (P3 of the simulation,
-RFC-violations §7): `prim`, `range`, `lower`, `upper`, `member`, `violate`, `append`, `top` and
+/-! The strict rules of a place that read places of their own frame: `prim`, `range`, `lower`, `upper`, `member`, `violate`, `append`, `top` and
 `lookup`.
 
 Their reads are the operands in the frame of the place, so the reads of a related target place are

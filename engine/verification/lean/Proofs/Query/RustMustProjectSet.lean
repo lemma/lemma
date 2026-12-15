@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustMustProject
 
 /-! **`Musts::project_set`** (`machine.rs`): `operand` and `member` of
-a projection. The set of the operand, then its record (`World::record`, C10a's `record_specC`)
+a projection. The set of the operand, then its record (`World::record`, `record_specC`)
 and its instances (`insts_of`, exactly those it may be: `ARec.Rep.insts`), then the two loops over
 them (RustMustProject.lean). Its set is `formSet` of the projection (`projSet_eq`); when some member
 place has no set, the canonical place of the first is the error and those of the others go to

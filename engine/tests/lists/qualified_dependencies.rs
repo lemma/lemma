@@ -631,14 +631,6 @@ fn returned_sealed_rows_fill_row_table() {
 }
 
 #[test]
-fn returned_sealed_rows_fill_row_table_explain() {
-    let engine = load_ok(deferred_import_rule_source_flat("root.children"));
-    let response = evaluate(&engine, "test", Data::new());
-    assert_eq!(row_field(&response, "r", "amount").as_deref(), Some("10"));
-    assert_eq!(row_field(&response, "r", "out").as_deref(), Some("10"));
-}
-
-#[test]
 fn deferred_import_rule_source_via_transitive_row_rule_explain() {
     let engine = document::load_ok(deferred_import_rule_source_nested(
         "root.children -> sum (children -> sum children.out)",

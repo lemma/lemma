@@ -1,8 +1,7 @@
 module
 public import Proofs.QuerySimStepList3
 
-/-! The rules of list operators followed in a target world (P4 of the simulation, RFC-violations
-§7), one family at a time: `map`; the strict folds over the elements (`filter`, `sort`, `sum`,
+/-! The rules of list operators followed in a target world, one family at a time: `map`; the strict folds over the elements (`filter`, `sort`, `sum`,
 `product`); `any` and `all`; a pick of one element (`first`, `last`); an empty list; `find`; and
 `unique` and `index`. In each the list read is related in the target, or it may have a `present`
 source there. -/

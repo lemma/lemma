@@ -179,7 +179,7 @@ section Known
 variable {nodes : List ir.program.Node} {W : eval.query.world.World} {L : Limits}
   {heap : eval.heap.Heap} {ps : List Place} {cl : eval.query.machine.Closed} {a : AClosed}
 
-/-- **`known_graph` refines `Known`** (C6b): from the closure `Reaches` of the place of an entry of
+/-- **`known_graph` refines `Known`**: from the closure `Reaches` of the place of an entry of
 an answer that `ClosedRep` relates to `a` (`ClosedSem`, what `close` establishes), the graph that
 `known_graph` builds spells exactly the keys that `Known` gives for the place. The room is of Lean
 sizes: the context and member suffixes, first edges and distinct walked members (`givenBudget`), the parts of the keys the request supplies

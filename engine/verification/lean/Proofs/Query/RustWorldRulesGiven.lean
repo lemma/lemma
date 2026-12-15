@@ -219,7 +219,7 @@ theorem unitReads_pow {a : Key} {b c : Nat} {z z' : Int} {rs : List Place}
   | list hq hκ hi hD hm hr => exact .list hq hκ hi hD hm hr
 
 /-- **`shape_of_member`** (`given.rs`): whether the request value has the shape of the member
-(`Shape`). The same proof as the `shape_of_member` step of `unsettled_spec` (C9d), as a lemma. -/
+(`Shape`). The same proof as the `shape_of_member` step of `unsettled_spec`, as a lemma. -/
 theorem shape_of_member_spec {L : Limits} (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust)
     (hset : Setup w.ctx w.ctx.ann L) {W : eval.query.world.World} {heap : eval.heap.Heap}
     {frame l : Usize} {Φ : Frame} {D : Definition} {m : MemberDecl} {ty : ir.syntax.Ty}

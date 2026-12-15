@@ -9,9 +9,7 @@ public import Proofs.Query.RustWorldGlobalReq
 public import Proofs.QueryOutcomeReach
 public import Proofs.Query.OutcomeDemand
 
-/-! **The named premises of the rule functions of `compute`** (`world.rs`), each
-defined once, each naming the part that discharges it. Only specs that do not exist yet are
-premises; the specs that exist (C7a, C7b, C9d) are used as they are. -/
+/-! Preconditions for each rule called by `compute` in `world.rs`. -/
 
 @[expose] public section
 
@@ -156,7 +154,7 @@ that `π` demands (`WorldRep.askedDem`, or an earlier `Err` of this premise); `�
 query reaches (`OutcomeReach.Reached`: a good place need not have an outcome, `QueryOutcomeCex`). The room
 is `ga` of the heap and the places given, with the places `more` (`World::astep` passes none).
 
-The post is `AStepPost` (C7c's shape), with the heap and `more` grown by at most `ga` of that, and,
+The post is `AStepPost`, with the heap and `more` grown by at most `ga` of that, and,
 on `Err q`, OE's post of an error per place (`AStepErrPost`, `ErrPost`: the place `q` and each
 place added to `more` is demanded at once or is a read the rule reports, `AStepReadIf`). At a
 reached place under `ReachedThrough` they are places that `π` demands, no two equal

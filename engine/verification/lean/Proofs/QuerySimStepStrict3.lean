@@ -1,8 +1,7 @@
 module
 public import Proofs.QuerySimStepStrict2
 
-/-! The rule `unit` followed from a source world into a target world (P3 of the simulation,
-RFC-violations §7).
+/-! The rule `unit` followed from a source world into a target world.
 
 `unit` reads the instances of its factors in its own frame, then the size of each unit in the
 instance that is one. Two sizes of two source instances may be one place of the target, when the

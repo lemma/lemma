@@ -128,7 +128,7 @@ fn net_salary_month_ascii() {
         "payroll_tax_credit": true,
     };
     let explanation = explain(
-        include_str!("fixtures/explain/net_salary_explain.lemma"),
+        include_str!("fixtures/nl/tax/net_salary.lemma"),
         "net_salary",
         "net_salary",
         data,

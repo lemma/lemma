@@ -15,7 +15,7 @@ public import Proofs.Room.O1Frames
    (`sHold_recObjs`: its values and elements are outcomes and elements of the place, its families
    and reads are reads, `hold_mayOut`, `hold_elem`, `rep_hold`). So `hK` of `objCover_renOb` and
    `recCover_renOb` holds (`renOb_kq`, `objCover_renOb_kb`, `recCover_renOb_kb`).
-2. **The region G14, weighted** (mirrors `occS_occWF`, `rootPlaces_sum_le`, `sum_le_occs`
+2. **The region bound, weighted** (mirrors `occS_occWF`, `rootPlaces_sum_le`, `sum_le_occs`
    for the regions, without importing them): the nodes of the bound (`Expr.occS`) and the planner's
    occurrences of the regions (`occWF .. true`, any frames) are one list, expression and evidence
    at each index (`occS_occWFR`; the frames differ: a region's body has `F * (len al + 1)` frames,
@@ -225,7 +225,7 @@ theorem recCover_renOb_kb {nodes : List ir.program.Node} {U : Univ} {X : Finset 
 
 end Keys
 
-/-! ## 2. The region G14, weighted -/
+/-! ## 2. The region bound, weighted -/
 
 section Region
 
@@ -361,7 +361,7 @@ theorem sum_le_occsR (P : Program) (A : Annotations) (N : Nat) (reg : Bool) (Fr 
   rw [hsplit, hfib]
   exact hlist.trans (rootPlaces_sum_leR P A N reg Fr M I g Wt hnode)
 
-/-- **The region G14, weighted**: the weights of a finite set of places sum to at most the weights
+/-- **The region bound, weighted**: the weights of a finite set of places sum to at most the weights
 of the occurrences of the regions of `dd` (`occW .. true (regionFrames dd)`), when the places that
 lift into no node of the bound over the instances `I` weigh nothing and the places lifted into each
 node weigh at most its region occurrence. -/

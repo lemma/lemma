@@ -274,8 +274,7 @@ theorem ensureAt_of (hn : WfExprs nodes) (E : Demand.Env w A L) {gc : Nat → Na
     hAsk
     hwait hwant hroom
 
-/-- **The canonical place of the place that `ensure` finished is finished** (C10a's
-`EnsureFinCanon`): under the premises of `EnsureAt`, the id returned has a canonical place, and
+/-- **The canonical place of the place that `ensure` finished is finished** (`EnsureFinCanon`): under the premises of `EnsureAt`, the id returned has a canonical place, and
 every canonical place it has is finished (`WorldRep.canonFin` of the world after the call, at the
 finished id returned). -/
 theorem ensureAt_finCanon {gc : Nat → Nat} {G : List Key → Prop} {Ask : List Key → Place → Prop}

@@ -3,7 +3,7 @@ public import Proofs.Query.RoomCountPlaces
 public import Proofs.QueryRoomCount
 
 /-! **No measure is needed**.
-The count of G14 (`room_le_bound`) asks its set to be finite, but the set is finite already when
+The node bound (`room_le_bound`) asks its set to be finite, but the set is finite already when
 `liftP` is injective on it and its lifted places are among the finitely many places that the bound
 counts (`rootPlaces`, `sizeOfPlaces`): `finLe_bound` is `room_le_bound` in the `FinLe` form of
 `PlaceCounts`, without the premise. And the places that the run ensures have ids (`ids_of_ens`), so

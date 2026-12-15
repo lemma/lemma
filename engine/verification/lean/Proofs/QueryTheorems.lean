@@ -5,7 +5,7 @@ public import Proofs.QueryOwner
 public import Proofs.QueryDepth
 public import Proofs.ProvenanceTheorem
 
-/-! The theorems of the query (RFC-violations §7): Covering, Done and Shrinking.
+/-! The theorems of the query: Covering, Done and Shrinking.
 
 A `present` source of an entry of the answer of `c'` comes from a `given` pending from the entry in
 the answer world of `c'` (`present_pending`, whose depth limit bounds the answer by D1,

@@ -1,8 +1,7 @@
 module
 public import Proofs.QuerySimBasic
 
-/-! The keys that a `given` consults, followed from a source world into a target world (P5 of the
-simulation, RFC-violations §7): a key that the target generalizes is the key itself or holds the
+/-! The keys that a `given` consults, followed from a source world into a target world: a key that the target generalizes is the key itself or holds the
 position `0`, which no request supplies; the rows of a path that the source makes are made in the
 target, or the path is pending there; a path pending in the source is pending in the target; and
 so a member that the source may yet supply, or whose value may still change, may in the target. -/

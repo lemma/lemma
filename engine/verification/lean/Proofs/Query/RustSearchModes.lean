@@ -8,7 +8,7 @@ public import Proofs.Steps.WorldSideMemo
 `abstract_step` searches in the mode `values` at a folded strict maker (`strict_fold`), in the mode
 `cond` at `choose` only, and in the mode `pass` at a projection and at every expression it sends to
 no other rule (`unique` and `index` go to `lists::keyed`, which never steps). `astep/lists.rs`
-searches in the modes `pass` and `values` (C7b). In the mode `cond` the place is no `given`, so
+searches in the modes `pass` and `values`. In the mode `cond` the place is no `given`, so
 `StepSide.pending` holds vacuously there and a `given` step (the only one that uses the helpers
 `Helper.readsTop`, `readsElem`, `readsLeaf`, `pathRead`, `readsAmount`) is never stepped in that
 mode: `PendingOk` is needed only for the memos of the other modes (`pendingOk_witnesses`). -/

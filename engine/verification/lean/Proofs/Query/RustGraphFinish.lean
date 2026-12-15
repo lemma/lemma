@@ -1155,7 +1155,7 @@ def FinishTrace (b : GraphBuilder) (g : eval.query.graph.KeyGraph) : Prop :=
       (alloc.vec.Vec.new (Usize × eval.query.graph.SegPat × Usize)) 0#usize = ok g.edges ∧
     GraphBuilder.finish_loop8 b.ends.items ahead number (alloc.vec.Vec.new Usize) 0#usize = ok g.ends
 
-/-- **`GraphBuilder::finish` (G9)**: the graph is well formed and spells exactly the keys that the
+/-- **`GraphBuilder::finish`**: the graph is well formed and spells exactly the keys that the
 graph of the builder spells. -/
 theorem finish_counts {b : eval.query.graph.GraphBuilder} {A : Built} (h : BuilderRep b A) :
     eval.query.graph.GraphBuilder.finish b ⦃ g =>

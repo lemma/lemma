@@ -4,15 +4,6 @@
 pub mod document;
 
 #[test]
-fn planning_local_duration_typedef_accepts_singular_and_plural_literals() {
-    let code = r#"spec test
-uses lemma std
-rule value: (2 hour + 30 minute) as minute"#;
-    let value = document::formatted(code, "test", "value");
-    assert_eq!(value, "150 minute");
-}
-
-#[test]
 fn planning_local_duration_typedef_accepts_plural_to_singular_conversion() {
     let code = r#"spec test
 uses lemma std

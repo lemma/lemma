@@ -416,7 +416,7 @@ rule result: price / rate"#;
 
 // ═══════════════════════════════════════════════════════════════════
 // Measure with Duration → anonymous intermediate (canonical magnitudes).
-// Phase 1 dimensional arithmetic: operands are converted to canonical magnitudes before
+// Operands are converted to canonical magnitudes before
 // the operation. eur has factor 1 (canonical), hour converts to 3600 second.
 // 50 eur * 8 hour → 50 * 28800 second = 1 440 000 (anonymous {money:1, duration:1}).
 // ═══════════════════════════════════════════════════════════════════

@@ -12,7 +12,7 @@ records, and the outcomes of the record that `compute` of `world.rs` builds.
   outcomes of the place (`top`, `single`, `plain`, `lists`, `listsLike`, `topLists`, `insts`,
   `other`, `otherKind`), with `S` for `MayOut w π`. `rep_exact`, `ARec.Rep.ofExact`: that is what
   `ARec.Rep` says of the rep.
-- **G10** `join_exact`, `join_exact_clo`: `ARep.join` of exact reps is exact for the closure of the
+- `join_exact`, `join_exact_clo`: `ARep.join` of exact reps is exact for the closure of the
   union (`Rep::join`).
 - `ofOutcome`, `ofOutcome_exact`: the rep of one outcome (`Rep::of_outcome`).
 - `aComputeRep`, `aComputeRep_exact`: the rep that `compute` builds from the rep of the abstract
@@ -379,7 +379,7 @@ theorem exact_plain_some {S : Outcome → Prop} {f : Bool} {p : AParts} (h : Exa
       obtain ⟨h1, h2, h3⟩ := h.otherKind v hv
       exact ⟨_, (h.other v h1 h2 h3).mpr hv⟩
 
-/-! ## G10: the join -/
+/-! ## The join -/
 
 theorem union_spread_left {A B : Outcome → Prop} (h : Spread A) : Spread (Union A B) :=
   spread_mono (fun _ h => Or.inl h) h
@@ -436,7 +436,7 @@ theorem join_top {A B : Outcome → Prop} {p : AParts} {b : ARep} (hs : Spread (
   · exact union_other ha.other hb.other
   · exact union_otherKind ha.otherKind hb.otherKind
 
-/-- **G10, `join_rep`.** The join of two reps exact for the sets `A` and `B` is exact for the
+/-- **`join_rep`.** The join of two reps exact for the sets `A` and `B` is exact for the
 closure of their union under `MayOut.free` and `MayOut.split` (`Rep::join`), when `eqv` decides the
 equality of rigid values. -/
 theorem join_exact {eqv : Value → Value → Bool}
@@ -575,7 +575,7 @@ theorem join_exact {eqv : Value → Value → Bool}
     · exact union_other ha.other hb.other
     · exact union_otherKind ha.otherKind hb.otherKind
 
-/-- **G10** over closed sets: the join of reps exact for the closures of `A` and `B` is exact for the
+/-- **Join** over closed sets: the join of reps exact for the closures of `A` and `B` is exact for the
 closure of their union. -/
 theorem join_exact_clo {eqv : Value → Value → Bool}
     (heqv : ∀ r s, r.Rigid → s.Rigid → (eqv r s = true ↔ r = s)) {A B : Outcome → Prop}
@@ -1227,7 +1227,7 @@ theorem bodyRep_exact {π : Place} {R : Place → ARec} (hR : ReadsExact w R π)
       · exact hm (hch.mp hc)
       · exact hm hm'
 
-/-- **The outcomes of the record of `π`** (B6a): the rep that `compute` builds is exact for the
+/-- **The outcomes of the record of `π`**: the rep that `compute` builds is exact for the
 outcomes of `π`, when the rep `st` of the abstract step is exact for the closure of a set `S` of
 outcomes of `π` that holds every outcome of `AStep` but those that `given_rules` gives, and the
 records it reads are exact. -/

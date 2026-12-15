@@ -7,7 +7,7 @@ and `starts`, which read whether a record is `Top`.
 `record` is `ensure` (`EnsureAt`, for a place asked for) and then `recall` (`RecallFSpec`): in a step
 of the world, the record of the place, exact (`ARec.Rep`, from the finished record,
 `finRec_exact`). `follows` and `starts` follow every place for `Reaches` and, for `Pending`, a place
-exactly when its record is `Top`, which is `MayBePresent` (`isTop_iff`): `Follows` of B4. -/
+exactly when its record is `Top`, which is `MayBePresent` (`isTop_iff`): `Follows`. -/
 
 @[expose] public section
 

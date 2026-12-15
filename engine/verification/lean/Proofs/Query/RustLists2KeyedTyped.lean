@@ -301,7 +301,7 @@ theorem keyedPrem_of_rooms (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
 /-- **`KeyedPrem`** at a good `unique`/`index` place, from the world (`TS.Hyp`): the keys by
 `largest`, the length of a list by its annotation (`longest`), `hKP` by `keyedKP_of`, the rooms by
 `keyed_rooms_num` from the planner (`hroom` = `Planned.hroom`, `KeyedCount`, `hcells`), `hlast` by
-`keyedLast_of`; left as premises: `hmax` (the platform), `hroom`, `hcount`, `hcells` (C10a). -/
+`keyedLast_of`; left as premises: `hmax` (the platform), `hroom`, `hcount`, `hcells`. -/
 theorem keyedPrem_of (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
     (hx : x = .unique l ∨ x = .index l) (hg : GoodP w A ⟨Φ, x⟩) {ps : List Place}
     {R : Place → ARec} (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hgs : ∀ ρ ∈ ps, GoodP w A ρ)
@@ -337,7 +337,7 @@ theorem keyedErrPost_of_good (hraise : KdRaiseAllR) {w : World} {A : Annotations
     KeyedErrPost ctx heap limit rr place lI more w ⟨Φ, x⟩ :=
   keyedErrPost_holds hraise E hxb hp hl K (keyedTyped_of E.H (keyed_hx hxb) hgπ)
 
-/-- **`KeyedPost` and `KeyedErrPost`** (C7c's premises of `astep_keyed_spec`) at a good
+/-- **`KeyedPost` and `KeyedErrPost`** (premises of `astep_keyed_spec`) at a good
 `unique`/`index` place, from the environment of `abstract_step` and the planner's premises
 (`hmax`, `hroom` = `Planned.hroom`, `hcells`, `hcount` = `KeyedCount` at each list): `keyedPost_holds`
 and `keyedErrPost_holds` with `keyedPrem_of` and `keyedTyped_of`. -/

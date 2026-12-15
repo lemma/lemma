@@ -5,7 +5,7 @@ public import Proofs.QuerySimStepList
 public import Proofs.QuerySimGiven
 public import Proofs.QuerySimBarrierDefs
 
-/-! The simulation of one world in another (RFC-violations §7), part 1: one rule of a place
+/-! The simulation of one world in another, part 1: one rule of a place
 (`step_sim`), and the cases of the world rules that follow from what the places they read may be
 in the target. The recursion over the derivations of the source is in `QuerySim.lean`; every case
 here takes the coverage of what it reads as a premise. -/

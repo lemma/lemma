@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustGraphClosedCommon
 
 /-! `needed_graph` of `engine/src/core/eval/query/graph.rs` refines
-`closedGraph a neededSel` of B4. From the closure `Pending` (`ClosedRep`), `contexts` gives a node per
+`closedGraph a neededSel`. From the closure `Pending` (`ClosedRep`), `contexts` gives a node per
 context and the chain of each edge (`contexts_spec`); the loop over the `given`s adds, for each with
 no fallback and no supplied value, the end node and the chain of the parts of its key below the root
 of its node (`own_parts`) from the node of its context to the end (`needed_loop_spec`). The builder
@@ -358,7 +358,7 @@ def NeededBuild (heap : eval.heap.Heap) (cl : eval.query.machine.Closed) (a : AC
     eval.query.graph.needed_graph_loop heap cl.givens ctx av 0#usize = ok raw ∧
     NeedInv a a.givens.length raw A E ∧ eval.query.graph.GraphBuilder.finish raw = ok g
 
-/-- **`needed_graph` refines `closedGraph a neededSel`** (C6a): from the closure `Pending` that
+/-- **`needed_graph` refines `closedGraph a neededSel`**: from the closure `Pending` that
 `ClosedRep` relates to `a`, with the chains of `a` well formed (`GraphOK`, a field of `ClosedSem`),
 the labels of its `given`s names, and room for its size, the graph returned is well formed and spells
 exactly the keys that `closedGraph a neededSel` spells, the graph of `closed_needed`. -/

@@ -2,7 +2,7 @@ module
 public import Proofs.QuerySim2
 public import Proofs.QueryElemReads
 
-/-! The simulation of one world in another (RFC-violations §7) for the rules of `ElemFrom` that take
+/-! The simulation of one world in another for the rules of `ElemFrom` that take
 an element by how the rule takes it (`picked`, `head`, `tail`, `found`, `fallback`), at every place.
 Each lemma takes as premises what the recursion of `sim_elemFrom` (`QuerySim.lean`) gives for the
 premises of the source rule at the related target places, and builds the target rule from them. The

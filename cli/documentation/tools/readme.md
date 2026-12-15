@@ -14,9 +14,6 @@ Embed Lemma directly in your language:
 - [Rust](rust.md)
 - [Elixir](elixir.md)
 - [JavaScript / TypeScript](javascript.md)
-- [Python](python.md) (coming soon)
-
-More SDKs are on the way. Precompiled binaries make each new one straightforward to add.
 
 ## Command line & servers
 
@@ -31,5 +28,11 @@ dependencies. Embedded applications provide the source documents to the engine.
 A prepared plan can evaluate multiple independent requests.
 
 The [Rust API](rust.md) exposes explanations on demand. The CLI renders
-explanations with `--explain`. The [VS Code extension](../installation.md)
-starts `lemma lsp` for editor support.
+explanations with `--explain`.
+
+## Editor support
+
+The [VS Code](https://github.com/lemma/lemma/tree/main/cli/packages/vscode) and
+[Zed](https://github.com/lemma/lemma/tree/main/cli/packages/zed)
+extensions launch the Lemma language server. For other editors, configure the
+language client to run `lemma lsp` over standard input and output.

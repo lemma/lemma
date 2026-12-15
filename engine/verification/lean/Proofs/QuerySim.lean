@@ -3,7 +3,7 @@ public import Proofs.QuerySim2
 public import Proofs.QuerySimP8Rows
 public import Proofs.QuerySimElem
 
-/-! The simulation of one world in another (RFC-violations §7): what a place of a source world may
+/-! The simulation of one world in another: what a place of a source world may
 be, read and hold is covered at every related place of a target world, when the two worlds agree on
 the keys that the source consults (`SimAgree`). One mutual structural recursion over the source
 derivations; the cases are in `QuerySim1.lean` and `QuerySim2.lean`. Then the corollaries for

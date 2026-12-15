@@ -6,11 +6,11 @@ public import Proofs.Query.RustWorldRuns
 
 /-! **The world of the run of `close`** and `canonical_of`.
 
-`CWorld` is the world between two calls of the machine: what C10b's `MWorld` is for the run of
+`CWorld` is the world between two calls of the machine: what `MWorld` is for the run of
 `must`, over a world that widens or accepts (`wid`): the world of the Rust stands for the world of
 the model over the places `ps` and the roots met `T` (a table of the run `G`), in a well formed heap,
 with no place waiting and none wanted. `CStep` is a step of it (`MStep` over `wid`).
-`canonical_of_specC` is C10b's `canonical_of_spec` over `wid` (same proof, the run of `query`
+`canonical_of_specC` is `canonical_of_spec` over `wid` (same proof, the run of `query`
 needs `wid = true`). -/
 
 @[expose] public section
@@ -27,13 +27,13 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Demand Lemma.Link.QueryTa
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {w : World} {A : Annotations}
   {wid : Bool} {G : List Key → Prop}
 
-/-- **The world in the run of `close`**: C10b's `MWorld` (one definition). -/
+/-- **The world in the run of `close`**: `MWorld` (one definition). -/
 abbrev CWorld (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (w : World) (wid : Bool)
     (G : List Key → Prop) (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
     (T : List Key) : Prop :=
   MWorld nodes ctx w wid G W heap ps T
 
-/-- **A step of the world in the run of `close`**: C10b's `MStep` (one definition). -/
+/-- **A step of the world in the run of `close`**: `MStep` (one definition). -/
 abbrev CStep (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (w : World) (wid : Bool)
     (G : List Key → Prop) (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
     (T : List Key) (W' : eval.query.world.World) (heap' : eval.heap.Heap) (ps' : List Place)
@@ -133,7 +133,7 @@ theorem ensRoom_of_canF {gE : Nat → Nat} {D : Finset Place} {W : eval.query.wo
   unfold canF wl at hroom
   omega
 
-/-- **`canonical_of`** of a place asked for: C10b's `canonical_of_spec` (one proof). -/
+/-- **`canonical_of`** of a place asked for: `canonical_of_spec` (one proof). -/
 theorem canonical_of_specC {gE : Nat → Nat} {Ask : List Key → Place → Prop}
     {D : Finset Place} {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     {T : List Key} {p : eval.outcome.Place} {π : Place} (hwe : WfExprs nodes)
@@ -147,7 +147,7 @@ theorem canonical_of_specC {gE : Nat → Nat} {Ask : List Key → Place → Prop
   canonical_of_spec hwe hens hM hp hA hroom
 
 /-- **The canonical place of a place that `ensure` finished is finished** (the conjunct of the post
-of `ensure` that `EnsureAt` lacks; named premise, requested of C9a). The Rust: `advance` sets
+of `ensure` that `EnsureAt` lacks; named premise). The Rust: `advance` sets
 `finished[id]` only after `compute` of the place, when `canon[id] = Some(id)`, or by `materialize`,
 when `finished[c]` for `canon[id] = Some(c)`; no write resets `finished` or changes a decided
 `canon`. The premises are those of `EnsureAt`. -/

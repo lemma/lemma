@@ -2,7 +2,7 @@ module
 public import Proofs.QueryDone
 public import Proofs.QueryStepFacts
 
-/-! The definitions of the simulation of one world in another (RFC-violations §7): what a place,
+/-! The definitions of the simulation of one world in another: what a place,
 a frame, an instance, a thunk, a value and an outcome of a source world may become in a target world,
 what it is for an outcome to be covered there, and what the two worlds must have in common.
 

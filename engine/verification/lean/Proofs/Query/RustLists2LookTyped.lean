@@ -429,7 +429,7 @@ theorem lookupRead_of_good {w : World} {A : Annotations} {LL : Limits} {ctx : ev
     hp.1 hp.2 E.hlimit E.hW E.hg (lookupTab_of E.H hgπ E.hg) (by have := hR.cells; omega) hroomQ
     hcount hcells (lookupMapPrem_of E hp hgπ hR)
 
-/-- **`LookupPost`** (C7c's premise of `astep_lookup_spec`) at a good `lookup` place
+/-- **`LookupPost`** (premise of `astep_lookup_spec`) at a good `lookup` place
 (`lookupRead_of_good`). -/
 theorem lookupPost_of_good {w : World} {A : Annotations} {LL : Limits} {ctx : eval.context.Ctx}
     {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable} {limit : Usize}
@@ -469,7 +469,7 @@ theorem lookupErrPost_of_read {w : World} {ctx : eval.context.Ctx} {heap : eval.
   exact errPost_one hσ (Or.inr ⟨lookup_notElement, fun l b h => by simp [Expr.bodyOp?] at h,
     hr.readIf⟩)
 
-/-- **`LookupErrPost`** (C7c's premise of `astep_lookup_spec`) at a good `lookup` place. -/
+/-- **`LookupErrPost`** (premise of `astep_lookup_spec`) at a good `lookup` place. -/
 theorem lookupErrPost_of_good {w : World} {A : Annotations} {LL : Limits} {ctx : eval.context.Ctx}
     {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable} {limit : Usize}
     {rr : eval.query.astep.ReadReps} {gv : List Place} {R : Place → ARec}
@@ -486,7 +486,7 @@ theorem lookupErrPost_of_good {w : World} {A : Annotations} {LL : Limits} {ctx :
   lookupErrPost_of_read (spec_mono (lookupRead_of_good E hp hgπ hroomQ hcount hcells hR)
     fun _ h => ⟨h.1, h.2.1⟩)
 
-/-- **`LookupPost` and `LookupErrPost`** (C7c's premises of `astep_lookup_spec`, both at once) at
+/-- **`LookupPost` and `LookupErrPost`** (premises of `astep_lookup_spec`, both at once) at
 a good `lookup` place, from the environment of `abstract_step`, the planner's premises (`hroomQ` =
 `Planned.hroom`, `hcount` = `LookupCount`, `hcells`) and the rooms of the search (`LookupRoom`). -/
 theorem lookupPosts_of_good {w : World} {A : Annotations} {LL : Limits} {ctx : eval.context.Ctx}

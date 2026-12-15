@@ -12,7 +12,7 @@ is the representative of its class and reached.**
 - `canon_last`: the end of canonicalizing has its last root fixed by the choice (`ch`): either
   nothing was met, or the last root met is the representative of its class (`ClassChoice.one`), and
   nothing after it is a root. So `ch j.path = j.path` (`row0_fixed`), for any `ClassChoice`.
-- `ReachL`: the check of the reached roots (`Reach`, G4) in the frame form; the world keeps it
+- `ReachL`: the check of the reached roots (`Reach`) in the frame form; the world keeps it
   (`worldCheck_reachL`), the swap of a root for any root of its class keeps it (`reachL_swap`: the
   root is on the path, so reached, so is the other root, whose instance `AInstanceAt` reaches), so the
   run keeps it (`keeps_reachL`) and every place of the table of `query` is in a frame of it
@@ -190,7 +190,7 @@ end OfR
 
 /-! ## The reached roots in the frame form -/
 
-/-- **The check of the reached roots** (`Reach`, G4), on the binders the check of the regions. -/
+/-- **The check of the reached roots** (`Reach`), on the binders the check of the regions. -/
 def ReachL (w : World) : Check where
   inst i := (Reach w).inst i
   bind Φ _ t _ := (Reach w).bind Φ.instance t

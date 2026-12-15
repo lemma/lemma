@@ -1,8 +1,8 @@
 module
 public import Proofs.QuerySimStepList1
 
-/-! Helpers of `find`, `unique` and `index`, followed from a source world into a target world (P4
-of the simulation, RFC-violations §7): the cases of `Finds` and the target `Finds` that follows
+/-! Helpers of `find`, `unique` and `index`, followed from a source world into a target world:
+the cases of `Finds` and the target `Finds` that follows
 them; the elements of `Keys`, their reads and the instances of their rows; the target `KeysW` of
 related elements; and `keyedOut` under related values. -/
 

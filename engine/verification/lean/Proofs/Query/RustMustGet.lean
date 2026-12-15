@@ -7,7 +7,7 @@ public import Proofs.QueryMustSet
 `Musts::get`** (`machine.rs`).
 
 The world of the run of `must` (`MWorld .. false`) is a world of the model (`WorldRep`, accepting;
-`MWorld .. true` is the widening world of the run of `query`, C10a) under a
+`MWorld .. true` is the widening world of the run of `query`) under a
 table of the run `G`, of the context `ctx` and its request, in a well formed heap, with no place
 waiting and none wanted: `must` calls `World::ensure` (through `canonical_of` and `World::record`)
 only between its own steps, and `ensure` leaves the world so (`EnsureAt`). A step of the world

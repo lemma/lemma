@@ -34,7 +34,6 @@ uses i: inner
 "#;
     match load_and_evaluate(code, "outer") {
         Err(joined) => {
-            eprintln!("LOAD ERROR: {joined}");
             assert!(
                 joined.contains("Circular dependency"),
                 "expected circular dependency, got: {joined}"
@@ -69,7 +68,6 @@ rule first_r: (lines -> first).r
 "#;
     match load_and_evaluate(code, "order") {
         Err(joined) => {
-            eprintln!("LOAD ERROR: {joined}");
             assert!(
                 joined.contains("Circular dependency"),
                 "expected circular dependency, got: {joined}"
@@ -129,7 +127,6 @@ data lines: line list
 "#;
     match load_and_evaluate(code, "order") {
         Err(joined) => {
-            eprintln!("LOAD ERROR: {joined}");
             assert!(
                 joined.contains("Circular dependency"),
                 "expected circular dependency, got: {joined}"

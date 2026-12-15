@@ -6,7 +6,7 @@ public import Proofs.Query.RustCloseRecord
 `project_set` that touch the world.
 
 One step of the run of `must` reads a place (`get`: `canonical_of`, bound `canF`), reads the
-record of a place (`World::record`, bound `recF g (canF ..) + canF ..`, C10a's `record_specC`), or
+record of a place (`World::record`, bound `recF g (canF ..) + canF ..`, `record_specC`), or
 makes the frame of a member place and then reads it (`member_place`: two cells at most, then
 `canonical_of`). `mF` bounds each of them (`canF_le_mF`, `canF2_le_mF`, `rec_le_mF`), so a run of
 `n` steps from a world `W0` stays below `(mF ..)^[n]` of the measure of `W0` (`get_runF`; the specs

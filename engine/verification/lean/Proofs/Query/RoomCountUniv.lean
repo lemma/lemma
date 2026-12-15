@@ -2,9 +2,9 @@ module
 public import Proofs.QueryDemand
 public import Proofs.Query.RoomCountBase
 
-/-! The run kinds, and B3a's demand sets of a run with their
+/-! The run kinds, and demand sets of a run with their
 finiteness (`Proofs/QueryDemandDefs.lean`):
-- `Asked`: the places whose records B3a's demand asks for, `DemRaw` for `query` and `MustDem` for
+- `Asked`: the places whose records demand asks for, `DemRaw` for `query` and `MustDem` for
   `must`;
 - `Computed`: their canonical places;
 - `Met`: the roots that canonicalizing a place asked for meets (`MetBy`, `MetByMust`);

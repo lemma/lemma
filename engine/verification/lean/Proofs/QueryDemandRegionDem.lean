@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandRegionRen
 
-/-! The regions along the demand (G5 and the `IsRoot` premise of `Canon.swap`): from a
+/-! The regions along the demand (the `IsRoot` premise of `Canon.swap`): from a
 good place in a frame that satisfies `Region`, every place that `query` asks for is in such a frame
 (`region_demRaw`), and so is every place that `must` asks for (`region_mustDem`); canonicalizing such
 a place never meets a root that is not a root, at no site, or that the place is not below
@@ -208,7 +208,7 @@ theorem region_demRaw (E : Env w A L) (hch : ClassChoice w ch) {π₀ σ : Place
     (h : DemRaw w ch π₀ σ) : HoldF (Region w) σ.frame :=
   hold_demRaw E hch (demCheck_region E hch hreps) hg (fun _ _ => metBy_of) hF h
 
-/-- **G5 and the `IsRoot` premise for `query`: every place that `query` asks for from a good place
+/-- **the `IsRoot` premise for `query`: every place that `query` asks for from a good place
 in a frame that satisfies the check has a canonical place**, so `canonicalize` neither meets a root
 at no site nor a root that the place is not below. -/
 theorem canon_demRaw (E : Env w A L) (hch : ClassChoice w ch) {π₀ σ : Place}

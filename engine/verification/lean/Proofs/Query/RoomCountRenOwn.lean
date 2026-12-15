@@ -4,7 +4,7 @@ public import Proofs.Query.RoomCountRenKb
 public import Proofs.Query.RoomCountCntLen
 public import Proofs.Room.GivenRelObjs
 
-/-! **The region G14 of the own region of a root, on the
+/-! **The region bound of the own region of a root, on the
 paths of its instances**, and from it `GivenRelCount`.
 
 1. `occAl`: the planner's region occurrences (`occWF .. true`) with the evidence of the operand of
@@ -685,7 +685,7 @@ theorem ownPathsK_card (E : Env w A L) (hz : ∀ k, w.ctx.req k ≠ none → Seg
       exact card_appPaths g _ x _ (occAlD_F _ _ _ _ x hx) (ih p)
     exact (Finset.card_le_card hsub).trans ((Finset.card_union_le _ _).trans (Nat.add_le_add h0 h1))
 
-/-- **Region G14 of the own region, on paths**: the paths of the instances of `g` on the way to
+/-- **Path lengths within a region**: the paths of the instances of `g` on the way to
 the places `s` whose innermost root is `R` (a root of the definition `dd`) are at most
 `ownFrames dd g`. -/
 theorem ownPaths_card (E : Env w A L) (hz : ∀ k, w.ctx.req k ≠ none → Segment.position 0 ∉ k)

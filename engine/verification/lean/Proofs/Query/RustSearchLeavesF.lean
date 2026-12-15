@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchOk
 
 /-! The done leaves of the tree of `search` with fixed entries, for
-`elementwise` (C7b: `fixed = [ρ ↦ val v]`), `end` and `map` (no fixed entries), and any rule of a
+`elementwise` (`fixed = [ρ ↦ val v]`), `end` and `map` (no fixed entries), and any rule of a
 place, `Searched` or not.
 
 The tree is `SKF c R ps m π F = kindOf c R ps m (stepRes c π) F`: the memo of a node is `F` followed

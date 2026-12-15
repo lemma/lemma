@@ -91,8 +91,8 @@ are of `G`, at the member `l` of the definition `d` of the program, with room `F
 world, when `G` takes in every root that the global walk of the member meets (`GlobalRootAt`): an
 `Ok` is a `Globals` that stands for exactly the global reads of the member (`GlobalRead`), and an
 `Err` names a place that the global walk demands (`GlobalDem`), not finished. The keys of the
-edges of an `Ok` are `EdgesWf` (of the walk, no empty path; C10a's facts (a), (b)) and go to first roots under the
-roots met after the call (`EdgesFirstMet`, C10a's `EdgesFirst`). The roots met grow
+edges of an `Ok` are `EdgesWf` (of the walk, no empty path; the path invariants) and go to first roots under the
+roots met after the call (`EdgesFirstMet`, `EdgesFirst`). The roots met grow
 within `G` (`GrowPost`): `canonical_child` calls `class_root` (the
 finding on `GlobalReadsOfSpec`). -/
 def GlobalReadsOfSpec (nodes : List ir.program.Node) (w : World) (wid : Bool) (F : Nat → Nat)

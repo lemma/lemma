@@ -26,7 +26,7 @@ the per-rule theorems.
   of `compute` gives.
 - `AStepPost`: the heap extends and stays well formed, the depths stay represented, then the error
   or the result. On `Ok`, `more` is unchanged.
-- `QWorld`: the world of a query (the widening or the accepting world of a setup). In it G11
+- `QWorld`: the world of a query (the widening or the accepting world of a setup). In this world, witness sufficiency
   (`Sufficient`, `PartSufficient`) holds at every searched place and `RowsFixed` holds. -/
 
 @[expose] public section
@@ -141,14 +141,14 @@ theorem qWorld_accepting {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c 
     QWorld (c.accepting A L) A :=
   ⟨c, L, hS, Or.inr rfl⟩
 
-/-- G11 at a searched place of the world of a query. -/
+/-- Witness sufficiency at a searched place of the world of a query. -/
 theorem qWorld_sufficient {w : World} {A : Annotations} (hW : QWorld w A) (R : Place → ARec)
     {π : Place} (hk : Searched π.expr) : Sufficient w R π := by
   obtain ⟨c, L, hS, rfl | rfl⟩ := hW
   · exact sufficient_widening hS R hk
   · exact sufficient_accepting (fun _ => rfl) R hk
 
-/-- G11 in its prefix form at a searched place of the world of a query. -/
+/-- Witness sufficiency in its prefix form at a searched place of the world of a query. -/
 theorem qWorld_partSufficient {w : World} {A : Annotations} (hW : QWorld w A) (R : Place → ARec)
     (ps : List Place) {π : Place} (hk : Searched π.expr) : PartSufficient w R ps π := by
   obtain ⟨c, L, hS, rfl | rfl⟩ := hW

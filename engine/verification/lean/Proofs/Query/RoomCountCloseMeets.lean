@@ -12,7 +12,7 @@ entry of its region (`entR`, at most `entMax` for a root met).
 
 - `pcount_le_meets`: the places met are at most `meets`, when the places met lie in a set of at most
   `Dc` places and the entries of the nodes of each root `R` lie in a set `Ent R` of at most `entMax`
-  places (the region G14 of the entries of a region), and node 0 alone has the empty root
+  places, and node 0 alone has the empty root
   (`NodeBases`).
 - `work_le_meets`: a work list without duplicates (loop invariant `WorkNodup`) has at most
   `pcount` pairs, so at most `meets`.

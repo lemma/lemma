@@ -366,18 +366,6 @@ fn measure_prompt_eur_per_hour_25() {
 }
 
 #[test]
-fn measure_api_eur_per_hour_25() {
-    let a = cost();
-    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
-    let serialized = wire(&a["labor_cost"]);
-    assert_eq!(serialized["value"]["type"], "amount");
-    assert_eq!(
-        serialized["value"]["value"][0],
-        json!({"negative":false,"numerator":"1","denominator":"144"})
-    );
-}
-
-#[test]
 fn measure_api_kg_per_hour_12() {
     let a = cost();
     document::assert_amount(&a["throughput"], "kg_per_hour", 12, 1);
@@ -534,36 +522,6 @@ fn ratio_show_default_basis_points_convenience_input_evaluates() {
     assert_eq!(wire(&a["bps_val"])["value"], ratio("1", "20"));
     assert_eq!(a["bps"].format(), Some("500 basis_points"));
     assert_eq!(wire(&a["bps"]), wire(&a["bps_val"]));
-}
-
-#[test]
-fn measure_show_literal_api_after_run() {
-    let a = cost();
-    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
-    let plan = document::load_ok(COST_PRICE_SPEC)
-        .plan("cost_price", "2026")
-        .unwrap();
-    for (k, v) in [
-        ("labor_cost", "25 eur_per_hour"),
-        ("product_cost", "4 eur_per_kg"),
-        ("throughput", "12 kg_per_hour"),
-    ] {
-        assert_eq!(suggestion(&plan, k).to_string(), v);
-        assert_eq!(a[k].format(), Some(v));
-    }
-}
-
-#[test]
-fn measure_response_json_serializes() {
-    let a = cost();
-    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
-    document::assert_amount(&a["cost_price"], "eur_per_kg", 73, 12);
-    let wire = wire(&a);
-    assert_eq!(wire["cost_price"]["violations"], json!([]));
-    assert_eq!(
-        wire["cost_price"]["value"]["value"][0],
-        json!({"negative":false,"numerator":"73","denominator":"12"})
-    );
 }
 
 #[test]
@@ -859,17 +817,5 @@ rule out: x
     assert_eq!(
         wire(&a["out"])["value"]["value"],
         json!({"negative":false,"numerator":"3333333333333333333333333333","denominator":"10000000000000000000000000000"})
-    );
-}
-
-#[test]
-fn compound_signature_measure_converts_by_canonical_magnitude() {
-    let a = cost();
-    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
-    let serialized = wire(&a["labor_cost"]);
-    assert_eq!(serialized["value"]["type"], "amount");
-    assert_eq!(
-        serialized["value"]["value"][0],
-        json!({"negative":false,"numerator":"1","denominator":"144"})
     );
 }

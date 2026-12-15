@@ -72,7 +72,7 @@ Sorted by line coverage ascending (weakest first). Only files under `src/` for t
 
 ## Related docs
 
-- [CLI integration test catalog](../../../tests/README.md)
+- [CLI integration tests](../../../tests/integrations/)
 - [Engine test coverage](engine.md)
 - [CLI benchmarks](../benchmarks/cli.md)
 <!-- coverage-input-digest: 5364a1966d6006db -->

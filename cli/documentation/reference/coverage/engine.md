@@ -131,7 +131,7 @@ Sorted by line coverage ascending (weakest first). Only files under `src/` for t
 
 ## Related docs
 
-- [Binding integration tests](../../../../engine/packages/bindings/tests/README.md)
+- [Binding integration tests](../../../../engine/packages/bindings/tests/)
 - [CLI test coverage](cli.md)
 - [Engine benchmarks](../benchmarks/engine.md)
 <!-- coverage-input-digest: 43a07d1469db469a -->

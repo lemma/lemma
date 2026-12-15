@@ -245,9 +245,9 @@ end
 
 /-! ## The violations a reading interns
 
-A range, a list and an amount are strict (`strict`, outcomes.rs:118-135): when an operand is no
+A range, a list and an amount are strict (`strict`, outcomes.rs): when an operand is no
 value, the Rust interns one violation cell of the sources of its operands (`combined`,
-outcomes.rs:70-75, `Draft::Violation`), which is the outcome of the node (`Outcome.combined`). An
+outcomes.rs, `Draft::Violation`), which is the outcome of the node (`Outcome.combined`). An
 amount whose operands are all values may instead raise (`supplied_out`, `raise`), and then the
 violation is that of the raise. So the violation object of such a node is the `.srcs` of its own
 outcome, when that is a violation (one per violated item and one for the list). The

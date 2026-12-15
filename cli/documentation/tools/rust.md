@@ -67,8 +67,6 @@ lemma = { package = "lemma-engine", version = "0.12", default-features = false, 
 
 Load the artifact with `lemma::runtime::ExecutionPlan::from_bytes`. The loader
 checks the bytes against the receiving application's limits before execution.
-The [compiler](../../../engine/examples/compile_tax.rs) and
-[runtime](../../../engine/examples/run_tax.rs) examples use the same artifact.
 
 For direct program construction and evaluation with zero external dependencies,
-select only `core` and import `lemma::core`. See the [Core example](../../../engine/examples/core_tax.rs).
+select only `core` and import `lemma::core`.

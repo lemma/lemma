@@ -3,14 +3,14 @@ public import Proofs.Machine.BytesStep
 public import Proofs.Apply.Rule
 public import Proofs.Steps.GivenAmountDefs
 
-/-! The sizes of units that `sizes_of` (units.rs:54) pushes, at its two
+/-! The sizes of units that `sizes_of` (units.rs) pushes, at its two
 calls, fit in bytes with no premise beyond the context of the call. The loop pushes a size only while
 the values are as many as the exponents (`count`), so it pushes at most `count`; at both calls
 `count` is the number of factors, below `nameLimit`:
 
-- `unit_out` (steps.rs:205, the rule of a unit): the factors of an expression of the program
+- `unit_out` (steps.rs, the rule of a unit): the factors of an expression of the program
   (`Expr.Counted` of a representable context, `counted_expr`);
-- `supplied_out` (given.rs:706, a supplied amount): the factors of a value of the request (its cost,
+- `supplied_out` (given.rs, a supplied amount): the factors of a value of the request (its cost,
   the premise `hcost` of `AmOk`, `gs_amount_len`). -/
 
 @[expose] public section
@@ -59,7 +59,7 @@ theorem sizesOf_call_fits {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       exact keyed_vec_fits (by omega) (by simp [rationalBytes, cellBytes])
     · exact ⟨by simp [alloc.vec.Vec.new], rfl⟩
 
-/-- **`sizes_of` of `unit_out`** (the rule of a unit, steps.rs:205): the exponents are those of the
+/-- **`sizes_of` of `unit_out`** (the rule of a unit, steps.rs): the exponents are those of the
 factors `fl` of a unit of the program, so the sizes fit at every call, on any heap. -/
 theorem unitOut_sizes_fits {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {L : Limits} {memo : eval.outcome.Memo} {es : List Entry}
@@ -78,7 +78,7 @@ theorem unitOut_sizes_fits {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
   have hsl : exps.length = exps.val.length := rfl
   omega
 
-/-- **`sizes_of` of `supplied_out`** (a supplied amount, given.rs:706): the exponents are those of
+/-- **`sizes_of` of `supplied_out`** (a supplied amount, given.rs): the exponents are those of
 the factors of the amount that the request supplies (`AmOk`, the context of `reads_amount`), so the
 sizes fit at every call, on any heap. -/
 theorem suppliedOut_sizes_fits (A : AmIn) (hOk : AmOk A) {heap1 : eval.heap.Heap}

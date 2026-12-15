@@ -8,7 +8,7 @@ public import Proofs.QueryRenameRead
 step, the places `ur` that reading the units a supplied value names reads, and the records `R` of the
 places it recalls; and its reads.
 
-- `aCompute`: `compute` field by field. The rep is `aComputeRep` (B6a). The elements are those that
+- `aCompute`: `compute` field by field. The rep is `aComputeRep`. The elements are those that
   `supplied_rules`, `given_rows`, `body_rules` (`map`) and the lists of the rep give directly, and
   the elements and families of the records of the places `fallback_elements`, `pass_elements`,
   `member_elements`, `picked_elements`, `end_elements` and `found_elements` add (`srcs`). The reads

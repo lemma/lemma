@@ -1,8 +1,7 @@
 module
 public import Proofs.QuerySimGiven2
 
-/-! A supplied value read in the target as in the source (P5 of the simulation, RFC-violations
-§7). When the target request supplies the same value and none of its paths is pending in the
+/-! A supplied value read in the target as in the source. When the target request supplies the same value and none of its paths is pending in the
 target, every path is made, or not, in both requests alike, the instances at the made paths are the
 same, and reading the value in the target reads the same places, with a memo of the target that
 keeps every instance and list of the source (`tgtMemo`), and gives a related outcome. -/

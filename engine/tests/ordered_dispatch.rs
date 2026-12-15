@@ -475,7 +475,7 @@ fn a_vetoed_scrutinee_narrates_a_condition_from_the_pre_image() {
     assert_eq!(graph.body(), "code is \"DE\"");
 }
 
-/// Issue #92: a residual that is a bare boolean data leaf stays a Piecewise inside
+/// A residual that is a bare boolean data leaf stays a Piecewise inside
 /// each key region. Every arm body is the literal `true`, so the three arms share
 /// one body id.
 const ISSUE_NEGATED: &str = r#"

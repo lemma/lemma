@@ -1,7 +1,7 @@
 module
 public import Proofs.QuerySim1
 
-/-! The simulation of one world in another (RFC-violations §7), part 2: the world rules that read a
+/-! The simulation of one world in another, part 2: the world rules that read a
 value through a value they read (`AStep.head`, `tail`, `found`, `keys`), from what the list may be
 in the target. -/
 

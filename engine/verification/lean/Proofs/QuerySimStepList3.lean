@@ -1,7 +1,7 @@
 module
 public import Proofs.QuerySimStepList2
 
-/-! Shared steps of P4 of the simulation (RFC-violations §7): a list operator whose list has no
+/-! Shared list simulation steps: a list operator whose list has no
 value; a list that may have a `present` source in the target, whose operator then may have one, and
 reads its body at the unknown element and its picks at elements of the list; a forced element of a
 related list; and the reads and outcomes of the elements of related lists. -/

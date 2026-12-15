@@ -2,8 +2,7 @@ module
 public import Proofs.QuerySimGiven1
 public import Proofs.QueryDepthW
 
-/-! The places that a supplied value reads, followed into the target world (P5 of the simulation,
-RFC-violations §7): an instance at a path is one that the target world may reach at the same key
+/-! The places that a supplied value reads, followed into the target world: an instance at a path is one that the target world may reach at the same key
 (`InstanceAt.sim`), and every place that reading the value reads relates to a place that reading a
 unit it names may read in the target (`UnitReads`). The outcomes that a supplied value may be: a
 violation, a rigid value, a list of rigid values, or the rows. -/

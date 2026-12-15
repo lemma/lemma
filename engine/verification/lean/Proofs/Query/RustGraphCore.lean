@@ -5,7 +5,7 @@ public import Proofs.KeyGraphChain
 
 /-! The stable core of `engine/src/core/eval/query/graph.rs`: the parts
 of a key graph (`seg_spells`, `of_segment`), `KeyGraph::size`, `KeyGraph::chain` (the Lean
-`KeyGraph.chain`) and `KeyGraph::spells`, which decides `KeyGraph.Spells` (G8, `spells_spec`), and
+`KeyGraph.chain`) and `KeyGraph::spells`, which decides `KeyGraph.Spells` (`spells_spec`), and
 every operation of `GraphBuilder` but `finish` (`Proofs/Query/RustGraphFinish.lean`): each returns
 `ok` and keeps `BuilderRep`, with what the builder has been given growing by the edge (a run of one
 part), the chain (the run of the parts of its key) or the end that it adds. So the graph of a

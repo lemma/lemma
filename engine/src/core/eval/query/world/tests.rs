@@ -1198,12 +1198,6 @@ fn global_reads_grow_polynomially_in_the_rows_limit() {
         let mut w = World::new(ctx, Kind::Accepting, n, DEEP);
         let g = w.global_reads(&mut heap, 1, 2);
         let places = w.table.len();
-        eprintln!(
-            "N={n} global places={} edges={} world places={places} cells={}",
-            g.places.len(),
-            g.edges.len(),
-            heap.cells.len()
-        );
         // what they stand for is what the brute walk reaches, while that is small
         if n <= 5 {
             concrete_globals(&mut w, &mut heap, 1, 2);

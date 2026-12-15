@@ -11,7 +11,7 @@ public import Proofs.StepRefinesAll
 public import Proofs.Steps.GrowGivenFinal
 
 /-! **The whole `abstract_step`** (`astep.rs`), by cases on the node, from the
-rules of C7a, C7b and C8. `is_element` (C9b's `is_element_spec`) splits the elements off; at any
+search, list and keyed rules. `is_element` (`is_element_spec`) splits the elements off; at any
 other place the node picks the rule.
 
 The facts the world has for every rule are `AStepEnv` (with `QWorld`, which gives `Sufficient`,
@@ -58,7 +58,7 @@ structure AStepEnv (w : World) (A : Annotations) (LL : Limits) (ctx : eval.conte
   hg : ∀ ρ ∈ ps, GoodP w A ρ
   hsz : ∀ ρ ∈ ps, (R ρ).rep.size + 2 ≤ Usize.max
 
-/-- The premises of `search_rule` (C7a) beyond `AStepEnv`: the costs, the objects `Ob` of the
+/-- The premises of `search_rule` beyond `AStepEnv`: the costs, the objects `Ob` of the
 loop (they hold the objects of a `given` at every node, and `Cost` has no
 `suppliedCost`) and the rooms. -/
 structure SearchRest (w : World) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
@@ -82,7 +82,7 @@ structure SearchRest (w : World) (ctx : eval.context.Ctx) (heap : eval.heap.Heap
   hLim : Lim + 2 ^ 45 ≤ Usize.max
   hmore : more.val.length + (searchEnv ctx heap w R ps π Cr Cost Ob).T ≤ Usize.max
 
-/-- The premises of `project_rule` (C7a) beyond `AStepEnv`. -/
+/-- The premises of `project_rule` beyond `AStepEnv`. -/
 structure ProjectRest (w : World) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (rr : eval.query.astep.ReadReps) (ps : List Place) (R : Place → ARec) (Φ : Ir.Frame)
     (e : Expr) (lab : Nat) (ds : Finset Nat) (ty : Ty) (more : alloc.vec.Vec eval.outcome.Place)
@@ -109,7 +109,7 @@ structure ProjectRest (w : World) (ctx : eval.context.Ctx) (heap : eval.heap.Hea
       (R ⟨Φ, e⟩).rep.parts.insts.length) + ps.length + 4 ≤ Usize.max
   hroomm : ⟨Φ, e⟩ ∈ ps → more.val.length + (R ⟨Φ, e⟩).rep.parts.insts.length ≤ Usize.max
 
-/-- The premises of `strict_fold_rule` (C7a) beyond `AStepEnv`: the operands, the costs and the
+/-- The premises of `strict_fold_rule` beyond `AStepEnv`: the operands, the costs and the
 rooms. -/
 structure FoldRest (w : World) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (rr : eval.query.astep.ReadReps) (ps : List Place) (R : Place → ARec) (π : Place)
@@ -128,13 +128,13 @@ structure FoldRest (w : World) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
   hLim : Lim + 2 ^ 45 ≤ Usize.max
   hroom : πs.dedup.length + 2 ≤ Usize.max
 
-/-- The rooms of `andOr_junction_spec` (C7b). -/
+/-- The rooms of `andOr_junction_spec`. -/
 structure JunctionRest (heap : eval.heap.Heap) (Φ : Ir.Frame) (es : List Expr) : Prop where
   hroomE : es.length + 2 ≤ Usize.max
   hroomH : heap.cells.val.length + (andOrPlaces Φ es).length + 3 ≤ Usize.max
   hroomR : (andOrPlaces Φ es).length + 3 ≤ Usize.max
 
-/-- The premises of `body_operator_spec` (C7b) beyond `AStepEnv`, for the list node `lI`. -/
+/-- The premises of `body_operator_spec` beyond `AStepEnv`, for the list node `lI`. -/
 structure BodyRest (w : World) (A : Annotations) (LL : Limits) (ctx : eval.context.Ctx)
     (heap : eval.heap.Heap) (limit : Usize) (rr : eval.query.astep.ReadReps)
     (ps : List Place) (R : Place → ARec) (place : eval.outcome.Place) (lI : Usize)
@@ -154,7 +154,7 @@ structure BodyRest (w : World) (A : Annotations) (LL : Limits) (ctx : eval.conte
     4 * ts.length + 3 ≤ Hb
   hSz : Sz + 2 ≤ Usize.max
 
-/-- The premises of `end_spec` (C7b) beyond `AStepEnv`: the search in the mode `Pass` as
+/-- The premises of `end_spec` beyond `AStepEnv`: the search in the mode `Pass` as
 `LoopHyp` over the heap, the places and the sets given, with no objects (`Ob`), and the rooms. -/
 structure EndRest (w : World) (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (limit : Usize)
     (rr : eval.query.astep.ReadReps) (ps : List Place) (R : Place → ARec)

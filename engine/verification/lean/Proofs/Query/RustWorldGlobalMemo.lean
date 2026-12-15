@@ -105,12 +105,12 @@ the first root `F'` of the class of the root `F ++ rel`. -/
 def EdgesOk (w : World) (E : List (Key × Key × Key)) : Prop :=
   ∀ F rel F', (F, rel, F') ∈ E → (F = [] ∨ ∃ dd, IsRoot w F dd) ∧ ∃ dd, OneClass w (F ++ rel) F' dd
 
-/-- **The edges of a `Globals`** that the closure of the machine reads (C10a): of the walk
+/-- **The edges of a `Globals`** that the closure of the machine reads: of the walk
 (`EdgesOk`), and none with an empty path. -/
 def EdgesWf (w : World) (E : List (Key × Key × Key)) : Prop :=
   EdgesOk w E ∧ ∀ e ∈ E, e.2.1 ≠ []
 
-/-- **The edges of a `Globals` go to first roots** under the roots met `T` (C10a's `EdgesFirst`,
+/-- **The edges of a `Globals` go to first roots** under the roots met `T` (`EdgesFirst`,
 the premise of `global_done`): the root `F'` each edge goes to is the first root of `T` with its
 key (`canonical_child` takes `class_root` of the child's innermost root), and the path of an edge
 has a root after its start only at its end (`rel = segs[pb..cb]` between the innermost roots of the
@@ -139,7 +139,7 @@ theorem rootsFirst_prefix {w : World} {T T' : List Key} (hp : T <+: T') {K : Key
   obtain ⟨U, rfl⟩ := hp
   exact find_append (h n hn)
 
-/-- **The places of a `Globals`** that the closure of the machine reads (C10a): every id of `P` is
+/-- **The places of a `Globals`** that the closure of the machine reads: every id of `P` is
 a place of the table `ps` whose roots are the first of the roots met `T` with their keys (so it is
 its own canonical place, `placesWf_canon`, and its innermost root is fixed, `placesWf_fixed`), and
 the edges `E` spell its innermost root (the empty key when it has none). -/

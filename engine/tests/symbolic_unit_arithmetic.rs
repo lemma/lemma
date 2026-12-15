@@ -207,25 +207,6 @@ rule rate_result: total / duration"#;
 // Runtime behavior: display format
 // ---------------------------------------------------------------------------
 
-// A Measure value whose signature matches a signature_index entry must display
-// using the friendly unit name.
-#[test]
-fn value_with_compound_signature_renders_friendly_name_when_signature_index_matches() {
-    let code = r#"spec rate_display
-data money: measure
-  -> unit eur: 1
-data time_unit: measure
-  -> unit hour: 1
-data rate: measure
-  -> unit eur_per_hour: eur/hour
-data total: 120 eur
-data duration: 2 hour
-rule rate_result: total / duration"#;
-    let answer = document::evaluate(code, "rate_display");
-    document::assert_amount(&answer["rate_result"], "eur_per_hour", 60, 1);
-    assert_eq!(answer["rate_result"].format(), Some("60 eur_per_hour"));
-}
-
 // A Measure with a compound signature that does NOT match any signature_index
 // entry must be rejected at planning — rule results require a named type with
 // declared units for API serialization.

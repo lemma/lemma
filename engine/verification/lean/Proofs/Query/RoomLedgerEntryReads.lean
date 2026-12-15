@@ -140,7 +140,7 @@ theorem entry_readsCover (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
       (.inr ⟨hn, hlast⟩) hk hne, entry_regional_prefix hS hT he hR ha hd frame hs own
         hpre hRf hb hn hk hne⟩)
 
-/-- Exact incremental charge of both passes over the legacy objects. Distinct lookup
+/-- Exact incremental charge of both passes over the already counted objects. Distinct lookup
 tables share one endpoint bound and one regional budget. -/
 theorem finished_passes_room (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (hP : SlotBound c.prog A L.rows Λ.U)

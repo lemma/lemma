@@ -3,7 +3,7 @@ public import Proofs.Query.RoomCountCntRest
 public import Proofs.Room.O1Frames
 public import Proofs.Query.RoomCountSupRecs
 
-/-! **The weighted G14**. The weights of a finite set
+/-! **The weighted node bound**. The weights of a finite set
 of canonical places of the table of `query` sum to at most the sum over the planner's occurrences
 (`Room.occs`) of any weight `Wt` per occurrence, when the weights of the places that lift into each
 node of the bound sum to at most `Wt` of the occurrence of that node (`canon_weight_widening`).
@@ -12,13 +12,13 @@ node of the bound sum to at most `Wt` of the occurrence of that node (`canon_wei
   regions) are one list: the same expression, frames and evidence at each index;
 - `rootPlaces_sum_le`: the weights of the places of the bound sum, node by node, to at most the
   weights of the occurrences;
-- `lift_widening`: what G14 proves of a finite set of canonical places (`liftP` injective, the
+- `lift_widening`: what the node bound proves of a finite set of canonical places (`liftP` injective, the
   instances and the nodes within their frames, the lifted places among the places the bound counts),
   for the premises of the node weights;
 - `canon_weight_widening`: the weighted count (a fiber sum, so it needs no injectivity);
 - `rest_widening`: `KMat ∪ KRead ≤ Cm * (rrSum + matSum)` from the far places per canonical place
   and the node weights;
-- `places_fit_widening`: `places ≤ Pid` for `query` from the same two premises, with `canon` (G14)
+- `places_fit_widening`: `places ≤ Pid` for `query` from the same two premises, with `canon` (the node bound)
   and `sup` proven. -/
 
 @[expose] public section
@@ -162,12 +162,12 @@ theorem sum_le_occs (P : Program) (A : Annotations) (N : Nat) (M : Memo)
   rw [hsplit, hfib]
   exact hlist.trans (rootPlaces_sum_le P A N M I g Wt hnode)
 
-/-! ## `query`: the facts of G14 for the node weights, and the counts -/
+/-! ## `query`: the facts of the node bound for the node weights, and the counts -/
 
 variable {A : Annotations} {L : Limits} {c : Ctx} {es : List Entry} {e : Entry}
   {rec : Place → ARec → Prop}
 
-/-- **What G14 proves of a finite set of canonical places of the table of `query`**: `liftP` is
+/-- **What the node bound proves of a finite set of canonical places of the table of `query`**: `liftP` is
 injective on it, its instances (`instS`) are at most `framesOf` per definition, every node of the
 bound over them (`gMemo`) has at most its frames, and every lifted place is a place the bound
 counts. The facts a proof of the node weights (`hnode` of `rest_widening`) starts from. -/
@@ -229,7 +229,7 @@ structure NodeWeights (c : Ctx) (A : Annotations) (L : Limits) (ch : Key → Key
         ∑ π ∈ s.filter (fun π => liftP π = ⟨Φ, x.1.1⟩), r π).sum ≤
         Cm * (x.2.rr c.prog A L.rows + x.2.mat c.prog A L.rows)
 
-/-- **The weighted G14 for `query`**: under the node weights, the weights of every finite set of
+/-- **The weighted node bound for `query`**: under the node weights, the weights of every finite set of
 canonical places of the table sum to at most `Cm * (rrSum + matSum)`. -/
 theorem canon_weight_widening {ch : Key → Key} {r : Place → Nat}
     (hW : NodeWeights c A L ch e.place rec r) (s : Finset Place)
@@ -261,7 +261,7 @@ the answer of `total`, with the run's choice of representatives (`firstMet` of a
 keeps, `GoodMet`) and exact records, are held by a finset of at most `Pid` places, given a request of
 at most `2^40` cells, the families of the records of the sizes on the reads of the supplied amounts
 (`SizeFams`), the families of the records (`FamsRec`), and for a weight `r` of the canonical places the far places (`hfar`) and the node
-weights (`NodeWeights`). `canon` is G14 (`canon_widening_exact`), `sup` is `sup_count_rep`. -/
+weights (`NodeWeights`). `canon` is the node bound (`canon_widening_exact`), `sup` is `sup_count_rep`. -/
 theorem places_fit_widening (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) {T : List Key} (hG : GoodMet (c.widening A L) T)
     (hrep : ∀ σ a, rec σ a → ARec.Rep (c.widening A L) σ a)

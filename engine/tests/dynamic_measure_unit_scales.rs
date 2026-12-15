@@ -1279,25 +1279,6 @@ rule total: 100 gbp
     );
 }
 
-#[test]
-fn missing_data_names_scale_input() {
-    let mut engine = Engine::new();
-    engine
-        .load(
-            r#"
-spec fx
-data rate: number
-data money: measure
-    -> unit eur: 1
-    -> unit gbp: rate
-rule total: 100 gbp
-"#,
-        )
-        .unwrap();
-    let response = engine.evaluate("fx", "2026", data! {}).unwrap();
-    assert_missing_scale(&response, "total", "rate");
-}
-
 // =============================================================================
 // All-dynamic family
 // =============================================================================

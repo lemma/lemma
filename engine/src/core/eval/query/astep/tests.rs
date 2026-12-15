@@ -430,10 +430,6 @@ fn show(r: &Rep) -> String {
     }
 }
 
-fn is_top(r: &Rep) -> bool {
-    r.is_top()
-}
-
 #[test]
 fn prim_folds_per_operand() {
     let mut e = Exprs::new();
@@ -791,7 +787,7 @@ fn selectors_pass_their_read_on() {
         &World::new(),
         Place { frame: f, expr: gp },
     );
-    assert!(is_top(&r.rep) && r.reads.is_empty());
+    assert!(r.rep.is_top() && r.reads.is_empty());
     // a binder at a position: its thunk; at the position 0: the unknown element, no step
     let t = thunk_pending(&mut heap, a, f);
     let f1 = frame_extend(&mut heap, f, b0, t, 1);

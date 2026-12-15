@@ -44,15 +44,3 @@ required-features = ["compiler"]
 name = "scaling"
 harness = false
 required-features = ["compiler"]
-
-[[example]]
-name = "compile_tax"
-required-features = ["compiler"]
-
-[[example]]
-name = "run_tax"
-required-features = ["runtime"]
-
-[[example]]
-name = "core_tax"
-required-features = ["core"]

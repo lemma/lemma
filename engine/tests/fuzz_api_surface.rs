@@ -256,8 +256,6 @@ fn data_binding_with_excess_fractional_digits_vetoes_at_input() {
 
 #[test]
 fn fuzz_promoted_adversarial_literal_soup_no_panic() {
-    // Shape promoted from a historical fuzz_literals crash artifact: long
-    // percent/calendar soup spliced as a text literal must not panic.
     let soup = "080-000000180-50000percent-percent-6day-60l0.-00/00000000000-50000180-50000181850percent-80calendar-00/00000000ercent-80";
     let code = format!(
         "spec fuzz_test\nuses lemma std\ndata test_value: \"{soup}\"\nrule echo: test_value\n"
@@ -276,8 +274,6 @@ fn fuzz_promoted_adversarial_literal_soup_no_panic() {
 
 #[test]
 fn fuzz_promoted_power_expression_no_panic() {
-    // Theme promoted from a historical fuzz_expressions timeout artifact:
-    // power (including a ratio exponent) must not hang or panic.
     let code = r#"
 spec fuzz_test
 data x: 787

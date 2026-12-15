@@ -3,26 +3,20 @@ public import Proofs.Query.RoomLedger
 public import Proofs.QueryOutcomeChainMade
 public import Proofs.Determinism
 
-/-! **The objects the reading of a supplied value
-may intern (`reqObjs`), and their count `Sreq.length ≤ Hsup + Hureq`** ("What ledger
-must add").
+/-! Reading supplied values interns at most `Hsup + Hureq` objects.
 
 `reqObjs c M rd key` follows the Rust `eval/given.rs`:
 - the key (`step_given`, `path_push(base, Label(l))`);
-- a row count `n` (`rows_list`, :379-391): the row paths `key ++ [.position (j+1)]`, the row
+- a row count `n` (`rows_list`): the row paths `key ++ [.position (j+1)]`, the row
   instances `.mk rd path []`, `Value.inst` of each, its ready thunk, and the list;
-- a boolean, a number, a text (`value_bool`, `value_num` :244, `Draft::Text` :246): the value;
+- a boolean, a number, a text (`value_bool`, `value_num`, `Draft::Text`): the value;
 - a ratio (`reads_ratio`): its two numbers, the product (`prim_out` of `mul`) and the amount;
 - a range (`reads_elem`): the objects of its ends and the range;
-- a list (`reads_top`): the objects of its items, the ready thunk of each value (:364) and the list
-  (:367);
-- an amount (`reads_amount`, `amount_sizes`): per factor the prefixes of its path (`classify` :428,
-  :447; `instance_at` :543-544), the root instance (:488), the frame of each application (:463
-  `make_frame`) and of each row (:511 `member_place`) on it, the `Value.inst` of the instance at
-  the path (`path_read`) and its size frame (`size_places`); and the amount (`supplied_out`).
-
-- the violation of each amount, range and list whose outcome is one (`strict` then `combined`,
-  outcomes.rs:70-75 and :118-135; or the `raise` of `supplied_out`): `.srcs` of the outcome that
+- a list (`reads_top`): the objects of its items, the ready thunk of each value and the list;
+- an amount (`reads_amount`, `amount_sizes`): each factor's path prefixes, root instance,
+  application and row frames, the instance value at the path and its size frame, then
+  the amount itself (`supplied_out`);
+- violations from amounts, ranges and lists: the sources of the outcome that
   `ReadsSup` gives the node (`readOut`, `srcsOf`).
 
 The instance at a path that an amount names is the one the world makes there (`instPath`): the
@@ -104,7 +98,7 @@ theorem srcsOf_length (o : Option Outcome) : (srcsOf o).length ≤ 1 := by
   split <;> simp
 
 /-- A strict node with an operand that is no value is the violation of its operands, the one the
-Rust interns (`strict` then `combined`, outcomes.rs:118-135). -/
+Rust interns (`strict` then `combined`, outcomes.rs). -/
 theorem strict_combined {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
     (h : strict os f = some o) (hn : os.all Outcome.IsVal = false) :
     Outcome.combined os = some o := by

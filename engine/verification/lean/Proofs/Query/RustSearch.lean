@@ -12,7 +12,7 @@ The search runs the concrete `step` over memos of witnesses, one witness per pla
 and gathers the outcomes of the complete branches within the depth limit (`WitOut`) and their reads
 (`WitRead`). A witness need not be an outcome of its place (a final violation stands for every
 final violation), so the outcomes gathered are not outcomes of the rule; each is of the class of
-one (`witness_sound`), and each outcome of the rule has one of its class (`Sufficient`, G11,
+one (`witness_sound`), and each outcome of the rule has one of its class (`Sufficient`,
 `witness_sufficient_widening`/`_accepting`). A rep exact for the closure of one set is then exact
 for the closure of the other (`exact_transfer`).
 
@@ -26,7 +26,7 @@ for the closure of the other (`exact_transfer`).
   (`Valid`) that reads the same places and gives an outcome of the class of its outcome.
 - `exact_transfer`: two sets each of whose outcomes has one of its class in the other have the same
   exact reps of their closures.
-- `searched_exact`: the four premises of B6 for a searched place that is not a projection. -/
+- `searched_exact`: the four representation premises for a searched place that is not a projection. -/
 
 @[expose] public section
 
@@ -230,7 +230,7 @@ theorem real_memo (c : Ctx) (R : Place → ARec) (m : Mode) {M' : Memo} {rs : Li
   · obtain ⟨x, hx, -, he⟩ := (hM ρ).2 hρ x' hx'
     rw [hx, he hk]
 
-/-- **Witnesses are sound (G11, the converse of `witness_sufficient`)**: a searched rule over a memo
+/-- **Witnesses are sound (the converse of `witness_sufficient`)**: a searched rule over a memo
 of witnesses of exact records has the same rule over a memo of outcomes of the world, which reads
 the same places and gives an outcome of the class of its outcome. -/
 theorem witness_sound {A : Annotations} {L : Limits} (H : TS.Hyp w A L) (R : Place → ARec)
@@ -404,7 +404,7 @@ def WitRead (w : World) (R : Place → ARec) (m : Mode) (π ρ : Place) : Prop :
 def StepPart (w : World) (π : Place) (o : Outcome) : Prop :=
   ∃ M rs, Step w.ctx M π rs o ∧ ¬ π.IsElement ∧ o.DepthLE w.depthLimit ∧ Valid w M rs
 
-/-- G11 at `π` (`witness_sufficient_widening`, `witness_sufficient_accepting`): a step over a valid
+/-- Witness sufficiency at `π` (`witness_sufficient_widening`, `witness_sufficient_accepting`): a step over a valid
 memo whose reads have exact records has a step over a memo of witnesses, in the mode of the rule,
 that reads the same places and gives an outcome of its class within the depth limit. -/
 def Sufficient (w : World) (R : Place → ARec) (π : Place) : Prop :=
@@ -464,7 +464,7 @@ theorem stepPart_facts {A : Annotations} {L : Limits} (H : TS.Hyp w A L) {R : Pl
     obtain ⟨M', o', hW, hs', -, hd'⟩ := hsuf hs hd hV (hA M rs o hs hV)
     exact ⟨he, M', rs, o', hW, hA M rs o hs hV, hs', hd', hρ⟩
 
-/-- **The premises of B6 for a searched place** that is not a projection (`aComputeRep_exact`,
+/-- **The representation premises for a searched place** that is not a projection (`aComputeRep_exact`,
 `Record.Hyp`): what the search gathers, exact for the closure of the outcomes of its complete
 branches, is exact for the closure of `StepPart`; `StepPart` is in `MayOut`; every outcome of the
 abstract step is in `StepPart` or `GivenOut`; and the reads of the branches are the reads of
@@ -700,7 +700,7 @@ theorem member_exact {eqv : Value → Value → Bool}
   rw [memberOut_iff hps]
   simp
 
-/-- **The premises of B6 at a projection**: the join of the search and of `abstract_member`. -/
+/-- **The representation premises at a projection**: the join of the search and of `abstract_member`. -/
 theorem project_exact {A : Annotations} {L : Limits} (H : TS.Hyp w A L) {R : Place → ARec}
     {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty}
     (hsuf : Sufficient w R ⟨Φ, .project e l ds ty⟩)

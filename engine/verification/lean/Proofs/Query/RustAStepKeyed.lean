@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustAStepSearch
 
 /-! **`abstract_step` at `unique`, `index` and `lookup`**: `keyed` and
-`lookup` (`astep/lists.rs`). C8 proves them; until then their posts are the premises
+`lookup` (`astep/lists.rs`). Their postconditions are
 `KeyedPost` and `LookupPost`, each the post of `abstract_step` (`AStepPost`) at the call
 `abstract_step` makes, and `KeyedErrPost` and `LookupErrPost`, the post of its error
 (`AStepErrPost`). -/

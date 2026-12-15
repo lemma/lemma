@@ -22,7 +22,7 @@ one of:
 - a read or a family of the record of a place it ensures (`World::materialize`, `ids_of`: only the
   final images), with the record of the run (`rec`).
 
-The universe is what the Rust gives ids to, not B3a's `DemRaw`: the Rust reads the global reads of an
+The universe is what the Rust gives ids to, not `DemRaw`: the Rust reads the global reads of an
 open `given` only through `Machine::globals`, at canonical instances (`global_reads_of`), and walks
 the units of the value the request supplies only (`given_reads`, `request_reads`: the value of
 `ctx.request.lookup(key)`), so `IdStep` has no `AStep.openReads` read and no walk of a unit a request
@@ -114,7 +114,7 @@ def ReqFactor (c : Ctx) (f : Key × Nat × Nat × Int) : Prop :=
 
 /-- A unit that the `given` `π` reads along a path from the value the request supplies to it
 (`given_reads`, `request_reads`): one that the value names, of the shape of its member, whose
-expression is the `given` itself. `UnitKey` of B3a with the request's value only (not
+expression is the `given` itself. `UnitKey` with the request's value only (not
 `World.Supplies`). -/
 def UnitKeyReq (w : World) (π : Place) (f : Key × Nat × Nat × Int) : Prop :=
   ∃ (Φ : Frame) (l : Nat) (fb : Option Expr) (D : Definition) (m : MemberDecl) (rv : ReqVal),
@@ -138,7 +138,7 @@ inductive DemandsOwn (w : World) : Place → Place → Prop where
 
 /-- One step of the demand the Rust follows from a place whose record it asks for: what its
 canonical place asks for (`DemandsOwn`), a walk to a root that canonicalizing it meets, or the
-canonical place of a global read of its canonical place (`Machine::globals`). B3a's `Step` with
+canonical place of a global read of its canonical place (`Machine::globals`). `Step` with
 `DemandsOwn` for `Demands`. -/
 def StepOwn (w : World) (ch : Key → Key) (ρ σ : Place) : Prop :=
   (∃ π, Canon w ch 0 ρ π ∧ DemandsOwn w π σ) ∨ (∃ R, Meets w ch 0 ρ R ∧ WalkDem w (ToRoot R) σ) ∨
@@ -382,8 +382,7 @@ def RestOut (k : RunKind) (w : World) (ch : Key → Key) (π₀ π : Place) : Pr
 /-- **The places of `KRead`** (`RestOut`): the entry, a read of a canonical place, a place on a walk
 to a root, the canonical place of an ensured place or of a global read, a place of a global walk,
 or for `must` a place its rules need. Every case but the reads and the needs of `must` is a
-canonical place when the roots on the paths of the representatives are their own (`RepsFixed` of
-B3b), so `KRead` is then the reads in the joint count. -/
+canonical place when the roots on the paths of the representatives are their own (`RepsFixed`), so `KRead` is then the reads in the joint count. -/
 theorem kRead_cases {π : Place} (h : π ∈ KRead k w ch π₀ rec) : RestOut k w ch π₀ π := by
   obtain ⟨hi, -, hns, hnm⟩ := h
   have last : ∀ {ρ : Place}, Ens k w ch π₀ ρ → IdStep w ch ρ π → RestOut k w ch π₀ π := by

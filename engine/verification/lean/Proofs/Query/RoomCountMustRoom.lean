@@ -17,7 +17,7 @@ the waiting places, which are canonical places of `must`.
 
 - `sum_le_occsF`: the weighted count of `sum_le_occs` (RoomCountCntNodes) for any lift of places;
 - `forall₂_zip`: the nodes of the bound and the planner's occurrences, paired by `zip`, agree;
-- `canon_weight_accepting`: the weighted G14 for `must`: the weights of a finite set of canonical
+- `canon_weight_accepting`: the weighted node bound for `must`: the weights of a finite set of canonical
   places of `must` sum to at most twice the occurrences' weights (two families, `Fam0`), when at
   each node the weight of a place lifted into it is at most the occurrence's;
 - `occs_F_rd0_le`: `Σ o.F * rd0 ≤ rrSum` (the reads of the records at the concrete places);
@@ -154,7 +154,7 @@ theorem occs_F_rd0_le (P : Program) (A : Annotations) (N : Nat) :
   unfold Occ.rr Occ.rdC
   omega
 
-/-! ## The weighted G14 for `must` -/
+/-! ## The weighted node bound for `must` -/
 
 variable {A : Annotations} {L : Limits} {c : Ctx} {es : List Entry} {e : Entry}
   {ch : Key → Key} {rec : Place → ARec → Prop}
@@ -171,7 +171,7 @@ def MustNodeWeights (c : Ctx) (A : Annotations) (L : Limits) (ch : Key → Key) 
         (c.prog.framesOf A L.rows d) ro).zip (rootOccs c.prog A L.rows d ro),
     ∀ π ∈ s, ∀ Φ ∈ x.1.2.2.2.2, liftPM (c.accepting A L) π = ⟨Φ, x.1.1⟩ → r π ≤ ω x.2
 
-/-- **The weighted G14 for `must`**: under the node weights `ω`, with the places whose lift is a
+/-- **The weighted node bound for `must`**: under the node weights `ω`, with the places whose lift is a
 size place weighing nothing, the weights of every finite set of canonical places of the table of
 `must` sum to at most twice `Σ o.F * ω o` (one count per family). -/
 theorem canon_weight_accepting (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)

@@ -70,7 +70,7 @@ theorem ins_loop_slots_spec {α : Type} (l : alloc.vec.Vec α) (κ : α → Usiz
       exact ⟨hw, hs, he⟩
   · exact ⟨hi, hw, hs, he⟩
 
-/-- **`member_ann_table`** (context.rs:165): the slots of the table are at most
+/-- **`member_ann_table`** (context.rs): the slots of the table are at most
 `max 16 (4 * entries)` and the entries at most the annotated members. -/
 theorem member_ann_table_slots_spec (ra : ir.annotations.Annotations)
     (hroom : ra.members.val.length + 1 ≤ Usize.max) :
@@ -86,7 +86,7 @@ theorem member_ann_table_slots_spec (ra : ir.annotations.Annotations)
   rintro t ⟨-, hs, he⟩
   exact ⟨hs, by omega⟩
 
-/-- **`unit_rank_table`** (context.rs:177): the slots of the table are at most
+/-- **`unit_rank_table`** (context.rs): the slots of the table are at most
 `max 16 (4 * entries)` and the entries at most the ranks of units. -/
 theorem unit_rank_table_slots_spec (ra : ir.annotations.Annotations)
     (hroom : ra.unit_ranks.val.length + 1 ≤ Usize.max) :
@@ -102,7 +102,7 @@ theorem unit_rank_table_slots_spec (ra : ir.annotations.Annotations)
   rintro t ⟨-, hs, he⟩
   exact ⟨hs, by omega⟩
 
-/-- **`member_table`** (context.rs:99, 102): the slots of the table are at most
+/-- **`member_table`** (context.rs): the slots of the table are at most
 `max 16 (4 * entries)` and the entries at most the members of all definitions. -/
 theorem member_table_slots_spec (rp : ir.program.Program)
     (hroom : (rp.definitions.val.map fun D => D.members.val.length).sum + 1 ≤ Usize.max) :
@@ -131,7 +131,7 @@ theorem member_table_slots_spec (rp : ir.program.Program)
   rintro t ⟨-, hs, he⟩
   exact ⟨hs, he.trans (sum_take_le _ _ _)⟩
 
-/-- **`measure_table`** (context.rs:115, 118): the slots of the table are at most
+/-- **`measure_table`** (context.rs): the slots of the table are at most
 `max 16 (4 * entries)` and the entries at most the tables of all definitions. -/
 theorem measure_table_slots_spec (rp : ir.program.Program)
     (hroom : (rp.definitions.val.map fun D => D.tables.val.length).sum + 1 ≤ Usize.max) :
@@ -160,7 +160,7 @@ theorem measure_table_slots_spec (rp : ir.program.Program)
   rintro t ⟨-, hs, he⟩
   exact ⟨hs, he.trans (sum_take_le _ _ _)⟩
 
-/-- **`unit_row_table`** (context.rs:131, 134, 137): the slots of the table are at most
+/-- **`unit_row_table`** (context.rs): the slots of the table are at most
 `max 16 (4 * entries)` and the entries at most the rows of all tables. -/
 theorem unit_row_table_slots_spec (rp : ir.program.Program)
     (hroom : (rp.definitions.val.map rowsOf).sum + 1 ≤ Usize.max) :
@@ -207,7 +207,7 @@ theorem unit_row_table_slots_spec (rp : ir.program.Program)
   rintro t ⟨-, hs, he⟩
   exact ⟨hs, he.trans (sum_take_le _ _ _)⟩
 
-/-- **`size_of_table`, its loop** (context.rs:152): in every state the table is well formed, its
+/-- **`size_of_table`, its loop** (context.rs): in every state the table is well formed, its
 slots are at most `max 16 (4 * entries)` and its entries at most the nodes read. -/
 theorem size_of_loop_slots_spec (rp : ir.program.Program) (t : eval.table.KeyTable) (i : Usize)
     (hi : i.val ≤ rp.exprs.nodes.val.length) (hw : WfKeyTable t)
@@ -256,7 +256,7 @@ theorem size_of_loop_slots_spec (rp : ir.program.Program) (t : eval.table.KeyTab
       exact ⟨hs, by omega⟩
   · exact ⟨hi, hw, hs, he⟩
 
-/-- **`size_of_table`** (context.rs:152): the slots are at most `max 16 (4 * entries)` and the
+/-- **`size_of_table`** (context.rs): the slots are at most `max 16 (4 * entries)` and the
 entries at most the nodes. -/
 theorem size_of_table_slots_spec (rp : ir.program.Program)
     (hroom : rp.exprs.nodes.val.length + 1 ≤ Usize.max) :

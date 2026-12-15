@@ -28,7 +28,7 @@ def RowsPinned (w : World) : Prop :=
 
 /-- What `aRecord_rep` takes: the world, a good place, the rep `st` of the abstract step exact for
 the closure of a set `S` of outcomes of the place that holds every outcome of `AStep` but those of
-`given_rules` and of `pick_rules` (B6a; at `first`/`last` of a list that may be present the
+`given_rules` and of `pick_rules` (at `first`/`last` of a list that may be present the
 abstract step gives the outcomes with a `present` source, the rest are `PickOut`), the reads `sr` of
 the abstract step (read by `AStepOwn`: every rule but `openReads`; every such read is in `sr` or is
 the place of a pending element of a list picked from that `pick_rules` reads, or a place
@@ -101,7 +101,7 @@ theorem openGiven_expr {π : Place} (h : OpenGiven w π) : ∃ l fb, π.expr = .
   obtain ⟨Φ, l, fb, D, m, rfl, -⟩ := h
   exact ⟨l, fb, rfl⟩
 
-/-- `ReadsExact` of B6a from the records `compute` recalls. -/
+/-- `ReadsExact` from the records `compute` recalls. -/
 theorem readsExact (H : Hyp w A L S st sr ur R π) : ReadsExact w R π where
   elem lp hl := ⟨H.uses.elemList lp hl, (H.uses.elemList lp hl).readyCovered,
     H.uses.elemElems lp hl⟩
@@ -112,7 +112,7 @@ theorem readsExact (H : Hyp w A L S st sr ur R π) : ReadsExact w R π where
   body l b hp hm := H.uses.body l b hp hm
   changes l b hb := H.F.fix _ (H.F.ranked.operand (l := l) H.good (Or.inl (by simp [hb]))).1
 
-/-- The rep of the record is exact (B6a). -/
+/-- The rep of the record is exact. -/
 theorem rep_exact' (H : Hyp w A L S st sr ur R π) : Exact (MayOut w π) (aComputeRep w st R π) :=
   aComputeRep_exact H.st H.S1 H.S2 (readsExact H)
 

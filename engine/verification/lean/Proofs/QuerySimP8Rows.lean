@@ -3,8 +3,7 @@ public import Proofs.QuerySimOk
 public import Proofs.QueryRankWorldPathInv
 public import Proofs.QueryDepthW
 
-/-! The rows that reading a unit along a path reads, in a world (P8 of the simulation,
-RFC-violations §7): an element of a list of rows that reading a unit reads (`World.RowsRead`) is a
+/-! The rows that reading a unit along a path reads, in a world: an element of a list of rows that reading a unit reads (`World.RowsRead`) is a
 row of that list, at a position after its key; and an instance on a path with no unknown position
 is at the site of its path. The simulation follows the rows of the source into rows of the target
 with these. -/

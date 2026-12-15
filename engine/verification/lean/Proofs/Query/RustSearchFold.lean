@@ -342,7 +342,7 @@ theorem witOut_values {π : Place} {ps : List Place} {op : List Outcome → Opti
 
 /-! ### The rep of the fold -/
 
-/-- **The rep of `strict_fold`** (B6's premises `st`, `S1`, `S2` with `S = StepOut`): over operands
+/-- **The rep of `strict_fold`** (the representation premises `st`, `S1`, `S2` with `S = StepOut`): over operands
 with exact records, the rep that `strict_fold` gives is exact for the closure of the outcomes of the
 maker, and its flag `any` says whether the maker has one. `sv`, `svAny`: what the search in the mode
 `values` gives, when it runs. -/
@@ -859,7 +859,7 @@ theorem strict_fold_loop1_spec {nodes : List ir.program.Node} {heap : eval.heap.
 
 /-! ## `strict_fold` -/
 
-/-- What `search` gives when every place it needs is given (part 5 of C7a proves it of `search`):
+/-- What `search` gives when every place it needs is given:
 the heap grows, the table of depths holds, the rep gathered is exact for the closure of the outcomes
 of the complete branches (`WitOut`), the reads are those of the branches (`WitRead`), each once,
 and `any` says whether a branch completed within the depth limit. -/
@@ -927,12 +927,12 @@ theorem mem_readPrefix_of_first {ps : List Place} {R : Place → ARec} :
       fun j hj ρ hρ => hpre (j + 1) (by omega) ρ (by simpa using hρ))
 
 open Classical in
-/-- **`strict_fold`** (B6's premises `st`, `S1`, `S2` and the reads, for a folded maker): it reads
+/-- **`strict_fold`** (the representation premises `st`, `S1`, `S2` and the reads, for a folded maker): it reads
 the operands in order and stops at an operand given with an empty set (the maker has no outcome
 then); when an operand before that is not given, the first one is the error, every operand before
 it given with a set that is not empty; otherwise the rep is exact for the closure of the
 outcomes of the maker (`StepOut`) and the reads are its operands, each once, when it has an outcome.
-`hs`: what the search in the mode `values` gives (`SearchOk`, part 5). -/
+`hs`: what the search in the mode `values` gives (`SearchOk`). -/
 theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {depths : eval.query.table.DepthTable} {limit : Usize} {rr : eval.query.astep.ReadReps}
     {ps : List Place} {R : Place → ARec} {place : eval.outcome.Place} {π : Place}

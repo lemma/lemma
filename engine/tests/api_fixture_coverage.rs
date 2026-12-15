@@ -55,7 +55,6 @@ fn fixture_tags() -> Tags {
     for file in files {
         let name = file.file_name().unwrap().to_str().unwrap();
         let (def, many) = match name {
-            "README.md" => continue,
             "show_list.json" | "show_minimal.json" => ("Show", false),
             "explanation_list.json" => ("ExplanationGraph", false),
             "response_list.json" => ("Answer", false),

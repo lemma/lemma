@@ -487,7 +487,7 @@ theorem entry_reachA (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
     · exact hI.1.2 k h
     · omega
 
-/-- **The entry premise of G4**: the frame of every entry of an answer of `total` satisfies the check
+/-- **The entry frame invariant**: the frame of every entry of an answer of `total` satisfies the check
 of the reached roots in the widening world. -/
 theorem entry_reach (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) : HoldF (Reach (c.widening A L)) e.place.frame :=
@@ -496,9 +496,9 @@ theorem entry_reach (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) 
       fun n hn => (hi.1.2 n hn).elim⟩)
     (fun _ _ hi _ n hn => (hi.1.2 n hn).elim) (entry_reachA hS hT he)
 
-/-! ## G4 -/
+/-! ## Reached roots in the widening world -/
 
-/-- **G4, the panic of `class_root` in the widening world**: from the place of an entry of an answer
+/-- **Safety of `class_root` in the widening world**: from the place of an entry of an answer
 of `total`, for every place that `query` asks for, every root that canonicalizing it meets is a
 root and is reached. -/
 theorem demand_reached (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)

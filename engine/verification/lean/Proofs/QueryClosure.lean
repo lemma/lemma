@@ -3,7 +3,7 @@ public import Proofs.QueryClosureGraph
 public import Proofs.QueryDemandReached
 public import Proofs.QueryRenameKeys
 
-/-! What `close` of `machine.rs` establishes (`ClosedSem`), and G13 for `needed`: the key graph that `needed_graph` builds from the closure `Pending` of the
+/-! What `close` of `machine.rs` establishes (`ClosedSem`), and graph correctness for `needed`: the key graph that `needed_graph` builds from the closure `Pending` of the
 place of an entry of an answer spells exactly the keys of `Needed` (`closed_needed`).
 
 `ClosedSem` is the state of the closure when the work list is empty, as the Rust builds it, over
@@ -613,7 +613,7 @@ theorem complete (E : Env w A L) (hcl : ClosedCore w cl π₀ kind time etime) {
 
 end Sound
 
-/-! ## G13 for `needed` -/
+/-! ## Graph correctness for `needed` -/
 
 section Needed
 
@@ -642,7 +642,7 @@ theorem req_below_root (hS : Setup c A L) {Φ : Frame}
   obtain ⟨a, b, rfl, ha, -⟩ := matches_append hm
   exact free_of_reached hS hR' hre a b ha
 
-/-- **G13 for `needed`**: the graph that `needed_graph` builds from the closure
+/-- **Graph correctness for `needed`**: the graph that `needed_graph` builds from the closure
 `Pending` of the place of an entry of an answer spells exactly the keys of `Needed`. -/
 theorem closed_needed (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (hcl : ClosedSem (c.widening A L) cl e.place .pending) :

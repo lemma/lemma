@@ -411,7 +411,7 @@ theorem unitOut_kind (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (exps : 
     · simp [Ctx.raise] at hq
   · cases hq
 
-/-- **G11 over one step**: a searched rule, over a memo of witnesses that covers the memo of a step
+/-- **Witness sufficiency over one step**: a searched rule, over a memo of witnesses that covers the memo of a step
 in its mode, reads the same places and gives an outcome of the same class, when the reads of a
 supplied value do (`hsup`, proven in `QueryAbsStepSup`). -/
 theorem step_cov {c : Ctx} {M M' : Memo} {π : Place} {rs : List Place} {o : Outcome}

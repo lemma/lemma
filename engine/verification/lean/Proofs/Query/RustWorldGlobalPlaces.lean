@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalEnd
 
 /-! The places of a finished global walk that the closure of the machine reads
-(`PlacesWf`, C10a). Every place of an own set or of a step of the walk is a place whose roots are
+(`PlacesWf`). Every place of an own set or of a step of the walk is a place whose roots are
 the first of the roots met (`RootsFirst`) and whose innermost root the edges of the walk spell: an
 own place is at its instance (`OwnAt`), whose innermost root the edges spell (`TourInv`); a place a
 step reads is at a shorter prefix of the child's key and below the innermost root of its instance

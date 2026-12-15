@@ -3,7 +3,7 @@ public import Proofs.Machine.BytesStep
 public import Proofs.Machine.Bytes
 public import Proofs.Query.RustSearchLoop
 
-/-! The call of `step` that the query makes (`search`, astep.rs:431), in the
+/-! The call of `step` that the query makes (`search`, astep.rs), in the
 form of `StepStatesFit`. Every state of the loop of `search` that still searches (`LoopInv`) holds a
 well formed heap with small cells (`WfHeap`, `CellsSmall`) and at most
 `heap0 + T * (Cost + 5)` cells besides the objects of `Ob` not held at the start (`Grow`), at most
@@ -43,7 +43,7 @@ theorem search_heapBytes {L : LoopEnv} {Lim : Nat} {p : ir.program.Program}
   have hc : heap.cells.val.length ≤ Lim := cells_le_lim H.room (le_of_lt hlt) hcells
   exact heapBytes_of_cells hw hcs (VecFits.mono hroom hc le_rfl)
 
-/-- **The call of `step` in `search`** (astep.rs:431), in the form of `StepStatesFit`: at every
+/-- **The call of `step` in `search`** (astep.rs), in the form of `StepStatesFit`: at every
 state of the loop that still searches, on its heap, with `StepEnv` at the call, the chains of
 earlier cells and the vectors of `unique` and `index` fit, when the room `Lim` of the search fits
 at the bytes of a `KeyedIndex`. -/

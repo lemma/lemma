@@ -72,8 +72,7 @@ structure QueryRun (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (c : 
   entryBase : EntryBase st.a
   fixed : NodesFixed (c.widening A L) st.T st.a
 
-/-- The world part of a run of `must` (the accepting world, the tables `MRun`): what C10b's
-machine keeps besides its own stack. -/
+/-- The world part of a run of `must` (the accepting world, the tables `MRun`): what the machine keeps besides its own stack. -/
 abbrev MustRun (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (c : Lemma.Ir.Ctx)
     (A : Annotations) (L : Limits) (e : Lemma.Ir.Entry) (heap0 : eval.heap.Heap) (st : RunState) :
     Prop :=

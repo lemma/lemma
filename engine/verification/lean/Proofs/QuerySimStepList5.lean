@@ -1,8 +1,7 @@
 module
 public import Proofs.QuerySimStepList4
 
-/-! The rules of list operators followed in a target world, continued (P4 of the simulation,
-RFC-violations §7): `any` and `all`; a pick of one element (`first`, `last`); an empty list; and
+/-! The rules of list operators followed in a target world, continued: `any` and `all`; a pick of one element (`first`, `last`); an empty list; and
 `unique` and `index`. -/
 
 @[expose] public section

@@ -983,7 +983,7 @@ theorem opInsts_of_mem {ps : List Place} {R : Place → ARec} {σ : Place} (h : 
   simp [opInsts, h]
 
 open Classical in
-/-- **`abstract_member`** (B6's premises for `AStep.member`): when the operand has no set it is the
+/-- **`abstract_member`** (the representation premises for `AStep.member`): when the operand has no set it is the
 error; when some member places have none, the first is the error and the others go to `more`;
 otherwise the rep is exact for the closure of the outcomes of `AStep.member` and the reads, each
 once, are those of `AStep.member`. -/

@@ -11,12 +11,12 @@ program, so the bounds take the caps of the planner (`¬ TooLarge`, a field of `
 definitions of `2 ^ 28` names give about `2 ^ 60` applications of 24 bytes).
 
 The vectors and their bounds:
-- `intern_sizes` (context.rs:74-91): the pairs of one definition, at most the rows of all tables
+- `intern_sizes` (context.rs): the pairs of one definition, at most the rows of all tables
   (`Program.Counted`, below `2 ^ 32`); the nodes, at most the nodes before and those pairs;
-- `member_table` (99, 102): entries at most the members of all definitions, `largest ^ 2`;
-- `member_ann_table` (165): entries at most the annotated members, below `2 ^ 32` (`WfAnnotations`);
-- `unit_rank_table` (177): entries at most the spots (`AnnAtSpots`), the rows of all tables;
-- `application_table` and `walk` (205, 221, 240-252): applications and their entries at most
+- `member_table`: entries at most the members of all definitions, `largest ^ 2`;
+- `member_ann_table`: entries at most the annotated members, below `2 ^ 32` (`WfAnnotations`);
+- `unit_rank_table`: entries at most the spots (`AnnAtSpots`), the rows of all tables;
+- `application_table` and `walk`: applications and their entries at most
   `2 ^ 28` per definition (`SearchOk`), so at most `largest * 2 ^ 28`, and `seen`, one per node.
 The slots of `member_table`, `member_ann_table` and `unit_rank_table` are at most
 `max 16 (4 * entries)` (`Lemma.Bytes.member_table_slots_spec` and the others of
@@ -73,7 +73,7 @@ theorem members_sum_le {rp : ir.program.Program} {P : Program} (h : ProgramRep r
 
 /-! ## The vectors of `Prepared::new` -/
 
-/-- **`member_table`** (context.rs:99, 102): every state of both loops has at most the members of
+/-- **`member_table`** (context.rs): every state of both loops has at most the members of
 the definitions before it and of the one it is in (`member_table_spec`: `entries ≤` the members of
 the first `i` definitions; the inner loop adds one per member), at most `largest ^ 2` for a planned
 program, so the entries fit. -/
@@ -100,7 +100,7 @@ theorem ann_members_lt {ra : ir.annotations.Annotations} (hw : WfAnnotations ra)
   have := hw.2.2.2.2
   omega
 
-/-- **`member_ann_table`** (context.rs:165): every state has at most one entry per annotated member
+/-- **`member_ann_table`** (context.rs): every state has at most one entry per annotated member
 read (`ins_loop_spec` of `member_ann_table_spec`), fewer than `2 ^ 32`, so the entries fit. -/
 theorem memberAnnTable_fits {ra : ir.annotations.Annotations} (hw : WfAnnotations ra)
     (t : eval.table.KeyTable) (ht : t.entries.val.length ≤ ra.members.val.length) :
@@ -108,7 +108,7 @@ theorem memberAnnTable_fits {ra : ir.annotations.Annotations} (hw : WfAnnotation
   have := ann_members_lt hw
   exact keyed_vec_fits (by omega) (by simp [keyEntryBytes, cellBytes])
 
-/-- **`unit_rank_table`** (context.rs:177): every state has distinct keys among the spots of the
+/-- **`unit_rank_table`** (context.rs): every state has distinct keys among the spots of the
 program (`ins_loop_set_spec` of `unit_rank_table_spec`, `unitRanks_in_spots`), at most the rows of
 all its tables, below `2 ^ 32` (`Program.Counted`), so the entries fit. -/
 theorem unitRankTable_fits {P : Program} (hP : P.Representable) (t : eval.table.KeyTable)
@@ -129,7 +129,7 @@ theorem unitRankTable_fits {P : Program} (hP : P.Representable) (t : eval.table.
   simp only [nameLimit] at h3
   exact keyed_vec_fits (by omega) (by simp [keyEntryBytes, cellBytes])
 
-/-- **`intern_sizes`** (context.rs:74-91): the pairs of a definition (`new_loop00_spec`: at most the
+/-- **`intern_sizes`** (context.rs): the pairs of a definition (`new_loop00_spec`: at most the
 rows of the tables of all definitions, `defsPairs`, below `2 ^ 32` by `Program.Counted`) fit, and
 the nodes after the interning (`intern_sizes_spec`: at most the nodes before, below `2 ^ 32`
 (`CtxDataRep`), and those pairs) fit. -/
@@ -149,7 +149,7 @@ theorem stackCap_fits {n : Nat} (h : n ≤ stackCap) : VecFits n idBytes := by
   unfold VecFits isizeMax idBytes
   omega
 
-/-- **`application_table`, between two walks** (context.rs:240-252, `BInv` of `members_loop_spec`
+/-- **`application_table`, between two walks** (context.rs, `BInv` of `members_loop_spec`
 and the loops of the rows and tables): the applications are the entries of the table
 (`TabInv`), at most those of the definitions before (`prefixCount`, at most `2 ^ 28` each by
 `SearchOk`) and the nodes marked, with at most `max 16 (4 * entries)` slots; `seen` has one item
@@ -175,7 +175,7 @@ theorem applicationSearch_fits {rp : ir.program.Program} (hok : SearchOk rp)
     keyed_vec_fits (by omega) (by simp [slotBytes, cellBytes]),
     Lemma.Bytes.vecFits_slots htab.2.2.1 (by omega), stackCap_fits hits⟩
 
-/-- **`walk`** (context.rs:205, 221): in every state of the walk (`WInv`), the applications are the
+/-- **`walk`** (context.rs): in every state of the walk (`WInv`), the applications are the
 entries of the table, at most those of the definitions before and the nodes marked, with at most
 `max 16 (4 * entries)` slots, and the buffer of the stack is at most `stackCap`; they fit as
 between the walks. -/
@@ -211,7 +211,7 @@ theorem nodes_after_sizes_lt {rp : ir.program.Program} {P : Program} (h : Progra
   simp only [nameLimit] at h3 hn
   omega
 
-/-- **`intern_sizes`, the index of the table of expressions** (context.rs:87, `Exprs::intern`): in
+/-- **`intern_sizes`, the index of the table of expressions** (context.rs, `Exprs::intern`): in
 every state of the loops (`NewInv` of `new_loop1_spec` and `new_loop0_spec`) the index has at most
 16 slots or four times the nodes, which are fewer than `2 ^ 33` (`nodes_after_sizes_lt`), so the
 slots fit. -/
@@ -224,14 +224,14 @@ theorem internSlots_fits {E0 E : ir.program.Exprs} (hinv : Encode.NewInv E0 E)
 /-- **Every state of every loop of `Prepared::new`** for the data `rp`, `ra` of a context of the
 program `P`, where `p1` is the program after `intern_sizes`. Each clause quantifies over the states
 of a loop, given by what its invariant holds:
-- `intern_sizes` (context.rs:74-91): the pairs of a definition (at most the rows of all tables,
+- `intern_sizes` (context.rs): the pairs of a definition (at most the rows of all tables,
   `new_loop00_spec`) and, for every table of expressions of the loops (`NewInv`, with at most the
   nodes before and those pairs: `new_loop0_spec`, `new_loop1_spec`), its nodes and the slots of its
-  index (context.rs:87);
-- `member_table` (99, 102), `member_ann_table` (165), `unit_rank_table` (177): every table with at
+  index (context.rs);
+- `member_table`, `member_ann_table`, `unit_rank_table`: every table with at
   most the entries the loop has read (`member_table_slots_spec` and the others of
   `Proofs.Bytes.InsLoop`) and at most `max 16 (4 * entries)` slots;
-- `application_table` between two walks (240-252, `BInv`) and `walk` (205, 221, `WInv`): the
+- `application_table` between two walks (`BInv`) and `walk` (`WInv`): the
   applications, the table and its slots, `seen` and the buffer of the stack. -/
 def PreparedStatesFit (rp p1 : ir.program.Program) (ra : ir.annotations.Annotations)
     (P : Program) : Prop :=

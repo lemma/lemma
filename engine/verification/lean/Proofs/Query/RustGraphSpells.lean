@@ -4,7 +4,7 @@ public import Proofs.Plan.OccParts
 
 /-! The key graphs of `engine/src/core/eval/query/graph.rs`:
 `KeyGraph::size` is `KeyGraph.size`, `KeyGraph::chain` is `KeyGraph.chain` (`chain_spec`), and
-`KeyGraph::spells` decides `KeyGraph.Spells` on a well formed graph (G8, `spells_spec`): the set of
+`KeyGraph::spells` decides `KeyGraph.Spells` on a well formed graph (`spells_spec`): the set of
 nodes it keeps after the first `i` parts of the key is the set of nodes that a walk from the start
 reaches spelling them (`Walk`). -/
 
@@ -181,7 +181,7 @@ theorem chain_spec (segs : Slice eval.heap.Seg) {κ : Key} (hκ : List.Forall₂
       true_and, List.cons.injEq, and_true]
     simp [hlen]
 
-/-! ## `spells` (G8) -/
+/-! ## `spells` -/
 
 theorem walk_nil_iff {g : KeyGraph} {x y : Nat} : Walk g x [] y ↔ x = y := by
   constructor
@@ -336,7 +336,7 @@ theorem spells_inner_spec (g : eval.query.graph.KeyGraph) (hw : GraphWf g)
     rw [hnf y b hy]
     simp
 
-/-- **`KeyGraph::spells` (G8)**: on a well formed graph, whether the Lean graph spells the key. -/
+/-- **`KeyGraph::spells`**: on a well formed graph, whether the Lean graph spells the key. -/
 theorem spells_spec (g : eval.query.graph.KeyGraph) (hw : GraphWf g) (segs : Slice eval.heap.Seg)
     {κ : Key} (hκ : List.Forall₂ SegRep segs.val κ) :
     eval.query.graph.KeyGraph.spells g segs ⦃ r => (r = true ↔ (decodeGraph g).Spells κ) ⦄ := by

@@ -22,7 +22,7 @@ places the run ensures are legit** (`ens_legit`), the swap of a root keeps a leg
   change there (a value has no `present` source, `not_mayBePresent_total`, and a place that changes
   may have one, `Fix.fix_changes`).
 - The run (`ens_legit`): every place of `Ens` is good and in a legit frame, from a good entry in a
-  legit frame: a step of B3a's `Step` (`StepOwn` is one, `stepOwn_step`) by `step_props`,
+  legit frame: a step of `Step` (`StepOwn` is one, `stepOwn_step`) by `step_props`,
   `canon_legit`, `demands_holdF`, `walk_holdF`, `hold_mayRead`; an element rule (`ElemSrc`) by the
   ranking (`RankedWorld`, `RKR.project_lt`, `RKI.body_pos`, `fallback_good`), `hold_elem`,
   `hold_mayOut` and `legit_cond'`; a place of the global walk (`GWalk`) by `chain_good`,
@@ -294,7 +294,7 @@ theorem gWalk_hold (E : Env w A L) (K : Keeps w A C) {π σ : Place} (hg : GoodP
 
 /-! ## The run -/
 
-/-- `StepOwn` is a step of B3a's `Step`. -/
+/-- `StepOwn` is a step of `Step`. -/
 theorem stepOwn_step {ρ σ : Place} (h : StepOwn w ch ρ σ) : Step w ch ρ σ := by
   rcases h with ⟨π, hc, hd⟩ | hr | ho
   · refine Or.inl ⟨π, hc, ?_⟩

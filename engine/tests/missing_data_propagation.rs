@@ -100,8 +100,6 @@ rule out: i.divided
     assert_source(&answer["out"], Requirement::DivisorNotZero, "i.divided");
 }
 
-// Unary minus and reciprocal over an unbound input veto with Missing data
-// (they used to abort the process: the operand passed no veto check).
 #[test]
 fn unary_minus_and_reciprocal_over_unbound_input_veto_with_missing_data() {
     let code = r#"

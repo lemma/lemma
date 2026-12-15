@@ -1,8 +1,7 @@
 module
 public import Proofs.QuerySimStepList6
 
-/-! The rules of list operators followed from a source world into a target world (P4 of the
-simulation, RFC-violations §7): what such a rule gives and reads in the source is covered at a
+/-! The rules of list operators followed from a source world into a target world: what such a rule gives and reads in the source is covered at a
 related target place, from coverage of what it reads. -/
 
 @[expose] public section

@@ -1,8 +1,7 @@
 module
 public import Proofs.QuerySimStepBasic
 
-/-! The strict rules of a place, followed from a source world into a target world (P3 of the
-simulation, RFC-violations §7): what a strict operator gives from related operands, and the
+/-! The strict rules of a place, followed from a source world into a target world: what a strict operator gives from related operands, and the
 operator functions under related values.
 
 - A strict operator of related operands gives a related outcome: the operands are values exactly

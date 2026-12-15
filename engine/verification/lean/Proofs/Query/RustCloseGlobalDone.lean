@@ -29,7 +29,7 @@ open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Ir.Closure Lemma.Lin
 
 variable {w : World} {A : Annotations} {L : Limits}
 
-/-- **The edges of a `Globals` under the roots met `T`** (named premise, for C9d): the root each
+/-- **The edges of a `Globals` under the roots met `T`**: the root each
 edge goes to is the first root of `T` with its key, and the path of an edge has a root after its
 start only at its end. -/
 def EdgesFirst (w : World) (T : List Key) (Es : List (Key × Key × Key)) : Prop :=

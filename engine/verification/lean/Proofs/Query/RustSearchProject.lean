@@ -12,7 +12,7 @@ public import Proofs.Query.RustSearchMember
 - `projectRule`: the `Node::Project` branch of `abstract_step`, as extracted;
   `abstract_step_project`: `abstract_step` is it at a projection that is not an element.
 - `project_rule`: what it gives. `Err` is that of the search (`SearchPost`) or that of
-  `abstract_member`; on `Ok`, B6's premises at a projection (`project_exact`): the rep exact for the
+  `abstract_member`; on `Ok`, the representation premises at a projection (`project_exact`): the rep exact for the
   closure of `StepPart ∪ MemberOut`, which is in `MayOut`, every outcome of `AStep` in it or in
   `GivenOut`, and the reads, each once, those of `AStepOwn`. -/
 
@@ -145,10 +145,10 @@ open Classical in
 /-- **The rule of a projection** `π = ⟨Φ, .project e lab ds ty⟩`: the search in the mode `Pass`,
 then `abstract_member`, joined. `Err` is that of the search (`SearchPost`), or, when the search is
 `Ok`, that of `abstract_member` (the operand without a set, else the first member place without
-one, the others to `more`). On `Ok`, B6's premises at a projection: the rep exact for the closure
+one, the others to `more`). On `Ok`, the representation premises at a projection: the rep exact for the closure
 of `StepPart ∪ MemberOut`, which is in `MayOut`, every outcome of `AStep` in it or in `GivenOut`,
 the reads (each once) those of `AStepOwn`, and the room of the rep. Premises: those of
-`search_part`, G11 at `π` (`Sufficient`), those of `abstract_member_spec` (the program and its
+`search_part` at `π` (`Sufficient`), those of `abstract_member_spec` (the program and its
 tables, every instance the operand may be with the member), and the rooms. -/
 theorem project_rule {fam : Expr → Prop} (hSA : StepAt fam) (hGG : StepRefinesGrow.given) (hProj : StepRefinesGrow.project)
     (hNB : StepRefinesGrow.nameBinder)

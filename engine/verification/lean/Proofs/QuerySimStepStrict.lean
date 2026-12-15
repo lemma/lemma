@@ -1,8 +1,7 @@
 module
 public import Proofs.QuerySimStepStrict3
 
-/-! The strict rules of a place, followed from a source world into a target world (P3 of the
-simulation, RFC-violations §7): `prim`, `range`, `lower`, `upper`, `member`, `violate`, `unit`,
+/-! The strict rules of a place, followed from a source world into a target world: `prim`, `range`, `lower`, `upper`, `member`, `violate`, `unit`,
 `append`, `top` and `lookup`.
 
 A rule over operands of its own frame reads the same expressions in the related target frame

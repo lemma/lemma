@@ -145,10 +145,6 @@ rule kept: behind
     );
 }
 
-// Note: Time literals with timezones are not supported by chrono parser
-// (time-only strings can't be parsed with timezone offsets)
-// Use full datetime if timezone is needed
-
 #[test]
 fn test_extreme_western_timezone() {
     let code = r#"

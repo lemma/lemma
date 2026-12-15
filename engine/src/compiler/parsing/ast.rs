@@ -2823,7 +2823,7 @@ mod tests {
         assert_eq!(format!("{arg}"), "kg * meter/second^2");
     }
 
-    // ─── Assignment continuation formatting (red until formatter lands) ───────
+    // ─── Assignment continuation formatting ───────
 
     #[test]
     fn format_constraint_as_source_unit_factor_uses_assignment_colon() {

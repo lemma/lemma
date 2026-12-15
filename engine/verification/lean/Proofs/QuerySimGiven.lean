@@ -4,8 +4,7 @@ public import Proofs.Defined
 public import Proofs.QueryDepthRel
 public import Proofs.QuerySimStepBasic
 
-/-! The rule of a `given`, followed from a source world into a target world (P5 of the simulation,
-RFC-violations §7).
+/-! The rule of a `given`, followed from a source world into a target world.
 
 - An argument is followed by the related argument of the related instance.
 - A key that the source does not supply the target does not supply either: it is the same key, on

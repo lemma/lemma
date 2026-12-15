@@ -4,7 +4,7 @@ public import Proofs.Query.RustSearchPrefix
 public import Proofs.Query.RustSearchHyp
 
 /-! The rule of a searched place that is not a projection
-(`abstract_step`: `search` in the mode `Pass`, `Cond` for `choose`), with B6's premises
+(`abstract_step`: `search` in the mode `Pass`, `Cond` for `choose`), with the representation premises
 (`searched_exact`).
 
 - `searchStep_searched`: a searched rule is stepped by `search` (`TS.SearchStep` of its mode).
@@ -167,10 +167,10 @@ theorem search_part {fam : Expr → Prop} (hSA : StepAt fam) (hGG : StepRefinesG
     exact hrl
 
 /-- **The rule of a searched place that is not a projection**: `search` in the mode of the rule.
-On `Ok`, B6's premises: the rep exact for the closure of `StepPart`, which is in `MayOut`, every
+On `Ok`, the representation premises: the rep exact for the closure of `StepPart`, which is in `MayOut`, every
 outcome of `AStep` in `StepPart` or `GivenOut`, the reads (each once) those of `AStepOwn`. Premises
 left: `StepAt` of the family, `RowsFixed` (for `SearchTotal`, proven in the widening and the
-accepting world), G11 (`Sufficient`, and its prefix form
+accepting world) (`Sufficient`, and its prefix form
 `PartSufficient`; both proven in the widening and the accepting world), `GoodP`, `SideCost` at the
 nodes, the cost bounds, the bound `Cr` on the reads of a done leaf, and the rooms. -/
 theorem search_rule {fam : Expr → Prop} (hSA : StepAt fam) (hGG : StepRefinesGrow.given) (hProj : StepRefinesGrow.project)

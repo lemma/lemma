@@ -4,9 +4,7 @@ public import Proofs.Reasons.Steps
 public import Proofs.Reasons.SizeFinal
 public import Specification.Link.ReasonsSize
 
-/-! The reasons of the kind size: `Decide.reasonsSize`. The reasons are of the spot of the program
-only; no reason is secondary. `Decide.reasonsSteps` waits for the Rust to report the room of the
-query (`roomAboveLimit`), and is part of the hypothesis `Decide.room` of `reports_proof` until then. -/
+/-! Size reports apply to the program as a whole. Each reason is primary. -/
 
 @[expose] public section
 

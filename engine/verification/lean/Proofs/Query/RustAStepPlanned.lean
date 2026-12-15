@@ -5,11 +5,10 @@ public import Proofs.Steps.KeyedRaiseAllR
 
 /-! **`abstract_step` with the keyed rules and `lookup` from the
 planner**. `abstract_step_spec` (RustAStep.lean) takes, at `unique`, `index` and `lookup`, the posts
-of C8's rules as its premise (`RulePrem`). C8 proves them at a good place from the environment of
+of rules as its premise (`RulePrem`). The planner discharges them at a good place from the environment of
 `abstract_step` and the planner's premises (`keyedPosts_of_good`, `lookupPosts_of_good`,
 RustLists2KeyedTyped.lean and RustLists2LookTyped.lean, which import RustAStep.lean, so the two
-are joined here, above both). `RulePremP` is `RulePrem` with those posts replaced by what C8's
-theorems need: the planner's room (`queryRoom ≤ roomCap`), the cells within `H0 + Hq`, the counts
+are joined here, above both). `RulePremP` is `RulePrem` with those posts replaced by what theorems need: the planner's room (`queryRoom ≤ roomCap`), the cells within `H0 + Hq`, the counts
 (`KeyedCount` at each list a keyed rule may read, `LookupCount`). The rooms of the search of
 `lookup` (`LookupRoom`) follow from the room of `abstract_step` when `ga` is at least `lookG`
 (`lookupRoom_of_ga`, linear, `lookG`): the search of `lookup` has at most one witness per
@@ -197,7 +196,7 @@ theorem lookupRoom_of_ga {w : World} {A : Annotations} {LL : Limits} {ctx : eval
   have := repLen_le hr
   omega
 
-/-- What C8's keyed rules need of the planner at the list `l` of `unique`/`index` (`keyedPosts_of_good`). -/
+/-- What keyed rules need of the planner at the list `l` of `unique`/`index` (`keyedPosts_of_good`). -/
 def KeyedPlan (w : World) (A : Annotations) (heap : eval.heap.Heap) (ps : List Place)
     (R : Place → ARec) (Φ : Ir.Frame) (l : Expr) : Prop :=
   ∃ N, w.ctx.prog.queryRoom A N ≤ Room.roomCap ∧
@@ -205,7 +204,7 @@ def KeyedPlan (w : World) (A : Annotations) (heap : eval.heap.Heap) (ps : List P
     ∀ v ts, MayOut w ⟨Φ, l⟩ (.val v) → v.asList? = some ts →
       KeyedCount w.ctx.prog A N l ts (repOf (hideR ps R))
 
-/-- What C8's `lookup` needs of the planner (`lookupPosts_of_good`); its `LookupRoom` comes from the
+/-- What `lookup` needs of the planner (`lookupPosts_of_good`); its `LookupRoom` comes from the
 room of `abstract_step` (`lookupRoom_of_ga`). -/
 def LookupPlan (w : World) (A : Annotations) (heap : eval.heap.Heap) (Φ : Ir.Frame)
     (t : Expr) (ks : List Expr) : Prop :=

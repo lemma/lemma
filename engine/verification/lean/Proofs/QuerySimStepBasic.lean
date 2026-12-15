@@ -3,8 +3,7 @@ public import Proofs.QuerySimBasic
 public import Proofs.QueryDepthRel
 public import Proofs.QueryDepthW
 
-/-! The basic rules of a place, followed from a source world into a target world (P2 of the
-simulation, RFC-violations §7): literals, `self`, members, binders, projections, applications,
+/-! The basic rules of a place, followed from a source world into a target world: literals, `self`, members, binders, projections, applications,
 sizes, `choose`, `and` and `or`.
 
 - A rule that reads one place passes on what that place may be (`cov_pass`).

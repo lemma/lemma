@@ -724,7 +724,7 @@ mod tests {
             input_paths: engine::INPUT_PATHS,
             methodology: "- Tooling\n",
             out_of_scope: "- wasm32\n",
-            related_docs: "- [engine/packages/bindings/tests/README.md](engine/packages/bindings/tests/README.md)\n",
+            related_docs: "- [engine/packages/bindings/tests/](engine/packages/bindings/tests/)\n",
         };
         let markdown = compose_report(&config, &env, &report, &test_run).expect("compose");
         assert!(markdown.contains("cargo coverage engine"));

@@ -3894,23 +3894,10 @@ fn record_families_within_member_counts() {
             .find(|(l, _)| *l == m.label)
             .map(|(_, c)| *c)
             .expect("BUG: every member of the root has a count");
-        eprintln!(
-            "LCN10 member {} top={} families={} fa={}",
-            m.label,
-            r.rep.is_top(),
-            r.families.items.len(),
-            fa
-        );
         if r.families.items.len() as u128 > fa {
             over.push((m.label, r.families.items.len(), fa));
         }
     }
-    let seen = room_seen_of(ctx.program, ctx.annotations, rows);
-    let most = over.iter().map(|o| o.1).max().unwrap_or(0);
-    eprintln!(
-        "LCN10 k={} rec_set={} most_families={}",
-        k, seen.rec_set, most
-    );
     assert_eq!(over, Vec::new());
 }
 

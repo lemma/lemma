@@ -25,7 +25,7 @@ See [Lemma CLI](reference/cli.md) for all commands.
 
 ## Embed Lemma in your application
 
-Lemma can be embedded directly in Rust, JavaScript/TypeScript, and Elixir. See [Tools & SDKs](tools/readme.md) for the full SDK documentation for each language. More languages are coming soon.
+See [Tools & SDKs](tools/readme.md) to embed Lemma in Rust, JavaScript, TypeScript or Elixir.
 
 ## Editor support
 

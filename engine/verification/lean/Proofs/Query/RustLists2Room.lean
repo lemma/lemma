@@ -21,7 +21,7 @@ charged by its first entry (`(H0 + Hq) * bCell`).
 The link from the run to the count at the place (`KeyedCount`: an occurrence that covers the
 place, the list at most its length, the instance values at most its `ei`) and the cells of the
 heap at most `H0 + Hq` are the obligations O3, O4 and O12 of the room, stated
-over the run that C10a's `QueryRun` models; they stay named premises here.
+over the run that `QueryRun` models; they stay named premises here.
 
 - `kappa_pos`: a key of `unique`/`index` (`KeyParts`) makes `κ ≥ 1`.
 - `keyGrow_le`: an instance value has at most `κ` key places.
@@ -35,7 +35,7 @@ namespace Lemma.Link.QueryLists
 open Aeneas Aeneas.Std Lemma.Ir
 
 /-- **Premise (the count of the room at a `unique`/`index` place; obligations O3 and O4 of the room,
-from the `QueryRun` of C10a)**: some occurrence of the planner's count covers the place of
+from `QueryRun`)**: some occurrence of the planner's count covers the place of
 `unique l` or `index l`; the list `ts` there has at most the length the count gives its operand,
 and the instance values of its elements (`elemVals` of the records `R` read) are at most the
 instances the count gives its elements (`ei` of the operand); the occurrence has a frame at least
@@ -299,7 +299,7 @@ theorem rdW_lookup (P : Program) (A : Annotations) (N : Nat) {o : Room.Occ} {t :
   omega
 
 /-- **Premise (the count of the room at a `lookup` place; obligations O3 of the room, from the
-`QueryRun` of C10a)**: some occurrence of the planner's count covers the place of `lookup t ks`,
+`QueryRun`)**: some occurrence of the planner's count covers the place of `lookup t ks`,
 and a table the place of `t` may have holds at most the longest list of the count. -/
 def LookupCount (P : Program) (A : Annotations) (N : Nat) (w : World) (Φ : Frame) (t : Expr)
     (ks : List Expr) : Prop :=

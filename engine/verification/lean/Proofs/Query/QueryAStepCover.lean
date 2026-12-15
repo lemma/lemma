@@ -20,7 +20,7 @@ At a `violate g es ty` whose operands are `k` distinct number literals, in any w
 So `searchDrTree ≤ Occ.cells o` fails at `k = 4`, `F = 1`, `total = 0` (`coverTree_fails`:
 `609 > 124`), and at every `F`, `total` for `k` large enough. The Rust adds no cell there at all:
 `strict_fold` of a `violate` whose operands are values gives `Plain(true, ∅)` without a search
-(astep.rs:575). -/
+(astep.rs). -/
 
 @[expose] public section
 

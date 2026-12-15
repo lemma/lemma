@@ -72,7 +72,7 @@ theorem stepStatesBytes : StepStatesBytes := by
 heap). -/
 def rationalBytes : Nat := 64
 
-/-- **`sizes_of`** (units.rs:58): the sizes the loop pushes are at most the values read
+/-- **`sizes_of`** (units.rs): the sizes the loop pushes are at most the values read
 (`sizes_of_loop_spec`: a size is pushed only with the read of its value, whether or not the loop goes
 on), so at most the values of the slice; for at most `2 ^ 52` values they fit. -/
 theorem sizesOfLoop_fits {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}

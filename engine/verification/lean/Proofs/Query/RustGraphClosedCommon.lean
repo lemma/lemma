@@ -6,7 +6,7 @@ public import Proofs.Query.RustGraphFinish
 `engine/src/core/eval/query/graph.rs` share: the runs that a closure gives a builder (a
 run for each edge of the closure between the nodes of its contexts, `edgeRuns`, and a run for each
 selected `given` from the node of its context to one end node, `givenRuns`), the keys they spell
-(`built_spells`: those that `closedGraph` of B4 spells), `own_parts` (the parts of the key of a
+(`built_spells`: those that `closedGraph` spells), `own_parts` (the parts of the key of a
 `given` below the root of its node) and `contexts` (a node per context, node `k` for the context
 `k`, and the chain of each edge, `contexts_spec`). -/
 

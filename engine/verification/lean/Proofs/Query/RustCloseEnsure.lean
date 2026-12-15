@@ -13,7 +13,7 @@ and the heap are those it started from. `record` of it is then `recall` alone (`
 `visit` records the canonical places met in the nodes. A canonical place is finished once a place
 it is the canonical place of is finished: `advance` finishes a place either by `compute` (the place
 is its own canonical place) or by `materialize` (its canonical place is finished). The post of
-`EnsureAt` (C9a) does not say it; `EnsureFinCanon` is that conjunct, the named premise of
+`EnsureAt` does not say it; `EnsureFinCanon` is that conjunct, the named premise of
 `canonical_of_specF`. -/
 
 @[expose] public section

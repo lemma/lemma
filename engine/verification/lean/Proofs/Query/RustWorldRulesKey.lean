@@ -607,7 +607,7 @@ def KeyPost (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : List Ke
           σ ∈ pendingPlaces (recOf nodes q.2.1 q.2.2.1 ps' ⟨π.frame, l⟩).elems)))
 
 open Lemma.Ir.Record in
-/-- **Premise (planner, C10a): the keys of the instances of the elements of the list of a good
+/-- **Premise (planner): the keys of the instances of the elements of the list of a good
 `unique` or `index` fit in `K` places.** Every instance that an element of such a list may force to
 has the places of its key (its definition exists and its key labels are members, `Program.KeyOk`), at
 most `K` of them (`K` the longest key of the program). The place is good (`GoodP`): `compute` runs

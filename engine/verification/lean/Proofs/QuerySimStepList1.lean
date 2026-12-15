@@ -1,8 +1,7 @@
 module
 public import Proofs.QuerySimStepBasic
 
-/-! Helpers of the list rules of a place, followed from a source world into a target world (P4 of
-the simulation, RFC-violations §7): lists related element by element, the places of the elements
+/-! Helpers of the list rules of a place, followed from a source world into a target world: lists related element by element, the places of the elements
 of a list, the target memo of those places, strict operators under related operands, and the
 operator functions `keep`, `sortThunks`, `foldOut`, `sumOut` and `productOut` under related
 values. -/

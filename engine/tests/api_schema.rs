@@ -238,7 +238,7 @@ fn list_show_and_run_documents_validate_against_schema() {
 fn list_fixtures_match_engine_output_and_schema() {
     let engine = loaded(
         "coffee_order_lists.lemma",
-        include_str!("fixtures/coffee_order_lists.lemma"),
+        include_str!("fixtures/explain/lists_explain.lemma"),
     );
     let plan = engine.plan("coffee_order", DATE).unwrap();
     let answer = plan.evaluate(data! {}).unwrap();

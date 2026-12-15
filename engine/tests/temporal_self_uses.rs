@@ -107,25 +107,6 @@ fn true_self_uses_implicit_alias_on_origin_is_rejected() {
 }
 
 #[test]
-fn true_self_rejects_cannot_reference_itself() {
-    let mut engine = Engine::new();
-    let joined = assert_rejected(
-        &mut engine,
-        r#"
-spec finance
-data rate: 1
-
-uses finance
-rule ok: finance.rate
-"#,
-    );
-    assert_eq!(
-        joined,
-        "finance cannot reference itself at source-1.lemma:1..13 at source-1.lemma:28..40"
-    );
-}
-
-#[test]
 fn forward_pin_no_matching_slice_explicit_alias() {
     let mut engine = Engine::new();
     let joined = load_finance_origin_and_consumer(

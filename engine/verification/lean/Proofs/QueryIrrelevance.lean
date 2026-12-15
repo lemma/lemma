@@ -5,7 +5,7 @@ public import Proofs.QuerySimPairs
 public import Proofs.StepAgree
 public import Proofs.Steps.GivenWalk
 
-/-! **Irrelevance** (RFC-violations §7): a request that agrees with `c` on `needed ∪ known` of a place
+/-! **Irrelevance**: a request that agrees with `c` on `needed ∪ known` of a place
 gives it the same outcome.
 
 The places that the answer for `π` reaches through decided places (whose outcome holds no `present`

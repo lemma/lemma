@@ -4,7 +4,7 @@ public import Proofs.Stability
 public import Proofs.Explains
 public import Proofs.QueryStepFacts
 
-/-! Facts of the query (RFC-violations §6, §7): the requests that widen a request, the world of what
+/-! Facts of the query: the requests that widen a request, the world of what
 a place may yet be growing with the keys it may supply, keys with unknown positions, and the
 answer of a request being a derivation in its own world. -/
 

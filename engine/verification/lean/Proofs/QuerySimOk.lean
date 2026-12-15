@@ -1,7 +1,7 @@
 module
 public import Proofs.QuerySimBasic
 
-/-! The target worlds of the simulation of one world in another (RFC-violations §7) that may yet
+/-! The target worlds of the simulation of one world in another that may yet
 supply only keys of members with no fallback (`SimNoFallback`). -/
 
 @[expose] public section

@@ -12,16 +12,8 @@ fn assert_gate(answer: &Answer, name: &str, decision: &str, possible: &[&str]) {
         assert!(answer[name].needed().contains(path), "{path}");
     }
 }
-// --- H. AND / Piecewise control release precision ---
-//
-// These cases pin the behavioral invariants tested by the deleted data_releases_* unit tests in
-// execution_plan.rs and extend coverage with one new case (h5) that the old precomputed
-// release table could not satisfy: a path released by two distinct control nodes, each blocking
-// one route, where the old code over-reported the path as still missing.
 
-/// Porting data_releases_and_does_not_release_path_still_reachable_outside:
-/// When the AND short-circuits (flag=false), `expensive` is still needed for the
-/// default body — it must remain in missing_data.
+// A short-circuit cannot release an input still reachable through the default branch.
 #[test]
 fn h1_and_short_circuit_does_not_release_path_reachable_via_default_body() {
     let engine = document::load_ok(
@@ -44,8 +36,7 @@ rule main: expensive
     );
 }
 
-// Porting data_releases_nested_and_each_node_has_own_entry:
-// a and b and c — when a=false, both b and c must be released.
+// A false first conjunct makes both later conjuncts unnecessary.
 #[test]
 fn h2_nested_and_first_false_releases_all_right_operands() {
     let engine = document::load_ok(
@@ -104,9 +95,7 @@ rule main: a and b and c
     );
 }
 
-// Porting data_releases_piecewise_taken_multi_edge_releases_shared_body:
-// `shared` appears in both the default body and flag_a's arm body. When flag_b
-// arm is Taken, all routes to `shared` are dead — it must not appear in missing_data.
+// Selecting the last arm rules out both uses of the shared input.
 #[test]
 fn h4_piecewise_taken_arm_releases_shared_body_all_routes_dead() {
     let engine = document::load_ok(
@@ -136,10 +125,7 @@ rule main: shared
     );
 }
 
-// Porting data_releases_piecewise_not_taken_releases_arm_body /
-// data_releases_piecewise_default_wins_releases_unless_bodies:
-// When the unless condition is false (arm NOT taken, default wins), the arm body is not
-// needed and must not appear in missing_data.
+// A false guard leaves only the default branch active.
 #[test]
 fn h5_piecewise_arm_not_taken_arm_body_absent_from_missing_data() {
     let engine = document::load_ok(
@@ -162,47 +148,7 @@ rule main: 1
     );
 }
 
-// New precision case — two distinct piecewise control nodes each blocking one route to
-// `expensive`.
-//
-// Spec structure (two rules, because Lemma does not allow nested `unless` in expressions):
-// ```
-// rule guarded: expensive
-//   unless flag_inner then 0
-//
-// rule main: expensive
-//   unless flag_outer then guarded
-// ```
-//
-// The NormalForm DAG for `main` (after rule inlining) contains:
-//   P_outer = Piecewise(flag_outer): default=expensive, arm=P_inner
-//   P_inner = Piecewise(flag_inner): default=expensive, arm=0
-//
-// Routes to `expensive`:
-//   Route 1: P_outer default body  → dead when P_outer arm is Taken (flag_outer=true)
-//   Route 2: P_inner default body  → dead when P_inner arm is Taken (flag_inner=true)
-//
-// When flag_outer=true AND flag_inner=true, and `expensive` not provided:
-//   - P_outer Taken: Route 1 dead. Result comes from P_inner.
-//   - P_inner Taken: Route 2 dead. Result = 0.
-//   - Every route to `expensive` is blocked → `expensive` must not appear in missing_data.
-//
-// Why the precomputed release table (before Part 3) fails:
-// `fill_structural_needed` walks all DAG nodes, so structural_needed["main"] includes
-// `expensive` via both routes. Then:
-// - P_outer arm-taken analysis: slots["expensive"] = {default_leaf, P_inner} — P_inner
-//   also carries expensive, so dead_children={default_leaf} does not cover all slots →
-//   not released.
-// - P_inner arm-taken analysis: bypass_leaves(main_root, skip=P_inner) traverses P_outer
-//   and collects `expensive` from P_outer's default body → expensive is in bypass →
-//   released_for_dead_children skips it.
-//
-// Result: released={}, expensive remains in structural_needed−bound → over-reported.
-//
-// The decision-aware reachability walk (Part 3) prunes from the actual root with actual
-// control decisions simultaneously and correctly finds `expensive` unreachable.
-//
-// This test pins the precision case that the walk must satisfy.
+// Both guards must block their respective routes before the shared input can be dropped.
 #[test]
 fn h6_two_control_nodes_each_blocking_one_route_expensive_released() {
     let engine = document::load_ok(
@@ -232,7 +178,7 @@ rule main: expensive
     );
 }
 
-// --- A. Complete vs incomplete ---
+// Complete vs incomplete
 
 #[test]
 fn a1_full_overlay_all_missing_data_empty() {
@@ -304,7 +250,7 @@ rule main: prefilled + suggested + required
     assert!(md.contains("required"));
 }
 
-// --- B. Per-rule scoping ---
+// Per-rule scoping
 
 #[test]
 fn b1_two_rules_do_not_cross_leak_missing_data() {
@@ -384,7 +330,7 @@ rule incomplete: need
     );
     assert_eq!(present_paths(&response, "incomplete"), &["need"]);
 }
-// --- C. Unless / piecewise ---
+// Unless / piecewise
 
 const CHOOSER: &str = r#"
 spec chooser
@@ -515,7 +461,7 @@ rule main: 1
     );
 }
 
-// --- D. And / remaining-live ---
+// And / remaining-live
 
 #[test]
 fn d1_false_and_does_not_list_right_operand() {
@@ -1092,7 +1038,7 @@ rule main: 50 in 0...base
     );
 }
 
-// --- E. Embeds / references ---
+// Embeds / references
 
 #[test]
 fn e1_rule_ref_surfaces_inner_unbound_on_outer_missing_data() {
@@ -1170,7 +1116,7 @@ rule r: i.half
     assert_eq!(supplied["r"], 3);
 }
 
-// --- F. Explain parity ---
+// Explain parity
 
 #[test]
 fn f1_explain_true_false_same_missing_data_and_outcomes() {
@@ -1220,7 +1166,7 @@ rule main: a
     assert!(main.needed().is_empty(), "{main:?}");
 }
 
-// --- G. Structure / show keys / order ---
+// Structure / show keys / order
 
 #[test]
 fn g2_every_missing_data_key_exists_in_show() {
@@ -1246,12 +1192,7 @@ rule main: a + b
     assert_eq!(md, declared);
 }
 
-// Reference-bound chain: local `code` inherits type from dependency `prev.code`,
-// dependency slot is bound via `with prev.code: code`, and rule references `prev.name`
-// which needs `prev.code`. The ultimate promptable target is `code`, not `prev.code`.
-//
-// Bug: `show.data` is empty while `missing_data` contains `code`.
-// Both must agree: every key in `missing_data` must exist in `show.data`.
+// The binding makes the local input the promptable key for both paths.
 #[test]
 fn g2b_reference_bound_chain_missing_data_key_exists_in_show() {
     let engine = document::load_ok(
@@ -1295,7 +1236,7 @@ fn assert_attach_invariant(response: &Answer) {
     }
     assert!(count > 0);
 }
-/// Continue-eval paths that still settle MissingData must satisfy attach: veto path ∈ list.
+// A missing input reported by the outcome must also appear in its dependency list.
 #[test]
 fn g4_attach_invariant_holds_after_continue_eval() {
     let engine = document::load_ok(
@@ -1425,8 +1366,7 @@ uses h: header
 rule via: h.lookup
 "#;
 
-/// Two-hop ImportRule: veto key and missing_data list must both be
-/// `h.message_type_table.code` (issue 98 attach shape).
+// Both results must qualify the input through both levels of composition.
 #[test]
 fn g6_two_hop_import_rule_attach_invariant() {
     let engine = document::load_ok(TWO_HOP_LOOKUP);
@@ -1628,11 +1568,7 @@ rule result: veto "pick mode"
     assert!(middle["result"].needed().is_empty());
     assert_eq!(middle["result"], 100);
 }
-// --- OrderedDispatch expression-scrutinee missing_data ---
-//
-// Comparison unless-arms fold to OrderedDispatch. A bare DataPath scrutinee leaves
-// MissingData as None (then-arm stays live). Expression scrutinees store MissingData;
-// reachable must treat that like an open scrutinee so gated `y` stays on missing_data.
+// An unresolved comparison keeps the guarded input reachable.
 
 fn gated_number_spec(condition: &str) -> String {
     format!(

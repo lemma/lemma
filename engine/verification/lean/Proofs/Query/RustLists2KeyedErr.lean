@@ -6,7 +6,7 @@ public import Proofs.ProgressKeyed
 public import Proofs.Fails
 
 /-! **`keyedErrPost_holds`**, the premise `KeyedErrPost` of
-`astep_keyed_spec` (C7c): an error of `keyed` is `AStepErrPost`. The place of the error is read by a
+`astep_keyed_spec`: an error of `keyed` is `AStepErrPost`. The place of the error is read by a
 step of `unique` or `index` (`Step.uniqueNone`/`indexNone` when the list place is not given;
 `Step.unique`/`Step.index` over all the elements of the pinned list otherwise) under a memo of the
 world (`worldMemo`), after places that each have an outcome of the world: each place the step reads
@@ -336,7 +336,7 @@ theorem keyedErr_errPost {w : World} {nodes : List ir.program.Node} {heap' : eva
       obtain ⟨rs, o, hS, -, hR2⟩ := keyed_step_good hxb hpin hv hG (atMemo_forces_fit hW (Or.inr ⟨j, qs, rfl, hkp⟩))
       exact errPost_one hq (Or.inr ⟨hne, hcE, keyed_readIf hxb hG hS (hR2 t ht j qs hf hkp σ hσ)⟩)
 
-/-- **`KeyedErrPost`** (C7c's premise of `astep_keyed_spec`) at `unique l` and `index l`. -/
+/-- **`KeyedErrPost`** (premise of `astep_keyed_spec`) at `unique l` and `index l`. -/
 theorem keyedErrPost_holds (hraise : KdRaiseAllR) {w : World} {A : Annotations} {LL : Limits}
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable}
     {limit : Usize} {rr : eval.query.astep.ReadReps} {ps : List Place} {R : Place → ARec}

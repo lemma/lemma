@@ -423,7 +423,7 @@ theorem givens_ok {c : Ctx} {A : Annotations} {L : Limits} {a : AClosed} {π₀ 
     · exact ⟨_, hrv⟩
     · cases hrv
 
-/-- **`reach_graph` refines `Reach`** (C6b): from the closure `Reaches` of the place of an entry of
+/-- **`reach_graph` refines `Reach`**: from the closure `Reaches` of the place of an entry of
 an answer that `ClosedRep` relates to `a` (`ClosedSem`, what `close` establishes), the graph that
 `reach_graph` builds spells exactly the keys that `Reach` gives for the place. -/
 theorem reach_graph_closed {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}

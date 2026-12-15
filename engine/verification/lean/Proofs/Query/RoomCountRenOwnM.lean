@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountRenOwn
 public import Proofs.Query.RoomCountMustRows
 
-/-! **The region G14 of the own region of a root in the
+/-! **The region bound of the own region of a root in the
 world of `must`**, and from it `GivenRelCount` for the places of `must` (premise of the
 third sum of `Hglob`, in the form `UnivRun.robj_card` takes).
 
@@ -345,7 +345,7 @@ theorem ownPathsKM_card (E : Env w A L) (hz : ∀ k, w'.ctx.req k ≠ none → S
       exact card_appPaths g _ x _ (occAlD_F _ _ _ _ x hx) (ih p)
     exact (Finset.card_le_card hsub).trans ((Finset.card_union_le _ _).trans (Nat.add_le_add h0 h1))
 
-/-- **Region G14 of the own region, on paths**: the paths of the instances of `g` on the way to
+/-- **Path lengths within a region**: the paths of the instances of `g` on the way to
 the places `s` whose innermost root is `R` (a root of the definition `dd`) are at most
 `ownFrames dd g`. -/
 theorem ownPathsM_card (E : Env w A L) (hz : ∀ k, w'.ctx.req k ≠ none → Segment.position 0 ∉ k)

@@ -1,8 +1,7 @@
 module
 public import Proofs.QuerySimStepList5
 
-/-! The rules of list operators followed in a target world, continued (P4 of the simulation,
-RFC-violations §7): an empty list for `first` and `last`; `find`; and `unique` and `index`. -/
+/-! The rules of list operators followed in a target world, continued: an empty list for `first` and `last`; `find`; and `unique` and `index`. -/
 
 @[expose] public section
 

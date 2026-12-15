@@ -2,7 +2,7 @@ module
 public import Specification.Ir.QueryWorld
 public import Specification.Ir.KeyGraph
 
-/-! Querying with a partial request (RFC-violations §6, §7): what the answer for a place may still
+/-! Querying with a partial request: what the answer for a place may still
 need, as two sets of keys, and the theorems Covering, Shrinking, Irrelevance and Done.
 
 What a place may yet be is followed in the world of the requests that widen the request

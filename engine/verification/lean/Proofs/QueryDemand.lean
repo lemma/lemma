@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandMust
 
-/-! **G1 for the demand** (`demand_finite`): in the world of the requests that widen a
+/-! **Finite demand** (`demand_finite`): in the world of the requests that widen a
 request a plan accepts, and in the world of the requests that a plan may accept, for every place of
 an answer and every choice of one root per class, the places whose records `query` asks for
 (`DemRaw`), the canonical places whose records it computes (`DemCanon`), and the places whose
@@ -128,7 +128,7 @@ theorem env_accepting (hS : Setup c A L) : Env (c.accepting A L) A L where
   openKey _ hk := hk
   typed := hS.planned.haccepted.htyped
 
-/-- **G1 for the demand, the widening world**: from the place of an entry of an answer, the places
+/-- **Finite demand, the widening world**: from the place of an entry of an answer, the places
 whose records `query` asks for, the canonical places it computes, and the places whose records
 `must` asks for are finitely many. -/
 theorem demand_finite_widening (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
@@ -140,7 +140,7 @@ theorem demand_finite_widening (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound
   ⟨demRaw_finite (env_widening hS) hch hg, demCanon_finite (env_widening hS) hch hg,
     mustDem_finite (env_widening hS) hch hg⟩
 
-/-- **G1 for the demand, the accepting world.** -/
+/-- **Finite demand, the accepting world.** -/
 theorem demand_finite_accepting (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (hch : ClassChoice (c.accepting A L) ch) :
     {σ | DemRaw (c.accepting A L) ch e.place σ}.Finite ∧

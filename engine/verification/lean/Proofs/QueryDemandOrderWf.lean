@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandOrderClass
 
-/-! G3 `demand_wf`: the "needs itself" panics of `World::ensure` and of `must` are
+/-! `demand_wf`: the "needs itself" panics of `World::ensure` and of `must` are
 unreachable.
 
 `ensure` keeps a stack of places under way (`waiting`); a place under way asks for a place
@@ -202,7 +202,7 @@ theorem ensure_chain (E : Env w A L) (hch : ClassChoice w ch)
     · exact le_of_lt (lt_of_lt_of_le hlt hle)
     · exact heq ▸ hle
 
-/-- **G3 for `ensure`: no good place asks for itself through places under way.** The places under
+/-- **Acyclic demand for `ensure`: no good place asks for itself through places under way.** The places under
 way of `ensure` are a chain of `EnsureStep` from the place asked for, so `push_need` never meets a
 place under way. -/
 theorem ensure_acyclic (E : Env w A L) (hch : ClassChoice w ch)
@@ -244,7 +244,7 @@ theorem must_chain (E : Env w A L) (hch : ClassChoice w ch) {c c' : Place} (hg :
     obtain ⟨hg'', hlt'⟩ := mustEdge_lt E hch hg' hs
     exact ⟨hg'', lt_trans hlt' hlt⟩
 
-/-- **G3 for `must`: no good place needs itself through places under way.** -/
+/-- **Acyclic demand for `must`: no good place needs itself through places under way.** -/
 theorem must_acyclic (E : Env w A L) (hch : ClassChoice w ch) {c : Place} (hg : GoodP w A c) :
     ¬ Relation.TransGen (MustEdge w ch) c c :=
   fun h => lt_irrefl _ (must_chain E hch hg h).2

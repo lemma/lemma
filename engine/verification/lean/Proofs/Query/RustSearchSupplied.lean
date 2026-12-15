@@ -16,7 +16,7 @@ public import Proofs.Heap.Copy
 - `supplied_outcomes_spec`: the outcomes are exactly `Supplied` (`AStep.supplied`), the violation
   `shape` first.
 - `open_reads_outcome_spec`: the violation `shape` of `AStep.openReads`.
-- `key_rows` is C9a's `key_rows_spec` (RustWorldDemand.lean). -/
+- `key_rows` is `key_rows_spec` (RustWorldDemand.lean). -/
 
 @[expose] public section
 

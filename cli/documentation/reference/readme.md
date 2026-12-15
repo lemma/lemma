@@ -1169,7 +1169,9 @@ A veto is not a boolean: it prevents the rule from producing any result at all. 
 
 ### Dates and datetimes
 
-ISO 8601 format:
+Dates use UTC when the offset is omitted. This applies to effective starts, pins, literals and input data. The host timezone and the value of `now` have no effect on a date’s interpretation.
+
+In a date position, `2027` means `2027-01-01T00:00:00Z`. Both `2027+02:00` and `2027-01-01+02:00` mean midnight on 1 January at `+02:00`. In a numeric expression, `2027` is a number.
 
 ```lemma
 spec date_formats

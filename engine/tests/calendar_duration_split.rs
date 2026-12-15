@@ -1,56 +1,8 @@
 #![cfg(feature = "compiler")]
 
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::Engine;
-use std::path::PathBuf;
-use std::sync::Arc;
-
-fn source() -> lemma::SourceType {
-    lemma::SourceType::Path(Arc::new(PathBuf::from("test.lemma")))
-}
-
-fn eval_rule(code: &str, spec_name: &str, rule_name: &str) -> String {
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("Should parse and plan");
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, spec_name, Some(&now), IndexMap::new(), None, false)
-        .expect("Should evaluate");
-    response
-        .results
-        .get(rule_name)
-        .unwrap_or_else(|| panic!("Rule '{}' not found", rule_name))
-        .result()
-        .expect("result")
-        .to_string()
-}
-
-fn expect_plan_error(code: &str, expected_fragment: &str) {
-    let mut engine = Engine::new();
-    let result = engine.load([(source(), code.to_string())]);
-    assert!(result.is_err(), "Expected planning error");
-    let combined = result
-        .unwrap_err()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("; ");
-    assert!(
-        combined.contains(expected_fragment),
-        "Expected error containing '{}', got: {}",
-        expected_fragment,
-        combined
-    );
-}
-}
 #[test]
 fn calendar_add_calendar_and_convert_to_months() {
     let code = r#"spec s

@@ -1,7 +1,7 @@
 module
 public import Proofs.QuerySimAccepting
 
-/-! Unavoidable (RFC-violations §5): a request of the program that leaves a `must` key of a place
+/-! Unavoidable: a request of the program that leaves a `must` key of a place
 unsupplied gives the place no value.
 
 The proof follows the answer: the rule of an entry reads only places with earlier entries, so a

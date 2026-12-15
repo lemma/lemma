@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.QueryMeasure
 
-/-! What a place may yet be (RFC-violations §5, §6): the outcomes a place may have and the places
+/-! What a place may yet be: the outcomes a place may have and the places
 its rule may read, in a world of requests, over abstract places.
 
 A list that may still change has one unknown element: the binder of its body is bound to the list

@@ -23,7 +23,7 @@ const OUT_OF_SCOPE: &str = "\
 - WASM and Elixir packages and editor extensions";
 
 const RELATED: &str = "\
-- [CLI integration test catalog](../../../tests/README.md)
+- [CLI integration tests](../../../tests/integrations/)
 - [Engine test coverage](engine.md)
 - [CLI benchmarks](../benchmarks/cli.md)";
 

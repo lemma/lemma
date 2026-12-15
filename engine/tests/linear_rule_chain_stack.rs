@@ -1,9 +1,6 @@
 #![cfg(feature = "compiler")]
 
-//! Linear rule-chain stack safety: tip-only eval and deep load must not abort.
-//!
-//! Rule references are evaluation boundaries and count as leaves. These tests pin success
-//! (correct values / successful load) on small stacks that previously SIGSEGV'd.
+//! Loading a deep rule chain and evaluating its tip must fit a small stack.
 
 #[path = "support/document.rs"]
 pub mod document;

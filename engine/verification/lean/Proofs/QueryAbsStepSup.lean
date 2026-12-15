@@ -3,7 +3,7 @@ module
 public import Proofs.QueryAbsStepSim
 public import Proofs.QueryTwoPin
 
-/-! G11 for the `given` of a key that the request supplies
+/-! Witness sufficiency for the `given` of a key that the request supplies
 (`Step.givenSupplied`), in the widening world, and with no premise on the request in the accepting
 world (whose request supplies nothing).
 
@@ -13,7 +13,7 @@ world (whose request supplies nothing).
 - `witness_memo_keep`: the memo of witnesses keeps an outcome that is itself a witness.
 - `instanceAt_cov`, `pathRead_cov`, `pathsReadW_cov`, `readsSup_cov`: over such a memo the reads of
   a supplied value are the same, the instances and paths the same, the outcome of the same class.
-- `witness_sufficient_widening`, `witness_sufficient_accepting`: G11 for every searched rule. -/
+- `witness_sufficient_widening`, `witness_sufficient_accepting`: Witness sufficiency for every searched rule. -/
 
 @[expose] public section
 
@@ -409,9 +409,9 @@ end
 
 end Supplied
 
-/-! ## G11 for every searched rule -/
+/-! ## Witness sufficiency for every searched rule -/
 
-/-- **G11 (`witness_sufficient`)**, widening world: for `AStep.step` at a searched place, over places
+/-- **Witness sufficiency (`witness_sufficient`)**, widening world: for `AStep.step` at a searched place, over places
 with exact records, a step over a memo of outcomes of the world has a memo of witnesses (one per
 place, in the mode of the rule) over which the step reads the same places and gives an outcome of
 the same class, within the depth limit. -/
@@ -431,7 +431,7 @@ theorem witness_sufficient_widening {c : Ctx} {A : Annotations} {L : Limits} {Ch
     exact readsSup_cov hS hA hV hC hK rfl hR (fun ρ hρ => hρ)) hC
   exact ⟨M', o', hW, hs, hc, wcov_depth hc _ hd⟩
 
-/-- **G11 (`witness_sufficient`)**, a world whose request supplies nothing (the accepting world):
+/-- **Witness sufficiency (`witness_sufficient`)**, a world whose request supplies nothing (the accepting world):
 as `witness_sufficient_widening`. -/
 theorem witness_sufficient_accepting {w : World} (hnone : ∀ k, w.ctx.req k = none)
     (c : Ctx) (R : Place → ARec) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}

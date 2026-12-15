@@ -14,7 +14,7 @@ public import Proofs.Query.RustCanonBuild
 
 /-! `World::unsettled` and `World::unsettled_given` of `world.rs` against
 `World.Unsettled`: the units that a request value names (`named`, `ReqVal.Names`), the loop of
-`path_pending` over them (`Ctx.PathPending`), and the premise `UnsettledSpec` of C9b. -/
+`path_pending` over them (`Ctx.PathPending`), and the premise `UnsettledSpec`. -/
 
 @[expose] public section
 
@@ -931,7 +931,7 @@ theorem unsettled_spec {nodes : List ir.program.Node} {w : World} {wid : Bool} {
   spec_mono (unsettled_cells_spec hrep hδ hset hca hH hw hcs hreq hkind ho hf hD hm hT hl hroom)
     fun _ h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1⟩
 
-/-- **The premise `UnsettledSpec` of C9b holds**, at the growth `guF`, for a world whose context is
+/-- **The premise `UnsettledSpec` holds**, at the growth `guF`, for a world whose context is
 representable, at the precision of the Rust, and set up (`Setup`): the facts that `StepEnvCore`
 asks of the context of `w`, which the final theorem has. -/
 theorem unsettledSpec_holds {nodes : List ir.program.Node} {w : World} {wid : Bool} {L : Limits}

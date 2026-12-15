@@ -1,7 +1,7 @@
 module
 public import Proofs.QuerySimDefs
 
-/-! Basic facts of the simulation of one world in another (RFC-violations §7): keys that the target
+/-! Basic facts of the simulation of one world in another: keys that the target
 may generalize, the relations of values, thunks, instances, frames and outcomes, outcomes covered at
 a target place, and the worlds and the keys they agree on. -/
 

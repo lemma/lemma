@@ -4,7 +4,7 @@ public import Proofs.Query.RustLists2Keyed
 public import Proofs.Query.RustAStep
 
 /-! **`keyedPost_holds`**, the premise `KeyedPost` of
-`astep_keyed_spec` (C7c) from the environment of `abstract_step` (`AStepEnv`) and the premises of
+`astep_keyed_spec` from the environment of `abstract_step` (`AStepEnv`) and the premises of
 `keyed` over the lists of the list place (`KeyedPrem`): `keyed_spec`, the table of depths and the
 places `more` unchanged, an error at a place not given (`keyedErr_not`). -/
 
@@ -23,7 +23,7 @@ theorem astepEnv_pureEnvR {w : World} {A : Annotations} {LL : Limits} {ctx : eva
     (E : AStepEnv w A LL ctx heap depths limit rr ps R) : PureEnvR ctx heap w.ctx :=
   ⟨E.hC.1, E.hWf.1, E.hw, E.hδ, E.hcs, E.hWf.2.2.2.2⟩
 
-/-- **`KeyedPost`** (C7c's premise of `astep_keyed_spec`) at `unique l` and `index l`. -/
+/-- **`KeyedPost`** (premise of `astep_keyed_spec`) at `unique l` and `index l`. -/
 theorem keyedPost_holds (hraise : KdRaiseAllR) {w : World} {A : Annotations} {LL : Limits}
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable}
     {limit : Usize} {rr : eval.query.astep.ReadReps} {ps : List Place} {R : Place → ARec}

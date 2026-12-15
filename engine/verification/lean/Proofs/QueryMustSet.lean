@@ -2,7 +2,7 @@ module
 public import Proofs.QueryDemand
 public import Proofs.QueryRenameKeys
 
-/-! **G12, the sets of `must`**: the set of keys that `must` gives for a place
+/-! **The sets of `must`**: the set of keys that `must` gives for a place
 (`machine.rs`, `Musts::compute`), defined by well-founded recursion on `μ` in the accepting world
 with the clauses of `Musts::form_set` (`formSet`, `chooseSet`) and of `strict_parts` (`mustRule`),
 is exactly `Must` at every good place (`must_set_iff`), so at the place of every entry of an answer
@@ -359,13 +359,13 @@ theorem mem_must (E : Env (c.accepting A L) A L) (π : Place) :
     | violate g es ty => exact .violate
     | _ => simp [formSet] at hk
 
-/-- **G12: `must` is the set.** At a good place of the accepting world, the keys of `Must` are
+/-- **`must` is the set.** At a good place of the accepting world, the keys of `Must` are
 exactly those of `mustSet`. -/
 theorem must_set_iff (hS : Setup c A L) {π : Place} (hg : GoodP (c.accepting A L) A π) (k : Key) :
     Must c A L π k ↔ k ∈ mustSet (c.accepting A L) A π :=
   ⟨fun h => must_mem (env_accepting hS) h hg, mem_must (env_accepting hS) π hg k⟩
 
-/-- **G12 at the place of an entry of an answer.** -/
+/-- **Mandatory keys at the place of an entry of an answer.** -/
 theorem must_set_entry {es : List Entry} {e : Entry} (hS : Setup c A L)
     (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es) (k : Key) :
     Must c A L e.place k ↔ k ∈ mustSet (c.accepting A L) A e.place :=
